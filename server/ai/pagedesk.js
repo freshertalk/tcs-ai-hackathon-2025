@@ -1,0 +1,88 @@
+"use strict";
+// The AI reviewer of the Advisor and the Screener (28 Nov 2026, the owner: "implement the NVIDIA free AI to do the analysis by
+// default automatically and suggest the best; also keep the option to choose paid models").
+//
+//   FREE FIRST   NVIDIA's free hosted models by default (the chosen one, then the free backup); a free request may run by itself
+//                while the AI page's "free models may run on their own" is on (the spend guard decides).
+//   PAID ON A PRESS  any company with a saved key and any of its models, chosen on the page; a press, so paid credit is spent only
+//                when the owner asks.
+//   THE PAGE'S FIGURES ONLY  the board the page shows (the desk's measured odds, or the market board of an index) and the trader's own
+//                record on those stocks. No numbers of its own; never a promise.
+
+const { providerOf, isFree } = require("./providers");
+const { AiError } = require("./client");
+const { tag } = require("./engine");
+
+const FREE = "nvidia";
+const TIMEOUT = 150000;
+const str = { type: "string" };
+const obj = (properties) => ({ type: "object", additionalProperties: false, required: Object.keys(properties), properties });
+const list = (items) => ({ type: "array", items });
+
+const COMMON = `Use only the figures given: never invent prices, levels or numbers, and say when something is missing. Money is in Indian rupees. Where the trader's own record is given, name the stocks where a costly habit keeps repeating, with its count, and what to do differently there. This is a reading of the evidence for a private trading desk, not financial advice and not a promise; never tell the trader they must trade.`;
+const PROMPTS = {
+  advisor: `You review the Advisor board of an Indian intraday and swing trader (NSE): for each watchlist stock, the desk's MEASURED odds — what followed the past days most like today (win rate, average result in R, the number of such days), and a grade from a walk-forward test (A proven, B promising, C not proven), with downside warnings. ${COMMON}
+Write: "summary" (three or four sentences: what the board says today and the single best use of it), "best" (up to five stocks worth attention, each with why from the figures — prefer A and B; a C is never a recommendation), "avoid" (stocks to leave alone today and why), "repeating" (where the trader's own mistakes repeat on these stocks, with counts), "rules" (up to five rules for today), "checklist" (up to five checks before any entry).`,
+  screener: `You review the Screener's market board for one NSE index: every stock's change today, RSI, place against VWAP, turnover against normal, distance from the 52-week high and low, and the index's breadth (advances against declines). ${COMMON}
+Write: "summary" (three or four sentences: the market's mood in this index today from breadth and the leaders), "best" (up to five stocks that stand out for a trader — strength with volume, a reclaim of VWAP, a stretched RSI to watch — each with why from the figures), "avoid" (stocks to leave alone and why: stretched, thin, against VWAP), "repeating" (where the trader's own mistakes repeat on these stocks, with counts), "rules" (up to five rules for today's session), "checklist" (up to five checks before any entry).`,
+};
+const SCHEMA = obj({
+  summary: str,
+  best: list(obj({ symbol: str, why: str })),
+  avoid: list(obj({ symbol: str, why: str })),
+  repeating: list(obj({ symbol: str, habit: str, times: str, fix: str })),
+  rules: list(str),
+  checklist: list(str),
+});
+for (const [id, s] of Object.entries(PROMPTS)) tag(s, `review-${id}`, id === "advisor" ? "Advisor review" : "Screener review");
+
+class PageDesk {
+  constructor({ ai }) {
+    this.ai = ai;
+  }
+
+  _has(pid) {
+    return Boolean(this.ai && typeof this.ai._key === "function" && providerOf(pid) && this.ai._key(pid));
+  }
+
+  choices() {
+    if (!this.ai || typeof this.ai.modelsFor !== "function") return { ready: false, free: null, companies: [] };
+    const companies = [];
+    for (const pid of ["nvidia", "anthropic", "openai", "gemini", "deepseek", "moonshot"]) {
+      const p = providerOf(pid);
+      if (!p || !this._has(pid)) continue;
+      companies.push({ id: pid, name: p.name, free: Boolean(isFree(pid)), model: this.ai._modelOf(pid), models: this.ai.modelsFor(pid).map((m) => ({ id: m.id, name: m.name || m.id })) });
+    }
+    const free = companies.find((c) => c.free) || null;
+    return { ready: companies.length > 0, free: free ? { id: free.id, name: free.name, model: free.model } : null, companies, setup: "Add your free NVIDIA key on the AI page (one key from build.nvidia.com): the review then runs by itself on NVIDIA's free models. A paid company can be chosen once its key is saved there." };
+  }
+
+  async review(page, figures, { provider = "", model = "" } = {}) {
+    const system = PROMPTS[page];
+    if (!system) throw new AiError("There is no review for that page.", "invalid", 400);
+    const pid = provider || FREE;
+    if (!this._has(pid)) throw new AiError(pid === FREE ? this.choices().setup : `${(providerOf(pid) || { name: pid }).name} has no key saved on the AI page.`, "not_configured", 409);
+    const models = [];
+    if (model && this.ai.validModel(pid, model)) models.push(model);
+    else {
+      models.push(this.ai._modelOf(pid));
+      const back = pid === FREE ? this.ai._settings().aiFreeBackup : null;
+      if (back && this.ai.validModel(pid, back)) models.push(back);
+    }
+    const request = { system, user: `THE PAGE'S FIGURES (data):\n${JSON.stringify(figures).slice(0, 60000)}`, schema: SCHEMA, maxTokens: 3500, effort: "high" };
+    let last = null;
+    for (const m of [...new Set(models)]) {
+      const client = this.ai.engine.client({ providerId: pid, apiKey: this.ai._key(pid), model: m, timeoutMs: TIMEOUT }, { feature: `review-${page}`, brains: false });
+      try {
+        const r = await client.ask(request);
+        return { data: r.data, provider: pid, company: providerOf(pid).name, model: r.servedBy || r.model || m, free: Boolean(isFree(pid)) };
+      } catch (err) {
+        last = err;
+        if (err && (err.code === "not_asked" || err.code === "bad_key")) break;
+      }
+    }
+    throw new AiError(`${providerOf(pid).name} could not answer just now${last && last.message ? ` (${String(last.message).slice(0, 160)})` : ""}. The page's own figures still stand.`, (last && last.code) || "upstream", (last && last.status) || 502);
+  }
+}
+
+module.exports = { PageDesk, PROMPTS, SCHEMA };

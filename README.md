@@ -2084,3 +2084,33 @@ stand-in for the AI. The free vision models' names (for photos) have not been ch
 
 Also fixed in `server/pdf-text.js` (TradeAI attachments use it too): a packed or locked block whose last byte looked like a
 line end was cut short, losing its text; the file's declared length is now used.
+
+### Advisor and Screener: charts and the AI review (2026-11-28)
+
+Both pages now open with **the board at a glance**: Google-style charts worked out from the board each page already reads
+(`src/admin/stock/review/Insights.jsx`, plain SVG in `charts.jsx`, colours in `review.css`).
+
+- **Advisor:** a grade donut (A · B · C · no edge), long against short and day against swing, how often like days made
+  money per stock (bars coloured by grade), and the average result of like days in R (bars either side of zero).
+- **Screener:** a breadth donut, stocks above against below VWAP, the RSI spread (red → grey → green), leaders and laggards
+  (bars either side of zero), and the heaviest trading against the 20-day normal.
+
+Every chart has a hover/focus readout and a legend or label beside each mark, so colour is never the only cue. The grade
+colours (green, blue, orange; lighter blue and orange in dark) were checked with the dataviz palette validator. Clicking a
+stock name opens it.
+
+Under the charts is the **AI review** (`PageAi.jsx`; server `server/page-review.js` + `server/ai/pagedesk.js`):
+
+- NVIDIA's free models review the board **by themselves** once per page, index and session phase (pre-open, open,
+  after the close). After an error the next try waits 30 minutes.
+- A **company and model chooser** lists NVIDIA first and every company with a saved key. A paid model runs only when you
+  press its button.
+- The review gives a summary, stocks worth attention, stocks to leave alone, your mistakes that repeat on these stocks with
+  their count, today's rules and a before-entry checklist.
+- **Your record on these stocks** (owner only): trades, wins, net and the habit that repeats most, counted per stock and
+  over all trades (`recordsBySymbol` in `server/analysis/retro-days.js`).
+- Routes: `GET /api/admin/review/:page?index=&symbols=` and `POST /api/admin/review/:page/ai {index, provider, model}`;
+  `page` is `advisor` or `screener`.
+
+Checked in the made-up preview market at 390/768/1024/1440 in both themes. The Screener's charts were seen with a made-up
+board because the preview has no stock list. Not yet tried against the real NVIDIA service.

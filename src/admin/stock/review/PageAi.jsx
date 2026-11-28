@@ -1,0 +1,211 @@
+// The AI review of the Advisor and the Screener (28 Nov 2026, the owner: "implement the NVIDIA free AI to do the analysis by default
+// automatically and suggest the best; also keep the option to choose paid models"). The server (server/page-review.js) starts a
+// review on NVIDIA's free models by itself, once per page, index and session phase; here the owner can choose any company with a
+// saved key and any of its models and press — that is the only way paid credit is spent. Below it, your record on the page's
+// stocks: where a costly habit keeps repeating, with its count (owner only).
+import React, { useCallback, useEffect, useState } from "react";
+import { api } from "../../api";
+import { everyVisible } from "../../visible";
+import "./review.css";
+
+const fin = (x) => typeof x === "number" && Number.isFinite(x);
+const rs = (x) => (fin(x) ? `${x > 0 ? "+" : x < 0 ? "−" : ""}₹${Math.abs(x).toLocaleString("en-IN", { maximumFractionDigits: 0 })}` : "—");
+const timeWords = (iso) => (iso ? new Date(iso).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit", hour12: true }).toUpperCase() : "");
+
+/** Reads the page's review (and your record on `symbols`), and keeps it current. */
+export function usePageReview(page, { index = "", symbols = [] } = {}) {
+  const [d, setD] = useState(null);
+  const key = `${page}|${index}|${symbols.slice(0, 600).join(",")}`;
+  const load = useCallback(() => {
+    const q = new URLSearchParams();
+    if (index) q.set("index", index);
+    if (symbols.length) q.set("symbols", symbols.slice(0, 600).join(","));
+    return api(`/api/admin/review/${page}${q.toString() ? `?${q}` : ""}`)
+      .then(setD)
+      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  useEffect(() => {
+    load();
+    return everyVisible(load, 120000, { topics: ["research", "market"] });
+  }, [load]);
+  const running = Boolean(d && d.ai && d.ai.running);
+  useEffect(() => {
+    if (!running) return undefined;
+    const id = setInterval(load, 8000);
+    return () => clearInterval(id);
+  }, [running, load]);
+  return [d, load];
+}
+
+export default function PageAi({ page, title, index = "", data, onDone, onOpen }) {
+  const ai = data && data.ai;
+  const choices = (ai && ai.choices) || { companies: [] };
+  const [pid, setPid] = useState("");
+  const [model, setModel] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const company = choices.companies.find((c) => c.id === (pid || (choices.free ? choices.free.id : (choices.companies[0] || {}).id))) || null;
+  useEffect(() => {
+    if (company && !company.models.some((m) => m.id === model)) setModel(company.model);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [company && company.id]);
+  const run = async () => {
+    if (!company) return;
+    setBusy(true);
+    setErr("");
+    try {
+      await api(`/api/admin/review/${page}/ai`, { method: "POST", body: { index, provider: company.id, model } });
+      onDone && onDone();
+    } catch (e) {
+      setErr(e.message || "The AI could not answer.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const r = ai && ai.review;
+  const sym = (s) =>
+    onOpen ? (
+      <button type="button" className="rv-sym" onClick={() => onOpen(s)}>
+        {s}
+      </button>
+    ) : (
+      <b>{s}</b>
+    );
+  const records = data && data.records ? Object.entries(data.records).filter(([, g]) => g.trades > 0).sort((a, b) => b[1].repeats - a[1].repeats || b[1].trades - a[1].trades) : [];
+  return (
+    <section className="an-card rv-ai" aria-labelledby={`rv-ai-${page}`}>
+      <header className="rv-ai__head">
+        <h3 id={`rv-ai-${page}`}>{title || "AI review"}</h3>
+        {ai && ai.by && (
+          <span className={`rv-pill ${ai.by.free ? "is-free" : "is-paid"}`}>
+            {ai.by.company} · {String(ai.by.model).split("/").pop()} · {ai.by.free ? "free" : "paid"}
+            {ai.by.auto ? " · by itself" : ""} · {timeWords(ai.at)}
+          </span>
+        )}
+      </header>
+      <div className="rv-ai__bar">
+        {choices.companies.length ? (
+          <>
+            <label>
+              <span>Company</span>
+              <select value={company ? company.id : ""} onChange={(e) => setPid(e.target.value)} aria-label="Company">
+                {choices.companies.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} {c.free ? "(free)" : "(paid)"}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              <span>Model</span>
+              <select value={model} onChange={(e) => setModel(e.target.value)} aria-label="Model">
+                {(company ? company.models : []).map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button type="button" className="rv-go" onClick={run} disabled={busy || !company}>
+              {busy ? "Reviewing…" : company && company.free ? "Review again (free)" : "Review with this model (paid)"}
+            </button>
+          </>
+        ) : (
+          <p className="rv-dim">{choices.setup || "Add your free NVIDIA key on the AI page to get the review."}</p>
+        )}
+      </div>
+      {(err || (ai && ai.error)) && <p className="rv-warn">{err || ai.error}</p>}
+      {ai && ai.running && <p className="rv-dim">NVIDIA's free AI is reading this board… the review appears here by itself.</p>}
+      {r ? (
+        <div className="rv-ai__body">
+          {ai && !ai.current && <p className="rv-dim">Written in an earlier session; a fresh free review comes with the next phase.</p>}
+          <p className="rv-ai__sum">{r.summary}</p>
+          <div className="rv-cols">
+            {r.best && r.best.length > 0 && (
+              <div>
+                <h4>Worth attention</h4>
+                <ul className="rv-cards is-good">
+                  {r.best.map((x, i) => (
+                    <li key={i}>
+                      {sym(x.symbol)} <span>{x.why}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {r.avoid && r.avoid.length > 0 && (
+              <div>
+                <h4>Leave alone today</h4>
+                <ul className="rv-cards is-bad">
+                  {r.avoid.map((x, i) => (
+                    <li key={i}>
+                      {sym(x.symbol)} <span>{x.why}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+          {r.repeating && r.repeating.length > 0 && (
+            <>
+              <h4>Your mistakes that repeat on these stocks</h4>
+              <ul className="rv-cards is-warn">
+                {r.repeating.map((x, i) => (
+                  <li key={i}>
+                    {sym(x.symbol)} <b>{x.habit}</b> <small>{x.times}</small> <span>{x.fix}</span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          <div className="rv-cols">
+            {r.rules && r.rules.length > 0 && (
+              <div>
+                <h4>Rules for today</h4>
+                <ol className="rv-rules">
+                  {r.rules.map((x, i) => (
+                    <li key={i}>{x}</li>
+                  ))}
+                </ol>
+              </div>
+            )}
+            {r.checklist && r.checklist.length > 0 && (
+              <div>
+                <h4>Before any entry</h4>
+                <ul className="rv-check">
+                  {r.checklist.map((x, i) => (
+                    <li key={i}>{x}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+          <p className="rv-dim">A reading of the board's evidence — not financial advice and not a promise.</p>
+        </div>
+      ) : (
+        !(ai && ai.running) && <p className="rv-dim">The review appears here once the AI has read this board.</p>
+      )}
+      {records.length > 0 && (
+        <div className="rv-rec">
+          <h4>Your record on these stocks</h4>
+          <ul>
+            {records.slice(0, 12).map(([s, g]) => (
+              <li key={s} className={g.repeats > 0 ? "is-repeat" : ""}>
+                {sym(s)}
+                <span>
+                  {g.trades} trades · {g.wins} won · <b className={g.net > 0 ? "is-up" : g.net < 0 ? "is-down" : ""}>{rs(g.net)}</b>
+                </span>
+                {g.habits[0] && (
+                  <em>
+                    {g.habits[0].title} {g.habits[0].onThisStock}× here, {g.habits[0].ever}× in all{g.habits[0].ever > 1 ? " · repeating" : ""}
+                  </em>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
+  );
+}

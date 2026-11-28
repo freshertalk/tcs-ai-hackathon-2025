@@ -1,0 +1,46 @@
+import React from "react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import PageAi from "./PageAi";
+import { AdvisorInsights, ScreenerInsights } from "./Insights";
+
+const mockApi = jest.fn(() => Promise.resolve({}));
+jest.mock("../../api", () => ({ api: (...a) => mockApi(...a) }));
+
+const data = {
+  records: { TCS: { trades: 4, wins: 1, net: -2300, repeats: 2, habits: [{ id: "x", title: "Held a loser past the stop", onThisStock: 3, ever: 5 }] } },
+  ai: {
+    review: { summary: "Breadth is weak.", best: [{ symbol: "INFY", why: "grade A long" }], avoid: [{ symbol: "TCS", why: "no edge" }], repeating: [{ symbol: "TCS", habit: "Held a loser", times: "5th time", fix: "Respect the stop" }], rules: ["One trade at a time"], checklist: ["Stop placed"] },
+    by: { company: "NVIDIA", model: "meta/llama", free: true, auto: true },
+    at: "2026-11-28T04:00:00Z",
+    current: true,
+    choices: {
+      free: { id: "nvidia" },
+      companies: [
+        { id: "nvidia", name: "NVIDIA", free: true, model: "m1", models: [{ id: "m1", name: "Model one" }] },
+        { id: "anthropic", name: "Anthropic", free: false, model: "c1", models: [{ id: "c1", name: "Claude" }] },
+      ],
+    },
+  },
+};
+
+test("the review shows the AI's picks, repeats with counts, and a paid model runs only on a press", async () => {
+  const onDone = jest.fn();
+  render(<PageAi page="advisor" data={data} onDone={onDone} />);
+  expect(screen.getByText("Breadth is weak.")).toBeTruthy();
+  expect(screen.getByText(/5th time/)).toBeTruthy();
+  expect(screen.getByText(/3× here, 5× in all · repeating/)).toBeTruthy();
+  expect(mockApi).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText("Company"), { target: { value: "anthropic" } });
+  fireEvent.click(screen.getByRole("button", { name: /paid/ }));
+  await waitFor(() => expect(onDone).toHaveBeenCalled());
+  expect(mockApi).toHaveBeenCalledWith("/api/admin/review/advisor/ai", { method: "POST", body: { index: "", provider: "anthropic", model: "c1" } });
+});
+
+test("the charts count grades, breadth and RSI from the board", () => {
+  const best = (grade, side, kind) => ({ grade, side, kind, winPct: 60, expR: 0.4, n: 30 });
+  render(<AdvisorInsights rows={[{ symbol: "A1", available: true, best: best("A", "long", "day") }, { symbol: "B1", available: true, best: best("B", "short", "swing") }, { symbol: "N1", available: true, best: null }]} />);
+  expect(screen.getByRole("img", { name: /Grades today: A · proven 1, B · promising 1, No edge 1/ })).toBeTruthy();
+  render(<ScreenerInsights breadth={{ advances: 3, declines: 1, unchanged: 0 }} rows={[{ symbol: "X", changePct: 1.2, rsi: 72, vsVwapPct: 0.4 }, { symbol: "Y", changePct: -0.8, rsi: 25, vsVwapPct: -0.2 }]} />);
+  expect(screen.getByRole("img", { name: /Breadth: Advancing 3, Declining 1/ })).toBeTruthy();
+  expect(screen.getByRole("img", { name: /RSI spread: < 30 1, .*≥ 70 1/ })).toBeTruthy();
+});

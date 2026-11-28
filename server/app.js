@@ -51,7 +51,8 @@ const { PaperService, PaperError } = require("./paper/service");
 const { DayAnalysis } = require("./analysis/service");
 const { mountAnalysis } = require("./analysis/routes");
 const { StockResearch } = require("./stock-research");
-const { stockHistory } = require("./analysis/retro-days");
+const { stockHistory, recordsBySymbol } = require("./analysis/retro-days");
+const { PageReview } = require("./page-review");
 const { Temple, mountTemple } = require("./temple");
 const { Kundali, mountKundali } = require("./kundali");
 const { Expenses, mountExpenses } = require("./expenses");
@@ -1896,6 +1897,19 @@ ${e.text}
     now: opts.now,
     log: opts.log || console,
   });
+  // The Advisor's and the Screener's AI review and your record on their stocks (28 Nov 2026): NVIDIA's free models by themselves (once per
+  // page, index and session phase), a paid model only on a press; the record for the owner only.
+  const pageReview = new PageReview({
+    docs: store.docs,
+    ai,
+    market,
+    records: (symbols) => recordsBySymbol({ rows: typeof store.docs.items === "function" ? store.docs.items("analysis_outcomes") : [], symbols }),
+    now: opts.now,
+    log: opts.log || console,
+  });
+  const reviewSyms = (q) => String(q || "").split(",").map((s) => s.trim().toUpperCase()).filter((s) => /^[A-Z0-9&._-]{1,25}$/.test(s)).slice(0, 600);
+  app.get("/api/admin/review/:page", requireAdmin, limiter(120, 60 * 1000), hWrap(async (req) => pageReview.view(String(req.params.page), { index: req.query.index, symbols: reviewSyms(req.query.symbols), isOwner: req.user.role === "superadmin" })));
+  app.post("/api/admin/review/:page/ai", requireAdmin, limiter(20, 60 * 60 * 1000), hWrap(async (req) => pageReview.analyse(String(req.params.page), { index: (req.body || {}).index, provider: (req.body || {}).provider, model: (req.body || {}).model })));
   app.get("/api/admin/research/stock/:symbol", requireAdmin, limiter(120, 60 * 1000), hWrap(async (req) => stockResearch.view(csSym(req), { isOwner: req.user.role === "superadmin" })));
   app.post("/api/admin/research/stock/:symbol/ai", requireAdmin, limiter(20, 60 * 60 * 1000), hWrap(async (req) => stockResearch.analyse(csSym(req), { provider: (req.body || {}).provider, model: (req.body || {}).model })));
   // "Check now": read the exchanges' lists this minute (a few megabytes of public data; no AI, no login)

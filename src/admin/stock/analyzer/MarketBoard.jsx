@@ -7,6 +7,8 @@
 // the screener's stored daily history with the live price as the newest bar.
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import PageAi, { usePageReview } from "../review/PageAi";
+import { ScreenerInsights } from "../review/Insights";
 import { api } from "../../api";
 import { Alert, Loading } from "../../ui";
 import { day, inr, isNum, num, when } from "./format";
@@ -220,6 +222,8 @@ export default function MarketBoard({ onOpen }) {
   };
 
   const rowsAll = useMemo(() => (b && b.rows ? b.rows : []), [b]);
+  const boardSymbols = useMemo(() => rowsAll.map((r) => r.symbol), [rowsAll]);
+  const [review, reloadReview] = usePageReview("screener", { index, symbols: boardSymbols });
   const counts = useMemo(() => Object.fromEntries(TABS.map((t) => [t.id, rowsAll.filter(t.test).length])), [rowsAll]);
   const def = TABS.find((t) => t.id === tab) || TABS[0];
   const rows = useMemo(() => {
@@ -301,6 +305,9 @@ export default function MarketBoard({ onOpen }) {
         </div>
       </header>
 
+      {/* 28 Nov 2026: the index in charts, and the AI's review of it (NVIDIA's free models by themselves; a paid model on a press) */}
+      <ScreenerInsights rows={rowsAll} breadth={br} indexName={ix ? ix.name : ""} onPick={onOpen} />
+      <PageAi page="screener" title={`AI review · ${ix ? ix.name : "the index"}`} index={ix ? ix.id : index} data={review} onDone={reloadReview} onOpen={onOpen} />
       <div className="mb-tabs" role="tablist" aria-label="Board">
         {TABS.map((t) => (
           <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => pick(t.id)} data-tip={t.tip} className={t.id === "gainers" ? "is-g" : t.id === "losers" ? "is-l" : ""}>

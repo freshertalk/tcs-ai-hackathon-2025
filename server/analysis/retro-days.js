@@ -286,3 +286,34 @@ function stockHistory({ rows = [], symbol }) {
 }
 
 module.exports.stockHistory = stockHistory;
+
+/**
+ * Your record on many stocks at once (the Advisor's and the Screener's "your record" column): { SYMBOL: { trades, wins, net,
+ * repeats, habits: [{ title, onThisStock, ever }] } } for the symbols asked (all traded symbols when none are named). Each habit's
+ * "ever" is how many times it has happened in the whole record.
+ */
+function recordsBySymbol({ rows = [], symbols = null }) {
+  const { byRow } = repeatsOf(rows);
+  const want = Array.isArray(symbols) && symbols.length ? new Set(symbols) : null;
+  const out = {};
+  for (const r of [...rows].sort(order)) {
+    if (want && !want.has(r.symbol)) continue;
+    const g = out[r.symbol] || (out[r.symbol] = { trades: 0, wins: 0, net: 0, repeats: 0, habits: {} });
+    g.trades += 1;
+    if ((r.net || 0) > 0) g.wins += 1;
+    g.net += num(r.net) ? r.net : 0;
+    for (const h of byRow[r.id] || []) {
+      if (h.repeat) g.repeats += 1;
+      const x = g.habits[h.id] || (g.habits[h.id] = { id: h.id, title: h.title, onThisStock: 0, ever: 0 });
+      x.onThisStock += 1;
+      x.ever = Math.max(x.ever, h.nth);
+    }
+  }
+  for (const s of Object.keys(out)) {
+    out[s].net = r2(out[s].net);
+    out[s].habits = Object.values(out[s].habits).sort((a, b) => b.onThisStock - a.onThisStock);
+  }
+  return out;
+}
+
+module.exports.recordsBySymbol = recordsBySymbol;

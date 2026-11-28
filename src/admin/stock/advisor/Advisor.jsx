@@ -19,6 +19,8 @@ import { day, inr, isNum, num, pct, when } from "../analyzer/format";
 import { TickContext, useLiveTicks, useTick } from "../analyzer/liveTicks";
 import { useTrade } from "../trade/TradeContext";
 import { PHONE, SPLIT, useMedia } from "../terminal/useMedia";
+import PageAi, { usePageReview } from "../review/PageAi";
+import { AdvisorInsights } from "../review/Insights";
 import EdgeCard, { Grade, OddsBar } from "./EdgeCard";
 import { callLabel, dayStillOpen, headline, planAt, qtyForRisk, rankRows, signedR, tally, ticketFor, verdictOf } from "./advisorMath";
 import { useRisk } from "./useRisk";
@@ -763,6 +765,7 @@ export default function Advisor({ onOpen }) {
   };
   // the bar's figures, from what the page already holds: the board's tally, your risk, the forward record's total
   const fwdAll = ((log && log.summary) || []).find((g) => g.key === "all") || null;
+  const [review, reloadReview] = usePageReview("advisor", { symbols });
 
   return (
     <TickContext.Provider value={live.store}>
@@ -809,6 +812,10 @@ export default function Advisor({ onOpen }) {
 
           {/* first sight (27 Nov 2026): the best graded calls, laid out whole, before the board */}
           {board && rows.length > 0 && <TopPicks rows={rows} risk={risk} onOpen={onOpen} onShow={showRow} />}
+
+          {/* 28 Nov 2026: the board in charts, and the AI's review of it (NVIDIA's free models by themselves; a paid model on a press) */}
+          {board && rows.length > 0 && <AdvisorInsights rows={rows} onPick={showRow} />}
+          {board && rows.length > 0 && <PageAi page="advisor" title="AI review of the board" data={review} onDone={reloadReview} onOpen={showRow} />}
 
           {board && (
             <p className="av-tally" role="status">
