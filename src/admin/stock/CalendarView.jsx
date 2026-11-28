@@ -10,6 +10,8 @@ import HolidayCalendar from "./HolidayCalendar";
 import { useNextSession } from "../NextSession";
 import { useExchangeNow } from "../clock/exchangeClock";
 import { PageBar, PageHead, PagePart, usePageTab } from "../ux/PageKit";
+import PageAi, { usePageReview } from "./review/PageAi";
+import { CalendarInsights } from "./review/Insights";
 
 const PARTS = [
   { id: "all", label: "Everything", tip: "The clocks, the expiries and the holidays on one page." },
@@ -21,6 +23,8 @@ const PART_IDS = PARTS.map((p) => p.id);
 
 export default function CalendarView() {
   const [part, setPart] = usePageTab("calendar", PART_IDS);
+  // 28 Nov 2026: the coming 30 days in charts, your results by kind of day, and the AI's plan (NVIDIA free by itself; paid on a press)
+  const [review, reloadReview] = usePageReview("calendar");
   const ns = useNextSession();
   const now = useExchangeNow(1000);
   const d = ns.data;
@@ -30,7 +34,7 @@ export default function CalendarView() {
     <>
       <PageHead
         title="Calendar"
-        text="Exchange time, the next trading day, every derivatives expiry and the holiday lists — read from the exchanges themselves and kept current by the server. No AI."
+        text="Exchange time, the next trading day, every derivatives expiry and the holiday lists — read from the exchanges themselves and kept current by the server. The charts and the AI's plan for the coming days come first."
       />
       <PageBar
         label={d ? d.next.label : "…"}
@@ -46,6 +50,10 @@ export default function CalendarView() {
         onTab={setPart}
         tabsLabel="Calendar sections"
       />
+      <PagePart id="all" tab={part}>
+        <CalendarInsights cal={review && review.calendar} />
+        <PageAi page="calendar" title="AI plan for the coming days" data={review} onDone={reloadReview} />
+      </PagePart>
       <PagePart id="clocks" tab={part} all="all">
         <WorldClock />
         <TimeConverter />

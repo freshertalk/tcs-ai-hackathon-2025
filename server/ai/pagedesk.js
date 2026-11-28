@@ -29,6 +29,8 @@ Write: "summary" (three or four sentences: the market's mood in this index today
 Write: "summary" (three or four sentences: the session's likely character from these readings and the single best way to trade it), "best" (up to five stocks from the build-ups or high delivery that stand out, each with why from the figures), "avoid" (stocks to leave alone — the ban list first, then stretched or conflicting ones — and why), "repeating" (where the trader's own mistakes repeat on these stocks, with counts), "rules" (up to five rules for today: levels to respect, when the lean is wrong, VIX-based size), "checklist" (up to five checks before the first trade).`,
   positions: `You review the trader's own Zerodha account right now: open and closed positions today (product MIS intraday, NRML or CNC; quantity, average, last price, P&L), holdings, waiting orders, orders by status, funds and the desk's risk rules. ${COMMON}
 Write: "summary" (three or four sentences: how the book stands — today's P&L, concentration, risk left — and the single most useful thing to do now), "best" (up to five positions or holdings that are working, each with why and how to protect the gain — trail, partial exit — from the figures), "avoid" (positions or holdings that need attention: a loser past where it should have been cut, an MIS near square-off, too much in one stock — each with why), "repeating" (where the trader's own mistakes repeat on these stocks, with counts), "rules" (up to five rules for the rest of the session), "checklist" (up to five checks before adding to any position). Never tell the trader to place an order; describe what the figures suggest.`,
+  calendar: `You review the trading calendar of an Indian intraday and F&O trader (NSE and BSE): every weekly and monthly derivatives expiry in the next 30 days (exchange, index, weekday, days left), the exchange holidays ahead, and — when given — the trader's own results by kind of day (monthly expiry, weekly expiry, ordinary session) and by weekday (trades, win rate, net, average per trade). ${COMMON}
+Write: "summary" (three or four sentences: what the coming days hold — expiry clusters, holidays, short weeks — and how the trader's own results on such days should shape the plan), "best" (up to five upcoming days or kinds of day that suit this trader best, each as symbol = the date or day name, why = from the figures), "avoid" (days to trade lighter or skip — e.g. an expiry day where the record is poor, the session before a holiday — each with why), "repeating" (where a costly pattern repeats on a kind of day: symbol = the kind of day, habit, times, fix), "rules" (up to five rules for expiry days and short weeks), "checklist" (up to five checks for the morning of an expiry day).`,
 };
 const SCHEMA = obj({
   summary: str,
@@ -38,7 +40,7 @@ const SCHEMA = obj({
   rules: list(str),
   checklist: list(str),
 });
-const TITLES = { advisor: "Advisor review", screener: "Screener review", setup: "Trade setup review", positions: "Positions review" };
+const TITLES = { advisor: "Advisor review", screener: "Screener review", setup: "Trade setup review", positions: "Positions review", calendar: "Calendar review" };
 for (const [id, s] of Object.entries(PROMPTS)) tag(s, `review-${id}`, TITLES[id]);
 
 class PageDesk {

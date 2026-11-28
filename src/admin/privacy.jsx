@@ -33,6 +33,8 @@ export const MONEY_ZONES = [
   ".fs-pos",
   ".td",
   ".ex",
+  // your results by kind of day on the Calendar (28 Nov 2026)
+  ".rv-money",
 ].join(", ");
 
 const MONEY_WORDS = /(p\s*&\s*l|pnl|profit(?! factor)|loss(?!es\b| streak)|charges?|brokerage|tax|stt|gst|stamp|\bnet\b|gross|value|amount|margin|balance|capital|principal|invested|m2m|drawdown|expectancy|avg (win|loss)|best day|worst day|equity|funds?|cash|collateral|spent|expense|budget|total|realised|unrealised|turnover|cost|fees?|payout|pay-?in|deposit|withdraw)/i;

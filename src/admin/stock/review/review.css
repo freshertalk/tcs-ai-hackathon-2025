@@ -526,3 +526,37 @@ button.rv-bars__k:hover {
 :is(.rv-ins, .rv-ai) .is-k6 {
   --c: var(--rv-teal);
 }
+/* the Calendar's day lists */
+:is(.rv-days, .rv-kv) {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  font-size: var(--t-small);
+}
+:is(.rv-days, .rv-kv) li {
+  display: grid;
+  grid-template-columns: minmax(0, auto) minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 4px 10px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink-2);
+}
+:is(.rv-days, .rv-kv) li:last-child {
+  border-bottom: 0;
+}
+.rv-days b,
+.rv-kv b {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+:is(.rv-days, .rv-kv) small {
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+.rv-kv b.is-up {
+  color: var(--up);
+}
+.rv-kv b.is-down {
+  color: var(--down);
+}

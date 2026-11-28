@@ -56,3 +56,19 @@ test("the setup and book charts: build-ups, flows, products, orders and holdings
   expect(screen.getByRole("img", { name: /Orders today: Complete 1, Rejected 1/ })).toBeTruthy();
   expect(screen.getByRole("img", { name: /Holdings by value: H 100/ })).toBeTruthy();
 });
+
+test("the Calendar charts: expiries by kind and exchange, holidays ahead, and your results by kind of day", () => {
+  const { CalendarInsights } = require("./Insights");
+  const cal = {
+    today: "2026-11-28",
+    expiries: [{ date: "2026-12-01", kind: "weekly", exchange: "NSE", daysLeft: 3 }, { date: "2026-12-04", kind: "weekly", exchange: "BSE", daysLeft: 6 }, { date: "2026-12-29", kind: "monthly", exchange: "NSE", daysLeft: 31 }],
+    holidays: [{ date: "2026-12-25", name: "Christmas", daysAway: 27 }],
+    stats: { byType: { monthly: { trades: 2, wins: 1, days: 2, net: -400, perTrade: -200, winPct: 50 }, weekly: { trades: 0 }, normal: { trades: 4, wins: 3, days: 3, net: 900, perTrade: 225, winPct: 75 } }, byWeekday: [{ day: "Monday", trades: 3, winPct: 67 }] },
+  };
+  render(<CalendarInsights cal={cal} />);
+  expect(screen.getByRole("img", { name: /Expiries by kind: Weekly 2, Monthly 1/ })).toBeTruthy();
+  expect(screen.getByText("Christmas")).toBeTruthy();
+  expect(screen.getByText("−₹200 a trade")).toBeTruthy();
+  expect(screen.getByText("+₹900")).toBeTruthy();
+  expect(screen.getByText("67% · 3 trades")).toBeTruthy();
+});

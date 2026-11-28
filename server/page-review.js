@@ -11,15 +11,16 @@ const DOC = "review/pages";
 const KEEP = 60;
 const RETRY_MS = 30 * 60000;
 const IST = 5.5 * 3600000;
-const PAGES = ["advisor", "screener", "setup", "positions"]; // Trade setup and Positions since 28 Nov 2026 (later the same day)
+const PAGES = ["advisor", "screener", "setup", "positions", "calendar"]; // Trade setup and Positions since 28 Nov 2026 (later the same day)
 const num = (x) => typeof x === "number" && Number.isFinite(x);
 const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
 const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
 const cleanIndex = (x) => (/^[a-z0-9-]{2,40}$/.test(String(x || "")) ? String(x) : "nifty50");
 
 class PageReview {
-  constructor({ docs, ai, market, records = null, setup = null, now = () => Date.now(), log = console }) {
+  constructor({ docs, ai, market, records = null, setup = null, calendar = null, now = () => Date.now(), log = console }) {
     this.docs = docs;
+    this.calendar = calendar; // the Calendar (28 Nov 2026): () => { expiries, holidays, stats } — stats are the owner's results by kind of day
     this.setup = setup; // the trade setup (server/setup.js): its brief() is what the Trade setup page shows, made compact
     this.desk = new PageDesk({ ai });
     this.market = market;
@@ -54,6 +55,11 @@ class PageReview {
       return { symbols: [...syms], figures: v };
     }
     if (page === "positions") return this._account(ctx.trading);
+    if (page === "calendar") {
+      const c = this._calendar();
+      if (!c) throw Object.assign(new Error("The calendar is not ready."), { status: 409, code: "not_ready" });
+      return { symbols: [], figures: { today: c.today, expiriesNext30Days: c.expiries, holidaysAhead: c.holidays, yourResultsByKindOfDay: c.stats } };
+    }
     if (page === "advisor") {
       const b = await this.market.edgeBoard();
       const rows = ((b && b.rows) || []).map((r) => ({ symbol: r.symbol, available: Boolean(r.available), asOf: r.asOf || null, close: r.close ?? null, atr: r.atr ?? null, best: r.best || null, warning: r.warning || null, knowledgeCautions: r.knowledge ? r.knowledge.cautions : null }));
@@ -89,6 +95,14 @@ class PageReview {
         tradingSwitch: st.enabled ? "on" : "off",
       },
     };
+  }
+
+  _calendar() {
+    try {
+      return this.calendar ? this.calendar() : null;
+    } catch (_) {
+      return null;
+    }
   }
 
   _records(symbols) {
@@ -132,9 +146,11 @@ class PageReview {
         .finally(() => this.busy.delete(key));
     }
     const wanted = Array.isArray(symbols) && symbols.length ? symbols.slice(0, 600) : null;
+    const cal = page === "calendar" ? this._calendar() : null;
     return {
       page,
       index: ix,
+      ...(cal ? { calendar: { today: cal.today, expiries: cal.expiries, holidays: cal.holidays, stats: isOwner ? cal.stats : null } } : {}),
       records: isOwner ? this._records(wanted) || {} : null,
       ai: {
         review: last ? last.review : null,

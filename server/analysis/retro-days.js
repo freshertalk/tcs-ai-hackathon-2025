@@ -317,3 +317,33 @@ function recordsBySymbol({ rows = [], symbols = null }) {
 }
 
 module.exports.recordsBySymbol = recordsBySymbol;
+
+/**
+ * Your results by the kind of day (28 Nov 2026, the Calendar): monthly expiry, weekly expiry or an ordinary session, and by
+ * weekday — trades, wins, net and the average per trade, from the outcome rows and the expiry list ({date, kind}). Pure.
+ */
+function dayTypeStats({ rows = [], expiries = [] }) {
+  const kindOf = {};
+  for (const x of expiries) if (x && x.date) kindOf[x.date] = kindOf[x.date] === "monthly" || x.kind === "monthly" ? "monthly" : "weekly";
+  const blank = () => ({ trades: 0, wins: 0, net: 0, days: new Set() });
+  const types = { monthly: blank(), weekly: blank(), normal: blank() };
+  const days = {};
+  for (const r of rows) {
+    if (!r || !r.date) continue;
+    const t = types[kindOf[r.date] || "normal"];
+    const wd = WEEKDAYS[new Date(`${r.date}T00:00:00Z`).getUTCDay()];
+    const w = days[wd] || (days[wd] = blank());
+    for (const g of [t, w]) {
+      g.trades += 1;
+      if ((r.net || 0) > 0) g.wins += 1;
+      g.net += num(r.net) ? r.net : 0;
+      g.days.add(r.date);
+    }
+  }
+  const done = (g) => ({ trades: g.trades, wins: g.wins, days: g.days.size, net: r2(g.net), perTrade: g.trades ? r2(g.net / g.trades) : null, winPct: g.trades ? Math.round((g.wins / g.trades) * 100) : null });
+  return {
+    byType: Object.fromEntries(Object.entries(types).map(([k, g]) => [k, done(g)])),
+    byWeekday: WEEKDAYS.filter((d) => days[d]).map((d) => ({ day: d, ...done(days[d]) })),
+  };
+}
+module.exports.dayTypeStats = dayTypeStats;

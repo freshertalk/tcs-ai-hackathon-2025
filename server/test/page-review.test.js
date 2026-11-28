@@ -85,3 +85,23 @@ test("Trade setup and Positions: the setup's brief and each trader's own account
   await new Promise((r) => setTimeout(r, 10));
   assert.match((await pr.view("positions", { who: "three" })).ai.error || "", /Connect your Zerodha/);
 });
+
+test("the Calendar: your results by kind of day and weekday, and a free review of the coming expiries and holidays", async () => {
+  const { dayTypeStats } = require("../analysis/retro-days");
+  const s = dayTypeStats({ rows: ROWS, expiries: [{ date: "2026-11-03", kind: "weekly" }, { date: "2026-11-05", kind: "monthly" }] });
+  assert.deepEqual([s.byType.weekly.trades, s.byType.weekly.net, s.byType.monthly.winPct, s.byType.normal.trades], [1, -100, 100, 1]);
+  assert.deepEqual(s.byWeekday.map((d) => d.day), ["Monday", "Tuesday", "Thursday"]);
+  const store = new Map();
+  const docs = { read: (k, d) => (store.has(k) ? JSON.parse(store.get(k)) : d), write: (k, v) => store.set(k, JSON.stringify(v)) };
+  let read = "";
+  const ai = { _key: (pid) => (pid === "nvidia" ? "k" : ""), modelsFor: (pid) => [{ id: `${pid}-a` }], _modelOf: (pid) => `${pid}-a`, validModel: () => true, _settings: () => ({}), engine: { client: (cfg, meta) => ({ ask: async (req) => ((read = req.user), { data: { summary: meta.feature }, model: cfg.model }) }) } };
+  const calendar = () => ({ today: "2026-11-28", expiries: [{ date: "2026-12-02", kind: "weekly", exchange: "NSE", daysLeft: 4 }], holidays: [{ date: "2026-12-25", name: "Christmas" }], stats: s });
+  const pr = new PageReview({ docs, ai, market: {}, calendar, now: () => Date.parse("2026-11-28T05:00:00Z") });
+  const v = await pr.view("calendar", { isOwner: false });
+  assert.equal(v.calendar.expiries.length, 1);
+  assert.equal(v.calendar.stats, null, "your results are the owner's only");
+  assert.equal((await pr.view("calendar", { isOwner: true })).calendar.stats.byType.weekly.trades, 1);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal((await pr.view("calendar")).ai.review.summary, "review-calendar");
+  assert.match(read, /Christmas/);
+});

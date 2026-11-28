@@ -51,7 +51,7 @@ const { PaperService, PaperError } = require("./paper/service");
 const { DayAnalysis } = require("./analysis/service");
 const { mountAnalysis } = require("./analysis/routes");
 const { StockResearch } = require("./stock-research");
-const { stockHistory, recordsBySymbol } = require("./analysis/retro-days");
+const { stockHistory, recordsBySymbol, dayTypeStats } = require("./analysis/retro-days");
 const { PageReview } = require("./page-review");
 const { Temple, mountTemple } = require("./temple");
 const { Kundali, mountKundali } = require("./kundali");
@@ -1905,6 +1905,21 @@ ${e.text}
     market,
     records: (symbols) => recordsBySymbol({ rows: typeof store.docs.items === "function" ? store.docs.items("analysis_outcomes") : [], symbols }),
     setup,
+    // the Calendar (28 Nov 2026): the expiries of the next 30 days, the holidays ahead and your results by kind of day
+    calendar: () => {
+      const ev = expiryCal.view();
+      const today = ev.today;
+      const until = new Date(Date.parse(`${today}T00:00:00Z`) + 30 * 86400000).toISOString().slice(0, 10);
+      const all = (ev.exchanges || []).flatMap((e) => (e.rows || []).map((r) => ({ date: r.date, kind: r.kind, exchange: e.id, day: r.day, what: r.what, indices: r.indices, daysLeft: r.daysLeft, past: r.past })));
+      const ns = nextSession({ now: opts.now ? opts.now() : exchangeClock.exchangeNow(), official: nseHolidays.snapshot(), upcomingCount: 6 });
+      return {
+        today,
+        // the next 30 days, and each exchange's next monthly expiry even when it falls a little later
+        expiries: all.filter((r) => !r.past && (r.date <= until || (ev.exchanges || []).some((e) => e.id === r.exchange && e.nextMonthly && e.nextMonthly.date === r.date && r.kind === "monthly"))).map(({ past, ...r }) => r),
+        holidays: (ns.upcoming || []).map((h) => ({ date: h.date, weekday: h.weekday, name: h.name, daysAway: h.daysAway })),
+        stats: dayTypeStats({ rows: typeof store.docs.items === "function" ? store.docs.items("analysis_outcomes") : [], expiries: all }),
+      };
+    },
     now: opts.now,
     log: opts.log || console,
   });

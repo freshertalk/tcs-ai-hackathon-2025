@@ -2146,3 +2146,24 @@ only when pressed.
 
 Checked in the made-up preview market at 390/768/1024/1440 in both themes. The Trade setup charts were seen with made-up readings
 (the preview has none). Not yet tried against the real NVIDIA service.
+
+### Calendar: charts and the AI plan (2026-11-28, later the same day)
+
+The Calendar's "Everything" tab now opens with **"The coming days at a glance"**, built from what the server already keeps:
+
+- the next weekly and monthly expiry on NSE and BSE, with days left;
+- the expiries ahead (the next 30 days plus each exchange's next monthly) as two donuts, weekly against monthly and NSE
+  against BSE;
+- the exchange holidays ahead;
+- for the owner only, **your results by kind of day**: monthly expiry, weekly expiry or ordinary session, as average per trade,
+  trades, win rate and net. The rupee figures are starred by Hide amounts (`.rv-money`).
+- for the owner only, **your win rate by weekday**.
+
+These results come from `dayTypeStats` in `server/analysis/retro-days.js`, using the outcome rows and the expiry list.
+
+Below it is the **AI plan for the coming days** (`page = "calendar"`). It reads the expiries, the holidays and your results by kind
+of day, and suggests which days suit you, which to trade lighter, rules for expiry days and a morning checklist. As on the other
+pages, NVIDIA's free models write it by themselves once per session phase, and a paid company and model run only when pressed.
+
+Checked in the made-up preview market at 390/768/1024/1440 in both themes. The preview has no recorded trades, so the
+results-by-day tiles were checked by tests only.
