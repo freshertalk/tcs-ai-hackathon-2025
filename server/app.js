@@ -1904,10 +1904,16 @@ ${e.text}
     ai,
     market,
     records: (symbols) => recordsBySymbol({ rows: typeof store.docs.items === "function" ? store.docs.items("analysis_outcomes") : [], symbols }),
+    setup,
     now: opts.now,
     log: opts.log || console,
   });
   const reviewSyms = (q) => String(q || "").split(",").map((s) => s.trim().toUpperCase()).filter((s) => /^[A-Z0-9&._-]{1,25}$/.test(s)).slice(0, 600);
+  // Positions (28 Nov 2026): each trader's own account, so the trader's own Zerodha service is read and the review is kept per person
+  // (a short fingerprint of the sign-in, never the address itself).
+  const whoOf = (req) => require("crypto").createHash("sha256").update(String(req.user.email || req.user.id || "")).digest("hex").slice(0, 12);
+  app.get("/api/admin/review/positions", requireTrader, limiter(120, 60 * 1000), hWrap(async (req) => pageReview.view("positions", { symbols: reviewSyms(req.query.symbols), isOwner: req.user.role === "superadmin", trading: req.trading, who: whoOf(req) })));
+  app.post("/api/admin/review/positions/ai", requireTrader, limiter(20, 60 * 60 * 1000), hWrap(async (req) => pageReview.analyse("positions", { provider: (req.body || {}).provider, model: (req.body || {}).model, trading: req.trading, who: whoOf(req) })));
   app.get("/api/admin/review/:page", requireAdmin, limiter(120, 60 * 1000), hWrap(async (req) => pageReview.view(String(req.params.page), { index: req.query.index, symbols: reviewSyms(req.query.symbols), isOwner: req.user.role === "superadmin" })));
   app.post("/api/admin/review/:page/ai", requireAdmin, limiter(20, 60 * 60 * 1000), hWrap(async (req) => pageReview.analyse(String(req.params.page), { index: (req.body || {}).index, provider: (req.body || {}).provider, model: (req.body || {}).model })));
   app.get("/api/admin/research/stock/:symbol", requireAdmin, limiter(120, 60 * 1000), hWrap(async (req) => stockResearch.view(csSym(req), { isOwner: req.user.role === "superadmin" })));

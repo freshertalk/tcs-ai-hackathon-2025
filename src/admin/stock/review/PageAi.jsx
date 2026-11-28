@@ -17,6 +17,7 @@ export function usePageReview(page, { index = "", symbols = [] } = {}) {
   const [d, setD] = useState(null);
   const key = `${page}|${index}|${symbols.slice(0, 600).join(",")}`;
   const load = useCallback(() => {
+    if (!page) return Promise.resolve(); // nothing to read (e.g. Positions while Zerodha is not connected)
     const q = new URLSearchParams();
     if (index) q.set("index", index);
     if (symbols.length) q.set("symbols", symbols.slice(0, 600).join(","));

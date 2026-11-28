@@ -26,6 +26,8 @@ import { Attention, HoldingGlance, MarginBar, OrderStats, PositionGlance, Positi
 import { attention, bookNumbers, holdingInsights, marginUse, minutesTo, orderAway, orderStats, posKey, roomToday } from "./positionMath";
 import "./trade.css";
 import "./account-page.css";
+import PageAi, { usePageReview } from "../review/PageAi";
+import { PositionsInsights } from "../review/Insights";
 
 // The Journal's anatomy (23 Nov 2026): a head card, the sticky bar with the headline figures and this page's own
 // section tabs (the same state, the same remembered tab and the same one-section-at-a-time view as before), and
@@ -505,6 +507,8 @@ export default function Account({ compact = false, onOpen }) {
   // today's figure, the same one the top bar and the dock show (Zerodha's day M2M, live)
   const dayPnl = bookOn ? book.day : tot.posPnl;
   const canTrade = Boolean(status && status.enabled && status.connected);
+  // 28 Nov 2026: the AI's review of your book (NVIDIA's free models by themselves; a paid model on a press) — the full page only
+  const [review, reloadReview] = usePageReview(compact || !(status && status.connected) ? "" : "positions", { symbols });
 
   // what the first-sight panels read besides the account (28 Nov 2026; the full page only, never the Desk's dock):
   // the day's quote of each stock with an open position or a waiting order, and the owner's exit coach
@@ -612,6 +616,13 @@ export default function Account({ compact = false, onOpen }) {
               <>
                 <PositionGlance numbers={numbers} dayPnl={dayPnl} margin={margin} room={room} goal={trade.goal} mis={mis} />
                 <Attention items={needs} open={numbers.open > 0} />
+                <PositionsInsights
+                  positions={positions.map((p) => ({ symbol: p.symbol, product: p.product, quantity: p.quantity, pnl: positionPnl(p, priceOf(p)) }))}
+                  holdings={holdings.map((h) => ({ symbol: h.symbol, ...holdingNumbers(h, liveOf(h) ?? h.last) }))}
+                  orders={orders}
+                  onPick={onOpen ? (k) => onOpen(String(k).split("|")[0]) : null}
+                />
+                <PageAi page="positions" title="AI review of your book" data={review} onDone={reloadReview} onOpen={onOpen} />
               </>
             )}
 

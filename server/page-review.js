@@ -11,15 +11,16 @@ const DOC = "review/pages";
 const KEEP = 60;
 const RETRY_MS = 30 * 60000;
 const IST = 5.5 * 3600000;
-const PAGES = ["advisor", "screener"];
+const PAGES = ["advisor", "screener", "setup", "positions"]; // Trade setup and Positions since 28 Nov 2026 (later the same day)
 const num = (x) => typeof x === "number" && Number.isFinite(x);
 const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
 const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
 const cleanIndex = (x) => (/^[a-z0-9-]{2,40}$/.test(String(x || "")) ? String(x) : "nifty50");
 
 class PageReview {
-  constructor({ docs, ai, market, records = null, now = () => Date.now(), log = console }) {
+  constructor({ docs, ai, market, records = null, setup = null, now = () => Date.now(), log = console }) {
     this.docs = docs;
+    this.setup = setup; // the trade setup (server/setup.js): its brief() is what the Trade setup page shows, made compact
     this.desk = new PageDesk({ ai });
     this.market = market;
     this.records = records;
@@ -42,7 +43,17 @@ class PageReview {
   }
 
   /** The page's board, trimmed for the AI, and the symbols on it. */
-  async _board(page, index) {
+  async _board(page, index, ctx = {}) {
+    if (page === "setup") {
+      if (!this.setup || typeof this.setup.brief !== "function") throw Object.assign(new Error("The trade setup is not running."), { status: 409, code: "not_ready" });
+      const v = this.setup.brief();
+      const syms = new Set();
+      for (const part of [v.buildNow, v.buildLastSession]) if (part && part.top) for (const l of Object.values(part.top)) for (const s of l) syms.add(String(s).split(" ")[0]);
+      for (const s of v.highDelivery || []) syms.add(String(s).split(" ")[0]);
+      for (const s of v.fnoBan || []) syms.add(s);
+      return { symbols: [...syms], figures: v };
+    }
+    if (page === "positions") return this._account(ctx.trading);
     if (page === "advisor") {
       const b = await this.market.edgeBoard();
       const rows = ((b && b.rows) || []).map((r) => ({ symbol: r.symbol, available: Boolean(r.available), asOf: r.asOf || null, close: r.close ?? null, atr: r.atr ?? null, best: r.best || null, warning: r.warning || null, knowledgeCautions: r.knowledge ? r.knowledge.cautions : null }));
@@ -55,6 +66,31 @@ class PageReview {
     return { symbols: rows.map((r) => r.symbol), figures: { index: (b && b.index) || index, live: Boolean(b && b.live), breadth: b ? b.breadth : null, rows: pick } };
   }
 
+  /** The signed-in person's own account (positions, holdings, orders, funds), trimmed for the AI. */
+  async _account(trading) {
+    if (!trading || typeof trading.summary !== "function") throw Object.assign(new Error("Connect your Zerodha account to get the review."), { status: 409, code: "not_connected" });
+    const s = await trading.summary();
+    const net = ((s.positions && s.positions.net) || []).map((p) => ({ symbol: p.symbol, exchange: p.exchange, product: p.product, quantity: p.quantity, average: r2(p.average), last: r2(p.last), close: r2(p.close), pnl: r2(p.pnl), m2m: r2(p.m2m), open: p.quantity !== 0, squareOff: s.squareOff && s.squareOff[p.symbol] ? s.squareOff[p.symbol].clock || null : null }));
+    const holdings = (s.holdings || []).map((h) => ({ symbol: h.symbol, quantity: (h.quantity || 0) + (h.t1 || 0), average: r2(h.average), last: r2(h.last), close: r2(h.close), pnl: r2(h.pnl), dayChangePct: r2(h.dayChangePct) }));
+    const byStatus = {};
+    for (const o of s.orders || []) byStatus[o.status] = (byStatus[o.status] || 0) + 1;
+    const eq = s.funds && s.funds.equity ? s.funds.equity : null;
+    const st = s.status || {};
+    return {
+      symbols: [...new Set([...net.map((p) => p.symbol), ...holdings.map((h) => h.symbol)])],
+      figures: {
+        at: s.at,
+        positions: net,
+        holdings: holdings.slice(0, 60),
+        orders: { byStatus, waiting: (s.orders || []).filter((o) => ["OPEN", "TRIGGER PENDING", "AMO REQ RECEIVED"].includes(o.status)).map((o) => ({ symbol: o.symbol, side: o.side || o.transactionType, type: o.type || o.orderType, quantity: o.quantity, price: r2(o.price), trigger: r2(o.triggerPrice) })).slice(0, 30) },
+        tradesToday: (s.trades || []).length,
+        funds: eq ? { available: r2(eq.net), used: r2(eq.utilised && eq.utilised.debits) } : null,
+        riskRules: st.risk || null,
+        tradingSwitch: st.enabled ? "on" : "off",
+      },
+    };
+  }
+
   _records(symbols) {
     try {
       return this.records ? this.records(symbols) : null;
@@ -64,8 +100,8 @@ class PageReview {
   }
 
   /** What the AI reads for a page: its board and (counts only) your record on its stocks. */
-  async _figures(page, index) {
-    const { symbols, figures } = await this._board(page, index);
+  async _figures(page, index, ctx = {}) {
+    const { symbols, figures } = await this._board(page, index, ctx);
     const rec = this._records(symbols) || {};
     const yourRecord = Object.entries(rec)
       .filter(([, g]) => g.repeats > 0 || g.trades >= 2)
@@ -73,26 +109,26 @@ class PageReview {
     return { page, ...figures, yourRecord };
   }
 
-  _key(page, index) {
-    return `${page}|${page === "screener" ? index : ""}|${istDate(this.now())}|${phaseOf(this.now())}`;
+  _key(page, index, who = "") {
+    return `${page}|${page === "screener" ? index : page === "positions" ? who : ""}|${istDate(this.now())}|${phaseOf(this.now())}`;
   }
 
   /** Your record on the page's stocks and the AI's review; a free review starts by itself when none is in for this session phase. */
-  async view(page, { index = "nifty50", symbols = null, isOwner = false } = {}) {
+  async view(page, { index = "nifty50", symbols = null, isOwner = false, trading = null, who = "" } = {}) {
     if (!PAGES.includes(page)) throw Object.assign(new Error("There is no review for that page."), { status: 404, code: "not_found" });
     const ix = cleanIndex(index);
-    const key = this._key(page, ix);
+    const key = this._key(page, ix, who);
     const items = this._doc().items;
     const have = items[key] || null;
-    const last = have && have.review ? have : Object.values(items).filter((x) => x.page === page && (page !== "screener" || x.index === ix) && x.review).sort((a, b) => String(b.at).localeCompare(String(a.at)))[0] || null;
+    const last = have && have.review ? have : Object.values(items).filter((x) => x.page === page && (page !== "screener" || x.index === ix) && (page !== "positions" || x.who === who) && x.review).sort((a, b) => String(b.at).localeCompare(String(a.at)))[0] || null;
     const choices = this.desk.choices();
     const tried = have && !have.review && have.error && Date.parse(have.at) > this.now() - RETRY_MS;
     if (!(have && have.review) && !tried && choices.free && !this.busy.has(key)) {
       this.busy.add(key);
-      this._figures(page, ix)
+      this._figures(page, ix, { trading })
         .then((f) => this.desk.review(page, f))
-        .then((x) => this._put(key, { page, index: ix, at: new Date(this.now()).toISOString(), review: x.data, by: { company: x.company, model: x.model, free: x.free, auto: true } }))
-        .catch((err) => this._put(key, { page, index: ix, at: new Date(this.now()).toISOString(), error: err && err.message ? err.message : "The free AI could not answer." }))
+        .then((x) => this._put(key, { page, index: ix, who, at: new Date(this.now()).toISOString(), review: x.data, by: { company: x.company, model: x.model, free: x.free, auto: true } }))
+        .catch((err) => this._put(key, { page, index: ix, who, at: new Date(this.now()).toISOString(), error: err && err.message ? err.message : "The free AI could not answer." }))
         .finally(() => this.busy.delete(key));
     }
     const wanted = Array.isArray(symbols) && symbols.length ? symbols.slice(0, 600) : null;
@@ -113,12 +149,12 @@ class PageReview {
   }
 
   /** A review on request (a press): NVIDIA's free models by default, or the company and model chosen. */
-  async analyse(page, { index = "nifty50", provider = "", model = "" } = {}) {
+  async analyse(page, { index = "nifty50", provider = "", model = "", trading = null, who = "" } = {}) {
     if (!PAGES.includes(page)) throw Object.assign(new Error("There is no review for that page."), { status: 404, code: "not_found" });
     const ix = cleanIndex(index);
-    const x = await this.desk.review(page, await this._figures(page, ix), { provider: String(provider || "").slice(0, 20), model: String(model || "").slice(0, 120) });
-    const rec = { page, index: ix, at: new Date(this.now()).toISOString(), review: x.data, by: { company: x.company, model: x.model, free: x.free, auto: false } };
-    this._put(this._key(page, ix), rec);
+    const x = await this.desk.review(page, await this._figures(page, ix, { trading }), { provider: String(provider || "").slice(0, 20), model: String(model || "").slice(0, 120) });
+    const rec = { page, index: ix, who, at: new Date(this.now()).toISOString(), review: x.data, by: { company: x.company, model: x.model, free: x.free, auto: false } };
+    this._put(this._key(page, ix, who), rec);
     return { review: rec.review, by: rec.by, at: rec.at, current: true };
   }
 }

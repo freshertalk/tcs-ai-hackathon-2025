@@ -9,6 +9,8 @@ import { everyVisible } from "../../visible";
 import Skeleton from "../../ux/Skeleton";
 import { PageBar, PageHead, PagePart, usePageTab } from "../../ux/PageKit";
 import "./setup.css";
+import PageAi, { usePageReview } from "../review/PageAi";
+import { SetupInsights } from "../review/Insights";
 
 // The Journal's anatomy (23 Nov 2026): the head card, the sticky bar with the morning's headline readings, and the
 // readings in tabs — with "All 15" first, because this is a checklist read top to bottom before the open. Every part
@@ -287,6 +289,8 @@ export default function TradeSetup({ onOpen }) {
   const [s, setS] = useState(() => ({ d: peek(URL, 5 * 60000), error: "" }));
   const [which, setWhich] = useState("now");
   const [part, setPart] = usePageTab("setup", PART_IDS);
+  // 28 Nov 2026: the AI's review of the setup (NVIDIA's free models by themselves; a paid model on a press)
+  const [review, reloadReview] = usePageReview("setup");
   useEffect(() => {
     let alive = true;
     const read = () =>
@@ -347,6 +351,9 @@ export default function TradeSetup({ onOpen }) {
       />
       <PagePart id="all" tab={part}>
       <Glance d={d} lean={lean} leanCls={leanCls} />
+      {/* 28 Nov 2026: the readings in charts, and the AI's review of them */}
+      <SetupInsights d={d} onPick={onOpen} />
+      <PageAi page="setup" title="AI review of the setup" data={review} onDone={reloadReview} onOpen={onOpen} />
       <section className={`sr-card ts ts-lean ${leanCls}`} aria-labelledby="ts-h" data-jump="Setup lean">
         <div className="sr-card__head">
           <div>

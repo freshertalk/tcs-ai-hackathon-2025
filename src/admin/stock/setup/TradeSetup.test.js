@@ -65,7 +65,7 @@ test("the fifteen readings and the lean, each in its own section; a stock opens 
   expect(glance.textContent).toMatch(/NIFTY 5026,300▲ above pivot 26,200/);
   expect(glance.textContent).toMatch(/Support R1 26,300Resistance R2 26,400/);
   expect(glance.textContent).toMatch(/F&O ban1 stockMANAPPURAM/);
-  fireEvent.click(screen.getByRole("button", { name: "ABB" }));
+  fireEvent.click(screen.getAllByRole("button", { name: "ABB" }).find((b) => b.classList.contains("ts-sym")));
   expect(opened).toHaveBeenCalledWith("ABB");
   fireEvent.click(screen.getByRole("button", { name: "Last session" }));
   expect(screen.getByRole("button", { name: "Last session" }).getAttribute("aria-pressed")).toBe("true");

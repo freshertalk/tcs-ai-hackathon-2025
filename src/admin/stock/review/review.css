@@ -324,6 +324,7 @@ button.rv-bars__k:hover {
 .rv-ai {
   border-color: color-mix(in srgb, var(--rv-purple) 35%, var(--line));
   background: linear-gradient(170deg, color-mix(in srgb, var(--rv-purple) 7%, var(--surface)), var(--surface) 55%);
+  background-color: var(--surface);
 }
 .rv-pill {
   padding: 2px 10px;
@@ -502,4 +503,26 @@ button.rv-bars__k:hover {
 }
 .adm[data-desk="dark"] :is(.rv-ins, .rv-ai) .rv-dim {
   color: var(--ink-2);
+}
+/* six categorical colours in a fixed order (validated together for colour-blind readers: light, and dark on #181818) */
+:is(.rv-ins, .rv-ai) .is-k1 {
+  --c: #2e9e3a;
+}
+:is(.rv-ins, .rv-ai) .is-k2 {
+  --c: var(--rv-purple);
+}
+:is(.rv-ins, .rv-ai) .is-k3 {
+  --c: var(--rv-c);
+}
+:is(.rv-ins, .rv-ai) .is-k4 {
+  --c: var(--rv-b);
+}
+:is(.rv-ins, .rv-ai) .is-k5 {
+  --c: #d2332d;
+}
+.adm[data-desk="dark"] :is(.rv-ins, .rv-ai) .is-k5 {
+  --c: #e04a44;
+}
+:is(.rv-ins, .rv-ai) .is-k6 {
+  --c: var(--rv-teal);
 }

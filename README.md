@@ -2114,3 +2114,35 @@ Under the charts is the **AI review** (`PageAi.jsx`; server `server/page-review.
 
 Checked in the made-up preview market at 390/768/1024/1440 in both themes. The Screener's charts were seen with a made-up
 board because the preview has no stock list. Not yet tried against the real NVIDIA service.
+
+### Trade setup and Positions: charts and the AI review (2026-11-28, later the same day)
+
+The same chart kit and AI review now sit on two more pages, near the top, right under each page's first-sight panel.
+
+- **Trade setup → "The setup at a glance":**
+  - each reading's vote in the lean (bars either side of zero, the reason on hover);
+  - futures build-ups as a donut (long build-up, short covering, short build-up, long unwinding);
+  - FII and DII cash flow, with India VIX in words;
+  - high delivery by stock;
+  - the strongest long and short build-ups.
+- **Positions → "Your book at a glance":**
+  - live P&L by position (bars either side of zero);
+  - open positions by product (MIS · NRML · CNC) and long against short;
+  - today's orders by outcome (complete, waiting, cancelled, rejected);
+  - holdings by value (top five + other, six colours checked for colour-blind readers in both themes);
+  - each holding's gain or loss on cost.
+
+  The rupee figures are starred by Hide amounts like the rest of the page.
+
+**AI review on both pages:** NVIDIA's free models write it by themselves once per session phase. A paid company and model run
+only when pressed.
+
+- Trade setup: the AI reads `setup.brief()`.
+- Positions: the AI reads the signed-in trader's own Zerodha account (positions, holdings, waiting orders, order counts, funds,
+  risk rules). It is kept per person (a short fingerprint of the sign-in, never the address) and served by
+  `GET /api/admin/review/positions` / `POST …/positions/ai` behind the trader check.
+- Only the owner sees their trade record on Positions.
+- The AI only describes what the figures suggest; it never places or proposes an order.
+
+Checked in the made-up preview market at 390/768/1024/1440 in both themes. The Trade setup charts were seen with made-up readings
+(the preview has none). Not yet tried against the real NVIDIA service.

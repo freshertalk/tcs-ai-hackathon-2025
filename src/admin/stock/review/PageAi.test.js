@@ -44,3 +44,15 @@ test("the charts count grades, breadth and RSI from the board", () => {
   expect(screen.getByRole("img", { name: /Breadth: Advancing 3, Declining 1/ })).toBeTruthy();
   expect(screen.getByRole("img", { name: /RSI spread: < 30 1, .*≥ 70 1/ })).toBeTruthy();
 });
+
+test("the setup and book charts: build-ups, flows, products, orders and holdings by value", () => {
+  const { SetupInsights, PositionsInsights } = require("./Insights");
+  render(<SetupInsights d={{ lean: { label: "Mildly up", votes: [{ id: "nifty", label: "NIFTY vs pivot", vote: 0.5, why: "above" }] }, build: { counts: { "long build-up": 30, "short covering": 10, "short build-up": 5, "long unwinding": 5 }, lists: {} }, flows: { fii: { net: -1200 }, dii: { net: 900 } }, delivery: [], ban: { symbols: ["GAMMA"] } }} />);
+  expect(screen.getByText(/80% of F&O futures building up or covering · 1 in the F&O ban/)).toBeTruthy();
+  expect(screen.getByText("−₹1,200 cr")).toBeTruthy();
+  render(<PositionsInsights positions={[{ symbol: "A", product: "MIS", quantity: 5, pnl: 400 }, { symbol: "B", product: "CNC", quantity: -2, pnl: -150 }]} holdings={[{ symbol: "H", current: 1000, pnlPct: 5 }]} orders={[{ status: "COMPLETE" }, { status: "REJECTED" }]} />);
+  expect(screen.getByText("+₹400")).toBeTruthy();
+  expect(screen.getByRole("img", { name: /Open positions by product: MIS · intraday 1, CNC · delivery 1/ })).toBeTruthy();
+  expect(screen.getByRole("img", { name: /Orders today: Complete 1, Rejected 1/ })).toBeTruthy();
+  expect(screen.getByRole("img", { name: /Holdings by value: H 100/ })).toBeTruthy();
+});

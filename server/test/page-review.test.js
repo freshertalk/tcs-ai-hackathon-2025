@@ -53,3 +53,35 @@ test("each page's free review starts by itself once per page, index and phase; a
   assert.deepEqual([paid.by.company, paid.by.free], ["OpenAI", false]);
   await assert.rejects(pr.view("nope"), /no review/);
 });
+
+test("Trade setup and Positions: the setup's brief and each trader's own account, each reviewed by itself and kept per person", async () => {
+  const store = new Map();
+  const docs = { read: (k, d) => (store.has(k) ? JSON.parse(store.get(k)) : d), write: (k, v) => store.set(k, JSON.stringify(v)) };
+  const seen = [];
+  const ai = {
+    _key: (pid) => (pid === "nvidia" ? "k" : ""),
+    modelsFor: (pid) => [{ id: `${pid}-a`, name: "A" }],
+    _modelOf: (pid) => `${pid}-a`,
+    validModel: (pid, id) => String(id).startsWith(pid),
+    _settings: () => ({}),
+    engine: { client: (cfg, meta) => ({ ask: async (req) => (seen.push([meta.feature, req.user]), { data: { summary: meta.feature }, model: cfg.model }) }) },
+  };
+  const setup = { brief: () => ({ lean: { label: "Mildly up" }, buildNow: { top: { "long build-up": ["ALPHA +1.2% OI +8%"] } }, highDelivery: ["BETA 62% (1.6× avg, +0.4%)"], fnoBan: ["GAMMA"] }) };
+  const trading = (sym) => ({ summary: async () => ({ at: "2026-11-28T05:00:00Z", positions: { net: [{ symbol: sym, exchange: "NSE", product: "MIS", quantity: 10, average: 100, last: 104, pnl: 40 }] }, holdings: [], orders: [{ status: "COMPLETE" }], trades: [], funds: { equity: { net: 5000 } }, status: { enabled: false } }) });
+  const pr = new PageReview({ docs, ai, market: {}, setup, records: (s) => recordsBySymbol({ rows: ROWS, symbols: s }), now: () => Date.parse("2026-11-28T05:00:00Z") });
+  await pr.view("setup");
+  await pr.view("positions", { trading: trading("ALPHA"), who: "one" });
+  await pr.view("positions", { trading: trading("BETA"), who: "two" });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal((await pr.view("setup")).ai.review.summary, "review-setup");
+  assert.match(seen.find((x) => x[0] === "review-setup")[1], /GAMMA/);
+  const pos = seen.filter((x) => x[0] === "review-positions").map((x) => x[1]);
+  assert.equal(pos.length, 2, "one review per person");
+  assert.match(pos[0], /ALPHA/);
+  assert.doesNotMatch(pos[0], /BETA/);
+  assert.equal((await pr.view("positions", { who: "one" })).ai.current, true);
+  const none = await pr.view("positions", { who: "three" });
+  assert.equal(none.ai.review, null, "another person never sees someone else's review");
+  await new Promise((r) => setTimeout(r, 10));
+  assert.match((await pr.view("positions", { who: "three" })).ai.error || "", /Connect your Zerodha/);
+});

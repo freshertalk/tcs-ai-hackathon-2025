@@ -25,6 +25,10 @@ const PROMPTS = {
 Write: "summary" (three or four sentences: what the board says today and the single best use of it), "best" (up to five stocks worth attention, each with why from the figures — prefer A and B; a C is never a recommendation), "avoid" (stocks to leave alone today and why), "repeating" (where the trader's own mistakes repeat on these stocks, with counts), "rules" (up to five rules for today), "checklist" (up to five checks before any entry).`,
   screener: `You review the Screener's market board for one NSE index: every stock's change today, RSI, place against VWAP, turnover against normal, distance from the 52-week high and low, and the index's breadth (advances against declines). ${COMMON}
 Write: "summary" (three or four sentences: the market's mood in this index today from breadth and the leaders), "best" (up to five stocks that stand out for a trader — strength with volume, a reclaim of VWAP, a stretched RSI to watch — each with why from the figures), "avoid" (stocks to leave alone and why: stretched, thin, against VWAP), "repeating" (where the trader's own mistakes repeat on these stocks, with counts), "rules" (up to five rules for today's session), "checklist" (up to five checks before any entry).`,
+  setup: `You review the morning Trade setup of an Indian intraday trader (NSE): NIFTY and BANKNIFTY pivots with the option walls, where call and put writers are building, the put-call ratio and max pain, India VIX, FII and DII cash flows, the futures build-ups of every F&O stock (long build-up, short build-up, short covering, long unwinding, with the leaders of each), high-delivery stocks, the F&O ban list, and the desk's own setup lean with its measured record. ${COMMON}
+Write: "summary" (three or four sentences: the session's likely character from these readings and the single best way to trade it), "best" (up to five stocks from the build-ups or high delivery that stand out, each with why from the figures), "avoid" (stocks to leave alone — the ban list first, then stretched or conflicting ones — and why), "repeating" (where the trader's own mistakes repeat on these stocks, with counts), "rules" (up to five rules for today: levels to respect, when the lean is wrong, VIX-based size), "checklist" (up to five checks before the first trade).`,
+  positions: `You review the trader's own Zerodha account right now: open and closed positions today (product MIS intraday, NRML or CNC; quantity, average, last price, P&L), holdings, waiting orders, orders by status, funds and the desk's risk rules. ${COMMON}
+Write: "summary" (three or four sentences: how the book stands — today's P&L, concentration, risk left — and the single most useful thing to do now), "best" (up to five positions or holdings that are working, each with why and how to protect the gain — trail, partial exit — from the figures), "avoid" (positions or holdings that need attention: a loser past where it should have been cut, an MIS near square-off, too much in one stock — each with why), "repeating" (where the trader's own mistakes repeat on these stocks, with counts), "rules" (up to five rules for the rest of the session), "checklist" (up to five checks before adding to any position). Never tell the trader to place an order; describe what the figures suggest.`,
 };
 const SCHEMA = obj({
   summary: str,
@@ -34,7 +38,8 @@ const SCHEMA = obj({
   rules: list(str),
   checklist: list(str),
 });
-for (const [id, s] of Object.entries(PROMPTS)) tag(s, `review-${id}`, id === "advisor" ? "Advisor review" : "Screener review");
+const TITLES = { advisor: "Advisor review", screener: "Screener review", setup: "Trade setup review", positions: "Positions review" };
+for (const [id, s] of Object.entries(PROMPTS)) tag(s, `review-${id}`, TITLES[id]);
 
 class PageDesk {
   constructor({ ai }) {
