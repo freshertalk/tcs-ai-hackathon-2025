@@ -57,11 +57,17 @@ test("shows the counts and a numbered grid; hovering a date shows that day's pro
   expect(win.textContent).toBe("2");
   expect(win.className).toMatch(/is-up l4/);
   expect(screen.getByRole("button", { name: /^\w+,? 3 Nov,? 2026: net −₹800\.00/ }).className).toMatch(/is-down/);
+  expect(win.getAttribute("data-tip")).toBe(""); // the site's hover help does not draw a second tooltip over the card
   fireEvent.mouseEnter(win);
   const tip = screen.getByRole("tooltip");
   expect(tip.textContent).toMatch(/Net P&L \+₹1,500\.00/);
   expect(tip.textContent).toMatch(/charges ₹20\.00/);
   expect(tip.textContent).toMatch(/2 trades · 2 won/);
+  // a phone's tap: focus, then click on the same date keeps the card open; a later tap closes it
+  const tapped = screen.getByRole("button", { name: /^\w+,? 3 Nov,? 2026: net/ });
+  fireEvent.focus(tapped);
+  fireEvent.click(tapped);
+  expect(screen.getByRole("tooltip").textContent).toMatch(/Net P&L −₹800\.00/);
   fireEvent.mouseEnter(screen.getByRole("button", { name: /^\w+,? 1 Nov,? 2026:/ }));
   expect(screen.getByRole("tooltip").textContent).toMatch(/Weekend · market closed/);
   fireEvent.mouseEnter(screen.getByRole("button", { name: /^\w+,? 24 Nov,? 2026:/ }));

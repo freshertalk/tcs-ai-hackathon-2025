@@ -177,6 +177,7 @@ export default function TradingDays() {
   const [state, setState] = useState({ data: null, error: "", loading: true });
   const [nse, setNse] = useState(null);
   const [tip, setTip] = useState(null);
+  const shownAt = useRef(0);
   const box = useRef(null);
   const today0 = istToday();
   const rng = rangeOf(sel, today0);
@@ -243,9 +244,18 @@ export default function TradingDays() {
     if (!box.current || !el) return;
     const b = box.current.getBoundingClientRect();
     const c = el.getBoundingClientRect();
-    const x = Math.max(120, Math.min(b.width - 120, c.left - b.left + c.width / 2));
-    const below = c.top - b.top < 96;
+    // the card stays inside the panel's width (a phone included), and drops under the date near the top of the screen
+    const half = Math.min(120, b.width / 2);
+    const x = Math.max(half, Math.min(b.width - half, c.left - b.left + c.width / 2));
+    const below = c.top - b.top < 96 || c.top < 150;
+    if (!tip || tip.k !== k) shownAt.current = Date.now();
     setTip({ ...describe(k), x, y: below ? c.bottom - b.top + 6 : c.top - b.top - 6, below });
+  };
+  // a tap first focuses the date (which opens its card) and then clicks it: the click closes the card only when it was
+  // already open before this tap, so one tap opens it and a second tap on the same date closes it
+  const tapDay = (k, el) => {
+    if (tip && tip.k === k && Date.now() - shownAt.current > 450) setTip(null);
+    else show(k, el);
   };
   const words = (k) => {
     const t = describe(k);
@@ -357,7 +367,8 @@ export default function TradingDays() {
                   .filter(Boolean)
                   .join(" ");
                 return (
-                  <button key={k} type="button" className={cls} aria-label={words(k)} onMouseEnter={(e) => show(k, e.currentTarget)} onFocus={(e) => show(k, e.currentTarget)} onBlur={() => setTip(null)} onClick={(e) => show(k, e.currentTarget)}>
+                  // data-tip="": the site's hover help stays away (it would draw the same words a second time, over this card)
+                  <button key={k} type="button" className={cls} aria-label={words(k)} data-tip="" onMouseEnter={(e) => show(k, e.currentTarget)} onFocus={(e) => show(k, e.currentTarget)} onBlur={() => setTip(null)} onClick={(e) => tapDay(k, e.currentTarget)}>
                     {Number(k.slice(8))}
                   </button>
                 );
