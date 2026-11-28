@@ -240,3 +240,49 @@ function eventsByDate({ expiries = [], custom = [], from, to }) {
 }
 
 module.exports = { retroDays, repeatsOf, eventsByDate, ordinal, WEEKDAYS };
+
+/**
+ * Your record on one stock (the Research page): every replayed trade of it, newest first, with which time each costly habit
+ * was (counted over your whole record), the habits seen on this stock with their counts, and the outcomes' mix.
+ */
+function stockHistory({ rows = [], symbol }) {
+  const { byRow } = repeatsOf(rows);
+  const mine = rows.filter((r) => r.symbol === symbol).sort(order);
+  const trades = mine
+    .slice()
+    .reverse()
+    .map((r) => ({
+      id: r.id,
+      date: r.date,
+      weekday: weekday(r.date),
+      side: r.side,
+      qty: r.qty,
+      entryClock: r.entryClock || null,
+      exitClock: r.exitClock || null,
+      booked: r2(r.net),
+      best: num(r.peakPnl) && r.outcome !== "unmeasured" ? { pnl: r2(r.peakPnl), clock: r.peakClock || null, kind: r.peakPnl > 0 ? "profit" : "least-loss" } : null,
+      outcome: r.outcome || "unmeasured",
+      outcomeName: (OUTCOMES[r.outcome] || OUTCOMES.unmeasured).name,
+      habits: byRow[r.id] || [],
+    }));
+  const habits = {};
+  for (const t of trades) for (const h of t.habits) {
+    const x = habits[h.id] || (habits[h.id] = { id: h.id, title: h.title, onThisStock: 0, ever: 0 });
+    x.onThisStock += 1;
+    x.ever = Math.max(x.ever, h.nth);
+  }
+  const outcomes = Object.keys(OUTCOMES)
+    .map((id) => ({ id, name: OUTCOMES[id].name, tone: OUTCOMES[id].tone, count: trades.filter((t) => t.outcome === id).length, net: r2(sum(trades.filter((t) => t.outcome === id), (t) => t.booked)) }))
+    .filter((x) => x.count);
+  const peak = sum(trades.filter((t) => t.best && t.best.kind === "profit"), (t) => t.best.pnl);
+  const profit = sum(trades.filter((t) => (t.booked || 0) > 0), (t) => t.booked);
+  return {
+    symbol,
+    trades: trades.slice(0, 60),
+    totals: { trades: trades.length, wins: trades.filter((t) => (t.booked || 0) > 0).length, net: r2(sum(trades, (t) => t.booked)), peak: r2(peak), capture: peak > 0 ? Math.round((profit / peak) * 100) : null, repeats: trades.reduce((a, t) => a + t.habits.filter((h) => h.repeat).length, 0) },
+    habits: Object.values(habits).sort((a, b) => b.onThisStock - a.onThisStock),
+    outcomes,
+  };
+}
+
+module.exports.stockHistory = stockHistory;

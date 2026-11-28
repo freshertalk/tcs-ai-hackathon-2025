@@ -1,0 +1,145 @@
+"use strict";
+// The Research page's one-stock view (28 Nov 2026): the stock's event days and the AI analyst's reading of the desk's research
+// dossier. The dossier itself (server/dossier.js) and the trader's record on the stock (analysis/retro-days.js) are read
+// through what is handed in. A free reading (NVIDIA) is started by itself once per stock and session phase; a paid one only
+// on a press. No order, no timer.
+
+const crypto = require("node:crypto");
+const { StockDesk } = require("./ai/stockdesk");
+
+const DOC = "research/stock-ai";
+const KEEP = 80;
+const RETRY_MS = 30 * 60000;
+const IST = 5.5 * 3600000;
+const DAY = 86400000;
+
+const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
+/** The session phase a reading belongs to: before the open, during, after the close (a new reading is due at each). */
+function phaseOf(ms) {
+  const d = new Date(ms + IST);
+  const m = d.getUTCHours() * 60 + d.getUTCMinutes();
+  return m < 555 ? "pre" : m < 930 ? "open" : "post";
+}
+
+/** The stock's event days in a window: its own (results, …) and the exchange's expiries. */
+function stockEvents({ symbol, expiries = [], custom = [], today, days = 30, back = 0 }) {
+  const from = new Date(Date.parse(`${today}T00:00:00Z`) - back * DAY).toISOString().slice(0, 10);
+  const to = new Date(Date.parse(`${today}T00:00:00Z`) + days * DAY).toISOString().slice(0, 10);
+  const out = [];
+  const seen = new Set();
+  for (const x of expiries) {
+    if (!x || !x.date || x.date < from || x.date > to) continue;
+    const kind = x.kind === "monthly" ? "monthly" : "weekly";
+    const k = `${x.date}|${kind}|${x.exchange || ""}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push({ date: x.date, kind, label: `${x.exchange ? `${x.exchange} ` : ""}${kind} expiry`, daysAway: Math.round((Date.parse(`${x.date}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / DAY) });
+  }
+  for (const c of custom) {
+    if (!c || !c.date || c.date < from || c.date > to) continue;
+    const syms = Array.isArray(c.symbols) ? c.symbols : [];
+    if (syms.length && !syms.includes(symbol)) continue; // a stock's own event only for that stock; a market-wide one for all
+    out.push({ date: c.date, kind: c.kind === "results" ? "results" : "yours", label: `${c.title || "Event"}${c.time ? ` · ${c.time}` : ""}`, daysAway: Math.round((Date.parse(`${c.date}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / DAY), impact: c.impact || null });
+  }
+  return out.sort((a, b) => (a.date < b.date ? -1 : 1));
+}
+
+class StockResearch {
+  constructor({ docs, ai, dossier, events, history = null, now = () => Date.now(), log = console }) {
+    this.docs = docs;
+    this.desk = new StockDesk({ ai });
+    this.dossier = dossier;
+    this.events = events;
+    this.history = history;
+    this.now = now;
+    this.log = log;
+    this.busy = new Set();
+  }
+
+  _doc() {
+    const d = this.docs.read(DOC, null);
+    return { items: (d && d.items && typeof d.items === "object" ? d.items : {}) || {} };
+  }
+
+  _put(key, value) {
+    const doc = this._doc();
+    doc.items[key] = value;
+    const keys = Object.keys(doc.items).sort((a, b) => String(doc.items[a].at || "").localeCompare(String(doc.items[b].at || "")));
+    for (const k of keys.slice(0, Math.max(0, keys.length - KEEP))) delete doc.items[k];
+    this.docs.write(DOC, doc);
+  }
+
+  _events(symbol) {
+    let ev = { expiries: [], custom: [] };
+    try {
+      ev = (this.events && this.events()) || ev;
+    } catch (_) {
+      /* the page shows the stock without its events */
+    }
+    return stockEvents({ symbol, ...ev, today: istDate(this.now()), days: 30, back: 0 });
+  }
+
+  _history(symbol) {
+    try {
+      return this.history ? this.history(symbol) : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /** What the AI reads: the dossier, the stock's events, and your record on it (counts only, no account figures). */
+  async _figures(symbol) {
+    const dossier = await this.dossier(symbol);
+    const h = this._history(symbol);
+    return {
+      dossier,
+      events: this._events(symbol),
+      yourRecord: h ? { totals: h.totals, habits: h.habits, outcomes: h.outcomes.map((o) => ({ outcome: o.name, trades: o.count })) } : null,
+    };
+  }
+
+  /**
+   * The stock's events, your record and the AI's reading. Without a reading for this stock and session phase, a free one is
+   * started by itself when NVIDIA's key is saved (never a paid one).
+   */
+  view(symbol, { isOwner = false } = {}) {
+    const key = `${symbol}|${istDate(this.now())}|${phaseOf(this.now())}`;
+    const have = this._doc().items[key] || null;
+    const last = have && have.review ? have : Object.values(this._doc().items).filter((x) => x.symbol === symbol && x.review).sort((a, b) => String(b.at).localeCompare(String(a.at)))[0] || null;
+    const choices = this.desk.choices();
+    const tried = have && !have.review && have.error && Date.parse(have.at) > this.now() - RETRY_MS;
+    if (!(have && have.review) && !tried && choices.free && !this.busy.has(key)) {
+      this.busy.add(key);
+      this._figures(symbol)
+        .then((f) => this.desk.review(f))
+        .then((x) => this._put(key, { symbol, at: new Date(this.now()).toISOString(), review: x.data, by: { company: x.company, model: x.model, free: x.free, auto: true } }))
+        .catch((err) => this._put(key, { symbol, at: new Date(this.now()).toISOString(), error: err && err.message ? err.message : "The free AI could not answer." }))
+        .finally(() => this.busy.delete(key));
+    }
+    return {
+      symbol,
+      events: this._events(symbol),
+      history: isOwner ? this._history(symbol) : null,
+      ai: {
+        review: last ? last.review : null,
+        by: last ? last.by : null,
+        at: last ? last.at : null,
+        current: Boolean(have && have.review),
+        running: this.busy.has(key),
+        error: have && !have.review ? have.error || null : null,
+        choices,
+      },
+    };
+  }
+
+  /** A reading on request (a press): NVIDIA's free models by default, or the company and model chosen. */
+  async analyse(symbol, { provider = "", model = "" } = {}) {
+    const key = `${symbol}|${istDate(this.now())}|${phaseOf(this.now())}`;
+    const x = await this.desk.review(await this._figures(symbol), { provider: String(provider || "").slice(0, 20), model: String(model || "").slice(0, 120) });
+    const rec = { symbol, at: new Date(this.now()).toISOString(), review: x.data, by: { company: x.company, model: x.model, free: x.free, auto: false } };
+    this._put(key, rec);
+    return { review: rec.review, by: rec.by, at: rec.at, current: true };
+  }
+}
+
+module.exports = { StockResearch, stockEvents, phaseOf, sig: (x) => crypto.createHash("sha1").update(JSON.stringify(x)).digest("hex").slice(0, 12) };

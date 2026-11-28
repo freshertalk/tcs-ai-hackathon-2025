@@ -50,6 +50,8 @@ const { ResearchAuto } = require("./research-auto");
 const { PaperService, PaperError } = require("./paper/service");
 const { DayAnalysis } = require("./analysis/service");
 const { mountAnalysis } = require("./analysis/routes");
+const { StockResearch } = require("./stock-research");
+const { stockHistory } = require("./analysis/retro-days");
 const { Temple, mountTemple } = require("./temple");
 const { Kundali, mountKundali } = require("./kundali");
 const { Expenses, mountExpenses } = require("./expenses");
@@ -1879,6 +1881,23 @@ ${e.text}
     });
   if (!underTest && opts.expiryWatch !== false) expiryCal.start();
   app.get("/api/admin/market/expiries", requireAdmin, limiter(120, 60 * 1000), hWrap(async () => expiryCal.view()));
+
+  // The Research page's one-stock view (28 Nov 2026): the stock's event days, your record on it, and the AI analyst's reading of the
+  // desk's dossier — NVIDIA's free models by themselves (once per stock and session phase), a paid model only on a press.
+  const stockResearch = new StockResearch({
+    docs: store.docs,
+    ai,
+    dossier: (symbol) => researchOf(symbol),
+    events: () => {
+      const ex = expiryCal.view();
+      return { expiries: (ex.exchanges || []).flatMap((e) => (e.rows || []).map((r) => ({ date: r.date, kind: r.kind, exchange: e.id }))), custom: autopilot.customEvents() };
+    },
+    history: (symbol) => stockHistory({ rows: typeof store.docs.items === "function" ? store.docs.items("analysis_outcomes") : [], symbol }),
+    now: opts.now,
+    log: opts.log || console,
+  });
+  app.get("/api/admin/research/stock/:symbol", requireAdmin, limiter(120, 60 * 1000), hWrap(async (req) => stockResearch.view(csSym(req), { isOwner: req.user.role === "superadmin" })));
+  app.post("/api/admin/research/stock/:symbol/ai", requireAdmin, limiter(20, 60 * 60 * 1000), hWrap(async (req) => stockResearch.analyse(csSym(req), { provider: (req.body || {}).provider, model: (req.body || {}).model })));
   // "Check now": read the exchanges' lists this minute (a few megabytes of public data; no AI, no login)
   app.post("/api/admin/market/expiries/refresh", requireAdmin, limiter(12, 60 * 60 * 1000), hWrap(async () => {
     const r = await expiryCal.refresh({ trigger: "you asked" });

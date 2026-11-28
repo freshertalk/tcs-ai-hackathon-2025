@@ -18,6 +18,7 @@ import { RsiWatch, TopPicks } from "./TopPicks";
 import { LiveScanner } from "./LiveScanner";
 import { SetupLab } from "./SetupLab";
 import AutopilotPanel from "../autopilot/AutopilotPanel";
+import StockResearch from "./StockResearch";
 import HorizonCard, { HorizonBoard } from "../analyzer/HorizonCard";
 import ConsensusCard from "../analyzer/ConsensusCard";
 import AheadCard, { AheadBoard } from "../analyzer/AheadCard";
@@ -30,6 +31,8 @@ import "./trade.css";
 // as tabs. Every section stays mounted behind its tab (PagePart), so the live lists, the autopilot and the intraday
 // plans' slot keep working exactly as they did on one long page.
 const PARTS = [
+  // 28 Nov 2026 (the owner): research one stock, picked from Zerodha's list or the watchlist — the first and default section
+  { id: "stock", label: "Stock research", tip: "Pick any NSE stock (search Zerodha's list, or your watchlist): its full research on one screen, with the AI analyst." },
   { id: "prep", label: "Preparation", tip: "The research you ran for the next session: the summary, a note per stock, and the intraday plans." },
   { id: "top", label: "Top 10 & RSI watch", tip: "The Top 10 stocks to trade, picked by themselves, and the live RSI extremes of the NIFTY 500." },
   { id: "scanner", label: "Live scanner", tip: "The NIFTY 100 stocks eligible for intraday right now." },
@@ -333,7 +336,7 @@ export default function Research({ onOpen = null }) {
     <>
     <PageHead
       title="Research"
-      text="Prepare the next session for your watchlist, and see what the desk found by itself: the Top 10, the live scanner, the autopilot and how each forecaster has done. Research runs by itself at 08:45 and 16:00 IST; AI notes only when you ask."
+      text="Research one stock: search any NSE stock or pick one from your watchlist, and everything the desk knows about it comes up on one screen. The other sections prepare the whole watchlist and show what the desk found by itself."
     />
     <PageBar
       label={phaseLabel}
@@ -352,7 +355,9 @@ export default function Research({ onOpen = null }) {
       loading={running}
       tabsLabel="Research sections"
     />
-    <div className="rs rs--panes">
+    {part === "stock" && <StockResearch onOpen={onOpen} watchlist={watch} />}
+    {/* the other sections stay mounted behind their tabs (the live lists and plans keep working) */}
+    <div className="rs rs--panes" hidden={part === "stock"}>
       {/* on a wide screen: what to prepare stays in view on the left, from the top of the page; what the desk made by
           itself and what was prepared fill the right */}
       <div className="rs-side">
