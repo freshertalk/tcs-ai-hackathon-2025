@@ -790,3 +790,112 @@ rect.rt-down,
 .rt-coach__bar select {
   width: 100%;
 }
+
+/* Day by day: Print and Save PDF in the card's own head, and the pages under the table (28 Nov 2026) */
+.rt-out {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+}
+.rt-outbtn {
+  min-height: 32px;
+  padding: 4px 14px;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--t-small);
+  font-weight: 600;
+  cursor: pointer;
+}
+.rt-outbtn.is-primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.rt-outbtn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.rt-pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 10px 0 4px;
+}
+.rt-pager__count {
+  color: var(--ink-2);
+  font-size: var(--t-small);
+}
+.rt-pager__nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.rt-pager__nav button {
+  min-width: 34px;
+  min-height: 32px;
+  padding: 3px 10px;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--t-small);
+  cursor: pointer;
+}
+.rt-pager__nav button.is-on {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+.rt-pager__nav button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.rt-pager__gap {
+  padding: 0 4px;
+  color: var(--ink-3);
+}
+.rt-pager__size {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-3);
+  font-size: var(--t-small);
+}
+.rt-pager__size select {
+  min-height: 32px;
+  padding: 3px 26px 3px 8px;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  background-color: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--t-small);
+}
+/* the date column never breaks a weekday's name across two lines */
+.rt-table > tbody > tr > th[scope="row"] {
+  min-width: 112px;
+}
+.rt-day small,
+.rt-day b {
+  white-space: nowrap;
+}
+@media (max-width: 760px) {
+  .rt-out {
+    width: 100%;
+    margin-left: 0;
+  }
+  .rt-outbtn {
+    flex: 1 1 0;
+  }
+  .rt-pager {
+    justify-content: center;
+  }
+}

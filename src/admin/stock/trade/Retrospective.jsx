@@ -9,6 +9,8 @@ import { api } from "../../api";
 import { everyVisible } from "../../visible";
 import { DateRangeField } from "../../DatePicker";
 import "./retrospective.css";
+import DayPrint, { pdfSheets, printSheets } from "./DayPrint";
+import { snack } from "../../ux/snack";
 
 const fin = (x) => typeof x === "number" && Number.isFinite(x);
 const inr = (x, d = 0) => (fin(x) ? `${x < 0 ? "−" : ""}₹${Math.abs(x).toLocaleString("en-IN", { minimumFractionDigits: d, maximumFractionDigits: d })}` : "—");
@@ -362,8 +364,11 @@ function Coach({ ai, range, onDone }) {
 }
 
 /* ------------------------------------------------------------------ the day table */
-function DayRow({ d }) {
-  const [open, setOpen] = useState(false);
+function DayRow({ d, open: openProp, onToggle }) {
+  // open/closed is held by the table since 28 Nov 2026 (an open day's trades are printed too); alone, a row keeps its own
+  const [openSelf, setOpenSelf] = useState(false);
+  const open = typeof openProp === "boolean" ? openProp : openSelf;
+  const setOpen = onToggle ? () => onToggle(d.date) : setOpenSelf;
   const repeats = d.habits.filter((h) => h.repeat);
   return (
     <>
@@ -540,6 +545,46 @@ export default function Retrospective() {
     return list;
   }, [d, filter]);
 
+  // 28 Nov 2026 (the owner: "pagination, and Print prints only the displayed data … a PDF download"): the days in pages, which
+  // days are open, and a print or PDF of exactly what the table shows
+  const [perPage, setPerPage] = useState(() => {
+    try {
+      return Number(window.localStorage.getItem("vpt.retro.perPage")) || 10;
+    } catch (_) {
+      return 10;
+    }
+  });
+  const [page, setPage] = useState(1);
+  const pages = Math.max(1, Math.ceil(days.length / perPage));
+  useEffect(() => setPage(1), [filter, range.from, range.to, perPage]);
+  const pageNow = Math.min(page, pages);
+  const first = (pageNow - 1) * perPage;
+  const shown = useMemo(() => days.slice(first, first + perPage), [days, first, perPage]);
+  const [openDays, setOpenDays] = useState(() => new Set());
+  const toggleDay = useCallback((date) => setOpenDays((s) => {
+    const n = new Set(s);
+    if (n.has(date)) n.delete(date);
+    else n.add(date);
+    return n;
+  }), []);
+  const [job, setJob] = useState(null); // "print" | "pdf" while the sheets are made
+  const FILTER_WORDS = { all: "all days", repeat: "repeated mistakes", red: "red days", leaky: "kept under 40%", events: "event days" };
+  const rangeWords = range.from || range.to ? `${range.from ? longDay(range.from) : "the start"} – ${range.to ? longDay(range.to) : "today"}` : "all time";
+  const meta = { line: `${rangeWords} · ${FILTER_WORDS[filter] || "all days"} · days ${days.length ? first + 1 : 0}–${first + shown.length} of ${days.length}${pages > 1 ? ` (page ${pageNow} of ${pages})` : ""}` };
+  const onSheets = useCallback(
+    (root) => {
+      if (job === "print") printSheets(() => setJob(null));
+      else if (job === "pdf") {
+        const name = `DrishtiAI-retrospective-${(range.from || "start").slice(0, 10)}-to-${(range.to || "today").slice(0, 10)}${pages > 1 ? `-page-${pageNow}` : ""}.pdf`;
+        pdfSheets(root, name)
+          .then((n) => snack(`Saved to this device as PDF (${n} sheet${n === 1 ? "" : "s"}).`, { tone: "ok", key: "rt-pdf" }))
+          .catch((e) => snack(`Could not save the PDF: ${e.message || "the sheets could not be drawn."}`, { tone: "error", key: "rt-pdf" }))
+          .finally(() => setJob(null));
+      }
+    },
+    [job, range.from, range.to, pages, pageNow]
+  );
+
   return (
     <section className="rt an-card" ref={box} aria-labelledby="rt-h" onMouseLeave={offTip}>
       <header className="rt-head">
@@ -684,6 +729,14 @@ export default function Retrospective() {
           <section className="rt-card" aria-labelledby="rt-days-h">
             <header className="rt-card__head">
               <h3 id="rt-days-h">Day by day</h3>
+              <div className="rt-out" role="group" aria-label="Print or save this table">
+                <button type="button" className="rt-outbtn is-primary" onClick={() => setJob("print")} disabled={!shown.length || Boolean(job)} data-tip="Print the days shown now (this page, this filter, with any open day's trades) on A4 landscape sheets.">
+                  {job === "print" ? "Preparing…" : "Print"}
+                </button>
+                <button type="button" className="rt-outbtn" onClick={() => setJob("pdf")} disabled={!shown.length || Boolean(job)} data-tip="Save the days shown now as a PDF on this device.">
+                  {job === "pdf" ? "Saving…" : "Save PDF"}
+                </button>
+              </div>
               <div className="rt-chips" role="group" aria-label="Show days">
                 {[
                   ["all", "All"],
@@ -715,8 +768,8 @@ export default function Retrospective() {
                     </tr>
                   </thead>
                   <tbody>
-                    {days.map((x) => (
-                      <DayRow key={x.date} d={x} />
+                    {shown.map((x) => (
+                      <DayRow key={x.date} d={x} open={openDays.has(x.date)} onToggle={toggleDay} />
                     ))}
                   </tbody>
                 </table>
@@ -724,6 +777,54 @@ export default function Retrospective() {
             ) : (
               <p className="rt-dim">No day in this range{filter !== "all" ? " under this filter" : ""}.</p>
             )}
+            {days.length > 0 && (
+              <nav className="rt-pager" aria-label="Day by day pages">
+                <span className="rt-pager__count">
+                  Showing {first + 1}–{first + shown.length} of {days.length} day{days.length === 1 ? "" : "s"}
+                </span>
+                <span className="rt-pager__nav">
+                  <button type="button" onClick={() => setPage(pageNow - 1)} disabled={pageNow <= 1} aria-label="Previous page">
+                    ‹ Prev
+                  </button>
+                  {Array.from({ length: pages }, (_, i) => i + 1)
+                    .filter((n) => n === 1 || n === pages || Math.abs(n - pageNow) <= 1)
+                    .map((n, i, arr) => (
+                      <React.Fragment key={n}>
+                        {i > 0 && n - arr[i - 1] > 1 && <span className="rt-pager__gap">…</span>}
+                        <button type="button" aria-current={n === pageNow ? "page" : undefined} className={n === pageNow ? "is-on" : ""} onClick={() => setPage(n)}>
+                          {n}
+                        </button>
+                      </React.Fragment>
+                    ))}
+                  <button type="button" onClick={() => setPage(pageNow + 1)} disabled={pageNow >= pages} aria-label="Next page">
+                    Next ›
+                  </button>
+                </span>
+                <label className="rt-pager__size">
+                  <span>Per page</span>
+                  <select
+                    value={perPage}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      setPerPage(v);
+                      try {
+                        window.localStorage.setItem("vpt.retro.perPage", String(v));
+                      } catch (_) {
+                        /* remembered for this visit only */
+                      }
+                    }}
+                    aria-label="Days per page"
+                  >
+                    {[10, 20, 50, 100].map((n) => (
+                      <option key={n} value={n}>
+                        {n}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </nav>
+            )}
+            {job && <DayPrint days={shown} open={openDays} meta={meta} onReady={onSheets} />}
             <p className="rt-dim">
               The best moment of a trade is the most it was up while you held it (or the least it was down, when it never paid), from that day's 1-minute prices; Zerodha keeps them for about 60 days, so older days show what was booked. A mistake's count is over your whole record.
             </p>

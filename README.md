@@ -2303,3 +2303,17 @@ built by `server/calendar-print.js`).
   - **The screen:** a segmented scope control, soft buttons, and day cards on phones.
   - **Fit:** every month page from 2025 to 2027 and every year page from 2024 to 2027 fits with nothing cut. In the grid, "Before
     holiday" and "Month-end" are named short.
+
+### Journal → Retrospective → Day by day: pages, Print and PDF (2026-11-28)
+
+- **Pages:** 10, 20, 50 or 100 days a page (remembered), Previous / Next with page numbers, and "Showing 11–20 of 40 days". A
+  new range or filter goes back to page 1.
+- **Print / Save PDF** sit in the block's own head and output exactly what the table shows: this page's days under this filter,
+  with the trades of any day you opened.
+- **The sheets (`src/admin/stock/trade/DayPrint.jsx`, `day-print.css`):** A4 landscape, each with the DrishtiAI header, the
+  range, filter and rows, and the column titles repeated, plus "Sheet n of N" and the time it was made. The days are laid out
+  off screen and **measured**, then packed onto sheets whole: a day (and an open day's trades) is never split, and every cell
+  wraps instead of cutting.
+- **Print vs PDF:** Print sends only the sheets to the browser's dialog. The PDF photographs the same sheets (html2canvas +
+  jsPDF, loaded only when pressed) and saves to this device. With **Hide amounts** on, rupee figures are starred on paper too.
+- **On screen:** the date column no longer breaks a weekday's name over two lines.

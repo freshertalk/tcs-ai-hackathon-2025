@@ -1,0 +1,310 @@
+/* The Retrospective's Day by day on paper (DayPrint.jsx, 28 Nov 2026): A4 landscape sheets, fixed light colours, every cell wraps
+   (nothing is cut), rows packed whole. No box-shadow, outline or color-mix() inside a sheet: html2canvas draws the PDF. */
+.dp-root {
+  position: fixed;
+  top: 0;
+  left: -20000px;
+  z-index: -1;
+  width: 1123px;
+  pointer-events: none;
+}
+.dp-sheet {
+  --dp-ink: #1d2733;
+  --dp-ink2: #46515d;
+  --dp-ink3: #5b6672;
+  --dp-line: #e3e7ec;
+  --dp-soft: #f6f8fa;
+  --dp-up: #1f7a34;
+  --dp-down: #c0302a;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 1123px;
+  min-height: 794px;
+  padding: 22px 26px 18px;
+  background: #fff;
+  color: var(--dp-ink);
+  font-family: "Open Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
+  font-size: 10.5px;
+  line-height: 1.4;
+}
+.dp-sheet.is-measure {
+  min-height: 0;
+}
+.dp-sheet + .dp-sheet {
+  margin-top: 16px;
+}
+.dp-sheet *,
+.dp-sheet *::before,
+.dp-sheet *::after {
+  box-sizing: border-box;
+}
+.dp-sheet :is(h2, p) {
+  margin: 0;
+}
+
+/* the header */
+.dp-hd {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 16px;
+  padding-bottom: 10px;
+  border-bottom: 3px solid #8b1e2f;
+}
+.dp-hd__brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.dp-hd__brand img {
+  display: block;
+  width: 40px;
+  height: 40px;
+}
+.dp-hd__brand b {
+  display: block;
+  color: #8b1e2f;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.dp-hd__brand b span {
+  color: #8f5d10;
+}
+.dp-hd__brand small {
+  display: block;
+  color: #8f5d10;
+  font-family: "Courier New", ui-monospace, monospace;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 2px;
+}
+.dp-hd__title {
+  text-align: center;
+}
+.dp-hd__title h2 {
+  color: var(--dp-ink);
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 22px;
+  font-weight: 400;
+  line-height: 1.2;
+}
+.dp-hd__title p {
+  color: var(--dp-ink3);
+  font-size: 10.5px;
+}
+.dp-hd__own {
+  display: grid;
+  justify-items: end;
+  gap: 2px;
+  text-align: right;
+}
+.dp-hd__own b {
+  font-size: 11px;
+}
+.dp-hd__own small {
+  color: #8b1e2f;
+  font-size: 9.5px;
+  font-weight: 600;
+}
+
+/* the table: fixed columns, every cell wraps */
+.dp-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-variant-numeric: tabular-nums;
+}
+.dp-table > thead th {
+  padding: 6px 6px;
+  border-bottom: 1.5px solid #c9d0d8;
+  background: var(--dp-soft);
+  color: var(--dp-ink2);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  text-align: left;
+  text-transform: uppercase;
+  vertical-align: bottom;
+}
+.dp-table > tbody > tr > td {
+  padding: 5px 6px;
+  border-bottom: 1px solid var(--dp-line);
+  color: var(--dp-ink);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.dp-table .is-num {
+  text-align: right;
+}
+.dp-table small {
+  display: block;
+  color: var(--dp-ink3);
+  font-size: 9px;
+}
+.dp-table b {
+  font-weight: 600;
+}
+.dp-sheet .is-up {
+  color: var(--dp-up);
+}
+.dp-sheet .is-down {
+  color: var(--dp-down);
+}
+.dp-dim {
+  color: var(--dp-ink3);
+}
+.dp-ok {
+  color: var(--dp-up);
+  font-weight: 600;
+}
+.dp-chip {
+  display: inline-block;
+  margin: 0 3px 3px 0;
+  padding: 1px 6px;
+  border: 1px solid #f0c9a8;
+  border-radius: 4px;
+  background: #fdf3ea;
+  color: #8a3d00;
+  font-size: 9px;
+  font-style: normal;
+}
+.dp-chip.is-monthly {
+  border-color: #dcc3e8;
+  background: #f5eef8;
+  color: #6b2f86;
+}
+.dp-chip.is-weekly {
+  border-color: #c4d6ef;
+  background: #edf3fb;
+  color: #2a5ea3;
+}
+.dp-hab {
+  display: inline-block;
+  margin: 0 3px 2px 0;
+  padding: 0 5px;
+  line-height: 1.45;
+  border-left: 3px solid #b0b7c0;
+  border-radius: 3px;
+  background: var(--dp-soft);
+  color: var(--dp-ink);
+  font-size: 9px;
+  font-style: normal;
+}
+.dp-hab.is-repeat {
+  border-left-color: #c0302a;
+  background: #fcefee;
+}
+.dp-hab b {
+  color: #a8241f;
+}
+.dp-rep {
+  display: inline-block !important;
+  color: #a8241f !important;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.dp-kept {
+  display: inline-block;
+  min-width: 34px;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: #fdf3ea;
+  color: #8a3d00;
+  font-weight: 600;
+  text-align: center;
+}
+.dp-kept.is-good {
+  background: #eef7ef;
+  color: var(--dp-up);
+}
+.dp-kept.is-bad {
+  background: #fcefee;
+  color: var(--dp-down);
+}
+/* an open day's trades */
+.dp-detail > td {
+  padding: 4px 6px 10px 18px !important;
+  background: #fbfcfd;
+}
+.dp-inner {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.dp-inner th {
+  padding: 4px 5px;
+  border-bottom: 1px solid #d5dbe2;
+  color: var(--dp-ink3);
+  font-size: 8.5px;
+  font-weight: 700;
+  text-align: left;
+  text-transform: uppercase;
+}
+.dp-inner td {
+  padding: 4px 5px;
+  border-bottom: 1px solid var(--dp-line);
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+/* the footer */
+.dp-ft {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid var(--dp-line);
+  color: var(--dp-ink3);
+  font-size: 9px;
+}
+
+/* printing: only the sheets, one A4 landscape page each */
+@media print {
+  @page {
+    size: A4 landscape;
+    margin: 0;
+  }
+  html.dp-printing,
+  html.dp-printing body {
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #fff !important;
+  }
+  html.dp-printing body > *:not(.dp-root) {
+    display: none !important;
+  }
+  html.dp-printing .dp-root {
+    position: static;
+    left: 0;
+    z-index: auto;
+    width: auto;
+  }
+  html.dp-printing .dp-sheet {
+    width: 297mm;
+    min-height: 210mm;
+    margin: 0 !important;
+    break-after: page;
+    page-break-after: always;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  html.dp-printing .dp-sheet:last-child {
+    break-after: auto;
+    page-break-after: auto;
+  }
+  html.dp-printing .dp-unit {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}
+
+/* html2canvas measures text with a hidden image under <body>; the site's img{display:block} throws it off (see
+   calendar-print/print-calendar.css): put only that image back inline, here too, so the PDF's text sits in its place */
+body > div[style*="visibility: hidden"] > img {
+  display: inline !important;
+}
