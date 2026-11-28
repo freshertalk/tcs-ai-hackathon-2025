@@ -8,6 +8,7 @@ import { Link } from "react-router-dom";
 import { api } from "../../api";
 import { adminPath } from "../../paths";
 import LiveBadge from "../../LiveBadge";
+import ShubhLabh from "./ShubhLabh";
 import BrandMark from "../../BrandMark";
 import AccountMenu from "../../AccountMenu";
 import { setTipsEnabled, useTipsEnabled } from "../../help/TipLayer";
@@ -178,6 +179,9 @@ export default function TopBar({ views, view, onView, theme, onTheme, onHelp, on
         </span>
         <kbd>{mac ? "⌘" : "Ctrl"} K</kbd>
       </button>
+
+      {/* शुभ ॥ स्वस्तिक ॥ लाभ in the bar's free middle (ShubhLabh.jsx) */}
+      <ShubhLabh />
 
 
       <div className="tm-status">

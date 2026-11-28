@@ -39,6 +39,88 @@
   font-size: var(--t-base);
   font-weight: 600;
 }
+.td__titles {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.td__range {
+  color: var(--ink-3);
+  font-size: var(--t-small);
+}
+.td__tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px 8px;
+}
+.td__fy select {
+  min-width: 140px;
+  min-height: 30px;
+  padding: 3px 28px 3px 10px;
+  border: 1px solid var(--line-2);
+  border-radius: 3px;
+  background-color: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--t-small);
+}
+.td__custom,
+.td__go {
+  min-height: 30px;
+  padding: 3px 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--t-small);
+  cursor: pointer;
+}
+.td__custom[aria-pressed="true"],
+.td__go:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.td__go:not(:disabled) {
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+.td__go:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.td__pick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--surface-2);
+}
+.td__pick .dp-field {
+  flex: 0 1 300px;
+  min-width: 0;
+}
+.td__pick .dp-input {
+  width: 100%;
+  min-width: 0;
+}
+.td__pick .td__dim {
+  flex: 1 1 220px;
+}
+.td__out {
+  display: grid;
+  place-items: center;
+  min-height: 26px;
+  color: var(--ink-3);
+  font-size: var(--t-tag);
+  opacity: 0.45;
+}
 .td__ranges {
   display: flex;
   flex-wrap: wrap;

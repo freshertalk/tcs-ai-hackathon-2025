@@ -553,7 +553,7 @@ export default function Dashboard() {
   const ns = useNextSession();
 
   return (
-    <Shell wide>
+    <Shell wide shubh>
       <div className="hm hm--kite">
         <header className="hm-me hm-top" aria-labelledby="hm-hero-h">
           <DrishtiLogo className="hm-me__art" size={56} />

@@ -10,6 +10,7 @@ import { TempleButton } from "./temple/Temple";
 import LiveBadge from "./LiveBadge";
 import BrandMark from "./BrandMark";
 import AccountMenu from "./AccountMenu";
+import ShubhLabh from "./stock/terminal/ShubhLabh";
 
 const HINT_KEY = "vpt.tips.hint";
 
@@ -51,7 +52,7 @@ function TipsHint({ wrap }) {
  * `notice` renders ABOVE the header — the dashboard uses it for the
  * "personal setup" strip.
  */
-export default function Shell({ crumb, notice, children, narrow, wide, fluid, legacyUser = false }) {
+export default function Shell({ crumb, notice, children, narrow, wide, fluid, legacyUser = false, shubh = false }) {
   // fluid: use the whole window (the trading desk); wide: a roomier column
   const wrap = fluid ? "adm-wrap adm-wrap--fluid" : wide ? "adm-wrap adm-wrap--wide" : "adm-wrap";
   const { user } = useAuth();
@@ -86,6 +87,8 @@ export default function Shell({ crumb, notice, children, narrow, wide, fluid, le
               </span>
             )}
           </nav>
+          {/* शुभ ॥ स्वस्तिक ॥ लाभ in the middle of the header (the terminal's top bar has the same, ShubhLabh.jsx) */}
+          {shubh && <ShubhLabh />}
           {user && (
             <div className="adm-user">
               {/* 24 Nov 2026: no full name and no Sign out button in the header — your photo opens the account menu

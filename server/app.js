@@ -1580,6 +1580,16 @@ ${e.text}
   };
   const ixId = (x) => (String(x || "").toUpperCase() === "SENSEX" ? "SENSEX" : "NIFTY");
   app.get("/api/admin/indices", requireAdmin, limiter(120, 60 * 1000), ixWrap(async (req) => indices.view(ixId(req.query.index))));
+  // The days NSE actually held a session (28 Nov 2026, /me's trading days): the dates of the NIFTY 50's daily candles
+  // saved by the Indices page (as far back as Zerodha keeps them). Read from the database only: no Zerodha call.
+  app.get("/api/admin/market/sessions", requireAdmin, limiter(120, 60 * 1000), (req, res) => {
+    const okDay = (x) => /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(String(x || ""));
+    const rec = store.docs.read("indices/candles-NIFTY.json", null);
+    const all = rec && Array.isArray(rec.candles) ? rec.candles.map((c) => (Array.isArray(c) ? c[0] : null)).filter(okDay) : [];
+    const from = okDay(req.query.from) ? String(req.query.from) : "0000-00-00";
+    const to = okDay(req.query.to) ? String(req.query.to) : "9999-99-99";
+    res.json({ source: all.length ? "nifty" : "none", first: all[0] || null, last: all[all.length - 1] || null, dates: all.filter((d) => d >= from && d <= to) });
+  });
   app.get("/api/admin/indices/compare", requireAdmin, limiter(60, 60 * 1000), ixWrap(async () => indices.compare()));
   app.post("/api/admin/indices/refresh", requireAdmin, limiter(20, 10 * 60 * 1000), ixWrap(async (req) => indices.view(ixId((req.body || {}).index), { refresh: true })));
   app.post("/api/admin/indices/ai", requireSuper, limiter(12, 10 * 60 * 1000), ixWrap(async (req) => ({ entry: await indices.askAi(ixId((req.body || {}).index), (req.body || {}).horizon === "year" ? "year" : "month"), settings: indices.settings() })));

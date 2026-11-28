@@ -11,6 +11,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { everyVisible } from "../visible";
 import { indiaHolidays } from "../stock/holidays";
+import { DateRangeField } from "../DatePicker";
 import "./trading-days.css";
 
 const DAY = 86400000;
@@ -98,26 +99,98 @@ export function monthsOf(today, count) {
   return out;
 }
 
-export default function TradingDays() {
-  const [state, setState] = useState({ data: null, error: "" });
-  const [range, setRange] = useState(() => {
-    try {
-      const v = Number(window.localStorage.getItem("vpt.home.days"));
-      return RANGES.some((r) => r.id === v) ? v : 3;
-    } catch (_) {
-      return 3;
+/* ------------------------------------------------------------------ the range: last months, a financial year, or custom */
+export const FIRST_FY = 2014; // the oldest financial year offered: FY 2014-15
+export const istToday = () => new Date(Date.now() + 5.5 * 3600000).toISOString().slice(0, 10);
+/** The financial year a day falls in, by its first calendar year: 2026-11-28 → 2026 (FY 2026-27), 2026-02-10 → 2025. */
+export const fyOf = (day) => (Number(day.slice(5, 7)) >= 4 ? Number(day.slice(0, 4)) : Number(day.slice(0, 4)) - 1);
+export const fyLabel = (y) => `FY ${y}-${String((y + 1) % 100).padStart(2, "0")}`;
+export function fyList(today) {
+  const out = [];
+  for (let y = fyOf(today); y >= FIRST_FY; y -= 1) out.push(y);
+  return out;
+}
+const shortDay = (k) => new Date(`${k}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+/** { from, to, label } for a choice: { kind: "last", n } | { kind: "fy", y } | { kind: "custom", from, to } */
+export function rangeOf(sel, today) {
+  if (sel && sel.kind === "fy") return { from: `${sel.y}-04-01`, to: `${sel.y + 1}-03-31`, label: `${fyLabel(sel.y)} · 1 Apr ${sel.y} – 31 Mar ${sel.y + 1}` };
+  if (sel && sel.kind === "custom" && sel.from && sel.to) return { from: sel.from, to: sel.to, label: `${shortDay(sel.from)} – ${shortDay(sel.to)}` };
+  const n = sel && sel.kind === "last" && sel.n ? sel.n : 3;
+  const r = RANGES.find((x) => x.id === n) || RANGES[1];
+  return { from: monthStart(today, n - 1), to: today, label: r.label };
+}
+/** The months from `from` to `to`, newest first, each with its dates in a Sunday-first week grid. */
+export function monthsBetween(from, to) {
+  const out = [];
+  let y = Number(to.slice(0, 4));
+  let m = Number(to.slice(5, 7));
+  const stop = from.slice(0, 7);
+  for (let guard = 0; guard < 240; guard += 1) {
+    const first = `${y}-${String(m).padStart(2, "0")}-01`;
+    if (first.slice(0, 7) < stop) break;
+    const len = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    const cells = [];
+    for (let i = 0; i < dow(first); i += 1) cells.push(null);
+    for (let d = 1; d <= len; d += 1) {
+      const k = `${first.slice(0, 8)}${String(d).padStart(2, "0")}`;
+      cells.push(k >= from && k <= to ? k : k < from || k > to ? `~${k}` : k);
     }
-  });
+    out.push({ key: first.slice(0, 7), label: `${MONTHS[m - 1]} ${y}`, cells });
+    m -= 1;
+    if (m < 1) {
+      m = 12;
+      y -= 1;
+    }
+  }
+  return out;
+}
+/** Reads the journal's days for any range: the server answers three years at most at a time, so a longer one is read in parts. */
+async function readDays(from, to) {
+  const parts = [];
+  for (let a = from; a <= to; ) {
+    const b0 = keyOf(utc(a) + 3 * 365 * DAY);
+    const b = b0 < to ? b0 : to;
+    parts.push(api(`/api/admin/trading/journal/days?from=${a}&to=${b}`));
+    a = keyOf(utc(b) + DAY);
+  }
+  const all = await Promise.all(parts);
+  const days = new Map();
+  for (const p of all) for (const d of (p && p.days) || []) days.set(d.date, d);
+  return { today: (all[0] && all[0].today) || istToday(), days: [...days.values()].sort((x, y) => (x.date < y.date ? -1 : 1)) };
+}
+const readChoice = () => {
+  try {
+    const raw = window.localStorage.getItem("vpt.home.days");
+    if (!raw) return { kind: "last", n: 3 };
+    if (/^[0-9]+$/.test(raw)) return { kind: "last", n: Number(raw) }; // the first version kept the number of months
+    const v = JSON.parse(raw);
+    return v && (v.kind === "last" || v.kind === "fy" || (v.kind === "custom" && v.from && v.to)) ? v : { kind: "last", n: 3 };
+  } catch (_) {
+    return { kind: "last", n: 3 };
+  }
+};
+
+export default function TradingDays() {
+  const [sel, setSel] = useState(readChoice);
+  const [draft, setDraft] = useState(() => (sel.kind === "custom" ? { from: sel.from, to: sel.to } : { from: "", to: "" }));
+  const [custom, setCustom] = useState(sel.kind === "custom");
+  const [state, setState] = useState({ data: null, error: "", loading: true });
+  const [nse, setNse] = useState(null);
   const [tip, setTip] = useState(null);
   const box = useRef(null);
+  const today0 = istToday();
+  const rng = rangeOf(sel, today0);
 
   useEffect(() => {
     let alive = true;
     const load = () => {
-      const today = new Date(Date.now() + 5.5 * 3600000).toISOString().slice(0, 10);
-      api(`/api/admin/trading/journal/days?from=${monthStart(today, 11)}`)
-        .then((d) => alive && setState({ data: d, error: "" }))
-        .catch((e) => alive && setState((s) => ({ data: s.data, error: (e && e.message) || "Could not be read." })));
+      setState((s) => ({ ...s, loading: true }));
+      readDays(rng.from, rng.to < today0 ? rng.to : today0)
+        .then((d) => alive && setState({ data: d, error: "", loading: false }))
+        .catch((e) => alive && setState((s) => ({ data: s.data, error: (e && e.message) || "Could not be read.", loading: false })));
+      api(`/api/admin/market/sessions?from=${rng.from}&to=${rng.to}`)
+        .then((x) => alive && setNse(x && x.source === "nifty" ? { first: x.first, last: x.last, set: new Set(x.dates) } : null))
+        .catch(() => alive && setNse(null));
     };
     load();
     // a trade saved anywhere (the Journal's records) is read at once; the clock keeps it current otherwise
@@ -126,33 +199,37 @@ export default function TradingDays() {
       alive = false;
       stop();
     };
-  }, []);
-  const choose = (id) => {
-    setRange(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rng.from, rng.to]);
+  const choose = (next) => {
+    setSel(next);
     setTip(null);
+    if (next.kind !== "custom") setCustom(false);
     try {
-      window.localStorage.setItem("vpt.home.days", String(id));
+      window.localStorage.setItem("vpt.home.days", JSON.stringify(next));
     } catch (_) {
       /* private mode: the choice lasts for this visit */
     }
   };
 
   const d = state.data;
-  const today = d ? d.today : "";
-  const fromDay = today ? monthStart(today, range - 1) : "";
+  const today = d ? d.today : today0;
+  const fromDay = rng.from;
+  const toDay = rng.to < today ? rng.to : today;
   const byDay = useMemo(() => new Map(((d && d.days) || []).map((x) => [x.date, x])), [d]);
-  const holidays = useMemo(() => (today ? holidayMap(monthStart(today, 11), today.slice(0, 4) + "-12-31") : new Map()), [today]);
-  const months = useMemo(() => (today ? monthsOf(today, range) : []), [today, range]);
-  const counts = useMemo(() => (today ? countDays({ fromDay, toDay: today, days: (d && d.days) || [], holidays }) : null), [d, fromDay, today, holidays]);
-  const nets = useMemo(() => ((d && d.days) || []).filter((x) => x.date >= fromDay).map((x) => x.net), [d, fromDay]);
-
-  if (!d) {
-    return (
-      <div className="td" aria-busy={!state.error}>
-        <p className="td__dim">{state.error ? `Your trading days could not be read: ${state.error}` : "Reading your trading days…"}</p>
-      </div>
-    );
-  }
+  // NSE's closures: the built-in holiday table, and every weekday the NIFTY 50 did not trade (where its history reaches)
+  const holidays = useMemo(() => {
+    const h = holidayMap(fromDay, rng.to);
+    if (nse) for (let t = utc(fromDay > nse.first ? fromDay : nse.first); t <= utc(toDay < nse.last ? toDay : nse.last); t += DAY) {
+      const k = keyOf(t);
+      if (dow(k) % 6 !== 0 && !nse.set.has(k) && !h.has(k)) h.set(k, "no NSE session that day");
+    }
+    return h;
+  }, [fromDay, rng.to, toDay, nse]);
+  const months = useMemo(() => monthsBetween(fromDay, rng.to), [fromDay, rng.to]);
+  const counts = useMemo(() => countDays({ fromDay, toDay, days: (d && d.days) || [], holidays }), [d, fromDay, toDay, holidays]);
+  const nets = useMemo(() => ((d && d.days) || []).filter((x) => x.date >= fromDay && x.date <= toDay).map((x) => x.net), [d, fromDay, toDay]);
+  const goOk = draft.from && draft.to && draft.from <= draft.to;
 
   const describe = (k) => {
     const x = byDay.get(k);
@@ -178,16 +255,55 @@ export default function TradingDays() {
   return (
     <div className="td" ref={box} onMouseLeave={() => setTip(null)}>
       <div className="td__head">
-        <h3 className="td__title">Trading days</h3>
-        <div className="td__ranges" role="group" aria-label="Show">
-          {RANGES.map((r) => (
-            <button key={r.id} type="button" aria-pressed={range === r.id} onClick={() => choose(r.id)}>
-              {r.label}
-            </button>
-          ))}
+        <div className="td__titles">
+          <h3 className="td__title">Trading days</h3>
+          <p className="td__range">
+            {rng.label}
+            {state.loading ? " · reading…" : ""}
+          </p>
+        </div>
+        <div className="td__tools">
+          <div className="td__ranges" role="group" aria-label="Show">
+            {RANGES.map((r) => (
+              <button key={r.id} type="button" aria-pressed={sel.kind === "last" && sel.n === r.id} onClick={() => choose({ kind: "last", n: r.id })}>
+                {r.label}
+              </button>
+            ))}
+          </div>
+          <label className="td__fy">
+            <span className="adm-sr">Financial year</span>
+            <select value={sel.kind === "fy" ? String(sel.y) : ""} onChange={(e) => e.target.value && choose({ kind: "fy", y: Number(e.target.value) })} aria-label="Financial year">
+              <option value="">Financial year</option>
+              {fyList(today0).map((y) => (
+                <option key={y} value={y}>
+                  {fyLabel(y)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button type="button" className="td__custom" aria-pressed={sel.kind === "custom" || custom} aria-expanded={custom} onClick={() => setCustom((c) => !c)}>
+            Custom
+          </button>
         </div>
       </div>
 
+      {custom && (
+        <form
+          className="td__pick"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (goOk) choose({ kind: "custom", from: draft.from, to: draft.to });
+          }}
+        >
+          <DateRangeField value={draft} onChange={(v) => setDraft({ from: v.from || "", to: v.to || "" })} min="2014-01-01" max={today0} label="From – to" placeholder="Pick the first and last day" title="Pick the first and last day" />
+          <button type="submit" className="td__go" disabled={!goOk}>
+            Go
+          </button>
+          <span className="td__dim">Any dates from 2014 to today: pick a day, then the last day. The year and month at the top of the calendar open a year list.</span>
+        </form>
+      )}
+
+      {state.error && <p className="td__dim">{`Your trading days could not be read: ${state.error}`}</p>}
       <dl className="td__counts">
         <div>
           <dt>NSE sessions</dt>
@@ -227,6 +343,7 @@ export default function TradingDays() {
               ))}
               {mo.cells.map((k, i) => {
                 if (!k) return <span key={`b${i}`} aria-hidden="true" />;
+                if (k.startsWith("~")) return <span key={k} className="td__out" aria-hidden="true">{Number(k.slice(9))}</span>;
                 const x = byDay.get(k);
                 const lvl = x ? levelOf(x.net, nets) : 0;
                 const cls = [
@@ -261,6 +378,11 @@ export default function TradingDays() {
         <span>Profit</span>
         <span className="td__legend-note">net of charges · weekends and NSE holidays greyed · hover or tap a date</span>
       </div>
+      <p className="td__dim">
+        {nse
+          ? `NSE sessions are the days the NIFTY 50 traded (its daily history${nse.last < toDay ? ` to ${shortDay(nse.last)}; after that by the calendar` : ""}).`
+          : "NSE sessions are counted from the calendar (weekdays less the holiday list). Open the Indices page once while Zerodha is connected to count them from NSE's own trading history."}
+      </p>
 
       {tip && (
         <div className={`td__tip${tip.below ? " is-below" : ""}`} role="tooltip" style={{ left: tip.x, top: tip.y }}>

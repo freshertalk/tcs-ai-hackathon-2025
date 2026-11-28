@@ -1,0 +1,183 @@
+/* शुभ ॥ स्वस्तिक ॥ लाभ in the terminal's top bar (ShubhLabh.jsx). It takes the bar's free middle and centres itself in it;
+   a container query decides how much of it is drawn, so it never pushes, overlaps or cuts anything beside it.
+   Light theme: sindoor Swastik, gold bindus, ruby Riddhi-Siddhi, saffron Shubh-Labh. Dark theme: the same family lifted to
+   read on black (coral sindoor, bright gold, sandal, gold). */
+.sl {
+  --sl-swastik: #b8261a;
+  --sl-bindu: #c8962e;
+  --sl-rs: #7a1f2b;
+  --sl-word: #b45309;
+  container-type: inline-size;
+  order: 2; /* the bar orders its items (brand 1, search 2, status 3, tabs 4): after the search, before the status */
+  flex: 1 1 0;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  overflow: hidden;
+  pointer-events: auto;
+}
+.adm[data-desk="dark"] .sl {
+  --sl-swastik: #ff7a59;
+  --sl-bindu: #f0c56a;
+  --sl-rs: #f3e7d2;
+  --sl-word: #f0c56a;
+}
+.sl__row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  line-height: 1;
+}
+.sl__swastik {
+  flex: none;
+  color: var(--sl-swastik);
+}
+.sl__bindu {
+  fill: var(--sl-bindu);
+}
+.sl__rs {
+  color: var(--sl-rs);
+  font-family: "Martel", "Nirmala UI", "Mangal", serif;
+  font-size: 1.25rem; /* the two strokes stand as tall as the Swastik's square */
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.sl__word {
+  color: var(--sl-word);
+  font-family: "Martel", "Nirmala UI", "Mangal", serif;
+  font-size: 1rem;
+  font-weight: 700;
+  padding-top: 2px; /* Devanagari sits high: its headline lines up with the Swastik's top arm */
+  /* both words in boxes of one width, so the Swastik itself is the centre of the line */
+  display: inline-block;
+  width: 2.3em;
+}
+.sl__word:first-child {
+  text-align: right;
+}
+.sl__word:last-child {
+  text-align: left;
+}
+
+/* the room decides: the whole line from 150 px, the Swastik with Riddhi-Siddhi from 64 px, nothing under that */
+@container (max-width: 149px) {
+  .sl__word {
+    display: none;
+  }
+}
+@container (max-width: 63px) {
+  .sl__row {
+    display: none;
+  }
+}
+
+/* tablets and phones (the bar with the bottom row of workspaces): the top row has no room left, so the line gets a slim band
+   of its own across the top of the bar, centred, in full; the bar grows by the band's height so nothing under it moves */
+.adm .tm.tm--bnav:has(.sl) {
+  --sl-band: 26px;
+  --tm-top: calc(46px + var(--sl-band));
+}
+.adm .tm.tm--bnav .tm-top {
+  flex-wrap: wrap;
+  align-content: flex-start;
+  row-gap: 0;
+}
+.adm .tm.tm--bnav .tm-top > .sl {
+  order: -1;
+  flex: 0 0 100%;
+  container-type: normal;
+  align-self: auto;
+  height: var(--sl-band, 26px);
+  margin: 0 -10px;
+  border-bottom: 1px solid color-mix(in srgb, var(--sl-bindu) 30%, var(--line));
+  background: color-mix(in srgb, var(--sl-bindu) 8%, var(--surface));
+}
+.adm .tm.tm--bnav .tm-top > .sl .sl__row {
+  display: inline-flex;
+  gap: 5px;
+}
+.adm .tm.tm--bnav .tm-top > .sl .sl__word {
+  display: inline;
+  font-size: 0.875rem;
+}
+.adm .tm.tm--bnav .tm-top > .sl .sl__rs {
+  font-size: 1rem;
+}
+.adm .tm.tm--bnav .tm-top > .sl .sl__swastik {
+  width: 18px;
+  height: 18px;
+}
+/* a phone: the two rows under the band */
+@media (max-width: 599px) {
+  .adm .tm.tm--bnav:has(.sl) {
+    --tm-top: calc(96px + var(--sl-band));
+  }
+  .adm .tm.tm--bnav .tm-top > .sl {
+    margin: -2px -8px 0;
+  }
+}
+/* a phone on its side: height is scarce, so the band is left out */
+@media (max-height: 480px) {
+  .adm .tm.tm--bnav:has(.sl) {
+    --tm-top: 42px;
+  }
+  .adm .tm.tm--bnav .tm-top > .sl {
+    display: none;
+  }
+  .adm .tm.tm--bnav .tm-top {
+    flex-wrap: nowrap; /* the bar as it was: one row */
+  }
+}
+
+/* the header of /me (Shell.jsx, shubh): in the middle between the brand and your controls; on a phone, where that row is
+   full, a slim centred line of its own above it */
+.adm-head__row > .sl {
+  order: 0;
+  flex: 0 0 auto;
+  container-type: normal;
+  align-self: center;
+  min-height: 34px;
+}
+/* exactly in the middle of the strip: the brand and your controls take equal halves on either side of it */
+.adm-head__row:has(> .sl) > .adm-crumbs,
+.adm-head__row:has(> .sl) > .adm-user {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.adm-head__row:has(> .sl) > .adm-user {
+  display: flex;
+  justify-content: flex-end;
+}
+@media (max-width: 599px) {
+  .adm-head__row:has(> .sl) {
+    flex-wrap: wrap;
+    row-gap: 4px;
+    padding-top: 6px;
+  }
+  .adm-head__row > .sl {
+    order: -1;
+    flex: 0 0 100%;
+    container-type: normal;
+    min-height: 24px;
+    padding-bottom: 4px;
+    border-bottom: 1px solid color-mix(in srgb, var(--sl-bindu) 30%, var(--line));
+  }
+  .adm-head__row > .sl .sl__row {
+    display: inline-flex;
+    gap: 5px;
+  }
+  .adm-head__row > .sl .sl__word {
+    display: inline;
+    font-size: 0.875rem;
+  }
+  .adm-head__row > .sl .sl__rs {
+    font-size: 1rem;
+  }
+  .adm-head__row > .sl .sl__swastik {
+    width: 18px;
+    height: 18px;
+  }
+}

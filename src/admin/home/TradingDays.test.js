@@ -1,6 +1,6 @@
 import React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import TradingDays, { countDays, holidayMap, levelOf, monthStart, monthsOf } from "./TradingDays";
+import TradingDays, { countDays, fyList, fyOf, holidayMap, levelOf, monthStart, monthsBetween, monthsOf, rangeOf } from "./TradingDays";
 
 const mockCalls = [];
 let mockAnswer = null;
@@ -46,7 +46,9 @@ test("shows the counts and a numbered grid; hovering a date shows that day's pro
     </div>
   );
   await settle();
-  expect(mockCalls[0]).toBe(`/api/admin/trading/journal/days?from=${monthStart(new Date(Date.now() + 19800000).toISOString().slice(0, 10), 11)}`);
+  const today = new Date(Date.now() + 19800000).toISOString().slice(0, 10);
+  expect(mockCalls).toContain(`/api/admin/trading/journal/days?from=${monthStart(today, 2)}&to=${today}`);
+  expect(mockCalls).toContain(`/api/admin/market/sessions?from=${monthStart(today, 2)}&to=${today}`);
   expect(screen.getByText("Days you traded").nextSibling.textContent).toBe("4"); // the default: 3 months (Sep to Nov)
   expect(screen.getByText("Profit days").nextSibling.textContent).toBe("2");
   expect(screen.getByText("Loss days").nextSibling.textContent).toBe("2");
@@ -69,9 +71,47 @@ test("shows the counts and a numbered grid; hovering a date shows that day's pro
   expect(screen.getByText("Days you traded").nextSibling.textContent).toBe("3");
   fireEvent.click(screen.getByRole("button", { name: "12 months" }));
   expect(screen.getByText("Days you traded").nextSibling.textContent).toBe("4");
-  expect(window.localStorage.getItem("vpt.home.days")).toBe("12");
+  expect(JSON.parse(window.localStorage.getItem("vpt.home.days"))).toEqual({ kind: "last", n: 12 });
   expect(container.querySelectorAll(".td__month")).toHaveLength(12);
 });
+
+test("financial years back to FY 2014-15, any custom range, and ranges longer than the server's three years read in parts", () => {
+  expect([fyOf("2026-11-28"), fyOf("2026-02-10"), fyOf("2026-04-01")]).toEqual([2026, 2025, 2026]);
+  const list = fyList("2026-11-28");
+  expect([list[0], list[list.length - 1], list.length]).toEqual([2026, 2014, 13]);
+  expect(rangeOf({ kind: "fy", y: 2019 }, "2026-11-28")).toMatchObject({ from: "2019-04-01", to: "2020-03-31", label: "FY 2019-20 · 1 Apr 2019 – 31 Mar 2020" });
+  expect(rangeOf({ kind: "custom", from: "2015-05-10", to: "2015-06-20" }, "2026-11-28")).toMatchObject({ from: "2015-05-10", to: "2015-06-20" });
+  expect(rangeOf({ kind: "last", n: 6 }, "2026-11-28")).toMatchObject({ from: "2026-06-01", to: "2026-11-28" });
+  const m = monthsBetween("2015-05-10", "2015-06-20");
+  expect(m.map((x) => x.label)).toEqual(["June 2015", "May 2015"]);
+  expect(m[1].cells.filter((c) => c && !c.startsWith("~"))).toHaveLength(22); // 10 to 31 May
+  expect(m[0].cells.filter((c) => c && c.startsWith("~"))).toHaveLength(10); // 21 to 30 June are outside
+});
+
+test("choosing a financial year, and a custom range with Go, reads that range", async () => {
+  render(<TradingDays />);
+  await settle();
+  mockCalls.length = 0;
+  fireEvent.change(screen.getByRole("combobox", { name: "Financial year" }), { target: { value: "2015" } });
+  await settle();
+  expect(mockCalls).toContain("/api/admin/trading/journal/days?from=2015-04-01&to=2016-03-31");
+  expect(screen.getByText(/FY 2015-16 · 1 Apr 2015 – 31 Mar 2016/)).toBeTruthy();
+  expect(document.querySelectorAll(".td__month")).toHaveLength(12);
+  // custom: open, pick two days in the picker, Go
+  fireEvent.click(screen.getByRole("button", { name: "Custom" }));
+  expect(screen.getByRole("button", { name: "Go" }).disabled).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: /From – to/ }));
+  const days = screen.getAllByRole("button").filter((b) => b.getAttribute("data-day"));
+  const a = days[2].getAttribute("data-day");
+  const b = days[9].getAttribute("data-day");
+  fireEvent.click(days[2]);
+  fireEvent.click(days[9]);
+  mockCalls.length = 0;
+  fireEvent.click(screen.getByRole("button", { name: "Go" }));
+  await settle();
+  expect(mockCalls).toContain(`/api/admin/trading/journal/days?from=${a}&to=${b}`);
+  expect(JSON.parse(window.localStorage.getItem("vpt.home.days"))).toEqual({ kind: "custom", from: a, to: b });
+}, 30000);
 
 test("a failed read says so", async () => {
   mockAnswer = new Error("Zerodha did not answer");

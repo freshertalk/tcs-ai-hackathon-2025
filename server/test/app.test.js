@@ -990,3 +990,17 @@ test("Vinaypedia over HTTP: the library by area, an admin's own learnings (their
   assert.equal((await s.request("GET", "/api/admin/learning")).status, 401);
   assert.equal((await s.request("POST", "/api/admin/learning/notes", { body: { title: "x" } })).status, 401);
 });
+
+test("the sessions NSE held come from the NIFTY's saved daily candles, without asking Zerodha", async (t) => {
+  const s = await boot();
+  t.after(s.close);
+  await s.configure();
+  const boss = await s.login(SUPERADMIN_EMAIL);
+  let r = await s.request("GET", "/api/admin/market/sessions?from=2015-04-01&to=2016-03-31", { cookie: boss.session });
+  assert.deepEqual(r.json, { source: "none", first: null, last: null, dates: [] });
+  // made-up candles: [date, open, high, low, close]
+  s.made.store.docs.write("indices/candles-NIFTY.json", { id: "NIFTY", candles: [["2015-03-31", 1, 1, 1, 1], ["2015-04-01", 1, 1, 1, 1], ["2015-04-06", 1, 1, 1, 1], ["2016-04-01", 1, 1, 1, 1]] });
+  r = await s.request("GET", "/api/admin/market/sessions?from=2015-04-01&to=2016-03-31", { cookie: boss.session });
+  assert.deepEqual(r.json, { source: "nifty", first: "2015-03-31", last: "2016-04-01", dates: ["2015-04-01", "2015-04-06"] });
+  assert.equal((await s.request("GET", "/api/admin/market/sessions")).status, 401);
+});
