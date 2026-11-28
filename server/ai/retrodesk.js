@@ -1,0 +1,102 @@
+"use strict";
+// The AI coach of the Journal's Retrospective (28 Nov 2026, the owner: "implement the NVIDIA free AI to do the analysis by default
+// automatically and suggest the best; also keep the option to choose paid models").
+//
+//   FREE FIRST   by default the review goes to NVIDIA's free hosted models (the chosen one, then the free backup). A free request
+//                may run by itself (the AI page's "free models may run on their own", on by default); the spend guard decides.
+//   PAID ON A PRESS  any other company with a saved key and any of its models can be chosen on the page; that request is a press
+//                (a POST from the page), so the AI credit rule is kept: paid credit is spent only when the owner asks.
+//   THE FIGURES ONLY  it is given the Retrospective's own figures (worked out by the desk) and nothing else: no trading brains,
+//                no market pack. It must not invent or recalculate numbers.
+//   NOT ADVICE   it coaches habits from the trader's own record; it never names a stock to buy or sell.
+
+const { providerOf, isFree } = require("./providers");
+const { AiError } = require("./client");
+const { tag } = require("./engine");
+
+const FREE = "nvidia";
+const TIMEOUT = 150000;
+const str = { type: "string" };
+const obj = (properties) => ({ type: "object", additionalProperties: false, required: Object.keys(properties), properties });
+const list = (items) => ({ type: "array", items });
+
+const SYSTEM = `You are a trading coach doing a retrospective of one intraday trader's OWN record (Indian stock market, NSE), for a private journal. You are given figures the journal has already worked out: day by day, the best moment each trade reached while it was held (its peak profit, or its least loss when it never paid) with the time, against what was booked and when; the event of the day (weekly or monthly expiry, results, the trader's own events); the costly habits found on each trade and how many times each has happened in the whole record (a habit seen before is a REPEAT). Use only these figures: never invent or recalculate numbers, and quote the figures you rely on. Money is in Indian rupees.
+Write for the trader, plainly and kindly but directly:
+- "summary": three or four sentences: how much was on offer against how much was kept, the biggest leak, and the one change worth most.
+- "repeating": the habits that keep coming back, the worst first: the habit, how many times (from the figures), what it cost, and why it probably happens.
+- "keep": what the trader does well and should keep doing, with the evidence.
+- "rules": up to six concrete rules for the next sessions that answer the repeats (for example where to move the stop, when to book part, what to do on expiry days), each with the reason from the figures.
+- "events": what the event days (expiries, results) show against plain days, if the figures say anything.
+- "timing": what the times of the best moments and of the exits show (too early, too late, a time of day that goes wrong).
+- "next": a short checklist for tomorrow, at most five items.
+Never name a stock to buy or sell and never promise a result: this is a review of habits, not financial advice.`;
+const SCHEMA = obj({
+  summary: str,
+  repeating: list(obj({ habit: str, times: str, cost: str, why: str })),
+  keep: list(obj({ title: str, evidence: str })),
+  rules: list(obj({ rule: str, why: str })),
+  events: str,
+  timing: str,
+  next: list(str),
+});
+tag(SYSTEM, "retro", "Journal retrospective");
+
+class RetroDesk {
+  constructor({ ai }) {
+    this.ai = ai;
+  }
+
+  _has(pid) {
+    return Boolean(this.ai && typeof this.ai._key === "function" && providerOf(pid) && this.ai._key(pid));
+  }
+
+  /** The models that can be chosen: NVIDIA's free ones first, then every company with a saved key. */
+  choices() {
+    if (!this.ai || typeof this.ai.modelsFor !== "function") return { ready: false, free: null, companies: [] };
+    const companies = [];
+    const ids = ["nvidia", "anthropic", "openai", "gemini", "deepseek", "moonshot"];
+    for (const pid of ids) {
+      const p = providerOf(pid);
+      if (!p || !this._has(pid)) continue;
+      companies.push({ id: pid, name: p.name, free: Boolean(isFree(pid)), model: this.ai._modelOf(pid), models: this.ai.modelsFor(pid).map((m) => ({ id: m.id, name: m.name || m.id })) });
+    }
+    const free = companies.find((c) => c.free) || null;
+    return {
+      ready: companies.length > 0,
+      free: free ? { id: free.id, name: free.name, model: free.model } : null,
+      companies,
+      setup: "Add your free NVIDIA key on the AI page (one key from build.nvidia.com): the review then runs by itself on NVIDIA's free models. A paid company can be chosen once its key is saved there.",
+    };
+  }
+
+  /**
+   * The review of the figures. With no provider: NVIDIA's free models (the chosen one, then the free backup), never a paid one.
+   * With a provider and model: that one only.
+   */
+  async review(figures, { provider = "", model = "" } = {}) {
+    const pid = provider || FREE;
+    if (!this._has(pid)) throw new AiError(pid === FREE ? this.choices().setup : `${(providerOf(pid) || { name: pid }).name} has no key saved on the AI page.`, "not_configured", 409);
+    const models = [];
+    if (model && this.ai.validModel(pid, model)) models.push(model);
+    else {
+      models.push(this.ai._modelOf(pid));
+      const back = pid === FREE ? this.ai._settings().aiFreeBackup : null;
+      if (back && this.ai.validModel(pid, back)) models.push(back);
+    }
+    const request = { system: SYSTEM, user: `THE RETROSPECTIVE'S FIGURES (worked out by the journal):\n${JSON.stringify(figures).slice(0, 60000)}`, schema: SCHEMA, maxTokens: 4500, effort: "high" };
+    let last = null;
+    for (const m of [...new Set(models)]) {
+      const client = this.ai.engine.client({ providerId: pid, apiKey: this.ai._key(pid), model: m, timeoutMs: TIMEOUT }, { feature: "retro", brains: false });
+      try {
+        const r = await client.ask(request);
+        return { data: r.data, provider: pid, company: providerOf(pid).name, model: r.servedBy || r.model || m, free: Boolean(isFree(pid)) };
+      } catch (err) {
+        last = err;
+        if (err && (err.code === "not_asked" || err.code === "bad_key")) break;
+      }
+    }
+    throw new AiError(`${providerOf(pid).name} could not answer just now${last && last.message ? ` (${String(last.message).slice(0, 160)})` : ""}. The figures above are the journal's own and still stand.`, (last && last.code) || "upstream", (last && last.status) || 502);
+  }
+}
+
+module.exports = { RetroDesk, SYSTEM, SCHEMA };

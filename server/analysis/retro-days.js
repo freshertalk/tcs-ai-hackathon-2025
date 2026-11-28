@@ -1,0 +1,242 @@
+"use strict";
+// The Journal's Retrospective (28 Nov 2026, the owner: "the whole idea is to do retrospective of my own trading style … so the
+// trader can learn and grow and not make the same mistake again; if it happens again, show that it is repeating, with the
+// count"). Day by day:
+//
+//   THE BEST vs WHAT YOU BOOKED   each trade's best moment while you held it (the most it was up, or the least it was down
+//                when it never paid) with its time, against what you booked and when — from the outcome rows the Execution
+//                Lab keeps for good (snapshot.js), so a day stays measured after Zerodha's 1-minute bars are gone
+//   THE DAY'S EVENTS             weekly and monthly expiries (the exchanges' contract lists) and your own events (results,
+//                RBI, budget … from the event calendar)
+//   REPEATS                      every costly habit the Lab names (winner turned loser, stayed past the peak, revenge trade,
+//                over-trading, …) counted across your WHOLE record, so each new one says which time it is ("3rd time") and a
+//                habit seen before is marked repeating
+//   THE PERIOD                   the same added up: the money on offer against the money booked, the outcomes' mix, the
+//                habits and what they cost, weekdays, event days against plain days, the hour of the exit
+//
+// Pure arithmetic on your own trades: no AI, no network, no orders. A day without a replay still shows what it booked.
+
+const { OUTCOMES, PATTERNS } = require("./snapshot");
+
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const num = (x) => typeof x === "number" && Number.isFinite(x);
+const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
+const sum = (list, f) => list.reduce((a, x) => a + (num(f(x)) ? f(x) : 0), 0);
+const weekday = (date) => WEEKDAYS[new Date(`${date}T00:00:00Z`).getUTCDay()];
+const ordinal = (n) => {
+  const s = ["th", "st", "nd", "rd"];
+  const v = n % 100;
+  return `${n}${s[(v - 20) % 10] || s[v] || s[0]}`;
+};
+const AVOID = PATTERNS.filter((p) => p.kind === "avoid");
+const order = (a, b) => (a.date === b.date ? (a.entryAt || 0) - (b.entryAt || 0) : a.date < b.date ? -1 : 1);
+
+/**
+ * Which time each costly habit happened, over the whole record: { rowId: [{ id, title, nth }] } and the totals by habit.
+ * A habit seen before (nth ≥ 2) is a repeat.
+ */
+function repeatsOf(allRows) {
+  const sorted = [...allRows].sort(order);
+  const seen = {};
+  const byRow = {};
+  for (const r of sorted) {
+    const hits = [];
+    for (const p of AVOID) {
+      if (!p.match(r)) continue;
+      seen[p.id] = (seen[p.id] || 0) + 1;
+      hits.push({ id: p.id, title: p.title, nth: seen[p.id], repeat: seen[p.id] > 1 });
+    }
+    byRow[r.id] = hits;
+  }
+  return { byRow, totals: seen };
+}
+
+/**
+ * @param a.rows      every outcome row on record (any dates): { id, date, symbol, side, qty, entryAt, exitAt, entryClock, exitClock,
+ *                    net, pnl, peakClock, peakPnl, leftOnTable, avoided, missed, outcome, text, flags, holdMin }
+ * @param a.days      the journal's own days in the range (what was booked, replayed or not): [{ date, net, gross, charges, trades }]
+ * @param a.events    { date: [{ label, kind }] } for the range
+ * @param a.from / a.to  the range (YYYY-MM-DD)
+ */
+function retroDays({ rows = [], days = [], events = {}, from, to }) {
+  const inRange = (d) => (!from || d >= from) && (!to || d <= to);
+  const { byRow, totals } = repeatsOf(rows);
+  const mine = rows.filter((r) => inRange(r.date)).sort(order);
+  const byDate = new Map();
+  for (const d of days.filter((x) => inRange(x.date))) byDate.set(d.date, { date: d.date, booked: { net: r2(d.net), gross: r2(d.gross), charges: r2(d.charges) }, tradesBooked: d.trades || 0, rows: [] });
+  for (const r of mine) {
+    if (!byDate.has(r.date)) byDate.set(r.date, { date: r.date, booked: null, tradesBooked: 0, rows: [] });
+    byDate.get(r.date).rows.push(r);
+  }
+
+  const out = [...byDate.values()].sort((a, b) => (a.date < b.date ? 1 : -1)).map((g) => {
+    const trades = g.rows.map((r) => {
+      const measured = num(r.peakPnl) && r.outcome !== "unmeasured";
+      const won = (r.net || 0) > 0;
+      return {
+        id: r.id,
+        symbol: r.symbol,
+        side: r.side,
+        qty: r.qty,
+        entryClock: r.entryClock || null,
+        exitClock: r.exitClock || null,
+        holdMin: num(r.holdMin) ? r.holdMin : null,
+        booked: r2(r.net),
+        gross: r2(r.pnl),
+        // the best moment while held: a profit when the trade ever paid, otherwise the least loss it ever showed
+        best: measured ? { pnl: r2(r.peakPnl), clock: r.peakClock || null, kind: r.peakPnl > 0 ? "profit" : "least-loss" } : null,
+        left: measured && r.peakPnl > 0 ? r2(Math.max(0, r.peakPnl - (r.pnl || 0))) : null,
+        // a loss booked worse than the least loss that was on offer
+        extraLoss: measured && !won && r.peakPnl <= 0 ? r2(Math.max(0, r.peakPnl - (r.pnl || 0))) : null,
+        outcome: r.outcome || "unmeasured",
+        outcomeName: (OUTCOMES[r.outcome] || OUTCOMES.unmeasured).name,
+        tone: (OUTCOMES[r.outcome] || OUTCOMES.unmeasured).tone,
+        text: r.text || "",
+        habits: byRow[r.id] || [],
+      };
+    });
+    const measured = trades.filter((t) => t.best);
+    const profitable = measured.filter((t) => t.best.kind === "profit");
+    const losers = trades.filter((t) => (t.booked || 0) < 0);
+    const best = profitable.length ? profitable.reduce((a, t) => (t.best.pnl > a.best.pnl ? t : a)) : null;
+    const peak = sum(profitable, (t) => t.best.pnl);
+    const bookedNet = g.booked ? g.booked.net : r2(sum(trades, (t) => t.booked));
+    const bookedProfit = sum(trades.filter((t) => (t.gross || 0) > 0), (t) => t.gross);
+    const habits = {};
+    for (const t of trades) for (const h of t.habits) {
+      const x = habits[h.id] || (habits[h.id] = { id: h.id, title: h.title, count: 0, upTo: 0, repeat: false });
+      x.count += 1;
+      x.upTo = Math.max(x.upTo, h.nth);
+      x.repeat = x.repeat || h.repeat;
+    }
+    const exits = trades.filter((t) => t.exitClock).map((t) => t.exitClock).sort();
+    return {
+      date: g.date,
+      weekday: weekday(g.date),
+      events: events[g.date] || [],
+      trades: trades.length || g.tradesBooked,
+      replayed: measured.length,
+      booked: bookedNet,
+      bookedProfit: r2(bookedProfit),
+      bookedLoss: r2(sum(losers, (t) => t.booked)),
+      peak: measured.length ? r2(peak) : null,
+      bestTrade: best ? { symbol: best.symbol, pnl: best.best.pnl, clock: best.best.clock, bookedAt: best.exitClock, booked: best.gross } : null,
+      left: measured.length ? r2(sum(trades, (t) => t.left)) : null,
+      leastLoss: losers.some((t) => t.best && t.best.kind === "least-loss") ? r2(sum(losers.filter((t) => t.best && t.best.kind === "least-loss"), (t) => t.best.pnl)) : null,
+      extraLoss: measured.length ? r2(sum(trades, (t) => t.extraLoss)) : null,
+      capture: peak > 0 ? Math.round((bookedProfit / peak) * 100) : null,
+      firstExit: exits[0] || null,
+      lastExit: exits[exits.length - 1] || null,
+      habits: Object.values(habits).sort((a, b) => b.upTo - a.upTo),
+      tradesList: trades,
+    };
+  });
+
+  // the period added up
+  const all = out.flatMap((d) => d.tradesList);
+  const outcomes = Object.keys(OUTCOMES)
+    .map((id) => ({ id, name: OUTCOMES[id].name, tone: OUTCOMES[id].tone, rule: OUTCOMES[id].rule, count: all.filter((t) => t.outcome === id).length, net: r2(sum(all.filter((t) => t.outcome === id), (t) => t.booked)) }))
+    .filter((x) => x.count);
+  const habitRows = AVOID.map((p) => {
+    const hits = all.filter((t) => t.habits.some((h) => h.id === p.id));
+    if (!hits.length) return null;
+    const dates = [...new Set(out.filter((d) => d.habits.some((h) => h.id === p.id)).map((d) => d.date))].sort();
+    return {
+      id: p.id,
+      title: p.title,
+      text: p.text,
+      rule: p.rule,
+      count: hits.length,
+      ever: totals[p.id] || hits.length,
+      days: dates.length,
+      lastDate: dates[dates.length - 1] || null,
+      net: r2(sum(hits, (t) => t.booked)),
+      cost: r2(sum(hits, (t) => (t.left || 0) + (t.extraLoss || 0) + Math.max(0, -(t.booked || 0)))),
+      repeating: (totals[p.id] || 0) > 1,
+    };
+  })
+    .filter(Boolean)
+    .sort((a, b) => b.count - a.count || b.cost - a.cost);
+  const group = (key) => {
+    const m = new Map();
+    for (const d of out) {
+      const k = key(d);
+      if (k == null) continue;
+      const g = m.get(k) || { key: k, days: 0, net: 0, peak: 0, profit: 0, wins: 0 };
+      g.days += 1;
+      g.net += d.booked || 0;
+      g.peak += d.peak || 0;
+      g.profit += d.bookedProfit || 0;
+      if ((d.booked || 0) > 0) g.wins += 1;
+      m.set(k, g);
+    }
+    return [...m.values()].map((g) => ({ ...g, net: r2(g.net), avg: r2(g.net / g.days), capture: g.peak > 0 ? Math.round((g.profit / g.peak) * 100) : null }));
+  };
+  const weekdays = group((d) => d.weekday).sort((a, b) => WEEKDAYS.indexOf(a.key) - WEEKDAYS.indexOf(b.key));
+  const kinds = group((d) => (d.events.length ? (d.events.some((e) => e.kind === "monthly") ? "Monthly expiry" : d.events.some((e) => e.kind === "weekly") ? "Weekly expiry" : d.events.some((e) => e.kind === "results") ? "Results day" : "Your event") : "Plain day"));
+  const hours = new Map();
+  for (const t of all) {
+    if (!t.exitClock) continue;
+    const h = Number(t.exitClock.slice(0, 2));
+    const g = hours.get(h) || { hour: h, trades: 0, net: 0, left: 0 };
+    g.trades += 1;
+    g.net += t.booked || 0;
+    g.left += t.left || 0;
+    hours.set(h, g);
+  }
+  const peak = sum(out, (d) => d.peak);
+  const bookedProfit = sum(out.filter((d) => d.peak != null), (d) => d.bookedProfit);
+  const repeatsInRange = all.reduce((a, t) => a + t.habits.filter((h) => h.repeat).length, 0);
+  return {
+    from: from || null,
+    to: to || null,
+    days: out,
+    totals: {
+      days: out.length,
+      trades: sum(out, (d) => d.trades),
+      replayedDays: out.filter((d) => d.replayed).length,
+      booked: r2(sum(out, (d) => d.booked)),
+      peak: r2(peak),
+      left: r2(sum(out, (d) => d.left)),
+      extraLoss: r2(sum(out, (d) => d.extraLoss)),
+      capture: peak > 0 ? Math.round((bookedProfit / peak) * 100) : null,
+      winnersToLosers: all.filter((t) => t.outcome === "winner-to-loser").length,
+      greenDays: out.filter((d) => (d.booked || 0) > 0).length,
+      redDays: out.filter((d) => (d.booked || 0) < 0).length,
+      repeats: repeatsInRange,
+      habits: habitRows.length,
+    },
+    outcomes,
+    habits: habitRows,
+    weekdays,
+    eventKinds: kinds,
+    hours: [...hours.values()].sort((a, b) => a.hour - b.hour).map((g) => ({ ...g, net: r2(g.net), left: r2(g.left) })),
+  };
+}
+
+/** Events by date for a range: weekly/monthly expiries ({ date, kind, what }) and your own ({ date, title|name, type }). */
+function eventsByDate({ expiries = [], custom = [], from, to }) {
+  const out = {};
+  const add = (date, e) => {
+    if ((from && date < from) || (to && date > to)) return;
+    (out[date] = out[date] || []).push(e);
+  };
+  const seen = new Set();
+  for (const x of expiries) {
+    if (!x || !x.date) continue;
+    const kind = x.kind === "monthly" ? "monthly" : "weekly";
+    const label = `${x.exchange ? `${x.exchange} ` : ""}${kind} expiry`;
+    const k = `${x.date}|${label}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    add(x.date, { kind, label });
+  }
+  for (const c of custom) {
+    if (!c || !c.date) continue;
+    const syms = Array.isArray(c.symbols) && c.symbols.length ? ` · ${c.symbols.slice(0, 4).join(", ")}` : "";
+    add(c.date, { kind: c.kind === "results" ? "results" : "yours", label: `${String(c.title || c.name || "Event").slice(0, 60)}${syms}` });
+  }
+  return out;
+}
+
+module.exports = { retroDays, repeatsOf, eventsByDate, ordinal, WEEKDAYS };

@@ -349,6 +349,15 @@ function createApp(opts = {}) {
         // the live board's recorded flights of that day (signals, levels, alerts), for the day snapshot's timeline.
         // `flight` is created further down; this is only called later, by the sweep or a request.
         flightDay: (date) => flight.day(date),
+        // the Journal's own days (what was booked, replayed or not) and the day's events, for the Retrospective
+        journalDays(fromDay, toDay) {
+          return trading.journal.days({ fromDay, toDay }).days.map((d) => ({ date: d.date, net: d.net, gross: d.gross, charges: d.charges, trades: d.trades }));
+        },
+        events() {
+          const ex = expiryCal.view();
+          const expiries = (ex.exchanges || []).flatMap((e) => (e.rows || []).map((r) => ({ date: r.date, kind: r.kind, exchange: e.id })));
+          return { expiries, custom: autopilot.customEvents() };
+        },
         // the daily goal's percentages (target and stop), for the lab's "after the stop / target" flags
         discipline: () => trading._discipline(),
         // the days that have closed trades in the journal (for saving the days that were missed)

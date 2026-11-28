@@ -22,6 +22,12 @@ const { labDay, labRange } = require("./lab");
 const { compareDay } = require("./compare");
 const SNAP = require("./snapshot");
 const { wantAi } = require("../ai/spend"); // an automatic AI wish becomes an ask the owner can allow (23 Nov 2026)
+const { retroDays, eventsByDate } = require("./retro-days");
+const { RetroDesk } = require("../ai/retrodesk");
+const crypto = require("node:crypto");
+const RETRO_AI = "analysis/retro-ai"; // the AI's retrospective reviews, by range, with the figures' signature they were written on
+const RETRO_KEEP = 24;
+const RETRO_RETRY_MS = 30 * 60000; // a free review that could not run is tried again after this
 
 const NAME = "analysis/days";
 // three tables of their own (a collection each in MongoDB, one file each otherwise), apart from the day reports
@@ -626,4 +632,129 @@ class DayAnalysis {
   }
 }
 
-module.exports = { DayAnalysis, AnalysisError, NAME };
+/* ---------------------------------------------------------------- the Journal's Retrospective (28 Nov 2026) */
+
+/** The range's figures for the AI: compact, the desk's own numbers only (no trades' prices, no account figures). */
+function retroFigures(r) {
+  return {
+    range: { from: r.from, to: r.to },
+    totals: r.totals,
+    habits: r.habits.map((h) => ({ habit: h.title, inRange: h.count, everInRecord: h.ever, days: h.days, lastDate: h.lastDate, netOfThoseTrades: h.net, cost: h.cost, repeating: h.repeating, rule: h.rule })),
+    outcomes: r.outcomes.map((o) => ({ outcome: o.name, trades: o.count, net: o.net })),
+    weekdays: r.weekdays.map((w) => ({ day: w.key, days: w.days, net: w.net, avg: w.avg, capture: w.capture })),
+    eventDays: r.eventKinds.map((k) => ({ kind: k.key, days: k.days, net: k.net, avg: k.avg, capture: k.capture })),
+    exitHours: r.hours,
+    days: r.days.slice(0, 60).map((d) => ({
+      date: d.date,
+      weekday: d.weekday,
+      events: d.events.map((e) => e.label),
+      trades: d.trades,
+      booked: d.booked,
+      peakOnOffer: d.peak,
+      leftOnTable: d.left,
+      leastLossOnOffer: d.leastLoss,
+      lossBeyondLeast: d.extraLoss,
+      capturePct: d.capture,
+      bestTrade: d.bestTrade ? { peak: d.bestTrade.pnl, peakAt: d.bestTrade.clock, booked: d.bestTrade.booked, bookedAt: d.bestTrade.bookedAt } : null,
+      habits: d.habits.map((h) => `${h.title} (${h.upTo} times so far)`),
+    })),
+  };
+}
+
+Object.assign(DayAnalysis.prototype, {
+  _retroDesk() {
+    if (!this._retroAi) this._retroAi = new RetroDesk({ ai: this.ai });
+    return this._retroAi;
+  },
+
+  _retroDoc() {
+    const d = this.docs.read(RETRO_AI, null);
+    return { items: (d && d.items && typeof d.items === "object" ? d.items : {}) || {} };
+  },
+
+  _retroPut(key, value) {
+    const doc = this._retroDoc();
+    doc.items[key] = value;
+    const keys = Object.keys(doc.items).sort((a, b) => String(doc.items[a].at || "").localeCompare(String(doc.items[b].at || "")));
+    for (const k of keys.slice(0, Math.max(0, keys.length - RETRO_KEEP))) delete doc.items[k];
+    this.docs.write(RETRO_AI, doc);
+  },
+
+  /** The Retrospective's figures for a range (default: everything on record). Reads only. */
+  async retroRange({ from = null, to = null } = {}) {
+    const today = istParts(this.now()).date;
+    const ok = (x) => (x && DATE_RE.test(x) ? x : null);
+    const f = ok(from);
+    const t = ok(to) && ok(to) < today ? ok(to) : today;
+    const rows = this._tbl(OUTS);
+    let days = [];
+    if (this.source && typeof this.source.journalDays === "function") {
+      try {
+        days = (await this.source.journalDays(f || "2014-01-01", t)) || [];
+      } catch (_) {
+        days = [];
+      }
+    }
+    let ev = { expiries: [], custom: [] };
+    if (this.source && typeof this.source.events === "function") {
+      try {
+        ev = (await this.source.events()) || ev;
+      } catch (_) {
+        /* the days are shown without their events */
+      }
+    }
+    return retroDays({ rows, days, events: eventsByDate({ ...ev, from: f, to: t }), from: f, to: t });
+  },
+
+  /**
+   * The Retrospective with the AI's review. When no review was written on these very figures and NVIDIA's free AI is ready, a
+   * free review is started by itself (never a paid one); the page reads it when it is done.
+   */
+  async retro(range = {}) {
+    const r = await this.retroRange(range);
+    const figures = retroFigures(r);
+    const sig = crypto.createHash("sha1").update(JSON.stringify(figures)).digest("hex").slice(0, 16);
+    const key = `${r.from || "all"}|${r.to || ""}`;
+    const have = this._retroDoc().items[key] || null;
+    const desk = this._retroDesk();
+    const choices = desk.choices();
+    const fresh = have && have.sig === sig && have.review;
+    if (!this._retroBusy) this._retroBusy = new Set();
+    const tried = have && have.sig === sig && have.error && Date.parse(have.at) > this.now() - RETRO_RETRY_MS;
+    if (!fresh && !tried && r.totals.trades > 0 && choices.free && !this._retroBusy.has(key)) {
+      this._retroBusy.add(key);
+      desk
+        .review(figures)
+        .then((x) => this._retroPut(key, { sig, at: new Date(this.now()).toISOString(), review: x.data, by: { company: x.company, model: x.model, free: x.free, auto: true } }))
+        .catch((err) => this._retroPut(key, { ...(have || {}), sig: have && have.review ? have.sig : sig, at: new Date(this.now()).toISOString(), error: err && err.message ? err.message : "The free AI could not answer." }))
+        .finally(() => this._retroBusy.delete(key));
+    }
+    return {
+      ...r,
+      ai: {
+        review: have && have.review ? have.review : null,
+        by: have && have.review ? have.by : null,
+        at: have ? have.at : null,
+        current: Boolean(fresh),
+        running: this._retroBusy.has(key),
+        error: have && have.sig === sig && !have.review ? have.error || null : null,
+        choices,
+      },
+    };
+  },
+
+  /** A review on request (a press on the page): NVIDIA's free models by default, or the company and model chosen. */
+  async retroAi(range = {}, { provider = "", model = "" } = {}) {
+    const r = await this.retroRange(range);
+    if (!r.totals.trades) throw new AnalysisError("There are no trades in this range to review.", "empty", 400);
+    const figures = retroFigures(r);
+    const sig = crypto.createHash("sha1").update(JSON.stringify(figures)).digest("hex").slice(0, 16);
+    const key = `${r.from || "all"}|${r.to || ""}`;
+    const x = await this._retroDesk().review(figures, { provider: String(provider || "").slice(0, 20), model: String(model || "").slice(0, 120) });
+    const rec = { sig, at: new Date(this.now()).toISOString(), review: x.data, by: { company: x.company, model: x.model, free: x.free, auto: false } };
+    this._retroPut(key, rec);
+    return { review: rec.review, by: rec.by, at: rec.at, current: true };
+  },
+});
+
+module.exports = { DayAnalysis, AnalysisError, NAME, retroFigures };
