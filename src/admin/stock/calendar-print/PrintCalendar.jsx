@@ -5,10 +5,11 @@
 // Everything is drawn here and saved to this device only: printing uses the browser's own dialog, and the PDF, PNG and JPG are made
 // in the page itself (html2canvas + jsPDF, loaded only when asked). No link is made and nothing is uploaded. The data is
 // /api/admin/calendar/year (server/calendar-print.js): NSE's closures, every expiry, month-ends and your own events.
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api } from "../../api";
 import { snack } from "../../ux/snack";
+import { everyVisible } from "../../visible";
 import { MiniMonth, MonthPage, MONTHS, PAGE_H, PAGE_W, YearPage, entriesOf, KINDS } from "./Pages";
 import "./print-calendar.css";
 
@@ -24,15 +25,54 @@ function useYear(year) {
   useEffect(() => {
     let alive = true;
     setS((p) => ({ data: p.data && p.data.year === year ? p.data : null, error: "" }));
-    api(`/api/admin/calendar/year?year=${year}`)
-      .then((d) => alive && setS({ data: d, error: "" }))
-      .catch((e) => alive && setS({ data: null, error: e.message || "The calendar could not be read." }));
+    const read = () =>
+      api(`/api/admin/calendar/year?year=${year}`)
+        .then((d) => alive && setS({ data: d, error: "" }))
+        .catch((e) => alive && setS((p) => ({ data: p.data, error: p.data ? "" : e.message || "The calendar could not be read." })));
+    read();
+    // NSE's holiday list or the exchanges' expiry list changed: the pages are made again at once (28 Nov 2026)
+    const stop = everyVisible(read, 30 * 60000, { topics: ["holidays", "expiry"], catchUp: false });
     return () => {
       alive = false;
+      if (stop) stop();
     };
   }, [year]);
   return s;
 }
+
+/**
+ * The years the calendar can be made for, from the server (28 Nov 2026, the owner: "built by itself for every next year once NSE's
+ * holiday list is available"): the day NSE publishes a new year, it is in this list — read again the moment the server's copy of
+ * NSE's list changes — with no change to the code.
+ */
+function useYears(fallbackMax) {
+  const [d, setD] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    const read = () =>
+      api("/api/admin/calendar/years")
+        .then((x) => alive && setD(x))
+        .catch(() => {});
+    read();
+    const stop = everyVisible(read, 30 * 60000, { topics: ["holidays"], catchUp: false });
+    return () => {
+      alive = false;
+      if (stop) stop();
+    };
+  }, []);
+  const list = d && Array.isArray(d.years) && d.years.length ? d.years : Array.from({ length: fallbackMax - 2014 + 1 }, (_, i) => ({ year: fallbackMax - i, source: "", nseListSince: null }));
+  return { list, newest: d ? d.newest : null };
+}
+const SEEN_KEY = "vpt.calendar.seenYear";
+const seenYear = () => {
+  try {
+    return Number(window.localStorage.getItem(SEEN_KEY)) || 0;
+  } catch (_) {
+    return 0;
+  }
+};
+const SOURCE_WORDS = { nse: "NSE's own published list", table: "the list checked by hand", none: "not published by NSE yet — weekends only" };
+const dateWords = (iso) => (iso ? new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "");
 
 /** A page drawn at its printed size, scaled down to the width the screen has. */
 function Scaled({ children }) {
@@ -117,7 +157,18 @@ export default function PrintCalendar() {
   const shownYear = scope === "month" ? thisYear : year;
   const shownMonth = scope === "month" ? thisMonth : month;
   const { data, error } = useYear(shownYear);
-  const years = useMemo(() => Array.from({ length: thisYear + 1 - 2014 + 1 }, (_, i) => thisYear + 1 - i), [thisYear]);
+  const yearsInfo = useYears(thisYear + 1);
+  // a year NSE has newly published (next year, or later): a "ready" note, until it is opened or dismissed
+  const [seen, setSeen] = useState(seenYear);
+  const fresh = yearsInfo.newest && yearsInfo.newest.year > thisYear && yearsInfo.newest.year > seen ? yearsInfo.newest : null;
+  const markSeen = (y) => {
+    setSeen(y);
+    try {
+      window.localStorage.setItem(SEEN_KEY, String(y));
+    } catch (_) {
+      /* remembered for this visit only */
+    }
+  };
   const pages = scope === "glance" ? ["year"] : scope === "year12" ? MONTHS.map((_, i) => i + 1) : [shownMonth];
 
   const renderPages = (d) => pages.map((p) => (p === "year" ? <YearPage key="year" data={d} /> : <MonthPage key={p} data={d} month={p} />));
@@ -224,9 +275,10 @@ export default function PrintCalendar() {
             <label>
               <span>Year</span>
               <select value={year} onChange={(e) => setYear(Number(e.target.value))} aria-label="Year">
-                {years.map((y) => (
-                  <option key={y} value={y}>
-                    {y}
+                {yearsInfo.list.map((x) => (
+                  <option key={x.year} value={x.year}>
+                    {x.year}
+                    {x.source === "nse" ? " · NSE list" : x.source === "none" ? (x.year > thisYear ? " · not published yet" : " · weekends only") : ""}
                   </option>
                 ))}
               </select>
@@ -249,11 +301,53 @@ export default function PrintCalendar() {
         </div>
       </div>
 
+      {fresh && (
+        <div className="pcx-ready" role="status">
+          <span className="pcx-ready__dot" aria-hidden="true" />
+          <p>
+            <b>The {fresh.year} NSE trading calendar is ready.</b> NSE has published its holiday list for {fresh.year}
+            {fresh.since ? ` (received ${dateWords(fresh.since)})` : ""}; every month of it can be printed or saved now.
+          </p>
+          <div className="pcx-ready__acts">
+            <button
+              type="button"
+              className="pcx-btn is-primary"
+              onClick={() => {
+                setYear(fresh.year);
+                setScope("glance");
+                markSeen(fresh.year);
+              }}
+            >
+              Open {fresh.year}
+            </button>
+            <button
+              type="button"
+              className="pcx-btn"
+              onClick={() => {
+                setYear(fresh.year);
+                setScope("year12");
+                markSeen(fresh.year);
+              }}
+            >
+              All 12 months
+            </button>
+            <button type="button" className="pcx-btn" onClick={() => markSeen(fresh.year)} aria-label={`Dismiss the ${fresh.year} note`}>
+              Later
+            </button>
+          </div>
+        </div>
+      )}
       {error && <p className="pcx-warn">{error}</p>}
       {!data && !error && <p className="pcx-dim">Reading {shownYear}…</p>}
       {data && (
         <>
           {data.notes && data.notes.length > 0 && <p className="pcx-note">{data.notes.join(" ")}</p>}
+          <p className={`pcx-src is-${data.holidaySource || "table"}`}>
+            <span aria-hidden="true" />
+            {data.year} holidays: {data.holidaySource === "none" && data.year <= thisYear ? "no list is held here for this year — weekends only" : SOURCE_WORDS[data.holidaySource] || SOURCE_WORDS.table}
+            {data.nseListSince ? `, received ${dateWords(data.nseListSince)}` : ""}.
+            {data.holidaySource === "none" && data.year > thisYear ? " These pages fill by themselves the day NSE publishes the list." : ""}
+          </p>
           <div className="pcx-preview">
             <p className="pcx-dim">
               Preview{pages.length > 1 ? ` · ${pages.length} pages, the first shown` : ""} · A4 landscape · today is marked here only, not on the printed or saved page

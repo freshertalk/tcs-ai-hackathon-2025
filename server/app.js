@@ -52,7 +52,7 @@ const { DayAnalysis } = require("./analysis/service");
 const { mountAnalysis } = require("./analysis/routes");
 const { StockResearch } = require("./stock-research");
 const { stockHistory, recordsBySymbol, dayTypeStats } = require("./analysis/retro-days");
-const { calendarYear } = require("./calendar-print");
+const { calendarYear, calendarYears } = require("./calendar-print");
 const { PageReview } = require("./page-review");
 const { Temple, mountTemple } = require("./temple");
 const { Kundali, mountKundali } = require("./kundali");
@@ -1885,14 +1885,24 @@ ${e.text}
   app.get("/api/admin/calendar/year", requireAdmin, limiter(60, 60 * 1000), hWrap(async (req) => {
     const now = opts.now ? opts.now() : Date.now();
     const thisYear = Number(new Date(now + 5.5 * 3600000).toISOString().slice(0, 4));
-    const year = Math.min(thisYear + 1, Math.max(2014, Number(req.query.year) || thisYear));
+    // any year up to the latest one NSE has published (or next year): a newly published year opens by itself
+    const nseYears = (nseHolidays.snapshot() || {}).years || {};
+    const { max } = calendarYears({ thisYear, nseYears });
+    const year = Math.min(max, Math.max(2014, Number(req.query.year) || thisYear));
     return calendarYear({
+      nseList: nseYears[year] || null,
       year,
       today: new Date(now + 5.5 * 3600000).toISOString().slice(0, 10),
       cal: nseCalendar,
       expiries: expiryCal.forYear(year),
       custom: typeof autopilot.customEvents === "function" ? autopilot.customEvents() : [],
     });
+  }));
+  // the years the printable calendar can be made for, and the newest one NSE has published (the Print tab shows "ready" for it)
+  app.get("/api/admin/calendar/years", requireAdmin, limiter(60, 60 * 1000), hWrap(async () => {
+    const now = opts.now ? opts.now() : Date.now();
+    const thisYear = Number(new Date(now + 5.5 * 3600000).toISOString().slice(0, 4));
+    return calendarYears({ thisYear, nseYears: (nseHolidays.snapshot() || {}).years || {}, sourceOf: nseCalendar.sourceOf });
   }));
   const reviewSyms = (q) => String(q || "").split(",").map((s) => s.trim().toUpperCase()).filter((s) => /^[A-Z0-9&._-]{1,25}$/.test(s)).slice(0, 600);
   // Positions (28 Nov 2026): each trader's own account, so the trader's own Zerodha service is read and the review is kept per person

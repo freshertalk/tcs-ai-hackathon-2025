@@ -3,37 +3,43 @@
    validated palette (blue · teal · purple · orange · red · green), always with words beside them.
    THE SCREEN (.pcx-*) wears the private area's theme tokens and works from a phone up. */
 
-/* ============================================================ the paper page */
+/* ============================================================ the paper page
+   Soft and calm: a thin month-coloured band on top, rounded cells on a faint wash, pills with a dot, a key-dates timeline, the
+   quote in a serif. Each month's colour comes in as --acc (lines), --acc-d (headings) and --acc-w (washes), set by Pages.jsx.
+   NOTHING inside .pc-page may use box-shadow, outline or color-mix(): html2canvas draws the saved files and cannot (see the end). */
 .pc-page {
-  --pc-ink: #1f2933;
-  --pc-ink2: #4a5561;
+  --pc-ink: #1d2733;
+  --pc-ink2: #46515d;
   --pc-ink3: #5b6672;
-  --pc-line: #e3e7ec;
-  --pc-soft: #f6f8fa;
+  --pc-line: #e6e9ee;
+  --pc-soft: #f7f8fa;
   --pc-hol: #d2332d;
   --pc-spl: #2e9e3a;
   --pc-mon: #8e44ad;
   --pc-wk: #387ed1;
-  --pc-wk2: #0d9488;
   --pc-res: #ef6c00;
   --pc-mac: #c2185b;
-  --pc-pre: #6b7480;
+  --pc-pre: #7a8592;
   --pc-end: #455a64;
   --pc-ruby: #8b1e2f;
-  --pc-gold: #8f5d10; /* dark enough for small text on white (5.3:1) */
+  --pc-gold: #8f5d10;
+  --acc: #a0263a;
+  --acc-d: #8b1e2f;
+  --acc-w: #fbecee;
+  position: relative;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
   width: 1123px;
   height: 794px;
-  padding: 26px 32px 20px;
+  padding: 30px 34px 20px;
   overflow: hidden;
   background: #fff;
   color: var(--pc-ink);
   font-family: "Open Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
   font-size: 12px;
-  line-height: 1.35;
+  line-height: 1.4;
 }
 .pc-page *,
 .pc-page *::before,
@@ -47,16 +53,24 @@
   padding: 0;
   list-style: none;
 }
+/* the month's band across the top edge */
+.pc-band {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 7px;
+  background: linear-gradient(90deg, var(--acc-d), var(--acc) 45%, #d9a441);
+}
 
 /* the header: brand · title · owner */
 .pc-hd {
   display: grid;
-  grid-template-columns: auto 1fr auto;
+  grid-template-columns: 1fr auto 1fr;
   align-items: center;
   gap: 20px;
   padding-bottom: 12px;
-  border-bottom: 3px solid var(--pc-ruby);
-  background: linear-gradient(90deg, rgba(183, 121, 31, 0.07), transparent 40%);
+  border-bottom: 1px solid var(--pc-line);
 }
 .pc-hd__brand {
   display: flex;
@@ -65,136 +79,168 @@
 }
 .pc-hd__brand img {
   display: block;
-  width: 54px;
-  height: 54px;
+  width: 56px;
+  height: 56px;
 }
 .pc-hd__brand b {
   display: block;
   color: var(--pc-ruby);
   font-size: 24px;
   font-weight: 700;
-  letter-spacing: 0.2px;
+  line-height: 1.2;
 }
 .pc-hd__brand b span {
   color: var(--pc-gold);
 }
 .pc-hd__brand small {
+  display: block;
   color: var(--pc-gold);
   font-family: "Courier New", ui-monospace, monospace;
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 700;
-  letter-spacing: 2px;
+  letter-spacing: 2.4px;
 }
 .pc-hd__title {
   text-align: center;
 }
 .pc-hd__title h2 {
-  color: var(--pc-ink);
-  font-size: 28px;
-  font-weight: 600;
+  color: var(--acc-d);
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 38px;
+  font-weight: 400;
+  line-height: 1.15;
+  letter-spacing: 0.5px;
+}
+.pc-hd__title h2 span {
+  color: var(--pc-ink3);
+  font-weight: 400;
 }
 .pc-hd__title p {
   color: var(--pc-ink3);
-  font-size: 12px;
+  font-size: 11.5px;
+  letter-spacing: 0.4px;
 }
 .pc-hd__own {
   display: grid;
-  gap: 2px;
+  gap: 3px;
+  justify-items: end;
   text-align: right;
 }
 .pc-hd__own b {
   color: var(--pc-ink);
   font-size: 12.5px;
+  font-weight: 600;
 }
 .pc-hd__own small {
+  padding: 2px 10px;
+  border-radius: 99px;
+  background: #fbecee;
   color: var(--pc-ruby);
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 600;
 }
 
-/* the first-sight strip */
+/* the first-sight strip: soft cards, a round colour mark, a big figure */
 .pc-kpis {
   display: grid;
   grid-template-columns: repeat(5, 1fr);
   gap: 10px;
 }
 .pc-kpis li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  border-radius: 12px;
+  background: var(--w, var(--pc-soft));
+}
+.pc-kpis li > i {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--c, var(--pc-ink3));
+}
+.pc-kpis span {
   display: grid;
-  gap: 1px;
-  padding: 7px 12px;
-  border: 1px solid var(--pc-line);
-  border-left: 4px solid var(--c, var(--pc-ink3));
-  border-radius: 6px;
-  background: var(--pc-soft);
+  line-height: 1.25;
 }
 .pc-kpis small {
-  color: var(--pc-ink3);
-  font-size: 10.5px;
+  color: var(--pc-ink2);
+  font-size: 10px;
   font-weight: 600;
-  letter-spacing: 0.3px;
+  letter-spacing: 0.6px;
   text-transform: uppercase;
 }
 .pc-kpis b {
   color: var(--pc-ink);
-  font-size: 20px;
+  font-size: 22px;
   font-weight: 600;
 }
 .pc-kpis .is-k-trade {
-  --c: var(--pc-spl);
+  --c: #2e9e3a;
+  --w: #eef7ef;
 }
 .pc-kpis .is-k-hol {
-  --c: var(--pc-hol);
+  --c: #d2332d;
+  --w: #fcefee;
 }
 .pc-kpis .is-k-wk {
-  --c: var(--pc-wk);
+  --c: #387ed1;
+  --w: #edf3fb;
 }
 .pc-kpis .is-k-mon {
-  --c: var(--pc-mon);
+  --c: #8e44ad;
+  --w: #f5eef8;
 }
 .pc-kpis .is-k-ev {
-  --c: var(--pc-res);
+  --c: #ef6c00;
+  --w: #fdf3ea;
 }
 
-/* the month: grid + side */
+/* the month: the grid and the side panel */
 .pc-body {
   display: grid;
   flex: 1;
-  grid-template-columns: 1fr 230px;
-  gap: 14px;
+  grid-template-columns: 1fr 236px;
+  gap: 16px;
   min-height: 0;
 }
 .pc-grid {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
-  grid-template-rows: 22px;
+  grid-template-rows: 24px;
   grid-auto-rows: 1fr;
-  gap: 3px;
+  gap: 5px;
   min-height: 0;
 }
 .pc-wd {
-  display: grid;
-  place-items: center;
-  border-radius: 4px;
-  background: var(--pc-ink);
-  color: #fff;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.5px;
+  display: block;
+  height: 24px;
+  border-radius: 8px;
+  background: var(--acc-w);
+  color: var(--acc-d);
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 24px;
+  letter-spacing: 1.2px;
+  text-align: center;
   text-transform: uppercase;
 }
 .pc-wd.is-wkend {
-  background: #66717d;
+  background: var(--pc-soft);
+  color: var(--pc-ink3);
 }
 .pc-day {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
   min-height: 0;
-  padding: 4px 6px;
+  padding: 5px 7px;
   overflow: hidden;
   border: 1px solid var(--pc-line);
-  border-radius: 5px;
+  border-radius: 10px;
   background: #fff;
 }
 .pc-day.is-out {
@@ -202,53 +248,79 @@
   background: transparent;
 }
 .pc-day.is-wkend {
+  border-color: transparent;
   background: var(--pc-soft);
 }
 .pc-day.is-holday {
-  border-color: rgba(210, 51, 45, 0.45);
-  background: #fdf0ef;
+  border-color: #f2c4c1;
+  background: linear-gradient(160deg, #fdeceb, #fff 85%);
 }
 .pc-day.is-today {
   border: 2px solid var(--pc-gold);
 }
+.pc-day__top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px;
+}
 .pc-day__n {
   color: var(--pc-ink);
-  font-size: 15px;
-  font-weight: 700;
-  line-height: 1.1;
+  font-size: 17px;
+  font-weight: 300;
+  line-height: 1.2;
 }
 .pc-day.is-wkend .pc-day__n {
   color: var(--pc-ink3);
 }
 .pc-day.is-holday .pc-day__n {
-  color: #a8241f; /* darker than the holiday red, for the number on its pink cell (5.5:1) */
+  color: #a8241f;
+  font-weight: 600;
 }
+.pc-day__tag,
 .pc-day__today {
-  position: absolute;
-  top: 4px;
-  right: 6px;
-  color: var(--pc-gold);
-  font-size: 9px;
+  font-size: 8.5px;
   font-weight: 700;
+  letter-spacing: 0.4px;
   text-transform: uppercase;
 }
+.pc-day__tag {
+  color: #a8241f;
+}
+.pc-day__today {
+  color: var(--pc-gold);
+}
 .pc-day ul {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 2px;
   min-height: 0;
 }
 .pc-day li {
-  padding: 1px 5px;
-  overflow: hidden;
-  border-radius: 3px;
-  background: var(--cb, #f1f3f6); /* plain tints, not color-mix(): the PDF/PNG maker cannot read color-mix() */
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 1px 6px 1px 5px;
+  border-radius: 6px;
+  background: var(--cb, #f1f3f6);
   color: var(--pc-ink);
   font-size: 9.5px;
   font-weight: 600;
-  line-height: 1.3;
-  border-left: 3px solid var(--c);
+  line-height: 1.35;
   overflow-wrap: anywhere;
 }
+.pc-day li > i {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--c);
+  transform: translateY(-1px);
+}
+.pc-day li > span {
+  min-width: 0;
+}
+/* the meaning colours, with their soft washes (plain colours: html2canvas cannot read color-mix()) */
 .pc-page .is-hol {
   --c: var(--pc-hol);
   --cb: #fbe3e2;
@@ -263,7 +335,7 @@
 }
 .pc-page .is-wk {
   --c: var(--pc-wk);
-  --cb: #e5eef9;
+  --cb: #e7effa;
 }
 .pc-page .is-res {
   --c: var(--pc-res);
@@ -275,102 +347,146 @@
 }
 .pc-page .is-pre {
   --c: var(--pc-pre);
-  --cb: #eef0f2;
+  --cb: transparent;
 }
 .pc-page .is-end {
   --c: var(--pc-end);
-  --cb: #eceff1;
+  --cb: transparent;
 }
 .pc-day li.is-pre,
 .pc-day li.is-end {
-  background: transparent;
   color: var(--pc-ink2);
   font-weight: 500;
   font-style: italic;
+}
+/* a holiday's own cell says "Closed" and wears the rose wash: its name needs no pill or dot, and gets the full width */
+.pc-day.is-holday li.is-hol {
+  padding: 0;
+  background: transparent;
+  color: #7f1d1a;
+}
+.pc-day.is-holday li.is-hol > i {
+  display: none;
+}
+/* six-row months have the shortest cells: a little tighter */
+.pc-rows-6 .pc-grid {
+  gap: 4px;
+}
+.pc-rows-6 .pc-day {
+  gap: 2px;
+  padding: 4px 6px;
+}
+.pc-rows-6 .pc-day__n {
+  font-size: 15px;
 }
 .pc-more {
   color: var(--pc-ink3);
   font-size: 9.5px;
 }
 .pc-day li.pc-more {
-  border: 0;
   background: none;
 }
 
-/* the side panel */
+/* the side panel: the key dates as a timeline, the legend, next month */
 .pc-side {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 7px;
   min-height: 0;
-  padding: 10px 12px;
+  padding: 12px 14px;
   overflow: hidden;
-  border: 1px solid var(--pc-line);
-  border-radius: 6px;
-  background: var(--pc-soft);
+  border-radius: 14px;
+  background: var(--acc-w);
 }
 .pc-side h3 {
-  color: var(--pc-ruby);
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.4px;
-  text-transform: uppercase;
+  color: var(--acc-d);
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 14px;
+  font-weight: 400;
+  letter-spacing: 0.3px;
 }
 .pc-side h3 + * {
-  margin-bottom: 6px;
+  margin-bottom: 4px;
 }
 .pc-key {
+  position: relative;
   display: grid;
   gap: 4px;
+  padding-left: 14px;
+}
+.pc-key::before {
+  content: "";
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 3px;
+  width: 1px;
+  background: #d5dae1;
 }
 .pc-key li {
+  position: relative;
   display: grid;
-  grid-template-columns: 74px 1fr;
+  grid-template-columns: 70px 1fr;
   gap: 6px;
-  padding-left: 7px;
-  border-left: 3px solid var(--c, var(--pc-ink3));
   font-size: 10.5px;
+  line-height: 1.35;
+}
+.pc-key li > i {
+  position: absolute;
+  top: 4px;
+  left: -14px;
+  width: 7px;
+  height: 7px;
+  border: 1.5px solid #fff;
+  border-radius: 50%;
+  background: var(--c, var(--pc-ink3));
 }
 .pc-key b {
   color: var(--pc-ink);
+  font-weight: 600;
 }
 .pc-key span {
   color: var(--pc-ink2);
   overflow-wrap: anywhere;
 }
 .pc-key li.pc-more {
-  border: 0;
-  padding: 0;
   grid-template-columns: 1fr;
 }
 .pc-legend {
   display: grid;
-  gap: 3px;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px 8px;
   color: var(--pc-ink2);
-  font-size: 10.5px;
+  font-size: 9.5px;
 }
 .pc-legend li {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 5px;
 }
-.pc-legend i {
+.pc-legend li > i {
   flex: none;
-  width: 11px;
-  height: 11px;
-  border-radius: 3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
   background: var(--c);
 }
-.pc-legend i.is-wkend {
-  border: 1px solid var(--pc-line);
-  background: var(--pc-soft);
+.pc-legend__wide {
+  grid-column: 1 / -1;
+}
+.pc-next {
+  display: grid;
+  gap: 4px;
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid #dde1e7;
 }
 .pc-dim {
   color: var(--pc-ink3);
   font-size: 11px;
 }
 
-/* the footer: the quote and the small print */
+/* the footer: the quote in a serif, and the small print */
 .pc-ft {
   display: grid;
   gap: 6px;
@@ -378,17 +494,29 @@
   border-top: 1px solid var(--pc-line);
 }
 .pc-ft blockquote {
-  padding: 7px 14px;
-  border-left: 4px solid var(--pc-gold);
-  border-radius: 0 6px 6px 0;
-  background: linear-gradient(90deg, rgba(183, 121, 31, 0.1), rgba(139, 30, 47, 0.04));
+  position: relative;
+  padding: 6px 60px;
   color: var(--pc-ink);
-  font-size: 13px;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 14px;
   font-style: italic;
+  line-height: 1.45;
+  text-align: center;
+}
+.pc-ft__mark {
+  position: absolute;
+  top: -14px;
+  left: 18px;
+  color: var(--acc-d);
+  font-size: 54px;
+  font-style: normal;
+  line-height: 1;
 }
 .pc-ft cite {
-  color: var(--pc-ruby);
-  font-size: 11.5px;
+  margin-left: 8px;
+  color: var(--acc-d);
+  font-family: "Open Sans", "Segoe UI", system-ui, sans-serif;
+  font-size: 11px;
   font-style: normal;
   font-weight: 600;
 }
@@ -401,30 +529,42 @@
 }
 
 /* the year page */
+.pc-band--year {
+  background: linear-gradient(90deg, #3f6fd8, #c2417a 18%, #d4691f 30%, #2f9e6b 42%, #d9a017 52%, #1f8fa8 62%, #6a4fc4 74%, #c8551f 84%, #b8862b 92%, #a0263a);
+}
 .pc-ybody {
   display: grid;
   flex: 1;
-  grid-template-columns: 1fr 220px;
-  gap: 14px;
+  grid-template-columns: 1fr 226px;
+  gap: 16px;
   min-height: 0;
 }
 .pc-ygrid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   grid-template-rows: repeat(3, 1fr);
-  gap: 8px;
+  gap: 9px;
   min-height: 0;
 }
+.pc-side--year {
+  background: #fbf3f4;
+}
+.pc-side--year .pc-key li {
+  grid-template-columns: 66px 1fr;
+}
+
+/* the small months: a coloured heading, round marks */
 .pc-mini {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
   min-width: 0;
-  padding: 6px 8px;
-  border: 1px solid #e3e7ec;
-  border-radius: 6px;
+  padding: 0 0 7px;
+  overflow: hidden;
+  border: 1px solid #e6e9ee;
+  border-radius: 12px;
   background: #fff;
-  color: #1f2933;
+  color: #1d2733;
   font: inherit;
   text-align: left;
 }
@@ -433,13 +573,17 @@
   align-items: baseline;
   justify-content: space-between;
   gap: 6px;
+  padding: 5px 9px;
+  background: var(--acc-w, #f7f8fa);
 }
 .pc-mini__h b {
-  color: #8b1e2f;
-  font-size: 12px;
+  color: var(--acc-d, #8b1e2f);
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 13px;
+  font-weight: 400;
 }
 .pc-mini__h small {
-  color: #6b7480;
+  color: #5b6672;
   font-size: 9.5px;
   white-space: nowrap;
 }
@@ -447,39 +591,36 @@
   display: grid;
   grid-template-columns: repeat(7, 1fr);
   gap: 1px;
+  padding: 0 7px;
 }
 .pc-mini__g i {
   display: grid;
   place-items: center;
   height: 15px;
-  border-radius: 3px;
-  color: #1f2933;
+  color: #1d2733;
   font-size: 9px;
   font-style: normal;
 }
+.pc-mini__g i.pc-mini__d {
+  box-sizing: border-box;
+  border-radius: 50%;
+}
 .pc-mini__wd {
-  color: #6b7480 !important;
+  color: #5b6672 !important;
   font-weight: 700;
 }
 .pc-mini__d.is-wkend {
-  background: #f1f3f6;
   color: #5f6b78;
 }
-/* the day marks are borders, not shadows or outlines: html2canvas draws an inset shadow as a broken box and ignores outlines */
-.pc-mini__g i.pc-mini__d {
-  box-sizing: border-box;
-}
+/* the day marks are borders and fills, never shadows or outlines (html2canvas) */
 .pc-mini__d.is-wk {
   border-bottom: 2px solid #387ed1;
+  border-radius: 0 !important;
 }
 .pc-mini__d.is-mon {
   background: #8e44ad;
   color: #fff;
   font-weight: 700;
-}
-.pc-mini__d.is-ev::after {
-  content: "";
-  position: absolute;
 }
 .pc-mini__d.is-ev {
   border: 1.5px solid #ef6c00;
@@ -500,10 +641,11 @@
   display: flex;
   flex-wrap: wrap;
   gap: 2px 8px;
+  padding: 0 9px;
   font-size: 9.5px;
 }
 .pc-mini__f em {
-  color: #6b7480;
+  color: #5b6672;
   font-style: normal;
 }
 .pc-mini__f em.is-hol {
@@ -515,8 +657,40 @@
 .pc-mini__f em.is-ev {
   color: #b35300;
 }
-.pc-side--year .pc-key li {
-  grid-template-columns: 70px 1fr;
+/* filled and ringed days are true circles, centred in their slot (the slot is wider than it is tall) */
+.pc-mini__g i.pc-mini__d:is(.is-hol, .is-mon, .is-spl, .is-ev, .is-today) {
+  justify-self: center;
+  width: var(--pc-dot, 15px);
+}
+.pc-ygrid {
+  --pc-dot: 14px;
+}
+.pc-mini.is-compact {
+  --pc-dot: 13px;
+}
+/* the year page holds twelve months, some of six weeks: a little tighter there, so none is cut */
+.pc-ygrid .pc-mini {
+  gap: 3px;
+  padding-bottom: 5px;
+}
+.pc-ygrid .pc-mini__g i {
+  height: 13.5px;
+}
+.pc-ygrid .pc-mini__h {
+  padding: 4px 9px;
+}
+/* next month on the month page: no card, just the days */
+.pc-mini.is-compact {
+  padding: 2px 0 0;
+  border: 0;
+  background: transparent;
+}
+.pc-mini.is-compact .pc-mini__g {
+  padding: 0;
+}
+.pc-mini.is-compact .pc-mini__g i {
+  height: 13px;
+  font-size: 8.5px;
 }
 
 /* ============================================================ the screen */
@@ -832,4 +1006,198 @@
    else on the site matches it. */
 body > div[style*="visibility: hidden"] > img {
   display: inline !important;
+}
+
+/* ============================================================ the screen, refined (28 Nov 2026: "softer, smoother, mobile friendly")
+   Rounded and calm: the scope as one segmented control, soft buttons, the preview on a gentle frame, the month's days as cards on a
+   phone, and the year view's months with their own colour band. Theme tokens throughout, so both themes stay readable. */
+.pcx {
+  gap: 16px;
+}
+.pcx-head h3 {
+  font-size: var(--t-mid, 15px);
+}
+.pcx-scopes {
+  gap: 0;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+.pcx-scopes button {
+  min-height: 34px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink-2);
+  transition: background-color 0.18s ease, color 0.18s ease;
+}
+.pcx-scopes button:hover {
+  color: var(--ink);
+}
+.pcx-scopes button.is-on {
+  border: 0;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+}
+.pcx-btn {
+  border-radius: 8px;
+  transition: background-color 0.18s ease, border-color 0.18s ease;
+}
+.pcx-btn:not(.is-primary):hover:not(:disabled) {
+  border-color: var(--accent);
+}
+.pcx-pick select {
+  border-radius: 8px;
+}
+.pcx-scale {
+  border-radius: 12px;
+  box-shadow: 0 6px 24px rgba(16, 24, 40, 0.08);
+}
+.pcx-note {
+  border-radius: 8px;
+}
+/* the year view: cards with their month's colour band */
+.pcx-year__grid {
+  gap: 12px;
+}
+.pcx-year .pc-mini {
+  border-radius: 14px;
+  transition: border-color 0.18s ease, transform 0.18s ease;
+}
+.pcx-year .pc-mini:hover {
+  transform: translateY(-1px);
+}
+.pcx-year .pc-mini__h {
+  padding: 8px 12px;
+}
+.pcx-year .pc-mini__g {
+  padding: 2px 10px;
+}
+.pcx-year .pc-mini__f {
+  padding: 2px 12px 0;
+}
+.adm[data-desk="dark"] .pcx-year .pc-mini__h {
+  background: var(--surface-2);
+}
+.adm[data-desk="dark"] .pcx-year .pc-mini__h b {
+  color: #f0c27a;
+}
+.adm[data-desk="dark"] .pcx-year .pc-mini__d.is-wk {
+  border-bottom-color: #6ea8ef;
+}
+/* the month's days as cards on a phone */
+.pcx-agenda ol {
+  gap: 8px;
+}
+.pcx-agenda li {
+  grid-template-columns: 64px minmax(0, 1fr);
+  align-items: start;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.pcx-agenda li.is-today {
+  border-color: var(--accent);
+}
+.pcx-agenda b {
+  font-size: var(--t-small);
+  line-height: 1.35;
+}
+.pcx-agenda em {
+  border-left: 0;
+  border-radius: 99px;
+  padding: 2px 10px;
+}
+.pcx-agenda em::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--c, var(--line-2));
+  vertical-align: 1px;
+}
+@media (max-width: 760px) {
+  .pcx-scopes {
+    width: 100%;
+  }
+  .pcx-scopes button {
+    flex: 1 1 calc(50% - 4px);
+  }
+  .pcx-acts {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .pcx-acts .pcx-btn {
+    padding: 5px 6px;
+  }
+  .pcx-pick,
+  .pcx-pick label,
+  .pcx-pick select {
+    width: 100%;
+  }
+  .pcx-pick label {
+    flex: 1 1 140px;
+  }
+}
+/* a newly published year (28 Nov 2026): the "ready" note, and where the shown year's holidays come from */
+.pcx-ready {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-left: 4px solid #2e9e3a;
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+.pcx-ready__dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #2e9e3a;
+}
+.pcx-ready p {
+  flex: 1 1 260px;
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--t-small);
+  line-height: 1.5;
+}
+.pcx-ready b {
+  color: var(--ink);
+}
+.pcx-ready__acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.pcx-src {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--t-small);
+}
+.pcx-src > span {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #8a94a0;
+  transform: translateY(-1px);
+}
+.pcx-src.is-nse > span {
+  background: #2e9e3a;
+}
+.pcx-src.is-none > span {
+  background: #ef6c00;
 }

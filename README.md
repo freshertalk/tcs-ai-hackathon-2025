@@ -2291,3 +2291,15 @@ built by `server/calendar-print.js`).
   `img { display: block }` reset threw that off. Every line came out a few pixels low and was cut by its box. One rule at the end of
   `print-calendar.css` puts only that measuring image back inline. Inside `.pc-page`, marks also use borders, not shadows or
   outlines.
+- **The design (redone 2026-11-28, "colourful, elegant, softer, smoother"):**
+  - **Month colours:** every month wears its own soft seasonal colour (`MONTH_TONES` in `Pages.jsx`): winter blue, Vasant rose,
+    Holi saffron, spring green, mango, monsoon teal, rain blue, purple, harvest green, Navratri orange, Diwali gold, ruby. It
+    colours the top band, the serif month title, the weekday row, the side panel and the headings. The meaning colours never
+    change (red holiday, purple monthly, blue weekly, green special, orange results, pink RBI/Fed/Budget).
+  - **The grid:** rounded soft cells, pills with a dot, holidays in a rose wash marked "Closed".
+  - **Side panel:** a timeline of key dates, a two-column legend, and next month in miniature.
+  - **Footer:** the quote in a serif with a large quote mark.
+  - **Year page:** a rainbow band, and mini months with colour-banded headings and round marks.
+  - **The screen:** a segmented scope control, soft buttons, and day cards on phones.
+  - **Fit:** every month page from 2025 to 2027 and every year page from 2024 to 2027 fits with nothing cut. In the grid, "Before
+    holiday" and "Month-end" are named short.

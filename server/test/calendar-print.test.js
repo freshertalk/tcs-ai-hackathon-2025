@@ -30,3 +30,27 @@ test("one year day by day: closures, the session before each, month-ends, expiri
   assert.equal(y.totals.tradingDays, y.months.reduce((a, m) => a + m.tradingDays, 0));
   assert.match(y.notes.join(" "), /worked out from their rule/);
 });
+
+test("a new year opens by itself the day NSE publishes its holiday list, and its pages say the list is NSE's own", () => {
+  const { calendarYears } = require("../calendar-print");
+  // before NSE publishes 2028: this year and next only
+  let y = calendarYears({ thisYear: 2026, nseYears: { 2026: { entries: [{ date: "2026-12-25" }], changedAt: "2026-01-02T10:00:00Z" } } });
+  assert.equal(y.max, 2027);
+  assert.equal(y.years[0].year, 2027);
+  assert.equal(y.years[y.years.length - 1].year, 2014);
+  assert.deepEqual(y.newest, { year: 2026, since: "2026-01-02T10:00:00Z" });
+  // NSE's list now carries 2028 as well: it is offered at once, and named the newest
+  y = calendarYears({ thisYear: 2026, nseYears: { 2026: { entries: [{}], changedAt: "a" }, 2028: { entries: [{ date: "2028-01-26" }], changedAt: "2027-12-15T16:00:00Z" } }, sourceOf: (yr) => (yr === 2028 || yr === 2026 ? "nse" : "table") });
+  assert.equal(y.max, 2028);
+  assert.deepEqual(y.years.slice(0, 2).map((x) => [x.year, x.source, x.nseListSince]), [
+    [2028, "nse", "2027-12-15T16:00:00Z"],
+    [2027, "table", null],
+  ]);
+  assert.equal(y.newest.year, 2028);
+  // an empty or nonsensical entry never opens a year
+  assert.equal(calendarYears({ thisYear: 2026, nseYears: { 2099: { entries: [{}] }, 2029: { entries: [] } } }).max, 2027);
+  // the year's own page carries where its holidays come from
+  const page = calendarYear({ year: 2026, today: "2026-11-28", cal, nseList: { changedAt: "2026-01-02T10:00:00Z" } });
+  assert.ok(["nse", "table"].includes(page.holidaySource));
+  assert.equal(page.nseListSince, "2026-01-02T10:00:00Z");
+});

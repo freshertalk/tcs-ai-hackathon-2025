@@ -16,7 +16,9 @@ const DATA = (() => {
 })();
 
 let mockData = DATA;
-jest.mock("../../api", () => ({ api: () => Promise.resolve(mockData) }));
+let mockYears = null;
+jest.mock("../../api", () => ({ api: (url) => Promise.resolve(url.includes("/calendar/years") && mockYears ? mockYears : mockData) }));
+jest.mock("../../visible", () => ({ everyVisible: () => () => {} }));
 jest.mock("../../ux/snack", () => ({ snack: () => {} }));
 
 test("a month page: DrishtiAI and its owner, the first-sight figures, holidays, expiries and events, a key-dates list and a quote", () => {
@@ -54,4 +56,22 @@ test("the Print tab: scopes, a month and year to pick, the four ways to keep it,
   expect(screen.getByLabelText("Year")).toBeTruthy();
   fireEvent.click(await screen.findByRole("button", { name: "Open March 2026" }));
   expect(screen.getByLabelText("Month").value).toBe("3");
+});
+
+test("the day NSE publishes next year's holiday list, the Print tab says that year is ready and opens it; once seen, it stays quiet", async () => {
+  const thisYear = Number(new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }).slice(0, 4));
+  const next = thisYear + 1;
+  mockYears = { thisYear, max: next, newest: { year: next, since: `${thisYear}-12-15T16:00:00Z` }, years: [{ year: next, source: "nse", nseListSince: `${thisYear}-12-15T16:00:00Z` }, { year: thisYear, source: "nse" }, { year: 2014, source: "table" }] };
+  window.localStorage.removeItem("vpt.calendar.seenYear");
+  const { unmount } = render(<PrintCalendar />);
+  expect(await screen.findByText(`The ${next} NSE trading calendar is ready.`)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: `Open ${next}` }));
+  expect(screen.getByLabelText("Year").value).toBe(String(next));
+  expect(screen.getByRole("option", { name: `${next} · NSE list` })).toBeTruthy();
+  expect(screen.queryByText(`The ${next} NSE trading calendar is ready.`)).toBeNull();
+  unmount();
+  render(<PrintCalendar />);
+  await screen.findAllByText(/at a glance/);
+  expect(screen.queryByText(`The ${next} NSE trading calendar is ready.`)).toBeNull(); // remembered
+  mockYears = null;
 });

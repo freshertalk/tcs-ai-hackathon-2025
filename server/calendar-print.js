@@ -21,7 +21,7 @@ const CUSTOM = { results: "Results", rbi: "RBI policy", fed: "US Fed", budget: "
  * @param custom    the owner's events [{ date, kind, title, symbols, time }]
  * @param today     YYYY-MM-DD (IST)
  */
-function calendarYear({ year, cal, expiries = [], custom = [], today }) {
+function calendarYear({ year, cal, expiries = [], custom = [], today, nseList = null }) {
   const from = `${year}-01-01`;
   const until = `${year}-12-31`;
   const days = {};
@@ -88,6 +88,10 @@ function calendarYear({ year, cal, expiries = [], custom = [], today }) {
       events: months.reduce((a, m) => a + m.events, 0),
     },
     holidaysKnown: Boolean(cal.known ? cal.known(`${year}-06-15`) : true),
+    // where this year's holidays come from (28 Nov 2026): "nse" — NSE's own published list; "table" — the list checked by hand;
+    // "none" — not published yet (weekends only). With NSE's list, when the server first received it.
+    holidaySource: cal.sourceOf ? cal.sourceOf(year) : "table",
+    nseListSince: nseList && nseList.changedAt ? nseList.changedAt : null,
     notes: [
       cal.known && !cal.known(`${year}-06-15`) ? `NSE's holiday list for ${year} is not known here: only weekends are marked as closed.` : "",
       scheduled ? "Expiries the exchanges have not listed yet are worked out from their rule (marked ◦) and may move." : "",
@@ -96,3 +100,26 @@ function calendarYear({ year, cal, expiries = [], custom = [], today }) {
 }
 
 module.exports = { calendarYear };
+
+/**
+ * Which years the calendar can be made for (28 Nov 2026, the owner: "built by itself for every next year once NSE's holiday list is
+ * available"). From 2014 to the latest of next year and every year NSE's own list carries — so the day NSE publishes a new year,
+ * that year appears here and its pages can be printed, with no change to the code. `newest` is the latest year NSE has published.
+ * @param nseYears  the NSE service's years: { "2027": { entries, fetchedAt, changedAt } }
+ */
+function calendarYears({ thisYear, nseYears = {}, sourceOf = () => "table" }) {
+  const official = Object.entries(nseYears || {})
+    .filter(([, v]) => v && Array.isArray(v.entries) && v.entries.length)
+    .map(([y, v]) => ({ year: Number(y), since: v.changedAt || v.fetchedAt || null }))
+    .filter((x) => Number.isInteger(x.year) && x.year >= 2014 && x.year <= thisYear + 5);
+  const max = Math.max(thisYear + 1, ...official.map((x) => x.year));
+  const years = [];
+  for (let y = max; y >= 2014; y -= 1) {
+    const o = official.find((x) => x.year === y);
+    years.push({ year: y, source: sourceOf(y), nseListSince: o ? o.since : null });
+  }
+  const newest = official.length ? official.reduce((a, b) => (b.year > a.year ? b : a)) : null;
+  return { thisYear, max, years, newest: newest ? { year: newest.year, since: newest.since } : null };
+}
+
+module.exports.calendarYears = calendarYears;
