@@ -2255,3 +2255,39 @@ the preview has no sector data.
     position between its 15-second reads.
 - **What cannot be instant:** figures that are *computed* rather than *streamed* keep their own schedules: RSI, turnover
   against normal, forecasts, AI readings, NSE's files (FII/DII, delivery, the ban list). Kite has no stream for those.
+
+### Calendar → Print calendar (2026-11-28)
+
+A personal NSE trading calendar to print or keep (`src/admin/stock/calendar-print/`; data from `GET /api/admin/calendar/year?year=`,
+built by `server/calendar-print.js`).
+
+- **What to print:**
+  - **This month**;
+  - **Pick a month** (any month from 2014 to next year);
+  - **Whole year**: 12 pages, one per month;
+  - **Year at a glance**: the whole year on one page.
+- **Each month page (A4 landscape):**
+  - the DrishtiAI logo, name and "AI Trading Advisor", with *Personal trading tool of Vinay Kumar Tiwari · Private*;
+  - a first-sight strip: trading days, market holidays, weekly and monthly expiries, your events;
+  - the month grid, with weekends shaded (today is marked on the screen's preview only, never on a printed or saved page). It shows NSE's holidays and special sessions, every NSE and BSE
+    weekly and monthly expiry, the session before each holiday, the month-end session, and your own events (results, RBI
+    policy, US Fed, Budget, data releases, added on the Autopilot);
+  - a key-dates list and a legend;
+  - a trading quote for the month at the foot.
+- **The year page:** 12 colour-coded mini months, the year's totals and the list of holidays.
+- **Keep it:**
+  - **Print** opens the browser's dialog with only the pages, one A4 landscape sheet each;
+  - **Save PDF / PNG / JPG** makes the file in the browser (html2canvas + jsPDF, loaded only when pressed) and saves it to this
+    device.
+
+  No link is made and nothing is uploaded.
+- **On screen:** the page preview scales to fit. Under it is a responsive **year at a glance** (tap a month to open it), and on
+  phones a **day-by-day list** of the month.
+- **Expiry marks:** expiries the exchanges have not listed yet are worked out from their rule and marked ◦. A year whose NSE
+  holiday list is unknown says so on the page.
+- **One limit to know:** the page's colours avoid `color-mix()`, because html2canvas cannot read it. Keep it that way for
+  anything inside `.pc-page`.
+- **Saved files, cut text (fixed the same day):** html2canvas measures where text sits using a hidden test image, and the site's
+  `img { display: block }` reset threw that off. Every line came out a few pixels low and was cut by its box. One rule at the end of
+  `print-calendar.css` puts only that measuring image back inline. Inside `.pc-page`, marks also use borders, not shadows or
+  outlines.

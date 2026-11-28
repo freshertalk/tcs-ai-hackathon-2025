@@ -52,6 +52,7 @@ const { DayAnalysis } = require("./analysis/service");
 const { mountAnalysis } = require("./analysis/routes");
 const { StockResearch } = require("./stock-research");
 const { stockHistory, recordsBySymbol, dayTypeStats } = require("./analysis/retro-days");
+const { calendarYear } = require("./calendar-print");
 const { PageReview } = require("./page-review");
 const { Temple, mountTemple } = require("./temple");
 const { Kundali, mountKundali } = require("./kundali");
@@ -1880,6 +1881,19 @@ ${e.text}
     now: opts.now,
     log: opts.log || console,
   });
+  // The printable trading calendar (28 Nov 2026): one year day by day — NSE's closures, expiries, month-ends and the owner's events
+  app.get("/api/admin/calendar/year", requireAdmin, limiter(60, 60 * 1000), hWrap(async (req) => {
+    const now = opts.now ? opts.now() : Date.now();
+    const thisYear = Number(new Date(now + 5.5 * 3600000).toISOString().slice(0, 4));
+    const year = Math.min(thisYear + 1, Math.max(2014, Number(req.query.year) || thisYear));
+    return calendarYear({
+      year,
+      today: new Date(now + 5.5 * 3600000).toISOString().slice(0, 10),
+      cal: nseCalendar,
+      expiries: expiryCal.forYear(year),
+      custom: typeof autopilot.customEvents === "function" ? autopilot.customEvents() : [],
+    });
+  }));
   const reviewSyms = (q) => String(q || "").split(",").map((s) => s.trim().toUpperCase()).filter((s) => /^[A-Z0-9&._-]{1,25}$/.test(s)).slice(0, 600);
   // Positions (28 Nov 2026): each trader's own account, so the trader's own Zerodha service is read and the review is kept per person
   // (a short fingerprint of the sign-in, never the address itself).

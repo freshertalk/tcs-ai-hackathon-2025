@@ -1,0 +1,835 @@
+/* The printable trading calendar (PrintCalendar.jsx, Pages.jsx — 28 Nov 2026).
+   THE PAGES (.pc-*) are paper: fixed light colours and sizes, the same in either theme and when saved or printed. The colours are the
+   validated palette (blue · teal · purple · orange · red · green), always with words beside them.
+   THE SCREEN (.pcx-*) wears the private area's theme tokens and works from a phone up. */
+
+/* ============================================================ the paper page */
+.pc-page {
+  --pc-ink: #1f2933;
+  --pc-ink2: #4a5561;
+  --pc-ink3: #5b6672;
+  --pc-line: #e3e7ec;
+  --pc-soft: #f6f8fa;
+  --pc-hol: #d2332d;
+  --pc-spl: #2e9e3a;
+  --pc-mon: #8e44ad;
+  --pc-wk: #387ed1;
+  --pc-wk2: #0d9488;
+  --pc-res: #ef6c00;
+  --pc-mac: #c2185b;
+  --pc-pre: #6b7480;
+  --pc-end: #455a64;
+  --pc-ruby: #8b1e2f;
+  --pc-gold: #8f5d10; /* dark enough for small text on white (5.3:1) */
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 1123px;
+  height: 794px;
+  padding: 26px 32px 20px;
+  overflow: hidden;
+  background: #fff;
+  color: var(--pc-ink);
+  font-family: "Open Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
+  font-size: 12px;
+  line-height: 1.35;
+}
+.pc-page *,
+.pc-page *::before,
+.pc-page *::after {
+  box-sizing: border-box;
+}
+.pc-page :is(h2, h3, p, ul, ol, blockquote) {
+  margin: 0;
+}
+.pc-page :is(ul, ol) {
+  padding: 0;
+  list-style: none;
+}
+
+/* the header: brand · title · owner */
+.pc-hd {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 20px;
+  padding-bottom: 12px;
+  border-bottom: 3px solid var(--pc-ruby);
+  background: linear-gradient(90deg, rgba(183, 121, 31, 0.07), transparent 40%);
+}
+.pc-hd__brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.pc-hd__brand img {
+  display: block;
+  width: 54px;
+  height: 54px;
+}
+.pc-hd__brand b {
+  display: block;
+  color: var(--pc-ruby);
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+}
+.pc-hd__brand b span {
+  color: var(--pc-gold);
+}
+.pc-hd__brand small {
+  color: var(--pc-gold);
+  font-family: "Courier New", ui-monospace, monospace;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 2px;
+}
+.pc-hd__title {
+  text-align: center;
+}
+.pc-hd__title h2 {
+  color: var(--pc-ink);
+  font-size: 28px;
+  font-weight: 600;
+}
+.pc-hd__title p {
+  color: var(--pc-ink3);
+  font-size: 12px;
+}
+.pc-hd__own {
+  display: grid;
+  gap: 2px;
+  text-align: right;
+}
+.pc-hd__own b {
+  color: var(--pc-ink);
+  font-size: 12.5px;
+}
+.pc-hd__own small {
+  color: var(--pc-ruby);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+/* the first-sight strip */
+.pc-kpis {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 10px;
+}
+.pc-kpis li {
+  display: grid;
+  gap: 1px;
+  padding: 7px 12px;
+  border: 1px solid var(--pc-line);
+  border-left: 4px solid var(--c, var(--pc-ink3));
+  border-radius: 6px;
+  background: var(--pc-soft);
+}
+.pc-kpis small {
+  color: var(--pc-ink3);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.3px;
+  text-transform: uppercase;
+}
+.pc-kpis b {
+  color: var(--pc-ink);
+  font-size: 20px;
+  font-weight: 600;
+}
+.pc-kpis .is-k-trade {
+  --c: var(--pc-spl);
+}
+.pc-kpis .is-k-hol {
+  --c: var(--pc-hol);
+}
+.pc-kpis .is-k-wk {
+  --c: var(--pc-wk);
+}
+.pc-kpis .is-k-mon {
+  --c: var(--pc-mon);
+}
+.pc-kpis .is-k-ev {
+  --c: var(--pc-res);
+}
+
+/* the month: grid + side */
+.pc-body {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 1fr 230px;
+  gap: 14px;
+  min-height: 0;
+}
+.pc-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  grid-template-rows: 22px;
+  grid-auto-rows: 1fr;
+  gap: 3px;
+  min-height: 0;
+}
+.pc-wd {
+  display: grid;
+  place-items: center;
+  border-radius: 4px;
+  background: var(--pc-ink);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+.pc-wd.is-wkend {
+  background: #66717d;
+}
+.pc-day {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  padding: 4px 6px;
+  overflow: hidden;
+  border: 1px solid var(--pc-line);
+  border-radius: 5px;
+  background: #fff;
+}
+.pc-day.is-out {
+  border-color: transparent;
+  background: transparent;
+}
+.pc-day.is-wkend {
+  background: var(--pc-soft);
+}
+.pc-day.is-holday {
+  border-color: rgba(210, 51, 45, 0.45);
+  background: #fdf0ef;
+}
+.pc-day.is-today {
+  border: 2px solid var(--pc-gold);
+}
+.pc-day__n {
+  color: var(--pc-ink);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.1;
+}
+.pc-day.is-wkend .pc-day__n {
+  color: var(--pc-ink3);
+}
+.pc-day.is-holday .pc-day__n {
+  color: #a8241f; /* darker than the holiday red, for the number on its pink cell (5.5:1) */
+}
+.pc-day__today {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  color: var(--pc-gold);
+  font-size: 9px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+.pc-day ul {
+  display: grid;
+  gap: 2px;
+  min-height: 0;
+}
+.pc-day li {
+  padding: 1px 5px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--cb, #f1f3f6); /* plain tints, not color-mix(): the PDF/PNG maker cannot read color-mix() */
+  color: var(--pc-ink);
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  border-left: 3px solid var(--c);
+  overflow-wrap: anywhere;
+}
+.pc-page .is-hol {
+  --c: var(--pc-hol);
+  --cb: #fbe3e2;
+}
+.pc-page .is-spl {
+  --c: var(--pc-spl);
+  --cb: #e3f3e5;
+}
+.pc-page .is-mon {
+  --c: var(--pc-mon);
+  --cb: #f1e6f6;
+}
+.pc-page .is-wk {
+  --c: var(--pc-wk);
+  --cb: #e5eef9;
+}
+.pc-page .is-res {
+  --c: var(--pc-res);
+  --cb: #fdeee0;
+}
+.pc-page .is-mac {
+  --c: var(--pc-mac);
+  --cb: #f9e3ec;
+}
+.pc-page .is-pre {
+  --c: var(--pc-pre);
+  --cb: #eef0f2;
+}
+.pc-page .is-end {
+  --c: var(--pc-end);
+  --cb: #eceff1;
+}
+.pc-day li.is-pre,
+.pc-day li.is-end {
+  background: transparent;
+  color: var(--pc-ink2);
+  font-weight: 500;
+  font-style: italic;
+}
+.pc-more {
+  color: var(--pc-ink3);
+  font-size: 9.5px;
+}
+.pc-day li.pc-more {
+  border: 0;
+  background: none;
+}
+
+/* the side panel */
+.pc-side {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  padding: 10px 12px;
+  overflow: hidden;
+  border: 1px solid var(--pc-line);
+  border-radius: 6px;
+  background: var(--pc-soft);
+}
+.pc-side h3 {
+  color: var(--pc-ruby);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+}
+.pc-side h3 + * {
+  margin-bottom: 6px;
+}
+.pc-key {
+  display: grid;
+  gap: 4px;
+}
+.pc-key li {
+  display: grid;
+  grid-template-columns: 74px 1fr;
+  gap: 6px;
+  padding-left: 7px;
+  border-left: 3px solid var(--c, var(--pc-ink3));
+  font-size: 10.5px;
+}
+.pc-key b {
+  color: var(--pc-ink);
+}
+.pc-key span {
+  color: var(--pc-ink2);
+  overflow-wrap: anywhere;
+}
+.pc-key li.pc-more {
+  border: 0;
+  padding: 0;
+  grid-template-columns: 1fr;
+}
+.pc-legend {
+  display: grid;
+  gap: 3px;
+  color: var(--pc-ink2);
+  font-size: 10.5px;
+}
+.pc-legend li {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.pc-legend i {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  background: var(--c);
+}
+.pc-legend i.is-wkend {
+  border: 1px solid var(--pc-line);
+  background: var(--pc-soft);
+}
+.pc-dim {
+  color: var(--pc-ink3);
+  font-size: 11px;
+}
+
+/* the footer: the quote and the small print */
+.pc-ft {
+  display: grid;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--pc-line);
+}
+.pc-ft blockquote {
+  padding: 7px 14px;
+  border-left: 4px solid var(--pc-gold);
+  border-radius: 0 6px 6px 0;
+  background: linear-gradient(90deg, rgba(183, 121, 31, 0.1), rgba(139, 30, 47, 0.04));
+  color: var(--pc-ink);
+  font-size: 13px;
+  font-style: italic;
+}
+.pc-ft cite {
+  color: var(--pc-ruby);
+  font-size: 11.5px;
+  font-style: normal;
+  font-weight: 600;
+}
+.pc-ft p {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  color: var(--pc-ink3);
+  font-size: 9.5px;
+}
+
+/* the year page */
+.pc-ybody {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 1fr 220px;
+  gap: 14px;
+  min-height: 0;
+}
+.pc-ygrid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  grid-template-rows: repeat(3, 1fr);
+  gap: 8px;
+  min-height: 0;
+}
+.pc-mini {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid #e3e7ec;
+  border-radius: 6px;
+  background: #fff;
+  color: #1f2933;
+  font: inherit;
+  text-align: left;
+}
+.pc-mini__h {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+}
+.pc-mini__h b {
+  color: #8b1e2f;
+  font-size: 12px;
+}
+.pc-mini__h small {
+  color: #6b7480;
+  font-size: 9.5px;
+  white-space: nowrap;
+}
+.pc-mini__g {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 1px;
+}
+.pc-mini__g i {
+  display: grid;
+  place-items: center;
+  height: 15px;
+  border-radius: 3px;
+  color: #1f2933;
+  font-size: 9px;
+  font-style: normal;
+}
+.pc-mini__wd {
+  color: #6b7480 !important;
+  font-weight: 700;
+}
+.pc-mini__d.is-wkend {
+  background: #f1f3f6;
+  color: #5f6b78;
+}
+/* the day marks are borders, not shadows or outlines: html2canvas draws an inset shadow as a broken box and ignores outlines */
+.pc-mini__g i.pc-mini__d {
+  box-sizing: border-box;
+}
+.pc-mini__d.is-wk {
+  border-bottom: 2px solid #387ed1;
+}
+.pc-mini__d.is-mon {
+  background: #8e44ad;
+  color: #fff;
+  font-weight: 700;
+}
+.pc-mini__d.is-ev::after {
+  content: "";
+  position: absolute;
+}
+.pc-mini__d.is-ev {
+  border: 1.5px solid #ef6c00;
+}
+.pc-mini__d.is-spl {
+  background: #23802f;
+  color: #fff;
+}
+.pc-mini__d.is-hol {
+  background: #d2332d;
+  color: #fff;
+  font-weight: 700;
+}
+.pc-mini__d.is-today {
+  border: 2px solid #8f5d10;
+}
+.pc-mini__f {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  font-size: 9.5px;
+}
+.pc-mini__f em {
+  color: #6b7480;
+  font-style: normal;
+}
+.pc-mini__f em.is-hol {
+  color: #b42a25;
+}
+.pc-mini__f em.is-mon {
+  color: #7a3a95;
+}
+.pc-mini__f em.is-ev {
+  color: #b35300;
+}
+.pc-side--year .pc-key li {
+  grid-template-columns: 70px 1fr;
+}
+
+/* ============================================================ the screen */
+.pcx {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.pcx :is(h3, h4, p) {
+  margin: 0;
+}
+.pcx-head h3 {
+  color: var(--ink);
+  font-size: var(--t-base);
+  font-weight: 600;
+}
+.pcx-dim {
+  color: var(--ink-3);
+  font-size: var(--t-small);
+  line-height: 1.5;
+}
+.pcx-warn,
+.pcx-note {
+  padding: 8px 12px;
+  border: 1px solid var(--warn-line);
+  border-radius: 4px;
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+  font-size: var(--t-small);
+}
+.pcx-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 16px;
+}
+.pcx-scopes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.pcx-scopes button,
+.pcx-btn {
+  min-height: 34px;
+  padding: 5px 14px;
+  border: 1px solid var(--line-2);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--t-small);
+  font-weight: 600;
+  cursor: pointer;
+}
+.pcx-scopes button.is-on {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  color: var(--ink);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.pcx-btn.is-primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.pcx-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.pcx-pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.pcx-pick label {
+  display: grid;
+  gap: 2px;
+  color: var(--ink-3);
+  font-size: var(--t-tag);
+}
+.pcx-pick select {
+  min-height: 34px;
+  min-width: 120px;
+  padding: 4px 28px 4px 10px;
+  border: 1px solid var(--line-2);
+  border-radius: 4px;
+  background-color: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--t-small);
+}
+.pcx-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-left: auto;
+}
+.pcx-preview {
+  display: grid;
+  gap: 6px;
+}
+.pcx-scale {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06);
+}
+.pcx-scale__in {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+}
+.pcx-agenda {
+  display: none;
+  gap: 8px;
+}
+.pcx-agenda h4,
+.pcx-year h4 {
+  color: var(--ink);
+  font-size: var(--t-small);
+  font-weight: 700;
+}
+.pcx-agenda ol {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pcx-agenda li {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
+  gap: 8px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--t-small);
+}
+.pcx-agenda li.is-today b {
+  color: var(--accent);
+}
+.pcx-agenda b {
+  color: var(--ink);
+}
+.pcx-agenda span {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.pcx-agenda em {
+  padding: 1px 7px;
+  border-left: 3px solid var(--c, var(--line-2));
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--c, var(--line-2)) 10%, var(--surface));
+  color: var(--ink);
+  font-style: normal;
+}
+.pcx .is-hol {
+  --c: #d2332d;
+}
+.pcx .is-spl {
+  --c: #2e9e3a;
+}
+.pcx .is-mon {
+  --c: #8e44ad;
+}
+.pcx .is-wk {
+  --c: #387ed1;
+}
+.pcx .is-res {
+  --c: #ef6c00;
+}
+.pcx .is-mac {
+  --c: #c2185b;
+}
+.pcx .is-pre,
+.pcx .is-end {
+  --c: #8a94a0;
+}
+.pcx-year {
+  display: grid;
+  gap: 8px;
+}
+.pcx-year__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr));
+  gap: 10px;
+}
+.pcx-year .pc-mini {
+  cursor: pointer;
+  font-family: inherit;
+}
+.pcx-year .pc-mini:hover,
+.pcx-year .pc-mini:focus-visible {
+  border-color: var(--accent);
+}
+.pcx-year .pc-mini.is-active {
+  border: 2px solid var(--accent);
+}
+.pcx-year .pc-mini__g i {
+  position: relative;
+  height: 22px;
+  font-size: 11px;
+}
+.pcx-year .pc-mini__h b {
+  font-size: 13px;
+}
+.pcx-year .pc-mini__h small,
+.pcx-year .pc-mini__f {
+  font-size: 11px;
+}
+/* the screen's year view in the dark theme: dark cards, the same marks */
+.adm[data-desk="dark"] .pcx-year .pc-mini {
+  border-color: var(--line);
+  background: var(--surface);
+  color: var(--ink);
+}
+.adm[data-desk="dark"] .pcx-year .pc-mini__h b {
+  color: #e8a0ab;
+}
+.adm[data-desk="dark"] .pcx-year :is(.pc-mini__h small, .pc-mini__wd, .pc-mini__f em) {
+  color: var(--ink-3) !important;
+}
+.adm[data-desk="dark"] .pcx-year .pc-mini__g i {
+  color: var(--ink);
+}
+.adm[data-desk="dark"] .pcx-year .pc-mini__d.is-wkend {
+  background: var(--surface-2);
+  color: var(--ink-3);
+}
+.adm[data-desk="dark"] .pcx-year .pc-mini__d:is(.is-hol, .is-mon, .is-spl) {
+  color: #fff;
+}
+.adm[data-desk="dark"] .pcx-year .pc-mini__f em.is-hol {
+  color: #f08a85 !important;
+}
+.adm[data-desk="dark"] .pcx-year .pc-mini__f em.is-mon {
+  color: #c99ae0 !important;
+}
+.adm[data-desk="dark"] .pcx-year .pc-mini__f em.is-ev {
+  color: #f4a55e !important;
+}
+
+/* phones: the controls stack, the page preview fits the width and the day-by-day list carries the reading */
+@media (max-width: 760px) {
+  .pcx-acts {
+    width: 100%;
+    margin-left: 0;
+  }
+  .pcx-acts .pcx-btn {
+    flex: 1 1 calc(50% - 6px);
+  }
+  .pcx-scopes button {
+    flex: 1 1 calc(50% - 6px);
+  }
+  .pcx-agenda {
+    display: grid;
+  }
+}
+
+/* ============================================================ off screen, and printing */
+.pc-print-root {
+  position: fixed;
+  top: 0;
+  left: -20000px;
+  z-index: -1;
+  width: 1123px;
+  pointer-events: none;
+}
+.pc-print-root .pc-page + .pc-page {
+  margin-top: 20px;
+}
+@media print {
+  @page {
+    size: A4 landscape;
+    margin: 0;
+  }
+  html.pc-printing,
+  html.pc-printing body {
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #fff !important;
+  }
+  html.pc-printing body > *:not(.pc-print-root) {
+    display: none !important;
+  }
+  html.pc-printing .pc-print-root {
+    position: static;
+    left: 0;
+    z-index: auto;
+    width: auto;
+  }
+  html.pc-printing .pc-page {
+    width: 297mm;
+    height: 210mm;
+    margin: 0 !important;
+    break-after: page;
+    page-break-after: always;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  html.pc-printing .pc-page:last-child {
+    break-after: auto;
+    page-break-after: auto;
+  }
+}
+
+/* ============================================================ saved PDF / PNG / JPG: text in its place (28 Nov 2026)
+   html2canvas finds where text sits on its line by measuring a test image beside a word, in a hidden <div> it adds straight
+   under <body>. The site's reset makes every <img> display:block, which breaks that measurement: every line of a saved page came
+   out a few pixels low and was cut by its box (the owner's report). This puts only that measuring image back inline; nothing
+   else on the site matches it. */
+body > div[style*="visibility: hidden"] > img {
+  display: inline !important;
+}

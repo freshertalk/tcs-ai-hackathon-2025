@@ -187,6 +187,19 @@ class ExpiryCalendar {
     return v;
   }
 
+  /**
+   * Every expiry of one calendar year (28 Nov 2026, the printable calendar): LISTED where the exchange lists it, otherwise worked
+   * out from the exchange's rule — the same build as the page's own list, for any year.
+   */
+  forYear(year) {
+    const y = Number(year);
+    const today = istDate(this.now());
+    const r = this._load();
+    return X.EXCHANGES.flatMap((ex) =>
+      X.build({ exchange: ex, parsed: r.lists[ex] || null, today, from: `${y}-01-01`, until: `${y}-12-31`, cal: this.cal, seen: r.seen[ex] || {} }).rows.map((row) => ({ date: row.date, kind: row.kind, exchange: ex, status: row.status, what: row.what }))
+    );
+  }
+
   /** For the automation page: is a read due, and when was the last one? */
   status() {
     const r = this._load();

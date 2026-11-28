@@ -12,9 +12,12 @@ import { useExchangeNow } from "../clock/exchangeClock";
 import { PageBar, PageHead, PagePart, usePageTab } from "../ux/PageKit";
 import PageAi, { usePageReview } from "./review/PageAi";
 import { CalendarInsights } from "./review/Insights";
+import PrintCalendar from "./calendar-print/PrintCalendar";
 
 const PARTS = [
   { id: "all", label: "Everything", tip: "The clocks, the expiries and the holidays on one page." },
+  // 28 Nov 2026: the printable calendar — one page a month or the year on one page, saved as PDF, PNG or JPG, or printed
+  { id: "print", label: "Print calendar", tip: "A personal NSE trading calendar: one page a month or the whole year; print it or save it as PDF, PNG or JPG." },
   { id: "clocks", label: "Clocks & converter", tip: "Six live clocks on exchange time and a time-zone converter." },
   { id: "expiry", label: "Expiries", tip: "Every weekly and monthly NSE and BSE expiry, from the exchanges' own contract lists." },
   { id: "holidays", label: "Holidays", tip: "BSE / NSE holidays (NSE's own list) and NASDAQ holidays." },
@@ -53,6 +56,9 @@ export default function CalendarView() {
       <PagePart id="all" tab={part}>
         <CalendarInsights cal={review && review.calendar} />
         <PageAi page="calendar" title="AI plan for the coming days" data={review} onDone={reloadReview} />
+      </PagePart>
+      <PagePart id="print" tab={part}>
+        <PrintCalendar />
       </PagePart>
       <PagePart id="clocks" tab={part} all="all">
         <WorldClock />
