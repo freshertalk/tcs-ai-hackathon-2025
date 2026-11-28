@@ -654,10 +654,11 @@
       "notes notes"
       "glance glance"
       "low rail"
+      "review rail"
       "top rail"
       "body rail"
       "fc rail";
-    grid-template-rows: auto auto auto auto auto auto 1fr;
+    grid-template-rows: auto auto auto auto auto auto auto 1fr; /* "review" (28 Nov 2026): the stock's charts and AI analyst */
     gap: 0 14px;
   }
   .adm .tm .an.dk4 .sv--cockpit > .sv__head {
@@ -674,6 +675,10 @@
   .adm .tm .an.dk4 .sv--cockpit > .sv__low {
     grid-area: low;
     margin-top: 12px;
+  }
+  .adm .tm .an.dk4 .sv--cockpit > .rv-desk {
+    grid-area: review;
+    margin: 16px 0 0;
   }
   .adm .tm .an.dk4 .sv--cockpit > .sv__top {
     grid-area: top;

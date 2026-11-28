@@ -72,3 +72,19 @@ test("the Calendar charts: expiries by kind and exchange, holidays ahead, and yo
   expect(screen.getByText("+₹900")).toBeTruthy();
   expect(screen.getByText("67% · 3 trades")).toBeTruthy();
 });
+
+test("the Desk's stock charts: score by group, setups, nearest levels, momentum and the event days ahead", () => {
+  const { StockInsights } = require("./Insights");
+  const a = {
+    score: { value: 34, label: "Bullish", factors: [{ group: "Trend", points: 20, max: 30 }, { group: "Momentum", points: -5, max: 30 }] },
+    levels: { atr: { pctOfPrice: 1.8 }, supports: [{ price: 95, touches: 3 }], resistances: [{ price: 110, touches: 2 }], week52: { positionPct: 64 } },
+    setups: [{ triggered: true, met: 3, total: 3 }, { triggered: false, met: 2, total: 3 }, { triggered: false, met: 0, total: 3 }],
+    indicators: { rsi14: 61.2, adx: 27 },
+  };
+  render(<StockInsights symbol="ABC" a={a} price={100} events={[{ date: "2026-12-01", label: "NSE weekly expiry", daysAway: 3 }, { date: "2026-12-01", label: "Results", daysAway: 3 }]} />);
+  expect(screen.getByText(/score \+34 \(Bullish\) · 1 setup on, 1 one condition away · a usual day moves 1.8%/)).toBeTruthy();
+  expect(screen.getByText("+20 of 30")).toBeTruthy();
+  expect(screen.getByText("−5.00% · 3 touches")).toBeTruthy();
+  expect(screen.getByText("27.0 trending")).toBeTruthy();
+  expect(screen.getByText("NSE weekly expiry · Results")).toBeTruthy();
+});

@@ -1,0 +1,237 @@
+/* The Desk's top bands made visual (DeskTopVisuals.jsx, 28 Nov 2026). Kite green and red for up and down; the morning call's
+   ranges in the validated palette (blue · purple · teal; orange for the open, grey for yesterday's close). Text keeps the ink tokens. */
+.mkv-tide {
+  display: block;
+  width: 100%;
+  min-width: 96px;
+  margin-top: 4px;
+}
+.mkv-tide__track {
+  position: relative;
+  display: block;
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, color-mix(in srgb, #df514c 45%, var(--surface-2)), var(--surface-2) 45% 55%, color-mix(in srgb, #4caf50 45%, var(--surface-2)));
+}
+.mkv-tide__zero {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  left: 50%;
+  width: 1px;
+  background: var(--line-2);
+}
+.mkv-tide__dot {
+  position: absolute;
+  top: 50%;
+  width: 11px;
+  height: 11px;
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  background: #8c96a3;
+  transform: translate(-50%, -50%);
+}
+.mkv-tide__dot.is-up {
+  background: #4caf50;
+}
+.mkv-tide__dot.is-down {
+  background: #df514c;
+}
+
+/* the chip's move of the day */
+.mkv-move {
+  position: relative;
+  display: block;
+  grid-column: 1 / -1;
+  height: 3px;
+  margin-top: 3px;
+  border-radius: 2px;
+  background: var(--surface-2);
+}
+.mkv-move i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 2px;
+}
+.mkv-move i.is-up {
+  background: #4caf50;
+}
+.mkv-move i.is-down {
+  background: #df514c;
+}
+
+/* sectors up against down */
+.mkv-ring {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-3);
+  font-size: var(--t-small);
+  white-space: nowrap;
+}
+.mkv-ring span {
+  display: grid;
+  line-height: 1.25;
+}
+.mkv-ring b {
+  color: var(--ink);
+  font-weight: 600;
+}
+.mkv-ring em {
+  font-style: normal;
+}
+.mkv-ring em.is-up {
+  color: var(--up);
+}
+.mkv-ring em.is-down {
+  color: var(--down);
+}
+.mkv-ring svg circle {
+  fill: none;
+  stroke-width: 6;
+  transform: rotate(-90deg);
+  transform-origin: center;
+  transform-box: view-box;
+}
+.mkv-ring__track {
+  stroke: var(--surface-2);
+}
+.mkv-ring__up {
+  stroke: #4caf50;
+}
+.mkv-ring__down {
+  stroke: #df514c;
+}
+
+/* the morning call's ranges on one price scale */
+.mcv {
+  --mcv-day: #387ed1;
+  --mcv-f30: #8e44ad;
+  --mcv-945: #0d9488;
+  --mcv-open: #ef6c00;
+  --mcv-prev: #6b7480;
+  display: grid;
+  gap: 7px;
+  margin: 10px 0 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  font-size: var(--t-small);
+  min-width: 0;
+}
+.adm[data-desk="dark"] .mcv {
+  --mcv-day: #4a8ae0;
+  --mcv-f30: #a259c9;
+  --mcv-open: #e06400;
+  --mcv-prev: #9aa3ad;
+}
+.mcv__row {
+  display: grid;
+  grid-template-columns: minmax(84px, 22%) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.mcv__k {
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.mcv__track {
+  position: relative;
+  height: 14px;
+  border-radius: 3px;
+  background: var(--surface-2);
+}
+.mcv__band {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  border-radius: 3px;
+  opacity: 0.85;
+}
+.mcv__band.is-day {
+  background: var(--mcv-day);
+}
+.mcv__band.is-f30 {
+  background: var(--mcv-f30);
+}
+.mcv__band.is-945 {
+  background: var(--mcv-945);
+}
+.mcv__tick {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  transform: translateX(-50%);
+  border-radius: 1px;
+}
+:is(.mcv__tick, .mcv__key).is-open {
+  background: var(--mcv-open);
+}
+:is(.mcv__tick, .mcv__key).is-n15 {
+  background: var(--ink);
+}
+.mcv__tick.is-prev {
+  width: 0;
+  border-left: 2px dashed var(--mcv-prev);
+  background: none;
+}
+.mcv__key.is-prev {
+  background: var(--mcv-prev);
+}
+.mcv__v {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.mcv__keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--ink-2);
+}
+.mcv__keys li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.mcv__keys b {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.mcv__key {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+@media (max-width: 520px) {
+  .mcv__row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .mcv__track {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+}
+/* inside the Kite strip (desk4.css): chips and the tide are wrapping flex rows, so the bars take a line of their own under the
+   figures; the sectors ring sits between the tide and the chips with the same divider */
+.mk__chip .mkv-move,
+.mk__tide .mkv-tide {
+  flex: 1 0 100%;
+}
+.mk__row > .mkv-ring {
+  padding: 2px 14px;
+  border-right: 1px solid var(--line);
+}
+@media (max-width: 1279.98px) {
+  .mk__row > .mkv-ring {
+    padding: 2px 9px;
+  }
+}

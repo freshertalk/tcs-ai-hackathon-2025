@@ -293,7 +293,7 @@ function Waiting({ buy, sell }) {
 }
 
 const OUTCOME_ORDER = ["near-best", "never-paid", "gave-back", "loss-cut", "winner-to-loser", "kept-most", "scratch", "unmeasured"];
-function RecordDonut({ outcomes }) {
+export function RecordDonut({ outcomes }) {
   const list = OUTCOME_ORDER.map((id) => outcomes.find((o) => o.id === id)).filter(Boolean);
   const total = list.reduce((a, o) => a + o.count, 0);
   if (!total) return null;
@@ -325,7 +325,7 @@ function RecordDonut({ outcomes }) {
 }
 
 /* ------------------------------------------------------------------ the AI analyst */
-function Analyst({ ai, symbol, onDone }) {
+export function Analyst({ ai, symbol, onDone }) {
   const choices = (ai && ai.choices) || { companies: [] };
   const [pid, setPid] = useState("");
   const [model, setModel] = useState("");

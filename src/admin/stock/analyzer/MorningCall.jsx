@@ -9,6 +9,7 @@ import { useAuth } from "../../auth";
 import { everyVisible } from "../../visible";
 import { useExchangeNow } from "../../clock/exchangeClock";
 import { inr, isNum, num, pct } from "./format";
+import { RangeMap } from "./DeskTopVisuals";
 
 const enc = encodeURIComponent;
 const STAGE = {
@@ -205,6 +206,8 @@ export default function MorningStrip({ m, day = null }) {
         <Fig k="First 30 min" v={`${num(lv.first30.low)} – ${num(lv.first30.high)}`} tip="The expected low and high from 9:15 to 9:45 (what has already traded is included)." />
         <Fig k="Day range" v={`${num(lv.day.low)} – ${num(lv.day.high)}`} note={`close ~${num(lv.day.close)}`} tip="The expected low and high for the whole session, and the close." />
       </dl>
+      {/* 28 Nov 2026: the same ranges on one price scale */}
+      <RangeMap c={c} />
       <p className="mc-plan">{c.plan}</p>
       <p className="mc-foot">
         {c.stage === "opening" && day && day.available && day.session && day.session.phase === "opening" && <span>Live call: no entries before 9:30 (the 9:15 – 9:30 range is forming); these are predictions.</span>}

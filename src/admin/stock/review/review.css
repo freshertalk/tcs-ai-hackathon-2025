@@ -560,3 +560,10 @@ button.rv-bars__k:hover {
 .rv-kv b.is-down {
   color: var(--down);
 }
+/* the Desk's block under the chart: the charts, the AI analyst and your record, with Kite's breathing space between them */
+.rv-desk {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  margin: 14px 0;
+}

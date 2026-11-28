@@ -28,6 +28,7 @@ import HorizonCard, { ForecastChips, useHorizon } from "./HorizonCard";
 import ConsensusCard from "./ConsensusCard";
 import AheadCard, { useAhead } from "./AheadCard";
 import EvidenceCard from "./EvidenceCard";
+import DeskReview from "../review/DeskReview";
 import { callLabel as oddsLabel } from "../advisor/advisorMath";
 import { everyVisible } from "../../visible";
 
@@ -562,6 +563,9 @@ export default function StockView({ symbol, quote, status, streaming = false, in
           )}
         </section>
       </div>
+
+      {/* 28 Nov 2026: the stock in charts, the AI analyst (NVIDIA free by itself, a paid model on a press) and your record on it */}
+      <DeskReview symbol={symbol} a={a} price={px} />
 
       {/* the AI strip (AI Live, AI Research, the next session, the plan, the predicted open…) */}
       <div className="sv__top">

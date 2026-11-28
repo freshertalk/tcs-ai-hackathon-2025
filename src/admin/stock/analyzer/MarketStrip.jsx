@@ -11,6 +11,7 @@ import { useAiStatus } from "../../aiStatus";
 import { useTick } from "./liveTicks";
 import { clock, isNum, num, pct, when } from "./format";
 import { everyVisible } from "../../visible";
+import { MoveBar, SectorRing, TideMeter } from "./DeskTopVisuals";
 
 const MOOD = { risk_on: "Risk-on", risk_off: "Risk-off", mixed: "Mixed" };
 const MOOD_TONE = { risk_on: "up", risk_off: "down", mixed: "flat" };
@@ -27,6 +28,7 @@ function Chip({ it }) {
       <span>{it.name}</span>
       <b>{num(last)}</b>
       <em>{pct(chg)}</em>
+      <MoveBar pct={chg} />
     </li>
   );
 }
@@ -229,7 +231,9 @@ export default function MarketStrip({ status }) {
           <b>
             {t.label} {t.score > 0 ? `+${t.score}` : t.score}
           </b>
+          <TideMeter score={t.score} />
         </p>
+        {ctx.breadth && <SectorRing up={ctx.breadth.up} down={ctx.breadth.down} flat={ctx.breadth.flat || 0} />}
         <ul className="mk__chips">
           {shown.map((it) => (
             <Chip key={it.id} it={it} />

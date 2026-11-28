@@ -2200,3 +2200,41 @@ the rest. Nothing else changed: same sign-in, same data, same API.
 - **Not affected:** Google and Zerodha sign-in callbacks are under `/api/…` and stay as they are.
 - **Breaks:** links sent before the move (a password-reset email, a WhatsApp or Telegram link) and bookmarks still point at
   `/me`.
+
+### Desk: the stock in charts and the AI analyst (2026-11-28)
+
+Under the chart of the open stock, before the AI strip, the Desk now shows **"SYMBOL at a glance"**
+(`StockInsights` in `src/admin/stock/review/Insights.jsx`, placed by `src/admin/stock/review/DeskReview.jsx`). It is built from the
+Desk's own analysis of the stock:
+
+- **Score:** what the score is made of, as each group's points either side of zero (trend, momentum, volume, relative
+  strength).
+- **Setups:** a donut of the rules that are on today, one condition away, or not near.
+- **Levels:** the nearest supports and resistances as distance from the live price, with how often each was tested.
+- **Readings:** RSI, ADX, stochastic and place in the 52-week range.
+- **Events:** the event days ahead (expiries, results, your own).
+
+Under it is the **AI analyst**. It is the same one as Research → Stock research (`server/stock-research.js`), so a reading
+written on either page shows on both. NVIDIA's free models read the stock by themselves once per session phase; a paid company
+and model run only when pressed. For the owner, **your record on the stock** follows: trades, wins, repeated mistakes and
+outcomes.
+
+On screens 1280px and wider the block has its own row in the Desk's grid (`"review"` in `desk4.css`) between the chart and the
+AI strip, so the first screen (price, first-sight panel, chart, verdict rail) is unchanged. Checked in the made-up preview market
+at 390/768/1024/1440 in both themes.
+
+### Desk: the market strip and the morning call, made visual (2026-11-28)
+
+The two bands at the top of the Desk keep every figure, chip and button. Each gained a picture of the same readings
+(`src/admin/stock/analyzer/DeskTopVisuals.jsx`, `desk-top.css`).
+
+- **Market strip:**
+  - the tide has a meter from −100 to +100 under its label;
+  - each index chip has a small bar for its move of the day (±3% fills it);
+  - a small ring shows how many sectors are rising against falling, when the market context has them.
+- **Morning call:** a **range map** under the figures puts the day's expected range, the first 30 minutes and the 9:45 band on
+  **one price scale**. It marks the expected open (or the auction or opening price), the next 15 minutes and yesterday's close,
+  each with its value in the key.
+
+Checked in the made-up preview market at 390/768/1024/1440 in both themes. The sectors ring was checked by a test only, because
+the preview has no sector data.
