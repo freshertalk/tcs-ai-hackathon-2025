@@ -1,4 +1,4 @@
-// The arithmetic behind /me's first screen (28 Nov 2026): the index cells, the watchlist's up and down count,
+// The arithmetic behind /avp's first screen (28 Nov 2026): the index cells, the watchlist's up and down count,
 // and the account's figures. Pure functions over what the server already answers — nothing here reads, places or changes
 // anything. A figure that is not known stays null: the page shows a dash, never a guess.
 

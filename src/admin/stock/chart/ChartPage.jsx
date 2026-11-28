@@ -1,4 +1,4 @@
-// The chart on a page of its own (/me/chart/SYMBOL), opened from the Desk's "open in a new tab"
+// The chart on a page of its own (/avp/chart/SYMBOL), opened from the Desk's "open in a new tab"
 // button — like Kite's full chart. Everything the Desk's chart has, filling the window: intervals,
 // chart types, indicators, drawing tools, compare, patterns, pivots, zoom and the technical
 // summary, with live prices while Zerodha is connected. Another stock is one search away.

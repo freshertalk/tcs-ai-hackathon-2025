@@ -1,4 +1,4 @@
-// TradeAI — the agentic chat about your trading, on its own page (opened from the /me card in a new
+// TradeAI — the agentic chat about your trading, on its own page (opened from the /avp card in a new
 // tab), laid out like a modern AI chat: your chats on the left (saved in the database, grouped by
 // day, searchable, pinnable, renamable), one calm column of conversation, and a composer at the foot.
 //

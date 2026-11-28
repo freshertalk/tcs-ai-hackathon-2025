@@ -1,5 +1,5 @@
 // The terminal's workspaces, by the id the terminal knows them by — for the pages outside the terminal that list them
-// (/me and its Customize card). The terminal itself keeps the full descriptions (stock/StockReport.jsx).
+// (/avp and its Customize card). The terminal itself keeps the full descriptions (stock/StockReport.jsx).
 //   superOnly  the owner's alone
 //   traderOk   …except for a person who has their own Zerodha account here: they get this one too (it shows THEIR account)
 
@@ -18,7 +18,7 @@ export const WORKSPACE_LIST = [
   { id: "debrief", label: "Debrief" },
   { id: "now", label: "Now" },
   { id: "loans", label: "Loans", superOnly: true },
-  // opened from /me in their own tab (27 Nov 2026), not in the terminal's row of workspaces
+  // opened from /avp in their own tab (27 Nov 2026), not in the terminal's row of workspaces
   { id: "learning", label: "Vinaypedia", offNav: true },
   { id: "engine", label: "AI Engine", offNav: true },
   { id: "document", label: "Document", offNav: true },

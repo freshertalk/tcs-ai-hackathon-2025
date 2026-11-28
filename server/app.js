@@ -1,6 +1,6 @@
 "use strict";
 const { BRAND } = require("./brand");
-// The API behind /me, plus static hosting of the built site.
+// The API behind /avp, plus static hosting of the built site.
 //
 // Roles
 //   owner       SUPERADMIN_EMAIL: the first superadmin. Cannot be removed or changed, and is the only one who can
@@ -225,7 +225,7 @@ function createApp(opts = {}) {
   // exchange holiday data, kept in step with the exchange's own publication
   const holidays = opts.holidays || new HolidayService({ dir: dataDir, fetchImpl: opts.holidayFetch });
   // NSE's own trading-holiday list (23 Nov 2026): read every six hours and handed to the server's trading-day rules
-  // (market/nse-holidays.js), so the /me next-session strip, the Calendar page and every service read one calendar.
+  // (market/nse-holidays.js), so the /avp next-session strip, the Calendar page and every service read one calendar.
   // A change at NSE is published on the live channel ("holidays") — `live` is created further down, before start().
   const nseHolidays = opts.nseHolidays || new NseHolidayService({ dir: dataDir, fetchImpl: opts.holidayFetch, onChange: () => live && live.publish("holidays", "watch") });
   const settingsKey = loadKey(dataDir, "settings.key", env.SETTINGS_KEY);
@@ -573,7 +573,10 @@ function createApp(opts = {}) {
     if (isAdminPath(req.path) || req.path.startsWith("/api/")) {
       res.set({
         "Cache-Control": "no-store",
-        "X-Robots-Tag": "noindex, nofollow, noarchive",
+        // 28 Nov 2026: the older forms of "never keep a copy" too, for any cache or proxy on the way
+        Pragma: "no-cache",
+        Expires: "0",
+        "X-Robots-Tag": "noindex, nofollow, noarchive, nosnippet, noimageindex",
         "X-Frame-Options": "DENY",
         // the modern form of the same rule, plus no plugins and no foreign <base> (scripts are left to the existing rules)
         "Content-Security-Policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'self'",
@@ -704,54 +707,8 @@ function createApp(opts = {}) {
   app.get("/api/public-config", (req, res) => {
     const id = store.data.settings.gaMeasurementId;
     const skip = isLocalHost(req.get("host")) || Boolean(currentUser(req));
-    // loginIcon: whether the public site's navbar shows the small person icon that leads to /me (the owner's switch under
-    // /me → Personal). Only the icon: /me itself always opens, whatever this says.
-    res.json({ ga: id && !skip ? id : null, loginIcon: store.data.settings.loginIcon !== false });
-  });
-
-  // The public site's own tiny live channel: one Server-Sent Events stream that carries ONLY the icon's on/off, so a switch pressed
-  // under /me reaches every open page of the public site at once, with no refresh. Capped (400 open, 3 per visitor) and quiet
-  // (a heartbeat every 25 s); it sends nothing private, and a page that connects is told the current state first.
-  const siteStreams = new Map(); // response -> visitor address
-  const sendIcon = (res) => res.write(`event: icon\ndata: ${JSON.stringify({ loginIcon: store.data.settings.loginIcon !== false })}\n\n`);
-  const siteBeat = setInterval(() => {
-    for (const res of siteStreams.keys()) {
-      try {
-        res.write(": beat\n\n");
-      } catch (_) {
-        siteStreams.delete(res);
-      }
-    }
-  }, 25000);
-  if (siteBeat.unref) siteBeat.unref();
-  app.get("/api/public-stream", (req, res) => {
-    const ip = req.ip || "?";
-    if (siteStreams.size >= 400 || [...siteStreams.values()].filter((x) => x === ip).length >= 3) return res.status(429).json({ error: "busy", message: "Too many open streams." });
-    res.set({ "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-transform", Connection: "keep-alive", "X-Accel-Buffering": "no" });
-    res.flushHeaders();
-    res.write("retry: 4000\n\n");
-    siteStreams.set(res, ip);
-    req.on("close", () => siteStreams.delete(res));
-    sendIcon(res);
-  });
-
-  // The switch for that icon: superadmins only, like the Personal block it sits in
-  app.get("/api/admin/settings/login-icon", requireSuper, (req, res) => res.json({ on: store.data.settings.loginIcon !== false }));
-  app.put("/api/admin/settings/login-icon", requireSuper, (req, res) => {
-    const on = (req.body || {}).on;
-    if (typeof on !== "boolean") return res.status(400).json({ error: "invalid", message: "Say whether the icon is on or off." });
-    store.update((d) => {
-      d.settings.loginIcon = on;
-    });
-    audit(req, "login_icon", req.user.email, { on });
-    for (const s of siteStreams.keys()) {
-      try {
-        sendIcon(s); // every open page of the public site changes now
-      } catch (_) {
-        siteStreams.delete(s);
-      }
-    }
-    res.json({ on });
+    // (the public navbar's sign-in icon and its switch were removed on 28 Nov 2026: the owner opens the private area by its address)
+    res.json({ ga: id && !skip ? id : null });
   });
 
   app.get("/api/auth/status", (req, res) => {
@@ -1161,7 +1118,7 @@ function createApp(opts = {}) {
     }
   });
 
-  /* ------------------------------------------- each person's preferences (server/prefs.js; /me → Customize) */
+  /* ------------------------------------------- each person's preferences (server/prefs.js; /avp → Customize) */
   app.get("/api/admin/prefs", requireAdmin, (req, res) => res.json({ prefs: prefs.get(req.user.email), stored: prefs.stored(req.user.email), defaults: PREF_DEFAULTS, options: PREF_OPTIONS }));
   app.put("/api/admin/prefs", requireAdmin, limiter(240, 10 * 60 * 1000), (req, res) => res.json({ prefs: prefs.set(req.user.email, req.body || {}), defaults: PREF_DEFAULTS, options: PREF_OPTIONS }));
   app.delete("/api/admin/prefs", requireAdmin, limiter(60, 10 * 60 * 1000), (req, res) => res.json({ prefs: prefs.reset(req.user.email), defaults: PREF_DEFAULTS, options: PREF_OPTIONS }));
@@ -1176,7 +1133,7 @@ function createApp(opts = {}) {
   // the owner's Kundali: his birth chart, its reading and the papers it comes from — superadmins only (server/kundali.js)
   const kundali = opts.kundali || new Kundali({ docs, dir: dataDir, now: opts.now });
   mountKundali(app, { kundali, requireSuper, limiter, audit });
-  // the owner's expense ledger, beside it under "Personal" on /me — superadmins only (server/expenses.js)
+  // the owner's expense ledger, beside it under "Personal" on /avp — superadmins only (server/expenses.js)
   const expenses = opts.expenses || new Expenses({ docs, now: opts.now });
   mountExpenses(app, { expenses, requireSuper, limiter });
   // the loan book: loans, their monthly EMIs (made by itself) and what is still owed — superadmins only (server/loans.js)
@@ -1592,7 +1549,7 @@ ${e.text}
   };
   const ixId = (x) => (String(x || "").toUpperCase() === "SENSEX" ? "SENSEX" : "NIFTY");
   app.get("/api/admin/indices", requireAdmin, limiter(120, 60 * 1000), ixWrap(async (req) => indices.view(ixId(req.query.index))));
-  // The days NSE actually held a session (28 Nov 2026, /me's trading days): the dates of the NIFTY 50's daily candles
+  // The days NSE actually held a session (28 Nov 2026, /avp's trading days): the dates of the NIFTY 50's daily candles
   // saved by the Indices page (as far back as Zerodha keeps them). Read from the database only: no Zerodha call.
   app.get("/api/admin/market/sessions", requireAdmin, limiter(120, 60 * 1000), (req, res) => {
     const okDay = (x) => /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(String(x || ""));
@@ -2371,7 +2328,7 @@ ${e.text}
           // last on purpose: the day's backup is made after everything else has caught up
           id: "backup",
           name: "Backup of the whole database",
-          what: "Writes every record, list, log and recorded session to one compressed file on the server's disk and keeps the newest few (downloadable under /me → Data & backups).",
+          what: "Writes every record, list, log and recorded session to one compressed file on the server's disk and keeps the newest few (downloadable under /avp → Data & backups).",
           quietOnly: true,
           every: 2 * 3600000,
           due: () => vault.due(),
@@ -2380,7 +2337,7 @@ ${e.text}
       ],
     });
   if (opts.supervisorWatch !== false && opts.alertWatch !== false && !underTest) supervisor.start();
-  // every system that runs by itself, in one list: its schedule in words and whether it is on (for /me → Automation)
+  // every system that runs by itself, in one list: its schedule in words and whether it is on (for /avp → Automation)
   const automationSystems = () => {
     const sys = (id, name, schedule, fn) => {
       try {
@@ -2431,7 +2388,7 @@ ${e.text}
       }),
       sys("backup", "Backups", "Once a day after the close, the whole database into one file on the server; the newest few are kept and can be downloaded", () => {
         const v = vault.status();
-        return v.settings.auto ? { state: "on", detail: v.last ? `newest: ${v.last.at.slice(0, 10)} · ${v.backups.length} kept` : "the first one is made after the close" } : { state: "off", detail: "switched off under /me → Data & backups" };
+        return v.settings.auto ? { state: "on", detail: v.last ? `newest: ${v.last.at.slice(0, 10)} · ${v.backups.length} kept` : "the first one is made after the close" } : { state: "off", detail: "switched off under /avp → Data & backups" };
       }),
       sys("open", "Opening-price forecast", "Forecasts from 8:30 AM, final at 9:00, scored from 9:16, learns after every scoring", () => needs("on", `${openForecast.learned().n || 0} opens learned from`)),
       sys("morning", "Morning call", "Calls from 8:30 AM, at the auction's price (9:08) and every 5 minutes to 9:40; scored at 9:46 and after the close; learns again every evening", () => {
@@ -2560,6 +2517,17 @@ ${e.text}
     }
   });
 
+  // Which build of the site is live (28 Nov 2026): an open private page asks every few minutes and reloads to a new one
+  // (src/admin/FreshBuild.jsx). The build is the time the private shell was written by the last "npm run build".
+  const buildOf = () => {
+    try {
+      return String(Math.round(fs.statSync(path.join(buildDir, "admin.html")).mtimeMs));
+    } catch (_) {
+      return "";
+    }
+  };
+  app.get("/api/admin/build", requireAdmin, (req, res) => res.json({ build: buildOf() }));
+
   app.use("/api", (req, res) => res.status(404).json({ error: "not_found" }));
 
   /* --------------------------------------------- the built site, if any */
@@ -2605,6 +2573,14 @@ ${e.text}
     };
     app.get("*", (req, res) => {
       if (!isAdminPath(req.path) || !fs.existsSync(adminFile)) return res.sendFile(indexFile);
+      // the first private page a browser opens after a deploy: it is told to clear its cached files, so no old script,
+      // style or picture can mix with the new page (once per build per browser: a cookie remembers the build it has)
+      const build = buildOf();
+      const had = (/(?:^|;\s*)avp_build=([0-9]+)/.exec(String(req.headers.cookie || "")) || [])[1] || "";
+      if (build && had !== build) {
+        res.set("Clear-Site-Data", '"cache"');
+        res.cookie("avp_build", build, { path: ADMIN_BASE, httpOnly: true, sameSite: "lax", secure: isSecure(req), maxAge: 365 * 86400000 });
+      }
       try {
         const html = injectPreview(shellHtml(), previewTags(previewFor(req.path, req.query), previewOrigin(req)));
         res.type("html").send(html);

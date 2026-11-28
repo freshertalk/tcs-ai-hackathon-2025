@@ -1,6 +1,6 @@
 "use strict";
 // The owner's expense ledger: what was spent, on which day, on what. It is a personal thing of the owner's, kept beside
-// the Kundali under "Personal" on /me, and — like the Kundali — it is for superadmins only.
+// the Kundali under "Personal" on /avp, and — like the Kundali — it is for superadmins only.
 //
 //   AN ENTRY      a day, an amount in rupees, a category, a few words on what it was, how it was paid, and a note.
 //                 Everything is checked on the way in: a real date, an amount above zero, a category from the list.

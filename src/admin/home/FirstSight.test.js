@@ -113,7 +113,7 @@ describe("the first screen", () => {
     expect(read.textContent).toMatch(/Tue, 17 Mar · in 7 days/);
     const positions = screen.getByRole("region", { name: "Open positions (2)" });
     expect(within(positions).getByText("No stop order")).toBeTruthy();
-    expect(within(positions).getByRole("link", { name: "ALPHA" }).getAttribute("href")).toBe("/me/stock-report?s=ALPHA");
+    expect(within(positions).getByRole("link", { name: "ALPHA" }).getAttribute("href")).toBe("/avp/stock-report?s=ALPHA");
     expect(idx.textContent).toMatch(/Your watchlist1▲ 1▼/);
     // the watchlist analysis table is gone, and its two reads with it
     expect(screen.queryByRole("region", { name: "Watchlist analysis" })).toBeNull();

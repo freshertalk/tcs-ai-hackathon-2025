@@ -1,5 +1,5 @@
 "use strict";
-// The next trading session by NSE's calendar (23 Nov 2026) — what the /me strip shows.
+// The next trading session by NSE's calendar (23 Nov 2026) — what the /avp strip shows.
 //
 //   today     its state now: before the open, pre-open (9:00–9:15), open, closed for the day, a holiday, a weekend
 //   next      the next trading day AFTER today: when tomorrow is a holiday (or a weekend) it is the day after, and so on

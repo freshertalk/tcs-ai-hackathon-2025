@@ -1,4 +1,4 @@
-// The trading days, inside /me's "Next trading day" strip (28 Nov 2026, the owner: "automatically display total number of
+// The trading days, inside /avp's "Next trading day" strip (28 Nov 2026, the owner: "automatically display total number of
 // count of trading days and in form of grid and date. on hovering on each date it will show that day's profit / loss. red
 // for loss, green for profits. use zerodha colors"). One small month calendar per month, newest first, every date
 // numbered: a day you closed trades on is green (net profit) or red (net loss) in Kite's own green and red, deeper for a

@@ -429,7 +429,7 @@ const ENTRIES = [
   [["RSI"], "The 14-day RSI with today’s live price as the newest bar, and where it was at yesterday’s close.", ".rw"],
   [["Traded a day"], "The average value traded a day over the last 20 sessions, in crore.", ".rw"],
   [["Day book", "Day book saved by itself"], "Every trading day's report — profit, loss, charges, margin, what went well — saved by itself at 3:45 PM, and any missed day within the hour. Nothing is saved by hand.", ".jr-wrap"],
-  // Social Media (/me/social)
+  // Social Media (/avp/social)
   [["↻ Read now", "Read now"], "Read every source now. They are also read by themselves every few minutes, with no page open.", ".soc"],
   [["Sources & settings", "⚙ Sources & settings"], "Add or remove sources, choose what to track, the AI's hourly budget and the X API token (superadmin).", ".soc"],
   [["Live feed"], "News and posts from your sources, newest first, read again every 20 seconds. New items slide in highlighted.", ".soc"],

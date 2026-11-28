@@ -105,7 +105,7 @@ function stripConflicting(template) {
 
 /* ------------------------------------------------------- admin shell */
 // The private area is served from its own bare HTML file. Without it, a visit
-// to /me would flash the public homepage's markup (and wear
+// to /avp would flash the public homepage's markup (and wear
 // its title and search-engine tags) before the admin app mounted.
 function writeAdminShell(template) {
   // the private area wears the DrishtiAI logo (public/drishti-logo.svg and its PNG copies)
@@ -118,7 +118,7 @@ function writeAdminShell(template) {
   // as that page; the private area stays noindex
   const { previewFor, previewTags, START, END } = require("../server/previews");
   const preview = `${START}
-    ${previewTags(previewFor("/me"), ORIGIN)}
+    ${previewTags(previewFor(require("../server/config").ADMIN_BASE), ORIGIN)}
     ${END}`;
   const html = template
     .replace(/<link\s+rel="(?:icon|shortcut icon|apple-touch-icon|manifest)"[^>]*>\s*/gi, "")

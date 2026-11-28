@@ -1,4 +1,4 @@
-// Automation — the card behind the tile on /me: every system that runs by itself (its schedule in words and whether it is
+// Automation — the card behind the tile on /avp: every system that runs by itself (its schedule in words and whether it is
 // on), what the supervisor found behind and caught up, and the one thing that cannot be automatic (the Zerodha login).
 // The server does the work (server/supervisor.js); this only shows it, live.
 

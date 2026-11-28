@@ -13,6 +13,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { Alert } from "../ui";
+import { adminPath } from "../paths";
 import { DateField } from "../DatePicker";
 import { bankLoans, dayName, rateText, rupees } from "./loanData";
 import { URL_, useHidden } from "./shared";
@@ -427,7 +428,7 @@ export default function Upload({ data, loanId = "", onClose, onSaved }) {
         )
       ) : (
         <p className="lo-note">
-          The desk reads typed documents by itself; a scan or a photo needs the free AI. {ai.setup} <a href="/me/ai">Open the AI page</a>.
+          The desk reads typed documents by itself; a scan or a photo needs the free AI. {ai.setup} <a href={adminPath("/ai")}>Open the AI page</a>.
         </p>
       )}
 

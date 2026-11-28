@@ -1,4 +1,4 @@
-// Expenses — the owner's expense tracker (/me → Personal → Expenses), for superadmins only, laid out like a Google
+// Expenses — the owner's expense tracker (/avp → Personal → Expenses), for superadmins only, laid out like a Google
 // Analytics report.
 //
 // One row of filters scopes everything under it — every figure, chart and list describes the same entries:

@@ -1,4 +1,4 @@
-// Learning (23 Nov 2026): the outside resources the owner reads, on /me — grouped (learning, technical analysis, fundamental
+// Learning (23 Nov 2026): the outside resources the owner reads, on /avp — grouped (learning, technical analysis, fundamental
 // analysis), each a card that opens the site in a new tab. Nothing is loaded from those sites here (no logos, no trackers): each
 // card wears a monogram in the private area's own colours.
 

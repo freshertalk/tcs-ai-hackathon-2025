@@ -2,6 +2,7 @@
 // press, with NVIDIA's free AI only — a plain-English reading of the figures and answers to questions about them.
 import React, { useMemo, useState } from "react";
 import { Alert } from "../ui";
+import { adminPath } from "../paths";
 import { SectionHead } from "../ux/PageKit";
 import { bankLoans, byYear, prepayRank, rupees, rateText, shortMonth, simulate } from "./loanData";
 import { SplitBar, URL_, useHidden, when } from "./shared";
@@ -213,7 +214,7 @@ function FreeAi({ data, send }) {
       <SectionHead title="AI analysis (NVIDIA, free)" sub={ai.ready ? `${ai.model} · runs only when you press · no paid AI is ever used for your loans` : "Needs your free NVIDIA key"} />
       {!ai.ready ? (
         <p className="lo-note">
-          {ai.setup} <a href="/me/ai">Open the AI page</a>
+          {ai.setup} <a href={adminPath("/ai")}>Open the AI page</a>
         </p>
       ) : (
         <>

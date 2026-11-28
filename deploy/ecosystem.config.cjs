@@ -1,5 +1,5 @@
 // pm2 process file for the VPS: one Node process serves the built site, the API and the
-// private area (/me).   pm2 start deploy/ecosystem.config.cjs   ·   pm2 save
+// private area (/avp).   pm2 start deploy/ecosystem.config.cjs   ·   pm2 save
 //
 // Change PORT if something else on the server already uses it, and keep nginx's
 // proxy_pass (deploy/nginx.conf.example) on the same port.

@@ -9,7 +9,7 @@ export const START = [
     intro: "DrishtiAI takes its name from Drishti (दृष्टि), “sight”. It is a private NSE trading advisor and terminal: it reads the market, explains what it sees, helps you plan and size trades, keeps your records — and never decides for you.",
     blocks: [
       { p: "**DrishtiAI — the AI Trading Advisor for NSE** is one web application with one purpose: to help one trader, the owner, trade the Indian stock market (NSE) with discipline. It joins five jobs that are usually spread over many tools: **a market reader** (charts, scores, setups, levels, a screener), **a live day-trading desk** (a call that updates every two seconds), **an order desk** (real orders, but only behind safety gates), **a record keeper** (journal, daily trade analysis, paper trading) and **an AI team** (optional models that read the same numbers and write notes)." },
-      { p: "It lives inside the owner’s private website, at `/me`. The screens are grouped in the **Stock Report** terminal — the part with Desk, Advisor, Positions and the rest — and a small **dashboard** that opens it." },
+      { p: "It lives inside the owner’s private website, at `/avp`. The screens are grouped in the **Stock Report** terminal — the part with Desk, Advisor, Positions and the rest — and a small **dashboard** that opens it." },
       { h: "The golden rules of the design" },
       { ol: [
         "**It never promises a profit.** No screen, no AI prompt and no document here claims a win rate. “Conviction”, “confidence” and “agreement” only say how well the evidence agrees — not how likely you are to make money.",
@@ -100,7 +100,7 @@ export const START = [
         "**Dashboard** with the status chips and tiles into every workspace.",
         "**Command palette** (Ctrl K), **keyboard shortcuts**, **price alerts**, the **positions dock**, the **phone bottom bar** and the **top bar** with the live status pills.",
         "**The full chart** (also in its own tab), **hover help**, light and dark themes, the site’s own dialogs.",
-        "**Settings on /me:** Site health, WhatsApp Trading, Telegram messages and the Mandir (Shri Hanuman Chalisa softly in the background, with the ॐ button in every header).",
+        "**Settings on /avp:** Site health, WhatsApp Trading, Telegram messages and the Mandir (Shri Hanuman Chalisa softly in the background, with the ॐ button in every header).",
         "**Sign-in, roles, security, the data store, deployment** — the platform that carries everything.",
       ] },
     ],

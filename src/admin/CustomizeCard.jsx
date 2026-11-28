@@ -1,10 +1,10 @@
-// Customize — on /me: make the private area yours. Every choice is applied at once and saved on the server, so it is
+// Customize — on /avp: make the private area yours. Every choice is applied at once and saved on the server, so it is
 // the same on every device you sign in on (src/admin/prefs.js applies it; server/prefs.js checks and keeps it).
 //
 //   Look         dark or light, the accent colour, the text size, comfortable or compact, movement on or off
 //   Workspaces   which ones the terminal shows, in what order, and which one "Open the terminal" opens
 //   The Desk     whether the day board starts open, how the positions dock behaves, the chart it starts with
-//   This page    which blocks /me shows
+//   This page    which blocks /avp shows
 // A preference arranges and hides; it cannot open a workspace your role does not allow.
 
 import React from "react";
@@ -74,7 +74,7 @@ export default function CustomizeCard() {
   const { user } = useAuth();
   const { prefs, save, reset, saving, error, ready } = usePrefs();
   const ask = useDialog();
-  // the terminal's row only: Vinaypedia, the AI Engine and the Document open from /me in their own tab
+  // the terminal's row only: Vinaypedia, the AI Engine and the Document open from /avp in their own tab
   const mine = workspacesFor(user).filter((w) => !w.offNav);
   const hidden = new Set(prefs.nav.hidden);
   // the full list in your order (hidden ones keep their place, so showing one again puts it back where it was)

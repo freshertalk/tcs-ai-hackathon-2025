@@ -56,7 +56,7 @@ export const AI = [
   {
     id: "ai-companies",
     part: "ai",
-    title: "The default model, companies and keys (the /me/ai page)",
+    title: "The default model, companies and keys (the /avp/ai page)",
     intro: "One default model runs every AI feature — Claude Sonnet 5.5 unless you pick another. Choose it, keep its key safe, and decide whether other companies may stand in when it fails. One change applies everywhere, immediately.",
     blocks: [
       { p: "Open **AI model** from the dashboard (the address ends in `/ai`). Changing company, model or key is immediate and costs nothing; only the key **Test** (a tiny ping) spends a few tokens, and **Refresh models** spends none." },

@@ -13,7 +13,7 @@ const { deadline } = require("./heal");
 //            compete with the live desk for Zerodha's request limits. A duty that fails, or that runs without clearing its
 //            own reason (nothing more can be done right now), is tried again later with growing pauses (30 min … 24 h),
 //            never in a tight loop.
-//   RECORD   what ran, when, why and how it ended is kept (automation/supervisor.json) and shown on /me → Automation.
+//   RECORD   what ran, when, why and how it ended is kept (automation/supervisor.json) and shown on /avp → Automation.
 //
 // It only calls the services' own methods: it cannot place an order, and it asks no AI model (the AI stays click-only).
 //

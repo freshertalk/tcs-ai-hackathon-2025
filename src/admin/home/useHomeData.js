@@ -1,4 +1,4 @@
-// What /me's first screen reads, and how often. Only what the server already works out — no AI is asked, nothing is sent
+// What /avp's first screen reads, and how often. Only what the server already works out — no AI is asked, nothing is sent
 // to the broker but reads. A tab in the background does not poll (visible.js); a change the server announces is read at
 // once. A part that fails keeps its last answer and says so; it never takes the others with it.
 

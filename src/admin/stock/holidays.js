@@ -273,7 +273,7 @@ export function indiaFreshness(todayIso) {
 /**
  * Pick what to show for BSE / NSE in `year`.
  *   official  NSE's own trading-holiday list, read by the server every six hours (`nse` from /api/admin/stock/holidays) —
- *             the same list the server's trading-day rules use, so this page, the /me next-trading-day strip and the desk
+ *             the same list the server's trading-day rules use, so this page, the /avp next-trading-day strip and the desk
  *             agree by construction
  *   table     the list above (checked by hand), the fallback when the server has no copy of NSE's list for that year
  * The special sessions (the Budget Sunday, the Muhurat hour) are announced by circular, not in NSE's holiday list, so the

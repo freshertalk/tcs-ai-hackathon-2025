@@ -1,4 +1,4 @@
-// The next trading day on /me (23 Nov 2026): the date, the weekday and the times of the next NSE session after today —
+// The next trading day on /avp (23 Nov 2026): the date, the weekday and the times of the next NSE session after today —
 // when tomorrow is a holiday (or a weekend) it is the day after, and so on — with a live countdown, the days skipped and
 // why, today's state, and whether the calendar is NSE's own official list.
 //
@@ -225,7 +225,7 @@ export default function NextSession({ ns, place = "main", calendarHref, children
         </ul>
       )}
 
-      {/* what the page adds under the dates (/me: your trading days) */}
+      {/* what the page adds under the dates (/avp: your trading days) */}
       {children ? <div className="ns__days">{children}</div> : null}
 
       <p className={`ns__verify is-${vTone}`}>

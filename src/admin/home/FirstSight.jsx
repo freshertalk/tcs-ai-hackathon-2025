@@ -1,4 +1,4 @@
-// /me's first screen (28 Nov 2026, the owner: "all details required for stock analysis must be displayed on front … keep all
+// /avp's first screen (28 Nov 2026, the owner: "all details required for stock analysis must be displayed on front … keep all
 // first sight information on upfront"): the indices, the status line, your account beside what to know before a trade, and your open
 // positions. Each block can be switched off under Customize; a block that is
 // off reads nothing. Reads only: no AI is asked and no order can be sent from here.

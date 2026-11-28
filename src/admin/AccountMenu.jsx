@@ -1,6 +1,6 @@
 // The account menu (24 Nov 2026): your photo (or your initial) at the right end of every header — the private area's pages
 // (Shell.jsx) and the trading terminal (TopBar.jsx). Pointing at it or pressing it opens a small soft card: your full name,
-// your email and role, My profile (/me/account), whatever the page adds (the terminal adds Dashboard and Hover help), and
+// your email and role, My profile (/avp/account), whatever the page adds (the terminal adds Dashboard and Hover help), and
 // Sign out. The owner's ask: no full name and no "Sign out" button standing in the header — the photo stands for you, and
 // the rest is one press away.
 //

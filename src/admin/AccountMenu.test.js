@@ -34,10 +34,10 @@ test("the header shows only the photo (or initial); pressing it opens full name,
   expect(menu.textContent).toMatch(/Sample Owner/);
   expect(menu.textContent).toMatch(/owner@example\.com/);
   expect(within(menu).getByText("Owner")).toBeTruthy();
-  expect(within(menu).getByRole("menuitem", { name: "My profile" }).getAttribute("href")).toBe("/me/account");
+  expect(within(menu).getByRole("menuitem", { name: "My profile" }).getAttribute("href")).toBe("/avp/account");
   fireEvent.click(within(menu).getByRole("menuitem", { name: "Sign out" }));
   await waitFor(() => expect(api).toHaveBeenCalledWith("/api/auth/logout", { method: "POST" }));
-  await waitFor(() => expect(assign).toHaveBeenCalledWith("/me"));
+  await waitFor(() => expect(assign).toHaveBeenCalledWith("/avp"));
 });
 
 test("keyboard: ↓ opens it on the first item, ↑ ↓ move, Escape closes and returns to the photo; a press elsewhere closes it", () => {

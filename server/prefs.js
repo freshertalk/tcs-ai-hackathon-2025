@@ -1,5 +1,5 @@
 "use strict";
-// Each person's own preferences for the private area, chosen on /me → Customize and kept on the server, so they follow
+// Each person's own preferences for the private area, chosen on /avp → Customize and kept on the server, so they follow
 // the person to every device: how it looks (dark or light, the accent colour, the text size, how tightly things are
 // packed), which workspaces the terminal shows and in what order, where it opens, and how the Desk starts.
 //
@@ -34,7 +34,7 @@ const DEFAULTS = Object.freeze({
   nav: { order: [], hidden: [] }, // [] = the built-in order, nothing hidden
   start: "analyzer", // the workspace the terminal opens on
   desk: { board: true, dock: "auto", chart: "pro" },
-  home: { status: true, today: true, workspaces: true, market: true, account: true }, // the blocks of /me
+  home: { status: true, today: true, workspaces: true, market: true, account: true }, // the blocks of /avp
 });
 
 const DENSITY_V = 2; // records from before compact became the default have no "v" (see Prefs.get)

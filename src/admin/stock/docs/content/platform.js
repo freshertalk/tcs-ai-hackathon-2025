@@ -10,7 +10,7 @@ export const PLATFORM = [
     title: "Sign-in, roles and the private area",
     intro: "Who can enter, what each person can do, how the session works, and the first-time setup.",
     blocks: [
-      { p: "The whole advisor lives in the **private area** at `/me` of the website. It is a personal workspace, not a public service. Search engines are told not to index it, and the public site never even downloads its code." },
+      { p: "The whole advisor lives in the **private area** at `/avp` of the website. It is a personal workspace, not a public service. Search engines are told not to index it, and the public site never even downloads its code." },
       { h: "Sign in with Google" },
       { logic: {
         title: "The Google door",
@@ -19,7 +19,7 @@ export const PLATFORM = [
         steps: [
           "The server makes a random **state** and **nonce**, stores both in a signed, short-lived cookie (10 minutes, HttpOnly, SameSite=Lax) and sends you to Google’s account chooser (Google is asked to always show it).",
           "Google sends you back with a code. The server checks, in order: Google did not report an error; credentials exist; the cookie is genuine and the **state matches** (constant-time comparison); a code is present; the code is exchanged **server-side** and Google’s library verifies the ID token’s signature, issuer, expiry and audience; the token’s nonce equals the cookie’s; the email is **verified by Google**; and finally the email is the superadmin or is on the admin list (the same mailbox in another spelling counts as the same person: see “One mailbox, one person” below).",
-          "On success the server records your name, picture and last sign-in time (merged into your one record, so a password you chose is never lost), sets the session cookie and takes you to `/me`. Any failure sends you to `/me?error=<reason>` with a polite message: cancelled, expired or mismatched, Google could not complete it, no verified email, or “Thank you for your interest — this account does not have access to this area.”",
+          "On success the server records your name, picture and last sign-in time (merged into your one record, so a password you chose is never lost), sets the session cookie and takes you to `/avp`. Any failure sends you to `/avp?error=<reason>` with a polite message: cancelled, expired or mismatched, Google could not complete it, no verified email, or “Thank you for your interest — this account does not have access to this area.”",
         ],
         limits: "A valid Google account alone is **not enough** — only the superadmin and the people the superadmin added can sign in, by any route. Start and callback are each limited to 30 tries per 15 minutes per address.",
       } },
@@ -68,7 +68,7 @@ export const PLATFORM = [
       { p: "**Superadmins.** The owner can add a person **as a superadmin** (the choice under the address: Admin or Superadmin), make an admin a superadmin (**Make superadmin** on their row) and take it away again (**Make admin**). Each is asked once more first, with what it hands over in plain words: the site's own Zerodha account with its orders, positions and funds; every setting; adding and removing admins and the sign-in trail; and the superadmin pages, the Kundali among them. A person who trades on a Zerodha account of their own must have that switched off first — a superadmin uses the site's account, never both. A superadmin the owner made manages the **admins** like the owner does, but is not offered the superadmin choices, cannot remove or sign out another superadmin (or the owner), and cannot remove themselves. Every change is in the sign-in trail (`superadmin_added`, `superadmin_made`, `superadmin_unmade`, `superadmin_removed`)." },
       { p: "Lists the owner first (“Cannot be removed”), then the superadmins, then each admin with role, last sign-in and who added them. **Add:** a valid email of at most 254 characters; the superadmin’s own address is refused; duplicates are refused — the same mailbox in another spelling too; when the mail server is set up an **invitation** with a link to choose a password is emailed (tick box). Each person shows which routes they have used, “Locked out” when five wrong passwords locked them, and buttons: Unlock, Send sign-in link, Sign out everywhere. **Remove:** a confirmation dialog (“their access ends at once. You can add them again at any time.”) with the safe button focused first." },
       { h: "The Kundali page (superadmins)" },
-      { p: "**/me → Personal → जन्म कुंडली** opens the owner's birth chart in a new tab (`/me/kundali`). The page is **in Hindi** and is for superadmins only: the tile is not shown to an admin, the page refuses one, and every route behind it (`/api/admin/kundali…`) answers 403 to anyone who is not a superadmin." },
+      { p: "**/avp → Personal → जन्म कुंडली** opens the owner's birth chart in a new tab (`/avp/kundali`). The page is **in Hindi** and is for superadmins only: the tile is not shown to an admin, the page refuses one, and every route behind it (`/api/admin/kundali…`) answers 403 to anyone who is not a superadmin." },
       { ul: [
         "**What it shows:** the chart at a glance (ascendant, Moon sign, birth star, the strongest houses); the **dasha running today** (mahadasha, antardasha, pratyantar) with how far through each is; the lagna, navamsa and dashamsa charts drawn the North Indian way; every planet's sign, degree, star and house; the twelve houses; the yogas, each with what forms it; the Vimshottari periods (choose a mahadasha to see its antardashas, an antardasha to see its parts); Sade Sati; a written reading — character, wealth, work, what the chart says about trading, health, dharma; **the colours** the chart favours (the public site wears them; the private area keeps its own); remedies and mantras; and a list of things to check.",
         "**The fuller reading (21 Nov 2026), each part shown only when the chart carries it:** every yoga opens (\"read more\") to its classical basis, its strength, when it gives its fruit and what to do; a **दोष** section (Mangal, Kaal Sarp, Grahan/Pitru, a combust planet, Sade Sati and Dhaiya, Kemadruma and the rest — present or not, with the reason and the remedy); under the dasha lists, the reading of the chosen mahadasha and of each of its antardashas (the running one marked) and a line for each pratyantar; a **गोचर** section — Saturn, Jupiter and Rahu-Ketu through the coming years, the transit running today marked; and each remedy's whole method (japa count, Vedic mantra, stotra, day, daan, vrat, substitute stone, rudraksha, a temple in Kashi, conduct), with a weekly practice, a daily routine and the rules for remedies. Printing opens every fold.",
@@ -78,7 +78,7 @@ export const PLATFORM = [
         "**What it is not:** it reads nothing from the trading desk and nothing on the desk reads it; no AI model is shown it. The colours are a traditional observance: they do not change a price or a call.",
       ] },
       { h: "Expenses (superadmins)" },
-      { p: "**/me → Personal → Expenses** opens the owner's expense tracker in a new tab (`/me/expenses`). Like the Kundali it is for superadmins only — the tile is not shown to an admin, the page refuses one, and `/api/admin/expenses` answers 403 — and every superadmin sees and keeps the **same** ledger." },
+      { p: "**/avp → Personal → Expenses** opens the owner's expense tracker in a new tab (`/avp/expenses`). Like the Kundali it is for superadmins only — the tile is not shown to an admin, the page refuses one, and `/api/admin/expenses` answers 403 — and every superadmin sees and keeps the **same** ledger." },
       { ul: [
         "**An entry:** the day, the amount in rupees, a category, a few words on what it was, how it was paid (UPI, cash, card, net banking, wallet), and an optional note. Add it, change it, or remove it (asked first). After adding, the day, the category and the way of paying stay in the form for the next one.",
         "**Classified:** fifty-two categories in eight groups — **Stock Market**, Home, Dharma & giving, Food, Family & education, Health & lifestyle, Transport & travel, Money matters — and Other. The list is the server's (`server/expenses.js`), so a category means the same thing on the page, in the totals and in an exported file. Health joined Lifestyle on 21 Nov 2026 so that the new group still has its own colour: eight colours are as many as stay distinct for colour-blind eyes; every old entry keeps its category.",
@@ -103,12 +103,12 @@ export const PLATFORM = [
       } },
       { h: "Google settings, Analytics and other pages" },
       { ul: [
-        "**Google settings** (`/me/google`): shows the redirect address, the Client ID and a secret field that is never sent back (leave blank to keep it). Saved values apply from the next sign-in. A banner tells you when the values currently come from environment variables.",
-        "**Analytics settings** (`/me/analytics`): a Measurement ID for the **public** site only. It is never loaded for signed-in admins, under `/me`, on local hosts, or in a non-production build.",
-        "**Vinay’s Personal Access** (`/me/personal-access`): a deliberately empty placeholder behind the same sign-in; it is not linked from the dashboard.",
+        "**Google settings** (`/avp/google`): shows the redirect address, the Client ID and a secret field that is never sent back (leave blank to keep it). Saved values apply from the next sign-in. A banner tells you when the values currently come from environment variables.",
+        "**Analytics settings** (`/avp/analytics`): a Measurement ID for the **public** site only. It is never loaded for signed-in admins, under `/avp`, on local hosts, or in a non-production build.",
+        "**Vinay’s Personal Access** (`/avp/personal-access`): a deliberately empty placeholder behind the same sign-in; it is not linked from the dashboard.",
       ] },
       { h: "Routes of the private area" },
-      { p: "`/me` the dashboard · `/me/google` · `/me/analytics` · `/me/admins` (superadmin) · `/me/ai` · `/me/stock-report` (the terminal; `?view=` picks the workspace, `?s=SYMBOL` the stock) · `/me/chart/:symbol` (the chart in its own tab) · `/me/personal-access`. The match is by whole segment, so `/me` and `/me/x` are private while `/media` and `/menu` are not. While the page checks your session it says “Checking your session…”; if the server cannot be reached it says so, with a **Try again** button and a pointer to `stock-deploy --doctor`." },
+      { p: "`/avp` the dashboard · `/avp/google` · `/avp/analytics` · `/avp/admins` (superadmin) · `/avp/ai` · `/avp/stock-report` (the terminal; `?view=` picks the workspace, `?s=SYMBOL` the stock) · `/avp/chart/:symbol` (the chart in its own tab) · `/avp/personal-access`. The match is by whole segment, so `/avp` and `/avp/x` are private while `/media` and `/menu` are not. While the page checks your session it says “Checking your session…”; if the server cannot be reached it says so, with a **Try again** button and a pointer to `stock-deploy --doctor`." },
     ],
   },
 
@@ -121,14 +121,14 @@ export const PLATFORM = [
       { h: "Headers" },
       { ul: [
         "On every response: no content sniffing, a strict referrer policy, a permissions policy that disables location, microphone, camera, payment and USB, same-origin opener policy, no DNS prefetch, and the “X-Powered-By” header removed. Over HTTPS also **HSTS for one year** including subdomains.",
-        "On `/me` and `/api` paths: **never cached**, **never indexed**, **never framed**.",
+        "On `/avp` and `/api` paths: **never cached**, **never indexed**, **never framed**.",
         "Built files: hashed files are cached for a year; everything else for an hour.",
       ] },
       { h: "Flood control and limits" },
       { table: { label: "Limits", head: ["Where", "Limit"], rows: [
         ["Every `/api` call, per address (60-second window)", "90 requests a minute if not signed in; 1,500 a minute for a signed-in admin (settings `RATE_ANON_PER_MIN`, `RATE_USER_PER_MIN`). Beyond that: HTTP 429 with a Retry-After header"],
         ["Per route (each its own counter)", "Sign-in start and callback 30 per 15 minutes; first-time setup 10 per 15 minutes; Kite login 20 per 15 minutes; holiday “Check now” 6 per 10 minutes; plus the AI, trading, paper, screener and analysis limits named in their chapters"],
-        ["nginx, in front", "20 requests a second for `/api` (burst 120), 5 a second for `/me` pages (burst 30), 60 open connections per address"],
+        ["nginx, in front", "20 requests a second for `/api` (burst 120), 5 a second for `/avp` pages (burst 30), 60 open connections per address"],
         ["Request body", "JSON up to 10 KB; only the journal CSV import takes up to 8 MB"],
       ] } },
       { h: "CSRF and logging" },
@@ -189,7 +189,7 @@ export const PLATFORM = [
     title: "The dashboard, theme, dialogs and help",
     intro: "The home page of the private area and the small systems that make every screen feel the same.",
     blocks: [
-      { h: "The dashboard (`/me`)" },
+      { h: "The dashboard (`/avp`)" },
       { ul: [
         "the greeting **“Namaste, <first name>”** with a kicker such as “Good morning · Saturday 14 November 2026” (before 5 AM “Working late”, before noon morning, before 5 PM afternoon, before 10 PM evening, else “Good night”), and a row of **status chips**: NSE open, pre-open or closed (by the clock only — holidays are not considered); Zerodha connected, Demo data or not connected; for the owner, Trading ON/OFF and today’s P&L; and “Advisor N A · M B” — how many watchlist stocks the Advisor grades A and B. The chips are computed on load, not live.",
         "**The Stock Report hero:** one wide link that opens the terminal in a **new tab**, plus a tile for every workspace — Desk, Advisor, Positions, Journal, Research, Screener, Paper trading, Debrief, Calendar, Trade Analysis and **Document** (the owner sees 11 tiles, another admin 8).",
@@ -205,7 +205,7 @@ export const PLATFORM = [
       { p: "**When something changes.** After every read the whole calendar is worked out again and compared with the one before. If the exchange moves an expiry, a holiday is declared, or the expiry weekday itself is changed (as it was in September 2025), the calendar follows at once, every open screen is told, and a yellow box says what changed: “NSE: the expiry of the week of 22 Dec is now 21 Dec (it was 22 Dec)”. The weekday is **read from the list**, never assumed, so a new rule needs no update here. **Next year** is added by itself on **24 December**; before that, a line under the table shows what the exchanges have already listed for January. *Check now* reads the lists this minute." },
       { logic: {
         title: "How the expiry calendar is kept",
-        who: "The server (server/expiry.js and server/market/expiry.js). It also appears in /me → Automation as “Expiry calendar”, with a catch-up duty if a read was missed.",
+        who: "The server (server/expiry.js and server/market/expiry.js). It also appears in /avp → Automation as “Expiry calendar”, with a catch-up duty if a read was missed.",
         when: "About 20 seconds after the server starts; every day at 8:00 AM IST; every twelve hours; half an hour after a failed read.",
         steps: [
           "**Two plain downloads**: the contract lists of NSE's and BSE's derivatives segments (api.kite.trade/instruments/NFO and /BFO). They are public files; nothing is sent with the request but “I accept CSV”.",
@@ -362,7 +362,7 @@ export const PLATFORM = [
     id: "tradeai",
     part: "platform",
     title: "TradeAI — the agentic chat about your trading",
-    intro: "Its own page, opened from the TradeAI card on /me in a new tab (beside the paper-trading card). Ask anything about the market, a stock, your positions or your results; it gathers the desk’s data and answers in plain English — with tables, key numbers, actions and a forecast.",
+    intro: "Its own page, opened from the TradeAI card on /avp in a new tab (beside the paper-trading card). Ask anything about the market, a stock, your positions or your results; it gathers the desk’s data and answers in plain English — with tables, key numbers, actions and a forecast.",
     blocks: [
       { h: "The page" },
       { ul: [
@@ -445,7 +445,7 @@ export const PLATFORM = [
     id: "social",
     part: "platform",
     title: "Social Media — live news and posts, organised for trading",
-    intro: "Its own page, opened from the Social Media card on /me in a new tab. News sites, Google News searches, X accounts, YouTube channels, Reddit communities and NSE’s announcements in one live feed. Software does the work — reading, keeping each story once, finding the stocks, sectors, event, tone and impact, writing the brief, alerting you — and the default AI model is asked only when the rules cannot settle an item that matters to you. The organised picture also feeds the NSE forecast, the Intraday plans, AI Live / AI Research and TradeAI.",
+    intro: "Its own page, opened from the Social Media card on /avp in a new tab. News sites, Google News searches, X accounts, YouTube channels, Reddit communities and NSE’s announcements in one live feed. Software does the work — reading, keeping each story once, finding the stocks, sectors, event, tone and impact, writing the brief, alerting you — and the default AI model is asked only when the rules cannot settle an item that matters to you. The organised picture also feeds the NSE forecast, the Intraday plans, AI Live / AI Research and TradeAI.",
     blocks: [
       { h: "The page" },
       { ul: [
@@ -488,7 +488,7 @@ export const PLATFORM = [
     title: "The full chart",
     intro: "A professional chart with seven chart types, twenty-one indicators, drawing tools, compare, patterns, pivots and a technical summary — in the Desk or in its own browser tab.",
     blocks: [
-      { p: "The chart uses TradingView’s open-source **Lightweight Charts** (version 5.1.0, Apache-2.0). The library’s logo stays on the chart and an attribution line is printed under every chart, as the licence requires. Open it full-page with **↗ Open this chart in a new tab** (`/me/chart/SYMBOL`)." },
+      { p: "The chart uses TradingView’s open-source **Lightweight Charts** (version 5.1.0, Apache-2.0). The library’s logo stays on the chart and an attribution line is printed under every chart, as the licence requires. Open it full-page with **↗ Open this chart in a new tab** (`/avp/chart/SYMBOL`)." },
       { h: "Intervals and data" },
       { ul: [
         "**1m, 3m, 5m, 10m, 15m, 30m, 1H, 1D, 1W, 1M** (a drop-down on narrow screens). Daily is the default. Intraday intervals need Zerodha; **weekly and monthly bars are built from daily bars** (weeks start Monday).",
@@ -558,15 +558,15 @@ export const PLATFORM = [
         steps: [
           "NSE's answer is parsed **strictly** (`server/holidays/nse.js`): dates in NSE's own form (24-Nov-2026), the weekday NSE gives must match the date, dates ascending, 5–40 holidays a year; NSE's asterisk marks the Diwali Muhurat day. A web page, a mismatch or a short list is refused with the reason. NSE's edge answers browsers only, so the request looks like a browser's — one public URL, normally four times a day.",
           "The last good copy is kept in `server/data/nse-holidays.json`; a failed check **never overwrites it**, and a change at NSE is logged and pushed to every open page at once (live topic “holidays”).",
-          "**One calendar:** the copy is handed to the server's trading-day rules (`server/market/nse-holidays.js`), so the **Next trading day** strip on /me, the status row's NSE card, the terminal's NSE clock pill, the desk, the forecasters and the learners all read NSE's own list. A year NSE has not published falls back to the table checked by hand (2026: 21 rows — 19 full closures and 2 special sessions, the Budget Sunday and the Muhurat session), and special sessions stay in the table because NSE announces them by circular.",
+          "**One calendar:** the copy is handed to the server's trading-day rules (`server/market/nse-holidays.js`), so the **Next trading day** strip on /avp, the status row's NSE card, the terminal's NSE clock pill, the desk, the forecasters and the learners all read NSE's own list. A year NSE has not published falls back to the table checked by hand (2026: 21 rows — 19 full closures and 2 special sessions, the Budget Sunday and the Muhurat session), and special sessions stay in the table because NSE announces them by circular.",
           "**Verified:** NSE's list is compared with the hand-checked table year by year; the card says “Verified with NSE's official list” (or lists the differences — NSE's list is the one used). On 23 Nov 2026 the two matched date for date.",
         ],
         limits: "The BSE equity calendar follows the same days; BSE's own page is linked, not read. If NSE stops answering, the last good copy (or the table) stays in use and the card and the health page say so.",
       } },
       { logic: {
-        title: "Next trading day on /me",
+        title: "Next trading day on /avp",
         who: "`GET /api/admin/market/next-session` (`server/market/next-session.js`), from the same trading-day rules.",
-        when: "Asked **once**: when /me opens, then only at midnight IST or when the server says NSE's list changed. Today's state (before the open, pre-open, open, closed) is worked out on the page from the answer's times and NSE's clock, so it flips on the second without asking again.",
+        when: "Asked **once**: when /avp opens, then only at midnight IST or when the server says NSE's list changed. Today's state (before the open, pre-open, open, closed) is worked out on the page from the answer's times and NSE's clock, so it flips on the second without asking again.",
         steps: [
           "The next trading day **after today**: when tomorrow is a holiday or a weekend it is the day after, and so on — with its pre-open (9:00 AM), open (9:15 AM) and close (3:30 PM IST), and the closing auction for F&O stocks from the session table.",
           "The days skipped and why (“Tue 24 Nov: market holiday · Prakash Gurpurb Sri Guru Nanak Dev”), today's state (before the open, pre-open, open, closed for the day, holiday, weekend), the next holiday, a live countdown and whether the calendar is NSE's own list.",
@@ -575,7 +575,7 @@ export const PLATFORM = [
       { logic: {
         title: "One page anatomy, the Journal's, on every workspace (23 Nov 2026)",
         who: "`src/admin/ux/PageKit.jsx` + `pagekit.css` (the frames) and `ux/look.css` (the tabs and chips everywhere).",
-        when: "Every workspace and the data pages of /me (Expenses, Social Media).",
+        when: "Every workspace and the data pages of /avp (Expenses, Social Media).",
         steps: [
           "**The head card**: the page's name, one plain line on what it is for and how it updates, its actions on the right.",
           "**The sticky bar** under the top bar: what is shown, the page's headline figures in small capitals (secondary ones hidden on a phone), refresh and when it was read (IST) — the Journal's command bar.",
@@ -591,7 +591,7 @@ export const PLATFORM = [
         steps: [
           "NSE runs on IST as kept by India's national time (NPL). The server asks India's NIC time servers (samay1/samay2.nic.in) and public ones (Google, Cloudflare, pool.ntp.org) over SNTP, takes the **median** offset of the good answers and corrects its own clock by it (shown on the health page: e.g. “92 ms behind true time, ±31 ms”).",
           "A page asks `GET /api/admin/clock` a few times, NTP-style (the server stamps when the request arrived and when the answer left, so its own handling time drops out), keeps the sample with the shortest round trip, and from then on every clock reads `exchangeNow()` — this computer's clock plus that offset.",
-          "Clocks turn over **on the edge of each exchange second** (not on a free-running timer that lags): the terminal's NSE pill, the bottom sheet, the world clock, the time converter's Now, the stock panel's IST clock, the day board, /me's greeting, status row and Next trading day countdown.",
+          "Clocks turn over **on the edge of each exchange second** (not on a free-running timer that lags): the terminal's NSE pill, the bottom sheet, the world clock, the time converter's Now, the stock panel's IST clock, the day board, /avp's greeting, status row and Next trading day countdown.",
         ],
         limits: "Accuracy is about half the network round trip (tens of milliseconds); if the server cannot be reached the last offset is kept, and with none the computer's own clock is used — the clock's tooltip says which.",
       } },
@@ -605,7 +605,7 @@ export const PLATFORM = [
     intro: "How the site is built and put live, what each setting does, and how the code is tested.",
     blocks: [
       { h: "How production runs" },
-      { p: "One Node process (pm2 app **vinaytiwari**, one instance, restarted if it exceeds 1 GB — 600 MB until 21 Nov 2026, when the forecaster's training at every start crossed it and the site answered 502 once a minute; automatic training now waits 5 minutes after a start and is paused, not repeated, after a run the server did not live through) serves the API, the built site and `/me` on port **5100**, bound to `127.0.0.1`. **nginx** terminates HTTPS and forwards. On the VPS the code is in `~/tcs-ai-hackathon-2025` as user `freshertalk`; the Mongo address and keys are in `server/.env`." },
+      { p: "One Node process (pm2 app **vinaytiwari**, one instance, restarted if it exceeds 1 GB — 600 MB until 21 Nov 2026, when the forecaster's training at every start crossed it and the site answered 502 once a minute; automatic training now waits 5 minutes after a start and is paused, not repeated, after a run the server did not live through) serves the API, the built site and `/avp` on port **5100**, bound to `127.0.0.1`. **nginx** terminates HTTPS and forwards. On the VPS the code is in `~/tcs-ai-hackathon-2025` as user `freshertalk`; the Mongo address and keys are in `server/.env`." },
       { logic: {
         title: "The one-command update: stock-deploy",
         who: "You, on the VPS (install once with `bash deploy/stock-deploy.sh --install`).",
@@ -624,7 +624,7 @@ export const PLATFORM = [
       { h: "The nginx rules" },
       { ul: [
         "`/api/` is proxied to `http://127.0.0.1:5100` with **no path after the port** (a trailing slash would strip `/api/`), HTTP/1.1, the Host and forwarded headers, **buffering off** (prices and order updates are streams), a **one-hour read timeout** (streams stay open; AI answers take minutes) and an 8 MB body limit (for the tradebook CSV).",
-        "`/me` pages use the same proxy with a lower burst. The flood limits live in a separate conf file whose zone names the rules reference, so it must exist first.",
+        "`/avp` pages use the same proxy with a lower burst. The flood limits live in a separate conf file whose zone names the rules reference, so it must exist first.",
         "**Symptom of a wrong setup:** “Login with Google” lands on the home page, because nginx answers `/api/…` with the site’s `index.html`. The app now recognises this and says so itself.",
         "Enabling HTTP/2 in nginx removes the browser’s six-connections-per-site limit.",
       ] },
@@ -645,7 +645,7 @@ export const PLATFORM = [
       { p: "AI company keys are **not** environment variables; they are saved on the AI page." },
       { h: "Scripts and tests" },
       { ul: [
-        "`npm start` (site on port 3000), `npm run build` (site build plus the prerender step that writes the public page’s static HTML, the bare `/me` shell and the sitemap), `npm run server`, `npm run dev` (API with auto-restart on 5000 and the site on 3000 together), `npm run db:check`, `npm run server:test`.",
+        "`npm start` (site on port 3000), `npm run build` (site build plus the prerender step that writes the public page’s static HTML, the bare `/avp` shell and the sitemap), `npm run server`, `npm run dev` (API with auto-restart on 5000 and the site on 3000 together), `npm run db:check`, `npm run server:test`.",
         "**Tests:** 23 server test files cover sign-in and roles, sessions, secrets, holidays, the document store, the market engines, candles, the intraday call, verdict, odds, replay, screener, streaming, trading, journal, paper, AI providers, ensemble, analysis, research and order flow; 21 front-end test files cover help, chart studies, holidays, shortcuts and more. Tests also enforce that the AI folder and the market folder cannot place orders and that the AI folder holds no timer.",
       ] },
     ],
@@ -656,7 +656,7 @@ export const PLATFORM = [
     title: "Vinaypedia — Vinay’s own learning",
     intro: "One place for everything about intraday trading: the desk’s library, official updates read by the desk itself, lessons the AI writes when you ask, and what you learnt yourself.",
     blocks: [
-      { p: "**Vinaypedia** is the workspace after Debrief in the top bar (and a tile at the top of **/me → Learning**). It has four layers, and one search covers them all." },
+      { p: "**Vinaypedia** is the workspace after Debrief in the top bar (and a tile at the top of **/avp → Learning**). It has four layers, and one search covers them all." },
       { logic: {
         title: "The four layers",
         who: "Every admin can read it and add learnings; each person changes their own; a superadmin can tidy any.",

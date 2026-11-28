@@ -125,10 +125,10 @@ function ServerAddress() {
       </p>
       <p style={{ fontSize: 14, color: "#5b6877" }}>
         For the owner, on the server: <code>stock-deploy --doctor</code> shows whether the app is running and whether
-        nginx passes <code>/api</code> and <code>/me</code> to it.
+        nginx passes <code>/api</code> to it.
       </p>
       <p>
-        <a href="/">Home</a> · <a href="/me">Private area</a>
+        <a href="/">Home</a>
       </p>
     </main>
   );
@@ -139,7 +139,7 @@ export default function App() {
 
   if (pathname.startsWith("/api/")) return <ServerAddress />;
 
-  // /me/* is a different application: none of the public
+  // /avp/* is a different application: none of the public
   // site's motion, preloader or analytics runs there.
   if (isAdminPath(pathname)) {
     return (

@@ -2167,3 +2167,36 @@ pages, NVIDIA's free models write it by themselves once per session phase, and a
 
 Checked in the made-up preview market at 390/768/1024/1440 in both themes. The preview has no recorded trades, so the
 results-by-day tiles were checked by tests only.
+
+### The private area moved from /me to /avp (2026-11-28)
+
+`https://vinaytiwari.org/avp` is now the private area, and every page under it moved with it: `/avp/stock-report`,
+`/avp/chart/SYMBOL`, `/avp/kundali`, `/avp/expenses`, `/avp/tradeai`, `/avp/social`, `/avp/ai`, `/avp/admins`, `/avp/reset` and
+the rest. Nothing else changed: same sign-in, same data, same API.
+
+- **One place:** `ADMIN_BASE` in `src/admin/paths.js` and `server/config.js` (change both together). Links, link previews,
+  emails (password reset, admin requests), the prerendered shell and the docs follow it.
+- **The old `/me`** is now an ordinary public address that opens the homepage. It does not redirect to `/avp`, because a
+  redirect would reveal the new address.
+- **Hidden from search:**
+  - every `/avp` page carries `noindex, nofollow, noarchive, nosnippet, noimageindex`, both as a header (`X-Robots-Tag`) and as
+    a meta tag;
+  - it is not in the sitemap;
+  - it is deliberately **not** named in `robots.txt`, which anyone can read;
+  - the homepage's small sign-in icon is **removed** entirely, along with its on/off switch, its settings routes and the small
+    public live stream that carried it. The owner opens `/avp` by typing the address.
+
+  The address still appears inside the site's JavaScript (the app needs it to know which pages are private). The sign-in
+  remains the real protection.
+- **Always fresh:**
+  - `/avp` pages and every `/api` answer are sent `Cache-Control: no-store` (plus `Pragma: no-cache`, `Expires: 0`);
+  - the first private page a browser opens after a deploy also gets `Clear-Site-Data: "cache"`, once per build, remembered by
+    an `avp_build` cookie on `/avp`;
+  - a page left open across a deploy asks `GET /api/admin/build` every 3 minutes and on focus (`src/admin/FreshBuild.jsx`).
+    When a new build is out, it reloads when you come back to the tab; while you are looking at it, it shows a **Reload** note.
+- **nginx:** the rules `stock-deploy` writes now pass `/avp` (not `/me`) to the app. A normal `stock-deploy` notices an
+  installed rules file from before the move and runs `--nginx-apply` by itself (tests, reloads, and restores everything if any
+  step fails). Until nginx has the new rules, `/avp` would show the homepage.
+- **Not affected:** Google and Zerodha sign-in callbacks are under `/api/…` and stay as they are.
+- **Breaks:** links sent before the move (a password-reset email, a WhatsApp or Telegram link) and bookmarks still point at
+  `/me`.

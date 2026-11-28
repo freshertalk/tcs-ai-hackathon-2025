@@ -1,5 +1,5 @@
 "use strict";
-// Link previews for the private area (/me): what WhatsApp, Telegram, Slack, X, LinkedIn and iMessage
+// Link previews for the private area (/avp): what WhatsApp, Telegram, Slack, X, LinkedIn and iMessage
 // show when a page's address is shared.
 //
 // Those apps read the page's HTML without running its JavaScript, so the server writes the tags into
@@ -10,6 +10,7 @@
 // Previews only name a page and describe what it is for — never any account, position, price or
 // person. The private area stays out of search engines (noindex) while still previewing well.
 
+const { ADMIN_BASE } = require("./config");
 const SITE = "DrishtiAI";
 const LINE = "the AI Trading Advisor for NSE";
 const IMG_W = 1200;
@@ -44,19 +45,19 @@ const PAGES = {
   chart: { name: "Pro Chart", description: "The full-screen chart: candles, moving averages, VWAP, Bollinger Bands, volume and the desk's levels, for any NSE stock.", card: ["The full-screen chart for any", "NSE stock: candles, VWAP, levels"], image: "chart" },
 };
 
-// the desk's workspaces (/me/stock-report?view=…), as the terminal names them
+// the desk's workspaces (/avp/stock-report?view=…), as the terminal names them
 const VIEW_PAGE = { analyzer: "desk", advisor: "advisor", account: "positions", journal: "journal", research: "research", screener: "screener", paper: "paper", debrief: "debrief", calendar: "calendar", analysis: "analysis", engine: "engine", document: "document" };
 const ROUTE_PAGE = { "": "dashboard", "/stock-report": "stockReport", "/tradeai": "tradeai", "/social": "social", "/ai": "ai", "/google": "google", "/analytics": "analytics", "/admins": "admins", "/personal-access": "access" };
 const SYMBOL = /^[A-Z0-9][A-Z0-9&._-]{0,24}$/;
 
 /**
  * The preview of one private-area address.
- * @param pathname  e.g. "/me/stock-report"
+ * @param pathname  e.g. "/avp/stock-report"
  * @param query     the request's query object (view=…)
  * @returns { key, name, title, description, image, path } — an unknown address gets the dashboard's
  */
 function previewFor(pathname, query = {}) {
-  const rest = String(pathname || "").replace(/^\/me/, "").replace(/\/+$/, "");
+  const rest = String(pathname || "").slice(String(pathname || "").startsWith(ADMIN_BASE) ? ADMIN_BASE.length : 0).replace(/\/+$/, "");
   let key = ROUTE_PAGE[rest];
   let extra = null;
   if (rest === "/stock-report" && query && VIEW_PAGE[String(query.view || "")]) key = VIEW_PAGE[String(query.view)];
@@ -70,8 +71,8 @@ function previewFor(pathname, query = {}) {
   const p = PAGES[key];
   const name = extra ? `${extra} — ${p.name}` : p.name;
   // the address previewed: the path, plus the workspace for the desk (nothing else from the query)
-  const known = key === "dashboard" ? "/me" : `/me${rest}`;
-  const path = rest === "/stock-report" && VIEW_PAGE[String((query && query.view) || "")] ? `${known}?view=${String(query.view)}` : chart && extra ? `/me/chart/${encodeURIComponent(extra)}` : known;
+  const known = key === "dashboard" ? ADMIN_BASE : `${ADMIN_BASE}${rest}`;
+  const path = rest === "/stock-report" && VIEW_PAGE[String((query && query.view) || "")] ? `${known}?view=${String(query.view)}` : chart && extra ? `${ADMIN_BASE}/chart/${encodeURIComponent(extra)}` : known;
   return { key, name, title: p.title || `${name} — ${SITE}`, description: extra ? `${extra} on NSE: ${p.description.charAt(0).toLowerCase()}${p.description.slice(1)}` : p.description, image: p.image, path };
 }
 
@@ -85,7 +86,7 @@ function previewTags(p, origin) {
   return [
     `<title>${esc(p.title)}</title>`,
     `<meta name="description" content="${esc(p.description)}" />`,
-    `<meta name="robots" content="noindex, nofollow, noarchive" />`,
+    `<meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noimageindex" />`,
     `<link rel="canonical" href="${esc(url)}" />`,
     `<meta property="og:type" content="website" />`,
     `<meta property="og:site_name" content="${SITE}" />`,

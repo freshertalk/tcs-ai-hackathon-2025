@@ -269,8 +269,8 @@ test("every market route needs a signed-in admin", async (t) => {
   }
   assert.equal((await s.request("PUT", "/api/admin/market/kite", { body: { apiKey: API_KEY, apiSecret: API_SECRET } })).status, 401);
   // not signed in → the Kite login/callback just go back to the sign-in page
-  assert.equal((await s.request("GET", "/api/admin/market/kite/login")).headers.location, "/me");
-  assert.equal((await s.request("GET", "/api/admin/market/kite/callback?request_token=x&state=y")).headers.location, "/me");
+  assert.equal((await s.request("GET", "/api/admin/market/kite/login")).headers.location, "/avp");
+  assert.equal((await s.request("GET", "/api/admin/market/kite/callback?request_token=x&state=y")).headers.location, "/avp");
 });
 
 test("Kite credentials: validated, stored encrypted, never sent back", async (t) => {
@@ -313,7 +313,7 @@ test("the daily login: state-checked round trip, checksum-signed exchange, token
 
   // the real thing
   cb = await s.request("GET", `/api/admin/market/kite/callback?request_token=REQTOKEN123&status=success&state=${st}`, { cookie: `${s.admin}; ${go.jar}` });
-  assert.equal(cb.headers.location, "/me/stock-report?kite=connected");
+  assert.equal(cb.headers.location, "/avp/stock-report?kite=connected");
 
   const status = (await s.request("GET", "/api/admin/market/status", { cookie: s.admin })).json;
   assert.equal(status.mode, "kite");

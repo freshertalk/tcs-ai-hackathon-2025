@@ -131,7 +131,7 @@ function NasdaqSource({ view, hook, year }) {
 
 /**
  * Where the BSE / NSE list on screen came from (23 Nov 2026): NSE's own list, read by the server every six hours — the
- * same list the server's trading-day rules (and so the /me next-trading-day strip) use — or, when the server has no copy
+ * same list the server's trading-day rules (and so the /avp next-trading-day strip) use — or, when the server has no copy
  * for this year, the table checked by hand.
  */
 function IndiaSource({ today, view, hook, year }) {
@@ -150,7 +150,7 @@ function IndiaSource({ today, view, hook, year }) {
           <a href={feed.sourceUrl} target="_blank" rel="noopener noreferrer">
             NSE holidays
           </a>
-          , equity segment). Checked {stamp(feed.lastSuccessAt)}; the list last changed {stamp(s.changedAt)}. The /me next trading
+          , equity segment). Checked {stamp(feed.lastSuccessAt)}; the list last changed {stamp(s.changedAt)}. The /avp next trading
           day, the desk and the forecasters read this same list.
           {feed.lastError ? (
             <>

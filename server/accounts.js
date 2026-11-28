@@ -3,7 +3,7 @@
 // site — with their own key, their own daily login, their own trading switch, limits, risk guard and audit trail.
 //
 //   WHO      only people on the owner's admin list, and only those the owner has switched this on for
-//            (/me → People & accounts). The owner trades on the site's own connection as before; this is for the others.
+//            (/avp → People & accounts). The owner trades on the site's own connection as before; this is for the others.
 //   WHOSE    Zerodha ties a Kite Connect app to ONE client ID: a login with any other ID is refused ("the user is not
 //            enabled for the app"). So each person brings their own Kite Connect app — its API key and secret — and
 //            sets its redirect URL to this site's (shown on the card). Nothing is shared between accounts.

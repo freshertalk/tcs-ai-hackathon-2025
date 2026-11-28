@@ -1,5 +1,5 @@
 "use strict";
-// The vault: everything the desk has recorded and learned, downloadable from /me, and backed up by itself.
+// The vault: everything the desk has recorded and learned, downloadable from /avp, and backed up by itself.
 //
 //   DOWNLOADS   every dataset in the database, one link each: the recorded tape (a spreadsheet per session, or all of
 //               them), the NIFTY 100's 5-minute history (per stock, or all), every list (forecasts and their scores, the

@@ -29,7 +29,6 @@ import PageJumps from "./stock/terminal/PageJumps";
 import CustomizeCard from "./CustomizeCard";
 import LearningCard from "./LearningCard";
 import { PrivacyToggle } from "./privacy";
-import LoginIconTile from "./LoginIconTile";
 import ZerodhaAccounts from "./ZerodhaAccounts";
 import DrishtiLogo from "./DrishtiLogo";
 import NextSession, { sessionCard, useNextSession } from "./NextSession";
@@ -728,8 +727,6 @@ export default function Dashboard() {
                 </span>
                 <IconArrow />
               </a>
-              {/* the switch for the person icon in the public website's navbar (it hides the icon only; /me always opens) */}
-              <LoginIconTile />
             </div>
           </section>
         )}
