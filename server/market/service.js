@@ -53,7 +53,7 @@ function sessionDay(ms) {
   else if (mins < 555) back = dow === 1 ? 3 : 1;
   return new Date(ms + 5.5 * 3600 * 1000 - back * 86400000).toISOString().slice(0, 10);
 }
-const { buildContext: buildMarketContext, contextKeys } = require("./context");
+const { buildContext: buildMarketContext, contextKeys, front: contextFront } = require("./context");
 const { buildProfile } = require("./profile");
 const E = require("./edge");
 
@@ -765,6 +765,8 @@ class MarketService {
 
   /** symbol → instrument token, from the instrument list already in memory. */
   _token(symbol) {
+    // the market strip's world instruments (GIFT Nifty, USD/INR, crude, gold), streamed by a short name (28 Nov 2026)
+    if (this._worldTokens && this._worldTokens.has(symbol)) return this._worldTokens.get(symbol);
     const list = this._instruments && this._instruments.list;
     if (!list) return null;
     if (this._tokensFor !== list) {
@@ -1696,7 +1698,26 @@ class MarketService {
       const t = this._liveQuote(it.symbol);
       if (t) quotes[it.key] = { ...(quotes[it.key] || {}), ...t };
     }
+    // 28 Nov 2026 (the owner: "live, in sync with Kite, without any delay"): GIFT Nifty, USD/INR, crude and gold stream too.
+    // Their contracts are read by exchange key; the quote carries each one's token, which the live stream follows under a short
+    // name ("GIFT NIFTY", "USDINR FUT", "CRUDE FUT", "GOLD FUT"). The page's chips then move tick by tick like the indices.
+    const world = {};
+    const pick = (alias, keys) => {
+      const f = keys.length === 1 ? (raw[keys[0]] ? { key: keys[0], ...raw[keys[0]] } : null) : contextFront(raw, keys);
+      if (f && f.token) world[alias] = { token: f.token, key: f.key };
+    };
+    pick("GIFT NIFTY", plan.gift ? [plan.gift] : []);
+    pick("USDINR FUT", plan.usdinr || []);
+    pick("CRUDE FUT", plan.crude || []);
+    pick("GOLD FUT", plan.gold || []);
+    this._worldTokens = new Map(Object.entries(world).map(([a, w]) => [a, w.token]));
+    for (const [alias, w] of Object.entries(world)) {
+      const t = this._liveQuote(alias);
+      if (t) quotes[w.key] = { ...(quotes[w.key] || {}), ...t };
+    }
     const data = buildMarketContext({ quotes, plan, niftyBars: bars.today, priorBars: bars.prior, nowMs: now });
+    const aliasOf = { gift: "GIFT NIFTY", usdinr: "USDINR FUT", crude: "CRUDE FUT", gold: "GOLD FUT" };
+    for (const it of data.items || []) if (aliasOf[it.id] && world[aliasOf[it.id]] && !it.symbol) it.symbol = aliasOf[it.id];
     data.world = this.worldProvider ? this.worldProvider() : null;
     data.streaming = streaming;
     if (stale) {

@@ -79,6 +79,8 @@ function item(id, name, q, extra = {}) {
     last: r2(q.last),
     changePct: r2(num(q.changePct) ? q.changePct : pct(q.last, q.prevClose)),
     fromOpenPct: r2(num(q.open) && q.open > 0 ? pct(q.last, q.open) : null),
+    // the previous close (28 Nov 2026): the strip shows the change in points beside the percentage
+    prevClose: r2(num(q.prevClose) && q.prevClose > 0 ? q.prevClose : null),
     ...extra,
   };
 }
@@ -182,4 +184,4 @@ function buildContext({ quotes = {}, plan, niftyBars = [], priorBars = [], nowMs
   return { available: true, at: new Date(nowMs).toISOString(), session, tide, nifty, vix, items, sectors, breadth, notes };
 }
 
-module.exports = { buildContext, contextKeys, SECTORS };
+module.exports = { buildContext, contextKeys, SECTORS, front };

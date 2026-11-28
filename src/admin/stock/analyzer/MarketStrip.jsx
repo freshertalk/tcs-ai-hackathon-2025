@@ -8,8 +8,8 @@ import { api } from "../../api";
 import { adminPath } from "../../paths";
 import { Alert, Loading } from "../../ui";
 import { useAiStatus } from "../../aiStatus";
-import { useTick } from "./liveTicks";
-import { clock, isNum, num, pct, when } from "./format";
+import { useLiveTicks, useTick } from "./liveTicks";
+import { clock, isNum, num, pct, signed, when } from "./format";
 import { everyVisible } from "../../visible";
 import { MoveBar, SectorRing, TideMeter } from "./DeskTopVisuals";
 
@@ -23,10 +23,14 @@ function Chip({ it }) {
   const tick = useTick(it.symbol || null);
   const last = tick && isNum(tick.last) ? tick.last : it.last;
   const chg = tick && isNum(tick.changePct) ? tick.changePct : it.changePct;
+  // the change in points (28 Nov 2026): from the previous close, or worked back from the percentage when the close is missing
+  const prev = isNum(it.prevClose) && it.prevClose > 0 ? it.prevClose : isNum(last) && isNum(chg) && chg > -100 ? last / (1 + chg / 100) : null;
+  const pts = isNum(last) && isNum(prev) ? last - prev : null;
   return (
     <li className={`mk__chip is-${tone(chg)}`} title={it.note || undefined}>
       <span>{it.name}</span>
       <b>{num(last)}</b>
+      {isNum(pts) && <em className="mk__pts">{signed(pts)}</em>}
       <em>{pct(chg)}</em>
       <MoveBar pct={chg} />
     </li>
@@ -198,6 +202,11 @@ export default function MarketStrip({ status }) {
       stop();
     };
   }, [status.marketHours]);
+
+  // 28 Nov 2026: every chip on the live stream — the indices and, now, GIFT Nifty, USD/INR, crude and gold (the server streams
+  // them under the short names it gives in `symbol`) — so each one moves tick by tick instead of with the context's re-read
+  const streamSyms = ctx && ctx.items ? ctx.items.filter((x) => x.available && x.symbol).map((x) => x.symbol) : [];
+  useLiveTicks(streamSyms, streamSyms.length > 0);
 
   // without the Indian market context (no Nifty quote yet, early in the morning), the world's reading still shows
   if (!ctx || !ctx.available) {

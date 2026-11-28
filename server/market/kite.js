@@ -178,6 +178,8 @@ class KiteClient {
       const prev = v.ohlc ? v.ohlc.close : null;
       const last = v.last_price;
       out[key] = {
+        // the instrument's token (28 Nov 2026): lets the live stream follow an instrument read by its exchange key (MCX, CDS…)
+        token: v.instrument_token ?? null,
         last,
         prevClose: prev,
         change: prev ? last - prev : null,

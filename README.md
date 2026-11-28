@@ -2238,3 +2238,20 @@ The two bands at the top of the Desk keep every figure, chip and button. Each ga
 
 Checked in the made-up preview market at 390/768/1024/1440 in both themes. The sectors ring was checked by a test only, because
 the preview has no sector data.
+
+### Live prices everywhere, and the change in points (2026-11-28)
+
+- **Market strip chips** show the change in points beside the percentage (for example `-79.50 -0.30%`). The server now sends
+  each instrument's previous close; when one is missing, the change is worked back from the percentage.
+- **How live the private pages are:** prices come from Zerodha's websocket. The server forwards each tick to the open page
+  within about 0.1 s (batched every 100 ms), and every page shares one stream. Other changes (orders, settings, forecasts,
+  saved records) reach open pages through the live channel at once. Timed re-reads remain only as a safety net.
+- **Moved onto the tick stream today:**
+  - the Desk's **GIFT Nifty, USD/INR, crude and gold** chips. Their contracts are read by exchange key; the quote's
+    `instrument_token` is now kept, and the stream follows them under short names (`GIFT NIFTY`, `USDINR FUT`, `CRUDE FUT`,
+    `GOLD FUT`), so they tick like the indices;
+  - the **`/avp` first screen**: indices, watchlist and open positions' prices merge live ticks over the 10-second read;
+  - the **Screener's market board**: the first 80 rows of the tab (the stream's limit) take live price, change and VWAP
+    position between its 15-second reads.
+- **What cannot be instant:** figures that are *computed* rather than *streamed* keep their own schedules: RSI, turnover
+  against normal, forecasts, AI readings, NSE's files (FII/DII, delivery, the ban list). Kite has no stream for those.

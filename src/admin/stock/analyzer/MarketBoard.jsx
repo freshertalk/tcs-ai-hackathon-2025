@@ -14,6 +14,7 @@ import { Alert, Loading } from "../../ui";
 import { day, inr, isNum, num, when } from "./format";
 import "./board.css";
 import { everyVisible } from "../../visible";
+import { useLiveTicks } from "./liveTicks";
 
 const TABS = [
   { id: "gainers", label: "Top gainers", tip: "Up the most today, by % change.", test: (r) => r.changePct > 0, sort: ["changePct", -1] },
@@ -221,7 +222,34 @@ export default function MarketBoard({ onOpen }) {
     }
   };
 
-  const rowsAll = useMemo(() => (b && b.rows ? b.rows : []), [b]);
+  // LIVE (28 Nov 2026, the owner: "in sync with Kite without any delay"): the rows on screen — the first 80 of the tab in its
+  // order, the stream's limit — take Zerodha's ticks between the board's 15-second reads: price, change and place against
+  // VWAP move with every tick (redrawn once a second). The other columns (RSI, turnover, 52-week) come with the next read.
+  const baseRows = useMemo(() => (b && b.rows ? b.rows : []), [b]);
+  const liveSyms = useMemo(() => {
+    const d0 = TABS.find((t) => t.id === tab) || TABS[0];
+    const term = q.trim().toUpperCase();
+    const [col, dir] = sort || d0.sort;
+    return baseRows
+      .filter(d0.test)
+      .filter((r) => !term || r.symbol.includes(term) || String(r.name || "").toUpperCase().includes(term))
+      .sort((x, y) => (col === "symbol" ? dir * String(x[col]).localeCompare(String(y[col])) : isNum(x[col]) && isNum(y[col]) ? dir * (x[col] - y[col]) : isNum(x[col]) ? -1 : 1))
+      .slice(0, 80)
+      .map((r) => r.symbol);
+  }, [baseRows, tab, q, sort]);
+  const ticks = useLiveTicks(liveSyms, Boolean(b && b.live && liveSyms.length));
+  const rowsAll = useMemo(() => {
+    const t = ticks.slow || {};
+    if (!Object.keys(t).length) return baseRows;
+    return baseRows.map((r) => {
+      const k = t[r.symbol];
+      if (!k || !isNum(k.last)) return r;
+      const out = { ...r, last: k.last };
+      if (isNum(k.changePct)) out.changePct = Math.round(k.changePct * 100) / 100;
+      if (isNum(r.vwap) && r.vwap > 0) out.vsVwapPct = Math.round(((k.last - r.vwap) / r.vwap) * 10000) / 100;
+      return out;
+    });
+  }, [baseRows, ticks.slow]);
   const boardSymbols = useMemo(() => rowsAll.map((r) => r.symbol), [rowsAll]);
   const [review, reloadReview] = usePageReview("screener", { index, symbols: boardSymbols });
   const counts = useMemo(() => Object.fromEntries(TABS.map((t) => [t.id, rowsAll.filter(t.test).length])), [rowsAll]);
@@ -285,7 +313,7 @@ export default function MarketBoard({ onOpen }) {
             <span className={`mb-live ${b.live ? "is-on" : ""}`}>{b.live ? "● Live" : "Market closed"}</span>
           </h3>
           <p className="vd-note">
-            {b.live ? `Refreshed every 15 s · ${when(b.at)}` : `Last session${b.session ? ` · ${day(b.session)}` : ""} — closing figures`} · {b.quoted} of {b.covered} stocks priced
+            {b.live ? `${ticks.state === "live" ? "Prices live on the tick stream · other columns" : "Refreshed"} every 15 s · ${when(b.at)}` : `Last session${b.session ? ` · ${day(b.session)}` : ""} — closing figures`} · {b.quoted} of {b.covered} stocks priced
             {b.withRsi < b.quoted ? ` · RSI for ${b.withRsi} (the rest after the history download)` : ""}
           </p>
         </div>

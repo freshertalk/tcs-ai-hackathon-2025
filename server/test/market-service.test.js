@@ -876,8 +876,8 @@ test("market context: the Nifty's tide, VIX, sectors and overseas-linked futures
     "NSE:NIFTY IT": idx(40200, 40000, 40250, 39900, 39800),
     "NSE:NIFTY AUTO": idx(23100, 23000, 23150, 22950, 22900),
     "NSE:NIFTY PHARMA": idx(21900, 22000, 22050, 21850, 22000),
-    "NSEIX:GIFT NIFTY": idx(24210, 24100, 24230, 24080, 24050),
-    "CDS:USDINR26NOVFUT": idx(88.4, 88.2, 88.45, 88.15, 88.1, 5000),
+    "NSEIX:GIFT NIFTY": { ...idx(24210, 24100, 24230, 24080, 24050), instrument_token: 1001 },
+    "CDS:USDINR26NOVFUT": { ...idx(88.4, 88.2, 88.45, 88.15, 88.1, 5000), instrument_token: 2002 },
     "CDS:USDINR26DECFUT": idx(88.6, 88.4, 88.65, 88.35, 88.3, 300),
     "MCX:CRUDEOIL26NOVFUT": idx(5820, 5700, 5830, 5690, 5680, 9000),
   });
@@ -896,6 +896,11 @@ test("market context: the Nifty's tide, VIX, sectors and overseas-linked futures
   assert.equal(by.usdinr.last, 88.4, "the contract with the volume is the front month");
   assert.equal(by.crude.changePct, 2.46);
   assert.equal(by.gold.available, false, "no gold quote → shown as unavailable, not invented");
+  // 28 Nov 2026: the world instruments whose quote carries a token are followed on the live stream under a short name
+  assert.equal(by.gift.symbol, "GIFT NIFTY");
+  assert.equal(by.usdinr.symbol, "USDINR FUT", "the front month's token");
+  assert.equal(by.crude.symbol, undefined, "no token in the quote → not streamed, the context's re-read keeps it");
+  assert.equal(by.nifty.prevClose, 23950);
   assert.deepEqual(c.sectors.map((x) => x.name), ["IT", "Auto", "Pharma"]);
   assert.deepEqual(c.breadth, { up: 2, down: 1, flat: 0, total: 3 });
   assert.ok(c.notes.some((n) => /Crude oil/.test(n)));
