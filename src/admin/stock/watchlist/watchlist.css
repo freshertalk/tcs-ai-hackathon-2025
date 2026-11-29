@@ -545,3 +545,47 @@
   }
 }
 
+
+/* ---------------------------------------------------------------- the Indices group */
+/* where the price sits between the day's low (left) and high (right) */
+.adm .wb-table .wb-meter {
+  position: relative;
+  display: block;
+  width: 64px;
+  max-width: 100%;
+  height: 3px;
+  margin: 4px 0 0 auto;
+  border-radius: 2px;
+  background: var(--line-2);
+}
+.adm .wb-table .wb-meter i {
+  position: absolute;
+  top: -2px;
+  width: 3px;
+  height: 7px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: var(--ink);
+}
+.adm .wb-table.is-indices .wb-stock b {
+  font-size: 0.8125rem;
+}
+/* a long full name ("NIFTY CONSUMER DURABLES") takes a second line rather than run into the price */
+@media (min-width: 1200px) {
+  .adm .wb-table.is-indices .wb-stock b {
+    max-width: 20ch;
+  }
+}
+/* a contract's code (CRUDEOIL26DECFUT) stays one word: its column is wide enough for it */
+.adm .wb-table.is-indices .wb-stock small {
+  min-width: 17ch;
+  max-width: 22ch;
+}
+@media (max-width: 1199.98px) {
+  .adm .wb-table .wb-meter {
+    margin-left: 0;
+  }
+  .adm .wb-table.is-indices tbody tr > .wb-acts:empty {
+    display: none;
+  }
+}

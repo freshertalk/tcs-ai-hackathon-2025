@@ -7,7 +7,12 @@
 // group is shown 50 at a time, and its daily figures are read for the page on screen.
 //
 // LIVE: price, change, open, high, low and volume move with Zerodha's ticks the moment the server receives them (each row
-// listens to its own symbol). Open interest and the rest are read every 5 seconds while the market is open; the daily reading
+// listens to its own symbol).
+//
+// INDICES (29 Nov 2026): the "Indices" tab (NIFTY indices, SENSEX, India VIX, GIFT NIFTY, the dollar, crude, gold, silver) has
+// its own columns — an index has no circuit, volume, delivery or open interest — in IndexRow.jsx.
+//
+// Open interest and the rest are read every 5 seconds while the market is open; the daily reading
 // (RSI, trend) once a minute on the server; delivery is NSE's file, published once after the close. Reads only.
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
@@ -24,6 +29,7 @@ import { TickContext, useLiveTicks, useTick } from "../analyzer/liveTicks";
 import { radarLabel, radarScore } from "../analyzer/radar";
 import { compact, day, num as figure, pct, signed, tone } from "../analyzer/format";
 import { viewOf } from "./view";
+import IndexRow, { INDEX_COLUMNS, indexFigures } from "./IndexRow";
 import "./watchlist.css";
 
 const URL_ = "/api/admin/market/watchboard";
@@ -58,6 +64,10 @@ const COLUMNS = [
   ["rsi", "RSI"],
   ["score", "DrishtiAI"],
 ];
+
+// names and distances are read "smallest first"; every other column "largest first"
+const ascFirst = (key) => key === "symbol" || key === "toCircuit";
+const SORT_LABELS = { fromHigh: "Nearest 52W high", toCircuit: "Nearest a circuit", range: "Day's range", vs200: "Above 200-day average" };
 
 /** A row's figures: the polled quote with the newest tick over it. */
 function figuresOf(row, tick, nifty) {
@@ -132,7 +142,7 @@ function Row({ row, nifty, onRemove, drag = null }) {
         )}
         <span>
           <b>
-            {row.symbol}
+            {row.isIndex ? row.name || row.symbol : row.symbol}
             {row.isIndex && <em>Index</em>}
           </b>
           <small>{row.isIndex ? "the group’s index" : row.name || "—"}</small>
@@ -310,6 +320,7 @@ export default function WatchlistPage() {
     setShow("");
     setMine(null);
     setRenaming(null);
+    setSort({ key: "", dir: "desc" }); // each group has its own columns
     try {
       window.localStorage.setItem("vpt.wl.group", id);
     } catch (_) {
@@ -321,6 +332,9 @@ export default function WatchlistPage() {
   // the board shown belongs to the chosen group (a slower answer for the last one is not drawn over it)
   const current = board && (!groupId || !board.group || board.group === groupId) ? board : null;
   const own = Boolean(group && group.kind === "own");
+  const indices = Boolean(group && group.kind === "indices");
+  const columns = indices ? INDEX_COLUMNS : COLUMNS;
+  const read = useCallback((r, tick, n) => (indices ? indexFigures(r, tick, n, figuresOf) : figuresOf(r, tick, n)), [indices]);
   const rows = useMemo(() => (current ? current.rows : []), [current]);
   const indexRow = rows.find((r) => r.isIndex) || null;
   const members = useMemo(() => {
@@ -356,7 +370,7 @@ export default function WatchlistPage() {
   const nifty = live.slow["NIFTY 50"] || null;
 
   // order and page by the once-a-second snapshot; each row itself moves on every tick
-  let sorted = found.map((r) => ({ row: r, f: figuresOf(r, live.slow[r.symbol], nifty) }));
+  let sorted = found.map((r) => ({ row: r, f: read(r, live.slow[r.symbol], nifty) }));
   if (sort.key) {
     const sign = sort.dir === "asc" ? 1 : -1;
     sorted = [...sorted].sort((a, b) => {
@@ -428,7 +442,7 @@ export default function WatchlistPage() {
     shown = [...shown].sort((a, b) => rank.get(a.row.symbol) - rank.get(b.row.symbol));
   }
   const ids = shown.map((x) => x.row.symbol);
-  const order = (key) => setSort((s) => (s.key !== key ? { key, dir: key === "symbol" || key === "toCircuit" ? "asc" : "desc" } : s.dir === (key === "symbol" || key === "toCircuit" ? "asc" : "desc") ? { key, dir: s.dir === "asc" ? "desc" : "asc" } : { key: "", dir: "desc" }));
+  const order = (key) => setSort((s) => (s.key !== key ? { key, dir: ascFirst(key) ? "asc" : "desc" } : s.dir === (ascFirst(key) ? "asc" : "desc") ? { key, dir: s.dir === "asc" ? "desc" : "asc" } : { key: "", dir: "desc" }));
 
   if (!board && !error) return <Loading label="Reading your watchlist…" />;
   const streaming = live.state === "live";
@@ -496,11 +510,11 @@ export default function WatchlistPage() {
           </p>
           <label className="wb-sort">
             Order by
-            <select value={sort.key} onChange={(e) => { setSort({ key: e.target.value, dir: e.target.value === "symbol" || e.target.value === "toCircuit" ? "asc" : "desc" }); setPage(0); }}>
+            <select value={sort.key} onChange={(e) => { setSort({ key: e.target.value, dir: ascFirst(e.target.value) ? "asc" : "desc" }); setPage(0); }}>
               <option value="">My order (drag)</option>
-              {COLUMNS.map(([k, l]) => (
+              {columns.map(([k, l]) => (
                 <option key={k} value={k}>
-                  {k === "fromHigh" ? "Nearest 52W high" : k === "toCircuit" ? "Nearest a circuit" : k === "range" ? "Day's range" : l}
+                  {SORT_LABELS[k] || l}
                 </option>
               ))}
             </select>
@@ -514,10 +528,10 @@ export default function WatchlistPage() {
             {mode === "none" ? "Connect Zerodha on the Desk, then add stocks here." : own || !group ? "This group is empty. Add a stock above." : "NSE’s list of this index’s stocks has not been read yet. It is fetched by itself; look again in a minute."}
           </p>
         ) : (
-          <table className="wb-table">
+          <table className={`wb-table${indices ? " is-indices" : ""}`}>
             <thead>
               <tr>
-                {COLUMNS.map(([k, label]) => (
+                {columns.map(([k, label]) => (
                   <th key={k} scope="col" aria-sort={sort.key === k ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}>
                     <button type="button" onClick={() => order(k)}>
                       {label}
@@ -526,21 +540,20 @@ export default function WatchlistPage() {
                   </th>
                 ))}
                 <th scope="col">
-                  <span className="adm-sr">Desk and remove</span>
+                  <span className="adm-sr">{indices ? "Desk" : "Desk and remove"}</span>
                 </th>
               </tr>
             </thead>
             <tbody>
               {indexRow && <Row key={indexRow.symbol} row={indexRow} nifty={nifty} />}
-              {shown.map(({ row }) => (
-                <Row
-                  key={row.symbol}
-                  row={row}
-                  nifty={nifty}
-                  onRemove={own ? remove : null}
-                  drag={canDrag ? { dragging: drag.dragging === row.symbol, onPointerDown: (e) => drag.start(row.symbol, ids, e), onKeyDown: (e) => drag.key(row.symbol, ids, e) } : null}
-                />
-              ))}
+              {shown.map(({ row }) => {
+                const handle = canDrag ? { dragging: drag.dragging === row.symbol, onPointerDown: (e) => drag.start(row.symbol, ids, e), onKeyDown: (e) => drag.key(row.symbol, ids, e) } : null;
+                return indices ? (
+                  <IndexRow key={row.symbol} row={row} nifty={nifty} drag={handle} figuresOf={figuresOf} />
+                ) : (
+                  <Row key={row.symbol} row={row} nifty={nifty} onRemove={own ? remove : null} drag={handle} />
+                );
+              })}
             </tbody>
           </table>
         )}
@@ -558,7 +571,10 @@ export default function WatchlistPage() {
           </nav>
         )}
         <p className="wb-note">
-          DrishtiAI’s view is the desk’s daily technical score checked against today’s trading — arithmetic on prices, not advice and not a promise. Delivery is NSE’s published file (after the close). Open interest is the nearest month’s future; stocks without futures show none.
+          DrishtiAI’s view is the desk’s daily technical score checked against today’s trading — arithmetic on prices, not advice and not a promise.{" "}
+          {indices
+            ? "The dollar (USD/INR), crude, gold and silver are the nearest futures on Zerodha (CDS and MCX), and GIFT NIFTY is the future at GIFT City; a contract lives a few months, so it has no 52-week range or yearly move. India VIX measures expected swings: higher means more fear, not a direction."
+            : "Delivery is NSE’s published file (after the close). Open interest is the nearest month’s future; stocks without futures show none."}
           {board && board.failed && Object.keys(board.failed).length ? ` Not read just now: ${Object.keys(board.failed).join(", ")}.` : ""}
         </p>
       </div>

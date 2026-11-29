@@ -11,7 +11,7 @@ jest.mock("../analyzer/liveTicks", () => ({ TickContext: require("react").create
 // made-up figures
 const row = (symbol, score, rsi) => ({ symbol, name: `${symbol} Ltd`, quote: { last: 110, prevClose: 100, open: 101, high: 112, low: 99, volume: 250000, upperCircuit: 121, lowerCircuit: 99 }, daily: { score, label: "x", rsi, high52: 150, low52: 80, avgVolume: 100000, setups: [], warnings: [] }, delivery: { date: "2026-11-27", qty: 120000, pct: 48.2, word: "ordinary" }, future: symbol === "ALPHA" ? { oi: 4200000 } : null, build: symbol === "ALPHA" ? { kind: "long build-up", oiChangePct: 3.5 } : null });
 // BETA trades weakly today too, so its downward daily score reads Bearish
-const GROUPS = { max: 30, groups: [{ id: "list:main", name: "Main", kind: "own", count: 2, active: true }, { id: "niftybank", name: "Bank", kind: "index", index: "NIFTY BANK", count: 12 }] };
+const GROUPS = { max: 30, groups: [{ id: "list:main", name: "Main", kind: "own", count: 2, active: true }, { id: "niftybank", name: "NIFTY BANK", kind: "index", index: "NIFTY BANK", count: 12 }] };
 const BOARD = { group: "list:main", rows: [row("ALPHA", 45, 61), { ...row("BETA", -40, 28), quote: { last: 99.5, prevClose: 100, open: 101, high: 112, low: 99, volume: 250000 } }], failed: {} };
 
 beforeEach(() =>
@@ -54,7 +54,7 @@ test("stocks and group tabs move by keyboard (as by drag), and each order is sav
   await settle();
   await act(async () => fireEvent.keyDown(screen.getByRole("button", { name: /^Move BETA/ }), { key: "ArrowUp" }));
   expect(mockApi).toHaveBeenCalledWith("/api/admin/market/watchgroups/list", { method: "PUT", body: { id: "main", symbols: ["BETA", "ALPHA"] } });
-  await act(async () => fireEvent.keyDown(screen.getByRole("tab", { name: /Bank/ }), { key: "ArrowLeft", altKey: true }));
+  await act(async () => fireEvent.keyDown(screen.getByRole("tab", { name: /NIFTY BANK/ }), { key: "ArrowLeft", altKey: true }));
   expect(mockApi).toHaveBeenCalledWith("/api/admin/market/watchgroups", { method: "PUT", body: { tabs: ["niftybank", "list:main"] } });
 });
 
@@ -62,7 +62,7 @@ test("an index group starts with its index, which cannot be moved or removed; no
   window.localStorage.clear();
   render(<WatchlistPage />);
   await settle();
-  fireEvent.click(screen.getByRole("tab", { name: /Bank/ }));
+  fireEvent.click(screen.getByRole("tab", { name: /NIFTY BANK/ }));
   await settle();
   const rows = document.querySelectorAll(".wb-table tbody tr");
   expect(rows[0].className).toContain("is-index");
@@ -72,4 +72,30 @@ test("an index group starts with its index, which cannot be moved or removed; no
   expect(screen.queryByRole("button", { name: "Delete group" })).toBeNull();
   await act(async () => fireEvent.change(screen.getByRole("combobox"), { target: { value: "rsi" } }));
   expect(screen.queryByRole("button", { name: /^Move ALPHA/ })).toBeNull();
+});
+
+test("the Indices group has index columns only, gives India VIX no direction, and keeps your order", async () => {
+  window.localStorage.clear();
+  const index = (symbol, name, extra = {}) => ({ symbol, name, section: "Market", contract: "", desk: true, quote: { last: 110, prevClose: 100, open: 101, high: 112, low: 99 }, daily: { score: 45, label: "x", rsi: 55, high52: 150, low52: 80, ret1w: 1.5, ret1m: -2.25, ret1y: 12, dma50: 105, dma200: 100 }, ...extra });
+  const rows = [index("NIFTY BANK", "NIFTY BANK"), index("INDIA VIX", "INDIA VIX"), index("CRUDE FUT", "Crude oil (MCX)", { desk: false, contract: "MCX:CRUDEOIL26DECFUT", daily: { score: null, rsi: null, high52: null, low52: null, ret1w: 1, ret1m: 2, ret1y: null, dma50: null, dma200: null } })];
+  mockApi.mockImplementation((url) => {
+    if (url === "/api/admin/market/status") return Promise.resolve({ mode: "kite", marketHours: false });
+    if (url === "/api/admin/market/watchgroups") return Promise.resolve({ max: 30, groups: [{ id: "indices", name: "Indices", kind: "indices", index: "Indices", count: 3 }] });
+    return Promise.resolve({ group: "indices", rows, failed: {} });
+  });
+  render(<WatchlistPage />);
+  await settle();
+  const head = document.querySelector(".wb-table thead").textContent;
+  for (const part of ["Index", "1 week", "1 month", "1 year", "50 / 200 day avg", "52W high / low"]) expect(head).toContain(part);
+  for (const part of ["Circuit", "Volume", "Delivery", "Open interest"]) expect(head).not.toContain(part);
+  const body = document.querySelectorAll(".wb-table tbody tr");
+  expect(body[0].textContent).toContain("+1.50%");
+  expect(body[0].textContent).toContain("Bullish");
+  expect(body[1].textContent).toContain("fear gauge");
+  expect(body[1].textContent).not.toContain("Bullish");
+  expect(body[2].textContent).toContain("CRUDEOIL26DECFUT");
+  expect(screen.queryByRole("link", { name: /Open Crude/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Remove/ })).toBeNull();
+  await act(async () => fireEvent.keyDown(screen.getByRole("button", { name: /^Move INDIA VIX/ }), { key: "ArrowUp" }));
+  expect(mockApi).toHaveBeenCalledWith("/api/admin/market/watchgroups", { method: "PUT", body: { group: "indices", order: ["INDIA VIX", "NIFTY BANK", "CRUDE FUT"] } });
 });

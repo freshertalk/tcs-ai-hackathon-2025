@@ -2429,3 +2429,15 @@ its measured record, not a promise and not advice.
 - **Large groups:** 50 a page; every member is quoted, daily figures, delivery and open interest only for the page on screen,
   read in the background (they fill in over a few seconds the first time each day). Bullish/bearish counts are for that page.
 - Up to 30 own groups of 40 stocks. Orders are kept in `market/watchgroups.json` (and your own lists as before).
+
+### Watchlist: the Indices group, and NIFTY names in full (2026-11-29)
+
+- **Group names:** every index tab and index row is written in full, as NSE writes it (NIFTY BANK, NIFTY FINANCIAL SERVICES).
+- **Indices tab** (`server/watchindices.js`, `stock/watchlist/IndexRow.jsx`): NIFTY 50, SENSEX, India VIX, GIFT NIFTY, the
+  US dollar, crude, gold, silver, then NSE's broad, sector and theme indices. Only indices Zerodha lists are shown.
+- **Its own columns:** LTP, change, open and last close, day high and low, 52-week high and low, 1 week, 1 month, 1 year,
+  50- and 200-day averages, RSI, DrishtiAI's view. No circuit, volume, delivery or open interest. Rows drag into your order.
+- **World rows are futures:** dollar (USD/INR, CDS), crude, gold and silver (MCX), GIFT NIFTY (NSE IX). No 52-week range,
+  yearly move or Desk button. Silver is refreshed by polling; the others also tick live.
+- **India VIX** shows Calm (under 13), Normal or Nervous (18 and above) instead of bullish or bearish.
+- **Not offered:** overseas indices (Dow, NASDAQ, Nikkei), which this Zerodha feed does not carry.

@@ -57,8 +57,8 @@ test("groups: your lists and the indices as tabs; an index group starts with the
     daily: async () => ({ candles: candles(300) }),
   });
   const wb = new WatchBoard({ market: m, docs: memory(), now: () => Date.parse("2026-11-30T05:00:00Z") });
-  assert.deepEqual(wb.groups().groups.map((g) => [g.id, g.name]), [["list:main", "Main"], ["niftybank", "Bank"]]);
-  wb.arrange({ tabs: ["niftybank", "list:main"] });
+  assert.deepEqual(wb.groups().groups.map((g) => [g.id, g.name]), [["indices", "Indices"], ["list:main", "Main"], ["niftybank", "NIFTY BANK"]]);
+  wb.arrange({ tabs: ["niftybank", "indices", "list:main"] });
   wb.arrange({ group: "niftybank", order: ["BETA", "ALPHA"] });
   assert.equal(wb.groups().groups[0].id, "niftybank");
   const v = await wb.view({ group: "niftybank", show: ["BETA"] });
@@ -79,4 +79,30 @@ test("another of your lists can be edited without changing which list the engine
   assert.deepEqual(out.lists[1].symbols, ["INFY", "TCS"]);
   assert.deepEqual(data.market.watchlist, ["SBIN"]);
   assert.throws(() => svc.setListSymbols("nope", []), /not there/);
+});
+
+test("the Indices group: the market's gauges with index figures; a contract has no 52-week range; your order is kept", async () => {
+  const asked = [];
+  const quote = { last: 181, prevClose: 179, open: 180, high: 182, low: 178 };
+  const m = market({
+    lists: () => ({ lists: [], active: "", max: 30 }),
+    instruments: async () => [{ s: "NIFTY 50" }, { s: "INDIA VIX" }, { s: "NIFTY IT" }],
+    _call: async (fn) =>
+      fn({
+        quotes: async (keys) => (asked.push(...keys), Object.fromEntries(keys.map((k) => [k, { ...quote, token: 7, volume: 1 }]))),
+        historical: async () => candles(100),
+      }),
+    daily: async () => ({ candles: candles(400) }),
+  });
+  const wb = new WatchBoard({ market: m, docs: memory(), now: () => Date.parse("2026-11-30T05:00:00Z") });
+  wb.arrange({ group: "indices", order: ["NIFTY IT"] });
+  const v = await wb.view({ group: "indices" });
+  const by = Object.fromEntries(v.rows.map((r) => [r.symbol, r]));
+  assert.deepEqual(v.rows.slice(0, 4).map((r) => r.symbol), ["NIFTY IT", "NIFTY 50", "SENSEX", "INDIA VIX"]);
+  for (const s of ["GIFT NIFTY", "USDINR FUT", "CRUDE FUT", "GOLD FUT", "SILVER FUT"]) assert.ok(by[s] && !by[s].desk, s);
+  assert.ok(!by["NIFTY AUTO"], "only what Zerodha lists");
+  assert.ok(asked.includes("BSE:SENSEX") && asked.includes("NSEIX:GIFT NIFTY"));
+  assert.ok(by["NIFTY 50"].daily.high52 > 0 && by["NIFTY 50"].daily.ret1y !== null);
+  assert.equal(by["CRUDE FUT"].daily.high52, null);
+  assert.ok(by["CRUDE FUT"].daily.ret1m !== null);
 });

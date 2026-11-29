@@ -12,6 +12,7 @@
 // the live stream; this feed brings what the stream does not carry.
 
 const { summarize } = require("./market/analyze");
+const { indicesView, INDEX_LIST } = require("./watchindices");
 
 const SLOW_MS = 60000;
 const FUT_MS = 3000;
@@ -20,15 +21,15 @@ const WAIT_MS = 2500;
 const DOC = "market/watchgroups.json";
 const IST = 5.5 * 3600000;
 const SYMBOL_RE = /^[A-Z0-9][A-Z0-9&._ -]{0,24}$/;
-// the tabs in the owner's order; NIFTY is understood, so it is not written
+// the index tabs, in the owner's order; each is named in full, as NSE writes it ("NIFTY BANK", never "Bank")
 const INDEX_TABS = [
-  ["nifty50", "50"], ["niftynext50", "Next 50"], ["niftybank", "Bank"], ["niftyfinance", "Fin Services"], ["nifty100", "100"],
-  ["nifty200", "200"], ["nifty500", "500"], ["niftymidcap50", "Midcap 50"], ["niftyit", "IT"], ["niftyfmcg", "FMCG"],
-  ["niftymetal", "Metal"], ["niftypsubank", "PSU Bank"], ["niftyprivatebank", "Private Bank"], ["niftyauto", "Auto"],
-  ["niftypharma", "Pharma"], ["niftyhealthcare", "Healthcare"], ["niftyenergy", "Energy"], ["niftyoilgas", "Oil & Gas"],
-  ["niftyrealty", "Realty"], ["niftymedia", "Media"], ["niftyconsumerdurables", "Consumer Durables"],
-  ["niftymidcapselect", "Midcap Select"], ["niftymidcap100", "Midcap 100"], ["niftymidcap150", "Midcap 150"],
-  ["niftysmallcap100", "Smallcap 100"], ["niftysmallcap250", "Smallcap 250"],
+  "nifty50", "niftynext50", "niftybank", "niftyfinance", "nifty100",
+  "nifty200", "nifty500", "niftymidcap50", "niftyit", "niftyfmcg",
+  "niftymetal", "niftypsubank", "niftyprivatebank", "niftyauto",
+  "niftypharma", "niftyhealthcare", "niftyenergy", "niftyoilgas",
+  "niftyrealty", "niftymedia", "niftyconsumerdurables",
+  "niftymidcapselect", "niftymidcap100", "niftymidcap150",
+  "niftysmallcap100", "niftysmallcap250",
 ];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const num = (x) => typeof x === "number" && Number.isFinite(x);
@@ -64,10 +65,12 @@ class WatchBoard {
     const lists = this.market.indexList;
     const all = [
       ...own.lists.map((l) => ({ id: `list:${l.id}`, name: l.name, kind: "own", count: l.count, active: l.id === own.active, symbols: l.symbols })),
-      ...(lists ? INDEX_TABS.filter(([id]) => lists.has(id)).map(([id, name]) => ({ id, name, kind: "index", index: lists.meta(id).name, count: lists.list(id).length })) : []),
+      ...(lists ? INDEX_TABS.filter((id) => lists.has(id)).map((id) => ({ id, name: lists.meta(id).name, kind: "index", index: lists.meta(id).name, count: lists.list(id).length })) : []),
     ];
     const rank = new Map(this._saved().tabs.map((id, i) => [id, i]));
-    const ordered = all.map((g, i) => ({ g, r: rank.has(g.id) ? rank.get(g.id) : 1000 + i })).sort((a, b) => a.r - b.r).map((x) => x.g);
+    // the market's gauges as a group of their own: first until you drag it elsewhere
+    if (this.market.mode() === "kite") all.unshift({ id: "indices", name: "Indices", kind: "indices", index: "Indices, India VIX, GIFT NIFTY, the dollar, crude, gold and silver", count: INDEX_LIST.length });
+    const ordered = all.map((g, i) => ({ g, r: rank.has(g.id) ? rank.get(g.id) : g.id === "indices" ? -1 : 1000 + i })).sort((a, b) => a.r - b.r).map((x) => x.g);
     return { groups: ordered, max: own.max || 0 };
   }
 
@@ -127,14 +130,17 @@ class WatchBoard {
   }
 
   /** A stock's history for today: kept, or read in the background, one after another (Zerodha allows 3 a second). */
-  _history(symbol) {
+  _history(symbol, token = null) {
     const day = new Date(this.now() + IST).toISOString().slice(0, 10);
     const hit = this._candles.get(symbol);
     if (hit && hit.day === day) return Promise.resolve();
     if (this._queue.has(symbol)) return this._queue.get(symbol);
     const job = (this._chain = this._chain.then(async () => {
       try {
-        const candles = typeof this.market.historyLite === "function" ? await this.market.historyLite(symbol) : (await this.market.daily(symbol)).candles;
+        // a futures contract is asked for by its own token; everything else by its symbol
+        const candles = token
+          ? (await this.market._call((k) => k.historical(token, "day", new Date(this.now() - 420 * 86400000), new Date(this.now())))).map((c) => ({ ...c, t: String(c.t).slice(0, 10) }))
+          : typeof this.market.historyLite === "function" ? await this.market.historyLite(symbol) : (await this.market.daily(symbol)).candles;
         if (this._candles.size > 700) this._candles.clear();
         this._candles.set(symbol, { day, candles: candles || [] });
       } catch (_) {
@@ -238,6 +244,10 @@ class WatchBoard {
   }
 
   async view({ setup = null, group = "", show = [] } = {}) {
+    if (group === "indices") {
+      const out = await indicesView(this, { order: this._saved().orders.indices || [], wait: WAIT_MS });
+      return { at: new Date(this.now()).toISOString(), mode: this.market.mode(), group: "indices", listId: "", index: null, ...out };
+    }
     const g = this._group(group);
     const failed = {};
     const tried = async (part, read, fallback) => {

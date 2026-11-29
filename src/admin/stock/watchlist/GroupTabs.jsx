@@ -37,7 +37,7 @@ export default function GroupTabs({ groups, selected, max, onSelect, onArrange, 
             className={`wb-tab is-${g.kind}${drag.dragging === g.id ? " is-dragging" : ""}`}
             data-drag="tab"
             data-drag-id={g.id}
-            data-tip={`${g.kind === "own" ? "Your own group" : g.index} · ${g.count} stock${g.count === 1 ? "" : "s"}${g.active ? " · the Desk, Advisor and Research follow this one" : ""}. Drag to move it (or Alt + arrow keys).`}
+            data-tip={`${g.kind === "own" ? "Your own group" : g.index} · ${g.count} ${g.kind === "indices" ? "entries" : `stock${g.count === 1 ? "" : "s"}`}${g.active ? " · the Desk, Advisor and Research follow this one" : ""}. Drag to move it (or Alt + arrow keys).`}
             onPointerDown={(e) => (e.pointerType !== "touch" || arranging) && drag.start(g.id, ids, e)}
             onKeyDown={(e) => e.altKey && drag.key(g.id, ids, e)}
             onClick={() => !drag.clicked() && onSelect(g.id)}
