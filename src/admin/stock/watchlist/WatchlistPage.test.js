@@ -24,17 +24,16 @@ test("the view is the daily score, made neutral when today strongly contradicts 
   expect([viewOf(45), viewOf(-45), viewOf(5), viewOf(45, { score: -80 }), viewOf(null)]).toEqual(["bullish", "bearish", "neutral", "neutral", null]);
 });
 
-test("one row a stock with its figures, filters, a Desk button and removal", async () => {
-  const onOpen = jest.fn();
-  render(<WatchlistPage onOpen={onOpen} />);
+test("one row a stock with its figures, filters, a Desk link to a new tab and removal", async () => {
+  render(<WatchlistPage />);
   for (let i = 0; i < 4; i += 1) await act(async () => Promise.resolve());
   const rows = document.querySelectorAll(".wb-table tbody tr");
   expect(rows.length).toBe(2);
   const a = rows[0].textContent;
   for (const part of ["121.00 10.0% away", "99.00 10.0% away", "ALPHA Ltd", "110.00", "+10.00", "+10.00%", "48.2%", "42.00 L", "long build-up", "61.0", "Bullish", "150.00"]) expect(a).toContain(part);
   expect(rows[1].textContent).toContain("Bearish");
-  fireEvent.click(screen.getByRole("button", { name: "Open BETA on the Desk" }));
-  expect(onOpen).toHaveBeenCalledWith("BETA");
+  const desk = screen.getByRole("link", { name: "Open BETA on the Desk in a new tab" });
+  expect([desk.getAttribute("href"), desk.getAttribute("target")]).toEqual(["/vdesk/stock-report?s=BETA", "_blank"]);
   fireEvent.click(screen.getByRole("button", { name: /^Bearish 1/ }));
   expect(document.querySelectorAll(".wb-table tbody tr").length).toBe(1);
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Remove BETA from the watchlist" })));

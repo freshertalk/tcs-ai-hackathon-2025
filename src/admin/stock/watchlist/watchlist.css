@@ -311,3 +311,12 @@
   color: var(--warn-ink);
   font-weight: 700;
 }
+
+/* Desk is a link (a new tab) that looks like the button it was */
+.adm .wb-table a.wb-desk {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent);
+  text-decoration: none;
+}

@@ -303,7 +303,7 @@ function Terminal() {
           <div className="tm-page" data-view={view}>
             {PAGE_JUMPS[view] && <PageJumps key={view} {...PAGE_JUMPS[view]} />}
             {view === "watchlist" ? (
-              <WatchlistPage onOpen={openStock} />
+              <WatchlistPage />
             ) : view === "now" ? (
               <NowView onOpen={openStock} />
             ) : view === "advisor" ? (

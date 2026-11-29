@@ -18,6 +18,7 @@ import StockView from "./StockView";
 import ErrorBoundary from "./ErrorBoundary";
 import MarketStrip from "./MarketStrip";
 import { TickContext, useLiveTicks } from "./liveTicks";
+import { useTabTitle } from "./useTabTitle";
 import { clock } from "./format";
 import "./analyzer.css";
 import "./desk.css";
@@ -206,6 +207,9 @@ export default function Analyzer() {
     for (const [s, t] of Object.entries(live.slow)) out[s] = { ...(out[s] || {}), ...t };
     return out;
   }, [quotes.quotes, live.slow]);
+
+  // the browser tab shows the open stock and its live price, as Kite's does
+  useTabTitle(status && status.mode !== "none" ? selected : null, live.store, selected && merged[selected] ? merged[selected].last : null);
 
   const changeList = (next) => {
     setListError("");

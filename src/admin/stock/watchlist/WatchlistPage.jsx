@@ -8,6 +8,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { api, peek } from "../../api";
+import { adminPath } from "../../paths";
 import { everyVisible } from "../../visible";
 import { Alert, Loading } from "../../ui";
 import { PageHead } from "../../ux/PageKit";
@@ -95,7 +96,7 @@ const Cell = ({ label, className = "", children }) => (
   </td>
 );
 
-function Row({ row, nifty, onOpen, onRemove }) {
+function Row({ row, nifty, onRemove }) {
   const tick = useTick(row.symbol);
   const f = figuresOf(row, tick, nifty);
   const d = row.daily || {};
@@ -194,9 +195,10 @@ function Row({ row, nifty, onOpen, onRemove }) {
         )}
       </Cell>
       <td className="wb-acts">
-        <button type="button" className="wb-desk" onClick={() => onOpen(row.symbol)} aria-label={`Open ${row.symbol} on the Desk`}>
+        {/* in its own tab (29 Nov 2026), so the watchlist stays where it is and the new tab names the stock and its price */}
+        <a className="wb-desk" href={`${adminPath("/stock-report")}?s=${encodeURIComponent(row.symbol)}`} target="_blank" rel="noopener noreferrer" aria-label={`Open ${row.symbol} on the Desk in a new tab`}>
           Desk
-        </button>
+        </a>
         {onRemove && (
           <button type="button" className="wb-rm" onClick={() => onRemove(row.symbol)} aria-label={`Remove ${row.symbol} from the watchlist`}>
             ×
@@ -207,7 +209,7 @@ function Row({ row, nifty, onOpen, onRemove }) {
   );
 }
 
-export default function WatchlistPage({ onOpen }) {
+export default function WatchlistPage() {
   const [status, setStatus] = useState(() => peek("/api/admin/market/status"));
   const [board, setBoard] = useState(() => peek(URL_));
   const [lists, setLists] = useState(null);
@@ -341,7 +343,7 @@ export default function WatchlistPage({ onOpen }) {
             </thead>
             <tbody>
               {shown.map(({ row }) => (
-                <Row key={row.symbol} row={row} nifty={nifty} onOpen={onOpen} onRemove={mode !== "demo" ? (x) => change(symbols.filter((y) => y !== x)) : null} />
+                <Row key={row.symbol} row={row} nifty={nifty} onRemove={mode !== "demo" ? (x) => change(symbols.filter((y) => y !== x)) : null} />
               ))}
             </tbody>
           </table>
