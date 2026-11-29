@@ -2441,3 +2441,33 @@ its measured record, not a promise and not advice.
   yearly move or Desk button. Silver is refreshed by polling; the others also tick live.
 - **India VIX** shows Calm (under 13), Normal or Nervous (18 and above) instead of bullish or bearish.
 - **Not offered:** overseas indices (Dow, NASDAQ, Nikkei), which this Zerodha feed does not carry.
+
+### Market Academy: the full stock-market course (2026-11-29)
+
+`/vdesk` → Learning → **Market Academy** (`/vdesk/academy`, private like the rest of the area). A course on the Indian stock market from zero to professional level: **16 numbered modules, 105 chapters** with numbered subchapters, **568 term cards** and **52 hypothetical scenarios**.
+
+**Getting it written (once)**
+
+1. Add the free NVIDIA key on `/vdesk/ai` (build.nvidia.com), if it is not there already.
+2. Academy → **Writing** → **Write the whole course (free)**. Superadmins only.
+3. It writes one part at a time (407 parts, Module 1 first) and saves each one that passes the quality check. Expect hours on a free tier. Leave the page whenever you like; Pause and Resume at any time. A free run that was going when the server restarted carries on by itself about a minute after the start.
+
+Until a part is written, its page says so. The curriculum, the four price and open-interest cases, the 52 scenario setups, the candle and chart-pattern diagrams and the official links are hand-written in the code and are there from the start.
+
+**Free and paid**
+
+- Free writing builds its clients for NVIDIA models only, so it cannot fall through to a paid company, even inside a click. If every free model is busy it waits (30 s, up to 15 min) and then pauses with the reason.
+- Paid writing happens only on a **paid** button: one chapter, one module test or one part at a time, after a confirmation naming the company, model and number of requests. It stops at the first rate limit or outage and never restarts by itself.
+- **Reading, searching, tests, practice and revision never call an AI.**
+
+**Quality check** (`server/academy/checks.js`): refuses missing subchapters, term fields, questions or scenarios; cut-off sentences; placeholders; ragged tables; promises of profit; dated price moves told as history; claims of live data. Web addresses the model writes are removed. A rejected part is retried on the next model with the faults listed (3 tries, then it is listed as not written). A module test's answer key is also put to a second free model: 4 or more disagreements reject it, fewer are marked on the question. The check proves completeness and form, **not that an explanation is correct**.
+
+**Nothing good is lost:** writing again keeps the saved text until a new version passes, and keeps up to 4 earlier versions with **Put this back** (chapter page → Parts of this chapter).
+
+**Facts that change** (lot sizes, expiries, timings, charges, regulations, rates): the writer is told not to state them as current; affected chapters carry a hand-written "confirm at the source" card with official links and an as-of date (`server/academy/official.js`, 2026-11-29); text that states such a figure is tagged. On that date the NSE, NSE Indices, NSE Clearing, NSE IX, BSE India, NSDL, CDSL, MCX, Budget, WPI and Moneycontrol sites refused or timed out the automatic check; they are marked `*` on the page.
+
+**Learning:** continue where you left off, mark chapters read, bookmarks and notes (per person), search over lessons, terms, scenarios and your notes, an A–Z glossary, module tests (10 multiple-choice with explanations, 5 practical scenarios, terms to remember), scenario practice and flashcards, weak topics, and spaced revision (missed items return at once, then after 1, 3, 7 and 21 days). **Writing → Download the offline copy** gives one self-contained web page of everything written plus your notes, readable with no internet or server.
+
+**Storage:** collections `academy_content` and `academy_progress` (MongoDB on the VPS, files otherwise; both in backups), job state in `academy/job.json`. Code: `server/academy/`, `src/admin/academy/`. Tests: `server/test/academy.test.js` (with a fake NVIDIA, `test/helpers/academy-fake.js`), `src/admin/academy/Academy.test.js`.
+
+**Not tried against real NVIDIA models:** every test and preview used the fake. How often real free models pass the quality check, how long the full course takes and how good the writing is are unknown until the first real run; write Module 1 first and read it.

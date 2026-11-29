@@ -78,6 +78,8 @@ const ROUTE_TOPICS = [
   ["/api/admin/kundali", ["kundali"]],
   ["/api/admin/tradeai", ["tradeai"]],
   ["/api/admin/learning", ["learning"]],
+  ["/api/admin/academy/me", ["academy-me"]], // one person's own progress: only their pages need it
+  ["/api/admin/academy", ["academy"]],
 ];
 
 function topicsForRoute(path) {
@@ -252,6 +254,8 @@ const DOC_TOPICS = [
   [/^expenses$/, ["expenses"]],
   [/^kundali\//, ["kundali"]],
   [/^vinaypedia\//, ["learning"]],
+  [/^academy\/|^academy_content$/, ["academy"]],
+  [/^academy_progress$/, ["academy-me"]],
   [/^robot\/|^robot_/, ["robot"]],
   [/^autopilot\/|^autopilot_/, ["autopilot"]],
   [/^market\/open-|^open_forecasts$/, ["open"]],

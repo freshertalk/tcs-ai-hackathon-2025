@@ -74,6 +74,8 @@ const { PaperRobot } = require("./robot/service");
 const { mountRobot } = require("./robot/routes");
 const knowledge = require("./market/knowledge");
 const { LearningService } = require("./learning/service");
+const { AcademyService } = require("./academy/service");
+const { mountAcademy } = require("./academy/routes");
 const { GlobalFeed } = require("./market/global");
 const { SocialService } = require("./social/service");
 const { previewFor, previewTags, injectPreview } = require("./previews");
@@ -2175,6 +2177,17 @@ ${e.text}
   app.post("/api/admin/learning/lessons", requireAdmin, limiter(20, 60 * 60 * 1000), lWrap(async (req) => ({ lesson: await learning.writeLesson(String((req.body || {}).area || "").slice(0, 80), { by: req.user.email }) })));
   app.post("/api/admin/learning/digest", requireAdmin, limiter(10, 60 * 60 * 1000), lWrap(async (req) => ({ digest: await learning.writeDigest({ by: req.user.email }) })));
 
+  /* ---------------------------------------------------------------- Market Academy (server/academy/) */
+  // the full stock-market course: written once into the database (free NVIDIA models by default, a paid company only on its own
+  // confirmed button), then read with no AI at all, with each person's progress, tests and revision
+  const academy = opts.academy || new AcademyService({ docs: store.docs, ai, now: opts.now, log: opts.log || console, gapMs: opts.academyGapMs, sleep: opts.academySleep });
+  mountAcademy(app, { academy, requireAdmin, requireSuper, limiter, log: opts.log || console });
+  // a FREE writing job the server was stopped in carries on a minute after it starts again (never under the test runner)
+  if (!process.env.NODE_TEST_CONTEXT && opts.academyResume !== false && opts.alertWatch !== false) {
+    const t = setTimeout(() => academy.generator.resumeIfWanted(), 60000);
+    if (t.unref) t.unref();
+  }
+
   // TradeAI's "playbook" reader: the knowledge base searched for the question, the desk's essentials, and
   // what each set-up has measured on this desk
   ai.tradeai.desk.playbook = (query) => ({ found: knowledge.searchText(String(query || ""), { limit: 5, maxChars: 5000 }), essentials: knowledge.relevant({ question: String(query || "") }, 1500), measuredSetups: setupLab.brief() });
@@ -2502,6 +2515,11 @@ ${e.text}
         if (!learningFetch) return { state: "off", detail: "not read on this server (no network)" };
         return { state: ok.length ? "on" : "standing-by", detail: ok.length ? `${st.updatesKept} updates kept · ${ok.length} of ${st.sources.length} sources read` : "the first read runs shortly after a start" };
       }),
+      sys("academy", "Market Academy writer", "Only after you start it: writes the course with the free NVIDIA models, unit by unit, and carries on after a restart — never a paid company by itself", () => {
+        const j = academy.generator.status();
+        const parts = academy.studio().parts;
+        return { state: j.status === "running" || j.status === "waiting" ? "on" : j.status === "paused" && j.why !== "Paused by you." ? "attention" : "standing-by", detail: `${parts.ready} of ${parts.total} parts written${j.why ? ` · ${j.why}` : ""}` };
+      }),
       sys("ai", "AI models (paid)", "Only when you press an AI button — your rule; every forecast above is arithmetic and costs nothing", () => ({ state: ai.guard.status().auto ? "on" : "click-only", detail: ai.guard.status().auto ? "allowed to run by itself" : "protected: nothing is spent without a click" })),
     ];
   };
@@ -2594,6 +2612,7 @@ ${e.text}
   live.watch("ai", () => [ai.guard.status(), ai.status()]);
   live.watch("social", () => (market.social && typeof market.social.status === "function" ? market.social.status() : null));
   live.watch("learning", () => learning.fingerprint());
+  live.watch("academy", () => academy.fingerprint());
   live.watch("daypicks", () => daypicks.fingerprint());
   live.watch("system", () => [whatsapp ? whatsapp.status() : null, notifier.status(), temple.settings()]);
   live.watch("holidays", () => nseHolidays.fingerprint());
@@ -2705,6 +2724,7 @@ ${e.text}
     store,
     holidays,
     learning,
+    academy,
     nseHolidays,
     exchangeClock,
     market,

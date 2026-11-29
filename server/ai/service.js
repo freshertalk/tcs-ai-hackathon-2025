@@ -47,6 +47,7 @@ const { Decision } = require("./decision");
 const { Ensemble } = require("./ensemble");
 const { DayReview } = require("./dayreview");
 const { LearnWriter } = require("./learnai");
+require("../academy/prompts"); // Market Academy's writing instructions: registered with the brains like every other feature's
 const { barStart } = require("../market/intraday");
 
 const IST = 5.5 * 3600 * 1000;

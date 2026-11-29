@@ -10,7 +10,11 @@ test("three groups of outside resources, each card opening its site in a new tab
   const own = screen.getByRole("link", { name: /Vinaypedia/ });
   expect(own.getAttribute("href")).toBe("/vdesk/stock-report?view=learning");
   expect(own.getAttribute("target")).toBeNull();
-  const links = screen.getAllByRole("link").filter((a) => a !== own);
+  // the full course comes before it, on its own page inside the site
+  const course = screen.getByRole("link", { name: /Market Academy/ });
+  expect(course.getAttribute("href")).toBe("/vdesk/academy");
+  expect(course.getAttribute("target")).toBeNull();
+  const links = screen.getAllByRole("link").filter((a) => a !== own && a !== course);
   expect(links).toHaveLength(11);
   expect(LEARNING.flatMap((g) => g.links).map((l) => l.url)).toEqual([
     "https://zerodha.com/varsity/",

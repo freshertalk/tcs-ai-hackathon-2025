@@ -921,3 +921,44 @@ test("the sessions NSE held come from the NIFTY's saved daily candles, without a
   assert.deepEqual(r.json, { source: "nifty", first: "2015-03-31", last: "2016-04-01", dates: ["2015-04-01", "2015-04-06"] });
   assert.equal((await s.request("GET", "/api/admin/market/sessions")).status, 401);
 });
+
+test("Market Academy over HTTP: any admin reads and keeps their own progress; only a superadmin writes; paid needs its own confirmed request", async (t) => {
+  const { fakeCompanies, NV_KEY } = require("./helpers/academy-fake");
+  const world = fakeCompanies();
+  const s = await boot({ app: { aiFetch: world.fetch, academyGapMs: 0, academySleep: async () => {} } });
+  t.after(s.close);
+  await s.configure();
+  const boss = (await s.login(SUPERADMIN_EMAIL)).session;
+  await s.request("POST", "/api/admin/admins", { cookie: boss, body: { email: "student@example.com", invite: false } });
+  const plain = (await s.login("student@example.com")).session;
+  assert.equal((await s.request("GET", "/api/admin/academy")).status, 401);
+  let r = await s.request("GET", "/api/admin/academy", { cookie: plain });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.equal(r.json.modules.length, 16);
+  assert.equal(r.headers["cache-control"], "no-store");
+  for (const url of ["/api/admin/academy/write/start", "/api/admin/academy/write/paid", "/api/admin/academy/write/pause", "/api/admin/academy/write/restore"]) {
+    assert.equal((await s.request("POST", url, { cookie: plain, body: {} })).status, 403, url);
+  }
+  r = await s.request("POST", "/api/admin/academy/write/start", { cookie: boss, body: { scope: { type: "all" } } });
+  assert.equal(r.status, 409, "no NVIDIA key yet");
+  s.made.ai.setSettings({ provider: "nvidia", apiKey: NV_KEY });
+  r = await s.request("POST", "/api/admin/academy/write/paid", { cookie: boss, body: { scope: { type: "chapter", id: "m1c1" } } });
+  assert.equal(r.json.error, "confirm");
+  // the free route cannot be told to use a paid company
+  r = await s.request("POST", "/api/admin/academy/write/start", { cookie: boss, body: { scope: { type: "chapter", id: "m1c1" }, mode: "paid", provider: "openai" } });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.equal(r.json.job.mode, "free");
+  await s.made.academy.generator.idle();
+  assert.equal(world.paidCalls().length, 0);
+  r = await s.request("GET", "/api/admin/academy/chapter/m1c1", { cookie: plain });
+  assert.ok(r.json.lesson && r.json.extras, "saved and readable by any admin");
+  r = await s.request("POST", "/api/admin/academy/me/read", { cookie: plain, body: { chapter: "m1c1", read: true } });
+  assert.equal(r.status, 200);
+  assert.equal((await s.request("GET", "/api/admin/academy", { cookie: plain })).json.totals.read, 1);
+  assert.equal((await s.request("GET", "/api/admin/academy", { cookie: boss })).json.totals.read, 0, "each person's own");
+  assert.equal((await s.request("POST", "/api/admin/academy/me/read", { cookie: plain, body: { chapter: "m1c1" }, csrf: false })).status, 403);
+  assert.equal((await s.request("GET", "/api/admin/academy/chapter/nope", { cookie: plain })).status, 404);
+  const file = await s.request("GET", "/api/admin/academy/export", { cookie: plain });
+  assert.equal(file.status, 200);
+  assert.match(file.headers["content-disposition"], /attachment/);
+});

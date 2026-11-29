@@ -50,6 +50,7 @@ const FEATURES = [
   { id: "robot", name: "Paper robot's coach (Execution Lab)", trigger: "Once after the close, when the paper robot's day is reviewed and its proposed corrections are checked (when an AI model is saved and the robot's AI review is on) — only on a click: the automatic part is held back unless AI credit protection is lifted" },
   { id: "scanner", name: "Live scanner review (Research)", trigger: "The live NIFTY 100 scanner's first eligible list of the day, and then only when new names come to the top (ten minutes apart at least) — within a daily limit; or Ask the AI on the scanner — only on a click: the automatic part is held back unless AI credit protection is lifted" },
   { id: "vinaypedia", name: "Vinaypedia (learning)", trigger: "Write with AI on a Vinaypedia area, or the digest of new NSE/SEBI/Zerodha/RBI updates — on a click, or Allow once on the popup when new circulars arrive" },
+  { id: "academy", name: "Market Academy (course writer)", trigger: "Write the course in Learning → Market Academy: the free NVIDIA models write it unit by unit (and carry on after a restart); a paid company only on its own confirmed button" },
 ];
 const FEATURE_IDS = FEATURES.map((f) => f.id);
 

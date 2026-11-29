@@ -65,6 +65,24 @@ export default function LearningCard() {
         </h2>
         <p>Trusted outside resources for learning, technical and fundamental analysis. Each opens in a new tab.</p>
       </div>
+      {/* Market Academy (29 Nov 2026): the whole course, from zero to professional level */}
+      <a className="hm-learn__own" href={adminPath("/academy")} data-tip="Open Market Academy: the full stock-market course in 16 modules, with a glossary, tests, scenario practice, revision and your notes. Written once, then read without any AI.">
+        <span className="hm-learn__ownmark" aria-hidden="true">
+          <svg viewBox="0 0 24 24">
+            <path d="M3 9.5 12 5l9 4.5-9 4.5-9-4.5Z" />
+            <path d="M7 12v4.5c3 2.2 7 2.2 10 0V12M21 9.5V15" />
+          </svg>
+        </span>
+        <span className="hm-learn__txt">
+          <b>
+            Market Academy <small className="hm-learn__owntag">Full course</small>
+          </b>
+          <small>The Indian stock market from zero to professional level: 16 numbered modules, a glossary, tests with explained answers, at least 50 practice scenarios, revision of weak topics and your notes. Saved once, read without any AI.</small>
+        </span>
+        <svg className="hm-learn__out hm-learn__go" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M5 12h14M13 6l6 6-6 6" />
+        </svg>
+      </a>
       {/* Vinaypedia (23 Nov 2026): the owner's own learning, inside the site — the library, official updates, AI lessons and notes */}
       <a className="hm-learn__own" href={adminPath("/stock-report?view=learning")} data-tip="Open Vinaypedia: the desk's intraday library by area, the newest NSE, SEBI, Zerodha and RBI updates, lessons the AI writes when you ask, and your own learnings.">
         <span className="hm-learn__ownmark" aria-hidden="true">

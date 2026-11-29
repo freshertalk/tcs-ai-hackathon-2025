@@ -44,6 +44,7 @@ import Social from "./social/Social";
 import Kundali from "./kundali/Kundali";
 import Expenses from "./expenses/Expenses";
 import LoansPage from "./loans/LoansPage";
+import Academy from "./academy/Academy";
 import AiAsks from "./AiAsks";
 import SnackHost from "./ux/SnackHost";
 import { PrivacyMasker } from "./privacy";
@@ -265,6 +266,8 @@ export default function AdminApp() {
           <Route path={`${ADMIN_BASE}/expenses`} element={<Gate superOnly><Expenses /></Gate>} />
           {/* the loan book on its own page, under Personal beside Expenses (29 Nov 2026) */}
           <Route path={`${ADMIN_BASE}/loans`} element={<Gate superOnly><LoansPage /></Gate>} />
+          {/* Market Academy: the full stock-market course under Learning, written once into the database */}
+          <Route path={`${ADMIN_BASE}/academy`} element={<Gate><Academy /></Gate>} />
           <Route path="*" element={<Navigate to={ADMIN_BASE} replace />} />
         </Routes>
         </TempleProvider>
