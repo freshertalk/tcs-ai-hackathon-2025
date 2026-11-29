@@ -9,20 +9,16 @@ import { AuthContext } from "../auth";
 jest.mock("../api", () => ({ api: jest.fn() }));
 // the router, as the other private-page tests stand it in: the address's query is kept in the page
 let mockSearch = "";
-jest.mock(
-  "react-router-dom",
-  () => {
-    const React = require("react");
-    return {
-      useSearchParams: () => {
-        const [q, setQ] = React.useState(mockSearch);
-        return [new URLSearchParams(q), (next) => setQ(new URLSearchParams(next).toString())];
-      },
-      Link: ({ to, children, ...rest }) => React.createElement("a", { href: to, ...rest }, children),
-    };
-  },
-  { virtual: true }
-);
+jest.mock("react-router-dom", () => {
+  const React = require("react");
+  return {
+    useSearchParams: () => {
+      const [q, setQ] = React.useState(mockSearch);
+      return [new URLSearchParams(q), (next) => setQ(new URLSearchParams(next).toString())];
+    },
+    Link: ({ to, children, ...rest }) => React.createElement("a", { href: to, ...rest }, children),
+  };
+});
 // the real helper only runs on its timer and on live changes: each page must make its first read itself
 jest.mock("../visible", () => ({ everyVisible: () => () => {} }));
 jest.mock("../ux/snack", () => ({ snack: jest.fn() }));

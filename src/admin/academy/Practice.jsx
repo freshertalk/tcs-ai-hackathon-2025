@@ -42,7 +42,14 @@ export default function Practice({ nav }) {
   if (!d) return error ? <p className="adm-alert adm-alert--error" role="alert">{error}</p> : <Skeleton label="Preparing practice…" lines={5} />;
   const item = pool.length ? pool[sequence[at % pool.length]] : null;
   const move = (k) => setAt((v) => (v + k + pool.length) % Math.max(1, pool.length));
-  const restart = (fn) => (v) => (fn(v), setAt(0));
+  const restart = (fn) => (v) => {
+    fn(v);
+    setAt(0);
+  };
+  const reshuffle = () => {
+    setSeed((s) => s + 11);
+    setAt(0);
+  };
 
   return (
     <section className="an-card acd-practice" aria-label="Practice">
@@ -118,7 +125,7 @@ export default function Practice({ nav }) {
             <button type="button" className="adm-btn" onClick={() => move(-1)}>
               ← Previous
             </button>
-            <button type="button" className="adm-btn adm-btn--ghost" onClick={() => (setSeed((s) => s + 11), setAt(0))}>
+            <button type="button" className="adm-btn adm-btn--ghost" onClick={reshuffle}>
               Shuffle
             </button>
             <button type="button" className="adm-btn adm-btn--solid" onClick={() => move(1)}>

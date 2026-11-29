@@ -153,6 +153,10 @@ export function NoteBox({ refId, saved, onSaved }) {
     // only when the place changes: a live refresh must not wipe what is being typed
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refId]);
+  const type = (e) => {
+    setText(e.target.value);
+    setDirty(true);
+  };
   const save = async () => {
     setBusy(true);
     try {
@@ -169,7 +173,7 @@ export function NoteBox({ refId, saved, onSaved }) {
   return (
     <div className="acd-notebox">
       <label htmlFor={`acd-note-${refId}`}>My notes</label>
-      <textarea id={`acd-note-${refId}`} rows={4} maxLength={4000} value={text} placeholder="Write it in your own words: that is how it stays." onChange={(e) => (setText(e.target.value), setDirty(true))} />
+      <textarea id={`acd-note-${refId}`} rows={4} maxLength={4000} value={text} placeholder="Write it in your own words: that is how it stays." onChange={type} />
       <button type="button" className="adm-btn adm-btn--solid adm-btn--sm" onClick={save} disabled={busy || !dirty}>
         Save note
       </button>

@@ -26,6 +26,10 @@ export default function Quiz({ moduleId, nav }) {
   const good = result ? new Map(result.marked.map((m) => [m.key, m.good])) : null;
   const missing = d.parts.filter((p) => !p.written).length;
 
+  const retake = () => {
+    setResult(null);
+    setAnswers({});
+  };
   const submit = async () => {
     setBusy(true);
     try {
@@ -111,7 +115,7 @@ export default function Quiz({ moduleId, nav }) {
                   You scored {result.score} of {result.total}.
                 </b>
                 <span>{result.score === result.total ? "All correct." : "The ones you missed are in Revision."}</span>
-                <button type="button" className="adm-btn" onClick={() => (setResult(null), setAnswers({}))}>
+                <button type="button" className="adm-btn" onClick={retake}>
                   Try again
                 </button>
               </>

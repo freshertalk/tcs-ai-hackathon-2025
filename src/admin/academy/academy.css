@@ -1178,3 +1178,14 @@
     min-height: 40px;
   }
 }
+
+/* a phone: the sticky strip keeps only the Academy's tabs, so the lesson has the screen (the figures are on the Course page's
+   cards and each module's row) */
+@media (max-width: 560px) {
+  .adm .acd .wk-bar__row {
+    display: none;
+  }
+  .adm .acd .wk-tabs > button {
+    padding: 0 10px;
+  }
+}
