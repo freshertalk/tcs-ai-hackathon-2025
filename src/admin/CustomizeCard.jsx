@@ -78,8 +78,7 @@ export default function CustomizeCard() {
   const mine = workspacesFor(user).filter((w) => !w.offNav);
   const hidden = new Set(prefs.nav.hidden);
   // the full list in your order (hidden ones keep their place, so showing one again puts it back where it was)
-  const rank = new Map(prefs.nav.order.map((id, i) => [id, i]));
-  const ordered = mine.map((w, i) => ({ w, r: rank.has(w.id) ? rank.get(w.id) : 1000 + i })).sort((a, b) => a.r - b.r).map((x) => x.w);
+  const ordered = arrangeViews(mine, { ...prefs, nav: { ...prefs.nav, hidden: [] } });
   const shown = arrangeViews(mine, prefs);
 
   const move = (id, by) => {

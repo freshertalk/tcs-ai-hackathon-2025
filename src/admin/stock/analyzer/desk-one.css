@@ -1,0 +1,12 @@
+/* The Desk in one column (29 Nov 2026): the watchlist has its own page, so the stock takes the whole width and the day board
+   stands under it, its cards side by side. */
+.adm .tm .an.dk4 .an__grid.an__grid--one {
+  grid-template-columns: minmax(0, 1fr);
+}
+.adm .tm .an.dk4 .an__grid.an__grid--one > div:first-child {
+  position: static;
+}
+.adm .tm .an.dk4 .an__grid.an__grid--one > #dk-board {
+  order: 3;
+  min-width: 0;
+}

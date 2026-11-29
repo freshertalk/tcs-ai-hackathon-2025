@@ -56,6 +56,7 @@ const { calendarYear, calendarYears } = require("./calendar-print");
 const { DayPicks, DayPicksError } = require("./daypicks");
 const { PageReview } = require("./page-review");
 const { homeBrief } = require("./home-brief");
+const { WatchBoard } = require("./watchboard");
 const { Temple, mountTemple } = require("./temple");
 const { Kundali, mountKundali } = require("./kundali");
 const { Expenses, mountExpenses } = require("./expenses");
@@ -1739,6 +1740,15 @@ ${e.text}
     new TradeSetup({ market, delivery, docs: store.docs, playbook: ai.playbook, fetchImpl: opts.setupFetch !== undefined ? opts.setupFetch : underTest || opts.marketFetch ? async () => ({ ok: false, status: 0 }) : null, now: opts.now, log: opts.log || console, isTradingDay: (d) => nseCalendar.isTradingDay(d) });
   if (market.ticker && opts.horizonWatch !== false && opts.alertWatch !== false && opts.setupWatch !== false) setup.start();
   consensus.setup = setup;
+  // the Watchlist page (29 Nov 2026): every figure for the open watchlist in one read (server/watchboard.js)
+  const watchboard = new WatchBoard({ market, delivery, now: opts.now });
+  app.get("/api/admin/market/watchboard", requireAdmin, limiter(600, 60 * 1000), async (req, res) => {
+    try {
+      res.json(await watchboard.view({ setup }));
+    } catch (err) {
+      res.status(err && err.status ? err.status : 502).json({ error: (err && err.code) || "watchboard_failed", message: (err && err.message) || "The watchlist could not be read." });
+    }
+  });
   ai.deskSetup = () => setup.brief();
   // Stocks of the Day (server/daypicks.js, 29 Nov 2026): the NIFTY 500's most eligible intraday stocks, long or short, from Kite's
   // quotes and 5-minute bars, the futures build-ups, delivery and news; every call recorded, checked on 1-minute bars and learned

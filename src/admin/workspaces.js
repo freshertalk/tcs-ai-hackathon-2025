@@ -4,6 +4,7 @@
 //   traderOk   …except for a person who has their own Zerodha account here: they get this one too (it shows THEIR account)
 
 export const WORKSPACE_LIST = [
+  { id: "watchlist", label: "Watchlist" },
   { id: "analyzer", label: "Desk" },
   { id: "account", label: "Positions", superOnly: true, traderOk: true },
   { id: "screener", label: "Screener" },
@@ -17,7 +18,6 @@ export const WORKSPACE_LIST = [
   { id: "paper", label: "Paper" },
   { id: "debrief", label: "Debrief" },
   { id: "now", label: "Now" },
-  { id: "loans", label: "Loans", superOnly: true },
   // opened from /vdesk in their own tab (27 Nov 2026), not in the terminal's row of workspaces
   { id: "learning", label: "Vinaypedia", offNav: true },
   { id: "engine", label: "AI Engine", offNav: true },

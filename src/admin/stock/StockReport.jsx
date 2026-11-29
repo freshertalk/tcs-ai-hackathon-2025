@@ -12,7 +12,9 @@
 // Opens in its own tab from the dashboard; the session cookie is shared, so it is signed in.
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Navigate, useSearchParams } from "react-router-dom";
+import { adminPath } from "../paths";
+import WatchlistPage from "./watchlist/WatchlistPage";
 import Analyzer from "./analyzer/Analyzer";
 import Screener from "./analyzer/Screener";
 import Paper from "./paper/Paper";
@@ -26,7 +28,6 @@ import ErrorBoundary from "./analyzer/ErrorBoundary";
 import Account from "./trade/Account";
 import Research from "./trade/Research";
 import Journal from "./trade/Journal";
-import Loans from "../loans/Loans";
 import Advisor from "./advisor/Advisor";
 import NowView from "./now/NowView";
 import TradeSetup from "./setup/TradeSetup";
@@ -50,7 +51,8 @@ import "./terminal/pages.css";
 
 const VIEWS = [
   // the owner's order (27 Nov 2026). "offNav": opened from /vdesk in its own tab, not shown in the row of workspaces
-  { id: "analyzer", label: "Desk", tip: "Watchlist, chart, the live call, order book and co-pilot for one stock, with your positions docked below." },
+  { id: "watchlist", label: "Watchlist", tip: "Your NSE stocks, one row each: price, day and 52-week range, delivery, open interest, RSI and the desk’s bullish or bearish view, with a button to the Desk." },
+  { id: "analyzer", label: "Desk", tip: "Chart, the live call, order book and co-pilot for one stock, with your positions docked below." },
   // the owner's — and, for a person with their own Zerodha account here (server/accounts.js), THEIR account
   { id: "account", label: "Positions", superOnly: true, traderOk: true, tip: "Positions, holdings, orders, funds, the trading switch and the AI coach." },
   { id: "screener", label: "Screener", tip: "Any NSE index — NIFTY 50, BANK, NEXT 50, broad and sector indices: top gainers and losers, RSI, VWAP, volume and the 52-week range, live; RSI search over the Nifty 500." },
@@ -64,8 +66,6 @@ const VIEWS = [
   { id: "paper", label: "Paper", tip: "Paper trading: the desk’s live call followed with play money — in today’s market, on past sessions, and in an auto mode. No real orders; separate from real trading." },
   { id: "debrief", label: "Debrief", tip: "After the close: if you had followed every live call by fixed rules, what would today have made or lost? A report card for the desk’s signals — no real trades." },
   { id: "now", label: "Now", tip: "The command screen: every followed stock with its price as it ticks and its calls for 5 and 15 minutes, your positions with the evidence for or against them, the market, the checks so far and what every automatic system is doing — all live, on one page." },
-  // beside Now (28 Nov 2026): the owner's loan book — superadmins only, never the AI's or a trader's
-  { id: "loans", label: "Loans", superOnly: true, tip: "Your loans month by month: opening date, amount, rate, EMI date and amount, what is still owed, “Is paid?” and remarks. Each month's rows are made by themselves; a tick takes the EMI off the outstanding. PDF, CSV and Excel downloads." },
   { id: "learning", offNav: true, label: "Vinaypedia", tip: "Vinay’s own learning: every intraday topic in one place — the desk’s library by area, the newest NSE, SEBI, Zerodha and RBI updates read by the desk itself, lessons the AI writes when you ask, and your own learnings." },
   { id: "engine", offNav: true, label: "AI Engine", tip: "Everything about the AI: every feature, rule and condition — and, for the superadmin, the AI brains (standing instructions every AI feature follows), the real instructions and the skills file. Word download." },
   { id: "document", offNav: true, label: "Document", tip: "The complete guide to this advisor in plain English: every feature, who does what, and every rule — what it does, how and when." },
@@ -302,7 +302,9 @@ function Terminal() {
         ) : (
           <div className="tm-page" data-view={view}>
             {PAGE_JUMPS[view] && <PageJumps key={view} {...PAGE_JUMPS[view]} />}
-            {view === "now" ? (
+            {view === "watchlist" ? (
+              <WatchlistPage onOpen={openStock} />
+            ) : view === "now" ? (
               <NowView onOpen={openStock} />
             ) : view === "advisor" ? (
               <Advisor onOpen={openStock} />
@@ -310,8 +312,6 @@ function Terminal() {
               <TradeSetup onOpen={openStock} />
             ) : view === "account" ? (
               <Account onOpen={openStock} />
-            ) : view === "loans" ? (
-              <Loans />
             ) : view === "journal" ? (
               <Journal />
             ) : view === "research" ? (
@@ -349,6 +349,9 @@ function Terminal() {
 }
 
 export default function StockReport() {
+  const [params] = useSearchParams();
+  // the loan book left the terminal (29 Nov 2026): an old link to it opens its own page
+  if (params.get("view") === "loans") return <Navigate to={adminPath("/loans")} replace />;
   return (
     <TradeProvider>
       <AlertsProvider>

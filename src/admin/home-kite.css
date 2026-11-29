@@ -613,3 +613,9 @@
 .adm .hm.hm--kite .hm-top .hm-me__art {
   box-shadow: 0 0 0 1px color-mix(in srgb, #c8962e 45%, var(--line)), 0 0 0 5px color-mix(in srgb, #c8962e 16%, transparent);
 }
+
+/* Loans beside the Kundali and Expenses (29 Nov 2026): its mark is a line icon */
+.adm .hm.hm--kite .hm-kundali__mark svg {
+  width: 24px;
+  height: 24px;
+}

@@ -2395,3 +2395,15 @@ its measured record, not a promise and not advice.
   description, note, single entry or who entered it; a test holds this. It gives no investment or tax advice.
 - **Hide amounts** covers the new figures; the AI's reading steps aside while it is on.
 - **Files:** `src/admin/expenses/` (`ledger.js`, `insights.jsx`, `expenses-kite.css`).
+
+### A Watchlist page, a one-column Desk, Loans under Personal (2026-11-29)
+
+- **Watchlist** (first in the menu, before Desk; `stock/watchlist/`, feed `server/watchboard.js`): one row a stock on a laptop, a
+  card on a phone — name and ticker, LTP, change, open, day high/low, last close, 52-week high/low, circuit limits, volume,
+  delivery (NSE's file), open interest of the near future, RSI, DrishtiAI's view (the daily technical score checked against
+  today's trading), a Desk button and remove. Lists, add, filter and order are here.
+- **Live:** price figures move with Zerodha's ticks as they arrive; open interest and the rest are read every 5 s in market hours;
+  delivery is published once after the close. No screen can be ahead of the feed: there is always the network's fraction of a second.
+- **Desk:** the watchlist column is gone; the stock takes the full width and the day board stands under it.
+- **Loans:** left the menu; `/vdesk/loans` opens from Personal on /vdesk, beside the Kundali and Expenses. Old links redirect.
+

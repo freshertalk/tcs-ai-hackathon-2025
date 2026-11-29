@@ -43,6 +43,7 @@ import TradeAI from "./tradeai/TradeAI";
 import Social from "./social/Social";
 import Kundali from "./kundali/Kundali";
 import Expenses from "./expenses/Expenses";
+import LoansPage from "./loans/LoansPage";
 import AiAsks from "./AiAsks";
 import SnackHost from "./ux/SnackHost";
 import { PrivacyMasker } from "./privacy";
@@ -262,6 +263,8 @@ export default function AdminApp() {
           <Route path={`${ADMIN_BASE}/kundali`} element={<Gate superOnly><Kundali /></Gate>} />
           {/* the owner's expense tracker: superadmins only, as the Kundali is */}
           <Route path={`${ADMIN_BASE}/expenses`} element={<Gate superOnly><Expenses /></Gate>} />
+          {/* the loan book on its own page, under Personal beside Expenses (29 Nov 2026) */}
+          <Route path={`${ADMIN_BASE}/loans`} element={<Gate superOnly><LoansPage /></Gate>} />
           <Route path="*" element={<Navigate to={ADMIN_BASE} replace />} />
         </Routes>
         </TempleProvider>

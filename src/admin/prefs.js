@@ -78,7 +78,8 @@ export function arrangeViews(views, prefs) {
   const rank = new Map(p.nav.order.map((id, i) => [id, i]));
   return views
     .filter((v) => !hidden.has(v.id))
-    .map((v, i) => ({ v, i, r: rank.has(v.id) ? rank.get(v.id) : 1000 + i }))
+    // the Watchlist (29 Nov 2026, "before Desk") stands right before the Desk in an order saved before it existed
+    .map((v, i) => ({ v, i, r: rank.has(v.id) ? rank.get(v.id) : v.id === "watchlist" && rank.has("analyzer") ? rank.get("analyzer") - 0.5 : 1000 + i }))
     .sort((a, b) => a.r - b.r || a.i - b.i)
     .map((x) => x.v);
 }

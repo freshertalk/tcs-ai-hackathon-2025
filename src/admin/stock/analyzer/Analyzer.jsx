@@ -1,5 +1,5 @@
 // src/admin/stock/analyzer/Analyzer.jsx
-// The trading desk: a watchlist with live quotes on the left; for the selected
+// The trading desk (the watchlist has its own page since 29 Nov 2026, stock/watchlist/): for the selected
 // stock — any NSE symbol, not only the watchlist — a chart, a technical reading,
 // rule-based setups, levels, a position-size calculator, backtests and history;
 // and beside it the desk verdict (direction, plans, circuit limits, every level).
@@ -13,7 +13,7 @@ import { api, peek } from "../../api";
 import { Alert, Loading } from "../../ui";
 import ConnectPanel from "./ConnectPanel";
 import DayBoard from "./DayBoard";
-import Watchlist, { SymbolSearch } from "./Watchlist";
+import { SymbolSearch } from "./Watchlist";
 import StockView from "./StockView";
 import ErrorBoundary from "./ErrorBoundary";
 import MarketStrip from "./MarketStrip";
@@ -24,6 +24,7 @@ import "./desk.css";
 import "./desk2.css";
 import "./desk3.css";
 import "./desk4.css"; // the Kite desk (27 Nov 2026): loaded last, it settles the layout
+import "./desk-one.css"; // one column since the watchlist got its own page (29 Nov 2026)
 import { everyVisible } from "../../visible";
 
 const SYMBOL_RE = /^[A-Z0-9][A-Z0-9&._ -]{0,24}$/;
@@ -34,6 +35,12 @@ const showPart = (selector) => {
 };
 export default function Analyzer() {
   const [params, setParams] = useSearchParams();
+  const openWatchlist = () => {
+    const next = new URLSearchParams(params);
+    next.set("view", "watchlist");
+    setParams(next);
+    window.scrollTo(0, 0);
+  };
   // ?s=SYMBOL keeps the stock across a refresh and makes the page linkable
   const fromUrl = useRef(undefined);
   if (fromUrl.current === undefined) {
@@ -70,11 +77,6 @@ export default function Analyzer() {
   const [adhoc, setAdhoc] = useState(fromUrl.current);
   const [quotes, setQuotes] = useState({ quotes: {}, live: false, at: null });
   const [quoteError, setQuoteError] = useState("");
-  // coming back to the Desk, the watchlist's last scan is on screen at once
-  const [scan, setScan] = useState(() => {
-    const seenBefore = peek("/api/admin/market/scan");
-    return { rows: seenBefore ? seenBefore.rows : null, loading: false };
-  });
   const [listError, setListError] = useState("");
 
   // the result of the Kite login round trip arrives as ?kite=connected | error
@@ -148,7 +150,7 @@ export default function Analyzer() {
   const pick = (symbol) => {
     if (!symbols.includes(symbol)) setAdhoc(symbol);
     setSelected(symbol);
-    // on a phone the watchlist stands under the stock: picking one brings the stock into view
+    // on a phone the day board stands under the stock: picking from it brings the stock into view
     if (onPhone()) setTimeout(() => showPart(".an__main"), 60);
   };
   // a stock opened from outside the Desk while it is on screen — the command palette, the
@@ -167,21 +169,6 @@ export default function Analyzer() {
   // the open stock is "in focus": its ticks also bring the order book and the flow reading
   const live = useLiveTicks(streamSymbols, mode === "kite", mode === "kite" && selected ? selected : "");
   const streaming = live.state === "live";
-
-  const runScan = useCallback(() => {
-    setScan((s) => ({ rows: s.rows, loading: true }));
-    api("/api/admin/market/scan")
-      .then((d) => setScan({ rows: d.rows, loading: false }))
-      .catch(() => setScan((s) => ({ rows: s.rows, loading: false })));
-  }, []);
-
-  useEffect(() => {
-    if (mode === "none" || symbols.length === 0) {
-      setScan({ rows: null, loading: false });
-      return;
-    }
-    runScan();
-  }, [mode, symbolKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // quotes: every 5 s while the market is open, every minute otherwise
   useEffect(() => {
@@ -223,24 +210,9 @@ export default function Analyzer() {
   const changeList = (next) => {
     setListError("");
     api("/api/admin/market/watchlist", { method: "PUT", body: { symbols: next } })
-      .then((d) => {
-        setSymbols(d.watchlist);
-        api("/api/admin/market/lists").then((x) => x && Array.isArray(x.lists) && setLists(x)).catch(() => {});
-      })
+      .then((d) => setSymbols(d.watchlist))
       .catch((e) => setListError(e.message));
   };
-  // several named watchlists (not in demo mode): the open one is the watchlist
-  const [lists, setLists] = useState(null);
-  const realMode = status && status.mode !== "demo";
-  useEffect(() => {
-    if (realMode) api("/api/admin/market/lists").then((d) => setLists(d && Array.isArray(d.lists) ? d : null)).catch(() => setLists(null));
-  }, [realMode]);
-  const listAction = async (body) => {
-    const d = await api("/api/admin/market/lists", { method: "POST", body });
-    setLists(d);
-    setSymbols(d.watchlist);
-  };
-
   if (error && !status) {
     return (
       <div className="an-card">
@@ -287,11 +259,11 @@ export default function Analyzer() {
               </>
             )}
           </p>
-          {/* a phone only (desk4.css): the watchlist is under the stock, one press away */}
-          <button type="button" className="dk-fold dk-towl" onClick={() => showPart(".wl")}>
-            <span aria-hidden="true">↓</span> Watchlist
+          {/* the watchlist is its own page */}
+          <button type="button" className="dk-fold" onClick={openWatchlist} data-tip="Your watchlist, on its own page.">
+            <span aria-hidden="true">☰</span> Watchlist
           </button>
-          <button type="button" className="dk-fold" onClick={toggleBoard} aria-expanded={board} aria-controls="dk-board" data-tip="Show or hide the day board (session, market, radar, checklist) under the watchlist. The Desk remembers your choice on this device.">
+          <button type="button" className="dk-fold" onClick={toggleBoard} aria-expanded={board} aria-controls="dk-board" data-tip="Show or hide the day board (session, market, radar, checklist) under the stock. The Desk remembers your choice on this device.">
             <span aria-hidden="true">{board ? "▴" : "▾"}</span> Day board
           </button>
           </>
@@ -331,17 +303,9 @@ export default function Analyzer() {
           <p className="adm-small">Use “Explore with demo data” above to see all of it right now with made-up prices.</p>
         </section>
       ) : (
-        <div className="an__grid">
-          <div className="dk-side">
-            <Watchlist symbols={symbols} quotes={merged} scan={scan.rows} selected={selected} onSelect={pick} onChange={changeList} mode={mode} scanning={scan.loading} onRescan={runScan} lists={lists} onListAction={listAction} />
-            <Alert>{listError}</Alert>
-            {/* what a day trader needs before looking at any one stock (session, market, radar, checklist): it sits under the
-                watchlist, so it never pushes the chart down; folded away it leaves the column to the watchlist */}
-            <div id="dk-board" hidden={!board}>
-              {board && <DayBoard status={status} quotes={merged} symbols={symbols} onPick={pick} />}
-            </div>
-          </div>
+        <div className="an__grid an__grid--one">
           <div className="an__main">
+            <Alert>{listError}</Alert>
             {selected ? (
               <ErrorBoundary key={selected} title={selected}>
                 <StockView
@@ -357,9 +321,14 @@ export default function Analyzer() {
             ) : (
               <section className="an-card an-empty">
                 <h2>Pick a stock to begin</h2>
-                <p className="adm-small">Type a name or symbol in the search box above — for example RELIANCE, INFY or HDFCBANK — or add stocks to the watchlist.</p>
+                <p className="adm-small">Type a name or symbol in the search box above — for example RELIANCE, INFY or HDFCBANK — or add stocks on the Watchlist page.</p>
               </section>
             )}
+          </div>
+          {/* what a day trader needs before looking at any one stock (session, market, radar, checklist): across the full
+              width under the stock, so it never pushes the chart down */}
+          <div id="dk-board" hidden={!board}>
+            {board && <DayBoard status={status} quotes={merged} symbols={symbols} onPick={pick} />}
           </div>
         </div>
       )}

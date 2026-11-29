@@ -37,9 +37,9 @@ import FirstSight from "./home/FirstSight";
 import TradingDays from "./home/TradingDays";
 
 const WORKSPACES = [
+  { view: "watchlist", label: "Watchlist", text: "Your stocks with price, delivery, open interest, RSI and the desk’s view" },
   { view: "", label: "Desk", text: "Chart, live call, order book, 5- and 15-minute forecast" },
   { view: "now", label: "Now", text: "Every followed stock, your positions, the market and the systems, live" },
-  { view: "loans", label: "Loans", text: "EMIs month by month, what is still owed", superOnly: true },
   { view: "research", label: "Research", text: "Pre- and post-market, autopilot" },
   { view: "advisor", label: "Advisor", text: "Measured odds for the watchlist" },
   { view: "screener", label: "Screener", text: "Top gainers, losers, RSI" },
@@ -74,12 +74,13 @@ const ICONS = {
   Vinaypedia: "M4 5a2 2 0 0 1 2-2h12v16H6a2 2 0 0 0-2 2zM4 19V5M8 7h6M8 11h6",
   "Trade setup": "M4 4h16v16H4zM4 9h16M9 9v11",
   Loans: "M3 10l9-6 9 6M5 10v8M10 10v8M14 10v8M19 10v8M3 21h18",
+  Watchlist: "M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01",
   TradeAI: "M4 5h16v11H9l-5 4zM8 9h8M8 12h5",
   Social: "M4 11a8 8 0 0 1 16 0M4 11v6M20 11v6M8 21h8M12 3v2",
 };
 const GROUPS = [
-  { id: "trade", name: "Trade", note: "while the market is open", labels: ["Desk", "Positions", "Screener", "Trade setup", "Advisor", "Research", "Paper trading"] },
-  { id: "analyse", name: "Analyse", note: "before and after", labels: ["Indices", "Trade Analysis", "Calendar", "Journal", "Debrief", "Loans"] },
+  { id: "trade", name: "Trade", note: "while the market is open", labels: ["Watchlist", "Desk", "Positions", "Screener", "Trade setup", "Advisor", "Research", "Paper trading"] },
+  { id: "analyse", name: "Analyse", note: "before and after", labels: ["Indices", "Trade Analysis", "Calendar", "Journal", "Debrief"] },
   { id: "learn", name: "Learn", note: "how it thinks", labels: ["Vinaypedia", "AI Engine", "Document"] },
 ];
 const WsIcon = ({ label }) => (
@@ -724,6 +725,22 @@ export default function Dashboard() {
                 <span className="hm-kundali__text">
                   <b>Expenses</b>
                   <small>Track what you spend: by day, month, year and category</small>
+                </span>
+                <IconArrow />
+              </a>
+              <a
+                className="hm-kundali hm-kundali--loans"
+                href={adminPath("/loans")}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-tip="Your loan book: each loan month by month, what is paid and what is still owed. Superadmins only. Opens in a new tab."
+              >
+                <span className="hm-kundali__mark" aria-hidden="true">
+                  <WsIcon label="Loans" />
+                </span>
+                <span className="hm-kundali__text">
+                  <b>Loans</b>
+                  <small>EMIs month by month, and what is still owed</small>
                 </span>
                 <IconArrow />
               </a>

@@ -49,7 +49,7 @@ test("the workspaces: yours to order and to hide — the Desk always stays, and 
   mockPrefs = { nav: { order: ["research", "analyzer"], hidden: ["paper"] }, start: "advisor" };
   render(<CustomizeCard />);
   // the owner's order since 27 Nov 2026 for the ones nobody has ranked; Vinaypedia, AI Engine and Document live on /vdesk
-  expect(names().slice(0, 5)).toEqual(["Research", "Desk", "Positions", "Screener", "Trade setup"]);
+  expect(names().slice(0, 5)).toEqual(["Research", "Watchlist", "Desk", "Positions", "Screener"]);
   expect(screen.getByText(/13 of 14 shown/)).toBeTruthy();
   expect(screen.getByRole("checkbox", { name: "Desk" }).disabled).toBe(true);
   expect(screen.getByRole("checkbox", { name: "Paper" }).checked).toBe(false);
@@ -61,8 +61,8 @@ test("the workspaces: yours to order and to hide — the Desk always stays, and 
   expect(mockSave).toHaveBeenLastCalledWith({ nav: { hidden: [] } });
   // the arrows move a workspace one place; the whole order is saved
   fireEvent.click(screen.getByRole("button", { name: "Move Desk up" }));
-  expect(mockSave.mock.calls[mockSave.mock.calls.length - 1][0].nav.order.slice(0, 5)).toEqual(["analyzer", "research", "account", "screener", "setup"]);
-  expect(screen.getByRole("button", { name: "Move Research up" }).disabled).toBe(true);
+  expect(mockSave.mock.calls[mockSave.mock.calls.length - 1][0].nav.order.slice(0, 5)).toEqual(["research", "analyzer", "watchlist", "account", "screener"]);
+  expect(screen.getByRole("button", { name: "Move Research up" }).disabled).toBe(true); // still the first
   // where the terminal opens: only a workspace that is shown
   const opens = screen.getByRole("combobox", { name: /The workspace the terminal opens on/ });
   expect([...opens.options].map((o) => o.textContent)).not.toContain("Paper");
@@ -76,7 +76,7 @@ test("a person sees only the workspaces their role allows; their own Zerodha acc
   expect(names()).not.toContain("Positions");
   expect(names()).not.toContain("Journal");
   expect(names()).not.toContain("Trade Analysis");
-  expect(screen.getByText(/10 of 10 shown/)).toBeTruthy();
+  expect(screen.getByText(/11 of 11 shown/)).toBeTruthy();
   expect(names()).not.toContain("Vinaypedia"); // on /vdesk since 27 Nov 2026, not in the terminal's row
   first.unmount();
   mockUser = { role: "admin", trader: true };

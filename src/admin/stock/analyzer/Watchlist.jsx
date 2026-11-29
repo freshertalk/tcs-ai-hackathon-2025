@@ -182,7 +182,7 @@ const ORDERS = [
 ];
 
 /** Several named lists: pick one, make a new one, rename or delete it. The open list is "the watchlist". */
-function Lists({ lists, onAction }) {
+export function Lists({ lists, onAction }) {
   const [edit, setEdit] = useState(null); // null | "create" | "rename"
   const [name, setName] = useState("");
   const [err, setErr] = useState("");

@@ -1,0 +1,313 @@
+/* The Watchlist page in Kite's manner: one hairline table, one row a stock on a laptop, a card a stock on a phone. Words in
+   the readable ink tokens, colour on the change and the view. */
+.adm .wb {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.adm .wb > * {
+  min-width: 0;
+}
+.adm .wb-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--ink-2);
+  font-size: var(--t-small);
+}
+.adm .wb-live i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--line-2);
+}
+.adm .wb-live.is-on i {
+  background: var(--up-bright, #4caf50);
+}
+.adm .wb-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+}
+.adm .wb-tools .wl__lists {
+  flex: 0 1 340px;
+}
+.adm .wb-tools .wl__lists-row {
+  display: flex;
+  gap: 6px;
+}
+.adm .wb-tools .wl__search {
+  position: relative;
+  flex: 1 1 280px;
+  max-width: 520px;
+  margin: 0;
+}
+.adm .wb-tools .wl__search input {
+  width: 100%;
+  min-height: 38px;
+}
+.adm .wb-sum {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+}
+.adm .wb-sum p {
+  display: flex;
+  gap: 12px;
+  margin: 0;
+  font-size: var(--t-small);
+}
+.adm .wb .is-up {
+  color: var(--up);
+}
+.adm .wb .is-down {
+  color: var(--down);
+}
+.adm .wb-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.adm .wb-filters button {
+  min-height: 32px;
+  padding: 4px 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--t-small);
+  cursor: pointer;
+}
+.adm .wb-filters button[aria-pressed="true"] {
+  border-color: var(--accent);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.adm .wb-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  color: var(--ink-3);
+  font-size: var(--t-small);
+}
+.adm .wb-sort select {
+  min-height: 32px;
+  border: 1px solid var(--line-2);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+
+.adm .wb-table {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-collapse: separate;
+  border-spacing: 0;
+  border-radius: 6px;
+  background: var(--surface);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+.adm .wb-table :is(th, td) {
+  padding: 9px 6px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink);
+  line-height: 1.4;
+  text-align: right;
+  vertical-align: middle;
+}
+.adm .wb-table thead th {
+  color: var(--ink-3);
+  font-size: var(--t-tag);
+  font-weight: 600;
+}
+.adm .wb-table thead button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  cursor: pointer;
+}
+.adm .wb-table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+.adm .wb-table tbody tr:hover {
+  background: var(--surface-2);
+}
+.adm .wb-table :is(thead th:first-child, .wb-stock) {
+  padding-left: 12px;
+  text-align: left;
+}
+.adm .wb-table td > :is(span, small, b) {
+  display: block;
+}
+.adm .wb-table td small,
+.adm .wb-stock small {
+  color: var(--ink-3);
+  font-size: var(--t-tag);
+  font-weight: 400;
+}
+.adm .wb-table td small.is-up {
+  color: var(--up);
+}
+.adm .wb-table td small.is-down {
+  color: var(--down);
+}
+.adm .wb-table td em {
+  font-size: var(--t-tag);
+  font-style: normal;
+}
+.adm .wb-stock b {
+  display: block;
+  font-size: 0.875rem;
+}
+.adm .wb-stock small {
+  display: block;
+  max-width: 16ch;
+}
+.adm .wb-ltp b {
+  font-size: 0.9375rem;
+}
+.adm .wb-rsi.is-hot b {
+  color: var(--down);
+}
+.adm .wb-rsi.is-cold b {
+  color: var(--up);
+}
+.adm .wb-chip {
+  display: inline-block !important;
+  padding: 2px 8px;
+  border: 1px solid var(--line-2);
+  border-radius: 99px;
+  font-size: var(--t-tag);
+  font-weight: 700;
+  white-space: nowrap;
+}
+.adm .wb-chip.is-bullish {
+  border-color: color-mix(in srgb, var(--up-bright, #4caf50) 55%, var(--line));
+  background: color-mix(in srgb, var(--up-bright, #4caf50) 14%, var(--surface));
+}
+.adm .wb-chip.is-bearish {
+  border-color: color-mix(in srgb, var(--down-candle, #df514c) 55%, var(--line));
+  background: color-mix(in srgb, var(--down-candle, #df514c) 14%, var(--surface));
+}
+.adm .wb-acts {
+  white-space: nowrap;
+}
+.adm .wb-desk {
+  min-height: 30px;
+  padding: 3px 14px;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.adm .wb-desk:hover {
+  background: var(--accent-soft);
+}
+.adm .wb-rm {
+  min-width: 26px;
+  min-height: 30px;
+  margin-left: 2px;
+  border: 0;
+  background: none;
+  color: var(--ink-3);
+  font-size: 1.1rem;
+  cursor: pointer;
+}
+.adm .wb-empty,
+.adm .wb-note {
+  margin: 0;
+  color: var(--ink-3);
+  font-size: var(--t-small);
+  line-height: 1.55;
+}
+
+/* below a laptop: a card a stock, its figures in labelled cells */
+@media (max-width: 1199.98px) {
+  .adm .wb-table,
+  .adm .wb-table tbody {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+    gap: 10px;
+    border: 0;
+    background: none;
+  }
+  .adm .wb-table {
+    display: block;
+  }
+  .adm .wb-table thead {
+    display: none;
+  }
+  .adm .wb-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-content: start;
+    gap: 10px 8px;
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--surface);
+  }
+  .adm .wb-table tbody tr > :is(th, td) {
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+  .adm .wb-table tbody tr > td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--ink-3);
+    font-size: var(--t-tag);
+  }
+  .adm .wb-table tbody tr > .wb-stock {
+    grid-column: 1 / -1;
+  }
+  .adm .wb-stock small {
+    max-width: none;
+  }
+  .adm .wb-table tbody tr > .wb-acts {
+    display: flex;
+    grid-column: 1 / -1;
+    justify-content: space-between;
+  }
+  .adm .wb-desk {
+    flex: 1;
+    min-height: 40px;
+  }
+  .adm .wb-rm {
+    min-width: 44px;
+  }
+}
+@media (max-width: 559.98px) {
+  .adm .wb-sort {
+    margin-left: 0;
+  }
+}
+
+.adm .wb-table td em {
+  color: var(--ink-3);
+}
+.adm .wb-table td em.is-up {
+  color: var(--up);
+}
+.adm .wb-table td em.is-down {
+  color: var(--down);
+}
+/* within 2% of a circuit, that side says so in the warning ink */
+.adm .wb-table td em.is-near {
+  color: var(--warn-ink);
+  font-weight: 700;
+}
