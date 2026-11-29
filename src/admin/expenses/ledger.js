@@ -278,3 +278,128 @@ export const groupTotal = (items, cats, group) => total(items.filter((x) => (cat
 export function alignPrev(rows, prevRows) {
   return rows.map((_, i) => (prevRows && prevRows[i] ? prevRows[i].total : null));
 }
+
+/* ------------------------------------------------------------------ pace, changes and repeating costs (29 Nov 2026) */
+const median = (list) => {
+  const v = list.slice().sort((a, b) => a - b);
+  if (!v.length) return 0;
+  return v.length % 2 ? v[(v.length - 1) / 2] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2;
+};
+const round2 = (x) => Math.round(x * 100) / 100;
+
+/** What had been spent by each day of a month: [total by the 1st, by the 2nd, …]. */
+function runningTotals(items, ym) {
+  const days = Array(lastDay(ym)).fill(0);
+  for (const x of items) if (ymOf(x.date) === ym) days[Number(x.date.slice(8, 10)) - 1] += x.amount;
+  let sum = 0;
+  return days.map((v) => round2((sum += v)));
+}
+
+/**
+ * This month so far beside last month, and where the month is heading: what is spent now plus what the last three months
+ * (those that have entries) spent, on average, after this day of the month. Null when there is no earlier month to go by —
+ * a rent paid on the 1st must not be multiplied by thirty.
+ */
+export function pace(items, today) {
+  const ym = ymOf(today);
+  const day = Number(today.slice(8, 10));
+  const cur = runningTotals(items, ym);
+  const prevYm = addMonths(ym, -1);
+  const prev = runningTotals(items, prevYm);
+  const rest = [1, 2, 3]
+    .map((n) => runningTotals(items, addMonths(ym, -n)))
+    .filter((r) => r[r.length - 1] > 0)
+    .map((r) => r[r.length - 1] - r[Math.min(day, r.length) - 1]);
+  const spent = cur[day - 1] || 0;
+  return {
+    ym,
+    prevYm,
+    day,
+    days: cur.length,
+    cur,
+    prev,
+    spent,
+    prevSameDay: prev[Math.min(day, prev.length) - 1] || 0,
+    prevTotal: prev[prev.length - 1] || 0,
+    projection: rest.length ? round2(spent + rest.reduce((a, b) => a + b, 0) / rest.length) : null,
+    basedOn: rest.length,
+  };
+}
+
+/** The categories that changed most against the period before: [{ id, label, group, now, before, delta }]. */
+export function movers(now, before, cats, limit = 6) {
+  const was = new Map(byCategory(before, cats).map((r) => [r.id, r]));
+  const is = new Map(byCategory(now, cats).map((r) => [r.id, r]));
+  return [...new Set([...is.keys(), ...was.keys()])]
+    .map((id) => {
+      const a = is.get(id);
+      const b = was.get(id);
+      return { id, label: (a || b).label, group: (a || b).group, now: a ? a.total : 0, before: b ? b.total : 0, delta: round2((a ? a.total : 0) - (b ? b.total : 0)) };
+    })
+    .filter((r) => r.delta)
+    .sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta))
+    .slice(0, limit);
+}
+
+/**
+ * Costs that come round: a category entered in at least two of the last three whole months, no more than twice a month,
+ * for about the same amount (the largest month within 35% of the smallest). Rent, subscriptions, broadband — not
+ * groceries. [{ id, label, group, typical, months, day, entered }] largest first.
+ */
+export function recurring(items, today, cats) {
+  const ym = ymOf(today);
+  const past = [1, 2, 3].map((n) => addMonths(ym, -n));
+  const by = new Map();
+  for (const x of items) {
+    const m = ymOf(x.date);
+    if (m !== ym && !past.includes(m)) continue;
+    const row = by.get(x.category) || { months: new Map(), days: [], entered: false };
+    if (m === ym) row.entered = true;
+    else {
+      const v = row.months.get(m) || { total: 0, count: 0 };
+      v.total += x.amount;
+      v.count += 1;
+      row.months.set(m, v);
+      row.days.push(Number(x.date.slice(8, 10)));
+    }
+    by.set(x.category, row);
+  }
+  return [...by.entries()]
+    .map(([id, r]) => {
+      const v = [...r.months.values()];
+      if (v.length < 2 || v.some((m) => m.count > 2)) return null;
+      const totals = v.map((m) => m.total);
+      if (Math.max(...totals) > Math.min(...totals) * 1.35) return null;
+      const c = cats.get(id) || { label: id, group: "other" };
+      return { id, label: c.label, group: c.group, typical: round2(median(totals)), months: v.length, day: Math.round(median(r.days)), entered: r.entered };
+    })
+    .filter(Boolean)
+    .sort((a, b) => b.typical - a.typical);
+}
+
+/** One month as a calendar, Monday first: weeks of { date, day, total, count, level 0–4 } (null outside the month). */
+export function heat(items, ym) {
+  const days = lastDay(ym);
+  const cells = Array.from({ length: days }, (_, i) => ({ date: `${ym}-${pad(i + 1)}`, day: i + 1, total: 0, count: 0 }));
+  for (const x of items) {
+    if (ymOf(x.date) !== ym) continue;
+    const c = cells[Number(x.date.slice(8, 10)) - 1];
+    c.total = round2(c.total + x.amount);
+    c.count += 1;
+  }
+  // four steps by rank of the days with spending, so one rent day does not wash out all the others
+  const spentDays = cells.map((c) => c.total).filter((v) => v > 0).sort((a, b) => a - b);
+  for (const c of cells) c.level = c.total > 0 ? Math.max(1, Math.ceil(((spentDays.indexOf(c.total) + 1) / spentDays.length) * 4)) : 0;
+  const lead = (utc(`${ym}-01`).getUTCDay() + 6) % 7;
+  const flat = [...Array(lead).fill(null), ...cells];
+  while (flat.length % 7) flat.push(null);
+  return Array.from({ length: flat.length / 7 }, (_, w) => flat.slice(w * 7, w * 7 + 7));
+}
+
+/** The period's spending in two parts: the costs that come round, and everything else. */
+export function fixedSplit(items, repeating) {
+  const ids = new Set(repeating.map((r) => r.id));
+  const fixed = total(items.filter((x) => ids.has(x.category)));
+  return { fixed, flexible: round2(total(items) - fixed) };
+}
+

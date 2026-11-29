@@ -1,6 +1,6 @@
 "use strict";
 // NSE's own trading-holiday list (23 Nov 2026): the strict parser, the service that keeps it in step and hands it to the
-// trading-day rules, and the next-session answer the /avp strip shows. No network: the NSE answer is a REAL capture
+// trading-day rules, and the next-session answer the /vdesk strip shows. No network: the NSE answer is a REAL capture
 // (test/fixtures/nse-holiday-master.json, read 23 Nov 2026) and fetch is faked.
 
 const test = require("node:test");

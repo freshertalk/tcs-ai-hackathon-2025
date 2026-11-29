@@ -1,4 +1,4 @@
-// /avp's first screen, the market's half: the index strip, and what to know before a trade (the morning's lean, the market's
+// /vdesk's first screen, the market's half: the index strip, and what to know before a trade (the morning's lean, the market's
 // tide, the NIFTY's and BANKNIFTY's levels, options, funds flow, the next expiries, the F&O ban and your price alerts).
 // Every figure is the server's own; one that is not known yet is a dash with the reason.
 

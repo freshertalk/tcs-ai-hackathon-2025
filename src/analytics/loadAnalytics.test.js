@@ -54,7 +54,7 @@ test("never loads on a local run, even in a production build", async () => {
 });
 
 test("never loads in the private area", async () => {
-  pretendToBeAt("https://www.vinaytiwari.org/avp");
+  pretendToBeAt("https://www.vinaytiwari.org/vdesk");
   mockConfig({ ga: "G-ABCD1234" });
   await loadAnalytics();
   expect(global.fetch).not.toHaveBeenCalled();
@@ -95,12 +95,12 @@ test("loads only once", async () => {
   expect(document.querySelectorAll("script")).toHaveLength(1);
 });
 
-test("the private area is /avp and /avp/..., not anything that merely starts with /avp", () => {
-  ["/avp", "/avp/", "/avp/google"].forEach((p) => expect(isAdminPath(p)).toBe(true));
+test("the private area is /vdesk and /vdesk/..., not anything that merely starts with /vdesk", () => {
+  ["/vdesk", "/vdesk/", "/vdesk/google"].forEach((p) => expect(isAdminPath(p)).toBe(true));
   ["/", "/media", "/menu", "/me.png", "/meet"].forEach((p) => expect(isAdminPath(p)).toBe(false));
 });
 
-test("analytics still loads on a public path that starts with /avp", async () => {
+test("analytics still loads on a public path that starts with /vdesk", async () => {
   pretendToBeAt("https://www.vinaytiwari.org/media");
   mockConfig({ ga: "G-ABCD1234" });
   await loadAnalytics();

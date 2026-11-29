@@ -4,11 +4,12 @@
 
 // Where the admin area lives. The front end uses the same string
 // (src/admin/paths.js) — change both together.
-const ADMIN_BASE = "/avp";
+const ADMIN_BASE = "/vdesk";
 
-// Whole-segment match: "/avp" and "/avp/anything" are the private area, but
-// "/avpx", "/avp-old" or "/avp.png" are not. A bare startsWith("/avp") would catch them.
-// Moved from /me on 28 Nov 2026 (the owner: a private address nobody guesses; noindex, not in the sitemap).
+// Whole-segment match: "/vdesk" and "/vdesk/anything" are the private area, but
+// "/vdeskx", "/vdesk-old" or "/vdesk.png" are not. A bare startsWith("/vdesk") would catch them.
+// Moved from /me on 28 Nov 2026 and from /avp on 29 Nov 2026 (the owner: a private address nobody guesses; noindex, not in the
+// sitemap). The old addresses are ordinary public ones now and never redirect: a redirect would reveal the new address.
 const isAdminPath = (p) => p === ADMIN_BASE || String(p).startsWith(`${ADMIN_BASE}/`);
 
 // The one account that can always sign in and is the only one allowed to add or

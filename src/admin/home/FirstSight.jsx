@@ -1,4 +1,4 @@
-// /avp's first screen (28 Nov 2026, the owner: "all details required for stock analysis must be displayed on front … keep all
+// /vdesk's first screen (28 Nov 2026, the owner: "all details required for stock analysis must be displayed on front … keep all
 // first sight information on upfront"): the indices, the status line, your account beside what to know before a trade, and your open
 // positions. Since 29 Nov 2026 also, upfront: each index's day as a line and the tide as a dial, the AI market briefing beside today's
 // Stocks of the Day, and the market's charts. Each block can be switched off under Customize; a block that is off reads nothing.

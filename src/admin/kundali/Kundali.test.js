@@ -77,7 +77,7 @@ test("the page is in Hindi: the chart at a glance, what runs today, the charts, 
   expect(document.documentElement.lang).toBe("hi");
   expect(screen.getByText(/लग्न मेष 10°00′ · अश्विनी चरण 4/)).toBeTruthy();
   // the way back, and the sections of the page
-  expect(screen.getByText("मेरा क्षेत्र").closest("a").getAttribute("href")).toBe("/avp");
+  expect(screen.getByText("मेरा क्षेत्र").closest("a").getAttribute("href")).toBe("/vdesk");
   expect([...container.querySelectorAll(".kd-jump a")].map((a) => a.textContent)).toEqual(["सार", "जन्म विवरण", "कुंडलियाँ", "ग्रह", "भाव", "योग", "दशा", "विश्लेषण", "शुभ रंग", "उपाय", "जाँचें", "दस्तावेज़"]);
 
   // today's dasha, worked out from the chart's starting point

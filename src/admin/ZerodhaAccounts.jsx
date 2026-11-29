@@ -1,4 +1,4 @@
-// Zerodha accounts — on /avp.
+// Zerodha accounts — on /vdesk.
 //
 //   THE OWNER sees who may trade on their OWN Zerodha account from this site, and switches that on or off per person.
 //             The owner sees that an account exists and is connected — never its key, its positions or its orders —

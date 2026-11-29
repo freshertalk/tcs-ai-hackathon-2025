@@ -59,7 +59,7 @@ function scrollBox(el, stop) {
  */
 function landingLine(el, nav, side = false, stuck = false) {
   // a row across the top: sections land under it; a list at the side: only the page's own margin counts. `stuck`: the row
-  // starts well down the page (under a tall header, as on /avp), so what counts is where it will stand once it sticks — not
+  // starts well down the page (under a tall header, as on /vdesk), so what counts is where it will stand once it sticks — not
   // where it is now — and nothing at all where it does not follow you down
   let under = 0;
   if (!side && stuck) {

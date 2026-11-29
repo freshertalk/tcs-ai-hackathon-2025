@@ -65,7 +65,7 @@ test("shows the next trading day after a holiday, its times, the skipped holiday
   const nse = screen.getByText("NSE’s official calendar").closest("a");
   expect(nse.getAttribute("href")).toBe("https://www.nseindia.com/resources/exchange-communication-holidays");
   expect(screen.getByText(/checked 7:30 PM/)).toBeTruthy();
-  expect(screen.getByText("Holiday list").closest("a").getAttribute("href")).toBe("/avp/stock-report?view=calendar");
+  expect(screen.getByText("Holiday list").closest("a").getAttribute("href")).toBe("/vdesk/stock-report?view=calendar");
 });
 
 test("the countdown moves with the clock", () => {

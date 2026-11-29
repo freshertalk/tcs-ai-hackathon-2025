@@ -104,7 +104,7 @@ test("upfront: index lines, the free AI briefing, today's picks with their plan 
   for (const title of ["Market breadth", "Sectors today", "Top gainers", "Top losers", "Futures build-up", "Option walls", "World cues", "News mood"]) expect(within(charts).getByRole("article", { name: title })).toBeTruthy();
   expect(charts.textContent).toMatch(/A made-up note to watch\./);
   fireEvent.click(within(within(charts).getByRole("article", { name: "Top gainers" })).getByRole("button", { name: "ALPHA" }));
-  expect(window.open).toHaveBeenCalledWith("/avp/stock-report?s=ALPHA", "_blank", "noopener,noreferrer");
+  expect(window.open).toHaveBeenCalledWith("/vdesk/stock-report?s=ALPHA", "_blank", "noopener,noreferrer");
   // reads only: no AI press, nothing posted, no order
   expect(mockCalls.every(([, o]) => !o)).toBe(true);
   expect(screen.queryByRole("button", { name: /^(Buy|Sell)/ })).toBeNull();

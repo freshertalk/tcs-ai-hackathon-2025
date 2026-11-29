@@ -4,7 +4,7 @@
 //   fetch NSE's holiday list  →  parse strictly (holidays/nse.js)  →  compare with the copy on disk  →  replace it only
 //   if the new one is good  →  hand it to the server's trading-day rules (market/nse-holidays.js setOfficial).
 //
-// So every part of the site that asks "is the market open on this day?" — the /avp next-session strip, the Calendar
+// So every part of the site that asks "is the market open on this day?" — the /vdesk next-session strip, the Calendar
 // page, the desk, the forecasters, the learners — reads ONE calendar, and that calendar is NSE's own list.
 //
 // A failed or nonsensical fetch NEVER overwrites good data: the last good copy stays (on disk, so it survives a restart)

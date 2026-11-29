@@ -31,7 +31,7 @@ const settle = () => act(async () => new Promise((r) => setTimeout(r, 300)));
 
 beforeEach(() => {
   mockCalls.length = 0;
-  window.history.replaceState(null, "", "/avp/tradeai");
+  window.history.replaceState(null, "", "/vdesk/tradeai");
   Element.prototype.scrollTo = function scrollTo() {};
 });
 

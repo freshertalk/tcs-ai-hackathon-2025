@@ -183,7 +183,7 @@ test("only the superadmin and listed admins can sign in", async (t) => {
   assert.equal(stranger.session, "", "no session cookie for a stranger");
 
   const boss = await s.login(SUPERADMIN_EMAIL);
-  assert.equal(boss.cb.headers.location, "/avp");
+  assert.equal(boss.cb.headers.location, "/vdesk");
   const me = await s.request("GET", "/api/auth/status", { cookie: boss.session });
   assert.equal(me.json.user.role, "superadmin");
   assert.equal(me.json.user.email, SUPERADMIN_EMAIL);
@@ -416,12 +416,12 @@ test("API and admin pages are marked noindex and uncached", async (t) => {
   assert.equal(miss.status, 404);
 });
 
-test("the admin path matches whole segments only: /avp yes, /media and /menu no", async (t) => {
+test("the admin path matches whole segments only: /vdesk yes, /media and /menu no", async (t) => {
   const { isAdminPath } = require("../config");
-  for (const p of ["/avp", "/avp/", "/avp/google", "/avp/admins"]) assert.equal(isAdminPath(p), true, p);
-  for (const p of ["/", "/media", "/menu", "/me.png", "/meet", "/mee", "/api/me", "/me", "/me/stock-report", "/avpx", "/avp.png"]) assert.equal(isAdminPath(p), false, p);
+  for (const p of ["/vdesk", "/vdesk/", "/vdesk/google", "/vdesk/admins"]) assert.equal(isAdminPath(p), true, p);
+  for (const p of ["/", "/media", "/menu", "/me.png", "/meet", "/mee", "/api/me", "/me", "/me/stock-report", "/avp", "/avp/", "/avp/stock-report", "/vdeskx", "/vdesk.png"]) assert.equal(isAdminPath(p), false, p);
 
-  // and the server really serves the bare shell only to the private area
+  // and the server really serves the bare shell only to the private area (never by its file name: checked below)
   const build = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-build-"));
   fs.writeFileSync(path.join(build, "index.html"), "<html>PUBLIC SITE</html>");
   fs.writeFileSync(path.join(build, "admin.html"), "<html>ADMIN SHELL</html>");
@@ -435,8 +435,13 @@ test("the admin path matches whole segments only: /avp yes, /media and /menu no"
   assert.equal((await s.request("GET", "/img/picture.avif")).headers["content-type"], "image/avif");
   assert.equal((await s.request("GET", "/img/picture.jpg")).headers["content-type"], "image/jpeg");
   assert.equal((await s.request("GET", "/img/picture.avif")).headers["x-content-type-options"], "nosniff");
+  for (const p of ["/admin.html", "/Admin.html", "/admin%2Ehtml"]) {
+    const r = await s.request("GET", p);
+    assert.equal(r.status, 404, p);
+    assert.ok(!r.text.includes("ADMIN SHELL"), p);
+  }
 
-  for (const p of ["/avp", "/avp/google", "/avp/personal-access"]) {
+  for (const p of ["/vdesk", "/vdesk/google", "/vdesk/personal-access"]) {
     const r = await s.request("GET", p);
     assert.match(r.text, /ADMIN SHELL/, p);
     assert.match(r.headers["x-robots-tag"], /noindex/, p);

@@ -8,7 +8,7 @@
 #
 # ---------------------------------------------------------------------------------------
 # A. Smallest change: nginx keeps serving the built site itself, and passes only /api and
-#    /avp to the app. Nothing existing is removed.
+#    /vdesk to the app. Nothing existing is removed.
 #
 #      stock-deploy --nginx-apply      (all of it in one step: writes, tests, reloads, checks /api,
 #                                       and puts everything back by itself if any step fails)

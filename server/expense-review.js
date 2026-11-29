@@ -1,0 +1,146 @@
+"use strict";
+// The AI's reading of the expense ledger (29 Nov 2026, the owner: "implement the NVIDIA free AI tool to do analysis by default
+// automatically and suggest best, also keep option to choose paid models"). For superadmins only, like the ledger.
+//
+//   PRIVATE BY DESIGN  only totals leave the server: by month, group, category and way of paying, and the costs that come round,
+//                      under the page's own fixed category names. Never a description, a note, a single entry or who entered it.
+//   FREE FIRST         NVIDIA's free models by themselves, once a day (the spend guard decides); a paid model only on a press.
+//
+// Nothing here changes an entry. The page's own figures are worked out in the browser (src/admin/expenses/ledger.js).
+
+const { PageDesk } = require("./ai/pagedesk");
+
+const DOC = "expenses/review.json";
+const RETRY_MS = 30 * 60000;
+const IST = 5.5 * 3600000;
+const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
+const r0 = (x) => Math.round(x);
+const ymOf = (d) => String(d).slice(0, 7);
+const addMonths = (ym, n) => new Date(Date.UTC(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)) - 1 + n, 1)).toISOString().slice(0, 7);
+const median = (list) => {
+  const v = [...list].sort((a, b) => a - b);
+  return v.length ? (v.length % 2 ? v[(v.length - 1) / 2] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2) : 0;
+};
+
+/** The totals the AI reads. No title, note, date of a single entry or person is in it. */
+function figuresOf({ items = [], groups = [], categories = [], methods = [], today }) {
+  const cat = new Map(categories.map((c) => [c.id, c]));
+  const groupName = new Map(groups.map((g) => [g.id, g.label]));
+  const methodName = new Map(methods.map((m) => [m.id, m.label]));
+  const label = (id) => (cat.get(id) || { label: "Other" }).label;
+  const sum = (list) => r0(list.reduce((a, x) => a + x.amount, 0));
+  const grouped = (list, key, name, top = 99) => {
+    const m = new Map();
+    for (const x of list) m.set(key(x), (m.get(key(x)) || 0) + x.amount);
+    return [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, top).map(([k, v]) => `${name(k)}: ${r0(v)}`);
+  };
+  const byGroup = (list) => grouped(list, (x) => (cat.get(x.category) || { group: "other" }).group, (g) => groupName.get(g) || g);
+  const byCat = (list, top) => grouped(list, (x) => x.category, label, top);
+  const ym = ymOf(today);
+  const day = Number(today.slice(8, 10));
+  const month = (m) => items.filter((x) => ymOf(x.date) === m);
+  const now = month(ym);
+  const last = month(addMonths(ym, -1));
+  const year = items.filter((x) => ymOf(x.date) > addMonths(ym, -12) && ymOf(x.date) <= ym);
+  const recent = items.filter((x) => x.date > istDate(Date.parse(`${today}T00:00:00Z`) - 90 * 86400000) && x.date <= today);
+  const past = [1, 2, 3].map((n) => addMonths(ym, -n));
+  const repeat = new Map();
+  for (const x of items) {
+    const m = ymOf(x.date);
+    if (m !== ym && !past.includes(m)) continue;
+    const r = repeat.get(x.category) || { months: new Map(), now: false };
+    if (m === ym) r.now = true;
+    else {
+      const v = r.months.get(m) || { total: 0, count: 0 };
+      v.total += x.amount;
+      v.count += 1;
+      r.months.set(m, v);
+    }
+    repeat.set(x.category, r);
+  }
+  const comingRound = [...repeat.entries()]
+    .map(([id, r]) => {
+      const v = [...r.months.values()];
+      const t = v.map((m) => m.total);
+      if (v.length < 2 || v.some((m) => m.count > 2) || Math.max(...t) > Math.min(...t) * 1.35) return null;
+      return `${label(id)}: about ${r0(median(t))} a month, seen ${v.length} of the last 3 months, ${r.now ? "entered" : "not yet entered"} this month`;
+    })
+    .filter(Boolean);
+  const weekdays = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  return {
+    currency: "INR",
+    today,
+    thisMonth: { month: ym, dayOfMonth: day, spent: sum(now), entries: now.length, byGroup: byGroup(now), topCategories: byCat(now, 10) },
+    lastMonth: { month: addMonths(ym, -1), spent: sum(last), spentBySameDay: sum(last.filter((x) => Number(x.date.slice(8, 10)) <= day)), entries: last.length, byGroup: byGroup(last), topCategories: byCat(last, 10) },
+    last12Months: Array.from({ length: 12 }, (_, i) => addMonths(ym, i - 11)).map((m) => `${m}: ${sum(month(m))}`),
+    last12MonthsByGroup: byGroup(year),
+    last12MonthsByCategory: byCat(year, 14),
+    costsThatComeRound: comingRound,
+    last90DaysByWeekday: grouped(recent, (x) => new Date(`${x.date}T00:00:00Z`).getUTCDay(), (d) => weekdays[d]),
+    last90DaysByWayOfPaying: grouped(recent, (x) => x.method, (m) => methodName.get(m) || m),
+  };
+}
+
+/** What the page says is sent, so the owner can see it. */
+const SENT = "Totals only: by month, group, category and way of paying, and the costs that come round. Never your descriptions, notes or single entries.";
+
+class ExpenseReview {
+  constructor({ docs, ai, expenses, now = () => Date.now() }) {
+    this.docs = docs;
+    this.expenses = expenses;
+    this.desk = new PageDesk({ ai });
+    this.now = now;
+    this.busy = null;
+  }
+
+  _doc() {
+    const d = this.docs.read(DOC, null);
+    return d && typeof d === "object" ? d : {};
+  }
+
+  _figures() {
+    const meta = this.expenses.meta();
+    const items = this.expenses.list();
+    if (!items.length) throw Object.assign(new Error("The review comes once there are expenses to read."), { status: 409, code: "not_ready" });
+    return figuresOf({ items, ...meta });
+  }
+
+  _write(review, by, extra = {}) {
+    const rec = { day: istDate(this.now()), at: new Date(this.now()).toISOString(), review, by, ...extra };
+    this.docs.write(DOC, rec);
+    return rec;
+  }
+
+  /** The review now; a free one starts by itself when none is in for today. */
+  view() {
+    const have = this._doc();
+    const today = istDate(this.now());
+    const choices = this.desk.choices();
+    const fresh = have.day === today && Boolean(have.review);
+    const tried = have.day === today && have.error && Date.parse(have.errorAt || 0) > this.now() - RETRY_MS;
+    if (!fresh && !tried && choices.free && !this.busy && this.expenses.list().length) {
+      const free = () => this.desk.review("expenses", this._figures());
+      this.busy = Promise.resolve()
+        .then(free)
+        .then((x) => this._write(x.data, { company: x.company, model: x.model, free: x.free, auto: true }))
+        .catch((err) => this.docs.write(DOC, { ...this._doc(), day: today, error: err && err.message ? err.message : "The free AI could not answer.", errorAt: new Date(this.now()).toISOString() }))
+        .finally(() => {
+          this.busy = null;
+        });
+    }
+    return {
+      page: "expenses",
+      sent: SENT,
+      ai: { review: have.review || null, by: have.by || null, at: have.at || null, current: fresh, running: Boolean(this.busy), error: !fresh && have.day === today ? have.error || null : null, choices },
+    };
+  }
+
+  /** A review on a press: NVIDIA's free models by default, or the company and model chosen. */
+  async analyse({ provider = "", model = "" } = {}) {
+    const x = await this.desk.review("expenses", this._figures(), { provider: String(provider || "").slice(0, 20), model: String(model || "").slice(0, 120) });
+    const rec = this._write(x.data, { company: x.company, model: x.model, free: x.free, auto: false });
+    return { review: rec.review, by: rec.by, at: rec.at, current: true };
+  }
+}
+
+module.exports = { ExpenseReview, figuresOf, SENT, DOC };

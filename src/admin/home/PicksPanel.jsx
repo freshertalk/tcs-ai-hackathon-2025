@@ -1,4 +1,4 @@
-// Today's Stocks of the Day on /avp (29 Nov 2026): the best long and short picks with their plan, the 15-minute forecast and the
+// Today's Stocks of the Day on /vdesk (29 Nov 2026): the best long and short picks with their plan, the 15-minute forecast and the
 // desk's measured record, each opening on the Desk. Before the open, the candidates to watch. Reads only.
 
 import React from "react";

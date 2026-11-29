@@ -1,5 +1,5 @@
 // "Back to top": a small round button that appears once a long page (or the terminal's work area) has been scrolled well down,
-// and glides back to the top. It watches whichever area scrolls, so it works on /avp, the terminal and the long workspaces alike.
+// and glides back to the top. It watches whichever area scrolls, so it works on /vdesk, the terminal and the long workspaces alike.
 
 import React, { useEffect, useRef, useState } from "react";
 

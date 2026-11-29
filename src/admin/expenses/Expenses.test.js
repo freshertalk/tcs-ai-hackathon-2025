@@ -1,6 +1,7 @@
 import React from "react";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import Expenses from "./Expenses";
+import { markAmounts } from "../privacy";
 
 const mockApi = jest.fn();
 const mockAsk = jest.fn();
@@ -285,4 +286,42 @@ test("an empty ledger says how to begin; a ledger that cannot be read says why",
   mockApi.mockImplementation(() => Promise.reject(new Error("Only the superadmin can do this.")));
   render(<Expenses />);
   await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Only the superadmin can do this."));
+});
+
+test("the closer look: the AI review of the totals, this month's pace, the calendar, what comes round — and a press only fills the form", async () => {
+  const review = { sent: "Totals only: never your descriptions, notes or single entries.", ai: { review: { summary: "A made-up reading.", best: [{ symbol: "Rent", why: "steady" }], avoid: [], repeating: [], rules: [], checklist: [] }, by: { company: "NVIDIA", model: "x/free", free: true, auto: true }, at: "2026-11-20T05:00:00Z", current: true, choices: { companies: [{ id: "nvidia", name: "NVIDIA", free: true, model: "x/free", models: [{ id: "x/free", name: "Free" }] }], free: { id: "nvidia" } } } };
+  const items = ledger();
+  // ChatGPT came in September and October, not yet in November: a cost waiting to be entered
+  items.items = items.items.filter((x) => !(x.category === "chatgpt" && x.date.startsWith("2026-11")));
+  items.items.push(e("2026-09-02", 1999, "chatgpt", "ChatGPT Plus", "card"));
+  mockApi.mockImplementation((url) => Promise.resolve(url === "/api/admin/expenses/review" ? review : items));
+  await show();
+  const ai = await screen.findByRole("region", { name: "AI money review" });
+  await waitFor(() => expect(ai.textContent).toMatch(/A made-up reading\./));
+  expect(ai.textContent).toMatch(/Going well/);
+  expect(screen.getAllByText(/never your descriptions/).length).toBe(2);
+  expect(card("This month's pace").textContent).toMatch(/Spent by day 20₹29,490\.50/);
+  expect(within(card("Day by day")).getByRole("button", { name: "1 Nov 2026: ₹25,000 in 1 entry" })).toBeTruthy();
+  const rec = card("Costs that come round");
+  expect(rec.textContent).toMatch(/ChatGPT subscription.*₹1,999Enter now/);
+  expect(card("What changed").textContent).toMatch(/▲ ₹2,100/);
+  // the AI's name of a category opens its entries
+  fireEvent.click(within(ai).getByRole("button", { name: "Rent" }));
+  expect(screen.getByLabelText("Search the entries").value).toBe("Rent");
+  // a cost not yet in fills the form with its usual amount and way of paying; nothing is saved by it
+  fireEvent.click(within(rec).getByRole("button", { name: "Fill the form for ChatGPT subscription, ₹1,999" }));
+  expect([screen.getByLabelText("Category").value, screen.getByLabelText("Amount (₹)").value, screen.getByLabelText("Paid by", { selector: "#ex-method" }).value]).toEqual(["chatgpt", "1999", "card"]);
+  expect(screen.getByText(/Check it and press Add expense\./)).toBeTruthy();
+  expect(mockApi.mock.calls.every((c) => !c[1] || !c[1].method || c[1].method === "GET")).toBe(true);
+});
+
+test("Hide amounts stars the new figures too, inside sentences as well", async () => {
+  await show();
+  markAmounts(document.querySelector(".adm"));
+  const starred = (text) => [...document.querySelectorAll("[data-pv]")].some((el) => el.textContent.trim() === text);
+  expect(starred("₹31,489.50")).toBe(true);
+  const pace = card("This month's pace");
+  for (const el of pace.querySelectorAll("small span")) expect(el.hasAttribute("data-pv")).toBe(true);
+  expect(pace.querySelectorAll("small span").length).toBeGreaterThan(0);
+  expect(card("Day by day").querySelector("p span").hasAttribute("data-pv")).toBe(true);
 });

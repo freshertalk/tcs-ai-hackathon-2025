@@ -1,6 +1,6 @@
 "use strict";
 // The owner's expense ledger: what was spent, on which day, on what. It is a personal thing of the owner's, kept beside
-// the Kundali under "Personal" on /avp, and — like the Kundali — it is for superadmins only.
+// the Kundali under "Personal" on /vdesk, and — like the Kundali — it is for superadmins only.
 //
 //   AN ENTRY      a day, an amount in rupees, a category, a few words on what it was, how it was paid, and a note.
 //                 Everything is checked on the way in: a real date, an amount above zero, a category from the list.
@@ -13,7 +13,8 @@
 //   KEPT          one record per entry in the record store (collection "expenses"), so it is in the daily backup.
 //
 // Searching, sorting and the month / year / category totals are the page's work (src/admin/expenses/): the whole ledger
-// is small enough to hand over in one answer. Nothing here is read by the trading desk or shown to an AI model.
+// is small enough to hand over in one answer. Nothing here is read by the trading desk. Since 29 Nov 2026 the page's AI review
+// (server/expense-review.js, asked by the owner) sends totals only — never a description, a note or a single entry.
 
 const crypto = require("crypto");
 
@@ -185,7 +186,7 @@ class Expenses {
 }
 
 /** The routes. Superadmins only: it is the owner's own ledger, not an admin's page. */
-function mountExpenses(app, { expenses, requireSuper, limiter }) {
+function mountExpenses(app, { expenses, review = null, requireSuper, limiter }) {
   const wrap = (fn, status = 200) => async (req, res) => {
     try {
       res.status(status).json(await fn(req));
@@ -197,6 +198,18 @@ function mountExpenses(app, { expenses, requireSuper, limiter }) {
   };
   const by = (req) => (req.user && req.user.email) || "";
   app.get("/api/admin/expenses", requireSuper, wrap(async () => ({ items: expenses.list(), ...expenses.meta() })));
+  if (review) {
+    // the AI's reading of the totals: superadmins only, like the ledger itself
+    const reviewWrap = (fn) => async (req, res) => {
+      try {
+        res.json(await fn(req));
+      } catch (err) {
+        res.status(err && err.status ? err.status : 502).json({ error: (err && err.code) || "review_failed", message: (err && err.message) || "The AI could not answer." });
+      }
+    };
+    app.get("/api/admin/expenses/review", requireSuper, limiter(240, 15 * 60 * 1000), reviewWrap(async () => review.view()));
+    app.post("/api/admin/expenses/review/ai", requireSuper, limiter(20, 60 * 60 * 1000), reviewWrap(async (req) => review.analyse({ provider: (req.body || {}).provider, model: (req.body || {}).model })));
+  }
   app.post("/api/admin/expenses", requireSuper, limiter(600, 15 * 60 * 1000), wrap(async (req) => ({ item: expenses.add(req.body, by(req)) }), 201));
   app.put("/api/admin/expenses/:id", requireSuper, limiter(600, 15 * 60 * 1000), wrap(async (req) => ({ item: expenses.update(String(req.params.id), req.body, by(req)) })));
   app.delete("/api/admin/expenses/:id", requireSuper, limiter(600, 15 * 60 * 1000), wrap(async (req) => ({ ok: true, removed: expenses.remove(String(req.params.id)).id })));

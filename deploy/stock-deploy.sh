@@ -5,7 +5,7 @@
 #   stock-deploy --check    show what is waiting to be deployed; change nothing
 #   stock-deploy --force    reinstall, rebuild and restart even if nothing changed
 #   stock-deploy --doctor   check the wiring: pm2, the app's port, and whether the public address reaches the app
-#   stock-deploy --nginx    print the nginx rules that pass /api and /avp to the app
+#   stock-deploy --nginx    print the nginx rules that pass /api and /vdesk to the app
 #   stock-deploy --nginx-limits  print nginx's flood limits (they go in /etc/nginx/conf.d)
 #   stock-deploy --nginx-apply   put both in place safely: test, reload, check /api — and put every
 #                                file back by itself if any step fails
@@ -128,11 +128,11 @@ main() {
     ' "$1" 2> /dev/null || echo down
   }
 
-  # The lines nginx needs so that /api and /avp reach the app while it goes on serving the
+  # The lines nginx needs so that /api and /vdesk reach the app while it goes on serving the
   # site's files itself. Printed, never written: you decide where they go.
   nginx_rules() {
     sed "s/__PORT__/$port/g; s/__APP__/$app/g; s/__HOST__/${host:-your-domain}/g" << 'NGINX'
-# __HOST__ — the private area (/avp) and everything under /api run in the Node app
+# __HOST__ — the private area (/vdesk) and everything under /api run in the Node app
 # (pm2: __APP__, port __PORT__). nginx keeps serving the site's own files.
 # Printed by:  stock-deploy --nginx
 #
@@ -159,14 +159,18 @@ location ^~ /api/ {
     limit_req zone=__APP___api burst=400 nodelay;
     limit_conn __APP___conn 200;
 }
-location = /avp {
+# the private area's page file is served only at its own address, never by its file name
+location = /admin.html {
+    return 404;
+}
+location = /vdesk {
     limit_req zone=__APP___pages burst=30 nodelay;
     proxy_pass http://127.0.0.1:__PORT__;
     proxy_set_header Host $host;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header X-Forwarded-Proto $scheme;
 }
-location ^~ /avp/ {
+location ^~ /vdesk/ {
     limit_req zone=__APP___pages burst=30 nodelay;
     proxy_pass http://127.0.0.1:__PORT__;
     proxy_set_header Host $host;
@@ -175,11 +179,11 @@ location ^~ /avp/ {
 }
 NGINX
   }
-  # 28 Nov 2026: the private area moved from /me to /avp. nginx passes to the app only the paths named in its rules file, so a
-  # rules file written before the move would answer /avp with the public page. True when such an old file is installed.
+  # The private area moved from /me to /avp (28 Nov 2026) and then to /vdesk (29 Nov 2026). nginx passes to the app only the paths named in its rules file, so a
+  # rules file written before the move would answer /vdesk with the public page. True when such an old file is installed.
   nginx_outdated() {
     local rules="${STOCK_DEPLOY_NGINX_DIR:-/etc/nginx}/snippets/${app}-app.conf"
-    [ -s "$rules" ] && grep -qF 'location ^~ /api/' "$rules" 2> /dev/null && ! grep -qF 'location ^~ /avp/' "$rules" 2> /dev/null
+    [ -s "$rules" ] && grep -qF 'location ^~ /api/' "$rules" 2> /dev/null && ! grep -qF 'location ^~ /vdesk/' "$rules" 2> /dev/null
   }
   # ...and the normal deploy brings it up to date by itself, through --nginx-apply (which tests, reloads, checks, and puts
   # every file back if any step fails).
@@ -187,7 +191,7 @@ NGINX
     nginx_outdated || return 0
     say "nginx still passes the old private address: updating its rules"
     if ! bash "$self" --nginx-apply; then
-      note "${Y}The private area at /avp will not open until nginx has the new rules. Try again:  stock-deploy --nginx-apply${N}"
+      note "${Y}The private area at /vdesk will not open until nginx has the new rules. Try again:  stock-deploy --nginx-apply${N}"
     fi
   }
   # nginx's flood limits: per visitor address, requests a second and open connections. These

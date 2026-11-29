@@ -1,5 +1,5 @@
 // src/admin/AdminApp.jsx
-// The private area at /avp. A separate application from the
+// The private area at /vdesk. A separate application from the
 // public site: its own bundle, its own styles, no preloader or analytics.
 //
 // Who gets what (the server enforces all of it again — this only decides what
@@ -72,7 +72,7 @@ import "./ux/soft-buttons.css"; // softer buttons, each with the icon its words 
 import "./ux/kite-pages.css"; // every workspace in Kite's layout (27 Nov 2026): open heads, hairlines, room, NSE's live clock
 // The private area wears the DrishtiAI logo as its icon (public/drishti-logo.svg and its PNG copies). The public
 // site's own link tags are put aside while this area is open and put back when it is left. (A page loaded straight
-// from /avp already carries these in its own head: see scripts/prerender.js.)
+// from /vdesk already carries these in its own head: see scripts/prerender.js.)
 const PRIVATE_ICONS = [
   ["icon", "any", "/drishti-logo.svg?v=3", "image/svg+xml"],
   ["icon", "192x192", "/drishti-192.png?v=3"],
@@ -85,7 +85,7 @@ function usePrivateFavicon() {
     const head = document.head;
     const put = [...head.querySelectorAll('link[rel~="icon"], link[rel="apple-touch-icon"], link[rel="shortcut icon"]')].filter((l) => !l.dataset.private);
     put.forEach((l) => l.remove());
-    // a page that came straight from /avp already carries them in its own head
+    // a page that came straight from /vdesk already carries them in its own head
     const have = Boolean(head.querySelector("link[data-private]"));
     const added = (have ? [] : PRIVATE_ICONS).map(([rel, sizes, href, type = "image/png"]) => {
       const l = document.createElement("link");
@@ -229,7 +229,7 @@ export default function AdminApp() {
   return (
     <div data-theme="tech" className="adm">
       <AuthContext.Provider value={value}>
-        {/* your preferences (/avp → Customize): the look, the workspaces, the Desk's start — read once signed in */}
+        {/* your preferences (/vdesk → Customize): the look, the workspaces, the Desk's start — read once signed in */}
         <PrefsProvider enabled={Boolean(value.user)}>
         <DialogProvider>
         {/* the Mandir: devotional audio on every private page, once signed in */}

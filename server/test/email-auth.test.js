@@ -218,7 +218,7 @@ test("an invitation by email: the link sets a password once; the same mailbox is
   const mail = s.mailer.outbox[0];
   assert.equal(mail.to, "helper.one@gmail.com");
   assert.match(mail.text, /^You have been given access|DrishtiAI/m);
-  assert.match(mail.text, /https:\/\/site\.test\/avp\/reset\?token=/, "links use the configured address");
+  assert.match(mail.text, /https:\/\/site\.test\/vdesk\/reset\?token=/, "links use the configured address");
   const token = s.tokenIn(mail);
 
   // the link can be looked at, and says whose it is only in part
@@ -421,7 +421,7 @@ test("mail is not sent faster than once a minute per address, and never to the a
   await s.request("POST", "/api/auth/email/link", { body: { email: SUPERADMIN_EMAIL } });
   await s.flush();
   assert.equal(s.mailer.outbox.length, 1);
-  assert.match(s.mailer.outbox[0].text, /http:\/\/127\.0\.0\.1:\d+\/avp\/reset\?token=/);
+  assert.match(s.mailer.outbox[0].text, /http:\/\/127\.0\.0\.1:\d+\/vdesk\/reset\?token=/);
   await s.request("POST", "/api/auth/email/link", { body: { email: SUPERADMIN_EMAIL } });
   await s.flush();
   assert.equal(s.mailer.outbox.length, 1, "the second ask within a minute is answered but not mailed");

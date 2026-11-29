@@ -1,5 +1,5 @@
 "use strict";
-// Link previews for the private area (/avp): what WhatsApp, Telegram, Slack, X, LinkedIn and iMessage
+// Link previews for the private area (/vdesk): what WhatsApp, Telegram, Slack, X, LinkedIn and iMessage
 // show when a page's address is shared.
 //
 // Those apps read the page's HTML without running its JavaScript, so the server writes the tags into
@@ -45,14 +45,14 @@ const PAGES = {
   chart: { name: "Pro Chart", description: "The full-screen chart: candles, moving averages, VWAP, Bollinger Bands, volume and the desk's levels, for any NSE stock.", card: ["The full-screen chart for any", "NSE stock: candles, VWAP, levels"], image: "chart" },
 };
 
-// the desk's workspaces (/avp/stock-report?view=…), as the terminal names them
+// the desk's workspaces (/vdesk/stock-report?view=…), as the terminal names them
 const VIEW_PAGE = { analyzer: "desk", advisor: "advisor", account: "positions", journal: "journal", research: "research", screener: "screener", paper: "paper", debrief: "debrief", calendar: "calendar", analysis: "analysis", engine: "engine", document: "document" };
 const ROUTE_PAGE = { "": "dashboard", "/stock-report": "stockReport", "/tradeai": "tradeai", "/social": "social", "/ai": "ai", "/google": "google", "/analytics": "analytics", "/admins": "admins", "/personal-access": "access" };
 const SYMBOL = /^[A-Z0-9][A-Z0-9&._-]{0,24}$/;
 
 /**
  * The preview of one private-area address.
- * @param pathname  e.g. "/avp/stock-report"
+ * @param pathname  e.g. "/vdesk/stock-report"
  * @param query     the request's query object (view=…)
  * @returns { key, name, title, description, image, path } — an unknown address gets the dashboard's
  */

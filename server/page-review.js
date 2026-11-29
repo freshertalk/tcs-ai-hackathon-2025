@@ -13,7 +13,7 @@ const RETRY_MS = 30 * 60000;
 const IST = 5.5 * 3600000;
 const PAGES = ["advisor", "screener", "setup", "positions", "calendar", "daypicks", "home"]; // Stocks of the Day since 29 Nov 2026
 // (the AI reads only the listed stocks and their figures: it cannot add one) // Trade setup and Positions since 28 Nov 2026 (later the same day)
-// "home" (29 Nov 2026): /avp's market briefing — the market only, never an account (server/home-brief.js)
+// "home" (29 Nov 2026): /vdesk's market briefing — the market only, never an account (server/home-brief.js)
 const num = (x) => typeof x === "number" && Number.isFinite(x);
 const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
 const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
@@ -23,7 +23,7 @@ class PageReview {
   constructor({ docs, ai, market, records = null, setup = null, calendar = null, daypicks = null, home = null, now = () => Date.now(), log = console }) {
     this.docs = docs;
     this.daypicks = daypicks;
-    this.home = home; // () => { symbols, figures } for /avp's briefing
+    this.home = home; // () => { symbols, figures } for /vdesk's briefing
     this.calendar = calendar; // the Calendar (28 Nov 2026): () => { expiries, holidays, stats } — stats are the owner's results by kind of day
     this.setup = setup; // the trade setup (server/setup.js): its brief() is what the Trade setup page shows, made compact
     this.desk = new PageDesk({ ai });

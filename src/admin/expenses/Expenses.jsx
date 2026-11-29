@@ -1,4 +1,4 @@
-// Expenses — the owner's expense tracker (/avp → Personal → Expenses), for superadmins only, laid out like a Google
+// Expenses — the owner's expense tracker (/vdesk → Personal → Expenses), for superadmins only, laid out like a Google
 // Analytics report.
 //
 // One row of filters scopes everything under it — every figure, chart and list describes the same entries:
@@ -12,6 +12,10 @@
 //   top categories · Stock Market costs · by day of the week · paid by
 //   add / change, the entries (searched, sorted, subtotalled by month), and every month or year of the whole ledger
 //
+// Since 29 Nov 2026 (redesigned as Zerodha Kite lays out its screens, with room around everything): an AI review of the totals
+// (NVIDIA's free models by themselves, a paid model on a press; server/expense-review.js), this month's pace, the month as a
+// calendar, what changed, the costs that come round and fixed against flexible (insights.jsx; look in expenses-kite.css).
+//
 // The arithmetic is in ledger.js, the charts in charts.jsx. The eight groups wear eight colours checked for colour-blind
 // separation on this area's light and dark surfaces; "Other" is grey. A colour belongs to its group, never to its rank,
 // and a name or a figure is never written in a group's colour — a swatch beside it carries the identity.
@@ -21,13 +25,36 @@ import Shell from "../Shell";
 import { Alert, Loading } from "../ui";
 import { DateField, DateRangeField } from "../DatePicker";
 import { useDialog } from "../dialog/DialogProvider";
-import { addMonths, alignPrev, applyFilters, breakdown, bucketsFor, byCategory, byMethod, byWeekday, dayName, daysSoFar, groupTotal, money, monthName, periodRange, sortItems, splitByGroup, stack, toCsv, total, weekday, ymOf } from "./ledger";
+import { addMonths, alignPrev, applyFilters, breakdown, bucketsFor, byCategory, byMethod, byWeekday, dayName, daysSoFar, fixedSplit, groupTotal, heat, money, monthName, movers, pace, periodRange, recurring, sortItems, splitByGroup, stack, toCsv, total, weekday, ymOf } from "./ledger";
 import { Columns, Donut, RankBars, Sparkline, StackBars, TrendLine } from "./charts";
+import { FixedCard, HeatCard, MethodPie, MoversCard, PaceCard, RecurringCard } from "./insights";
+import PageAi, { usePageReview } from "../stock/review/PageAi";
 import "./expenses.css";
+import "./expenses-kite.css";
 import { PageBar, PageHead } from "../ux/PageKit";
 import { useTopics } from "../live";
 
 const BLANK = { id: "", date: "", amount: "", category: "grocery", title: "", method: "upi", note: "" };
+const AI = "/api/admin/expenses/review";
+const AI_WORDS = {
+  best: "Going well",
+  avoid: "Where to trim or check",
+  repeating: "Costs that come round",
+  rules: "Rules for the coming month",
+  checklist: "To do this month",
+  foot: "An AI’s reading of your totals — check it before acting on it; not financial advice.",
+  running: "NVIDIA’s free AI is reading your totals… the review appears here by itself.",
+  waiting: "The review appears here once there are expenses to read.",
+  earlier: "Written on an earlier day; today’s free review is on its way.",
+  fold: "Rules, repeating costs and to-dos",
+};
+const PARTS = [
+  { id: "overview", label: "Overview" },
+  { id: "review", label: "AI review" },
+  { id: "entries", label: "Add & entries" },
+  { id: "analysis", label: "Analysis" },
+  { id: "history", label: "History" },
+];
 const pct = (x) => `${Math.round(x * 100)}%`;
 /** A change from the period before, in words a glance can take in: "+4%", "−12%", "under 1%", "more than 10 times". */
 const changeText = (c) => (c >= 10 ? "more than 10 times as much" : Math.abs(c) < 0.005 ? "under 1% apart" : `${c > 0 ? "+" : "−"}${Math.round(Math.abs(c) * 100)}%`);
@@ -152,6 +179,7 @@ export default function Expenses() {
   const [compare, setCompare] = useState(true);
   const amountRef = useRef(null);
   const formRef = useRef(null);
+  const [part, setPart] = useState("overview");
 
   useEffect(() => {
     const before = document.title;
@@ -174,6 +202,8 @@ export default function Expenses() {
       .then(setData)
       .catch(() => {});
   });
+  // the AI's reading of the totals, asked after the ledger itself
+  const [review, reloadReview] = usePageReview("expenses", { endpoint: AI });
 
   const items = useMemo(() => (data ? data.items : []), [data]);
   const today = data ? data.today : "";
@@ -209,7 +239,46 @@ export default function Expenses() {
   const everything = useMemo(() => (data ? applyFilters(items, { range: null, q, group, method }, cats) : []), [data, items, q, group, method, cats]);
   const table = useMemo(() => breakdown(everything, unit, groups, cats, today), [everything, unit, groups, cats, today]);
 
+  // the closer look (insights.jsx): the pace of this month, its calendar, what changed, what comes round
+  const thisPace = useMemo(() => (data ? pace(applyFilters(items, { range: null, q, group, method }, cats), today) : null), [data, items, q, group, method, cats, today]);
+  const repeating = useMemo(() => (data ? recurring(items, today, cats) : []), [data, items, today, cats]);
+  const heatYm = range ? (range.kind === "month" ? range.ym : ymOf(range.to > today ? today : range.to)) : "";
+  const weeks = useMemo(() => (data && heatYm ? heat(applyFilters(items, { range: null, q, group, method }, cats), heatYm) : []), [data, items, q, group, method, cats, heatYm]);
+  const changed = useMemo(() => (range && range.prev && before ? movers(slice, before, cats) : []), [range, slice, before, cats]);
+  const fixed = useMemo(() => fixedSplit(slice, repeating), [slice, repeating]);
+
   useEffect(() => setShown(100), [period, q, group, method, sort]);
+
+  const scrollTo = (el) => {
+    if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+  const goPart = (id) => {
+    setPart(id);
+    scrollTo(typeof document !== "undefined" ? document.querySelector(`.ex [data-part="${id}"]`) : null);
+  };
+  /** A new entry, from anywhere on the page: the form, with the amount ready to type. */
+  const newEntry = () => {
+    if (form.id) setForm({ ...BLANK, date: today });
+    scrollTo(formRef.current);
+    if (amountRef.current) amountRef.current.focus({ preventScroll: true });
+  };
+  /** A cost that comes round, filled into the form with its usual amount and way of paying. Nothing is saved until "Add expense". */
+  const enterUsual = (r) => {
+    const last = items.find((x) => x.category === r.id);
+    setForm({ ...BLANK, date: today, category: r.id, amount: String(r.typical), method: last ? last.method : "upi", title: last ? last.title : "" });
+    setMsg({ kind: "ok", text: `Filled in from the usual: ${r.label}, ${money(r.typical)}. Check it and press Add expense.` });
+    scrollTo(formRef.current);
+  };
+  /** A name in the AI's review, when it is one of the page's own: shows those entries. */
+  const openName = (name) => {
+    const g = groups.find((x) => x.label.toLowerCase() === String(name).toLowerCase());
+    const c = [...cats.values()].find((x) => x.label.toLowerCase() === String(name).toLowerCase());
+    if (!g && !c) return;
+    if (g) setGroup(g.id);
+    else setQ(c.label);
+    setPeriod({ kind: "all" });
+    goPart("entries");
+  };
 
   const pickBar = useCallback(
     (row) => {
@@ -323,7 +392,7 @@ export default function Expenses() {
 
   return (
     <Shell crumb="Expenses" wide>
-      <div className="ex">
+      <div className="ex ex--kite">
         {/* the Journal's anatomy (23 Nov 2026): the head card and the sticky bar of the period's figures */}
         <PageHead
           as="h1"
@@ -331,6 +400,9 @@ export default function Expenses() {
           text="What was spent, on which day, on what. Everything below follows the period and the filters chosen here."
           actions={
             <>
+              <button type="button" className="adm-btn adm-btn--solid ex-new" onClick={newEntry}>
+                New entry
+              </button>
               <label className="ex-switch">
                 <input type="checkbox" checked={compare} onChange={(e) => setCompare(e.target.checked)} />
                 <span>Compare with {range.prev ? range.prev.label : "the period before"}</span>
@@ -352,6 +424,11 @@ export default function Expenses() {
             { label: "Biggest", value: biggest ? money(biggest.amount) : null, more: true },
           ]}
           ariaLabel="The period at a glance"
+          tabs={PARTS}
+          tab={part}
+          onTab={goPart}
+          tabsLabel="The parts of this page"
+          clock={false}
         />
 
         {/* one row of filters, above everything it scopes */}
@@ -427,7 +504,7 @@ export default function Expenses() {
         </section>
 
         {/* the scorecards */}
-        <section className="ex-scores" aria-label={`The figures for ${range.label}`}>
+        <section className="ex-scores" aria-label={`The figures for ${range.label}`} data-part="overview">
           <Scorecard lead label={`Spent · ${range.label}${filtered ? " · filtered" : ""}`} value={money(spent)} now={spent} before={compare ? prevSpent : null} prevLabel={range.prev && range.prev.label} sub={range.prev && compare && prevSpent > 0 ? `${money(prevSpent)} in ${range.prev.label}` : `${slice.length} ${slice.length === 1 ? "entry" : "entries"}`} spark={spark((r) => r.total)} sparkLabel={`Spending ${unitWord} by ${unitWord}`} />
           <Scorecard label="Per day" value={money(Math.round(spent / days))} now={spent / days} before={compare && prevSpent !== null && prevDays ? prevSpent / prevDays : null} prevLabel={range.prev && range.prev.label} sub={`over ${days} ${days === 1 ? "day" : "days"}`} />
           <Scorecard label="Entries" value={String(slice.length)} now={slice.length} before={compare && before ? before.length : null} prevLabel={range.prev && range.prev.label} sub={slice.length ? `${money(Math.round(spent / slice.length))} each, on average` : "nothing entered"} spark={spark((r) => r.count)} sparkLabel={`Entries ${unitWord} by ${unitWord}`} />
@@ -474,52 +551,16 @@ export default function Expenses() {
           </section>
         </div>
 
-        <div className="ex-grid ex-grid--two">
-          <section className="adm-card ex-card" aria-labelledby="ex-cats-h">
-            <header className="ex-card__head">
-              <h2 id="ex-cats-h">Top categories</h2>
-              <p>
-                {range.label}
-                {groupName ? ` · ${groupName}` : ""} · largest first. Press one to search for it.
-              </p>
-            </header>
-            <RankBars rows={catsTop} limit={10} onPick={(r) => setQ(r.label)} empty="Nothing was spent in this period." />
-          </section>
-          <section className="adm-card ex-card ex-card--stock" aria-labelledby="ex-stock-h">
-            <header className="ex-card__head ex-card__head--row">
-              <div>
-                <h2 id="ex-stock-h">
-                  <Swatch group="stock" /> Stock Market costs
-                </h2>
-                <p>What running the trading desk cost in {range.label}: subscriptions, data, AI, the office.</p>
-              </div>
-              <div className="ex-mini">
-                <b>{money(stockNow)}</b>
-                <small>{stockNow ? `about ${money(Math.round(stockNow / months))} a month` : "nothing yet"}</small>
-              </div>
-            </header>
-            <RankBars rows={stockRows} limit={8} empty="No Stock Market cost in this period. Add one with the category set to anything under Stock Market — ChatGPT, Claude, the Kite API, broadband, the office." />
-          </section>
+        {/* the AI's reading of the totals beside this month's pace */}
+        <div className="ex-grid ex-grid--duo" data-part="review">
+          <div className="ex-ai">
+            <PageAi page="expenses" title="AI money review" data={review} onDone={reloadReview} endpoint={AI} labels={AI_WORDS} onOpen={openName} compact />
+            <p className="ex-small ex-ai__sent">{(review && review.sent) || "Only totals are sent to the AI, never your descriptions or notes."}</p>
+          </div>
+          {thisPace && <PaceCard p={thisPace} today={today} onPick={(r) => setPeriod({ kind: "range", from: r.key, to: r.key })} />}
         </div>
 
-        <div className="ex-grid ex-grid--two">
-          <section className="adm-card ex-card" aria-labelledby="ex-week-h">
-            <header className="ex-card__head">
-              <h2 id="ex-week-h">By day of the week</h2>
-              <p>{range.label} · which days the money goes out.</p>
-            </header>
-            {spent > 0 ? <Columns rows={weekdays} /> : <p className="ex-empty">Nothing was spent in this period.</p>}
-          </section>
-          <section className="adm-card ex-card" aria-labelledby="ex-paid-h">
-            <header className="ex-card__head">
-              <h2 id="ex-paid-h">Paid by</h2>
-              <p>{range.label} · how it was paid.</p>
-            </header>
-            <RankBars rows={paid} limit={6} empty="Nothing was spent in this period." />
-          </section>
-        </div>
-
-        <div className="ex-two ex-two--list">
+        <div className="ex-two ex-two--list" data-part="entries">
           <section className="adm-card ex-card" aria-labelledby="ex-form-h" ref={formRef}>
             <header className="ex-card__head">
               <h2 id="ex-form-h">{form.id ? "Change this expense" : "Add an expense"}</h2>
@@ -528,7 +569,6 @@ export default function Expenses() {
             <EntryForm form={form} setForm={setForm} meta={data} busy={busy} onSave={save} onCancel={() => setForm({ ...BLANK, date: today })} amountRef={amountRef} />
             <Alert kind={msg.kind === "ok" ? "ok" : "error"}>{msg.text}</Alert>
           </section>
-
           <section className="adm-card ex-card" aria-labelledby="ex-list-h">
             <header className="ex-card__head ex-card__head--row">
               <div>
@@ -627,7 +667,66 @@ export default function Expenses() {
           </section>
         </div>
 
-        <section className="adm-card ex-card" aria-labelledby="ex-all-h">
+        <header className="ex-section" data-part="analysis">
+          <h2>Analysis</h2>
+          <p>A closer look at {range.label}: where it goes, what changed and what comes round.</p>
+        </header>
+        <div className="ex-grid ex-grid--two">
+          <HeatCard weeks={weeks} ym={heatYm} today={today} onPick={(date) => setPeriod({ kind: "range", from: date, to: date })} />
+          <MoversCard rows={changed} label={range.label} prevLabel={range.prev && range.prev.label} onPick={(r) => setQ(r.label)} />
+        </div>
+        <div className="ex-grid ex-grid--two">
+          <RecurringCard rows={repeating} onEnter={enterUsual} />
+          <FixedCard split={fixed} label={range.label} />
+        </div>
+
+        <div className="ex-grid ex-grid--two">
+          <section className="adm-card ex-card" aria-labelledby="ex-cats-h">
+            <header className="ex-card__head">
+              <h2 id="ex-cats-h">Top categories</h2>
+              <p>
+                {range.label}
+                {groupName ? ` · ${groupName}` : ""} · largest first. Press one to search for it.
+              </p>
+            </header>
+            <RankBars rows={catsTop} limit={10} onPick={(r) => setQ(r.label)} empty="Nothing was spent in this period." />
+          </section>
+          <section className="adm-card ex-card ex-card--stock" aria-labelledby="ex-stock-h">
+            <header className="ex-card__head ex-card__head--row">
+              <div>
+                <h2 id="ex-stock-h">
+                  <Swatch group="stock" /> Stock Market costs
+                </h2>
+                <p>What running the trading desk cost in {range.label}: subscriptions, data, AI, the office.</p>
+              </div>
+              <div className="ex-mini">
+                <b>{money(stockNow)}</b>
+                <small>{stockNow ? `about ${money(Math.round(stockNow / months))} a month` : "nothing yet"}</small>
+              </div>
+            </header>
+            <RankBars rows={stockRows} limit={8} empty="No Stock Market cost in this period. Add one with the category set to anything under Stock Market — ChatGPT, Claude, the Kite API, broadband, the office." />
+          </section>
+        </div>
+
+        <div className="ex-grid ex-grid--two">
+          <section className="adm-card ex-card" aria-labelledby="ex-week-h">
+            <header className="ex-card__head">
+              <h2 id="ex-week-h">By day of the week</h2>
+              <p>{range.label} · which days the money goes out.</p>
+            </header>
+            {spent > 0 ? <Columns rows={weekdays} /> : <p className="ex-empty">Nothing was spent in this period.</p>}
+          </section>
+          <section className="adm-card ex-card" aria-labelledby="ex-paid-h">
+            <header className="ex-card__head">
+              <h2 id="ex-paid-h">Paid by</h2>
+              <p>{range.label} · how it was paid.</p>
+            </header>
+            <MethodPie rows={paid} />
+            <RankBars rows={paid} limit={6} empty="Nothing was spent in this period." />
+          </section>
+        </div>
+
+        <section className="adm-card ex-card" aria-labelledby="ex-all-h" data-part="history">
           <header className="ex-card__head ex-card__head--row">
             <div>
               <h2 id="ex-all-h">Every {unit === "year" ? "year" : "month"}</h2>
@@ -711,7 +810,7 @@ export default function Expenses() {
             ))}
           </ul>
         </section>
-        <p className="ex-small ex-foot">Kept on this server, one record an entry, and in the daily backup. Superadmins only; nothing here is read by the trading desk or shown to an AI model.</p>
+        <p className="ex-small ex-foot">Kept on this server, one record an entry, and in the daily backup. Superadmins only; nothing here is read by the trading desk. The AI review sees totals only, never your descriptions or notes.</p>
       </div>
     </Shell>
   );

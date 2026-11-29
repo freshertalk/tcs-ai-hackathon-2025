@@ -1,0 +1,538 @@
+/* ==========================================================================
+   Expenses as Zerodha Kite lays out its screens (29 Nov 2026, the owner: "more breathing space, enterprise grade … vibrant
+   colourful"). White cards with hairlines and small corners, room inside and between them, large light figures, colour on the
+   marks (and the eight group colours of expenses.css), words in the readable ink tokens. Every rule starts at .adm .ex.ex--kite.
+   ========================================================================== */
+
+.adm .ex.ex--kite {
+  gap: 26px;
+  width: 100%;
+  max-width: 1360px;
+  margin: 0 auto;
+  padding-bottom: 24px;
+}
+.adm .ex.ex--kite [data-part] {
+  scroll-margin-top: calc(var(--tm-top, 65px) + var(--wk-bar-h, 90px) + 8px);
+}
+.adm .ex.ex--kite .wk-head {
+  border-radius: 6px;
+}
+.adm .ex.ex--kite .wk-head .an-card__head {
+  padding-block: 4px;
+}
+.adm .ex.ex--kite .wk-head__h1 {
+  font-weight: 400;
+}
+.adm .ex.ex--kite .ex-new {
+  min-height: 38px;
+  padding-inline: 18px;
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------ the filters: one quiet toolbar */
+.adm .ex.ex--kite .ex-filters {
+  gap: 12px 18px;
+  padding: 14px 18px;
+  border-radius: 6px;
+}
+.adm .ex.ex--kite :is(.ex-find input, .ex-find select, .ex-sortby select, .ex-form .adm-field input, .ex-form .adm-field select) {
+  border-radius: 4px;
+}
+.adm .ex.ex--kite .ex-step {
+  border-radius: 4px;
+}
+
+/* ------------------------------------------------------------------ the scorecards, each with its own colour at the top */
+.adm .ex.ex--kite .ex-scores {
+  border-radius: 6px;
+}
+.adm .ex.ex--kite .ex-score {
+  gap: 8px;
+  padding: 22px 22px 18px;
+  box-shadow: inset 0 3px 0 var(--top, var(--accent));
+}
+.adm .ex.ex--kite .ex-score:nth-child(2) {
+  --top: #8e44ad;
+}
+.adm .ex.ex--kite .ex-score:nth-child(3) {
+  --top: #0d9488;
+}
+.adm .ex.ex--kite .ex-score:nth-child(4) {
+  --top: var(--ex-1);
+}
+.adm .ex.ex--kite .ex-score:nth-child(5) {
+  --top: var(--kite-orange, #ff5722);
+}
+.adm .ex.ex--kite .ex-score__k {
+  white-space: normal;
+  text-overflow: clip;
+}
+.adm .ex.ex--kite .ex-score__v {
+  font-size: clamp(1.6rem, 2.2vw, 2.05rem);
+  font-weight: 300;
+  letter-spacing: -0.01em;
+}
+.adm .ex.ex--kite .ex-score--lead .ex-score__v {
+  font-size: clamp(1.9rem, 2.9vw, 2.55rem);
+}
+
+/* ------------------------------------------------------------------ cards and grids with room */
+.adm .ex.ex--kite .ex-card {
+  gap: 18px;
+  padding: 22px 24px;
+  border-radius: 6px;
+}
+.adm .ex.ex--kite .ex-card__head h2 {
+  font-size: 1.06rem;
+  font-weight: 600;
+}
+.adm .ex.ex--kite .ex-card__head p {
+  margin-top: 4px;
+  line-height: 1.55;
+}
+.adm .ex.ex--kite :is(.ex-grid, .ex-two) {
+  gap: 20px;
+}
+.adm .ex.ex--kite .ex-grid--duo {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+}
+.adm .ex.ex--kite .ex-section {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+  padding: 10px 0 10px;
+  border-bottom: 1px solid var(--line);
+}
+.adm .ex.ex--kite .ex-section h2 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 1.25rem;
+  font-weight: 400;
+}
+.adm .ex.ex--kite .ex-section p {
+  margin: 0;
+  color: var(--ink-3);
+  font-size: var(--t-small);
+}
+.adm .ex.ex--kite .ex-table th,
+.adm .ex.ex--kite .ex-table td {
+  padding-block: 11px;
+}
+
+/* ------------------------------------------------------------------ the AI review */
+.adm .ex.ex--kite .ex-ai {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.adm .ex.ex--kite .ex-ai .rv-ai {
+  margin: 0;
+  padding: 22px 24px;
+  border-radius: 6px;
+}
+.adm .ex.ex--kite .ex-ai .rv-cols {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+}
+.adm .ex.ex--kite .ex-ai .rv-fold > summary {
+  padding: 8px 0;
+  color: var(--accent);
+  font-size: var(--t-small);
+  font-weight: 600;
+  cursor: pointer;
+}
+.adm .ex.ex--kite .ex-ai .rv-fold > div {
+  display: grid;
+  gap: 12px;
+  padding-top: 6px;
+}
+.adm .ex.ex--kite .ex-ai__sent {
+  padding: 0 4px;
+  line-height: 1.5;
+}
+
+/* ------------------------------------------------------------------ the pace */
+.adm .ex.ex--kite .ex-figs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  gap: 14px 20px;
+  margin: 0;
+}
+.adm .ex.ex--kite .ex-figs > div {
+  display: grid;
+  align-content: start;
+  gap: 3px;
+  padding-left: 12px;
+  border-left: 3px solid var(--accent);
+}
+.adm .ex.ex--kite .ex-figs > div:nth-child(2) {
+  border-left-color: #8e44ad;
+}
+.adm .ex.ex--kite .ex-figs > div:nth-child(3) {
+  border-left-color: #b0b7c0;
+}
+.adm .ex.ex--kite .ex-figs dt {
+  color: var(--ink-2);
+  font-size: var(--t-small);
+}
+.adm .ex.ex--kite .ex-figs dd {
+  margin: 0;
+  color: var(--ink);
+  font-size: 1.45rem;
+  font-weight: 300;
+  overflow-wrap: anywhere;
+}
+.adm .ex.ex--kite .ex-figs small {
+  color: var(--ink-3);
+  font-size: var(--t-tag);
+  line-height: 1.45;
+}
+
+/* ------------------------------------------------------------------ the month as a calendar */
+.adm .ex.ex--kite .ex-heat {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 5px;
+}
+.adm .ex.ex--kite .ex-heat__wd {
+  color: var(--ink-3);
+  font-size: var(--t-tag);
+  text-align: center;
+}
+.adm .ex.ex--kite .ex-heat__d {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 1px;
+  min-width: 0;
+  min-height: 50px;
+  padding: 3px 1px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+.adm .ex.ex--kite .ex-heat__d b {
+  font-size: var(--t-small);
+  font-weight: 600;
+}
+.adm .ex.ex--kite .ex-heat__d small {
+  color: var(--ink);
+  font-size: 0.68rem;
+  line-height: 1.2;
+}
+.adm .ex.ex--kite .ex-heat__d.l1 {
+  border-color: transparent;
+  background: color-mix(in srgb, #387ed1 13%, var(--surface));
+}
+.adm .ex.ex--kite .ex-heat__d.l2 {
+  border-color: transparent;
+  background: color-mix(in srgb, #387ed1 23%, var(--surface));
+}
+.adm .ex.ex--kite .ex-heat__d.l3 {
+  border-color: transparent;
+  background: color-mix(in srgb, #387ed1 33%, var(--surface));
+}
+.adm .ex.ex--kite .ex-heat__d.l4 {
+  border-color: transparent;
+  background: color-mix(in srgb, #387ed1 43%, var(--surface));
+}
+.adm .ex.ex--kite .ex-heat__d.is-today {
+  border: 2px solid var(--accent);
+}
+.adm .ex.ex--kite .ex-heat__d.is-later b {
+  color: var(--ink-3);
+  font-weight: 400;
+}
+.adm .ex.ex--kite .ex-heat__d:hover {
+  border-color: var(--accent);
+}
+
+/* ------------------------------------------------------------------ what changed */
+.adm .ex.ex--kite .ex-moves,
+.adm .ex.ex--kite .ex-recur {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.adm .ex.ex--kite .ex-moves button {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(60px, 1fr) auto;
+  align-items: center;
+  gap: 4px 12px;
+  width: 100%;
+  padding: 9px 4px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--t-small);
+  text-align: left;
+  cursor: pointer;
+}
+.adm .ex.ex--kite .ex-moves button:hover {
+  background: var(--surface-2);
+}
+.adm .ex.ex--kite .ex-moves__name {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.adm .ex.ex--kite .ex-moves__bar {
+  position: relative;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--surface-2);
+}
+.adm .ex.ex--kite .ex-moves__bar::after {
+  content: "";
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  left: 50%;
+  width: 1px;
+  background: var(--line-2);
+}
+.adm .ex.ex--kite .ex-moves__bar i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 3px;
+}
+.adm .ex.ex--kite .ex-moves__bar i.is-more {
+  background: var(--down-candle, #df514c);
+}
+.adm .ex.ex--kite .ex-moves__bar i.is-less {
+  background: var(--up-bright, #4caf50);
+}
+.adm .ex.ex--kite .ex-moves b {
+  font-weight: 600;
+  text-align: right;
+  white-space: nowrap;
+}
+.adm .ex.ex--kite .ex-moves b.is-more {
+  color: var(--down);
+}
+.adm .ex.ex--kite .ex-moves b.is-less {
+  color: var(--up);
+}
+.adm .ex.ex--kite .ex-moves small {
+  grid-column: 1 / -1;
+  color: var(--ink-3);
+  font-size: var(--t-tag);
+}
+
+/* ------------------------------------------------------------------ what comes round */
+.adm .ex.ex--kite .ex-recur li {
+  display: grid;
+  grid-template-columns: 11px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 4px;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--t-small);
+}
+.adm .ex.ex--kite .ex-recur__name {
+  display: grid;
+  min-width: 0;
+  color: var(--ink);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.adm .ex.ex--kite .ex-recur__name small {
+  color: var(--ink-3);
+  font-size: var(--t-tag);
+  font-weight: 400;
+}
+.adm .ex.ex--kite .ex-recur b {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.adm .ex.ex--kite .ex-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 84px;
+  min-height: 28px;
+  padding: 2px 10px;
+  border: 1px solid var(--line-2);
+  border-radius: 4px;
+  font: inherit;
+  font-size: var(--t-tag);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.adm .ex.ex--kite .ex-chip.is-ok {
+  border-color: color-mix(in srgb, var(--up-bright, #4caf50) 45%, var(--line));
+  background: color-mix(in srgb, var(--up-bright, #4caf50) 12%, var(--surface));
+  color: var(--ink);
+}
+.adm .ex.ex--kite button.ex-chip.is-due {
+  border-color: var(--warn-line);
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+  cursor: pointer;
+}
+.adm .ex.ex--kite button.ex-chip.is-due:hover {
+  border-color: var(--warn-ink);
+}
+
+@media (max-width: 1100px) {
+  .adm .ex.ex--kite .ex-grid--duo {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 860px) {
+  .adm .ex.ex--kite {
+    gap: 18px;
+  }
+}
+@media (max-width: 559.98px) {
+  .adm .ex.ex--kite .ex-card,
+  .adm .ex.ex--kite .ex-ai .rv-ai {
+    padding: 16px 13px;
+  }
+  .adm .ex.ex--kite .ex-score {
+    padding: 16px 14px 14px;
+  }
+  .adm .ex.ex--kite .ex-heat {
+    gap: 3px;
+  }
+  .adm .ex.ex--kite .ex-heat__d {
+    min-height: 40px;
+  }
+  .adm .ex.ex--kite .ex-heat__d small {
+    display: none;
+  }
+  .adm .ex.ex--kite .ex-moves button {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .adm .ex.ex--kite .ex-moves__bar {
+    display: none;
+  }
+  .adm .ex.ex--kite .ex-recur li {
+    grid-template-columns: 11px minmax(0, 1fr) auto;
+  }
+  .adm .ex.ex--kite .ex-recur li .ex-chip {
+    grid-column: 2 / -1;
+    justify-self: start;
+  }
+}
+
+/* on a phone or a small tablet the two tables are cards: nothing scrolls sideways ("Sort by" above the list does the
+   headings' sorting) */
+@media (max-width: 960px) {
+  .adm .ex.ex--kite .ex-scroll {
+    overflow: visible;
+  }
+  .adm .ex.ex--kite .ex-table,
+  .adm .ex.ex--kite .ex-table tbody,
+  .adm .ex.ex--kite .ex-table tbody tr > * {
+    display: block;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    text-align: left;
+  }
+  .adm .ex.ex--kite .ex-table {
+    width: 100%;
+  }
+  .adm .ex.ex--kite .ex-table thead {
+    display: none;
+  }
+  .adm .ex.ex--kite .ex-table tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 12px;
+    padding: 12px 2px;
+    border-bottom: 1px solid var(--line);
+  }
+  /* an entry: what and how much first, then the day and category, the way of paying, and the two actions */
+  .adm .ex.ex--kite .ex-table:not(.ex-table--all) tr:not(.ex-month) > :nth-child(1) {
+    grid-area: 2 / 1;
+  }
+  .adm .ex.ex--kite .ex-table:not(.ex-table--all) tr:not(.ex-month) > :nth-child(2) {
+    grid-area: 1 / 1;
+  }
+  .adm .ex.ex--kite .ex-table:not(.ex-table--all) tr:not(.ex-month) > :nth-child(3) {
+    grid-area: 3 / 1;
+  }
+  .adm .ex.ex--kite .ex-table:not(.ex-table--all) tr:not(.ex-month) > :nth-child(4) {
+    grid-area: 3 / 2;
+    color: var(--ink-3);
+    text-align: right;
+  }
+  .adm .ex.ex--kite .ex-table:not(.ex-table--all) tr:not(.ex-month) > :nth-child(5) {
+    grid-area: 1 / 2;
+    text-align: right;
+  }
+  .adm .ex.ex--kite .ex-table:not(.ex-table--all) tr:not(.ex-month) > :nth-child(6) {
+    display: flex;
+    grid-area: 4 / 1 / 5 / -1;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding-top: 6px;
+  }
+  .adm .ex.ex--kite .ex-table tr.ex-month > :last-child {
+    display: none;
+  }
+  .adm .ex.ex--kite .ex-table tr.ex-month > .is-num {
+    text-align: right;
+  }
+  .adm .ex.ex--kite .ex-table .ex-day :is(b, small) {
+    display: inline;
+    margin-right: 6px;
+  }
+  /* a month or a year: its name and total, then the count and the daily figure, the biggest group and the split */
+  .adm .ex.ex--kite .ex-table--all tbody tr > :nth-child(2) {
+    text-align: right;
+  }
+  .adm .ex.ex--kite .ex-table--all tbody tr > :nth-child(3)::before {
+    content: "Entries ";
+    color: var(--ink-3);
+  }
+  .adm .ex.ex--kite .ex-table--all tbody tr > :nth-child(4) {
+    text-align: right;
+  }
+  .adm .ex.ex--kite .ex-table--all tbody tr > :nth-child(4)::before {
+    content: "Per day ";
+    color: var(--ink-3);
+  }
+  .adm .ex.ex--kite .ex-table--all tbody tr > :nth-child(5),
+  .adm .ex.ex--kite .ex-table--all tbody tr > :nth-child(6) {
+    grid-column: 1 / -1;
+  }
+}
+
+/* on a phone the scorecards sit two to a row under the total, so the page is not five screens of figures */
+@media (max-width: 559.98px) {
+  .adm .ex.ex--kite .ex-scores {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .adm .ex.ex--kite .ex-score--lead {
+    grid-column: 1 / -1;
+  }
+  .adm .ex.ex--kite .ex-score:not(.ex-score--lead) .ex-score__v {
+    font-size: 1.35rem;
+  }
+}
+
+/* "Hide amounts": the AI writes amounts inside its sentences, so its reading steps aside while they are hidden */
+.adm[data-privacy="on"] .ex.ex--kite .ex-ai .rv-ai__body > * {
+  display: none;
+}
+.adm[data-privacy="on"] .ex.ex--kite .ex-ai .rv-ai__body::before {
+  content: "The AI's reading is hidden while amounts are hidden.";
+  color: var(--ink-3);
+  font-size: var(--t-small);
+}

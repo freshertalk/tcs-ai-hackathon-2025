@@ -1,5 +1,5 @@
 "use strict";
-// Restore a backup made by the vault (server/vault.js; /avp → Data & backups).
+// Restore a backup made by the vault (server/vault.js; /vdesk → Data & backups).
 //
 //   node server/restore.js <backup file> --dry-run     what the file holds; nothing is changed
 //   node server/restore.js <backup file> --yes         put its records back

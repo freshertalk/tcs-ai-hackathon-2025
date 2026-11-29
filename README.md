@@ -44,7 +44,9 @@ src/
                               certs · awards · seo   ← edit content here
 ```
 
-## Private admin area — `/me`
+## Private admin area — `/vdesk`
+
+(The address has moved twice: older sections that say `/me` or `/avp` mean `/vdesk`.)
 
 The whole system in this area is called **DrishtiAI** ("DrishtiAI — the AI Trading Advisor for NSE").
 How to write the name, where it comes from in code (`src/admin/brand.js`, `server/brand.js`), the one
@@ -2250,7 +2252,7 @@ the preview has no sector data.
   - the Desk's **GIFT Nifty, USD/INR, crude and gold** chips. Their contracts are read by exchange key; the quote's
     `instrument_token` is now kept, and the stream follows them under short names (`GIFT NIFTY`, `USDINR FUT`, `CRUDE FUT`,
     `GOLD FUT`), so they tick like the indices;
-  - the **`/avp` first screen**: indices, watchlist and open positions' prices merge live ticks over the 10-second read;
+  - the **`/vdesk` first screen**: indices, watchlist and open positions' prices merge live ticks over the 10-second read;
   - the **Screener's market board**: the first 80 rows of the tab (the stream's limit) take live price, change and VWAP
     position between its 15-second reads.
 - **What cannot be instant:** figures that are *computed* rather than *streamed* keep their own schedules: RSI, turnover
@@ -2348,7 +2350,7 @@ its measured record, not a promise and not advice.
   `POST /refresh` and `/learn` (superadmins).
 - **Also fixed:** Research → Stock research showed VWAP 0.00 before the open; it now shows "—".
 
-### /avp: the market upfront, the AI briefing and a new logo (2026-11-29)
+### /vdesk: the market upfront, the AI briefing and a new logo (2026-11-29)
 
 - **First sight, in order:** the indices (each with its day as a line), the market tide as a dial and the watchlist; the status row;
   the **AI market briefing** beside **today's Stocks of the Day**; your account (now with open-position P&L bars and a holdings-mix
@@ -2363,3 +2365,33 @@ its measured record, not a promise and not advice.
 - **Logo:** the sunrise eye — five rays, a sun for the iris, a green price path rising out of the eye (`public/drishti-logo.svg`
   and its PNG copies, link previews redrawn; `?v=3`). See BRAND.md.
 - **Files:** `src/admin/home/` (`pulse.js`, `HomeCharts.jsx`, `Analytics.jsx`, `PicksPanel.jsx`, `home-desk.css`).
+
+### The private area moved from /avp to /vdesk (2026-11-29)
+
+`https://vinaytiwari.org/vdesk` is the private area, with every page under it (`/vdesk/stock-report`, `/vdesk/kundali`,
+`/vdesk/expenses`, `/vdesk/tradeai`, `/vdesk/social`, `/vdesk/account` and the rest). Same sign-in, data and API.
+
+- **Old addresses:** `/avp` and `/me` are ordinary public addresses that open the homepage. Neither redirects.
+- **Hidden from search:** `noindex, nofollow, noarchive` header and meta tag on every page; not in the sitemap or `robots.txt`;
+  no public link.
+- **Closed (found during this move):** the private shell file `/admin.html` could be fetched by name, and it carried the private
+  address in its link-preview tags. It no longer contains the address (the server writes those tags per page), and both the
+  server and the nginx rules answer 404 for it.
+- **Always fresh:** as before; the once-per-build cache clear now uses a `vdesk_build` cookie.
+- **nginx:** `stock-deploy` notices rules from before the move and rewrites them by itself.
+- **Not affected:** Google and Zerodha callback addresses are under `/api/…`.
+- **Breaks:** bookmarks, home-screen icons and emailed links that point at `/avp`.
+- **Limits:** the address is still inside the site's JavaScript, and a short word can be guessed. The sign-in is the real lock.
+
+### Expenses: a Kite redesign, analytics and an AI review (2026-11-29)
+
+- **Look:** room around everything, white cards with hairlines, colour on the marks; section tabs on the sticky bar; "New entry"
+  jumps to the form. On phones and small tablets the two tables are card rows, so nothing scrolls sideways.
+- **New:** this month's pace beside last month with a projection; the month as a calendar of colour; what changed against the
+  period before; costs that come round (with "Enter now", which only fills the form); fixed against flexible; ways of paying as a
+  pie. The earlier scorecards, trend, group donut, rankings, list and month-by-month table are all kept.
+- **AI money review** (`server/expense-review.js`, superadmins only): NVIDIA's free models by themselves once a day, a paid model
+  only on a press. **Only totals are sent** (by month, group, category, way of paying, and costs that come round) — never a
+  description, note, single entry or who entered it; a test holds this. It gives no investment or tax advice.
+- **Hide amounts** covers the new figures; the AI's reading steps aside while it is on.
+- **Files:** `src/admin/expenses/` (`ledger.js`, `insights.jsx`, `expenses-kite.css`).

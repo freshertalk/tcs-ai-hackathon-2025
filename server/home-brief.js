@@ -1,5 +1,5 @@
 "use strict";
-// What the AI reads for /avp's market briefing (29 Nov 2026): the market only — the tide, sectors and world cues, the morning setup,
+// What the AI reads for /vdesk's market briefing (29 Nov 2026): the market only — the tide, sectors and world cues, the morning setup,
 // the NIFTY 500's breadth and leaders, today's Stocks of the Day, the news mood and the next expiries. Nothing from any account: the
 // briefing is read by every admin. A part that cannot be read is left out and named, never guessed. Reads only.
 

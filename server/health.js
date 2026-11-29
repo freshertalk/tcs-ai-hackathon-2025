@@ -207,7 +207,7 @@ async function buildHealth(ctx, { secure = false, host = "" } = {}) {
       if (st.running) return { status: "ok", detail: `Catching up now: ${(st.duties.find((d) => d.id === st.running.id) || {}).name || st.running.id} (${st.running.reason}).` };
       if (!behind.length) return { status: "ok", detail: `Nothing is behind: ${st.duties.length} duties checked every minute.` };
       const failed = behind.filter((d) => d.state === "failed");
-      return { status: failed.length ? "warn" : "ok", detail: `${behind.length} behind — ${behind.map((d) => `${d.name}: ${d.reason}${d.state === "waiting" ? " (waits for the market to close)" : d.lastError ? ` (last try failed: ${d.lastError})` : ""}`).join("; ")}.`, hint: failed.length ? "/avp → Automation shows each try." : undefined };
+      return { status: failed.length ? "warn" : "ok", detail: `${behind.length} behind — ${behind.map((d) => `${d.name}: ${d.reason}${d.state === "waiting" ? " (waits for the market to close)" : d.lastError ? ` (last try failed: ${d.lastError})` : ""}`).join("; ")}.`, hint: failed.length ? "/vdesk → Automation shows each try." : undefined };
     });
   }
   if (ctx.recorder) {
@@ -228,11 +228,11 @@ async function buildHealth(ctx, { secure = false, host = "" } = {}) {
   if (ctx.vault) {
     await check("backup", "Automation brains", "Backups", () => {
       const v = ctx.vault.status();
-      if (!v.settings.auto) return { status: "off", detail: v.last ? `Automatic backups are off; the newest is from ${v.last.at.slice(0, 10)}.` : "Automatic backups are off and none has been made.", hint: "/avp → Data & backups." };
-      if (v.error) return { status: "warn", detail: `The last backup failed: ${v.error}`, hint: "/avp → Data & backups → Back up now." };
+      if (!v.settings.auto) return { status: "off", detail: v.last ? `Automatic backups are off; the newest is from ${v.last.at.slice(0, 10)}.` : "Automatic backups are off and none has been made.", hint: "/vdesk → Data & backups." };
+      if (v.error) return { status: "warn", detail: `The last backup failed: ${v.error}`, hint: "/vdesk → Data & backups → Back up now." };
       if (!v.last) return { status: "ok", detail: "On: the first backup is made after the market closes." };
       const age = Math.round((now - Date.parse(v.last.at)) / 3600000);
-      return { status: age > 72 ? "warn" : "ok", detail: `Newest backup ${age < 1 ? "under an hour" : `${age} h`} ago (${Math.round(v.last.bytes / 1024)} KB); ${v.backups.length} kept on the server's disk.`, hint: age > 72 ? "It is made in quiet hours once the other duties have caught up: see /avp → Automation." : undefined };
+      return { status: age > 72 ? "warn" : "ok", detail: `Newest backup ${age < 1 ? "under an hour" : `${age} h`} ago (${Math.round(v.last.bytes / 1024)} KB); ${v.backups.length} kept on the server's disk.`, hint: age > 72 ? "It is made in quiet hours once the other duties have caught up: see /vdesk → Automation." : undefined };
     });
   }
   if (ctx.horizon) {

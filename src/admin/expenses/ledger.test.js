@@ -1,4 +1,4 @@
-import { addMonths, applyFilters, breakdown, bucketsFor, compact, dayName, daysSoFar, lastDay, money, monthName, niceScale, periodRange, sortItems, splitByGroup, stack, toCsv, total, within } from "./ledger";
+import { addMonths, applyFilters, breakdown, bucketsFor, compact, dayName, daysSoFar, fixedSplit, heat, lastDay, money, monthName, movers, niceScale, pace, periodRange, recurring, sortItems, splitByGroup, stack, toCsv, total, within } from "./ledger";
 
 const GROUPS = [
   { id: "home", label: "Home" },
@@ -161,4 +161,52 @@ test("for the analytics: by category, by weekday, by way of paying, one group's 
   expect(groupTotal(nov, CATS, "money")).toBe(0);
   expect(alignPrev([{ total: 1 }, { total: 2 }, { total: 3 }], [{ total: 9 }, { total: 8 }])).toEqual([9, 8, null]);
   expect(alignPrev([{ total: 1 }], null)).toEqual([null]);
+});
+
+describe("the closer look (29 Nov 2026)", () => {
+  const cats = new Map([
+    ["rent", { id: "rent", label: "Rent", group: "home" }],
+    ["chatgpt", { id: "chatgpt", label: "ChatGPT", group: "stock" }],
+    ["grocery", { id: "grocery", label: "Groceries", group: "food" }],
+  ]);
+  const x = (date, amount, category) => ({ date, amount, category });
+  // made-up entries
+  const items = [
+    x("2026-08-01", 20000, "rent"), x("2026-09-01", 20000, "rent"), x("2026-10-01", 20000, "rent"), x("2026-11-01", 20000, "rent"),
+    x("2026-09-02", 2000, "chatgpt"), x("2026-10-02", 2000, "chatgpt"),
+    x("2026-09-10", 500, "grocery"), x("2026-10-08", 3000, "grocery"), x("2026-10-25", 900, "grocery"), x("2026-11-05", 700, "grocery"),
+  ];
+  const TODAY = "2026-11-20";
+
+  test("pace: by this day last month, and a projection from the usual rest of the month", () => {
+    const p = pace(items, TODAY);
+    expect([p.spent, p.prevSameDay, p.prevTotal, p.days, p.day]).toEqual([20700, 25000, 25900, 30, 20]);
+    // the rest after day 20: October 900, September 0, August 0 — averaged over the three months with entries
+    expect(p.projection).toBe(21000);
+    expect(pace([x("2026-11-01", 5, "rent")], TODAY).projection).toBeNull();
+  });
+
+  test("what comes round: same category, about the same amount, at most twice a month; and whether it is in", () => {
+    const r = recurring(items, TODAY, cats);
+    expect(r.map((y) => [y.id, y.typical, y.entered, y.day])).toEqual([
+      ["rent", 20000, true, 1],
+      ["chatgpt", 2000, false, 2],
+    ]);
+    expect(fixedSplit(items.filter((y) => y.date.startsWith("2026-11")), r)).toEqual({ fixed: 20000, flexible: 700 });
+  });
+
+  test("movers and the month as a calendar", () => {
+    const nov = items.filter((y) => y.date.startsWith("2026-11"));
+    const oct = items.filter((y) => y.date.startsWith("2026-10"));
+    expect(movers(nov, oct, cats).map((m) => [m.id, m.delta])).toEqual([
+      ["grocery", -3200],
+      ["chatgpt", -2000],
+    ]);
+    const weeks = heat(items, "2026-11");
+    expect(weeks[0].length).toBe(7);
+    expect(weeks[0].findIndex(Boolean)).toBe(6); // 1 Nov 2026 is a Sunday
+    const days = weeks.flat().filter(Boolean);
+    expect(days.length).toBe(30);
+    expect([days[0].level, days[4].level, days[1].level]).toEqual([4, 2, 0]);
+  });
 });

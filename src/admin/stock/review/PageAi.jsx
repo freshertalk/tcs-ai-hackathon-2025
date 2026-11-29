@@ -23,8 +23,23 @@ function Fold({ on, label, children }) {
   );
 }
 
-/** Reads the page's review (and your record on `symbols`), and keeps it current. */
-export function usePageReview(page, { index = "", symbols = [] } = {}) {
+/** The words of the panel, for a page that is not about stocks (the Expenses page passes its own). */
+const LABELS = {
+  best: "Worth attention",
+  avoid: "Leave alone today",
+  repeating: "Your mistakes that repeat on these stocks",
+  rules: "Rules for today",
+  checklist: "Before any entry",
+  foot: "A reading of the board's evidence — not financial advice and not a promise.",
+  running: "NVIDIA's free AI is reading this board… the review appears here by itself.",
+  waiting: "The review appears here once the AI has read this board.",
+  earlier: "Written in an earlier session; a fresh free review comes with the next phase.",
+  setup: "Add your free NVIDIA key on the AI page to get the review.",
+  fold: "Rules for today, checks before entry",
+};
+
+/** Reads the page's review (and your record on `symbols`), and keeps it current. `endpoint`: a page with its own address. */
+export function usePageReview(page, { index = "", symbols = [], endpoint = "" } = {}) {
   const [d, setD] = useState(null);
   const key = `${page}|${index}|${symbols.slice(0, 600).join(",")}`;
   const load = useCallback(() => {
@@ -32,7 +47,7 @@ export function usePageReview(page, { index = "", symbols = [] } = {}) {
     const q = new URLSearchParams();
     if (index) q.set("index", index);
     if (symbols.length) q.set("symbols", symbols.slice(0, 600).join(","));
-    return api(`/api/admin/review/${page}${q.toString() ? `?${q}` : ""}`)
+    return api(`${endpoint || `/api/admin/review/${page}`}${q.toString() ? `?${q}` : ""}`)
       .then(setD)
       .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -50,8 +65,9 @@ export function usePageReview(page, { index = "", symbols = [] } = {}) {
   return [d, load];
 }
 
-/** compact: the summary and the picks in view; the rules, checks and your record behind one fold (/avp, 29 Nov 2026). */
-export default function PageAi({ page, title, index = "", data, onDone, onOpen, compact = false }) {
+/** compact: the summary and the picks in view; the rules, checks and your record behind one fold (/vdesk, 29 Nov 2026). */
+export default function PageAi({ page, title, index = "", data, onDone, onOpen, compact = false, endpoint = "", labels = {} }) {
+  const words = { ...LABELS, ...labels };
   const ai = data && data.ai;
   const choices = (ai && ai.choices) || { companies: [] };
   const [pid, setPid] = useState("");
@@ -68,7 +84,7 @@ export default function PageAi({ page, title, index = "", data, onDone, onOpen, 
     setBusy(true);
     setErr("");
     try {
-      await api(`/api/admin/review/${page}/ai`, { method: "POST", body: { index, provider: company.id, model } });
+      await api(`${endpoint || `/api/admin/review/${page}`}/ai`, { method: "POST", body: { index, provider: company.id, model } });
       onDone && onDone();
     } catch (e) {
       setErr(e.message || "The AI could not answer.");
@@ -125,19 +141,19 @@ export default function PageAi({ page, title, index = "", data, onDone, onOpen, 
             </button>
           </>
         ) : (
-          <p className="rv-dim">{choices.setup || "Add your free NVIDIA key on the AI page to get the review."}</p>
+          <p className="rv-dim">{choices.setup || words.setup}</p>
         )}
       </div>
       {(err || (ai && ai.error)) && <p className="rv-warn">{err || ai.error}</p>}
-      {ai && ai.running && <p className="rv-dim">NVIDIA's free AI is reading this board… the review appears here by itself.</p>}
+      {ai && ai.running && <p className="rv-dim">{words.running}</p>}
       {r ? (
         <div className="rv-ai__body">
-          {ai && !ai.current && <p className="rv-dim">Written in an earlier session; a fresh free review comes with the next phase.</p>}
+          {ai && !ai.current && <p className="rv-dim">{words.earlier}</p>}
           <p className="rv-ai__sum">{r.summary}</p>
           <div className="rv-cols">
             {r.best && r.best.length > 0 && (
               <div>
-                <h4>Worth attention</h4>
+                <h4>{words.best}</h4>
                 <ul className="rv-cards is-good">
                   {r.best.map((x, i) => (
                     <li key={i}>
@@ -149,7 +165,7 @@ export default function PageAi({ page, title, index = "", data, onDone, onOpen, 
             )}
             {r.avoid && r.avoid.length > 0 && (
               <div>
-                <h4>Leave alone today</h4>
+                <h4>{words.avoid}</h4>
                 <ul className="rv-cards is-bad">
                   {r.avoid.map((x, i) => (
                     <li key={i}>
@@ -160,10 +176,10 @@ export default function PageAi({ page, title, index = "", data, onDone, onOpen, 
               </div>
             )}
           </div>
-          <Fold on={compact} label="Rules for today, checks before entry">
+          <Fold on={compact} label={words.fold}>
             {r.repeating && r.repeating.length > 0 && (
               <>
-                <h4>Your mistakes that repeat on these stocks</h4>
+                <h4>{words.repeating}</h4>
                 <ul className="rv-cards is-warn">
                   {r.repeating.map((x, i) => (
                     <li key={i}>
@@ -176,7 +192,7 @@ export default function PageAi({ page, title, index = "", data, onDone, onOpen, 
             <div className="rv-cols">
               {r.rules && r.rules.length > 0 && (
                 <div>
-                  <h4>Rules for today</h4>
+                  <h4>{words.rules}</h4>
                   <ol className="rv-rules">
                     {r.rules.map((x, i) => (
                       <li key={i}>{x}</li>
@@ -186,7 +202,7 @@ export default function PageAi({ page, title, index = "", data, onDone, onOpen, 
               )}
               {r.checklist && r.checklist.length > 0 && (
                 <div>
-                  <h4>Before any entry</h4>
+                  <h4>{words.checklist}</h4>
                   <ul className="rv-check">
                     {r.checklist.map((x, i) => (
                       <li key={i}>{x}</li>
@@ -196,10 +212,10 @@ export default function PageAi({ page, title, index = "", data, onDone, onOpen, 
               )}
             </div>
           </Fold>
-          <p className="rv-dim">A reading of the board's evidence — not financial advice and not a promise.</p>
+          <p className="rv-dim">{words.foot}</p>
         </div>
       ) : (
-        !(ai && ai.running) && <p className="rv-dim">The review appears here once the AI has read this board.</p>
+        !(ai && ai.running) && <p className="rv-dim">{words.waiting}</p>
       )}
       {records.length > 0 && (
         <div className="rv-rec">

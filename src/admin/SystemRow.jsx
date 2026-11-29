@@ -1,4 +1,4 @@
-// The system cards of /avp — Site health, Automation, Data & backups, WhatsApp Trading, Alerts on your phone (Telegram) and the Mandir — as one
+// The system cards of /vdesk — Site health, Automation, Data & backups, WhatsApp Trading, Alerts on your phone (Telegram) and the Mandir — as one
 // row of compact tiles. Each tile shows the live state in a glance; pressing one opens the full card (the same card as
 // before, with all its settings) in a panel under the row, one at a time. Nothing was removed: the row is only a more
 // compact front for the cards.

@@ -1,4 +1,4 @@
-// /avp's first screen, your half: funds, positions and holdings from your own Zerodha account, what needs a look now, and
+// /vdesk's first screen, your half: funds, positions and holdings from your own Zerodha account, what needs a look now, and
 // every open position with what protects it in today's order book. Read only — nothing here places, changes or cancels an
 // order. The money here is yours: these blocks are in MONEY_ZONES, so "Hide amounts" stars them (privacy.jsx).
 

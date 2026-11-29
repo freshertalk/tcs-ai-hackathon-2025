@@ -1,4 +1,4 @@
-// Two small charts for /avp (29 Nov 2026): an index's day as a sparkline against its previous close, and the market tide as a
+// Two small charts for /vdesk (29 Nov 2026): an index's day as a sparkline against its previous close, and the market tide as a
 // half-dial. Plain SVG; each carries its figures in words for screen readers and in a tooltip, so colour is never the only cue.
 
 import React, { useId, useState } from "react";

@@ -1,6 +1,6 @@
 "use strict";
 const { BRAND } = require("./brand");
-// The API behind /avp, plus static hosting of the built site.
+// The API behind /vdesk, plus static hosting of the built site.
 //
 // Roles
 //   owner       SUPERADMIN_EMAIL: the first superadmin. Cannot be removed or changed, and is the only one who can
@@ -59,6 +59,7 @@ const { homeBrief } = require("./home-brief");
 const { Temple, mountTemple } = require("./temple");
 const { Kundali, mountKundali } = require("./kundali");
 const { Expenses, mountExpenses } = require("./expenses");
+const { ExpenseReview } = require("./expense-review");
 const { Loans, mountLoans } = require("./loans");
 const { LoanIntake, mountLoanIntake } = require("./loan-intake");
 const { LoanDesk } = require("./ai/loandesk");
@@ -228,7 +229,7 @@ function createApp(opts = {}) {
   // exchange holiday data, kept in step with the exchange's own publication
   const holidays = opts.holidays || new HolidayService({ dir: dataDir, fetchImpl: opts.holidayFetch });
   // NSE's own trading-holiday list (23 Nov 2026): read every six hours and handed to the server's trading-day rules
-  // (market/nse-holidays.js), so the /avp next-session strip, the Calendar page and every service read one calendar.
+  // (market/nse-holidays.js), so the /vdesk next-session strip, the Calendar page and every service read one calendar.
   // A change at NSE is published on the live channel ("holidays") — `live` is created further down, before start().
   const nseHolidays = opts.nseHolidays || new NseHolidayService({ dir: dataDir, fetchImpl: opts.holidayFetch, onChange: () => live && live.publish("holidays", "watch") });
   const settingsKey = loadKey(dataDir, "settings.key", env.SETTINGS_KEY);
@@ -1121,7 +1122,7 @@ function createApp(opts = {}) {
     }
   });
 
-  /* ------------------------------------------- each person's preferences (server/prefs.js; /avp → Customize) */
+  /* ------------------------------------------- each person's preferences (server/prefs.js; /vdesk → Customize) */
   app.get("/api/admin/prefs", requireAdmin, (req, res) => res.json({ prefs: prefs.get(req.user.email), stored: prefs.stored(req.user.email), defaults: PREF_DEFAULTS, options: PREF_OPTIONS }));
   app.put("/api/admin/prefs", requireAdmin, limiter(240, 10 * 60 * 1000), (req, res) => res.json({ prefs: prefs.set(req.user.email, req.body || {}), defaults: PREF_DEFAULTS, options: PREF_OPTIONS }));
   app.delete("/api/admin/prefs", requireAdmin, limiter(60, 10 * 60 * 1000), (req, res) => res.json({ prefs: prefs.reset(req.user.email), defaults: PREF_DEFAULTS, options: PREF_OPTIONS }));
@@ -1136,9 +1137,9 @@ function createApp(opts = {}) {
   // the owner's Kundali: his birth chart, its reading and the papers it comes from — superadmins only (server/kundali.js)
   const kundali = opts.kundali || new Kundali({ docs, dir: dataDir, now: opts.now });
   mountKundali(app, { kundali, requireSuper, limiter, audit });
-  // the owner's expense ledger, beside it under "Personal" on /avp — superadmins only (server/expenses.js)
+  // the owner's expense ledger, beside it under "Personal" on /vdesk — superadmins only (server/expenses.js)
   const expenses = opts.expenses || new Expenses({ docs, now: opts.now });
-  mountExpenses(app, { expenses, requireSuper, limiter });
+  mountExpenses(app, { expenses, review: new ExpenseReview({ docs, ai, expenses, now: opts.now }), requireSuper, limiter });
   // the loan book: loans, their monthly EMIs (made by itself) and what is still owed — superadmins only (server/loans.js)
   const loans = opts.loans || new Loans({ docs, now: opts.now, log: opts.log || console });
   mountLoans(app, { loans, requireSuper, limiter });
@@ -1552,7 +1553,7 @@ ${e.text}
   };
   const ixId = (x) => (String(x || "").toUpperCase() === "SENSEX" ? "SENSEX" : "NIFTY");
   app.get("/api/admin/indices", requireAdmin, limiter(120, 60 * 1000), ixWrap(async (req) => indices.view(ixId(req.query.index))));
-  // The days NSE actually held a session (28 Nov 2026, /avp's trading days): the dates of the NIFTY 50's daily candles
+  // The days NSE actually held a session (28 Nov 2026, /vdesk's trading days): the dates of the NIFTY 50's daily candles
   // saved by the Indices page (as far back as Zerodha keeps them). Read from the database only: no Zerodha call.
   app.get("/api/admin/market/sessions", requireAdmin, limiter(120, 60 * 1000), (req, res) => {
     const okDay = (x) => /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(String(x || ""));
@@ -1890,7 +1891,7 @@ ${e.text}
     ai,
     market,
     daypicks, // Stocks of the Day (29 Nov 2026): the list and its record in brief
-    // /avp's market briefing (29 Nov 2026): the market only, never an account
+    // /vdesk's market briefing (29 Nov 2026): the market only, never an account
     home: () => homeBrief({ market, setup, daypicks, social, expiries: () => expiryCal.view() }),
     records: (symbols) => recordsBySymbol({ rows: typeof store.docs.items === "function" ? store.docs.items("analysis_outcomes") : [], symbols }),
     setup,
@@ -2396,7 +2397,7 @@ ${e.text}
           // last on purpose: the day's backup is made after everything else has caught up
           id: "backup",
           name: "Backup of the whole database",
-          what: "Writes every record, list, log and recorded session to one compressed file on the server's disk and keeps the newest few (downloadable under /avp → Data & backups).",
+          what: "Writes every record, list, log and recorded session to one compressed file on the server's disk and keeps the newest few (downloadable under /vdesk → Data & backups).",
           quietOnly: true,
           every: 2 * 3600000,
           due: () => vault.due(),
@@ -2405,7 +2406,7 @@ ${e.text}
       ],
     });
   if (opts.supervisorWatch !== false && opts.alertWatch !== false && !underTest) supervisor.start();
-  // every system that runs by itself, in one list: its schedule in words and whether it is on (for /avp → Automation)
+  // every system that runs by itself, in one list: its schedule in words and whether it is on (for /vdesk → Automation)
   const automationSystems = () => {
     const sys = (id, name, schedule, fn) => {
       try {
@@ -2456,7 +2457,7 @@ ${e.text}
       }),
       sys("backup", "Backups", "Once a day after the close, the whole database into one file on the server; the newest few are kept and can be downloaded", () => {
         const v = vault.status();
-        return v.settings.auto ? { state: "on", detail: v.last ? `newest: ${v.last.at.slice(0, 10)} · ${v.backups.length} kept` : "the first one is made after the close" } : { state: "off", detail: "switched off under /avp → Data & backups" };
+        return v.settings.auto ? { state: "on", detail: v.last ? `newest: ${v.last.at.slice(0, 10)} · ${v.backups.length} kept` : "the first one is made after the close" } : { state: "off", detail: "switched off under /vdesk → Data & backups" };
       }),
       sys("open", "Opening-price forecast", "Forecasts from 8:30 AM, final at 9:00, scored from 9:16, learns after every scoring", () => needs("on", `${openForecast.learned().n || 0} opens learned from`)),
       sys("morning", "Morning call", "Calls from 8:30 AM, at the auction's price (9:08) and every 5 minutes to 9:40; scored at 9:46 and after the close; learns again every evening", () => {
@@ -2602,10 +2603,17 @@ ${e.text}
   /* --------------------------------------------- the built site, if any */
   const indexFile = path.join(buildDir, "index.html");
   if (fs.existsSync(indexFile)) {
-    // host-config files that ship inside build/ are for Netlify/Cloudflare, not visitors
-    app.use((req, res, next) =>
-      ["/_headers", "/_redirects"].includes(req.path) ? res.status(404).end() : next()
-    );
+    // host-config files that ship inside build/ are for Netlify/Cloudflare, not visitors; and the private area's shell is
+    // only ever served at the private area's own address, never by its file name
+    app.use((req, res, next) => {
+      let name = req.path; // as the file server will read it: "%2E" and the like decoded
+      try {
+        name = decodeURIComponent(req.path);
+      } catch (_) {
+        /* a malformed address names no file */
+      }
+      return ["/_headers", "/_redirects", "/admin.html"].includes(name.toLowerCase()) ? res.status(404).end() : next();
+    });
     app.use(
       express.static(buildDir, {
         index: false,
@@ -2645,10 +2653,10 @@ ${e.text}
       // the first private page a browser opens after a deploy: it is told to clear its cached files, so no old script,
       // style or picture can mix with the new page (once per build per browser: a cookie remembers the build it has)
       const build = buildOf();
-      const had = (/(?:^|;\s*)avp_build=([0-9]+)/.exec(String(req.headers.cookie || "")) || [])[1] || "";
+      const had = (/(?:^|;\s*)vdesk_build=([0-9]+)/.exec(String(req.headers.cookie || "")) || [])[1] || "";
       if (build && had !== build) {
         res.set("Clear-Site-Data", '"cache"');
-        res.cookie("avp_build", build, { path: ADMIN_BASE, httpOnly: true, sameSite: "lax", secure: isSecure(req), maxAge: 365 * 86400000 });
+        res.cookie("vdesk_build", build, { path: ADMIN_BASE, httpOnly: true, sameSite: "lax", secure: isSecure(req), maxAge: 365 * 86400000 });
       }
       try {
         const html = injectPreview(shellHtml(), previewTags(previewFor(req.path, req.query), previewOrigin(req)));

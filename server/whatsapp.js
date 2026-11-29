@@ -6,7 +6,7 @@ const { BRAND } = require("./brand");
 // Uses Meta's OFFICIAL WhatsApp Business Cloud API (unofficial WhatsApp-web bots break WhatsApp's
 // terms and get numbers banned). The owner sets up a WhatsApp Business app, enters the phone-number
 // id, the access token, the app secret, a verify token, their own WhatsApp number and a trading PIN
-// on the /avp card; secrets are encrypted. Meta calls /api/whatsapp/webhook with every message:
+// on the /vdesk card; secrets are encrypted. Meta calls /api/whatsapp/webhook with every message:
 //   - the signature (X-Hub-Signature-256, HMAC of the body with the app secret) must match,
 //   - only the owner's number is answered; everything else is ignored.
 //
@@ -82,7 +82,7 @@ ASK <question> — TradeAI answers (the default AI model)
 ALERTS — waiting price alerts · ALERT SBIN 800 · ALERT SBIN BELOW 780
 *Updates*
 UPDATES ON · UPDATES OFF · EVERY 15 (minutes)
-*Trading* (only if allowed on the /avp card; each needs YES <code> <PIN>)
+*Trading* (only if allowed on the /vdesk card; each needs YES <code> <PIN>)
 TRADING ON · TRADING OFF
 BUY 10 SBIN · SELL 5 INFY @ 1500 · BUY 10 SBIN CNC
 EXIT SBIN · EXIT ALL
@@ -495,7 +495,7 @@ Daily: ${v.summary}
       this.trading.setSwitch(false, "whatsapp");
       return "🛑 Trading is OFF. No order can be sent from the site until it is turned on again.";
     }
-    if (!d.allowTrading) return "Trading from WhatsApp is not allowed. Turn on “Allow trading from WhatsApp” on the /avp card first (it needs a PIN).";
+    if (!d.allowTrading) return "Trading from WhatsApp is not allowed. Turn on “Allow trading from WhatsApp” on the /vdesk card first (it needs a PIN).";
     if (d.lockedUntil && Date.parse(d.lockedUntil) > this.now()) return `WhatsApp trading is locked until ${new Date(d.lockedUntil).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" })} after wrong PINs.`;
     let action = null;
     let summary = "";

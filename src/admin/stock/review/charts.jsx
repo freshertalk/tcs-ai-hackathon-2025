@@ -5,8 +5,9 @@ import React, { useState } from "react";
 
 const fin = (x) => typeof x === "number" && Number.isFinite(x);
 
-/** A donut. parts: [{ id, label, value, cls }] (cls picks the colour); centre: the big figure in the middle. */
-export function Donut({ parts, centre, sub, label, size = 132 }) {
+/** A donut. parts: [{ id, label, value, cls }] (cls picks the colour); centre: the big figure in the middle.
+ *  fmt: how a value is written (an amount, say). */
+export function Donut({ parts, centre, sub, label, size = 132, fmt = (x) => x }) {
   const [hi, setHi] = useState(null);
   const list = parts.filter((p) => p.value > 0);
   const total = list.reduce((a, p) => a + p.value, 0);
@@ -16,7 +17,7 @@ export function Donut({ parts, centre, sub, label, size = 132 }) {
   const shown = hi ? list.find((p) => p.id === hi) : null;
   return (
     <div className="rv-donut">
-      <svg viewBox={`0 0 ${size} ${size}`} width={size} height={size} role="img" aria-label={`${label}: ${list.map((p) => `${p.label} ${p.value}`).join(", ") || "nothing yet"}`}>
+      <svg viewBox={`0 0 ${size} ${size}`} width={size} height={size} role="img" aria-label={`${label}: ${list.map((p) => `${p.label} ${fmt(p.value)}`).join(", ") || "nothing yet"}`}>
         <circle cx={size / 2} cy={size / 2} r={R} className="rv-donut__track" />
         {list.map((p) => {
           const len = (p.value / total) * C;
@@ -40,7 +41,7 @@ export function Donut({ parts, centre, sub, label, size = 132 }) {
           return seg;
         })}
         <text x={size / 2} y={size / 2 + 2} textAnchor="middle" className="rv-donut__n">
-          {shown ? shown.value : centre ?? total}
+          {shown ? fmt(shown.value) : centre ?? fmt(total)}
         </text>
         <text x={size / 2} y={size / 2 + 18} textAnchor="middle" className="rv-donut__k">
           {shown ? `${Math.round((shown.value / (total || 1)) * 100)}%` : sub || ""}
@@ -51,7 +52,7 @@ export function Donut({ parts, centre, sub, label, size = 132 }) {
           <li key={p.id} className={hi === p.id ? "is-hi" : ""} onMouseEnter={() => setHi(p.id)} onMouseLeave={() => setHi(null)}>
             <i className={p.cls} aria-hidden="true" />
             <span>{p.label}</span>
-            <b>{p.value}</b>
+            <b>{fmt(p.value)}</b>
           </li>
         ))}
       </ul>

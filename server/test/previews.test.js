@@ -18,38 +18,38 @@ const tag = (html, attr, name) => {
 };
 
 test("each address maps to its page; the desk's workspaces by ?view=; unknown addresses fall back to the dashboard", () => {
-  assert.equal(previewFor("/avp").key, "dashboard");
-  assert.equal(previewFor("/avp/").key, "dashboard");
-  assert.equal(previewFor("/avp/stock-report").key, "stockReport");
-  assert.equal(previewFor("/avp/stock-report", { view: "journal" }).key, "journal");
-  assert.equal(previewFor("/avp/stock-report", { view: "analysis" }).name, "Trade Analysis");
-  assert.equal(previewFor("/avp/stock-report", { view: "account" }).name, "Positions");
-  assert.equal(previewFor("/avp/stock-report", { view: "nonsense" }).key, "stockReport");
-  assert.equal(previewFor("/avp/tradeai").name, "TradeAI");
-  assert.equal(previewFor("/avp/social").name, "Social Media");
-  assert.equal(previewFor("/avp/ai").name, "AI Model");
-  assert.equal(previewFor("/avp/no-such-page").key, "dashboard");
-  const c = previewFor("/avp/chart/sbin");
+  assert.equal(previewFor("/vdesk").key, "dashboard");
+  assert.equal(previewFor("/vdesk/").key, "dashboard");
+  assert.equal(previewFor("/vdesk/stock-report").key, "stockReport");
+  assert.equal(previewFor("/vdesk/stock-report", { view: "journal" }).key, "journal");
+  assert.equal(previewFor("/vdesk/stock-report", { view: "analysis" }).name, "Trade Analysis");
+  assert.equal(previewFor("/vdesk/stock-report", { view: "account" }).name, "Positions");
+  assert.equal(previewFor("/vdesk/stock-report", { view: "nonsense" }).key, "stockReport");
+  assert.equal(previewFor("/vdesk/tradeai").name, "TradeAI");
+  assert.equal(previewFor("/vdesk/social").name, "Social Media");
+  assert.equal(previewFor("/vdesk/ai").name, "AI Model");
+  assert.equal(previewFor("/vdesk/no-such-page").key, "dashboard");
+  const c = previewFor("/vdesk/chart/sbin");
   assert.equal(c.name, "SBIN — Pro Chart");
-  assert.equal(c.path, "/avp/chart/SBIN");
-  assert.equal(previewFor("/avp/chart/%3Cscript%3E").name, "Pro Chart", "a symbol that is not a symbol is left out");
-  assert.equal(previewFor("/avp/stock-report", { view: "journal", s: "SBIN", token: "x" }).path, "/avp/stock-report?view=journal", "nothing else from the query reaches the preview");
+  assert.equal(c.path, "/vdesk/chart/SBIN");
+  assert.equal(previewFor("/vdesk/chart/%3Cscript%3E").name, "Pro Chart", "a symbol that is not a symbol is left out");
+  assert.equal(previewFor("/vdesk/stock-report", { view: "journal", s: "SBIN", token: "x" }).path, "/vdesk/stock-report?view=journal", "nothing else from the query reaches the preview");
   for (const k of Object.values(VIEW_PAGE)) assert.ok(PAGES[k], k);
 });
 
 test("the tags: title, description, canonical, Open Graph with a 1200×630 picture, the large X card, noindex — all escaped", () => {
-  const t = previewTags(previewFor("/avp/stock-report", { view: "journal" }), "https://example.org");
+  const t = previewTags(previewFor("/vdesk/stock-report", { view: "journal" }), "https://example.org");
   assert.match(t, /<title>Journal — DrishtiAI<\/title>/);
   assert.equal(tag(t, "property", "og:title"), "Journal — DrishtiAI");
-  assert.equal(tag(t, "property", "og:url"), "https://example.org/avp/stock-report?view=journal");
+  assert.equal(tag(t, "property", "og:url"), "https://example.org/vdesk/stock-report?view=journal");
   assert.equal(tag(t, "property", "og:image"), "https://example.org/img/og/journal.png");
   assert.equal(tag(t, "property", "og:image:width"), "1200");
   assert.equal(tag(t, "property", "og:image:height"), "630");
   assert.equal(tag(t, "property", "og:site_name"), "DrishtiAI");
   assert.equal(tag(t, "name", "twitter:card"), "summary_large_image");
   assert.equal(tag(t, "name", "robots"), "noindex, nofollow, noarchive, nosnippet, noimageindex");
-  assert.match(t, /<link rel="canonical" href="https:\/\/example\.org\/avp\/stock-report\?view=journal" \/>/);
-  const evil = previewTags({ ...previewFor("/avp"), title: 'x"><script>alert(1)</script>' }, "https://example.org");
+  assert.match(t, /<link rel="canonical" href="https:\/\/example\.org\/vdesk\/stock-report\?view=journal" \/>/);
+  const evil = previewTags({ ...previewFor("/vdesk"), title: 'x"><script>alert(1)</script>' }, "https://example.org");
   assert.ok(!evil.includes("<script>"), "values are escaped");
   for (const p of Object.values(PAGES)) assert.ok(p.description.length <= 200 && p.card.length >= 1, p.name);
 });
@@ -78,7 +78,7 @@ test("every page has its picture: a 1200×630 PNG under 300 KB", () => {
   }
 });
 
-test("served: each /avp address carries its own preview with the private headers; / keeps the public site's tags", async (t) => {
+test("served: each /vdesk address carries its own preview with the private headers; / keeps the public site's tags", async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-og-"));
   const build = path.join(dir, "build");
   fs.mkdirSync(build);
@@ -100,7 +100,7 @@ test("served: each /avp address carries its own preview with the private headers
         .on("error", reject);
     });
 
-  let r = await get("/avp/stock-report?view=journal", { host: "trade.example.org" });
+  let r = await get("/vdesk/stock-report?view=journal", { host: "trade.example.org" });
   assert.equal(r.status, 200);
   assert.match(r.headers["content-type"], /text\/html/);
   assert.equal(r.headers["x-robots-tag"], "noindex, nofollow, noarchive, nosnippet, noimageindex");
@@ -109,31 +109,41 @@ test("served: each /avp address carries its own preview with the private headers
   assert.equal(tag(r.body, "property", "og:image"), "https://trade.example.org/img/og/journal.png", "https for a public host, even behind plain-http nginx");
   assert.equal((r.body.match(/<title>/g) || []).length, 1);
 
-  r = await get("/avp/social");
+  r = await get("/vdesk/social");
   assert.equal(tag(r.body, "property", "og:title"), "Social Media — DrishtiAI");
   assert.match(tag(r.body, "property", "og:image"), /^http:\/\/127\.0\.0\.1:\d+\/img\/og\/social\.png$/, "a development machine keeps http");
 
-  r = await get("/avp/somewhere/else");
+  r = await get("/vdesk/somewhere/else");
   assert.equal(tag(r.body, "property", "og:title"), "DrishtiAI");
 
-  r = await get('/avp/stock-report?view="><script>x</script>', { host: 'evil"><script>.example' });
+  r = await get('/vdesk/stock-report?view="><script>x</script>', { host: 'evil"><script>.example' });
   assert.ok(!r.body.includes("<script>x") && !r.body.includes('evil"'), "neither the query nor the Host header can write into the page");
   assert.equal(tag(r.body, "property", "og:title"), "Stock Report — DrishtiAI");
 
-  // 28 Nov 2026: the private area moved to /avp. The first private page after a build tells the browser to clear its cached
+  // 29 Nov 2026: the private area is at /vdesk. The first private page after a build tells the browser to clear its cached
   // files and remembers the build in a cookie; with that cookie it is not cleared again. The old /me is an ordinary public page.
-  const first = await get("/avp");
+  const first = await get("/vdesk");
   assert.equal(first.headers["clear-site-data"], '"cache"');
   assert.equal(first.headers.pragma, "no-cache");
-  const cookie = String((first.headers["set-cookie"] || []).find((c) => c.startsWith("avp_build=")) || "");
-  assert.match(cookie, /^avp_build=\d+;.*Path=\/avp/);
+  const cookie = String((first.headers["set-cookie"] || []).find((c) => c.startsWith("vdesk_build=")) || "");
+  assert.match(cookie, /^vdesk_build=\d+;.*Path=\/vdesk/);
   assert.match(cookie, /HttpOnly/);
-  const again = await get("/avp/stock-report", { cookie: cookie.split(";")[0] });
+  const again = await get("/vdesk/stock-report", { cookie: cookie.split(";")[0] });
   assert.equal(again.headers["clear-site-data"], undefined, "once per build");
   const old = await get("/me");
   assert.equal(old.headers["x-robots-tag"], undefined);
   assert.equal(old.headers["clear-site-data"], undefined);
   assert.match(old.body, /<title>Vinay Kumar Tiwari<\/title>/, "/me is no longer the private area");
+  // nor is /avp (moved on 29 Nov 2026): no redirect, no sign of where the private area went
+  for (const gone of ["/avp", "/avp/stock-report", "/avp/kundali"]) {
+    const r2 = await get(gone);
+    assert.equal(r2.status, 200, gone);
+    assert.equal(r2.headers.location, undefined, gone);
+    assert.equal(r2.headers["x-robots-tag"], undefined, gone);
+    assert.equal(r2.headers["clear-site-data"], undefined, gone);
+    assert.match(r2.body, /<title>Vinay Kumar Tiwari<\/title>/, gone);
+    assert.ok(!r2.body.includes("vdesk"), gone);
+  }
 
   r = await get("/");
   assert.match(r.body, /<title>Vinay Kumar Tiwari<\/title>/);

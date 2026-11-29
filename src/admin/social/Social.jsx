@@ -1,4 +1,4 @@
-// Social Media — the desk's aggregator, on its own page (opened from the /avp tile in a new tab).
+// Social Media — the desk's aggregator, on its own page (opened from the /vdesk tile in a new tab).
 //
 //   - A floating ticker of the latest market-related headlines and posts, and the LIVE FEED beside
 //     it: news sites, Google News searches, X accounts, YouTube channels, Reddit communities and NSE's

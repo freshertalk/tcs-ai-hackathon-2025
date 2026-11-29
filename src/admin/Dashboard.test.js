@@ -31,12 +31,12 @@ test("the Stock Report is the main way in, with a direct link to each workspace"
   render(page("superadmin"));
   await settle();
   const main = screen.getByText("Open the terminal").closest("a");
-  expect(main.getAttribute("href")).toBe("/avp/stock-report");
+  expect(main.getAttribute("href")).toBe("/vdesk/stock-report");
   expect(main.getAttribute("target")).toBe("_blank");
   // (the Customize card names the workspaces too: the LINK is the one in the Workspaces list)
   const linkOf = (text) => screen.getAllByText(text).map((el) => el.closest("a")).find(Boolean);
-  expect(linkOf("Advisor").getAttribute("href")).toBe("/avp/stock-report?view=advisor");
-  expect(linkOf("Positions").getAttribute("href")).toBe("/avp/stock-report?view=account");
+  expect(linkOf("Advisor").getAttribute("href")).toBe("/vdesk/stock-report?view=advisor");
+  expect(linkOf("Positions").getAttribute("href")).toBe("/vdesk/stock-report?view=account");
 });
 
 test("an admin who is not the owner does not get the account workspaces", async () => {
@@ -51,7 +51,7 @@ test("the Social Media tile opens its page in a new tab", async () => {
   render(page("admin"));
   await settle();
   const a = screen.getByText("Open Social Media").closest("a");
-  expect(a.getAttribute("href")).toBe("/avp/social");
+  expect(a.getAttribute("href")).toBe("/vdesk/social");
   expect(a.getAttribute("target")).toBe("_blank");
 });
 
@@ -65,8 +65,8 @@ test("the status row, the owner's Today cards and the three tiles are there; an 
   expect(row.textContent).toMatch(/15-min forecast/);
   expect(screen.getByText("Today at a glance")).toBeTruthy();
   expect(screen.getByText("Autopilot")).toBeTruthy();
-  expect(screen.getByText("Open TradeAI").closest("a").getAttribute("href")).toBe("/avp/tradeai");
-  expect(screen.getByText("Open paper trading").closest("a").getAttribute("href")).toBe("/avp/stock-report?view=paper");
+  expect(screen.getByText("Open TradeAI").closest("a").getAttribute("href")).toBe("/vdesk/tradeai");
+  expect(screen.getByText("Open paper trading").closest("a").getAttribute("href")).toBe("/vdesk/stock-report?view=paper");
   // the section's heading, and the same name in the side column's list of sections
   expect(screen.getByRole("heading", { name: "Settings & system" })).toBeTruthy();
 });
@@ -83,10 +83,10 @@ test("Personal holds the Kundali tile, in Hindi, and the Expenses tile, each ope
   await settle();
   expect(screen.getByRole("heading", { name: "Personal" })).toBeTruthy();
   const spend = screen.getByText("Expenses").closest("a");
-  expect([spend.getAttribute("href"), spend.getAttribute("target"), spend.getAttribute("rel")]).toEqual(["/avp/expenses", "_blank", "noopener noreferrer"]);
+  expect([spend.getAttribute("href"), spend.getAttribute("target"), spend.getAttribute("rel")]).toEqual(["/vdesk/expenses", "_blank", "noopener noreferrer"]);
   expect(spend.textContent).toMatch(/Track what you spend: by day, month, year and category/);
   const tile = screen.getByText("जन्म कुंडली").closest("a");
-  expect(tile.getAttribute("href")).toBe("/avp/kundali");
+  expect(tile.getAttribute("href")).toBe("/vdesk/kundali");
   expect(tile.getAttribute("target")).toBe("_blank");
   expect(tile.getAttribute("rel")).toBe("noopener noreferrer");
   expect(tile.getAttribute("lang")).toBe("hi");
@@ -98,8 +98,8 @@ test("Personal holds the Kundali tile, in Hindi, and the Expenses tile, each ope
   await settle();
   expect(screen.queryByRole("heading", { name: "Personal" })).toBeNull();
   expect(screen.queryByText("जन्म कुंडली")).toBeNull();
-  expect(document.querySelector('a[href="/avp/kundali"]')).toBeNull();
-  expect(document.querySelector('a[href="/avp/expenses"]')).toBeNull();
+  expect(document.querySelector('a[href="/vdesk/kundali"]')).toBeNull();
+  expect(document.querySelector('a[href="/vdesk/expenses"]')).toBeNull();
 });
 
 test("the page's sections are tabs under the header, and the owner's Personal things come last", async () => {

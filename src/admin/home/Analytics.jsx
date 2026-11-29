@@ -1,4 +1,4 @@
-// /avp's market charts (29 Nov 2026, the owner: "Google like analytics, charts, diagrams, pie charts … vibrant colourful"): breadth,
+// /vdesk's market charts (29 Nov 2026, the owner: "Google like analytics, charts, diagrams, pie charts … vibrant colourful"): breadth,
 // sectors, leaders and laggards, unusual volume, futures build-ups, the option walls, world cues and the news mood. Every figure is
 // the server's own; a chart without data says why. Reads only.
 

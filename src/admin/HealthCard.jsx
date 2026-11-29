@@ -1,4 +1,4 @@
-// Site health — the card under Settings on /avp: every part of the site, working, switched off or in
+// Site health — the card under Settings on /vdesk: every part of the site, working, switched off or in
 // trouble, with a plain sentence and what to do. Re-read every minute while the page is open.
 
 import React, { useCallback, useEffect, useState } from "react";

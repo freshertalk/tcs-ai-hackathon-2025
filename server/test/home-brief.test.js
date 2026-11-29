@@ -1,5 +1,5 @@
 "use strict";
-// /avp's market briefing (server/home-brief.js): what the AI reads, and the review kept per phase. Made-up data only.
+// /vdesk's market briefing (server/home-brief.js): what the AI reads, and the review kept per phase. Made-up data only.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { homeBrief } = require("../home-brief");

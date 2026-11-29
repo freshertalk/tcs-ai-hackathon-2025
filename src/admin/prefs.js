@@ -1,4 +1,4 @@
-// Your preferences for the private area (chosen on /avp → Customize, kept on the server so they follow you to every
+// Your preferences for the private area (chosen on /vdesk → Customize, kept on the server so they follow you to every
 // device): how it looks, which workspaces the terminal shows and in what order, where it opens, how the Desk starts.
 //
 // The server checks and keeps them (server/prefs.js); this applies them:

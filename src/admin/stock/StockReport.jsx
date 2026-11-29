@@ -49,7 +49,7 @@ import "./terminal/compact.css";
 import "./terminal/pages.css";
 
 const VIEWS = [
-  // the owner's order (27 Nov 2026). "offNav": opened from /avp in its own tab, not shown in the row of workspaces
+  // the owner's order (27 Nov 2026). "offNav": opened from /vdesk in its own tab, not shown in the row of workspaces
   { id: "analyzer", label: "Desk", tip: "Watchlist, chart, the live call, order book and co-pilot for one stock, with your positions docked below." },
   // the owner's — and, for a person with their own Zerodha account here (server/accounts.js), THEIR account
   { id: "account", label: "Positions", superOnly: true, traderOk: true, tip: "Positions, holdings, orders, funds, the trading switch and the AI coach." },
@@ -167,10 +167,10 @@ function Terminal() {
   const isSuper = Boolean(user && user.role === "superadmin");
   const isTrader = Boolean(user && user.trader); // has their own Zerodha account here
   const { prefs } = usePrefs();
-  // first what this person MAY open (their role), then THEIR arrangement of it: order, and what they hid (/avp → Customize)
+  // first what this person MAY open (their role), then THEIR arrangement of it: order, and what they hid (/vdesk → Customize)
   const allowedViews = VIEWS.filter((v) => !v.superOnly || isSuper || (v.traderOk && isTrader));
   const views = arrangeViews(allowedViews, prefs);
-  // the row of workspaces (top bar, bottom bar, keys 1–9): Vinaypedia, the AI Engine and the Document open from /avp instead
+  // the row of workspaces (top bar, bottom bar, keys 1–9): Vinaypedia, the AI Engine and the Document open from /vdesk instead
   const navViews = views.filter((v) => !v.offNav);
   const asked = params.get("view");
   const view = views.some((v) => v.id === asked) ? asked : "analyzer";

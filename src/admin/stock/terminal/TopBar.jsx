@@ -29,7 +29,7 @@ const IST = 5.5 * 3600 * 1000;
 
 // NSE's trading calendar for today (23 Nov 2026): the clock alone would call a holiday "open" at 9:15. Today's entry comes
 // from the server's next-session answer (market/nse-holidays.js, which reads NSE's own holiday list) — the same answer
-// as the /avp strip and the Calendar page. Shared by every clock on the page; asked at most once a minute.
+// as the /vdesk strip and the Calendar page. Shared by every clock on the page; asked at most once a minute.
 let calToday = null; // { date, trading, holiday, special }
 let calAsked = 0;
 const calListeners = new Set();
@@ -188,7 +188,7 @@ export default function TopBar({ views, view, onView, theme, onTheme, onHelp, on
         <LiveBadge />
         <span
           className={`tm-pill tm-pill--clock tm-pill--${clock.state}`}
-          data-tip={`NSE’s session (9:15 AM – 3:30 PM IST) by NSE’s trading calendar: weekends and NSE’s own holiday list are counted.${clock.holiday ? ` Today is a market holiday: ${clock.holiday}.` : ""}${clock.special ? ` Today: ${clock.special}.` : ""} The clock is NSE’s time (IST), kept in step with India’s time servers${clockStatus().synced && clockStatus().accuracy != null ? ` to within ±${clockStatus().accuracy} ms` : ""}, not this computer’s. The full list and the next trading day are on the Calendar and on /avp.`}
+          data-tip={`NSE’s session (9:15 AM – 3:30 PM IST) by NSE’s trading calendar: weekends and NSE’s own holiday list are counted.${clock.holiday ? ` Today is a market holiday: ${clock.holiday}.` : ""}${clock.special ? ` Today: ${clock.special}.` : ""} The clock is NSE’s time (IST), kept in step with India’s time servers${clockStatus().synced && clockStatus().accuracy != null ? ` to within ±${clockStatus().accuracy} ms` : ""}, not this computer’s. The full list and the next trading day are on the Calendar and on /vdesk.`}
         >
           <i aria-hidden="true" />
           <span className="tm-x">NSE </span>

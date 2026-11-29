@@ -1,4 +1,4 @@
-// Data & backups — the card behind the tile on /avp.
+// Data & backups — the card behind the tile on /vdesk.
 //   · what the market recorder reads by itself every minute of the session, and how much is stored
 //   · what the desk has learned from the recorded order book and open interest — with the measured gain, and whether the
 //     live forecast uses it (only once it is proven)

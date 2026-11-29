@@ -105,7 +105,7 @@ function stripConflicting(template) {
 
 /* ------------------------------------------------------- admin shell */
 // The private area is served from its own bare HTML file. Without it, a visit
-// to /avp would flash the public homepage's markup (and wear
+// to /vdesk would flash the public homepage's markup (and wear
 // its title and search-engine tags) before the admin app mounted.
 function writeAdminShell(template) {
   // the private area wears the DrishtiAI logo (public/drishti-logo.svg and its PNG copies)
@@ -115,10 +115,18 @@ function writeAdminShell(template) {
     <link rel="apple-touch-icon" sizes="180x180" href="/drishti-apple-touch.png?v=3" data-private="1" />`;
   // the link preview (title, description, Open Graph, the X card) of the dashboard, between markers:
   // the server swaps the block for each page's own (server/previews.js), so a shared address previews
-  // as that page; the private area stays noindex
+  // as that page; the private area stays noindex.
+  // admin.html is a file in the built folder, which a web server could hand to anyone who asks for it by name: it must not
+  // say where the private area is (29 Nov 2026). The lines carrying the address are left out here; the server writes them in
+  // for each private page as it serves it.
   const { previewFor, previewTags, START, END } = require("../server/previews");
+  const { ADMIN_BASE } = require("../server/config");
+  const tags = previewTags(previewFor(ADMIN_BASE), ORIGIN)
+    .split(/\r?\n/)
+    .filter((line) => !line.includes(ADMIN_BASE))
+    .join(String.fromCharCode(10));
   const preview = `${START}
-    ${previewTags(previewFor(require("../server/config").ADMIN_BASE), ORIGIN)}
+    ${tags}
     ${END}`;
   const html = template
     .replace(/<link\s+rel="(?:icon|shortcut icon|apple-touch-icon|manifest)"[^>]*>\s*/gi, "")

@@ -1,11 +1,11 @@
 // Hide amounts (24 Nov 2026) — the owner: "a toggle … which will turn profit/loss and amounts hidden with stars (*****) across
-// all the pages where applicable". One switch (on /avp and in the account menu, kept with your preferences so it follows you to
+// all the pages where applicable". One switch (on /vdesk and in the account menu, kept with your preferences so it follows you to
 // every device) puts data-privacy="on" on the private area, and every amount that is YOURS — P&L, charges, capital, margin,
 // funds, the value of a position, an expense — shows as ***** until it is switched off. Market data is not yours and stays:
 // a stock's price, a level, an index, FII flows.
 //
 // HOW, without rewriting every page: the money lives in a few places (the YOUR-MONEY ZONES below: Positions, the Journal,
-// Trade Analysis, Paper, the dock, the top bar's P&L and goal pills, /avp's glance and status, Expenses). While the switch is
+// Trade Analysis, Paper, the dock, the top bar's P&L and goal pills, /vdesk's glance and status, Expenses). While the switch is
 // on, a watcher reads those zones as they draw and change, and marks (an attribute, never a change to the page's own text, so
 // the page keeps working normally) every short piece of text that is an amount:
 //   · a rupee figure (₹1,627.85, ₹4.2 L), a signed figure (+1,627.85, −2,840), a short one (4.24k, 1.2L, 3Cr)
@@ -28,7 +28,7 @@ export const MONEY_ZONES = [
   ".dg-pill",
   ".hm-today",
   ".hm-pulse",
-  // /avp's first screen: your funds, positions and holdings (the market's own prices beside them stay readable)
+  // /vdesk's first screen: your funds, positions and holdings (the market's own prices beside them stay readable)
   ".fs-acct",
   ".fs-pos",
   ".td",

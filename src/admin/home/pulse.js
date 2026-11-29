@@ -1,4 +1,4 @@
-// The arithmetic of /avp's market charts (29 Nov 2026): sparklines, the NIFTY 500's breadth and movers, futures build-ups, the news
+// The arithmetic of /vdesk's market charts (29 Nov 2026): sparklines, the NIFTY 500's breadth and movers, futures build-ups, the news
 // mix and today's picks. Pure functions over what the server already answers; a figure that is not known stays null.
 
 import { num } from "./homeData";
