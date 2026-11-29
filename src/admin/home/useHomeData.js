@@ -58,7 +58,7 @@ export function useMarketData(on) {
   };
 }
 
-const SPARKS = { s_nifty: "NIFTY 50", s_bank: "NIFTY BANK", s_vix: "INDIA VIX" };
+const SPARKS = { s_nifty: "NIFTY 50", s_sensex: "SENSEX", s_bank: "NIFTY BANK", s_vix: "INDIA VIX" };
 const sparkUrl = (s) => `/api/admin/market/candles/${encodeURIComponent(s)}?interval=5minute&days=5`;
 
 /**

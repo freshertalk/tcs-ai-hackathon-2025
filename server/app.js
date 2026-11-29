@@ -1741,10 +1741,21 @@ ${e.text}
   if (market.ticker && opts.horizonWatch !== false && opts.alertWatch !== false && opts.setupWatch !== false) setup.start();
   consensus.setup = setup;
   // the Watchlist page (29 Nov 2026): every figure for the open watchlist in one read (server/watchboard.js)
-  const watchboard = new WatchBoard({ market, delivery, now: opts.now });
+  const watchboard = new WatchBoard({ market, delivery, docs: store.docs, now: opts.now });
+  // the Watchlist's groups: your own lists and NSE's indices, with the order you dragged them into
+  const groupWrap = (fn) => async (req, res) => {
+    try {
+      res.json(await fn(req));
+    } catch (err) {
+      res.status(err && err.status ? err.status : 502).json({ error: (err && err.code) || "watchgroups_failed", message: (err && err.message) || "The watchlists could not be read." });
+    }
+  };
+  app.get("/api/admin/market/watchgroups", requireAdmin, groupWrap(async () => watchboard.groups()));
+  app.put("/api/admin/market/watchgroups", requireAdmin, limiter(600, 60 * 1000), groupWrap(async (req) => watchboard.arrange(req.body || {})));
+  app.put("/api/admin/market/watchgroups/list", requireAdmin, limiter(600, 60 * 1000), groupWrap(async (req) => market.setListSymbols(String((req.body || {}).id || ""), (req.body || {}).symbols)));
   app.get("/api/admin/market/watchboard", requireAdmin, limiter(600, 60 * 1000), async (req, res) => {
     try {
-      res.json(await watchboard.view({ setup }));
+      res.json(await watchboard.view({ setup, group: String(req.query.group || "").slice(0, 60), show: String(req.query.show || "").split(",").filter(Boolean).slice(0, 60) }));
     } catch (err) {
       res.status(err && err.status ? err.status : 502).json({ error: (err && err.code) || "watchboard_failed", message: (err && err.message) || "The watchlist could not be read." });
     }
@@ -2529,7 +2540,7 @@ ${e.text}
       return {
         ...board,
         mode: market.mode(),
-        market: ctx && ctx.available ? { available: true, session: ctx.session, tide: ctx.tide ? { label: ctx.tide.label, score: ctx.tide.score, summary: ctx.tide.summary } : null, nifty: ctx.nifty, vix: ctx.vix, gift: gift ? { last: gift.last, changePct: gift.changePct } : null, breadth: ctx.breadth, sectors: (ctx.sectors || []).map((s) => ({ name: s.name, changePct: s.changePct })) } : { available: false, reason: (ctx && ctx.reason) || "The market could not be read." },
+        market: ctx && ctx.available ? { available: true, session: ctx.session, tide: ctx.tide ? { label: ctx.tide.label, score: ctx.tide.score, summary: ctx.tide.summary } : null, nifty: ctx.nifty, sensex: ctx.sensex || null, vix: ctx.vix, gift: gift ? { last: gift.last, changePct: gift.changePct } : null, breadth: ctx.breadth, sectors: (ctx.sectors || []).map((s) => ({ name: s.name, changePct: s.changePct })) } : { available: false, reason: (ctx && ctx.reason) || "The market could not be read." },
         systems,
         checks: { forecaster, early },
       };

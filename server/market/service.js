@@ -84,9 +84,12 @@ const HISTORY_DAYS = 3650; // ~10 years of daily bars
 const CHUNK_DAYS = 1800; // per historical request
 const DAILY_WAIT_MS = 2500; // how long a page waits on a daily top-up before it is shown the saved copy
 const SYMBOL_RE = /^[A-Z0-9][A-Z0-9&._ -]{0,24}$/;
-const MAX_LISTS = 10; // named watchlists
+const MAX_LISTS = 30; // named watchlists (10 until 29 Nov 2026: the Watchlist page shows them as tabs)
 const MAX_WATCHLIST = 40;
 const INDEX_SYMBOL = "NIFTY 50";
+// SENSEX is BSE's index (29 Nov 2026, shown beside the NIFTY): not in the NSE instrument list, so it is named here
+const SENSEX = { s: "SENSEX", n: "SENSEX", t: 265, k: "INDEX" }; // the token in INDEX_TOKENS below
+const quoteKey = (s) => (s === "SENSEX" ? "BSE:SENSEX" : `NSE:${s}`);
 // Kite instrument tokens of the indices on the Indices page (NIFTY 50 is also looked up in the NSE list)
 const INDEX_TOKENS = { NIFTY: 256265, SENSEX: 265 };
 
@@ -424,6 +427,7 @@ class MarketService {
   }
 
   async _instrument(symbol) {
+    if (symbol === "SENSEX" && this.mode() === "kite") return SENSEX;
     const list = await this.instruments();
     const it = list.find((x) => x.s === symbol);
     if (!it) throw new MarketError(`"${symbol}" is not in the NSE instrument list.`, "unknown_symbol", 404);
@@ -486,7 +490,13 @@ class MarketService {
         active = to;
         m.watchlist = [...demos, ...(lists.find((l) => l.id === to).symbols || [])];
       };
-      if (action === "create") {
+      if (action === "add") {
+        // a new list of your own, without changing which list is open
+        if (!clean) throw new MarketError("Give the list a name.", "invalid");
+        if (lists.length >= MAX_LISTS) throw new MarketError(`You can keep up to ${MAX_LISTS} lists.`, "invalid");
+        if (lists.some((l) => l.name.toLowerCase() === clean.toLowerCase())) throw new MarketError("A list with that name exists.", "invalid");
+        lists.push({ id: `l${this.now().toString(36)}`, name: clean, symbols: [] });
+      } else if (action === "create") {
         if (!clean) throw new MarketError("Give the list a name.", "invalid");
         if (lists.length >= MAX_LISTS) throw new MarketError(`You can keep up to ${MAX_LISTS} lists.`, "invalid");
         if (lists.some((l) => l.name.toLowerCase() === clean.toLowerCase())) throw new MarketError("A list with that name exists.", "invalid");
@@ -514,6 +524,33 @@ class MarketService {
       m.activeList = active;
     });
     return { ...this.lists(), watchlist: this.watchlist() };
+  }
+
+  /** One of your own lists' stocks, in your order — the open list or any other. The open list stays what every engine follows. */
+  setListSymbols(id, symbols) {
+    if (this.mode() === "demo") throw new MarketError("Demo mode has one list of demo stocks.", "invalid");
+    const cur = this.lists();
+    if (!cur.lists.some((l) => l.id === id)) throw new MarketError("That list is not there any more.", "not_found", 404);
+    if (id === cur.active) {
+      this.setWatchlist(symbols);
+      return this.lists();
+    }
+    if (!Array.isArray(symbols)) throw new MarketError("Send a list of symbols.", "invalid");
+    const clean = [...new Set(symbols.map((s) => String(s || "").trim().toUpperCase()))].filter((s) => SYMBOL_RE.test(s) && !demo.isDemoSymbol(s));
+    if (clean.length > MAX_WATCHLIST) throw new MarketError(`A watchlist can hold up to ${MAX_WATCHLIST} symbols.`, "invalid");
+    this.store.update((d) => {
+      d.market.lists = d.market.lists.map((l) => (l.id === id ? { ...l, symbols: clean } : l));
+    });
+    return this.lists();
+  }
+
+  /** About a year of one stock's daily candles in one request, for the Watchlist's index groups (nothing is written to disk). */
+  async historyLite(symbol) {
+    if (this.mode() !== "kite") return (await this.daily(symbol)).candles;
+    const it = await this._instrument(symbol);
+    const now = this.now();
+    const rows = await this._call((k) => k.historical(it.t, "day", new Date(now - 420 * DAY), new Date(now)));
+    return rows.map((c) => ({ ...c, t: String(c.t).slice(0, 10) }));
   }
 
   /* ---------------------------------------------------------------- candles */
@@ -726,10 +763,10 @@ class MarketService {
         else ask.push(s);
       }
       if (ask.length) {
-        const job = this._call((k) => k.quotes(ask.map((s) => `NSE:${s}`)))
+        const job = this._call((k) => k.quotes(ask.map(quoteKey)))
           .then((raw) => {
             // a symbol Kite did not answer for is remembered too, so it is not asked again at once
-            for (const s of ask) this._quoteAt.set(s, { at: now, q: raw[`NSE:${s}`] || null });
+            for (const s of ask) this._quoteAt.set(s, { at: now, q: raw[quoteKey(s)] || null });
           })
           .finally(() => {
             for (const s of ask) if (this._quoteFlight.get(s) === job) this._quoteFlight.delete(s);
@@ -765,6 +802,7 @@ class MarketService {
 
   /** symbol → instrument token, from the instrument list already in memory. */
   _token(symbol) {
+    if (symbol === "SENSEX") return SENSEX.t;
     // the market strip's world instruments (GIFT Nifty, USD/INR, crude, gold), streamed by a short name (28 Nov 2026)
     if (this._worldTokens && this._worldTokens.has(symbol)) return this._worldTokens.get(symbol);
     const list = this._instruments && this._instruments.list;

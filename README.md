@@ -2407,3 +2407,25 @@ its measured record, not a promise and not advice.
 - **Desk:** the watchlist column is gone; the stock takes the full width and the day board stands under it.
 - **Loans:** left the menu; `/vdesk/loans` opens from Personal on /vdesk, beside the Kundali and Expenses. Old links redirect.
 
+### SENSEX beside the NIFTY 50 (2026-11-29)
+
+- Read from Zerodha as `BSE:SENSEX` (token 265; it is not in the NSE instrument list), in quotes, candles, the live stream and the
+  market context. It is shown, never counted in the market tide.
+- Shown on: /vdesk indices (with its day's line), the Desk's market strip, Now, TradeAI's market line, Trade setup's first row,
+  the Screener's market board, Research (live scanner, Top 10, Stocks of the Day).
+- Not added for SENSEX: pivot levels, put/call ratio, max pain and option walls (those stay NIFTY and BANKNIFTY).
+- `src/admin/stock/SensexNow.jsx` is the shared piece for places whose own data has no SENSEX.
+
+
+### Watchlist groups and drag to reorder (2026-11-29)
+
+- **Tabs:** your own groups and NSE's indices (written without "NIFTY"), dragged into any order; "+ New group", rename, delete.
+  "Use across the desk" makes one of your groups the list the Desk, Advisor and Research follow (marked with an orange dot);
+  viewing a group does not change that.
+- **Index groups:** the index itself first, then its members (NSE's own lists, re-read weekly). Midcap 50 has no bundled copy:
+  it is empty until first read from NSE.
+- **Drag:** the handle at the left of a stock (mouse or finger), or the arrow keys; Alt + arrows move a tab. On touch, "Move tabs"
+  lets a finger drag the tabs. Off while sorted, filtered or searching.
+- **Large groups:** 50 a page; every member is quoted, daily figures, delivery and open interest only for the page on screen,
+  read in the background (they fill in over a few seconds the first time each day). Bullish/bearish counts are for that page.
+- Up to 30 own groups of 40 stocks. Orders are kept in `market/watchgroups.json` (and your own lists as before).

@@ -51,7 +51,10 @@ const CATALOG = [
   { id: "niftypsubank", name: "NIFTY PSU BANK", group: "Sectoral indices", file: "ind_niftypsubanklist.csv", kite: ["NIFTY PSU BANK"] },
   { id: "niftyrealty", name: "NIFTY REALTY", group: "Sectoral indices", file: "ind_niftyrealtylist.csv", kite: ["NIFTY REALTY"] },
 ];
-const BY_ID = new Map(CATALOG.map((c) => [c.id, c]));
+// lists the Watchlist page's groups need beyond the screener's catalogue (29 Nov 2026). No bundled copy: it is read from NSE the
+// first time it is opened; until then it is empty and the page says so.
+const EXTRA = [{ id: "niftymidcap50", name: "NIFTY MIDCAP 50", group: "Broad market indices", file: "ind_niftymidcap50list.csv", kite: ["NIFTY MIDCAP 50"] }];
+const BY_ID = new Map([...CATALOG, ...EXTRA].map((c) => [c.id, c]));
 
 /**
  * The symbols column of an NSE index CSV (EQ series only). Throws when the file does not look
@@ -171,4 +174,4 @@ class IndexList {
   }
 }
 
-module.exports = { IndexList, parseIndexCsv, CATALOG, RSI_INDEX, BASE, SNAP };
+module.exports = { IndexList, parseIndexCsv, CATALOG, EXTRA, RSI_INDEX, BASE, SNAP };

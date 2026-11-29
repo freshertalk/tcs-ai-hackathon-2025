@@ -11,6 +11,7 @@ import { PageBar, PageHead, PagePart, usePageTab } from "../../ux/PageKit";
 import "./setup.css";
 import PageAi, { usePageReview } from "../review/PageAi";
 import { SetupInsights } from "../review/Insights";
+import SensexNow from "../SensexNow";
 
 // The Journal's anatomy (23 Nov 2026): the head card, the sticky bar with the morning's headline readings, and the
 // readings in tabs — with "All 15" first, because this is a checklist read top to bottom before the open. Every part
@@ -206,6 +207,7 @@ function Glance({ d, lean, leanCls }) {
         </span>
       </div>
       <GlanceIndex title="NIFTY 50" x={d.nifty} />
+      <SensexNow as="tile" className="ts-g" />
       <GlanceIndex title="NIFTY BANK" x={d.bank} />
       <div className="ts-g">
         <small>Flows · mood</small>

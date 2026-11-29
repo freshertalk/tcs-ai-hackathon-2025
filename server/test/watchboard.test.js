@@ -41,3 +41,42 @@ test("a failing read is named, not fatal; demo mode asks for no futures or deliv
   const row = (await demo.view()).rows[0];
   assert.deepEqual([row.future, row.delivery], [null, null]);
 });
+
+const memory = () => {
+  const store = new Map();
+  return { read: (k, d) => (store.has(k) ? JSON.parse(store.get(k)) : d), write: (k, v) => store.set(k, JSON.stringify(v)) };
+};
+
+test("groups: your lists and the indices as tabs; an index group starts with the index; dragged orders are kept", async () => {
+  const asked = [];
+  const m = market({
+    lists: () => ({ lists: [{ id: "main", name: "Main", symbols: ["ALPHA"], count: 1 }], active: "main", max: 30 }),
+    indexList: { has: (id) => id === "niftybank", meta: () => ({ id: "niftybank", name: "NIFTY BANK", kite: ["NIFTY BANK"] }), list: () => ["ALPHA", "BETA"] },
+    instruments: async () => [{ s: "NIFTY BANK", n: "NIFTY BANK" }, { s: "ALPHA", n: "Alpha Ltd" }, { s: "BETA", n: "Beta Ltd" }],
+    quotes: async (symbols) => (asked.push(symbols), { quotes: { "NIFTY BANK": { last: 59000, prevClose: 58500 } } }),
+    daily: async () => ({ candles: candles(300) }),
+  });
+  const wb = new WatchBoard({ market: m, docs: memory(), now: () => Date.parse("2026-11-30T05:00:00Z") });
+  assert.deepEqual(wb.groups().groups.map((g) => [g.id, g.name]), [["list:main", "Main"], ["niftybank", "Bank"]]);
+  wb.arrange({ tabs: ["niftybank", "list:main"] });
+  wb.arrange({ group: "niftybank", order: ["BETA", "ALPHA"] });
+  assert.equal(wb.groups().groups[0].id, "niftybank");
+  const v = await wb.view({ group: "niftybank", show: ["BETA"] });
+  assert.deepEqual(v.rows.map((r) => [r.symbol, r.isIndex]), [["NIFTY BANK", true], ["BETA", false], ["ALPHA", false]]);
+  assert.ok(v.rows[0].daily && v.rows[1].daily, "the index and the stocks on screen are read");
+  assert.equal(v.rows[2].daily, null, "a row off screen is only quoted");
+  assert.equal(v.rows[1].delivery, null);
+});
+
+test("another of your lists can be edited without changing which list the engines follow", () => {
+  const { MarketService } = require("../market/service");
+  const data = { market: { watchlist: ["SBIN"], lists: [{ id: "main", name: "Main", symbols: ["SBIN"] }], activeList: "main" } };
+  const svc = Object.create(MarketService.prototype);
+  Object.assign(svc, { store: { data, update: (fn) => fn(data) }, now: () => 1, mode: () => "kite" });
+  const id = svc.listAction({ action: "add", name: "Swing" }).lists[1].id;
+  const out = svc.setListSymbols(id, ["infy", "TCS", "INFY"]);
+  assert.equal(out.active, "main");
+  assert.deepEqual(out.lists[1].symbols, ["INFY", "TCS"]);
+  assert.deepEqual(data.market.watchlist, ["SBIN"]);
+  assert.throws(() => svc.setListSymbols("nope", []), /not there/);
+});

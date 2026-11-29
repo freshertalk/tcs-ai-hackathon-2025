@@ -165,7 +165,7 @@ export default function Analyzer() {
   const extra = selected && !symbols.includes(selected) ? selected : "";
 
   // live ticks for everything on screen: the watchlist, the open stock and the indices in the strip
-  const streamKey = [...new Set([...symbols, ...(selected ? [selected] : []), "NIFTY 50", "NIFTY BANK", "INDIA VIX"])].join(",");
+  const streamKey = [...new Set([...symbols, ...(selected ? [selected] : []), "NIFTY 50", "SENSEX", "NIFTY BANK", "INDIA VIX"])].join(",");
   const streamSymbols = useMemo(() => streamKey.split(","), [streamKey]);
   // the open stock is "in focus": its ticks also bring the order book and the flow reading
   const live = useLiveTicks(streamSymbols, mode === "kite", mode === "kite" && selected ? selected : "");

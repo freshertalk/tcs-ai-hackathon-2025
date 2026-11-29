@@ -24,7 +24,7 @@ import { everyVisible } from "../visible";
 import { LiveClock } from "../ux/PageKit";
 
 /**
- * The market at first sight, in the top bar (27 Nov 2026): NIFTY 50, Bank Nifty and India VIX with their change, and NSE's
+ * The market at first sight, in the top bar (27 Nov 2026): NIFTY 50, SENSEX, Bank Nifty and India VIX with their change, and NSE's
  * ticking time. Read every 5 seconds while the market is open (once a minute after it), and at once when the market changes.
  */
 function MarketLine() {
@@ -47,7 +47,7 @@ function MarketLine() {
       if (stop) stop();
     };
   }, []);
-  const items = ctx && ctx.available && Array.isArray(ctx.items) ? ctx.items.filter((x) => x.available && /nifty 50|nifty bank|bank nifty|india vix/i.test(x.name)).slice(0, 3) : [];
+  const items = ctx && ctx.available && Array.isArray(ctx.items) ? ctx.items.filter((x) => x.available && /nifty 50|sensex|nifty bank|bank nifty|india vix/i.test(x.name)).slice(0, 4) : [];
   return (
     <span className="tai-mkt" aria-label="The market now">
       {items.map((x) => (

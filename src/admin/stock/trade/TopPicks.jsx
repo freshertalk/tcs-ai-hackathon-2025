@@ -16,6 +16,7 @@ import { inr, isNum, pct, when } from "../analyzer/format";
 import { KnowledgeChecks } from "../engine/KnowledgeChecks";
 import { everyVisible } from "../../visible";
 import { Flash, liveRow, useLivePrices } from "../../live/prices";
+import SensexNow from "../SensexNow";
 
 const SIDE = { long: { word: "LONG", icon: "▲", cls: "is-up" }, short: { word: "SHORT", icon: "▼", cls: "is-down" } };
 const PHASE = { pre: "Before the open", live: "In the session", post: "After the close" };
@@ -323,6 +324,7 @@ export function TopPicks({ onOpen }) {
               </span>
             )}
             {c.nifty && isNum(c.nifty.changePct) && <span className={`t10-chip ${tone(c.nifty.changePct)}`}>NIFTY {pct(c.nifty.changePct)}</span>}
+            {c.sensex && isNum(c.sensex.changePct) ? <span className={`t10-chip ${tone(c.sensex.changePct)}`}>SENSEX {pct(c.sensex.changePct)}</span> : <SensexNow className="t10-chip" />}
             {c.tide && (
               <span className="t10-chip">
                 Tide {c.tide.score > 0 ? "+" : ""}

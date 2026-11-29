@@ -229,7 +229,7 @@
 }
 .adm .hm.hm--kite .fs-idx ul {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 1px;
   overflow: hidden;
   border: 1px solid var(--line);
@@ -862,12 +862,6 @@
 }
 @media (min-width: 560px) and (max-width: 999.98px) {
   .adm .hm.hm--kite .fs-idx ul {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-  }
-  .adm .hm.hm--kite .fs-cell {
-    grid-column: span 2;
-  }
-  .adm .hm.hm--kite .fs-cell:nth-child(n + 4) {
-    grid-column: span 3;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }

@@ -185,6 +185,13 @@ export default function NowView({ onOpen }) {
               <b>{m.tide ? m.tide.label : "—"}</b>
               <span>NIFTY {sgn(m.nifty && m.nifty.changePct)}</span>
             </div>
+            {m.sensex && (
+              <div className={`nw-tile nw-tile--${m.sensex.changePct > 0 ? "up" : m.sensex.changePct < 0 ? "down" : "flat"}`} data-tip="SENSEX: BSE's index of 30 large companies.">
+                <small>SENSEX</small>
+                <b>{isNum(m.sensex.last) ? m.sensex.last.toLocaleString("en-IN", { maximumFractionDigits: 2 }) : "—"}</b>
+                <span>{sgn(m.sensex.changePct)} today</span>
+              </div>
+            )}
             <div className="nw-tile" data-tip="India VIX: the market's own measure of expected swings. A jump goes with selling.">
               <small>India VIX</small>
               <b>{m.vix && isNum(m.vix.last) ? m.vix.last.toFixed(2) : "—"}</b>

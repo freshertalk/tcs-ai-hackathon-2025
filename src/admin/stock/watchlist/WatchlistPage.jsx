@@ -2,6 +2,10 @@
 // closed price, delivery volume and percentages, open interest, RSI, day high low and open, DrishtiAI's bullish or bearish …
 // all in one row on a laptop, and a Desk button in each row"). One row a stock on a laptop, a card on a phone.
 //
+// GROUPS (29 Nov 2026, "following Zerodha's Kite"): tabs for your own groups and NSE's indices, dragged into your order; an
+// index group starts with the index itself, then its members; a stock is dragged up or down by the handle at its left. A long
+// group is shown 50 at a time, and its daily figures are read for the page on screen.
+//
 // LIVE: price, change, open, high, low and volume move with Zerodha's ticks the moment the server receives them (each row
 // listens to its own symbol). Open interest and the rest are read every 5 seconds while the market is open; the daily reading
 // (RSI, trend) once a minute on the server; delivery is NSE's file, published once after the close. Reads only.
@@ -12,7 +16,10 @@ import { adminPath } from "../../paths";
 import { everyVisible } from "../../visible";
 import { Alert, Loading } from "../../ui";
 import { PageHead } from "../../ux/PageKit";
-import { Lists, SymbolSearch } from "../analyzer/Watchlist";
+import { SymbolSearch } from "../analyzer/Watchlist";
+import GroupTabs from "./GroupTabs";
+import { useDragSort } from "./useDragSort";
+import { useDialog } from "../../dialog/DialogProvider";
 import { TickContext, useLiveTicks, useTick } from "../analyzer/liveTicks";
 import { radarLabel, radarScore } from "../analyzer/radar";
 import { compact, day, num as figure, pct, signed, tone } from "../analyzer/format";
@@ -20,6 +27,15 @@ import { viewOf } from "./view";
 import "./watchlist.css";
 
 const URL_ = "/api/admin/market/watchboard";
+const GROUPS_URL = "/api/admin/market/watchgroups";
+const PAGE = 50;
+const remembered = () => {
+  try {
+    return window.localStorage.getItem("vpt.wl.group") || "";
+  } catch (_) {
+    return "";
+  }
+};
 const isNum = (x) => typeof x === "number" && Number.isFinite(x);
 const FILTERS = [
   ["all", "All"],
@@ -77,8 +93,8 @@ function figuresOf(row, tick, nifty) {
     low52,
     fromHigh: isNum(last) && high52 ? ((last - high52) / high52) * 100 : null,
     fromLow: isNum(last) && low52 ? ((last - low52) / low52) * 100 : null,
-    volume: isNum(q.volume) ? q.volume : null,
-    relVolume: isNum(q.volume) && d.avgVolume ? q.volume / d.avgVolume : null,
+    volume: q.volume > 0 ? q.volume : null, // zero means nothing has traded yet, not that we know it
+    relVolume: q.volume > 0 && d.avgVolume ? q.volume / d.avgVolume : null,
     delivery: row.delivery ? row.delivery.pct : null,
     oi: row.future ? row.future.oi : null,
     range: isNum(q.high) && isNum(q.low) && q.low > 0 ? ((q.high - q.low) / q.low) * 100 : null,
@@ -96,7 +112,7 @@ const Cell = ({ label, className = "", children }) => (
   </td>
 );
 
-function Row({ row, nifty, onRemove }) {
+function Row({ row, nifty, onRemove, drag = null }) {
   const tick = useTick(row.symbol);
   const f = figuresOf(row, tick, nifty);
   const d = row.daily || {};
@@ -105,10 +121,22 @@ function Row({ row, nifty, onRemove }) {
   const today = radarLabel(f.today);
   const flags = [...(d.setups || []).map((x) => `▲ ${x}`), ...(d.warnings || []).map((x) => `▼ ${x}`)];
   return (
-    <tr>
+    <tr className={`${row.isIndex ? "is-index" : ""}${drag && drag.dragging ? " is-dragging" : ""}`} {...(drag ? { "data-drag": "row", "data-drag-id": row.symbol } : {})}>
       <th scope="row" className="wb-stock">
-        <b>{row.symbol}</b>
-        <small>{row.name || "—"}</small>
+        {drag ? (
+          <button type="button" className="wb-grip" onPointerDown={drag.onPointerDown} onKeyDown={drag.onKeyDown} aria-label={`Move ${row.symbol}: drag, or use the up and down arrow keys`}>
+            <i aria-hidden="true" />
+          </button>
+        ) : (
+          <span className="wb-grip is-none" aria-hidden="true" />
+        )}
+        <span>
+          <b>
+            {row.symbol}
+            {row.isIndex && <em>Index</em>}
+          </b>
+          <small>{row.isIndex ? "the group’s index" : row.name || "—"}</small>
+        </span>
       </th>
       <Cell label="LTP" className="wb-ltp">
         <b>{figure(f.last)}</b>
@@ -173,7 +201,7 @@ function Row({ row, nifty, onRemove }) {
             </small>
           </>
         ) : (
-          <small>no future</small>
+          <small>{row.isIndex ? "—" : "no future"}</small>
         )}
       </Cell>
       <Cell label="RSI" className={isNum(f.rsi) ? (f.rsi >= 70 ? "wb-rsi is-hot" : f.rsi <= 30 ? "wb-rsi is-cold" : "wb-rsi") : ""}>
@@ -191,7 +219,7 @@ function Row({ row, nifty, onRemove }) {
             </small>
           </>
         ) : (
-          "—"
+          <small>{row.pending ? "reading…" : "—"}</small>
         )}
       </Cell>
       <td className="wb-acts">
@@ -210,64 +238,128 @@ function Row({ row, nifty, onRemove }) {
 }
 
 export default function WatchlistPage() {
+  const ask = useDialog();
   const [status, setStatus] = useState(() => peek("/api/admin/market/status"));
-  const [board, setBoard] = useState(() => peek(URL_));
-  const [lists, setLists] = useState(null);
+  const [groups, setGroups] = useState(null);
+  const [max, setMax] = useState(0);
+  const [selected, setSelected] = useState(remembered);
+  const [board, setBoard] = useState(null);
   const [error, setError] = useState("");
   const [filter, setFilter] = useState("all");
   const [sort, setSort] = useState({ key: "", dir: "desc" });
+  const [page, setPage] = useState(0);
+  const [find, setFind] = useState("");
+  const [renaming, setRenaming] = useState(null);
+  const [mine, setMine] = useState(null); // your dragged order, shown until the server answers with it
+  const [show, setShow] = useState("");
 
   const mode = status ? status.mode : "";
   const open = Boolean(status && status.marketHours);
+  const kite = mode === "kite";
+
+  const loadGroups = useCallback(
+    () =>
+      api(GROUPS_URL)
+        .then((d) => {
+          if (!d || !Array.isArray(d.groups)) return;
+          setGroups(d.groups);
+          setMax(d.max || 0);
+        })
+        .catch(() => {}),
+    []
+  );
+  useEffect(() => {
+    loadGroups();
+    return everyVisible(loadGroups, 60000, { topics: ["market"] });
+  }, [loadGroups]);
+
+  // the group on screen: the one you chose last, else your open list
+  const list = useMemo(() => (kite && groups ? groups : []), [kite, groups]);
+  const group = list.find((g) => g.id === selected) || list.find((g) => g.active) || list[0] || null;
+  const groupId = group ? group.id : "";
+  const count = board ? board.rows.length : 0;
 
   const load = useCallback(() => {
     api("/api/admin/market/status")
       .then(setStatus)
       .catch((e) => setError(e.message));
-    return api(URL_)
+    const q = [groupId ? `group=${encodeURIComponent(groupId)}` : "", show ? `show=${encodeURIComponent(show)}` : ""].filter(Boolean).join("&");
+    return api(q ? `${URL_}?${q}` : URL_)
       .then((d) => {
-        setBoard(d);
+        if (d && Array.isArray(d.rows)) setBoard(d);
         setError("");
       })
       .catch((e) => setError(e.message));
-  }, []);
+  }, [groupId, show]);
   useEffect(() => {
     load();
-    return everyVisible(load, open ? 5000 : 60000, { topics: ["market"] });
-  }, [load, open]);
+    return everyVisible(load, open ? (count > 120 ? 10000 : 5000) : 60000, { topics: ["market"] });
+  }, [load, open, count > 120]); // eslint-disable-line react-hooks/exhaustive-deps
+  // daily figures still being read: look again shortly
+  const waiting = Boolean(board && board.rows.some((r) => r.pending));
   useEffect(() => {
-    if (mode && mode !== "demo") api("/api/admin/market/lists").then((d) => setLists(d && Array.isArray(d.lists) ? d : null)).catch(() => setLists(null));
-  }, [mode]);
+    if (!waiting) return undefined;
+    const id = setTimeout(load, 3000);
+    return () => clearTimeout(id);
+  }, [waiting, board, load]);
 
-  const rows = useMemo(() => (board && Array.isArray(board.rows) ? board.rows : []), [board]);
-  const symbols = useMemo(() => rows.map((r) => r.symbol), [rows]);
-  const live = useLiveTicks(mode === "kite" ? [...symbols, "NIFTY 50"] : [], mode === "kite" && symbols.length > 0);
-  const nifty = live.slow["NIFTY 50"] || null;
-
-  const change = async (next) => {
+  const choose = (id) => {
+    setSelected(id);
+    setPage(0);
+    setFind("");
+    setShow("");
+    setMine(null);
+    setRenaming(null);
     try {
-      await api("/api/admin/market/watchlist", { method: "PUT", body: { symbols: next } });
-      await load();
-      const d = await api("/api/admin/market/lists").catch(() => null);
-      if (d && Array.isArray(d.lists)) setLists(d);
-    } catch (e) {
-      setError(e.message);
+      window.localStorage.setItem("vpt.wl.group", id);
+    } catch (_) {
+      /* private mode: the choice lasts for this visit */
     }
   };
-  const listAction = async (body) => {
-    setLists(await api("/api/admin/market/lists", { method: "POST", body }));
-    await load();
-  };
 
-  // counts, filter and order use the once-a-second snapshot; each row itself moves on every tick
-  const figures = rows.map((r) => ({ row: r, f: figuresOf(r, live.slow[r.symbol], nifty) }));
-  const count = (v) => figures.filter((x) => x.f.view === v).length;
-  const up = figures.filter((x) => x.f.change > 0).length;
-  const down = figures.filter((x) => x.f.change < 0).length;
-  let shown = filter === "all" ? figures : figures.filter((x) => x.f.view === filter);
+  const fail = (e) => setError(e.message);
+  // the board shown belongs to the chosen group (a slower answer for the last one is not drawn over it)
+  const current = board && (!groupId || !board.group || board.group === groupId) ? board : null;
+  const own = Boolean(group && group.kind === "own");
+  const rows = useMemo(() => (current ? current.rows : []), [current]);
+  const indexRow = rows.find((r) => r.isIndex) || null;
+  const members = useMemo(() => {
+    const m = rows.filter((r) => !r.isIndex);
+    if (!mine) return m;
+    const rank = new Map(mine.map((s, i) => [s, i]));
+    return [...m].sort((a, b) => (rank.has(a.symbol) ? rank.get(a.symbol) : 1000) - (rank.has(b.symbol) ? rank.get(b.symbol) : 1000));
+  }, [rows, mine]);
+  const symbols = members.map((r) => r.symbol);
+  const term = find.trim().toUpperCase();
+  const found = term ? members.filter((r) => r.symbol.includes(term) || String(r.name).toUpperCase().includes(term)) : members;
+
+  const save = useCallback(
+    async (next) => {
+      setMine(next);
+      try {
+        if (own) await api(`${GROUPS_URL}/list`, { method: "PUT", body: { id: group.id.slice(5), symbols: next } });
+        else await api(GROUPS_URL, { method: "PUT", body: { group: groupId, order: next } });
+        await load();
+        await loadGroups();
+      } catch (e) {
+        setError(e.message);
+      }
+      setMine(null);
+    },
+    [own, group, groupId, load, loadGroups]
+  );
+
+  const live = useLiveTicks(
+    kite ? [...new Set([...(indexRow ? [indexRow.symbol] : []), ...(show ? show.split(",") : symbols.slice(0, PAGE)), "NIFTY 50"])].slice(0, 70) : [],
+    kite && rows.length > 0
+  );
+  const nifty = live.slow["NIFTY 50"] || null;
+
+  // order and page by the once-a-second snapshot; each row itself moves on every tick
+  let sorted = found.map((r) => ({ row: r, f: figuresOf(r, live.slow[r.symbol], nifty) }));
   if (sort.key) {
     const sign = sort.dir === "asc" ? 1 : -1;
-    shown = [...shown].sort((a, b) => {
+    sorted = [...sorted].sort((a, b) => {
       const x = a.f[sort.key];
       const y = b.f[sort.key];
       if (x === y) return 0;
@@ -276,7 +368,67 @@ export default function WatchlistPage() {
       return sign * (x < y ? -1 : 1);
     });
   }
-  const order = (key) => setSort((s) => (s.key !== key ? { key, dir: key === "symbol" || key === "toCircuit" ? "asc" : "desc" } : { key, dir: s.dir === "asc" ? "desc" : "asc" }));
+  const pages = Math.max(1, Math.ceil(sorted.length / PAGE));
+  const at = Math.min(page, pages - 1);
+  const onPage = sorted.slice(at * PAGE, (at + 1) * PAGE);
+  // tell the server which rows are on screen, so it works out their daily figures
+  const wanted = members.length > PAGE || term ? onPage.map((x) => x.row.symbol).sort().join(",") : "";
+  useEffect(() => {
+    setShow(wanted);
+  }, [wanted]);
+
+  const canDrag = !sort.key && !term && filter === "all" && Boolean(group);
+  const drop = useCallback(
+    (next) => {
+      // the dragged page put back into the whole group
+      const set = new Set(next);
+      let i = 0;
+      save(symbols.map((s) => (set.has(s) ? next[i++] : s)));
+    },
+    [save, symbols]
+  );
+  const drag = useDragSort("row", drop);
+
+  const remove = (x) => save(symbols.filter((y) => y !== x));
+  const add = (x) => !symbols.includes(x) && save([...symbols, x]);
+  const create = async (name) => {
+    const d = await api("/api/admin/market/lists", { method: "POST", body: { action: "add", name } });
+    await loadGroups();
+    const made = d && d.lists && d.lists.find((l) => l.name.toLowerCase() === name.trim().toLowerCase());
+    if (made) choose(`list:${made.id}`);
+  };
+  const listAction = async (body) => {
+    try {
+      await api("/api/admin/market/lists", { method: "POST", body });
+      await loadGroups();
+      await load();
+      setRenaming(null);
+    } catch (e) {
+      fail(e);
+    }
+  };
+  const destroy = async () => {
+    const yes = await ask({ tone: "danger", title: `Delete the group “${group.name}”?`, body: <p>The group and its list of stocks are removed. Your other groups stay.</p>, confirmText: "Delete", cancelText: "Keep it" });
+    if (!yes) return;
+    await listAction({ action: "delete", id: group.id.slice(5) });
+    choose("");
+  };
+  const arrange = (tabs) => {
+    setGroups(tabs.map((id) => list.find((g) => g.id === id)).filter(Boolean));
+    api(GROUPS_URL, { method: "PUT", body: { tabs } }).then(loadGroups).catch(fail);
+  };
+
+  const views = onPage;
+  const tally = (v) => views.filter((x) => x.f.view === v).length;
+  const up = views.filter((x) => x.f.change > 0).length;
+  const down = views.filter((x) => x.f.change < 0).length;
+  let shown = filter === "all" ? views : views.filter((x) => x.f.view === filter);
+  if (drag.order) {
+    const rank = new Map(drag.order.map((s, i) => [s, i]));
+    shown = [...shown].sort((a, b) => rank.get(a.row.symbol) - rank.get(b.row.symbol));
+  }
+  const ids = shown.map((x) => x.row.symbol);
+  const order = (key) => setSort((s) => (s.key !== key ? { key, dir: key === "symbol" || key === "toCircuit" ? "asc" : "desc" } : s.dir === (key === "symbol" || key === "toCircuit" ? "asc" : "desc") ? { key, dir: s.dir === "asc" ? "desc" : "asc" } : { key: "", dir: "desc" }));
 
   if (!board && !error) return <Loading label="Reading your watchlist…" />;
   const streaming = live.state === "live";
@@ -286,7 +438,7 @@ export default function WatchlistPage() {
       <div className="wb">
         <PageHead
           title="Watchlist"
-          text="Your NSE stocks, one row each. Press Desk to open a stock with everything the Desk shows."
+          text="Your own groups and NSE’s indices. Drag a stock or a group to reorder it; press Desk for everything about a stock."
           actions={
             <span className={`wb-live${streaming ? " is-on" : ""}`} role="status">
               <i aria-hidden="true" />
@@ -294,25 +446,58 @@ export default function WatchlistPage() {
             </span>
           }
         />
+        {kite && list.length > 0 && <GroupTabs groups={list} selected={groupId} max={max} onSelect={choose} onArrange={arrange} onCreate={create} />}
         <section className="wb-tools" aria-label="Watchlist tools">
-          {mode !== "demo" && lists && <Lists lists={lists} onAction={listAction} />}
-          {mode !== "demo" && <SymbolSearch id="wb-add" onPick={(s) => change([...symbols, s])} disabled={mode !== "kite"} taken={symbols} label="Add a stock" placeholder="Add an NSE stock — name or symbol" />}
+          {own && <SymbolSearch id="wb-add" onPick={add} taken={symbols} label="Add a stock" placeholder="Add a stock: name or symbol" />}
+          {members.length > 10 && (
+            <input type="search" className="wb-find" value={find} onChange={(e) => { setFind(e.target.value); setPage(0); }} placeholder="Find in this group" aria-label="Find in this group" />
+          )}
+          {own && (
+            <span className="wb-own">
+              {renaming === null ? (
+                <>
+                  {!group.active && (
+                    <button type="button" onClick={() => listAction({ action: "open", id: group.id.slice(5) })} data-tip="Make this the list the Desk, Advisor, Research and the other pages follow.">
+                      Use across the desk
+                    </button>
+                  )}
+                  <button type="button" onClick={() => setRenaming(group.name)}>
+                    Rename
+                  </button>
+                  {list.filter((g) => g.kind === "own").length > 1 && (
+                    <button type="button" className="is-danger" onClick={destroy}>
+                      Delete group
+                    </button>
+                  )}
+                </>
+              ) : (
+                <form className="wb-name" onSubmit={(e) => { e.preventDefault(); listAction({ action: "rename", id: group.id.slice(5), name: renaming }); }}>
+                  <input value={renaming} onChange={(e) => setRenaming(e.target.value)} maxLength={30} aria-label="Group name" autoFocus />
+                  <button type="submit">Save</button>
+                  <button type="button" onClick={() => setRenaming(null)}>
+                    Cancel
+                  </button>
+                </form>
+              )}
+            </span>
+          )}
         </section>
         <section className="wb-sum" aria-label="The watchlist at a glance">
           <div className="wb-filters" role="group" aria-label="Show">
             {FILTERS.map(([id, label]) => (
               <button key={id} type="button" className={`is-${id}`} aria-pressed={filter === id} onClick={() => setFilter(id)}>
-                {label} <b>{id === "all" ? rows.length : count(id)}</b>
+                {label} <b>{id === "all" ? sorted.length : tally(id)}</b>
               </button>
             ))}
           </div>
           <p>
             <span className="is-up">▲ {up} up</span> <span className="is-down">▼ {down} down</span>
+            {pages > 1 && <span>on this page</span>}
           </p>
           <label className="wb-sort">
             Order by
-            <select value={sort.key} onChange={(e) => setSort({ key: e.target.value, dir: e.target.value === "symbol" || e.target.value === "toCircuit" ? "asc" : "desc" })}>
-              <option value="">My order</option>
+            <select value={sort.key} onChange={(e) => { setSort({ key: e.target.value, dir: e.target.value === "symbol" || e.target.value === "toCircuit" ? "asc" : "desc" }); setPage(0); }}>
+              <option value="">My order (drag)</option>
               {COLUMNS.map(([k, l]) => (
                 <option key={k} value={k}>
                   {k === "fromHigh" ? "Nearest 52W high" : k === "toCircuit" ? "Nearest a circuit" : k === "range" ? "Day's range" : l}
@@ -322,8 +507,12 @@ export default function WatchlistPage() {
           </label>
         </section>
         <Alert>{error}</Alert>
-        {rows.length === 0 ? (
-          <p className="wb-empty">{mode === "none" ? "Connect Zerodha on the Desk, then add stocks here." : "Your watchlist is empty. Add a stock above."}</p>
+        {!current ? (
+          <p className="wb-empty">{error ? "This group could not be read." : "Reading this group…"}</p>
+        ) : rows.length === 0 ? (
+          <p className="wb-empty">
+            {mode === "none" ? "Connect Zerodha on the Desk, then add stocks here." : own || !group ? "This group is empty. Add a stock above." : "NSE’s list of this index’s stocks has not been read yet. It is fetched by itself; look again in a minute."}
+          </p>
         ) : (
           <table className="wb-table">
             <thead>
@@ -342,11 +531,31 @@ export default function WatchlistPage() {
               </tr>
             </thead>
             <tbody>
+              {indexRow && <Row key={indexRow.symbol} row={indexRow} nifty={nifty} />}
               {shown.map(({ row }) => (
-                <Row key={row.symbol} row={row} nifty={nifty} onRemove={mode !== "demo" ? (x) => change(symbols.filter((y) => y !== x)) : null} />
+                <Row
+                  key={row.symbol}
+                  row={row}
+                  nifty={nifty}
+                  onRemove={own ? remove : null}
+                  drag={canDrag ? { dragging: drag.dragging === row.symbol, onPointerDown: (e) => drag.start(row.symbol, ids, e), onKeyDown: (e) => drag.key(row.symbol, ids, e) } : null}
+                />
               ))}
             </tbody>
           </table>
+        )}
+        {pages > 1 && (
+          <nav className="wb-pages" aria-label="Pages of this group">
+            <button type="button" onClick={() => setPage(at - 1)} disabled={at === 0}>
+              ‹ Previous
+            </button>
+            <span>
+              {at * PAGE + 1}–{Math.min((at + 1) * PAGE, sorted.length)} of {sorted.length}
+            </span>
+            <button type="button" onClick={() => setPage(at + 1)} disabled={at >= pages - 1}>
+              Next ›
+            </button>
+          </nav>
         )}
         <p className="wb-note">
           DrishtiAI’s view is the desk’s daily technical score checked against today’s trading — arithmetic on prices, not advice and not a promise. Delivery is NSE’s published file (after the close). Open interest is the nearest month’s future; stocks without futures show none.

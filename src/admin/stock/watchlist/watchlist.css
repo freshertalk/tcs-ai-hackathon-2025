@@ -320,3 +320,228 @@
   color: var(--accent);
   text-decoration: none;
 }
+
+/* ---------------------------------------------------------------- the group tabs (Kite's market-watch strip) */
+.adm .wb-groups {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  min-width: 0;
+  border-bottom: 1px solid var(--line);
+}
+.adm .wb-tabs {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  gap: 2px;
+  min-width: 0;
+}
+.adm .wb-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--t-small);
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+}
+.adm .wb-tab small {
+  color: var(--ink-3);
+  font-size: var(--t-tag);
+}
+.adm .wb-tab.is-own {
+  color: var(--ink);
+  font-weight: 600;
+}
+.adm .wb-tab i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--kite-orange, #ff5722);
+}
+.adm .wb-tab:hover {
+  background: var(--surface-2);
+}
+.adm .wb-tab[aria-selected="true"] {
+  border-bottom-color: var(--kite-orange, #ff5722);
+  color: var(--accent);
+}
+.adm .wb-tab.is-dragging {
+  background: var(--accent-soft);
+  cursor: grabbing;
+  opacity: 0.85;
+}
+.adm .wb-groups__acts {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+  padding-bottom: 6px;
+}
+.adm :is(.wb-new, .wb-arrange, .wb-own button, .wb-name button, .wb-pages button) {
+  min-height: 32px;
+  padding: 4px 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--t-small);
+  cursor: pointer;
+}
+.adm .wb-new {
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+.adm :is(.wb-new, .wb-pages button):disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.adm .wb-own button.is-danger {
+  color: var(--down);
+}
+.adm .wb-arrange {
+  display: none;
+}
+.adm .wb-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 6px;
+}
+.adm :is(.wb-name input, .wb-find) {
+  min-height: 34px;
+  padding: 4px 10px;
+  border: 1px solid var(--line-2);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+.adm .wb-name span {
+  color: var(--down);
+  font-size: var(--t-small);
+}
+.adm .wb-find {
+  flex: 0 1 220px;
+  min-width: 0;
+}
+.adm .wb-own {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
+.adm .wb-own .wb-name {
+  padding: 0;
+}
+.adm .wb-pages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: var(--ink-2);
+  font-size: var(--t-small);
+}
+
+/* ---------------------------------------------------------------- the drag handle and the index row */
+.adm .wb-table .wb-stock {
+  white-space: normal;
+}
+.adm .wb-table th.wb-stock > span:last-child {
+  display: inline-block;
+  vertical-align: middle;
+}
+.adm .wb-table th.wb-stock {
+  padding-left: 2px;
+  white-space: nowrap;
+}
+.adm .wb-table th.wb-stock > span:last-child {
+  white-space: normal;
+}
+.adm .wb-grip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 32px;
+  margin-right: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  vertical-align: middle;
+  cursor: grab;
+  touch-action: none;
+}
+.adm .wb-grip.is-none {
+  cursor: default;
+}
+.adm .wb-grip i {
+  width: 10px;
+  height: 16px;
+  background-image: radial-gradient(circle, var(--ink-3) 1.4px, transparent 1.6px);
+  background-size: 5px 5.4px;
+  opacity: 0.55;
+}
+.adm .wb-table tr:hover .wb-grip i,
+.adm .wb-grip:focus-visible i {
+  opacity: 1;
+}
+.adm .wb-table tr.is-dragging {
+  background: var(--accent-soft);
+}
+.adm .wb-table tr.is-dragging .wb-grip {
+  cursor: grabbing;
+}
+.adm .wb-table tbody tr.is-index {
+  background: var(--surface-2);
+}
+.adm .wb-stock b em {
+  margin-left: 6px;
+  padding: 0 5px;
+  border: 1px solid var(--line-2);
+  border-radius: 3px;
+  color: var(--ink-2);
+  font-size: var(--t-tag);
+  font-style: normal;
+  font-weight: 600;
+}
+
+/* a finger scrolls the strip of tabs; "Move tabs" lets it drag them instead */
+@media (max-width: 759.98px) {
+  .adm .wb-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+  .adm .wb-tabs.is-arranging {
+    flex-wrap: wrap;
+    overflow: visible;
+  }
+}
+@media (pointer: coarse) {
+  .adm .wb-arrange {
+    display: inline-block;
+  }
+  .adm .wb-tabs.is-arranging .wb-tab {
+    border: 1px dashed var(--line-2);
+    touch-action: none;
+  }
+}
+@media (max-width: 1199.98px) {
+  .adm .wb-table tbody tr > th.wb-stock {
+    display: flex;
+    align-items: center;
+  }
+}
+

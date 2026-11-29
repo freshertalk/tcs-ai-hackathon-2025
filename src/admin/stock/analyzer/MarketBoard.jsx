@@ -15,6 +15,7 @@ import { day, inr, isNum, num, when } from "./format";
 import "./board.css";
 import { everyVisible } from "../../visible";
 import { useLiveTicks } from "./liveTicks";
+import SensexNow from "../SensexNow";
 
 const TABS = [
   { id: "gainers", label: "Top gainers", tip: "Up the most today, by % change.", test: (r) => r.changePct > 0, sort: ["changePct", -1] },
@@ -323,6 +324,7 @@ export default function MarketBoard({ onOpen }) {
               NIFTY 50 {num(b.nifty.last, 2)} ({pctText(b.nifty.changePct)})
             </span>
           )}
+          <SensexNow price />
           <span className="mb-bar" aria-hidden="true">
             <i className="is-up" style={{ width: `${(br.advances / total) * 100}%` }} />
             <i className="is-down" style={{ width: `${(br.declines / total) * 100}%` }} />

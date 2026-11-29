@@ -7,6 +7,7 @@ import { attention, bookNumbers, holdingInsights, marginUse, minutesTo, openPnlP
 
 export const INDICES = [
   { symbol: "NIFTY 50", name: "NIFTY 50" },
+  { symbol: "SENSEX", name: "SENSEX" },
   { symbol: "NIFTY BANK", name: "BANK NIFTY" },
   { symbol: "INDIA VIX", name: "INDIA VIX" },
 ];

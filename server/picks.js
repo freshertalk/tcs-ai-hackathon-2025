@@ -230,7 +230,7 @@ class TopPicks {
   /** The market around the list: the world, the tide, the NIFTY, the sectors, the news. */
   async _context(uni, live) {
     const m = this.market;
-    const ctx = { world: null, tide: null, nifty: null, sectors: {}, mood: null };
+    const ctx = { world: null, tide: null, nifty: null, sensex: null, sectors: {}, mood: null };
     await Promise.all([
       (typeof m.marketForecast === "function" ? m.marketForecast() : Promise.resolve(null))
         .then((f) => {
@@ -242,6 +242,7 @@ class TopPicks {
             .context()
             .then((c) => {
               if (c && c.available && c.tide) ctx.tide = { score: c.tide.score, label: c.tide.label };
+              if (c && c.available && c.sensex) ctx.sensex = c.sensex;
             })
             .catch(() => {})
         : Promise.resolve(),
@@ -365,7 +366,7 @@ class TopPicks {
       list,
       onDeck,
       left: changes.left,
-      context: { world: ctx.world, tide: ctx.tide, nifty: ctx.nifty, mood: ctx.mood },
+      context: { world: ctx.world, tide: ctx.tide, nifty: ctx.nifty, sensex: ctx.sensex, mood: ctx.mood },
       stats: { universe: uni.length, scored: scored.length, excluded: scored.filter((r) => r.s.excluded).length, ms: Date.now() - t0 },
       ai: prev && prev.session === session && prev.ai ? { ...prev.ai, carried: true } : null,
     };

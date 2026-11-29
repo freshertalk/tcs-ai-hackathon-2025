@@ -147,7 +147,7 @@ function fake() {
     _instrument: async (s) => ({ t: s }),
     _call: async (fn) =>
       fn({
-        quotes: async (keys) => Object.fromEntries(keys.filter((k) => k !== "NSE:NIFTY 50").map((k) => [k, quoteOf(k.slice(4))])),
+        quotes: async (keys) => Object.fromEntries(keys.filter((k) => k !== "NSE:NIFTY 50" && k !== "BSE:SENSEX").map((k) => [k, quoteOf(k.slice(4))])),
         historical: async (token, interval) => (interval === "day" ? daily(hist[token]) : hist[token].concat(todayBars[token]).map((b) => ({ ...b, t: new Date(b.t + IST).toISOString().slice(0, 19) + "+0530" }))),
       }),
     minuteBarsBetween: async (s, from, to) => {

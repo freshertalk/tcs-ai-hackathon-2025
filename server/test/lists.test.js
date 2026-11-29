@@ -44,6 +44,6 @@ test("rename, delete (never the last), and the limits", () => {
   assert.equal(r.active, "main", "deleting the open list opens the first");
   assert.deepEqual(r.watchlist, ["SBIN", "INFY"]);
   assert.throws(() => m.listAction({ action: "delete", id: "main" }), /last list/);
-  for (let i = 0; i < 9; i += 1) m.listAction({ action: "create", name: `L${i}` });
-  assert.throws(() => m.listAction({ action: "create", name: "one more" }), /up to 10/);
+  for (let i = 0; i < 29; i += 1) m.listAction({ action: "create", name: `L${i}` });
+  assert.throws(() => m.listAction({ action: "create", name: "one more" }), /up to 30/);
 });

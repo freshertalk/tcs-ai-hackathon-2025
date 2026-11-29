@@ -43,6 +43,7 @@ function contextKeys(nowMs) {
   const fut = (exchange, root) => [0, 1].map((a) => `${exchange}:${root}${code(a)}FUT`);
   const plan = {
     nifty: "NSE:NIFTY 50",
+    sensex: "BSE:SENSEX",
     bank: "NSE:NIFTY BANK",
     vix: "NSE:INDIA VIX",
     gift: "NSEIX:GIFT NIFTY",
@@ -51,10 +52,11 @@ function contextKeys(nowMs) {
     gold: fut("MCX", "GOLDM"),
     sectors: SECTORS,
   };
-  plan.keys = [plan.nifty, plan.bank, plan.vix, plan.gift, ...plan.usdinr, ...plan.crude, ...plan.gold, ...SECTORS.map((s) => s[0])];
+  plan.keys = [plan.nifty, plan.sensex, plan.bank, plan.vix, plan.gift, ...plan.usdinr, ...plan.crude, ...plan.gold, ...SECTORS.map((s) => s[0])];
   // the indices that also arrive on the live stream, by their NSE symbol
   plan.streamable = [
     { key: plan.nifty, symbol: "NIFTY 50" },
+    { key: plan.sensex, symbol: "SENSEX" },
     { key: plan.bank, symbol: "NIFTY BANK" },
     { key: plan.vix, symbol: "INDIA VIX" },
   ];
@@ -161,6 +163,7 @@ function buildContext({ quotes = {}, plan, niftyBars = [], priorBars = [], nowMs
   const gold = front(quotes, plan.gold);
   const items = [
     item("nifty", "Nifty 50", nq, { group: "india", symbol: "NIFTY 50" }),
+    item("sensex", "Sensex", quotes[plan.sensex], { group: "india", symbol: "SENSEX" }),
     item("bank", "Bank Nifty", bq, { group: "india", symbol: "NIFTY BANK" }),
     item("vix", "India VIX", vq, { group: "india", symbol: "INDIA VIX", inverse: true }),
     item("gift", "GIFT Nifty", quotes[plan.gift], { group: "world", note: "Nifty futures at GIFT City; trades about 21 hours a day" }),
@@ -181,7 +184,11 @@ function buildContext({ quotes = {}, plan, niftyBars = [], priorBars = [], nowMs
   if (crude && num(crude.changePct) && Math.abs(crude.changePct) >= 2) notes.push(`Crude oil is ${sign(crude.changePct)} today — it matters for oil marketers, paints, tyres and airlines.`);
   if (usd && num(usd.changePct) && Math.abs(usd.changePct) >= 0.3) notes.push(`The rupee is ${usd.changePct > 0 ? "weaker" : "stronger"} (USD/INR ${sign(usd.changePct)}) — watch IT and pharma exporters${usd.changePct > 0 ? ", and foreign selling" : ""}.`);
 
-  return { available: true, at: new Date(nowMs).toISOString(), session, tide, nifty, vix, items, sectors, breadth, notes };
+  // the SENSEX beside the NIFTY (29 Nov 2026): shown, never counted in the tide
+  const sq = quotes[plan.sensex];
+  const sensex = usable(sq) ? { last: r2(sq.last), prevClose: r2(sq.prevClose), changePct: r2(num(sq.changePct) ? sq.changePct : pct(sq.last, sq.prevClose)) } : null;
+
+  return { available: true, at: new Date(nowMs).toISOString(), session, tide, nifty, sensex, vix, items, sectors, breadth, notes };
 }
 
 module.exports = { buildContext, contextKeys, SECTORS, front };

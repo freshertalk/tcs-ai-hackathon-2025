@@ -3,6 +3,10 @@
 // reading (the desk's own technical score, RSI, 52-week range), NSE's delivery figures and the near future's open interest.
 // Reads only. Nothing is invented: a figure that cannot be read is null and the page shows a dash.
 //
+// GROUPS (29 Nov 2026): the page shows your own lists and NSE's indices as tabs. An index group's first row is the index itself,
+// then its members. Every member is quoted; the daily reading, delivery and open interest are worked out for the rows on screen
+// only (a group can hold 500), and a year of history is read a few stocks at a time in the background.
+//
 // The daily reading is kept 60 seconds a stock (it walks years of candles); the quote and the open interest are read each time
 // (the quote is shared for 2.5 s inside the market service, the futures here for 3 s). Prices on the page move tick by tick on
 // the live stream; this feed brings what the stream does not carry.
@@ -11,16 +15,136 @@ const { summarize } = require("./market/analyze");
 
 const SLOW_MS = 60000;
 const FUT_MS = 3000;
+const PAGE = 50;
+const WAIT_MS = 2500;
+const DOC = "market/watchgroups.json";
+const IST = 5.5 * 3600000;
+const SYMBOL_RE = /^[A-Z0-9][A-Z0-9&._ -]{0,24}$/;
+// the tabs in the owner's order; NIFTY is understood, so it is not written
+const INDEX_TABS = [
+  ["nifty50", "50"], ["niftynext50", "Next 50"], ["niftybank", "Bank"], ["niftyfinance", "Fin Services"], ["nifty100", "100"],
+  ["nifty200", "200"], ["nifty500", "500"], ["niftymidcap50", "Midcap 50"], ["niftyit", "IT"], ["niftyfmcg", "FMCG"],
+  ["niftymetal", "Metal"], ["niftypsubank", "PSU Bank"], ["niftyprivatebank", "Private Bank"], ["niftyauto", "Auto"],
+  ["niftypharma", "Pharma"], ["niftyhealthcare", "Healthcare"], ["niftyenergy", "Energy"], ["niftyoilgas", "Oil & Gas"],
+  ["niftyrealty", "Realty"], ["niftymedia", "Media"], ["niftyconsumerdurables", "Consumer Durables"],
+  ["niftymidcapselect", "Midcap Select"], ["niftymidcap100", "Midcap 100"], ["niftymidcap150", "Midcap 150"],
+  ["niftysmallcap100", "Smallcap 100"], ["niftysmallcap250", "Smallcap 250"],
+];
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const num = (x) => typeof x === "number" && Number.isFinite(x);
 const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
 
 class WatchBoard {
-  constructor({ market, delivery = null, now = () => Date.now() }) {
+  constructor({ market, delivery = null, docs = null, now = () => Date.now() }) {
     this.market = market;
     this.delivery = delivery;
+    this.docs = docs;
     this.now = now;
     this._slow = new Map();
+    this._candles = new Map(); // symbol → { day, candles }
+    this._queue = new Map(); // symbol → the promise reading its history
+    this._chain = Promise.resolve();
     this._fut = null;
+    this._quotes = null;
+  }
+
+  _saved() {
+    const d = this.docs ? this.docs.read(DOC, null) : null;
+    return { tabs: d && Array.isArray(d.tabs) ? d.tabs : [], orders: d && d.orders && typeof d.orders === "object" ? d.orders : {} };
+  }
+
+  _own() {
+    if (this.market.mode() !== "kite" || typeof this.market.lists !== "function") return { lists: [], active: "" };
+    return this.market.lists();
+  }
+
+  /** Every tab, in your order: your own lists first, then the indices, until you drag them elsewhere. */
+  groups() {
+    const own = this._own();
+    const lists = this.market.indexList;
+    const all = [
+      ...own.lists.map((l) => ({ id: `list:${l.id}`, name: l.name, kind: "own", count: l.count, active: l.id === own.active, symbols: l.symbols })),
+      ...(lists ? INDEX_TABS.filter(([id]) => lists.has(id)).map(([id, name]) => ({ id, name, kind: "index", index: lists.meta(id).name, count: lists.list(id).length })) : []),
+    ];
+    const rank = new Map(this._saved().tabs.map((id, i) => [id, i]));
+    const ordered = all.map((g, i) => ({ g, r: rank.has(g.id) ? rank.get(g.id) : 1000 + i })).sort((a, b) => a.r - b.r).map((x) => x.g);
+    return { groups: ordered, max: own.max || 0 };
+  }
+
+  /** Save the order of the tabs, or of the stocks inside one group. */
+  arrange({ tabs, group, order } = {}) {
+    if (!this.docs) return this.groups();
+    const cur = this._saved();
+    const strings = (list, n) => [...new Set((Array.isArray(list) ? list : []).filter((x) => typeof x === "string" && x.length <= 60))].slice(0, n);
+    if (Array.isArray(tabs)) cur.tabs = strings(tabs, 80);
+    if (typeof group === "string" && Array.isArray(order)) {
+      const known = this.groups().groups.some((g) => g.id === group);
+      if (known) cur.orders[group] = strings(order, 600).filter((s) => SYMBOL_RE.test(s));
+    }
+    this.docs.write(DOC, cur);
+    return this.groups();
+  }
+
+  /** The group asked for: its stocks in your order, and the index itself for an index group. */
+  _group(id) {
+    const own = this._own();
+    const lists = this.market.indexList;
+    let symbols = this.market.watchlist();
+    let meta = null;
+    let listId = "";
+    if (id.startsWith("list:")) {
+      const l = own.lists.find((x) => `list:${x.id}` === id);
+      if (l) {
+        symbols = l.symbols;
+        listId = l.id;
+      }
+    } else if (id && lists && lists.has(id)) {
+      meta = lists.meta(id);
+      symbols = lists.list(id);
+    } else listId = own.active;
+    // your dragged order for an index group (your own lists are saved in their own order)
+    if (meta) {
+      const rank = new Map((this._saved().orders[id] || []).map((s, i) => [s, i]));
+      symbols = symbols.map((s, i) => ({ s, r: rank.has(s) ? rank.get(s) : 1000 + i })).sort((a, b) => a.r - b.r).map((x) => x.s);
+    }
+    const key = meta ? id : listId ? `list:${listId}` : "";
+    return { id: key, symbols, meta, listId };
+  }
+
+  /** Quotes for any number of stocks (Zerodha takes 400 at a time), shared for 3 seconds. */
+  async _allQuotes(symbols) {
+    if (this.market.mode() !== "kite" || symbols.length <= 100) return symbols.length ? (await this.market.quotes(symbols)).quotes : {};
+    const now = this.now();
+    const key = symbols.join(",");
+    if (this._quotes && this._quotes.key === key && now - this._quotes.at < 3000) return this._quotes.out;
+    const out = {};
+    for (let i = 0; i < symbols.length; i += 400) {
+      const raw = await this.market._call((k) => k.quotes(symbols.slice(i, i + 400).map((s) => `NSE:${s}`)));
+      for (const [k, v] of Object.entries(raw || {})) out[k.replace(/^NSE:/, "")] = v;
+    }
+    this._quotes = { key, at: now, out };
+    return out;
+  }
+
+  /** A stock's history for today: kept, or read in the background, one after another (Zerodha allows 3 a second). */
+  _history(symbol) {
+    const day = new Date(this.now() + IST).toISOString().slice(0, 10);
+    const hit = this._candles.get(symbol);
+    if (hit && hit.day === day) return Promise.resolve();
+    if (this._queue.has(symbol)) return this._queue.get(symbol);
+    const job = (this._chain = this._chain.then(async () => {
+      try {
+        const candles = typeof this.market.historyLite === "function" ? await this.market.historyLite(symbol) : (await this.market.daily(symbol)).candles;
+        if (this._candles.size > 700) this._candles.clear();
+        this._candles.set(symbol, { day, candles: candles || [] });
+      } catch (_) {
+        this._candles.set(symbol, { day, candles: [] });
+      } finally {
+        this._queue.delete(symbol);
+      }
+    }));
+    this._queue.set(symbol, job);
+    return job;
   }
 
   async _names() {
@@ -31,12 +155,19 @@ class WatchBoard {
     }
   }
 
-  async _daily(symbol, index) {
+  _daily(symbol, index, quote) {
     const hit = this._slow.get(symbol);
     const now = this.now();
     if (hit && now - hit.at < SLOW_MS) return hit.out;
-    const d = await this.market.daily(symbol);
-    const c = d.candles || [];
+    const kept = this._candles.get(symbol);
+    if (!kept || !kept.candles.length) return null;
+    let c = kept.candles;
+    // today's bar moves with the price
+    const today = new Date(now + IST).toISOString().slice(0, 10);
+    if (quote && num(quote.last) && String(c[c.length - 1].t).slice(0, 10) === today) {
+      const bar = c[c.length - 1];
+      c = [...c.slice(0, -1), { ...bar, h: num(quote.high) && quote.high > 0 ? quote.high : bar.h, l: num(quote.low) && quote.low > 0 ? quote.low : bar.l, c: quote.last, v: num(quote.volume) && quote.volume > 0 ? quote.volume : bar.v }];
+    }
     const year = c.slice(-252);
     const before = c.slice(-21, -1).map((x) => x.v).filter(num);
     const s = summarize(c, { index });
@@ -53,7 +184,7 @@ class WatchBoard {
       setups: s.enoughData ? s.triggered.map((t) => t.name) : [],
       warnings: s.enoughData ? s.bearishToday : [],
     };
-    if (this._slow.size > 200) this._slow.clear();
+    if (this._slow.size > 700) this._slow.clear();
     this._slow.set(symbol, { at: now, out });
     return out;
   }
@@ -106,8 +237,8 @@ class WatchBoard {
     }
   }
 
-  async view({ setup = null } = {}) {
-    const symbols = this.market.watchlist();
+  async view({ setup = null, group = "", show = [] } = {}) {
+    const g = this._group(group);
     const failed = {};
     const tried = async (part, read, fallback) => {
       try {
@@ -118,21 +249,34 @@ class WatchBoard {
       }
     };
     const names = await this._names();
-    const quotes = symbols.length ? (await tried("quotes", () => this.market.quotes(symbols), { quotes: {} })).quotes : {};
-    const index = symbols.length ? await tried("index", () => this.market.index(), null) : null;
-    const futures = symbols.length ? await tried("openInterest", () => this._futures(symbols), {}) : {};
-    const rows = [];
-    for (const symbol of symbols) {
-      let daily = null;
+    // the index itself, by the first of the names Zerodha may list it under
+    const indexSymbol = g.meta && this.market.mode() === "kite" ? g.meta.kite.find((s) => !names.size || names.has(s)) || g.meta.kite[0] : "";
+    const all = indexSymbol ? [indexSymbol, ...g.symbols] : g.symbols;
+    const quotes = all.length ? await tried("quotes", () => this._allQuotes(all), {}) : {};
+    const asked = new Set(show);
+    const onScreen = asked.size ? g.symbols.filter((s) => asked.has(s)) : g.symbols.slice(0, PAGE);
+    const focus = indexSymbol ? [indexSymbol, ...onScreen] : onScreen;
+    const index = focus.length ? await tried("index", () => this.market.index(), null) : null;
+    const reading = Promise.all(focus.map((s) => this._history(s)));
+    await Promise.race([reading, sleep(WAIT_MS)]);
+    const futures = onScreen.length ? await tried("openInterest", () => this._futures(onScreen), {}) : {};
+    const focused = new Set(focus);
+    const rows = all.map((symbol) => {
+      const quote = quotes[symbol] || null;
+      const isIndex = symbol === indexSymbol;
+      const row = { symbol, name: isIndex ? g.meta.name : names.get(symbol) || "", quote, isIndex, daily: null, delivery: null, future: null, build: null, pending: false };
+      if (!focused.has(symbol)) return row;
       try {
-        daily = await this._daily(symbol, index);
+        row.daily = this._daily(symbol, isIndex ? null : index, quote);
       } catch (_) {
-        daily = null;
+        row.daily = null;
       }
-      rows.push({ symbol, name: names.get(symbol) || "", quote: quotes[symbol] || null, daily, delivery: this._delivery(symbol), future: futures[symbol] || null, build: this._build(symbol, setup) });
-    }
-    return { at: new Date(this.now()).toISOString(), mode: this.market.mode(), rows, failed };
+      row.pending = !row.daily && this._queue.has(symbol);
+      if (!isIndex) Object.assign(row, { delivery: this._delivery(symbol), future: futures[symbol] || null, build: this._build(symbol, setup) });
+      return row;
+    });
+    return { at: new Date(this.now()).toISOString(), mode: this.market.mode(), group: g.id, listId: g.listId, index: g.meta ? g.meta.name : null, rows, failed };
   }
 }
 
-module.exports = { WatchBoard };
+module.exports = { WatchBoard, INDEX_TABS };

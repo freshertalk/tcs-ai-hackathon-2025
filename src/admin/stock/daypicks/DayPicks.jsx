@@ -281,6 +281,7 @@ function Breadth({ market }) {
       <span>
         <b className="is-up">{market.adv} up</b> · <b className="is-down">{market.dec} down</b> · average stock {pct(market.avgFromOpenPct)} from open
         {market.nifty ? ` · NIFTY ${pct(market.nifty.changePct)}` : ""}
+        {market.sensex ? ` · SENSEX ${pct(market.sensex.changePct)}` : ""}
       </span>
     </div>
   );

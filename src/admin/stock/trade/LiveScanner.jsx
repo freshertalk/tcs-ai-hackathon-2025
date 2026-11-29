@@ -16,6 +16,7 @@ import { useScanFeed } from "../analyzer/liveTicks";
 import { TradeButtons } from "./TradeContext";
 import { KnowledgeChecks } from "../engine/KnowledgeChecks";
 import "./scanner.css";
+import SensexNow from "../SensexNow";
 
 const FILTERS = [
   { id: "eligible", label: "Eligible" },
@@ -407,6 +408,7 @@ export function LiveScanner({ onOpen }) {
               {arrow(m.dir)} {m.dir === "flat" ? "FLAT" : m.dir.toUpperCase()} {isNum(m.score) ? `(${m.score > 0 ? "+" : ""}${m.score})` : ""}
             </b>
           </div>
+          <SensexNow as="tile" className="sx-mk" />
           {m.nifty && (
             <div className="sx-mk" data-tip={m.nifty.reasons && m.nifty.reasons.length ? m.nifty.reasons.map((r) => r.text).join(" · ") : "The NIFTY 50 on 5-minute bars."}>
               <small>NIFTY 50</small>

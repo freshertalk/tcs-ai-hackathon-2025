@@ -240,12 +240,12 @@ class DayPicks {
   /** One quote of all 500 (and the NIFTY), kept a minute apart. */
   async sample() {
     const uni = this.universe();
-    const keys = ["NSE:NIFTY 50", ...uni.map((s) => `NSE:${s}`)];
+    const keys = ["NSE:NIFTY 50", "BSE:SENSEX", ...uni.map((s) => `NSE:${s}`)];
     const now = this.now();
     const out = {};
     for (let i = 0; i < keys.length; i += 400) {
       const part = await this.market._call((k) => k.quotes(keys.slice(i, i + 400)));
-      for (const [k, v] of Object.entries(part || {})) out[k.replace(/^NSE:/, "")] = v;
+      for (const [k, v] of Object.entries(part || {})) out[k.replace(/^(NSE|BSE):/, "")] = v;
     }
     this.quotes = out;
     this.quotesAt = now;
@@ -299,7 +299,7 @@ class DayPicks {
       }
     }
     const nifty = this.quotes["NIFTY 50"];
-    return { fromOpen: n ? sum / n : 0, r15: n15 ? s15 / n15 : 0, adv, dec, flat: Math.max(0, n - adv - dec), priced: n, nifty: nifty ? { last: nifty.last, changePct: r2(nifty.changePct) } : null };
+    return { fromOpen: n ? sum / n : 0, r15: n15 ? s15 / n15 : 0, adv, dec, flat: Math.max(0, n - adv - dec), priced: n, nifty: nifty ? { last: nifty.last, changePct: r2(nifty.changePct) } : null, sensex: this.quotes.SENSEX ? { last: this.quotes.SENSEX.last, changePct: r2(this.quotes.SENSEX.changePct) } : null };
   }
 
   /* ----------------------------------------------------------------------------- the scan */
@@ -499,7 +499,7 @@ class DayPicks {
         date: today,
         clock: istClock(now),
         trigger,
-        market: { avgFromOpenPct: r2(mkt.fromOpen), avg15Pct: r2(mkt.r15), adv: mkt.adv, dec: mkt.dec, flat: mkt.flat, nifty: mkt.nifty },
+        market: { avgFromOpenPct: r2(mkt.fromOpen), avg15Pct: r2(mkt.r15), adv: mkt.adv, dec: mkt.dec, flat: mkt.flat, nifty: mkt.nifty, sensex: mkt.sensex },
         counts: { universe: this.universe().length, priced: mkt.priced, liquid: pre.length, read: items.length, qualified: qualify.length },
         list: list.map(strip),
         watch: watch.map((x) => ({ symbol: x.symbol, side: x.side, score: x.score, price: x.price, changePct: x.changePct, why: x.reasons[0] ? x.reasons[0].text : x.why })),
