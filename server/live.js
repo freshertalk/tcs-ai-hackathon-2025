@@ -60,6 +60,7 @@ const ROUTE_TOPICS = [
   ["/api/admin/ai", ["ai", "health"]],
   ["/api/admin/scanner", ["scanner"]],
   ["/api/admin/picks", ["scanner", "research"]],
+  ["/api/admin/daypicks", ["daypicks", "research"]],
   ["/api/admin/setups", ["scanner", "research"]],
   ["/api/admin/flight", ["trading", "robot"]],
   ["/api/admin/analysis", ["analysis"]],

@@ -1,0 +1,900 @@
+"use strict";
+// Stocks of the Day (29 Nov 2026): the Research tab that names the most eligible NIFTY 500 stocks to trade intraday, long or
+// short, keeps every call, checks it and learns. The arithmetic is server/market/daypicks.js; this runs it.
+//
+//   MORNING   from 8:15 the daily history of every NIFTY 500 stock is read once (average range, volume, levels): the
+//             candidates to watch are shown before the open. No call is made before 9:30.
+//   SESSION   once a minute all 500 are quoted (two requests); every three minutes the 40 with the most price action, range and
+//             volume are read on their 5-minute bars and scored — momentum, VWAP, RSI, MACD, ADX, volume, the levels, and live:
+//             futures open interest, the order book, news, delivery, the F&O ban. The best are listed, with a plan and the
+//             desk's 5- and 15-minute forecast; a stock that qualifies between 9:30 and 2:45 is RECORDED as a call.
+//   CHECK     open calls follow the price through the day; after 3:35 each is settled on 1-minute bars: stop or target first
+//             (or the 3:10 exit), net of costs, the price 5 and 15 minutes later, and whether the forecast was right.
+//   LEARN     after the close the model is trained again on a year of the NIFTY 100's 5-minute bars (the robot's stored
+//             history) plus these calls; each reason's weight moves with how the calls carrying it actually did. The model ranks
+//             the list only while, on sessions it never saw, its picks beat the plain rules'.
+//
+// It reads the market. It never places, changes or cancels an order, and asks no AI model.
+
+const D = require("./market/daypicks");
+const { msOf } = require("./robot/history");
+const SNAP = require("./market/index-snapshots.json");
+
+const IST = 5.5 * 3600 * 1000;
+const DAY = 86400000;
+const BAR = 5 * 60000;
+const STATS = "market/candles/daypicks-stats.json"; // a cache: rebuilt from Zerodha, left out of backups
+const LATEST = "daypicks/latest.json";
+const MODEL = "daypicks/model.json";
+const LEARN = "daypicks/learning.json";
+const CALLS = "daypick_calls";
+const SECTION = "## What the desk's Stocks of the Day calls have measured (written by itself after each session)";
+const SHORTLIST = 40;
+const TOP = 12;
+const FORECASTS = 8;
+const SAMPLE_EVERY = 60000;
+const SCAN_EVERY = 3 * 60000;
+const PREPARE_FROM = 8 * 60 + 15;
+const CALL_FROM = 9 * 60 + 30;
+const CALL_TO = 14 * 60 + 45;
+const SETTLE_FROM = 15 * 60 + 35;
+const LEARN_FROM = 15 * 60 + 50;
+const MAX_CALLS_DAY = 20;
+const TAPE_KEEP = 45;
+const RECORD_DAYS = 20;
+const DAILY_DAYS = 400; // about a year of sessions: one request a stock
+const EPOCHS = 160;
+const CALL_WEIGHT = 5; // one of the desk's own live calls counts as much as five replayed ones
+
+const num = (x) => typeof x === "number" && Number.isFinite(x);
+const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
+const r3 = (x) => (num(x) ? Math.round(x * 1000) / 1000 : null);
+const iso = (ms) => new Date(ms).toISOString();
+const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
+const istClock = (ms) => new Date(ms + IST).toISOString().slice(11, 16);
+const minuteOfDay = D.minuteOfDay;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const tick = () => new Promise((r) => setImmediate(r));
+const sideWord = (s) => (s > 0 ? "long" : "short");
+
+class DayPicksError extends Error {
+  constructor(message, code = "daypicks", status = 400) {
+    super(message);
+    this.code = code;
+    this.status = status;
+  }
+}
+
+async function pool(items, n, fn) {
+  let i = 0;
+  const run = async () => {
+    while (i < items.length) {
+      const k = i;
+      i += 1;
+      try {
+        await fn(items[k], k);
+      } catch (_) {
+        /* one stock never stops the rest */
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, run));
+}
+
+class DayPicks {
+  /**
+   * @param market          the MarketService (instruments, quotes, history, the clock's mode) — reads only
+   * @param history         () → the robot's 5-minute history store (NIFTY 100), for training
+   * @param historySymbols  () → the symbols it holds
+   * @param setup           the trade setup (futures build-ups, delivery, the F&O ban)
+   * @param consensus       the 5- and 15-minute forecast
+   */
+  constructor({ market, docs, history = () => null, historySymbols = () => [], universe = null, setup = null, consensus = null, guard = null, playbook = null, isTradingDay = null, now = () => Date.now(), log = console, gapMs = 360 }) {
+    this.market = market;
+    this.docs = docs;
+    this.history = history;
+    this.historySymbols = historySymbols;
+    this.universeFn = universe;
+    this.setup = setup;
+    this.consensus = consensus;
+    this.guard = guard;
+    this.playbook = playbook;
+    this.isTradingDay = isTradingDay || ((d) => ![0, 6].includes(new Date(`${d}T00:00:00Z`).getUTCDay()));
+    this.now = now;
+    this.log = log;
+    this.gapMs = gapMs;
+    this.tape = new Map();
+    this.quotes = {};
+    this.quotesAt = 0;
+    this.scanAt = 0;
+    this.job = null; // { kind, step, done, total, startedAt, finishedAt, error }
+    this._busy = new Set();
+    this.timer = null;
+    this.lastError = "";
+  }
+
+  /* ----------------------------------------------------------------------------- the basics */
+  universe() {
+    let list = null;
+    try {
+      list = this.universeFn ? this.universeFn() : this.market.indexList ? this.market.indexList.list("nifty500") : null;
+    } catch (_) {
+      list = null;
+    }
+    return list && list.length ? list : SNAP.indices.nifty500 || [];
+  }
+
+  _connected() {
+    return typeof this.market.mode === "function" && this.market.mode() === "kite";
+  }
+
+  phase(ms = this.now()) {
+    const date = istDate(ms);
+    const m = minuteOfDay(ms);
+    if (!this.isTradingDay(date)) return { id: "off", date, label: "Market closed today" };
+    if (m < 9 * 60 + 15) return { id: "pre", date, label: "Pre-market" };
+    if (m <= 15 * 60 + 30) return { id: "open", date, label: "Market open" };
+    return { id: "post", date, label: "After the close" };
+  }
+
+  model() {
+    return this.docs.read(MODEL, null);
+  }
+  _learning() {
+    return this.docs.read(LEARN, null) || { factors: {}, days: [] };
+  }
+  _latest() {
+    return this.docs.read(LATEST, null);
+  }
+  calls() {
+    return typeof this.docs.items === "function" ? this.docs.items(CALLS) : [];
+  }
+  _saveCalls(rows) {
+    if (rows.length && typeof this.docs.putItems === "function") this.docs.putItems(CALLS, rows);
+  }
+
+  _job(kind, step, total = 0) {
+    this.job = { kind, step, done: 0, total, startedAt: iso(this.now()), finishedAt: null, error: "" };
+    return this.job;
+  }
+  async _once(key, fn) {
+    if (this._busy.has(key)) return null;
+    this._busy.add(key);
+    try {
+      return await fn();
+    } catch (err) {
+      this.lastError = err && err.message ? err.message : String(err);
+      this.log.error(`[daypicks] ${key}: ${this.lastError}`);
+      if (this.job && !this.job.finishedAt) {
+        this.job.error = this.lastError;
+        this.job.finishedAt = iso(this.now());
+      }
+      throw err;
+    } finally {
+      this._busy.delete(key);
+    }
+  }
+
+  /* ----------------------------------------------------------------------------- the morning's daily history */
+  _statsDoc() {
+    return this.docs.read(STATS, null) || { date: "", map: {}, complete: false };
+  }
+  statsReady() {
+    const s = this._statsDoc();
+    return s.date === istDate(this.now()) && s.complete;
+  }
+
+  /**
+   * A year of one stock's daily candles: one request, kept only in memory (the desk's own daily reader asks for ten years and keeps
+   * a file per stock — too much for 500 stocks every morning). A "too many requests" answer waits and asks once more.
+   */
+  async _daily(symbol) {
+    const now = this.now();
+    const it = await this.market._instrument(symbol);
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await this.market._call((k) => k.historical(it.t, "day", new Date(now - DAILY_DAYS * DAY), new Date(now)));
+      } catch (err) {
+        if (err && err.status === 429 && attempt < 2) await sleep(2500);
+        else throw err;
+      }
+    }
+  }
+
+  /** Every stock's daily candles, read once a day (resumes after an interruption). */
+  prepare() {
+    return this._once("prepare", async () => {
+      if (!this._connected()) throw new DayPicksError("Stocks of the Day needs the Zerodha connection (log in to Kite on the Desk).", "not_connected", 409);
+      const today = istDate(this.now());
+      let doc = this._statsDoc();
+      if (doc.date !== today) doc = { date: today, map: {}, complete: false };
+      if (doc.complete) return doc;
+      const uni = this.universe();
+      const need = uni.filter((s) => !(s in doc.map));
+      const job = this._job("prepare", "Reading each stock's daily history", uni.length);
+      job.done = uni.length - need.length;
+      let since = 0;
+      await pool(need, 2, async (s) => {
+        try {
+          const candles = await this._daily(s);
+          doc.map[s] = D.dayStats((candles || []).filter((c) => String(c.t).slice(0, 10) < today));
+        } catch (_) {
+          doc.map[s] = null;
+        }
+        job.done += 1;
+        since += 1;
+        if (since >= 40) {
+          since = 0;
+          this.docs.write(STATS, doc);
+        }
+        if (this.gapMs) await sleep(this.gapMs);
+      });
+      doc.complete = true;
+      this.docs.write(STATS, doc);
+      job.finishedAt = iso(this.now());
+      return doc;
+    });
+  }
+
+  /* ----------------------------------------------------------------------------- the minute tape */
+  /** One quote of all 500 (and the NIFTY), kept a minute apart. */
+  async sample() {
+    const uni = this.universe();
+    const keys = ["NSE:NIFTY 50", ...uni.map((s) => `NSE:${s}`)];
+    const now = this.now();
+    const out = {};
+    for (let i = 0; i < keys.length; i += 400) {
+      const part = await this.market._call((k) => k.quotes(keys.slice(i, i + 400)));
+      for (const [k, v] of Object.entries(part || {})) out[k.replace(/^NSE:/, "")] = v;
+    }
+    this.quotes = out;
+    this.quotesAt = now;
+    for (const [s, q] of Object.entries(out)) {
+      if (!q || !num(q.last)) continue;
+      const t = this.tape.get(s) || [];
+      t.push({ t: now, last: q.last, vol: q.volume || 0 });
+      if (t.length > TAPE_KEEP) t.splice(0, t.length - TAPE_KEEP);
+      this.tape.set(s, t);
+    }
+    return Object.keys(out).length;
+  }
+
+  /** The move in % over the last `mins` from the tape (null without a sample old enough). */
+  _tapeMove(symbol, mins) {
+    const t = this.tape.get(symbol);
+    if (!t || t.length < 2) return null;
+    const last = t[t.length - 1];
+    const want = last.t - mins * 60000;
+    let ref = null;
+    for (const x of t) {
+      if (x.t <= want + 45000) ref = x;
+      else break;
+    }
+    return ref && ref.last ? ((last.last - ref.last) / ref.last) * 100 : null;
+  }
+
+  /** The market as the average stock saw it: the same measure the model was trained with. */
+  _market() {
+    let sum = 0;
+    let n = 0;
+    let s15 = 0;
+    let n15 = 0;
+    let adv = 0;
+    let dec = 0;
+    for (const s of this.universe()) {
+      const q = this.quotes[s];
+      if (!q || !num(q.last)) continue;
+      if (num(q.open) && q.open > 0) {
+        sum += (q.last / q.open - 1) * 100;
+        n += 1;
+      }
+      if (num(q.prevClose) && q.prevClose > 0) {
+        if (q.last > q.prevClose) adv += 1;
+        else if (q.last < q.prevClose) dec += 1;
+      }
+      const m = this._tapeMove(s, 15);
+      if (num(m)) {
+        s15 += m;
+        n15 += 1;
+      }
+    }
+    const nifty = this.quotes["NIFTY 50"];
+    return { fromOpen: n ? sum / n : 0, r15: n15 ? s15 / n15 : 0, adv, dec, flat: Math.max(0, n - adv - dec), priced: n, nifty: nifty ? { last: nifty.last, changePct: r2(nifty.changePct) } : null };
+  }
+
+  /* ----------------------------------------------------------------------------- the scan */
+  /** The quick first pass on quotes alone: price action, range, volume, the last 15 minutes. */
+  _preScore(symbol, st, q, slot) {
+    if (!st || !q || !num(q.last) || !(q.last >= D.ELIGIBLE.price) || !(st.turnoverCr >= D.ELIGIBLE.turnoverCr) || !(st.atrPct >= D.ELIGIBLE.atrPct)) return null;
+    if ((num(q.upperCircuit) && q.upperCircuit > 0 && q.last >= q.upperCircuit * 0.995) || (num(q.lowerCircuit) && q.lowerCircuit > 0 && q.last <= q.lowerCircuit * 1.005)) return null;
+    const move = num(q.open) && q.open > 0 ? Math.abs(q.last / q.open - 1) * 100 : 0;
+    const gap = num(q.open) && st.prevClose ? Math.abs(q.open / st.prevClose - 1) * 100 : 0;
+    const range = num(q.high) && num(q.low) ? ((q.high - q.low) / q.last) * 100 : 0;
+    const share = D.CUM_SHARE[Math.max(0, Math.min(74, slot))];
+    const rvol = st.avgVol > 0 && share > 0 ? (q.volume || 0) / (st.avgVol * share) : 0;
+    const m15 = Math.abs(this._tapeMove(symbol, 15) || 0);
+    return (1.2 * move) / st.atrPct + (0.6 * range) / st.atrPct + 0.5 * Math.min(rvol, 4) + (0.3 * gap) / st.atrPct + (4 * m15) / st.atrPct;
+  }
+
+  async _bars(symbol, now) {
+    const it = await this.market._instrument(symbol);
+    const raw = await this.market._call((k) => k.historical(it.t, "5minute", new Date(now - 9 * DAY), new Date(now)));
+    return (raw || []).map((b) => ({ t: msOf(b.t), o: b.o, h: b.h, l: b.l, c: b.c, v: b.v })).filter((b) => Number.isFinite(b.t) && b.t + BAR <= now);
+  }
+
+  _liveContext(symbol, q) {
+    let tags = null;
+    try {
+      tags = this.setup ? this.setup.forStock(symbol) : null;
+    } catch (_) {
+      tags = null;
+    }
+    let news = null;
+    try {
+      const n = this.market.social ? this.market.social.forSymbol(symbol, { hours: 18 }) : null;
+      if (n && n.mentions) news = { sentiment: n.sentiment, high: n.high, title: n.items && n.items[0] ? n.items[0].title : "" };
+    } catch (_) {
+      news = null;
+    }
+    const buy = q && q.buyQty;
+    const sell = q && q.sellQty;
+    return {
+      build: tags ? tags.live || null : null,
+      prevBuild: tags ? tags.prev || null : null,
+      banned: Boolean(tags && tags.banned),
+      highDelivery: tags ? tags.highDelivery || null : null,
+      buyShare: num(buy) && num(sell) && buy + sell > 0 ? buy / (buy + sell) : null,
+      news,
+      factors: this._learning().factors || {},
+    };
+  }
+
+  /** Read one stock in full at this moment. */
+  async _read(symbol, st, q, mkt, now) {
+    const bars = await this._bars(symbol, now);
+    if (bars.length < 30) return null;
+    const A = D.analyse(bars);
+    const i = bars.length - 1;
+    const today = istDate(now);
+    if (A.date[i] !== today) return null;
+    const earlier = [];
+    for (let k = 0; k < i; k += 1) {
+      if (A.start[k] !== k || A.date[k] === today) continue;
+      let z = k;
+      while (z + 1 < bars.length && A.start[z + 1] === k) z += 1;
+      earlier.push(D.cumBySlot(A, k, z));
+    }
+    const r = D.readAt(A, i, st, { mkt, usual: D.usualCumOf(earlier, A.slot[i]), price: q.last, cumNow: q.volume, earlier });
+    return r;
+  }
+
+  _item(symbol, r, q, model) {
+    const live = this._liveContext(symbol, q);
+    const circuit = (num(q.upperCircuit) && q.upperCircuit > 0 && q.last >= q.upperCircuit * 0.995) || (num(q.lowerCircuit) && q.lowerCircuit > 0 && q.last <= q.lowerCircuit * 1.005);
+    const el = D.eligible(r, { circuit });
+    const best = D.bestSide(r, live);
+    const levels = D.levelsFor(r);
+    const plan = D.planFor(r, best.side, levels);
+    const x = D.vector(r, best.side);
+    const p = model && model.model ? D.predict(model.model, x) : null;
+    const proven = Boolean(model && model.proven && p !== null);
+    const band = D.bandOf(best.score);
+    const past = model && model.bands ? model.bands.find((b) => b.id === band.id) : null;
+    return {
+      symbol,
+      side: sideWord(best.side),
+      score: best.score,
+      margin: best.margin,
+      eligible: el.ok,
+      why: el.why,
+      rank: 0,
+      rankScore: proven ? 0.5 * best.score + 50 * p : best.score,
+      chance: p === null ? null : Math.round(p * 100),
+      chanceProven: proven,
+      band: { id: band.id, label: band.label, past: past && past.n ? { n: past.n, winPct: past.winPct, avgR: past.avgR, up5Pct: past.up5Pct, up15Pct: past.up15Pct } : null },
+      price: r.price,
+      changePct: r2(r.changePct),
+      data: {
+        fromOpenPct: r2(r.fromOpenPct),
+        mom5Pct: r2(r.mom5Pct),
+        mom15Pct: r2(r.mom15Pct),
+        mom60Pct: r2(r.mom60Pct),
+        gapPct: r2(r.gapPct),
+        vwap: r2(r.vwap),
+        vsVwapPct: r2(r.vsVwapPct),
+        rsi: r2(r.rsi),
+        macdHist: r3(r.macdHist),
+        macdSlope: r3(r.macdSlope),
+        adx: r2(r.adx),
+        pdi: r2(r.pdi),
+        mdi: r2(r.mdi),
+        rvol: r2(r.rvol),
+        surge: r2(r.surge),
+        rangeAtr: r2(r.rangeAtr),
+        atrPct: r.stats.atrPct,
+        dayHigh: r.dayHigh,
+        dayLow: r.dayLow,
+        turnoverCr: r.stats.turnoverCr,
+        buyShare: r3(live.buyShare),
+        build: live.build ? { kind: live.build.kind, oiChangePct: live.build.oiChangePct } : null,
+        banned: live.banned,
+      },
+      plan,
+      levels,
+      reasons: best.reasons.slice(0, 7),
+      against: best.against.slice(0, 5),
+      tags: best.reasons.map((x2) => x2.id),
+      x: x.map((v) => r3(v)),
+      sideNum: best.side,
+      forecast: null,
+    };
+  }
+
+  async _forecast(item) {
+    if (!this.consensus || typeof this.consensus.view !== "function") return null;
+    const v = await Promise.race([this.consensus.view(item.symbol), new Promise((r) => setTimeout(() => r(null), 10000))]).catch(() => null);
+    if (!v || v.available === false || !Array.isArray(v.horizons)) return null;
+    const pick = (key) => {
+      const h = v.horizons.find((x) => x.key === key);
+      return h ? { minutes: h.minutesAhead, price: h.price, low: h.low, high: h.high, pct: h.pct, pUp: h.pUp, lean: h.lean, tier: h.tier } : null;
+    };
+    return { h5: pick("5"), h15: pick("15"), offForm: Boolean(v.offForm) };
+  }
+
+  /** Whether today has its own list yet (the AI review is made afresh when it first appears). */
+  stage() {
+    const l = this._latest();
+    return l && l.date === istDate(this.now()) && l.list.length ? "list" : "watch";
+  }
+
+  /** The full ranking now. */
+  scan({ trigger = "itself" } = {}) {
+    return this._once("scan", async () => {
+      if (!this._connected()) throw new DayPicksError("Stocks of the Day needs the Zerodha connection (log in to Kite on the Desk).", "not_connected", 409);
+      if (!this.statsReady()) {
+        await this.prepare();
+        if (!this.statsReady()) return null;
+      }
+      const now = this.now();
+      const p = this.phase(now);
+      if (p.id !== "open") return null;
+      if (now - this.quotesAt > SAMPLE_EVERY) await this.sample();
+      const stats = this._statsDoc().map;
+      const slot = D.slotOf(now);
+      const mkt = this._market();
+      const pre = [];
+      for (const s of this.universe()) {
+        const sc = this._preScore(s, stats[s], this.quotes[s], slot);
+        if (sc !== null) pre.push({ symbol: s, sc });
+      }
+      pre.sort((a, b) => b.sc - a.sc);
+      // the strongest on quotes, and every stock with a call today (they keep being read)
+      const today = p.date;
+      const open = this.calls().filter((c) => c.date === today).map((c) => c.symbol);
+      const short = [...new Set([...pre.slice(0, SHORTLIST).map((x) => x.symbol), ...open])].filter((s) => stats[s] && this.quotes[s]);
+      const model = this.model();
+      const items = [];
+      const job = this._job("scan", "Reading the 5-minute bars of the shortlist", short.length);
+      await pool(short, 2, async (s) => {
+        const r = await this._read(s, stats[s], this.quotes[s], mkt, now);
+        if (r) items.push(this._item(s, r, this.quotes[s], model));
+        job.done += 1;
+        if (this.gapMs) await sleep(this.gapMs);
+      });
+      items.sort((a, b) => b.rankScore - a.rankScore);
+      const qualify = items.filter((x) => x.eligible && x.score >= D.MIN_CALL && x.margin >= D.MIN_MARGIN);
+      const list = qualify.slice(0, TOP).map((x, i) => ({ ...x, rank: i + 1 }));
+      const listed = new Set(list.map((x) => x.symbol));
+      const watch = items.filter((x) => x.eligible && !listed.has(x.symbol) && x.score >= 30).slice(0, 8);
+      await pool(list.slice(0, FORECASTS), 3, async (x) => {
+        x.forecast = await this._forecast(x);
+      });
+      this._recordCalls(list, now);
+      const strip = (x) => {
+        const { x: _x, sideNum: _s, ...rest } = x;
+        return rest;
+      };
+      const snap = {
+        at: iso(now),
+        date: today,
+        clock: istClock(now),
+        trigger,
+        market: { avgFromOpenPct: r2(mkt.fromOpen), avg15Pct: r2(mkt.r15), adv: mkt.adv, dec: mkt.dec, flat: mkt.flat, nifty: mkt.nifty },
+        counts: { universe: this.universe().length, priced: mkt.priced, liquid: pre.length, read: items.length, qualified: qualify.length },
+        list: list.map(strip),
+        watch: watch.map((x) => ({ symbol: x.symbol, side: x.side, score: x.score, price: x.price, changePct: x.changePct, why: x.reasons[0] ? x.reasons[0].text : x.why })),
+        modelUsed: Boolean(model && model.proven),
+      };
+      this.docs.write(LATEST, snap);
+      this.scanAt = now;
+      job.finishedAt = iso(this.now());
+      return snap;
+    });
+  }
+
+  _recordCalls(list, now) {
+    const m = minuteOfDay(now);
+    if (m < CALL_FROM || m > CALL_TO) return [];
+    const today = istDate(now);
+    const have = this.calls().filter((c) => c.date === today);
+    const ids = new Set(have.map((c) => c.id));
+    let room = MAX_CALLS_DAY - have.length;
+    const made = [];
+    for (const x of list) {
+      if (room <= 0) break;
+      const id = `${today}|${x.symbol}|${x.side}`;
+      if (ids.has(id)) continue;
+      made.push({
+        id,
+        date: today,
+        symbol: x.symbol,
+        side: x.sideNum,
+        at: now,
+        clock: istClock(now),
+        entry: x.plan.entry,
+        stop: x.plan.stop,
+        target: x.plan.target,
+        target2: x.plan.target2,
+        score: x.score,
+        chance: x.chance,
+        x: x.x,
+        tags: x.tags,
+        forecast: x.forecast ? { h5: x.forecast.h5 ? { lean: x.forecast.h5.lean, pUp: x.forecast.h5.pUp, price: x.forecast.h5.price } : null, h15: x.forecast.h15 ? { lean: x.forecast.h15.lean, pUp: x.forecast.h15.pUp, price: x.forecast.h15.price } : null } : null,
+        outcome: null,
+        live: { last: x.price, r: 0, hit: null },
+      });
+      room -= 1;
+    }
+    this._saveCalls(made);
+    return made;
+  }
+
+  /** Open calls follow the price (provisional: the 1-minute bars settle them after the close). */
+  track() {
+    const today = istDate(this.now());
+    const changed = [];
+    for (const c of this.calls()) {
+      if (c.date !== today || c.outcome) continue;
+      const q = this.quotes[c.symbol];
+      if (!q || !num(q.last)) continue;
+      const risk = Math.abs(c.entry - c.stop) || 1;
+      const r = r2(((q.last - c.entry) * c.side) / risk);
+      let hit = c.live ? c.live.hit : null;
+      if (!hit) {
+        if ((q.last - c.stop) * c.side <= 0) hit = "stop";
+        else if ((q.last - c.target) * c.side >= 0) hit = "target";
+      }
+      if (!c.live || c.live.last !== q.last || c.live.hit !== hit) changed.push({ ...c, live: { last: q.last, r, hit, at: this.now() } });
+    }
+    this._saveCalls(changed);
+    return changed.length;
+  }
+
+  /* ----------------------------------------------------------------------------- settling */
+  /** Check every unsettled call of a finished session on 1-minute bars. */
+  settle() {
+    return this._once("settle", async () => {
+      if (!this._connected()) return 0;
+      const now = this.now();
+      const today = istDate(now);
+      const due = this.calls().filter((c) => !c.outcome && (c.date < today || (c.date === today && minuteOfDay(now) >= SETTLE_FROM)));
+      if (!due.length) return 0;
+      const job = this._job("settle", "Checking each call on its 1-minute bars", due.length);
+      const done = [];
+      await pool(due, 2, async (c) => {
+        const endOfDay = Date.parse(`${c.date}T15:30:00+05:30`);
+        const bars = await this.market.minuteBarsBetween(c.symbol, c.at - 60000, endOfDay);
+        if (bars && bars.length) {
+          const o = D.outcome(bars, { side: c.side, entry: c.entry, stop: c.stop, target: c.target, at: c.at }, { len: 60000 });
+          const fc = (h, ret) => (h && h.lean && h.lean !== "none" && num(ret) ? (h.lean === "up") === ret * c.side > 0 : null);
+          done.push({ ...c, outcome: { ...o, fc5: c.forecast ? fc(c.forecast.h5, o.ret5) : null, fc15: c.forecast ? fc(c.forecast.h15, o.ret15) : null, checkedAt: iso(this.now()) } });
+        } else if (c.date < istDate(now - 6 * DAY)) done.push({ ...c, outcome: { result: "unchecked", netR: null, win: null } });
+        job.done += 1;
+        if (this.gapMs) await sleep(this.gapMs);
+      });
+      this._saveCalls(done);
+      job.finishedAt = iso(this.now());
+      if (done.length) {
+        this._learnFactors();
+        this._teach();
+      }
+      return done.length;
+    });
+  }
+
+  /* ----------------------------------------------------------------------------- learning */
+  _settled(days = 120) {
+    const edge = istDate(this.now() - days * DAY);
+    return this.calls().filter((c) => c.date >= edge && c.outcome && num(c.outcome.netR));
+  }
+
+  /** Each reason's weight follows how the calls carrying it really did (once 30 have). */
+  _learnFactors() {
+    const list = this._settled();
+    if (list.length < 40) return this._learning().factors;
+    const avg = list.reduce((a, c) => a + c.outcome.netR, 0) / list.length;
+    const by = {};
+    for (const c of list) for (const t of new Set(c.tags || [])) (by[t] || (by[t] = [])).push(c.outcome.netR);
+    const factors = {};
+    for (const [t, xs] of Object.entries(by)) {
+      if (xs.length < 30) continue;
+      const m = xs.reduce((a, x) => a + x, 0) / xs.length;
+      factors[t] = r2(Math.max(0.6, Math.min(1.4, 1 + (m - avg) * 0.8)));
+    }
+    const doc = this._learning();
+    doc.factors = factors;
+    doc.updatedAt = iso(this.now());
+    doc.on = list.length;
+    this.docs.write(LEARN, doc);
+    return factors;
+  }
+
+  _teach() {
+    if (!this.playbook || typeof this.playbook.setSection !== "function") return;
+    const r = this.record();
+    if (r.total.n < 30) return;
+    const lines = [`${r.total.n} Stocks of the Day calls over ${r.days.length} sessions: ${r.total.winPct}% made money after costs, ${r.total.avgR}R a call; the price was the call's way after 5 minutes ${r.total.up5Pct}% and after 15 minutes ${r.total.up15Pct}% of the time.`];
+    if (r.longs.n && r.shorts.n) lines.push(`Longs ${r.longs.winPct}% (${r.longs.avgR}R), shorts ${r.shorts.winPct}% (${r.shorts.avgR}R).`);
+    lines.push("Counted from the desk's own calls, not promised.");
+    try {
+      this.playbook.setSection(SECTION, lines.map((l) => `- ${l}`).join("\n"));
+    } catch (_) {
+      /* the record stays in the database */
+    }
+  }
+
+  /** Train on the stored year of the NIFTY 100's 5-minute bars (and the desk's own calls), keeping the newest quarter unseen. */
+  train({ trigger = "itself" } = {}) {
+    if (this._busy.has("train")) return Promise.resolve({ busy: true });
+    const wait = this.guard && typeof this.guard.wait === "function" ? this.guard.wait("daypicks-train", trigger) : "";
+    if (wait) return Promise.reject(new DayPicksError(`Training waits: ${wait}.`, "deferred", 409));
+    const store = this.history();
+    const symbols = this.historySymbols().filter(Boolean);
+    if (!store || !symbols.length) return Promise.reject(new DayPicksError("There is no stored history to learn from yet: the NIFTY 100's 5-minute history is downloaded under Paper trading (it needs Zerodha).", "no_history", 409));
+    const run = this._once("train", () => this._train(store, symbols, trigger));
+    return this.guard && typeof this.guard.track === "function" ? this.guard.track("daypicks-train", trigger, run) : run;
+  }
+
+  async _train(store, symbols, trigger) {
+    const job = this._job("train", "Reading the market of each past day", symbols.length);
+    const proxy = new Map();
+    const stocks = [];
+    for (const s of symbols) {
+      const bars = store.bars(s);
+      if (bars && bars.length > 75 * 20) {
+        D.addToMarket(proxy, D.analyse(bars));
+        stocks.push(s);
+      }
+      job.done += 1;
+      await tick();
+    }
+    if (!stocks.length) throw new DayPicksError("The stored history is too short to learn from yet.", "no_history", 409);
+    job.step = "Replaying every past decision";
+    job.done = 0;
+    job.total = stocks.length;
+    let samples = [];
+    for (const s of stocks) {
+      samples = samples.concat(D.replayStock(s, store.bars(s), proxy));
+      job.done += 1;
+      await tick();
+    }
+    if (samples.length < 500) throw new DayPicksError(`Only ${samples.length} past decisions could be replayed: too few to learn from yet.`, "no_history", 409);
+    samples.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+    const dates = [...new Set(samples.map((s) => s.date))];
+    const cut = dates[Math.floor(dates.length * 0.75)];
+    const train = samples.filter((s) => s.date < cut);
+    const test = samples.filter((s) => s.date >= cut);
+    // the desk's own live calls count for more
+    const live = this._settled(240)
+      .filter((c) => Array.isArray(c.x) && c.x.length === D.FEATURES.length)
+      .map((c) => ({ date: c.date, slot: D.slotOf(c.at), x: c.x, win: c.outcome.win ? 1 : 0, netR: c.outcome.netR, score: c.score, weight: CALL_WEIGHT }));
+    const fit = async (rows, label) => {
+      job.step = label;
+      job.done = 0;
+      job.total = EPOCHS;
+      const st = D.fitStart(rows);
+      for (let e = 0; e < EPOCHS; e += 1) {
+        D.fitEpoch(st);
+        if (e % 4 === 3) {
+          job.done = e + 1;
+          await tick();
+        }
+      }
+      return D.fitModel(st);
+    };
+    const held = await fit([...train, ...live.filter((s) => s.date < cut)], "Learning from the older sessions");
+    const evaluation = D.evaluate(held, test);
+    const final = await fit([...samples, ...live], "Learning from every session");
+    const doc = {
+      trainedAt: iso(this.now()),
+      trigger,
+      stocks: stocks.length,
+      sessions: dates.length,
+      from: dates[0],
+      to: dates[dates.length - 1],
+      testFrom: cut,
+      samples: samples.length,
+      liveCalls: live.length,
+      model: final,
+      proven: evaluation.proven,
+      evaluation,
+      bands: D.byBand(test),
+      all: D.stats(test),
+    };
+    this.docs.write(MODEL, doc);
+    job.finishedAt = iso(this.now());
+    return { samples: samples.length, proven: doc.proven };
+  }
+
+  /* ----------------------------------------------------------------------------- what the pages read */
+  /** The calls checked over the last sessions, in figures. */
+  record() {
+    const settled = this._settled(60);
+    const dates = [...new Set(settled.map((c) => c.date))].sort().slice(-RECORD_DAYS);
+    const keep = settled.filter((c) => dates.includes(c.date));
+    const flat = keep.map((c) => ({ ...c.outcome, side: c.side, score: c.score }));
+    const fc = (k) => {
+      const xs = keep.filter((c) => c.outcome[k] === true || c.outcome[k] === false);
+      return { n: xs.length, rightPct: xs.length ? Math.round((xs.filter((c) => c.outcome[k]).length / xs.length) * 100) : null };
+    };
+    return {
+      total: D.stats(flat),
+      longs: D.stats(flat.filter((x) => x.side > 0)),
+      shorts: D.stats(flat.filter((x) => x.side < 0)),
+      bands: D.byBand(flat),
+      forecast5: fc("fc5"),
+      forecast15: fc("fc15"),
+      results: ["target", "stop", "time"].map((id) => ({ id, n: flat.filter((x) => x.result === id).length })),
+      days: dates.map((date) => {
+        const xs = keep.filter((c) => c.date === date);
+        return { date, n: xs.length, wins: xs.filter((c) => c.outcome.win).length, totalR: r2(xs.reduce((a, c) => a + c.outcome.netR, 0)) };
+      }),
+    };
+  }
+
+  /** One stock's own record. */
+  _stockRecords(symbols) {
+    const out = {};
+    for (const c of this._settled(120)) {
+      if (!symbols.includes(c.symbol)) continue;
+      const g = out[c.symbol] || (out[c.symbol] = { n: 0, wins: 0, totalR: 0 });
+      g.n += 1;
+      g.wins += c.outcome.win ? 1 : 0;
+      g.totalR = r2(g.totalR + c.outcome.netR);
+    }
+    return out;
+  }
+
+  /** Before the open and after the close: what to watch, from the daily candles alone. */
+  candidates() {
+    const doc = this._statsDoc();
+    const rows = [];
+    for (const [symbol, st] of Object.entries(doc.map || {})) {
+      if (!st || !(st.atrPct >= D.ELIGIBLE.atrPct) || !(st.turnoverCr >= 100) || !(st.prevClose >= D.ELIGIBLE.price)) continue;
+      const up = st.prevClose > st.ema20 && (st.ret5 || 0) > 0;
+      const down = st.prevClose < st.ema20 && (st.ret5 || 0) < 0;
+      if (!up && !down) continue;
+      const near = up ? ((st.hi20 - st.prevClose) / st.prevClose) * 100 : ((st.prevClose - st.lo20) / st.prevClose) * 100;
+      const range = st.prevHigh > st.prevLow ? (st.prevHigh - st.prevLow) / (st.atr || 1) : 0;
+      const pos = st.prevHigh > st.prevLow ? (st.prevClose - st.prevLow) / (st.prevHigh - st.prevLow) : 0.5;
+      const score = Math.min(3, Math.abs(st.ret5 || 0) / st.atrPct) * 2 + Math.max(0, 2 - near) + Math.min(2, range) + (up ? pos : 1 - pos) + (st.nr7 ? 0.5 : 0);
+      rows.push({ symbol, side: up ? "long" : "short", score: r2(score), close: st.prevClose, atrPct: st.atrPct, ret5: st.ret5, nearPct: r2(near), rsi14: st.rsi14, turnoverCr: st.turnoverCr, nr7: st.nr7, hi20: st.hi20, lo20: st.lo20, asOf: st.date });
+    }
+    rows.sort((a, b) => b.score - a.score);
+    return rows.slice(0, 12);
+  }
+
+  _modelView() {
+    const m = this.model();
+    if (!m) return null;
+    const { model, ...rest } = m;
+    return rest;
+  }
+
+  view() {
+    const p = this.phase();
+    const latest = this._latest();
+    const fresh = latest && latest.date === p.date ? latest : null;
+    const today = this.calls().filter((c) => c.date === (fresh ? fresh.date : latest ? latest.date : p.date)).sort((a, b) => a.at - b.at);
+    const symbols = [...new Set([...(latest ? latest.list.map((x) => x.symbol) : []), ...today.map((c) => c.symbol)])];
+    const records = this._stockRecords(symbols);
+    const listOf = (latest ? latest.list : []).map((x) => ({ ...x, record: records[x.symbol] || null, call: today.find((c) => c.symbol === x.symbol && (c.side > 0 ? "long" : "short") === x.side) || null }));
+    return {
+      phase: p,
+      callsDate: today.length ? today[0].date : null,
+      connected: this._connected(),
+      available: Boolean(latest),
+      preparing: !this.statsReady() && this._busy.has("prepare"),
+      job: this.job && !this.job.finishedAt ? this.job : null,
+      lastError: this.lastError,
+      stale: Boolean(latest && latest.date !== p.date),
+      snap: latest ? { ...latest, list: listOf.map(({ x, ...rest }) => rest) } : null,
+      calls: today.map((c) => ({ id: c.id, symbol: c.symbol, side: sideWord(c.side), clock: c.clock, at: c.at, entry: c.entry, stop: c.stop, target: c.target, score: c.score, chance: c.chance, forecast: c.forecast, live: c.live, outcome: c.outcome, record: records[c.symbol] || null })),
+      candidates: p.id === "open" && fresh ? [] : this.candidates(),
+      record: this.record(),
+      model: this._modelView(),
+      learning: this._learning(),
+      rules: {
+        eligible: `Price at least ₹${D.ELIGIBLE.price}, ₹${D.ELIGIBLE.turnoverCr} crore traded a day, a usual day's range of ${D.ELIGIBLE.atrPct}% or more, price action now and volume at least its usual; never at a circuit.`,
+        call: `A call is recorded once per stock and side, ${D.MIN_CALL}+ points and clearly ahead of the other side, between 9:30 AM and 2:45 PM; at most ${MAX_CALLS_DAY} a day.`,
+        check: `Checked on 1-minute bars: the stop or the target first (the stop when one minute holds both), else the 3:10 PM exit, net of ${D.COST_PCT}% costs.`,
+      },
+    };
+  }
+
+  /** For the AI review and the other pages: the list and the record in brief. */
+  brief() {
+    const v = this.view();
+    // only today's own list is "the list": an earlier session's never passes as today's
+    const s = v.snap && !v.stale ? v.snap : null;
+    return {
+      phase: v.phase.label,
+      asOf: s ? s.at : null,
+      market: s ? s.market : null,
+      picks: s ? s.list.slice(0, 10).map((x) => ({ symbol: x.symbol, side: x.side, score: x.score, chancePct: x.chanceProven ? x.chance : null, price: x.price, changePct: x.changePct, rsi: x.data.rsi, rvol: x.data.rvol, adx: x.data.adx, vsVwapPct: x.data.vsVwapPct, mom15Pct: x.data.mom15Pct, build: x.data.build, entry: x.plan.entry, stop: x.plan.stop, target: x.plan.target, wall: x.plan.wall, forecast15: x.forecast && x.forecast.h15 ? { lean: x.forecast.h15.lean, pUp: x.forecast.h15.pUp } : null, reasons: x.reasons.slice(0, 4).map((r) => r.text), against: x.against.slice(0, 3).map((r) => r.text), pastOnThisStock: x.record })) : [],
+      watchBeforeOpen: v.candidates.slice(0, 10),
+      callsToday: v.calls.map((c) => ({ symbol: c.symbol, side: c.side, at: c.clock, entry: c.entry, now: c.live ? c.live.last : null, result: c.outcome ? c.outcome.result : c.live && c.live.hit ? `${c.live.hit} (provisional)` : "open", netR: c.outcome ? c.outcome.netR : null })),
+      record: { last20Sessions: v.record.total, forecast5RightPct: v.record.forecast5.rightPct, forecast15RightPct: v.record.forecast15.rightPct, replayByStrength: v.model ? v.model.bands : null },
+      modelProven: v.model ? v.model.proven : false,
+      note: "The desk's ranked intraday candidates from the NIFTY 500 with their evidence and measured record. Not advice, never a promise.",
+    };
+  }
+
+  fingerprint() {
+    const l = this._latest();
+    const m = this.model();
+    const calls = this.calls();
+    return [l ? l.at : "", calls.length, calls.filter((c) => c.outcome).length, calls.filter((c) => c.live && c.live.hit).length, m ? m.trainedAt : "", this.job && !this.job.finishedAt ? `${this.job.kind}${this.job.done}` : ""].join("|");
+  }
+
+  /* ----------------------------------------------------------------------------- the clock */
+  async tickOnce() {
+    const now = this.now();
+    const p = this.phase(now);
+    const m = minuteOfDay(now);
+    const safe = (x) => Promise.resolve(x).catch(() => {});
+    if (this._connected() && p.id !== "off") {
+      if (m >= PREPARE_FROM && !this.statsReady()) await safe(this.prepare());
+      if (p.id === "open" && this.statsReady() && now - this.quotesAt >= SAMPLE_EVERY) {
+        await safe(this.sample().then(() => this.track()));
+        if (m >= 9 * 60 + 20 && now - this.scanAt >= SCAN_EVERY) await safe(this.scan());
+      }
+      if (p.id === "post" && m >= SETTLE_FROM) await safe(this.settle());
+    } else if (this._connected()) await safe(this.settle());
+    // learn once a day after the close; the first time (no model yet), at once — but never while the market is open
+    const model = this.model();
+    const due = model ? p.id === "post" && m >= LEARN_FROM && istDate(Date.parse(model.trainedAt)) < p.date : p.id !== "open";
+    if (due && !this._busy.has("train") && now - (this._trainFailedAt || 0) > 60 * 60000) {
+      const symbols = this.historySymbols();
+      const store = this.history();
+      if (store && symbols.length && store.record && store.record(symbols[0])) {
+        await safe(
+          this.train().catch((err) => {
+            if (err.code !== "deferred") this._trainFailedAt = now;
+          })
+        );
+      }
+    }
+  }
+
+  start(everyMs = 15000) {
+    if (this.timer) return;
+    let running = false;
+    this.timer = setInterval(() => {
+      if (running) return;
+      running = true;
+      this.tickOnce()
+        .catch((err) => this.log.error(`[daypicks] ${err.message}`))
+        .finally(() => {
+          running = false;
+        });
+    }, everyMs);
+    if (this.timer.unref) this.timer.unref();
+  }
+  stop() {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+  }
+}
+
+module.exports = { DayPicks, DayPicksError, CALLS };

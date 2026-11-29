@@ -53,6 +53,7 @@ const { mountAnalysis } = require("./analysis/routes");
 const { StockResearch } = require("./stock-research");
 const { stockHistory, recordsBySymbol, dayTypeStats } = require("./analysis/retro-days");
 const { calendarYear, calendarYears } = require("./calendar-print");
+const { DayPicks, DayPicksError } = require("./daypicks");
 const { PageReview } = require("./page-review");
 const { Temple, mountTemple } = require("./temple");
 const { Kundali, mountKundali } = require("./kundali");
@@ -1737,6 +1738,32 @@ ${e.text}
   if (market.ticker && opts.horizonWatch !== false && opts.alertWatch !== false && opts.setupWatch !== false) setup.start();
   consensus.setup = setup;
   ai.deskSetup = () => setup.brief();
+  // Stocks of the Day (server/daypicks.js, 29 Nov 2026): the NIFTY 500's most eligible intraday stocks, long or short, from Kite's
+  // quotes and 5-minute bars, the futures build-ups, delivery and news; every call recorded, checked on 1-minute bars and learned
+  // from (with a year of the NIFTY 100's stored history). Reads only; no AI model, never an order.
+  const daypicks =
+    opts.daypicks ||
+    new DayPicks({ market, docs: store.docs, history: () => robot.history, historySymbols: () => robot.universe(), setup, consensus, guard: trainGuard, playbook: ai.playbook, isTradingDay: (d) => nseCalendar.isTradingDay(d), now: opts.now, log: opts.log || console, gapMs: opts.daypicksGapMs });
+  if (market.ticker && opts.daypicksWatch !== false && opts.alertWatch !== false) daypicks.start();
+  const dpWrap = (fn) => async (req, res) => {
+    try {
+      res.json(await fn(req));
+    } catch (err) {
+      if (!(err instanceof DayPicksError)) console.error("[daypicks]", err && err.message ? err.message : err);
+      res.status(err.status || 500).json({ error: err.code || "daypicks_failed", message: err.message || "Stocks of the Day failed." });
+    }
+  };
+  // a scan or a training runs in the background; a refusal that comes at once is returned at once
+  const dpStart = async (run) => {
+    const p = run();
+    const early = await Promise.race([p.then(() => null, (e) => e), new Promise((r) => setTimeout(() => r(null), 150))]);
+    if (early) throw early;
+    p.catch(() => {});
+    return daypicks.view();
+  };
+  app.get("/api/admin/daypicks", requireAdmin, limiter(240, 60 * 1000), dpWrap(async () => daypicks.view()));
+  app.post("/api/admin/daypicks/refresh", requireSuper, limiter(12, 10 * 60 * 1000), dpWrap(async () => dpStart(() => (daypicks.phase().id === "open" ? daypicks.scan({ trigger: "you asked" }) : daypicks.prepare()))));
+  app.post("/api/admin/daypicks/learn", requireSuper, limiter(6, 60 * 60 * 1000), dpWrap(async () => dpStart(() => daypicks.settle().then(() => daypicks.train({ trigger: "you asked" })))));
   ai.deskSetupFor = (symbol) => setup.forStock(symbol);
   live.watch("setup", () => setup.fingerprint());
   // the morning call (server/morning.js): for the stock on the Desk, the open, 9:45 and the day's high and low — before the
@@ -1773,7 +1800,7 @@ ${e.text}
       },
     });
   const dropMap = (o, k) => () => o && o[k] && typeof o[k].clear === "function" && o[k].clear();
-  memory.register("forecaster views", dropMap(horizon, "_cache")).register("evidence views", dropMap(evidence, "_cache")).register("early-call views", dropMap(ahead, "_cache")).register("consensus views", dropMap(consensus, "_cache")).register("option chains", dropMap(market, "_chainAt")).register("delivery days", dropMap(delivery, "_days")).register("index analyses", dropMap(indices, "cache"));
+  memory.register("forecaster views", dropMap(horizon, "_cache")).register("evidence views", dropMap(evidence, "_cache")).register("early-call views", dropMap(ahead, "_cache")).register("consensus views", dropMap(consensus, "_cache")).register("option chains", dropMap(market, "_chainAt")).register("delivery days", dropMap(delivery, "_days")).register("index analyses", dropMap(indices, "cache")).register("stocks of the day tape", dropMap(daypicks, "tape"));
   if (trainGuard) trainGuard.memory = memory;
   if (!underTest && opts.memoryWatch !== false) memory.start();
   app.get("/api/admin/system/memory", requireSuper, (req, res) => res.json(memory.status()));
@@ -1861,6 +1888,7 @@ ${e.text}
     docs: store.docs,
     ai,
     market,
+    daypicks, // Stocks of the Day (29 Nov 2026): the list and its record in brief
     records: (symbols) => recordsBySymbol({ rows: typeof store.docs.items === "function" ? store.docs.items("analysis_outcomes") : [], symbols }),
     setup,
     // the Calendar (28 Nov 2026): the expiries of the next 30 days, the holidays ahead and your results by kind of day
@@ -2314,6 +2342,19 @@ ${e.text}
           run: () => learn.run(),
         },
         {
+          id: "daypicks",
+          name: "Stocks of the Day",
+          what: "Scans the Nifty 500 every three minutes in market hours, records each call, checks it after the close on 1-minute bars and learns from it.",
+          every: 6 * 3600000,
+          due: () => {
+            if (!kiteOn()) return "";
+            return daypicks.model() ? "" : "the model has not been trained yet";
+          },
+          run: async () => {
+            await daypicks.train().catch(() => {});
+          },
+        },
+        {
           id: "screener-history",
           name: "Screener history (Nifty 500)",
           what: "Downloads the Nifty 500's daily history the RSI search and the custom scanner need; it used to start only when the Screener was opened.",
@@ -2528,6 +2569,7 @@ ${e.text}
   live.watch("ai", () => [ai.guard.status(), ai.status()]);
   live.watch("social", () => (market.social && typeof market.social.status === "function" ? market.social.status() : null));
   live.watch("learning", () => learning.fingerprint());
+  live.watch("daypicks", () => daypicks.fingerprint());
   live.watch("system", () => [whatsapp ? whatsapp.status() : null, notifier.status(), temple.settings()]);
   live.watch("holidays", () => nseHolidays.fingerprint());
   live.watch("health", () => [market.mode(), trading.status().enabled, trading.status().riskLock, alertWatch ? alertWatch.status() : null, ai.configured(), horizon.fingerprint()]);

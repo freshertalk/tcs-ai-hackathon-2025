@@ -1,0 +1,284 @@
+"use strict";
+// Stocks of the Day (market/daypicks.js, daypicks.js). Made-up bars, quotes and history only: no broker, network, AI or timer.
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+
+const D = require("../market/daypicks");
+const { DayPicks } = require("../daypicks");
+const { FileDocs } = require("../docs");
+
+const IST = 5.5 * 3600000;
+const at = (date, hm) => Date.parse(`${date}T${hm}:00+05:30`);
+
+/** The weekdays ending before `end`, oldest first. */
+function weekdays(n, end) {
+  const out = [];
+  for (let t = Date.parse(`${end}T00:00:00Z`) - 86400000; out.length < n; t -= 86400000) if (![0, 6].includes(new Date(t).getUTCDay())) out.unshift(new Date(t).toISOString().slice(0, 10));
+  return out;
+}
+
+/** 5-minute bars of one session from `open`, drifting `drift`% a bar, with a little wobble. */
+function session(date, open, { drift = 0, wobble = 0.15, vol = 50000, seed = 1, bars = 75 } = {}) {
+  let s = seed * 7919;
+  const rnd = () => ((s = (s * 16807) % 2147483647), s / 2147483647);
+  const out = [];
+  let p = open;
+  for (let i = 0; i < bars; i += 1) {
+    const o = p;
+    p = p * (1 + (drift + (rnd() - 0.5) * wobble) / 100);
+    out.push({ t: at(date, "09:15") + i * 300000, o, h: Math.max(o, p) * 1.001, l: Math.min(o, p) * 0.999, c: p, v: Math.round(vol * (0.6 + rnd())) });
+  }
+  return out;
+}
+const daily = (bars) => {
+  const m = new Map();
+  for (const b of bars) {
+    const d = D.dateOf(b.t);
+    const x = m.get(d) || { t: d, o: b.o, h: b.h, l: b.l, c: b.c, v: 0 };
+    x.h = Math.max(x.h, b.h);
+    x.l = Math.min(x.l, b.l);
+    x.c = b.c;
+    x.v += b.v;
+    m.set(d, x);
+  }
+  return [...m.values()];
+};
+/** A stock's month of sessions: choppy, wide-ranged, liquid. */
+function history(days, start, seed) {
+  let p = start;
+  let out = [];
+  days.forEach((d, i) => {
+    const b = session(d, p, { drift: ((i % 3) - 1) * 0.02, wobble: 0.7, vol: 60000, seed: seed + i });
+    out = out.concat(b);
+    p = b[b.length - 1].c;
+  });
+  return out;
+}
+
+test("daily statistics, readings, a scored side with reasons, a plan and the level ladder — from 5-minute bars", () => {
+  const days = weekdays(22, "2026-11-30");
+  const past = history(days.slice(0, 21), 500, 3);
+  const st = D.dayStats(daily(past));
+  assert.ok(st.atrPct > 1 && st.turnoverCr > 50, `${st.atrPct} ${st.turnoverCr}`);
+  // today: a strong, heavy rise from yesterday's close
+  const today = session("2026-11-30", st.prevClose * 1.008, { drift: 0.12, wobble: 0.08, vol: 200000, seed: 9, bars: 18 });
+  const A = D.analyse(past.concat(today));
+  const r = D.readAt(A, A.bars.length - 1, st, { mkt: { r15: 0, fromOpen: 0 } });
+  assert.ok(r.mom15Pct > 0.2 && r.vsVwapPct > 0 && r.rsi > 55 && r.rvol > 1.5);
+  assert.equal(D.eligible(r).ok, true, D.eligible(r).why);
+  const best = D.bestSide(r, { build: { kind: "long build-up", oiChangePct: 6 }, buyShare: 0.66 });
+  assert.equal(best.side, 1);
+  assert.ok(best.score >= D.MIN_CALL && best.margin >= D.MIN_MARGIN, `${best.score} ${best.margin}`);
+  assert.ok(best.reasons.some((x) => x.id === "openInterest") && best.reasons.some((x) => x.id === "volume"));
+  const levels = D.levelsFor(r);
+  assert.ok(levels.below.length && levels.below.every((x) => x.price < r.price));
+  const plan = D.planFor(r, best.side, levels);
+  assert.ok(plan.stop < plan.entry && plan.target > plan.entry && plan.target2 > plan.target);
+  assert.ok(Math.abs((plan.target - plan.entry) / (plan.entry - plan.stop) - 1.5) < 0.1);
+  assert.equal(D.vector(r, best.side).length, D.FEATURES.length);
+  // a quiet stock is left out, with why
+  assert.match(D.eligible({ ...r, stats: { ...st, atrPct: 0.5 } }).why, /quiet/);
+});
+
+test("what happened after a call: the stop first when a bar holds both, the 3:10 exit, costs, and 5 and 15 minutes later", () => {
+  const t0 = at("2026-11-30", "10:00");
+  const bar = (i, o, h, l, c) => ({ t: t0 + i * 60000, o, h, l, c });
+  const call = { side: 1, entry: 100, stop: 99, target: 101.5, at: t0 };
+  let o = D.outcome([bar(0, 100, 100.4, 99.8, 100.2), bar(1, 100.2, 101.8, 98.9, 101), bar(5, 101, 101.2, 100.8, 101.1)], call, { len: 60000 });
+  assert.equal(o.result, "stop");
+  assert.ok(o.netR < -1, String(o.netR));
+  o = D.outcome(Array.from({ length: 20 }, (_, i) => bar(i, 100 + i * 0.1, 100.15 + i * 0.1, 99.95 + i * 0.1, 100.1 + i * 0.1)), call, { len: 60000 });
+  assert.equal(o.result, "target");
+  assert.ok(o.netR > 1.3 && o.netR < 1.5, String(o.netR));
+  assert.ok(o.ret5 > 0 && o.ret15 > 0);
+  // a short that drifts until the exit time
+  const late = at("2026-11-30", "15:05");
+  o = D.outcome([{ t: late, o: 100, h: 100.2, l: 99.8, c: 99.9 }, { t: late + 300000, o: 99.9, h: 100, l: 99.7, c: 99.8 }], { side: -1, entry: 100, stop: 101, target: 98, at: late });
+  assert.equal(o.result, "time");
+  assert.ok(o.grossR > 0);
+});
+
+test("the learner: trains on replayed decisions, is measured on sessions it never saw, and only then may lead", () => {
+  const days = weekdays(40, "2026-11-30");
+  const proxy = new Map();
+  const stocks = Array.from({ length: 8 }, (_, k) => history(days, 300 + 50 * k, 20 + k * 11));
+  for (const bars of stocks) D.addToMarket(proxy, D.analyse(bars));
+  let samples = [];
+  stocks.forEach((bars, k) => (samples = samples.concat(D.replayStock(`S${k}`, bars, proxy, { minScore: 0 }))));
+  assert.ok(samples.length > 50, String(samples.length));
+  assert.ok(samples.every((s) => s.x.length === D.FEATURES.length && (s.win === 0 || s.win === 1)));
+  const st = D.fitStart(samples);
+  for (let e = 0; e < 40; e += 1) D.fitEpoch(st);
+  const model = D.fitModel(st);
+  const p = D.predict(model, samples[0].x);
+  assert.ok(p > 0 && p < 1);
+  const ev = D.evaluate(model, samples);
+  assert.ok(ev.all.n === samples.length && typeof ev.proven === "boolean" && ev.calibration.length > 0);
+  assert.equal(D.byBand(samples).length, D.BANDS.length);
+});
+
+/* ----------------------------------------------------------------- the service, on a fake market */
+function fake() {
+  const today = "2026-11-30";
+  const days = weekdays(22, today);
+  const uni = ["ALPHA", "BETA", "GAMMA", "DELTA"];
+  const hist = {};
+  uni.forEach((s, k) => (hist[s] = history(days.slice(-21), 200 + k * 150, 5 + k * 13)));
+  // today up to 10:30: ALPHA runs up on heavy volume, BETA runs down, the rest are quiet
+  const todayBars = {};
+  uni.forEach((s, k) => {
+    const last = hist[s][hist[s].length - 1].c;
+    const drift = s === "ALPHA" ? 0.14 : s === "BETA" ? -0.14 : 0;
+    todayBars[s] = session(today, last * (s === "ALPHA" ? 1.006 : s === "BETA" ? 0.994 : 1), { drift, wobble: drift ? 0.08 : 0.04, vol: drift ? 220000 : 20000, seed: 40 + k, bars: 15 });
+  });
+  let clock = at(today, "10:30") + 30000;
+  const quoteOf = (s) => {
+    const bars = todayBars[s].filter((b) => b.t + 300000 <= clock);
+    const last = bars[bars.length - 1];
+    const prev = hist[s][hist[s].length - 1].c;
+    return { last: last.c, open: bars[0].o, high: Math.max(...bars.map((b) => b.h)), low: Math.min(...bars.map((b) => b.l)), prevClose: prev, volume: bars.reduce((a, b) => a + b.v, 0), avgPrice: last.c, buyQty: 600, sellQty: 400, changePct: (last.c / prev - 1) * 100, upperCircuit: prev * 1.2, lowerCircuit: prev * 0.8 };
+  };
+  const market = {
+    mode: () => "kite",
+    _instrument: async (s) => ({ t: s }),
+    _call: async (fn) =>
+      fn({
+        quotes: async (keys) => Object.fromEntries(keys.filter((k) => k !== "NSE:NIFTY 50").map((k) => [k, quoteOf(k.slice(4))])),
+        historical: async (token, interval) => (interval === "day" ? daily(hist[token]) : hist[token].concat(todayBars[token]).map((b) => ({ ...b, t: new Date(b.t + IST).toISOString().slice(0, 19) + "+0530" }))),
+      }),
+    minuteBarsBetween: async (s, from, to) => {
+      // a made-up 1-minute path: ALPHA keeps rising, BETA keeps falling
+      const out = [];
+      let p = todayBars[s][14].c;
+      const step = s === "BETA" ? -0.06 : 0.06;
+      for (let t = at(today, "10:31"); t < to; t += 60000) {
+        const o = p;
+        p = o * (1 + step / 100);
+        out.push({ t, o, h: Math.max(o, p), l: Math.min(o, p), c: p, v: 1000 });
+      }
+      return out.filter((b) => b.t >= from);
+    },
+  };
+  return { market, uni, todayBars, set: (hm) => (clock = at(today, hm)), now: () => clock };
+}
+
+test("the service: morning history, the minute tape, the scan's list with plans and forecasts, each call recorded once, then settled", async () => {
+  const f = fake();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-dp-"));
+  const docs = new FileDocs(dir);
+  const consensus = { view: async () => ({ horizons: [{ key: "5", minutesAhead: 5, price: 1, pUp: 0.6, lean: "up", tier: "clear" }, { key: "15", minutesAhead: 15, price: 1, pUp: 0.4, lean: "down", tier: "slight" }] }) };
+  const setup = { forStock: (s) => ({ live: s === "ALPHA" ? { kind: "long build-up", oiChangePct: 5 } : null, banned: s === "BETA", highDelivery: null }) };
+  const svc = new DayPicks({ market: f.market, docs, universe: () => f.uni, setup, consensus, now: f.now, gapMs: 0, log: { log() {}, error() {} } });
+  await svc.prepare();
+  assert.equal(svc.statsReady(), true);
+  await svc.sample();
+  const snap = await svc.scan();
+  assert.ok(snap.list.length >= 2, JSON.stringify(snap.watch));
+  const alpha = snap.list.find((x) => x.symbol === "ALPHA");
+  const beta = snap.list.find((x) => x.symbol === "BETA");
+  assert.equal(alpha.side, "long");
+  assert.equal(beta.side, "short");
+  assert.equal(alpha.forecast.h15.lean, "down");
+  assert.equal(alpha.data.build.kind, "long build-up");
+  assert.ok(beta.against.some((x) => x.id === "ban"));
+  assert.equal(snap.list.some((x) => x.symbol === "GAMMA"), false, "a quiet stock is not listed");
+  assert.equal("x" in alpha, false, "the model's inputs stay on the server");
+  // one call per stock and side, recorded once
+  const n = svc.calls().length;
+  assert.ok(n >= 2);
+  svc.scanAt = 0;
+  await svc.scan();
+  assert.equal(svc.calls().length, n);
+  // the price follows the open calls (provisional)
+  f.set("10:40");
+  await svc.sample();
+  svc.track();
+  assert.ok(svc.calls().every((c) => c.live && typeof c.live.r === "number"));
+  // after the close: each call settled on 1-minute bars, the forecast checked
+  f.set("15:40");
+  assert.equal(await svc.settle(), n);
+  const done = svc.calls();
+  assert.ok(done.every((c) => c.outcome && ["target", "stop", "time"].includes(c.outcome.result)));
+  const a = done.find((c) => c.symbol === "ALPHA");
+  assert.equal(a.outcome.win, true);
+  assert.equal(a.outcome.fc5, true, "the 5-minute forecast said up and it went up");
+  assert.equal(a.outcome.fc15, false, "the 15-minute forecast said down and it went up");
+  const v = svc.view();
+  assert.equal(v.record.total.n, n);
+  assert.equal(v.calls.length, n);
+  assert.ok(v.snap.list.find((x) => x.symbol === "ALPHA").record.n === 1);
+  const b = svc.brief();
+  assert.ok(b.picks.length >= 2 && b.callsToday.length === n);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("without the stored history there is nothing to train on: a plain refusal", async () => {
+  const svc = new DayPicks({ market: { mode: () => "kite" }, docs: new FileDocs(fs.mkdtempSync(path.join(os.tmpdir(), "vpt-dp-"))), universe: () => [], now: () => at("2026-11-30", "16:00") });
+  await assert.rejects(svc.train(), /no stored history/);
+});
+
+test("training through the service: the year is replayed, the newest quarter kept unseen, the model and its measured bands saved", async () => {
+  const days = weekdays(60, "2026-11-30");
+  const store = {};
+  const symbols = Array.from({ length: 16 }, (_, k) => `T${k}`);
+  symbols.forEach((s, k) => (store[s] = history(days, 120 + 40 * k, 100 + k * 7)));
+  const docs = new FileDocs(fs.mkdtempSync(path.join(os.tmpdir(), "vpt-dp-")));
+  const svc = new DayPicks({ market: { mode: () => "kite" }, docs, history: () => ({ bars: (s) => store[s], record: (s) => (store[s] ? { id: s } : null) }), historySymbols: () => symbols, now: () => at("2026-11-30", "16:00"), log: { log() {}, error() {} } });
+  const out = await svc.train({ trigger: "you asked" });
+  assert.ok(out.samples >= 500, String(out.samples));
+  const m = svc.model();
+  assert.equal(m.stocks, 16);
+  assert.ok(m.testFrom > m.from && m.testFrom <= m.to);
+  assert.equal(m.model.coef.length, D.FEATURES.length);
+  assert.equal(typeof m.proven, "boolean");
+  assert.equal(m.bands.length, D.BANDS.length);
+  const v = svc.view();
+  assert.equal(v.model.samples, m.samples);
+  assert.equal("model" in v.model, false, "the weights stay on the server");
+});
+
+test("the AI review reads only the listed stocks; the route needs a signed-in admin", async (t) => {
+  const { PageReview } = require("../page-review");
+  const docs = { read: (k, d) => d, write() {} };
+  let read = "";
+  const ai = { _key: (p) => (p === "nvidia" ? "k" : ""), modelsFor: () => [{ id: "nvidia-a" }], _modelOf: () => "nvidia-a", validModel: () => true, _settings: () => ({}), engine: { client: (cfg, meta) => ({ ask: async (req) => ((read = req.user), { data: { summary: meta.feature }, model: cfg.model }) }) } };
+  const daypicks = { brief: () => ({ picks: [{ symbol: "ALPHA", side: "long" }], watchBeforeOpen: [] }) };
+  const pr = new PageReview({ docs, ai, market: {}, daypicks, now: () => at("2026-11-30", "10:00") });
+  const r = await pr.analyse("daypicks");
+  assert.equal(r.review.summary, "review-daypicks");
+  assert.match(read, /ALPHA/);
+  const empty = new PageReview({ docs, ai, market: {}, daypicks: { brief: () => ({ picks: [] }) }, now: () => at("2026-11-30", "08:00") });
+  await assert.rejects(empty.analyse("daypicks"), /No stock is listed yet/);
+
+  const http = require("node:http");
+  const { createApp } = require("../app");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-dp-app-"));
+  const made = createApp({ dataDir: dir, buildDir: dir, env: {}, alertWatch: false, socialWatch: false, holidayFetch: async () => { throw new Error("no network in tests"); } });
+  const server = await new Promise((res) => {
+    const s = made.app.listen(0, "127.0.0.1", () => res(s));
+  });
+  t.after(() => new Promise((res) => server.close(res)));
+  const status = await new Promise((res, rej) => http.get({ host: "127.0.0.1", port: server.address().port, path: "/api/admin/daypicks" }, (x) => (x.resume(), res(x.statusCode))).on("error", rej));
+  assert.equal(status, 401);
+});
+
+test("an earlier session's list never passes as today's; the review is made afresh when today's list appears", async () => {
+  const { PageReview } = require("../page-review");
+  const docs = new FileDocs(fs.mkdtempSync(path.join(os.tmpdir(), "vpt-dp-")));
+  let clock = at("2026-12-01", "09:16");
+  const svc = new DayPicks({ market: { mode: () => "kite" }, docs, universe: () => [], now: () => clock });
+  docs.write("daypicks/latest.json", { date: "2026-11-30", at: "2026-11-30T09:00:00Z", list: [{ symbol: "OLD", side: "long", data: {}, plan: {}, reasons: [], against: [] }], counts: {} });
+  assert.equal(svc.view().stale, true);
+  assert.deepEqual(svc.brief().picks, [], "yesterday's picks are not today's");
+  assert.equal(svc.stage(), "watch");
+  const pr = new PageReview({ docs, ai: {}, market: {}, daypicks: svc, now: () => clock });
+  const before = pr._key("daypicks", "", "");
+  docs.write("daypicks/latest.json", { date: "2026-12-01", at: "2026-12-01T04:00:00Z", list: [{ symbol: "NEW", side: "long", data: {}, plan: {}, reasons: [], against: [] }], counts: {} });
+  assert.equal(svc.stage(), "list");
+  assert.notEqual(pr._key("daypicks", "", ""), before);
+  assert.deepEqual(svc.brief().picks.map((x) => x.symbol), ["NEW"]);
+});

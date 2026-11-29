@@ -2317,3 +2317,33 @@ built by `server/calendar-print.js`).
 - **Print vs PDF:** Print sends only the sheets to the browser's dialog. The PDF photographs the same sheets (html2canvas +
   jsPDF, loaded only when pressed) and saves to this device. With **Hide amounts** on, rupee figures are starred on paper too.
 - **On screen:** the date column no longer breaks a weekday's name over two lines.
+
+### Research → Stocks of the Day (2026-11-29)
+
+The second tab of Research names the most eligible NIFTY 500 stocks to trade intraday, long or short, keeps every call, checks it
+against what the price did and learns from the result. It reads the market only: it places no order. It is a ranking of evidence with
+its measured record, not a promise and not advice.
+
+- **The day:** from 8:15 one year of each stock's daily candles is read once (one Zerodha request a stock, all kept in one cache file);
+  the candidates to watch show before the open. From 9:15 all 500 are quoted once a minute; from 9:20, every three minutes, the 40
+  with the most price action, range and volume are read on their 5-minute bars and scored.
+- **Readings:** momentum over 5/15/60 minutes, VWAP, RSI, MACD, ADX/±DI, ATR, volume against the usual for that time of day, the
+  opening range, yesterday's and the 20-day levels, the daily trend, strength against the market; live also futures open interest
+  build-up, the order book, news, delivery and the F&O ban, plus the desk's 5- and 15-minute forecast for the leading picks.
+- **Each pick:** entry, a stop sized by the stock's own 5-minute range, targets at 1.5× and 2.5× the risk, the level ladder, a
+  strong level in the way, reasons and cautions, and that stock's past calls.
+- **Calls:** once per stock and side, 45+ points and clearly ahead of the other side, 9:30–2:45, at most 20 a day. After 3:35 each
+  is settled on 1-minute bars: stop or target first (the stop when one minute holds both), else the 3:10 exit, net of 0.08% costs,
+  with the price 5 and 15 minutes later and whether the forecast was right.
+- **Learning:** after the close a logistic model is trained again on the stored year of the NIFTY 100's 5-minute bars plus the
+  desk's own calls. The newest quarter of sessions is held back: the model ranks the list only while, on those unseen sessions, its
+  top picks did better after costs than the plain rules'. Otherwise the rules rank and the measured past is shown. After 40 settled
+  calls, each reason's weight also moves (0.6–1.4×) with how the calls carrying it did.
+- **AI review:** the shared page review (free NVIDIA models by themselves, paid ones on a press). It may only discuss the listed
+  stocks; it never adds one, flips a side or moves a level.
+- **Needs:** the Zerodha login; for the model, the NIFTY 100's 5-minute history (downloaded under Paper trading). The record starts
+  empty on a new server and grows with each session.
+- **Files:** `server/market/daypicks.js` (pure arithmetic, one code path for live and replay), `server/daypicks.js` (the service),
+  `src/admin/stock/daypicks/`. Records are in the `daypick_calls` collection. API: `GET /api/admin/daypicks`,
+  `POST /refresh` and `/learn` (superadmins).
+- **Also fixed:** Research → Stock research showed VWAP 0.00 before the open; it now shows "—".

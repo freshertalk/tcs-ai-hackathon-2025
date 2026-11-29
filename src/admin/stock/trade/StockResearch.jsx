@@ -620,7 +620,8 @@ export default function StockResearch({ onOpen = null, watchlist = [] }) {
                 ["Prev close", px(q.prevClose)],
                 ["High", px(q.high)],
                 ["Low", px(q.low)],
-                ["VWAP", px(q.vwap)],
+                // before the first trade Zerodha reports an average price of 0: there is no VWAP yet, so none is shown
+                ["VWAP", px(q.vwap > 0 ? q.vwap : null)],
                 ["Volume", vol(q.volume)],
                 ["Upper circuit", px(q.upperCircuit)],
                 ["Lower circuit", px(q.lowerCircuit)],

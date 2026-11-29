@@ -19,6 +19,7 @@ import { LiveScanner } from "./LiveScanner";
 import { SetupLab } from "./SetupLab";
 import AutopilotPanel from "../autopilot/AutopilotPanel";
 import StockResearch from "./StockResearch";
+import DayPicks, { useDayPicks } from "../daypicks/DayPicks";
 import HorizonCard, { HorizonBoard } from "../analyzer/HorizonCard";
 import ConsensusCard from "../analyzer/ConsensusCard";
 import AheadCard, { AheadBoard } from "../analyzer/AheadCard";
@@ -33,6 +34,8 @@ import "./trade.css";
 const PARTS = [
   // 28 Nov 2026 (the owner): research one stock, picked from Zerodha's list or the watchlist — the first and default section
   { id: "stock", label: "Stock research", tip: "Pick any NSE stock (search Zerodha's list, or your watchlist): its full research on one screen, with the AI analyst." },
+  // 29 Nov 2026: the NIFTY 500's most eligible intraday stocks today, long or short, with each call recorded, checked and learned from
+  { id: "day", label: "Stocks of the Day", tip: "The NIFTY 500 stocks most eligible for intraday now, long or short — with plans, 5/15-minute forecasts, the verified record and the AI review." },
   { id: "prep", label: "Preparation", tip: "The research you ran for the next session: the summary, a note per stock, and the intraday plans." },
   { id: "top", label: "Top 10 & RSI watch", tip: "The Top 10 stocks to trade, picked by themselves, and the live RSI extremes of the NIFTY 500." },
   { id: "scanner", label: "Live scanner", tip: "The NIFTY 100 stocks eligible for intraday right now." },
@@ -250,6 +253,14 @@ function ResearchAi({ symbol }) {
   );
 }
 
+/** "4 long · 3 short" from today's list, for the bar. */
+const dayKpi = (d) => {
+  const list = d && d.snap && !d.stale ? d.snap.list : [];
+  if (!list.length) return d && d.phase && d.phase.id === "pre" ? "from 9:20" : "none listed";
+  const longs = list.filter((x) => x.side === "long").length;
+  return `${longs} long · ${list.length - longs} short`;
+};
+
 export default function Research({ onOpen = null }) {
   const { user } = useAuth();
   const [st0, setSt] = useState(null);
@@ -265,6 +276,8 @@ export default function Research({ onOpen = null }) {
   const [shownId, setShownId] = useState("");
   const polling = useRef(null);
   const [part, setPart] = usePageTab("research", PART_IDS);
+  // the Stocks of the Day (shared by its tab and the bar's headline figures)
+  const day = useDayPicks();
 
   const load = useCallback(async () => {
     try {
@@ -336,18 +349,21 @@ export default function Research({ onOpen = null }) {
     <>
     <PageHead
       title="Research"
-      text="Research one stock: search any NSE stock or pick one from your watchlist, and everything the desk knows about it comes up on one screen. The other sections prepare the whole watchlist and show what the desk found by itself."
+      text="One stock in full, today's best intraday candidates from the NIFTY 500, and what the desk prepared by itself."
     />
     <PageBar
       label={phaseLabel}
       labelTitle="Session"
       kpis={[
+        // first sight: today's candidates and how the calls have done
+        { label: "Stocks of the day", value: dayKpi(day.d) },
+        { label: "Calls (20 sessions)", value: day.d && day.d.record.total.n ? `${day.d.record.total.winPct}% made money` : "record building", more: true, tip: "Of the calls checked in the last 20 sessions, how many made money after costs." },
         { label: "Watchlist", value: `${watch.length} stock${watch.length === 1 ? "" : "s"}` },
         { label: "Last report", value: latest ? `${when(latest.at)} · ${latest.phase === "pre" ? "pre" : "post"}` : "none yet" },
         { label: "Researching", value: running ? `${job.done} of ${job.symbols.length}` : "idle", tone: running ? "warn" : "", more: true },
         { label: "AI notes", value: st.configured ? "on request" : "no key", more: true, tip: "AI credit is used only when you press Research with AI notes ticked." },
       ]}
-      tabs={PARTS.map((p) => (p.id === "prep" && report ? { ...p, count: report.stocks.length } : p))}
+      tabs={PARTS.map((p) => (p.id === "prep" && report ? { ...p, count: report.stocks.length } : p.id === "day" && day.d && day.d.snap ? { ...p, count: day.d.snap.list.length } : p))}
       tab={part}
       onTab={setPart}
       updatedAt={latest ? latest.at : null}
@@ -356,8 +372,9 @@ export default function Research({ onOpen = null }) {
       tabsLabel="Research sections"
     />
     {part === "stock" && <StockResearch onOpen={onOpen} watchlist={watch} />}
+    {part === "day" && <DayPicks data={day.d} error={day.error} reload={day.reload} onOpen={onOpen} />}
     {/* the other sections stay mounted behind their tabs (the live lists and plans keep working) */}
-    <div className="rs rs--panes" hidden={part === "stock"}>
+    <div className="rs rs--panes" hidden={part === "stock" || part === "day"}>
       {/* on a wide screen: what to prepare stays in view on the left, from the top of the page; what the desk made by
           itself and what was prepared fill the right */}
       <div className="rs-side">
