@@ -11,17 +11,19 @@ const DOC = "review/pages";
 const KEEP = 60;
 const RETRY_MS = 30 * 60000;
 const IST = 5.5 * 3600000;
-const PAGES = ["advisor", "screener", "setup", "positions", "calendar", "daypicks"]; // Stocks of the Day since 29 Nov 2026
+const PAGES = ["advisor", "screener", "setup", "positions", "calendar", "daypicks", "home"]; // Stocks of the Day since 29 Nov 2026
 // (the AI reads only the listed stocks and their figures: it cannot add one) // Trade setup and Positions since 28 Nov 2026 (later the same day)
+// "home" (29 Nov 2026): /avp's market briefing — the market only, never an account (server/home-brief.js)
 const num = (x) => typeof x === "number" && Number.isFinite(x);
 const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
 const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
 const cleanIndex = (x) => (/^[a-z0-9-]{2,40}$/.test(String(x || "")) ? String(x) : "nifty50");
 
 class PageReview {
-  constructor({ docs, ai, market, records = null, setup = null, calendar = null, daypicks = null, now = () => Date.now(), log = console }) {
+  constructor({ docs, ai, market, records = null, setup = null, calendar = null, daypicks = null, home = null, now = () => Date.now(), log = console }) {
     this.docs = docs;
     this.daypicks = daypicks;
+    this.home = home; // () => { symbols, figures } for /avp's briefing
     this.calendar = calendar; // the Calendar (28 Nov 2026): () => { expiries, holidays, stats } — stats are the owner's results by kind of day
     this.setup = setup; // the trade setup (server/setup.js): its brief() is what the Trade setup page shows, made compact
     this.desk = new PageDesk({ ai });
@@ -57,6 +59,10 @@ class PageReview {
       return { symbols: [...syms], figures: v };
     }
     if (page === "positions") return this._account(ctx.trading);
+    if (page === "home") {
+      if (!this.home) throw Object.assign(new Error("The market briefing is not running."), { status: 409, code: "not_ready" });
+      return this.home();
+    }
     if (page === "daypicks") {
       if (!this.daypicks) throw Object.assign(new Error("Stocks of the Day is not running."), { status: 409, code: "not_ready" });
       const b = this.daypicks.brief();
@@ -133,8 +139,10 @@ class PageReview {
   }
 
   _key(page, index, who = "") {
-    // Stocks of the Day: the review of the morning's watch list is made afresh once today's own list appears
-    const stage = page === "daypicks" && this.daypicks && typeof this.daypicks.stage === "function" ? this.daypicks.stage() : "";
+    // Stocks of the Day: the review of the morning's watch list is made afresh once today's own list appears. The briefing likewise:
+    // once Zerodha connects, and again once today's list appears, so it never rests on a morning without them.
+    const list = (page === "daypicks" || page === "home") && this.daypicks && typeof this.daypicks.stage === "function" ? this.daypicks.stage() : "";
+    const stage = page === "home" ? `${this.market && typeof this.market.mode === "function" ? this.market.mode() : ""}:${list}` : list;
     return `${page}|${page === "screener" ? index : page === "positions" ? who : stage}|${istDate(this.now())}|${phaseOf(this.now())}`;
   }
 

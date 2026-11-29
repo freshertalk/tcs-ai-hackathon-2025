@@ -14,7 +14,7 @@ export const PAGE_W = 1123;
 export const PAGE_H = 794;
 export const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const WD = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-const LOGO = "/drishti-512.png?v=2";
+const LOGO = "/drishti-512.png?v=3";
 const pad = (n) => String(n).padStart(2, "0");
 const iso = (y, m, d) => `${y}-${pad(m)}-${pad(d)}`;
 const daysIn = (y, m) => new Date(Date.UTC(y, m, 0)).getUTCDate();

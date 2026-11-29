@@ -55,6 +55,7 @@ const { stockHistory, recordsBySymbol, dayTypeStats } = require("./analysis/retr
 const { calendarYear, calendarYears } = require("./calendar-print");
 const { DayPicks, DayPicksError } = require("./daypicks");
 const { PageReview } = require("./page-review");
+const { homeBrief } = require("./home-brief");
 const { Temple, mountTemple } = require("./temple");
 const { Kundali, mountKundali } = require("./kundali");
 const { Expenses, mountExpenses } = require("./expenses");
@@ -1889,6 +1890,8 @@ ${e.text}
     ai,
     market,
     daypicks, // Stocks of the Day (29 Nov 2026): the list and its record in brief
+    // /avp's market briefing (29 Nov 2026): the market only, never an account
+    home: () => homeBrief({ market, setup, daypicks, social, expiries: () => expiryCal.view() }),
     records: (symbols) => recordsBySymbol({ rows: typeof store.docs.items === "function" ? store.docs.items("analysis_outcomes") : [], symbols }),
     setup,
     // the Calendar (28 Nov 2026): the expiries of the next 30 days, the holidays ahead and your results by kind of day

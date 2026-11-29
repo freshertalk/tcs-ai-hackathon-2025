@@ -202,6 +202,7 @@ export default function TradingDays() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rng.from, rng.to]);
+  const [open, setOpen] = useState(false);
   const choose = (next) => {
     setSel(next);
     setTip(null);
@@ -341,7 +342,11 @@ export default function TradingDays() {
         </div>
       </dl>
 
-      <div className="td__months">
+      {/* on a phone the months are three screens long: folded behind this until asked for, so the market stays near the top */}
+      <button type="button" className="td__toggle" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        {open ? "Hide the calendar" : "Show the calendar"}
+      </button>
+      <div className={`td__months${open ? "" : " is-folded"}`}>
         {months.map((mo) => (
           <div className="td__month" key={mo.key} role="group" aria-label={mo.label}>
             <p className="td__mname">{mo.label}</p>
@@ -378,7 +383,7 @@ export default function TradingDays() {
         ))}
       </div>
 
-      <div className="td__legend" aria-hidden="true">
+      <div className={`td__legend${open ? "" : " is-folded"}`} aria-hidden="true">
         <span>Loss</span>
         {[4, 3, 2, 1].map((l) => (
           <i key={`d${l}`} className={`td__key is-down l${l}`} />
@@ -389,7 +394,7 @@ export default function TradingDays() {
         <span>Profit</span>
         <span className="td__legend-note">net of charges · weekends and NSE holidays greyed · hover or tap a date</span>
       </div>
-      <p className="td__dim">
+      <p className={`td__dim td__how${open ? "" : " is-folded"}`}>
         {nse
           ? `NSE sessions are the days the NIFTY 50 traded (its daily history${nse.last < toDay ? ` to ${shortDay(nse.last)}; after that by the calendar` : ""}).`
           : "NSE sessions are counted from the calendar (weekdays less the holiday list). Open the Indices page once while Zerodha is connected to count them from NSE's own trading history."}

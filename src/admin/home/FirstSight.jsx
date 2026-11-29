@@ -1,15 +1,21 @@
 // /avp's first screen (28 Nov 2026, the owner: "all details required for stock analysis must be displayed on front … keep all
 // first sight information on upfront"): the indices, the status line, your account beside what to know before a trade, and your open
-// positions. Each block can be switched off under Customize; a block that is
-// off reads nothing. Reads only: no AI is asked and no order can be sent from here.
+// positions. Since 29 Nov 2026 also, upfront: each index's day as a line and the tide as a dial, the AI market briefing beside today's
+// Stocks of the Day, and the market's charts. Each block can be switched off under Customize; a block that is off reads nothing.
+// No order can be sent from here; the briefing runs on NVIDIA's free models by itself, a paid model only on a press.
 
 import React, { useMemo } from "react";
 import "./first-sight.css";
+import "./home-desk.css";
 import { adminPath } from "../paths";
 import { useExchangeNow } from "../clock/exchangeClock";
 import { INDICES, accountNumbers, indexCells, watchSummary } from "./homeData";
 import { useLiveTicks } from "../stock/analyzer/liveTicks";
-import { useAccountData, useMarketData } from "./useHomeData";
+import { useAccountData, useDeskData, useMarketData } from "./useHomeData";
+import { sparkOf, topPicks, movers } from "./pulse";
+import Analytics from "./Analytics";
+import PicksPanel from "./PicksPanel";
+import PageAi, { usePageReview } from "../stock/review/PageAi";
 import { IndexStrip, MarketRead, priceStamp } from "./MarketPanels";
 import { AccountPanel, PositionsNow } from "./AccountPanels";
 
@@ -18,6 +24,17 @@ const terminal = (view, symbol) => {
   return `${adminPath("/stock-report")}${q ? `?${q}` : ""}`;
 };
 const deskOf = (symbol) => terminal("", symbol);
+const IST = 5.5 * 3600000;
+
+/** The AI market briefing: read here only while it is shown, so a switched-off briefing asks nothing. */
+function Briefing({ onOpen }) {
+  const [d, reload] = usePageReview("home");
+  return (
+    <div className="fs-brief">
+      <PageAi page="home" title="AI market briefing" data={d} onDone={reload} onOpen={onOpen} compact />
+    </div>
+  );
+}
 
 /**
  * @param own         may this person see an account here: the owner, a superadmin, or a member with their own Zerodha account
@@ -26,6 +43,10 @@ const deskOf = (symbol) => terminal("", symbol);
 export default function FirstSight({ own, show, statusLine = null }) {
   const market = show.market !== false;
   const mine = own && show.account !== false;
+  // the briefing, the picks and the charts belong to the market's half: off with it
+  const briefing = market && show.briefing !== false;
+  const withPicks = market && show.picks !== false;
+  const analytics = market && show.analytics !== false;
   const data = useMarketData(market);
   const acct = useAccountData(mine);
   const now = useExchangeNow(60000);
@@ -34,7 +55,11 @@ export default function FirstSight({ own, show, statusLine = null }) {
   // Zerodha's tick stream, merged over the timed read — so each figure moves with the ticks (redrawn once a second) instead of
   // waiting for the next read. Outside market hours, or without the stream, the timed read alone is shown as before.
   const positionSyms = ((acct.summary && acct.summary.positions && acct.summary.positions.net) || []).filter((p) => p.exchange === "NSE" && p.quantity !== 0).map((p) => p.symbol);
-  const tickSyms = market ? [...new Set([...INDICES.map((i) => i.symbol), ...((status && status.watchlist) || []), ...positionSyms])].slice(0, 80) : [];
+  const desk = useDeskData({ analytics, picks: withPicks, sparks: market, live: Boolean(status && status.mode === "kite"), open: Boolean(status && status.marketHours) });
+  const picks = useMemo(() => topPicks(desk.daypicks), [desk.daypicks]);
+  const moved = useMemo(() => movers(desk.board), [desk.board]);
+  const shownSyms = [...((picks && picks.picks) || []), ...moved.gainers, ...moved.losers].map((x) => x.symbol);
+  const tickSyms = market ? [...new Set([...INDICES.map((i) => i.symbol), ...positionSyms, ...shownSyms, ...((status && status.watchlist) || [])])].slice(0, 80) : [];
   const live = useLiveTicks(tickSyms, Boolean(market && status && status.mode === "kite" && tickSyms.length));
   const quotes = useMemo(() => {
     const base = data.quotes;
@@ -48,11 +73,31 @@ export default function FirstSight({ own, show, statusLine = null }) {
   const summary = useMemo(() => watchSummary(quotes, status && status.watchlist), [quotes, status]);
   const cells = useMemo(() => indexCells(quotes), [quotes]);
   const account = useMemo(() => accountNumbers(acct.summary, quotes, now), [acct.summary, quotes, now]);
+  // the board's prices move with the ticks too
+  const board = useMemo(() => {
+    const b = desk.board;
+    const ticks = live.slow || {};
+    if (!b || !b.rows || !Object.keys(ticks).length) return b;
+    return { ...b, rows: b.rows.map((r) => (ticks[r.symbol] && typeof ticks[r.symbol].last === "number" ? { ...r, last: ticks[r.symbol].last, changePct: typeof ticks[r.symbol].changePct === "number" ? ticks[r.symbol].changePct : r.changePct } : r)) };
+  }, [desk.board, live.slow]);
+  const todayIst = new Date(now + IST).toISOString().slice(0, 10);
+  const sparks = {};
+  for (const c of cells) {
+    const line = sparkOf(desk.candles[c.symbol], { last: c.last, today: todayIst });
+    if (line) sparks[c.symbol] = line;
+  }
+  const openDesk = (symbol) => window.open(deskOf(symbol), "_blank", "noopener,noreferrer");
   if (!market && !mine && !statusLine) return null;
   return (
     <div className="fs">
-      {market && <IndexStrip cells={cells} context={context} watch={summary} stamp={priceStamp(status, quotes, context)} deskHref={terminal("")} />}
+      {market && <IndexStrip cells={cells} context={context} watch={summary} stamp={priceStamp(status, quotes, context)} deskHref={terminal("")} sparks={sparks} />}
       {statusLine}
+      {(briefing || withPicks) && (
+        <div className={`fs-duo ${briefing && withPicks ? "" : "is-single"}`} data-jump={briefing && withPicks ? "AI & picks" : briefing ? "AI briefing" : "Picks"}>
+          {briefing && <Briefing onOpen={openDesk} />}
+          {withPicks && <PicksPanel picks={picks} error={desk.daypicksError} live={live.slow || {}} deskOf={deskOf} allHref={`${terminal("research")}&part=day`} />}
+        </div>
+      )}
       {(market || mine) && (
         <div className={`fs-pair ${market && mine ? "" : "is-single"}`}>
           {mine && <AccountPanel status={acct.status} account={account} error={acct.errors.summary || acct.errors.status} positionsHref={terminal("account")} deskHref={terminal("")} />}
@@ -60,6 +105,7 @@ export default function FirstSight({ own, show, statusLine = null }) {
         </div>
       )}
       {mine && <PositionsNow account={account} deskOf={deskOf} positionsHref={terminal("account")} />}
+      {analytics && <Analytics context={context} setup={setup} board={board} boardError={desk.boardError} social={desk.social} deskOf={deskOf} screenerHref={terminal("screener")} setupHref={terminal("setup")} socialHref={adminPath("/social")} />}
     </div>
   );
 }

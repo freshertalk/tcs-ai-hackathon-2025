@@ -1,0 +1,92 @@
+"use strict";
+// What the AI reads for /avp's market briefing (29 Nov 2026): the market only — the tide, sectors and world cues, the morning setup,
+// the NIFTY 500's breadth and leaders, today's Stocks of the Day, the news mood and the next expiries. Nothing from any account: the
+// briefing is read by every admin. A part that cannot be read is left out and named, never guessed. Reads only.
+
+const num = (x) => typeof x === "number" && Number.isFinite(x);
+const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
+
+const NOT_READY = "The briefing comes once the market can be read: log in to Zerodha on the Desk.";
+
+/** One part, or null with its name noted. */
+async function part(missing, name, read) {
+  try {
+    const v = await read();
+    if (v === null || v === undefined) missing.push(name);
+    return v ?? null;
+  } catch (_) {
+    missing.push(name);
+    return null;
+  }
+}
+
+const row = (r) => `${r.symbol} ${r.changePct >= 0 ? "+" : ""}${r2(r.changePct)}%${num(r.rsi) ? ` RSI ${Math.round(r.rsi)}` : ""}${num(r.relTurnover) ? ` turnover ${r2(r.relTurnover)}x usual` : ""}${num(r.vsVwapPct) ? ` ${r.vsVwapPct >= 0 ? "above" : "below"} VWAP` : ""}`;
+
+function breadthOf(board) {
+  const rows = ((board && board.rows) || []).filter((r) => num(r.changePct));
+  if (!rows.length) return null;
+  const byMove = [...rows].sort((a, b) => b.changePct - a.changePct);
+  const withVwap = rows.filter((r) => num(r.vsVwapPct));
+  return {
+    live: Boolean(board.live),
+    advances: board.breadth ? board.breadth.advances : null,
+    declines: board.breadth ? board.breadth.declines : null,
+    aboveVwap: withVwap.length ? withVwap.filter((r) => r.vsVwapPct > 0).length : null,
+    ofWithVwap: withVwap.length || null,
+    overbought: rows.filter((r) => r.rsi >= 70).length,
+    oversold: rows.filter((r) => num(r.rsi) && r.rsi <= 30).length,
+    gainers: byMove.slice(0, 8).map(row),
+    losers: byMove.slice(-8).reverse().map(row),
+    symbols: [...byMove.slice(0, 8), ...byMove.slice(-8)].map((r) => r.symbol),
+  };
+}
+
+/**
+ * @param sources { market, setup, daypicks, social, expiries: () => view }
+ * @returns { symbols, figures } for the reviewer
+ */
+async function homeBrief({ market, setup = null, daypicks = null, social = null, expiries = null } = {}) {
+  const missing = [];
+  const context = await part(missing, "the market's tide and sectors", async () => {
+    const c = market && typeof market.context === "function" ? await market.context() : null;
+    return c && c.available ? c : null;
+  });
+  const board = await part(missing, "the NIFTY 500's breadth", async () => breadthOf(await market.screenerBoard({ index: "nifty500" })));
+  const picks = await part(missing, "Stocks of the Day", async () => (daypicks ? daypicks.brief() : null));
+  // without the market itself there is nothing to brief on
+  if (!context && !board) throw Object.assign(new Error(NOT_READY), { status: 409, code: "not_ready" });
+  const morning = await part(missing, "the morning setup", async () => (setup && typeof setup.brief === "function" ? setup.brief() : null));
+  const news = await part(missing, "the news mood", async () => {
+    const d = social && typeof social.digest === "function" ? social.digest({ hours: 24 }) : null;
+    if (!d || !d.items) return null;
+    return { mood: d.mood, items: d.items, mostTalked: (d.radar || []).slice(0, 8).map((x) => `${x.symbol} ${x.mentions} mentions, ${x.tone}`), bigStories: (d.events || []).filter((e) => e.impact === "high").slice(0, 5).map((e) => e.title) };
+  });
+  const next = await part(missing, "the expiry calendar", async () => {
+    const v = typeof expiries === "function" ? expiries() : null;
+    const list = ((v && v.exchanges) || []).filter((e) => e.next).map((e) => ({ exchange: e.id, date: e.next.date, daysLeft: e.next.daysLeft, kind: e.next.kind }));
+    return list.length ? list : null;
+  });
+
+  const listed = picks ? [...(picks.picks || []), ...(picks.watchBeforeOpen || [])].map((x) => x.symbol) : [];
+  const { symbols: moved = [], ...breadth } = board || {};
+  return {
+    symbols: [...new Set([...listed, ...moved])],
+    figures: {
+      session: context ? context.session : null,
+      tide: context ? context.tide : null,
+      nifty: context ? context.nifty : null,
+      vix: context ? context.vix : null,
+      sectors: context ? context.sectors.map((s) => `${s.name} ${s.changePct >= 0 ? "+" : ""}${s.changePct}%`) : null,
+      world: context ? context.items.filter((x) => x.group === "world" && x.available).map((x) => `${x.name} ${x.changePct >= 0 ? "+" : ""}${x.changePct}%`) : null,
+      notes: context ? context.notes : null,
+      nifty500: board ? breadth : null,
+      morningSetup: morning,
+      stocksOfTheDay: picks,
+      news,
+      nextExpiries: next,
+      notRead: missing,
+    },
+  };
+}
+
+module.exports = { homeBrief, breadthOf, NOT_READY };

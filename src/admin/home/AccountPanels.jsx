@@ -5,6 +5,43 @@
 import React from "react";
 import { num, percent, pnlWords, price, rupees, tone } from "./homeData";
 import { istTime } from "./MarketPanels";
+import { Bars, Donut } from "../stock/review/charts";
+import "../stock/review/review.css";
+
+const MIX_CLASSES = ["is-b", "is-c", "is-day", "is-swing", "is-long", "is-none"];
+
+/** The holdings by their share of today's value: the five largest, then the rest together. Shares only, no amounts. */
+export function holdingMix(rows) {
+  const list = (rows || []).filter((r) => num(r.current) && r.current > 0).sort((a, b) => b.current - a.current);
+  const total = list.reduce((a, r) => a + r.current, 0);
+  if (!total) return [];
+  const top = list.slice(0, 5).map((r) => ({ id: r.symbol, label: r.symbol, current: r.current }));
+  const rest = list.slice(5).reduce((a, r) => a + r.current, 0);
+  if (rest) top.push({ id: "others", label: "Others", current: rest });
+  return top.map((x, i) => ({ id: x.id, label: x.label, value: Math.max(1, Math.round((x.current / total) * 100)), cls: MIX_CLASSES[x.id === "others" ? 5 : i] }));
+}
+
+function AccountCharts({ account }) {
+  const mix = holdingMix(account.holdings && account.holdings.rows);
+  const open = (account.open || []).filter((p) => num(p.pnl)).sort((a, b) => b.pnl - a.pnl).slice(0, 8);
+  if (!mix.length && !open.length) return null;
+  return (
+    <div className="fs-acct__charts rv-ins">
+      {open.length > 0 && (
+        <div>
+          <h3>Open positions’ P&amp;L</h3>
+          <Bars signed rows={open.map((p) => ({ key: p.key, label: p.symbol, value: p.pnl, words: pnlWords(p.pnl) }))} />
+        </div>
+      )}
+      {mix.length > 0 && (
+        <div>
+          <h3>Holdings mix (% of value)</h3>
+          <Donut label="Share of the holdings by value" parts={mix} centre={account.holdings.rows.length} sub="stocks" />
+        </div>
+      )}
+    </div>
+  );
+}
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many || `${one}s`}`;
 
@@ -125,6 +162,7 @@ export function AccountPanel({ status, account, error, positionsHref, deskHref }
             <Positions n={account.numbers} room={account.room} error={account.errors.positions} />
             <Holdings h={account.holdings} error={account.errors.holdings} />
           </div>
+          <AccountCharts account={account} />
           {account.stats && (
             <p className="fs-orders">
               <span>

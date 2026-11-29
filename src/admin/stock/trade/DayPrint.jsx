@@ -15,7 +15,7 @@ import "./day-print.css";
 
 export const SHEET_W = 1123; // A4 landscape at 96 dpi
 export const SHEET_H = 794;
-const LOGO = "/drishti-512.png?v=2";
+const LOGO = "/drishti-512.png?v=3";
 const fin = (x) => typeof x === "number" && Number.isFinite(x);
 const ordinal = (n) => {
   const s = ["th", "st", "nd", "rd"];

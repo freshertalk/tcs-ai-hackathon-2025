@@ -1,0 +1,530 @@
+/* ==========================================================================
+   /avp — the second half of the first screen (29 Nov 2026, the owner: "more breathing space, enterprise grade as per Zerodha Kite …
+   Google like analytics, charts, pie charts … vibrant colourful"): the index lines and the tide dial, the AI briefing beside Stocks
+   of the Day, the market's charts and the account's two charts. White cards, hairlines, room around them; colour on the marks, the
+   words in the readable ink tokens. Every rule starts at .adm .hm.hm--kite.
+   ========================================================================== */
+
+/* the page's tabs keep to one line on a wide screen */
+@media (min-width: 1200px) {
+  .adm .hm.hm--kite > .pj button {
+    padding-right: 8px;
+    padding-left: 8px;
+  }
+}
+
+/* more room between the blocks */
+.adm .hm.hm--kite .hm-main > .fs {
+  gap: 28px;
+}
+
+/* ------------------------------------------------------------------ the index lines and the tide */
+.adm .hm.hm--kite .fs-spark {
+  position: relative;
+  display: block;
+  width: 100%;
+  margin: 4px 0 2px;
+  cursor: crosshair;
+}
+.adm .hm.hm--kite .fs-spark svg {
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+.adm .hm.hm--kite .fs-spark.is-up {
+  --spark: var(--up-bright);
+}
+.adm .hm.hm--kite .fs-spark.is-down {
+  --spark: var(--down-candle);
+}
+.adm .hm.hm--kite .fs-spark__line {
+  fill: none;
+  stroke: var(--spark);
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+.adm .hm.hm--kite .fs-spark__s0 {
+  stop-color: var(--spark);
+  stop-opacity: 0.24;
+}
+.adm .hm.hm--kite .fs-spark__s1 {
+  stop-color: var(--spark);
+  stop-opacity: 0;
+}
+.adm .hm.hm--kite :is(.fs-spark__base, .fs-spark__cross) {
+  stroke: var(--line-2);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+.adm .hm.hm--kite .fs-spark__base {
+  stroke-dasharray: 3 3;
+}
+.adm .hm.hm--kite .fs-spark__tip {
+  position: absolute;
+  top: -4px;
+  right: 0;
+  padding: 1px 7px;
+  border: 1px solid var(--line-2);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: var(--t-tag);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.adm .hm.hm--kite .fs-dial {
+  display: block;
+  width: 100%;
+  max-width: 120px;
+  height: auto;
+  margin: 2px 0;
+}
+.adm .hm.hm--kite .fs-dial__arc {
+  fill: none;
+  stroke-width: 11;
+}
+.adm .hm.hm--kite .fs-dial__arc.is-down {
+  stroke: var(--down-candle);
+}
+.adm .hm.hm--kite .fs-dial__arc.is-flat {
+  stroke: #b0b7c0;
+}
+.adm .hm.hm--kite .fs-dial__arc.is-up {
+  stroke: var(--up-bright);
+}
+.adm .hm.hm--kite .fs-dial__needle {
+  stroke: var(--ink);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+}
+.adm .hm.hm--kite .fs-dial__hub {
+  fill: var(--ink);
+}
+
+/* ------------------------------------------------------------------ the briefing beside today's picks */
+.adm .hm.hm--kite .fs-duo {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 20px;
+}
+@media (min-width: 1080px) {
+  .adm .hm.hm--kite .fs-duo:not(.is-single) {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  }
+}
+.adm .hm.hm--kite .fs-brief .rv-ai {
+  margin: 0;
+  padding: 18px 20px;
+  border-radius: 6px;
+}
+.adm .hm.hm--kite .fs-brief .rv-cols {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+}
+.adm .hm.hm--kite .rv-fold > summary {
+  padding: 8px 0;
+  color: var(--accent);
+  font-size: var(--t-small);
+  font-weight: 600;
+  cursor: pointer;
+}
+.adm .hm.hm--kite .rv-fold > div {
+  display: grid;
+  gap: 12px;
+  padding-top: 6px;
+}
+.adm .hm.hm--kite .fs-picks {
+  padding: 18px 20px;
+}
+.adm .hm.hm--kite .fs-picks__list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr));
+  gap: 10px;
+}
+.adm .hm.hm--kite .fs-pick {
+  display: grid;
+  gap: 8px;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--side);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--side) 5%, var(--surface));
+}
+.adm .hm.hm--kite .fs-pick.is-long {
+  --side: var(--up-bright);
+}
+.adm .hm.hm--kite .fs-pick.is-short {
+  --side: var(--down-candle);
+}
+.adm .hm.hm--kite .fs-pick__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+}
+.adm .hm.hm--kite .fs-pick__side {
+  padding: 0 7px;
+  border: 1px solid color-mix(in srgb, var(--side) 55%, var(--line));
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--side) 16%, var(--surface));
+  color: var(--ink);
+  font-size: var(--t-tag);
+  font-weight: 700;
+}
+.adm .hm.hm--kite .fs-pick__top a {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.adm .hm.hm--kite .fs-pick__top b {
+  margin-left: auto;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.adm .hm.hm--kite .fs-pick__top em {
+  font-size: var(--t-small);
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+}
+.adm .hm.hm--kite .fs-pick__score {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-2);
+  font-size: var(--t-tag);
+  font-weight: 700;
+}
+.adm .hm.hm--kite .fs-pick__score::before {
+  content: "";
+  grid-area: 1 / 1;
+  height: 6px;
+  border-radius: 99px;
+  background: var(--surface-2);
+}
+.adm .hm.hm--kite .fs-pick__score i {
+  grid-area: 1 / 1;
+  height: 6px;
+  border-radius: 99px;
+  background: var(--side);
+}
+.adm .hm.hm--kite .fs-pick__plan {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.adm .hm.hm--kite .fs-pick__plan dt {
+  color: var(--ink-2);
+  font-size: var(--t-tag);
+}
+.adm .hm.hm--kite .fs-pick__plan dd {
+  color: var(--ink);
+  font-size: var(--t-small);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.adm .hm.hm--kite .fs-pick__plan .is-stop dd {
+  color: var(--down);
+}
+.adm .hm.hm--kite .fs-pick__plan .is-target dd {
+  color: var(--up);
+}
+.adm .hm.hm--kite .fs-picks__watch {
+  display: grid;
+  gap: 6px;
+}
+.adm .hm.hm--kite .fs-picks__watch li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink-2);
+  font-size: var(--t-small);
+}
+.adm .hm.hm--kite .fs-picks__watch a {
+  min-width: 96px;
+  font-weight: 600;
+}
+.adm .hm.hm--kite .fs-picks__rec {
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  color: var(--ink-2);
+  font-size: var(--t-small);
+  line-height: 1.6;
+}
+.adm .hm.hm--kite .fs-picks__rec b {
+  color: var(--ink);
+}
+.adm .hm.hm--kite .fs-picks__rec b.is-up {
+  color: var(--up);
+}
+.adm .hm.hm--kite .fs-picks__rec b.is-down {
+  color: var(--down);
+}
+.adm .hm.hm--kite .fs-picks__rec span {
+  color: var(--ink-3);
+}
+
+/* ------------------------------------------------------------------ the market's charts */
+.adm .hm.hm--kite .fs-an {
+  gap: 16px;
+}
+.adm .hm.hm--kite .fs-an__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+.adm .hm.hm--kite .fs-an__head h2 {
+  color: var(--ink);
+  font-size: 1.125rem;
+  font-weight: 400;
+}
+.adm .hm.hm--kite .fs-an__head p {
+  color: var(--ink-3);
+  font-size: var(--t-small);
+}
+.adm .hm.hm--kite .fs-an__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+  gap: 16px;
+}
+.adm .hm.hm--kite .fs-an__card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+}
+@media (min-width: 760px) {
+  .adm .hm.hm--kite .fs-an__card.is-wide {
+    grid-column: span 2;
+  }
+}
+.adm .hm.hm--kite .fs-an__card > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+}
+.adm .hm.hm--kite .fs-an__card h3 {
+  color: var(--ink);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+.adm .hm.hm--kite .fs-an__card > header small {
+  color: var(--ink-3);
+  font-size: var(--t-tag);
+}
+.adm .hm.hm--kite .fs-an__card > header a {
+  margin-left: auto;
+  font-size: var(--t-small);
+}
+.adm .hm.hm--kite .fs-an__donuts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 22px;
+}
+.adm .hm.hm--kite .fs-an__lead {
+  display: grid;
+  gap: 5px;
+  font-size: var(--t-small);
+}
+.adm .hm.hm--kite .fs-an__lead li {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  gap: 8px;
+  padding-left: 9px;
+  border-left: 3px solid var(--c);
+}
+.adm .hm.hm--kite .fs-an__lead span {
+  color: var(--ink-2);
+}
+.adm .hm.hm--kite .fs-an__lead b {
+  color: var(--ink);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.adm .hm.hm--kite .fs-walls {
+  display: grid;
+  gap: 6px;
+}
+.adm .hm.hm--kite .fs-walls > b {
+  color: var(--ink);
+  font-size: var(--t-small);
+}
+.adm .hm.hm--kite .fs-walls__line {
+  position: relative;
+  height: 8px;
+  margin: 4px 6px;
+  border-radius: 99px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--up-bright) 35%, var(--surface)), var(--surface-2), color-mix(in srgb, var(--down-candle) 35%, var(--surface)));
+}
+.adm .hm.hm--kite .fs-walls__line i {
+  position: absolute;
+  top: 50%;
+  width: 11px;
+  height: 11px;
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  background: var(--w);
+  transform: translate(-50%, -50%);
+}
+.adm .hm.hm--kite .fs-walls :is(.is-put) {
+  --w: var(--up-bright);
+}
+.adm .hm.hm--kite .fs-walls :is(.is-call) {
+  --w: var(--down-candle);
+}
+.adm .hm.hm--kite .fs-walls :is(.is-pain) {
+  --w: #8e44ad;
+}
+.adm .hm.hm--kite .fs-walls :is(.is-spot) {
+  --w: var(--kite-blue, #387ed1);
+}
+.adm .hm.hm--kite .fs-walls__line i.is-spot {
+  width: 15px;
+  height: 15px;
+}
+.adm .hm.hm--kite .fs-walls dl {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  font-size: var(--t-tag);
+}
+.adm .hm.hm--kite .fs-walls dl > div {
+  padding-left: 7px;
+  border-left: 3px solid var(--w);
+}
+.adm .hm.hm--kite .fs-walls dt {
+  color: var(--ink-3);
+}
+.adm .hm.hm--kite .fs-walls dd {
+  color: var(--ink);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.adm .hm.hm--kite .fs-an__world {
+  display: grid;
+  gap: 2px;
+}
+.adm .hm.hm--kite .fs-an__world li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 76px;
+  align-items: baseline;
+  gap: 10px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--t-small);
+  font-variant-numeric: tabular-nums;
+}
+.adm .hm.hm--kite .fs-an__world span {
+  color: var(--ink-2);
+}
+.adm .hm.hm--kite .fs-an__world b {
+  color: var(--ink);
+}
+.adm .hm.hm--kite .fs-an__world em {
+  font-style: normal;
+  text-align: right;
+}
+.adm .hm.hm--kite .fs-an__notes {
+  display: grid;
+  gap: 6px;
+}
+.adm .hm.hm--kite .fs-an__notes li {
+  padding: 7px 10px;
+  border-left: 3px solid var(--kite-orange, #ff5722);
+  border-radius: 0 4px 4px 0;
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: var(--t-small);
+  line-height: 1.5;
+}
+.adm .hm.hm--kite .fs-an__news {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 16px 28px;
+}
+.adm .hm.hm--kite .fs-an__news > div:last-child {
+  display: grid;
+  flex: 1 1 300px;
+  gap: 10px;
+}
+.adm .hm.hm--kite .fs-an__radar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.adm .hm.hm--kite .fs-an__radar li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-bottom: 3px solid #b0b7c0;
+  border-radius: 6px;
+  font-size: var(--t-small);
+}
+.adm .hm.hm--kite .fs-an__radar li.is-bullish {
+  border-bottom-color: var(--up-bright);
+}
+.adm .hm.hm--kite .fs-an__radar li.is-bearish {
+  border-bottom-color: var(--down-candle);
+}
+.adm .hm.hm--kite .fs-an__radar span {
+  color: var(--ink-3);
+  font-size: var(--t-tag);
+}
+.adm .hm.hm--kite .fs-an__stories {
+  display: grid;
+  gap: 6px;
+  font-size: var(--t-small);
+  line-height: 1.5;
+}
+.adm .hm.hm--kite .fs-an__stories small {
+  margin-left: 8px;
+  color: var(--ink-3);
+}
+
+/* ------------------------------------------------------------------ the account's two charts */
+.adm .hm.hm--kite .fs-acct__charts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px 28px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.adm .hm.hm--kite .fs-acct__charts > div {
+  display: grid;
+  flex: 1 1 260px;
+  align-content: start;
+  gap: 8px;
+}
+.adm .hm.hm--kite .fs-acct__charts h3 {
+  color: var(--ink-2);
+  font-size: var(--t-small);
+  font-weight: 700;
+}
+@media (max-width: 559.98px) {
+  .adm .hm.hm--kite :is(.fs-picks, .fs-brief .rv-ai) {
+    padding: 14px 12px;
+  }
+  .adm .hm.hm--kite .fs-pick__plan {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .adm .hm.hm--kite .fs-an__card {
+    padding: 14px 12px;
+  }
+}

@@ -22,7 +22,8 @@ export const price = (x) => (num(x) ? x.toLocaleString("en-IN", { minimumFractio
 export const signed = (x, digits = 2) => (num(x) ? `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(x).toLocaleString("en-IN", { minimumFractionDigits: digits, maximumFractionDigits: digits })}` : "—");
 export const percent = (x, digits = 2) => (num(x) ? `${signed(x, digits)}%` : "—");
 export const rupees = (x, digits = 2) => (num(x) ? `${x < 0 ? "−" : ""}₹${Math.abs(x).toLocaleString("en-IN", { minimumFractionDigits: digits, maximumFractionDigits: digits })}` : "—");
-export const pnlWords = (x) => (num(x) ? `${x > 0 ? "+" : x < 0 ? "−" : ""}₹${Math.abs(x).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "—");
+// a few billionths left over from the sums is zero, not "−₹0.00"
+export const pnlWords = (x) => (num(x) ? `${x >= 0.005 ? "+" : x <= -0.005 ? "−" : ""}₹${Math.abs(x).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "—");
 export const tone = (x) => (num(x) ? (x > 0 ? "is-up" : x < 0 ? "is-down" : "") : "");
 /** Where the last price sits between the day's low and high, 0…100; null without a range. */
 export function placeInRange(last, low, high) {

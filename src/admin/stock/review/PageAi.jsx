@@ -12,6 +12,17 @@ const fin = (x) => typeof x === "number" && Number.isFinite(x);
 const rs = (x) => (fin(x) ? `${x > 0 ? "+" : x < 0 ? "−" : ""}₹${Math.abs(x).toLocaleString("en-IN", { maximumFractionDigits: 0 })}` : "—");
 const timeWords = (iso) => (iso ? new Date(iso).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit", hour12: true }).toUpperCase() : "");
 
+/** Its children as they are, or folded away under one line (compact). */
+function Fold({ on, label, children }) {
+  if (!on) return <>{children}</>;
+  return (
+    <details className="rv-fold">
+      <summary>{label}</summary>
+      <div>{children}</div>
+    </details>
+  );
+}
+
 /** Reads the page's review (and your record on `symbols`), and keeps it current. */
 export function usePageReview(page, { index = "", symbols = [] } = {}) {
   const [d, setD] = useState(null);
@@ -39,7 +50,8 @@ export function usePageReview(page, { index = "", symbols = [] } = {}) {
   return [d, load];
 }
 
-export default function PageAi({ page, title, index = "", data, onDone, onOpen }) {
+/** compact: the summary and the picks in view; the rules, checks and your record behind one fold (/avp, 29 Nov 2026). */
+export default function PageAi({ page, title, index = "", data, onDone, onOpen, compact = false }) {
   const ai = data && data.ai;
   const choices = (ai && ai.choices) || { companies: [] };
   const [pid, setPid] = useState("");
@@ -148,40 +160,42 @@ export default function PageAi({ page, title, index = "", data, onDone, onOpen }
               </div>
             )}
           </div>
-          {r.repeating && r.repeating.length > 0 && (
-            <>
-              <h4>Your mistakes that repeat on these stocks</h4>
-              <ul className="rv-cards is-warn">
-                {r.repeating.map((x, i) => (
-                  <li key={i}>
-                    {sym(x.symbol)} <b>{x.habit}</b> <small>{x.times}</small> <span>{x.fix}</span>
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-          <div className="rv-cols">
-            {r.rules && r.rules.length > 0 && (
-              <div>
-                <h4>Rules for today</h4>
-                <ol className="rv-rules">
-                  {r.rules.map((x, i) => (
-                    <li key={i}>{x}</li>
-                  ))}
-                </ol>
-              </div>
-            )}
-            {r.checklist && r.checklist.length > 0 && (
-              <div>
-                <h4>Before any entry</h4>
-                <ul className="rv-check">
-                  {r.checklist.map((x, i) => (
-                    <li key={i}>{x}</li>
+          <Fold on={compact} label="Rules for today, checks before entry">
+            {r.repeating && r.repeating.length > 0 && (
+              <>
+                <h4>Your mistakes that repeat on these stocks</h4>
+                <ul className="rv-cards is-warn">
+                  {r.repeating.map((x, i) => (
+                    <li key={i}>
+                      {sym(x.symbol)} <b>{x.habit}</b> <small>{x.times}</small> <span>{x.fix}</span>
+                    </li>
                   ))}
                 </ul>
-              </div>
+              </>
             )}
-          </div>
+            <div className="rv-cols">
+              {r.rules && r.rules.length > 0 && (
+                <div>
+                  <h4>Rules for today</h4>
+                  <ol className="rv-rules">
+                    {r.rules.map((x, i) => (
+                      <li key={i}>{x}</li>
+                    ))}
+                  </ol>
+                </div>
+              )}
+              {r.checklist && r.checklist.length > 0 && (
+                <div>
+                  <h4>Before any entry</h4>
+                  <ul className="rv-check">
+                    {r.checklist.map((x, i) => (
+                      <li key={i}>{x}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          </Fold>
           <p className="rv-dim">A reading of the board's evidence — not financial advice and not a promise.</p>
         </div>
       ) : (

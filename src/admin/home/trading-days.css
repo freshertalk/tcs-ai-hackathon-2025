@@ -337,3 +337,30 @@ button.td__day.is-flat {
   grid-area: days;
   min-width: 0;
 }
+
+/* on a phone the months fold away until asked for (29 Nov 2026); the counts stay in view */
+.adm .td .td__toggle {
+  display: none;
+}
+@media (max-width: 639.98px) {
+  .adm .td .td__toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    justify-self: start;
+    align-self: flex-start;
+    min-height: 40px;
+    padding: 6px 16px;
+    border: 1px solid var(--line-2);
+    border-radius: 4px;
+    background: var(--surface);
+    color: var(--accent);
+    font: inherit;
+    font-size: var(--t-small);
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .adm .td :is(.td__months, .td__legend, .td__how).is-folded {
+    display: none;
+  }
+}

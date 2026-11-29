@@ -4,6 +4,7 @@
 
 import React from "react";
 import { num, percent, price, signed, tone } from "./homeData";
+import { Sparkline, TideDial } from "./HomeCharts";
 
 const IST = { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit", second: "2-digit", hour12: true };
 export const istTime = (iso) => {
@@ -52,7 +53,7 @@ export function priceStamp(status, quotes, context) {
   return open ? { tone: "ok", text: `Live from Zerodha${at ? ` · ${at} IST` : ""}` } : { tone: "off", text: `Market closed: last prices from Zerodha${at ? ` · read ${at} IST` : ""}` };
 }
 
-export function IndexStrip({ cells, context, watch, stamp, deskHref }) {
+export function IndexStrip({ cells, context, watch, stamp, deskHref, sparks = {} }) {
   const tide = context && context.tide;
   const breadth = context && context.breadth && context.breadth.total > 0 ? context.breadth : null;
   return (
@@ -63,6 +64,7 @@ export function IndexStrip({ cells, context, watch, stamp, deskHref }) {
             <span className="fs-cell__k">{c.name}</span>
             <b className={`fs-cell__v ${tone(c.change)}`}>{price(c.last)}</b>
             <span className={`fs-cell__c ${tone(c.change)}`}>{c.last == null ? "—" : `${signed(c.change)} (${percent(c.changePct)})`}</span>
+            {sparks[c.symbol] && <Sparkline series={sparks[c.symbol]} name={c.name} />}
             {c.last != null && <DayRange low={c.low} high={c.high} place={c.place} />}
             <span className="fs-cell__s">
               {c.last == null ? "not read yet" : `Open ${price(c.open)} · Prev ${price(c.prevClose)}`}
@@ -70,8 +72,9 @@ export function IndexStrip({ cells, context, watch, stamp, deskHref }) {
             </span>
           </li>
         ))}
-        <li className="fs-cell" data-tip={tide ? tide.summary : undefined}>
+        <li className="fs-cell fs-cell--tide" data-tip={tide ? tide.summary : undefined}>
           <span className="fs-cell__k">Market tide</span>
+          {tide && <TideDial score={tide.score} label={tide.label} />}
           <b className={`fs-cell__v ${tide ? tone(tide.score) : ""}`}>{tide ? tide.label : "—"}</b>
           <span className="fs-cell__c">{tide ? `score ${signed(tide.score, 0)} of ±100` : "not read yet"}</span>
           <span className="fs-cell__s">{breadth ? `Breadth: ${breadth.up} up · ${breadth.down} down of ${breadth.total}` : "the NIFTY’s day, VIX and the market’s lean in one"}</span>

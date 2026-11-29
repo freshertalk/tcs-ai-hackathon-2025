@@ -206,6 +206,9 @@ export default function CustomizeCard() {
             <Check label="Status row" checked={prefs.home.status} onChange={(status) => save({ home: { status } })} />
             <Check label="Market now" checked={prefs.home.market} onChange={(market) => save({ home: { market } })} tip="The indices, and what to know before a trade." />
             <Check label="Your account" checked={prefs.home.account} onChange={(account) => save({ home: { account } })} tip="Funds, positions, holdings and open positions, where you have a Zerodha account here." />
+            <Check label="AI briefing" checked={prefs.home.briefing !== false} onChange={(briefing) => save({ home: { briefing } })} tip="The market briefing under the indices: NVIDIA's free models write it by themselves; a paid model only when you press." />
+            <Check label="Stocks of the Day" checked={prefs.home.picks !== false} onChange={(picks) => save({ home: { picks } })} />
+            <Check label="Market charts" checked={prefs.home.analytics !== false} onChange={(analytics) => save({ home: { analytics } })} tip="Breadth, sectors, gainers and losers, futures build-ups, option walls, world cues and news." />
             <Check label="Today" checked={prefs.home.today} onChange={(today) => save({ home: { today } })} />
             <Check label="Workspaces" checked={prefs.home.workspaces} onChange={(workspaces) => save({ home: { workspaces } })} />
           </div>

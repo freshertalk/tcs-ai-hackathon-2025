@@ -2347,3 +2347,19 @@ its measured record, not a promise and not advice.
   `src/admin/stock/daypicks/`. Records are in the `daypick_calls` collection. API: `GET /api/admin/daypicks`,
   `POST /refresh` and `/learn` (superadmins).
 - **Also fixed:** Research → Stock research showed VWAP 0.00 before the open; it now shows "—".
+
+### /avp: the market upfront, the AI briefing and a new logo (2026-11-29)
+
+- **First sight, in order:** the indices (each with its day as a line), the market tide as a dial and the watchlist; the status row;
+  the **AI market briefing** beside **today's Stocks of the Day**; your account (now with open-position P&L bars and a holdings-mix
+  donut) beside "Before you trade"; open positions; then **Market analytics**: NIFTY 500 breadth and VWAP donuts, RSI spread,
+  sectors, gainers, losers, unusual volume, futures build-ups, option walls, world cues with "what to watch", and the news mood.
+  Under Customize, the briefing, the picks and the charts each switch off (and then ask nothing).
+- **AI market briefing** (`server/home-brief.js`, page "home" of the page review): the market only, never an account. NVIDIA's free
+  models write it by themselves once per session phase (again once Zerodha connects or today's list appears); a paid model only
+  when you choose it and press. It may only discuss stocks in its figures.
+- **Phones:** the trading-days calendar folds behind "Show the calendar" (its counts stay), so the market is not three screens down.
+- **Fixed:** "Your watchlist" said "no prices yet" without the live stream (only the indices were quoted); a "−₹0.00".
+- **Logo:** the sunrise eye — five rays, a sun for the iris, a green price path rising out of the eye (`public/drishti-logo.svg`
+  and its PNG copies, link previews redrawn; `?v=3`). See BRAND.md.
+- **Files:** `src/admin/home/` (`pulse.js`, `HomeCharts.jsx`, `Analytics.jsx`, `PicksPanel.jsx`, `home-desk.css`).

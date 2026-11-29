@@ -5,7 +5,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { everyVisible } from "../visible";
-import { QUOTES_URL } from "./homeData";
+import { INDICES, QUOTES_URL } from "./homeData";
 
 /** Reads each of `urls` { key: path } every `ms`, and when a live topic says so. @returns { key: answer, errors: {} } */
 function useReads(urls, ms, topics) {
@@ -37,7 +37,10 @@ function useReads(urls, ms, topics) {
 /** Prices, the market's reading and the slower daily work. `on` false (hidden under Customize) reads nothing. */
 export function useMarketData(on) {
   const status = useReads(on ? { status: "/api/admin/market/status" } : {}, 60000, ["market"]);
-  const fast = useReads(on ? { quotes: QUOTES_URL } : {}, status.status && status.status.marketHours ? 10000 : 60000, ["market"]);
+  // the indices and your watchlist in one read, so the watchlist's up and down count has prices without the live stream too
+  const watch = ((status.status && status.status.watchlist) || []).slice(0, 90);
+  const quotesUrl = watch.length ? `/api/admin/market/quotes?symbols=${encodeURIComponent([...INDICES.map((i) => i.symbol), ...watch].join(","))}` : QUOTES_URL;
+  const fast = useReads(on ? { quotes: quotesUrl } : {}, status.status && status.status.marketHours ? 10000 : 60000, ["market"]);
   const mid = useReads(on ? { context: "/api/admin/market/context", alerts: "/api/admin/market/alerts" } : {}, 60000, ["market", "alerts"]);
   const slow = useReads(
     on ? { setup: "/api/admin/market/setup", expiries: "/api/admin/market/expiries" } : {},
@@ -53,6 +56,23 @@ export function useMarketData(on) {
     expiries: slow.expiries,
     errors: { ...status.errors, ...fast.errors, ...mid.errors, ...slow.errors },
   };
+}
+
+const SPARKS = { s_nifty: "NIFTY 50", s_bank: "NIFTY BANK", s_vix: "INDIA VIX" };
+const sparkUrl = (s) => `/api/admin/market/candles/${encodeURIComponent(s)}?interval=5minute&days=5`;
+
+/**
+ * The charts and lists below the indices (29 Nov 2026). `live`: Zerodha is connected (the board and the candles come from it).
+ * A block switched off under Customize reads nothing.
+ */
+export function useDeskData({ analytics, picks, sparks, live, open }) {
+  const lines = useReads(sparks && live ? Object.fromEntries(Object.entries(SPARKS).map(([k, s]) => [k, sparkUrl(s)])) : {}, open ? 60000 : 600000, ["market"]);
+  const board = useReads(analytics && live ? { board: "/api/admin/market/screener/board?index=nifty500" } : {}, open ? 60000 : 300000, ["market"]);
+  const news = useReads(analytics ? { social: "/api/admin/social/digest?hours=24" } : {}, 180000, ["social"]);
+  const day = useReads(picks ? { daypicks: "/api/admin/daypicks" } : {}, open ? 30000 : 180000, ["daypicks"]);
+  const candles = {};
+  for (const [k, s] of Object.entries(SPARKS)) if (lines[k]) candles[s] = lines[k];
+  return { candles, board: board.board, boardError: board.errors.board || null, social: news.social, daypicks: day.daypicks, daypicksError: day.errors.daypicks || null };
 }
 
 /** The signed-in person's own Zerodha account: its status first, and the figures only while it is connected. */
