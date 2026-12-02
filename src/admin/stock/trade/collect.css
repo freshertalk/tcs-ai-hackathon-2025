@@ -1,0 +1,333 @@
+/* "Collect your profit" and Journal → Green days. Colours from the private area's tokens. */
+.adm .cg-overlay,
+.cg-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1900; /* under the confirmation dialog (2000) */
+  display: grid;
+  place-items: center;
+  overflow-y: auto;
+  padding: 16px;
+  background: rgba(5, 8, 13, 0.66);
+}
+.cg {
+  --cg-tone: var(--up);
+  display: grid;
+  gap: 12px;
+  width: min(560px, 100%);
+  margin: auto;
+  padding: 20px;
+  border: 1px solid var(--line-2);
+  border-top: 5px solid var(--cg-tone);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.45);
+}
+.cg--giveback,
+.cg--pledge {
+  --cg-tone: var(--warn-ink);
+}
+.cg--red {
+  --cg-tone: var(--down);
+}
+.cg h2 {
+  margin: 0;
+  font-size: 1.35rem;
+  line-height: 1.3;
+}
+.cg h3 {
+  margin: 0 0 4px;
+  font-size: 0.9375rem;
+}
+.cg p {
+  margin: 0;
+  line-height: 1.5;
+}
+.cg__head p,
+.cg__small,
+.cg__now small,
+.cg__now > span {
+  color: var(--ink-2);
+  font-size: var(--t-small);
+}
+.cg__now {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  text-align: center;
+}
+.cg__now > b {
+  font-size: 2.4rem;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+:is(.cg, .gd) .is-up {
+  color: var(--up-ink);
+}
+:is(.cg, .gd) .is-down {
+  color: var(--down-ink);
+}
+.cg__line {
+  margin: 0;
+  padding: 10px 14px;
+  border-left: 3px solid var(--cg-tone);
+  background: var(--surface-2);
+  font-size: 1.0625rem;
+  font-weight: 600;
+  line-height: 1.45;
+}
+.cg__note {
+  padding: 8px 12px;
+  border: 1px dashed var(--line-2);
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+}
+.cg__note span {
+  display: block;
+  color: var(--ink-3);
+  font-size: var(--t-tag);
+}
+.cg__past {
+  display: grid;
+  gap: 5px;
+  font-size: var(--t-small);
+}
+.cg__past ul {
+  display: grid;
+  gap: 2px;
+  margin: 2px 0 0;
+  padding-left: 18px;
+}
+.cg__acts {
+  display: grid;
+  gap: 8px;
+}
+.cg button {
+  min-height: 40px;
+  padding: 8px 14px;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--t-small);
+  line-height: 1.35;
+  cursor: pointer;
+}
+.cg button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.cg .cg__go {
+  min-height: 48px;
+  border-color: transparent;
+  background: var(--up-solid, #2e7d32);
+  color: #fff;
+  font-size: 1rem;
+  font-weight: 700;
+}
+.cg--red .cg__go {
+  background: var(--down-solid, #b3261e);
+}
+.cg .cg__done {
+  min-height: 44px;
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 700;
+}
+.cg .cg__quiet {
+  color: var(--ink-2);
+}
+.cg__carry {
+  display: grid;
+  gap: 10px;
+}
+.cg__carry label {
+  display: grid;
+  gap: 6px;
+  font-size: var(--t-small);
+}
+.cg__carry input {
+  min-height: 42px;
+  padding: 6px 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 1.0625rem;
+}
+.cg p.cg__error {
+  color: var(--down-ink);
+  font-size: var(--t-small);
+}
+.cg__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  color: var(--ink-3);
+  font-size: var(--t-tag);
+}
+.cg .cg__foot button {
+  min-height: 32px;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  text-decoration: underline;
+}
+.cg__foot span {
+  margin-left: auto;
+}
+
+/* ---------------------------------------------------------------- Journal → Green days */
+.adm .gd {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.adm .gd > * {
+  min-width: 0;
+}
+.adm .gd :is(h3, p, ul, ol) {
+  margin: 0;
+}
+.adm .gd-hero,
+.adm .gd-card,
+.adm .gd-tiles > div,
+.adm .gd-empty {
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+}
+.adm .gd-hero {
+  display: grid;
+  gap: 8px;
+  border-left: 5px solid var(--down);
+}
+.adm .gd-hero h3 {
+  font-size: 1.2rem;
+  line-height: 1.4;
+}
+.adm .gd-card {
+  display: grid;
+  gap: 10px;
+}
+.adm .gd-small,
+.adm .gd-tiles small,
+.adm .gd-whatif small {
+  color: var(--ink-3);
+  font-size: var(--t-small);
+  line-height: 1.5;
+}
+.adm .gd-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 10px;
+  margin: 0;
+}
+.adm .gd-tiles dt {
+  color: var(--ink-3);
+  font-size: var(--t-tag);
+}
+.adm .gd-tiles dd {
+  margin: 2px 0;
+  font-size: 1.35rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.adm .gd-tiles small {
+  display: block;
+}
+.adm .gd-money {
+  white-space: nowrap;
+}
+.adm .gd :is(.gd-whatif, .gd-choices, .gd-days) {
+  display: grid;
+  gap: 0;
+  padding: 0;
+  list-style: none;
+}
+.adm .gd :is(.gd-whatif, .gd-choices) li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  align-items: baseline;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+  font-size: var(--t-small);
+}
+.adm .gd-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.adm .gd-filters button,
+.adm .gd-more {
+  min-height: 34px;
+  padding: 4px 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--t-small);
+  cursor: pointer;
+}
+.adm .gd-filters button[aria-pressed="true"] {
+  border-color: var(--accent);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.adm .gd-days li {
+  display: grid;
+  gap: 5px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.adm .gd-days li > div:first-child {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  font-size: var(--t-small);
+}
+.adm .gd-days em {
+  color: var(--ink-3);
+  font-style: normal;
+  font-weight: 600;
+}
+.adm .gd-days li.is-red em {
+  color: var(--down-ink);
+}
+.adm .gd-days li.is-kept em {
+  color: var(--up-ink);
+}
+.adm .gd-days p {
+  font-size: var(--t-small);
+  line-height: 1.5;
+}
+/* two bars on one scale: the day's best (outline), and where it ended */
+.adm .gd-bars {
+  display: grid;
+  gap: 2px;
+}
+.adm .gd-bars i {
+  display: block;
+  height: 6px;
+  border-radius: 0 3px 3px 0;
+}
+.adm .gd-bars__peak {
+  border: 1px solid var(--up);
+}
+.adm .gd-bars__end {
+  background: var(--up);
+}
+.adm .gd-bars__end.is-loss {
+  background: var(--down);
+}
+.adm .gd-more {
+  justify-self: center;
+}

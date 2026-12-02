@@ -26,6 +26,7 @@ const { KiteError } = require("../market/kite");
 const { KiteBroker } = require("./broker");
 const risk = require("./risk");
 const discipline = require("./discipline");
+const { greenDays } = require("./greendays");
 const { TradeJournal, excursion } = require("./journal");
 
 const EXCHANGES = ["NSE", "BSE", "NFO", "BFO", "MCX", "CDS", "BCD"];
@@ -212,6 +213,10 @@ class TradingService {
       });
     }
     if (cfg.applyToGuard && out.standing.available) this._goalToGuard(out.standing);
+    this._keepDay(out);
+    const mine = this._dayRecord(today);
+    const lock = this._riskLock();
+    Object.assign(out.standing, { pledge: mine && mine.pledge > 0 ? mine.pledge : null, done: Boolean(lock && lock.kind === "done") });
     if (out.fresh.length) {
       for (const e of out.fresh) this.log.log(`[trading] daily goal: ${e.title}`);
       if (cfg.notify && typeof this.onDiscipline === "function") for (const e of out.fresh) Promise.resolve().then(() => this.onDiscipline(e)).catch(() => {});
@@ -219,6 +224,75 @@ class TradingService {
     // every open page gets the new standing at once (its reminders included), without waiting to poll
     if (this._goalListeners) for (const fn of this._goalListeners) Promise.resolve().then(() => fn(out.standing)).catch(() => {});
     return out.standing;
+  }
+
+  /* --------------------------------------------- green days: what each day's best was, and what was kept */
+
+  _dayHistory() {
+    const h = this._state().dayHistory;
+    return Array.isArray(h) ? h : [];
+  }
+
+  _dayRecord(day) {
+    return this._dayHistory().find((r) => r.day === day) || null;
+  }
+
+  _putDay(day, change) {
+    const old = this._dayRecord(day) || { day, peak: 0, peakAt: null, pnl: 0, at: 0, choices: [] };
+    const next = { ...old, ...change };
+    const list = [...this._dayHistory().filter((r) => r.day !== day), next].sort((a, b) => (a.day < b.day ? -1 : 1)).slice(-1500);
+    this.store.update((d) => {
+      d.trading = { ...this._state(), dayHistory: list };
+    });
+    return next;
+  }
+
+  /** Keep the day's best and where it stands: at once on a new best, otherwise at most once a minute. */
+  _keepDay(out) {
+    const s = out.standing;
+    if (!s.available) return;
+    const old = this._dayRecord(out.day.day);
+    if (!old && !s.pnl && !s.peak) return; // nothing traded
+    const now = this.now();
+    if (old && s.peak <= old.peak && (now - old.at < 60000 || s.pnl === old.pnl)) return;
+    this._putDay(out.day.day, { peak: s.peak, peakAt: s.peakAt, pnl: s.pnl, at: now, base: s.base });
+  }
+
+  /** Every day's best against its end, with what you chose when asked to collect. */
+  greenDays() {
+    const today = discipline.istDay(this.now());
+    const days = this.journal.days({ fromDay: "2000-01-01", toDay: today }).days;
+    const cfg = this._discipline();
+    const out = greenDays({ days, records: this._dayHistory(), min: Math.max(100, cfg.posMinGain), today });
+    const mine = this._dayRecord(today);
+    return { ...out, note: cfg.note, today: mine ? { peak: mine.peak, pnl: mine.pnl, choices: mine.choices || [] } : null };
+  }
+
+  /**
+   * Your answer to "collect your profit": "continue" (with the amount you promise to stop at) or "done" (stop for the day:
+   * the risk guard locks NEW orders from this app until tomorrow; exits, cancels and stop changes always go through).
+   * Nothing is bought or sold here.
+   */
+  async collectChoice(input, by) {
+    const choice = input && input.choice === "done" ? "done" : input && input.choice === "continue" ? "continue" : null;
+    if (!choice) throw new TradingError("Choose to stop for the day or to carry on.");
+    const s = await this.disciplineStatus();
+    if (!s || !s.available) throw new TradingError("Today's P&L is not known yet.", "no_data", 409);
+    const day = discipline.istDay(this.now());
+    const floor = choice === "continue" ? Math.max(0, Math.min(1e9, Math.round(Number(input.pledge) || 0))) : 0;
+    const old = this._dayRecord(day);
+    const entry = { at: new Date(this.now()).toISOString(), choice, pnl: s.pnl, ...(floor ? { pledge: floor } : {}) };
+    this._putDay(day, { peak: s.peak, peakAt: s.peakAt, pnl: s.pnl, at: this.now(), base: s.base, pledge: floor, choices: [...((old && old.choices) || []), entry].slice(-40) });
+    if (choice === "done" && !this._riskLock()) {
+      const cur = this._risk();
+      const reason = `You stopped for the day with today's P&L at ₹${s.pnl.toLocaleString("en-IN")}.`;
+      this.store.update((d) => {
+        d.trading = { ...this._state(), risk: { ...cur, enabled: true }, riskLock: { day, kind: "done", reason, at: entry.at } };
+      });
+    }
+    this._goalAt = null;
+    this._audit(by, `collect-${choice}`, { pnl: s.pnl, pledge: floor }, { ok: true });
+    return { choice, pnl: s.pnl, pledge: floor || null, locked: Boolean(this._riskLock()) };
   }
 
   /** `send(standing)` whenever the daily goal is worked out again, until the returned function is called. */

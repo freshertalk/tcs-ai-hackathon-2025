@@ -1,0 +1,383 @@
+// Day by day, on /vdesk (2 Dec 2026, the owner: "display Retrospective's Day by day table's data here, except the Mistakes
+// column; compact, mobile friendly, in sync instantly"). The same figures as Journal → Retrospective → Day by day, from the same
+// server answer (GET /api/admin/analysis/retro), so the two never differ: for each trading day the event, the trades, the best the
+// day had on offer and when, what was booked and when, how much of the best was kept, what was left on the table and the least
+// loss against the loss booked. A day opens to its trades. No habit or mistake column here: those stay in the Journal.
+// Reads only; a trade saved anywhere is read at once over the live channel.
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { api } from "../api";
+import { everyVisible } from "../visible";
+import { DateRangeField } from "../DatePicker";
+import { fyLabel, fyList } from "./TradingDays";
+import { LINES } from "../stock/trade/collectRules";
+import "./retro-days.css";
+
+const fin = (x) => typeof x === "number" && Number.isFinite(x);
+const inr = (x) => (fin(x) ? `${x < 0 ? "−" : ""}₹${Math.abs(x).toLocaleString("en-IN", { maximumFractionDigits: 0 })}` : "—");
+const signed = (x) => (fin(x) ? `${x > 0 ? "+" : x < 0 ? "−" : ""}₹${Math.abs(x).toLocaleString("en-IN", { maximumFractionDigits: 0 })}` : "—");
+const tone = (x) => (fin(x) && x !== 0 ? (x > 0 ? "is-up" : "is-down") : "");
+const IST = 5.5 * 3600000;
+const istToday = () => new Date(Date.now() + IST).toISOString().slice(0, 10);
+const back = (today, days) => new Date(Date.parse(`${today}T00:00:00Z`) - days * 86400000).toISOString().slice(0, 10);
+const dayLong = (k) => new Date(`${k}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+
+// the table's own filters (2 Dec 2026): a week, a month, 3 and 6 months, a year, any financial year back to 2014-15, or any dates
+const RANGES = [
+  { id: "1w", label: "Week", short: "1W", days: 7 },
+  { id: "1m", label: "Month", short: "1M", days: 30 },
+  { id: "3m", label: "3 months", short: "3M", days: 91 },
+  { id: "6m", label: "6 months", short: "6M", days: 182 },
+  { id: "1y", label: "1 year", short: "1Y", days: 365 },
+];
+const KEY = "vpt.home.retro";
+const readSel = () => {
+  try {
+    const v = JSON.parse(window.localStorage.getItem(KEY) || "null");
+    if (v && v.kind === "last" && RANGES.some((r) => r.id === v.id)) return v;
+    if (v && v.kind === "fy" && Number.isInteger(v.y)) return v;
+    if (v && v.kind === "custom" && v.from && v.to) return v;
+  } catch (_) {
+    /* the default */
+  }
+  return { kind: "last", id: "3m" };
+};
+export function rangeOf(sel, today) {
+  if (sel.kind === "custom" && sel.from && sel.to) return { from: sel.from, to: sel.to };
+  if (sel.kind === "fy") return { from: `${sel.y}-04-01`, to: `${sel.y + 1}-03-31` < today ? `${sel.y + 1}-03-31` : today };
+  const r = RANGES.find((x) => x.id === sel.id) || RANGES[2];
+  return { from: back(today, r.days), to: today };
+}
+// a small calendar, its page number being the range (the words stay beside it)
+const Cal = () => (
+  <svg viewBox="0 0 16 16" aria-hidden="true">
+    <rect x="2" y="3" width="12" height="11" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.3" />
+    <path d="M2 6.5h12M5.5 1.8v2.4M10.5 1.8v2.4" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+  </svg>
+);
+
+const FILTERS = [
+  ["all", "All", () => true],
+  ["red", "Red days", (x) => (x.booked || 0) < 0],
+  ["leaky", "Kept under 40%", (x) => fin(x.capture) && x.capture < 40],
+  ["events", "Event days", (x) => x.events.length > 0],
+];
+const PER = 10;
+
+/** A reminder that stays beside the table (2 Dec 2026, the owner: "add this near the new table, to remind always"): one line for the
+ *  day, another on a press, and your own words from the daily goal's settings. */
+function Reminder() {
+  const day = Math.floor((Date.now() + IST) / 86400000);
+  const [at, setAt] = useState(day % LINES.length);
+  const [note, setNote] = useState("");
+  useEffect(() => {
+    let alive = true;
+    const read = () =>
+      api("/api/admin/trading/discipline")
+        .then((d) => alive && setNote((d && d.config && d.config.note) || ""))
+        .catch(() => {});
+    read();
+    const stop = everyVisible(read, 120000, { topics: ["trading"] });
+    return () => {
+      alive = false;
+      stop();
+    };
+  }, []);
+  return (
+    <aside className="rd-remind" aria-label="A reminder before you trade">
+      <p className="rd-remind__line">{LINES[at]}</p>
+      {note ? (
+        <p className="rd-remind__note">
+          <span>Your words</span> “{note}”
+        </p>
+      ) : null}
+      <button type="button" onClick={() => setAt((i) => (i + 1) % LINES.length)}>
+        Another reminder
+      </button>
+    </aside>
+  );
+}
+// how a trade ended: a dot's colour, never the only sign (the name is always written)
+const DOT = { "near-best": "up", "kept-most": "up", "loss-cut": "warn", "gave-back": "down", "winner-to-loser": "down", "never-paid": "down" };
+
+function Trades({ d }) {
+  if (!d.tradesList.length) return <p className="rd-dim">This day’s trades were not replayed (Zerodha keeps 1-minute prices for about 60 days): only what was booked is known.</p>;
+  return (
+    <table className="rd-inner">
+      <thead>
+        <tr>
+          <th scope="col">Stock</th>
+          <th scope="col">In → out</th>
+          <th scope="col">Best moment</th>
+          <th scope="col">Booked</th>
+          <th scope="col">Left / extra loss</th>
+          <th scope="col">What happened</th>
+        </tr>
+      </thead>
+      <tbody>
+        {d.tradesList.map((t) => (
+          <tr key={t.id}>
+            <td data-label="Stock">
+              <b>{t.symbol}</b>
+              <small>
+                {t.side === "short" ? "short" : "long"} · {t.qty}
+              </small>
+            </td>
+            <td data-label="In → out">
+              {t.entryClock || "—"} → {t.exitClock || "—"}
+              {fin(t.holdMin) ? <small>{t.holdMin} min</small> : null}
+            </td>
+            <td data-label="Best moment">
+              {t.best ? (
+                <>
+                  <b className={tone(t.best.pnl)}>{signed(t.best.pnl)}</b>
+                  <small>
+                    {t.best.kind === "profit" ? "max profit" : "least loss"} at {t.best.clock || "—"}
+                  </small>
+                </>
+              ) : (
+                <span className="rd-dim">not replayed</span>
+              )}
+            </td>
+            <td data-label="Booked">
+              <b className={tone(t.booked)}>{signed(t.booked)}</b>
+              <small>at {t.exitClock || "—"}</small>
+            </td>
+            <td data-label="Left / extra loss">{fin(t.left) && t.left > 0 ? `left ${inr(t.left)}` : fin(t.extraLoss) && t.extraLoss > 0 ? `${inr(t.extraLoss)} beyond the least loss` : "—"}</td>
+            <td data-label="What happened">
+              <span className={`rd-out is-${DOT[t.outcome] || "none"}`}>{t.outcomeName}</span>
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function DayRow({ d, open, onToggle }) {
+  return (
+    <>
+      <tr className={open ? "is-open" : ""}>
+        <th scope="row" className="rd-date">
+          <button type="button" aria-expanded={open} aria-label={`${dayLong(d.date)}, ${d.weekday}: ${open ? "hide" : "show"} its trades`} onClick={() => onToggle(d.date)}>
+            <i aria-hidden="true" />
+            <b>{dayLong(d.date)}</b>
+            <small>{d.weekday}</small>
+          </button>
+        </th>
+        <td data-label="Event" className={d.events.length ? "" : "rd-noevent"}>{d.events.length ? d.events.map((e, i) => <em key={i} className="rd-chip">{e.label}</em>) : <span className="rd-dim">—</span>}</td>
+        <td data-label="Trades">{d.trades}</td>
+        <td data-label="Best on offer">
+          {fin(d.peak) ? <b className="is-up">{signed(d.peak)}</b> : <span className="rd-dim">not replayed</span>}
+          {d.bestTrade ? (
+            <small>
+              {d.bestTrade.symbol} at {d.bestTrade.clock}
+            </small>
+          ) : null}
+        </td>
+        <td data-label="Booked">
+          <b className={tone(d.booked)}>{signed(d.booked)}</b>
+          {d.lastExit ? <small>last exit {d.lastExit}</small> : null}
+        </td>
+        <td data-label="Kept">
+          {fin(d.capture) ? (
+            <span className={`rd-kept${d.capture >= 70 ? " is-good" : d.capture < 30 ? " is-bad" : ""}`}>
+              <i style={{ width: `${Math.max(0, Math.min(100, d.capture))}%` }} aria-hidden="true" />
+              <b>{d.capture}%</b>
+            </span>
+          ) : (
+            "—"
+          )}
+        </td>
+        <td data-label="Left on table">{fin(d.left) && d.left > 0 ? inr(d.left) : "—"}</td>
+        <td data-label="Least loss vs booked">
+          {fin(d.leastLoss) ? (
+            <>
+              {inr(d.leastLoss)} <span className="rd-dim rd-vs">vs</span> <b className="is-down">{inr(d.bookedLoss)}</b>
+            </>
+          ) : (
+            "—"
+          )}
+        </td>
+      </tr>
+      {open && (
+        <tr className="rd-detail">
+          <td colSpan={8}>
+            <Trades d={d} />
+          </td>
+        </tr>
+      )}
+    </>
+  );
+}
+
+export default function RetroDays() {
+  const [sel, setSel] = useState(readSel);
+  const [custom, setCustom] = useState(sel.kind === "custom");
+  const [draft, setDraft] = useState(() => (sel.kind === "custom" ? { from: sel.from, to: sel.to } : { from: "", to: "" }));
+  const [state, setState] = useState({ data: null, error: "", loading: true });
+  const [filter, setFilter] = useState("all");
+  const [page, setPage] = useState(1);
+  const [openDays, setOpenDays] = useState(() => new Set());
+  const seq = useRef(0);
+  const today = istToday();
+  const range = rangeOf(sel, today);
+
+  const load = useCallback(() => {
+    const mine = ++seq.current;
+    const q = new URLSearchParams({ ...(range.from ? { from: range.from } : {}), ...(range.to ? { to: range.to } : {}) });
+    api(`/api/admin/analysis/retro${q.toString() ? `?${q}` : ""}`)
+      .then((d) => mine === seq.current && setState({ data: d, error: "", loading: false }))
+      .catch((e) => mine === seq.current && setState((s) => ({ data: s.data, error: (e && e.message) || "Could not be read.", loading: false })));
+  }, [range.from, range.to]);
+  useEffect(() => {
+    load();
+    // a trade saved or replayed anywhere is read at once (the live channel); the clock keeps it current otherwise
+    return everyVisible(load, 60000, { topics: ["analysis", "trading"] });
+  }, [load]);
+  // the choice made on this table in another tab is followed here
+  useEffect(() => {
+    const on = (e) => e.key === KEY && setSel(readSel());
+    window.addEventListener("storage", on);
+    return () => window.removeEventListener("storage", on);
+  }, []);
+  const choose = (next) => {
+    setSel(next);
+    if (next.kind !== "custom") setCustom(false);
+    setPage(1);
+    setState((s) => ({ ...s, loading: true }));
+    try {
+      window.localStorage.setItem(KEY, JSON.stringify(next));
+    } catch (_) {
+      /* private mode: the choice lasts for this visit */
+    }
+  };
+
+  const d = state.data;
+  const t = d && d.totals;
+  const test = FILTERS.find((f) => f[0] === filter)[2];
+  const days = useMemo(() => ((d && d.days) || []).filter(test), [d, test]);
+  useEffect(() => setPage(1), [filter]);
+  const pages = Math.max(1, Math.ceil(days.length / PER));
+  const at = Math.min(page, pages);
+  const shown = days.slice((at - 1) * PER, at * PER);
+  const toggle = useCallback(
+    (date) =>
+      setOpenDays((s) => {
+        const n = new Set(s);
+        if (n.has(date)) n.delete(date);
+        else n.add(date);
+        return n;
+      }),
+    []
+  );
+
+  return (
+    <section className="rd" aria-labelledby="rd-h">
+      <Reminder />
+      <header className="rd-head">
+        <div>
+          <h3 id="rd-h">Day by day</h3>
+          <p>
+            {t
+              ? `${t.days} day${t.days === 1 ? "" : "s"} · ${t.trades} trades · booked ${signed(t.booked)}${fin(t.capture) ? ` · kept ${t.capture}% of what was on offer` : ""}${state.loading ? " · reading…" : ""}`
+              : state.loading
+                ? "Reading your trades…"
+                : "Your best moments against what you booked."}
+          </p>
+        </div>
+      </header>
+      <div className="rd-ranges" role="group" aria-label="Range">
+        {RANGES.map((r) => (
+          <button key={r.id} type="button" aria-pressed={sel.kind === "last" && sel.id === r.id} aria-label={r.label} data-tip={`The last ${r.label.toLowerCase()}`} onClick={() => choose({ kind: "last", id: r.id })}>
+            <Cal />
+            <span>{r.short}</span>
+          </button>
+        ))}
+        <label className="rd-fy">
+          <span className="adm-sr">Financial year</span>
+          <select value={sel.kind === "fy" ? String(sel.y) : ""} onChange={(e) => e.target.value && choose({ kind: "fy", y: Number(e.target.value) })} aria-label="Financial year">
+            <option value="">Financial year</option>
+            {fyList(today).map((y) => (
+              <option key={y} value={y}>
+                {fyLabel(y)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button type="button" aria-pressed={sel.kind === "custom" || custom} aria-expanded={custom} aria-label="Pick any dates" onClick={() => setCustom((c) => !c)}>
+          <Cal />
+          <span>Custom</span>
+        </button>
+      </div>
+      {custom && (
+        <form
+          className="rd-pick"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (draft.from && draft.to && draft.from <= draft.to) choose({ kind: "custom", from: draft.from, to: draft.to });
+          }}
+        >
+          <DateRangeField value={draft} onChange={(v) => setDraft({ from: v.from || "", to: v.to || "" })} min="2014-01-01" max={today} label="From – to" placeholder="Pick the first and last day" title="Pick the first and last day" />
+          <button type="submit" disabled={!draft.from || !draft.to || draft.from > draft.to}>
+            Go
+          </button>
+        </form>
+      )}
+      <div className="rd-filters" role="group" aria-label="Show days">
+        {FILTERS.map(([id, label, f]) => (
+          <button key={id} type="button" aria-pressed={filter === id} onClick={() => setFilter(id)}>
+            {label} <b>{((d && d.days) || []).filter(f).length}</b>
+          </button>
+        ))}
+      </div>
+      {state.error && (
+        <p className="rd-warn" role="alert">
+          {state.error}
+        </p>
+      )}
+      {days.length ? (
+        <div className="rd-scroll">
+          <table className="rd-table">
+            <thead>
+              <tr>
+                <th scope="col">Date · day</th>
+                <th scope="col">Event</th>
+                <th scope="col">Trades</th>
+                <th scope="col">Best on offer · when</th>
+                <th scope="col">Booked · when</th>
+                <th scope="col">Kept</th>
+                <th scope="col">Left on table</th>
+                <th scope="col">Least loss vs booked</th>
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((x) => (
+                <DayRow key={x.date} d={x} open={openDays.has(x.date)} onToggle={toggle} />
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        !state.loading && <p className="rd-dim">No day in this range{filter !== "all" ? " under this filter" : ""}.</p>
+      )}
+      {days.length > PER && (
+        <nav className="rd-pager" aria-label="Day by day pages">
+          <span>
+            {(at - 1) * PER + 1}–{(at - 1) * PER + shown.length} of {days.length}
+          </span>
+          <button type="button" onClick={() => setPage(at - 1)} disabled={at <= 1}>
+            ‹ Prev
+          </button>
+          <span aria-current="page">
+            {at} / {pages}
+          </span>
+          <button type="button" onClick={() => setPage(at + 1)} disabled={at >= pages}>
+            Next ›
+          </button>
+        </nav>
+      )}
+      <p className="rd-dim rd-foot">Best on offer is the most each trade was up while you held it (replayed on Zerodha’s 1-minute prices). The Journal’s Retrospective adds the mistakes and the AI review.</p>
+    </section>
+  );
+}

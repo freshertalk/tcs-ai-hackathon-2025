@@ -24,6 +24,7 @@ import { ChargesBreakdown, MonthCalendar } from "./JournalLedger";
 import OtherLedger from "./OtherLedger";
 import PnlGrid from "./PnlGrid";
 import Retrospective from "./Retrospective";
+import GreenDays from "./GreenDays";
 import "./trade.css";
 const IST = 5.5 * 3600 * 1000;
 const day = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
@@ -367,7 +368,7 @@ export default function Journal() {
   const [part, setPart] = useState(() => {
     try {
       const v = window.localStorage.getItem(PART_KEY);
-      return v === "days" || v === "retro" ? v : "trades";
+      return v === "days" || v === "retro" || v === "green" ? v : "trades";
     } catch (_) {
       return "trades";
     }
@@ -389,11 +390,14 @@ export default function Journal() {
         <button type="button" role="tab" aria-selected={part === "days"} onClick={() => pick("days")} data-tip="Every trading day's report — profit, loss, charges, margin, what went well — saved by itself at 3:45 PM, and any missed day within the hour.">
           Day book <small>saved by itself</small>
         </button>
+        <button type="button" role="tab" aria-selected={part === "green"} onClick={() => pick("green")} data-tip="Every day you were in profit: the day's best, where it ended, and what you gave back.">
+          Green days <small>kept or given back</small>
+        </button>
         <button type="button" role="tab" aria-selected={part === "retro"} onClick={() => pick("retro")} data-tip="Each day's best moments against what you booked, with the times; the event of the day; the mistakes that repeat, counted; and the AI coach's review (NVIDIA's free AI by itself, or a model you choose).">
           Retrospective <small>learn, don't repeat</small>
         </button>
       </div>
-      {part === "days" ? <DayBook /> : part === "retro" ? <Retrospective /> : <TradesJournal />}
+      {part === "days" ? <DayBook /> : part === "retro" ? <Retrospective /> : part === "green" ? <GreenDays /> : <TradesJournal />}
     </div>
   );
 }

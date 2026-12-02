@@ -289,6 +289,7 @@ export function GoalBanner({ goal, onOpen, variant = "toast" }) {
 const FIELDS = [
   ["targetPct", "Daily target", "% of margin", 0.25, 20, 0.25, "Stop trading for the day when today's P&L reaches this share of the morning's available margin."],
   ["stopPct", "Daily stop", "% of margin", 0.25, 20, 0.25, "Stop trading for the day when today's loss reaches this share of the margin. Half the target keeps a 2 : 1 balance."],
+  ["collectPct", "Ask me to collect from", "% of margin", 0.05, 20, 0.05, "In profit by this share of the margin, you are asked, in the middle of the screen, to exit and collect it."],
   ["protectFromPct", "Protect profits from", "% of margin", 0.1, 20, 0.1, "Once the day has been up this much, the guard against giving profits back starts."],
   ["keepPct", "Keep at least", "% of the day's best", 10, 95, 5, "Below this share of the day's best P&L, a reminder to book and stop."],
   ["posGivebackPct", "Position giveback", "% of its best gain", 10, 95, 5, "An open position that gives back this share of its best gain raises a reminder with a stop price that keeps the rest."],
@@ -404,6 +405,10 @@ export function DailyGoalCard({ goal: given, onSaved }) {
               </label>
             ))}
           </div>
+          <label className="tr-field dg__note" data-tip="Shown to you when you are asked to collect, and added to the reminders on your phone.">
+            <span>My words to myself</span>
+            <input type="text" maxLength={240} value={form.note || ""} placeholder="For example: one good trade is enough. Book it." onChange={(e) => setForm((f) => ({ ...f, note: e.target.value }))} />
+          </label>
           <div className="dg__checks">
             <label className="tr-check">
               <input type="checkbox" checked={form.enabled} onChange={(e) => setForm((f) => ({ ...f, enabled: e.target.checked }))} /> Daily goal on

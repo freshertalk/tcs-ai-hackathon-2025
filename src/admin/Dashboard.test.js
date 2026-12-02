@@ -112,5 +112,7 @@ test("the page's sections are tabs under the header, and the owner's Personal th
   const main = document.querySelector(".hm.hm--kite .hm-main");
   // the greeting, the ways in and the tabs are the top of the page; nothing is drawn above them
   expect(main.parentElement.firstElementChild.classList.contains("hm-top")).toBe(true);
-  expect(main.lastElementChild.getAttribute("aria-labelledby")).toBe("hm-about-h");
+  // each section sits under its own fold bar (home/Fold.jsx): the last one holds Personal
+  expect(main.lastElementChild.classList.contains("hm-fold")).toBe(true);
+  expect(main.lastElementChild.querySelector("[aria-labelledby]").getAttribute("aria-labelledby")).toBe("hm-about-h");
 });

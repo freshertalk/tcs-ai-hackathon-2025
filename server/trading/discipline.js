@@ -34,6 +34,8 @@ const DISCIPLINE_DEFAULTS = {
   repeatMin: 10, // a reminder that still holds is repeated after this many minutes
   notify: true, // send reminders to Telegram / WhatsApp when they are set up
   applyToGuard: false, // copy the target and the stop into the risk guard (it refuses new trades)
+  collectPct: 1, // ask to collect the profit from this share of the margin (1 Dec 2026)
+  note: "", // your own words to yourself, shown when you are asked to collect
 };
 
 function cleanDiscipline(c = {}) {
@@ -53,6 +55,8 @@ function cleanDiscipline(c = {}) {
     repeatMin: f(c.repeatMin, 2, 120, D.repeatMin),
     notify: c.notify === undefined ? D.notify : Boolean(c.notify),
     applyToGuard: Boolean(c.applyToGuard),
+    collectPct: f(c.collectPct, 0.05, 20, D.collectPct),
+    note: String(c.note || "").replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, 240),
   };
 }
 
@@ -85,6 +89,7 @@ function assess({ cfg, day, now, funds, positions }) {
   const net = (positions && positions.net) || [];
   const pnl = dayPnlOf(net);
   const open = net.filter((p) => p.quantity !== 0);
+  if (pnl > (rec.peak || 0)) rec.peakAt = now; // when the day stood at its best
   rec.peak = Math.max(rec.peak || 0, pnl);
   rec.trough = Math.min(rec.trough || 0, pnl);
 
@@ -141,6 +146,10 @@ function assess({ cfg, day, now, funds, positions }) {
     action = `If the day falls to ${rs(floor)}, stop.`;
   }
 
+  // in profit and still open: ask to collect it
+  const collectFrom = (base * cfg.collectPct) / 100;
+  const collecting = open.length > 0 && pnl >= collectFrom && (state === "ok" || state === "protect");
+
   // per position: a gain that has been given back by half
   const posAlerts = [];
   for (const p of open) {
@@ -187,9 +196,10 @@ function assess({ cfg, day, now, funds, positions }) {
     if (state === "target-hit" || state === "near-target") {
       if (!rec.last[state] || open.length) raise(state, { kind: state, level, title, text: `${text} ${action}` });
     }
+    if (collecting) raise("collect", { kind: "collect", level: "success", title: "Collect your profit", text: `Today is ${signed(pnl)} with ${open.length} position${open.length === 1 ? "" : "s"} still open. It is yours only after you exit.` });
     for (const a of posAlerts) raise(`pos:${a.key}`, { kind: "position-giveback", level: "warning", title: `${a.symbol} is giving back its gain`, text: a.text, symbol: a.symbol });
     // a condition that cleared may raise again later as if new
-    const holding = new Set([state, ...posAlerts.map((a) => `pos:${a.key}`)]);
+    const holding = new Set([state, ...(collecting ? ["collect"] : []), ...posAlerts.map((a) => `pos:${a.key}`)]);
     for (const k of Object.keys(rec.last)) if (!holding.has(k) && k !== "target-hit" && k !== "stop-hit") delete rec.last[k];
   }
   rec.events = rec.events.slice(0, 30);
@@ -206,6 +216,8 @@ function assess({ cfg, day, now, funds, positions }) {
       peak: r0(rec.peak),
       trough: r0(rec.trough),
       floor: num(floor) ? r0(floor) : null,
+      collectFrom: r0(collectFrom),
+      peakAt: rec.peakAt || null,
       protectFrom: r0(protectFrom),
       protecting,
       gaveBackPct: protecting ? gaveBackPct : 0,

@@ -18,6 +18,7 @@ import PicksPanel from "./PicksPanel";
 import PageAi, { usePageReview } from "../stock/review/PageAi";
 import { IndexStrip, MarketRead, priceStamp } from "./MarketPanels";
 import { AccountPanel, PositionsNow } from "./AccountPanels";
+import Fold from "./Fold";
 
 const terminal = (view, symbol) => {
   const q = [view ? `view=${view}` : "", symbol ? `s=${encodeURIComponent(symbol)}` : ""].filter(Boolean).join("&");
@@ -90,22 +91,44 @@ export default function FirstSight({ own, show, statusLine = null }) {
   if (!market && !mine && !statusLine) return null;
   return (
     <div className="fs">
-      {market && <IndexStrip cells={cells} context={context} watch={summary} stamp={priceStamp(status, quotes, context)} deskHref={terminal("")} sparks={sparks} />}
+      {market && (
+        <Fold id="indices" title="Indices" jump="">
+          <IndexStrip cells={cells} context={context} watch={summary} stamp={priceStamp(status, quotes, context)} deskHref={terminal("")} sparks={sparks} />
+        </Fold>
+      )}
       {statusLine}
       {(briefing || withPicks) && (
-        <div className={`fs-duo ${briefing && withPicks ? "" : "is-single"}`} data-jump={briefing && withPicks ? "AI & picks" : briefing ? "AI briefing" : "Picks"}>
-          {briefing && <Briefing onOpen={openDesk} />}
-          {withPicks && <PicksPanel picks={picks} error={desk.daypicksError} live={live.slow || {}} deskOf={deskOf} allHref={`${terminal("research")}&part=day`} />}
-        </div>
+        <Fold id="ai-picks" title={briefing && withPicks ? "AI briefing & picks" : briefing ? "AI briefing" : "Picks"} jump={briefing && withPicks ? "AI & picks" : briefing ? "AI briefing" : "Picks"}>
+          <div className={`fs-duo ${briefing && withPicks ? "" : "is-single"}`}>
+            {briefing && <Briefing onOpen={openDesk} />}
+            {withPicks && <PicksPanel picks={picks} error={desk.daypicksError} live={live.slow || {}} deskOf={deskOf} allHref={`${terminal("research")}&part=day`} />}
+          </div>
+        </Fold>
       )}
       {(market || mine) && (
         <div className={`fs-pair ${market && mine ? "" : "is-single"}`}>
-          {mine && <AccountPanel status={acct.status} account={account} error={acct.errors.summary || acct.errors.status} positionsHref={terminal("account")} deskHref={terminal("")} />}
-          {market && <MarketRead context={context} setup={setup} expiries={expiries} alerts={alerts} setupHref={terminal("setup")} calendarHref={terminal("calendar")} />}
+          {mine && (
+            <Fold id="account" title="Account">
+              <AccountPanel status={acct.status} account={account} error={acct.errors.summary || acct.errors.status} positionsHref={terminal("account")} deskHref={terminal("")} />
+            </Fold>
+          )}
+          {market && (
+            <Fold id="before-you-trade" title="Before you trade">
+              <MarketRead context={context} setup={setup} expiries={expiries} alerts={alerts} setupHref={terminal("setup")} calendarHref={terminal("calendar")} />
+            </Fold>
+          )}
         </div>
       )}
-      {mine && <PositionsNow account={account} deskOf={deskOf} positionsHref={terminal("account")} />}
-      {analytics && <Analytics context={context} setup={setup} board={board} boardError={desk.boardError} social={desk.social} deskOf={deskOf} screenerHref={terminal("screener")} setupHref={terminal("setup")} socialHref={adminPath("/social")} />}
+      {mine && (
+        <Fold id="open-positions" title="Open positions">
+          <PositionsNow account={account} deskOf={deskOf} positionsHref={terminal("account")} />
+        </Fold>
+      )}
+      {analytics && (
+        <Fold id="analytics" title="Analytics">
+          <Analytics context={context} setup={setup} board={board} boardError={desk.boardError} social={desk.social} deskOf={deskOf} screenerHref={terminal("screener")} setupHref={terminal("setup")} socialHref={adminPath("/social")} />
+        </Fold>
+      )}
     </div>
   );
 }

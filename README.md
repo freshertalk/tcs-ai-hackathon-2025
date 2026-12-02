@@ -2471,3 +2471,31 @@ Until a part is written, its page says so. The curriculum, the four price and op
 **Storage:** collections `academy_content` and `academy_progress` (MongoDB on the VPS, files otherwise; both in backups), job state in `academy/job.json`. Code: `server/academy/`, `src/admin/academy/`. Tests: `server/test/academy.test.js` (with a fake NVIDIA, `test/helpers/academy-fake.js`), `src/admin/academy/Academy.test.js`.
 
 **Not tried against real NVIDIA models:** every test and preview used the fake. How often real free models pass the quality check, how long the full course takes and how good the writing is are unknown until the first real run; write Module 1 first and read it.
+
+### Green days: collect the profit (2026-12-01)
+
+- **Why:** the owner's green days often ended red. The giveback reminder was only a popup that closed itself.
+- **The prompt** (`stock/trade/CollectGuard.jsx`): a question in the middle of the screen when today's profit reaches
+  "Ask me to collect from" (default 1% of margin), at the target, when under the amount to keep, at your promised floor, or
+  when a green day turns red. It shows your own record, your own words and one of the desk's lines (not quotations).
+  It comes back after the repeat time, or sooner if the profit grows or shrinks sharply. It waits while another dialog is open.
+- **Choices:** Show my positions (you exit there). "I'm done for today" locks new orders from this app until tomorrow
+  through the risk guard; exits always go through, and Zerodha's own app is not affected. "Carry on" waits 10 seconds, asks
+  for the amount you will stop at, and records it. Nothing is ever bought or sold.
+- **Journal → Green days** (`GreenDays.jsx`, `server/trading/greendays.js`): the whole history of each day's best against
+  its end, a "had you stopped at this profit" replay, and your past answers. Past bests come from closed trades in order
+  (open-position gains are not seen). From now the daily goal also records each day's live best while Zerodha is connected.
+- **Settings** (Positions → daily goal): "Ask me to collect from" and "My words to myself" (also sent with phone reminders).
+- Routes: `GET /api/admin/trading/greendays`, `POST /api/admin/trading/collect`.
+
+### /vdesk: Day by day table and foldable sections (2026-12-02)
+
+- **Day by day** (`home/RetroDays.jsx`), under Trading days: the Journal → Retrospective → Day by day table (same answer,
+  `GET /api/admin/analysis/retro`) without its Mistakes column; each day opens to its trades. 10 days a page.
+- **Filters on the table:** 1W, 1M, 3M, 6M, 1Y, any financial year back to FY 2014-15, and a custom date range; then
+  All / Red days / Kept under 40% / Event days. The choice is kept in `vpt.home.retro`. A card a day below 1100 px.
+- **Always current:** it re-reads at once when a trade or replay is saved anywhere (live channel topics `analysis`, `trading`)
+  and every 60 s otherwise.
+- **Foldable sections** (`home/Fold.jsx`): every section of /vdesk has a slim bar to hide or show it. All open by default.
+  The choice is kept in `vpt.home.fold` and follows into other tabs at once. A folded section stays mounted, so it is current
+  when opened; the page's jump row still lists it and opens it. A section with nothing to show (another role) has no bar.

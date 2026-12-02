@@ -34,6 +34,7 @@ import TradeSetup from "./setup/TradeSetup";
 import CalendarView from "./CalendarView";
 import { TradeProvider, useTrade } from "./trade/TradeContext";
 import { GoalBanner } from "./trade/DailyGoal";
+import CollectGuard from "./trade/CollectGuard";
 import { pulseOf, useLiveBook } from "./trade/liveBook";
 import { useDeskTheme } from "./analyzer/theme";
 import { useAuth } from "../auth";
@@ -294,6 +295,25 @@ function Terminal() {
     <div className={`tm tm--${view} ${bottomNav ? "tm--bnav" : ""} ${showDock ? `has-dock ${dock ? "dock-open" : ""}` : ""}`} onClick={onFold}>
       <TopBar views={navViews} view={view} onView={go} theme={theme} onTheme={toggleTheme} onHelp={() => setHelp(true)} onPalette={() => setPalette(true)} symbol={params.get("s") || ""} alertsOpen={alertsOpen} onAlerts={setAlertsOpen} />
       {trade && trade.goal && <GoalBanner goal={trade.goal} onOpen={view === "account" ? null : () => go("account")} />}
+      {trade && trade.goal && (
+        <CollectGuard
+          goal={trade.goal}
+          onPositions={() => go("account")}
+          onHistory={
+            views.some((v) => v.id === "journal")
+              ? () => {
+                  try {
+                    window.localStorage.setItem("vpt.journal.part", "green");
+                  } catch (_) {
+                    /* the Journal opens on its own last part */
+                  }
+                  go("journal");
+                }
+              : null
+          }
+          onChanged={trade.reloadGoal}
+        />
+      )}
       <main className="tm-work" id="tm-main">
         {/* one failing workspace never blanks the terminal: the top bar and the others stay usable */}
         <ErrorBoundary key={view} title={(views.find((v) => v.id === view) || {}).label}>

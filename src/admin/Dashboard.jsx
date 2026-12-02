@@ -35,6 +35,8 @@ import NextSession, { sessionCard, useNextSession } from "./NextSession";
 import { exchangeNow, useExchangeNow } from "./clock/exchangeClock";
 import FirstSight from "./home/FirstSight";
 import TradingDays from "./home/TradingDays";
+import RetroDays from "./home/RetroDays";
+import Fold from "./home/Fold";
 
 const WORKSPACES = [
   { view: "watchlist", label: "Watchlist", text: "Your stocks with price, delivery, open interest, RSI and the desk’s view" },
@@ -619,7 +621,17 @@ export default function Dashboard() {
         {/* the next trading day by NSE's calendar, first under the header and its tabs */}
         <NextSession ns={ns} place="main">
           {/* the days you traded, green and red, with the sessions NSE held (superadmins: the Journal is theirs) */}
-          {isSuper && <TradingDays />}
+          {isSuper && (
+            <>
+              <Fold id="days" title="Trading days">
+                <TradingDays />
+              </Fold>
+              {/* each day's best on offer against what you booked: the Journal's Retrospective table, without its Mistakes column */}
+              <Fold id="day-by-day" title="Day by day" note="your best moments against what you booked">
+                <RetroDays />
+              </Fold>
+            </>
+          )}
         </NextSession>
 
         {/* what you need before and while you trade: the indices first, then the status line, then the rest. The account is
@@ -629,33 +641,52 @@ export default function Dashboard() {
           show={prefs.home}
           statusLine={
             prefs.home.status && (
-              <section className="hm-now" aria-labelledby="hm-now-h" data-jump="Overview">
-                <h2 id="hm-now-h" className="hm-h">
-                  Market &amp; desk
-                </h2>
-                <Pulse isSuper={isSuper} ns={ns} withPnl={prefs.home.account === false} />
-              </section>
+              <Fold id="market" title="Market & desk" jump="Overview">
+                <section className="hm-now" aria-labelledby="hm-now-h" data-jump="Overview">
+                  <h2 id="hm-now-h" className="hm-h">
+                    Market &amp; desk
+                  </h2>
+                  <Pulse isSuper={isSuper} ns={ns} withPnl={prefs.home.account === false} />
+                </section>
+              </Fold>
             )
           }
         />
 
-        {prefs.home.today && <TodayCard isSuper={isSuper} />}
+        {prefs.home.today && (
+          <Fold id="today" title="Today at a glance" jump="Today">
+            <TodayCard isSuper={isSuper} />
+          </Fold>
+        )}
 
-        {prefs.home.workspaces && <Workspaces user={user} hidden={prefs.nav.hidden} />}
+        {prefs.home.workspaces && (
+          <Fold id="workspaces" title="Workspaces">
+            <Workspaces user={user} hidden={prefs.nav.hidden} />
+          </Fold>
+        )}
 
-        <div className="hm-feats" aria-label="TradeAI, paper trading and Social Media" data-jump="Tools">
-          <TradeAiFeat />
-          <PaperFeat />
-          <SocialFeat />
-        </div>
+        <Fold id="tools" title="TradeAI, Paper & Social Media" jump="Tools">
+          <div className="hm-feats" aria-label="TradeAI, paper trading and Social Media">
+            <TradeAiFeat />
+            <PaperFeat />
+            <SocialFeat />
+          </div>
+        </Fold>
 
         {/* outside resources for learning, technical and fundamental analysis — each opens in a new tab */}
-        <LearningCard />
+        <Fold id="learning" title="Learning">
+          <LearningCard />
+        </Fold>
 
-        <ZerodhaAccounts />
+        <Fold id="zerodha" title="Zerodha accounts">
+          <ZerodhaAccounts />
+        </Fold>
 
-        <CustomizeCard />
+        <Fold id="customize" title="Customize">
+          <CustomizeCard />
+        </Fold>
 
+        <Fold id="settings" title="Settings & system">
         <section className="hm-sets" aria-labelledby="hm-sets-h" data-jump="Settings & system">
           <div className="hm-sets__head">
             <h2 id="hm-sets-h" className="hm-h">
@@ -686,10 +717,12 @@ export default function Dashboard() {
           </div>
           <SystemRow isSuper={isSuper} />
         </section>
+        </Fold>
 
         {/* Personal: what is the owner's own — his Kundali and his expenses — last on the page. For superadmins only; the server
             refuses everyone else as well. */}
         {isSuper && (
+          <Fold id="personal" title="Personal">
           <section className="hm-about" aria-labelledby="hm-about-h" data-jump="Personal">
             <h2 id="hm-about-h" className="hm-h">
               Personal
@@ -746,6 +779,7 @@ export default function Dashboard() {
               </a>
             </div>
           </section>
+          </Fold>
         )}
         </div>
       </div>

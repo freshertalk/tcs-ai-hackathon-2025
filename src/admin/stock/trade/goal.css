@@ -482,3 +482,11 @@
     display: none;
   }
 }
+
+.adm .dg__note {
+  display: grid;
+  gap: 6px;
+}
+.adm .dg__note input {
+  width: 100%;
+}

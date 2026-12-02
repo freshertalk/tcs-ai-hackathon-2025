@@ -181,6 +181,11 @@ export default function PageJumps({ names = [], select = SECTIONS, skip = "", mi
     const it = items.current.find((x) => x.name === name);
     if (!nav || !it) return;
     if (it.el.tagName === "DETAILS") it.el.open = true;
+    // a section folded away on /vdesk (home/Fold.jsx) is opened by its jump
+    if (it.el.classList && it.el.classList.contains("is-closed")) {
+      const bar = it.el.querySelector(".hm-fold__bar");
+      if (bar) bar.click();
+    }
     const line = landingLine(it.el, nav, side, stuck);
     const box = scrollBox(it.el, rootOf(nav));
     if (box) {

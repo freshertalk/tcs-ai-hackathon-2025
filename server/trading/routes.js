@@ -95,6 +95,9 @@ function mountTrading(app, { trading, ai, requireSuper, limiter, capture = null,
     return T(req).disciplineStatus();
   }));
   app.put("/api/admin/trading/discipline", requireTrader, wrap(async (req) => ({ config: T(req).setDiscipline(req.body || {}, by(req)) })));
+  // green days that turned red: the whole history, and your answer when asked to collect (it never trades)
+  app.get("/api/admin/trading/greendays", requireTrader, limiter(120, 60 * 1000), wrap(async (req) => T(req).greenDays()));
+  app.post("/api/admin/trading/collect", requireTrader, limiter(60, 60 * 1000), wrap(async (req) => T(req).collectChoice(req.body || {}, by(req))));
 
   /* ---- journal: every fill from Zerodha (Kite each day, Console tradebooks for the history) */
   const DAY = 86400000;

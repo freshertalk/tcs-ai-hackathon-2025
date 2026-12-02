@@ -1171,7 +1171,7 @@ ${s.trades || 0} trades, ${s.wins || 0} won · process score ${d.score === null 
   // the daily goal (target, stop, profit protection): reminders every 15 s in market hours, even with
   // no page open, to Telegram / WhatsApp when set up — reminders only, it never trades
   trading.onDiscipline = (e) => notifier.send(`${e.level === "danger" ? "🛑" : e.level === "success" ? "🎯" : "⚠️"} ${e.title}
-${e.text}
+${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline().note}”` : ""}
 (${BRAND.name} · a reminder — nothing was traded)`, "risk");
   // the live book (trading/livebook.js): Zerodha's positions re-priced on every streamed tick — the one
   // source of the day's P&L for every screen and for the goal check below. It reaches the pages over
