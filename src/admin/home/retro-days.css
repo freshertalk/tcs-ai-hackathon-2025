@@ -392,3 +392,66 @@
     justify-self: start;
   }
 }
+
+/* the sums under the columns, and what late exits cost altogether */
+.adm .rd tfoot :is(th, td) {
+  border-top: 2px solid var(--line-2);
+  border-bottom: 0;
+  background: var(--surface-2);
+}
+.adm .rd tfoot th > b {
+  font-size: 0.875rem;
+}
+.adm .rd tfoot b {
+  font-weight: 700;
+}
+.adm .rd b.rd-lost {
+  color: var(--down-ink);
+  font-size: 0.9375rem;
+}
+.adm .rd p.rd-cost {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  margin-top: 8px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--down);
+  border-radius: 6px;
+  font-size: 0.9375rem;
+}
+.adm .rd-cost b {
+  color: var(--down-ink);
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+.adm .rd-cost span {
+  color: var(--ink-3);
+  font-size: var(--t-small);
+}
+@media (max-width: 1099.98px) {
+  .adm .rd-table tfoot,
+  .adm .rd-table tfoot :is(th, td) {
+    display: block;
+  }
+  .adm .rd .rd-table tfoot tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 10px;
+    padding: 10px 12px;
+    border: 2px solid var(--line-2);
+    border-radius: 6px;
+    background: var(--surface-2);
+  }
+  .adm .rd-table tfoot :is(th, td) {
+    border: 0;
+    background: none;
+  }
+  .adm .rd-table tfoot th {
+    grid-column: 1 / -1;
+  }
+  .adm .rd-table tfoot td.rd-noevent {
+    display: none;
+  }
+}

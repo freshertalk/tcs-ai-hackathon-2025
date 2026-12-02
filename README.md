@@ -2505,3 +2505,8 @@ Until a part is written, its page says so. The curriculum, the four price and op
 - **Collect card, 2 Dec 2026:** non-blocking (the owner: "dont block my trading terminal"). It shows today against the day's best, the
   amount to keep and the target on one meter, how much has gone and what share of the best is left, when your best usually arrives,
   and three questions for the moment. "Remind me in N min" hides even the pill until it is due again.
+
+- **Exit timing, day by day** (the table's name since 3 Dec 2026): sums under the columns over every day matching the filter
+  (trades, best on offer, booked, left on the table, least loss against booked loss, extra loss), and one line "Not exiting on
+  time cost": profit left on the table by trades that were in profit, plus the loss beyond the least loss on trades that never
+  paid. Each trade is counted once. A day's extra loss also shows in its own row.

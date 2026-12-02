@@ -84,6 +84,16 @@ test("a reminder stays beside the table: a line for the day, another on a press,
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Another reminder" })));
 });
 
+test("sums under the columns over every matching day, and what late exits cost", async () => {
+  mockAnswer = { ...ANSWER, days: [day("2026-11-30", { extraLoss: 0 }), day("2026-11-27", { booked: -2230, peak: 0, left: null, leastLoss: -560, bookedLoss: -2229, extraLoss: 1669 })] };
+  const { container } = render(<RetroDays />);
+  await settle();
+  expect(screen.getByRole("heading", { name: "Exit timing, day by day" })).toBeTruthy();
+  const foot = container.querySelector(".rd-table tfoot").textContent;
+  for (const part of ["Total", "2 days", "+₹1,800", "−₹1,630", "₹1,200", "−₹560", "−₹2,229", "₹1,669"]) expect(foot).toContain(part);
+  expect(container.querySelector(".rd-cost b").textContent).toBe("₹2,869");
+});
+
 test("pages of 10 days", async () => {
   mockAnswer = { ...ANSWER, days: Array.from({ length: 31 }, (_, i) => day(`2026-10-${String(i + 1).padStart(2, "0")}`)) };
   const { container } = render(<RetroDays />);

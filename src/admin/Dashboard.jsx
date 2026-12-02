@@ -627,7 +627,7 @@ export default function Dashboard() {
                 <TradingDays />
               </Fold>
               {/* each day's best on offer against what you booked: the Journal's Retrospective table, without its Mistakes column */}
-              <Fold id="day-by-day" title="Day by day" note="your best moments against what you booked">
+              <Fold id="day-by-day" title="Exit timing" note="what late exits cost you, day by day">
                 <RetroDays />
               </Fold>
             </>

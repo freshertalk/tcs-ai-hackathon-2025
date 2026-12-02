@@ -100,6 +100,75 @@ function Reminder() {
 // how a trade ended: a dot's colour, never the only sign (the name is always written)
 const DOT = { "near-best": "up", "kept-most": "up", "loss-cut": "warn", "gave-back": "down", "winner-to-loser": "down", "never-paid": "down" };
 
+/**
+ * The sums under the columns, over every day that matches the filter (all its pages). "Not exited in time" is two different
+ * trades' worth, never counted twice: what was left on the table by trades that were in profit, and the loss beyond the least
+ * loss on trades that never paid.
+ */
+export function totalsOf(days) {
+  const add = (list, f) => list.reduce((a, x) => a + (fin(f(x)) ? f(x) : 0), 0);
+  const replayed = days.filter((x) => fin(x.peak));
+  const least = days.filter((x) => fin(x.leastLoss));
+  const left = add(days, (x) => x.left);
+  const extra = add(days, (x) => x.extraLoss);
+  return {
+    days: days.length,
+    trades: add(days, (x) => x.trades),
+    replayed: replayed.length,
+    peak: add(days, (x) => x.peak),
+    booked: add(days, (x) => x.booked),
+    left,
+    leastDays: least.length,
+    leastLoss: add(least, (x) => x.leastLoss),
+    bookedLoss: add(least, (x) => x.bookedLoss),
+    extra,
+    late: left + extra,
+  };
+}
+
+function Totals({ s }) {
+  return (
+    <tfoot>
+      <tr>
+        <th scope="row" className="rd-date">
+          <b>Total</b>
+          <small>
+            {s.days} day{s.days === 1 ? "" : "s"}
+          </small>
+        </th>
+        <td className="rd-noevent" />
+        <td data-label="Trades">
+          <b>{s.trades}</b>
+        </td>
+        <td data-label="Best on offer">
+          <b className="is-up">{s.replayed ? signed(s.peak) : "—"}</b>
+          <small>
+            {s.replayed} day{s.replayed === 1 ? "" : "s"} replayed
+          </small>
+        </td>
+        <td data-label="Booked">
+          <b className={tone(s.booked)}>{signed(s.booked)}</b>
+          <small>net, all {s.days}</small>
+        </td>
+        <td className="rd-noevent" />
+        <td data-label="Left on table">
+          <b className="rd-lost">{inr(s.left)}</b>
+          <small>not exited in time</small>
+        </td>
+        <td data-label="Least loss vs booked">
+          {s.leastDays ? (
+            <span>
+              {inr(s.leastLoss)} <span className="rd-dim rd-vs">vs</span> <span className="is-down">{inr(s.bookedLoss)}</span>
+            </span>
+          ) : null}
+          <b className="rd-lost">{inr(s.extra)}</b>
+          <small>extra loss from late exits</small>
+        </td>
+      </tr>
+    </tfoot>
+  );
+}
+
 function Trades({ d }) {
   if (!d.tradesList.length) return <p className="rd-dim">This day’s trades were not replayed (Zerodha keeps 1-minute prices for about 60 days): only what was booked is known.</p>;
   return (
@@ -195,9 +264,10 @@ function DayRow({ d, open, onToggle }) {
             <>
               {inr(d.leastLoss)} <span className="rd-dim rd-vs">vs</span> <b className="is-down">{inr(d.bookedLoss)}</b>
             </>
-          ) : (
+          ) : fin(d.extraLoss) && d.extraLoss > 0 ? null : (
             "—"
           )}
+          {fin(d.extraLoss) && d.extraLoss > 0 ? <small>{inr(d.extraLoss)} extra loss</small> : null}
         </td>
       </tr>
       {open && (
@@ -258,6 +328,7 @@ export default function RetroDays() {
   const test = FILTERS.find((f) => f[0] === filter)[2];
   const days = useMemo(() => ((d && d.days) || []).filter(test), [d, test]);
   useEffect(() => setPage(1), [filter]);
+  const sum = useMemo(() => totalsOf(days), [days]);
   const pages = Math.max(1, Math.ceil(days.length / PER));
   const at = Math.min(page, pages);
   const shown = days.slice((at - 1) * PER, at * PER);
@@ -277,7 +348,7 @@ export default function RetroDays() {
       <Reminder />
       <header className="rd-head">
         <div>
-          <h3 id="rd-h">Day by day</h3>
+          <h3 id="rd-h">Exit timing, day by day</h3>
           <p>
             {t
               ? `${t.days} day${t.days === 1 ? "" : "s"} · ${t.trades} trades · booked ${signed(t.booked)}${fin(t.capture) ? ` · kept ${t.capture}% of what was on offer` : ""}${state.loading ? " · reading…" : ""}`
@@ -356,13 +427,20 @@ export default function RetroDays() {
                 <DayRow key={x.date} d={x} open={openDays.has(x.date)} onToggle={toggle} />
               ))}
             </tbody>
+            <Totals s={sum} />
           </table>
+          <p className="rd-cost">
+            Not exiting on time cost <b>{inr(sum.late)}</b>
+            <span>
+              {inr(sum.left)} of profit left on the table + {inr(sum.extra)} of extra loss
+            </span>
+          </p>
         </div>
       ) : (
         !state.loading && <p className="rd-dim">No day in this range{filter !== "all" ? " under this filter" : ""}.</p>
       )}
       {days.length > PER && (
-        <nav className="rd-pager" aria-label="Day by day pages">
+        <nav className="rd-pager" aria-label="Exit timing pages">
           <span>
             {(at - 1) * PER + 1}–{(at - 1) * PER + shown.length} of {days.length}
           </span>
