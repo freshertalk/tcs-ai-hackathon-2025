@@ -2510,3 +2510,8 @@ Until a part is written, its page says so. The curriculum, the four price and op
   (trades, best on offer, booked, left on the table, least loss against booked loss, extra loss), and one line "Not exiting on
   time cost": profit left on the table by trades that were in profit, plus the loss beyond the least loss on trades that never
   paid. Each trade is counted once. A day's extra loss also shows in its own row.
+
+- **Month filter and Print (3 Dec 2026):** a Month list (back to April 2014) beside Financial year, and a Print button
+  (`home/retroPrint.js`) that prints every day matching the range and filter, with totals and the cost line, as a plain
+  A4-landscape table from a frame of its own (so the app's theme cannot hide it). Choose Save as PDF in the print window.
+  Each day's trades are not printed. With "Hide amounts" on, rupees are starred on paper too.

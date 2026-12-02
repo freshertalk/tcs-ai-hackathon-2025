@@ -11,6 +11,8 @@ import { everyVisible } from "../visible";
 import { DateRangeField } from "../DatePicker";
 import { fyLabel, fyList } from "./TradingDays";
 import { LINES } from "../stock/trade/collectRules";
+import { privacyOn } from "../privacy";
+import { printHtml, printInFrame } from "./retroPrint";
 import "./retro-days.css";
 
 const fin = (x) => typeof x === "number" && Number.isFinite(x);
@@ -37,6 +39,7 @@ const readSel = () => {
     if (v && v.kind === "last" && RANGES.some((r) => r.id === v.id)) return v;
     if (v && v.kind === "fy" && Number.isInteger(v.y)) return v;
     if (v && v.kind === "custom" && v.from && v.to) return v;
+    if (v && v.kind === "month" && /^\d{4}-\d{2}$/.test(v.m)) return v;
   } catch (_) {
     /* the default */
   }
@@ -45,6 +48,11 @@ const readSel = () => {
 export function rangeOf(sel, today) {
   if (sel.kind === "custom" && sel.from && sel.to) return { from: sel.from, to: sel.to };
   if (sel.kind === "fy") return { from: `${sel.y}-04-01`, to: `${sel.y + 1}-03-31` < today ? `${sel.y + 1}-03-31` : today };
+  if (sel.kind === "month") {
+    const [y, m] = sel.m.split("-").map(Number);
+    const end = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+    return { from: `${sel.m}-01`, to: end < today ? end : today };
+  }
   const r = RANGES.find((x) => x.id === sel.id) || RANGES[2];
   return { from: back(today, r.days), to: today };
 }
@@ -63,6 +71,15 @@ const FILTERS = [
   ["events", "Event days", (x) => x.events.length > 0],
 ];
 const PER = 10;
+const monthName = (m) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
+/** Every month from this one back to April 2014 (where the financial years start), newest first. */
+export function monthList(today) {
+  const out = [];
+  for (let n = Number(today.slice(0, 4)) * 12 + Number(today.slice(5, 7)) - 1; n >= 2014 * 12 + 3; n -= 1) out.push(`${Math.floor(n / 12)}-${String((n % 12) + 1).padStart(2, "0")}`);
+  return out;
+}
+/** The chosen range in words, for the printed page. */
+const rangeWords = (sel, range) => (sel.kind === "month" ? monthName(sel.m) : sel.kind === "fy" ? fyLabel(sel.y) : `${dayLong(range.from)} – ${dayLong(range.to)}`);
 
 /** A reminder that stays beside the table (2 Dec 2026, the owner: "add this near the new table, to remind always"): one line for the
  *  day, another on a press, and your own words from the daily goal's settings. */
@@ -332,6 +349,17 @@ export default function RetroDays() {
   const pages = Math.max(1, Math.ceil(days.length / PER));
   const at = Math.min(page, pages);
   const shown = days.slice((at - 1) * PER, at * PER);
+  const print = () =>
+    printInFrame(
+      printHtml({
+        days,
+        sum,
+        range: rangeWords(sel, range),
+        filter: `${FILTERS.find((f) => f[0] === filter)[1]} days`.replace("days days", "days").replace("All days", "all days"),
+        at: new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" }),
+        hide: privacyOn(),
+      })
+    );
   const toggle = useCallback(
     (date) =>
       setOpenDays((s) => {
@@ -366,6 +394,17 @@ export default function RetroDays() {
           </button>
         ))}
         <label className="rd-fy">
+          <span className="adm-sr">Month</span>
+          <select value={sel.kind === "month" ? sel.m : ""} onChange={(e) => e.target.value && choose({ kind: "month", m: e.target.value })} aria-label="Month">
+            <option value="">Month</option>
+            {monthList(today).map((m) => (
+              <option key={m} value={m}>
+                {monthName(m)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="rd-fy">
           <span className="adm-sr">Financial year</span>
           <select value={sel.kind === "fy" ? String(sel.y) : ""} onChange={(e) => e.target.value && choose({ kind: "fy", y: Number(e.target.value) })} aria-label="Financial year">
             <option value="">Financial year</option>
@@ -379,6 +418,12 @@ export default function RetroDays() {
         <button type="button" aria-pressed={sel.kind === "custom" || custom} aria-expanded={custom} aria-label="Pick any dates" onClick={() => setCustom((c) => !c)}>
           <Cal />
           <span>Custom</span>
+        </button>
+        <button type="button" className="rd-print" onClick={print} disabled={!days.length || state.loading} aria-label="Print this table or save it as PDF" data-tip="Print every day matching this range and filter, or choose Save as PDF in the print window.">
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M4.5 6V2.5h7V6M4.5 11.5H3a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v3.5a1 1 0 0 1-1 1h-1.5M4.5 9.5h7v4h-7z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+          </svg>
+          <span>Print</span>
         </button>
       </div>
       {custom && (

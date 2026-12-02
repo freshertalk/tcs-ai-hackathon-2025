@@ -2,6 +2,8 @@ import React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import RetroDays from "./RetroDays";
 import Fold from "./Fold";
+import { printHtml } from "./retroPrint";
+import { totalsOf, monthList } from "./RetroDays";
 
 const mockCalls = [];
 let mockAnswer = null;
@@ -92,6 +94,44 @@ test("sums under the columns over every matching day, and what late exits cost",
   const foot = container.querySelector(".rd-table tfoot").textContent;
   for (const part of ["Total", "2 days", "+₹1,800", "−₹1,630", "₹1,200", "−₹560", "−₹2,229", "₹1,669"]) expect(foot).toContain(part);
   expect(container.querySelector(".rd-cost b").textContent).toBe("₹2,869");
+});
+
+test("a month can be chosen: it is read from its first day to its last", async () => {
+  render(<RetroDays />);
+  await settle();
+  const month = screen.getByRole("combobox", { name: "Month" });
+  expect([...month.querySelectorAll("option")].map((o) => o.textContent)).toContain("November 2026");
+  await act(async () => fireEvent.change(month, { target: { value: "2026-11" } }));
+  expect(mockCalls[mockCalls.length - 1]).toBe("/api/admin/analysis/retro?from=2026-11-01&to=2026-11-30");
+  const list = monthList("2026-02-10");
+  expect([list[0], list[2], list[list.length - 1]]).toEqual(["2026-02", "2025-12", "2014-04"]);
+});
+
+test("print: every matching day (not only the page shown) as a plain table with totals, in a frame of its own", async () => {
+  jest.useFakeTimers();
+  mockAnswer = { ...ANSWER, days: Array.from({ length: 13 }, (_, i) => day(`2026-11-${String(i + 1).padStart(2, "0")}`)) };
+  render(<RetroDays />);
+  await settle();
+  fireEvent.click(screen.getByRole("button", { name: "Print this table or save it as PDF" }));
+  const frame = document.querySelector("iframe[data-rd-print]");
+  const doc = frame.contentDocument;
+  frame.contentWindow.print = jest.fn();
+  frame.contentWindow.focus = jest.fn();
+  expect(doc.querySelectorAll("tbody tr")).toHaveLength(14); // 13 days and the total
+  expect(doc.querySelector("thead").textContent).toContain("Left on table");
+  expect(doc.body.textContent).toContain("Not exiting on time cost");
+  jest.advanceTimersByTime(200);
+  expect(frame.contentWindow.print).toHaveBeenCalled();
+  jest.useRealTimers();
+  frame.remove();
+});
+
+test("print: text is escaped and 'Hide amounts' stars the rupees", () => {
+  const days = [day("2026-11-30", { events: [{ label: "<b>RBI</b>" }] })];
+  const html = printHtml({ days, sum: totalsOf(days), range: "November 2026", filter: "all days", at: "now", hide: true });
+  expect(html).toContain("&lt;b&gt;RBI&lt;/b&gt;");
+  expect(html).toContain("₹*****");
+  expect(html).not.toContain("₹1,800");
 });
 
 test("pages of 10 days", async () => {
