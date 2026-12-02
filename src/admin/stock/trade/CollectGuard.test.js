@@ -39,20 +39,44 @@ test("why you are asked, and when a question put aside comes back", () => {
   expect([dueAgain(put, { ...GOAL, pnl: 4100 }, "collect", 500), dueAgain(put, GOAL, "collect", 1000), dueAgain(put, { ...GOAL, pnl: 5600 }, "collect", 500), dueAgain(put, { ...GOAL, pnl: 2900 }, "collect", 500)]).toEqual([false, true, true, true]);
 });
 
-test("it shows your own record and words; carrying on waits ten seconds and records the promised floor", async () => {
-  jest.useFakeTimers();
-  render(<CollectGuard goal={GOAL} onPositions={() => {}} onHistory={() => {}} />);
+test("a docked card, not a dialog: nothing is blocked or dimmed, and it shows what to think with", async () => {
+  const { container } = render(<CollectGuard goal={GOAL} onPositions={() => {}} onHistory={() => {}} />);
   await settle();
-  const text = screen.getByRole("alertdialog").textContent;
-  for (const part of ["Collect your profit", "+₹4,200", "Best today +₹5,100 at 10:12", "One good trade is enough.", "20 green days", "9 ended at zero or in loss", "carry on 5 times", "27 Nov"]) expect(text.replace("chose to carry on", "carry on")).toContain(part);
+  const card = screen.getByRole("complementary");
+  expect(container.querySelector(".cg-overlay")).toBeNull();
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(card.getAttribute("aria-modal")).toBeNull();
+  expect(document.activeElement === document.body || !card.contains(document.activeElement)).toBe(true); // it never takes the focus
+  const text = card.textContent;
+  for (const part of ["You are in profit", "+₹4,200", "Best +₹5,100 at 10:12", "₹900 gone", "82% of the best left", "keep ₹2,550", "target ₹9,000", "One good trade is enough.", "Before the next trade, ask yourself", "usually came by 10:20", "13 of 20 green days kept under half", "carried on 5 times", "27 Nov"]) expect(text).toContain(part);
   expect(screen.queryByRole("button", { name: /^(Buy|Sell|Exit all)/ })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Carry on trading…" }));
+});
+
+test("it folds to a pill (Esc too), the pill brings it back, and 'remind me in 10 min' hides even the pill", async () => {
+  render(<CollectGuard goal={GOAL} />);
+  await settle();
+  fireEvent.keyDown(document, { key: "Escape" });
+  expect(screen.queryByRole("complementary")).toBeNull();
+  const pill = screen.getByRole("button", { name: /You are in profit: today \+₹4,200/ });
+  expect(pill.textContent).toContain("₹900 gone");
+  fireEvent.click(pill);
+  expect(screen.getByRole("complementary")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Remind me in 10 min" }));
+  expect(screen.queryByRole("complementary")).toBeNull();
+  expect(screen.queryByRole("button", { name: /Open the reminder/ })).toBeNull();
+});
+
+test("carrying on waits ten seconds and records the promised floor", async () => {
+  jest.useFakeTimers();
+  render(<CollectGuard goal={GOAL} />);
+  await settle();
+  fireEvent.click(screen.getByRole("button", { name: "Carry on…" }));
   const accept = () => screen.getByRole("button", { name: /Think for|I accept/ });
   expect(accept().disabled).toBe(true);
   for (let i = 0; i < 10; i += 1) await act(async () => jest.advanceTimersByTime(1000));
   await act(async () => fireEvent.click(accept()));
   expect(mockApi).toHaveBeenCalledWith("/api/admin/trading/collect", { method: "POST", body: { choice: "continue", pledge: 2900 } });
-  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(screen.queryByRole("complementary")).toBeNull();
   jest.useRealTimers();
 });
 
@@ -62,19 +86,21 @@ test("'done for today' records it and says what the lock cannot do; 'show my pos
   await settle();
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "I’m done for today" })));
   view.rerender(<CollectGuard goal={{ ...GOAL, done: true }} onPositions={onPositions} />);
-  expect(screen.getByRole("alertdialog").textContent).toContain("cannot stop orders placed in Zerodha’s own app");
+  expect(screen.getByRole("complementary").textContent).toContain("cannot stop orders placed in Zerodha’s own app");
   fireEvent.click(screen.getByRole("button", { name: "Show my positions to exit" }));
   expect(onPositions).toHaveBeenCalled();
   expect(mockApi.mock.calls.filter((c) => /orders|exit/.test(c[0]))).toEqual([]);
 });
 
-test("it waits while an order ticket or another dialog is open", async () => {
+test("another dialog open does not hide it and it does not hide another dialog: both stay usable", async () => {
   const other = document.createElement("div");
   other.setAttribute("role", "dialog");
   document.body.appendChild(other);
   render(<CollectGuard goal={GOAL} />);
   await settle();
-  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(screen.getByRole("complementary")).toBeTruthy();
+  fireEvent.keyDown(document, { key: "Escape" });
+  expect(screen.getByRole("complementary")).toBeTruthy(); // Esc belongs to the dialog that is open
   other.remove();
 });
 

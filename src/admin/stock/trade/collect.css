@@ -1,28 +1,28 @@
-/* "Collect your profit" and Journal → Green days. Colours from the private area's tokens. */
-.adm .cg-overlay,
-.cg-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 1900; /* under the confirmation dialog (2000) */
-  display: grid;
-  place-items: center;
-  overflow-y: auto;
-  padding: 16px;
-  background: rgba(5, 8, 13, 0.66);
-}
+/* "Collect your profit" (CollectGuard.jsx): a calm card docked at the side, above the positions bar. Nothing is dimmed and the
+   terminal under and around it stays usable. Soft corners and shadow, a tinted top edge, a gentle rise-in. */
 .cg {
   --cg-tone: var(--up);
+  position: fixed;
+  z-index: 1000; /* under dialogs (2000) and the snack stack (1900) */
+  right: 16px;
+  bottom: calc(var(--tm-dock, 0px) + var(--tm-bnav, 0px) + 14px);
   display: grid;
-  gap: 12px;
-  width: min(560px, 100%);
-  margin: auto;
-  padding: 20px;
-  border: 1px solid var(--line-2);
-  border-top: 5px solid var(--cg-tone);
-  border-radius: 6px;
+  gap: 0;
+  width: min(392px, calc(100vw - 24px));
+  max-height: calc(100vh - var(--tm-dock, 0px) - var(--tm-bnav, 0px) - 90px);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 14px;
   background: var(--surface);
   color: var(--ink);
-  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 10px 34px rgba(0, 0, 0, 0.22), 0 1px 3px rgba(0, 0, 0, 0.14);
+  animation: cg-rise 0.32s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.cg::before {
+  content: "";
+  display: block;
+  height: 4px;
+  background: linear-gradient(90deg, var(--cg-tone), color-mix(in srgb, var(--cg-tone) 30%, transparent));
 }
 .cg--giveback,
 .cg--pledge {
@@ -31,14 +31,39 @@
 .cg--red {
   --cg-tone: var(--down);
 }
+@keyframes cg-rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cg,
+  .cg-pill {
+    animation: none;
+  }
+}
+.cg__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px 2px 14px;
+}
 .cg h2 {
   margin: 0;
-  font-size: 1.35rem;
-  line-height: 1.3;
+  font-size: 1.0625rem;
+  font-weight: 600;
+  line-height: 1.35;
 }
 .cg h3 {
   margin: 0 0 4px;
-  font-size: 0.9375rem;
+  font-size: var(--t-small);
+  font-weight: 600;
 }
 .cg p {
   margin: 0;
@@ -46,21 +71,37 @@
 }
 .cg__head p,
 .cg__small,
-.cg__now small,
-.cg__now > span {
+.cg__now span,
+.cg__best small {
   color: var(--ink-2);
   font-size: var(--t-small);
 }
-.cg__now {
+.cg__body {
   display: grid;
-  justify-items: center;
-  gap: 2px;
-  text-align: center;
+  gap: 8px;
+  padding: 6px 14px 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
-.cg__now > b {
-  font-size: 2.4rem;
+.cg__now {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+.cg__now > div {
+  display: grid;
+  gap: 0;
+}
+.cg__now b {
+  font-size: 1.75rem;
+  font-weight: 500;
   line-height: 1.15;
   font-variant-numeric: tabular-nums;
+}
+.cg__best {
+  text-align: right;
 }
 :is(.cg, .gd) .is-up {
   color: var(--up-ink);
@@ -68,80 +109,162 @@
 :is(.cg, .gd) .is-down {
   color: var(--down-ink);
 }
-.cg__line {
-  margin: 0;
-  padding: 10px 14px;
-  border-left: 3px solid var(--cg-tone);
-  background: var(--surface-2);
-  font-size: 1.0625rem;
-  font-weight: 600;
-  line-height: 1.45;
+
+/* today against the day's best, the amount to keep and the target */
+.cg-meter__track {
+  position: relative;
+  height: 8px;
+  border-radius: 99px;
+  background: var(--line);
 }
-.cg__note {
-  padding: 8px 12px;
-  border: 1px dashed var(--line-2);
-  border-radius: 6px;
-  overflow-wrap: anywhere;
+.cg-meter__track > span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 99px;
 }
-.cg__note span {
-  display: block;
+.cg-meter__best {
+  background: color-mix(in srgb, var(--up) 28%, transparent);
+}
+.cg-meter__now {
+  background: var(--up);
+}
+.cg-meter__now.is-loss {
+  background: var(--down);
+}
+.cg-meter__track > i {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--ink-3);
+}
+.cg-meter__floor {
+  background: var(--warn-ink) !important;
+}
+.cg-meter__target {
+  background: var(--accent) !important;
+}
+.cg-meter__key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin-top: 5px;
   color: var(--ink-3);
   font-size: var(--t-tag);
 }
-.cg__past {
-  display: grid;
-  gap: 5px;
+.cg-meter__key .is-floor {
+  color: var(--warn-ink);
+}
+.cg-meter__key .is-target {
+  color: var(--accent);
+}
+
+.cg__line {
+  margin: 0;
+  padding: 8px 12px;
+  border-left: 3px solid var(--cg-tone);
+  border-radius: 0 8px 8px 0;
+  background: var(--surface-2);
   font-size: var(--t-small);
+  font-weight: 600;
+  line-height: 1.45;
+}
+.cg__line small {
+  display: block;
+  margin-top: 3px;
+  color: var(--ink-2);
+  font-size: var(--t-small);
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+.cg__line small span {
+  color: var(--ink-3);
+  font-size: var(--t-tag);
+}
+.cg__past > p.cg__hint {
+  color: var(--ink-2);
+}
+.cg__past {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: var(--t-small);
+}
+.cg__past summary {
+  padding: 7px 11px;
+  cursor: pointer;
+  line-height: 1.45;
+}
+.cg__past[open] summary {
+  border-bottom: 1px solid var(--line);
+}
+.cg__past > :not(summary) {
+  margin: 0;
+  padding: 6px 11px 0;
+}
+.cg__past > :last-child {
+  padding-bottom: 8px;
 }
 .cg__past ul {
   display: grid;
-  gap: 2px;
-  margin: 2px 0 0;
-  padding-left: 18px;
+  gap: 3px;
+  margin: 0;
+  padding: 0 11px 0 29px;
 }
-.cg__acts {
+.cg__past h3 {
+  padding-top: 8px;
+}
+.cg__acts,
+.cg__carry {
   display: grid;
   gap: 8px;
 }
+.cg__row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
 .cg button {
-  min-height: 40px;
-  padding: 8px 14px;
+  min-height: 36px;
+  padding: 6px 12px;
   border: 1px solid var(--line-2);
-  border-radius: 6px;
+  border-radius: 10px;
   background: var(--surface);
   color: var(--ink);
   font: inherit;
   font-size: var(--t-small);
   line-height: 1.35;
   cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.cg button:hover:not(:disabled) {
+  background: var(--surface-2);
 }
 .cg button:disabled {
   cursor: default;
   opacity: 0.6;
 }
 .cg .cg__go {
-  min-height: 48px;
+  min-height: 40px;
   border-color: transparent;
-  background: var(--up-solid, #2e7d32);
+  background: color-mix(in srgb, var(--up-solid, #2e7d32) 92%, #000);
   color: #fff;
-  font-size: 1rem;
-  font-weight: 700;
+  font-weight: 600;
+}
+.cg .cg__go:hover:not(:disabled) {
+  background: var(--up-solid, #2e7d32);
 }
 .cg--red .cg__go {
-  background: var(--down-solid, #b3261e);
+  background: color-mix(in srgb, var(--down-solid, #b3261e) 92%, #000);
 }
 .cg .cg__done {
-  min-height: 44px;
   border-color: var(--accent);
   color: var(--accent);
-  font-weight: 700;
+  font-weight: 600;
 }
 .cg .cg__quiet {
   color: var(--ink-2);
-}
-.cg__carry {
-  display: grid;
-  gap: 10px;
 }
 .cg__carry label {
   display: grid;
@@ -149,30 +272,47 @@
   font-size: var(--t-small);
 }
 .cg__carry input {
-  min-height: 42px;
+  min-height: 40px;
   padding: 6px 12px;
   border: 1px solid var(--line-2);
-  border-radius: 6px;
+  border-radius: 10px;
   background: var(--surface);
   color: var(--ink);
   font: inherit;
-  font-size: 1.0625rem;
+  font-size: 1rem;
 }
 .cg p.cg__error {
   color: var(--down-ink);
   font-size: var(--t-small);
 }
+.cg .cg__fold {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  min-height: 32px;
+  padding: 0;
+  border-color: transparent;
+  border-radius: 50%;
+  background: none;
+  color: var(--ink-2);
+}
+.cg__fold svg {
+  width: 16px;
+  height: 16px;
+}
 .cg__foot {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 14px;
+  gap: 2px 14px;
+  padding: 6px 14px 10px;
   color: var(--ink-3);
   font-size: var(--t-tag);
 }
 .cg .cg__foot button {
-  min-height: 32px;
-  padding: 2px 0;
+  min-height: 28px;
+  padding: 0;
   border: 0;
   background: none;
   color: var(--accent);
@@ -180,6 +320,69 @@
 }
 .cg__foot span {
   margin-left: auto;
+}
+
+/* folded: a small pill that keeps the day's number in view */
+.cg-pill {
+  position: fixed;
+  z-index: 1000;
+  right: 16px;
+  bottom: calc(var(--tm-dock, 0px) + var(--tm-bnav, 0px) + 14px);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100vw - 24px);
+  min-height: 38px;
+  padding: 6px 14px 6px 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 99px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--t-small);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+  cursor: pointer;
+  animation: cg-rise 0.24s ease both;
+}
+.cg-pill i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--up);
+}
+.cg-pill--giveback i,
+.cg-pill--pledge i {
+  background: var(--warn-ink);
+}
+.cg-pill--red i {
+  background: var(--down);
+}
+.cg-pill b {
+  font-variant-numeric: tabular-nums;
+}
+.cg-pill span {
+  color: var(--ink-2);
+}
+.cg-pill em {
+  color: var(--accent);
+  font-style: normal;
+  font-weight: 600;
+}
+.cg-pill:hover {
+  background: var(--surface-2);
+}
+
+/* phones: the card sits across the bottom, above the tab bar, and never covers more than the room that is left */
+@media (max-width: 559.98px) {
+  .cg {
+    right: 8px;
+    left: 8px;
+    width: auto;
+    max-height: calc(100vh - var(--tm-dock, 0px) - var(--tm-bnav, 0px) - 70px);
+  }
+  .cg-pill {
+    right: 8px;
+  }
 }
 
 /* ---------------------------------------------------------------- Journal → Green days */

@@ -2475,7 +2475,9 @@ Until a part is written, its page says so. The curriculum, the four price and op
 ### Green days: collect the profit (2026-12-01)
 
 - **Why:** the owner's green days often ended red. The giveback reminder was only a popup that closed itself.
-- **The prompt** (`stock/trade/CollectGuard.jsx`): a question in the middle of the screen when today's profit reaches
+- **The prompt** (`stock/trade/CollectGuard.jsx`; since 2 Dec 2026 a calm card docked at the right, above the positions bar. It never
+  blocks or dims the terminal and takes no focus; Esc or the chevron folds it to a small pill that keeps the day's number in view,
+  and "Think it through" opens questions for the moment and your record): shown when today's profit reaches
   "Ask me to collect from" (default 1% of margin), at the target, when under the amount to keep, at your promised floor, or
   when a green day turns red. It shows your own record, your own words and one of the desk's lines (not quotations).
   It comes back after the repeat time, or sooner if the profit grows or shrinks sharply. It waits while another dialog is open.
@@ -2499,3 +2501,7 @@ Until a part is written, its page says so. The curriculum, the four price and op
 - **Foldable sections** (`home/Fold.jsx`): every section of /vdesk has a slim bar to hide or show it. All open by default.
   The choice is kept in `vpt.home.fold` and follows into other tabs at once. A folded section stays mounted, so it is current
   when opened; the page's jump row still lists it and opens it. A section with nothing to show (another role) has no bar.
+
+- **Collect card, 2 Dec 2026:** non-blocking (the owner: "dont block my trading terminal"). It shows today against the day's best, the
+  amount to keep and the target on one meter, how much has gone and what share of the best is left, when your best usually arrives,
+  and three questions for the moment. "Remind me in N min" hides even the pill until it is due again.
