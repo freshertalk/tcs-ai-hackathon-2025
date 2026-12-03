@@ -23,6 +23,7 @@ const { compareDay } = require("./compare");
 const SNAP = require("./snapshot");
 const { wantAi } = require("../ai/spend"); // an automatic AI wish becomes an ask the owner can allow (23 Nov 2026)
 const { retroDays, eventsByDate } = require("./retro-days");
+const { insights } = require("./insights");
 const { RetroDesk } = require("../ai/retrodesk");
 const crypto = require("node:crypto");
 const RETRO_AI = "analysis/retro-ai"; // the AI's retrospective reviews, by range, with the figures' signature they were written on
@@ -634,11 +635,18 @@ class DayAnalysis {
 
 /* ---------------------------------------------------------------- the Journal's Retrospective (28 Nov 2026) */
 
+// the page's own filters on the days of a range
+const ONLY = { red: (d) => (d.booked || 0) < 0, leaky: (d) => typeof d.capture === "number" && d.capture < 40, events: (d) => d.events.length > 0 };
+const ONLY_WORDS = { red: "only the red days", leaky: "only the days that kept under 40% of what was on offer", events: "only the event days" };
+
 /** The range's figures for the AI: compact, the desk's own numbers only (no trades' prices, no account figures). */
 function retroFigures(r) {
   return {
     range: { from: r.from, to: r.to },
+    daysShown: r.only ? ONLY_WORDS[r.only] : "every trading day in the range",
     totals: r.totals,
+    // win rate, timings and groups already worked out by the journal
+    analytics: r.insights ? { kpis: r.insights.kpis, byEntryTime: r.insights.groups.entry, bySide: r.insights.groups.side, byHoldingTime: r.insights.groups.hold, byTradesPerDay: r.insights.groups.perDay, bySymbol: r.insights.groups.symbol, doingWell: r.insights.keep, losingWith: r.insights.avoid } : null,
     habits: r.habits.map((h) => ({ habit: h.title, inRange: h.count, everInRecord: h.ever, days: h.days, lastDate: h.lastDate, netOfThoseTrades: h.net, cost: h.cost, repeating: h.repeating, rule: h.rule })),
     outcomes: r.outcomes.map((o) => ({ outcome: o.name, trades: o.count, net: o.net })),
     weekdays: r.weekdays.map((w) => ({ day: w.key, days: w.days, net: w.net, avg: w.avg, capture: w.capture })),
@@ -681,7 +689,7 @@ Object.assign(DayAnalysis.prototype, {
   },
 
   /** The Retrospective's figures for a range (default: everything on record). Reads only. */
-  async retroRange({ from = null, to = null } = {}) {
+  async retroRange({ from = null, to = null, only = null } = {}) {
     const today = istParts(this.now()).date;
     const ok = (x) => (x && DATE_RE.test(x) ? x : null);
     const f = ok(from);
@@ -703,7 +711,11 @@ Object.assign(DayAnalysis.prototype, {
         /* the days are shown without their events */
       }
     }
-    return retroDays({ rows, days, events: eventsByDate({ ...ev, from: f, to: t }), from: f, to: t });
+    const input = { rows, days, events: eventsByDate({ ...ev, from: f, to: t }), from: f, to: t };
+    let r = retroDays(input);
+    const test = ONLY[only];
+    if (test) r = retroDays({ ...input, dates: new Set(r.days.filter(test).map((d) => d.date)) });
+    return { ...r, only: test ? only : null, insights: insights(r.days) };
   },
 
   /**
@@ -714,7 +726,7 @@ Object.assign(DayAnalysis.prototype, {
     const r = await this.retroRange(range);
     const figures = retroFigures(r);
     const sig = crypto.createHash("sha1").update(JSON.stringify(figures)).digest("hex").slice(0, 16);
-    const key = `${r.from || "all"}|${r.to || ""}`;
+    const key = `${r.from || "all"}|${r.to || ""}${r.only ? `|${r.only}` : ""}`;
     const have = this._retroDoc().items[key] || null;
     const desk = this._retroDesk();
     const choices = desk.choices();
@@ -749,7 +761,7 @@ Object.assign(DayAnalysis.prototype, {
     if (!r.totals.trades) throw new AnalysisError("There are no trades in this range to review.", "empty", 400);
     const figures = retroFigures(r);
     const sig = crypto.createHash("sha1").update(JSON.stringify(figures)).digest("hex").slice(0, 16);
-    const key = `${r.from || "all"}|${r.to || ""}`;
+    const key = `${r.from || "all"}|${r.to || ""}${r.only ? `|${r.only}` : ""}`;
     const x = await this._retroDesk().review(figures, { provider: String(provider || "").slice(0, 20), model: String(model || "").slice(0, 120) });
     const rec = { sig, at: new Date(this.now()).toISOString(), review: x.data, by: { company: x.company, model: x.model, free: x.free, auto: false } };
     this._retroPut(key, rec);

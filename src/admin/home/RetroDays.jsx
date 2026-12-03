@@ -13,6 +13,8 @@ import { fyLabel, fyList } from "./TradingDays";
 import { LINES } from "../stock/trade/collectRules";
 import { privacyOn } from "../privacy";
 import { printHtml, printInFrame } from "./retroPrint";
+import ExitInsights from "./ExitInsights";
+import Fold from "./Fold";
 import "./retro-days.css";
 
 const fin = (x) => typeof x === "number" && Number.isFinite(x);
@@ -78,7 +80,7 @@ export function monthList(today) {
   for (let n = Number(today.slice(0, 4)) * 12 + Number(today.slice(5, 7)) - 1; n >= 2014 * 12 + 3; n -= 1) out.push(`${Math.floor(n / 12)}-${String((n % 12) + 1).padStart(2, "0")}`);
   return out;
 }
-/** The chosen range in words, for the printed page. */
+/** The chosen range in words, for the printed page and the analysis. */
 const rangeWords = (sel, range) => (sel.kind === "month" ? monthName(sel.m) : sel.kind === "fy" ? fyLabel(sel.y) : `${dayLong(range.from)} – ${dayLong(range.to)}`);
 
 /** A reminder that stays beside the table (2 Dec 2026, the owner: "add this near the new table, to remind always"): one line for the
@@ -500,6 +502,10 @@ export default function RetroDays() {
           </button>
         </nav>
       )}
+      {/* analytics and the AI review of exactly the days chosen above (range and filter) */}
+      <Fold id="exit-ai" title="Analysis and AI review" jump="" note="win rate, timings, what to continue and avoid">
+        <ExitInsights from={range.from} to={range.to} only={filter === "all" ? "" : filter} label={`${rangeWords(sel, range)}${filter === "all" ? "" : `, ${FILTERS.find((f) => f[0] === filter)[1].toLowerCase()}`}`} />
+      </Fold>
       <p className="rd-dim rd-foot">Best on offer is the most each trade was up while you held it (replayed on Zerodha’s 1-minute prices). The Journal’s Retrospective adds the mistakes and the AI review.</p>
     </section>
   );

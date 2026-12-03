@@ -42,11 +42,11 @@ function mountAnalysis(app, { analysis, requireSuper, limiter }) {
   app.put("/api/admin/analysis/learnings/:id", requireSuper, limiter(120, 10 * 60 * 1000), wrap(async (req) => analysis.setLearning(req.params.id, req.body || {})));
   app.delete("/api/admin/analysis/learnings/:id", requireSuper, limiter(60, 10 * 60 * 1000), wrap(async (req) => analysis.removeLearning(req.params.id)));
   // the Journal's Retrospective: each day's best moments against what was booked, the events, the repeats, and the AI's review
-  app.get("/api/admin/analysis/retro", requireSuper, limiter(120, 60 * 1000), wrap(async (req) => analysis.retro(range(req))));
+  app.get("/api/admin/analysis/retro", requireSuper, limiter(120, 60 * 1000), wrap(async (req) => analysis.retro({ ...range(req), only: String(req.query.only || "").slice(0, 10) || null })));
   app.post("/api/admin/analysis/retro/ai", requireSuper, limiter(20, 60 * 60 * 1000), wrap(async (req) => {
     const b = req.body || {};
     const ok = (x) => (/^\d{4}-\d{2}-\d{2}$/.test(String(x || "")) ? String(x) : null);
-    return analysis.retroAi({ from: ok(b.from), to: ok(b.to) }, { provider: b.provider, model: b.model });
+    return analysis.retroAi({ from: ok(b.from), to: ok(b.to), only: String(b.only || "").slice(0, 10) || null }, { provider: b.provider, model: b.model });
   }));
   app.post("/api/admin/analysis/day/:date/ai", requireSuper, limiter(20, 60 * 60 * 1000), wrap(async (req) => analysis.writeAi(req.params.date)));
   app.delete("/api/admin/analysis/day/:date", requireSuper, limiter(30, 10 * 60 * 1000), wrap(async (req) => analysis.remove(req.params.date)));

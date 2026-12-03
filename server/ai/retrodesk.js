@@ -21,9 +21,12 @@ const obj = (properties) => ({ type: "object", additionalProperties: false, requ
 const list = (items) => ({ type: "array", items });
 
 const SYSTEM = `You are a trading coach doing a retrospective of one intraday trader's OWN record (Indian stock market, NSE), for a private journal. You are given figures the journal has already worked out: day by day, the best moment each trade reached while it was held (its peak profit, or its least loss when it never paid) with the time, against what was booked and when; the event of the day (weekly or monthly expiry, results, the trader's own events); the costly habits found on each trade and how many times each has happened in the whole record (a habit seen before is a REPEAT). Use only these figures: never invent or recalculate numbers, and quote the figures you rely on. Money is in Indian rupees.
+The figures also carry "analytics" (win rate, results by entry time, side, holding time, trades a day and stock): use them.
 Write for the trader, plainly and kindly but directly:
 - "summary": three or four sentences: how much was on offer against how much was kept, the biggest leak, and the one change worth most.
 - "repeating": the habits that keep coming back, the worst first: the habit, how many times (from the figures), what it cost, and why it probably happens.
+- "behaviour": three to five sentences on how this trader behaves: when they enter and exit, how long they hold winners against losers, how often they trade, and what happens after a win or a loss, only as far as the figures show.
+- "avoid": up to five things to stop doing, each with the figures that show it.
 - "keep": what the trader does well and should keep doing, with the evidence.
 - "rules": up to six concrete rules for the next sessions that answer the repeats (for example where to move the stop, when to book part, what to do on expiry days), each with the reason from the figures.
 - "events": what the event days (expiries, results) show against plain days, if the figures say anything.
@@ -32,6 +35,8 @@ Write for the trader, plainly and kindly but directly:
 Never name a stock to buy or sell and never promise a result: this is a review of habits, not financial advice.`;
 const SCHEMA = obj({
   summary: str,
+  behaviour: str,
+  avoid: list(obj({ what: str, why: str })),
   repeating: list(obj({ habit: str, times: str, cost: str, why: str })),
   keep: list(obj({ title: str, evidence: str })),
   rules: list(obj({ rule: str, why: str })),

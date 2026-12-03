@@ -58,8 +58,9 @@ function repeatsOf(allRows) {
  * @param a.events    { date: [{ label, kind }] } for the range
  * @param a.from / a.to  the range (YYYY-MM-DD)
  */
-function retroDays({ rows = [], days = [], events = {}, from, to }) {
-  const inRange = (d) => (!from || d >= from) && (!to || d <= to);
+function retroDays({ rows = [], days = [], events = {}, from, to, dates = null }) {
+  // `dates`: only these days (the page's own filter); the repeat counts still run over the whole record
+  const inRange = (d) => (!from || d >= from) && (!to || d <= to) && (!dates || dates.has(d));
   const { byRow, totals } = repeatsOf(rows);
   const mine = rows.filter((r) => inRange(r.date)).sort(order);
   const byDate = new Map();

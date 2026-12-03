@@ -39,6 +39,7 @@ export const MONEY_ZONES = [
   ".cg",
   // the home page's day-by-day table (2 Dec 2026)
   ".rd",
+  ".xi",
 ].join(", ");
 
 const MONEY_WORDS = /(p\s*&\s*l|pnl|profit(?! factor)|loss(?!es\b| streak)|charges?|brokerage|tax|stt|gst|stamp|\bnet\b|gross|value|amount|margin|balance|capital|principal|invested|m2m|drawdown|expectancy|avg (win|loss)|best day|worst day|equity|funds?|cash|collateral|spent|expense|budget|total|realised|unrealised|turnover|cost|fees?|payout|pay-?in|deposit|withdraw)/i;

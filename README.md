@@ -2515,3 +2515,9 @@ Until a part is written, its page says so. The curriculum, the four price and op
   (`home/retroPrint.js`) that prints every day matching the range and filter, with totals and the cost line, as a plain
   A4-landscape table from a frame of its own (so the app's theme cannot hide it). Choose Save as PDF in the print window.
   Each day's trades are not printed. With "Hide amounts" on, rupees are starred on paper too.
+
+- **Analysis and AI review (3 Dec 2026; `home/ExitInsights.jsx`, `server/analysis/insights.js`)** under the table, on exactly the
+  range and filter chosen there: win rate, green days, profit factor, average win and loss, holding time, daily and running
+  result, groups by entry time, exit hour, holding time, side, weekday, trades a day and stock; "continue" and "avoid" by plain
+  rules (3+ trades); system suggestions; and the AI review (the Retrospective's coach, now given these figures). NVIDIA's free
+  models write it by themselves; another company's model only on a press (paid). `GET /api/admin/analysis/retro?only=red|leaky|events`.
