@@ -391,7 +391,9 @@ export default function WatchlistPage() {
     setShow(wanted);
   }, [wanted]);
 
-  const canDrag = !sort.key && !term && filter === "all" && Boolean(group);
+  // Top Gainers and Top Losers are ranked by the market, not by hand
+  const movers = Boolean(group && group.kind === "movers");
+  const canDrag = !sort.key && !term && filter === "all" && Boolean(group) && !movers;
   const drop = useCallback(
     (next) => {
       // the dragged page put back into the whole group
@@ -511,7 +513,7 @@ export default function WatchlistPage() {
           <label className="wb-sort">
             Order by
             <select value={sort.key} onChange={(e) => { setSort({ key: e.target.value, dir: ascFirst(e.target.value) ? "asc" : "desc" }); setPage(0); }}>
-              <option value="">My order (drag)</option>
+              <option value="">{movers ? "Biggest move first" : "My order (drag)"}</option>
               {columns.map(([k, l]) => (
                 <option key={k} value={k}>
                   {SORT_LABELS[k] || l}
@@ -525,7 +527,7 @@ export default function WatchlistPage() {
           <p className="wb-empty">{error ? "This group could not be read." : "Reading this group…"}</p>
         ) : rows.length === 0 ? (
           <p className="wb-empty">
-            {mode === "none" ? "Connect Zerodha on the Desk, then add stocks here." : own || !group ? "This group is empty. Add a stock above." : "NSE’s list of this index’s stocks has not been read yet. It is fetched by itself; look again in a minute."}
+            {mode === "none" ? "Connect Zerodha on the Desk, then add stocks here." : own || !group ? "This group is empty. Add a stock above." : movers ? "No NIFTY 100 stock has moved this way yet." : "NSE’s list of this index’s stocks has not been read yet. It is fetched by itself; look again in a minute."}
           </p>
         ) : (
           <table className={`wb-table${indices ? " is-indices" : ""}`}>

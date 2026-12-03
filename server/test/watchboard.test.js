@@ -106,3 +106,23 @@ test("the Indices group: the market's gauges with index figures; a contract has 
   assert.equal(by["CRUDE FUT"].daily.high52, null);
   assert.ok(by["CRUDE FUT"].daily.ret1m !== null);
 });
+
+test("Top Gainers and Top Losers: the NIFTY 100 ranked by today's change, only those that moved that way", async () => {
+  const members = ["A", "B", "C", "D"];
+  const last = { A: 103, B: 95, C: 110, D: 100 };
+  const m = market({
+    lists: () => ({ lists: [], active: "", max: 30 }),
+    indexList: { has: (id) => id === "nifty100", list: () => members, meta: () => ({ name: "NIFTY 100", kite: ["NIFTY 100"] }) },
+    instruments: async () => [{ s: "NIFTY 100" }],
+    quotes: async (symbols) => ({ quotes: Object.fromEntries(symbols.map((s) => [s, { last: last[s] || 100, prevClose: 100 }])) }),
+  });
+  const wb = new WatchBoard({ market: m, docs: memory(), now: () => Date.parse("2026-12-03T05:00:00Z") });
+  assert.deepEqual(wb.groups().groups.map((g) => g.id), ["indices", "gainers", "losers", "nifty100"]);
+  const up = await wb.view({ group: "gainers" });
+  assert.deepEqual(up.rows.map((r) => [r.symbol, r.isIndex]), [["NIFTY 100", true], ["C", false], ["A", false]]);
+  const down = await wb.view({ group: "losers" });
+  assert.deepEqual(down.rows.map((r) => r.symbol), ["NIFTY 100", "B"]);
+  assert.equal(down.group, "losers");
+  wb.arrange({ tabs: ["nifty100", "losers", "gainers", "indices"] });
+  assert.deepEqual(wb.groups().groups.map((g) => g.id), ["nifty100", "losers", "gainers", "indices"]);
+});

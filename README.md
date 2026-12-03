@@ -2525,3 +2525,7 @@ Until a part is written, its page says so. The curriculum, the four price and op
 - **Collect alert, 3 Dec 2026** (replaces the docked card of 2 Dec): nothing opens by itself. A small button in the top bar
   beside the daily goal pulses when something needs you ("Book profit", "Target: book it", "Profit slipping", "SOS: stop",
   "SOS: your stop"; a dot alone on a tablet). The card opens under it only on a press and closes on Esc or a press elsewhere.
+
+- **Top Gainers and Top Losers (3 Dec 2026), on the Watchlist:** two tabs after Indices: up to 20 NIFTY 100 stocks, ranked by
+  today's change from yesterday's close, with the NIFTY 100 itself first. Re-ranked on each read (every 5 s in market hours);
+  the same columns as an index group; rows are not dragged by hand. The tabs themselves can be dragged.

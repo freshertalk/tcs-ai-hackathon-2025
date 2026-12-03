@@ -31,6 +31,11 @@ const INDEX_TABS = [
   "niftymidcapselect", "niftymidcap100", "niftymidcap150",
   "niftysmallcap100", "niftysmallcap250",
 ];
+// the day's movers in the NIFTY 100 (3 Dec 2026): ranked on every read by the change from yesterday's close
+const MOVERS = { gainers: { name: "Top Gainers", dir: 1 }, losers: { name: "Top Losers", dir: -1 } };
+const MOVERS_FROM = "nifty100";
+const MOVERS_N = 20;
+const changeOf = (q) => (q && num(q.last) && num(q.prevClose) && q.prevClose > 0 ? q.last / q.prevClose - 1 : null);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const num = (x) => typeof x === "number" && Number.isFinite(x);
 const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
@@ -71,6 +76,14 @@ class WatchBoard {
     // the market's gauges as a group of their own: first until you drag it elsewhere
     if (this.market.mode() === "kite") all.unshift({ id: "indices", name: "Indices", kind: "indices", index: "Indices, India VIX, GIFT NIFTY, the dollar, crude, gold and silver", count: INDEX_LIST.length });
     const ordered = all.map((g, i) => ({ g, r: rank.has(g.id) ? rank.get(g.id) : g.id === "indices" ? -1 : 1000 + i })).sort((a, b) => a.r - b.r).map((x) => x.g);
+    // Top Gainers and Top Losers stand just after Indices until you drag them elsewhere
+    if (this.market.mode() === "kite" && lists && lists.has(MOVERS_FROM)) {
+      const movers = Object.entries(MOVERS).map(([id, m]) => ({ id, name: m.name, kind: "movers", index: `${m.name} of the NIFTY 100`, count: MOVERS_N }));
+      for (const [i, g] of movers.entries()) {
+        const at = rank.has(g.id) ? ordered.findIndex((x) => rank.has(x.id) && rank.get(x.id) > rank.get(g.id)) : ordered.findIndex((x) => x.id === "indices") + 1 + i;
+        ordered.splice(at < 0 ? ordered.length : at, 0, g);
+      }
+    }
     return { groups: ordered, max: own.max || 0 };
   }
 
@@ -101,6 +114,8 @@ class WatchBoard {
         symbols = l.symbols;
         listId = l.id;
       }
+    } else if (MOVERS[id] && lists && lists.has(MOVERS_FROM)) {
+      return { id, symbols: lists.list(MOVERS_FROM), meta: lists.meta(MOVERS_FROM), listId: "", movers: MOVERS[id] };
     } else if (id && lists && lists.has(id)) {
       meta = lists.meta(id);
       symbols = lists.list(id);
@@ -261,8 +276,20 @@ class WatchBoard {
     const names = await this._names();
     // the index itself, by the first of the names Zerodha may list it under
     const indexSymbol = g.meta && this.market.mode() === "kite" ? g.meta.kite.find((s) => !names.size || names.has(s)) || g.meta.kite[0] : "";
-    const all = indexSymbol ? [indexSymbol, ...g.symbols] : g.symbols;
+    const all = indexSymbol ? [indexSymbol, ...g.symbols] : [...g.symbols];
     const quotes = all.length ? await tried("quotes", () => this._allQuotes(all), {}) : {};
+    if (g.movers) {
+      // only stocks that actually moved that way, the biggest move first
+      const dir = g.movers.dir;
+      g.symbols = g.symbols
+        .map((s) => ({ s, c: changeOf(quotes[s]) }))
+        .filter((x) => x.c !== null && x.c * dir > 0)
+        .sort((a, b) => (b.c - a.c) * dir)
+        .slice(0, MOVERS_N)
+        .map((x) => x.s);
+      all.length = 0;
+      all.push(...(indexSymbol ? [indexSymbol, ...g.symbols] : g.symbols));
+    }
     const asked = new Set(show);
     const onScreen = asked.size ? g.symbols.filter((s) => asked.has(s)) : g.symbols.slice(0, PAGE);
     const focus = indexSymbol ? [indexSymbol, ...onScreen] : onScreen;
