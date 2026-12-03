@@ -39,37 +39,58 @@ test("why you are asked, and when a question put aside comes back", () => {
   expect([dueAgain(put, { ...GOAL, pnl: 4100 }, "collect", 500), dueAgain(put, GOAL, "collect", 1000), dueAgain(put, { ...GOAL, pnl: 5600 }, "collect", 500), dueAgain(put, { ...GOAL, pnl: 2900 }, "collect", 500)]).toEqual([false, true, true, true]);
 });
 
-test("a docked card, not a dialog: nothing is blocked or dimmed, and it shows what to think with", async () => {
+const alertButton = () => screen.getByRole("button", { name: /the reminder\.$/ });
+const openCard = async () => {
+  fireEvent.click(alertButton());
+  await settle();
+};
+
+test("nothing opens by itself: a pulsing button; the card comes only on a press, and is not a dialog", async () => {
   const { container } = render(<CollectGuard goal={GOAL} onPositions={() => {}} onHistory={() => {}} />);
   await settle();
+  expect(screen.queryByRole("complementary")).toBeNull();
+  expect(alertButton().textContent).toBe("Book profit");
+  expect(alertButton().className).toContain("is-due");
+  await openCard();
   const card = screen.getByRole("complementary");
   expect(container.querySelector(".cg-overlay")).toBeNull();
   expect(screen.queryByRole("alertdialog")).toBeNull();
-  expect(card.getAttribute("aria-modal")).toBeNull();
-  expect(document.activeElement === document.body || !card.contains(document.activeElement)).toBe(true); // it never takes the focus
   const text = card.textContent;
   for (const part of ["You are in profit", "+₹4,200", "Best +₹5,100 at 10:12", "₹900 gone", "82% of the best left", "keep ₹2,550", "target ₹9,000", "One good trade is enough.", "Before the next trade, ask yourself", "usually came by 10:20", "13 of 20 green days kept under half", "carried on 5 times", "27 Nov"]) expect(text).toContain(part);
   expect(screen.queryByRole("button", { name: /^(Buy|Sell|Exit all)/ })).toBeNull();
+  expect(alertButton().className).not.toContain("is-due"); // looked at: it rests
 });
 
-test("it folds to a pill (Esc too), the pill brings it back, and 'remind me in 10 min' hides even the pill", async () => {
-  render(<CollectGuard goal={GOAL} />);
+test("a press elsewhere or Esc closes it; the button stays, and pulses again when the situation changes", async () => {
+  const view = render(<CollectGuard goal={GOAL} />);
   await settle();
+  await openCard();
+  fireEvent.pointerDown(document.body);
+  expect(screen.queryByRole("complementary")).toBeNull();
+  await openCard();
   fireEvent.keyDown(document, { key: "Escape" });
   expect(screen.queryByRole("complementary")).toBeNull();
-  const pill = screen.getByRole("button", { name: /You are in profit: today \+₹4,200/ });
-  expect(pill.textContent).toContain("₹900 gone");
-  fireEvent.click(pill);
-  expect(screen.getByRole("complementary")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Remind me in 10 min" }));
+  view.rerender(<CollectGuard goal={{ ...GOAL, pnl: -200 }} />);
+  expect(alertButton().textContent).toBe("SOS: stop");
+  expect(alertButton().className).toContain("is-due");
   expect(screen.queryByRole("complementary")).toBeNull();
-  expect(screen.queryByRole("button", { name: /Open the reminder/ })).toBeNull();
+});
+
+test("the button is drawn in the top bar's slot", async () => {
+  const slot = document.createElement("span");
+  slot.id = "cg-slot";
+  document.body.appendChild(slot);
+  render(<CollectGuard goal={GOAL} />);
+  await settle();
+  expect(slot.querySelector(".cg-alert")).toBeTruthy();
+  slot.remove();
 });
 
 test("carrying on waits ten seconds and records the promised floor", async () => {
   jest.useFakeTimers();
   render(<CollectGuard goal={GOAL} />);
   await settle();
+  await openCard();
   fireEvent.click(screen.getByRole("button", { name: "Carry on…" }));
   const accept = () => screen.getByRole("button", { name: /Think for|I accept/ });
   expect(accept().disabled).toBe(true);
@@ -84,24 +105,13 @@ test("'done for today' records it and says what the lock cannot do; 'show my pos
   const onPositions = jest.fn();
   const view = render(<CollectGuard goal={GOAL} onPositions={onPositions} />);
   await settle();
+  await openCard();
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "I’m done for today" })));
   view.rerender(<CollectGuard goal={{ ...GOAL, done: true }} onPositions={onPositions} />);
   expect(screen.getByRole("complementary").textContent).toContain("cannot stop orders placed in Zerodha’s own app");
   fireEvent.click(screen.getByRole("button", { name: "Show my positions to exit" }));
   expect(onPositions).toHaveBeenCalled();
   expect(mockApi.mock.calls.filter((c) => /orders|exit/.test(c[0]))).toEqual([]);
-});
-
-test("another dialog open does not hide it and it does not hide another dialog: both stay usable", async () => {
-  const other = document.createElement("div");
-  other.setAttribute("role", "dialog");
-  document.body.appendChild(other);
-  render(<CollectGuard goal={GOAL} />);
-  await settle();
-  expect(screen.getByRole("complementary")).toBeTruthy();
-  fireEvent.keyDown(document, { key: "Escape" });
-  expect(screen.getByRole("complementary")).toBeTruthy(); // Esc belongs to the dialog that is open
-  other.remove();
 });
 
 test("Green days shows the whole record with the what-if and its caveat", async () => {

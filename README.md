@@ -2521,3 +2521,7 @@ Until a part is written, its page says so. The curriculum, the four price and op
   result, groups by entry time, exit hour, holding time, side, weekday, trades a day and stock; "continue" and "avoid" by plain
   rules (3+ trades); system suggestions; and the AI review (the Retrospective's coach, now given these figures). NVIDIA's free
   models write it by themselves; another company's model only on a press (paid). `GET /api/admin/analysis/retro?only=red|leaky|events`.
+
+- **Collect alert, 3 Dec 2026** (replaces the docked card of 2 Dec): nothing opens by itself. A small button in the top bar
+  beside the daily goal pulses when something needs you ("Book profit", "Target: book it", "Profit slipping", "SOS: stop",
+  "SOS: your stop"; a dot alone on a tablet). The card opens under it only on a press and closes on Esc or a press elsewhere.

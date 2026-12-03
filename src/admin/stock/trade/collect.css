@@ -1,15 +1,15 @@
-/* "Collect your profit" (CollectGuard.jsx): a calm card docked at the side, above the positions bar. Nothing is dimmed and the
-   terminal under and around it stays usable. Soft corners and shadow, a tinted top edge, a gentle rise-in. */
+/* "Collect your profit" (CollectGuard.jsx): an alert button in the top bar, and a card that opens under it only on a press.
+   Nothing is dimmed. Soft corners and shadow, a tinted top edge, a gentle drop-in. */
 .cg {
   --cg-tone: var(--up);
   position: fixed;
   z-index: 1000; /* under dialogs (2000) and the snack stack (1900) */
-  right: 16px;
-  bottom: calc(var(--tm-dock, 0px) + var(--tm-bnav, 0px) + 14px);
-  display: grid;
-  gap: 0;
+  right: 12px;
+  top: var(--cg-top, 56px);
+  display: flex;
+  flex-direction: column;
   width: min(392px, calc(100vw - 24px));
-  max-height: calc(100vh - var(--tm-dock, 0px) - var(--tm-bnav, 0px) - 90px);
+  max-height: calc(100vh - var(--cg-top, 56px) - 12px);
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 14px;
@@ -42,8 +42,7 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .cg,
-  .cg-pill {
+  .cg {
     animation: none;
   }
 }
@@ -77,6 +76,8 @@
   font-size: var(--t-small);
 }
 .cg__body {
+  flex: 1 1 auto;
+  min-height: 0;
   display: grid;
   gap: 8px;
   padding: 6px 14px 4px;
@@ -322,66 +323,100 @@
   margin-left: auto;
 }
 
-/* folded: a small pill that keeps the day's number in view */
-.cg-pill {
-  position: fixed;
-  z-index: 1000;
-  right: 16px;
-  bottom: calc(var(--tm-dock, 0px) + var(--tm-bnav, 0px) + 14px);
+/* the alert in the top bar: quiet once looked at, a soft pulse while something needs you */
+.cg-slot {
+  display: contents;
+}
+.cg-alert {
+  --cg-tone: var(--up);
   display: inline-flex;
+  flex: none;
   align-items: center;
-  gap: 8px;
-  max-width: calc(100vw - 24px);
-  min-height: 38px;
-  padding: 6px 14px 6px 12px;
-  border: 1px solid var(--line-2);
+  gap: 7px;
+  min-height: 30px;
+  padding: 3px 12px;
+  border: 1px solid color-mix(in srgb, var(--cg-tone) 55%, var(--line));
   border-radius: 99px;
   background: var(--surface);
   color: var(--ink);
   font: inherit;
   font-size: var(--t-small);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+  font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
-  animation: cg-rise 0.24s ease both;
 }
-.cg-pill i {
+.cg-alert--giveback {
+  --cg-tone: var(--warn-ink);
+}
+.cg-alert--red,
+.cg-alert--pledge {
+  --cg-tone: var(--down);
+}
+.cg-alert i {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--up);
+  background: var(--cg-tone);
 }
-.cg-pill--giveback i,
-.cg-pill--pledge i {
-  background: var(--warn-ink);
+.cg-alert.is-due {
+  border-color: var(--cg-tone);
+  background: color-mix(in srgb, var(--cg-tone) 16%, var(--surface));
+  animation: cg-pulse 1.8s ease-out infinite;
 }
-.cg-pill--red i {
-  background: var(--down);
+.cg-alert--red.is-due,
+.cg-alert--pledge.is-due {
+  animation-duration: 1.1s;
 }
-.cg-pill b {
-  font-variant-numeric: tabular-nums;
+@keyframes cg-pulse {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--cg-tone) 55%, transparent);
+  }
+  70%,
+  100% {
+    box-shadow: 0 0 0 7px transparent;
+  }
 }
-.cg-pill span {
-  color: var(--ink-2);
-}
-.cg-pill em {
-  color: var(--accent);
-  font-style: normal;
-  font-weight: 600;
-}
-.cg-pill:hover {
-  background: var(--surface-2);
+@media (prefers-reduced-motion: reduce) {
+  .cg-alert.is-due {
+    animation: none;
+  }
 }
 
-/* phones: the card sits across the bottom, above the tab bar, and never covers more than the room that is left */
+/* on the phone and tablet bar the pills are ordered; the alert stands with the daily goal, not before the logo */
+.adm .tm.tm--bnav .cg-alert {
+  order: 7;
+}
+/* the search gives up room so the alert stays on the screen */
+@media (max-width: 899.98px) {
+  .adm .tm.tm--bnav .tm-top > .tm-cmd {
+    flex: 1 1 60px;
+    min-width: 0;
+  }
+}
+/* a tablet's row of pills is full: the alert is its pulsing dot alone (its words stay in its name and its tip) */
+@media (min-width: 560px) and (max-width: 899.98px) {
+  .adm .tm.tm--bnav .cg-alert {
+    justify-content: center;
+    width: 32px;
+    padding: 0;
+  }
+  .adm .tm.tm--bnav .cg-alert span {
+    display: none;
+  }
+}
+@media (max-width: 559.98px) {
+  .adm .tm.tm--bnav .cg-alert {
+    padding: 3px 8px;
+    font-size: var(--t-tag);
+  }
+}
+
+/* phones: the card spans the width under the top bar */
 @media (max-width: 559.98px) {
   .cg {
     right: 8px;
     left: 8px;
     width: auto;
-    max-height: calc(100vh - var(--tm-dock, 0px) - var(--tm-bnav, 0px) - 70px);
-  }
-  .cg-pill {
-    right: 8px;
   }
 }
 

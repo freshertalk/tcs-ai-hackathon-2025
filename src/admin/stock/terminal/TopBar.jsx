@@ -238,6 +238,8 @@ export default function TopBar({ views, view, onView, theme, onTheme, onHelp, on
           </button>
         )}
         {trade && trade.goal && <GoalPill goal={trade.goal} onClick={() => onView("account")} />}
+        {/* "collect your profit": its alert button is drawn here, so it never lies over the page (CollectGuard.jsx) */}
+        <span id="cg-slot" className="cg-slot" />
         {alerts && (
           <span className="tm-bell">
             <button type="button" className={`tm-icon ${alerts.waiting.length ? "has-some" : ""}`} data-alerts-toggle aria-expanded={alertsOpen} aria-label={`Price alerts: ${alerts.waiting.length} waiting`} onClick={() => onAlerts(!alertsOpen)} data-tip="Price alerts: be told when a stock reaches a level. Kept in the database, checked while this terminal is open.">

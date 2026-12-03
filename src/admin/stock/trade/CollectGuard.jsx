@@ -1,19 +1,19 @@
-// "Collect your profit" (1 Dec 2026; made non-blocking on 2 Dec 2026, the owner: "don't block my trading terminal … help me think and
-// take decisions … more informative and elegant, softer and smoother"). A calm card docked at the side of the screen, above the
-// positions bar: the terminal stays fully usable under and around it, nothing is dimmed, no focus is taken, and Esc only folds it.
-// It can fold to a small pill that keeps the day's number in view, and it comes back by itself when the situation changes.
+// "Collect your profit" (1 Dec 2026). Since 3 Dec 2026 it never opens by itself and never lies over the charts (the owner:
+// "this popup again covering the technical analysis area … make an alert or SOS at an appropriate place"):
 //
-// What it gives you to think with: today's profit against the day's best, the target and the amount to keep, how much has gone and
-// what share of the best is left, when your best usually arrives, three questions for this very moment, and your own record of
-// green days in one line (the days behind it a press away).
+//   THE ALERT   a small button in the top bar, beside the daily goal. It pulses when something needs you ("Book profit",
+//               "Profit slipping", "SOS: stop") and rests once you have looked. It takes no room from any analysis.
+//   THE CARD    opens under that button only when you press it: today against the day's best, the target and the amount to keep,
+//               a line, your own words, "Think it through", and the choices. A press anywhere else, or Esc, closes it.
 //
 //   Show my positions     opens Positions, where you exit yourself. Nothing is sold for you.
 //   I'm done for today    the risk guard refuses NEW orders from this app until tomorrow; exits always go through.
 //   Carry on              waits 10 seconds, asks the amount you will stop at, and records the choice for your history.
 //
-// It never places an order.
+// It never places an order. (The daily goal's own reminders, sound and phone messages are unchanged.)
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { api } from "../../api";
 import { useLiveGoal } from "./liveBook";
 import { LINES, dueAgain, reasonOf } from "./collectRules";
@@ -50,6 +50,9 @@ const ASK = {
   pledge: ["You chose this stop when you were calm. Is anything really different now?", "What does the best you can do from here add?", "Keep the promise you made to yourself."],
   red: ["Would you take this trade if the day were flat?", "A loss is not a reason to trade more. Is this trade in your plan?", "Can you stop now and start fresh tomorrow?"],
 };
+
+// the top-bar button's words: short, the amount stands beside it in the daily goal
+const ALERT = { collect: "Book profit", target: "Target: book it", giveback: "Profit slipping", pledge: "SOS: your stop", red: "SOS: stop" };
 
 /** Today against the day's best, the amount to keep and the target, on one line. */
 function Meter({ g }) {
@@ -89,31 +92,29 @@ export default function CollectGuard({ goal: given, onPositions, onHistory, onCh
   const [tick, setTick] = useState(0);
   const line = useRef(LINES[0]);
   const reason = reasonOf(goal);
+  const [slot, setSlot] = useState(null); // the top bar's place for the button
+  const [top, setTop] = useState(56);
+  const button = useRef(null);
+  const card = useRef(null);
 
   useEffect(() => {
     const id = setInterval(() => setTick((n) => n + 1), 5000);
     return () => clearInterval(id);
   }, []);
-
-  // the card comes up when it is due; it never takes the focus and nothing under it is blocked
   useEffect(() => {
-    if (step === "done") return; // the day is over: the closing words stay until you fold them
-    if (!reason) {
-      if (open) setOpen(null);
-      return;
-    }
-    if (open && reason !== open) {
+    const el = document.getElementById("cg-slot");
+    if (el !== slot) setSlot(el);
+  }, [tick, reason, slot]);
+
+  // the card follows the situation while you have it open; it never opens by itself
+  useEffect(() => {
+    if (step === "done" || !open) return;
+    if (!reason) setOpen(null);
+    else if (reason !== open) {
       setOpen(reason);
       setStep("ask");
-      return;
     }
-    if (!open && dueAgain(put, goal, reason, Date.now())) {
-      line.current = LINES[Math.floor(Math.random() * LINES.length)];
-      setStep("ask");
-      setError("");
-      setOpen(reason);
-    }
-  }, [open, reason, step, put, goal, tick]);
+  }, [open, reason, step]);
 
   useEffect(() => {
     if (!open || past) return undefined;
@@ -132,47 +133,67 @@ export default function CollectGuard({ goal: given, onPositions, onHistory, onCh
     return () => clearTimeout(id);
   }, [step, wait]);
 
-  // Esc folds the card (only while it is on screen; it never closes anything else)
-  useEffect(() => {
-    if (!open) return undefined;
-    const on = (e) => {
-      if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector('[role="dialog"], [role="alertdialog"]')) fold(2);
-    };
-    document.addEventListener("keydown", on);
-    return () => document.removeEventListener("keydown", on);
-  }); // eslint-disable-line react-hooks/exhaustive-deps
-
-  /** Fold to the pill for `minutes`; hide = not even the pill until it is due again. */
-  const fold = useCallback(
-    (minutes, hide = false) => {
-      const next = { day: goal.day, reason: open || reason, pnl: goal.pnl, until: Date.now() + minutes * 60000, hide };
+  /** Looked at: the button rests for `minutes`, or until the situation changes. */
+  const seen = useCallback(
+    (why, minutes) => {
+      const next = { day: goal.day, reason: why, pnl: goal.pnl, until: Date.now() + minutes * 60000 };
       setPut(next);
       try {
         window.localStorage.setItem(KEY, JSON.stringify(next));
       } catch (_) {
         /* remembered for this visit only */
       }
-      setOpen(null);
     },
-    [goal, open, reason]
+    [goal]
   );
+  const close = useCallback(() => {
+    setOpen(null);
+    setStep("ask");
+  }, []);
+
+  // Esc, or a press anywhere else on the terminal, closes the card (another dialog keeps its own Esc)
+  useEffect(() => {
+    if (!open) return undefined;
+    const key = (e) => {
+      if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector('[role="dialog"], [role="alertdialog"]')) close();
+    };
+    const press = (e) => {
+      if ((card.current && card.current.contains(e.target)) || (button.current && button.current.contains(e.target))) return;
+      close();
+    };
+    document.addEventListener("keydown", key);
+    document.addEventListener("pointerdown", press);
+    return () => {
+      document.removeEventListener("keydown", key);
+      document.removeEventListener("pointerdown", press);
+    };
+  }, [open, close]);
 
   if (!goal || (!open && !reason)) return null;
   const green = goal.pnl > 0;
   const shownReason = open || reason;
-
-  // folded: a small pill that keeps the day's number in view and opens the card on a press
-  if (!open) {
-    if (put && put.hide) return null;
-    return (
-      <button type="button" className={`cg-pill cg-pill--${shownReason}`} onClick={() => setOpen(shownReason)} aria-label={`${HEAD[shownReason][0]}: today ${signed(goal.pnl)}. Open the reminder.`}>
-        <i aria-hidden="true" />
-        <b>{signed(goal.pnl)}</b>
-        {goal.peak - goal.pnl > 0 && <span>{rs(goal.peak - goal.pnl)} gone</span>}
-        <em>Think</em>
-      </button>
-    );
-  }
+  const due = !open && dueAgain(put, goal, shownReason, Date.now());
+  const toggle = () => {
+    if (open) {
+      close();
+      return;
+    }
+    const box = button.current && button.current.getBoundingClientRect();
+    if (box) setTop(Math.max(8, Math.round(box.bottom) + 8));
+    line.current = LINES[Math.floor(Math.random() * LINES.length)];
+    setError("");
+    setStep("ask");
+    setOpen(shownReason);
+    seen(shownReason, (goal.config && goal.config.repeatMin) || 10);
+  };
+  const alert = (
+    <button ref={button} type="button" className={`cg-alert cg-alert--${shownReason}${due ? " is-due" : ""}`} aria-expanded={Boolean(open)} aria-label={`${ALERT[shownReason]}: today ${signed(goal.pnl)}. ${open ? "Close" : "Open"} the reminder.`} data-tip={`${HEAD[shownReason][0]}. ${HEAD[shownReason][1]} Press to think it through; nothing covers your charts unless you open it.`} onClick={toggle}>
+      <i aria-hidden="true" />
+      <span>{ALERT[shownReason]}</span>
+    </button>
+  );
+  const where = slot ? createPortal(alert, slot) : alert;
+  if (!open) return where;
 
   const repeat = (goal.config && goal.config.repeatMin) || 10;
   const note = goal.config && goal.config.note;
@@ -203,14 +224,14 @@ export default function CollectGuard({ goal: given, onPositions, onHistory, onCh
   const floor = Number(pledge);
   const floorOk = !green || (floor > 0 && floor < goal.pnl);
 
-  return (
-    <aside className={`cg cg--${open}`} aria-labelledby="cg-title" aria-live="polite">
+  const panel = (
+    <aside ref={card} className={`cg cg--${open}`} style={{ "--cg-top": `${top}px` }} aria-labelledby="cg-title" aria-live="polite">
       <header className="cg__head">
         <div>
           <h2 id="cg-title">{HEAD[open][0]}</h2>
           <p>{HEAD[open][1]}</p>
         </div>
-        <button type="button" className="cg__fold" onClick={() => fold(2)} aria-label="Fold this reminder to a small pill" data-tip="Fold to a small pill (Esc). It stays in view and returns if things change.">
+        <button type="button" className="cg__fold" onClick={close} aria-label="Close this reminder" data-tip="Close (Esc). The button stays in the top bar.">
           <svg viewBox="0 0 16 16" aria-hidden="true">
             <path d="M3.5 6.5l4.5 4.5 4.5-4.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
@@ -249,7 +270,7 @@ export default function CollectGuard({ goal: given, onPositions, onHistory, onCh
               <button type="button" className="cg__go" onClick={() => onPositions && onPositions()}>
                 {goal.open > 0 ? "Show my positions to exit" : "See my day"}
               </button>
-              <button type="button" className="cg__quiet" onClick={() => setOpen(null) || setStep("ask")}>
+              <button type="button" className="cg__quiet" onClick={close}>
                 Close
               </button>
             </div>
@@ -323,7 +344,7 @@ export default function CollectGuard({ goal: given, onPositions, onHistory, onCh
             )}
             {step === "ask" ? (
               <div className="cg__acts">
-                <button type="button" className="cg__go" onClick={() => { fold(3); if (onPositions) onPositions(); }}>
+                <button type="button" className="cg__go" onClick={() => { close(); if (onPositions) onPositions(); }}>
                   {goal.open > 0 ? "Show my positions to exit" : "Show my day"}
                 </button>
                 <div className="cg__row">
@@ -350,7 +371,7 @@ export default function CollectGuard({ goal: given, onPositions, onHistory, onCh
                   <button type="button" className="cg__go" onClick={() => setStep("ask")}>
                     Go back
                   </button>
-                  <button type="button" className="cg__quiet" disabled={busy || wait > 0 || !floorOk} onClick={() => send({ choice: "continue", pledge: green ? floor : 0 }, () => fold(repeat))}>
+                  <button type="button" className="cg__quiet" disabled={busy || wait > 0 || !floorOk} onClick={() => send({ choice: "continue", pledge: green ? floor : 0 }, close)}>
                     {wait > 0 ? `Think for ${wait} s` : "I accept the risk"}
                   </button>
                 </div>
@@ -362,17 +383,24 @@ export default function CollectGuard({ goal: given, onPositions, onHistory, onCh
 
       <footer className="cg__foot">
         {onHistory && (
-          <button type="button" onClick={() => { fold(3); onHistory(); }}>
+          <button type="button" onClick={() => { close(); onHistory(); }}>
             Every green day
           </button>
         )}
         {step !== "done" && (
-          <button type="button" onClick={() => fold(repeat, true)}>
-            Remind me in {repeat} min
+          <button type="button" onClick={() => { seen(open, repeat); close(); }}>
+            Quiet for {repeat} min
           </button>
         )}
         <span>Nothing is bought or sold for you.</span>
       </footer>
     </aside>
+  );
+  const root = slot && slot.closest(".adm");
+  return (
+    <>
+      {where}
+      {root ? createPortal(panel, root) : panel}
+    </>
   );
 }
