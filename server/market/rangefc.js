@@ -1,0 +1,309 @@
+"use strict";
+// The day's high and low, forecast at the open (4 December 2026): a NEW layer ("range-v1"). It replaces nothing: the
+// forecaster, the volatility model (market/volmodel.js), the refiner's bands and the call card's ranges keep running.
+//
+// The question traders ask of a level map is "how far can today go?". The usual answer is a rule of thumb: the open plus and
+// minus a share of the average daily range. This layer tests whether the volatility estimators of the published literature
+// answer it better, and uses one only where it measurably does.
+//
+//   CANDIDATES for the session's volatility, each from sessions BEFORE it
+//     adr       the 20-session average range                      — the rule of thumb, and the yardstick
+//     park      Parkinson (1980): the high-low range estimator
+//     gk        Garman & Klass (1980): range plus open-to-close
+//     yz        Yang & Zhang (2000): overnight + open-to-close + Rogers-Satchell, the standard for markets that gap
+//     ewma      RiskMetrics (1996): an exponentially weighted average (λ 0.94) of realized variance
+//     har       HAR-RV (Corsi 2009) in logs: yesterday's, the week's and the month's realized variance from 5-minute returns
+//               (Andersen & Bollerslev 1998), one fit pooled over every stock
+//     hargap    the same plus the size of today's opening gap (known at the open)
+//   FORECAST    the up-move (open to high) and the down-move (open to low), each divided by the candidate's volatility, have
+//               an empirical distribution on the EARLIER 70% of sessions; its 50%, 68% and 90% points times today's
+//               volatility are the lines ("the high stays under this line on 68% of sessions")
+//   SCORE       on the LATEST 30%, never seen by the fit: the pinball loss (Koenker & Bassett 1978), the proper score for a
+//               quantile, each stock-day weighted by its own average range so that no stock dominates; the share of sessions
+//               each line held; and a Diebold & Mariano (1995) test of each candidate's loss against the rule of thumb, with
+//               dates as the observations (stocks on one day move together)
+//   LEADS       a candidate is used only when it beats the rule of thumb at t ≥ 2 over at least 30 sessions, still passes
+//               once the number of candidates tried is counted (Holm), scores at least 2% better (a difference too small to
+//               matter is not worth changing the lines for), and its 68% and 90% lines held about that often (within 7 and
+//               5 points). Otherwise the rule of thumb's own measured lines are shown.
+//
+// Pure: no clock, no network, no records, no AI, no order.
+
+const ST = require("./fcstats");
+const { sessionsOf } = require("./levelmap");
+const { holm } = require("./bench");
+
+const VERSION = "range-v1";
+const Q = [0.5, 0.68, 0.9];
+const WARM = 22;
+const LAMBDA = 0.94;
+const PASS = { sessions: 30, t: 2, skill: 2, off68: 7, off90: 5 };
+const BEATS = "beats the average-range rule";
+const WORSE = "worse than the average-range rule";
+const YARD = "the yardstick";
+const CANDS = {
+  adr: "Average daily range (20 sessions)",
+  park: "Parkinson range estimator",
+  gk: "Garman-Klass estimator",
+  yz: "Yang-Zhang estimator",
+  ewma: "EWMA of realized variance",
+  har: "HAR-RV (day, week, month)",
+  hargap: "HAR-RV plus the opening gap",
+};
+const IDS = Object.keys(CANDS);
+const FLOOR = 1e-10;
+
+const num = (x) => typeof x === "number" && Number.isFinite(x);
+const r1 = (x) => (num(x) ? Math.round(x * 10) / 10 : null);
+const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
+const r4 = (x) => (num(x) ? Math.round(x * 10000) / 10000 : null);
+const dot = (b, x) => b.reduce((s, v, j) => s + v * x[j], 0);
+
+/** Sessions → one row each: { date, o, h, l, c, rv } with rv the realized variance of the session's 5-minute returns. */
+function seriesOf(S) {
+  return S.map((s) => {
+    let rv = 0;
+    let prev = s.o;
+    for (const b of s.bars) {
+      const r = Math.log(b.c / prev);
+      rv += r * r;
+      prev = b.c;
+    }
+    return { date: s.date, o: s.o, h: s.h, l: s.l, c: s.c, rv, n: s.bars.length };
+  });
+}
+
+/** The HAR inputs for session k, from sessions before it: [1, ln rv(1), ln rv(5), ln rv(22)], or null. */
+function harX(D, k) {
+  if (k < WARM) return null;
+  let s5 = 0;
+  let s22 = 0;
+  for (let j = k - 22; j < k; j += 1) {
+    s22 += D[j].rv;
+    if (j >= k - 5) s5 += D[j].rv;
+  }
+  const a = D[k - 1].rv;
+  if (!(a > FLOOR) || !(s5 > FLOOR) || !(s22 > FLOOR)) return null;
+  return [1, Math.log(a), Math.log(s5 / 5), Math.log(s22 / 22)];
+}
+/** The opening gap's size against the month's volatility: ln(1 + |gap| / σ22). */
+function gapX(D, k, open) {
+  let s22 = 0;
+  for (let j = k - 22; j < k; j += 1) s22 += D[j].rv;
+  if (!(s22 > FLOOR) || !num(open) || !(open > 0)) return null;
+  return Math.log(1 + Math.abs(Math.log(open / D[k - 1].c)) / Math.sqrt(s22 / 22));
+}
+
+/** The EWMA of realized variance going into each session (index k: from sessions before k). */
+function ewmaOf(D) {
+  const out = new Array(D.length + 1).fill(null);
+  if (D.length < 5) return out;
+  let v = 0;
+  for (let j = 0; j < 5; j += 1) v += D[j].rv / 5;
+  out[5] = v;
+  for (let k = 6; k <= D.length; k += 1) {
+    v = LAMBDA * v + (1 - LAMBDA) * D[k - 1].rv;
+    out[k] = v;
+  }
+  return out;
+}
+
+/**
+ * Every candidate's volatility for session k (a standard deviation of log returns per session), from sessions before k.
+ * @param har { har: [b…], hargap: [b…] } or null   @param open the session's open (for the gap), or null
+ */
+function sigmasAt(D, k, ew, har = null, open = null) {
+  if (k < WARM || k > D.length) return null;
+  const past = D.slice(Math.max(0, k - 21), k);
+  let adr = 0;
+  for (let j = k - 20; j < k; j += 1) adr += Math.log(D[j].h / D[j].l);
+  adr /= 20;
+  if (!(adr > 0)) return null;
+  const root = (v) => (num(v) && v > 0 ? Math.sqrt(v) : null);
+  const out = { adr, park: root(ST.parkinson(past, 20)), gk: root(ST.garmanKlass(past, 20)), yz: root(ST.yangZhang(past, 20)), ewma: root(ew[k]), har: null, hargap: null };
+  if (har) {
+    const x = harX(D, k);
+    if (x && har.har) out.har = Math.sqrt(Math.exp(dot(har.har, x)));
+    const g = x && har.hargap ? gapX(D, k, open) : null;
+    if (g !== null && har.hargap) out.hargap = Math.sqrt(Math.exp(dot(har.hargap, [...x, g])));
+  }
+  return out;
+}
+
+/** The pooled HAR fits on sessions before the cut. */
+function fitHar(stocks, cut) {
+  const a = [];
+  const b = [];
+  for (const { days: D } of stocks) {
+    for (let k = WARM; k < D.length; k += 1) {
+      if (D[k].date >= cut || !(D[k].rv > FLOOR)) continue;
+      const x = harX(D, k);
+      if (!x) continue;
+      const y = Math.log(D[k].rv);
+      a.push([x, y]);
+      const g = gapX(D, k, D[k].o);
+      if (g !== null) b.push([[...x, g], y]);
+    }
+  }
+  return { har: a.length >= 200 ? ST.solve(a, 1e-6, 1) : null, hargap: b.length >= 200 ? ST.solve(b, 1e-6, 1) : null, rows: a.length };
+}
+
+/**
+ * The bench: fit on the earlier part, score every candidate on the latest part.
+ * @param stocks [{ symbol, days: seriesOf(...) }]
+ */
+function bench(stocks, { split = 0.7 } = {}) {
+  const list = (stocks || []).filter((s) => s && s.days && s.days.length > WARM + 10);
+  const dates = [...new Set(list.flatMap((s) => s.days.slice(WARM).map((d) => d.date)))].sort();
+  if (dates.length < 60) return { version: VERSION, available: false, reason: `Too few sessions: ${dates.length} (needs 60).`, rows: [], model: null };
+  const cut = dates[Math.floor(dates.length * split)];
+  const har = fitHar(list, cut);
+  // pass 1: every candidate's volatility for every stock-day, and the earlier part's scaled moves
+  const pool = Object.fromEntries(IDS.map((id) => [id, { up: [], down: [] }]));
+  const late = []; // [date, up, down, weight, sig]
+  for (const { days: D } of list) {
+    const ew = ewmaOf(D);
+    for (let k = WARM; k < D.length; k += 1) {
+      const d = D[k];
+      if (!(d.o > 0) || !(d.h >= d.o) || !(d.l <= d.o) || d.n < 30) continue;
+      const sig = sigmasAt(D, k, ew, har, d.o);
+      if (!sig) continue;
+      const up = Math.log(d.h / d.o);
+      const down = Math.log(d.o / d.l);
+      if (d.date < cut) {
+        for (const id of IDS) {
+          if (!(sig[id] > 0)) continue;
+          pool[id].up.push(up / sig[id]);
+          pool[id].down.push(down / sig[id]);
+        }
+      } else late.push([d.date, up, down, sig.adr, sig]);
+    }
+  }
+  const lines = {};
+  for (const id of IDS) {
+    if (pool[id].up.length < 500) continue;
+    const u = pool[id].up.sort((a, z) => a - z);
+    const dn = pool[id].down.sort((a, z) => a - z);
+    lines[id] = { up: Q.map((q) => r4(ST.quantile(u, q))), down: Q.map((q) => r4(ST.quantile(dn, q))) };
+  }
+  if (!lines.adr) return { version: VERSION, available: false, reason: "Too little history before the split to draw the lines.", rows: [], model: null };
+  // pass 2: the latest part. Only stock-days every drawn candidate could forecast are scored, so all are judged on the same set
+  const live = IDS.filter((id) => lines[id]);
+  const by = new Map(); // date → { n, loss: {id}, hit: {id: [6]}, miss: {id} }
+  let tests = 0;
+  for (const [date, up, down, w, sig] of late) {
+    if (!live.every((id) => sig[id] > 0)) continue;
+    let a = by.get(date);
+    if (!a) by.set(date, (a = { n: 0, loss: Object.fromEntries(live.map((id) => [id, 0])), hit: Object.fromEntries(live.map((id) => [id, [0, 0, 0, 0, 0, 0]])), miss: Object.fromEntries(live.map((id) => [id, 0])) }));
+    a.n += 1;
+    tests += 1;
+    for (const id of live) {
+      let loss = 0;
+      for (let j = 0; j < Q.length; j += 1) {
+        const fu = lines[id].up[j] * sig[id];
+        const fd = lines[id].down[j] * sig[id];
+        loss += ST.pinball(up, fu, Q[j]) + ST.pinball(down, fd, Q[j]);
+        if (up <= fu) a.hit[id][j] += 1;
+        if (down <= fd) a.hit[id][3 + j] += 1;
+      }
+      a.loss[id] += loss / (2 * Q.length) / w;
+      a.miss[id] += (Math.abs(up - lines[id].up[0] * sig[id]) + Math.abs(down - lines[id].down[0] * sig[id])) / 2;
+    }
+  }
+  const D = by.size;
+  if (D < 10) return { version: VERSION, available: false, reason: `Too few sessions after the split: ${D}.`, rows: [], model: null };
+  const all = [...by.values()];
+  const mean = (id) => all.reduce((s, a) => s + a.loss[id], 0) / tests;
+  const base = mean("adr");
+  const rows = live.map((id) => {
+    const loss = mean(id);
+    const dm = ST.clustered(all.map((a) => (a.loss.adr - a.loss[id]) / a.n)); // per date: the yardstick's loss less this one's
+    const hit = [0, 1, 2, 3, 4, 5].map((j) => r1((all.reduce((s, a) => s + a.hit[id][j], 0) / tests) * 100));
+    const skillPct = r1((1 - loss / base) * 100);
+    const cover = { high: hit.slice(0, 3), low: hit.slice(3) };
+    const calibrated = Math.abs(cover.high[1] - 68) <= PASS.off68 && Math.abs(cover.low[1] - 68) <= PASS.off68 && Math.abs(cover.high[2] - 90) <= PASS.off90 && Math.abs(cover.low[2] - 90) <= PASS.off90;
+    const row = { id: `range:${id}`, key: id, name: CANDS[id], loss: r4(loss), skillPct, t: id === "adr" ? null : r2(dm.t), sessions: D, tests, missPct: r2((all.reduce((s, a) => s + a.miss[id], 0) / tests) * 100), cover, calibrated };
+    if (id === "adr") {
+      row.verdict = YARD;
+      row.why = `The rule of thumb every candidate is set against. Its median lines missed the day's high and low by ${row.missPct}% of the price on average over ${tests} stock-days.`;
+    } else if (D >= PASS.sessions && num(dm.t) && dm.t >= PASS.t && loss < base) {
+      row.verdict = BEATS;
+      row.why = `Its lines score ${skillPct}% better than the average-range rule on ${D} held-out sessions (t ${r2(dm.t)}); the 68% lines held ${cover.high[1]}% and ${cover.low[1]}% of the time, the 90% lines ${cover.high[2]}% and ${cover.low[2]}%. A measured past, not a promise.`;
+    } else if (D >= PASS.sessions && num(dm.t) && dm.t <= -PASS.t) {
+      row.verdict = WORSE;
+      row.why = `Its lines score ${Math.abs(skillPct)}% worse than the average-range rule on ${D} held-out sessions (t ${r2(dm.t)}).`;
+    } else {
+      row.verdict = "not proven";
+      row.why = D < PASS.sessions ? `Too few held-out sessions: ${D} (needs ${PASS.sessions}).` : `Scores ${skillPct}% against the average-range rule (t ${r2(dm.t) ?? "—"}): chance explains the difference.`;
+    }
+    return row;
+  });
+  const tried = rows.filter((r) => r.key !== "adr");
+  holm(tried, { passWord: BEATS, tOf: (r) => r.t, dfOf: (r) => r.sessions - 1 });
+  for (const r of tried) {
+    r.strict.why = r.strict.why.replace("the plain bench", "the plain test").replace("engines tried", "estimators tried");
+    r.leads = Boolean(r.verdict === BEATS && r.strict.pass && r.calibrated && r.skillPct >= PASS.skill);
+  }
+  const leader = tried.filter((r) => r.leads).sort((a, z) => z.skillPct - a.skillPct)[0] || null;
+  for (const r of rows) r.lead = leader ? (r === leader ? "leads" : r.leads ? "passes too; the leader scores better" : "kept beside it") : r.key === "adr" ? "used (nothing beats it by enough yet)" : "kept running, not used";
+  return {
+    version: VERSION,
+    available: true,
+    sessions: dates.length,
+    from: dates[0],
+    to: dates[dates.length - 1],
+    cut,
+    stocks: list.length,
+    heldOut: { sessions: D, tests },
+    rules: { quantiles: Q, pass: PASS, score: "Pinball loss of the 50%, 68% and 90% lines for the day's high and low, each stock-day weighted by its 20-session average range; candidates are set against the average-range rule with dates as the observations." },
+    rows,
+    leader: leader ? leader.key : "adr",
+    model: { version: VERSION, cut, to: dates[dates.length - 1], leader: leader ? leader.key : "adr", q: Q, lines, har: { har: har.har ? har.har.map((x) => r4(x)) : null, hargap: har.hargap ? har.hargap.map((x) => r4(x)) : null } },
+  };
+}
+
+/**
+ * The lines for a stock now. @param rawBars 5-minute bars (history plus today's so far)   @param model bench(...).model
+ * @param today the IST date now: a last session of that date is today's (lines from its open); otherwise the lines are drawn
+ *              from the last close for the next session, and redrawn at the open
+ */
+function forecastNow(rawBars, model, { today = null, sessions = null } = {}) {
+  if (!model || !model.lines || !model.lines.adr) return { version: VERSION, available: false, reason: "Not measured yet: the bench runs once a day outside market hours." };
+  const S = sessions || sessionsOf(rawBars);
+  if (S.length < WARM + 1) return { version: VERSION, available: false, reason: "Too little price history for a range forecast yet." };
+  const D = seriesOf(S);
+  const last = D[D.length - 1];
+  const live = today ? last.date === today : last.n < 75;
+  const k = live ? D.length - 1 : D.length;
+  const open = live ? last.o : null;
+  const sig = sigmasAt(D, k, ewmaOf(D), model.har, open);
+  if (!sig) return { version: VERSION, available: false, reason: "Too little price history for a range forecast yet." };
+  // the leader where it can be worked out (the gap version needs the open), otherwise the rule of thumb
+  let id = model.leader || "adr";
+  if (id === "hargap" && !(sig.hargap > 0)) id = model.lines.har && sig.har > 0 ? "har" : "adr";
+  if (!model.lines[id] || !(sig[id] > 0)) id = "adr";
+  const from = live ? last.o : last.c;
+  const s = sig[id];
+  const line = (mult, dir) => r2(from * Math.exp(dir * mult * s));
+  const names = ["half", "p68", "p90"];
+  const high = Object.fromEntries(names.map((n, j) => [n, line(model.lines[id].up[j], 1)]));
+  const low = Object.fromEntries(names.map((n, j) => [n, line(model.lines[id].down[j], -1)]));
+  const soFar = live ? { high: r2(last.h), low: r2(last.l), highPast: last.h > high.p90 ? "p90" : last.h > high.p68 ? "p68" : null, lowPast: last.l < low.p90 ? "p90" : last.l < low.p68 ? "p68" : null } : null;
+  return {
+    version: VERSION,
+    available: true,
+    forSession: live ? "today" : "the next session",
+    from: r2(from),
+    fromWhat: live ? "today's open" : "the last close (redrawn at the open)",
+    method: CANDS[id],
+    methodId: id,
+    proven: id === model.leader && id !== "adr",
+    sigmaPct: r2(s * 100),
+    high,
+    low,
+    soFar,
+    note: id === "adr" ? "Lines from the average daily range, as measured on earlier sessions: no estimator has beaten it on the bench yet." : `Lines from ${CANDS[id]}, which beat the average-range rule on the bench's held-out sessions.`,
+  };
+}
+
+module.exports = { VERSION, Q, CANDS, BEATS, WORSE, PASS, seriesOf, harX, gapX, ewmaOf, sigmasAt, fitHar, bench, forecastNow };

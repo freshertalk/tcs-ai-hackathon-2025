@@ -616,9 +616,25 @@
   font-weight: 600;
   white-space: nowrap;
 }
+/* longer verdict words (levels, the day's range, 4 Dec 2026): the verdict wraps rather than squeeze the name */
+.fs-bench__rows.is-wrap li {
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.1fr) minmax(0, 0.9fr);
+}
+.fs-bench__rows.is-wrap .fs-bench__verdict {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+.fs-bench article > .fs-dim {
+  margin: 6px 0 0;
+  overflow-wrap: anywhere;
+}
 @media (max-width: 480px) {
   .fs-bench__rows li {
     grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .fs-bench__rows.is-wrap li {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
   .fs-bench__fig {
     grid-column: 1 / -1;

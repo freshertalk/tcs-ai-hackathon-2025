@@ -36,6 +36,14 @@ class CallCards {
     this.now = now;
     this.log = log;
     this._cache = new Map(); // symbol → { at, card }
+    this._ids = null; // the kept ids, read once (4 Dec 2026: a card view no longer scans the whole collection)
+    this._scored = 0; // bumps when calls are scored, so the due list is worked out again only when something changed
+    this._due = null; // { key, list }
+  }
+
+  _idSet() {
+    if (!this._ids) this._ids = new Set((this.docs.items(COLLECTION) || []).map((r) => r.id));
+    return this._ids;
   }
 
   _store() {
@@ -102,7 +110,7 @@ class CallCards {
   keep(card, bars) {
     if (!card || !card.available || !bars.length || !this.docs || typeof this.docs.putItems !== "function") return 0;
     const date = istDate(bars[bars.length - 1].t);
-    const have = new Set((this.docs.items(COLLECTION) || []).map((r) => r.id));
+    const have = this._idSet();
     const out = [];
     for (const f of card.horizons) {
       if (!f.h) continue;
@@ -125,17 +133,29 @@ class CallCards {
         high90: f.range90 && f.range90.high,
         stop: f.stop,
         targets: (f.targets || []).map((t) => t.price),
+        tradeable: Boolean(f.tradeable),
         layer: f.layer,
         proven: Boolean(f.proven),
       });
     }
-    if (out.length) this.docs.putItems(COLLECTION, out);
+    if (out.length) {
+      this.docs.putItems(COLLECTION, out);
+      for (const r of out) have.add(r.id);
+    }
     return out.length;
   }
 
   /** Calls whose horizon has passed and which are not scored yet. */
   due() {
     const today = istDate(this.now());
+    const key = `${today}|${this._idSet().size}|${this._scored}`;
+    if (this._due && this._due.key === key) return this._due.list;
+    const list = this._dueNow(today);
+    this._due = { key, list };
+    return list;
+  }
+
+  _dueNow(today) {
     // h sessions take at least h calendar days, so nothing is asked for before then
     return (this.docs.items(COLLECTION) || []).filter((r) => !r.actual && r.date < today && istDate(Date.parse(`${r.date}T12:00:00+05:30`) + r.h * DAY) <= today);
   }
@@ -176,7 +196,10 @@ class CallCards {
         done.push({ ...r, actual });
       }
     }
-    if (done.length) this.docs.putItems(COLLECTION, done);
+    if (done.length) {
+      this.docs.putItems(COLLECTION, done);
+      this._scored += 1;
+    }
     return { scored: done.length, waiting: due.length - done.length };
   }
 

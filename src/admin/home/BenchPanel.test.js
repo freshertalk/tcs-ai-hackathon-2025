@@ -27,6 +27,47 @@ test("shows each engine's verdict and the count of the proven", async () => {
   expect(mockApi).toHaveBeenCalledTimes(1);
 });
 
+test("levels and the day's range: the kinds with a verdict, the confluence rows, and which estimator draws the lines", async () => {
+  // made-up figures only
+  mockApi.mockResolvedValue({
+    available: true,
+    at: "2026-12-04T15:00:00Z",
+    rows: [],
+    forecasts: { rows: [] },
+    levels: {
+      available: true,
+      rows: [
+        { id: "pdh", name: "Yesterday's high", verdict: "holds better than chance", tests: 900, levelTests: 950, holdPct: 58.1, mirrorPct: 47.2, t: 5.1, strict: { pass: true, why: "" } },
+        { id: "wp", name: "Woodie pivot", verdict: "holds better than chance", tests: 800, levelTests: 820, holdPct: 50.3, mirrorPct: 47, t: 2.1, strict: { pass: false, why: "may be luck" } },
+        { id: "poc", name: "Yesterday's point of control", verdict: "breaks more than chance", tests: 700, levelTests: 720, holdPct: 43, mirrorPct: 47.5, t: -2.6, strict: { pass: false, why: "" } },
+        { id: "p", name: "Pivot point", verdict: "not proven", tests: 900, levelTests: 910, holdPct: 47, mirrorPct: 47, t: 0.1, strict: { pass: false, why: "" } },
+      ],
+      zones: [{ id: "zone:3", name: "Three or more independent sources agree", verdict: "not proven", tests: 0, levelTests: 12, mirrorTests: 0, strict: { pass: false, why: "" } }],
+    },
+    range: {
+      available: true,
+      rows: [
+        { id: "range:adr", key: "adr", name: "Average daily range (20 sessions)", verdict: "the yardstick", missPct: 0.62, lead: "kept beside it" },
+        { id: "range:har", key: "har", name: "HAR-RV (day, week, month)", verdict: "beats the average-range rule", skillPct: 6.4, lead: "leads", strict: { pass: true, why: "" } },
+      ],
+    },
+  });
+  render(<BenchPanel />);
+  expect(await screen.findByText("Support and resistance, against a price with no level")).toBeTruthy();
+  expect(screen.getByText("Yesterday's high")).toBeTruthy();
+  expect(screen.getByText("950 first tests · held 58.1% · mirror price 47.2%")).toBeTruthy();
+  expect(screen.getByText("holds better than chance")).toBeTruthy();
+  expect(screen.getByText("holds better than chance · may be luck")).toBeTruthy(); // passes alone, not with every kind counted
+  expect(screen.getByText("breaks more than chance")).toBeTruthy();
+  expect(screen.queryByText("Pivot point")).toBeNull(); // unproven kinds are counted, not listed
+  expect(screen.getByText(/1 of 4 kinds of level held more often than their mirror price/)).toBeTruthy();
+  expect(screen.getByText("too few tests")).toBeTruthy();
+  expect(screen.getByText("The day's high and low, against the average-range rule")).toBeTruthy();
+  expect(screen.getByText("misses by 0.62% of the price · kept beside it")).toBeTruthy();
+  expect(screen.getByText("+6.4% on the score · leads")).toBeTruthy();
+  expect(screen.getByText("beats the average-range rule")).toBeTruthy();
+});
+
 test("not measured yet says so; a member (403) sees nothing", async () => {
   mockApi.mockResolvedValue({ available: false, reason: "Not measured yet." });
   const { unmount } = render(<BenchPanel />);

@@ -102,6 +102,7 @@ const { MemoryGovernor } = require("./memory");
 const { DeliveryStore } = require("./market/delivery");
 const { dossier } = require("./dossier");
 const { Recorder } = require("./recorder");
+const { OptionRecorder } = require("./optrecorder");
 const { Accounts, AccountError } = require("./accounts");
 const { Prefs, DEFAULTS: PREF_DEFAULTS, OPTIONS: PREF_OPTIONS } = require("./prefs");
 const { Vault } = require("./vault");
@@ -1989,6 +1990,17 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     await new Promise((r) => setTimeout(r, 120));
     res.json(recorder.status());
   });
+  // The option recorder (server/optrecorder.js, 4 Dec 2026): NIFTY and BANK NIFTY chains every minute, F&O stocks every five,
+  // kept on the cold shelf so OI, PCR, implied volatility and max pain can be measured on the bench later. Reads quotes only.
+  const optionRecorder =
+    opts.optionRecorder || new OptionRecorder({ market, docs: store.docs, universe: () => robot.universe(), isTradingDay: (d) => nseCalendar.isTradingDay(d), now: opts.now, log: opts.log || console });
+  if (market.ticker && opts.recorderWatch !== false && opts.alertWatch !== false && !underTest) optionRecorder.start();
+  app.get("/api/admin/option-recorder", requireAdmin, (req, res) => res.json(optionRecorder.status()));
+  app.get("/api/admin/market/options-history/:symbol", requireAdmin, limiter(120, 60 * 1000), (req, res) => {
+    const sym = String(req.params.symbol || "").toUpperCase();
+    if (!/^[A-Z0-9&._ -]{1,30}$/.test(sym)) return res.status(400).json({ error: "bad_symbol", message: "Unknown symbol." });
+    res.json(optionRecorder.history(sym));
+  });
 
   // The vault (server/vault.js): every dataset in the database as a download, and backups of all of it — made by itself once a day,
   // kept on the server's disk and downloadable. A restore is done with the server stopped (server/restore.js).
@@ -1996,6 +2008,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   // record, log or collection — they hold other people's accounts, the WhatsApp PIN's hash and private records. Superadmins keep
   // the vault's status and the market-data downloads (bars and order-book tapes).
   const vault = opts.vault || new Vault({ docs: store.docs, dataDir, recorder, now: opts.now, log: opts.log || console });
+  if (!vault.options) vault.options = optionRecorder; // the option tape's downloads (4 Dec 2026)
   const vWrap = (fn) => async (req, res) => {
     try {
       await fn(req, res);
@@ -2074,6 +2087,25 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
         first = false;
       }
     })());
+  }));
+  // the option tape: one session's chain summaries as a spreadsheet, or every session in one compressed file
+  app.get("/api/admin/vault/options.csv.gz", requireSuper, limiter(6, 10 * 60 * 1000), vWrap(async (req, res) => {
+    const dates = optionRecorder.status().days.map((d) => d.date).sort();
+    await gzStream(res, "recorded-option-chains.csv.gz", (async function* pieces() {
+      let first = true;
+      for (const date of dates) {
+        const csv = await optionRecorder.csv(date);
+        if (!csv) continue;
+        yield first ? csv : csv.slice(csv.indexOf("\n") + 1);
+        first = false;
+      }
+    })());
+  }));
+  app.get("/api/admin/vault/options/:date", requireSuper, limiter(60, 10 * 60 * 1000), vWrap(async (req, res) => {
+    const date = String(req.params.date || "");
+    const csv = /^\d{4}-\d{2}-\d{2}$/.test(date) ? await optionRecorder.csv(date) : null;
+    if (!csv) return missing(res, "No option chains are recorded for that date.");
+    sendFile(res, `recorded-option-chains-${date}.csv`, "text/csv; charset=utf-8", csv);
   }));
   app.get("/api/admin/vault/tape/:date", requireSuper, limiter(60, 10 * 60 * 1000), vWrap(async (req, res) => {
     const date = String(req.params.date || "");
@@ -2564,6 +2596,11 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
         const kept = `${st.stored.sessions} session${st.stored.sessions === 1 ? "" : "s"} stored`;
         return needs(st.state === "recording" ? "on" : "standing-by", st.state === "recording" ? `${st.today ? st.today.taken : 0} minutes read today · ${kept}` : `${st.detail} · ${kept}`);
       }),
+      sys("options-recorder", "Option recorder", "NIFTY and BANK NIFTY option chains every minute and the F&O stocks' every five minutes, from 9:15 to 15:30: prices, open interest and the chain's summary (PCR, max pain, implied volatility) — kept so the options market can be measured later", () => {
+        const st = optionRecorder.status();
+        const kept = `${st.stored.sessions} session${st.stored.sessions === 1 ? "" : "s"} stored`;
+        return needs(st.state === "recording" ? "on" : "standing-by", st.state === "recording" ? `${st.detail} · ${kept}` : `${st.detail} · ${kept}`);
+      }),
       sys("flow", "Order book and open interest learner", "Each evening: what the forecaster missed is set against the recorded readings, scored on sessions the weights had not seen, and used in the live forecast only while that really reduces the miss", () => {
         const l = recorder.status().learner;
         return needs(l.days ? "on" : "learning", l.days ? `${l.days} session${l.days === 1 ? "" : "s"} learned · ${l.on ? "in use" : "not in use yet (needs proof)"}` : "waiting for the first recorded session");
@@ -2841,6 +2878,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     live,
     supervisor,
     recorder,
+    optionRecorder,
     vault,
     accounts,
     prefs,

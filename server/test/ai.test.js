@@ -1423,6 +1423,22 @@ test("the live channel over HTTP: a stranger is refused; a signed-in page hears 
   req.destroy();
 });
 
+test("the option recorder over HTTP: status and history for admins, a bad symbol refused (4 Dec 2026)", async (t) => {
+  const s = await boot();
+  t.after(s.close);
+  assert.equal((await s.request("GET", "/api/admin/option-recorder")).status, 401);
+  const st = await s.request("GET", "/api/admin/option-recorder", { cookie: s.admin });
+  assert.equal(st.status, 200, st.text);
+  assert.ok(["recording", "standing-by", "needs-zerodha"].includes(st.json.state));
+  assert.equal(st.json.stored.sessions, 0);
+  const h = await s.request("GET", "/api/admin/market/options-history/NIFTY", { cookie: s.admin });
+  assert.equal(h.status, 200, h.text);
+  assert.equal(h.json.ivPercentile, null);
+  assert.equal((await s.request("GET", "/api/admin/market/options-history/%3Cx%3E", { cookie: s.admin })).status, 400);
+  const sys = (await s.request("GET", "/api/admin/automation", { cookie: s.admin })).json;
+  assert.ok(JSON.stringify(sys).includes("Option recorder"), "listed among the automatic systems");
+});
+
 test("the call card over HTTP: admins only, a bad symbol refused, and a card or a plain reason otherwise (4 Dec 2026)", async (t) => {
   const s = await boot();
   t.after(s.close);

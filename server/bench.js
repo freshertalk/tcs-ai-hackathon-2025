@@ -11,13 +11,19 @@
 //   KEEPS  one record, market/bench.json: the rules, the period, and each engine's figures and verdict. No trade list.
 //   DAILY  (4 Dec 2026) the next-day, week and month forecasts (market/dailyfc.js), fitted on the earlier 70% of sessions and
 //          scored on the latest 30% against a random walk; the record keeps the figures and a small model for today's calls.
+//   LEVELS (4 Dec 2026) the level map (market/levelmap.js): every standard kind of support and resistance, tested against
+//          its mirror price; and the day's high and low (market/rangefc.js): the volatility estimators of the literature
+//          scored against the average-range rule. Both keep their figures in the same record (`levels`, `range`).
 //   ALSO   (step 3.2) the forecast bench: every forecasting engine's live calls, kept and checked by the engine itself,
 //          scored again with one set of definitions (market/forecastbench.js), in the same record under `forecasts`.
 
 const B = require("./market/bench");
 const FB = require("./market/forecastbench");
 const DF = require("./market/dailyfc");
+const DF2 = require("./market/dailyfc2");
 const DP = require("./market/daypicks");
+const LM = require("./market/levelmap");
+const RF = require("./market/rangefc");
 const { sessions: wholeSessions } = require("./robot/history");
 const { costOf } = require("./setuplab");
 
@@ -94,7 +100,7 @@ class Bench {
       /* read below */
     }
     const last = this.docs.read(DOC, null);
-    const stale = !last || !last.at || last.version !== B.VERSION || !last.forecasts || istDate(Date.parse(last.at)) < lastSession;
+    const stale = !last || !last.at || last.version !== B.VERSION || !last.forecasts || !last.levels || istDate(Date.parse(last.at)) < lastSession;
     return stale && (this.hasData() || this.hasForecasts());
   }
 
@@ -146,15 +152,24 @@ class Bench {
     this.job.done = 0;
     const accs = {};
     const tally = new Map(); // the ensemble's evidence: engine × regime × month, over every stock
+    const comps = new Map(); // symbol → the ensemble's slim signal list, kept from pass 2 for pass 3
     const daily = []; // next day / week / month (dailyfc): one bar per session for each stock
+    const levAcc = LM.newAcc(); // the level map: every kind of level beside its mirror price
+    const ranges = []; // the day's high and low: one row per session for each stock, with its realized variance
     let stocks = 0;
     for (const symbol of uni) {
       this.job.current = symbol;
       const bars = this._bars(h, symbol);
       if (bars.length >= 200) {
-        B.benchStock(accs, symbol, bars, { proxy, cost: costOf });
-        B.tallyStock(tally, symbol, bars, { proxy, cost: costOf });
+        // every engine's signals worked out once and shared by the three passes (4 Dec 2026)
+        const prep = B.prepare(bars, proxy);
+        B.benchStock(accs, symbol, bars, { proxy, cost: costOf, prep });
+        B.tallyStock(tally, symbol, bars, { proxy, cost: costOf, prep });
+        comps.set(symbol, prep.comp);
         daily.push({ symbol, days: DF.dailyOf(bars) });
+        const ses = LM.sessionsOf(bars);
+        LM.benchStock(levAcc, symbol, null, { sessions: ses });
+        ranges.push({ symbol, days: RF.seriesOf(ses) });
         stocks += 1;
       }
       this.job.done += 1;
@@ -164,10 +179,15 @@ class Bench {
     this.job.pass = 3;
     this.job.done = 0;
     const follow = B.stackWeights(tally);
+    const score = B.stackScores(tally); // ensemble v2's shrunk weights (4 Dec 2026)
     for (const symbol of uni) {
       this.job.current = symbol;
       const bars = this._bars(h, symbol);
-      if (bars.length >= 200) B.benchStack(accs, symbol, bars, { proxy, cost: costOf, follow });
+      if (bars.length >= 200) {
+        B.benchStack(accs, symbol, bars, { proxy, cost: costOf, follow, comp: comps.get(symbol) || null });
+        B.benchStack2(accs, symbol, bars, { proxy, cost: costOf, score, comp: comps.get(symbol) || null });
+      }
+      comps.delete(symbol);
       this.job.done += 1;
       await pause();
     }
@@ -175,11 +195,18 @@ class Bench {
     this.job.current = "next day, week and month";
     await pause();
     const dailyRep = DF.bench(daily);
+    await pause();
+    const daily2Rep = DF2.bench(daily); // daily-v2 beside v1, scored on the same forecasts (4 Dec 2026)
+    this.job.current = "levels, and the day's high and low";
+    await pause();
+    const levels = LM.report(levAcc);
+    await pause();
+    const range = RF.bench(ranges);
     this.job.pass = 4;
     this.job.current = "the forecasts";
     await pause();
     const forecasts = FB.report(FB.collect((name) => (typeof this.docs.items === "function" ? this.docs.items(name) : [])));
-    const rec = { at: new Date(this.now()).toISOString(), trigger: this.job.trigger, universe: "NIFTY 100 (today's members: stocks that left the index are not in the history)", stocks, ...rep, daily: dailyRep, forecasts };
+    const rec = { at: new Date(this.now()).toISOString(), trigger: this.job.trigger, universe: "NIFTY 100 (today's members: stocks that left the index are not in the history)", stocks, ...rep, daily: dailyRep, daily2: daily2Rep, levels, range, forecasts };
     this.docs.write(DOC, rec);
     this.log.log(`[bench] ${rep.rows.length} trading engines over ${rep.sessions} sessions of ${stocks} stocks; ${forecasts.rows.length} forecasts over ${forecasts.sessions} sessions`);
     return rec;

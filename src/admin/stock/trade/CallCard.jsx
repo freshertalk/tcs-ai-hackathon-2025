@@ -2,6 +2,10 @@
 // week, next month) with direction, the 68% and 90% price ranges, the chance of the stated direction, entry zone, stop and
 // invalidation, targets with reward-to-risk, and the reasons. Each box says whether the bench has PROVEN that layer on
 // held-out sessions; unproven layers show no made-up probability. Read from /api/admin/market/callcard/:symbol. No AI, no order.
+//
+// Levels (4 Dec 2026): under the horizons, the day's likely high and low (three lines each: half, 68% and 90% of sessions) and
+// the nearest resistances and supports. A level shows a hold rate only where the bench found that kind of level holding more
+// often than its mirror price; every other level is drawn and marked "not proven".
 
 import React, { useCallback, useEffect, useState } from "react";
 import { api } from "../../api";
@@ -24,6 +28,11 @@ function Horizon({ h }) {
       <span className={`rx-pill${h.proven ? " is-free" : ""}`} data-tip={h.why || ""}>
         {h.proven ? "proven on the bench" : h.verdict || "not proven"}
       </span>
+      {h.direction && h.tradeable === false && (
+        <span className="rx-pill is-paid" data-tip={h.tradeNote || ""}>
+          watch only · reward under 1.5× risk
+        </span>
+      )}
       <dl>
         <div>
           <dt>Chance</dt>
@@ -66,6 +75,103 @@ function Horizon({ h }) {
   );
 }
 
+const sessionWord = (s) => (s === "today" ? "today" : "next session");
+
+/** The day's likely high and low: where half, 68% and 90% of sessions stayed inside. */
+function DayRange({ r }) {
+  const past = (side, mark) => (mark ? `${side === "high" ? "Today's high is already above" : "Today's low is already below"} the ${mark === "p90" ? "90%" : "68%"} line: a larger move than usual.` : null);
+  const notes = [r.note, r.soFar ? past("high", r.soFar.highPast) : null, r.soFar ? past("low", r.soFar.lowPast) : null].filter(Boolean);
+  return (
+    <div className="rx-planbox rx-cc__box is-flat">
+      <h4>
+        Likely high and low <span className="rx-cc__dir">· {sessionWord(r.forSession)}</span>
+      </h4>
+      <span className={`rx-pill${r.proven ? " is-free" : ""}`} data-tip={r.note || ""}>
+        {r.proven ? "proven on the bench" : "average-range rule"}
+      </span>
+      <dl>
+        <div>
+          <dt>Measured from</dt>
+          <dd>
+            {px(r.from)} ({r.fromWhat})
+          </dd>
+        </div>
+        <div>
+          <dt>High: half of sessions stay under</dt>
+          <dd>{px(r.high.half)}</dd>
+        </div>
+        <div>
+          <dt>High: 68% · 90% stay under</dt>
+          <dd>
+            {px(r.high.p68)} · {px(r.high.p90)}
+          </dd>
+        </div>
+        <div>
+          <dt>Low: half of sessions stay above</dt>
+          <dd>{px(r.low.half)}</dd>
+        </div>
+        <div>
+          <dt>Low: 68% · 90% stay above</dt>
+          <dd>
+            {px(r.low.p68)} · {px(r.low.p90)}
+          </dd>
+        </div>
+        {r.soFar && (
+          <div>
+            <dt>So far today</dt>
+            <dd>
+              high {px(r.soFar.high)} · low {px(r.soFar.low)}
+            </dd>
+          </div>
+        )}
+      </dl>
+      <ul className="rx-cc__why">
+        {notes.map((n, i) => (
+          <li key={i}>{n}</li>
+        ))}
+      </ul>
+      <small className="rx-dim">
+        Layer {r.version} · {r.method}
+      </small>
+    </div>
+  );
+}
+
+/** One side of the level map: the nearest zones first, each with its names and what was measured for it. */
+function LevelList({ title, zones, cls, measured }) {
+  return (
+    <div className={`rx-planbox rx-cc__box ${cls}`}>
+      <h4>{title}</h4>
+      {zones.length === 0 && <p className="rx-dim">None within three average daily ranges.</p>}
+      <ol className="rx-cc__lv">
+        {zones.map((z) => {
+          const more = z.names.length - 3;
+          return (
+            <li key={`${z.price}-${z.names[0]}`}>
+              <div>
+                <strong>{px(z.price)}</strong> <span className="rx-dim">{fin(z.awayPct) ? `${z.awayPct > 0 ? "+" : ""}${z.awayPct.toFixed(2)}% away` : ""}</span>
+              </div>
+              <div className="rx-cc__lvnames">
+                {z.names.slice(0, 3).join(" · ")}
+                {more > 0 ? ` and ${more} more` : ""}
+              </div>
+              {z.proven ? (
+                <span className="rx-pill is-free" data-tip={`First tests of ${z.provenBy} held ${z.holdPct}% on the bench's latest sessions; its mirror price (the same distance on the other side) held ${fin(z.mirrorPct) ? `${z.mirrorPct}%` : "—"}.`}>
+                  held {z.holdPct}% · by chance {fin(z.mirrorPct) ? `${z.mirrorPct}%` : "—"}
+                </span>
+              ) : (
+                <span className="rx-pill" data-tip={measured ? "This kind of level did not hold more often than its mirror price on the bench." : "The bench has not measured levels yet."}>
+                  {z.breaksMore ? "breaks more than chance" : measured ? "not proven" : "not measured yet"}
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+    </div>
+  );
+}
+
 export default function CallCard({ symbol }) {
   const gate = usePartGate();
   const [st, setSt] = useState({ card: null, live: null, error: "" });
@@ -101,6 +207,17 @@ export default function CallCard({ symbol }) {
             ))}
           </div>
           {card.horizons.length === 1 && <p className="rx-dim">Next session, week and month appear after the bench's first run (once a day outside market hours).</p>}
+          {((card.range && card.range.available) || (card.levels && card.levels.available)) && (
+            <>
+              <h4 className="rx-cc__sub">Levels around the price{card.levels && card.levels.available ? ` · ${sessionWord(card.levels.forSession)}` : ""}</h4>
+              <div className="rx-plans rx-cc__grid">
+                {card.range && card.range.available && <DayRange r={card.range} />}
+                {card.levels && card.levels.available && <LevelList title="Resistance above" zones={card.levels.resistances || []} cls="is-short" measured={card.levels.measured} />}
+                {card.levels && card.levels.available && <LevelList title="Support below" zones={card.levels.supports || []} cls="is-long" measured={card.levels.measured} />}
+              </div>
+              {card.levels && card.levels.available && <p className="rx-dim">{card.levels.note}</p>}
+            </>
+          )}
           <p className="rx-dim">
             {live && live.length
               ? `Live record so far: ${live.map((r) => `${r.h === 1 ? "next session" : r.h === 5 ? "week" : "month"} ${r.hitPct === null ? "—" : `${r.hitPct}%`} right on direction (${r.leaning} leaning of ${r.scored} scored), 68% range held ${r.band68Pct === null ? "—" : `${r.band68Pct}%`}`).join("; ")}.`

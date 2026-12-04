@@ -18,10 +18,16 @@ const settle = async () => {
   for (let i = 0; i < 3; i += 1) await act(async () => Promise.resolve());
 };
 
+// the made-up days are in November 2026, so "today" is held at the answer's own date: the screen reads the clock for its
+// default range, and these tests would otherwise fail as soon as the calendar moved on (as it did on 1 December 2026)
 beforeEach(() => {
   mockCalls.length = 0;
   mockAnswer = ANSWER;
   window.localStorage.clear();
+  jest.spyOn(Date, "now").mockReturnValue(Date.parse(`${ANSWER.today}T12:00:00+05:30`));
+});
+afterEach(() => {
+  jest.restoreAllMocks();
 });
 
 test("the arithmetic: months back, NSE sessions without weekends and holidays, green and red days", () => {

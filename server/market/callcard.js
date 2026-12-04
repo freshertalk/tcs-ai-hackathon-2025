@@ -12,10 +12,17 @@
 //   proven       true only when the bench's verdict for this layer and horizon is a pass on the held-out sessions
 //   layer        the version of the layer that made it
 //
+// LEVELS (4 Dec 2026): the card also carries the level map (market/levelmap.js: supports and resistances around the price,
+// each with what the bench measured for it against its mirror price) and the day's likely high and low (market/rangefc.js).
+// Both are views beside the horizons; neither changes a horizon's entry, stop or target.
+//
 // It never places an order and never calls the AI.
 
 const TE = require("./traderedge");
 const DF = require("./dailyfc");
+const DF2 = require("./dailyfc2");
+const LM = require("./levelmap");
+const RF = require("./rangefc");
 
 const num = (x) => typeof x === "number" && Number.isFinite(x);
 const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
@@ -28,13 +35,26 @@ const istMin = (ms) => {
 };
 
 /** What the bench said about one row id: { proven, verdict, why, hitPct }. */
-function benchSays(bench, id, { daily = false } = {}) {
+function benchSays(bench, id, { daily = false, set = "daily" } = {}) {
   if (!bench) return { proven: false, verdict: "not measured yet", why: "The bench has not run yet; it runs once a day outside market hours." };
-  const rows = daily ? (bench.daily && bench.daily.rows) || [] : bench.rows || [];
+  const rows = daily ? (bench[set] && bench[set].rows) || [] : bench.rows || [];
   const r = rows.find((x) => x.id === id);
   if (!r) return { proven: false, verdict: "not measured yet", why: "Not in the latest bench run." };
-  if (daily) return { proven: r.verdict === "beats the random walk", verdict: r.verdict, why: r.why, hitPct: r.model ? r.model.hitPct : null };
-  return { proven: r.verdict === "passes the bench", verdict: r.verdict, why: r.why || "", hitPct: r.latest ? r.latest.hitPct : null };
+  // proven = the plain verdict AND the stricter reading that counts how many engines were tried at once (4 Dec 2026);
+  // a record from before the stricter reading existed has no `strict` and is read by its plain verdict
+  const strictOk = !r.strict || r.strict.pass;
+  const why = r.strict && !r.strict.pass && r.strict.why && /luck/.test(r.strict.why) ? `${r.why || ""} ${r.strict.why}`.trim() : r.why || "";
+  if (daily) return { proven: r.verdict === "beats the random walk" && strictOk, verdict: r.verdict, why, hitPct: r.model ? r.model.hitPct : null };
+  return { proven: r.verdict === "passes the bench" && strictOk, verdict: r.verdict, why, hitPct: r.latest ? r.latest.hitPct : null };
+}
+
+/** The least reward-to-risk worth a trade: below it the card says "watch only" (the direction may still be right). */
+const MIN_RR = 1.5;
+function worth(targets) {
+  const best = Math.max(0, ...(targets || []).map((t) => (num(t.rr) ? t.rr : 0)));
+  return best >= MIN_RR
+    ? { tradeable: true, tradeNote: `A target pays ${best} times the risk.` }
+    : { tradeable: false, tradeNote: `Watch only: the best target pays ${best} times the risk (needs ${MIN_RR}).` };
 }
 
 const side = (pUp) => (pUp >= 0.55 ? "up" : pUp <= 0.45 ? "down" : null);
@@ -62,7 +82,7 @@ function intraday(raw, bench) {
   if (near.length) reasons.push(`Nearby ${near.map((z) => `${z.kind} zone ${z.lo}–${z.hi}`).join(", ")}.`);
   const base = { id: "intraday", h: 0, name: "Rest of today", layer: TE.VERSION, from: p, range68: minsLeft ? { low: r2(p - spread), high: r2(p + spread) } : null, range90: minsLeft ? { low: r2(p - 1.645 * spread), high: r2(p + 1.645 * spread) } : null };
   if (!last || bars.length - 1 - last.i > 12) {
-    return { ...base, direction: snap.confluence ? (snap.confluence > 0 ? "up" : "down") : null, probability: null, entry: null, stop: null, invalidation: null, targets: [], setup: null, reasons: [last ? "No set-up in the last hour." : "No set-up today yet: the layer waits for one rather than guessing.", ...reasons], ...benchSays(bench, "edge:all"), probabilityNote: "No probability: nothing measured supports one without a set-up." };
+    return { ...base, direction: snap.confluence ? (snap.confluence > 0 ? "up" : "down") : null, probability: null, entry: null, stop: null, invalidation: null, targets: [], tradeable: false, tradeNote: "No set-up.", setup: null, reasons: [last ? "No set-up in the last hour." : "No set-up today yet: the layer waits for one rather than guessing.", ...reasons], ...benchSays(bench, "edge:all"), probabilityNote: "No probability: nothing measured supports one without a set-up." };
   }
   const entry = bars[Math.min(bars.length - 1, last.i + 1)].o;
   const risk = Math.abs(entry - last.stop) || atr;
@@ -82,6 +102,7 @@ function intraday(raw, bench) {
       { price: r2(entry + dir * risk), rr: 1 },
       { price: r2(entry + dir * risk * (last.rr || 2)), rr: r2(last.rr || 2) },
     ],
+    ...worth([{ rr: 1 }, { rr: r2(last.rr || 2) }]),
     setup: setupName,
     reasons: [`${setupName} at ${new Date(bars[last.i].t + IST).toISOString().slice(11, 16)}.`, ...(last.why || []), ...reasons],
     ...said,
@@ -93,24 +114,40 @@ function daily(bars, bench) {
   const model = bench && bench.daily && bench.daily.model;
   if (!model) return [];
   const days = DF.dailyOf(bars);
-  const fc = DF.forecastNow(days, model) || [];
-  return fc.map((f) => {
+  const fc1 = DF.forecastNow(days, model) || [];
+  // daily-v2 (4 Dec 2026) takes a horizon only where the bench says it leads v1 there; otherwise v1 keeps it
+  const m2 = bench.daily2 && bench.daily2.model;
+  const fc2 = m2 ? DF2.forecastNow(days, m2) || [] : [];
+  const leads = (id) => Boolean(((bench.daily2 && bench.daily2.rows) || []).find((r) => r.id === `daily2:${id}` && r.leads));
+  return fc1.map((f1) => {
+    const v2 = leads(f1.id) ? fc2.find((x) => x.id === f1.id) : null;
+    const f = v2 || f1;
     const dir = side(f.pUp);
-    const said = benchSays(bench, `daily:${f.id}`, { daily: true });
-    const reasons = [`Regime: ${f.regime.replace("·", ", ")} volatility.`, `The model's lean: ${Math.round(f.pUp * 100)}% chance of a rise over ${f.name.toLowerCase()}.`, said.why];
-    const out = { id: f.id, h: f.h, name: f.name, layer: DF.VERSION, from: f.from, mid: f.mid, range68: { low: f.low68, high: f.high68 }, range90: { low: f.low90, high: f.high90 }, pUp: f.pUp, direction: dir, ...said };
+    const said = v2 ? benchSays(bench, `daily2:${f.id}`, { daily: true, set: "daily2" }) : benchSays(bench, `daily:${f.id}`, { daily: true });
+    const pushes = v2 && v2.pushes && v2.pushes.length ? [`What moved the forecast most: ${v2.pushes.map((p) => `${p.name} (${p.push > 0 ? "up" : "down"})`).join(", ")}.`] : [];
+    const reasons = [`Regime: ${f.regime.replace("·", ", ")} volatility.`, `The model's lean: ${Math.round(f.pUp * 100)}% chance of a rise over ${f.name.toLowerCase()}.`, ...pushes, said.why];
+    const out = { id: f.id, h: f.h, name: f.name, layer: v2 ? DF2.VERSION : DF.VERSION, from: f.from, mid: f.mid, range68: { low: f.low68, high: f.high68 }, range90: { low: f.low90, high: f.high90 }, pUp: f.pUp, direction: dir, ...said };
     out.probability = dir ? r2(dir === "up" ? f.pUp : 1 - f.pUp) : null;
     out.probabilityNote = said.proven ? "From the model's held-out record against a random walk." : "The model's own estimate; the layer has not beaten a random walk on this horizon yet.";
-    if (!dir) return { ...out, entry: null, stop: null, invalidation: null, targets: [], reasons: ["No clear lean: the chance of a rise is close to even.", ...reasons] };
+    if (!dir) return { ...out, entry: null, stop: null, invalidation: null, targets: [], tradeable: false, tradeNote: "No clear lean.", reasons: ["No clear lean: the chance of a rise is close to even.", ...reasons] };
     const up = dir === "up";
     const entryEdge = up ? f.from - 0.5 * (f.from - f.low68) : f.from + 0.5 * (f.high68 - f.from);
     const entry = { low: r2(Math.min(f.from, entryEdge)), high: r2(Math.max(f.from, entryEdge)) };
-    const stop = up ? f.low90 : f.high90;
+    // the stop (4 Dec 2026): the recent swing low (high for a fall) just beyond it, when that lies between the 90% edge and
+    // the entry zone — a level the market itself made, and a tighter risk; otherwise the 90% edge
+    const edge90 = up ? f.low90 : f.high90;
+    const look = days.slice(-Math.max(3, Math.min(10, f.h + 2)));
+    const swing = up ? Math.min(...look.map((d) => d.l)) * 0.998 : Math.max(...look.map((d) => d.h)) * 1.002;
+    const structural = up ? swing > edge90 && swing < entry.low : swing < edge90 && swing > entry.high;
+    const stop = r2(structural ? swing : edge90);
     const ref = (entry.low + entry.high) / 2;
     const rr = (t) => r2(Math.abs(t - ref) / Math.max(1e-9, Math.abs(ref - stop)));
     const t1 = up ? f.high68 : f.low68;
     const t2 = up ? f.high90 : f.low90;
-    return { ...out, entry, stop, invalidation: stop, targets: [{ price: t1, rr: rr(t1) }, { price: t2, rr: rr(t2) }], reasons: [`A close ${up ? "below" : "above"} ${stop} (the 90% edge) says the idea was wrong.`, ...reasons] };
+    const targets = [{ price: t1, rr: rr(t1) }, { price: t2, rr: rr(t2) }];
+    const stopWhy = structural ? `A close ${up ? "below" : "above"} ${stop} (just beyond the recent swing ${up ? "low" : "high"} of ${look.length} sessions) says the idea was wrong.` : `A close ${up ? "below" : "above"} ${stop} (the 90% edge) says the idea was wrong.`;
+    const w = worth(targets);
+    return { ...out, entry, stop, stopFrom: structural ? "swing" : "range", invalidation: stop, targets, ...w, reasons: [stopWhy, ...(w.tradeable ? [] : [w.tradeNote]), ...reasons] };
   });
 }
 
@@ -122,6 +159,21 @@ function compose({ symbol, bars, bench = null, now = Date.now() }) {
   const ok = (bars || []).filter((b) => b && num(b.t) && num(b.c));
   if (ok.length < 80) return { symbol, version: VERSION, available: false, reason: "Too little price history for this stock yet.", horizons: [] };
   const horizons = [intraday(ok, bench), ...daily(ok, bench)].filter(Boolean);
+  // the level map and the day's range: each on its own, so that a fault in one never costs the card
+  const today = istDate(now);
+  let levels = null;
+  let range = null;
+  try {
+    const sessions = LM.sessionsOf(ok);
+    try {
+      levels = LM.mapNow(null, bench && bench.levels ? bench.levels : null, { today, sessions });
+    } catch (_) {
+      levels = null;
+    }
+    range = RF.forecastNow(null, bench && bench.range ? bench.range.model : null, { today, sessions });
+  } catch (_) {
+    range = null;
+  }
   return {
     symbol,
     version: VERSION,
@@ -130,8 +182,10 @@ function compose({ symbol, bars, bench = null, now = Date.now() }) {
     price: r2(ok[ok.length - 1].c),
     benchAt: bench ? bench.at || null : null,
     horizons,
+    levels,
+    range,
     note: "Measured past, not a promise. Not financial advice. Nothing here places an order.",
   };
 }
 
-module.exports = { VERSION, compose, benchSays };
+module.exports = { VERSION, MIN_RR, compose, benchSays, worth };

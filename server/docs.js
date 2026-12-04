@@ -36,7 +36,7 @@ const LOGS = { "trading/audit": "trading/audit.jsonl" };
 /** Lists kept one record per item (a collection of its own in MongoDB, one file otherwise). */
 const COLLECTIONS = ["journal_fills", "analysis_snapshots", "analysis_outcomes", "analysis_learnings", "robot_trades", "robot_days", "robot_study", "robot_history", "open_forecasts", "autopilot_proposals", "horizon_forecasts", "horizon_days", "horizon_learning", "tape_learning", "ahead_calls", "ahead_days", "evidence_calls", "evidence_days", "expenses", "loans", "consensus_calls", "morning_calls", "daypick_calls", "academy_content", "academy_progress", "callcard_calls"];
 /** Big records read one at a time, never held in memory (a collection "cold_<name>" in MongoDB, a folder of files otherwise). */
-const COLD = ["market_tape", "loan_docs"]; // loan_docs: the loan book's uploaded files (loan-intake.js)
+const COLD = ["market_tape", "loan_docs", "option_tape"]; // loan_docs: the loan book's uploaded files (loan-intake.js); option_tape: the option recorder (optrecorder.js)
 const LOG_KEEP = 2000; // entries of a log kept in memory (the database keeps them all)
 const COLD_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,60}$/;
 /** In the file store: what is a cache (downloaded again when missing), a key or a working file — never part of a backup. */

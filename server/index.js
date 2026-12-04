@@ -42,7 +42,7 @@ async function main() {
     process.exit(1);
   }
   flushDocs = () => docs.close();
-  const { app, setupToken, holidays, nseHolidays, exchangeClock, recorder } = createApp({ docs });
+  const { app, setupToken, holidays, nseHolidays, exchangeClock, recorder, optionRecorder } = createApp({ docs });
 
   const server = app.listen(PORT, HOST, () => {
     // fetch the exchanges' official holiday data now, then every 6 hours
@@ -86,7 +86,7 @@ async function main() {
   // short grace, the last writes reach the database — and after 8 s it leaves regardless (pm2's
   // kill_timeout is 10 s), so a restart can never hang on a stuck connection
   // the market recorder first: the minutes read since its last save go to the database before it closes
-  const shutdown = makeShutdown({ server, closers: [() => recorder.stop(), () => docs.close()], stopFile: STOP_FILE });
+  const shutdown = makeShutdown({ server, closers: [() => recorder.stop(), () => optionRecorder.stop(), () => docs.close()], stopFile: STOP_FILE });
   process.on("SIGINT", () => shutdown("SIGINT"));
   process.on("SIGTERM", () => shutdown("SIGTERM"));
   // pm2 on Windows sends a message instead of a signal

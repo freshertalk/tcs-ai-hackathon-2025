@@ -563,6 +563,21 @@ class Vault {
         })),
       });
     }
+    // the option tape (4 Dec 2026)
+    if (this.options) {
+      const st = this.options.status();
+      out.push({
+        id: "options",
+        group: "Recorded market data",
+        title: "Recorded option chains: indices every minute, F&O stocks every 5 minutes",
+        what: st.what,
+        rows: st.stored.sessions,
+        unit: "sessions",
+        kb: st.stored.kb,
+        links: st.stored.sessions ? [{ label: "All sessions' chain summaries (CSV, compressed)", href: "/api/admin/vault/options.csv.gz" }] : [],
+        days: st.days.map((d) => ({ date: d.date, minutes: d.readings, kb: d.kb, href: `/api/admin/vault/options/${d.date}` })),
+      });
+    }
     // every list
     const names = new Set(Object.keys(LISTS));
     try {

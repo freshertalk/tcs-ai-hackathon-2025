@@ -292,6 +292,47 @@ function judge(acc, coinAcc, { cut = null } = {}) {
   return { verdict, why, skipped: acc.skipped, stocks: acc.stocks.size, ...all, earlier: strip(earlier), latest: strip(latest), coin: strip(coin) };
 }
 
+/* ============================================================ many engines tested at once (4 Dec 2026) */
+
+/** One-sided p-value of a Student t with df degrees of freedom (a close approximation; exact enough for a verdict). */
+function pOfT(t, df) {
+  if (!num(t) || !(df > 0)) return null;
+  const z = (t * (1 - 1 / (4 * df))) / Math.sqrt(1 + (t * t) / (2 * df));
+  // the normal tail (Abramowitz & Stegun 26.2.17)
+  const x = Math.abs(z);
+  const k = 1 / (1 + 0.2316419 * x);
+  const tail = (Math.exp((-x * x) / 2) / Math.sqrt(2 * Math.PI)) * k * (0.31938153 + k * (-0.356563782 + k * (1.781477937 + k * (-1.821255978 + k * 1.330274429))));
+  return z >= 0 ? tail : 1 - tail;
+}
+
+/**
+ * Holm's step-down rule over a family of tests: with 20 engines judged at t ≥ 2, about one could pass by luck alone. Each
+ * row gets `strict`: its p-value, the family size and whether it still passes once the number of engines tried is counted.
+ * The plain verdict is kept exactly as it was; `strict` is an extra, stricter reading used by the ship gate.
+ * @param rows  [{ id, verdict, t, sessions }]   @param passWord the verdict that counts as a pass
+ */
+function holm(rows, { alpha = 0.025, passWord = "passes the bench", tOf = (r) => r.t, dfOf = (r) => (r.sessions || 0) - 1 } = {}) {
+  const tested = rows.map((r) => ({ r, p: pOfT(tOf(r), dfOf(r)) })).filter((x) => num(x.p));
+  const m = tested.length;
+  const order = [...tested].sort((a, z) => a.p - z.p);
+  const kept = new Set();
+  for (let k = 0; k < order.length; k += 1) {
+    if (order[k].p <= alpha / (m - k)) kept.add(order[k].r);
+    else break;
+  }
+  for (const r of rows) {
+    const x = tested.find((y) => y.r === r);
+    const pass = r.verdict === passWord && kept.has(r);
+    r.strict = {
+      pass,
+      p: x ? Math.round(x.p * 10000) / 10000 : null,
+      family: m,
+      why: r.verdict !== passWord ? "Does not pass the plain bench." : pass ? `Still passes with ${m} engines tried at once (Holm, one-sided 2.5%).` : `Passes on its own, but with ${m} engines tried at once a result this strong can come by luck (p ${x ? x.p.toFixed(4) : "—"}).`,
+    };
+  }
+  return rows;
+}
+
 /* ============================================================ the engines' calls, bar by bar */
 
 /** The set-up detector's signals (market/setups.js), exactly as the live scanner reads them. */
@@ -387,6 +428,7 @@ const ENGINES = [
   { id: "edge:all", name: "Trader's edge v1, all together", what: "Structure, timeframes, VWAP, volume profile, zones and the opening range, read by regime." },
   ...Object.entries(TE.SETUPS).map(([id, name]) => ({ id: `edge:${id}`, name: `Trader's edge v1: ${name}`, what: "One set-up of the trader's-edge layer, on its own." })),
   { id: "stack", name: "Regime ensemble v1 (walk-forward)", what: "Takes a call from any engine only in a market regime where that engine made money after costs in the earlier months (pooled over every stock, never the month it trades)." },
+  { id: "stack2", name: "Weighted ensemble v2 (walk-forward, agreement)", what: "Scores every call by its engine's shrunk average R in that regime over the earlier months, adds the scores of other engines calling the same side on the same stock in the last 30 minutes, and takes it only when the total clears a bar." },
 ];
 /** The engines the ensemble may draw from (single engines, not the "all together" rows or the yardstick). */
 const STACK_FROM = (id) => id.startsWith("setup:") || id === "daypicks" || (id.startsWith("edge:") && id !== "edge:all");
@@ -396,10 +438,33 @@ const STACK_RULES = { minTrades: 40, minAvgR: 0.05 };
  * One stock through every engine, added into the running sums.
  * @param accs  { [engineId]: { acc, coin } } (made here on first use)
  */
-function benchStock(accs, symbol, bars, { proxy = null, cost = roughCost, seeds = RULES.seeds } = {}) {
+/**
+ * Work out a stock's frame, readings and every engine's signals ONCE, for all three passes (4 Dec 2026: the set-up
+ * detector alone took about 270 ms a stock-year and ran three times). `comp` is the ensemble's tagged list, slimmed to the
+ * fields the simulator reads, so it can be kept for every stock between pass 2 and pass 3 without much memory.
+ */
+const slim = (s) => ({ i: s.i, side: s.side, stop: s.stop, target: s.target, rr: s.rr, key: s.key, engine: s.engine, tag: s.tag });
+function prepare(bars, proxy = null) {
   const F = frame(bars);
-  if (F.n < 200) return accs;
+  if (F.n < 200) return { F, n: F.n };
   const X = TE.readings(F.b);
+  const { signals: su } = setupSignals(F.b);
+  const dp = proxy ? daypickSignals(F.b, proxy) : null;
+  const ed = TE.signals(F.b, { X });
+  const comp = [];
+  const tag = (id, list) => {
+    for (const s of list) comp.push(slim({ ...s, engine: id, tag: TE.regimeOf(X, s.i), key: `${id}|${s.side}` }));
+  };
+  for (const id of Object.keys(SU.NAMES)) tag(`setup:${id}`, su.filter((s) => s.id === id));
+  if (dp) tag("daypicks", dp);
+  for (const id of Object.keys(TE.SETUPS)) tag(`edge:${id}`, ed.filter((s) => s.id === id));
+  return { F, X, n: F.n, su, dp, ed, comp };
+}
+
+function benchStock(accs, symbol, bars, { proxy = null, cost = roughCost, seeds = RULES.seeds, prep = null } = {}) {
+  const P = prep || prepare(bars, proxy);
+  const F = P.F;
+  if (P.n < 200) return accs;
   const run = (id, signals) => {
     const box = accs[id] || (accs[id] = { acc: newAcc(), coin: newAcc() });
     const sim = simulate(F, signals, { symbol, engine: id, cost });
@@ -407,12 +472,11 @@ function benchStock(accs, symbol, bars, { proxy = null, cost = roughCost, seeds 
     box.acc.skipped += sim.skipped;
     for (let k = 1; k <= seeds; k += 1) addTrades(box.coin, simulate(F, coinSignals(F, signals, k * 7919 + symbol.length), { symbol, engine: `${id}~coin`, cost }).trades);
   };
-  const { signals: su } = setupSignals(F.b);
+  const { su, ed } = P;
   run("setups", su);
   for (const id of Object.keys(SU.NAMES)) run(`setup:${id}`, su.filter((s) => s.id === id));
-  if (proxy) run("daypicks", daypickSignals(F.b, proxy));
+  if (P.dp) run("daypicks", P.dp);
   run("naive", naiveSignals(F));
-  const ed = TE.signals(F.b, { X });
   run("edge:all", ed);
   for (const id of Object.keys(TE.SETUPS)) run(`edge:${id}`, ed.filter((s) => s.id === id));
   return accs;
@@ -436,12 +500,12 @@ function componentSignals(F, X, proxy) {
  * The ensemble's evidence: every single engine's trades on one stock, summed by engine × regime × month. Pass 2 of the
  * runner fills this for every stock first, so the ensemble's weights are pooled over the whole universe.
  */
-function tallyStock(tally, symbol, bars, { proxy = null, cost = roughCost } = {}) {
-  const F = frame(bars);
-  if (F.n < 200) return tally;
-  const X = TE.readings(F.b);
+function tallyStock(tally, symbol, bars, { proxy = null, cost = roughCost, prep = null } = {}) {
+  const P = prep || prepare(bars, proxy);
+  if (P.n < 200) return tally;
+  const F = P.F;
   const byEngine = new Map();
-  for (const s of componentSignals(F, X, proxy)) {
+  for (const s of P.comp) {
     if (!byEngine.has(s.engine)) byEngine.set(s.engine, []);
     byEngine.get(s.engine).push(s);
   }
@@ -484,12 +548,72 @@ function stackWeights(tally, { minTrades = STACK_RULES.minTrades, minAvgR = STAC
   };
 }
 
+/**
+ * Ensemble v2's weights (4 Dec 2026): an engine's average R in a regime over the months BEFORE the one traded, shrunk towards
+ * zero by STACK2.shrink trades (so 40 trades at +0.2R count +0.1R, and a handful count almost nothing).
+ */
+const STACK2 = { shrink: 40, window: 6, bar: 0.08 };
+function stackScores(tally, { shrink = STACK2.shrink } = {}) {
+  const by = new Map();
+  for (const [k, x] of tally) {
+    const cut = k.lastIndexOf("|");
+    const er = k.slice(0, cut);
+    if (!by.has(er)) by.set(er, []);
+    by.get(er).push([k.slice(cut + 1), x.n, x.sum]);
+  }
+  for (const list of by.values()) list.sort((a, z) => (a[0] < z[0] ? -1 : 1));
+  const memo = new Map();
+  return (engine, regime, month) => {
+    const key = `${engine}|${regime}|${month}`;
+    if (memo.has(key)) return memo.get(key);
+    let n = 0;
+    let sum = 0;
+    for (const [m, k, v] of by.get(`${engine}|${regime}`) || []) {
+      if (m >= month) break;
+      n += k;
+      sum += v;
+    }
+    const w = sum / (n + shrink);
+    memo.set(key, w);
+    return w;
+  };
+}
+
+/** Ensemble v2 on one stock: each call's own score plus the positive scores of other engines on the same side in the last 30 minutes. */
+function benchStack2(accs, symbol, bars, { proxy = null, cost = roughCost, seeds = RULES.seeds, score, comp = null } = {}) {
+  const F = frame(bars);
+  if (F.n < 200 || typeof score !== "function") return accs;
+  const list = [...(comp || prepare(bars, proxy).comp)].sort((a, z) => a.i - z.i);
+  const scored = list.map((s) => ({ s, w: score(s.engine, s.tag, F.day[s.i].slice(0, 7)) }));
+  const picked = [];
+  for (let k = 0; k < scored.length; k += 1) {
+    const { s, w } = scored[k];
+    if (!(w > 0)) continue;
+    let total = w;
+    const seen = new Set([s.engine]);
+    for (let j = k - 1; j >= 0 && s.i - scored[j].s.i <= STACK2.window; j -= 1) {
+      const o = scored[j];
+      if (o.s.side === s.side && o.w > 0 && !seen.has(o.s.engine) && F.day[o.s.i] === F.day[s.i]) {
+        total += o.w;
+        seen.add(o.s.engine);
+      }
+    }
+    if (total >= STACK2.bar) picked.push({ ...s, key: `stack2|${s.side}` });
+  }
+  const box = accs.stack2 || (accs.stack2 = { acc: newAcc(), coin: newAcc() });
+  const sim = simulate(F, picked, { symbol, engine: "stack2", cost });
+  addTrades(box.acc, sim.trades);
+  box.acc.skipped += sim.skipped;
+  for (let k = 1; k <= seeds; k += 1) addTrades(box.coin, simulate(F, coinSignals(F, picked, k * 7919 + symbol.length), { symbol, engine: "stack2~coin", cost }).trades);
+  return accs;
+}
+
 /** The ensemble on one stock (pass 3): only the calls its walk-forward weights allow, traded under the same rules. */
-function benchStack(accs, symbol, bars, { proxy = null, cost = roughCost, seeds = RULES.seeds, follow } = {}) {
+/** @param comp optional: the stock's `prepare(...).comp` kept from pass 2 (then only the frame is rebuilt) */
+function benchStack(accs, symbol, bars, { proxy = null, cost = roughCost, seeds = RULES.seeds, follow, comp = null } = {}) {
   const F = frame(bars);
   if (F.n < 200 || typeof follow !== "function") return accs;
-  const X = TE.readings(F.b);
-  const picked = componentSignals(F, X, proxy)
+  const picked = (comp || prepare(bars, proxy).comp)
     .filter((s) => follow(s.engine, s.tag, F.day[s.i].slice(0, 7)))
     .map((s) => ({ ...s, key: `stack|${s.side}` }));
   const box = accs.stack || (accs.stack = { acc: newAcc(), coin: newAcc() });
@@ -506,19 +630,30 @@ function report(accs, { cut = null } = {}) {
   for (const x of Object.values(accs)) for (const d of x.acc.days.keys()) dates.add(d);
   const at = cut || cutOf([...dates]);
   const rows = ENGINES.filter((e) => accs[e.id]).map((e) => ({ id: e.id, name: e.name, what: e.what, ...judge(accs[e.id].acc, accs[e.id].coin, { cut: at }) }));
+  holm(rows.filter((r) => r.n));
   const all = [...dates].sort();
   // ship only what beats the baseline (4 Dec 2026): each new layer against the best of the old engines and the yardstick, on the
   // latest part (the sessions no rule was tuned on)
   const lat = (id) => (rows.find((r) => r.id === id) || {}).latest || {};
   const old = rows.filter((r) => r.id === "daypicks" || r.id === "setups" || r.id.startsWith("setup:") || r.id === "naive").filter((r) => r.latest && r.latest.n);
   const best = old.sort((a, z) => (z.latest.avgR ?? -9) - (a.latest.avgR ?? -9))[0] || null;
-  const versus = ["edge:all", "stack"].filter((id) => rows.some((r) => r.id === id)).map((id) => {
+  const versus = ["edge:all", "stack", "stack2"].filter((id) => rows.some((r) => r.id === id)).map((id) => {
     const r = rows.find((x) => x.id === id);
     const mine = lat(id);
-    const beats = Boolean(best && mine.n && mine.avgR > best.latest.avgR && r.verdict === "passes the bench");
-    return { id, latestAvgR: mine.avgR ?? null, latestTrades: mine.n || 0, baseline: best ? { id: best.id, latestAvgR: best.latest.avgR } : null, beats, ship: beats ? "leads where it passes" : "kept running, given no weight" };
+    // to lead it must also pass once the number of engines tried is counted, and fall no deeper and earn no less per
+    // rupee lost than the old engine it replaces (4 Dec 2026)
+    const b = best ? best.latest : {};
+    const checks = {
+      avgR: Boolean(best && mine.n && mine.avgR > b.avgR),
+      passes: r.verdict === "passes the bench",
+      strict: Boolean(r.strict && r.strict.pass),
+      drawdown: !num(b.maxDrawdownR) || (num(mine.maxDrawdownR) && mine.maxDrawdownR <= b.maxDrawdownR),
+      profitFactor: !num(b.profitFactor) || (num(mine.profitFactor) && mine.profitFactor >= b.profitFactor),
+    };
+    const beats = Object.values(checks).every(Boolean);
+    return { id, latestAvgR: mine.avgR ?? null, latestTrades: mine.n || 0, latestDrawdownR: mine.maxDrawdownR ?? null, latestProfitFactor: mine.profitFactor ?? null, baseline: best ? { id: best.id, latestAvgR: b.avgR, latestDrawdownR: b.maxDrawdownR ?? null, latestProfitFactor: b.profitFactor ?? null } : null, checks, beats, ship: beats ? "leads where it passes" : "kept running, given no weight" };
   });
   return { version: VERSION, rules: RULES, sessions: all.length, from: all[0] || null, to: all[all.length - 1] || null, cut: at, rows, versus };
 }
 
-module.exports = { VERSION, RULES, ENGINES, STACK_FROM, STACK_RULES, componentSignals, tallyStock, stackWeights, benchStack, roughCost, rng, frame, simulate, coinSignals, wilson, newAcc, addTrades, accOf, core, cutOf, judge, setupSignals, daypickSignals, naiveSignals, benchStock, report };
+module.exports = { VERSION, RULES, ENGINES, pOfT, holm, prepare, STACK2, stackScores, benchStack2, STACK_FROM, STACK_RULES, componentSignals, tallyStock, stackWeights, benchStack, roughCost, rng, frame, simulate, coinSignals, wilson, newAcc, addTrades, accOf, core, cutOf, judge, setupSignals, daypickSignals, naiveSignals, benchStock, report };

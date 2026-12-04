@@ -177,4 +177,13 @@ test("the runner: reads the stored year (whole sessions only), writes one record
   const none = new Bench({ docs: new FileDocs(fs.mkdtempSync(path.join(os.tmpdir(), "vpt-bench0-"))), history: () => null, universe: () => [], log: { log() {}, error() {} } });
   assert.equal(none.behind("2026-12-05"), false, "nothing to measure: not due");
   assert.equal(rec.forecasts.rows.length, 0, "no forecasts kept in this test");
+  // the level map and the day's range are measured in the same run (4 Dec 2026) and kept in the same record
+  assert.equal(rec.levels.version, "levels-v2");
+  assert.equal(rec.levels.available, true);
+  assert.equal(rec.levels.stocks, 2);
+  assert.ok(rec.levels.rows.length > 40 && rec.levels.zones.length >= 1);
+  assert.ok(rec.levels.rows.every((r) => r.verdict && r.strict && typeof r.strict.pass === "boolean"));
+  assert.equal(rec.range.version, "range-v1");
+  assert.equal(rec.range.available, false, "two stocks are too few to draw the lines");
+  assert.ok(JSON.stringify(rec.levels).length < 120000, "the level figures stay small in the record");
 });

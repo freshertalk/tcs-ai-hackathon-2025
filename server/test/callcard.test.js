@@ -151,3 +151,50 @@ test("a set-up today gives entry, stop, invalidation and targets on the right si
     TE.signals = real;
   }
 });
+
+test("daily-v2 takes a horizon on the card only where the bench says it leads; v1 keeps the rest", () => {
+  const D2 = require("../market/dailyfc2");
+  const bars = bars5(120);
+  const bench = benchRecord(bars);
+  const stocks = [{ symbol: "AAA", days: DF.dailyOf(bars) }, { symbol: "BBB", days: DF.dailyOf(bars5(120, 11)) }];
+  bench.daily2 = D2.bench(stocks);
+  // pretend the week horizon led (the real decision is the bench's)
+  for (const r of bench.daily2.rows) r.leads = r.h === 5;
+  const card = CC.compose({ symbol: "AAA", bars, bench });
+  const by = Object.fromEntries(card.horizons.map((h) => [h.id, h]));
+  assert.equal(by.week.layer, "daily-v2");
+  assert.equal(by.day.layer, "daily-v1");
+  assert.equal(by.month.layer, "daily-v1");
+});
+
+test("the card carries the level map and the day's range: drawn without the bench's figures, measured only with them", () => {
+  const LM = require("../market/levelmap");
+  const bars = bars5(120);
+  const now = bars[bars.length - 1].t;
+  const bare = CC.compose({ symbol: "AAA", bars, bench: benchRecord(bars), now });
+  assert.equal(bare.levels.available, true);
+  assert.equal(bare.levels.forSession, "today");
+  assert.equal(bare.levels.measured, false);
+  assert.ok(bare.levels.supports.length + bare.levels.resistances.length > 0);
+  assert.ok([...bare.levels.supports, ...bare.levels.resistances].every((z) => !z.proven && z.holdPct === null));
+  assert.equal(bare.range.available, false);
+  assert.match(bare.range.reason, /Not measured yet/);
+  // with the bench's figures
+  const acc = LM.newAcc();
+  LM.benchStock(acc, "AAA", bars);
+  LM.benchStock(acc, "BBB", bars5(120, 11));
+  const bench = { ...benchRecord(bars), levels: LM.report(acc), range: { model: { leader: "adr", lines: { adr: { up: [0.4, 0.6, 1], down: [0.4, 0.6, 1] } }, har: { har: null, hargap: null } } } };
+  const card = CC.compose({ symbol: "AAA", bars, bench, now });
+  assert.equal(card.levels.measured, true);
+  assert.equal(card.range.available, true);
+  assert.equal(card.range.methodId, "adr");
+  assert.equal(card.range.forSession, "today");
+  assert.ok(card.range.low.p90 < card.range.low.half && card.range.low.half < card.range.from && card.range.from < card.range.high.half && card.range.high.half < card.range.high.p90);
+  // the horizons are exactly what they were without the new sections
+  assert.deepEqual(card.horizons, bare.horizons);
+  // the next morning before the open: both are for the next session
+  const next = CC.compose({ symbol: "AAA", bars, bench, now: now + 18 * 3600 * 1000 });
+  assert.equal(next.levels.forSession, "the next session");
+  assert.equal(next.range.forSession, "the next session");
+  assert.match(next.range.fromWhat, /last close/);
+});

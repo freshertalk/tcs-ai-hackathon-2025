@@ -16,6 +16,7 @@
 // one observation every h sessions.
 
 const VERSION = "daily-v1";
+const { holm } = require("./bench");
 const H = [
   [1, "day", "Next session"],
   [5, "week", "Next week (5 sessions)"],
@@ -67,18 +68,29 @@ function statesOf(days) {
   for (let i = 1; i < n; i += 1) lr[i] = Math.log(days[i].c / days[i - 1].c);
   const out = new Array(n).fill(null);
   let v = null;
-  const sigs = [];
+  const sigs = []; // the last 250 σ in arrival order
+  const sorted = []; // the same values kept sorted (binary insert and remove instead of a sort each session: 4 Dec 2026)
+  const at = (x) => {
+    let lo = 0;
+    let hi = sorted.length;
+    while (lo < hi) {
+      const m = (lo + hi) >> 1;
+      if (sorted[m] < x) lo = m + 1;
+      else hi = m;
+    }
+    return lo;
+  };
   for (let i = 1; i < n; i += 1) {
     v = v === null ? lr[i] * lr[i] : LAMBDA * v + (1 - LAMBDA) * lr[i] * lr[i];
     if (i < 21) continue;
     const sigma = Math.sqrt(v);
     sigs.push(sigma);
-    if (sigs.length > 250) sigs.shift();
+    sorted.splice(at(sigma), 0, sigma);
+    if (sigs.length > 250) sorted.splice(at(sigs.shift()), 1);
     const mom = Math.log(days[i].c / days[i - 20].c) / 20;
     let path = 0;
     for (let k = i - 19; k <= i; k += 1) path += Math.abs(lr[k]);
     const er = path > 0 ? Math.abs(Math.log(days[i].c / days[i - 20].c)) / path : 0;
-    const sorted = [...sigs].sort((a, z) => a - z);
     const med = sorted[Math.floor(sorted.length / 2)];
     out[i] = { sigma: Math.max(sigma, 1e-4), mom, trend: er >= 0.3 ? "trend" : "range", vol: sigma > 1.3 * med ? "high" : "normal" };
   }
@@ -164,8 +176,8 @@ function walkAt(days, i, h) {
 }
 
 const BINS = [0.5, 0.55, 0.6, 0.65, 0.7, 0.8, 1.01];
-const emptyBox = () => ({ n: 0, lean: 0, flat: 0, hits: 0, eAbs: 0, eSq: 0, in68: 0, in90: 0, brier: 0, ups: 0, perStep: [], bins: BINS.slice(0, -1).map(() => [0, 0]) });
-function add(box, f, actualC, step) {
+const emptyBox = () => ({ n: 0, lean: 0, flat: 0, hits: 0, eAbs: 0, eSq: 0, in68: 0, in90: 0, brier: 0, ups: 0, byDate: new Map(), bins: BINS.slice(0, -1).map(() => [0, 0]) });
+function add(box, f, actualC, date) {
   const move = (actualC / f.from - 1) * 100;
   box.n += 1;
   const e = move - f.predPct;
@@ -182,7 +194,10 @@ function add(box, f, actualC, step) {
       box.lean += 1;
       const hit = (f.pUp > 0.5) === (up === 1);
       if (hit) box.hits += 1;
-      if (step) box.perStep.push(hit ? 1 : 0);
+      const dd = box.byDate.get(date) || [0, 0];
+      dd[0] += hit ? 1 : 0;
+      dd[1] += 1;
+      box.byDate.set(date, dd);
       const p = Math.max(f.pUp, 1 - f.pUp);
       const k = BINS.findIndex((a, j) => p >= a && p < BINS[j + 1]);
       if (k >= 0) {
@@ -192,9 +207,15 @@ function add(box, f, actualC, step) {
     }
   }
 }
-function figures(box, rw) {
+/**
+ * @param steps the dates one window apart (every h-th session of the latest part): the t-statistic counts each such DATE once,
+ *   with that date's hit rate over every stock — stocks on one day move together, so 100 stocks on a day are not 100 tests
+ *   (fixed 4 Dec 2026; the first version counted every stock separately and was too optimistic).
+ */
+function figures(box, rw, steps = null) {
   if (!box.n) return { n: 0 };
-  const x = box.perStep;
+  const x = [];
+  for (const [date, [hit, n]] of box.byDate) if (n && (!steps || steps.has(date))) x.push(hit / n);
   const mean = x.length ? x.reduce((a, v) => a + v, 0) / x.length : 0;
   const sd = x.length > 1 ? Math.sqrt(x.reduce((a, v) => a + (v - mean) ** 2, 0) / (x.length - 1)) : 0;
   const t = x.length > 1 && sd > 0 ? (mean - 0.5) / (sd / Math.sqrt(x.length)) : null;
@@ -218,7 +239,7 @@ function figures(box, rw) {
 
 /** The verdict in words, on the latest part: the model must beat the walk on the size of the miss and on direction. */
 function verdictOf(m, w) {
-  if (!m.n || m.tSample < 30) return { verdict: "not proven", why: `Too few: ${m.tSample || 0} separate ${m.tSample === 1 ? "window" : "windows"} in the latest part (needs 30).` };
+  if (!m.n || m.tSample < 30) return { verdict: "not proven", why: `Too few: ${m.tSample || 0} separate ${m.tSample === 1 ? "date" : "dates"} one window apart in the latest part (needs 30; a longer stored history gives more).` };
   const better = m.rmseSkill !== null && m.rmseSkill > 0;
   const dir = m.hitPct !== null && m.hitPct > 50 && m.t !== null && m.t >= 2;
   const bandOk = m.band68Pct >= 60 && m.band68Pct <= 76;
@@ -235,6 +256,7 @@ function bench(stocks, { split = 0.7 } = {}) {
   if (dates.length < 80) return { version: VERSION, available: false, reason: `Too little daily history: ${dates.length} sessions (needs 80).`, rows: [] };
   const cut = dates[Math.floor(dates.length * split)];
   const model = fit(stocks, cut);
+  const late = dates.filter((d) => d >= cut);
   const rows = [];
   for (const [h, id, name] of H) {
     const box = emptyBox();
@@ -246,15 +268,17 @@ function bench(stocks, { split = 0.7 } = {}) {
         const f = forecastAt(days, S, i, model, h);
         const w = walkAt(days, i, h);
         if (!f || !w) continue;
-        const step = i % h === 0;
-        add(box, f, days[i + h].c, step);
-        add(rw, w, days[i + h].c, step);
+        add(box, f, days[i + h].c, days[i].date);
+        add(rw, w, days[i + h].c, days[i].date);
       }
     }
-    const m = figures(box, rw);
-    const w = figures(rw, rw);
+    const steps = new Set(late.filter((_, j) => j % h === 0));
+    const m = figures(box, rw, steps);
+    const w = figures(rw, rw, steps);
     rows.push({ id: `daily:${id}`, h, name, k: model.k[h], model: m, walk: w, ...verdictOf(m, w) });
   }
+  // three horizons tried at once: the stricter reading counts that (bench.js holm), the plain verdict stays as it is
+  holm(rows, { passWord: "beats the random walk", tOf: (r) => r.model.t, dfOf: (r) => (r.model.tSample || 0) - 1 });
   // the model used for today's forecasts is fitted on every session (the figures above are from the held-out part only)
   return { version: VERSION, available: true, sessions: dates.length, from: dates[0], to: dates[dates.length - 1], trainedTo: cut, stocks: stocks.length, rows, model: compact(fit(stocks, "9999-12-31")) };
 }
@@ -281,4 +305,5 @@ function forecastNow(days, model) {
   }).filter(Boolean);
 }
 
-module.exports = { VERSION, H, dailyOf, states, fit, compact, forecastAt, walkAt, bench, forecastNow };
+// quant, cdf, normQ, emptyBox, add, figures and verdictOf are shared with daily-v2 (market/dailyfc2.js)
+module.exports = { VERSION, H, dailyOf, states, fit, compact, forecastAt, walkAt, bench, forecastNow, quant, cdf, normQ, emptyBox, add, figures, verdictOf };

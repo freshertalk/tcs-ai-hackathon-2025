@@ -1,0 +1,154 @@
+"use strict";
+// The option recorder: what it reads and when, what it keeps, and that it only ever asks for quotes. Fake Zerodha only.
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const OT = require("../market/optiontape");
+const { black76, yearsTo } = require("../market/options");
+const { OptionRecorder } = require("../optrecorder");
+
+const EXP = "2026-12-08";
+const at = (hm, date = "2026-12-04") => Date.parse(`${date}T${hm}:00+05:30`);
+
+function contracts() {
+  const list = [];
+  const add = (n, step, lo, hi, lot) => {
+    for (let k = lo; k <= hi; k += step) {
+      list.push({ n, y: "CE", e: EXP, k, s: `${n}${k}CE`, l: lot });
+      list.push({ n, y: "PE", e: EXP, k, s: `${n}${k}PE`, l: lot });
+    }
+    list.push({ n, y: "FUT", e: "2026-12-29", k: 0, s: `${n}FUT`, l: lot });
+  };
+  add("NIFTY", 50, 25000, 27000, 75);
+  add("BANKNIFTY", 100, 56000, 62000, 35);
+  add("INFY", 20, 1400, 1800, 400);
+  return list;
+}
+
+function fakeMarket(clock, spots) {
+  const asked = [];
+  const kite = {
+    quotes: async (keys) => {
+      asked.push(keys.length);
+      const out = {};
+      for (const key of keys) {
+        const [, sym] = key.split(":");
+        if (key.startsWith("NSE:")) {
+          const name = { "NIFTY 50": "NIFTY", "NIFTY BANK": "BANKNIFTY" }[sym] || sym;
+          if (spots[name]) out[key] = { last: spots[name], prevClose: spots[name] };
+          continue;
+        }
+        const m = /^([A-Z]+?)(\d+)(CE|PE)$/.exec(sym);
+        const name = m ? m[1] : sym.replace(/FUT$/, "");
+        const F = spots[name];
+        if (!F) continue;
+        if (!m) {
+          out[key] = { last: F * 1.002, prevClose: F, oi: 1e6, volume: 5000 };
+          continue;
+        }
+        const k = Number(m[2]);
+        const p = black76(m[3], F, k, yearsTo(EXP, clock.ms), 0.15 + Math.abs(k - F) / F);
+        out[key] = { last: Math.max(0.05, Math.round(p.price * 20) / 20), prevClose: null, oi: 1000 + Math.round(Math.abs(k - F)), volume: 100 };
+      }
+      return out;
+    },
+  };
+  return {
+    asked,
+    mode: () => "kite",
+    watchlist: () => ["INFY"],
+    derivatives: async () => contracts(),
+    _call: async (fn) => fn(kite),
+  };
+}
+
+function memDocs() {
+  const docs = new Map();
+  const cold = new Map();
+  return {
+    cold,
+    read: (n, f = null) => (docs.has(n) ? JSON.parse(JSON.stringify(docs.get(n))) : f),
+    write: (n, v) => docs.set(n, JSON.parse(JSON.stringify(v))),
+    coldPut: async (n, id, v) => cold.set(`${n}/${id}`, v),
+    coldGet: async (n, id) => cold.get(`${n}/${id}`) || null,
+    coldRemove: async (n, ids) => ids.forEach((id) => cold.delete(`${n}/${id}`)),
+  };
+}
+
+test("plan: the nearest expiry, ATM ± n strikes, the future; re-centred after 3 strikes", () => {
+  const p = OT.planOne(contracts(), "NIFTY", 26012, "2026-12-04", { strikes: 12 });
+  assert.equal(p.exp, EXP);
+  assert.equal(p.centre, 26000);
+  assert.equal(p.strikes.length, 25);
+  assert.equal(p.fut, "NIFTYFUT");
+  assert.equal(p.spot, "NIFTY 50");
+  assert.equal(OT.offCentre(p, 26100), false);
+  assert.equal(OT.offCentre(p, 26160), true);
+  assert.equal(OT.planOne(contracts(), "NIFTY", 26000, "2026-12-09"), null); // expired
+});
+
+test("every minute the indices, every fifth minute the F&O stocks too; kept on the cold shelf with a summary", async () => {
+  const clock = { ms: at("10:00") };
+  const spots = { NIFTY: 26010, BANKNIFTY: 59020, INFY: 1602 };
+  const market = fakeMarket(clock, spots);
+  const docs = memDocs();
+  const rec = new OptionRecorder({ market, docs, universe: () => ["INFY", "TCS"], now: () => clock.ms, log: { error() {} } });
+  await rec.tickOnce(); // 10:00 is a fifth minute: indices + INFY (TCS has no options here)
+  assert.deepEqual(Object.keys(rec.day.chains).sort(), ["BANKNIFTY", "INFY", "NIFTY"]);
+  clock.ms = at("10:01");
+  await rec.tickOnce();
+  assert.equal(rec.day.chains.INFY.rows.length, 1);
+  assert.equal(rec.day.chains.NIFTY.rows.length, 2);
+  const row = rec.day.chains.NIFTY.rows[1];
+  assert.equal(row.ce.length, 25);
+  assert.ok(row.sum && row.sum.atmIv > 10 && row.sum.atmIv < 20, `ATM IV ${row.sum && row.sum.atmIv}`);
+  assert.ok(row.sum.pcr > 0 && row.sum.maxPain > 0);
+  // requests stay small: never more than 480 instruments in one
+  assert.ok(market.asked.every((n) => n <= 480));
+  // saved by the close and readable back
+  clock.ms = at("15:30");
+  await rec.tickOnce();
+  assert.ok(docs.cold.has("option_tape/2026-12-04"));
+  const day = OT.unpack(await docs.coldGet("option_tape", "2026-12-04"));
+  assert.equal(day.taken, rec.day.taken);
+  const csv = await rec.csv("2026-12-04");
+  assert.ok(csv.startsWith(OT.CSV_HEAD));
+  assert.match(csv, /2026-12-04,10:01,NIFTY,2026-12-08/);
+  // the closing summary, and an IV percentile that waits for 20 sessions
+  const h = rec.history("NIFTY 50");
+  assert.equal(h.closes.length, 1);
+  assert.equal(h.ivPercentile, null);
+  assert.match(h.note, /needs 20 recorded sessions/);
+  assert.equal(rec.status().stored.sessions, 1);
+});
+
+test("a restart in the session reads the morning back and carries on; nothing is read without Zerodha or on a holiday", async () => {
+  const clock = { ms: at("11:00") };
+  const spots = { NIFTY: 26010, BANKNIFTY: 59020, INFY: 1602 };
+  const docs = memDocs();
+  const a = new OptionRecorder({ market: fakeMarket(clock, spots), docs, now: () => clock.ms, log: { error() {} } });
+  await a.tickOnce();
+  await a.stop();
+  const before = a.day.taken;
+  clock.ms = at("11:01");
+  const b = new OptionRecorder({ market: fakeMarket(clock, spots), docs, now: () => clock.ms, log: { error() {} } });
+  await b.tickOnce();
+  assert.equal(b.day.taken, before + 2); // the morning's readings plus this minute's two index chains
+
+  const off = fakeMarket(clock, spots);
+  off.mode = () => "off";
+  const c = new OptionRecorder({ market: off, docs: memDocs(), now: () => clock.ms, log: { error() {} } });
+  await c.tickOnce();
+  assert.equal(c.day, null);
+  assert.equal(c.status().state, "needs-zerodha");
+  const hol = new OptionRecorder({ market: fakeMarket(clock, spots), docs: memDocs(), isTradingDay: () => false, now: () => clock.ms, log: { error() {} } });
+  await hol.tickOnce();
+  assert.equal(hol.day, null);
+});
+
+test("IV percentile: where today's ATM IV ranks among earlier closes", () => {
+  const closes = Array.from({ length: 30 }, (_, j) => ({ date: `2026-10-${String(j + 1).padStart(2, "0")}`, atmIv: 10 + j }));
+  assert.equal(OT.ivPercentile(closes, 25), 50);
+  assert.equal(OT.ivPercentile(closes, 50), 100);
+  assert.equal(OT.ivPercentile(closes.slice(0, 10), 25), null);
+});

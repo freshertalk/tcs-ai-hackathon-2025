@@ -512,6 +512,30 @@
 .rx-cc__dir {
   color: var(--ink);
 }
+/* the call card's level map and day range (4 Dec 2026) */
+.rx-cc__sub {
+  margin-top: 4px;
+}
+.rx-cc__lv {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rx-cc__lv li {
+  display: grid;
+  gap: 3px;
+  font-size: var(--t-small);
+  overflow-wrap: anywhere;
+}
+.rx-cc__lv strong {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.rx-cc__lvnames {
+  color: var(--ink-2);
+}
 .rx-cc__why {
   display: grid;
   gap: 4px;
