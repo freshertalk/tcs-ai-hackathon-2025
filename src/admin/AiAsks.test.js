@@ -14,14 +14,25 @@ afterEach(() => {
 
 const ask = { key: "picks-review", feature: "Research Top 10 — the AI's review", why: "The Top 10 changed enough to need a fresh AI review.", first: "2026-11-23T04:00:00.000Z", last: "2026-11-23T04:10:00.000Z", n: 3 };
 
-test("an automatic wish for the AI shows as a popup: what and why; Allow once starts it, Not now dismisses it", async () => {
+test("quiet by default: a small button says how many wait; the list opens only on a press (4 Dec 2026)", async () => {
   api.mockResolvedValueOnce({ asks: [ask, { ...ask, key: "scanner-review", feature: "Live scanner — the AI's review", why: "", n: 1 }] });
   render(<AiAsks />);
-  expect(await screen.findByText("DrishtiAI would like to use the AI (2)")).toBeTruthy();
+  const chip = await screen.findByRole("button", { name: /2 waiting/ });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(chip.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(chip);
+  expect(screen.getByText("DrishtiAI would like to use the AI (2)")).toBeTruthy();
   expect(screen.getByRole("dialog").textContent).toMatch(/AI credit is used only if you allow it/);
-  expect(screen.getByText("Research Top 10 — the AI's review")).toBeTruthy();
   expect(screen.getByText("The Top 10 changed enough to need a fresh AI review.")).toBeTruthy();
   expect(screen.getByText(/asked 3 times since/)).toBeTruthy();
+  fireEvent.keyDown(window, { key: "Escape" });
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("Allow once starts it; Not now puts it off; the list closes when nothing is left", async () => {
+  api.mockResolvedValueOnce({ asks: [ask, { ...ask, key: "scanner-review", feature: "Live scanner — the AI's review", why: "", n: 1 }] });
+  render(<AiAsks />);
+  fireEvent.click(await screen.findByRole("button", { name: /2 waiting/ }));
   api.mockResolvedValueOnce({ started: true, asks: [{ ...ask, key: "scanner-review", feature: "Live scanner — the AI's review", why: "", n: 1 }] });
   fireEvent.click(screen.getAllByRole("button", { name: "Allow once" })[0]);
   await waitFor(() => expect(api).toHaveBeenCalledWith("/api/admin/ai/asks/picks-review/allow", { method: "POST" }));
@@ -30,17 +41,29 @@ test("an automatic wish for the AI shows as a popup: what and why; Allow once st
   api.mockResolvedValueOnce({ ok: true, asks: [] });
   fireEvent.click(screen.getByRole("button", { name: "Not now" }));
   await waitFor(() => expect(api).toHaveBeenCalledWith("/api/admin/ai/asks/scanner-review/dismiss", { method: "POST" }));
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull()); // nothing left to ask: the popup goes
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(screen.queryByRole("button", { name: /waiting/ })).toBeNull();
 });
 
-test("after Allow on the last ask the popup goes and the snackbar says it started; a refusal says why", async () => {
-  api.mockResolvedValueOnce({ asks: [ask] });
+test("Quiet today, for one or for all, silences until midnight", async () => {
+  api.mockResolvedValueOnce({ asks: [ask, { ...ask, key: "scanner-review", feature: "Live scanner", why: "", n: 1 }] });
   render(<AiAsks />);
-  const allow = await screen.findByRole("button", { name: "Allow once" });
-  api.mockResolvedValueOnce({ started: true, asks: [] });
-  fireEvent.click(allow);
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  expect(mockSnack).toHaveBeenCalledWith(expect.stringMatching(/^Started/), { tone: "ok" });
+  fireEvent.click(await screen.findByRole("button", { name: /2 waiting/ }));
+  api.mockResolvedValueOnce({ ok: true, asks: [{ ...ask, key: "scanner-review", feature: "Live scanner", why: "", n: 1 }] });
+  fireEvent.click(screen.getAllByRole("button", { name: "Quiet today" })[0]);
+  await waitFor(() => expect(api).toHaveBeenCalledWith("/api/admin/ai/asks/picks-review/dismiss?for=today", { method: "POST" }));
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Quiet all today" })).toBeNull());
+});
+
+test("Quiet all today asks the server once for every request", async () => {
+  api.mockResolvedValueOnce({ asks: [ask, { ...ask, key: "b", feature: "B", n: 1 }] });
+  render(<AiAsks />);
+  fireEvent.click(await screen.findByRole("button", { name: /2 waiting/ }));
+  api.mockResolvedValueOnce({ ok: true, asks: [] });
+  fireEvent.click(screen.getByRole("button", { name: "Quiet all today" }));
+  await waitFor(() => expect(api).toHaveBeenCalledWith("/api/admin/ai/asks/all/dismiss?for=today", { method: "POST" }));
+  await waitFor(() => expect(mockSnack).toHaveBeenCalledWith(expect.stringMatching(/no AI requests will be shown today/), { tone: "info" }));
+  await waitFor(() => expect(screen.queryByRole("button", { name: /waiting/ })).toBeNull());
 });
 
 test("no asks: nothing is shown", async () => {

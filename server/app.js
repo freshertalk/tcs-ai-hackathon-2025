@@ -1374,7 +1374,10 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     res.json({ started: true, asks: ai.guard.asks() });
   });
   app.post("/api/admin/ai/asks/:key/dismiss", requireSuper, (req, res) => {
-    ai.guard.dismissAsk(String(req.params.key || "").slice(0, 80));
+    const key = String(req.params.key || "").slice(0, 80);
+    // ?for=today: quiet until midnight in India (one ask, or every ask with the key "all"); otherwise two hours
+    if (req.query.for === "today") ai.guard.quietToday(key);
+    else ai.guard.dismissAsk(key);
     res.json({ ok: true, asks: ai.guard.asks() });
   });
   const symOf = (req) => String(req.params.symbol || "").trim().toUpperCase().slice(0, 25);

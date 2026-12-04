@@ -112,6 +112,22 @@ class SpendGuard {
     return had;
   }
 
+  /** Milliseconds left until the next midnight in India: "quiet for today" (4 Dec 2026). */
+  untilMidnight() {
+    const IST = 5.5 * 3600000;
+    const now = this.now();
+    const day = Math.floor((now + IST) / 86400000);
+    return Math.max(60000, (day + 1) * 86400000 - IST - now);
+  }
+  /** Quiet for today: one ask, or every open ask when `key` is "all", not shown again before midnight in India. */
+  quietToday(key) {
+    const ms = this.untilMidnight();
+    const keys = key === "all" ? [...this._asks.keys()] : [key];
+    let n = 0;
+    for (const k of keys) if (this.dismissAsk(k, ms)) n += 1;
+    return n;
+  }
+
   /* ----------------------------------------------------------------------------------- the context */
   /** Run `fn` as a click (or as not-a-click): everything it starts keeps the answer. */
   run(ctx, fn) {

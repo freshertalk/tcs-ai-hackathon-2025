@@ -200,3 +200,23 @@ test("asking instead of failing: an automatic wish becomes an ask; Allow runs it
   for (let i = 0; i < 20; i += 1) await g.wants({ key: `k${i}`, feature: `f${i}` }, run);
   assert.equal(g.asks().length, 12);
 });
+
+test("quiet for today (4 Dec 2026): one ask or all of them, silent until midnight in India, then they may ask again", async () => {
+  let t = Date.parse("2026-12-04T03:30:00Z"); // 9:00 IST
+  const g = new SpendGuard({ now: () => t, log: { log() {}, error() {} }, enforce: true });
+  const run = async () => "ran";
+  await g.wants({ key: "picks-review", feature: "Top 10" }, run);
+  await g.wants({ key: "index-ai:nifty:month", feature: "NIFTY month" }, run);
+  await g.wants({ key: "index-ai:sensex:month", feature: "SENSEX month" }, run);
+  assert.equal(g.quietToday("picks-review"), 1);
+  assert.equal(g.asks().length, 2);
+  assert.equal(g.quietToday("all"), 2);
+  assert.equal(g.asks().length, 0);
+  t += 8 * 3600000; // 17:00 IST, past the two-hour snooze: still quiet
+  await g.wants({ key: "picks-review", feature: "Top 10" }, run);
+  await g.wants({ key: "index-ai:nifty:month", feature: "NIFTY month" }, run);
+  assert.equal(g.asks().length, 0, "quiet for the rest of the day");
+  t = Date.parse("2026-12-04T18:31:00Z"); // 00:01 IST on 5 Dec
+  await g.wants({ key: "picks-review", feature: "Top 10" }, run);
+  assert.equal(g.asks().length, 1, "a new day: it may ask again");
+});
