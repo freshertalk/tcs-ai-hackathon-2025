@@ -21,8 +21,6 @@ import { ACCEPT, MAX_FILE, MAX_FILES, MAX_TOTAL, asKept, readPage, sendFile } fr
 import { FileList, PaidChoice, ScheduleCard, Source } from "./ReviewParts";
 import { DetailBoxes, showDetail } from "./DetailsPanel";
 
-export { ACCEPT, sendFile, shrinkPicture } from "./intake";
-
 const FIELDS = [
   ["name", "Loan name", "text"],
   ["kind", "Type", "kind"],

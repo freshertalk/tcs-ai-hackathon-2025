@@ -115,66 +115,6 @@ export function SplitWords({
 }
 
 /* ------------------------------------------------------------------ */
-/* ClipReveal — curtain wipe. The editorial image-reveal move.         */
-/* ------------------------------------------------------------------ */
-export function ClipReveal({
-  children,
-  className = "",
-  delay = 0,
-  duration = 1.15,
-  from = "bottom", // bottom | left | right | top
-  scale = true,
-  ...rest
-}) {
-  const reduced = useReducedMotion();
-  const ref = useRef(null);
-  // Same trap as MaskLine: an element clipped to inset(100%) can report a
-  // zero intersection, so the observer goes on the ref and the clip goes on
-  // the child. Never let an animation be the only thing making content visible.
-  const inView = useInView(ref, { once: true, amount: 0.15 });
-  const shown = inView || reduced;
-
-  const inset = {
-    bottom: "inset(100% 0% 0% 0%)",
-    top: "inset(0% 0% 100% 0%)",
-    left: "inset(0% 100% 0% 0%)",
-    right: "inset(0% 0% 0% 100%)",
-  }[from];
-
-  if (reduced) {
-    return (
-      <div className={className} ref={ref} {...rest}>
-        {children}
-      </div>
-    );
-  }
-
-  return (
-    <motion.div
-      className={className}
-      ref={ref}
-      initial={{ clipPath: inset }}
-      animate={{ clipPath: shown ? "inset(0% 0% 0% 0%)" : inset }}
-      transition={{ duration, delay, ease: EASE }}
-      {...rest}
-    >
-      {scale ? (
-        <motion.div
-          initial={{ scale: 1.14 }}
-          animate={{ scale: shown ? 1 : 1.14 }}
-          transition={{ duration: duration + 0.35, delay, ease: EASE }}
-          style={{ height: "100%" }}
-        >
-          {children}
-        </motion.div>
-      ) : (
-        children
-      )}
-    </motion.div>
-  );
-}
-
-/* ------------------------------------------------------------------ */
 /* Stagger — a list container whose children rise in sequence.         */
 /* ------------------------------------------------------------------ */
 export function Stagger({
@@ -288,47 +228,6 @@ export function Parallax({ children, distance = 90, className = "", style }) {
       // useScroll measures against the offset parent; a static element makes
       // framer-motion warn and can skew the offsets.
       style={{ position: "relative", y: sy, ...style }}
-    >
-      {children}
-    </motion.div>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* Tilt — subtle 3D tilt driven by pointer position.                   */
-/* ------------------------------------------------------------------ */
-export function Tilt({ children, max = 11, className = "", style }) {
-  const ref = useRef(null);
-  const mx = useMotionValue(0.5);
-  const my = useMotionValue(0.5);
-  const srx = useSpring(useTransform(my, [0, 1], [max, -max]), {
-    stiffness: 130,
-    damping: 18,
-  });
-  const sry = useSpring(useTransform(mx, [0, 1], [-max, max]), {
-    stiffness: 130,
-    damping: 18,
-  });
-
-  const onMove = (e) => {
-    const el = ref.current;
-    if (!el) return;
-    const r = el.getBoundingClientRect();
-    mx.set((e.clientX - r.left) / r.width);
-    my.set((e.clientY - r.top) / r.height);
-  };
-  const onLeave = () => {
-    mx.set(0.5);
-    my.set(0.5);
-  };
-
-  return (
-    <motion.div
-      ref={ref}
-      onMouseMove={onMove}
-      onMouseLeave={onLeave}
-      className={className}
-      style={{ rotateX: srx, rotateY: sry, transformStyle: "preserve-3d", ...style }}
     >
       {children}
     </motion.div>

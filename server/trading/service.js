@@ -631,7 +631,7 @@ class TradingService {
     }
     const variety = VARIETIES.includes(String(o.variety || "regular")) ? String(o.variety || "regular") : null;
     if (!variety) throw new TradingError("The variety must be regular or amo (after-market order).");
-    return { variety, form, quantity, price: Number.isFinite(price) ? price : null, side, exchange, symbol, product };
+    return { variety, form, quantity, price: Number.isFinite(price) ? price : null, trigger: (type === "SL" || type === "SL-M") && Number.isFinite(trigger) ? trigger : null, side, exchange, symbol, product };
   }
 
   /** Does this order only reduce what is already held? (then the value limit does not apply) */
@@ -650,12 +650,50 @@ class TradingService {
     return false;
   }
 
+  /**
+   * The price an order's value is judged at when it carries none of its own (MARKET, SL-M). 3 Dec 2026 (safety review): the
+   * page's reference price used to be the only one, so an order sent without it — from a script, or by WhatsApp — skipped the
+   * value limit. Now the server finds the price itself: a stop order's trigger, the streamed last price, else Zerodha's own
+   * last price. The page's figure still counts, and the HIGHEST of what is known is used. Reads only.
+   * @returns a price, or null when none could be found
+   */
+  async _pxFor(order, refPrice) {
+    const known = [];
+    if (order.trigger > 0) known.push(order.trigger);
+    if (refPrice > 0) known.push(refPrice);
+    let last = null;
+    try {
+      const q = order.exchange === "NSE" && this.market && typeof this.market._liveQuote === "function" ? this.market._liveQuote(order.symbol) : null;
+      if (q && q.last > 0) last = q.last;
+    } catch (_) {
+      last = null;
+    }
+    if (!last && !(order.trigger > 0)) {
+      try {
+        const key = `${order.exchange}:${order.symbol}`;
+        const got = await this._call((b) => b.ltp([key]));
+        if (got && got[key] > 0) last = got[key];
+      } catch (err) {
+        if (err instanceof TradingError && err.code === "not_connected") throw err; // said as it is, not as "no price"
+      }
+    }
+    if (last > 0) known.push(last);
+    return known.length ? Math.max(...known) : null;
+  }
+
   async _limits(order, refPrice) {
     const s = this._state();
     if (order.quantity > s.maxQty) {
       if (!(await this._reduces(order))) throw new TradingError(`The quantity ${order.quantity} is above your limit of ${s.maxQty} per order. Raise the limit on the page if this is intended.`, "over_limit", 422);
     }
-    const px = order.price || refPrice;
+    let px = order.price || null;
+    if (!px) {
+      // no price of its own: the server's own reading (never the page's word alone), and no silent pass when there is none
+      px = await this._pxFor(order, refPrice);
+      if (!px && !(await this._reduces(order))) {
+        throw new TradingError("This order's value could not be checked against your per-order limit: Zerodha gave no price for it just now. Try again in a moment, or send it as a LIMIT order.", "no_price", 503);
+      }
+    }
     if (px && order.quantity * px > s.maxValue) {
       if (!(await this._reduces(order))) throw new TradingError(`This order is worth about ₹${Math.round(order.quantity * px).toLocaleString("en-IN")}, above your limit of ₹${s.maxValue.toLocaleString("en-IN")} per order. Raise the limit on the page if this is intended.`, "over_limit", 422);
     }
@@ -858,6 +896,9 @@ class TradingService {
     }
     if (type === "MARKET" || type === "SL-M") form.market_protection = String(this._state().protection);
     if (!Object.keys(form).length) throw new TradingError("Nothing to change.");
+    // 3 Dec 2026 (safety review): the per-order value limit holds for a changed order as for a new one. The order as it stands
+    // at Zerodha is read, the change is laid over it, and a change that makes the order larger is checked like a new order.
+    await this._limitsOnChange(String(id), form, num(input.refPrice) > 0 ? num(input.refPrice) : null);
     // on a locked day an order may still be changed if it closes a position (a stop-loss, say)
     if (this._risk().enabled && this._riskLock()) {
       const o = (await this.orders()).find((x) => x.id === String(id));
@@ -865,6 +906,21 @@ class TradingService {
       if (!closes) throw new TradingError("Risk guard: the day is locked. Only orders that close a position can be changed until tomorrow.", "risk_locked", 423);
     }
     return this._once(input.clientRef, () => this._send(by, "modify", { id, variety, ...form }, () => this._client().modify(variety, id, form)));
+  }
+
+  /** The value limit for a change to a waiting order. A change that leaves the order no larger is always allowed. */
+  async _limitsOnChange(id, form, refPrice) {
+    const o = (await this.orders()).find((x) => x.id === id);
+    if (!o) return; // not one of today's orders: Zerodha itself refuses the change
+    const priced = (t) => t === "LIMIT" || t === "SL";
+    const typeNew = form.order_type || o.type;
+    const qtyNew = form.quantity !== undefined ? Number(form.quantity) : o.quantity;
+    const priceNew = priced(typeNew) ? Number(form.price !== undefined ? form.price : o.price) : 0;
+    const trigNew = typeNew === "SL" || typeNew === "SL-M" ? Number(form.trigger_price !== undefined ? form.trigger_price : o.trigger) : 0;
+    const pxOld = o.price > 0 ? o.price : o.trigger > 0 ? o.trigger : null;
+    const pxNew = priceNew > 0 ? priceNew : trigNew > 0 ? trigNew : null;
+    if (pxOld && pxNew && qtyNew * pxNew <= o.quantity * pxOld) return;
+    await this._limits({ quantity: qtyNew, price: priceNew > 0 ? priceNew : null, trigger: trigNew > 0 ? trigNew : null, side: o.side, exchange: o.exchange, symbol: o.symbol, product: o.product }, refPrice);
   }
 
   async cancel(variety, id, input, by) {
@@ -922,28 +978,6 @@ class TradingService {
         }
       }
       return { results, ok: results.every((r) => r.ok) };
-    });
-  }
-
-  /** Sell (part of) a delivery holding. */
-  async sellHolding(input, by) {
-    this._requireOn();
-    if (!input || input.confirm !== true) throw new TradingError("The sale was not confirmed.", "unconfirmed");
-    const exchange = String(input.exchange || "NSE").toUpperCase();
-    const symbol = String(input.symbol || "").toUpperCase();
-    return this._once(input.clientRef, async () => {
-      if (!CASH.has(exchange)) throw new TradingError("Holdings are sold on NSE or BSE.");
-      // a delivery holding can be sold on either exchange, whichever Zerodha lists it under
-      const all = await this.holdings();
-      const h = all.find((x) => x.symbol === symbol && x.exchange === exchange) || all.find((x) => x.symbol === symbol);
-      if (!h) throw new TradingError("That stock is not in your holdings.", "no_holding", 409);
-      const max = h.quantity + h.t1;
-      const want = input.quantity === undefined || input.quantity === "" ? max : num(input.quantity);
-      if (!(Number.isInteger(want) && want >= 1 && want <= max)) throw new TradingError(`Sell quantity must be from 1 to ${max}.`);
-      const type = String(input.type || "MARKET").toUpperCase() === "LIMIT" ? "LIMIT" : "MARKET";
-      const order = this._form({ exchange, symbol, product: "CNC", side: "SELL", type, quantity: want, price: input.price, protection: input.protection, variety: input.variety });
-      const r = await this._send(by, "sell holding", { variety: order.variety, ...order.form }, () => this._client().place(order.variety, order.form));
-      return { ...r, variety: order.variety, quantity: want };
     });
   }
 

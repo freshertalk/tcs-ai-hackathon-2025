@@ -21,17 +21,6 @@
 }
 
 /* ---- the head: the title and the state of the live connection ---- */
-.nw-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  justify-content: space-between;
-  gap: 8px 16px;
-}
-.nw-head h2 {
-  font-size: var(--t-large);
-  font-weight: 600;
-}
 .nw-conn {
   display: inline-flex;
   align-items: center;

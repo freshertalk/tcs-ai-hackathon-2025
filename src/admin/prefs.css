@@ -80,10 +80,6 @@
   padding-top: 4px;
   padding-bottom: 4px;
 }
-.adm[data-density="compact"] .tm .wl__list > li {
-  padding-top: 5px;
-  padding-bottom: 5px;
-}
 .adm[data-density="compact"] .hm {
   gap: 10px;
 }

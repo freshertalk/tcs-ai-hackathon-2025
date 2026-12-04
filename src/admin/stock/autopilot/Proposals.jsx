@@ -4,7 +4,7 @@
 import React, { useState } from "react";
 import { api } from "../../api";
 import { useTrade } from "../trade/TradeContext";
-import { inr, isNum, when } from "../analyzer/format";
+import { inr, isNum } from "../analyzer/format";
 
 const enc = encodeURIComponent;
 const clock = (iso) => (iso ? new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "");
@@ -101,5 +101,3 @@ export function ProposalList({ items, onChanged, empty = "No proposals yet." }) 
     </ul>
   );
 }
-
-export { when };

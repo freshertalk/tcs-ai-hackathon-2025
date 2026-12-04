@@ -15,7 +15,6 @@
 // at the time, so its record can be looked at later. It advises; it never places an order.
 
 const crypto = require("crypto");
-const { AiError } = require("./client");
 
 const NAME = "ai/decisions.json";
 const KEEP = 200;

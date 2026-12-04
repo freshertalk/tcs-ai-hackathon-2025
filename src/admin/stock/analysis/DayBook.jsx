@@ -56,7 +56,7 @@ function Kpi({ label, value, cls = "", sub, change, spark, c = "a", tip }) {
 
 /* ------------------------------------------------------------------------------------ dashboard */
 
-function Dashboard({ an, days, onOpen, settings }) {
+function Dashboard({ an, days, onOpen }) {
   const [metric, setMetric] = useState("net");
   const d = an.data;
   if (!d) return <Loading label="Working out the analytics…" />;
@@ -67,7 +67,7 @@ function Dashboard({ an, days, onOpen, settings }) {
       <section className="ta-card ta-first">
         <h3>No days saved in this period yet</h3>
         <p>
-          Your first report is saved by itself at <b>3:45 PM IST</b> on the next trading day{settings && !settings.auto ? " (automatic saving is switched OFF — turn it on above)" : ""}. To start now, press <b>Save today now</b>, or open any past day below
+          Your first report is saved by itself at <b>3:45 PM IST</b> on the next trading day. To start now, press <b>Save today now</b>, or open any past day below
           and save it: the journal holds the trades it has seen, and a tradebook CSV from Zerodha Console (imported on the Journal page) brings in the history.
         </p>
       </section>
@@ -925,7 +925,7 @@ export default function DayBook() {
         </div>
       </div>
 
-      {view === "dashboard" && <>{an.error ? <Alert>{an.error}</Alert> : <Dashboard an={an} days={list.days} onOpen={openDay} settings={s} />}</>}
+      {view === "dashboard" && <>{an.error ? <Alert>{an.error}</Alert> : <Dashboard an={an} days={list.days} onOpen={openDay} />}</>}
       {view === "days" && (
         <section className="ta-card ta-wide">
           <header className="ta-card__h">

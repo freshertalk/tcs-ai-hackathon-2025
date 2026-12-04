@@ -44,6 +44,15 @@ function stockEvents({ symbol, expiries = [], custom = [], today, days = 30, bac
   return out.sort((a, b) => (a.date < b.date ? -1 : 1));
 }
 
+// 3 Dec 2026 (safety review): the free review is open to every member, but only a superadmin may choose a paid company. The
+// page showed the paid choices to everyone and the route trusted whatever the browser sent.
+const freeOnly = (choices) => ({ ...choices, companies: (choices.companies || []).filter((c) => c.free) });
+function mayChoose(choices, provider, isOwner) {
+  if (!provider || isOwner) return;
+  const c = (choices.companies || []).find((x) => x.id === provider);
+  if (!(c && c.free)) throw Object.assign(new Error("Only a superadmin can choose a paid AI model. The free review is open to you."), { status: 403, code: "forbidden" });
+}
+
 class StockResearch {
   constructor({ docs, ai, dossier, events, history = null, now = () => Date.now(), log = console }) {
     this.docs = docs;
@@ -127,13 +136,14 @@ class StockResearch {
         current: Boolean(have && have.review),
         running: this.busy.has(key),
         error: have && !have.review ? have.error || null : null,
-        choices,
+        choices: isOwner ? choices : freeOnly(choices),
       },
     };
   }
 
-  /** A reading on request (a press): NVIDIA's free models by default, or the company and model chosen. */
-  async analyse(symbol, { provider = "", model = "" } = {}) {
+  /** A reading on request (a press): NVIDIA's free models by default, or (a superadmin only) the company and model chosen. */
+  async analyse(symbol, { provider = "", model = "", isOwner = false } = {}) {
+    mayChoose(this.desk.choices(), String(provider || "").slice(0, 20), isOwner);
     const key = `${symbol}|${istDate(this.now())}|${phaseOf(this.now())}`;
     const x = await this.desk.review(await this._figures(symbol), { provider: String(provider || "").slice(0, 20), model: String(model || "").slice(0, 120) });
     const rec = { symbol, at: new Date(this.now()).toISOString(), review: x.data, by: { company: x.company, model: x.model, free: x.free, auto: false } };

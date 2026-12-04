@@ -41,13 +41,12 @@ const PAGES = {
   google: { name: "Google Sign-in", description: "The Google sign-in that guards this private area: only the owner and the people they add can enter.", card: ["The Google sign-in that guards", "this private area"], image: "google" },
   analytics: { name: "Analytics", description: "The site's analytics setting: the measurement ID for the public pages.", card: ["The analytics setting for", "the public pages"], image: "analytics" },
   admins: { name: "Admin Users", description: "Who may sign in to this private area, and what each of them can do.", card: ["Who may sign in,", "and what each can do"], image: "admins" },
-  access: { name: "Private Access", description: "A private workspace: entry by invitation only.", card: ["A private workspace:", "entry by invitation only"], image: "access" },
   chart: { name: "Pro Chart", description: "The full-screen chart: candles, moving averages, VWAP, Bollinger Bands, volume and the desk's levels, for any NSE stock.", card: ["The full-screen chart for any", "NSE stock: candles, VWAP, levels"], image: "chart" },
 };
 
 // the desk's workspaces (/vdesk/stock-report?view=…), as the terminal names them
 const VIEW_PAGE = { analyzer: "desk", advisor: "advisor", account: "positions", journal: "journal", research: "research", screener: "screener", paper: "paper", debrief: "debrief", calendar: "calendar", analysis: "analysis", engine: "engine", document: "document" };
-const ROUTE_PAGE = { "": "dashboard", "/stock-report": "stockReport", "/tradeai": "tradeai", "/social": "social", "/ai": "ai", "/google": "google", "/analytics": "analytics", "/admins": "admins", "/personal-access": "access" };
+const ROUTE_PAGE = { "": "dashboard", "/stock-report": "stockReport", "/tradeai": "tradeai", "/social": "social", "/ai": "ai", "/google": "google", "/analytics": "analytics", "/admins": "admins" };
 const SYMBOL = /^[A-Z0-9][A-Z0-9&._-]{0,24}$/;
 
 /**

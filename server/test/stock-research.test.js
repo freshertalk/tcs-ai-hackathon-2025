@@ -48,6 +48,10 @@ test("the free reading starts by itself once per stock and phase; a press can ch
   const v2 = sr.view("ALPHA");
   assert.deepEqual([v2.ai.review.summary, v2.ai.by.free, v2.ai.current], ["by nvidia", true, true]);
   assert.deepEqual(asked, ["nvidia"], "not asked twice in the same phase");
-  const paid = await sr.analyse("ALPHA", { provider: "anthropic", model: "anthropic-a" });
+  // a paid company is the superadmin's choice alone
+  await assert.rejects(sr.analyse("ALPHA", { provider: "anthropic", model: "anthropic-a" }), (e) => e.status === 403 && /superadmin/.test(e.message));
+  assert.deepEqual(asked, ["nvidia"], "nothing went to the paid company");
+  assert.deepEqual(sr.view("ALPHA").ai.choices.companies.map((c) => c.free), [true]);
+  const paid = await sr.analyse("ALPHA", { provider: "anthropic", model: "anthropic-a", isOwner: true });
   assert.deepEqual([paid.by.company, paid.by.free], ["Anthropic", false]);
 });

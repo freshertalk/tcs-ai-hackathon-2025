@@ -5,6 +5,3 @@
    window.scrollY would lag far behind the engine and the page would barely
    move. Anchor jumps pass { behavior: "smooth" } explicitly instead. */
 html { scroll-behavior: auto; }
-
-/* When JS is unavailable, restore CSS smoothness for in-page anchors. */
-html.no-js { scroll-behavior: smooth; }

@@ -59,7 +59,6 @@ test("the direction weighs the lenses into one call and never hides the missing 
   const up = buildDirection({ sheet, edge: { available: true, best: { grade: "A", kind: "swing", side: "long", winPct: 62, n: 50, expR: 0.4 } }, market: { tide: { score: 30, label: "Rising" } } });
   assert.equal(up.call, "buy");
   assert.ok(up.plan.stop < up.plan.entry && up.plan.targets[0] > up.plan.entry);
-  assert.equal(up.lenses.find((l) => l.id === "value").available, false);
   // the same picture without forward-tested odds is only a "watch"
   const unproven = buildDirection({ sheet, edge: { available: true, best: null } });
   assert.notEqual(unproven.call, "buy");

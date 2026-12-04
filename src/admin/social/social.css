@@ -20,24 +20,6 @@
   --soc-yt: #ff6b6b;
   --soc-g: #8ab4f8;
 }
-.soc-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 10px 16px;
-}
-.soc-lead {
-  margin-top: 4px !important;
-  max-width: 78ch;
-  font-size: var(--t-mid);
-  color: var(--ink-3);
-}
-.soc-head__act {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
 .soc-status {
   display: flex;
   flex-wrap: wrap;

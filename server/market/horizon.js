@@ -80,7 +80,6 @@ const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
 const r4 = (x) => (num(x) ? Math.round(x * 10000) / 10000 : null);
 const clip = (x, a) => (x > a ? a : x < -a ? -a : x);
 const tIndex = (name) => TARGETS.indexOf(name);
-const dateOf = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
 const minOf = (ms) => {
   const d = new Date(ms + IST);
   return d.getUTCHours() * 60 + d.getUTCMinutes();
@@ -811,8 +810,6 @@ function summariseEval(ev) {
 
 /* ============================================================================ the forecast for now */
 
-const HNAME = (h) => `${h * 5} min`;
-
 /**
  * The forecast from the last finished bar. @param model { W, resSd, z70, slope, bandScale, grades }
  * @param opts { bias (σ units, per stock), tilt (σ units added to the moves), tilts (σ units, one per horizon), levels: [{ name, price }] }
@@ -980,11 +977,10 @@ function verdictOf(f, a) {
 
 module.exports = {
   BAR, OPEN_MIN, SESSION_BARS, HORIZONS, REACH, TARGETS, FEATURES, D, T, MAXH, DECAY_DAY, LAMBDA, BUCKETS, MIN_ROWS, NO_EDGE, BINS,
-  phi, cleanBars, slotOf, dateOf, minOf, daysBetween, tIndex, closeOf,
+  phi, cleanBars, slotOf, minOf, daysBetween, tIndex, closeOf,
   buildProfile, marketFromStocks, marketFromBars, dayRows, dayStat, priorContext,
   Stats, fit, solve, dot,
   emptyEval, predictRow, scoreRows, resSdOf, z70Of, summariseEval,
   SEGMENTS, ALPHAS, SEG_MIN_ROWS, segOf, segFor, alphaEvidence, chooseAlpha,
   BASE_D, V2_D, MODEL_VERSION, CANDIDATES, fitCandidates, arenaEvidence, chooseChampion, SCALE_K, stockScaleOf, MIN_GAIN,
-  forecastFrom, headline, callOf, settle, verdictOf, HNAME,
-};
+  forecastFrom, headline, callOf, settle, verdictOf, };

@@ -105,10 +105,9 @@ export const PLATFORM = [
       { ul: [
         "**Google settings** (`/vdesk/google`): shows the redirect address, the Client ID and a secret field that is never sent back (leave blank to keep it). Saved values apply from the next sign-in. A banner tells you when the values currently come from environment variables.",
         "**Analytics settings** (`/vdesk/analytics`): a Measurement ID for the **public** site only. It is never loaded for signed-in admins, under `/vdesk`, on local hosts, or in a non-production build.",
-        "**Vinay’s Personal Access** (`/vdesk/personal-access`): a deliberately empty placeholder behind the same sign-in; it is not linked from the dashboard.",
       ] },
       { h: "Routes of the private area" },
-      { p: "`/vdesk` the dashboard · `/vdesk/google` · `/vdesk/analytics` · `/vdesk/admins` (superadmin) · `/vdesk/ai` · `/vdesk/stock-report` (the terminal; `?view=` picks the workspace, `?s=SYMBOL` the stock) · `/vdesk/chart/:symbol` (the chart in its own tab) · `/vdesk/personal-access`. The match is by whole segment, so `/vdesk` and `/vdesk/x` are private while `/media` and `/menu` are not. While the page checks your session it says “Checking your session…”; if the server cannot be reached it says so, with a **Try again** button and a pointer to `stock-deploy --doctor`." },
+      { p: "`/vdesk` the dashboard · `/vdesk/google` · `/vdesk/analytics` · `/vdesk/admins` (superadmin) · `/vdesk/ai` · `/vdesk/stock-report` (the terminal; `?view=` picks the workspace, `?s=SYMBOL` the stock) · `/vdesk/chart/:symbol` (the chart in its own tab). The match is by whole segment, so `/vdesk` and `/vdesk/x` are private while `/media` and `/menu` are not. While the page checks your session it says “Checking your session…”; if the server cannot be reached it says so, with a **Try again** button and a pointer to `stock-deploy --doctor`." },
     ],
   },
 

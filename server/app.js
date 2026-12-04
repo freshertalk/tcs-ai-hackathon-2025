@@ -70,6 +70,7 @@ const { DisciplineWatch } = require("./discipline-watch");
 const { LiveBook } = require("./trading/livebook");
 const { Scanner, ScannerError } = require("./scanner");
 const { SetupLab, SetupLabError } = require("./setuplab");
+const { Bench, BenchError } = require("./bench");
 const { PaperRobot } = require("./robot/service");
 const { mountRobot } = require("./robot/routes");
 const knowledge = require("./market/knowledge");
@@ -1202,7 +1203,6 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   // with the live book the check is cheap (no call to Zerodha unless its base is old): every 5 seconds
   const disciplineWatch = opts.disciplineWatchService || new DisciplineWatch({ trading, now: opts.now, log: opts.log || console, every: 5000 });
   if (opts.disciplineWatch !== false && opts.alertWatch !== false) disciplineWatch.start();
-  app.get("/api/admin/trading/discipline/watch", requireAdmin, (req, res) => res.json(disciplineWatch.status()));
 
   // overseas markets: the feed's state and its numbers; the key is written by the superadmin only and never read back
   const gWrap = (fn) => async (req, res) => {
@@ -1310,7 +1310,6 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   app.get("/api/admin/social", requireAdmin, limiter(240, 60 * 1000), sWrap(async () => ({ settings: social.settings(), status: social.status(), watch: socialWatch.status() })));
   app.get("/api/admin/social/feed", requireAdmin, limiter(240, 60 * 1000), sWrap(async (req) => social.feed({ since: String(sq(req).since || ""), limit: Number(sq(req).limit) || 80, type: String(sq(req).type || ""), sector: String(sq(req).sector || ""), relevant: sq(req).relevant === "1", symbol: String(sq(req).symbol || ""), q: String(sq(req).q || "").slice(0, 80) })));
   app.get("/api/admin/social/digest", requireAdmin, limiter(120, 60 * 1000), sWrap(async (req) => social.digest({ hours: Number(sq(req).hours) || 24 })));
-  app.get("/api/admin/social/symbol/:symbol", requireAdmin, limiter(120, 60 * 1000), sWrap(async (req) => ({ symbol: String(req.params.symbol || "").toUpperCase(), news: social.forSymbol(req.params.symbol) })));
   app.post("/api/admin/social/refresh", requireAdmin, limiter(20, 10 * 60 * 1000), sWrap(async () => {
     const polled = await social.poll({ force: true });
     const read = await social.process();
@@ -1399,7 +1398,6 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       res.status(err.status || 500).json({ error: err.code || "open_forecast_failed", message: err.message || "The opening forecast failed." });
     }
   };
-  app.get("/api/admin/market/open-forecast", requireAdmin, oWrap(async () => openForecast.board()));
   app.get("/api/admin/market/open-forecast/:symbol", requireAdmin, limiter(180, 60 * 1000), oWrap(async (req) => openForecast.view(String(req.params.symbol || "").trim().toUpperCase().slice(0, 25))));
   // "score now": write the real opens beside the waiting forecasts and learn again (it also happens by itself)
   app.post("/api/admin/market/open-forecast/learn", requireSuper, limiter(12, 10 * 60 * 1000), oWrap(async () => {
@@ -1420,7 +1418,6 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   app.post("/api/admin/flight/ai", requireSuper, limiter(40, 10 * 60 * 1000), fWrap(async (req) => ({ opinion: await flight.askAi(String((req.body || {}).key || "")), settings: flight.settings() })));
   app.get("/api/admin/flight/settings", requireSuper, fWrap(async () => flight.settings()));
   app.put("/api/admin/flight/settings", requireSuper, limiter(40, 10 * 60 * 1000), fWrap(async (req) => flight.setSettings(req.body || {})));
-  app.get("/api/admin/flight/days", requireSuper, fWrap(async () => ({ days: flight.days() })));
   // the AI Engine researches one position's exit levels (chosen from the desk's level map, checked before they are shown)
   app.post("/api/admin/flight/levels", requireSuper, limiter(30, 10 * 60 * 1000), fWrap(async (req) => ({ levels: await flight.researchLevels(String((req.body || {}).key || "")), settings: flight.settings(), record: flight.levelsRecord() })));
   app.get("/api/admin/flight/day/:date", requireSuper, limiter(60, 60 * 1000), fWrap(async (req) => {
@@ -1808,7 +1805,6 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       res.status(err.status || 500).json({ error: err.code || "morning_failed", message: err.message || "The morning call failed." });
     }
   };
-  app.get("/api/admin/market/morning", requireAdmin, mWrap(async () => morning.board()));
   app.get("/api/admin/market/morning/:symbol", requireAdmin, limiter(240, 60 * 1000), mWrap(async (req) => morning.view(String(req.params.symbol || "").trim().toUpperCase().slice(0, 25))));
   app.post("/api/admin/market/morning/learn", requireSuper, mWrap(async () => morning.train({ trigger: "you asked" })));
   // The memory governor (server/memory.js): drops these caches when memory is tight, holds heavy jobs back, and outside market
@@ -1830,16 +1826,13 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   if (!underTest && opts.memoryWatch !== false) memory.start();
   app.get("/api/admin/system/memory", requireSuper, (req, res) => res.json(memory.status()));
   app.get("/api/admin/market/setup", requireAdmin, limiter(240, 60 * 1000), hWrap(async () => setup.view()));
-  app.get("/api/admin/market/setup/stock/:symbol", requireAdmin, limiter(240, 60 * 1000), hWrap(async (req) => setup.forStock(csSym(req))));
   // The research dossier (server/dossier.js): everything the desk knows about one stock in one read — for TradeAI's deep research
   const researchOf = (symbol) => dossier(symbol, { market, horizon, evidence, ahead, consensus, delivery, setup, ensemble: ai.ensemble, now: opts.now });
   ai.deskConsensus = (symbol) => consensus.view(symbol);
   ai.deskDelivery = (symbol) => delivery.forSymbol(symbol);
   ai.deskDossier = researchOf;
   const csSym = (req) => String(req.params.symbol || "").trim().toUpperCase().slice(0, 25);
-  app.get("/api/admin/market/consensus", requireAdmin, hWrap(async () => consensus.board()));
   app.get("/api/admin/market/consensus/:symbol", requireAdmin, limiter(240, 60 * 1000), hWrap(async (req) => consensus.view(csSym(req))));
-  app.get("/api/admin/market/delivery/:symbol", requireAdmin, limiter(240, 60 * 1000), hWrap(async (req) => delivery.forSymbol(csSym(req))));
   // "Read now": the delivery files that are missing (a few hundred KB of public data each; no AI, no login)
   app.post("/api/admin/market/delivery/refresh", requireAdmin, limiter(6, 60 * 60 * 1000), hWrap(async () => ({ read: await delivery.refresh({ trigger: "you asked" }), ...delivery.status() })));
   app.get("/api/admin/market/dossier/:symbol", requireAdmin, limiter(60, 60 * 1000), hWrap(async (req) => researchOf(csSym(req))));
@@ -1964,11 +1957,11 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   // (a short fingerprint of the sign-in, never the address itself).
   const whoOf = (req) => require("crypto").createHash("sha256").update(String(req.user.email || req.user.id || "")).digest("hex").slice(0, 12);
   app.get("/api/admin/review/positions", requireTrader, limiter(120, 60 * 1000), hWrap(async (req) => pageReview.view("positions", { symbols: reviewSyms(req.query.symbols), isOwner: req.user.role === "superadmin", trading: req.trading, who: whoOf(req) })));
-  app.post("/api/admin/review/positions/ai", requireTrader, limiter(20, 60 * 60 * 1000), hWrap(async (req) => pageReview.analyse("positions", { provider: (req.body || {}).provider, model: (req.body || {}).model, trading: req.trading, who: whoOf(req) })));
+  app.post("/api/admin/review/positions/ai", requireTrader, limiter(20, 60 * 60 * 1000), hWrap(async (req) => pageReview.analyse("positions", { provider: (req.body || {}).provider, model: (req.body || {}).model, trading: req.trading, who: whoOf(req), isOwner: req.user.role === "superadmin" })));
   app.get("/api/admin/review/:page", requireAdmin, limiter(120, 60 * 1000), hWrap(async (req) => pageReview.view(String(req.params.page), { index: req.query.index, symbols: reviewSyms(req.query.symbols), isOwner: req.user.role === "superadmin" })));
-  app.post("/api/admin/review/:page/ai", requireAdmin, limiter(20, 60 * 60 * 1000), hWrap(async (req) => pageReview.analyse(String(req.params.page), { index: (req.body || {}).index, provider: (req.body || {}).provider, model: (req.body || {}).model })));
+  app.post("/api/admin/review/:page/ai", requireAdmin, limiter(20, 60 * 60 * 1000), hWrap(async (req) => pageReview.analyse(String(req.params.page), { index: (req.body || {}).index, provider: (req.body || {}).provider, model: (req.body || {}).model, isOwner: req.user.role === "superadmin" })));
   app.get("/api/admin/research/stock/:symbol", requireAdmin, limiter(120, 60 * 1000), hWrap(async (req) => stockResearch.view(csSym(req), { isOwner: req.user.role === "superadmin" })));
-  app.post("/api/admin/research/stock/:symbol/ai", requireAdmin, limiter(20, 60 * 60 * 1000), hWrap(async (req) => stockResearch.analyse(csSym(req), { provider: (req.body || {}).provider, model: (req.body || {}).model })));
+  app.post("/api/admin/research/stock/:symbol/ai", requireAdmin, limiter(20, 60 * 60 * 1000), hWrap(async (req) => stockResearch.analyse(csSym(req), { provider: (req.body || {}).provider, model: (req.body || {}).model, isOwner: req.user.role === "superadmin" })));
   // "Check now": read the exchanges' lists this minute (a few megabytes of public data; no AI, no login)
   app.post("/api/admin/market/expiries/refresh", requireAdmin, limiter(12, 60 * 60 * 1000), hWrap(async () => {
     const r = await expiryCal.refresh({ trigger: "you asked" });
@@ -2122,6 +2115,23 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     return { lab: setupLab.view() };
   }));
 
+  // The bench (server/bench.js, phase 3, 4 Dec 2026): every engine that makes intraday trade calls traded under ONE set of
+  // rules on the stored year of NIFTY 100 5-minute bars, beside a coin-flip control, so their records can be compared.
+  const bench = opts.benchService || new Bench({ docs: store.docs, history: () => robot.history, universe: () => robot.universe(), now: opts.now, log: opts.log || console });
+  const benchWrap = (fn) => async (req, res) => {
+    try {
+      res.json(await fn(req));
+    } catch (err) {
+      if (!(err instanceof BenchError)) console.error("[bench]", err && err.message ? err.message : err);
+      res.status(err.status || 500).json({ error: err.code || "bench_failed", message: err.message || "The bench failed." });
+    }
+  };
+  app.get("/api/admin/bench", requireAdmin, limiter(120, 60 * 1000), benchWrap(async () => ({ bench: bench.view() })));
+  app.post("/api/admin/bench/run", requireSuper, limiter(4, 60 * 60 * 1000), benchWrap(async () => {
+    bench.run({ trigger: "asked" }).catch(() => {});
+    return { bench: bench.view() };
+  }));
+
   /* ------------------------------------------------ TradeAI (server/ai/tradeai.js) */
   // the chat reads the account through these read-only functions (the AI folder cannot load the broker)
   ai.tradeai.account = {
@@ -2220,7 +2230,6 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     return { ok: true };
   }));
   // how TradeAI answers: the default mode, and whether (and how often a day) the paid model may be used
-  app.get("/api/admin/tradeai/activity", requireSuper, limiter(60, 60 * 1000), taWrap(async () => ai.tradeai.activity({ limit: 60 })));
   app.get("/api/admin/tradeai/settings", requireAdmin, limiter(120, 60 * 1000), taWrap(async () => ai.tradeai.status()));
   app.put("/api/admin/tradeai/settings", requireSuper, limiter(30, 10 * 60 * 1000), taWrap(async (req) => ai.tradeai.setSettings(req.body || {})));
   app.get("/api/admin/tradeai/job/:id", requireAdmin, limiter(600, 60 * 1000), taWrap(async (req) => ai.tradeai.job(String(req.params.id), who(req))));
@@ -2368,6 +2377,15 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
           run: () => setupLab.run({ trigger: "the supervisor" }),
         },
         {
+          // added 4 Dec 2026 (phase 3): one measuring stick for every engine
+          id: "bench",
+          name: "The bench: every engine measured the same way",
+          what: "Trades every engine that makes intraday calls (Stocks of the Day, each set-up of the live scanner, and a plain yardstick) under one set of rules on the stored year of NIFTY 100 5-minute bars: entry at the next bar's open with slippage, Zerodha-style charges, out before the broker's square-off, each beside a coin-flip control; and re-scores every forecasting engine's kept live calls with one set of definitions (the forecast bench). Reads stored records only: no Zerodha request, no AI, no order.",
+          quietOnly: true,
+          due: () => (bench.behind(supervisor.lastSession()) ? `not measured since before ${supervisor.lastSession()}` : ""),
+          run: () => bench.run({ trigger: "the supervisor" }),
+        },
+        {
           id: "level-learner",
           name: "Level learner",
           what: "Studies how the day's levels held on the sessions it has not studied yet (normally after each close).",
@@ -2407,6 +2425,19 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
           run: async () => {
             market.screenerStart({});
           },
+        },
+        {
+          // added 4 Dec 2026: the old Desk watchlist started this refresh through GET /market/scan; since it went (29 Nov) nothing did
+          id: "behaviour",
+          name: "Watchlist behaviour profiles",
+          what: "Once a day, outside market hours, rebuilds the behaviour profile (trend, structure, 52-week position, volatility) of every watchlist stock that has none from today, from Zerodha's daily candles (no AI). TradeAI and the research dossier read these profiles.",
+          quietOnly: true,
+          due: () => {
+            if (!kiteOn() || typeof market.behaviourStale !== "function") return "";
+            const n = market.behaviourStale().length;
+            return n ? `${n} watchlist stock${n === 1 ? "" : "s"} without today's profile` : "";
+          },
+          run: () => market.refreshBehaviour(),
         },
         {
           id: "flow-learner",
@@ -2504,9 +2535,26 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       sys("research", "Research runs", "8:45 AM and 4:00 PM for the watchlist (data only; the AI's notes need your click)", () => (researchAuto.status().enabled ? needs("on") : { state: "off", detail: "switched off under Research" })),
       sys("picks", "Top 10 and RSI watch", "8:35 AM, through the session, and 3:45 PM", () => needs("on")),
       sys("setups", "Set-up lab", "Each weekday evening after the close", () => needs("on")),
+      sys("bench", "The bench", "Once a day outside market hours: every engine that makes intraday calls traded under one set of rules on the stored year of bars, beside a coin-flip control, and every forecasting engine's kept calls scored one way (no AI, no order)", () => {
+        // it reads stored bars only, so it does not wait for the Zerodha login
+        if (bench.running()) return { state: "on", detail: "measuring now" };
+        const v = bench.view();
+        if (!v.available) return bench.hasData() || bench.hasForecasts() ? { state: "on", detail: "the first run is due outside market hours" } : { state: "standing-by", detail: "waits for the stored NIFTY 100 history and the engines' checked forecasts" };
+        const pass = (v.rows || []).filter((r) => r.verdict === "passes the bench").length;
+        const fc = v.forecasts && v.forecasts.rows ? v.forecasts.rows : [];
+        const beat = fc.filter((r) => r.verdict === "beats a coin").length;
+        return { state: "on", detail: `${v.rows.length} trading engines over ${v.sessions} sessions · ${pass} pass; ${fc.length} forecasts · ${beat} beat a coin` };
+      }),
       sys("levels", "Level learner", "After every close", () => needs("on")),
+      sys("behaviour", "Watchlist behaviour profiles", "Once a day outside market hours, with no page open: every watchlist stock's behaviour profile from Zerodha's daily candles (no AI); TradeAI and the research dossier read them", () => {
+        if (typeof market.behaviourStale !== "function" || typeof market.watchlist !== "function") return needs("on");
+        const w = market.watchlist().length;
+        if (market._learning) return needs("on", "refreshing now");
+        const n = market.behaviourStale().length;
+        return needs("on", w ? `${w - n} of ${w} watchlist stocks built today` : "the watchlist is empty");
+      }),
       sys("indices", "Indices", "The closing candle, the desk's projections and their scoring after every close", () => needs("on")),
-      sys("analysis", "Trade Analysis day snapshot", "3:45 PM every trading day", () => (analysis.settings().auto ? needs("on") : { state: "off", detail: "auto-save switched off" })),
+      sys("analysis", "Trade Analysis day snapshot", "3:45 PM every trading day", () => needs("on")),
       sys("alerts", "Price alerts", "Checked every 15 seconds in market hours, with no page open", () => needs(alertWatch.status().running ? "on" : "off")),
       sys("paper", "Paper trading (auto mode)", "Follows the desk's live call with play money by itself", () => ((typeof paper._state === "function" ? paper._state().auto : paper.status().auto) ? needs("on") : { state: "off", detail: "your switch, on the Paper page (play money only)" })),
       sys("vinaypedia", "Vinaypedia's official updates", "Every six hours: NSE circulars, SEBI, Zerodha Z-Connect and Varsity, RBI press releases — filed under the learning areas with no AI", () => {

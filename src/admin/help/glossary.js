@@ -561,7 +561,6 @@ const ENTRIES = [
   [["Habits"], "How this stock usually behaves from here, from its own one-year record.", ".dir"],
   [["Market backdrop"], "Whether the Nifty's tide is with the stock or against it.", ".dir"],
   [["Risk"], "Whether it can be traded sensibly: volatility, liquidity and the room to the next level. It never picks a direction; it lowers the confidence.", ".dir"],
-  [["Value investor"], "Earnings, debt, cash flow and valuation. Not available: the data source does not provide company financials, and the desk does not guess them.", ".dir"],
   [["Entry", "Stop", "Targets", "Reward : risk"], "The plan for this direction, taken from the stock's own levels.", ".dir"],
   [["Time zone converter"], "Pick a date and time in one zone and see it in another. Every zone in the world, with daylight saving."],
 

@@ -1249,13 +1249,13 @@ test("day replay and scorecard: the watchlist's session replayed through the liv
   const s = await boot();
   t.after(s.close);
   assert.equal((await s.request("GET", "/api/admin/market/scorecard")).status, 401);
-  assert.equal((await s.request("GET", "/api/admin/market/replay/INFY")).status, 401);
   // without Zerodha there are no intraday bars to replay, and it says so
   let r = await s.request("GET", "/api/admin/market/scorecard", { cookie: s.admin });
   assert.equal(r.status, 200);
   assert.equal(r.json.available, false);
   assert.match(r.json.reason, /Zerodha/);
-  assert.equal((await s.request("GET", "/api/admin/market/replay/INFY", { cookie: s.admin })).json.available, false);
+  // one stock's replay is read by the scorecard and the paper robot (no page asks for it alone)
+  assert.equal((await s.made.market.replay("INFY")).available, false);
 
   await s.connectKite();
   await s.request("PUT", "/api/admin/market/watchlist", { cookie: s.admin, body: { symbols: [] } });
@@ -1263,9 +1263,7 @@ test("day replay and scorecard: the watchlist's session replayed through the liv
   await s.request("PUT", "/api/admin/market/watchlist", { cookie: s.admin, body: { symbols: ["INFY", "M&M"] } });
 
   // one stock
-  r = await s.request("GET", "/api/admin/market/replay/M%26M", { cookie: s.admin });
-  assert.equal(r.status, 200, r.text);
-  const one = r.json;
+  const one = await s.made.market.replay("M&M");
   assert.equal(one.available, true);
   assert.equal(one.symbol, "M&M");
   assert.equal(one.date, "2026-11-12");
@@ -1282,12 +1280,11 @@ test("day replay and scorecard: the watchlist's session replayed through the liv
   assert.equal(one.day.prevClose, Math.round(quoted.prevClose * 100) / 100, "measured from yesterday's close, as the exchange quotes it");
 
   // a different cost assumption is honoured and bounded
-  const dear = (await s.request("GET", "/api/admin/market/replay/M%26M?cost=0.3", { cookie: s.admin })).json;
+  const dear = await s.made.market.replay("M&M", { costPct: "0.3" });
   assert.equal(dear.costPct, 0.3);
   assert.deepEqual(dear.steps, one.steps);
-  assert.equal((await s.request("GET", "/api/admin/market/replay/M%26M?cost=50", { cookie: s.admin })).json.costPct, 1);
-  assert.equal((await s.request("GET", "/api/admin/market/replay/M%26M?cost=abc", { cookie: s.admin })).json.costPct, 0.1);
-  assert.equal((await s.request("GET", "/api/admin/market/replay/bad%20symbol!", { cookie: s.admin })).status, 400);
+  assert.equal((await s.made.market.replay("M&M", { costPct: "50" })).costPct, 1);
+  assert.equal((await s.made.market.replay("M&M", { costPct: "abc" })).costPct, 0.1);
 
   // the whole watchlist
   const before = s.kite.log.length;
@@ -1453,4 +1450,27 @@ test("the expiry calendar's routes: a stranger sees nothing; under test no netwo
   assert.deepEqual(nseRows.slice(0, 4).map((x) => [x.date, x.kind, x.status]), [["2026-11-17", "weekly", "listed"], ["2026-11-23", "monthly", "listed"], ["2026-12-01", "weekly", "listed"], ["2026-12-08", "weekly", "listed"]]);
   assert.equal(nseRows[1].what, "Monthly: NIFTY 50 and 1 stock");
   assert.ok(got.source.checkedAt && w.made.expiryCal.status().changes === 0);
+});
+
+test("the daily behaviour refresh is a supervisor duty: it waits out the session, then rebuilds the watchlist's profiles with no page open (4 Dec 2026)", async (t) => {
+  const s = await boot();
+  t.after(s.close);
+  const sup = s.made.supervisor;
+  const duty = sup.duties.find((d) => d.id === "behaviour");
+  assert.ok(duty && duty.quietOnly, "a heavy duty: quiet hours only");
+  assert.equal(duty.due(), "", "without Zerodha there is nothing to do");
+  await s.connectKite();
+  await s.request("PUT", "/api/admin/market/watchlist", { cookie: s.admin, body: { symbols: ["INFY", "TCS"] } });
+  assert.equal(duty.due(), "2 watchlist stocks without today's profile");
+  assert.equal(sup.quiet(), false, "10:15 on a trading day: it waits for the close");
+  s.clock.ms = Date.parse("2026-11-12T10:45:00Z"); // 4:15 PM IST
+  assert.equal(sup.quiet(), true, "after the close it may run");
+  const r = await duty.run();
+  assert.deepEqual(r.learned.map((x) => x.symbol), ["INFY", "TCS"]);
+  assert.deepEqual(Object.keys(s.made.store.docs.read("market/behaviour.json", {})).sort(), ["INFY", "TCS"]);
+  assert.equal(duty.due(), "", "both built today: not behind any more");
+  s.clock.ms += 86400000;
+  assert.equal(duty.due(), "", "the next day Zerodha's session has ended: nothing runs before the morning login");
+  await s.connectKite();
+  assert.equal(duty.due(), "2 watchlist stocks without today's profile", "after the login both are due again");
 });

@@ -781,31 +781,3 @@
 .sx-labtable small {
   color: var(--ink-3);
 }
-.sx-kb {
-  display: grid;
-  gap: 4px;
-}
-.sx-kb details {
-  padding: 6px 10px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--surface-2);
-}
-.sx-kb summary {
-  font-size: var(--t-mid);
-  font-weight: 600;
-  cursor: pointer;
-}
-.sx-kb summary:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-.sx-kb ul {
-  margin: 6px 0 2px;
-  padding-left: 18px;
-  font-size: var(--t-small);
-  color: var(--ink-2);
-}
-.sx-kb li + li {
-  margin-top: 3px;
-}

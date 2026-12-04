@@ -156,12 +156,6 @@ class Temple {
     return file ? { file, mime: SERVE[item.mime] || item.mime } : null;
   }
 
-  /** The first file of the list (the address the first version used). */
-  audioPath() {
-    const s = this.settings();
-    return s.library.length ? this.mediaPath(s.library[0].id) : null;
-  }
-
   /** Volume, start-by-itself, Auto, a link source, back to the library, or back to the default. */
   set({ volume, autoplay, auto, link, label, reset, useLibrary } = {}, by = "") {
     const d = this._load();
@@ -334,14 +328,13 @@ function mountTemple(app, { temple, requireAdmin, requireSuper, limiter }) {
   app.delete("/api/admin/temple/library/:id", requireSuper, limiter(120, 15 * 60 * 1000), wrap(async (req) => temple.remove(String(req.params.id))));
   // a file itself: signed-in people only; its address never changes, so the browser keeps it a year.
   // Express sends byte ranges, so a long file or a video starts at once and can be skipped through.
-  const send = (a, res, forever = true) => {
+  const send = (a, res) => {
     if (!a || !a.file) return res.status(404).json({ error: "not_found", message: "That file is not uploaded." });
-    res.set("Cache-Control", forever ? "private, max-age=31536000, immutable" : "private, max-age=3600");
+    res.set("Cache-Control", "private, max-age=31536000, immutable");
     res.type(a.mime || "audio/mpeg");
     res.sendFile(a.file);
   };
   app.get("/api/admin/temple/media/:id", requireAdmin, (req, res) => send(temple.mediaPath(String(req.params.id)), res));
-  app.get("/api/admin/temple/audio", requireAdmin, (req, res) => send(temple.audioPath(), res, false)); // the first file: its address can change hands
 }
 
 module.exports = { Temple, TempleError, mountTemple, youtubeId, sniff, DEFAULT_VIDEO, MAX_FILE, MAX_TOTAL, MAX_ITEMS };

@@ -37,6 +37,8 @@ function fakeKite() {
     holdings: [{ tradingsymbol: "INFY", exchange: "NSE", instrument_token: 408065, isin: "INE009A01021", product: "CNC", quantity: 40, t1_quantity: 2, used_quantity: 0, average_price: 1300, last_price: 1512.5, close_price: 1500, pnl: 8925, day_change: 12.5, day_change_percentage: 0.83 }],
     nextId: 260000,
     expired: false,
+    ltp: {}, // "NSE:INFY" → last price; anything not listed trades at 1,512.50
+    ltpDown: false,
   };
   const json = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body, text: async () => JSON.stringify(body) });
   k.writes = () => k.log.filter((l) => l.method !== "GET" && l.path !== "/session/token");
@@ -51,6 +53,11 @@ function fakeKite() {
       return json(200, { status: "success", data: { access_token: "ACCESS-TOKEN-XYZ", user_id: "AB1234", user_name: "Test User" } });
     }
     if (k.expired) return json(403, { status: "error", message: "Incorrect api_key or access_token", error_type: "TokenException" });
+    // the last traded price (a read): what the server judges a market order's value by
+    if (method === "GET" && u.pathname === "/quote/ltp") {
+      if (k.ltpDown) return json(503, { status: "error", message: "The quote service is not reachable", error_type: "NetworkException" });
+      return json(200, { status: "success", data: Object.fromEntries(u.searchParams.getAll("i").map((i) => [i, { instrument_token: 1, last_price: k.ltp[i] || 1512.5 }])) });
+    }
     if (method === "GET" && u.pathname === "/user/margins") return json(200, { status: "success", data: { equity: { enabled: true, net: 99725.05, available: { cash: 245431.6, opening_balance: 245431.6, live_balance: 99725.05, collateral: 0, intraday_payin: 0 }, utilised: { debits: 145706.55, exposure: 38981.25, span: 101989, option_premium: 0, holding_sales: 0, m2m_realised: 0, m2m_unrealised: 0 } }, commodity: { enabled: false, net: 0, available: {}, utilised: {} } } });
     if (method === "GET" && u.pathname === "/portfolio/positions") return json(200, { status: "success", data: { net: k.net, day: k.net } });
     if (method === "GET" && u.pathname === "/portfolio/holdings") return json(200, { status: "success", data: k.holdings });
@@ -161,6 +168,15 @@ async function boot() {
 }
 
 const on = (s) => s.request("PUT", "/api/admin/trading/switch", { cookie: s.admin, body: { on: true } });
+// a Console tradebook sent the way the Journal page sends it: announced, sent in one part, then finished
+async function uploadCsv(s, csv, name = "tradebook.csv") {
+  const buf = Buffer.from(csv);
+  const st = await s.request("POST", "/api/admin/trading/journal/upload", { cookie: s.admin, body: { name, size: buf.length } });
+  assert.equal(st.status, 200, JSON.stringify(st.json));
+  const part = await fetch(`http://127.0.0.1:${s.port}/api/admin/trading/journal/upload/${st.json.id}/0`, { method: "PUT", headers: { cookie: s.admin, "x-requested-with": "vpt", "content-type": "application/octet-stream" }, body: buf });
+  assert.equal(part.status, 200, await part.text());
+  return s.request("POST", `/api/admin/trading/journal/upload/${st.json.id}/finish`, { cookie: s.admin, body: {} });
+}
 
 /* ------------------------------------------------------------------ tests */
 
@@ -204,7 +220,6 @@ test("while the switch is OFF every write is refused and nothing reaches Zerodha
     ["DELETE", "/api/admin/trading/orders/regular/250001", { clientRef: s.ref() }],
     ["POST", "/api/admin/trading/exit", { exchange: "NSE", symbol: "TCS", product: "MIS", confirm: true, clientRef: s.ref() }],
     ["POST", "/api/admin/trading/exit-all", { confirm: "EXIT ALL", clientRef: s.ref() }],
-    ["POST", "/api/admin/trading/sell-holding", { symbol: "INFY", quantity: 1, confirm: true, clientRef: s.ref() }],
   ];
   for (const [m, p, body] of tries) {
     const r = await s.request(m, p, { cookie: s.admin, body });
@@ -292,7 +307,63 @@ test("per-order limits stop a fat finger, but never an exit", async (t) => {
   assert.equal(sent.market_protection, "-1");
 });
 
-test("exit, partial exit, sell holding, modify and cancel send the right requests", async (t) => {
+test("a market order is valued at Zerodha's own price: the page's word alone never passes the limit", async (t) => {
+  const s = await boot();
+  t.after(s.close);
+  await s.connectKite();
+  await on(s);
+  await s.request("PUT", "/api/admin/trading/limits", { cookie: s.admin, body: { maxQty: 1000, maxValue: 50000 } });
+  const market = (extra) => s.request("POST", "/api/admin/trading/orders", { cookie: s.admin, body: { exchange: "NSE", symbol: "INFY", side: "BUY", type: "MARKET", product: "CNC", confirm: true, clientRef: s.ref(), ...extra } });
+  // 40 × ₹1,512.50 = ₹60,500: over the ₹50,000 limit, with no price from the page, and with one that understates it
+  const bare = await market({ quantity: 40 });
+  assert.equal(bare.status, 422, JSON.stringify(bare.json));
+  assert.match(bare.json.message, /60,500/);
+  assert.equal((await market({ quantity: 40, refPrice: 100 })).status, 422, "a low reference price from the page does not lower the value");
+  // the page's figure still counts when it is the higher one
+  assert.equal((await market({ quantity: 30, refPrice: 2000 })).status, 422);
+  assert.equal(s.kite.writes().length, 0);
+  // 30 × ₹1,512.50 = ₹45,375: inside the limit
+  assert.equal((await market({ quantity: 30 })).status, 200);
+  // a stop order is valued at its trigger, with no extra request
+  const reads = () => s.kite.log.filter((l) => l.path === "/quote/ltp").length;
+  const before = reads();
+  const stop = await s.request("POST", "/api/admin/trading/orders", { cookie: s.admin, body: { exchange: "NSE", symbol: "INFY", side: "BUY", type: "SL-M", product: "CNC", quantity: 40, trigger: 1600, confirm: true, clientRef: s.ref() } });
+  assert.equal(stop.status, 422);
+  assert.equal(reads(), before);
+  // no price to be had: a new position is refused (nothing is sent unchecked), an exit still goes
+  s.kite.ltpDown = true;
+  const blind = await market({ quantity: 1 });
+  assert.equal(blind.status, 503, JSON.stringify(blind.json));
+  assert.equal(blind.json.error, "no_price");
+  assert.equal(s.kite.writes().length, 1, "only the 30-share order went out");
+  const exit = await s.request("POST", "/api/admin/trading/orders", { cookie: s.admin, body: { exchange: "NSE", symbol: "TCS", side: "SELL", type: "MARKET", product: "MIS", quantity: 10, confirm: true, clientRef: s.ref() } });
+  assert.equal(exit.status, 200, JSON.stringify(exit.json));
+});
+
+test("a change to a waiting order is held to the value limit; making it smaller is always allowed", async (t) => {
+  const s = await boot();
+  t.after(s.close);
+  await s.connectKite();
+  await on(s);
+  // order 250001 waits at Zerodha: BUY 5 INFY at ₹1,400 = ₹7,000
+  await s.request("PUT", "/api/admin/trading/limits", { cookie: s.admin, body: { maxQty: 1000, maxValue: 10000 } });
+  const change = (body) => s.request("PUT", "/api/admin/trading/orders/regular/250001", { cookie: s.admin, body: { confirm: true, clientRef: s.ref(), ...body } });
+  assert.equal((await change({ quantity: 6, price: 1401 })).status, 200, "₹8,406 is inside ₹10,000");
+  const more = await change({ quantity: 8 });
+  assert.equal(more.status, 422, "8 × ₹1,400 = ₹11,200 is over the limit");
+  assert.match(more.json.message, /11,200/);
+  assert.equal((await change({ price: 2100 })).status, 422, "5 × ₹2,100 = ₹10,500");
+  // turned into a market order it is valued at Zerodha's last price: 5 × ₹2,400 = ₹12,000
+  s.kite.ltp["NSE:INFY"] = 2400;
+  assert.equal((await change({ type: "MARKET" })).status, 422);
+  // the limit is lowered under the order as it stands: it may still be made smaller or cheaper
+  await s.request("PUT", "/api/admin/trading/limits", { cookie: s.admin, body: { maxQty: 1000, maxValue: 5000 } });
+  assert.equal((await change({ price: 1390 })).status, 200);
+  assert.equal((await change({ quantity: 4 })).status, 200);
+  assert.deepEqual(s.kite.writes().map((w) => w.method), ["PUT", "PUT", "PUT"]);
+});
+
+test("exit, partial exit, modify and cancel send the right requests", async (t) => {
   const s = await boot();
   t.after(s.close);
   await s.connectKite();
@@ -305,20 +376,13 @@ test("exit, partial exit, sell holding, modify and cancel send the right request
   const none = await s.request("POST", "/api/admin/trading/exit", { cookie: s.admin, body: { exchange: "NSE", symbol: "ITC", product: "MIS", confirm: true, clientRef: s.ref() } });
   assert.equal(none.status, 409, "a closed position cannot be exited");
 
-  const sell = await s.request("POST", "/api/admin/trading/sell-holding", { cookie: s.admin, body: { exchange: "NSE", symbol: "INFY", confirm: true, clientRef: s.ref() } });
-  assert.equal(sell.status, 200, JSON.stringify(sell.json));
-  assert.equal(sell.json.quantity, 42, "holding + T1");
-  const over = await s.request("POST", "/api/admin/trading/sell-holding", { cookie: s.admin, body: { exchange: "NSE", symbol: "INFY", quantity: 43, confirm: true, clientRef: s.ref() } });
-  assert.equal(over.status, 400);
-
   const mod = await s.request("PUT", "/api/admin/trading/orders/regular/250001", { cookie: s.admin, body: { price: 1405, quantity: 6, confirm: true, clientRef: s.ref() } });
   assert.equal(mod.status, 200, JSON.stringify(mod.json));
   const can = await s.request("DELETE", "/api/admin/trading/orders/regular/250001", { cookie: s.admin, body: { clientRef: s.ref() } });
   assert.equal(can.status, 200);
   const w = s.kite.writes();
-  assert.deepEqual(w.map((x) => `${x.method} ${x.path}`), ["POST /orders/regular", "POST /orders/regular", "PUT /orders/regular/250001", "DELETE /orders/regular/250001"]);
-  assert.deepEqual(w[1].form.product, "CNC");
-  assert.deepEqual(w[2].form, { quantity: "6", price: "1405" });
+  assert.deepEqual(w.map((x) => `${x.method} ${x.path}`), ["POST /orders/regular", "PUT /orders/regular/250001", "DELETE /orders/regular/250001"]);
+  assert.deepEqual(w[1].form, { quantity: "6", price: "1405" });
 });
 
 test("exit all asks for the words, cancels pending orders when told, then exits every open position", async (t) => {
@@ -506,11 +570,9 @@ test("journal through the routes: today's fills are captured, a Console CSV impo
   assert.equal(v.fills, 1, "today's TCS fill from Zerodha");
   assert.equal(v.stats.open, 1);
   const csv = "symbol,exchange,trade_type,quantity,price,trade_id,order_id,order_execution_time\nRELIANCE,NSE,buy,5,1280,A1,O1,2026-11-03T09:20:00\nRELIANCE,NSE,sell,5,1290,A2,O2,2026-11-03T11:20:00\n";
-  // the request helper sends JSON; send the CSV as text with the same cookie and CSRF header
-  const res = await fetch(`http://127.0.0.1:${s.port}/api/admin/trading/journal/import`, { method: "POST", headers: { cookie: s.admin, "x-requested-with": "vpt", "content-type": "text/csv" }, body: csv });
-  const body = await res.json();
-  assert.equal(res.status, 200, JSON.stringify(body));
-  assert.equal(body.added, 2);
+  const res = await uploadCsv(s, csv);
+  assert.equal(res.status, 200, JSON.stringify(res.json));
+  assert.equal(res.json.added, 2);
   const after = (await s.request("GET", "/api/admin/trading/journal?range=all", { cookie: s.admin })).json;
   const rel = after.trips.find((x) => x.symbol === "RELIANCE");
   assert.equal(rel.pnl, 50);
@@ -717,8 +779,8 @@ test("the Retrospective through the routes: for the period shown, saved, listed,
     const day = `2025-11-${String(d).padStart(2, "0")}`;
     csv += `SBIN,NSE,buy,100,800,R${d}a,O${d}a,${day}T10:00:00\nSBIN,NSE,sell,100,${d % 3 ? 806 : 795},R${d}b,O${d}b,${day}T10:30:00\n`;
   }
-  const res = await fetch(`http://127.0.0.1:${s.port}/api/admin/trading/journal/import`, { method: "POST", headers: { cookie: s.admin, "x-requested-with": "vpt", "content-type": "text/csv" }, body: csv });
-  assert.equal(res.status, 200);
+  const res = await uploadCsv(s, csv);
+  assert.equal(res.status, 200, JSON.stringify(res.json));
   const r = await s.request("POST", "/api/admin/trading/journal/retro", { cookie: s.admin, body: { period: "custom", from: "2025-11-01", to: "2025-11-30" } });
   assert.equal(r.status, 200, JSON.stringify(r.json));
   assert.equal(r.json.period.label, "1 Nov 2025 – 30 Nov 2025");

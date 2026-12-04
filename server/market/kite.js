@@ -22,8 +22,12 @@ class KiteError extends Error {
     this.name = "KiteError";
     this.type = type;
     this.status = status;
-    // the daily token has expired or was invalidated → the user must log in again
-    this.tokenExpired = type === "TokenException" || status === 403;
+    // the daily token has expired or was invalidated → the user must log in again.
+    // 3 Dec 2026 (safety review): Zerodha also answers 403 for a call the account has no permission for
+    // ("PermissionException": a segment or an API that is not enabled). That is not an expired login, and treating it as
+    // one logged the whole site out of Zerodha. Every other 403 is read as before.
+    this.permissionDenied = status === 403 && type === "PermissionException";
+    this.tokenExpired = type === "TokenException" || (status === 403 && !this.permissionDenied);
   }
 }
 

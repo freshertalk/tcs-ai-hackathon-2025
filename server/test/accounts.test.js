@@ -51,6 +51,7 @@ function fakeKite() {
     k.log.push({ method, path: u.pathname, account: acct ? acct[0] : "none", form });
     if (!acct) return json(403, { status: "error", message: "Incorrect api_key or access_token", error_type: "TokenException" });
     const name = acct[0];
+    if (method === "GET" && u.pathname === "/quote/ltp") return json(200, { status: "success", data: Object.fromEntries(u.searchParams.getAll("i").map((i) => [i, { instrument_token: 1, last_price: 1500 }])) });
     if (method === "GET" && u.pathname === "/user/margins") return json(200, { status: "success", data: { equity: { enabled: true, net: 100000, available: { cash: 100000, opening_balance: 100000, live_balance: 100000, collateral: 0, intraday_payin: 0 }, utilised: { debits: 0 } } } });
     if (method === "GET" && u.pathname === "/portfolio/positions") {
       const net = name === "asha" ? [{ tradingsymbol: "INFY", exchange: "NSE", instrument_token: 408065, product: "MIS", quantity: 5, overnight_quantity: 0, multiplier: 1, average_price: 1500, close_price: 1490, last_price: 1510, value: -7500, pnl: 50, m2m: 50, unrealised: 50, realised: 0, buy_quantity: 5, buy_price: 1500, buy_value: 7500, sell_quantity: 0, sell_price: 0, sell_value: 0, day_buy_quantity: 5, day_sell_quantity: 0 }] : [];

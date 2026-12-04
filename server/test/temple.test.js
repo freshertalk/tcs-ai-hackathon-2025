@@ -141,7 +141,7 @@ test("the single uploaded file of the first version moves into the list once", (
   assert.equal(s.source.kind, "library");
   assert.deepEqual(s.library.map((x) => x.label), ["Old Chalisa"]);
   assert.equal(s.volume, 0.1);
-  assert.ok(temple.audioPath().file.endsWith("temple-aaaaaaaaaaaa.mp3"));
+  assert.ok(temple.mediaPath(s.library[0].id).file.endsWith("temple-aaaaaaaaaaaa.mp3"));
 });
 
 test("a file missing from the disk drops out of the list; with none left, the default plays", () => {

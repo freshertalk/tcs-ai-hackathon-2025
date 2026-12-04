@@ -44,7 +44,6 @@ const num = (x) => typeof x === "number" && Number.isFinite(x);
 const clip = (x, a) => (x > a ? a : x < -a ? -a : x);
 const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
 const r4 = (x) => (num(x) ? Math.round(x * 10000) / 10000 : null);
-const dateOf = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
 const minOf = (ms) => {
   const d = new Date(ms + IST);
   return d.getUTCHours() * 60 + d.getUTCMinutes();
@@ -392,7 +391,6 @@ module.exports = {
   OPEN_MIN,
   slotOf,
   clockOf,
-  dateOf,
   minOf,
   emptyDay,
   addSymbol,

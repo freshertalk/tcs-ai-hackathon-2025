@@ -35,7 +35,6 @@ const SWEEP_MAX = 30;
 const SECTION = "## The consensus forecast (5 and 15 minutes)";
 
 const num = (x) => typeof x === "number" && Number.isFinite(x);
-const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
 const r4 = (x) => (num(x) ? Math.round(x * 10000) / 10000 : null);
 const iso = (ms) => new Date(ms).toISOString();
 const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
@@ -209,6 +208,7 @@ class Consensus {
     const keepX = {};
     const keepZ = {};
     const keepR = {};
+    const keepS = {};
     // the refiner's view of today: realized volatility against the usual (from bars finished before the forecast's own bar)
     const doneBars = Array.isArray(bars) ? bars.filter((b) => num(b.t) && b.t < anchorEnd) : null;
     const ratio = R.volRatio(doneBars, sigmaPct);
@@ -306,10 +306,12 @@ class Consensus {
       });
       keepX[h] = x;
       keepZ[h] = [f.blend.z, f.solo.z];
+      // what the card showed (added 4 Dec 2026, phase 3): the forecast bench scores the shown call, not only the move
+      keepS[h] = { pUp: r4(pUp), lean: tier === "none" ? "none" : side, tier, low: shown.low, high: shown.high };
       if (ri && rf) keepR[h] = { x: ri.x, zl: r4(zl), zr: rf.zr, zs: rf.zShown, scale: r4(scale), hc: rf.halfConformal, ho: r4(ho), ...(mv ? { scale2: mv.scale, hc2: rf.halfMulti } : {}) };
     }
     if (!horizons.length) return { available: false, reason: "The session is too close to its end for a forecast." };
-    this._keep(symbol, { anchorEnd, price, sigmaPct, x: keepX, z: keepZ, rf: keepR });
+    this._keep(symbol, { anchorEnd, price, sigmaPct, x: keepX, z: keepZ, rf: keepR, s: keepS });
     // the levels: the forecaster's chances of touching each within 15 and 30 minutes; the likeliest above and below
     const levels = (hv.levels || []).filter((l) => num(l.price)).map((l) => ({ name: l.name, price: l.price, side: l.side, distPct: l.distPct, p15: l.p15 ?? null, p30: l.p30 ?? null }));
     const firstOf = (side) => levels.filter((l) => l.side === side && num(l.p15)).sort((a, b) => b.p15 - a.p15)[0] || null;
@@ -355,12 +357,13 @@ class Consensus {
     return `${symbol} in ${x.minutesAhead} min: about ₹${x.price} (likely between ₹${x.low} and ₹${x.high}) from ₹${price} — ${dir}; led by ${who}.`;
   }
 
-  _keep(symbol, { anchorEnd, price, sigmaPct, x, z, rf = null }) {
+  _keep(symbol, { anchorEnd, price, sigmaPct, x, z, rf = null, s = null }) {
     const id = `${symbol}|${anchorEnd}`;
     const recs = this._recs();
     if (recs.has(id)) return;
     const r = { id, symbol, date: istDate(anchorEnd), anchorEnd, price, sigma: sigmaPct, x, z, settled: false, at: iso(this.now()) };
     if (rf && Object.keys(rf).length) r.rf = rf;
+    if (s && Object.keys(s).length) r.s = s;
     recs.set(id, r);
     this._pending.push(r);
   }

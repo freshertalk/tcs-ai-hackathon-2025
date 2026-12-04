@@ -39,7 +39,6 @@ const IST = 5.5 * 3600 * 1000;
 const FROM = 570; // 9:30
 const TO = 885; // 14:45: no new entry after this
 const { exitMinFor } = require("./session");
-const EXIT = 915; // 15:15 under the old rules; each day's own minute comes from the session table (3:10 PM since August 2026)
 const exitMemo = new Map();
 const exitOf = (date) => {
   if (!exitMemo.has(date)) exitMemo.set(date, exitMinFor(date));
@@ -451,4 +450,4 @@ function edgeFactor(e) {
   return r2(clamp(e.avgR / 0.25, -1, 1) * (e.n / (e.n + 60)));
 }
 
-module.exports = { prep, detect, backtest, summarize, edgeFactor, roughCost, NAMES, HOURS, FROM, TO, EXIT, EARLY };
+module.exports = { prep, detect, backtest, summarize, edgeFactor, roughCost, NAMES, HOURS, FROM, TO, EARLY };

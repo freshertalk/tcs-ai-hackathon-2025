@@ -1,0 +1,132 @@
+"use strict";
+// The forecast bench (phase 3 step 3.2, 4 Dec 2026): every engine's kept live calls scored with one set of definitions.
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+
+const FB = require("../market/forecastbench");
+const B = require("../market/bench");
+const { Bench } = require("../bench");
+const { FileDocs } = require("../docs");
+
+/** Weekday dates from a start. */
+function dates(n, from = "2026-08-03") {
+  const out = [];
+  let d = Date.parse(`${from}T00:00:00Z`);
+  while (out.length < n) {
+    const wd = new Date(d).getUTCDay();
+    if (wd !== 0 && wd !== 6) out.push(new Date(d).toISOString().slice(0, 10));
+    d += 86400000;
+  }
+  return out;
+}
+
+test("one set of definitions: no lean is not judged, a flat move is not judged but counted, a hit is a move the called way", () => {
+  const acc = FB.newAcc();
+  const D = "2026-11-20";
+  FB.addCall(acc, { date: D, symbol: "A", lean: "up", pUp: 0.7, movePct: 0.2, inBand: true }); // hit
+  FB.addCall(acc, { date: D, symbol: "A", lean: "down", pUp: 0.3, movePct: 0.2, inBand: false }); // miss
+  FB.addCall(acc, { date: D, symbol: "B", lean: "up", pUp: 0.6, movePct: 0.01, inBand: true }); // flat: not judged
+  FB.addCall(acc, { date: D, symbol: "B", lean: null, pUp: 0.52, movePct: -0.3, inBand: true }); // no lean: not judged
+  const c = FB.core(acc);
+  assert.equal(c.n, 4);
+  assert.equal(c.leaning, 3);
+  assert.equal(c.flat, 1);
+  assert.equal(c.judged, 2);
+  assert.equal(c.hitPct, 50);
+  assert.equal(c.bandN, 4);
+  assert.equal(c.bandPct, 75);
+  // the Brier score uses every stated chance on a move that was not flat (3 calls: 0.7→up, 0.3→up, 0.52→down)
+  assert.equal(c.brierN, 3);
+  const brier = ((0.7 - 1) ** 2 + (0.3 - 1) ** 2 + (0.52 - 0) ** 2) / 3;
+  assert.equal(c.brier, Math.round(brier * 1000) / 1000);
+  assert.ok(c.brierSkill < 0, "worse than saying the sample's own share of rises (2 in 3)");
+  assert.deepEqual(c.calibration.map((b) => [b.from, b.n, b.hitPct]), [[0.7, 2, 50]], "both judged calls stated 70% for their side");
+  assert.equal(FB.RULES.flatPct, 0.05);
+});
+
+/** Calls over `days` sessions, `perDay` a day, right with probability `p` (deterministic). */
+function planted(p, days = 40, perDay = 10) {
+  const acc = FB.newAcc();
+  const next = B.rng(7);
+  for (const d of dates(days)) {
+    for (let k = 0; k < perDay; k += 1) {
+      const lean = next() < 0.5 ? "up" : "down";
+      const right = next() < p;
+      const mv = (lean === "up") === right ? 0.3 : -0.3;
+      FB.addCall(acc, { date: d, symbol: `S${k}`, lean, pUp: lean === "up" ? 0.6 : 0.4, movePct: mv, inBand: next() < 0.7 });
+    }
+  }
+  return acc;
+}
+
+test("the verdict in words: a planted skill beats a coin, its opposite is worse than a coin, a coin is not proven, too few is too few", () => {
+  const cut = (acc) => FB.cutOf([...acc.days.keys()]);
+  const good = planted(0.62);
+  const g = FB.judge(good, { cut: cut(good) });
+  assert.equal(g.verdict, "beats a coin", g.why);
+  assert.ok(g.earlier.hitPct > 50 && g.latest.hitPct > 50);
+  assert.match(g.why, /not a promise/);
+  assert.equal(g.band, "about as wide as it promises");
+  const bad = planted(0.38);
+  assert.equal(FB.judge(bad, { cut: cut(bad) }).verdict, "worse than a coin");
+  const coin = planted(0.5);
+  assert.equal(FB.judge(coin, { cut: cut(coin) }).verdict, "not proven");
+  const few = planted(0.7, 5, 4);
+  assert.match(FB.judge(few, { cut: cut(few) }).why, /^Too few/);
+});
+
+test("each engine's stored record is read back the same way", () => {
+  // the forecaster: pUp 0.6 leans up at 55%; its actual is in %
+  const hz = FB.fromHorizon({ settled: true, date: "2026-11-20", symbol: "A", horizons: { 1: { pUp: 0.6 }, 3: { pUp: 0.52 } }, actual: { 1: { pct: 0.12, inBand: true }, 3: { pct: -0.2, inBand: false } } });
+  assert.deepEqual(hz.map((c) => [c.engine, c.lean, c.movePct, c.inBand]), [["horizon:5", "up", 0.12, true], ["horizon:15", null, -0.2, false]]);
+  assert.deepEqual(FB.fromHorizon({ settled: false, horizons: {}, actual: null }), []);
+  // the evidence desk: the move in usual moves × sigma × √h; the gate's calls counted again on their own
+  const ev = FB.fromEvidence({ settled: true, date: "2026-11-20", symbol: "A", sigma: 0.002, c: { 1: [0.5, 0.2, 1, 0, 1], 3: [0.1, 0.3, -1, 2, 0] }, actual: { 1: 0.5, 3: -1 } });
+  assert.deepEqual(ev.map((c) => c.engine), ["evidence:5", "evidence-on:5", "evidence:15"]);
+  assert.ok(Math.abs(ev[0].movePct - 0.1) < 1e-9);
+  assert.ok(Math.abs(ev[0].pUp - 0.5 / 0.7) < 1e-9);
+  assert.equal(ev[2].lean, "down");
+  // the consensus: only records with what the card showed
+  const cs = FB.fromConsensus({ settled: true, date: "2026-11-20", symbol: "A", price: 100, sigma: 0.2, actual: { 3: 1 }, s: { 3: { pUp: 0.65, lean: "up", low: 99.8, high: 100.4 } } });
+  assert.equal(cs.length, 1);
+  assert.ok(Math.abs(cs[0].movePct - 0.2 * Math.sqrt(3)) < 1e-9);
+  assert.equal(cs[0].inBand, true);
+  assert.deepEqual(FB.fromConsensus({ settled: true, actual: { 3: 1 }, sigma: 0.2, price: 100 }), [], "older records without `s` are left out");
+  // the morning call: ATR units against the reference price
+  const mc = FB.fromMorning({ date: "2026-11-20", symbol: "A", stage: "o3", side: "down", p45: 0.4, L: 500, atr: 10, y45: { c45: -0.5 }, inBand45: true });
+  assert.deepEqual(mc.map((c) => [c.engine, c.lean, c.movePct]), [["morning:opening", "down", -1]]);
+  // Stocks of the Day: ret* is in the call's direction
+  const dp = FB.fromDaypicks({ date: "2026-11-20", symbol: "A", side: -1, forecast: { h5: { lean: "down", pUp: 0.4 }, h15: { lean: "none" } }, outcome: { result: "stop", ret5: 0.3, ret15: -0.1 } });
+  assert.deepEqual(dp.map((c) => [c.engine, c.lean, c.movePct]), [["daypicks:5", "down", -0.3], ["daypicks:15", null, 0.1]]);
+  assert.deepEqual(FB.fromDaypicks({ side: 1, forecast: {}, outcome: { result: "unchecked" } }), []);
+  // the opening forecast: a lean is 0.1% or more; indices are left out
+  assert.deepEqual(FB.fromOpen({ date: "2026-11-20", symbol: "A", gapPct: -0.15, actual: { gapPct: -0.4 }, inBand: false }).map((c) => [c.lean, c.movePct, c.inBand]), [["down", -0.4, false]]);
+  assert.deepEqual(FB.fromOpen({ isIndex: true, gapPct: 1, actual: { gapPct: 1 } }), []);
+});
+
+test("the runner scores the kept forecasts every night, and with no bar history it still runs the forecast bench", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-fb-"));
+  const docs = new FileDocs(dir);
+  const recs = [];
+  for (const [k, d] of dates(25).entries()) {
+    for (let j = 0; j < 12; j += 1) recs.push({ id: `${d}|S${j}|1`, settled: true, date: d, symbol: `S${j}`, horizons: { 1: { pUp: 0.6 }, 3: { pUp: 0.4 } }, actual: { 1: { pct: (k + j) % 3 ? 0.1 : -0.1, inBand: true }, 3: { pct: -0.2, inBand: j % 2 === 0 } } });
+  }
+  docs.putItems("horizon_forecasts", recs);
+  const bench = new Bench({ docs, history: () => null, universe: () => [], now: () => Date.parse("2026-12-04T12:00:00Z"), log: { log() {}, error() {} } });
+  assert.equal(bench.hasForecasts(), true);
+  assert.equal(bench.behind("2026-12-04"), true, "forecasts to score, though no bars are stored");
+  const rec = await bench.run({ trigger: "test" });
+  assert.deepEqual(rec.rows, [], "no trading engine without bars");
+  const h15 = rec.forecasts.rows.find((r) => r.id === "horizon:15");
+  assert.equal(h15.judged, 300);
+  assert.equal(h15.hitPct, 100, "every 15-minute call leaned down and the price fell");
+  assert.equal(h15.verdict, "beats a coin", h15.why);
+  assert.equal(h15.bandPct, 50);
+  assert.equal(h15.band, "too narrow: fewer outcomes inside than the 70% it promises");
+  assert.equal(bench.behind("2026-12-04"), false, "measured today");
+  assert.equal(bench.view().forecasts.rules.flatPct, 0.05);
+});

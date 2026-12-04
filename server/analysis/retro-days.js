@@ -23,11 +23,6 @@ const num = (x) => typeof x === "number" && Number.isFinite(x);
 const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
 const sum = (list, f) => list.reduce((a, x) => a + (num(f(x)) ? f(x) : 0), 0);
 const weekday = (date) => WEEKDAYS[new Date(`${date}T00:00:00Z`).getUTCDay()];
-const ordinal = (n) => {
-  const s = ["th", "st", "nd", "rd"];
-  const v = n % 100;
-  return `${n}${s[(v - 20) % 10] || s[v] || s[0]}`;
-};
 const AVOID = PATTERNS.filter((p) => p.kind === "avoid");
 const order = (a, b) => (a.date === b.date ? (a.entryAt || 0) - (b.entryAt || 0) : a.date < b.date ? -1 : 1);
 
@@ -240,7 +235,7 @@ function eventsByDate({ expiries = [], custom = [], from, to }) {
   return out;
 }
 
-module.exports = { retroDays, repeatsOf, eventsByDate, ordinal, WEEKDAYS };
+module.exports = { retroDays, repeatsOf, eventsByDate, WEEKDAYS };
 
 /**
  * Your record on one stock (the Research page): every replayed trade of it, newest first, with which time each costly habit

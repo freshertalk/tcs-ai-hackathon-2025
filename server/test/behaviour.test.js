@@ -76,6 +76,30 @@ test("the profile is stored in the database once a day, with a growing daily his
   assert.equal(MarketService.prototype.behaviourList.call(fake)[0].snapshots, 2);
 });
 
+test("the daily refresh with no page open: stale watchlist stocks are found, rebuilt once, and one lock is shared (4 Dec 2026)", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-beh2-"));
+  const docs = new FileDocs(dir);
+  let now = Date.parse("2026-12-04T11:00:00Z");
+  let calls = 0;
+  const bars = series(400, (k) => 100 + k * 0.1);
+  const P = MarketService.prototype;
+  const fake = { store: { docs }, now: () => now, watchlist: () => ["INFY", "SBIN"], daily: async () => ((calls += 1), { candles: bars, source: "kite" }) };
+  for (const m of ["behaviour", "learnWatchlist", "behaviourStale", "refreshBehaviour"]) fake[m] = P[m];
+  assert.deepEqual(fake.behaviourStale(), ["INFY", "SBIN"], "nothing built yet");
+  await fake.behaviour("INFY");
+  assert.deepEqual(fake.behaviourStale(), ["SBIN"], "INFY was opened today");
+  const run = fake.refreshBehaviour();
+  assert.equal(fake.refreshBehaviour(), run, "a second call while it runs joins the same run");
+  assert.deepEqual(fake.behaviourStale(), [], "while it runs, nothing is reported as due");
+  const r = await run;
+  assert.deepEqual(r.learned.map((x) => x.symbol), ["INFY", "SBIN"]);
+  assert.equal(calls, 2, "INFY was already from today: only SBIN was read again");
+  assert.deepEqual(fake.behaviourStale(), []);
+  assert.equal(fake._learning, null, "the lock is let go");
+  now += 86400000;
+  assert.deepEqual(fake.behaviourStale(), ["INFY", "SBIN"], "a new day: both are due again");
+});
+
 function aiStub(answer, { last = 100, atr = 2 } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-dec-"));
   const asked = [];

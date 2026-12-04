@@ -28,7 +28,6 @@ const minOf = (ms) => {
 };
 const clockOf = (ms) => new Date(ms + IST).toISOString().slice(11, 16);
 const SESSION = require("../market/session");
-const SQUARE = 15 * 60 + 15; // the old rules' minute, kept for whoever imports it; each day's own comes from the session table
 /** The broker's square-off on the IST day of `ms`, as { min, clock }: 3:12 PM in a closing-auction stock since August 2026. */
 const squareOf = (ms) => {
   const day = SESSION.sessionFor(new Date(ms + IST).toISOString().slice(0, 10));
@@ -342,4 +341,4 @@ function watchAfter(t, price, now) {
   return true;
 }
 
-module.exports = { DEFAULTS, BOUNDS, clampRules, costOf, gate, openPosition, step, finish, outcomeOf, watchAfter, minOf, clockOf, SQUARE, squareOf };
+module.exports = { DEFAULTS, BOUNDS, clampRules, costOf, gate, openPosition, step, finish, outcomeOf, watchAfter, minOf, clockOf, squareOf };

@@ -3,7 +3,7 @@
 // right now. The autopilot makes it every morning (server/autopilot.js); this only shows it.
 
 import React from "react";
-import { inr, isNum, pct } from "../analyzer/format";
+import { inr, pct } from "../analyzer/format";
 import { ProposalList } from "./Proposals";
 import "./autopilot.css";
 
@@ -224,5 +224,3 @@ export function PlaybookPane({ symbol, pb, onChanged }) {
     </div>
   );
 }
-
-export { isNum };

@@ -67,5 +67,3 @@ export function KnowledgeChecks({ k, side = null, title = "What the knowledge ba
     </section>
   );
 }
-
-export default KnowledgeChecks;

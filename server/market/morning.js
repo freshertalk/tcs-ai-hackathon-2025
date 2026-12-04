@@ -58,7 +58,6 @@ const minOf = (t) => {
   const d = new Date(msOf(t) + IST);
   return d.getUTCHours() * 60 + d.getUTCMinutes();
 };
-const dateOf = (t) => new Date(msOf(t) + IST).toISOString().slice(0, 10);
 /** The 5-minute slot of a bar from 9:15 (0 = 9:15 – 9:20). */
 const slotOf = (t) => Math.round((minOf(t) - OPEN_MIN) / 5);
 function median(a) {
@@ -695,7 +694,6 @@ module.exports = {
   ruleLean,
   driversOf,
   slotOf,
-  dateOf,
   minOf,
   msOf,
   median,

@@ -323,7 +323,6 @@ export const LIVE = [
         ["Habits", "0.7", "Profile trend ±30; breakout follow-through at least 60% +15 or at most 40% −15 (needs 5 breakouts)"],
         ["Market backdrop", "0.8", "The Nifty tide score limited to ±60"],
         ["Risk", "0", "Picks no direction; reduces confidence: volatility above 4% −15, resistance under 0.6 ATR above −10, turnover under ₹5 crore −15"],
-        ["Value investor", "n/a", "Needs company financials, which the data source does not provide — not guessed"],
       ] } },
       { logic: {
         title: "From lenses to a call",

@@ -326,12 +326,6 @@ class Ensemble {
     return this.status();
   }
 
-  /** The analyst: the default model (or, while its key is missing, the first fallback). */
-  _lead() {
-    const chain = typeof this.ai.modelChain === "function" ? this.ai.modelChain() : [];
-    return chain[0] || null;
-  }
-
   roster() {
     const s = this.settings();
     const chain = s.usePaid && typeof this.ai.modelChain === "function" ? this.ai.modelChain() : [];

@@ -1430,12 +1430,22 @@ test("automation over HTTP: every automatic system and every catch-up duty is li
   const r = await s.request("GET", "/api/admin/automation", { cookie: s.admin });
   assert.equal(r.status, 200, r.text);
   const ids = r.json.duties.map((d) => d.id);
-  for (const id of ["history", "forecaster-train", "forecaster-learn", "open-forecast", "setup-lab", "level-learner", "screener-history"]) assert.ok(ids.includes(id), `${id} is a duty`);
+  for (const id of ["history", "forecaster-train", "forecaster-learn", "open-forecast", "setup-lab", "level-learner", "screener-history", "behaviour", "bench"]) assert.ok(ids.includes(id), `${id} is a duty`);
+  // the bench (phase 3, 4 Dec 2026): quiet hours only; reads stored bars, so it does not wait for the Zerodha login
+  assert.equal(r.json.duties.find((d) => d.id === "bench").quietOnly, true);
+  // the daily behaviour refresh (4 Dec 2026): waits for quiet hours, and without Zerodha it is not behind
+  const beh = r.json.duties.find((d) => d.id === "behaviour");
+  assert.equal(beh.quietOnly, true);
+  assert.equal(beh.state, "ok", "no Zerodha session in the test: nothing to refresh");
   for (const d of r.json.duties) assert.ok(["ok", "behind", "waiting", "failed", "running"].includes(d.state) && d.what, `${d.id} says its state`);
   const sys = Object.fromEntries(r.json.systems.map((x) => [x.id, x]));
   assert.match(sys.zerodha.schedule, /cannot be automatic/);
   assert.equal(sys.ai.state, "click-only");
   assert.ok(sys.horizon && sys.open && sys.autopilot && sys.robot);
+  assert.match(sys.behaviour.schedule, /Once a day outside market hours, with no page open/);
+  assert.ok(sys.bench && sys.bench.state !== "needs-zerodha", "the bench needs no Zerodha session");
+  // its record is read by any admin; only a superadmin may start it
+  assert.equal((await s.request("GET", "/api/admin/bench", { cookie: s.admin })).json.bench.rules.version, 1);
   assert.deepEqual(r.json.systems.filter((x) => x.state === "unknown").map((x) => `${x.id}: ${x.detail}`), [], "no system failed to report");
   // the health page carries the supervisor too
   const h = await s.request("GET", "/api/admin/health", { cookie: s.admin });

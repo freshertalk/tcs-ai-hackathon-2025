@@ -16,9 +16,9 @@
 //                     break, a price band close)
 //   risk              can it be traded sensibly? (volatility, liquidity, the room to the
 //                     next level, circuit limits)
-// A value investor's lens needs company financials — earnings, debt, cash flow, valuation —
-// which the terminal's data source (Zerodha) does not provide. It is shown as not available
-// rather than guessed.
+// There is no value investor's lens: it needs company financials — earnings, debt, cash flow,
+// valuation — which the terminal's data source (Zerodha) does not provide, and they are not guessed.
+// (Until 3 Dec 2026 it was listed as "not available" with weight 0; the owner had it removed.)
 //
 // Pure arithmetic on the readings passed in: no network, no clock, no order. The call is a
 // summary of evidence, not a forecast and not advice; nothing can promise a winning trade.
@@ -212,9 +212,6 @@ function buildDirection({ sheet, edge = null, profile = null, market = null }) {
   if (!rk.evidence.length) rk.evidence.push("Nothing unusual.");
   rk.view = riskPenalty >= 20 ? "bearish" : "neutral";
   L.push(rk);
-
-  // ---- a value investor's lens: honestly not available
-  L.push({ id: "value", name: "Value investor", weight: 0, score: 0, view: "neutral", available: false, evidence: ["Needs company financials (earnings, debt, cash flow, valuation), which the data source does not provide. Not guessed."] });
 
   // ---- weigh it
   const used = L.filter((l) => l.available && l.weight > 0);

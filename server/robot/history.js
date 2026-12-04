@@ -23,10 +23,6 @@ const IST = 5.5 * 3600 * 1000;
 const num = (x) => typeof x === "number" && Number.isFinite(x);
 const r2 = (x) => Math.round(x * 100) / 100;
 const dateOf = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
-const minOf = (ms) => {
-  const d = new Date(ms + IST);
-  return d.getUTCHours() * 60 + d.getUTCMinutes();
-};
 const TABLE = "robot_history";
 const KEEP_DAYS = 400;
 const YEAR_DAYS = 370; // how far back the first download reaches
@@ -244,4 +240,4 @@ class HistoryStore {
   }
 }
 
-module.exports = { HistoryStore, pack, unpack, merge, sessions, expectedSession, msOf, dateOf, minOf, TABLE, KEEP_DAYS, YEAR_DAYS };
+module.exports = { HistoryStore, pack, unpack, merge, sessions, expectedSession, msOf, dateOf, TABLE, KEEP_DAYS, YEAR_DAYS };

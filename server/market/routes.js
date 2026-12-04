@@ -48,8 +48,6 @@ function mountMarket(app, deps) {
     watchlist: market.watchlist(),
   })));
 
-  app.get("/api/admin/market/strategies", requireAdmin, wrap(async () => ({ strategies: market.strategies() })));
-
   /* ------------------------------------------------- Zerodha connection */
   app.put("/api/admin/market/kite", requireOwner, wrap(async (req) => {
     const b = req.body || {};
@@ -217,7 +215,6 @@ function mountMarket(app, deps) {
 
   /* -------------------------------------------------------- one symbol */
   // behaviour memory: a stock's measured habits over the past year, stored in the database
-  app.get("/api/admin/market/behaviour", requireAdmin, wrap(async () => ({ profiles: market.behaviourList() })));
   app.post("/api/admin/market/behaviour/learn", requireAdmin, limiter(10, 10 * 60 * 1000), wrap(async () => market.learnWatchlist({ refresh: true })));
   app.get("/api/admin/market/behaviour/:symbol", requireAdmin, wrap(async (req) => market.behaviour(symbolOf(req), { refresh: req.query.refresh === "1" })));
 
@@ -244,8 +241,7 @@ function mountMarket(app, deps) {
 
   app.get("/api/admin/market/verdict/:symbol", requireAdmin, wrap(async (req) => market.verdict(symbolOf(req))));
 
-  // the day replayed through the live call: one stock, or the whole watchlist as a scorecard
-  app.get("/api/admin/market/replay/:symbol", requireAdmin, wrap(async (req) => market.replay(symbolOf(req), { costPct: req.query.cost })));
+  // the day replayed through the live call, for the whole watchlist as a scorecard
   app.get("/api/admin/market/scorecard", requireAdmin, wrap(async (req) => market.scorecard({ costPct: req.query.cost })));
 
   // the intraday tape for the chart: ?interval=1 (1-minute, with a quick read of it) or 5

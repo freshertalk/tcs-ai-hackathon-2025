@@ -36,7 +36,6 @@ import EmailSettings from "./EmailSettings";
 import Account from "./Account";
 import ResetPassword from "./ResetPassword";
 import AiSettings from "./AiSettings";
-import PersonalAccess from "./PersonalAccess";
 import StockReport from "./stock/StockReport";
 import ChartPage from "./stock/chart/ChartPage";
 import TradeAI from "./tradeai/TradeAI";
@@ -259,7 +258,6 @@ export default function AdminApp() {
           <Route path={`${ADMIN_BASE}/chart/:symbol`} element={<Gate><ChartPage /></Gate>} />
           <Route path={`${ADMIN_BASE}/tradeai`} element={<Gate><TradeAI /></Gate>} />
           <Route path={`${ADMIN_BASE}/social`} element={<Gate><Social /></Gate>} />
-          <Route path={`${ADMIN_BASE}/personal-access`} element={<Gate><PersonalAccess /></Gate>} />
           {/* the owner's birth chart, in Hindi: superadmins only (the server refuses everyone else too) */}
           <Route path={`${ADMIN_BASE}/kundali`} element={<Gate superOnly><Kundali /></Gate>} />
           {/* the owner's expense tracker: superadmins only, as the Kundali is */}

@@ -71,9 +71,6 @@
 }
 
 /* the selected stock in the watchlist wears the accent on its edge */
-.an.dk .wl__list > li.is-sel {
-  box-shadow: inset 3px 0 0 var(--accent);
-}
 
 @media (max-width: 760px) {
   .an.dk .dk-fold {

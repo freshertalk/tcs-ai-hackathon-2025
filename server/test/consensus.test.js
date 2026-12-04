@@ -109,6 +109,9 @@ test("a forecast for 5 and 15 minutes, led by the forecaster until the blend has
   assert.match(v.headline, /^AAA in \d+ min: about ₹[\d.]+ \(likely between ₹[\d.]+ and ₹[\d.]+\) from ₹100 — .+; led by the forecaster \(the blend is still proving itself\)\.$/);
   cs._flush();
   assert.equal(docs.items(CALLS).length, 1);
+  // what the card showed is kept beside the move (4 Dec 2026), so the forecast bench can score the shown call
+  const kept = docs.items(CALLS)[0];
+  assert.deepEqual([kept.s[3].pUp, kept.s[3].lean, kept.s[3].low, kept.s[3].high], [Math.round(h15.pUp * 1e4) / 1e4, h15.lean, h15.low, h15.high]);
   // the same bar again: no second record
   cs._cache.clear();
   await cs.view("AAA");
@@ -150,6 +153,12 @@ test("checked forecasts teach the blend; once its record beats the forecaster al
   // the model and the records are kept
   assert.ok(docs.read("market/consensus-model.json", null).h[3].n > 100);
   assert.ok(docs.items(CALLS).filter((r) => r.settled).length > 100);
+  // the forecast bench reads them back with its own definitions
+  const FB = require("../market/forecastbench");
+  const fb = FB.report(FB.collect((name) => docs.items(name)));
+  const c15 = fb.rows.find((r) => r.id === "consensus:15");
+  assert.ok(c15 && c15.n > 100 && c15.sessions === 6, JSON.stringify(c15 && { n: c15.n, s: c15.sessions }));
+  assert.ok(c15.bandN > 100 && c15.bandPct >= 0 && c15.bandPct <= 100);
   // the rules and the record go into the trading-skills file
   assert.equal(cs.teach(), true);
   assert.match(written[SECTION], /blend LEADS/);

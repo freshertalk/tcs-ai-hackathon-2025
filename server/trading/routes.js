@@ -45,12 +45,9 @@ function mountTrading(app, { trading, ai, requireSuper, limiter, capture = null,
 
   app.get("/api/admin/trading/status", requireTrader, wrap(async (req) => T(req).status()));
   app.get("/api/admin/trading/summary", requireTrader, wrap(async (req) => T(req).summary()));
-  app.get("/api/admin/trading/funds", requireTrader, wrap(async (req) => T(req).funds()));
   app.get("/api/admin/trading/positions", requireTrader, wrap(async (req) => T(req).positions()));
-  app.get("/api/admin/trading/holdings", requireTrader, wrap(async (req) => ({ holdings: await T(req).holdings() })));
   app.get("/api/admin/trading/orders", requireTrader, wrap(async (req) => ({ orders: await T(req).orders() })));
   app.get("/api/admin/trading/orders/:id/history", requireTrader, wrap(async (req) => ({ history: await T(req).orderHistory(req.params.id) })));
-  app.get("/api/admin/trading/trades", requireTrader, wrap(async (req) => ({ trades: await T(req).trades() })));
   app.get("/api/admin/trading/audit", requireTrader, wrap(async (req) => ({ audit: T(req).audit(150) })));
 
   app.put("/api/admin/trading/switch", requireTrader, wrap(async (req) => T(req).setSwitch(Boolean((req.body || {}).on), by(req))));
@@ -67,7 +64,6 @@ function mountTrading(app, { trading, ai, requireSuper, limiter, capture = null,
   app.delete("/api/admin/trading/orders/:variety/:id", requireTrader, writes, wrap(async (req) => T(req).cancel(req.params.variety, req.params.id, req.body || {}, by(req))));
   app.post("/api/admin/trading/exit", requireTrader, writes, wrap(async (req) => T(req).exit(req.body || {}, by(req))));
   app.post("/api/admin/trading/exit-all", requireTrader, writes, wrap(async (req) => T(req).exitAll(req.body || {}, by(req))));
-  app.post("/api/admin/trading/sell-holding", requireTrader, writes, wrap(async (req) => T(req).sellHolding(req.body || {}, by(req))));
 
   // the position coach: this route reads the account and hands the figures to the AI as plain
   // data. The AI cannot reach the broker itself, and nothing it says is acted on.
@@ -345,21 +341,6 @@ function mountTrading(app, { trading, ai, requireSuper, limiter, capture = null,
     return { ...r, name: f.meta.name };
   }));
   app.delete("/api/admin/trading/journal/files/:id", requireSuper, wrap(async (req) => ({ removed: await files.remove(String(req.params.id)), files: await files.list() })));
-  // the earlier one-request import of a CSV (still works for small files)
-  app.post(
-    "/api/admin/trading/journal/import",
-    requireSuper,
-    express.text({ type: ["text/csv", "text/plain", "application/octet-stream"], limit: "8mb" }),
-    wrap(async (req) => {
-      const text = typeof req.body === "string" ? req.body : "";
-      if (!text.trim()) throw new TradingError("The file was empty.");
-      const r = trading.journal.importCsv(text);
-      if (r.error) throw new TradingError(r.error);
-      trading.journal.snapshot(nowMs());
-      console.log(`[trading] journal import by ${req.user.email}: ${r.added} new of ${r.read} (${r.skipped} skipped)`);
-      return r;
-    })
-  );
   app.put("/api/admin/trading/journal/tags", requireSuper, wrap(async (req) => {
     const b = req.body || {};
     if (!/^[A-Z]{2,4}:[A-Z0-9&._-]{1,40}:\d{10,14}$/.test(String(b.key || ""))) throw new TradingError("That is not a journal trade.");

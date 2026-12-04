@@ -28,7 +28,6 @@ const MAX_POS = 10;
 const MAX_HOLD = 10;
 const CASH = new Set(["NSE", "BSE"]);
 const str = (x, n) => String(x == null ? "" : x).trim().slice(0, n);
-const list = (x, max, n) => (Array.isArray(x) ? x : []).map((v) => str(v, n)).filter(Boolean).slice(0, max);
 const numOr = (x) => (Number.isFinite(Number(x)) && Number(x) > 0 ? Number(x) : null);
 const r2 = (x) => (Number.isFinite(x) ? Math.round(x * 100) / 100 : null);
 

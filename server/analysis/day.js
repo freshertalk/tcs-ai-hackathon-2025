@@ -28,7 +28,6 @@ const r1 = (x) => (num(x) ? Math.round(x * 10) / 10 : null);
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const sum = (a, f) => a.reduce((s, t) => s + f(t), 0);
 const clock = (ms) => new Date(ms + IST).toISOString().slice(11, 16);
-const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
 const rs = (x) => `${x < 0 ? "−" : ""}₹${Math.abs(Math.round(x)).toLocaleString("en-IN")}`;
 const signed = (x) => `${x > 0 ? "+" : x < 0 ? "−" : ""}₹${Math.abs(Math.round(x)).toLocaleString("en-IN")}`;
 const median = (xs) => {

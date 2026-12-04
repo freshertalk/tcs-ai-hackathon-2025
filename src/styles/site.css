@@ -217,16 +217,9 @@ ul {
   padding-right: max(var(--gutter), env(safe-area-inset-right));
 }
 
-.shell--narrow {
-  max-width: 1080px;
-}
-
 .section {
   position: relative;
   padding-block: clamp(70px, 11vw, 170px);
-}
-.section--tight {
-  padding-block: clamp(52px, 7vw, 110px);
 }
 .section--alt {
   background: var(--paper-2);
@@ -238,17 +231,6 @@ section[id] {
 .hi {
   font-family: var(--f-hi-body);
   line-height: 1.95;
-}
-.hi-d {
-  font-family: var(--f-hi);
-  line-height: 1.5;
-}
-
-.mono {
-  font-family: var(--f-mono);
-  font-size: 0.7rem;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
 }
 
 /* section label */
@@ -303,17 +285,8 @@ section[id] {
 /* Minimums are sized for a 360px phone: a 2.45rem Devanagari heading
    overflowed the viewport, so the floor drops and the vw term carries the
    growth instead. */
-.title-xl {
-  font-size: clamp(2.15rem, 8vw, 7.8rem);
-}
 .title-lg {
   font-size: clamp(1.85rem, 6.1vw, 5.6rem);
-}
-.title-md {
-  font-size: clamp(1.4rem, 3.4vw, 3.1rem);
-}
-.title-sm {
-  font-size: clamp(1.08rem, 1.9vw, 1.6rem);
 }
 
 .ital {
@@ -409,19 +382,6 @@ h4 {
 }
 .word {
   display: inline-block;
-}
-
-/* curtain image wipe */
-.wipe {
-  position: relative;
-  overflow: hidden;
-  border-radius: var(--r-lg);
-}
-.wipe > img,
-.wipe > picture > img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
 }
 
 /* ------------------------------------------------------------- section head */
@@ -1072,21 +1032,7 @@ h4 {
   font-style: italic;
   color: var(--accent-2);
 }
-.hero__title--hi {
-  font-family: var(--f-hi);
-  font-weight: 700;
-  font-size: clamp(1.95rem, 7.2vw, 6.2rem);
-  line-height: 1.46;
-  letter-spacing: 0;
-}
 
-.hero__sub {
-  margin-top: clamp(24px, 3vw, 44px);
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 0.85fr);
-  gap: clamp(24px, 4vw, 70px);
-  align-items: end;
-}
 .hero__blurb {
   margin-top: clamp(18px, 2.2vw, 30px);
   color: var(--ink-2);
@@ -1167,77 +1113,6 @@ h4 {
   100% {
     transform: scaleX(0);
     transform-origin: right;
-  }
-}
-
-/* दो कुल्हड़ — two cups sitting beside the title, at every size */
-.whero {
-  width: 100%;
-  min-width: 0;
-}
-.whero__row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: clamp(10px, 3vw, 56px);
-  flex-wrap: nowrap;
-}
-.whero__row .hero__title {
-  flex: 0 1 auto;
-  min-width: 0;
-}
-.write-hero__cups {
-  position: relative;
-  flex: none;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  gap: 4px;
-}
-/* CSS beats the SVG's width/height attributes, so one instance scales
-   fluidly instead of needing a separate mobile copy. */
-.write-hero__cup svg {
-  width: clamp(72px, 14.5vw, 186px);
-  height: auto;
-}
-.write-hero__cup--b svg {
-  width: clamp(57px, 11.5vw, 148px);
-}
-.write-hero__cup {
-  filter: drop-shadow(0 26px 44px rgba(63, 40, 25, 0.26));
-}
-.write-hero__cup--a {
-  z-index: 2;
-  animation: cupBobA 7s ease-in-out infinite;
-}
-.write-hero__cup--b {
-  margin-bottom: clamp(6px, 1vw, 14px);
-  margin-left: clamp(-14px, -1.1vw, -7px);
-  opacity: 0.9;
-  animation: cupBobB 7s ease-in-out infinite;
-}
-@keyframes cupBobA {
-  0%,
-  100% {
-    transform: translateY(0) rotate(-1deg);
-  }
-  50% {
-    transform: translateY(-7px) rotate(1deg);
-  }
-}
-@keyframes cupBobB {
-  0%,
-  100% {
-    transform: translateY(-4px) rotate(1.5deg);
-  }
-  50% {
-    transform: translateY(4px) rotate(-1deg);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .write-hero__cup--a,
-  .write-hero__cup--b {
-    animation: none;
   }
 }
 
@@ -1500,46 +1375,6 @@ h4 {
 }
 .portrait:hover img {
   transform: scale(1.04);
-}
-.portrait__scrim {
-  position: absolute;
-  inset: auto 0 0 0;
-  z-index: 2;
-  padding: clamp(16px, 2vw, 26px);
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 14px;
-  color: #fff;
-  background: linear-gradient(0deg, rgba(12, 14, 18, 0.86), transparent);
-}
-.portrait__name {
-  font-family: var(--f-display);
-  font-size: clamp(1.05rem, 1.5vw, 1.28rem);
-  line-height: 1.2;
-}
-.portrait__role {
-  margin-top: 5px;
-  font-family: var(--f-mono);
-  font-size: 0.55rem;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-  opacity: 0.75;
-}
-.portrait__badge {
-  position: absolute;
-  z-index: 3;
-  top: clamp(14px, 1.8vw, 20px);
-  left: clamp(14px, 1.8vw, 20px);
-  padding: 7px 13px;
-  border-radius: 99px;
-  background: var(--surface);
-  border: 1px solid var(--line-2);
-  font-family: var(--f-mono);
-  font-size: 0.54rem;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: var(--accent);
 }
 .about__quote {
   font-family: var(--f-display);
@@ -2300,9 +2135,6 @@ h4 {
   }
 
   /* the cups stay — they just shrink with the title (see .write-hero__cup svg) */
-  .whero__row {
-    gap: 8px;
-  }
 
   .nav__brand {
     font-size: 0.94rem;
@@ -2383,10 +2215,6 @@ h4 {
   }
   .eyebrow::before {
     width: 26px;
-  }
-
-  .qband__q {
-    max-width: none;
   }
 
   .ai__form {
@@ -2789,14 +2617,8 @@ h4 {
   line-height: 1.6;
   max-width: 44ch;
 }
-.title-xl {
-  font-size: clamp(1.9rem, 5vw, 4.4rem);
-}
 .title-lg {
   font-size: clamp(1.7rem, 3.9vw, 3.2rem);
-}
-.title-md {
-  font-size: clamp(1.25rem, 2.4vw, 1.9rem);
 }
 .eyebrow {
   font-size: 0.64rem;
@@ -3194,9 +3016,6 @@ h4 {
 }
 
 /* ---------------------------------------------------------------- phones */
-@media (max-width: 760px) {
-  /* the six tracks become a swipe rail: one row instead of six stacked cards */
-}
 @media (max-width: 640px) {
   :root {
     --nav-h: 56px;

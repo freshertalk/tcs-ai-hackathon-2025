@@ -563,16 +563,6 @@ html.tai-lock body {
   align-items: center;
   gap: 8px;
 }
-.tai-comp__hint {
-  flex: 1;
-  min-width: 0;
-  /* the hint wraps onto a second line rather than ending in "…" (no text cut off, 21 Nov 2026) */
-  overflow-wrap: break-word;
-  line-height: 1.35;
-  font-size: var(--t-tag);
-  color: var(--ink-3);
-  text-align: left;
-}
 .tai-comp__count {
   font-size: var(--t-tag);
   color: var(--ink-3);
@@ -1468,9 +1458,6 @@ h5.md-h {
 @media (max-width: 640px) {
   .tai-comp__row {
     flex-wrap: wrap;
-  }
-  .tai-comp__hint {
-    display: none;
   }
   .tai-modes {
     order: -1;

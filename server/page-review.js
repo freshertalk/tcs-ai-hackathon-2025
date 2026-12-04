@@ -19,6 +19,15 @@ const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
 const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
 const cleanIndex = (x) => (/^[a-z0-9-]{2,40}$/.test(String(x || "")) ? String(x) : "nifty50");
 
+// 3 Dec 2026 (safety review): the free review is open to every member, but only a superadmin may choose a paid company. The
+// page showed the paid choices to everyone and the route trusted whatever the browser sent.
+const freeOnly = (choices) => ({ ...choices, companies: (choices.companies || []).filter((c) => c.free) });
+function mayChoose(choices, provider, isOwner) {
+  if (!provider || isOwner) return;
+  const c = (choices.companies || []).find((x) => x.id === provider);
+  if (!(c && c.free)) throw Object.assign(new Error("Only a superadmin can choose a paid AI model. The free review is open to you."), { status: 403, code: "forbidden" });
+}
+
 class PageReview {
   constructor({ docs, ai, market, records = null, setup = null, calendar = null, daypicks = null, home = null, now = () => Date.now(), log = console }) {
     this.docs = docs;
@@ -178,14 +187,15 @@ class PageReview {
         current: Boolean(have && have.review),
         running: this.busy.has(key),
         error: have && !have.review ? have.error || null : null,
-        choices,
+        choices: isOwner ? choices : freeOnly(choices),
       },
     };
   }
 
-  /** A review on request (a press): NVIDIA's free models by default, or the company and model chosen. */
-  async analyse(page, { index = "nifty50", provider = "", model = "", trading = null, who = "" } = {}) {
+  /** A review on request (a press): NVIDIA's free models by default, or (a superadmin only) the company and model chosen. */
+  async analyse(page, { index = "nifty50", provider = "", model = "", trading = null, who = "", isOwner = false } = {}) {
     if (!PAGES.includes(page)) throw Object.assign(new Error("There is no review for that page."), { status: 404, code: "not_found" });
+    mayChoose(this.desk.choices(), String(provider || "").slice(0, 20), isOwner);
     const ix = cleanIndex(index);
     const x = await this.desk.review(page, await this._figures(page, ix, { trading }), { provider: String(provider || "").slice(0, 20), model: String(model || "").slice(0, 120) });
     const rec = { page, index: ix, who, at: new Date(this.now()).toISOString(), review: x.data, by: { company: x.company, model: x.model, free: x.free, auto: false } };

@@ -174,20 +174,15 @@ export function GoalPill({ goal: given, onClick }) {
   );
 }
 
-/** The live banner under the top bar while a reminder holds; "Got it" quiets it until it repeats. */
 /**
  * The daily goal's alert. Since 24 Nov 2026 it is a soft popup at the bottom of the screen, just above the Positions bar
  * (the owner's ask: "a very soft popup … auto close in 5 seconds"), in the one popup stack every private page shares
  * (ux/SnackHost.jsx). It shows for 30 seconds (or until the × closes it) — longer while the pointer rests on it — then stays quiet for the
- * "repeat a reminder" time and comes back if it still holds. variant="strip" keeps the old full-width strip under the top
- * bar, for anyone who wants it back.
+ * "repeat a reminder" time and comes back if it still holds. It draws nothing on the page itself.
  */
-export function GoalBanner({ goal, onOpen, variant = "toast" }) {
+export function GoalBanner({ goal, onOpen }) {
   const [snooze, setSnooze] = useState(() => read(SNOOZE_KEY, {}));
-  const [compact, setCompact] = useState(false);
-  const [leaving, setLeaving] = useState(false);
   const [, setTick] = useState(0);
-  const ref = useRef(null);
   const openRef = useRef(onOpen);
   openRef.current = onOpen;
   const pos = (goal && goal.positions) || [];
@@ -202,14 +197,12 @@ export function GoalBanner({ goal, onOpen, variant = "toast" }) {
   const repeatMs = ((goal && goal.config && goal.config.repeatMin) || 10) * 60000;
   const privacy = usePrivacy().on; // amounts hidden: the popup says what happened without the rupees
 
-  // THE POPUP: raised once per alert, then quiet for the repeat time (a check every 30 s brings it back when that ends)
+  // raised once per alert, then quiet for the repeat time (a check every 30 s brings it back when that ends)
   useEffect(() => {
-    if (variant !== "toast") return undefined;
     const id = setInterval(() => setTick((n) => n + 1), 30000);
     return () => clearInterval(id);
-  }, [variant]);
+  }, []);
   useEffect(() => {
-    if (variant !== "toast") return;
     if (!visible) return;
     const tone = t === "danger" || t === "down" ? "error" : t === "success" || t === "up" ? "ok" : t === "warning" ? "warn" : "info";
     snack(privacy ? hideAmounts(body) : body, {
@@ -222,68 +215,12 @@ export function GoalBanner({ goal, onOpen, variant = "toast" }) {
     const next = { [key]: Date.now() + repeatMs };
     setSnooze(next);
     write(SNOOZE_KEY, next);
-  }, [variant, visible, key, head, body, t, repeatMs, privacy]);
+  }, [visible, key, head, body, t, repeatMs, privacy]);
   // the alert no longer holds (the day recovered, the position closed): its popup goes too
   useEffect(() => {
-    if (variant === "toast" && !show) closeSnack("daily-goal");
-  }, [variant, show]);
-
-  // THE STRIP (variant="strip"): shrinks to one line once the page is scrolled, and tells the page how tall it is (--dg-h)
-  // so anything else that sticks under the top bar can sit below it instead of behind it
-  useEffect(() => {
-    if (variant !== "strip" || !visible) return undefined;
-    const onScroll = () => setCompact(window.scrollY > 24);
-    onScroll();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
-  }, [visible, variant]);
-  useEffect(() => {
-    const el = ref.current;
-    const root = document.documentElement;
-    if (variant !== "strip" || !visible || !el) {
-      root.style.removeProperty("--dg-h");
-      return undefined;
-    }
-    const set = () => root.style.setProperty("--dg-h", `${el.offsetHeight}px`);
-    set();
-    let ro = null;
-    if (typeof ResizeObserver !== "undefined") {
-      ro = new ResizeObserver(set);
-      ro.observe(el);
-    }
-    return () => {
-      if (ro) ro.disconnect();
-      root.style.removeProperty("--dg-h");
-    };
-  }, [visible, compact, variant]);
-  if (variant !== "strip" || !visible) return null;
-  const quiet = () => {
-    const next = { [key]: Date.now() + repeatMs };
-    setLeaving(true);
-    window.setTimeout(() => {
-      setSnooze(next);
-      write(SNOOZE_KEY, next);
-      setLeaving(false);
-    }, 220);
-  };
-  return (
-    <div ref={ref} className={`dg-banner dg-banner--${t} ${compact ? "is-compact" : ""} ${leaving ? "is-leaving" : ""}`} role="alert">
-      <div className="dg-banner__main" title={compact ? `${head}. ${body}` : undefined}>
-        <b>{head}</b>
-        <span>{body}</span>
-      </div>
-      <div className="dg-banner__act">
-        {onOpen && (
-          <button type="button" className="adm-btn adm-btn--sm" onClick={onOpen}>
-            Open positions
-          </button>
-        )}
-        <button type="button" className="adm-btn adm-btn--sm adm-btn--ghost" onClick={quiet} data-tip={`Hide this for ${goal.config.repeatMin || 10} minutes. It comes back if it still holds.`}>
-          Got it
-        </button>
-      </div>
-    </div>
-  );
+    if (!show) closeSnack("daily-goal");
+  }, [show]);
+  return null;
 }
 
 const FIELDS = [

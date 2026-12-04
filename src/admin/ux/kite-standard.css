@@ -188,31 +188,6 @@
 /* On a phone the watchlist was a two-column grid of cards, so a name like "BAJAJ-AUTO" broke in the middle of the word.
    Kite's phone watchlist is one row per stock — name and the day's reading on the left, price and change on the right —
    and so is this one: about six rows show, the rest scroll inside the list, so the chosen stock stays close below. */
-@media (max-width: 640px) {
-  .adm .tm .wl__list {
-    display: block;
-    max-height: 272px;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    border: 1px solid var(--line);
-    border-radius: 6px;
-  }
-  .adm .tm .wl__list > li {
-    border: 0;
-    border-bottom: 1px solid var(--line);
-    border-radius: 0;
-  }
-  .adm .tm .wl__list > li:last-child {
-    border-bottom: 0;
-  }
-  .adm .tm .wl__list > li.is-sel {
-    box-shadow: inset 3px 0 0 var(--accent);
-  }
-  .adm .tm .wl__sym b {
-    overflow-wrap: normal;
-    word-break: normal;
-  }
-}
 
 /* the stock search is a search box (so no browser takes it for a sign-in box): it keeps the terminal's own look */
 .adm .wl__search input[type="search"] {

@@ -85,7 +85,7 @@ class DayAnalysis {
 
   _doc() {
     const d = this.docs.read(NAME, null);
-    return { days: (d && d.days && typeof d.days === "object" ? d.days : {}) || {}, settings: { auto: true, withAi: true, ...((d && d.settings) || {}) }, auto: (d && d.auto) || {} };
+    return { days: (d && d.days && typeof d.days === "object" ? d.days : {}) || {}, settings: { withAi: true, ...((d && d.settings) || {}) }, auto: (d && d.auto) || {} };
   }
 
   _save(doc) {
@@ -94,12 +94,12 @@ class DayAnalysis {
 
   settings() {
     const s = this._doc().settings;
-    return { auto: true, withAi: Boolean(s.withAi), at: "15:45", aiReady: Boolean(this.ai && this.ai.configured()) };
+    // every day is saved by itself at 3:45 PM; there is no switch for it (the old "auto" setting was removed on 3 Dec 2026)
+    return { withAi: Boolean(s.withAi), at: "15:45", aiReady: Boolean(this.ai && this.ai.configured()) };
   }
 
   setSettings(patch = {}) {
     const doc = this._doc();
-    if (typeof patch.auto === "boolean") doc.settings.auto = patch.auto;
     if (typeof patch.withAi === "boolean") doc.settings.withAi = patch.withAi;
     this._save(doc);
     return this.settings();

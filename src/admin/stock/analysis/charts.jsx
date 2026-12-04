@@ -125,8 +125,6 @@ function Plot({ xs, height = 240, yMin, yMax, fmt = short, children, rows, label
   );
 }
 
-const COLOR = { a: "var(--accent)", b: "var(--ink-3)", up: "var(--up)", down: "var(--down)", warn: "var(--warn, #d29922)" };
-
 /** Lines (and one optional soft area) over dates. series: [{ label, values, c: "a"|"b"|"up"|"down"|"warn", dashed, area }] */
 export function LineChart({ xs, series, height = 240, fmt = short, valueFmt = rsSigned, label, zero = true }) {
   const all = series.flatMap((s) => s.values).filter(isNum);
@@ -339,5 +337,3 @@ export function Spark({ values, c = "a" }) {
     </svg>
   );
 }
-
-export { COLOR };

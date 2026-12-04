@@ -109,8 +109,6 @@ function seasonFrom(summaries) {
   const m = mean(smooth);
   return smooth.map((v) => r4(clamp(v / m, 0.3, 5)));
 }
-/** The same from whole histories. @param perStock [[ [date, bars], … ], …] */
-const seasonOf = (perStock) => seasonFrom(perStock.map(summarizeStock));
 
 /** The HAR inputs for day t of a stock's daily variances `v` (ascending), against its usual; null when the history is short. */
 function harInputs(v, t, marketDay = 0) {
@@ -259,4 +257,4 @@ function priorFor(model, symbol, today) {
   return gap <= 7 ? f.ratio : null;
 }
 
-module.exports = { SLOTS, K_PRIOR, FEATURES, sessionReturns, dayVariance, summarizeStock, seasonFrom, seasonOf, harInputs, fitVolModel, scaleFor, priorFor };
+module.exports = { SLOTS, K_PRIOR, FEATURES, sessionReturns, dayVariance, summarizeStock, seasonFrom, harInputs, fitVolModel, scaleFor, priorFor };

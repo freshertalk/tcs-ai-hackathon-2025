@@ -40,7 +40,6 @@ function mountAcademy(app, { academy, requireAdmin, requireSuper, limiter, log =
   app.get("/api/admin/academy/practice", ...read, wrap((req) => academy.practice(req.user)));
   app.get("/api/admin/academy/revision", ...read, wrap((req) => academy.revision(req.user)));
   app.get("/api/admin/academy/saved", ...read, wrap((req) => academy.saved(req.user)));
-  app.get("/api/admin/academy/links", ...read, wrap(() => academy.links()));
   app.get("/api/admin/academy/studio", ...read, wrap(() => academy.studio()));
   app.get("/api/admin/academy/export", requireAdmin, limiter(12, 10 * 60 * 1000), wrap((req, res) => {
     res.set("Content-Disposition", 'attachment; filename="market-academy-offline.html"');

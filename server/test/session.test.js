@@ -22,8 +22,12 @@ test("the day by date: the old close, the closing auction from 3 August 2026, an
   assert.equal(S.sessionFor("2026-11-20").unconfirmed, "");
   // from 7 December 2026 continuous trading runs to 3:30 PM again; the broker's times were not published, so the earliest is kept — and it says so
   const dec = S.sessionFor("2026-12-07");
-  assert.deepEqual(pick(dec), ["closing-auction-2", "3:30 PM", 75, "3:12 PM", [930, 940]]);
-  assert.match(dec.unconfirmed, /were not published/);
+  // Zerodha's notice of 2 Dec 2026: every stock to 3:30 PM, the auction 3:31–3:40 PM, MIS square-off 3:25 PM in all stocks
+  assert.deepEqual(pick(dec), ["closing-auction-2", "3:30 PM", 75, "3:25 PM", [931, 940]]);
+  assert.equal(dec.unconfirmed, "");
+  assert.equal(S.sessionFor("2026-12-07", { cas: false }).squareOffMin, 925);
+  assert.equal(S.exitHmFor("2026-12-07"), "15:25", "a simulation closes at the 3:25 PM mark");
+  assert.equal(S.squareOffNote("2026-12-07"), "Intraday (MIS) positions are squared off by the broker at about 3:25 PM.");
   // the moments themselves
   assert.equal(S.squareOffAt(at("2026-11-20", "10:00")), at("2026-11-20", "15:12"));
   assert.equal(S.squareOffAt(at("2026-11-20", "10:00"), { cas: false }), at("2026-11-20", "15:25"));

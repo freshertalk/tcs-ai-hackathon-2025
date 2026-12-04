@@ -143,5 +143,3 @@ export function SetupLab() {
     </section>
   );
 }
-
-export default SetupLab;

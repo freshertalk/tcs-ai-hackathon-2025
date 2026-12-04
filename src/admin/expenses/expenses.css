@@ -95,19 +95,6 @@
 }
 
 /* ------------------------------------------------------------------ head and filters */
-.ex-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 12px 24px;
-}
-.ex-head .adm-h1 {
-  margin: 0;
-}
-.ex-head .adm-lead {
-  margin: 4px 0 0;
-}
 .ex-filters {
   display: flex;
   flex-wrap: wrap;
@@ -192,57 +179,6 @@
 }
 
 /* ------------------------------------------------------------------ the figures */
-.ex-tiles {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
-  gap: 12px;
-}
-.ex-tile {
-  display: grid;
-  align-content: start;
-  gap: 2px;
-  min-width: 0;
-  padding: 14px 16px;
-  border: 1px solid var(--line);
-  border-radius: 18px;
-  background: var(--surface);
-}
-.ex-tile span {
-  color: var(--ink-3);
-  font-size: var(--t-small);
-  font-weight: 600;
-}
-.ex-tile b {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  font-size: 1.35rem;
-  font-weight: 700;
-  line-height: 1.25;
-  overflow-wrap: anywhere;
-}
-.ex-tile small {
-  color: var(--ink-2);
-  font-size: var(--t-small);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.ex-tile--hero {
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
-  background: linear-gradient(140deg, color-mix(in srgb, var(--accent) 9%, var(--surface)), var(--surface) 70%);
-}
-.ex-tile--hero b {
-  font-size: clamp(2.4rem, 3.6vw, 3.1rem);
-  line-height: 1.1;
-  letter-spacing: -0.02em;
-}
-@media (min-width: 900px) {
-  .ex-tile--hero {
-    grid-column: span 2;
-  }
-}
 
 /* ------------------------------------------------------------------ cards */
 .ex-two {
@@ -341,29 +277,9 @@
   gap: 8px;
   padding-top: 18px; /* room for the figure on the tallest bar */
 }
-.ex-chart__y {
-  position: relative;
-}
-.ex-chart__y span {
-  position: absolute;
-  right: 0;
-  transform: translateY(50%);
-  color: var(--ink-3);
-  font-size: var(--t-tag);
-  font-variant-numeric: tabular-nums;
-  line-height: 1;
-  white-space: nowrap;
-}
 .ex-chart__plot {
   position: relative;
   border-bottom: 1px solid var(--line-2);
-}
-.ex-chart__grid {
-  position: absolute;
-  left: 0;
-  right: 0;
-  height: 1px;
-  background: var(--line);
 }
 .ex-chart__cols {
   position: absolute;
@@ -467,86 +383,6 @@
   width: 12px;
   height: 3px;
   border-radius: 2px;
-}
-
-/* ------------------------------------------------------------------ where it went */
-.ex-split {
-  display: grid;
-  gap: 2px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.ex-split__row {
-  display: grid;
-  grid-template-columns: minmax(8.5em, 1.1fr) minmax(40px, 1fr) auto 3em;
-  gap: 10px;
-  align-items: center;
-  width: 100%;
-  padding: 8px 8px;
-  border: 0;
-  border-radius: 10px;
-  background: none;
-  color: var(--ink);
-  font: inherit;
-  font-size: var(--t-mid);
-  text-align: left;
-  cursor: pointer;
-}
-.ex-split__row:hover,
-.ex-split li.is-open > .ex-split__row {
-  background: color-mix(in srgb, var(--ink) 5%, transparent);
-}
-.ex-split__row b,
-.ex-split__cats b {
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.ex-split__row small,
-.ex-split__cats small {
-  color: var(--ink-3);
-  font-size: var(--t-small);
-  text-align: right;
-  white-space: nowrap;
-}
-.ex-split__bar {
-  display: block;
-  height: 8px;
-  border-radius: 0 4px 4px 0;
-  background: var(--neutral-bar, var(--surface-2));
-}
-.ex-split__bar i {
-  display: block;
-  height: 100%;
-  min-width: 2px;
-  border-radius: 0 4px 4px 0;
-  background: var(--accent) !important;
-}
-.ex-split__bar--thin {
-  height: 4px;
-}
-.ex-split__cats {
-  display: grid;
-  gap: 8px;
-  padding: 4px 8px 12px 25px;
-}
-.ex-split__cats ul {
-  display: grid;
-  gap: 6px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.ex-split__cats li {
-  display: grid;
-  grid-template-columns: minmax(7.5em, 1.1fr) minmax(30px, 1fr) auto 5em;
-  gap: 10px;
-  align-items: center;
-  color: var(--ink-2);
-  font-size: var(--t-small);
-}
-.ex-split__cats .adm-btn {
-  justify-self: start;
 }
 
 /* ------------------------------------------------------------------ the form */
@@ -705,19 +541,6 @@
   .ex-step b {
     min-width: 7.5em;
   }
-  .ex-split__row {
-    grid-template-columns: minmax(0, 1fr) auto 2.6em;
-  }
-  .ex-split__row .ex-split__bar {
-    display: none;
-  }
-  .ex-split__cats li {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-  .ex-split__cats li .ex-split__bar,
-  .ex-split__cats li small {
-    display: none;
-  }
 }
 @media print {
   .ex-filters,
@@ -743,12 +566,6 @@
   gap: 8px;
   font-size: 1.05rem;
   font-weight: 600;
-}
-.ex-head__acts {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px 16px;
 }
 .ex-switch {
   display: inline-flex;

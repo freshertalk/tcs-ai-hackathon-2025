@@ -1,7 +1,6 @@
 import React, { useState } from "react";
 import { BRAND } from "./brand";
 import { Link } from "react-router-dom";
-import { api } from "./api";
 import { useAuth } from "./auth";
 import { adminPath } from "./paths";
 import { setTipsEnabled, useTipsEnabled } from "./help/TipLayer";
@@ -52,23 +51,13 @@ function TipsHint({ wrap }) {
  * `notice` renders ABOVE the header — the dashboard uses it for the
  * "personal setup" strip.
  */
-export default function Shell({ crumb, notice, children, narrow, wide, fluid, legacyUser = false, shubh = false }) {
+export default function Shell({ crumb, notice, children, narrow, wide, fluid, shubh = false }) {
   // fluid: use the whole window (the trading desk); wide: a roomier column
   const wrap = fluid ? "adm-wrap adm-wrap--fluid" : wide ? "adm-wrap adm-wrap--wide" : "adm-wrap";
   const { user } = useAuth();
-  const [busy, setBusy] = useState(false);
   const tips = useTipsEnabled();
   // the same dark / light choice as the trading terminal, on every page of the private area
   const [theme, toggleTheme] = useDeskTheme();
-
-  const logout = async () => {
-    setBusy(true);
-    try {
-      await api("/api/auth/logout", { method: "POST" });
-    } finally {
-      window.location.assign(adminPath());
-    }
-  };
 
   return (
     <>
@@ -92,37 +81,12 @@ export default function Shell({ crumb, notice, children, narrow, wide, fluid, le
           {user && (
             <div className="adm-user">
               {/* 24 Nov 2026: no full name and no Sign out button in the header — your photo opens the account menu
-                  (full name, My profile, Sign out), as in the terminal. The old name link and button are kept below,
-                  switched off, for anyone who wants them back (legacyUser). */}
-              {legacyUser && (
-                <>
-                  {user.picture ? (
-                    <img src={user.picture} alt="" referrerPolicy="no-referrer" width="32" height="32" />
-                  ) : (
-                    <span className="adm-user__ph" aria-hidden="true">
-                      {(user.name || "·").slice(0, 1).toUpperCase()}
-                    </span>
-                  )}
-                  <Link to={adminPath("/account")} className="adm-user__id" data-tip="Your account: password, devices and recent activity.">
-                    <b>{user.name || "Signed in"}</b>
-                    <small>
-                      <span className={`adm-role adm-role--${user.role}`}>
-                        {user.role === "superadmin" ? "Superadmin" : "Admin"}
-                      </span>
-                    </small>
-                  </Link>
-                </>
-              )}
+                  (full name, My profile, Sign out), as in the terminal. */}
               <LiveBadge />
               <TempleButton />
               <button type="button" className="tm-icon" onClick={toggleTheme} aria-label={theme === "dark" ? "Light theme" : "Dark theme"} data-tip="Switch between dark and light, here and in the trading terminal.">
                 {theme === "dark" ? "☀" : "☾"}
               </button>
-              {legacyUser && (
-                <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={logout} disabled={busy}>
-                  Sign out
-                </button>
-              )}
               <AccountMenu />
             </div>
           )}

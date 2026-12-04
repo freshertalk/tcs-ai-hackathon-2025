@@ -142,44 +142,8 @@
   margin: 0;
   padding: 10px 12px 0;
 }
-.adm .tm .an.dk4 .wl > .wl__head {
-  padding-top: 12px;
-}
 .adm .tm .an.dk4 .wl > .wl__order {
   padding-bottom: 2px;
-}
-/* the list's name has the whole line; its new, rename and delete buttons sit under it */
-.adm .tm .an.dk4 .wl .wl__lists-row {
-  flex-wrap: wrap;
-}
-.adm .tm .an.dk4 .wl .wl__lists-row > select {
-  flex: 1 1 100%;
-  min-width: 0;
-  width: 100%;
-}
-.adm .tm .an.dk4 .wl__list {
-  margin: 10px 0 0;
-  padding: 0;
-  gap: 0;
-}
-.adm .tm .an.dk4 .wl__list > li {
-  margin: 0;
-  border: 0;
-  border-top: 1px solid var(--line);
-  border-radius: 0;
-  background: none;
-  box-shadow: none;
-}
-.adm .tm .an.dk4 .wl__list > li:hover {
-  background: var(--surface-2);
-}
-.adm .tm .an.dk4 .wl__list > li.is-sel {
-  background: color-mix(in srgb, var(--accent) 6%, var(--surface));
-  box-shadow: inset 3px 0 0 var(--accent);
-}
-.adm .tm .an.dk4 .wl__row {
-  padding-top: 11px;
-  padding-bottom: 9px;
 }
 
 /* ================================================================ the head: the stock, large and calm */
@@ -811,13 +775,7 @@
 
 /* ================================================================ one column (tablets and phones): the stock first, the
    watchlist under it, one press away */
-.adm .tm .an.dk4 > .an__desk > .dk-towl {
-  display: none;
-}
 @media (max-width: 1000px) {
-  .adm .tm .an.dk4 > .an__desk > .dk-towl {
-    display: inline-flex;
-  }
   .adm .tm .an.dk4 > .an__desk > .an__live {
     order: 9;
     flex: 1 1 100%;
@@ -827,9 +785,6 @@
   .adm .tm .an.dk4 > .an__desk > .dk-fold {
     margin: 0;
   }
-  .adm .tm .an.dk4 > .an__desk > .dk-towl {
-    margin-left: auto;
-  }
   .adm .tm .an.dk4 .an__grid > .an__main {
     order: 1;
     scroll-margin-top: calc(var(--tm-top) + 8px);
@@ -838,19 +793,11 @@
     order: 2;
     scroll-margin-top: calc(var(--tm-top) + 8px);
   }
-  .adm .tm .an.dk4 .dk-side > .adm-alert {
-    order: 2;
-  }
   .adm .tm .an.dk4 .an__grid #dk-board {
     order: 3;
   }
 }
 /* a tablet's watch list: three to a row at most, so a price always fits its box */
-@media (min-width: 761px) and (max-width: 1000px) {
-  .adm .tm .an.dk4 .wl .wl__list {
-    grid-template-columns: repeat(auto-fill, minmax(232px, 1fr));
-  }
-}
 @media (max-width: 760px) {
   /* the market's line: two to a row */
   .adm .tm .an.dk4 .mk__row {

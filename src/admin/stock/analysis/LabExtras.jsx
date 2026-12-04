@@ -258,7 +258,6 @@ export function useFlightDay(date) {
   });
   return st;
 }
-export const useFlights = (date) => useFlightDay(date).flights;
 /** The day's sets of AI levels that have been scored: how many first targets came before the stop. */
 export function aiLevelsOf(flights) {
   const sets = flights.flatMap((f) => (f.levels || []).filter((x) => x && !x.failed && x.outcome && x.outcome.t1));

@@ -23,7 +23,7 @@
 
 const H = require("./market/horizon");
 const B = require("./market/boost"); // the decision trees: the forecaster's nonlinear stage (22 Nov 2026)
-const { unpack, sessions, msOf } = require("./robot/history");
+const { sessions, msOf } = require("./robot/history");
 
 const IST = 5.5 * 3600 * 1000;
 const COLLECTION = "horizon_forecasts";

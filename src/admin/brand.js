@@ -10,5 +10,3 @@ export const BRAND = {
   line: "AI Trading Advisor", // the small line under the name in the header (BrandMark.jsx)
   meaning: "Drishti (दृष्टि) means “sight”",
 };
-
-export default BRAND;

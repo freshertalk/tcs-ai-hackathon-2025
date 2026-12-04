@@ -1,7 +1,7 @@
 import React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import DayBoard, { ZONES, istParts, radarPicks, sessionNow, zoneAt } from "./DayBoard";
+import DayBoard, { ZONES, istParts, radarPicks, sessionNow, squareOffWords, zoneAt } from "./DayBoard";
 import ConnectPanel from "./ConnectPanel";
 
 jest.mock("../../api", () => ({ api: () => Promise.resolve({ available: false, reason: "no quote yet" }) }));
@@ -128,4 +128,10 @@ test("a failed Kite login opens the dialog with its message; a successful one le
   first.unmount();
   render(panel(status(), { flash: { kind: "ok", text: "Zerodha connected. Live data is on until 6 AM tomorrow." } }));
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("the square-off notice follows the date: 3:12 PM in F&O stocks until 4 December 2026, 3:25 PM in every stock from 7 December (Zerodha, 2 Dec 2026)", () => {
+  expect(squareOffWords("2026-12-04")).toMatch(/3:12 PM in F&O stocks/);
+  expect(squareOffWords("2026-12-07")).toMatch(/3:25 PM in every stock/);
+  expect(squareOffWords("2026-12-07")).not.toMatch(/3:12/);
 });

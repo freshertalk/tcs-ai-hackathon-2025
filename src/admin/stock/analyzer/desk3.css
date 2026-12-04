@@ -148,44 +148,6 @@
 }
 
 /* ---- the left column: the watchlist, and under it the day board; each scrolls on its own */
-@media (min-width: 1001px) {
-  .tm .an.dk .an__grid > .dk-side {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    height: calc(100vh - var(--dk-grid-top) - var(--tm-dock) - 10px);
-    min-height: 320px;
-  }
-  .tm .an.dk .dk-side > .wl {
-    flex: 0 1 auto;
-    min-height: 168px;
-    max-height: none;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    scrollbar-width: thin;
-    scrollbar-color: var(--line-2) transparent;
-  }
-  .tm .an.dk .dk-side > .adm-alert {
-    flex: none;
-  }
-  .tm .an.dk .dk-side > #dk-board:not([hidden]) {
-    flex: 1 1 0;
-    min-height: min(40%, 300px);
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    scrollbar-width: thin;
-    scrollbar-color: var(--line-2) transparent;
-    border-radius: var(--dk-r, 12px);
-  }
-  .tm .an.dk .dk-side .dkb {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 8px;
-    margin: 0;
-  }
-  .tm .an.dk .dk-side .dkb-card {
-    padding: 10px 12px;
-  }
-}
 
 /* ======================================================================== the cockpit */
 @media (min-width: 1280px) {
@@ -300,19 +262,6 @@
   .tm .an.dk .sv__head > .sv__stats > .is-wide {
     flex: 0 1 auto; /* the long ones (the reading, the set-ups) may shorten with an ellipsis; their full text is the tooltip */
   }
-  .tm .an.dk .sv__head > .sv__stats > .dk-range {
-    margin-left: auto;
-  }
-  .tm .an.dk .sv__head > .sv__stats > .dk-range dd {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    max-width: none;
-    overflow: visible;
-  }
-  .tm .an.dk .sv__head > .sv__stats .dk-range__bar {
-    width: 110px;
-  }
 
   /* ---- the stock column under the head */
   .tm .an.dk .sv--cockpit > .sv__top {
@@ -419,9 +368,6 @@
 /* one column (phones, small tablets): the watchlist, then the STOCK, then the day board — the board no longer stands
    between you and the price. The left column's box dissolves so its two parts can take their places in the page. */
 @media (max-width: 1000px) {
-  .tm .an.dk .an__grid > .dk-side {
-    display: contents;
-  }
   .tm .an.dk .an__grid > .an__main {
     order: 2;
   }

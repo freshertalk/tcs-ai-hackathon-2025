@@ -283,11 +283,11 @@ test("3:45 PM: on a trading day the report saves itself once, and not before, no
   // Saturday
   const sat = boot({ trips, now: at("2026-11-14", "16:00") });
   assert.equal(await sat.svc.tick(), null);
-  // the old "auto" switch is ignored: every day is saved by itself
+  // there is no switch for the saving: an old "auto: false" is ignored and every day is saved by itself
   const off = boot({ trips, now: at(D, "16:00") });
   off.svc.setSettings({ auto: false });
   assert.equal((await off.svc.tick()).source, "auto");
-  assert.equal(off.svc.settings().auto, true);
+  assert.equal("auto" in off.svc.settings(), false);
 });
 
 test("missed days are saved by themselves on the hourly sweep: every day with closed trades and no record, newest first, without the AI", async () => {

@@ -20,14 +20,6 @@
 .aiask.is-folded {
   max-height: none;
 }
-.aiask--note {
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-}
-.aiask--note p {
-  margin: 0;
-  font-size: var(--t-small, 13px);
-}
 .aiask__head {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;

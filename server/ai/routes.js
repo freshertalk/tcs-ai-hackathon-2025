@@ -49,10 +49,12 @@ function mountAi(app, { ai, requireAdmin, requireSuper = requireAdmin, limiter }
     return out;
   }));
 
-  app.post("/api/admin/ai/test", requireAdmin, limiter(10, 10 * 60 * 1000), wrap(async (req) => ai.test((req.body || {}).provider)));
+  // 3 Dec 2026 (safety review): testing a key and refreshing a company's model list act on the owner's keys (a test spends a
+  // request), so they are the superadmin's, as saving the settings already was
+  app.post("/api/admin/ai/test", requireSuper, limiter(10, 10 * 60 * 1000), wrap(async (req) => ai.test((req.body || {}).provider)));
 
   // reads the models a company offers the saved key (no tokens are spent)
-  app.post("/api/admin/ai/models", requireAdmin, limiter(30, 10 * 60 * 1000), wrap(async (req) => ai.refreshModels((req.body || {}).provider)));
+  app.post("/api/admin/ai/models", requireSuper, limiter(30, 10 * 60 * 1000), wrap(async (req) => ai.refreshModels((req.body || {}).provider)));
 
   // builds one strategy: the only route that reads the market AND calls the model
   app.post("/api/admin/ai/strategy/:symbol", requireAdmin, limiter(30, 60 * 60 * 1000), wrap(async (req) => ai.strategy(symbolOf(req), String((req.body || {}).horizon || "intraday"))));

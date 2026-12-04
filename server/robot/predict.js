@@ -28,8 +28,6 @@ const num = (x) => typeof x === "number" && Number.isFinite(x);
 const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
 const r3 = (x) => (num(x) ? Math.round(x * 1000) / 1000 : null);
 const fmt = (n) => n.toLocaleString("en-IN");
-const IST = 5.5 * 3600 * 1000;
-const dateOf = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
 const dowOf = (date) => new Date(`${date}T12:00:00Z`).getUTCDay();
 
 const FEATURES = ["prev", "loc", "range", "trend", "dow"];
@@ -347,4 +345,4 @@ function diffPoints(now, before) {
   return { points: out, gone };
 }
 
-module.exports = { FEATURES, DOW, THR, ADV, MIN_TRAIN_DATES, TOP, dayRow, labelDay, featuresFrom, buildSamples, nextWeekday, newCounts, add, predict, train, skill, rank, points, diffPoints, phrase, dateOf };
+module.exports = { FEATURES, DOW, THR, ADV, MIN_TRAIN_DATES, TOP, dayRow, labelDay, featuresFrom, buildSamples, nextWeekday, newCounts, add, predict, train, skill, rank, points, diffPoints, phrase };

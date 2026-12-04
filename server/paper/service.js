@@ -157,11 +157,6 @@ class PaperService {
     s.log = [{ at: new Date(this.now()).toISOString(), text }, ...s.log].slice(0, 40);
   }
 
-  /** True while auto mode is on. */
-  isOn() {
-    return this._state().auto;
-  }
-
   _symbols(s) {
     const list = s.symbols && s.symbols.length ? s.symbols : this.market.watchlist();
     return list.slice(0, 15);

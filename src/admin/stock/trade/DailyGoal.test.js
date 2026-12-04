@@ -1,5 +1,5 @@
 import React from "react";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { DailyGoalCard, GoalBanner, GoalPill } from "./DailyGoal";
 import SnackHost from "../../ux/SnackHost";
 
@@ -18,23 +18,6 @@ test("the top bar's pill shows today against the target, and warns while profits
   expect(pill.textContent).toMatch(/₹3,000/);
 });
 
-test("the banner says what happened and what to do; Got it quiets it until it repeats", async () => {
-  render(<GoalBanner variant="strip" goal={giveback} onOpen={() => {}} />);
-  expect(screen.getByRole("alert").textContent).toMatch(/given back 58%/);
-  expect(screen.getByText(/Waiting for more is the habit/)).toBeTruthy();
-  fireEvent.click(screen.getByText("Got it"));
-  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull()); // it slides away first
-});
-
-test("on plan, there is no banner; a position giving back its gain raises one with the price that keeps half", () => {
-  const ok = { ...base, state: "ok", level: "info", title: "On plan", text: "", action: "" };
-  const { rerender } = render(<GoalBanner variant="strip" goal={ok} />);
-  expect(screen.queryByRole("alert")).toBeNull();
-  rerender(<GoalBanner variant="strip" goal={{ ...ok, positions: [{ key: "NSE:SBIN:MIS", symbol: "SBIN", text: "SBIN: was +₹1,200, now +₹500. A stop at ₹806.00 keeps half the best gain." }] }} />);
-  expect(screen.getByRole("alert").textContent).toMatch(/SBIN is giving back its gain/);
-  expect(screen.getByRole("alert").textContent).toMatch(/A stop at ₹806.00/);
-});
-
 test("the card shows the numbers and the settings, with the lock-new-trades switch off by default", () => {
   render(<DailyGoalCard goal={giveback} />);
   expect(screen.getByText("GIVING BACK")).toBeTruthy();
@@ -43,17 +26,6 @@ test("the card shows the numbers and the settings, with the lock-new-trades swit
   expect(screen.getByText(/Lock new trades at the target and the stop/).querySelector("input") || screen.getByLabelText(/Lock new trades/)).toBeTruthy();
   expect(screen.getByLabelText(/Lock new trades/).checked).toBe(false);
   expect(screen.getByText("Save the daily goal")).toBeTruthy();
-});
-
-test("the banner keeps one line once the page is scrolled, and tells the page how tall it is", () => {
-  render(<GoalBanner variant="strip" goal={giveback} onOpen={() => {}} />);
-  const el = screen.getByRole("alert");
-  expect(el.className).not.toMatch(/is-compact/);
-  expect(document.documentElement.style.getPropertyValue("--dg-h")).not.toBeUndefined();
-  Object.defineProperty(window, "scrollY", { value: 200, configurable: true });
-  fireEvent.scroll(window);
-  expect(screen.getByRole("alert").className).toMatch(/is-compact/);
-  Object.defineProperty(window, "scrollY", { value: 0, configurable: true });
 });
 
 test("the alert is a soft popup above the Positions bar: title, words, Open positions; it closes by itself after 30 seconds and stays quiet until the repeat time", () => {
@@ -71,7 +43,6 @@ test("the alert is a soft popup above the Positions bar: title, words, Open posi
     expect(pop.className).toMatch(/ux-snack--warn/);
     expect(pop.querySelector(".ux-snack__title").textContent).toBe("You have given back 58% of today's best");
     expect(pop.textContent).toMatch(/Keep at least ₹1,300/);
-    expect(document.querySelector(".dg-banner")).toBeNull(); // no strip under the top bar any more
     // 30 seconds, then it goes by itself
     act(() => jest.advanceTimersByTime(29000));
     expect(document.querySelector(".ux-snack")).toBeTruthy();

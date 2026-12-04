@@ -2002,6 +2002,33 @@ class MarketService {
       });
   }
 
+  /**
+   * The watchlist stocks whose stored behaviour profile is not from today; none while a refresh is already running.
+   * Read by the supervisor's "behaviour" duty (server/app.js). Since 29 Nov 2026 no page calls scan() any more, so the
+   * once-a-day refresh above had stopped; the duty brings it back with no page open (added 4 Dec 2026).
+   */
+  behaviourStale() {
+    if (this._learning) return [];
+    const today = istDate(this.now());
+    const all = (this.store.docs && this.store.docs.read("market/behaviour.json", {})) || {};
+    return this.watchlist().filter((s) => !all[s] || all[s].builtOn !== today);
+  }
+
+  /** The same refresh as _learnStale, but one that can be awaited (for the supervisor). It shares its lock, so the two never overlap. */
+  refreshBehaviour() {
+    if (this._learning) return this._learning;
+    const today = istDate(this.now());
+    this._learning = this.learnWatchlist({ refresh: false })
+      .then((r) => {
+        this._learnedOn = today;
+        return r;
+      })
+      .finally(() => {
+        this._learning = null;
+      });
+    return this._learning;
+  }
+
   /* ---------------------------------------------------------- measured odds */
 
   /**
@@ -2371,10 +2398,6 @@ class MarketService {
     const start = Date.parse(`${date}T00:00:00Z`) - IST;
     const bars = await this._call((k) => k.historical(it.t, "5minute", new Date(start), new Date(start + DAY - 1000)));
     return bars.filter((b) => String(b.t).slice(0, 10) === date);
-  }
-
-  strategies() {
-    return STRATEGIES.map((s) => ({ id: s.id, name: s.name, style: s.style, idea: s.idea, exitText: s.exitText }));
   }
 }
 

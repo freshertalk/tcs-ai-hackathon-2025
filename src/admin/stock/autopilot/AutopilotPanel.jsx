@@ -6,7 +6,7 @@ import React, { useState } from "react";
 import { api } from "../../api";
 import { useAuth } from "../../auth";
 import { Alert } from "../../ui";
-import { inr, when } from "../analyzer/format";
+import { when } from "../analyzer/format";
 import { ProposalList, stateOf } from "./Proposals";
 import { useAutopilotBoard } from "./useAutopilot";
 import "./autopilot.css";
@@ -384,5 +384,3 @@ export default function AutopilotPanel() {
     </section>
   );
 }
-
-export { inr };

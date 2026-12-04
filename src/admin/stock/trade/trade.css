@@ -441,13 +441,6 @@
 .tr-card h3 {
   font-size: var(--t-title);
 }
-.tr-card__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
 /* the scroller holds its absolutely placed children (screen-reader labels): otherwise they escape it and widen the page on a phone */
 .tr .bt__scroll {
   position: relative;
@@ -1083,17 +1076,6 @@
   flex-wrap: wrap;
   gap: 8px;
 }
-.jr-file {
-  position: relative;
-  overflow: hidden;
-  cursor: pointer;
-}
-.jr-file input {
-  position: absolute;
-  inset: 0;
-  opacity: 0;
-  cursor: pointer;
-}
 .jr-filters {
   display: flex;
   flex-wrap: wrap;
@@ -1122,16 +1104,6 @@
   font-size: var(--t-base);
   font-weight: 600;
 }
-.jr-two {
-  display: grid;
-  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-  gap: 10px;
-}
-.jr-eq {
-  display: block;
-  width: 100%;
-  height: auto;
-}
 .jr-eq__grid {
   stroke: var(--line);
   stroke-width: 1;
@@ -1140,23 +1112,6 @@
   stroke: var(--ink-3);
   stroke-width: 1;
   stroke-dasharray: 3 3;
-}
-.jr-eq__line {
-  fill: none;
-  stroke-width: 2;
-  stroke-linejoin: round;
-}
-.jr-eq__line.is-up {
-  stroke: var(--up);
-}
-.jr-eq__line.is-down {
-  stroke: var(--down);
-}
-.jr-eq__hit {
-  fill: transparent;
-}
-.jr-eq__hit:hover {
-  fill: var(--accent-soft);
 }
 .jr-eq__axis {
   fill: var(--ink-3);
@@ -1421,9 +1376,6 @@
 @media (max-width: 1100px) {
   .jr-tiles {
     grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-  .jr-two {
-    grid-template-columns: 1fr;
   }
 }
 @media (max-width: 560px) {

@@ -29,10 +29,6 @@
   padding-left: max(10px, env(safe-area-inset-left, 0px));
   padding-right: max(10px, env(safe-area-inset-right, 0px));
 }
-.tm .tm-brand__mark {
-  width: 28px;
-  height: 28px;
-}
 .tm .tm-tabs {
   flex: 0 1 auto;
   /* a tab that does not fit is reachable by scrolling, and the fading edge says so */
@@ -515,10 +511,6 @@
   .tm-page > .jr > .jr-tripcard {
     grid-column: 1;
   }
-  .tm-page > .jr > .jr-bdcard {
-    grid-column: 2;
-    grid-row: span 2;
-  }
   .tm-page > .jr > .jr-rev {
     grid-column: 1;
   }
@@ -581,10 +573,6 @@
     flex: 0 1 auto;
   }
   /* the Desk */
-  .tm .conn.is-on .conn__row {
-    flex-wrap: nowrap;
-    gap: 8px;
-  }
   .tm .conn.is-on .conn__text {
     flex: 1 1 0;
     min-width: 0;
@@ -617,9 +605,6 @@
   .tm .an__live {
     display: none;
   }
-  .tm .wl__head h2 {
-    display: none;
-  }
   .tm .wl__head,
   .tm .wl__order {
     display: flex;
@@ -642,20 +627,12 @@
     gap: 6px;
     padding: 8px 10px;
   }
-  .tm .wl__head {
-    grid-area: head;
-    margin: 0;
-  }
   .tm .wl__order {
     grid-area: order;
     margin: 0;
   }
   .tm .wl > .wl__search {
     grid-area: search;
-    margin: 0;
-  }
-  .tm .wl__list {
-    grid-area: list;
     margin: 0;
   }
   /* the ticker: name and price on one line, the call and Buy / Sell on the next */
@@ -820,10 +797,6 @@
 .tm--bnav .an__desk {
   display: none;
 }
-.tm--bnav .conn.is-on .conn__row {
-  flex-wrap: nowrap;
-  gap: 8px;
-}
 .tm--bnav .conn.is-on .conn__text {
   flex: 1 1 0;
   min-width: 0;
@@ -937,9 +910,6 @@
   .tm .an:has(> .conn.is-on) > .an__desk .an__live {
     display: none;
   }
-  .tm .an .conn.is-on .conn__row {
-    flex-wrap: nowrap;
-  }
   .tm .an .conn.is-on .conn__text {
     flex: 1 1 0;
     min-width: 0;
@@ -967,9 +937,6 @@
 @media (min-width: 1500px) {
   .tm-page > .jr > .jr-tripcard {
     grid-row: span 2;
-  }
-  .tm-page > .jr > .jr-bdcard {
-    grid-row: auto;
   }
   .tm-page > .jr > .jr-rev {
     grid-column: 2;
@@ -1330,9 +1297,6 @@
   /* the line itself is a grid: its row must be allowed to be narrower than its text */
   .tm .an .conn.is-on {
     grid-template-columns: minmax(0, 1fr);
-    min-width: 0;
-  }
-  .tm .an .conn.is-on .conn__row {
     min-width: 0;
   }
 }

@@ -12,7 +12,7 @@
 
 const { MODULES, CHAPTERS, ALL_TERMS, SCENARIOS, SCENARIO_COUNT, moduleOf, chapterOf, slugOf } = require("./curriculum");
 const { UNITS, unitOf, unitsIn } = require("./units");
-const { cardsFor, needsCheck, AS_OF, LINKS, link } = require("./official");
+const { cardsFor, needsCheck, AS_OF } = require("./official");
 const { ContentStore } = require("./store");
 const { Progress, hash } = require("./progress");
 const { Generator } = require("./generator");
@@ -466,10 +466,6 @@ class AcademyService {
   exportHtml(user) {
     const me = this.progress.get(user.email);
     return exportHtml({ content: this.content, notes: me.notes, at: new Date(this.now() + 5.5 * 3600000).toISOString().slice(0, 10) });
-  }
-
-  links() {
-    return { asOf: AS_OF, links: Object.keys(LINKS).map(link) };
   }
 
   /** For the live channel and the supervisor. */

@@ -8,36 +8,6 @@
   margin: 0 auto;
   min-width: 0;
 }
-.eng-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  padding: 6px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--surface);
-}
-.eng-tabs > button[aria-pressed] {
-  min-height: 36px;
-  padding: 0 12px;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--ink-2);
-  font: inherit;
-  font-size: var(--t-small);
-  cursor: pointer;
-}
-.eng-tabs > button[aria-pressed="true"] {
-  background: color-mix(in srgb, var(--accent) 18%, transparent);
-  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
-  color: var(--ink);
-  font-weight: 600;
-}
-.eng-grow {
-  flex: 1;
-}
 .eng-note {
   margin: 0 4px;
 }

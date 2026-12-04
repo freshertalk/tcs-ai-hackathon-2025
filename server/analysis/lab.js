@@ -28,7 +28,6 @@ const { squareOffAt } = require("../market/session");
 const IST = 5.5 * 3600 * 1000;
 const num = (x) => typeof x === "number" && Number.isFinite(x);
 const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
-const r1 = (x) => (num(x) ? Math.round(x * 10) / 10 : null);
 const OPEN = (date) => Date.parse(`${date}T03:45:00Z`); // 9:15 AM IST
 const OR_END = (date) => Date.parse(`${date}T04:00:00Z`); // 9:30 AM IST
 // the broker's square-off on that day (market/session.js): 3:12 PM in a closing-auction stock since 3 August 2026, 3:15 PM before

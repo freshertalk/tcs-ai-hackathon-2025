@@ -32,7 +32,6 @@ const minOf = (ms) => {
   const d = new Date(ms + IST);
   return d.getUTCHours() * 60 + d.getUTCMinutes();
 };
-const dateOf = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
 
 const KINDS = {
   pdh: "Yesterday's high",
@@ -387,4 +386,4 @@ function nearestLevel(f, price, atr, within = 0.35) {
   return best;
 }
 
-module.exports = { KINDS, PRE_OPEN, PLAYS, STOP_ATR, TARGET_R, WINDOW, MIN_POOLED, MIN_SESSIONS, levelsFrom, meanRange, studySession, aggregate, buildBook, edge, suggestFor, suggestAll, skillSeries, graduation, nearestLevel, keyOf, dateOf };
+module.exports = { KINDS, PRE_OPEN, PLAYS, STOP_ATR, TARGET_R, WINDOW, MIN_POOLED, MIN_SESSIONS, levelsFrom, meanRange, studySession, aggregate, buildBook, edge, suggestFor, suggestAll, skillSeries, graduation, nearestLevel, keyOf };

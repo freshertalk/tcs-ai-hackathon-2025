@@ -28,7 +28,6 @@ const { barStart } = require("./intraday");
 const IST = 5.5 * 3600 * 1000;
 const STEP_MS = 5 * 60000;
 const { exitHmFor } = require("./session");
-const SQUARE_OFF = "15:15"; // the old rules' bar, kept for whoever imports it; each day's own bar comes from exitHmFor()
 // Brokerage, STT, exchange fees, GST and stamp duty on an intraday round trip, as a share
 // of the position's value. An assumption, not a quote: the contract note is the truth.
 const DEFAULT_COST_PCT = 0.1;
@@ -281,4 +280,4 @@ function combine(rows) {
   return { totals, curve };
 }
 
-module.exports = { replayDay, replayDayAsync, combine, DEFAULT_COST_PCT, LABEL, SQUARE_OFF };
+module.exports = { replayDay, replayDayAsync, combine, DEFAULT_COST_PCT, LABEL };

@@ -31,7 +31,6 @@ const MODEL = "desk-v1";
 
 const num = (x) => typeof x === "number" && Number.isFinite(x);
 const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 || 0 : null);
-const r1 = (x) => (num(x) ? Math.round(x * 10) / 10 : null);
 const mean = (xs) => (xs.length ? xs.reduce((a, x) => a + x, 0) / xs.length : null);
 const median = (xs) => {
   if (!xs.length) return null;

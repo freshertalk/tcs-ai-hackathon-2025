@@ -584,5 +584,3 @@ export function LiveScanner({ onOpen }) {
     </section>
   );
 }
-
-export default LiveScanner;

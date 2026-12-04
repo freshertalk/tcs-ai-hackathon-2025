@@ -39,7 +39,6 @@ const SETS = [
   { id: "all", kinds: ["big", "calm"] },
 ];
 const targetsOf = (set) => AHEAD.flatMap((h) => set.kinds.map((k) => `${k}${h}`));
-const tIndex = (set, kind, h) => AHEAD.indexOf(h) * set.kinds.length + set.kinds.indexOf(kind);
 const setOf = (id) => SETS.find((s) => s.id === id);
 
 const MODEL_VERSION = 1; // tied to the list of inputs below and to the forecaster's own (H.MODEL_VERSION)
@@ -479,7 +478,7 @@ function settle(rec, rawBars) {
 
 module.exports = {
   BAR, AHEAD, SETS, FEATURES, D, IX, NB, MODEL_VERSION, LAMBDA, MIN_ROWS, MIN_CAL, MIN_PROOF, MIN_SKILL, DECAY_DAY, TURN_MIN, GO_MIN, BIG_MIN, CALM_MAX, RUN_MIN,
-  targetsOf, tIndex, setOf, dirOf, hasRun, inputsOf, aheadRows,
+  targetsOf, setOf, dirOf, hasRun, inputsOf, aheadRows,
   Sums, fit, rawOf, binOf,
   emptyCal, calAdd, calScale, calCurve, probOf, tierOf,
   emptyEv, evAdd, evScale, evMerge, provenOf, summarise,

@@ -32,7 +32,6 @@ function mountRobot(app, { robot, requireSuper, limiter }) {
     return { result: await robot.improveDay(d, { by: "manual" }), learning: robot.learning() };
   }));
   // the one-year history, the predictor and its learning points: kept current by the robot itself (no button needed)
-  app.get("/api/admin/robot/history", requireSuper, limiter(120, 60 * 1000), wrap(async () => robot.historyView()));
   app.get("/api/admin/robot/predictor", requireSuper, limiter(120, 60 * 1000), wrap(async () => robot.predictor()));
   app.post("/api/admin/robot/learn", requireSuper, limiter(10, 60 * 60 * 1000), wrap(async () => robot.learnNow()));
   app.post("/api/admin/robot/study", requireSuper, limiter(6, 60 * 60 * 1000), wrap(async () => {

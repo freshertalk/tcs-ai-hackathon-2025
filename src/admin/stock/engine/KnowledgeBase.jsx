@@ -121,5 +121,3 @@ export function KnowledgeBase() {
     </section>
   );
 }
-
-export default KnowledgeBase;

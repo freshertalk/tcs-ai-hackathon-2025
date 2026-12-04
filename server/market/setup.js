@@ -24,7 +24,6 @@ const { buildup } = require("./options");
 
 const num = (x) => typeof x === "number" && Number.isFinite(x);
 const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
-const r1 = (x) => (num(x) ? Math.round(x * 10) / 10 : null);
 const clamp = (x, lo, hi) => (x < lo ? lo : x > hi ? hi : x);
 
 const FULL_WEIGHT = 6.3; // every reading in: pivot 1.2 + options 1.5 + breadth 1.3 + flows 0.9 + VIX 0.8 + BANKNIFTY 0.6

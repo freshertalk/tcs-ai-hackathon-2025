@@ -60,6 +60,15 @@ export function sessionNow(p, marketHours) {
   return { phase: "closed", zone: null, title: "Market closed", tip: `Next session ${nextDay} at 9:15 (exchange holidays aside). A good time to review the day and prepare the watchlist.`, tone: "flat", nextLabel: `next: ${nextDay} 9:15`, mark: p.min >= CLOSE ? 1 : 0 };
 }
 
+/**
+ * The broker's square-off, by date (the server's table is server/market/session.js). From 7 December 2026 (Zerodha's notice
+ * of 2 December) every stock trades to 3:30 PM and intraday equity is squared off at 3:25 PM in all stocks.
+ */
+export function squareOffWords(date) {
+  if (String(date) >= "2026-12-07") return "Zerodha squares off intraday positions at 3:25 PM in every stock (all stocks trade to 3:30 PM; the closing auction follows at 3:31).";
+  return "Zerodha squares off intraday positions at 3:12 PM in F&O stocks (they stop trading at 3:15 PM for the closing auction) and at 3:25 PM in the rest.";
+}
+
 /* ------------------------------------------------------------------ cards */
 
 function SessionCard({ now, status }) {
@@ -86,7 +95,7 @@ function SessionCard({ now, status }) {
         <span>3:20</span>
       </p>
       <p className="dkb-tip">{s.tip}</p>
-      {s.phase === "open" && now.min < 15 * 60 && <p className="dkb-flag">Zerodha squares off intraday positions at 3:12 PM in F&O stocks (they stop trading at 3:15 PM for the closing auction) and at 3:25 PM in the rest.</p>}
+      {s.phase === "open" && now.min < 15 * 60 && <p className="dkb-flag">{squareOffWords(now.date)}</p>}
     </section>
   );
 }

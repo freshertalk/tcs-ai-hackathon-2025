@@ -195,7 +195,6 @@ test("the direction has a knowledge-base lens that weighs only what the other le
   const calm = buildDirection({ sheet: { price: { last: 100 }, indicators: { atrPct: 5 } } });
   const k2 = calm.lenses.find((l) => l.id === "knowledge");
   assert.equal(k2.weight, 0);
-  assert.equal(calm.lenses.find((l) => l.id === "value").available, false);
 });
 
 test("every AI feature that is shown the checks is told how to weigh them", () => {

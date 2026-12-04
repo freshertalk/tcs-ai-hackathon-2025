@@ -33,7 +33,6 @@ const FORMAT = 1;
 const DEFAULTS = { auto: true, keep: 5 };
 const STALE_MS = 20 * 3600000;
 
-const num = (x) => typeof x === "number" && Number.isFinite(x);
 const istStamp = (ms) => new Date(ms + IST).toISOString();
 const iso = (ms) => new Date(ms).toISOString();
 

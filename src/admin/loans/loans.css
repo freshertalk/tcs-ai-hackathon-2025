@@ -942,14 +942,6 @@
 .lo-need .lo-field {
   flex: 1 1 200px;
 }
-.lo-filebar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 10px;
-  align-items: center;
-  margin: 0;
-  overflow-wrap: anywhere;
-}
 .lo-ai {
   display: flex;
   flex-wrap: wrap;
@@ -964,10 +956,6 @@
 }
 .lo-ai > span {
   flex: 1 1 260px;
-}
-.lo-summary {
-  margin: 0;
-  color: var(--ink-2);
 }
 .lo-found {
   display: grid;

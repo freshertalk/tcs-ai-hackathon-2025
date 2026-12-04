@@ -247,6 +247,18 @@ class KiteBroker {
     return rows.map(shapeCharges);
   }
 
+  /**
+   * The last traded price of instruments, by Zerodha's own key ("NSE:INFY" → 1512.5). A read: nothing is placed. The trading
+   * service uses it to judge the value of an order that carries no price of its own (3 Dec 2026).
+   */
+  async ltp(keys) {
+    const list = (Array.isArray(keys) ? keys : [keys]).slice(0, 50);
+    const d = (await this._req("GET", `/quote/ltp?${list.map((k) => `i=${encodeURIComponent(k)}`).join("&")}`)) || {};
+    const out = {};
+    for (const k of list) if (d[k] && Number(d[k].last_price) > 0) out[k] = Number(d[k].last_price);
+    return out;
+  }
+
   /** @param form  Kite's own parameter names, already checked by the trading service */
   async place(variety, form) {
     const d = await this._req("POST", `/orders/${encodeURIComponent(variety)}`, form);

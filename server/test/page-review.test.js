@@ -49,7 +49,13 @@ test("each page's free review starts by itself once per page, index and phase; a
   assert.equal((await pr.view("screener", { index: "nifty50" })).ai.review, null, "another index has its own review");
   await new Promise((r) => setTimeout(r, 10));
   assert.equal(asked.filter((x) => x[1] === "review-advisor").length, 1, "not asked twice in one phase");
-  const paid = await pr.analyse("screener", { index: "niftybank", provider: "openai", model: "openai-a" });
+  // a paid company is the superadmin's choice alone: a member is refused, sees only the free one, and may still ask the free one
+  await assert.rejects(pr.analyse("screener", { index: "niftybank", provider: "openai", model: "openai-a" }), (e) => e.status === 403 && /superadmin/.test(e.message));
+  assert.ok(!asked.some((x) => x[0] === "openai"), "nothing went to the paid company");
+  assert.deepEqual((await pr.view("advisor")).ai.choices.companies.map((c) => c.free), [true]);
+  assert.ok((await pr.view("advisor", { isOwner: true })).ai.choices.companies.some((c) => !c.free));
+  assert.equal((await pr.analyse("screener", { index: "niftybank", provider: "nvidia" })).by.free, true);
+  const paid = await pr.analyse("screener", { index: "niftybank", provider: "openai", model: "openai-a", isOwner: true });
   assert.deepEqual([paid.by.company, paid.by.free], ["OpenAI", false]);
   await assert.rejects(pr.view("nope"), /no review/);
 });

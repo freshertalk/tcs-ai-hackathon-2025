@@ -16,7 +16,6 @@ const clock = (iso) => (iso ? new Date(iso).toLocaleTimeString(undefined, { hour
 export default function AiAsks() {
   const [asks, setAsks] = useState([]);
   const [busy, setBusy] = useState("");
-  const [note, setNote] = useState("");
   const [folded, setFolded] = useState(false);
 
   const read = useCallback(() => {
@@ -35,7 +34,6 @@ export default function AiAsks() {
 
   const act = async (key, what) => {
     setBusy(key);
-    setNote("");
     try {
       const d = await api(`${URL}/${encodeURIComponent(key)}/${what}`, { method: "POST" });
       setAsks(Array.isArray(d.asks) ? d.asks : []);
@@ -47,16 +45,7 @@ export default function AiAsks() {
     setBusy("");
   };
 
-  if (!asks.length && !note) return null;
-  if (!asks.length)
-    return (
-      <div className="aiask aiask--note" role="status">
-        <p>{note}</p>
-        <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={() => setNote("")}>
-          Close
-        </button>
-      </div>
-    );
+  if (!asks.length) return null;
   return (
     <section className={`aiask ${folded ? "is-folded" : ""}`} role="dialog" aria-modal="false" aria-labelledby="aiask-h" aria-live="polite">
       <header className="aiask__head">
@@ -92,11 +81,6 @@ export default function AiAsks() {
               </li>
             ))}
           </ul>
-          {note && (
-            <p className="aiask__note" role="status">
-              {note}
-            </p>
-          )}
         </>
       )}
     </section>

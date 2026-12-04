@@ -33,7 +33,7 @@ const { classify, instantAnswer, MODES, isKnowledgeQuestion, knowledgeAnswer } =
 const KB = require("../market/knowledge");
 const KC = require("../market/situation");
 const { DeskAgent } = require("./agent");
-const { AttachStore, AttachError, promptBlock } = require("./attach");
+const { AttachStore, promptBlock } = require("./attach");
 const { canSee } = require("./providers");
 
 const MAX_Q = 4000; // characters of a question (it was 1500 before files could be attached)
@@ -142,10 +142,6 @@ function researchBrief(d, withSnapshot) {
   }
   return rest;
 }
-const short = (x, n = 600) => {
-  const s = JSON.stringify(x);
-  return s.length > n ? `${s.slice(0, n)}…` : s;
-};
 const r2 = (x) => (Number.isFinite(x) ? Math.round(x * 100) / 100 : x);
 
 class TradeAI {
@@ -1090,4 +1086,4 @@ class TradeAI {
 
 require("./brains").register("tradeai", SYSTEM, "TradeAI chat");
 
-module.exports = { TradeAI, SYSTEM, SCHEMA, short, EFFORTS, MAX_Q };
+module.exports = { TradeAI, SYSTEM, SCHEMA, EFFORTS, MAX_Q };

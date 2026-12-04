@@ -441,7 +441,7 @@ test("the admin path matches whole segments only: /vdesk yes, /media and /menu n
     assert.ok(!r.text.includes("ADMIN SHELL"), p);
   }
 
-  for (const p of ["/vdesk", "/vdesk/google", "/vdesk/personal-access"]) {
+  for (const p of ["/vdesk", "/vdesk/google", "/vdesk/stock-report"]) {
     const r = await s.request("GET", p);
     assert.match(r.text, /ADMIN SHELL/, p);
     assert.match(r.headers["x-robots-tag"], /noindex/, p);
@@ -709,7 +709,7 @@ test("Trade Analysis's memory over HTTP: snapshots, outcomes and the register of
   t.after(s.close);
   await s.configure();
   const boss = (await s.login(SUPERADMIN_EMAIL)).session;
-  for (const url of ["/api/admin/analysis/learnings", "/api/admin/analysis/outcomes", "/api/admin/analysis/snapshots", "/api/admin/analysis/snapshot/2026-10-20"]) {
+  for (const url of ["/api/admin/analysis/learnings", "/api/admin/analysis/outcomes", "/api/admin/analysis/snapshot/2026-10-20"]) {
     const r = await s.request("GET", url, {});
     assert.ok(r.status === 401 || r.status === 403, `${url} needs the superadmin (got ${r.status})`);
   }
@@ -768,7 +768,7 @@ test("the trade setup and the AI asks over HTTP: the setup for admins; the asks,
   assert.equal(r.status, 200);
   assert.ok("lean" in r.json && "record" in r.json && "options" in r.json, Object.keys(r.json).join(","));
   assert.equal((await s.request("GET", "/api/admin/market/setup")).status, 401);
-  assert.equal((await s.request("GET", "/api/admin/market/setup/stock/SBIN", { cookie: boss })).json.symbol, "SBIN");
+  assert.equal(s.made.tradeSetup.forStock("SBIN").symbol, "SBIN");
 
   // an automatic feature wishes for the AI (no click): it becomes an ask
   const g = s.made.ai.guard;

@@ -146,10 +146,6 @@ class SpendGuard {
       return false;
     }
   }
-  /** The owner's own lift of the rule (paid requests too), apart from the free models' allowance. */
-  ownerAuto() {
-    return !this.enforce || Boolean(this._load().auto);
-  }
   setAuto(on, by = "") {
     const r = this._load();
     r.auto = Boolean(on);

@@ -326,7 +326,6 @@ function splitByRate(list, amount, annual) {
 }
 
 /* ---------------------------------------------------------------- the whole reading */
-const HEADINGS = { principal: /princip|prin\.|\bpri\b/i, interest: /interest|\bint\b|int\./i };
 
 /**
  * @param rows  rows of cells (strings), in the document's order

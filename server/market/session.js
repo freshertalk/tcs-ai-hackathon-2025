@@ -12,10 +12,13 @@
 //     Read on 20 November 2026 from Zerodha's own pages:
 //       support.zerodha.com/…/articles/intraday-auto-square-off-timings
 //       support.zerodha.com/…/articles/closing-auction-session
-//   · From 7 December 2026 the rules change again (SEBI circular of 15 October 2026): continuous trading is reported to run
-//     to 3:30 PM for every stock with the auction after it. Zerodha had NOT published its square-off times for that regime
-//     when this was written, so the earliest known time (3:12 PM) is kept for closing-auction stocks: early is safe, late
-//     is a charge and a market order. UPDATE THE LAST ROW when Zerodha publishes them.
+//   · From 7 December 2026 the rules change again (SEBI circular of 15 October 2026): every stock, those with a closing
+//     auction included, trades continuously to 3:30 PM; the auction starts at 3:31 PM and orders can be placed until a
+//     random close between 3:38 and 3:40 PM. Zerodha squares off intraday equity positions at 3:25 PM in ALL stocks (and
+//     F&O at 3:26 PM). Until 4 December 2026 this row kept 3:12 PM, because Zerodha had not yet published its times.
+//     Read on 4 December 2026 from Zerodha's notice of 2 December 2026:
+//       zerodha.com/z-connect/general/changes-to-closing-auction-session-cas
+//     (Zerodha's support article on the auction still shows the August times; the later notice is followed.)
 //
 // "cas" = the stock has a closing auction = it is in the F&O list. When that is not known, assume it is: the earlier time.
 // Pure: no clock, no network.
@@ -28,7 +31,7 @@ const m = (h, min) => h * 60 + min;
 const REGIMES = [
   { id: "vwap-close", from: "0000-01-01", close: { cas: m(15, 30), other: m(15, 30) }, squareOff: { cas: m(15, 15), other: m(15, 15) }, auction: null },
   { id: "closing-auction-1", from: "2026-08-03", close: { cas: m(15, 15), other: m(15, 30) }, squareOff: { cas: m(15, 12), other: m(15, 25) }, auction: [m(15, 15), m(15, 35)] },
-  { id: "closing-auction-2", from: "2026-12-07", close: { cas: m(15, 30), other: m(15, 30) }, squareOff: { cas: m(15, 12), other: m(15, 25) }, auction: [m(15, 30), m(15, 40)], unconfirmed: "Zerodha's square-off times from 7 December 2026 were not published when this was written; 3:12 PM is kept for closing-auction stocks until they are." },
+  { id: "closing-auction-2", from: "2026-12-07", close: { cas: m(15, 30), other: m(15, 30) }, squareOff: { cas: m(15, 25), other: m(15, 25) }, auction: [m(15, 31), m(15, 40)] },
 ];
 
 const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
