@@ -9,15 +9,18 @@
 
 import { onTopics } from "./live";
 
-const hidden = () => typeof document !== "undefined" && document.visibilityState === "hidden";
+const hiddenDoc = () => typeof document !== "undefined" && document.visibilityState === "hidden";
 const GAP = 800; // the least time between two refreshes caused by events
 
 /**
  * Call `fn` every `ms` while the tab is visible. Returns the function that stops it (for useEffect).
  * @param catchUp  when the tab is shown again after missing a beat, call `fn` straight away
  * @param topics   live topics (see server/live.js) whose change should call `fn` at once
+ * @param gate     the page tab it sits in (ux/partGate.js usePartGate): while that tab is hidden, it waits like a background
+ *                 browser tab, and catches up when the tab is shown (phase 7, P1). Without a gate nothing changes.
  */
-export function everyVisible(fn, ms, { catchUp = true, topics = null } = {}) {
+export function everyVisible(fn, ms, { catchUp = true, topics = null, gate = null } = {}) {
+  const hidden = () => hiddenDoc() || Boolean(gate && gate.paused());
   let last = Date.now();
   let dirty = false;
   let trail = null;
@@ -52,6 +55,7 @@ export function everyVisible(fn, ms, { catchUp = true, topics = null } = {}) {
     }
   };
   const unlive = topics && topics.length ? onTopics(topics, poke) : null;
+  const ungate = gate && gate.onShow ? gate.onShow(onShow) : null;
   if (typeof document !== "undefined") document.addEventListener("visibilitychange", onShow);
   if (typeof window !== "undefined") {
     window.addEventListener("focus", onShow);
@@ -61,6 +65,7 @@ export function everyVisible(fn, ms, { catchUp = true, topics = null } = {}) {
     clearInterval(id);
     clearTimeout(trail);
     if (unlive) unlive();
+    if (ungate) ungate();
     if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onShow);
     if (typeof window !== "undefined") {
       window.removeEventListener("focus", onShow);

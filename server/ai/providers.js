@@ -24,6 +24,9 @@ const { enforce } = require("./contract");
  * reads the models the key can really use and takes the first of these that is there and answers; the AI page shows the live list too.
  * Thinking-only variants are left out (they spend the answer on reasoning and are slow).
  */
+// The order companies are offered in on every AI panel's picker: the free one first (phase 5, 4 Dec 2026: one list, not three)
+const COMPANY_ORDER = ["nvidia", "anthropic", "openai", "gemini", "deepseek", "moonshot"];
+
 const FREE_PREFERENCE = [
   "nvidia/nemotron-3-ultra-550b-a55b",
   "deepseek-ai/deepseek-v4-pro",
@@ -491,4 +494,4 @@ function makeClient({ providerId, apiKey, model, fetchImpl, timeoutMs, repair = 
   return enforce(c, { held: false, AiError, repair });
 }
 
-module.exports = { PROVIDERS, FREE_PREFERENCE, FREE_HOSTS, isFree, canSee, providerOf, DEFAULT_PROVIDER, SEARCH_ORDER, checkKey, makeClient, readJson, pickChatModels };
+module.exports = { PROVIDERS, COMPANY_ORDER, FREE_PREFERENCE, FREE_HOSTS, isFree, canSee, providerOf, DEFAULT_PROVIDER, SEARCH_ORDER, checkKey, makeClient, readJson, pickChatModels };

@@ -17,6 +17,7 @@ import { KnowledgeChecks } from "../engine/KnowledgeChecks";
 import { everyVisible } from "../../visible";
 import { Flash, liveRow, useLivePrices } from "../../live/prices";
 import SensexNow from "../SensexNow";
+import { usePartGate } from "../../ux/partGate";
 
 const SIDE = { long: { word: "LONG", icon: "▲", cls: "is-up" }, short: { word: "SHORT", icon: "▼", cls: "is-down" } };
 const PHASE = { pre: "Before the open", live: "In the session", post: "After the close" };
@@ -229,6 +230,7 @@ function Record({ r, names }) {
 }
 
 export function TopPicks({ onOpen }) {
+  const gate = usePartGate(); // a hidden page tab stops asking (phase 7, P1)
   const { user } = useAuth() || {};
   const isOwner = Boolean(user && user.role === "superadmin");
   const [v, setV] = useState(null);
@@ -249,8 +251,8 @@ export function TopPicks({ onOpen }) {
   const running = Boolean(v && v.running);
   useEffect(() => {
     const ms = running ? 3000 : marketHours() ? 60000 : 5 * 60000;
-    return everyVisible(load, ms, { topics: ["research", "scanner"] });
-  }, [running, load]);
+    return everyVisible(load, ms, { topics: ["research", "scanner"], gate });
+  }, [running, load, gate]);
   const refresh = async () => {
     setBusy(true);
     try {
@@ -402,6 +404,7 @@ export function TopPicks({ onOpen }) {
 }
 
 export function RsiWatch({ onOpen }) {
+  const gate = usePartGate(); // a hidden page tab stops asking (phase 7, P1)
   const [r, setR] = useState(null);
   const [err, setErr] = useState("");
   useEffect(() => {
@@ -411,7 +414,7 @@ export function RsiWatch({ onOpen }) {
         .then((d) => on && (setR(d), setErr("")))
         .catch((e) => on && setErr(e.message));
     load();
-    const id = everyVisible(load, r && r.preparing ? 15000 : marketHours() ? 60000 : 5 * 60000, { topics: ["research", "scanner"] });
+    const id = everyVisible(load, r && r.preparing ? 15000 : marketHours() ? 60000 : 5 * 60000, { topics: ["research", "scanner"], gate });
     return () => {
       on = false;
       id();

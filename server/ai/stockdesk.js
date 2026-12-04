@@ -10,9 +10,9 @@
 //                their records, the stock's events) and the trader's own record on it. No numbers of its own.
 //   NOT ADVICE   a reading of the evidence with its risks; no promise of a result.
 
-const { providerOf, isFree } = require("./providers");
+const { providerOf, isFree, COMPANY_ORDER } = require("./providers");
 const { AiError } = require("./client");
-const { tag } = require("./engine");
+const { tag, askInTurn } = require("./engine");
 
 const FREE = "nvidia";
 const TIMEOUT = 150000;
@@ -57,7 +57,7 @@ class StockDesk {
   choices() {
     if (!this.ai || typeof this.ai.modelsFor !== "function") return { ready: false, free: null, companies: [] };
     const companies = [];
-    for (const pid of ["nvidia", "anthropic", "openai", "gemini", "deepseek", "moonshot"]) {
+    for (const pid of COMPANY_ORDER) {
       const p = providerOf(pid);
       if (!p || !this._has(pid)) continue;
       companies.push({ id: pid, name: p.name, free: Boolean(isFree(pid)), model: this.ai._modelOf(pid), models: this.ai.modelsFor(pid).map((m) => ({ id: m.id, name: m.name || m.id })) });
@@ -77,16 +77,13 @@ class StockDesk {
       if (back && this.ai.validModel(pid, back)) models.push(back);
     }
     const request = { system: SYSTEM, user: `THE DESK'S RESEARCH ON THIS STOCK (data):\n${JSON.stringify(figures).slice(0, 60000)}`, schema: SCHEMA, maxTokens: 4000, effort: "high" };
+    // the company's models in turn, through the engine's one loop (phase 5)
     let last = null;
-    for (const m of [...new Set(models)]) {
-      const client = this.ai.engine.client({ providerId: pid, apiKey: this.ai._key(pid), model: m, timeoutMs: TIMEOUT }, { feature: "stock-research", brains: false });
-      try {
-        const r = await client.ask(request);
-        return { data: r.data, provider: pid, company: providerOf(pid).name, model: r.servedBy || r.model || m, free: Boolean(isFree(pid)) };
-      } catch (err) {
-        last = err;
-        if (err && (err.code === "not_asked" || err.code === "bad_key")) break;
-      }
+    try {
+      const { r, model: m } = await askInTurn(this.ai.engine, { providerId: pid, apiKey: this.ai._key(pid), timeoutMs: TIMEOUT }, models, request, { feature: "stock-research", brains: false });
+      return { data: r.data, provider: pid, company: providerOf(pid).name, model: r.servedBy || r.model || m, free: Boolean(isFree(pid)) };
+    } catch (err) {
+      last = err;
     }
     throw new AiError(`${providerOf(pid).name} could not answer just now${last && last.message ? ` (${String(last.message).slice(0, 160)})` : ""}. The desk's own figures above still stand.`, (last && last.code) || "upstream", (last && last.status) || 502);
   }

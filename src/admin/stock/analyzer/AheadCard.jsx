@@ -14,6 +14,7 @@ import { useAuth } from "../../auth";
 import { isNum } from "./format";
 import "./horizon.css";
 import "./ahead.css";
+import { usePartGate } from "../../ux/partGate";
 
 const enc = encodeURIComponent;
 const clock = (iso) => (iso ? new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "");
@@ -25,6 +26,7 @@ const KIND = { turn: "Reversal", go: "Carry on", big: "Large move", calm: "Quiet
 
 /** The early calls for a stock, re-read every 30 seconds while the page is visible (the server keeps one set per finished 5-minute bar). */
 export function useAhead(symbol, enabled = true) {
+  const gate = usePartGate(); // a hidden page tab stops asking (phase 7, P1)
   const url = `/api/admin/market/ahead/${enc(symbol || "")}`;
   const [s, setS] = useState(() => {
     const seen = enabled && symbol ? peek(url, 60000) : null;
@@ -40,12 +42,12 @@ export function useAhead(symbol, enabled = true) {
         .then((d) => alive && setS({ loading: false, data: d, error: "" }))
         .catch((e) => alive && setS((p) => ({ loading: false, data: p.data, error: e.message })));
     read();
-    const stop = everyVisible(read, 30000, { topics: ["ahead", "horizon"] });
+    const stop = everyVisible(read, 30000, { topics: ["ahead", "horizon"], gate });
     return () => {
       alive = false;
       if (stop) stop();
     };
-  }, [url, symbol, enabled]);
+  }, [url, symbol, enabled, gate]);
   return s;
 }
 
@@ -364,6 +366,7 @@ export default function AheadCard({ symbol, enabled = true, compact = false, sta
 
 /** In Research: what the early calls have learned and how they have done, day by day, on sessions they had not seen. */
 export function AheadBoard() {
+  const gate = usePartGate(); // a hidden page tab stops asking (phase 7, P1)
   const { user } = useAuth() || {};
   const owner = Boolean(user && user.role === "superadmin");
   const [s, setS] = useState({ loading: true, data: null, error: "" });
@@ -374,9 +377,9 @@ export function AheadBoard() {
       .catch((e) => setS((p) => ({ loading: false, data: p.data, error: e.message })));
   useEffect(() => {
     read();
-    const stop = everyVisible(read, 20000, { topics: ["ahead"] });
+    const stop = everyVisible(read, 20000, { topics: ["ahead"], gate });
     return () => stop && stop();
-  }, []);
+  }, [gate]);
   const run = async (path) => {
     setMsg("");
     try {

@@ -14,7 +14,7 @@
 
 const { providerOf, isFree } = require("./providers");
 const { AiError } = require("./client");
-const { tag } = require("./engine");
+const { tag, askInTurn } = require("./engine");
 const { DETAILS } = require("../loan-details");
 
 const PROVIDER = "nvidia";
@@ -78,16 +78,13 @@ class LoanDesk {
   /** One free request: the chosen model, then the second free one. Never anything paid. */
   async _ask(request, models = this._models()) {
     if (!this.status().ready) throw new AiError(this.status().setup, "not_configured", 409);
+    // NVIDIA's free models in turn, through the engine's one loop (phase 5)
     let last = null;
-    for (const model of models) {
-      const client = this.ai.engine.client({ providerId: PROVIDER, apiKey: this.ai._key(PROVIDER), model, timeoutMs: TIMEOUT }, { feature: "loans", brains: false });
-      try {
-        const r = await client.ask(request);
-        return { data: r.data, model: r.servedBy || r.model || model };
-      } catch (err) {
-        last = err;
-        if (err && (err.code === "not_asked" || err.code === "bad_key")) break;
-      }
+    try {
+      const { r, model } = await askInTurn(this.ai.engine, { providerId: PROVIDER, apiKey: this.ai._key(PROVIDER), timeoutMs: TIMEOUT }, models, request, { feature: "loans", brains: false });
+      return { data: r.data, model: r.servedBy || r.model || model };
+    } catch (err) {
+      last = err;
     }
     throw new AiError(`NVIDIA’s free AI could not answer just now${last && last.message ? ` (${String(last.message).slice(0, 160)})` : ""}. What the desk read by itself still stands; try again in a minute.`, (last && last.code) || "upstream", (last && last.status) || 502);
   }

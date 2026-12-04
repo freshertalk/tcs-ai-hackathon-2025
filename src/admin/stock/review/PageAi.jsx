@@ -215,7 +215,7 @@ export default function PageAi({ page, title, index = "", data, onDone, onOpen, 
           <p className="rv-dim">{words.foot}</p>
         </div>
       ) : (
-        !(ai && ai.running) && <p className="rv-dim">{words.waiting}</p>
+        !(ai && ai.running) && <p className="rv-dim">{ai && ai.pressOnly ? "Your own account goes to an AI company only when you press: nothing is sent until then." : words.waiting}</p>
       )}
       {records.length > 0 && (
         <div className="rv-rec">

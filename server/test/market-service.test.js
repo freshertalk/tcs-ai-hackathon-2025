@@ -1474,3 +1474,16 @@ test("the daily behaviour refresh is a supervisor duty: it waits out the session
   await s.connectKite();
   assert.equal(duty.due(), "2 watchlist stocks without today's profile", "after the login both are due again");
 });
+
+test("demo mode is refused on the live site (phase 8, F17): made-up prices never show there", async (t) => {
+  const s = await boot({ allowDemo: false });
+  t.after(s.close);
+  const r = await s.request("PUT", "/api/admin/market/demo", { cookie: s.admin, body: { on: true } });
+  assert.equal(r.status, 403);
+  assert.match(JSON.stringify(r.json), /demo_off|Demo mode is off on the live site/);
+  const st = (await s.request("GET", "/api/admin/market/status", { cookie: s.admin })).json;
+  assert.notEqual(st.mode, "demo");
+  assert.equal(st.demoAllowed, false);
+  const off = await s.request("PUT", "/api/admin/market/demo", { cookie: s.admin, body: { on: false } });
+  assert.equal(off.status, 200, "switching it off always works");
+});

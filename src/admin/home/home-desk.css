@@ -528,3 +528,100 @@
     padding: 14px 12px;
   }
 }
+
+/* The sector heatmap (phase 4, 4 Dec 2026): tiles tinted by each sector's average move. The words stay in the text inks
+   (--ink: at least 6:1 on the strongest light tint, at least 4.8:1 on the strongest dark one); the tint alone carries the colour, capped at 36%. */
+.fs-heat {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr));
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.fs-heat__tile {
+  --t: var(--line);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--t) var(--k, 6%), var(--surface, transparent));
+  border: 1px solid color-mix(in srgb, var(--t) 40%, transparent);
+}
+.fs-heat__tile.is-up {
+  --t: var(--rv-up, var(--up));
+}
+.fs-heat__tile.is-down {
+  --t: var(--rv-down, var(--down));
+}
+.fs-heat__tile button {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  min-height: 64px;
+  padding: 8px 10px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.fs-heat__tile button:focus-visible {
+  outline: 2px solid var(--accent, currentColor);
+  outline-offset: 2px;
+}
+.fs-heat__name {
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.fs-heat__tile b {
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+.fs-heat__tile small {
+  color: var(--ink);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+/* Which engines are proven (phase 4, 4 Dec 2026): the bench's verdicts on the home cockpit */
+.fs-bench__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+  gap: 12px;
+}
+.fs-bench h3 {
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.fs-bench__rows li {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto;
+  gap: 4px 10px;
+  align-items: baseline;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+}
+.fs-bench__name,
+.fs-bench__fig {
+  overflow-wrap: anywhere;
+}
+.fs-bench__fig {
+  color: var(--ink-3, var(--ink));
+  font-variant-numeric: tabular-nums;
+}
+.fs-bench__verdict {
+  font-weight: 600;
+  white-space: nowrap;
+}
+@media (max-width: 480px) {
+  .fs-bench__rows li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .fs-bench__fig {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+}

@@ -76,20 +76,24 @@ test("Trade setup and Positions: the setup's brief and each trader's own account
   const trading = (sym) => ({ summary: async () => ({ at: "2026-11-28T05:00:00Z", positions: { net: [{ symbol: sym, exchange: "NSE", product: "MIS", quantity: 10, average: 100, last: 104, pnl: 40 }] }, holdings: [], orders: [{ status: "COMPLETE" }], trades: [], funds: { equity: { net: 5000 } }, status: { enabled: false } }) });
   const pr = new PageReview({ docs, ai, market: {}, setup, records: (s) => recordsBySymbol({ rows: ROWS, symbols: s }), now: () => Date.parse("2026-11-28T05:00:00Z") });
   await pr.view("setup");
-  await pr.view("positions", { trading: trading("ALPHA"), who: "one" });
-  await pr.view("positions", { trading: trading("BETA"), who: "two" });
+  // since 4 Dec 2026 (phase 8) opening Positions sends nothing: your own account goes to an AI company only on a press
+  const opened = await pr.view("positions", { trading: trading("ALPHA"), who: "one" });
+  assert.equal(opened.ai.pressOnly, true);
   await new Promise((r) => setTimeout(r, 10));
+  assert.equal(seen.filter((x) => x[0] === "review-positions").length, 0, "nothing sent on opening");
+  await pr.analyse("positions", { trading: trading("ALPHA"), who: "one" });
+  await pr.analyse("positions", { trading: trading("BETA"), who: "two" });
   assert.equal((await pr.view("setup")).ai.review.summary, "review-setup");
   assert.match(seen.find((x) => x[0] === "review-setup")[1], /GAMMA/);
   const pos = seen.filter((x) => x[0] === "review-positions").map((x) => x[1]);
-  assert.equal(pos.length, 2, "one review per person");
+  assert.equal(pos.length, 2, "one review per person, each on a press");
   assert.match(pos[0], /ALPHA/);
   assert.doesNotMatch(pos[0], /BETA/);
   assert.equal((await pr.view("positions", { who: "one" })).ai.current, true);
   const none = await pr.view("positions", { who: "three" });
   assert.equal(none.ai.review, null, "another person never sees someone else's review");
   await new Promise((r) => setTimeout(r, 10));
-  assert.match((await pr.view("positions", { who: "three" })).ai.error || "", /Connect your Zerodha/);
+  assert.equal(none.ai.error, null, "and nothing was tried for them");
 });
 
 test("the Calendar: your results by kind of day and weekday, and a free review of the coming expiries and holidays", async () => {

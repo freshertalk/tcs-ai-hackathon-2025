@@ -71,6 +71,7 @@ const { LiveBook } = require("./trading/livebook");
 const { Scanner, ScannerError } = require("./scanner");
 const { SetupLab, SetupLabError } = require("./setuplab");
 const { Bench, BenchError } = require("./bench");
+const { Usage } = require("./usage");
 const { PaperRobot } = require("./robot/service");
 const { mountRobot } = require("./robot/routes");
 const knowledge = require("./market/knowledge");
@@ -257,6 +258,8 @@ function createApp(opts = {}) {
       // the screener: NSE index lists (RSI search over the Nifty 500), re-read weekly from NSE (not from tests or simulators)
       screenerIndex: opts.screenerIndex || "nse",
       indexFetch: opts.indexFetch !== undefined ? opts.indexFetch : opts.marketFetch ? null : globalThis.fetch,
+      // demo mode (made-up prices): off on the production server unless ALLOW_DEMO=1 (phase 8); tests may say either way
+      allowDemo: typeof opts.allowDemo === "boolean" ? opts.allowDemo : undefined,
     });
 
   // overseas indices (US, Europe, Japan, Singapore, Hong Kong, Korea, China) from the owner's own
@@ -1984,7 +1987,10 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   });
 
   // The vault (server/vault.js): every dataset in the database as a download, and backups of all of it — made by itself once a day,
-  // kept on the server's disk and downloadable. Owner only. A restore is done with the server stopped (server/restore.js).
+  // kept on the server's disk and downloadable. A restore is done with the server stopped (server/restore.js).
+  // Owner only (phase 8, 4 Dec 2026, as this comment always said): making, downloading and deleting backups, and downloading any
+  // record, log or collection — they hold other people's accounts, the WhatsApp PIN's hash and private records. Superadmins keep
+  // the vault's status and the market-data downloads (bars and order-book tapes).
   const vault = opts.vault || new Vault({ docs: store.docs, dataDir, recorder, now: opts.now, log: opts.log || console });
   const vWrap = (fn) => async (req, res) => {
     try {
@@ -2010,26 +2016,26 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   };
   app.get("/api/admin/vault", requireSuper, limiter(60, 60 * 1000), vWrap(async (req, res) => res.json({ ...vault.status(), datasets: await vault.datasets(), recorder: recorder.status() })));
   app.get("/api/admin/vault/status", requireSuper, limiter(120, 60 * 1000), vWrap(async (req, res) => res.json(vault.status())));
-  app.put("/api/admin/vault/settings", requireSuper, limiter(30, 10 * 60 * 1000), vWrap(async (req, res) => {
+  app.put("/api/admin/vault/settings", requireOwner, limiter(30, 10 * 60 * 1000), vWrap(async (req, res) => {
     const b = req.body || {};
     vault.setSettings({ auto: typeof b.auto === "boolean" ? b.auto : undefined, keep: Number.isInteger(b.keep) ? b.keep : undefined });
     res.json(vault.status());
   }));
-  app.post("/api/admin/vault/backup", requireSuper, limiter(12, 60 * 60 * 1000), vWrap(async (req, res) => {
+  app.post("/api/admin/vault/backup", requireOwner, limiter(12, 60 * 60 * 1000), vWrap(async (req, res) => {
     await vault.backup({ trigger: "you asked" });
     res.json(vault.status());
   }));
-  app.get("/api/admin/vault/backups/:file", requireSuper, limiter(30, 10 * 60 * 1000), vWrap(async (req, res) => {
+  app.get("/api/admin/vault/backups/:file", requireOwner, limiter(30, 10 * 60 * 1000), vWrap(async (req, res) => {
     const p = vault.pathOf(String(req.params.file || ""));
     if (!p) return missing(res, "There is no backup with that name.");
     res.set({ "Content-Type": "application/gzip", "Content-Disposition": `attachment; filename="${path.basename(p)}"`, "Cache-Control": "no-store" });
     fs.createReadStream(p).on("error", () => res.end()).pipe(res);
   }));
-  app.delete("/api/admin/vault/backups/:file", requireSuper, limiter(30, 10 * 60 * 1000), vWrap(async (req, res) => {
+  app.delete("/api/admin/vault/backups/:file", requireOwner, limiter(30, 10 * 60 * 1000), vWrap(async (req, res) => {
     if (!vault.remove(String(req.params.file || ""))) return missing(res, "There is no backup with that name.");
     res.json(vault.status());
   }));
-  app.get("/api/admin/vault/collection/:name", requireSuper, limiter(60, 10 * 60 * 1000), vWrap(async (req, res) => {
+  app.get("/api/admin/vault/collection/:name", requireOwner, limiter(60, 10 * 60 * 1000), vWrap(async (req, res) => {
     const name = String(req.params.name || "");
     const items = vault.items(name);
     if (!items) return missing(res);
@@ -2040,13 +2046,13 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     }
     sendFile(res, `${name}.json`, "application/json; charset=utf-8", JSON.stringify(items));
   }));
-  app.get("/api/admin/vault/doc", requireSuper, limiter(120, 10 * 60 * 1000), vWrap(async (req, res) => {
+  app.get("/api/admin/vault/doc", requireOwner, limiter(120, 10 * 60 * 1000), vWrap(async (req, res) => {
     const name = String(req.query.name || "");
     const d = vault.doc(name);
     if (!d) return missing(res);
     sendFile(res, name.replace(/\//g, "-"), d.type, d.body);
   }));
-  app.get("/api/admin/vault/log", requireSuper, limiter(30, 10 * 60 * 1000), vWrap(async (req, res) => {
+  app.get("/api/admin/vault/log", requireOwner, limiter(30, 10 * 60 * 1000), vWrap(async (req, res) => {
     const name = String(req.query.name || "");
     const body = vault.log_(name);
     if (body === null) return missing(res);
@@ -2126,6 +2132,17 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       res.status(err.status || 500).json({ error: err.code || "bench_failed", message: err.message || "The bench failed." });
     }
   };
+  // Page and tab opens (server/usage.js, phase 4, 4 Dec 2026): a count per day, no names, kept here and sent nowhere —
+  // so what to keep, merge or hide rests on what is actually used.
+  const usage = opts.usageService || new Usage({ docs: store.docs, now: opts.now, log: opts.log || console });
+  app.post("/api/admin/usage/open", requireAdmin, limiter(600, 60 * 1000), (req, res) => {
+    const b = req.body || {};
+    res.json({ counted: usage.open(typeof b.page === "string" ? b.page : "", typeof b.tab === "string" ? b.tab : "") });
+  });
+  app.get("/api/admin/usage", requireSuper, limiter(60, 60 * 1000), (req, res) => {
+    const days = Math.max(1, Math.min(90, Number(req.query.days) || 14));
+    res.json(usage.summary({ days }));
+  });
   app.get("/api/admin/bench", requireAdmin, limiter(120, 60 * 1000), benchWrap(async () => ({ bench: bench.view() })));
   app.post("/api/admin/bench/run", requireSuper, limiter(4, 60 * 60 * 1000), benchWrap(async () => {
     bench.run({ trigger: "asked" }).catch(() => {});

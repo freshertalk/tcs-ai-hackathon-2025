@@ -15,6 +15,7 @@ import { isNum } from "./format";
 import "./horizon.css";
 import "./ahead.css";
 import "./evidence.css";
+import { usePartGate } from "../../ux/partGate";
 
 const enc = encodeURIComponent;
 const clock = (iso) => (iso ? new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "");
@@ -33,6 +34,7 @@ const LIVE_GROUPS = ["Order book", "Futures & options", "NSE market", "BSE", "Wo
  * server is told once that the stock was opened: it may then ask the AI about it, when its own test says the AI is needed.
  */
 export function useEvidence(symbol, enabled = true, { announce = false } = {}) {
+  const gate = usePartGate(); // a hidden page tab stops asking (phase 7, P1)
   const url = `/api/admin/market/evidence/${enc(symbol || "")}`;
   const [s, setS] = useState(() => {
     const seen = enabled && symbol ? peek(url, 60000) : null;
@@ -52,12 +54,12 @@ export function useEvidence(symbol, enabled = true, { announce = false } = {}) {
       api(`${url}/open`, { method: "POST" })
         .then((r) => alive && setS((p) => ({ ...p, opened: r })))
         .catch(() => {});
-    const stop = everyVisible(read, 30000, { topics: ["evidence", "horizon"] });
+    const stop = everyVisible(read, 30000, { topics: ["evidence", "horizon"], gate });
     return () => {
       alive = false;
       if (stop) stop();
     };
-  }, [url, symbol, enabled, announce]);
+  }, [url, symbol, enabled, announce, gate]);
   return s;
 }
 
@@ -458,6 +460,7 @@ export default function EvidenceCard({ symbol, enabled = true, compact = false, 
 
 /** The Research page's table: every technique and live reading with its record, how the call has done, and the learning. */
 export function EvidenceBoard() {
+  const gate = usePartGate(); // a hidden page tab stops asking (phase 7, P1)
   const { user } = useAuth() || {};
   const owner = Boolean(user && user.role === "superadmin");
   const [s, setS] = useState({ loading: true, data: null, error: "" });
@@ -468,9 +471,9 @@ export function EvidenceBoard() {
       .catch((e) => setS((p) => ({ loading: false, data: p.data, error: e.message })));
   useEffect(() => {
     read();
-    const stop = everyVisible(read, 20000, { topics: ["evidence"] });
+    const stop = everyVisible(read, 20000, { topics: ["evidence"], gate });
     return () => stop && stop();
-  }, []);
+  }, [gate]);
   const run = async (path) => {
     setMsg("");
     try {
@@ -672,6 +675,7 @@ export function EvidenceBoard() {
  * @returns { [`${symbol}|${side}`]: reading }
  */
 export function usePositionEvidence(positions) {
+  const gate = usePartGate(); // a hidden page tab stops asking (phase 7, P1)
   const list = (positions || []).filter((p) => p && p.symbol).map((p) => `${p.symbol}:${p.side === "short" ? "short" : "long"}`);
   const key = list.join(",");
   const [rows, setRows] = useState({});
@@ -686,12 +690,12 @@ export function usePositionEvidence(positions) {
         .then((d) => alive && setRows(Object.fromEntries(((d && d.rows) || []).map((r) => [`${r.symbol}|${r.side}`, r]))))
         .catch(() => {});
     read();
-    const stop = everyVisible(read, 60000, { topics: ["evidence", "horizon"] });
+    const stop = everyVisible(read, 60000, { topics: ["evidence", "horizon"], gate });
     return () => {
       alive = false;
       if (stop) stop();
     };
-  }, [key]);
+  }, [key, gate]);
   return rows;
 }
 

@@ -19,6 +19,7 @@
 const fs = require("fs");
 const path = require("path");
 const I = require("./indicators");
+const { sectorOf } = require("./sectors");
 
 const num = I.isNum;
 const IST = 5.5 * 3600 * 1000;
@@ -375,6 +376,8 @@ class Universe {
         upperCircuit: r2(q.upperCircuit),
         lowerCircuit: r2(q.lowerCircuit),
         time: q.time || null,
+        // the NSE sector group (market/sectors.js) for the cockpit's sector heatmap; "Other" outside the table (4 Dec 2026)
+        sector: sectorOf(s),
       });
     }
     const up = rows.filter((r) => r.changePct > 0).length;

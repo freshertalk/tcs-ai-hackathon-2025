@@ -17,6 +17,8 @@ import "./pagekit.css";
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useExchangeNow } from "../clock/exchangeClock";
 import { useLive } from "../live";
+import { countOpen } from "../usage";
+import { PartGateContext, useGateFor } from "./partGate";
 
 /**
  * NSE's time, ticking, and how long ago the page's data was read — on every workspace's strip (27 Nov 2026, the owner:
@@ -149,9 +151,11 @@ export function PageBar({ label, labelTitle = "View", kpis = [], tabs = null, ta
 export function PagePart({ id, tab, children, className = "", all = "" }) {
   // `all`: the id of an "everything" tab (a checklist page shows every part under it as well as under its own tab)
   const shown = tab === id || (all && tab === all);
+  // a hidden tab's pollers wait (phase 7, P1): see ux/partGate.js
+  const gate = useGateFor(Boolean(shown));
   return (
     <div className={`wk-part ${className}`.trim()} role="tabpanel" aria-label={id} hidden={!shown} data-part={id}>
-      {children}
+      <PartGateContext.Provider value={gate}>{children}</PartGateContext.Provider>
     </div>
   );
 }
@@ -219,6 +223,10 @@ export function usePageTab(page, ids, fallback) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [key, ids.join(",")]
   );
+  // which tabs are opened (phase 4): the page's path and the tab's id, counted on this server
+  useEffect(() => {
+    if (typeof window !== "undefined") countOpen(window.location.pathname, tab);
+  }, [tab]);
   // a section that disappeared (a page whose sections depend on the role): back to the first
   useEffect(() => {
     if (!ids.includes(tab)) setTabState(first);

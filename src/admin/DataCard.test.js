@@ -4,9 +4,10 @@ import DataCard from "./DataCard";
 
 const mockApi = jest.fn();
 let mockRole = "superadmin";
+let mockOwner = true;
 jest.mock("./api", () => ({ api: (...a) => mockApi(...a) }));
 jest.mock("./visible", () => ({ everyVisible: () => () => {} }));
-jest.mock("./auth", () => ({ useAuth: () => ({ user: { role: mockRole } }) }));
+jest.mock("./auth", () => ({ useAuth: () => ({ user: { role: mockRole, owner: mockOwner } }) }));
 
 const recorder = {
   state: "recording",
@@ -224,4 +225,33 @@ test("an admin who is not the owner sees what is recorded and learned, and no do
   expect(screen.queryByText("Download from the database")).toBeNull();
   expect(screen.queryByRole("button", { name: "Back up now" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Learn now" })).toBeNull();
+});
+
+test("a superadmin who is not the owner runs the learner but gets no downloads or backups (4 Dec 2026)", async () => {
+  mockRole = "superadmin";
+  mockOwner = false;
+  // the server sends a non-owner superadmin the status and dataset list only (no backups, no settings)
+  mockApi.mockResolvedValue({ recorder: vault.recorder, datasets: vault.datasets });
+  render(<DataCard />);
+  expect(await screen.findByText("Market recorder")).toBeTruthy();
+  expect(mockApi).toHaveBeenCalledWith("/api/admin/vault");
+  expect(screen.getByText("Downloads and backups are the owner's.")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Back up now" })).toBeNull();
+  mockOwner = true;
+});
+
+test("a superadmin sees which parts are used, inside Data & backups (phase 4)", async () => {
+  mockRole = "superadmin";
+  mockOwner = true;
+  mockApi.mockImplementation((url) =>
+    Promise.resolve(
+      url.startsWith("/api/admin/usage")
+        ? { days: 14, countedSince: "2026-12-01", daysCounted: 3, rows: [{ key: "/vdesk/stock-report#desk", opens: 9, daysUsed: 3 }], note: "A count only." }
+        : vault,
+    ),
+  );
+  render(<DataCard />);
+  expect(await screen.findByText("Which parts are used")).toBeTruthy();
+  expect(await screen.findByText("stock-report → desk")).toBeTruthy();
+  expect(screen.getByText(/Not opened in 14 days: Home, tradeai/)).toBeTruthy();
 });

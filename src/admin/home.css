@@ -1787,3 +1787,102 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Which parts are used (phase 4, 4 Dec 2026): opens per page and tab, inside Data & backups */
+.usage {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.usage__win {
+  display: flex;
+  gap: 6px;
+}
+.usage__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--t-small);
+}
+.usage__table th,
+.usage__table td {
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--line);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.usage__table th:first-child,
+.usage__table td:first-child {
+  text-align: left;
+}
+.usage__table th {
+  color: var(--ink-2);
+  font-weight: 600;
+}
+.usage__table td {
+  color: var(--ink-1, inherit);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Maintenance (phase 6, 4 Dec 2026): the server's switches with no button, under Site health */
+.mnt {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.mnt h4 {
+  margin: 0;
+  font-size: var(--t-small);
+  font-weight: 700;
+}
+.mnt__list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mnt__list > li {
+  display: grid;
+  grid-template-columns: minmax(0, 180px) minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  align-items: center;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: var(--t-small);
+}
+.mnt__list > li > span,
+.mnt__list > li > small {
+  color: var(--ink-3);
+  overflow-wrap: anywhere;
+}
+.mnt__list > li > small {
+  grid-column: 2 / -1;
+}
+.mnt__ctl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  align-items: center;
+}
+.mnt__ctl label {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+.mnt__ctl input {
+  width: 64px;
+}
+@media (max-width: 640px) {
+  .mnt__list > li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .mnt__list > li > span,
+  .mnt__list > li > small {
+    grid-column: 1 / -1;
+  }
+}

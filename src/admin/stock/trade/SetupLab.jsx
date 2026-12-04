@@ -10,10 +10,12 @@ import { everyVisible } from "../../visible";
 import { when } from "../analyzer/format";
 import "./scanner.css";
 import { KnowledgeBase } from "../engine/KnowledgeBase";
+import { usePartGate } from "../../ux/partGate";
 
 const sg = (x) => (typeof x === "number" ? `${x > 0 ? "+" : ""}${x}R` : "—");
 
 export function SetupLab() {
+  const gate = usePartGate(); // a hidden page tab stops asking (phase 7, P1)
   const { user } = useAuth();
   const owner = Boolean(user && user.role === "superadmin");
   const [d, setD] = useState(null);
@@ -29,12 +31,12 @@ export function SetupLab() {
         .catch((e) => alive && setErr(e.message));
     read();
     // while a run is going its progress is followed; otherwise the record changes once a day
-    const stop = everyVisible(read, running ? 3000 : 5 * 60000, { topics: ["scanner", "research"] });
+    const stop = everyVisible(read, running ? 3000 : 5 * 60000, { topics: ["scanner", "research"], gate });
     return () => {
       alive = false;
       stop();
     };
-  }, [running]);
+  }, [running, gate]);
 
   const runNow = async () => {
     setErr("");

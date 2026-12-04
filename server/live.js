@@ -152,7 +152,12 @@ class LiveHub {
 
   start() {
     if (this.timer) return;
-    this.timer = setInterval(() => this.tick(), this.watchMs);
+    // with no page connected nobody can be told, so the watchers are not read (phase 7, 4 Dec 2026). The fingerprints stay as
+    // they were: the first look after a page connects again publishes whatever changed while nobody was watching.
+    this.timer = setInterval(() => {
+      if (this.clients.size) this.tick();
+      else this.stats.idleTicks = (this.stats.idleTicks || 0) + 1;
+    }, this.watchMs);
     this.beat = setInterval(() => {
       for (const c of this.clients) {
         try {

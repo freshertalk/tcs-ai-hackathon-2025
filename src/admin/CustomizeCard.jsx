@@ -152,7 +152,7 @@ export default function CustomizeCard() {
             />
           </Row>
           <Row label="Movement">
-            <Check label="Pages and cards ease into place" checked={prefs.motion} onChange={(motion) => save({ motion })} tip="Off stops every animation and transition." />
+            <Check label="Pages and cards ease into place" checked={prefs.motion} onChange={(motion) => save({ motion })} tip="Off stops every animation and transition, and TradeAI's answers appear at once instead of typing out." />
           </Row>
         </div>
 
@@ -207,7 +207,8 @@ export default function CustomizeCard() {
             <Check label="Your account" checked={prefs.home.account} onChange={(account) => save({ home: { account } })} tip="Funds, positions, holdings and open positions, where you have a Zerodha account here." />
             <Check label="AI briefing" checked={prefs.home.briefing !== false} onChange={(briefing) => save({ home: { briefing } })} tip="The market briefing under the indices: NVIDIA's free models write it by themselves; a paid model only when you press." />
             <Check label="Stocks of the Day" checked={prefs.home.picks !== false} onChange={(picks) => save({ home: { picks } })} />
-            <Check label="Market charts" checked={prefs.home.analytics !== false} onChange={(analytics) => save({ home: { analytics } })} tip="Breadth, sectors, gainers and losers, futures build-ups, option walls, world cues and news." />
+            <Check label="Market charts" checked={prefs.home.analytics !== false} onChange={(analytics) => save({ home: { analytics } })} tip="Breadth, sectors, the sector heatmap, gainers and losers, futures build-ups, option walls, world cues and news." />
+            <Check label="Which engines are proven" checked={prefs.home.bench !== false} onChange={(bench) => save({ home: { bench } })} tip="The bench's verdicts: every trading engine replayed after costs and every forecast scored on its kept calls, measured each night." />
             <Check label="Today" checked={prefs.home.today} onChange={(today) => save({ home: { today } })} />
             <Check label="Workspaces" checked={prefs.home.workspaces} onChange={(workspaces) => save({ home: { workspaces } })} />
           </div>

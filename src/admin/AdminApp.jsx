@@ -9,15 +9,16 @@
 //   superadmin ....... the same, plus Admin users and the Personal pages — the Kundali and Expenses (the owner, and
 //                      anyone the owner has made one)
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
 import { BRAND } from "./brand";
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 
 import { api, SIGNED_OUT_EVENT } from "./api";
 import FreshBuild from "./FreshBuild";
 import { snack } from "./ux/snack";
 import { AuthContext, useAuth } from "./auth";
 import { ADMIN_BASE } from "./paths";
+import { usePageOpens } from "./usage";
 import { Loading } from "./ui";
 import Shell from "./Shell";
 import TipLayer from "./help/TipLayer";
@@ -40,10 +41,6 @@ import StockReport from "./stock/StockReport";
 import ChartPage from "./stock/chart/ChartPage";
 import TradeAI from "./tradeai/TradeAI";
 import Social from "./social/Social";
-import Kundali from "./kundali/Kundali";
-import Expenses from "./expenses/Expenses";
-import LoansPage from "./loans/LoansPage";
-import Academy from "./academy/Academy";
 import AiAsks from "./AiAsks";
 import SnackHost from "./ux/SnackHost";
 import { PrivacyMasker } from "./privacy";
@@ -71,6 +68,14 @@ import "./ux/kite-standard.css"; // the trading-terminal standard: Kite's type l
 import "./ux/soft-popups.css"; // every dialog, menu, help bubble and the AI ask in one soft family (24 Nov 2026)
 import "./ux/soft-buttons.css"; // softer buttons, each with the icon its words call for (ux/ButtonIcons.jsx)
 import "./ux/kite-pages.css"; // every workspace in Kite's layout (27 Nov 2026): open heads, hairlines, room, NSE's live clock
+
+// the personal and learning pages load only when opened (phase 7, 4 Dec 2026): the trading pages no longer download them
+const Kundali = lazy(() => import("./kundali/Kundali"));
+const Expenses = lazy(() => import("./expenses/Expenses"));
+const LoansPage = lazy(() => import("./loans/LoansPage"));
+const Academy = lazy(() => import("./academy/Academy"));
+/** A page that loads on demand: the usual loading line while its script arrives. */
+const OnDemand = ({ children }) => <Suspense fallback={<Loading />}>{children}</Suspense>;
 // The private area wears the DrishtiAI logo as its icon (public/drishti-logo.svg and its PNG copies). The public
 // site's own link tags are put aside while this area is open and put back when it is left. (A page loaded straight
 // from /vdesk already carries these in its own head: see scripts/prerender.js.)
@@ -226,6 +231,9 @@ export default function AdminApp() {
   }, [reload]);
 
   const value = useMemo(() => ({ ...state, reload }), [state, reload]);
+  // which pages are opened, counted on this server (phase 4): a count only, for deciding what to keep, merge or hide
+  const { pathname } = useLocation();
+  usePageOpens(pathname, value.user ? value.user.role : "");
 
   return (
     <div data-theme="tech" className="adm">
@@ -259,13 +267,13 @@ export default function AdminApp() {
           <Route path={`${ADMIN_BASE}/tradeai`} element={<Gate><TradeAI /></Gate>} />
           <Route path={`${ADMIN_BASE}/social`} element={<Gate><Social /></Gate>} />
           {/* the owner's birth chart, in Hindi: superadmins only (the server refuses everyone else too) */}
-          <Route path={`${ADMIN_BASE}/kundali`} element={<Gate superOnly><Kundali /></Gate>} />
+          <Route path={`${ADMIN_BASE}/kundali`} element={<Gate superOnly><OnDemand><Kundali /></OnDemand></Gate>} />
           {/* the owner's expense tracker: superadmins only, as the Kundali is */}
-          <Route path={`${ADMIN_BASE}/expenses`} element={<Gate superOnly><Expenses /></Gate>} />
+          <Route path={`${ADMIN_BASE}/expenses`} element={<Gate superOnly><OnDemand><Expenses /></OnDemand></Gate>} />
           {/* the loan book on its own page, under Personal beside Expenses (29 Nov 2026) */}
-          <Route path={`${ADMIN_BASE}/loans`} element={<Gate superOnly><LoansPage /></Gate>} />
+          <Route path={`${ADMIN_BASE}/loans`} element={<Gate superOnly><OnDemand><LoansPage /></OnDemand></Gate>} />
           {/* Market Academy: the full stock-market course under Learning, written once into the database */}
-          <Route path={`${ADMIN_BASE}/academy`} element={<Gate><Academy /></Gate>} />
+          <Route path={`${ADMIN_BASE}/academy`} element={<Gate><OnDemand><Academy /></OnDemand></Gate>} />
           <Route path="*" element={<Navigate to={ADMIN_BASE} replace />} />
         </Routes>
         </TempleProvider>

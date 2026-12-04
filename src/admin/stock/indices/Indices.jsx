@@ -809,7 +809,7 @@ function IndexView({ v, unit, isOwner, onAsk, asking, onSettings, part }) {
           <Kpi k={`Month to date · ${v.mtd ? v.mtd.label : ""}`} v={v.mtd ? pct(v.mtd.pct) : "—"} sub={v.mtd ? `${pts(v.mtd.chg, 2)} points · range ${pct(v.mtd.downExcPct, 1)} to ${pct(v.mtd.upExcPct, 1)}` : ""} cls={v.mtd ? tone(v.mtd.pct) : ""} />
           <Kpi k={`Year to date · ${v.ytd ? v.ytd.y : ""}`} v={v.ytd ? pct(v.ytd.pct) : "—"} sub={v.ytd ? `${pts(v.ytd.chg, 2)} points · deepest fall ${pct(v.ytd.maxDdPct, 1)}` : ""} cls={v.ytd ? tone(v.ytd.pct) : ""} />
           <Kpi k="From the all-time high" v={dd ? pct(dd.now.pct) : "—"} sub={dd ? `high ${lvl(dd.ath.close, 0)} on ${dayLabel(dd.ath.d)}` : ""} cls={dd && dd.now.pct < 0 ? "is-down" : ""} />
-          <Kpi k={`${tm.name || "This month"} in history`} v={tm.n ? `rose ${tm.up} of ${tm.n}` : "—"} sub={tm.n ? `average ${pct(tm.avgPct)} · median ${pct(tm.medianPct)}` : ""} tip="How this calendar month has done in every year on record." />
+          <Kpi k={`${tm.name || "This month"} in history`} v={tm.n ? `rose ${tm.up} of ${tm.n}` : "—"} sub={tm.n ? `average ${pct(tm.avgPct)} · median ${pct(tm.medianPct)}` : ""} tip={`How this calendar month has done in every year on record${tm.n ? `: ${tm.n} examples, too few to trade on` : ""}. Background, not a signal.`} />
           <Kpi k="Desk: month-end" v={deskM && deskM.available ? lvl(deskM.mid, 0) : "—"} sub={deskM && deskM.available ? `68%: ${lvl(deskM.low68, 0)}–${lvl(deskM.high68, 0)} · ${deskM.probUp}% up` : ""} />
           <Kpi k="AI: month-end" v={aiM ? lvl(aiM.mid, 0) : "—"} sub={aiM ? `${aiM.by} · ${dayLabel(aiM.madeAt.slice(0, 10))}` : "not asked yet"} />
         </section>
@@ -823,6 +823,11 @@ function IndexView({ v, unit, isOwner, onAsk, asking, onSettings, part }) {
       </PagePart>
 
       <PagePart id="history" tab={part}>
+        {/* phase 4, F9: background, not a signal — each calendar figure rests on one example a year */}
+        <p className="adm-small ix-few">
+          Background, not a signal: each month or pattern here has at most one example a year ({v.monthStats && v.monthStats[0] ? `about ${v.monthStats[0].n} per month` : "a few dozen at most"}) — too few to
+          trade on. How the index usually behaved says nothing certain about this year.
+        </p>
         <Heat v={v} unit={unit} />
 
         <div className="ix-two">
@@ -845,6 +850,11 @@ function IndexView({ v, unit, isOwner, onAsk, asking, onSettings, part }) {
       </PagePart>
 
       <PagePart id="patterns" tab={part}>
+        {/* phase 4, F9: background, not a signal — each calendar figure rests on one example a year */}
+        <p className="adm-small ix-few">
+          Background, not a signal: each month or pattern here has at most one example a year ({v.monthStats && v.monthStats[0] ? `about ${v.monthStats[0].n} per month` : "a few dozen at most"}) — too few to
+          trade on. How the index usually behaved says nothing certain about this year.
+        </p>
         <Patterns v={v} />
       </PagePart>
     </>

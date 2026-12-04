@@ -366,3 +366,18 @@ test("preferences: each person's own, checked on the way in, never able to widen
   const reset = await s.request("DELETE", "/api/admin/prefs", { cookie: asha });
   assert.deepEqual(reset.json.prefs, JSON.parse(JSON.stringify(DEFAULTS)));
 });
+
+test("the vault (phase 8, 4 Dec 2026): a superadmin who is not the owner sees its status, but backups and raw records are the owner's", async (t) => {
+  const s = await boot();
+  t.after(s.close);
+  await s.request("POST", "/api/admin/admins", { cookie: s.owner, body: { email: "meera@example.com", invite: false } });
+  assert.equal((await s.request("PUT", "/api/admin/admins/meera%40example.com", { cookie: s.owner, body: { role: "superadmin" } })).status, 200);
+  const meera = await s.login("meera@example.com");
+  assert.equal((await s.request("GET", "/api/admin/vault/status", { cookie: meera })).status, 200, "the status stays a superadmin's");
+  for (const [method, url] of [["POST", "/api/admin/vault/backup"], ["PUT", "/api/admin/vault/settings"], ["GET", "/api/admin/vault/backups/x.json.gz"], ["DELETE", "/api/admin/vault/backups/x.json.gz"], ["GET", "/api/admin/vault/collection/expenses"], ["GET", "/api/admin/vault/doc?name=db.json"], ["GET", "/api/admin/vault/log?name=trading%2Faudit"]]) {
+    const r = await s.request(method, url, { cookie: meera, body: method === "GET" ? undefined : {} });
+    assert.equal(r.status, 403, `${method} ${url}`);
+    assert.match(r.json.message, /Only the owner/);
+  }
+  assert.notEqual((await s.request("GET", "/api/admin/vault/doc?name=db.json", { cookie: s.owner })).status, 403, "the owner still can");
+});

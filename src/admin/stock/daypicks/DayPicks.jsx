@@ -12,11 +12,13 @@ import { Bars, Donut } from "../review/charts";
 import PageAi, { usePageReview } from "../review/PageAi";
 import "../review/review.css";
 import "./day-picks.css";
+import { usePartGate } from "../../ux/partGate";
 
 const URL = "/api/admin/daypicks";
 
 /** The tab's data, kept current: every 30 s and at once when the server says something changed. */
 export function useDayPicks() {
+  const gate = usePartGate(); // a hidden page tab stops asking (phase 7, P1)
   const [s, setS] = useState({ d: null, error: "" });
   const load = useCallback(
     () =>
@@ -27,8 +29,8 @@ export function useDayPicks() {
   );
   useEffect(() => {
     load();
-    return everyVisible(load, 30000, { topics: ["daypicks"] });
-  }, [load]);
+    return everyVisible(load, 30000, { topics: ["daypicks"], gate });
+  }, [load, gate]);
   const busy = Boolean(s.d && s.d.job);
   useEffect(() => {
     if (!busy) return undefined;

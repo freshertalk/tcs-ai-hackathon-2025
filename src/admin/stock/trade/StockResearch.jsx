@@ -14,6 +14,7 @@ import AheadCard from "../analyzer/AheadCard";
 import EvidenceCard from "../analyzer/EvidenceCard";
 import AiBrain from "../analyzer/AiBrain";
 import "./stock-research.css";
+import { usePartGate } from "../../ux/partGate";
 
 const fin = (x) => typeof x === "number" && Number.isFinite(x);
 const px = (x) => (fin(x) ? x.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—");
@@ -484,6 +485,7 @@ function More({ summary, children }) {
 
 /* ------------------------------------------------------------------ the view */
 export default function StockResearch({ onOpen = null, watchlist = [] }) {
+  const gate = usePartGate(); // a hidden page tab stops asking (phase 7, P1)
   const [symbol, setSymbol] = useState(() => read(SYM_KEY, { s: "" }).s || "");
   const [name, setName] = useState(() => read(SYM_KEY, { n: "" }).n || "");
   const [recent, setRecent] = useState(() => read(RECENT_KEY, []));
@@ -531,13 +533,13 @@ export default function StockResearch({ onOpen = null, watchlist = [] }) {
     api(`/api/admin/market/edge/${encodeURIComponent(symbol)}`)
       .then(setEdge)
       .catch(() => setEdge(null));
-    const a = everyVisible(loadDossier, 30000, { topics: ["market"] });
-    const b = everyVisible(loadExtra, 60000, { topics: ["research", "expiry"] });
+    const a = everyVisible(loadDossier, 30000, { topics: ["market"], gate });
+    const b = everyVisible(loadExtra, 60000, { topics: ["research", "expiry"], gate });
     return () => {
       a();
       b();
     };
-  }, [symbol, loadDossier, loadExtra]);
+  }, [symbol, loadDossier, loadExtra, gate]);
   // while the free reading is being written, look again a little more often
   const running = Boolean(extra.ai && extra.ai.running);
   useEffect(() => {

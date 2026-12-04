@@ -19,6 +19,7 @@ import PageAi, { usePageReview } from "../stock/review/PageAi";
 import { IndexStrip, MarketRead, priceStamp } from "./MarketPanels";
 import { AccountPanel, PositionsNow } from "./AccountPanels";
 import Fold from "./Fold";
+import BenchPanel from "./BenchPanel";
 
 const terminal = (view, symbol) => {
   const q = [view ? `view=${view}` : "", symbol ? `s=${encodeURIComponent(symbol)}` : ""].filter(Boolean).join("&");
@@ -48,6 +49,8 @@ export default function FirstSight({ own, show, statusLine = null }) {
   const briefing = market && show.briefing !== false;
   const withPicks = market && show.picks !== false;
   const analytics = market && show.analytics !== false;
+  // the bench's verdicts (phase 4): read once when shown; off with the market half or on its own under Customize
+  const bench = market && show.bench !== false;
   const data = useMarketData(market);
   const acct = useAccountData(mine);
   const now = useExchangeNow(60000);
@@ -127,6 +130,11 @@ export default function FirstSight({ own, show, statusLine = null }) {
       {analytics && (
         <Fold id="analytics" title="Analytics">
           <Analytics context={context} setup={setup} board={board} boardError={desk.boardError} social={desk.social} deskOf={deskOf} screenerHref={terminal("screener")} setupHref={terminal("setup")} socialHref={adminPath("/social")} />
+        </Fold>
+      )}
+      {bench && (
+        <Fold id="bench" title="Which engines are proven" jump="Proven">
+          <BenchPanel />
         </Fold>
       )}
     </div>

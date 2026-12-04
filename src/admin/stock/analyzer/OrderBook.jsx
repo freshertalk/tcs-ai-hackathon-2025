@@ -253,7 +253,14 @@ export default function OrderBook({ symbol, streaming, marketHours }) {
             </p>
           )}
 
-          <Lean lean={flow.lean} />
+          {/* the 30-second lean (phase 4, F11): too short to trade after costs, so it sits behind a fold, closed by default;
+              the pressure figures above stay in view */}
+          {flow.lean && (
+            <details className="ob__more">
+              <summary>The next {flow.lean.horizonSec || 30} seconds: the model’s lean (for timing only, not a call)</summary>
+              <Lean lean={flow.lean} />
+            </details>
+          )}
         </>
       )}
       {!flow && <p className="vd-note">The flow reading starts with the next tick.</p>}

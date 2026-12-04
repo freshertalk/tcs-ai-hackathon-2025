@@ -16,7 +16,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api } from "../../api";
 import { useLiveGoal } from "./liveBook";
-import { LINES, dueAgain, reasonOf } from "./collectRules";
+import { LINES, dealLine, dueAgain, reasonOf } from "./collectRules";
 import "./collect.css";
 
 const KEY = "vpt.collect.put";
@@ -180,7 +180,20 @@ export default function CollectGuard({ goal: given, onPositions, onHistory, onCh
     }
     const box = button.current && button.current.getBoundingClientRect();
     if (box) setTop(Math.max(8, Math.round(box.bottom) + 8));
-    line.current = LINES[Math.floor(Math.random() * LINES.length)];
+    // dealt from a shuffled deck kept in this browser: no sentence repeats until all have been shown (phase 4, F18)
+    let deck = [];
+    try {
+      deck = JSON.parse(localStorage.getItem("vpt.collect.deck") || "[]");
+    } catch (_) {
+      deck = [];
+    }
+    const dealt = dealLine(deck);
+    line.current = dealt.line;
+    try {
+      localStorage.setItem("vpt.collect.deck", JSON.stringify(dealt.deck));
+    } catch (_) {
+      /* storage blocked: a fresh deck next time */
+    }
     setError("");
     setStep("ask");
     setOpen(shownReason);

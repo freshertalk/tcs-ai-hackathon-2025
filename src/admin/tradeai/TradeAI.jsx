@@ -65,7 +65,10 @@ function MarketLine() {
 const KIND = { corrective: "Fix now", proactive: "Prepare", watch: "Watch" };
 const SUGGEST_ICON = { position: "📈", order: "⏳", review: "📋", probable: "🎯", alert: "🔔", time: "🕘", market: "🌐" };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const reduced = () => typeof window !== "undefined" && window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+// no typing-out when the device asks for less motion, or when Customize → "Pages and cards ease into place" is off (phase 4, F18)
+const reduced = () =>
+  typeof window !== "undefined" &&
+  ((window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) || Boolean(document.querySelector('.adm[data-motion="off"]')));
 const store = {
   get(k, d) {
     try {

@@ -115,3 +115,25 @@ export const sectorRows = (context) => ((context && context.sectors) || []).filt
 
 /** GIFT Nifty, the rupee, crude and gold, as far as they are read. */
 export const worldRows = (context) => ((context && context.items) || []).filter((x) => x.group === "world" && x.available && num(x.changePct));
+
+/**
+ * The sector heatmap (phase 4, 4 Dec 2026): the NIFTY 500 board grouped by its NSE sector group (the server tags each row),
+ * each group's equal-weighted average move today, how many of its stocks rose, and its biggest mover. "Other" is left out:
+ * the server's table covers the large names only, so "Other" is not a sector.
+ */
+export function sectorMap(board) {
+  const rows = (board && board.rows) || [];
+  const by = new Map();
+  for (const r of rows) {
+    if (!r || !r.sector || r.sector === "Other" || !num(r.changePct)) continue;
+    const g = by.get(r.sector) || { name: r.sector, n: 0, sum: 0, up: 0, top: null };
+    g.n += 1;
+    g.sum += r.changePct;
+    if (r.changePct > 0) g.up += 1;
+    if (!g.top || Math.abs(r.changePct) > Math.abs(g.top.changePct)) g.top = { symbol: r.symbol, changePct: r.changePct };
+    by.set(r.sector, g);
+  }
+  return [...by.values()]
+    .map((g) => ({ name: g.name, stocks: g.n, rising: g.up, avgPct: Math.round((g.sum / g.n) * 100) / 100, top: g.top }))
+    .sort((a, z) => z.avgPct - a.avgPct);
+}

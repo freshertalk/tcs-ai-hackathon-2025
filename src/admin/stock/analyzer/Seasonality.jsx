@@ -39,7 +39,7 @@ export default function Seasonality({ symbol }) {
     <div className="ssn">
       <h4>Seasonality — month by month</h4>
       <p className="adm-small">
-        Each month’s return (last close of the month against the month before), {years[0].year}–{years[years.length - 1].year}. The month still running is marked with a dot. How a stock usually behaved in a month says nothing certain about this year.
+        Each month’s return (last close of the month against the month before), {years[0].year}–{years[years.length - 1].year}. The month still running is marked with a dot. How a stock usually behaved in a month says nothing certain about this year: each month has at most {years.length} examples here, too few to trade on.
       </p>
       <div className="ssn__wrap" role="region" tabIndex={0} aria-label="Monthly returns by year">
         <table className="ssn__t">

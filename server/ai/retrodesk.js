@@ -10,9 +10,9 @@
 //                no market pack. It must not invent or recalculate numbers.
 //   NOT ADVICE   it coaches habits from the trader's own record; it never names a stock to buy or sell.
 
-const { providerOf, isFree } = require("./providers");
+const { providerOf, isFree, COMPANY_ORDER } = require("./providers");
 const { AiError } = require("./client");
-const { tag } = require("./engine");
+const { tag, askInTurn } = require("./engine");
 
 const FREE = "nvidia";
 const TIMEOUT = 150000;
@@ -59,7 +59,7 @@ class RetroDesk {
   choices() {
     if (!this.ai || typeof this.ai.modelsFor !== "function") return { ready: false, free: null, companies: [] };
     const companies = [];
-    const ids = ["nvidia", "anthropic", "openai", "gemini", "deepseek", "moonshot"];
+    const ids = COMPANY_ORDER;
     for (const pid of ids) {
       const p = providerOf(pid);
       if (!p || !this._has(pid)) continue;
@@ -89,16 +89,13 @@ class RetroDesk {
       if (back && this.ai.validModel(pid, back)) models.push(back);
     }
     const request = { system: SYSTEM, user: `THE RETROSPECTIVE'S FIGURES (worked out by the journal):\n${JSON.stringify(figures).slice(0, 60000)}`, schema: SCHEMA, maxTokens: 4500, effort: "high" };
+    // the company's models in turn, through the engine's one loop (phase 5)
     let last = null;
-    for (const m of [...new Set(models)]) {
-      const client = this.ai.engine.client({ providerId: pid, apiKey: this.ai._key(pid), model: m, timeoutMs: TIMEOUT }, { feature: "retro", brains: false });
-      try {
-        const r = await client.ask(request);
-        return { data: r.data, provider: pid, company: providerOf(pid).name, model: r.servedBy || r.model || m, free: Boolean(isFree(pid)) };
-      } catch (err) {
-        last = err;
-        if (err && (err.code === "not_asked" || err.code === "bad_key")) break;
-      }
+    try {
+      const { r, model: m } = await askInTurn(this.ai.engine, { providerId: pid, apiKey: this.ai._key(pid), timeoutMs: TIMEOUT }, models, request, { feature: "retro", brains: false });
+      return { data: r.data, provider: pid, company: providerOf(pid).name, model: r.servedBy || r.model || m, free: Boolean(isFree(pid)) };
+    } catch (err) {
+      last = err;
     }
     throw new AiError(`${providerOf(pid).name} could not answer just now${last && last.message ? ` (${String(last.message).slice(0, 160)})` : ""}. The figures above are the journal's own and still stand.`, (last && last.code) || "upstream", (last && last.status) || 502);
   }

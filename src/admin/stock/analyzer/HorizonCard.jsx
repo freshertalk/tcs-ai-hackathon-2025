@@ -9,6 +9,7 @@ import { everyVisible } from "../../visible";
 import { useAuth } from "../../auth";
 import { inr, isNum, num } from "./format";
 import "./horizon.css";
+import { usePartGate } from "../../ux/partGate";
 
 /** The forecaster's targets, in words (the decision trees' line). */
 const TREE_NAME = { r1: "5 min", r2: "10 min", r3: "15 min", r4: "20 min", r6: "30 min", u3: "15-min high", u4: "20-min high", u6: "30-min high", d3: "15-min low", d4: "20-min low", d6: "30-min low" };
@@ -22,6 +23,7 @@ const tone = (x) => (!isNum(x) || x === 0 ? "flat" : x > 0 ? "up" : "down");
 
 /** The forecast for a stock, re-read every 30 seconds while the page is visible (the server keeps one per finished 5-minute bar). */
 export function useHorizon(symbol, enabled = true) {
+  const gate = usePartGate(); // a hidden page tab stops asking (phase 7, P1)
   const url = `/api/admin/market/horizon/${enc(symbol || "")}`;
   const [s, setS] = useState(() => {
     const seen = enabled && symbol ? peek(url, 60000) : null;
@@ -37,12 +39,12 @@ export function useHorizon(symbol, enabled = true) {
         .then((d) => alive && setS({ loading: false, data: d, error: "" }))
         .catch((e) => alive && setS((p) => ({ loading: false, data: p.data, error: e.message })));
     read();
-    const stop = everyVisible(read, 30000, { topics: ["horizon"] });
+    const stop = everyVisible(read, 30000, { topics: ["horizon"], gate });
     return () => {
       alive = false;
       if (stop) stop();
     };
-  }, [url, symbol, enabled]);
+  }, [url, symbol, enabled, gate]);
   return s;
 }
 
@@ -499,6 +501,7 @@ const MINUTES = [5, 10, 15, 20, 30];
 
 /** What the forecaster has measured about itself, and the two buttons that make it learn. */
 export function HorizonBoard() {
+  const gate = usePartGate(); // a hidden page tab stops asking (phase 7, P1)
   const { user } = useAuth() || {};
   const owner = Boolean(user && user.role === "superadmin");
   const [s, setS] = useState({ loading: true, data: null, error: "" });
@@ -509,9 +512,9 @@ export function HorizonBoard() {
       .catch((e) => setS((p) => ({ loading: false, data: p.data, error: e.message })));
   useEffect(() => {
     read();
-    const stop = everyVisible(read, 20000, { topics: ["horizon"] });
+    const stop = everyVisible(read, 20000, { topics: ["horizon"], gate });
     return () => stop && stop();
-  }, []);
+  }, [gate]);
   const run = async (path) => {
     setMsg("");
     try {

@@ -13,6 +13,9 @@ const RETRY_MS = 30 * 60000;
 const IST = 5.5 * 3600000;
 const PAGES = ["advisor", "screener", "setup", "positions", "calendar", "daypicks", "home"]; // Stocks of the Day since 29 Nov 2026
 // (the AI reads only the listed stocks and their figures: it cannot add one) // Trade setup and Positions since 28 Nov 2026 (later the same day)
+// Your own account goes to an AI company only on a press (phase 8, 4 Dec 2026): the Positions review carries positions, holdings
+// and funds, so it never starts by itself, not even on the free models. The market pages' free reviews still start by themselves.
+const PRESS_ONLY = new Set(["positions"]);
 // "home" (29 Nov 2026): /vdesk's market briefing — the market only, never an account (server/home-brief.js)
 const num = (x) => typeof x === "number" && Number.isFinite(x);
 const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
@@ -165,7 +168,7 @@ class PageReview {
     const last = have && have.review ? have : Object.values(items).filter((x) => x.page === page && (page !== "screener" || x.index === ix) && (page !== "positions" || x.who === who) && x.review).sort((a, b) => String(b.at).localeCompare(String(a.at)))[0] || null;
     const choices = this.desk.choices();
     const tried = have && !have.review && have.error && Date.parse(have.at) > this.now() - RETRY_MS;
-    if (!(have && have.review) && !tried && choices.free && !this.busy.has(key)) {
+    if (!PRESS_ONLY.has(page) && !(have && have.review) && !tried && choices.free && !this.busy.has(key)) {
       this.busy.add(key);
       this._figures(page, ix, { trading })
         .then((f) => this.desk.review(page, f))
@@ -186,6 +189,7 @@ class PageReview {
         at: last ? last.at : null,
         current: Boolean(have && have.review),
         running: this.busy.has(key),
+        pressOnly: PRESS_ONLY.has(page),
         error: have && !have.review ? have.error || null : null,
         choices: isOwner ? choices : freeOnly(choices),
       },
@@ -204,4 +208,4 @@ class PageReview {
   }
 }
 
-module.exports = { PageReview, PAGES };
+module.exports = { PageReview, PAGES, PRESS_ONLY };

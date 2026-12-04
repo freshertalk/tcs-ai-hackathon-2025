@@ -17,6 +17,7 @@ import { TradeButtons } from "./TradeContext";
 import { KnowledgeChecks } from "../engine/KnowledgeChecks";
 import "./scanner.css";
 import SensexNow from "../SensexNow";
+import { usePartGate } from "../../ux/partGate";
 
 const FILTERS = [
   { id: "eligible", label: "Eligible" },
@@ -194,6 +195,7 @@ function Pick({ p, fresh, onOpen }) {
 
 /** One stock opened on the board: every reading, its vote, the rules, the plan. */
 function Detail({ symbol }) {
+  const gate = usePartGate(); // a hidden page tab stops asking (phase 7, P1)
   const [d, setD] = useState(null);
   const [err, setErr] = useState("");
   useEffect(() => {
@@ -203,12 +205,12 @@ function Detail({ symbol }) {
         .then((x) => alive && (setD(x), setErr("")))
         .catch((e) => alive && setErr(e.message));
     read();
-    const stop = everyVisible(read, 5000, { topics: ["scanner"] });
+    const stop = everyVisible(read, 5000, { topics: ["scanner"], gate });
     return () => {
       alive = false;
       stop();
     };
-  }, [symbol]);
+  }, [symbol, gate]);
   if (err) return <p className="adm-alert adm-alert--info">{err}</p>;
   if (!d) return <p className="sx-dim">Reading {symbol}…</p>;
   if (!d.ready) return <p className="sx-dim">{d.reason}</p>;
@@ -303,6 +305,7 @@ function Record({ r, h }) {
 }
 
 export function LiveScanner({ onOpen }) {
+  const gate = usePartGate(); // a hidden page tab stops asking (phase 7, P1)
   const { user } = useAuth();
   const owner = Boolean(user && user.role === "superadmin");
   const pushed = useScanFeed(true);
@@ -328,12 +331,12 @@ export function LiveScanner({ onOpen }) {
         .catch((e) => alive && setErr(e.message));
     };
     read(true);
-    const stop = everyVisible(() => read(false), 5000, { topics: ["scanner"] });
+    const stop = everyVisible(() => read(false), 5000, { topics: ["scanner"], gate });
     return () => {
       alive = false;
       stop();
     };
-  }, []);
+  }, [gate]);
 
   // a pick that was not on the list a moment ago is marked for a few seconds
   const seen = useRef(null);

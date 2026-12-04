@@ -1522,3 +1522,14 @@ test("data and backups over HTTP: the recorder's state, every dataset as a downl
   const del = await s.request("DELETE", `/api/admin/vault/backups/${made.json.backups[0].file}`, { cookie: s.admin });
   assert.equal(del.json.backups.length, 0);
 });
+
+test("page and tab opens over HTTP (phase 4, 4 Dec 2026): any admin counts, only a superadmin reads, public pages are not counted", async (t) => {
+  const s = await boot();
+  t.after(s.close);
+  assert.equal((await s.request("POST", "/api/admin/usage/open", { body: { page: "/vdesk/desk" } })).status, 401);
+  assert.equal((await s.request("POST", "/api/admin/usage/open", { cookie: s.admin, body: { page: "/vdesk/desk", tab: "Chart" } })).json.counted, "/vdesk/desk#chart");
+  assert.equal((await s.request("POST", "/api/admin/usage/open", { cookie: s.admin, body: { page: "/about" } })).json.counted, null);
+  const r = await s.request("GET", "/api/admin/usage?days=7", { cookie: s.admin });
+  assert.equal(r.status, 200, r.text);
+  assert.deepEqual(r.json.rows.map((x) => [x.key, x.opens]), [["/vdesk/desk#chart", 1]]);
+});

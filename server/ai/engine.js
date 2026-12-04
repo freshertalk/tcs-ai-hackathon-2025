@@ -115,6 +115,18 @@ class Engine {
     return this.wrap(raw, { ...opts, providerId: spec.providerId, model: spec.model });
   }
 
+  /**
+   * One company's models asked in turn (phase 5, 4 Dec 2026: the loop four desks each wrote out). The first answer wins; a
+   * request that was not asked for (the credit guard) or a bad key stops at once, since another model of the same company
+   * would meet the same refusal; any other failure moves to the next model. Duplicates are asked once.
+   * @param spec    { providerId, apiKey, timeoutMs } shared by every model
+   * @param models  model ids, in order
+   * @returns {Promise<{ r, model }>} the answer and the model asked; throws the last failure when none answered
+   */
+  askInTurn(spec, models, request, opts = {}) {
+    return askInTurn(this, spec, models, request, opts);
+  }
+
   /** Any client, sent through the engine: brains on the way out, a lane, and the board. */
   wrap(client, { feature = null, brains = true, providerId = null, model = null } = {}) {
     if (!client || client.__engine) return client;
@@ -241,4 +253,19 @@ class Engine {
   }
 }
 
-module.exports = { Engine, tag, LANES, DEFAULT_LANE };
+/** The ask-in-turn loop on any engine-like object with client() (Engine.askInTurn; tests may pass a stand-in). */
+async function askInTurn(engine, spec, models, request, opts = {}) {
+  let last = null;
+  for (const m of [...new Set((models || []).filter(Boolean))]) {
+    try {
+      const r = await engine.client({ ...spec, model: m }, opts).ask(request);
+      return { r, model: m };
+    } catch (err) {
+      last = err;
+      if (err && (err.code === "not_asked" || err.code === "bad_key")) break;
+    }
+  }
+  throw last || Object.assign(new Error("No model to ask."), { code: "not_configured", status: 409 });
+}
+
+module.exports = { Engine, tag, LANES, DEFAULT_LANE, askInTurn };

@@ -80,6 +80,26 @@ test("a watcher publishes when its fingerprint changes — and says nothing whil
   assert.equal(hub.tick(), 0, "published once");
 });
 
+test("with no page connected the watchers are not read; the first look after a page connects publishes what changed meanwhile (4 Dec 2026)", async () => {
+  const hub = new LiveHub({ log: quiet, watchMs: 10, beatMs: 100000 });
+  let reads = 0;
+  let v = 1;
+  hub.watch("market", () => ((reads += 1), v));
+  hub.tick(); // the baseline
+  reads = 0;
+  hub.start();
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(reads, 0, "nobody connected: not read");
+  assert.ok(hub.stats.idleTicks > 0);
+  v = 2; // changed while nobody watched
+  const res = fakeRes();
+  hub.handler()(fakeReq(), res);
+  await new Promise((r) => setTimeout(r, 60));
+  hub.stop();
+  assert.ok(reads > 0, "a page connected: read again");
+  assert.deepEqual(events(res).map((e) => e.topic), ["market"], "the change made while nobody watched is published once");
+});
+
 test("a successful state-changing request publishes its topics; a refused one and a read do not", () => {
   const hub = new LiveHub({ log: quiet });
   const run = (method, path, status) => {

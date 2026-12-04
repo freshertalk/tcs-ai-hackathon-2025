@@ -8,6 +8,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { api } from "./api";
+import UsageCard from "./UsageCard";
 import { useAuth } from "./auth";
 import { everyVisible } from "./visible";
 import { useDialog } from "./dialog/DialogProvider";
@@ -265,13 +266,16 @@ function Backups({ v, busy, run }) {
 
 export default function DataCard() {
   const { user } = useAuth() || {};
-  const owner = Boolean(user && user.role === "superadmin");
+  // a superadmin reads the vault's status and runs the learner; downloads and backups are the owner's alone (the server says
+  // so too, since 4 Dec 2026). An older server that does not send `owner` is taken at its word on the role.
+  const superadmin = Boolean(user && user.role === "superadmin");
+  const owner = superadmin && user.owner !== false;
   const [d, setD] = useState(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState("");
   const load = useCallback(
     () =>
-      (owner ? api("/api/admin/vault") : api("/api/admin/recorder").then((recorder) => ({ recorder })))
+      (superadmin ? api("/api/admin/vault") : api("/api/admin/recorder").then((recorder) => ({ recorder })))
         .then((x) => {
           if (x && x.recorder && x.recorder.learner) {
             setD(x);
@@ -279,7 +283,7 @@ export default function DataCard() {
           }
         })
         .catch((e) => setErr(e.message)),
-    [owner],
+    [superadmin],
   );
   useEffect(() => {
     load();
@@ -315,10 +319,11 @@ export default function DataCard() {
       </header>
       {err && <p className="adm-alert adm-alert--info">{err}</p>}
       <Recorder rec={rec} />
-      <Learner l={rec.learner} owner={owner} busy={busy} onLearn={() => run("learn", () => api("/api/admin/recorder/learn", { method: "POST" }))} />
+      <Learner l={rec.learner} owner={superadmin} busy={busy} onLearn={() => run("learn", () => api("/api/admin/recorder/learn", { method: "POST" }))} />
       {owner && d.datasets && <Downloads groups={d.datasets} />}
       {owner && d.settings && <Backups v={d} busy={busy} run={run} />}
       {!owner && <p className="auto__dim">Downloads and backups are the owner's.</p>}
+      {superadmin && <UsageCard />}
     </section>
   );
 }

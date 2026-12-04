@@ -7,6 +7,7 @@ import React, { useEffect, useState } from "react";
 import { api } from "./api";
 import { everyVisible } from "./visible";
 import HealthCard from "./HealthCard";
+import MaintenanceCard from "./MaintenanceCard";
 import WhatsAppCard from "./WhatsAppCard";
 import NotifyCard from "./NotifyCard";
 import TempleCard from "./temple/TempleCard";
@@ -142,7 +143,8 @@ export default function SystemRow({ isSuper }) {
         : { tone: "ok", value: rc.state === "recording" ? `Recording · ${rc.today ? rc.today.taken : 0} min today` : `${rc.stored.sessions} session${rc.stored.sessions === 1 ? "" : "s"} recorded`, sub: `${learned}${vt ? ` · ${vt.last ? `backup ${ago(vt.last.at)}` : "no backup yet"}` : ""}` };
 
   const toggle = (id) => setOpen((o) => (o === id ? "" : id));
-  const panels = { health: <HealthCard />, auto: <AutomationCard />, data: <DataCard />, wa: <WhatsAppCard />, tg: <NotifyCard />, mandir: <TempleCard /> };
+  // Site health carries the maintenance switches for superadmins (phase 6): one door for settings and diagnostics
+  const panels = { health: isSuper ? <><HealthCard /><MaintenanceCard /></> : <HealthCard />, auto: <AutomationCard />, data: <DataCard />, wa: <WhatsAppCard />, tg: <NotifyCard />, mandir: <TempleCard /> };
   return (
     <div className="hm-sys">
       <ul className="hm-sys__row" data-n={isSuper ? 6 : 4} aria-label="System cards">

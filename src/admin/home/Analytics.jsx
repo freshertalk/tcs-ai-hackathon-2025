@@ -6,7 +6,7 @@ import React from "react";
 import { Bars, Donut, Histogram } from "../stock/review/charts";
 import "../stock/review/review.css";
 import { num, percent, price, tone } from "./homeData";
-import { boardBreadth, buildParts, movers, newsMix, sectorRows, worldRows } from "./pulse";
+import { boardBreadth, buildParts, movers, newsMix, sectorMap, sectorRows, worldRows } from "./pulse";
 
 function Card({ title, note, wide, children, href, link }) {
   return (
@@ -26,6 +26,30 @@ function Card({ title, note, wide, children, href, link }) {
 }
 
 const Missing = ({ children }) => <p className="fs-dim">{children}</p>;
+
+/** The sector heatmap: one tile per sector group, tinted by its average move (the tint, never the words, carries colour). */
+function SectorHeat({ groups, onPick }) {
+  const peak = Math.max(1, ...groups.map((g) => Math.abs(g.avgPct)));
+  return (
+    <ul className="fs-heat" aria-label="Sector heatmap">
+      {groups.map((g) => {
+        const strength = Math.round((Math.min(1, Math.abs(g.avgPct) / peak) * 30 + 6) * 10) / 10;
+        const side = g.avgPct > 0 ? "is-up" : g.avgPct < 0 ? "is-down" : "is-flat";
+        return (
+          <li key={g.name} className={`fs-heat__tile ${side}`} style={{ "--k": `${strength}%` }}>
+            <button type="button" onClick={() => g.top && onPick(g.top.symbol)} title={g.top ? `Biggest mover: ${g.top.symbol} ${percent(g.top.changePct)} · opens the Desk` : ""}>
+              <span className="fs-heat__name">{g.name}</span>
+              <b>{percent(g.avgPct)}</b>
+              <small>
+                {g.rising} of {g.stocks} rising{g.top ? ` · ${g.top.symbol} ${percent(g.top.changePct)}` : ""}
+              </small>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
 
 const moveBars = (list) => list.map((r) => ({ key: r.symbol, label: r.symbol, value: r.changePct, words: percent(r.changePct), note: `${r.symbol} ₹${price(r.last)}${num(r.rsi) ? ` · RSI ${Math.round(r.rsi)}` : ""}${num(r.relTurnover) ? ` · ${r.relTurnover.toFixed(1)}× usual turnover` : ""}` }));
 
@@ -73,6 +97,7 @@ export default function Analytics({ context, setup, board, boardError, social, d
   const breadth = boardBreadth(board);
   const mv = movers(board);
   const sectors = sectorRows(context);
+  const heat = sectorMap(board);
   const builds = buildParts(setup);
   const news = newsMix(social);
   const world = worldRows(context);
@@ -102,6 +127,9 @@ export default function Analytics({ context, setup, board, boardError, social, d
         </Card>
         <Card title="Sectors today" note="NSE sector indices">
           {sectors.length ? <Bars signed rows={sectors.map((s) => ({ key: s.name, label: s.name, value: s.changePct, words: percent(s.changePct) }))} /> : <Missing>Sector indices appear with the Zerodha connection.</Missing>}
+        </Card>
+        <Card title="Sector heatmap" wide note={heat.length ? "NIFTY 500 stocks by sector group · equal-weighted average move · press a tile for its biggest mover" : ""}>
+          {heat.length ? <SectorHeat groups={heat} onPick={open} /> : <Missing>{breadth ? "The board's rows carry no sector yet (the server tags them since 4 Dec 2026)." : noBoard}</Missing>}
         </Card>
         <Card title="Top gainers" note="NIFTY 500 · today">
           {mv.gainers.length ? <Bars rows={moveBars(mv.gainers).map((r) => ({ ...r, cls: "is-up" }))} onPick={open} /> : <Missing>{breadth ? "No stock is up today." : noBoard}</Missing>}

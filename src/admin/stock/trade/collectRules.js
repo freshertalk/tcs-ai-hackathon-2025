@@ -27,6 +27,23 @@ export const LINES = [
   "Small profits booked every day build an account. Big profits hoped for empty it.",
 ];
 
+/**
+ * The next reminder sentence (phase 4, F18: "repetition wears off"): all of LINES are kept, dealt from a shuffled deck so none
+ * comes back until every one has been shown. `deck` is the indices still to deal (kept by the caller); `rand` is for tests.
+ * @returns {{ line: string, deck: number[] }}
+ */
+export function dealLine(deck, rand = Math.random) {
+  let left = Array.isArray(deck) ? deck.filter((i) => Number.isInteger(i) && i >= 0 && i < LINES.length) : [];
+  if (!left.length) {
+    left = LINES.map((_, i) => i);
+    for (let i = left.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(rand() * (i + 1));
+      [left[i], left[j]] = [left[j], left[i]];
+    }
+  }
+  return { line: LINES[left[0]], deck: left.slice(1) };
+}
+
 /** Why you are being asked now, or null: "pledge" (you fell to your own floor) · "red" · "giveback" · "target" · "collect". */
 export function reasonOf(g) {
   if (!g || !g.available || !g.enabled || g.done) return null;

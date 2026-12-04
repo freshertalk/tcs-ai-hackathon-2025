@@ -155,8 +155,11 @@ class MarketService {
    * @param store    the app's Store (settings + watchlist live there)
    * @param secrets  { encrypt(text), decrypt(blob) } — API secret and token are stored encrypted
    */
-  constructor({ dir, store, secrets, fetchImpl = globalThis.fetch, now = () => Date.now(), log = console, gaps, wsImpl, tickerOptions, screenerIndex = "nse", indexFetch = null }) {
+  constructor({ dir, store, secrets, fetchImpl = globalThis.fetch, now = () => Date.now(), log = console, gaps, wsImpl, tickerOptions, screenerIndex = "nse", indexFetch = null, allowDemo }) {
     this.dir = path.join(dir, "market");
+    // made-up prices never on the live site (phase 8, F17): demo mode works in development and tests; on the production server
+    // (NODE_ENV=production, deploy/ecosystem.config.cjs) only with ALLOW_DEMO=1 in server/.env
+    this.allowDemo = typeof allowDemo === "boolean" ? allowDemo : process.env.NODE_ENV !== "production" || process.env.ALLOW_DEMO === "1";
     this.store = store;
     this.secrets = secrets;
     // changes the open pages are told about at once (app.js passes them on): "kite" when the Zerodha
@@ -233,13 +236,14 @@ class MarketService {
 
   mode() {
     if (this.kiteState().connected) return "kite";
-    return this.store.data.market.demo ? "demo" : "none";
+    return this.store.data.market.demo && this.allowDemo ? "demo" : "none";
   }
 
   status() {
     return {
       mode: this.mode(),
-      demo: Boolean(this.store.data.market.demo),
+      demo: Boolean(this.store.data.market.demo && this.allowDemo),
+      demoAllowed: this.allowDemo,
       kite: this.kiteState(),
       marketHours: isMarketHours(this.now()),
       today: istDate(this.now()),
@@ -313,6 +317,7 @@ class MarketService {
   }
 
   setDemo(on) {
+    if (on && !this.allowDemo) throw new MarketError("Demo mode is off on the live site: made-up prices must never be mistaken for real ones.", "demo_off", 403);
     this.store.update((d) => {
       d.market.demo = Boolean(on);
     });
