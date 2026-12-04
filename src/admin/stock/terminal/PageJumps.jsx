@@ -176,6 +176,48 @@ export default function PageJumps({ names = [], select = SECTIONS, skip = "", mi
     spy();
   }, [list, shown, spy, tell]);
 
+  // A row kept to one line scrolls sideways (4 Dec 2026, ux/space.css). It then keeps the section you are in on screen in
+  // the row, says on which side more names wait (data-more: the faded edge), and a mouse wheel over it moves it sideways.
+  // A row that fits, and the Desk's side rail, are left alone: nothing here does anything unless the row overflows.
+  useEffect(() => {
+    const nav = ref.current;
+    if (!nav || side) return undefined;
+    const edges = () => {
+      const more = nav.scrollWidth - nav.clientWidth;
+      const at = nav.scrollLeft;
+      const v = more > 1 ? `${at > 1 ? "l" : ""}${at < more - 1 ? "r" : ""}` : "";
+      if (v) nav.setAttribute("data-more", v);
+      else nav.removeAttribute("data-more");
+    };
+    const follow = () => {
+      const on = nav.querySelector("button.is-on");
+      if (on && nav.scrollWidth - nav.clientWidth > 1) {
+        const a = nav.getBoundingClientRect();
+        const b = on.getBoundingClientRect();
+        if (b.left < a.left + 28) nav.scrollLeft -= a.left + 28 - b.left;
+        else if (b.right > a.right - 28) nav.scrollLeft += b.right - (a.right - 28);
+      }
+      edges();
+    };
+    const wheel = (e) => {
+      const more = nav.scrollWidth - nav.clientWidth;
+      if (more <= 1 || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      const to = Math.max(0, Math.min(more, nav.scrollLeft + e.deltaY));
+      if (to === nav.scrollLeft) return; // at an end: the page scrolls as usual
+      nav.scrollLeft = to;
+      e.preventDefault();
+    };
+    follow();
+    nav.addEventListener("scroll", edges, { passive: true });
+    nav.addEventListener("wheel", wheel, { passive: false });
+    window.addEventListener("resize", follow);
+    return () => {
+      nav.removeEventListener("scroll", edges);
+      nav.removeEventListener("wheel", wheel);
+      window.removeEventListener("resize", follow);
+    };
+  }, [active, list, shown, side]);
+
   const go = (name) => {
     const nav = ref.current;
     const it = items.current.find((x) => x.name === name);

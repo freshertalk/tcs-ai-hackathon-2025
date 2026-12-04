@@ -68,6 +68,7 @@ import "./ux/kite-standard.css"; // the trading-terminal standard: Kite's type l
 import "./ux/soft-popups.css"; // every dialog, menu, help bubble and the AI ask in one soft family (24 Nov 2026)
 import "./ux/soft-buttons.css"; // softer buttons, each with the icon its words call for (ux/ButtonIcons.jsx)
 import "./ux/kite-pages.css"; // every workspace in Kite's layout (27 Nov 2026): open heads, hairlines, room, NSE's live clock
+import "./ux/space.css"; // space management (4 Dec 2026): slimmer bars, one rhythm between sections, wide screens used. Keep it last
 
 // the personal and learning pages load only when opened (phase 7, 4 Dec 2026): the trading pages no longer download them
 const Kundali = lazy(() => import("./kundali/Kundali"));

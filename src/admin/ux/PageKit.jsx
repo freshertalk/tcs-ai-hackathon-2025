@@ -83,7 +83,17 @@ export function PageBar({ label, labelTitle = "View", kpis = [], tabs = null, ta
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el || typeof document === "undefined") return undefined;
-    const put = () => document.documentElement.style.setProperty("--wk-bar-h", `${Math.ceil(el.offsetHeight || 0) + 10}px`);
+    const put = () => {
+      document.documentElement.style.setProperty("--wk-bar-h", `${Math.ceil(el.offsetHeight || 0) + 10}px`);
+      // 4 Dec 2026 (ux/space.css): the row of figures says how tall it is. Where it has wrapped onto more than one line (a
+      // phone, a page with many figures) the stylesheet lets that row scroll away under the top bar and keeps only the tabs
+      // on screen; a row that is one slim line stays, as before. Nothing is hidden: the figures are at the top of the page.
+      const row = el.querySelector(".wk-bar__row");
+      const rowH = row ? Math.ceil(row.offsetHeight || 0) : 0;
+      el.style.setProperty("--wk-row-h", `${rowH}px`);
+      if (rowH > 64 && el.querySelector(".wk-tabs")) el.setAttribute("data-tall", "");
+      else el.removeAttribute("data-tall");
+    };
     put();
     window.addEventListener("resize", put);
     const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(put) : null;

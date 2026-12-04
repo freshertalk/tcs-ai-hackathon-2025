@@ -95,3 +95,38 @@ test("a short page gets no row at all", () => {
   expect(container.querySelector(".pj").hidden).toBe(true);
   expect(container.querySelector(".tm").style.getPropertyValue("--pj-h")).toBe("0px");
 });
+
+test("a row kept to one line says where more names wait, and a wheel over it moves it sideways (4 Dec 2026)", () => {
+  jest.useFakeTimers();
+  window.scrollTo = jest.fn();
+  render(<Page />);
+  const nav = screen.getByRole("navigation");
+  // a row that fits says nothing and leaves the wheel to the page
+  expect(nav.hasAttribute("data-more")).toBe(false);
+  const calm = new WheelEvent("wheel", { deltaY: 120, bubbles: true, cancelable: true });
+  nav.dispatchEvent(calm);
+  expect(calm.defaultPrevented).toBe(false);
+  // this test has no layout: give the row a width and more names than fit in it
+  Object.defineProperty(nav, "clientWidth", { configurable: true, value: 300 });
+  Object.defineProperty(nav, "scrollWidth", { configurable: true, value: 500 });
+  act(() => {
+    window.dispatchEvent(new Event("resize"));
+  });
+  expect(nav.getAttribute("data-more")).toBe("r");
+  // a vertical wheel moves the row, not the page (this test's row has no real edges: start it at its left end)
+  nav.scrollLeft = 0;
+  const turn = new WheelEvent("wheel", { deltaY: 120, bubbles: true, cancelable: true });
+  nav.dispatchEvent(turn);
+  expect(turn.defaultPrevented).toBe(true);
+  expect(nav.scrollLeft).toBe(120);
+  fireEvent.scroll(nav);
+  expect(nav.getAttribute("data-more")).toBe("lr");
+  // at the end the edge clears, and the next turn of the wheel is the page's again
+  nav.scrollLeft = 200;
+  fireEvent.scroll(nav);
+  expect(nav.getAttribute("data-more")).toBe("l");
+  const past = new WheelEvent("wheel", { deltaY: 120, bubbles: true, cancelable: true });
+  nav.dispatchEvent(past);
+  expect(past.defaultPrevented).toBe(false);
+  jest.useRealTimers();
+});

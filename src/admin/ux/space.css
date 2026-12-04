@@ -1,0 +1,429 @@
+/* ==========================================================================
+   Space management (4 Dec 2026, the owner: "optimize … all pages … using better space management").
+
+   Measured first, on every page at 390 / 768 / 1024 / 1440 px with made-up figures: how long the page is, how much of it
+   is empty bands, how much of the screen the bars that stay on screen take, and how far the right half is used. What that
+   found, and what this file does about it:
+
+     1  the bars that stay on screen      the phone terminal bar lost its orphan fourth row; the home page's section tabs
+                                          are one line that scrolls sideways instead of two to five wrapped lines;
+                                          a workspace's figures that have wrapped on a phone scroll away, its tabs stay
+     2  empty bands between sections      one rhythm: a section's own padding and the "Hide" bar above it no longer add
+                                          up to 130px of nothing before each section of the home page
+     3  directories of links              workspaces, learning, settings: more tiles to a row, less padding in each
+     4  a workspace's head and bar        the title block and the figures strip are slimmer; cards sit 12px apart
+     5  wide screens                      the page may grow past 1440px, so a large monitor shows more columns
+     6  phones                            the watchlist's cards and other stacked lists are shorter
+     7  pages outside the terminal        Expenses, Market Academy, Social Media: slimmer heads, closer sections, the
+                                          Academy's modules two to a row
+
+   Nothing is removed and no colour changes: this file only moves and sizes. It loads after every other layer
+   (AdminApp.jsx). Room inside a card stays comfortable (the owner's 27 Nov "breathing space"); what goes is the room
+   that separated nothing. Tap targets keep the sizes ux.css sets.
+   ========================================================================== */
+
+.adm {
+  --sx-sec: 20px; /* above and under a section of a long page */
+  --sx-gap: 12px; /* between cards that sit together */
+  --sx-pad: 14px 16px; /* inside a card */
+}
+@media (max-width: 760px) {
+  .adm {
+    --sx-sec: 14px;
+    --sx-gap: 10px;
+    --sx-pad: 12px;
+  }
+}
+
+/* ==========================================================================
+   1 · THE BARS THAT STAY ON SCREEN
+   ========================================================================== */
+
+/* the phone terminal bar: the search button keeps its glass and loses its word (the word stays for screen readers), so
+   the row of pills has room for the last button, which used to wrap onto a fourth row of its own */
+@media (max-width: 599.98px) {
+  .adm .tm.tm--bnav .tm-top > .tm-cmd {
+    flex: 1 1 34px;
+    gap: 0;
+    min-width: 34px;
+    justify-content: center;
+    padding: 0 8px;
+  }
+  .adm .tm.tm--bnav .tm-top > .tm-cmd .tm-cmd__text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+/* the home page's section tabs: one line at every width. It scrolls sideways under the finger or the wheel, the edges
+   fade where more waits, and it follows the page down on a phone too (one 40px line, where five wrapped lines could not) */
+.adm .hm.hm--kite > .pj {
+  position: sticky;
+  top: var(--hk-top);
+  z-index: 15;
+  flex-wrap: nowrap;
+  gap: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.adm .hm.hm--kite > .pj::-webkit-scrollbar {
+  display: none;
+}
+.adm .hm.hm--kite > .pj button {
+  flex: none;
+  min-height: 40px;
+  padding: 0 10px;
+}
+/* where more names wait, that edge fades (PageJumps.jsx says which: data-more) */
+.adm .pj[data-more="r"] {
+  -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent);
+  mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent);
+}
+.adm .pj[data-more="l"] {
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 40px);
+  mask-image: linear-gradient(90deg, transparent, #000 40px);
+}
+.adm .pj[data-more="lr"] {
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 40px, #000 calc(100% - 40px), transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 40px, #000 calc(100% - 40px), transparent);
+}
+/* the page's own header is two rows on a phone (89px, measured): the tabs sit under it, and a section jumped to lands
+   under both */
+@media (max-width: 599.98px) {
+  .adm .hm.hm--kite {
+    --hk-top: 89px;
+  }
+}
+.adm .hm.hm--kite .hm-main > *,
+.adm .hm.hm--kite .hm-fold__body > :where(section, nav, div),
+.adm .hm.hm--kite .fs [data-jump] {
+  scroll-margin-top: calc(var(--hk-top) + 52px);
+}
+
+/* ==========================================================================
+   2 · THE HOME PAGE: ONE RHYTHM BETWEEN SECTIONS
+   ========================================================================== */
+
+/* a section used to carry 48px above and under itself and a 36px "Hide" row: 130px before its first word. The "Hide"
+   row is now the slim line that opens a section, and the section's padding is the page's one rhythm */
+.adm .hm.hm--kite .hm-main > :where(section, nav, div):not(.ns),
+.adm .hm.hm--kite .hm-main > .hm-card {
+  padding: var(--sx-sec) 0;
+}
+.adm .hm.hm--kite .hm-main > .hm-fold {
+  padding: 6px 0 var(--sx-sec);
+}
+.adm .hm.hm--kite .hm-main > .hm-fold.is-closed {
+  padding-block: 2px;
+}
+.adm .hm.hm--kite .hm-fold:not(.is-closed) > .hm-fold__bar {
+  width: auto;
+  min-height: 24px;
+  margin: 0 0 2px;
+  padding: 0 8px 0 0;
+}
+.adm .hm.hm--kite .hm-main > .fs {
+  gap: var(--sx-gap);
+  padding: 8px 0 var(--sx-sec);
+}
+.adm .hm.hm--kite .ns--main {
+  margin-top: 12px;
+  padding: 14px 18px;
+}
+@media (max-width: 639.98px) {
+  .adm .hm.hm--kite .ns--main {
+    padding: 12px;
+  }
+}
+/* the groups of figures inside a section sat 24–28px apart */
+.adm .hm.hm--kite :is(.hm-now, .hm-today, .hm-learn, .cz, .za, .hm-sets, .hm-about) {
+  gap: 14px;
+}
+.adm .hm.hm--kite .hm-pulse,
+.adm .hm.hm--kite .hm-today ul {
+  row-gap: 16px;
+}
+
+/* ==========================================================================
+   3 · DIRECTORIES OF LINKS: MORE TO A ROW, LESS AROUND EACH
+   ========================================================================== */
+
+.adm .hm.hm--kite .hm-grp {
+  gap: 8px;
+}
+.adm .hm.hm--kite .hm-grp__tiles {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 208px), 1fr));
+  gap: 10px;
+}
+.adm .hm.hm--kite .hm-tile {
+  gap: 10px;
+  padding: 12px 14px;
+}
+.adm .hm.hm--kite .hm-feats {
+  gap: var(--sx-gap);
+}
+.adm .hm.hm--kite .hm-feat > a {
+  gap: 12px 12px;
+  padding: 16px 18px;
+}
+.adm .hm.hm--kite .hm-learn__grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr));
+  gap: 10px;
+}
+.adm .hm.hm--kite .hm-learn__card {
+  padding: 12px 14px;
+}
+.adm .hm.hm--kite .hm-learn__own {
+  padding: 12px 16px;
+}
+.adm .hm.hm--kite .cz-grid {
+  gap: var(--sx-gap);
+}
+.adm .hm.hm--kite .cz-box {
+  padding: 14px 16px;
+}
+.adm .hm.hm--kite .hm-sets__grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr));
+  gap: 10px;
+}
+.adm .hm.hm--kite .hm-set {
+  padding: 12px 14px;
+}
+.adm .hm.hm--kite .hm-about__grid {
+  gap: var(--sx-gap);
+}
+.adm .hm.hm--kite .hm-kundali {
+  padding: 14px 16px;
+}
+
+/* a phone: two tiles to a row, each its picture and its name; what the tile opens is said by its tip (tap the label) and
+   stays for screen readers. Seventeen workspaces were seventeen full-width cards, two screens of scrolling */
+@media (max-width: 559.98px) {
+  .adm .hm.hm--kite .hm-grp__tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .adm .hm.hm--kite .hm-tile {
+    gap: 8px;
+    align-items: center;
+    padding: 8px 10px;
+  }
+  .adm .hm.hm--kite .hm-tile__txt small {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+/* ==========================================================================
+   5 · WIDE SCREENS
+   ========================================================================== */
+
+@media (min-width: 1600px) {
+  .adm .hm.hm--kite {
+    max-width: 1680px;
+  }
+}
+
+/* ==========================================================================
+   4 · A WORKSPACE'S HEAD, ITS FIGURES STRIP AND ITS CARDS
+   Measured at 1440px on Positions: the title block 112px, the strip that stays on screen 104px, so the first figure
+   began 321px down a 900px screen and 187px stayed taken while scrolling.
+
+   Whoever chose "Comfortable" in Customize keeps the roomier page: every rule here is for the compact default. Cards
+   and tables change only on the pages kite-pages.css covers (a workspace that names itself with data-view; the
+   Watchlist, the Desk, the Advisor and the Market Academy keep their own files: the Academy's module rows are cards
+   with no padding of their own, and padding them made that page longer). Heads and strips change on every page that
+   has them.
+   ========================================================================== */
+
+.adm:not([data-density="comfortable"]) .tm-page[data-view]:not([data-view="watchlist"], [data-view="analyzer"], [data-view="advisor"], [data-view="academy"]) {
+  --kp-pad: 16px;
+  --kp-gap: 12px;
+}
+.adm:not([data-density="comfortable"]) .tm-page[data-view]:not([data-view="watchlist"], [data-view="analyzer"], [data-view="advisor"], [data-view="academy"]) .an-card:not(.wk-head) {
+  padding: 14px var(--kp-pad);
+}
+/* the head: the title and its one plain line share a row where there is room, and the block is as tall as its words */
+.adm:not([data-density="comfortable"]) :is(.tm-page:not([data-view="watchlist"], [data-view="analyzer"], [data-view="advisor"]), .adm-main) .wk-head {
+  gap: 8px;
+  margin-top: 0;
+  margin-bottom: 0;
+  padding: 10px 16px;
+}
+.adm:not([data-density="comfortable"]) :is(.tm-page:not([data-view="watchlist"], [data-view="analyzer"], [data-view="advisor"]), .adm-main) .wk-head .wk-head__titles p {
+  margin-top: 2px;
+  line-height: 1.45;
+}
+@media (min-width: 1100px) {
+  .adm:not([data-density="comfortable"]) :is(.tm-page:not([data-view="watchlist"], [data-view="analyzer"], [data-view="advisor"]), .adm-main) .wk-head .wk-head__titles {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 16px;
+  }
+  .adm:not([data-density="comfortable"]) :is(.tm-page:not([data-view="watchlist"], [data-view="analyzer"], [data-view="advisor"]), .adm-main) .wk-head .wk-head__titles :is(h1, h3) {
+    flex: none;
+  }
+  .adm:not([data-density="comfortable"]) :is(.tm-page:not([data-view="watchlist"], [data-view="analyzer"], [data-view="advisor"]), .adm-main) .wk-head .wk-head__titles p {
+    flex: 1 1 420px;
+    min-width: 0;
+    margin-top: 0;
+  }
+}
+/* the strip that stays on screen: its figures on a slimmer row, its tabs 36px with a mouse (40px under a finger) */
+.adm:not([data-density="comfortable"]) :is(.tm-page, .adm-main) .wk-bar {
+  margin-bottom: 8px;
+}
+.adm:not([data-density="comfortable"]) :is(.tm-page, .adm-main) .wk-bar__row {
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+.adm:not([data-density="comfortable"]) .wk-head + .wk-bar {
+  margin-top: 0;
+}
+@media (min-width: 761px) {
+  .adm:not([data-density="comfortable"]) :is(.tm-page, .adm-main) .wk-tabs button {
+    min-height: 36px;
+    padding: 0 12px;
+  }
+}
+/* a phone: where the figures have wrapped onto two or three lines (Positions: 130px of figures over 41px of tabs, under a
+   122px top bar: a third of the screen stayed taken), that row scrolls away under the top bar and the tabs alone stay.
+   PageKit.jsx measures the row (--wk-row-h) and marks the bar (data-tall) only when it is more than one line; the
+   figures are where they were, at the top of the page, and the day's P&L is in the top bar throughout */
+@media (max-width: 720px) {
+  /* inside the terminal only: there the top bar's height is measured (--tm-top), so the tabs land exactly under it */
+  .adm .tm .wk-bar[data-tall] {
+    top: calc(var(--tm-top, 65px) + max(var(--pj-h, 0px), var(--dg-h, 0px)) - var(--wk-row-h, 0px));
+  }
+}
+/* tables: a row is its words and 8px above and under (it was 10px) */
+.adm:not([data-density="comfortable"]) .tm-page[data-view]:not([data-view="watchlist"], [data-view="analyzer"], [data-view="advisor"], [data-view="academy"]) table:not(.vd-ladder, .ix-mini, .t10-mini, .ev-led, .ssn__t, .sx-readings, .kc-cal, .jr-cal) thead th,
+.adm:not([data-density="comfortable"]) .tm-page[data-view]:not([data-view="watchlist"], [data-view="analyzer"], [data-view="advisor"], [data-view="academy"]) table:not(.vd-ladder, .ix-mini, .t10-mini, .ev-led, .ssn__t, .sx-readings, .kc-cal, .jr-cal) tbody :is(td, th) {
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+@media (max-width: 760px) {
+  .adm:not([data-density="comfortable"]) .tm-page[data-view]:not([data-view="watchlist"], [data-view="analyzer"], [data-view="advisor"], [data-view="academy"]) {
+    --kp-pad: 12px;
+    --kp-gap: 10px;
+  }
+  .adm:not([data-density="comfortable"]) .tm-page[data-view]:not([data-view="watchlist"], [data-view="analyzer"], [data-view="advisor"], [data-view="academy"]) .an-card:not(.wk-head) {
+    padding: 12px var(--kp-pad);
+  }
+  .adm:not([data-density="comfortable"]) :is(.tm-page:not([data-view="watchlist"], [data-view="analyzer"], [data-view="advisor"]), .adm-main) .wk-head {
+    padding: 10px 12px;
+  }
+}
+
+/* ==========================================================================
+   7 · THE PAGES OUTSIDE THE TERMINAL (Expenses, Loans, Market Academy, Social Media, My profile, the settings pages)
+   Three of them bring their own stylesheet when they open, after this one, so each rule below is written one step
+   stronger than the rule it answers instead of counting on coming last.
+   ========================================================================== */
+
+/* the page began 28px under the header and ended 48px above the footer */
+.adm:not([data-density="comfortable"]) .adm-main {
+  padding-block: clamp(12px, 1.4vw, 16px) clamp(20px, 2.4vw, 28px);
+}
+
+/* Expenses: sections stood 26px apart, a figure tile carried 22px above its label, a card 22px all round */
+.adm:not([data-density="comfortable"]) .ex.ex--kite {
+  gap: 14px;
+}
+.adm:not([data-density="comfortable"]) .ex.ex--kite .ex-score {
+  gap: 6px;
+  padding: 14px 18px 12px;
+}
+.adm:not([data-density="comfortable"]) .ex.ex--kite .ex-card {
+  gap: 12px;
+  padding: 16px 18px;
+}
+.adm:not([data-density="comfortable"]) .ex.ex--kite :is(.ex-grid, .ex-two) {
+  gap: 14px;
+}
+.adm:not([data-density="comfortable"]) .ex.ex--kite .ex-ai .rv-ai {
+  padding: 16px 18px;
+}
+@media (max-width: 860px) {
+  .adm:not([data-density="comfortable"]) .ex.ex--kite {
+    gap: 12px;
+  }
+  .adm:not([data-density="comfortable"]) .ex.ex--kite .ex-card,
+  .adm:not([data-density="comfortable"]) .ex.ex--kite .ex-ai .rv-ai {
+    padding: 14px;
+  }
+}
+
+/* Market Academy: thirteen modules stood one to a row with the right three quarters of each row empty (measured: the
+   right half held 18% of what the left held). On a laptop they stand two to a row, in reading order; the module you
+   open takes the whole row, so its chapters keep their width */
+@media (min-width: 1100px) {
+  .adm:not([data-density="comfortable"]) .acd .acd-modules {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: 10px;
+  }
+  .adm:not([data-density="comfortable"]) .acd .acd-modules > .acd-module {
+    margin: 0;
+  }
+  .adm:not([data-density="comfortable"]) .acd .acd-modules > .acd-module:has(> .acd-module__head[aria-expanded="true"]) {
+    grid-column: 1 / -1;
+  }
+}
+
+/* ==========================================================================
+   6 · PHONES: LISTS THAT STOOD ONE TO A ROW WITH HALF THE ROW EMPTY
+   ========================================================================== */
+
+/* the exit analysis's eight tiles and "Before you trade"'s eight readings: two to a row from 300px (measured: each used
+   about 40% of its row) */
+.adm .xi-tiles {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
+}
+.adm .hm.hm--kite .fs-facts {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr));
+  gap: 12px 14px;
+}
+
+/* the Watchlist below a laptop (a card a stock): "Desk" and "×" sit at the right of the name instead of on a row of
+   their own, and the card's cells stand closer. Measured at 390px: 490px a stock, twelve stocks 5,900px */
+@media (max-width: 760px) {
+  .adm .wb {
+    gap: 10px;
+  }
+}
+@media (max-width: 1199.98px) {
+  .adm .wb-table tbody tr {
+    gap: 6px 8px;
+    padding: 10px 12px;
+  }
+  .adm .wb-table tbody tr > .wb-stock {
+    grid-column: 1 / 3;
+  }
+  .adm .wb-table tbody tr > .wb-acts {
+    grid-row: 1;
+    grid-column: 3;
+    align-self: center;
+    justify-content: flex-end;
+    gap: 4px;
+  }
+  .adm .wb-table tbody tr > .wb-acts .wb-desk {
+    flex: none;
+    min-height: 36px;
+    padding-inline: 12px;
+  }
+}

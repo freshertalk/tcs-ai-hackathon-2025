@@ -113,3 +113,38 @@ test("a section head and the Console band", () => {
   expect(screen.getByText("running profit after charges")).toBeTruthy();
   expect(screen.getByText("Realised P&L").closest("div").className).toMatch(/is-up/);
 });
+
+test("the bar says how tall its row of figures is, and marks itself when that row has wrapped (4 Dec 2026)", () => {
+  // this test has no layout: say how tall each row is
+  const real = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight");
+  let rowH = 44;
+  Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
+    configurable: true,
+    get() {
+      return String(this.className).includes("wk-bar__row") ? rowH : 90;
+    },
+  });
+  try {
+    const { unmount } = render(<PageBar kpis={[{ label: "Net", value: "+₹4,333" }]} tabs={[{ id: "a", label: "Overview" }, { id: "b", label: "Trades" }]} tab="a" onTab={() => {}} />);
+    const bar = screen.getByRole("region", { name: "This page at a glance" });
+    // one slim line: it stays on screen as it always did
+    expect(bar.style.getPropertyValue("--wk-row-h")).toBe("44px");
+    expect(bar.hasAttribute("data-tall")).toBe(false);
+    // the figures wrap (a phone): the bar is marked, and the stylesheet lets that row scroll away
+    rowH = 130;
+    fireEvent(window, new Event("resize"));
+    expect(bar.style.getPropertyValue("--wk-row-h")).toBe("130px");
+    expect(bar.hasAttribute("data-tall")).toBe(true);
+    // and back
+    rowH = 48;
+    fireEvent(window, new Event("resize"));
+    expect(bar.hasAttribute("data-tall")).toBe(false);
+    unmount();
+    // a bar with no tabs is never marked: there would be nothing left on screen
+    rowH = 130;
+    render(<PageBar kpis={[{ label: "Net", value: "+₹4,333" }]} />);
+    expect(screen.getByRole("region", { name: "This page at a glance" }).hasAttribute("data-tall")).toBe(false);
+  } finally {
+    if (real) Object.defineProperty(HTMLElement.prototype, "offsetHeight", real);
+  }
+});
