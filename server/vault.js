@@ -83,6 +83,11 @@ const LISTS = {
     title: "Opening-price forecasts",
     what: "Predicted and actual opening price per stock, with the miss.",
   },
+  callcard_calls: {
+    group: "Forecasts and their scores",
+    title: "Call card: next day, week and month",
+    what: "The first call card shown each session per stock, with the close that came and whether the range held.",
+  },
   autopilot_proposals: {
     group: "Forecasts and their scores",
     title: "Autopilot proposals",

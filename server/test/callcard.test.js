@@ -1,0 +1,153 @@
+"use strict";
+// The call card: every horizon has the same fields, unproven layers give no made-up probability, the first card of a
+// session is kept once, and kept calls are scored on the close h sessions later. Synthetic prices check mechanics only.
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const CC = require("../market/callcard");
+const DF = require("../market/dailyfc");
+const FB = require("../market/forecastbench");
+const { CallCards, COLLECTION } = require("../callcard");
+
+function rng(seed) {
+  let s = seed >>> 0;
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+}
+
+/** n weekday sessions of 75 five-minute bars from 9:15 IST, a gentle random walk. */
+function bars5(n, seed = 7, start = "2026-06-01") {
+  const r = rng(seed);
+  const out = [];
+  let c = 500;
+  const d = new Date(`${start}T00:00:00Z`);
+  let made = 0;
+  while (made < n) {
+    if (d.getUTCDay() !== 0 && d.getUTCDay() !== 6) {
+      const t0 = Date.parse(`${d.toISOString().slice(0, 10)}T09:15:00+05:30`);
+      for (let k = 0; k < 75; k += 1) {
+        const o = c;
+        c = Math.max(1, c * (1 + (r() - 0.5) * 0.004));
+        out.push({ t: t0 + k * 300000, o, h: Math.max(o, c) * 1.0008, l: Math.min(o, c) * 0.9992, c, v: 1000 + Math.round(r() * 500) });
+      }
+      made += 1;
+    }
+    d.setUTCDate(d.getUTCDate() + 1);
+  }
+  return out;
+}
+
+function benchRecord(bars) {
+  const rep = DF.bench([{ symbol: "AAA", days: DF.dailyOf(bars) }, { symbol: "BBB", days: DF.dailyOf(bars5(120, 11)) }]);
+  return { at: "2026-12-03T20:00:00Z", rows: [], daily: rep };
+}
+
+function memDocs() {
+  const items = new Map();
+  return {
+    items: (name) => [...(items.get(name) || new Map()).values()],
+    putItems: (name, list) => {
+      if (!items.has(name)) items.set(name, new Map());
+      for (const r of list) items.get(name).set(r.id, r);
+    },
+    read: () => null,
+    write: () => {},
+  };
+}
+
+test("every horizon carries the same fields, and an unproven layer gives no probability for today", () => {
+  const bars = bars5(120);
+  const card = CC.compose({ symbol: "AAA", bars, bench: benchRecord(bars), now: bars[bars.length - 1].t });
+  assert.equal(card.available, true);
+  assert.deepEqual(card.horizons.map((h) => h.id), ["intraday", "day", "week", "month"]);
+  for (const h of card.horizons) {
+    for (const k of ["direction", "probability", "range68", "range90", "entry", "stop", "invalidation", "targets", "reasons", "proven", "layer", "verdict"]) assert.ok(k in h, `${h.id} lacks ${k}`);
+    assert.ok(Array.isArray(h.reasons) && h.reasons.length > 0);
+    assert.equal(h.proven, false); // nothing beats anything on a made-up random walk
+    if (h.range68 && h.range90) assert.ok(h.range90.low <= h.range68.low && h.range68.high <= h.range90.high);
+    if (h.direction && h.stop !== null) {
+      const up = h.direction === "up";
+      assert.ok(up ? h.stop < h.entry.low : h.stop > h.entry.high, `${h.id}: the stop is on the wrong side`);
+      assert.ok(h.targets.every((t) => (up ? t.price > h.entry.high : t.price < h.entry.low)), `${h.id}: a target is on the wrong side`);
+    }
+  }
+  assert.equal(card.horizons[0].probability, null); // edge-v1 has no bench pass here
+});
+
+test("with no bench record the card still shows today, says 'not measured yet', and adds no daily horizons", () => {
+  const bars = bars5(30);
+  const card = CC.compose({ symbol: "AAA", bars, bench: null });
+  assert.equal(card.horizons.length, 1);
+  assert.equal(card.horizons[0].verdict, "not measured yet");
+});
+
+test("too few bars says so", () => {
+  const card = CC.compose({ symbol: "AAA", bars: bars5(1).slice(0, 40) });
+  assert.equal(card.available, false);
+});
+
+test("the first card of a session is kept once; kept calls are scored on the close h sessions later", async () => {
+  const all = bars5(140);
+  const cutDay = 120 * 75; // the card is made after 120 sessions; 20 more come later
+  const docs = memDocs();
+  let nowMs = all[cutDay - 1].t + 3600000;
+  const history = { bars: () => all.filter((b) => b.t <= nowMs), record: () => true };
+  const bench = benchRecord(all.slice(0, cutDay));
+  const svc = new CallCards({ docs, history: () => history, bench: () => bench, now: () => nowMs, log: { error() {} } });
+  const card = await svc.card("AAA");
+  assert.equal(card.available, true);
+  const kept = docs.items(COLLECTION);
+  assert.deepEqual(kept.map((r) => r.h).sort((a, z) => a - z), [1, 5, 21]);
+  svc._cache.clear();
+  await svc.card("AAA");
+  assert.equal(docs.items(COLLECTION).length, 3, "kept once per session");
+
+  // 20 sessions later: the 1- and 5-session calls are scored, the 21-session call waits
+  nowMs = all[all.length - 1].t + 86400000;
+  const res = await svc.score();
+  assert.equal(res.scored, 2);
+  const day = docs.items(COLLECTION).find((r) => r.h === 1);
+  const close = DF.dailyOf(all).find((d) => d.date > day.date).c;
+  assert.equal(day.actual.close, close);
+  assert.equal(typeof day.actual.in68, "boolean");
+  assert.ok(!docs.items(COLLECTION).find((r) => r.h === 21).actual);
+
+  // the forecast bench reads them like any other engine's calls
+  const calls = docs.items(COLLECTION).flatMap(FB.fromCallcard);
+  assert.deepEqual(calls.map((c) => c.engine).sort(), ["callcard:day", "callcard:week"]);
+  const live = svc.live();
+  assert.equal(live.rows.find((r) => r.h === 1).scored, 1);
+});
+
+test("a bad symbol is refused", async () => {
+  const svc = new CallCards({ docs: memDocs() });
+  await assert.rejects(() => svc.card("../x"), (e) => e.status === 400);
+});
+
+test("a set-up today gives entry, stop, invalidation and targets on the right sides; a bench pass gives its measured chance", () => {
+  const TE = require("../market/traderedge");
+  const bars = bars5(120);
+  const real = TE.signals;
+  TE.signals = (_raw, { X }) => {
+    const i = X.n - 3;
+    const c = X.b[i].c;
+    return [{ i, side: "short", stop: c * 1.004, rr: 2, id: "value-revert", key: "value-revert", tag: "range·normal", why: ["Made-up reason."] }];
+  };
+  try {
+    const bench = { rows: [{ id: "edge:value-revert", verdict: "passes the bench", why: "made up", latest: { hitPct: 47.5 } }] };
+    const card = CC.compose({ symbol: "AAA", bars, bench });
+    const t = card.horizons[0];
+    assert.equal(t.direction, "down");
+    assert.equal(t.setup, "Back inside yesterday's value area, in a ranging market");
+    assert.equal(t.probability, 0.48);
+    assert.equal(t.proven, true);
+    assert.ok(t.stop > t.entry.high && t.invalidation === t.stop);
+    assert.ok(t.targets[0].price < t.entry.low && t.targets[1].price < t.targets[0].price);
+    assert.equal(t.targets[1].rr, 2);
+    assert.match(t.reasons[0], /^Back inside yesterday's value area/);
+  } finally {
+    TE.signals = real;
+  }
+});

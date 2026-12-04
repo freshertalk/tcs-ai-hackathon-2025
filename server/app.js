@@ -71,6 +71,7 @@ const { LiveBook } = require("./trading/livebook");
 const { Scanner, ScannerError } = require("./scanner");
 const { SetupLab, SetupLabError } = require("./setuplab");
 const { Bench, BenchError } = require("./bench");
+const { CallCards } = require("./callcard");
 const { Usage } = require("./usage");
 const { PaperRobot } = require("./robot/service");
 const { mountRobot } = require("./robot/routes");
@@ -2151,6 +2152,20 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     bench.run({ trigger: "asked" }).catch(() => {});
     return { bench: bench.view() };
   }));
+  // The call card (server/callcard.js, 4 Dec 2026): direction, 68%/90% ranges, entry, stop, targets and reasons for today,
+  // the next session, week and month, from the new layers (edge-v1, daily-v1), each labelled with the bench's verdict.
+  // A view on top of the existing engines: nothing they do changes. No order, no AI.
+  const callcards = opts.callcardService || new CallCards({ docs: store.docs, market, history: () => robot.history, bench: () => {
+    const v = bench.view();
+    return v && v.available ? v : null;
+  }, now: opts.now, log: opts.log || console });
+  app.get("/api/admin/market/callcard/:symbol", requireAdmin, limiter(120, 60 * 1000), async (req, res) => {
+    try {
+      res.json({ card: await callcards.card(req.params.symbol), live: callcards.live() });
+    } catch (err) {
+      res.status(err.status || 502).json({ error: err.code || "callcard_failed", message: err.status ? err.message : "The call card could not be made just now." });
+    }
+  });
 
   /* ------------------------------------------------ TradeAI (server/ai/tradeai.js) */
   // the chat reads the account through these read-only functions (the AI folder cannot load the broker)
@@ -2404,6 +2419,19 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
           quietOnly: true,
           due: () => (bench.behind(supervisor.lastSession()) ? `not measured since before ${supervisor.lastSession()}` : ""),
           run: () => bench.run({ trigger: "the supervisor" }),
+        },
+        {
+          // added 4 Dec 2026: the call card's kept next-day/week/month calls scored once their horizon has passed (live accuracy)
+          id: "callcard-score",
+          name: "Call card: score the kept calls",
+          every: 6 * 3600000,
+          what: "Checks each kept next-session, week and month call against the close that came (from the stored history, or Zerodha's daily candles for other stocks), and whether its 68% and 90% ranges held. The forecast bench then reports the live record beside the backtest. No AI, no order.",
+          quietOnly: true,
+          due: () => {
+            const n = callcards.due().length;
+            return n ? `${n} call${n === 1 ? "" : "s"} whose horizon has passed` : "";
+          },
+          run: () => callcards.score(),
         },
         {
           id: "level-learner",

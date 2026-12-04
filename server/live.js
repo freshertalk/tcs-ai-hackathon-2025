@@ -248,6 +248,7 @@ class LiveHub {
 const DOC_TOPICS = [
   [/^paper\//, ["paper"]],
   [/^market\/(consensus|vol-model)|^consensus_calls$/, ["consensus"]],
+  [/^callcard_calls$/, ["callcard"]],
   [/^analysis\/|^analysis_|^journal_fills$|^trading\/journal/, ["analysis", "trading"]],
   [/^picks\/|^research\/|^ai\/shared-research|^setups\/|^learn\//, ["research"]],
   [/^scanner\//, ["scanner"]],

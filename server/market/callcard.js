@@ -1,0 +1,137 @@
+"use strict";
+// The call card (4 December 2026): one plain answer per stock and horizon, composed from the NEW layers (traderedge "edge-v1"
+// for today, dailyfc "daily-v1" for the next day, week and month) and labelled with what the bench measured for each. It adds
+// a view; it replaces nothing — the Desk's forecaster, evidence desk, consensus, early calls and every other engine keep
+// running and showing exactly as before.
+//
+// Every horizon carries the same fields:
+//   direction    "up" | "down" | null (no clear lean)          probability   the chance of the stated direction, or null when
+//   range68/90   the price range at 68% and 90%                              nothing measured supports a number
+//   entry        a zone { low, high }                           stop / invalidation   the level that says the idea was wrong
+//   targets      [{ price, rr }]                                reasons       short sentences, the strongest first
+//   proven       true only when the bench's verdict for this layer and horizon is a pass on the held-out sessions
+//   layer        the version of the layer that made it
+//
+// It never places an order and never calls the AI.
+
+const TE = require("./traderedge");
+const DF = require("./dailyfc");
+
+const num = (x) => typeof x === "number" && Number.isFinite(x);
+const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
+const VERSION = "callcard-v1";
+const IST = 5.5 * 3600 * 1000;
+const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
+const istMin = (ms) => {
+  const d = new Date(ms + IST);
+  return d.getUTCHours() * 60 + d.getUTCMinutes();
+};
+
+/** What the bench said about one row id: { proven, verdict, why, hitPct }. */
+function benchSays(bench, id, { daily = false } = {}) {
+  if (!bench) return { proven: false, verdict: "not measured yet", why: "The bench has not run yet; it runs once a day outside market hours." };
+  const rows = daily ? (bench.daily && bench.daily.rows) || [] : bench.rows || [];
+  const r = rows.find((x) => x.id === id);
+  if (!r) return { proven: false, verdict: "not measured yet", why: "Not in the latest bench run." };
+  if (daily) return { proven: r.verdict === "beats the random walk", verdict: r.verdict, why: r.why, hitPct: r.model ? r.model.hitPct : null };
+  return { proven: r.verdict === "passes the bench", verdict: r.verdict, why: r.why || "", hitPct: r.latest ? r.latest.hitPct : null };
+}
+
+const side = (pUp) => (pUp >= 0.55 ? "up" : pUp <= 0.45 ? "down" : null);
+const word = (t) => (t > 0 ? "up" : t < 0 ? "down" : "mixed");
+
+/** Today (intraday): the latest edge set-up of this session, or the state of the market with no set-up. */
+function intraday(raw, bench) {
+  const snap = TE.snapshot(raw);
+  if (!snap) return null;
+  const X = TE.readings(raw);
+  const bars = X.b; // the signals' indices are into the cleaned, sorted bars
+  const today = istDate(bars[bars.length - 1].t);
+  const sigs = TE.signals(null, { X }).filter((s) => istDate(bars[s.i].t) === today);
+  const last = sigs[sigs.length - 1] || null;
+  const atr = snap.atr || 0;
+  const minsLeft = Math.max(0, 15 * 60 + 15 - istMin(bars[bars.length - 1].t));
+  const spread = atr * Math.sqrt(Math.max(1, minsLeft / 5)) * 0.8; // 5-minute ATR ≈ 1.25 σ, so σ ≈ 0.8 ATR per bar
+  const p = snap.price;
+  const reasons = [];
+  reasons.push(`Market state: ${snap.regime === "trend" ? "trending" : snap.regime === "range" ? "ranging" : "mixed"}, ${snap.volatility} volatility.`);
+  reasons.push(`Daily trend ${word(snap.trends.daily)}, intraday ${word(snap.trends.intraday)}, swing structure ${word(snap.trends.structure)}${snap.confluence ? " — all three agree" : ""}.`);
+  if (num(snap.vwap)) reasons.push(`Price is ${p >= snap.vwap ? "above" : "below"} the session VWAP (${r2(snap.vwap)}).`);
+  if (snap.profile) reasons.push(`Yesterday's value area ${snap.profile.val}–${snap.profile.vah}, point of control ${snap.profile.poc}.`);
+  const near = (snap.zones || []).filter((z) => Math.abs((z.lo + z.hi) / 2 - p) <= 3 * atr);
+  if (near.length) reasons.push(`Nearby ${near.map((z) => `${z.kind} zone ${z.lo}–${z.hi}`).join(", ")}.`);
+  const base = { id: "intraday", h: 0, name: "Rest of today", layer: TE.VERSION, from: p, range68: minsLeft ? { low: r2(p - spread), high: r2(p + spread) } : null, range90: minsLeft ? { low: r2(p - 1.645 * spread), high: r2(p + 1.645 * spread) } : null };
+  if (!last || bars.length - 1 - last.i > 12) {
+    return { ...base, direction: snap.confluence ? (snap.confluence > 0 ? "up" : "down") : null, probability: null, entry: null, stop: null, invalidation: null, targets: [], setup: null, reasons: [last ? "No set-up in the last hour." : "No set-up today yet: the layer waits for one rather than guessing.", ...reasons], ...benchSays(bench, "edge:all"), probabilityNote: "No probability: nothing measured supports one without a set-up." };
+  }
+  const entry = bars[Math.min(bars.length - 1, last.i + 1)].o;
+  const risk = Math.abs(entry - last.stop) || atr;
+  const dir = last.side === "long" ? 1 : -1;
+  const said = benchSays(bench, `edge:${last.id}`);
+  const setupName = TE.SETUPS[last.id] || last.id;
+  return {
+    ...base,
+    direction: dir > 0 ? "up" : "down",
+    probability: said.proven && num(said.hitPct) ? r2(said.hitPct / 100) : null,
+    probabilityNote: said.proven ? "The share of this set-up's trades that reached the target on the bench's held-out sessions." : "No probability: this set-up has not passed the bench.",
+    // the zone reaches back towards the stop by a quarter ATR, never more than half-way to it
+    entry: { low: r2(Math.min(entry, entry - dir * Math.min(0.25 * atr, 0.5 * risk))), high: r2(Math.max(entry, entry - dir * Math.min(0.25 * atr, 0.5 * risk))) },
+    stop: r2(last.stop),
+    invalidation: r2(last.stop),
+    targets: [
+      { price: r2(entry + dir * risk), rr: 1 },
+      { price: r2(entry + dir * risk * (last.rr || 2)), rr: r2(last.rr || 2) },
+    ],
+    setup: setupName,
+    reasons: [`${setupName} at ${new Date(bars[last.i].t + IST).toISOString().slice(11, 16)}.`, ...(last.why || []), ...reasons],
+    ...said,
+  };
+}
+
+/** Next session, week, month: dailyfc's ranges, with entry, stop and targets read off them. */
+function daily(bars, bench) {
+  const model = bench && bench.daily && bench.daily.model;
+  if (!model) return [];
+  const days = DF.dailyOf(bars);
+  const fc = DF.forecastNow(days, model) || [];
+  return fc.map((f) => {
+    const dir = side(f.pUp);
+    const said = benchSays(bench, `daily:${f.id}`, { daily: true });
+    const reasons = [`Regime: ${f.regime.replace("·", ", ")} volatility.`, `The model's lean: ${Math.round(f.pUp * 100)}% chance of a rise over ${f.name.toLowerCase()}.`, said.why];
+    const out = { id: f.id, h: f.h, name: f.name, layer: DF.VERSION, from: f.from, mid: f.mid, range68: { low: f.low68, high: f.high68 }, range90: { low: f.low90, high: f.high90 }, pUp: f.pUp, direction: dir, ...said };
+    out.probability = dir ? r2(dir === "up" ? f.pUp : 1 - f.pUp) : null;
+    out.probabilityNote = said.proven ? "From the model's held-out record against a random walk." : "The model's own estimate; the layer has not beaten a random walk on this horizon yet.";
+    if (!dir) return { ...out, entry: null, stop: null, invalidation: null, targets: [], reasons: ["No clear lean: the chance of a rise is close to even.", ...reasons] };
+    const up = dir === "up";
+    const entryEdge = up ? f.from - 0.5 * (f.from - f.low68) : f.from + 0.5 * (f.high68 - f.from);
+    const entry = { low: r2(Math.min(f.from, entryEdge)), high: r2(Math.max(f.from, entryEdge)) };
+    const stop = up ? f.low90 : f.high90;
+    const ref = (entry.low + entry.high) / 2;
+    const rr = (t) => r2(Math.abs(t - ref) / Math.max(1e-9, Math.abs(ref - stop)));
+    const t1 = up ? f.high68 : f.low68;
+    const t2 = up ? f.high90 : f.low90;
+    return { ...out, entry, stop, invalidation: stop, targets: [{ price: t1, rr: rr(t1) }, { price: t2, rr: rr(t2) }], reasons: [`A close ${up ? "below" : "above"} ${stop} (the 90% edge) says the idea was wrong.`, ...reasons] };
+  });
+}
+
+/**
+ * The card for one stock. @param bars 5-minute bars, oldest first (whole sessions plus today's so far)
+ * @param bench the saved bench record (or null)
+ */
+function compose({ symbol, bars, bench = null, now = Date.now() }) {
+  const ok = (bars || []).filter((b) => b && num(b.t) && num(b.c));
+  if (ok.length < 80) return { symbol, version: VERSION, available: false, reason: "Too little price history for this stock yet.", horizons: [] };
+  const horizons = [intraday(ok, bench), ...daily(ok, bench)].filter(Boolean);
+  return {
+    symbol,
+    version: VERSION,
+    available: true,
+    at: new Date(now).toISOString(),
+    price: r2(ok[ok.length - 1].c),
+    benchAt: bench ? bench.at || null : null,
+    horizons,
+    note: "Measured past, not a promise. Not financial advice. Nothing here places an order.",
+  };
+}
+
+module.exports = { VERSION, compose, benchSays };

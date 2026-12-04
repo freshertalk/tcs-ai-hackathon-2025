@@ -130,3 +130,17 @@ test("the runner scores the kept forecasts every night, and with no bar history 
   assert.equal(bench.behind("2026-12-04"), false, "measured today");
   assert.equal(bench.view().forecasts.rules.flatPct, 0.05);
 });
+
+test("the size of the miss (4 Dec 2026): MAE and RMSE of the predicted move, against a random walk that predicts no move", () => {
+  const acc = FB.newAcc();
+  FB.addCall(acc, { date: "2026-11-20", symbol: "A", lean: "up", pUp: 0.6, movePct: 0.4, predPct: 0.3 });
+  FB.addCall(acc, { date: "2026-11-20", symbol: "B", lean: "down", pUp: 0.4, movePct: -0.2, predPct: 0 });
+  FB.addCall(acc, { date: "2026-11-20", symbol: "C", lean: null, movePct: 0.1 }); // no predicted move: not in the error
+  const c = FB.core(acc);
+  assert.equal(c.errN, 2);
+  assert.equal(c.maePct, 0.15); // (0.1 + 0.2) / 2
+  assert.equal(c.rmsePct, Math.round(Math.sqrt((0.01 + 0.04) / 2) * 1000) / 1000);
+  assert.equal(c.rwMaePct, 0.3); // (0.4 + 0.2) / 2
+  assert.ok(c.rmseSkill > 0, "closer than saying no move");
+  assert.equal(FB.fromOpen({ date: "2026-11-20", symbol: "A", gapPct: 0.2, actual: { gapPct: 0.5 } })[0].predPct, 0.2);
+});

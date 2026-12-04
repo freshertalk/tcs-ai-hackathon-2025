@@ -54,7 +54,8 @@ function wilson(k, n) {
 
 /* ============================================================ day sums */
 
-const emptyDay = () => ({ n: 0, leaning: 0, flat: 0, judged: 0, hits: 0, pN: 0, pSum: 0, ups: 0, bN: 0, bIn: 0, bins: BINS.map(() => [0, 0]) });
+// eN/eAbs/eSq: the error of a predicted move (MAE, RMSE), and rwAbs/rwSq the random walk's (it predicts no move) — 4 Dec 2026
+const emptyDay = () => ({ n: 0, leaning: 0, flat: 0, judged: 0, hits: 0, pN: 0, pSum: 0, ups: 0, bN: 0, bIn: 0, eN: 0, eAbs: 0, eSq: 0, rwAbs: 0, rwSq: 0, bins: BINS.map(() => [0, 0]) });
 function newAcc() {
   return { days: new Map(), stocks: new Set() };
 }
@@ -69,6 +70,14 @@ function addCall(acc, c) {
   if (!d) acc.days.set(c.date, (d = emptyDay()));
   d.n += 1;
   if (c.symbol) acc.stocks.add(c.symbol);
+  if (num(c.predPct)) {
+    const e = c.movePct - c.predPct;
+    d.eN += 1;
+    d.eAbs += Math.abs(e);
+    d.eSq += e * e;
+    d.rwAbs += Math.abs(c.movePct);
+    d.rwSq += c.movePct * c.movePct;
+  }
   if (c.inBand === true || c.inBand === false) {
     d.bN += 1;
     if (c.inBand) d.bIn += 1;
@@ -109,7 +118,7 @@ function core(acc, { from = null, to = null } = {}) {
   const perDay = [];
   for (const date of dates) {
     const d = acc.days.get(date);
-    for (const k of ["n", "leaning", "flat", "judged", "hits", "pN", "pSum", "ups", "bN", "bIn"]) T[k] += d[k];
+    for (const k of ["n", "leaning", "flat", "judged", "hits", "pN", "pSum", "ups", "bN", "bIn", "eN", "eAbs", "eSq", "rwAbs", "rwSq"]) T[k] += d[k] || 0;
     d.bins.forEach((b, i) => {
       T.bins[i][0] += b[0];
       T.bins[i][1] += b[1];
@@ -140,6 +149,13 @@ function core(acc, { from = null, to = null } = {}) {
     brierN: T.pN,
     bandN: T.bN,
     bandPct: T.bN ? r1((T.bIn / T.bN) * 100) : null,
+    // the size of the miss, in % of price, against the random walk that always says "no move": skill > 0 beats it
+    errN: T.eN,
+    maePct: T.eN ? r3(T.eAbs / T.eN) : null,
+    rmsePct: T.eN ? r3(Math.sqrt(T.eSq / T.eN)) : null,
+    rwMaePct: T.eN ? r3(T.rwAbs / T.eN) : null,
+    rwRmsePct: T.eN ? r3(Math.sqrt(T.rwSq / T.eN)) : null,
+    rmseSkill: T.eN && T.rwSq > 0 ? r3(1 - Math.sqrt(T.eSq / T.rwSq)) : null,
     calibration: BINS.map(([a, z], i) => ({ from: a, to: Math.min(z, 1), n: T.bins[i][0], hitPct: T.bins[i][0] ? r1((T.bins[i][1] / T.bins[i][0]) * 100) : null })).filter((b) => b.n),
   };
 }
@@ -190,7 +206,7 @@ function fromHorizon(rec) {
     const f = rec.horizons && rec.horizons[h];
     const a = rec.actual[h];
     if (!f || !a || !num(a.pct)) continue;
-    out.push({ engine: `horizon:${m}`, date: rec.date, symbol: rec.symbol, lean: leanOfP(f.pUp, 0.55), pUp: num(f.pUp) ? f.pUp : null, movePct: a.pct, inBand: typeof a.inBand === "boolean" ? a.inBand : null });
+    out.push({ engine: `horizon:${m}`, date: rec.date, symbol: rec.symbol, lean: leanOfP(f.pUp, 0.55), pUp: num(f.pUp) ? f.pUp : null, movePct: a.pct, predPct: num(f.pct) ? f.pct : null, inBand: typeof a.inBand === "boolean" ? a.inBand : null });
   }
   return out;
 }
@@ -253,7 +269,17 @@ function fromDaypicks(rec) {
 /** The opening-price forecast (open_forecasts): the gap it forecast against the gap that came; a lean is 0.1% or more. */
 function fromOpen(rec) {
   if (!rec || !rec.actual || !num(rec.actual.gapPct) || !num(rec.gapPct) || rec.isIndex) return [];
-  return [{ engine: "open", date: rec.date, symbol: rec.symbol, lean: Math.abs(rec.gapPct) >= 0.1 ? (rec.gapPct > 0 ? "up" : "down") : null, pUp: null, movePct: rec.actual.gapPct, inBand: typeof rec.inBand === "boolean" ? rec.inBand : null }];
+  return [{ engine: "open", date: rec.date, symbol: rec.symbol, lean: Math.abs(rec.gapPct) >= 0.1 ? (rec.gapPct > 0 ? "up" : "down") : null, pUp: null, movePct: rec.actual.gapPct, predPct: rec.gapPct, inBand: typeof rec.inBand === "boolean" ? rec.inBand : null }];
+}
+
+/** The call card's kept next-day, week and month calls (callcard_calls, 4 Dec 2026): the first card of the session for each
+ * stock, scored on the close h sessions later; the band is the 68% range. */
+function fromCallcard(rec) {
+  if (!rec || !rec.actual || !num(rec.actual.movePct) || !num(rec.h)) return [];
+  const id = rec.h === 1 ? "day" : rec.h === 5 ? "week" : rec.h === 21 ? "month" : null;
+  if (!id) return [];
+  const lean = rec.direction === "up" || rec.direction === "down" ? rec.direction : null;
+  return [{ engine: `callcard:${id}`, date: rec.date, symbol: rec.symbol, lean, pUp: num(rec.pUp) ? rec.pUp : null, movePct: rec.actual.movePct, predPct: num(rec.predPct) ? rec.predPct : null, inBand: typeof rec.actual.in68 === "boolean" ? rec.actual.in68 : null }];
 }
 
 /** The stored collections and how each is read. */
@@ -264,6 +290,7 @@ const SOURCES = [
   { collection: "morning_calls", read: fromMorning },
   { collection: "daypick_calls", read: fromDaypicks },
   { collection: "open_forecasts", read: fromOpen },
+  { collection: "callcard_calls", read: fromCallcard },
 ];
 
 const ENGINES = [
@@ -281,6 +308,9 @@ const ENGINES = [
   { id: "daypicks:5", name: "Stocks of the Day: forecast beside the call, 5 minutes", what: "The lean shown beside each call." },
   { id: "daypicks:15", name: "Stocks of the Day: forecast beside the call, 15 minutes", what: "The lean shown beside each call." },
   { id: "open", name: "Opening-price forecast", what: "The gap forecast; a lean is a forecast gap of 0.1% or more." },
+  { id: "callcard:day", name: "Call card: next session (daily-v1)", what: "The first card shown each session; a lean is a 55% chance or more one way; band = the 68% range." },
+  { id: "callcard:week", name: "Call card: next week (daily-v1)", what: "Judged on the close 5 sessions later." },
+  { id: "callcard:month", name: "Call card: next month (daily-v1)", what: "Judged on the close 21 sessions later." },
 ];
 
 /**
@@ -312,4 +342,4 @@ function report(accs) {
   return { version: RULES.version, rules: RULES, sessions: all.length, from: all[0] || null, to: all[all.length - 1] || null, cut, rows };
 }
 
-module.exports = { RULES, FLAT_PCT, BINS, ENGINES, SOURCES, wilson, newAcc, addCall, core, cutOf, judge, fromHorizon, fromEvidence, fromConsensus, fromMorning, fromDaypicks, fromOpen, collect, report };
+module.exports = { RULES, FLAT_PCT, BINS, ENGINES, SOURCES, wilson, newAcc, addCall, core, cutOf, judge, fromHorizon, fromEvidence, fromConsensus, fromMorning, fromDaypicks, fromOpen, fromCallcard, collect, report };

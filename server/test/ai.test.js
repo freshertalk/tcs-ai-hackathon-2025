@@ -1423,6 +1423,20 @@ test("the live channel over HTTP: a stranger is refused; a signed-in page hears 
   req.destroy();
 });
 
+test("the call card over HTTP: admins only, a bad symbol refused, and a card or a plain reason otherwise (4 Dec 2026)", async (t) => {
+  const s = await boot();
+  t.after(s.close);
+  assert.equal((await s.request("GET", "/api/admin/market/callcard/INFY")).status, 401);
+  assert.equal((await s.request("GET", "/api/admin/market/callcard/..%2Fx", { cookie: s.admin })).status, 400);
+  const r = await s.request("GET", "/api/admin/market/callcard/INFY", { cookie: s.admin });
+  assert.ok([200, 502].includes(r.status), r.text);
+  if (r.status === 200) {
+    assert.equal(r.json.card.symbol, "INFY");
+    assert.ok(r.json.card.available ? r.json.card.horizons.length >= 1 : r.json.card.reason);
+    assert.ok(Array.isArray(r.json.live.rows));
+  }
+});
+
 test("automation over HTTP: every automatic system and every catch-up duty is listed, with what needs you said plainly", async (t) => {
   const s = await boot();
   t.after(s.close);
@@ -1430,7 +1444,7 @@ test("automation over HTTP: every automatic system and every catch-up duty is li
   const r = await s.request("GET", "/api/admin/automation", { cookie: s.admin });
   assert.equal(r.status, 200, r.text);
   const ids = r.json.duties.map((d) => d.id);
-  for (const id of ["history", "forecaster-train", "forecaster-learn", "open-forecast", "setup-lab", "level-learner", "screener-history", "behaviour", "bench"]) assert.ok(ids.includes(id), `${id} is a duty`);
+  for (const id of ["history", "forecaster-train", "forecaster-learn", "open-forecast", "setup-lab", "level-learner", "screener-history", "behaviour", "bench", "callcard-score"]) assert.ok(ids.includes(id), `${id} is a duty`);
   // the bench (phase 3, 4 Dec 2026): quiet hours only; reads stored bars, so it does not wait for the Zerodha login
   assert.equal(r.json.duties.find((d) => d.id === "bench").quietOnly, true);
   // the daily behaviour refresh (4 Dec 2026): waits for quiet hours, and without Zerodha it is not behind
@@ -1445,7 +1459,7 @@ test("automation over HTTP: every automatic system and every catch-up duty is li
   assert.match(sys.behaviour.schedule, /Once a day outside market hours, with no page open/);
   assert.ok(sys.bench && sys.bench.state !== "needs-zerodha", "the bench needs no Zerodha session");
   // its record is read by any admin; only a superadmin may start it
-  assert.equal((await s.request("GET", "/api/admin/bench", { cookie: s.admin })).json.bench.rules.version, 1);
+  assert.equal((await s.request("GET", "/api/admin/bench", { cookie: s.admin })).json.bench.rules.version, 2); // 2 since 4 Dec 2026: the edge layer and the regime ensemble joined
   assert.deepEqual(r.json.systems.filter((x) => x.state === "unknown").map((x) => `${x.id}: ${x.detail}`), [], "no system failed to report");
   // the health page carries the supervisor too
   const h = await s.request("GET", "/api/admin/health", { cookie: s.admin });

@@ -13,6 +13,7 @@ import HorizonCard from "../analyzer/HorizonCard";
 import AheadCard from "../analyzer/AheadCard";
 import EvidenceCard from "../analyzer/EvidenceCard";
 import AiBrain from "../analyzer/AiBrain";
+import CallCard from "./CallCard";
 import "./stock-research.css";
 import { usePartGate } from "../../ux/partGate";
 
@@ -686,6 +687,7 @@ export default function StockResearch({ onOpen = null, watchlist = [] }) {
           {v && v.summary && <p className="rx-summary">{v.summary}</p>}
 
           <div className="rx-grid">
+            <CallCard symbol={symbol} />
             <section className="rx-card" aria-labelledby="rx-plan-h">
               <header className="rx-card__head">
                 <h3 id="rx-plan-h">Intraday plan</h3>

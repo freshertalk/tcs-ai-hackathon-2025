@@ -35,9 +35,10 @@
 const { exitMinFor } = require("./session");
 const SU = require("./setups");
 const DP = require("./daypicks");
+const TE = require("./traderedge");
 
 const IST = 5.5 * 3600 * 1000;
-const VERSION = 1;
+const VERSION = 2; // 2 (4 Dec 2026): the trader's-edge layer and the regime ensemble joined the bench
 const RULES = {
   version: VERSION,
   fill: "Signal at a 5-minute bar's close; entry at the next bar's open, moved against the trade by the slippage allowance.",
@@ -149,7 +150,7 @@ function simulate(F, signals, { symbol = "", engine = "", cost = roughCost, slip
     const gross = (exit - entry) * sg * qty;
     const paid = cost(entry, exit, qty, long);
     const per = risk * qty;
-    trades.push({ symbol, engine, date, min: F.min[i], at: F.b[j0].t, outMin, side: s.side, how, R: r3((gross - paid) / per), grossR: r3(gross / per), costR: r3(paid / per), mfeR: r2(mfe) });
+    trades.push({ symbol, engine, date, min: F.min[i], at: F.b[j0].t, outMin, side: s.side, how, R: r3((gross - paid) / per), grossR: r3(gross / per), costR: r3(paid / per), mfeR: r2(mfe), ...(s.tag ? { tag: s.tag } : {}) });
   }
   return { trades, skipped };
 }
@@ -382,7 +383,14 @@ const ENGINES = [
   { id: "setups", name: "Set-ups, all together", what: "Every set-up the live scanner looks for (market/setups.js), as one engine." },
   ...Object.entries(SU.NAMES).map(([id, name]) => ({ id: `setup:${id}`, name: `Set-up: ${name}`, what: "One set-up of the live scanner, on its own." })),
   { id: "naive", name: "Yardstick: go with the first half hour", what: "Not an engine of the desk: a plain rule every engine should beat." },
+  // the trader's edge, layer v1 (4 Dec 2026): new set-ups beside the old ones, nothing old changed (market/traderedge.js)
+  { id: "edge:all", name: "Trader's edge v1, all together", what: "Structure, timeframes, VWAP, volume profile, zones and the opening range, read by regime." },
+  ...Object.entries(TE.SETUPS).map(([id, name]) => ({ id: `edge:${id}`, name: `Trader's edge v1: ${name}`, what: "One set-up of the trader's-edge layer, on its own." })),
+  { id: "stack", name: "Regime ensemble v1 (walk-forward)", what: "Takes a call from any engine only in a market regime where that engine made money after costs in the earlier months (pooled over every stock, never the month it trades)." },
 ];
+/** The engines the ensemble may draw from (single engines, not the "all together" rows or the yardstick). */
+const STACK_FROM = (id) => id.startsWith("setup:") || id === "daypicks" || (id.startsWith("edge:") && id !== "edge:all");
+const STACK_RULES = { minTrades: 40, minAvgR: 0.05 };
 
 /**
  * One stock through every engine, added into the running sums.
@@ -391,6 +399,7 @@ const ENGINES = [
 function benchStock(accs, symbol, bars, { proxy = null, cost = roughCost, seeds = RULES.seeds } = {}) {
   const F = frame(bars);
   if (F.n < 200) return accs;
+  const X = TE.readings(F.b);
   const run = (id, signals) => {
     const box = accs[id] || (accs[id] = { acc: newAcc(), coin: newAcc() });
     const sim = simulate(F, signals, { symbol, engine: id, cost });
@@ -403,6 +412,91 @@ function benchStock(accs, symbol, bars, { proxy = null, cost = roughCost, seeds 
   for (const id of Object.keys(SU.NAMES)) run(`setup:${id}`, su.filter((s) => s.id === id));
   if (proxy) run("daypicks", daypickSignals(F.b, proxy));
   run("naive", naiveSignals(F));
+  const ed = TE.signals(F.b, { X });
+  run("edge:all", ed);
+  for (const id of Object.keys(TE.SETUPS)) run(`edge:${id}`, ed.filter((s) => s.id === id));
+  return accs;
+}
+
+/** Every single engine's signals on one stock, each tagged with the market regime of its bar (for the ensemble). */
+function componentSignals(F, X, proxy) {
+  const out = [];
+  const tag = (id, list) => {
+    for (const s of list) out.push({ ...s, engine: id, tag: TE.regimeOf(X, s.i), key: `${id}|${s.side}` });
+  };
+  const { signals: su } = setupSignals(F.b);
+  for (const id of Object.keys(SU.NAMES)) tag(`setup:${id}`, su.filter((s) => s.id === id));
+  if (proxy) tag("daypicks", daypickSignals(F.b, proxy));
+  const ed = TE.signals(F.b, { X });
+  for (const id of Object.keys(TE.SETUPS)) tag(`edge:${id}`, ed.filter((s) => s.id === id));
+  return out;
+}
+
+/**
+ * The ensemble's evidence: every single engine's trades on one stock, summed by engine × regime × month. Pass 2 of the
+ * runner fills this for every stock first, so the ensemble's weights are pooled over the whole universe.
+ */
+function tallyStock(tally, symbol, bars, { proxy = null, cost = roughCost } = {}) {
+  const F = frame(bars);
+  if (F.n < 200) return tally;
+  const X = TE.readings(F.b);
+  const byEngine = new Map();
+  for (const s of componentSignals(F, X, proxy)) {
+    if (!byEngine.has(s.engine)) byEngine.set(s.engine, []);
+    byEngine.get(s.engine).push(s);
+  }
+  for (const [id, list] of byEngine) {
+    for (const t of simulate(F, list, { symbol, engine: id, cost }).trades) {
+      const k = `${id}|${t.tag}|${t.date.slice(0, 7)}`;
+      const x = tally.get(k) || { n: 0, sum: 0 };
+      x.n += 1;
+      x.sum += t.R;
+      tally.set(k, x);
+    }
+  }
+  return tally;
+}
+
+/** From the tally: may `engine` be followed in `regime` during `month`? Only months strictly before it count. */
+function stackWeights(tally, { minTrades = STACK_RULES.minTrades, minAvgR = STACK_RULES.minAvgR } = {}) {
+  const by = new Map(); // engine|regime → [[month, n, sum]] sorted
+  for (const [k, x] of tally) {
+    const cut = k.lastIndexOf("|");
+    const er = k.slice(0, cut);
+    if (!by.has(er)) by.set(er, []);
+    by.get(er).push([k.slice(cut + 1), x.n, x.sum]);
+  }
+  for (const list of by.values()) list.sort((a, z) => (a[0] < z[0] ? -1 : 1));
+  const memo = new Map();
+  return (engine, regime, month) => {
+    const key = `${engine}|${regime}|${month}`;
+    if (memo.has(key)) return memo.get(key);
+    let n = 0;
+    let sum = 0;
+    for (const [m, k, v] of by.get(`${engine}|${regime}`) || []) {
+      if (m >= month) break;
+      n += k;
+      sum += v;
+    }
+    const ok = n >= minTrades && sum / n >= minAvgR;
+    memo.set(key, ok);
+    return ok;
+  };
+}
+
+/** The ensemble on one stock (pass 3): only the calls its walk-forward weights allow, traded under the same rules. */
+function benchStack(accs, symbol, bars, { proxy = null, cost = roughCost, seeds = RULES.seeds, follow } = {}) {
+  const F = frame(bars);
+  if (F.n < 200 || typeof follow !== "function") return accs;
+  const X = TE.readings(F.b);
+  const picked = componentSignals(F, X, proxy)
+    .filter((s) => follow(s.engine, s.tag, F.day[s.i].slice(0, 7)))
+    .map((s) => ({ ...s, key: `stack|${s.side}` }));
+  const box = accs.stack || (accs.stack = { acc: newAcc(), coin: newAcc() });
+  const sim = simulate(F, picked, { symbol, engine: "stack", cost });
+  addTrades(box.acc, sim.trades);
+  box.acc.skipped += sim.skipped;
+  for (let k = 1; k <= seeds; k += 1) addTrades(box.coin, simulate(F, coinSignals(F, picked, k * 7919 + symbol.length), { symbol, engine: "stack~coin", cost }).trades);
   return accs;
 }
 
@@ -413,7 +507,18 @@ function report(accs, { cut = null } = {}) {
   const at = cut || cutOf([...dates]);
   const rows = ENGINES.filter((e) => accs[e.id]).map((e) => ({ id: e.id, name: e.name, what: e.what, ...judge(accs[e.id].acc, accs[e.id].coin, { cut: at }) }));
   const all = [...dates].sort();
-  return { version: VERSION, rules: RULES, sessions: all.length, from: all[0] || null, to: all[all.length - 1] || null, cut: at, rows };
+  // ship only what beats the baseline (4 Dec 2026): each new layer against the best of the old engines and the yardstick, on the
+  // latest part (the sessions no rule was tuned on)
+  const lat = (id) => (rows.find((r) => r.id === id) || {}).latest || {};
+  const old = rows.filter((r) => r.id === "daypicks" || r.id === "setups" || r.id.startsWith("setup:") || r.id === "naive").filter((r) => r.latest && r.latest.n);
+  const best = old.sort((a, z) => (z.latest.avgR ?? -9) - (a.latest.avgR ?? -9))[0] || null;
+  const versus = ["edge:all", "stack"].filter((id) => rows.some((r) => r.id === id)).map((id) => {
+    const r = rows.find((x) => x.id === id);
+    const mine = lat(id);
+    const beats = Boolean(best && mine.n && mine.avgR > best.latest.avgR && r.verdict === "passes the bench");
+    return { id, latestAvgR: mine.avgR ?? null, latestTrades: mine.n || 0, baseline: best ? { id: best.id, latestAvgR: best.latest.avgR } : null, beats, ship: beats ? "leads where it passes" : "kept running, given no weight" };
+  });
+  return { version: VERSION, rules: RULES, sessions: all.length, from: all[0] || null, to: all[all.length - 1] || null, cut: at, rows, versus };
 }
 
-module.exports = { VERSION, RULES, ENGINES, roughCost, rng, frame, simulate, coinSignals, wilson, newAcc, addTrades, accOf, core, cutOf, judge, setupSignals, daypickSignals, naiveSignals, benchStock, report };
+module.exports = { VERSION, RULES, ENGINES, STACK_FROM, STACK_RULES, componentSignals, tallyStock, stackWeights, benchStack, roughCost, rng, frame, simulate, coinSignals, wilson, newAcc, addTrades, accOf, core, cutOf, judge, setupSignals, daypickSignals, naiveSignals, benchStock, report };

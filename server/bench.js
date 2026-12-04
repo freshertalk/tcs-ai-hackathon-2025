@@ -9,11 +9,14 @@
 //          builds the market's move (Stocks of the Day reads it), the second trades every engine and its coin.
 //          Only whole sessions are used (a session still being written today is left out).
 //   KEEPS  one record, market/bench.json: the rules, the period, and each engine's figures and verdict. No trade list.
+//   DAILY  (4 Dec 2026) the next-day, week and month forecasts (market/dailyfc.js), fitted on the earlier 70% of sessions and
+//          scored on the latest 30% against a random walk; the record keeps the figures and a small model for today's calls.
 //   ALSO   (step 3.2) the forecast bench: every forecasting engine's live calls, kept and checked by the engine itself,
 //          scored again with one set of definitions (market/forecastbench.js), in the same record under `forecasts`.
 
 const B = require("./market/bench");
 const FB = require("./market/forecastbench");
+const DF = require("./market/dailyfc");
 const DP = require("./market/daypicks");
 const { sessions: wholeSessions } = require("./robot/history");
 const { costOf } = require("./setuplab");
@@ -142,23 +145,41 @@ class Bench {
     this.job.pass = 2;
     this.job.done = 0;
     const accs = {};
+    const tally = new Map(); // the ensemble's evidence: engine × regime × month, over every stock
+    const daily = []; // next day / week / month (dailyfc): one bar per session for each stock
     let stocks = 0;
     for (const symbol of uni) {
       this.job.current = symbol;
       const bars = this._bars(h, symbol);
       if (bars.length >= 200) {
         B.benchStock(accs, symbol, bars, { proxy, cost: costOf });
+        B.tallyStock(tally, symbol, bars, { proxy, cost: costOf });
+        daily.push({ symbol, days: DF.dailyOf(bars) });
         stocks += 1;
       }
       this.job.done += 1;
       await pause();
     }
-    const rep = B.report(accs);
+    // the regime ensemble (walk-forward): each call is followed only where earlier months, pooled over every stock, made money
     this.job.pass = 3;
+    this.job.done = 0;
+    const follow = B.stackWeights(tally);
+    for (const symbol of uni) {
+      this.job.current = symbol;
+      const bars = this._bars(h, symbol);
+      if (bars.length >= 200) B.benchStack(accs, symbol, bars, { proxy, cost: costOf, follow });
+      this.job.done += 1;
+      await pause();
+    }
+    const rep = B.report(accs);
+    this.job.current = "next day, week and month";
+    await pause();
+    const dailyRep = DF.bench(daily);
+    this.job.pass = 4;
     this.job.current = "the forecasts";
     await pause();
     const forecasts = FB.report(FB.collect((name) => (typeof this.docs.items === "function" ? this.docs.items(name) : [])));
-    const rec = { at: new Date(this.now()).toISOString(), trigger: this.job.trigger, universe: "NIFTY 100 (today's members: stocks that left the index are not in the history)", stocks, ...rep, forecasts };
+    const rec = { at: new Date(this.now()).toISOString(), trigger: this.job.trigger, universe: "NIFTY 100 (today's members: stocks that left the index are not in the history)", stocks, ...rep, daily: dailyRep, forecasts };
     this.docs.write(DOC, rec);
     this.log.log(`[bench] ${rep.rows.length} trading engines over ${rep.sessions} sessions of ${stocks} stocks; ${forecasts.rows.length} forecasts over ${forecasts.sessions} sessions`);
     return rec;

@@ -1,0 +1,227 @@
+"use strict";
+// The call card's service (4 December 2026): composes the card for a stock (market/callcard.js), keeps the FIRST card shown
+// for each stock, horizon and session (so the record cannot be improved by looking again), and scores those kept calls once
+// their horizon has passed. The forecast bench reads the kept calls like every other engine's ("callcard:day" and so on),
+// which is the live accuracy beside the backtest.
+//
+//   READS     the robot's stored 5-minute history for NIFTY 100 stocks; otherwise (and for today's bars) the market's
+//             5-minute candles, the same request the Desk already makes
+//   KEEPS     collection "callcard_calls": { id, symbol, date, h, horizon, from, direction, pUp, low68…high90, stop, targets,
+//             layer, proven, actual?: { date, close, movePct, in68, in90, hitStop, hitT1 } }
+//   NEVER     places an order or calls the AI
+
+const CC = require("./market/callcard");
+const { sessions: wholeSessions } = require("./robot/history");
+
+const COLLECTION = "callcard_calls";
+const IST = 5.5 * 3600 * 1000;
+const DAY = 86400000;
+const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
+const num = (x) => typeof x === "number" && Number.isFinite(x);
+const msOf = (t) => (num(t) ? t : typeof t === "string" || t instanceof Date ? Date.parse(t) : NaN);
+const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
+const r3 = (x) => (num(x) ? Math.round(x * 1000) / 1000 : null);
+
+class CallCards {
+  /**
+   * @param market  the MarketService (candles(symbol, "5minute", { days })) or null
+   * @param history () → the robot's HistoryStore (bars(symbol), record(symbol)) or null
+   * @param bench   () → the saved bench record (or null)
+   */
+  constructor({ docs, market = null, history = () => null, bench = () => null, now = () => Date.now(), log = console }) {
+    this.docs = docs;
+    this.market = market;
+    this.history = history;
+    this.bench = bench;
+    this.now = now;
+    this.log = log;
+    this._cache = new Map(); // symbol → { at, card }
+  }
+
+  _store() {
+    try {
+      return typeof this.history === "function" ? this.history() : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /** Stored whole sessions plus the market's recent 5-minute candles (newer bars win), oldest first. */
+  async bars(symbol) {
+    const by = new Map();
+    const h = this._store();
+    let stored = 0;
+    try {
+      if (h && (typeof h.record !== "function" || h.record(symbol))) {
+        const keep = wholeSessions(h.bars(symbol) || []);
+        for (const d of keep.keys()) for (const b of keep.get(d)) by.set(b.t, b);
+        stored = keep.size;
+      }
+    } catch (_) {
+      /* the market below */
+    }
+    if (this.market && typeof this.market.candles === "function") {
+      try {
+        const c = await this.market.candles(symbol, "5minute", { days: stored >= 40 ? 10 : 60 });
+        for (const b of (c && c.candles) || []) {
+          const t = msOf(b.t);
+          if (num(t)) by.set(t, { t, o: b.o, h: b.h, l: b.l, c: b.c, v: num(b.v) ? b.v : 0 });
+        }
+      } catch (err) {
+        if (!by.size) throw err;
+      }
+    }
+    return [...by.values()].sort((a, z) => a.t - z.t);
+  }
+
+  /** The card for a stock (cached for a minute), and its calls kept. */
+  async card(symbol) {
+    const sym = String(symbol || "").toUpperCase().trim();
+    if (!/^[A-Z0-9&_.-]{1,30}$/.test(sym)) {
+      const e = new Error("Unknown stock.");
+      e.status = 400;
+      e.code = "bad_symbol";
+      throw e;
+    }
+    const now = this.now();
+    const hit = this._cache.get(sym);
+    if (hit && now - hit.at < 60000) return hit.card;
+    const bars = await this.bars(sym);
+    const card = CC.compose({ symbol: sym, bars, bench: this.bench(), now });
+    if (this._cache.size > 200) this._cache.clear();
+    this._cache.set(sym, { at: now, card });
+    try {
+      this.keep(card, bars);
+    } catch (err) {
+      this.log.error(`[callcard] keep: ${err && err.message ? err.message : err}`);
+    }
+    return card;
+  }
+
+  /** Keep the first card of the session for each horizon (the next day, week and month only: today's is a view). */
+  keep(card, bars) {
+    if (!card || !card.available || !bars.length || !this.docs || typeof this.docs.putItems !== "function") return 0;
+    const date = istDate(bars[bars.length - 1].t);
+    const have = new Set((this.docs.items(COLLECTION) || []).map((r) => r.id));
+    const out = [];
+    for (const f of card.horizons) {
+      if (!f.h) continue;
+      const id = `${card.symbol}|${date}|${f.h}`;
+      if (have.has(id)) continue;
+      out.push({
+        id,
+        symbol: card.symbol,
+        date,
+        h: f.h,
+        horizon: f.id,
+        at: card.at,
+        from: f.from,
+        direction: f.direction,
+        pUp: f.pUp,
+        predPct: num(f.mid) && num(f.from) ? r3((f.mid / f.from - 1) * 100) : null,
+        low68: f.range68 && f.range68.low,
+        high68: f.range68 && f.range68.high,
+        low90: f.range90 && f.range90.low,
+        high90: f.range90 && f.range90.high,
+        stop: f.stop,
+        targets: (f.targets || []).map((t) => t.price),
+        layer: f.layer,
+        proven: Boolean(f.proven),
+      });
+    }
+    if (out.length) this.docs.putItems(COLLECTION, out);
+    return out.length;
+  }
+
+  /** Calls whose horizon has passed and which are not scored yet. */
+  due() {
+    const today = istDate(this.now());
+    // h sessions take at least h calendar days, so nothing is asked for before then
+    return (this.docs.items(COLLECTION) || []).filter((r) => !r.actual && r.date < today && istDate(Date.parse(`${r.date}T12:00:00+05:30`) + r.h * DAY) <= today);
+  }
+
+  /** Score the due calls from daily closes (stored history first, then the market's daily candles). */
+  async score() {
+    const due = this.due();
+    const by = new Map();
+    for (const r of due) {
+      if (!by.has(r.symbol)) by.set(r.symbol, []);
+      by.get(r.symbol).push(r);
+    }
+    const done = [];
+    for (const [symbol, list] of by) {
+      let closes = [];
+      try {
+        closes = await this._closes(symbol, list);
+      } catch (_) {
+        continue;
+      }
+      for (const r of list) {
+        const at = closes.findIndex((d) => d.date === r.date);
+        const k = at < 0 ? closes.findIndex((d) => d.date > r.date) - 1 : at;
+        if (k < 0 || k + r.h >= closes.length) continue;
+        const path = closes.slice(k + 1, k + r.h + 1);
+        const end = path[path.length - 1];
+        const up = r.direction === "up";
+        const t1 = (r.targets || [])[0];
+        const actual = {
+          date: end.date,
+          close: end.c,
+          movePct: r3((end.c / r.from - 1) * 100),
+          in68: num(r.low68) ? end.c >= r.low68 && end.c <= r.high68 : null,
+          in90: num(r.low90) ? end.c >= r.low90 && end.c <= r.high90 : null,
+          hitStop: r.direction && num(r.stop) ? path.some((d) => (up ? d.l <= r.stop : d.h >= r.stop)) : null,
+          hitT1: r.direction && num(t1) ? path.some((d) => (up ? d.h >= t1 : d.l <= t1)) : null,
+        };
+        done.push({ ...r, actual });
+      }
+    }
+    if (done.length) this.docs.putItems(COLLECTION, done);
+    return { scored: done.length, waiting: due.length - done.length };
+  }
+
+  async _closes(symbol, list) {
+    const h = this._store();
+    const DF = require("./market/dailyfc");
+    let days = [];
+    try {
+      if (h && (typeof h.record !== "function" || h.record(symbol))) {
+        const keep = wholeSessions(h.bars(symbol) || []);
+        const all = [];
+        for (const d of [...keep.keys()].sort()) all.push(...keep.get(d));
+        days = DF.dailyOf(all);
+      }
+    } catch (_) {
+      days = [];
+    }
+    const oldest = list.reduce((a, r) => (r.date < a ? r.date : a), "9999");
+    const need = Math.max(...list.map((r) => r.h));
+    const enough = days.length && days[0].date <= oldest && days.filter((d) => d.date > oldest).length >= need;
+    if (!enough && this.market && typeof this.market.candles === "function") {
+      const span = Math.ceil((this.now() - Date.parse(`${oldest}T00:00:00+05:30`)) / DAY) + 5;
+      const c = await this.market.candles(symbol, "day", { days: Math.min(400, Math.max(10, span)) });
+      days = ((c && c.candles) || [])
+        .map((b) => ({ date: istDate(msOf(b.t)), o: b.o, h: b.h, l: b.l, c: b.c }))
+        .filter((d) => num(d.c))
+        .sort((a, z) => (a.date < z.date ? -1 : 1));
+    }
+    // a session still being written today is not a close
+    const today = istDate(this.now());
+    return days.filter((d) => d.date < today);
+  }
+
+  /** The live record: scored calls per horizon (the forecast bench gives the full figures). */
+  live() {
+    const all = this.docs.items(COLLECTION) || [];
+    const rows = [1, 5, 21].map((h) => {
+      const s = all.filter((r) => r.h === h && r.actual);
+      const lean = s.filter((r) => r.direction && Math.abs(r.actual.movePct) >= 0.05);
+      const hits = lean.filter((r) => (r.direction === "up") === r.actual.movePct > 0).length;
+      const b68 = s.filter((r) => r.actual.in68 !== null);
+      return { h, kept: all.filter((r) => r.h === h).length, scored: s.length, leaning: lean.length, hitPct: lean.length ? r2((hits / lean.length) * 100) : null, band68Pct: b68.length ? r2((b68.filter((r) => r.actual.in68).length / b68.length) * 100) : null };
+    });
+    return { rows, from: all.reduce((a, r) => (!a || r.date < a ? r.date : a), null) };
+  }
+}
+
+module.exports = { CallCards, COLLECTION };
