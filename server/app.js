@@ -72,6 +72,10 @@ const { Scanner, ScannerError } = require("./scanner");
 const { SetupLab, SetupLabError } = require("./setuplab");
 const { Bench, BenchError } = require("./bench");
 const { CallCards } = require("./callcard");
+const { LongHistory } = require("./longhistory");
+const { WideHistory } = require("./widehistory");
+const { MorningTen } = require("./morningten");
+const INDEX_SNAP = require("./market/index-snapshots.json");
 const { Usage } = require("./usage");
 const { PaperRobot } = require("./robot/service");
 const { mountRobot } = require("./robot/routes");
@@ -2159,7 +2163,10 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
 
   // The bench (server/bench.js, phase 3, 4 Dec 2026): every engine that makes intraday trade calls traded under ONE set of
   // rules on the stored year of NIFTY 100 5-minute bars, beside a coin-flip control, so their records can be compared.
-  const bench = opts.benchService || new Bench({ docs: store.docs, history: () => robot.history, universe: () => robot.universe(), now: opts.now, log: opts.log || console });
+  // The long daily history (server/longhistory.js, 4 Dec 2026): up to ten years of saved daily bars per NIFTY 100 stock, kept
+  // filled once a day; the bench's trend layer (market/trendfc.js) is fitted and scored on it. Reads the market's own cache.
+  const longHistory = opts.longHistoryService || new LongHistory({ market, universe: () => robot.universe(), now: opts.now, log: opts.log || console });
+  const bench = opts.benchService || new Bench({ docs: store.docs, history: () => robot.history, universe: () => robot.universe(), long: (symbol) => longHistory.days(symbol), longAt: () => longHistory.filledAt, now: opts.now, log: opts.log || console });
   const benchWrap = (fn) => async (req, res) => {
     try {
       res.json(await fn(req));
@@ -2330,6 +2337,73 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     }
   };
   const daysSince = (date) => (date ? Math.round((Date.parse(new Date((opts.now ? opts.now() : Date.now()) + 5.5 * 3600000).toISOString().slice(0, 10)) - Date.parse(date)) / 86400000) : 999);
+  // The NIFTY 500 history and the ten at 8 AM (4 Dec 2026). server/widehistory.js keeps the 5-minute bars of the NIFTY 500 stocks
+  // the NIFTY 100 store does not have, in the database, read one stock at a time; a second LongHistory keeps their daily bars;
+  // server/morningten.js scores, learns and prepares every evening and publishes ten stocks at 8:00 AM on a trading day.
+  // All three read the market only: no order, no AI.
+  const nifty500 = () => {
+    try {
+      const l = market.indexList ? market.indexList.list("nifty500") : null;
+      if (l && l.length) return l;
+    } catch (_) {
+      /* the copy taken on 14 Nov 2026 below */
+    }
+    return (INDEX_SNAP.indices && INDEX_SNAP.indices.nifty500) || [];
+  };
+  const wideHistory = opts.wideHistoryService || new WideHistory({ docs: store.docs, market, universe: nifty500, base: () => robot.history, baseSymbols: () => robot.universe(), now: opts.now, log: opts.log || console });
+  const daily500 = opts.daily500Service || new LongHistory({ market, universe: nifty500, max: 600, docs: store.docs, index: "market/daily-500.json", name: "daily-500", now: opts.now, log: opts.log || console });
+  const morningTen =
+    opts.morningTenService ||
+    new MorningTen({
+      docs: store.docs,
+      market,
+      daily: daily500,
+      wide: wideHistory,
+      universe: nifty500,
+      bench: () => {
+        const v = bench.view();
+        return v && v.available ? v : null;
+      },
+      delivery,
+      events: () => autopilot.events({ days: 7 }),
+      isTradingDay: (d) => nseCalendar.isTradingDay(d),
+      kiteOn,
+      now: opts.now,
+      log: opts.log || console,
+    });
+  // its own clock publishes at 8:00 AM whatever the supervisor is busy with; the supervisor's duty below is the catch-up
+  if (opts.tenWatch !== false && opts.alertWatch !== false && !underTest) morningTen.start();
+  live.watch("ten", () => morningTen.fingerprint());
+  const tenWrap = (fn) => async (req, res) => {
+    try {
+      res.json(await fn(req));
+    } catch (err) {
+      res.status(err.status || 502).json({ error: err.code || "ten_failed", message: err.message || "The list could not be made just now." });
+    }
+  };
+  app.get("/api/admin/ten", requireAdmin, limiter(240, 60 * 1000), tenWrap(async () => morningTen.view()));
+  // the ten in brief, for the home page
+  app.get("/api/admin/ten/brief", requireAdmin, limiter(240, 60 * 1000), tenWrap(async () => morningTen.brief()));
+  // a superadmin may run the evening job now, or have the morning's cues read again; the job runs in the background
+  app.post(
+    "/api/admin/ten/run",
+    requireSuper,
+    limiter(6, 60 * 60 * 1000),
+    tenWrap(async () => {
+      if (!morningTen.running()) morningTen.night({ trigger: "you asked" }).catch(() => {});
+      return morningTen.view();
+    })
+  );
+  app.post(
+    "/api/admin/ten/cues",
+    requireSuper,
+    limiter(12, 10 * 60 * 1000),
+    tenWrap(async () => {
+      await morningTen.refreshCues({ force: true });
+      return morningTen.view();
+    })
+  );
+
   const supervisor =
     opts.supervisor ||
     new Supervisor({
@@ -2444,10 +2518,23 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
           run: () => setupLab.run({ trigger: "the supervisor" }),
         },
         {
+          // added 4 Dec 2026: before the bench, so that its trend layer finds the bars on the same evening
+          id: "long-history",
+          name: "Long daily history (for the trend layer)",
+          what: "Brings the saved daily bars of every NIFTY 100 stock up to the last finished session: up to ten years per stock from Zerodha's daily candles, about one request per stock on a normal day. The bench's trend layer is fitted and scored on them. No AI, no order.",
+          quietOnly: true,
+          due: () => {
+            if (!kiteOn()) return "";
+            const n = longHistory.stale(supervisor.lastSession()).length;
+            return n ? `${n} stock${n === 1 ? "" : "s"} without daily bars to ${supervisor.lastSession()}` : "";
+          },
+          run: () => longHistory.fill({ trigger: "the supervisor", lastSession: supervisor.lastSession() }),
+        },
+        {
           // added 4 Dec 2026 (phase 3): one measuring stick for every engine
           id: "bench",
           name: "The bench: every engine measured the same way",
-          what: "Trades every engine that makes intraday calls (Stocks of the Day, each set-up of the live scanner, and a plain yardstick) under one set of rules on the stored year of NIFTY 100 5-minute bars: entry at the next bar's open with slippage, Zerodha-style charges, out before the broker's square-off, each beside a coin-flip control; and re-scores every forecasting engine's kept live calls with one set of definitions (the forecast bench). Reads stored records only: no Zerodha request, no AI, no order.",
+          what: "Trades every engine that makes intraday calls (Stocks of the Day, each set-up of the live scanner, and a plain yardstick) under one set of rules on the stored year of NIFTY 100 5-minute bars: entry at the next bar's open with slippage, Zerodha-style charges, out before the broker's square-off, each beside a coin-flip control; and re-scores every forecasting engine's kept live calls with one set of definitions (the forecast bench). It also measures the trend layer walk-forward on the saved long daily history. Reads stored records only: no Zerodha request, no AI, no order.",
           quietOnly: true,
           due: () => (bench.behind(supervisor.lastSession()) ? `not measured since before ${supervisor.lastSession()}` : ""),
           run: () => bench.run({ trigger: "the supervisor" }),
@@ -2537,6 +2624,52 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
           every: 2 * 3600000,
           due: () => learning.due(),
           run: () => learning.refresh({ force: true }),
+        },
+        {
+          // added 4 Dec 2026: the NIFTY 500's daily bars, which the ten at 8 AM is learned from and ranked on
+          id: "daily-500",
+          name: "NIFTY 500 daily history",
+          what: "Brings the saved daily bars of every NIFTY 500 stock up to the last finished session, from Zerodha's daily candles: about one request per stock on a normal day, two or three for a stock read for the first time. The ten at 8 AM is learned from them. No AI, no order.",
+          quietOnly: true,
+          maxMs: 60 * 60000,
+          due: () => {
+            if (!kiteOn()) return "";
+            const n = daily500.stale(supervisor.lastSession()).length;
+            return n ? `${n} stock${n === 1 ? "" : "s"} without daily bars to ${supervisor.lastSession()}` : "";
+          },
+          run: () => daily500.fill({ trigger: "the supervisor", lastSession: supervisor.lastSession() }),
+        },
+        {
+          // added 4 Dec 2026: the 5-minute bars of the NIFTY 500 stocks the NIFTY 100 store does not keep, in the database
+          id: "wide-history",
+          name: "NIFTY 500 history (5-minute bars)",
+          what: "Downloads and tops up the 5-minute bars of the NIFTY 500 stocks beyond the NIFTY 100 (about 400), kept in the database one compressed record per stock: a year on the first download (about half an hour, carried on where it stopped if interrupted), then one request a stock each evening, growing to two years. The ten at 8 AM learns the shape of each session from them and draws its levels from them. No AI, no order.",
+          quietOnly: true,
+          maxMs: 150 * 60000,
+          due: () => {
+            if (!kiteOn() || wideHistory.running()) return "";
+            const n = wideHistory.needs().length;
+            return n ? `${n} stock${n === 1 ? "" : "s"} not up to date` : "";
+          },
+          run: () => wideHistory.sync({ trigger: "the supervisor" }),
+        },
+        {
+          // added 4 Dec 2026: the nightly job of the ten at 8 AM, after the two histories above
+          id: "ten-night",
+          name: "Ten at 8 AM: score, learn, prepare",
+          what: "Every evening, from what is stored: scores the list published that morning against every liquid NIFTY 500 stock, fits the model again on up to five years of daily bars and the stored 5-minute sessions (scored walk-forward against the plain rules), and prepares the ten stocks for the next session with their levels, trend, delivery, open interest and reasons. No AI, no order.",
+          quietOnly: true,
+          every: 2 * 3600000,
+          due: () => morningTen.behind(),
+          run: () => morningTen.night({ trigger: "the supervisor" }),
+        },
+        {
+          // the service's own clock publishes at 8:00 AM; this catches up after a restart or a miss
+          id: "ten-publish",
+          name: "Ten at 8 AM: publish",
+          what: "On a trading day from 8:00 AM: publishes the list prepared the evening before with the morning's cues (the expected Nifty open and the day's lean, from GIFT Nifty when Zerodha is connected, else the overseas closes). Needs no Zerodha session. No AI, no order.",
+          due: () => morningTen.publishDue(),
+          run: () => morningTen.publish({ trigger: "the supervisor" }),
         },
         {
           // last on purpose: the day's backup is made after everything else has caught up
@@ -2629,6 +2762,22 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
         const fc = v.forecasts && v.forecasts.rows ? v.forecasts.rows : [];
         const beat = fc.filter((r) => r.verdict === "beats a coin").length;
         return { state: "on", detail: `${v.rows.length} trading engines over ${v.sessions} sessions · ${pass} pass; ${fc.length} forecasts · ${beat} beat a coin` };
+      }),
+      sys("long-history", "Long daily history", "Once a day outside market hours: up to ten years of daily bars per NIFTY 100 stock, for the bench's trend layer (no AI, no order)", () => {
+        if (longHistory.running()) return needs("on", "filling now");
+        const st = longHistory.status();
+        return needs(st.kept ? "on" : "standing-by", st.kept ? `${st.kept} of ${st.stocks} stocks kept, up to ${st.sessions} sessions, to ${st.to}` : "fills itself after the close while Zerodha is connected");
+      }),
+      sys("wide-history", "NIFTY 500 history", "Every evening outside market hours: the 5-minute bars of the NIFTY 500 stocks beyond the NIFTY 100, in the database, and every NIFTY 500 stock's daily bars (no AI, no order)", () => {
+        if (wideHistory.running() || daily500.running()) return needs("on", "downloading now");
+        const w = wideHistory.status();
+        const d = daily500.status();
+        return needs(w.stocks || d.kept ? "on" : "standing-by", w.stocks || d.kept ? `5-minute bars: ${w.stocks} of ${w.own} stocks, up to ${w.sessions} sessions, to ${w.to || "—"} · daily bars: ${d.kept} of ${d.stocks} stocks, to ${d.to || "—"}` : "fills itself after the close while Zerodha is connected");
+      }),
+      sys("ten", "Ten at 8 AM", "Every evening: score, learn, prepare. Every trading day at 8:00 AM: ten NIFTY 500 stocks with levels, trend and reasons (no AI, no order)", () => {
+        const v = morningTen.view();
+        if (v.job) return needs("on", v.job.step);
+        return needs(v.list ? "on" : "standing-by", v.list ? `${v.list.stage === "final" ? "published" : "prepared"} for ${v.list.session} from bars to ${v.list.barsTo} · ${v.record.sessions} list${v.record.sessions === 1 ? "" : "s"} scored` : v.why);
       }),
       sys("levels", "Level learner", "After every close", () => needs("on")),
       sys("behaviour", "Watchlist behaviour profiles", "Once a day outside market hours, with no page open: every watchlist stock's behaviour profile from Zerodha's daily candles (no AI); TradeAI and the research dossier read them", () => {

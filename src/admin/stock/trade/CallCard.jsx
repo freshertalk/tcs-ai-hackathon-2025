@@ -6,6 +6,10 @@
 // Levels (4 Dec 2026): under the horizons, the day's likely high and low (three lines each: half, 68% and 90% of sessions) and
 // the nearest resistances and supports. A level shows a hold rate only where the bench found that kind of level holding more
 // often than its mirror price; every other level is drawn and marked "not proven".
+//
+// Trend (4 Dec 2026): between the horizons and the levels, the trend as it stands (a plain rule of five trend readings and
+// how long it has stood), the trend layer's outlook a month and two months ahead (marked proven only where the bench says
+// so), and the early warning: the chance that the stock's behaviour changed in the last two weeks, and the market's state.
 
 import React, { useCallback, useEffect, useState } from "react";
 import { api } from "../../api";
@@ -76,6 +80,109 @@ function Horizon({ h }) {
 }
 
 const sessionWord = (s) => (s === "today" ? "today" : "next session");
+const stateWord = (s) => (s === "up" ? "Up" : s === "down" ? "Down" : "Sideways");
+const sessions = (n) => `${n} session${n === 1 ? "" : "s"}`;
+const boxOf = (d) => (d === "up" ? "is-long" : d === "down" ? "is-short" : "is-flat");
+const when = (iso) => (iso ? new Date(`${iso}T12:00:00+05:30`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" }) : "");
+
+/** The trend as it stands: a plain rule (five well-known trend readings), and how long it has stood. */
+function TrendNow({ t }) {
+  return (
+    <div className={`rx-planbox rx-cc__box ${boxOf(t.state)}`}>
+      <h4>
+        The trend as it stands <span className="rx-cc__dir">· {stateWord(t.state)}</span>
+      </h4>
+      <span className="rx-pill" data-tip="Up or down needs four of the five readings to agree; otherwise it is sideways.">
+        {t.agree} of {t.of} readings agree
+      </span>
+      <dl>
+        <div>
+          <dt>Standing for</dt>
+          <dd>{sessions(t.age)}</dd>
+        </div>
+        {(t.votes || []).map((v) => (
+          <div key={v.id}>
+            <dt>{v.name}</dt>
+            <dd>{v.dir}</dd>
+          </div>
+        ))}
+      </dl>
+      <ul className="rx-cc__why">
+        <li>A plain rule, not a forecast: it says what the price has done.</li>
+      </ul>
+    </div>
+  );
+}
+
+/** The trend layer's outlook for one horizon (a month, two months). */
+function TrendAhead({ a }) {
+  const moved = (a.pushes || []).map((p) => `${p.name} (${p.push > 0 ? "up" : "down"})`);
+  return (
+    <div className={`rx-planbox rx-cc__box ${boxOf(a.direction)}`}>
+      <h4>
+        {a.name} <span className="rx-cc__dir">· {dirWord(a.direction)}</span>
+      </h4>
+      <span className={`rx-pill${a.proven ? " is-free" : ""}`} data-tip={a.why || ""}>
+        {a.proven ? "proven on the bench" : a.verdict || "not proven"}
+      </span>
+      <dl>
+        <div>
+          <dt>Chance of a rise</dt>
+          <dd>{pct(a.pUp)}</dd>
+        </div>
+        <div>
+          <dt>68% range</dt>
+          <dd>{range(a.range68)}</dd>
+        </div>
+        <div>
+          <dt>90% range</dt>
+          <dd>{range(a.range90)}</dd>
+        </div>
+      </dl>
+      <ul className="rx-cc__why">
+        {!a.proven && <li>Not proven yet: the chance is the layer's own estimate, not a measured record.</li>}
+        {moved.length > 0 && <li>What moved it most: {moved.join(", ")}.</li>}
+      </ul>
+    </div>
+  );
+}
+
+/** The early warning: has the stock's behaviour changed lately, and is the market calm or turbulent. */
+function TrendWarning({ t }) {
+  const c = t.change || { level: "none", pct: 0, sessions: 0 };
+  const w = t.warning;
+  return (
+    <div className="rx-planbox rx-cc__box is-flat">
+      <h4>
+        Early warning <span className="rx-cc__dir">· {c.level === "likely" ? "Likely change" : c.level === "possible" ? "Possible change" : "No sign of a change"}</span>
+      </h4>
+      <span className={`rx-pill${c.level === "none" ? "" : " is-paid"}`} data-tip="The chance that the stock's daily moves stopped looking like the stretch before, within the last 10 sessions (Bayesian change-point detection).">
+        {c.pct}% chance of a change in the last two weeks
+      </span>
+      <dl>
+        <div>
+          <dt>The present stretch began</dt>
+          <dd>about {sessions(c.sessions)} ago</dd>
+        </div>
+        {t.market && (
+          <div>
+            <dt>The market's state</dt>
+            <dd>
+              {t.market.state === "turbulent" ? "Turbulent" : "Calm"} ({t.market.turbulentPct}% turbulent)
+            </dd>
+          </div>
+        )}
+      </dl>
+      <ul className="rx-cc__why">
+        <li>
+          {w && w.matters
+            ? `On the bench, the trend's month call was right ${w.onHitPct}% of the time with the warning on and ${w.offHitPct}% with it off.`
+            : "On the bench, the warning has not yet been shown to change how often the trend holds. Read it as a caution only."}
+        </li>
+      </ul>
+    </div>
+  );
+}
 
 /** The day's likely high and low: where half, 68% and 90% of sessions stayed inside. */
 function DayRange({ r }) {
@@ -190,6 +297,9 @@ export default function CallCard({ symbol }) {
 
   const card = st.card;
   const live = st.live && (st.live.rows || []).filter((r) => r.scored > 0);
+  const liveTrend = st.live && (st.live.trend || []).filter((r) => r.scored > 0);
+  const tr = card && card.trend;
+  const seen = tr && tr.available && tr.measured && tr.measured.sessions ? ` Measured on ${tr.measured.sessions} sessions the layer was never fitted on (${when(tr.measured.from)} – ${when(tr.measured.to)}, ${tr.measured.stocks} stocks).` : "";
   return (
     <section className="rx-card rx-span2 rx-cc" aria-labelledby="rx-cc-h">
       <header className="rx-card__head">
@@ -207,6 +317,28 @@ export default function CallCard({ symbol }) {
             ))}
           </div>
           {card.horizons.length === 1 && <p className="rx-dim">Next session, week and month appear after the bench's first run (once a day outside market hours).</p>}
+          {tr && (
+            <>
+              <h4 className="rx-cc__sub">Trend ahead{tr.available ? " · a month and two months" : ""}</h4>
+              {tr.available ? (
+                <>
+                  <div className="rx-plans rx-cc__grid">
+                    <TrendNow t={tr} />
+                    {(tr.ahead || []).map((a) => (
+                      <TrendAhead key={a.id} a={a} />
+                    ))}
+                    <TrendWarning t={tr} />
+                  </div>
+                  <p className="rx-dim">
+                    {tr.note}
+                    {seen}
+                  </p>
+                </>
+              ) : (
+                <p className="rx-dim">{tr.reason}</p>
+              )}
+            </>
+          )}
           {((card.range && card.range.available) || (card.levels && card.levels.available)) && (
             <>
               <h4 className="rx-cc__sub">Levels around the price{card.levels && card.levels.available ? ` · ${sessionWord(card.levels.forSession)}` : ""}</h4>
@@ -222,6 +354,7 @@ export default function CallCard({ symbol }) {
             {live && live.length
               ? `Live record so far: ${live.map((r) => `${r.h === 1 ? "next session" : r.h === 5 ? "week" : "month"} ${r.hitPct === null ? "—" : `${r.hitPct}%`} right on direction (${r.leaning} leaning of ${r.scored} scored), 68% range held ${r.band68Pct === null ? "—" : `${r.band68Pct}%`}`).join("; ")}.`
               : "Live record: the first card each session is kept and scored once its horizon has passed."}{" "}
+            {liveTrend && liveTrend.length ? `Trend outlook so far: ${liveTrend.map((r) => `${r.h === 21 ? "a month" : "two months"} ${r.hitPct === null ? "—" : `${r.hitPct}%`} right on direction (${r.leaning} leaning of ${r.scored} scored)`).join("; ")}. ` : ""}
             {card.note}
           </p>
         </>

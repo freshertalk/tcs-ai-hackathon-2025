@@ -70,9 +70,11 @@ export function useDeskData({ analytics, picks, sparks, live, open }) {
   const board = useReads(analytics && live ? { board: "/api/admin/market/screener/board?index=nifty500" } : {}, open ? 60000 : 300000, ["market"]);
   const news = useReads(analytics ? { social: "/api/admin/social/digest?hours=24" } : {}, 180000, ["social"]);
   const day = useReads(picks ? { daypicks: "/api/admin/daypicks" } : {}, open ? 30000 : 180000, ["daypicks"]);
+  // the ten at 8 AM, in brief (4 Dec 2026): it changes twice a day, so it is read rarely and at once when the server says so
+  const ten = useReads(picks ? { ten: "/api/admin/ten/brief" } : {}, 300000, ["ten"]);
   const candles = {};
   for (const [k, s] of Object.entries(SPARKS)) if (lines[k]) candles[s] = lines[k];
-  return { candles, board: board.board, boardError: board.errors.board || null, social: news.social, daypicks: day.daypicks, daypicksError: day.errors.daypicks || null };
+  return { candles, board: board.board, boardError: board.errors.board || null, social: news.social, daypicks: day.daypicks, daypicksError: day.errors.daypicks || null, ten: ten.ten, tenError: ten.errors.ten || null };
 }
 
 /** The signed-in person's own Zerodha account: its status first, and the figures only while it is connected. */

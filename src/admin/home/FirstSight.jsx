@@ -15,6 +15,7 @@ import { useAccountData, useDeskData, useMarketData } from "./useHomeData";
 import { sparkOf, topPicks, movers } from "./pulse";
 import Analytics from "./Analytics";
 import PicksPanel from "./PicksPanel";
+import TenPanel from "./TenPanel";
 import PageAi, { usePageReview } from "../stock/review/PageAi";
 import { IndexStrip, MarketRead, priceStamp } from "./MarketPanels";
 import { AccountPanel, PositionsNow } from "./AccountPanels";
@@ -106,6 +107,11 @@ export default function FirstSight({ own, show, statusLine = null }) {
             {briefing && <Briefing onOpen={openDesk} />}
             {withPicks && <PicksPanel picks={picks} error={desk.daypicksError} live={live.slow || {}} deskOf={deskOf} allHref={`${terminal("research")}&part=day`} />}
           </div>
+        </Fold>
+      )}
+      {withPicks && (
+        <Fold id="ten" title="Ten at 8 AM" jump="Ten at 8">
+          <TenPanel ten={desk.ten} error={desk.tenError} deskOf={deskOf} allHref={`${terminal("research")}&part=ten`} />
         </Fold>
       )}
       {(market || mine) && (

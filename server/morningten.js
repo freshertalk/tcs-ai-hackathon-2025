@@ -1,0 +1,806 @@
+"use strict";
+// Ten at 8 AM (4 December 2026, the owner: "a nightly job which analyses all the data and the other inputs like GIFT Nifty
+// and open interest … and at 8 AM on each trading day gives 10 stocks for the day with their trading levels, the trend and
+// the reason"). The arithmetic of "which stocks" is server/market/inplay.js ("inplay-v1"); this runs it. It is a NEW list
+// beside Stocks of the Day (live, from 9:30) and the Top 10, which are both unchanged.
+//
+//   EVENING   once the day's histories are in (the NIFTY 500's daily bars and 5-minute bars, filled by their own duties):
+//             · SCORE   the list that was published this morning: each stock's range, its move from the open, whether the
+//                       lean was right, against every liquid NIFTY 500 stock that day
+//             · LEARN   the model is fitted again on up to five years of every NIFTY 500 stock and scored walk-forward
+//                       (inplay.js); the result is saved with the model and shown beside the list
+//             · PREPARE every liquid stock is ranked for the next session; the first ten (no more than three from one
+//                       sector) get their levels and likely high and low (the call card's level map and range lines, from
+//                       the stored 5-minute bars), the trend as it stands, delivery, the futures' open interest build-up
+//                       and the reasons in plain words. Saved as a draft.
+//   8:00 AM   on every trading day the draft is PUBLISHED with the morning's cues: where the Nifty is expected to open and
+//             which way the day leans (GIFT Nifty when Zerodha is connected, else the overseas closes), and what that means
+//             for each stock (its usual move against the market's). If Zerodha connects later, before 9:15, the cues are
+//             read once more. If the evening run was missed, the list is prepared then, from what is stored.
+//   KEPT      one record per session (collection "morning_ten"); the session's extra inputs (every F&O stock's open
+//             interest, the overnight cues) are kept on the cold shelf "day_inputs" so that they can be learned from once
+//             enough sessions exist. They are NOT used by the model yet: there is no history of them to test on.
+//
+// ZERODHA   A Zerodha session ends early every morning, so everything that needs Zerodha is done the evening before; the
+//           8 AM step needs none. A list is never invented: without stored bars there is no list, and the page says why.
+// It reads the market. It never places, changes or cancels an order, and asks no AI model.
+
+const IP = require("./market/inplay");
+const CC = require("./market/callcard");
+const TF = require("./market/trendfc");
+const H = require("./robot/history");
+const { sectorOf } = require("./market/sectors");
+const { eventsOn } = require("./market/events");
+
+const VERSION = "ten-v1";
+const MODEL = "market/inplay-model.json";
+const LISTS = "morning_ten";
+const INPUTS = "day_inputs";
+const IST = 5.5 * 3600 * 1000;
+const DAY = 86400000;
+const PUBLISH_MIN = 8 * 60; // 8:00 AM
+const OPEN_MIN = 9 * 60 + 15;
+const CLOSE_MIN = 15 * 60 + 35;
+const PICKS = 10;
+const RESERVES = 5;
+const PER_SECTOR = 3;
+const KEEP_FULL = 5; // sessions kept with every detail; older lists keep each pick's essentials and its outcome
+const KEEP_LISTS = 260; // about a year of lists
+const BETA_DAYS = 120;
+const NOTE = "A ranking of evidence with its measured record. Not advice, never a promise. Nothing here places an order.";
+
+const num = (x) => typeof x === "number" && Number.isFinite(x);
+const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
+const r1 = (x) => (num(x) ? Math.round(x * 10) / 10 : null);
+const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
+const istMin = (ms) => {
+  const d = new Date(ms + IST);
+  return d.getUTCHours() * 60 + d.getUTCMinutes();
+};
+const weekday = (date) => {
+  const d = new Date(`${date}T00:00:00Z`).getUTCDay();
+  return d !== 0 && d !== 6;
+};
+const breathe = () => new Promise((r) => setImmediate(r));
+const signed = (x, d = 2) => (num(x) ? `${x > 0 ? "+" : ""}${x.toFixed(d)}%` : "—");
+const times = (x) => (num(x) ? `${x.toFixed(1)} times` : "—");
+const tick = (x) => (num(x) ? Math.round(x * 20) / 20 : null); // NSE's tick: 5 paise
+
+/** What the futures' open interest did against the price, in the words traders use. `near` = sessions to the expiry. */
+function buildUp({ pricePct, oiPct, near = 99 }) {
+  if (!num(pricePct) || !num(oiPct)) return null;
+  if (near <= 3) return { label: "near expiry", note: "The contract expires within three sessions: positions rolling to the next month distort the open interest." };
+  if (Math.abs(oiPct) < 2) return { label: "little change", note: "Open interest hardly changed." };
+  const up = pricePct > 0;
+  const label = oiPct > 0 ? (up ? "long build-up" : "short build-up") : up ? "short covering" : "long unwinding";
+  const note = oiPct > 0 ? (up ? "new long positions were added as the price rose" : "new short positions were added as the price fell") : up ? "shorts closed as the price rose (a rise that may not last)" : "longs closed as the price fell (a fall that may not last)";
+  return { label, note, side: label === "long build-up" || label === "short covering" ? "up" : "down" };
+}
+
+/** The levels a daily bar gives by itself: yesterday's range and the floor pivots, the 20-session range. */
+function basicLevels(days) {
+  const n = days.length;
+  if (n < 21) return null;
+  const d = days[n - 1];
+  const p = (d.h + d.l + d.c) / 3;
+  let hi = -Infinity;
+  let lo = Infinity;
+  for (let k = n - 20; k < n; k += 1) {
+    if (days[k].h > hi) hi = days[k].h;
+    if (days[k].l < lo) lo = days[k].l;
+  }
+  return { high: r2(d.h), low: r2(d.l), close: r2(d.c), pivot: tick(p), r1: tick(2 * p - d.l), s1: tick(2 * p - d.h), r2: tick(p + (d.h - d.l)), s2: tick(p - (d.h - d.l)), high20: r2(hi), low20: r2(lo) };
+}
+
+/** How much the stock has moved for each 1% of the market (the average NIFTY 500 stock), over the latest sessions. */
+function betaOf(days, market) {
+  let sxy = 0;
+  let sxx = 0;
+  let n = 0;
+  for (let i = Math.max(1, days.length - BETA_DAYS); i < days.length; i += 1) {
+    const m = market.get(days[i].date);
+    if (!num(m)) continue;
+    const r = Math.log(days[i].c / days[i - 1].c);
+    sxy += r * m;
+    sxx += m * m;
+    n += 1;
+  }
+  return n >= 40 && sxx > 0 ? Math.max(0, Math.min(3, sxy / sxx)) : null;
+}
+
+/** The reasons in plain words, each from a reading with its number. */
+function reasonsOf(x) {
+  const f = x.facts || {};
+  const out = [`Expected to move about ${x.expRangePct}% from high to low, ${times(x.rangeX)} its usual ${x.usualRangePct}% (two sessions in three: ${x.low68Pct}% to ${x.high68Pct}%).`];
+  if (num(f.rangeX) && f.rangeX >= 1.3) out.push(`The last session's range was ${times(f.rangeX)} its usual${num(f.volumeX) && f.volumeX >= 1.3 ? `, on ${times(f.volumeX)} its usual volume` : ""}.`);
+  else if (num(f.volumeX) && f.volumeX >= 1.5) out.push(`The last session's volume was ${times(f.volumeX)} its usual.`);
+  if (f.narrow7) out.push("Its narrowest range in seven sessions: a squeeze is often followed by a wider day.");
+  else if (f.inside) out.push("An inside day (inside the session before): the range has tightened.");
+  if (f.breakout) out.push(`Closed ${f.breakout === "up" ? "above its 20-session high" : "below its 20-session low"}.`);
+  if (num(f.closeAt) && f.closeAt >= 0.85) out.push("Closed near the session's high.");
+  else if (num(f.closeAt) && f.closeAt <= 0.15) out.push("Closed near the session's low.");
+  if (num(f.gapPct) && Math.abs(f.gapPct) >= 1) out.push(`Opened the last session with a gap of ${signed(f.gapPct)}.`);
+  if (num(f.movePct) && Math.abs(f.movePct) >= 2) out.push(`Moved ${signed(f.movePct)} in the last session; ${signed(f.weekPct)} over the week.`);
+  if (x.oi && x.oi.label && x.oi.label !== "little change" && x.oi.label !== "near expiry") out.push(`Futures open interest ${signed(x.oi.oiPct, 1)} with the price ${signed(x.oi.pricePct)}: ${x.oi.label} (${x.oi.note}).`);
+  if (x.delivery && num(x.delivery.vsAvg) && x.delivery.vsAvg >= 1.3) out.push(`Delivery was ${times(x.delivery.vsAvg)} its average (${x.delivery.pct}% of the volume was taken for delivery).`);
+  if (x.trend && x.trend.state) out.push(`The trend as it stands: ${x.trend.state} (${x.trend.agree} of ${x.trend.of} readings), for ${x.trend.age} session${x.trend.age === 1 ? "" : "s"}.`);
+  if (x.shapeUsed) out.push("The shape of the last session (its last hour, the close against the average price) is counted.");
+  return out;
+}
+
+class MorningTen {
+  /**
+   * @param docs      the store (the model record, the kept lists, the cold shelf of the day's inputs)
+   * @param market    the MarketService (marketForecast, futuresBoard, futureDaily) — reads only
+   * @param daily     the NIFTY 500 daily history (LongHistory: days(symbol))
+   * @param wide      the NIFTY 500 5-minute history (WideHistory: bars(symbol))
+   * @param universe  () → the NIFTY 500's symbols
+   * @param bench     () → the saved bench record or null (the call card's levels and range lines read it)
+   */
+  constructor({ docs, market = null, daily, wide = null, universe, bench = () => null, delivery = null, events = null, isTradingDay = weekday, kiteOn = () => false, onChange = null, now = () => Date.now(), log = console }) {
+    this.docs = docs;
+    this.market = market;
+    this.daily = daily;
+    this.wide = wide;
+    this.universe = universe;
+    this.bench = bench;
+    this.delivery = delivery;
+    this.events = events;
+    this.isTradingDay = isTradingDay;
+    this.kiteOn = kiteOn;
+    this.onChange = onChange;
+    this.now = now;
+    this.log = log;
+    this.job = null; // { what, at, step }
+    this.lastError = "";
+    this.timer = null;
+  }
+
+  /* --------------------------------------------------------------------------- the calendar */
+  /** The first trading day after `date`. */
+  nextSession(date) {
+    let t = Date.parse(`${date}T00:00:00Z`);
+    for (let k = 0; k < 20; k += 1) {
+      t += DAY;
+      const d = new Date(t).toISOString().slice(0, 10);
+      if (this.isTradingDay(d)) return d;
+    }
+    return new Date(t).toISOString().slice(0, 10);
+  }
+
+  /** The last session that is over: today after 3:35 PM on a trading day, else the trading day before. */
+  lastSession(now = this.now()) {
+    let t = now;
+    if (!(this.isTradingDay(istDate(t)) && istMin(t) >= CLOSE_MIN)) t -= DAY;
+    for (let k = 0; k < 20 && !this.isTradingDay(istDate(t)); k += 1) t -= DAY;
+    return istDate(t);
+  }
+
+  /** The session the list on the page is for: today until its close on a trading day, else the next trading day. */
+  target(now = this.now()) {
+    const today = istDate(now);
+    return this.isTradingDay(today) && istMin(now) < CLOSE_MIN ? today : this.nextSession(today);
+  }
+
+  /* --------------------------------------------------------------------------- the records */
+  record() {
+    return this.docs.read(MODEL, null);
+  }
+
+  _lists() {
+    return typeof this.docs.items === "function" ? this.docs.items(LISTS) : [];
+  }
+
+  list(session) {
+    return this._lists().find((r) => r.id === session) || null;
+  }
+
+  _tell() {
+    if (!this.onChange) return;
+    try {
+      this.onChange();
+    } catch (_) {
+      /* telling the pages is never worth failing a save */
+    }
+  }
+
+  _save(rec) {
+    this.docs.putItems(LISTS, [rec]);
+    this._tell();
+  }
+
+  running() {
+    return Boolean(this.job);
+  }
+
+  fingerprint() {
+    const rec = this.list(this.target());
+    const m = this.record();
+    return `${rec ? `${rec.id}|${rec.stage}|${rec.publishedAt || ""}|${rec.cues ? rec.cues.at : ""}|${rec.preparedAt}` : "none"}|${m ? m.at : ""}|${this.job ? this.job.step : ""}`;
+  }
+
+  /* --------------------------------------------------------------------------- the data */
+  _symbols() {
+    try {
+      return [...new Set((this.universe() || []).map((s) => String(s || "").toUpperCase()).filter(Boolean))];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /**
+   * Every stock's daily bars (the latest five years), and, when asked, the shape of each session the 5-minute history
+   * holds. One stock at a time, giving way to the server between stocks.
+   */
+  async _load({ shapes = true } = {}) {
+    const keep = IP.MAX_SESSIONS + IP.WARM + 2;
+    const out = [];
+    let withShapes = 0;
+    for (const symbol of this._symbols()) {
+      let days = null;
+      try {
+        days = this.daily.days(symbol);
+      } catch (_) {
+        days = null;
+      }
+      if (days && days.length >= IP.WARM + 2) {
+        const s = { symbol, days: days.length > keep ? days.slice(-keep) : days, shapes: null, lastShape: null };
+        if (shapes && this.wide) {
+          try {
+            const bars = await this.wide.bars(symbol);
+            if (bars && bars.length >= 60) {
+              const map = new Map();
+              for (const [date, list] of H.sessions(bars)) {
+                const sh = IP.shapeOf(list);
+                if (sh) map.set(date, sh);
+              }
+              if (map.size) {
+                s.shapes = map;
+                s.lastShape = map.get(s.days[s.days.length - 1].date) || null;
+                withShapes += 1;
+              }
+            }
+          } catch (_) {
+            /* no 5-minute bars for this stock yet: the daily model still covers it */
+          }
+        }
+        out.push(s);
+      }
+      await breathe();
+    }
+    return { stocks: out, withShapes };
+  }
+
+  /** Each session's market move: the average log return of the stocks (for each stock's usual move against the market). */
+  _marketMoves(stocks) {
+    const sum = new Map();
+    const cnt = new Map();
+    for (const s of stocks) {
+      const d = s.days;
+      for (let i = Math.max(1, d.length - BETA_DAYS - 5); i < d.length; i += 1) {
+        const r = Math.log(d[i].c / d[i - 1].c);
+        if (!num(r) || Math.abs(r) > 0.25) continue;
+        sum.set(d[i].date, (sum.get(d[i].date) || 0) + r);
+        cnt.set(d[i].date, (cnt.get(d[i].date) || 0) + 1);
+      }
+    }
+    const out = new Map();
+    for (const [date, v] of sum) if (cnt.get(date) >= 20) out.set(date, v / cnt.get(date));
+    return out;
+  }
+
+  /* --------------------------------------------------------------------------- the evening */
+  /** Fit and score the model again (inplay.js) and save it. @returns the saved record */
+  async learn({ trigger = "itself", loaded = null } = {}) {
+    const t0 = Date.now();
+    const data = loaded || (await this._load());
+    const rep = await IP.bench(data.stocks, { pause: breathe });
+    let dataTo = "";
+    for (const s of data.stocks) if (s.days[s.days.length - 1].date > dataTo) dataTo = s.days[s.days.length - 1].date;
+    const rec = { at: new Date(this.now()).toISOString(), trigger, ms: Date.now() - t0, layer: VERSION, dataTo, data: { stocks: data.stocks.length, withShapes: data.withShapes }, ...rep };
+    // a run that could not be measured never replaces a model that could
+    const old = this.record();
+    if (!rep.available && old && old.available) {
+      this.lastError = rep.reason || "The model could not be fitted.";
+      return old;
+    }
+    this.docs.write(MODEL, rec);
+    this.log.log(`[ten] learned on ${data.stocks.length} stocks: ${rep.available ? rep.rows.map((r) => `${r.id.split(":")[1]} ${r.verdict}`).join("; ") : rep.reason}`);
+    return rec;
+  }
+
+  /** The open interest of every stock future now, and what it did for the given stocks. Needs Zerodha; null without it. */
+  async _openInterest(symbols, session) {
+    if (!this.market || typeof this.market.futuresBoard !== "function" || !this.kiteOn()) return null;
+    let board = null;
+    try {
+      board = await this.market.futuresBoard();
+    } catch (_) {
+      board = null;
+    }
+    if (!board || !board.available) return null;
+    const bySym = new Map(board.rows.map((r) => [r.symbol, r]));
+    const out = new Map();
+    for (const symbol of symbols) {
+      const f = bySym.get(symbol);
+      if (!f || !f.token || typeof this.market.futureDaily !== "function") continue;
+      try {
+        const c = (await this.market.futureDaily(f.token, { days: 14 })).filter((b) => num(b.oi) && num(b.c));
+        if (c.length < 2) continue;
+        const a = c[c.length - 1];
+        const b = c[c.length - 2];
+        const w = c[Math.max(0, c.length - 6)];
+        const near = Math.round((Date.parse(`${f.expiry}T00:00:00Z`) - Date.parse(`${session}T00:00:00Z`)) / DAY);
+        const oiPct = b.oi > 0 ? ((a.oi - b.oi) / b.oi) * 100 : null;
+        const pricePct = b.c > 0 ? ((a.c - b.c) / b.c) * 100 : null;
+        const bu = buildUp({ pricePct, oiPct, near });
+        out.set(symbol, { future: f.future, expiry: f.expiry, oi: a.oi, oiPct: r1(oiPct), oiWeekPct: w.oi > 0 ? r1(((a.oi - w.oi) / w.oi) * 100) : null, pricePct: r2(pricePct), ...(bu || {}) });
+      } catch (_) {
+        /* one contract that cannot be read costs nothing */
+      }
+      await breathe();
+    }
+    return { board: board.rows.filter((r) => num(r.oi)).map((r) => [r.symbol, r.oi, r.last, r.expiry]), picks: out, at: board.at };
+  }
+
+  /** Everything known about one pick: its levels, likely high and low, trend, delivery and the reasons. */
+  async _detail(x, s, { bench, oi, market, evs, session }) {
+    const days = s.days;
+    const pick = { ...x, sector: sectorOf(x.symbol), levels: null, range: null, zones: null, trend: null, next: null, delivery: null, oi: oi && oi.picks.get(x.symbol) ? oi.picks.get(x.symbol) : null, beta: r2(betaOf(days, market)), events: [] };
+    pick.levels = basicLevels(days);
+    pick.plan = pick.levels ? { upAbove: pick.levels.high, downBelow: pick.levels.low, note: "Reference levels (the last session's high and low), not signals: wait for the price to hold beyond one." } : null;
+    // the trend as it stands: the plain rule of five trend readings, from the long daily bars
+    try {
+      const long = this.daily.days(x.symbol) || days;
+      const rec = TF.readings(long);
+      const i = rec.n - 1;
+      if (i >= 0 && rec.ok[i]) {
+        const t = TF.trendAt(rec, i, null);
+        pick.trend = { state: t.state, agree: t.agree, of: t.of, age: t.age, changePct: t.change.pct, change: t.change.level };
+      }
+    } catch (_) {
+      pick.trend = null;
+    }
+    if (!pick.trend) pick.trend = { state: x.facts.above50 && x.facts.monthPct > 0 ? "up" : !x.facts.above50 && x.facts.monthPct < 0 ? "down" : "sideways", agree: null, of: null, age: null, changePct: null, change: "none", plain: true };
+    // the call card's level map and likely high and low, from the stored 5-minute bars
+    if (this.wide) {
+      try {
+        const bars = await this.wide.bars(x.symbol);
+        if (bars && bars.length >= 80) {
+          const card = CC.compose({ symbol: x.symbol, bars, days: null, bench, now: this.now() });
+          if (card.available) {
+            const zone = (z) => ({ price: z.price, awayPct: z.awayPct, names: (z.names || []).slice(0, 3), proven: Boolean(z.proven), holdPct: z.proven ? z.holdPct : null, mirrorPct: z.proven ? z.mirrorPct : null });
+            if (card.levels && card.levels.available) pick.zones = { resistances: (card.levels.resistances || []).slice(0, 3).map(zone), supports: (card.levels.supports || []).slice(0, 3).map(zone), measured: Boolean(card.levels.measured) };
+            if (card.range && card.range.available) pick.range = { from: card.range.from, fromWhat: card.range.fromWhat, high: card.range.high, low: card.range.low, proven: Boolean(card.range.proven), method: card.range.method || card.range.methodId || "" };
+            const d1 = (card.horizons || []).find((h) => h.h === 1);
+            if (d1) pick.next = { direction: d1.direction || null, probability: num(d1.probability) ? d1.probability : null, proven: Boolean(d1.proven), layer: d1.layer || "" };
+          }
+        }
+      } catch (_) {
+        /* without 5-minute bars the daily levels above still stand */
+      }
+    }
+    if (this.delivery && typeof this.delivery.forSymbol === "function") {
+      try {
+        const d = this.delivery.forSymbol(x.symbol, { days: 5 });
+        if (d && d.available) pick.delivery = { pct: d.last.delivPct, avgPct: d.avgDelivPct, vsAvg: d.last.vsAvgDelivery, asOf: d.asOf, reading: d.reading && d.reading.label ? d.reading.label : null };
+      } catch (_) {
+        pick.delivery = null;
+      }
+    }
+    if (evs) {
+      try {
+        pick.events = eventsOn(evs, session, x.symbol).events.slice(0, 2).map((e) => e.title);
+      } catch (_) {
+        pick.events = [];
+      }
+    }
+    pick.reasons = reasonsOf(pick);
+    if (pick.events.length) pick.reasons.push(`On the calendar that day: ${pick.events.join("; ")}.`);
+    return pick;
+  }
+
+  /**
+   * Rank every liquid stock for the session after the last stored bar and save the first ten as a draft.
+   * @returns the saved list, or throws with the reason there is none
+   */
+  async prepare({ trigger = "itself", loaded = null, forSession = "" } = {}) {
+    const m = this.record();
+    if (!m || !m.available || !m.model) throw new Error("The model has not been learned yet: the nightly run fits it once the NIFTY 500's daily history is in.");
+    const data = loaded || (await this._load({ shapes: true }));
+    const rank = IP.rankNow(data.stocks.map((s) => ({ symbol: s.symbol, days: s.days, shape: s.lastShape })), m.model);
+    if (!rank.available) throw new Error(rank.reason);
+    // the session the list is for comes from the clock; bars that end before the last session are said to be old
+    const session = forSession || this.target();
+    if (rank.date >= session) throw new Error(`The stored bars already include ${session}.`);
+    const old = this.list(session);
+    if (old && old.stage === "final" && old.barsTo === rank.date) return old; // already published from these bars
+    const bySym = new Map(data.stocks.map((s) => [s.symbol, s]));
+    // the first ten, no more than three from one sector; the next five are kept as reserves
+    const perSector = new Map();
+    const chosen = [];
+    for (const x of rank.list) {
+      const sec = sectorOf(x.symbol);
+      const n = perSector.get(sec) || 0;
+      if (sec !== "Other" && n >= PER_SECTOR) continue;
+      perSector.set(sec, n + 1);
+      chosen.push(x);
+      if (chosen.length >= PICKS + RESERVES) break;
+    }
+    const market = this._marketMoves(data.stocks);
+    const oi = await this._openInterest(chosen.map((x) => x.symbol), session);
+    let evs = null;
+    if (this.events) {
+      try {
+        evs = await this.events();
+      } catch (_) {
+        evs = null;
+      }
+    }
+    const bench = this.bench();
+    const picks = [];
+    for (let k = 0; k < chosen.length; k += 1) {
+      const p = await this._detail(chosen[k], bySym.get(chosen[k].symbol), { bench, oi, market, evs, session });
+      p.rank = k + 1;
+      p.leanProven = Boolean(m.model.d && m.model.d.leads);
+      picks.push(p);
+      await breathe();
+    }
+    const rec = {
+      id: session,
+      session,
+      layer: VERSION,
+      model: m.model.version,
+      stage: "draft",
+      preparedAt: new Date(this.now()).toISOString(),
+      trigger,
+      barsTo: rank.date,
+      stale: rank.date < this.lastSession(), // the bars end before the last session: Zerodha was not connected after it
+      universe: { stocks: rank.stocks, eligible: rank.eligible, market: rank.market },
+      proven: { activity: Boolean(m.model.a && m.model.a.leads), direction: Boolean(m.model.d && m.model.d.leads), pays: Boolean(m.model.d && m.model.d.pays) },
+      picks: picks.slice(0, PICKS),
+      reserves: picks.slice(PICKS).map((p) => ({ symbol: p.symbol, sector: p.sector, close: p.close, expRangePct: p.expRangePct, usualRangePct: p.usualRangePct, lean: p.lean })),
+      cues: null,
+      publishedAt: null,
+      outcome: null,
+    };
+    this._save(rec);
+    // the session's extra inputs, kept for learning later (not used by the model yet)
+    if (oi && typeof this.docs.coldPut === "function") {
+      try {
+        await this.docs.coldPut(INPUTS, rank.date, { date: rank.date, at: rec.preparedAt, futures: oi.board });
+      } catch (_) {
+        /* a log that could not be written costs the list nothing */
+      }
+    }
+    this.log.log(`[ten] prepared for ${session} from bars to ${rank.date}: ${rec.picks.map((p) => p.symbol).join(", ")}`);
+    return rec;
+  }
+
+  /** Score every published list whose session is over, against every liquid stock that day. */
+  score({ loaded }) {
+    const todo = this._lists().filter((r) => r.stage === "final" && !r.outcome);
+    if (!todo.length) return 0;
+    let done = 0;
+    for (const rec of todo) {
+      const barOf = (symbol) => {
+        const s = loaded.stocks.find((x) => x.symbol === symbol);
+        const d = s ? s.days.find((b) => b.date === rec.session) : null;
+        return d || null;
+      };
+      const rows = [];
+      for (const p of rec.picks) {
+        const d = barOf(p.symbol);
+        if (!d) continue;
+        const rangePct = ((d.h - d.l) / d.o) * 100;
+        const ocPct = (d.c / d.o - 1) * 100;
+        p.outcome = { open: r2(d.o), high: r2(d.h), low: r2(d.l), close: r2(d.c), rangePct: r2(rangePct), ocPct: r2(ocPct), leanRight: p.lean && ocPct !== 0 ? (ocPct > 0) === (p.lean === "up") : null, inBand: rangePct >= p.low68Pct && rangePct <= p.high68Pct, upBroke: p.plan ? d.h > p.plan.upAbove : null, downBroke: p.plan ? d.l < p.plan.downBelow : null };
+        rows.push(p.outcome);
+      }
+      if (rows.length < Math.ceil(rec.picks.length / 2)) continue; // that session's bars are not in yet
+      // every liquid stock that day: the list's yardstick
+      let sum = 0;
+      let n = 0;
+      for (const s of loaded.stocks) {
+        const i = s.days.findIndex((b) => b.date === rec.session);
+        if (i < 21) continue;
+        const d = s.days[i];
+        let tv = 0;
+        for (let k = i - 20; k < i; k += 1) tv += s.days[k].c * s.days[k].v;
+        if (s.days[i - 1].c < IP.MIN_PRICE || tv / 20 < IP.MIN_TURNOVER) continue;
+        sum += ((d.h - d.l) / d.o) * 100;
+        n += 1;
+      }
+      const leans = rows.filter((o) => o.leanRight !== null);
+      rec.outcome = {
+        scoredAt: new Date(this.now()).toISOString(),
+        picks: rows.length,
+        rangePct: r2(rows.reduce((a, o) => a + o.rangePct, 0) / rows.length),
+        allRangePct: n ? r2(sum / n) : null,
+        all: n,
+        inBand: rows.filter((o) => o.inBand).length,
+        leanCalls: leans.length,
+        leanRight: leans.filter((o) => o.leanRight).length,
+      };
+      this._save(rec);
+      done += 1;
+    }
+    return done;
+  }
+
+  /** Older lists keep each pick's essentials and outcome only; lists beyond a year are dropped. */
+  _tidy() {
+    const all = [...this._lists()].sort((a, b) => (a.id < b.id ? 1 : -1));
+    const slim = [];
+    all.slice(KEEP_FULL, KEEP_LISTS).forEach((rec) => {
+      if (rec.slim) return;
+      slim.push({ ...rec, slim: true, cues: rec.cues ? { headline: rec.cues.headline, gapPct: rec.cues.gapPct, lean: rec.cues.lean, at: rec.cues.at } : null, reserves: [], picks: rec.picks.map((p) => ({ symbol: p.symbol, sector: p.sector, rank: p.rank, close: p.close, expRangePct: p.expRangePct, usualRangePct: p.usualRangePct, low68Pct: p.low68Pct, high68Pct: p.high68Pct, lean: p.lean, leanProven: p.leanProven, plan: p.plan, outcome: p.outcome || null })) });
+    });
+    if (slim.length) this.docs.putItems(LISTS, slim);
+    const gone = all.slice(KEEP_LISTS).map((r) => r.id);
+    if (gone.length && typeof this.docs.removeItems === "function") this.docs.removeItems(LISTS, gone);
+  }
+
+  /** What the evening run still has to do, in words ("" when nothing). */
+  behind() {
+    if (this.running()) return "";
+    // everything is measured against what is actually stored, so a night without Zerodha is not run again and again
+    let st = null;
+    try {
+      st = this.daily.status();
+    } catch (_) {
+      st = null;
+    }
+    const have = st && st.kept >= IP.MIN_STOCKS ? st.to : "";
+    if (!have) return "";
+    const m = this.record();
+    if (!m || !m.available) return m && m.dataTo === have ? "" : "the model has not been learned yet";
+    if (!m.to || m.to < have) return `the bars to ${have} have not been learned from`;
+    const next = this.target();
+    const rec = this.list(next);
+    if (!rec) return have < next ? `no list prepared for ${next}` : "";
+    if (rec.barsTo < have && rec.stage !== "final") return `the list for ${next} rests on bars to ${rec.barsTo}`;
+    if (this._lists().some((r) => r.stage === "final" && !r.outcome && r.session <= have)) return "a published list has not been scored";
+    return "";
+  }
+
+  /** The nightly job: score, learn, prepare. One run at a time. */
+  async night({ trigger = "itself" } = {}) {
+    if (this.running()) return { busy: true };
+    this.job = { what: "night", at: new Date(this.now()).toISOString(), step: "reading the stored history" };
+    try {
+      const loaded = await this._load();
+      if (loaded.stocks.length < IP.MIN_STOCKS) throw new Error(`Only ${loaded.stocks.length} NIFTY 500 stocks have a stored daily history yet: it fills itself in the evening while Zerodha is connected.`);
+      this.job.step = "scoring the published list";
+      const scored = this.score({ loaded });
+      this.job.step = "learning";
+      await this.learn({ trigger, loaded });
+      this.job.step = "preparing the next list";
+      const rec = await this.prepare({ trigger, loaded });
+      this._tidy();
+      this.lastError = "";
+      return { scored, session: rec.session, picks: rec.picks.length };
+    } catch (err) {
+      this.lastError = String(err && err.message ? err.message : err).slice(0, 200);
+      throw err;
+    } finally {
+      this.job = null;
+      this._tell();
+    }
+  }
+
+  /* --------------------------------------------------------------------------- 8:00 AM */
+  /** The morning's cues: where the Nifty is expected to open and which way the day leans. Never throws. */
+  async _cues() {
+    const at = new Date(this.now()).toISOString();
+    if (!this.market || typeof this.market.marketForecast !== "function") return { available: false, at, reason: "No market forecast is wired in." };
+    try {
+      const f = await this.market.marketForecast({});
+      if (!f || !f.available) return { available: false, at, kite: this.kiteOn(), reason: (f && f.cautions && f.cautions[0]) || "No overnight cue could be read." };
+      return {
+        available: true,
+        at,
+        kite: this.kiteOn(),
+        headline: f.headline,
+        lean: f.lean ? { word: f.lean.word, agreement: f.lean.agreement, firm: Boolean(f.lean.firm) } : null,
+        gapPct: f.open ? f.open.gapPct : null,
+        open: f.open ? { label: f.open.label, basis: f.open.basis, expected: f.open.expected } : null,
+        gift: /GIFT Nifty [+\-−]?\d/.test((f.open && f.open.basis) || ""),
+        sectors: (f.sectors || []).slice(0, 4),
+        cautions: (f.cautions || []).slice(0, 3),
+        markets: (f.markets || []).filter((x) => num(x.changePct)).slice(0, 8).map((x) => ({ id: x.id, name: x.name, changePct: x.changePct })),
+      };
+    } catch (err) {
+      return { available: false, at, kite: this.kiteOn(), reason: String(err && err.message ? err.message : err).slice(0, 160) };
+    }
+  }
+
+  /** What the morning's cues mean for each pick: where it is likely to open, from its usual move against the market's. */
+  _applyCues(rec, cues) {
+    rec.cues = cues;
+    for (const p of rec.picks) {
+      p.reasons = (p.reasons || []).filter((s) => !s.startsWith("This morning:"));
+      p.expOpen = null;
+      if (!cues.available || !num(cues.gapPct)) continue;
+      const b = num(p.beta) ? p.beta : 1;
+      const gap = cues.gapPct * b;
+      p.expOpen = { price: tick(p.close * (1 + gap / 100)), gapPct: r2(gap), beta: r2(b) };
+      if (Math.abs(cues.gapPct) >= 0.2) p.reasons.push(`This morning: the Nifty is expected to open ${signed(cues.gapPct)}; this stock has moved about ${times(b)} the market, so near ₹${p.expOpen.price} (${signed(gap)}).`);
+    }
+    return rec;
+  }
+
+  /**
+   * Publish today's list with the morning's cues. If the evening run was missed, the list is prepared now from what is
+   * stored. @returns the published list, or null on a day without a session
+   */
+  async publish({ trigger = "itself" } = {}) {
+    const today = istDate(this.now());
+    if (!this.isTradingDay(today)) return null;
+    if (this.running()) return this.list(today);
+    this.job = { what: "publish", at: new Date(this.now()).toISOString(), step: "publishing" };
+    try {
+      let rec = this.list(today);
+      if (!rec) {
+        this.job.step = "preparing (the evening run was missed)";
+        const loaded = await this._load({ shapes: true });
+        if (!this.record() || !this.record().available) await this.learn({ trigger, loaded });
+        rec = await this.prepare({ trigger, loaded, forSession: today });
+      }
+      const cues = await this._cues();
+      this._applyCues(rec, cues);
+      rec.stage = "final";
+      rec.publishedAt = rec.publishedAt || new Date(this.now()).toISOString();
+      this._save(rec);
+      if (typeof this.docs.coldPut === "function") {
+        try {
+          const kept = (await this.docs.coldGet(INPUTS, rec.barsTo)) || { date: rec.barsTo };
+          await this.docs.coldPut(INPUTS, rec.barsTo, { ...kept, forSession: today, cues: { at: cues.at, available: cues.available, gapPct: cues.gapPct ?? null, lean: cues.lean || null, gift: Boolean(cues.gift), markets: cues.markets || [] } });
+        } catch (_) {
+          /* the log is for later learning only */
+        }
+      }
+      this.lastError = "";
+      this.log.log(`[ten] published for ${today}: ${rec.picks.map((p) => p.symbol).join(", ")}${cues.available ? ` · ${cues.headline}` : " · no overnight cue"}`);
+      return rec;
+    } catch (err) {
+      this.lastError = String(err && err.message ? err.message : err).slice(0, 200);
+      throw err;
+    } finally {
+      this.job = null;
+      this._tell();
+    }
+  }
+
+  /** Whether today's list still has to be published (8:00 AM to the close on a trading day). */
+  publishDue(now = this.now()) {
+    const today = istDate(now);
+    if (!this.isTradingDay(today)) return "";
+    const m = istMin(now);
+    if (m < PUBLISH_MIN || m >= CLOSE_MIN) return "";
+    const rec = this.list(today);
+    return rec && rec.stage === "final" ? "" : "today's list has not been published";
+  }
+
+  /** Read the cues once more before the open when the 8 AM reading had no GIFT Nifty and Zerodha has connected since. */
+  async refreshCues({ force = false } = {}) {
+    const today = istDate(this.now());
+    const rec = this.list(today);
+    if (!rec || rec.stage !== "final" || this.running()) return null;
+    const m = istMin(this.now());
+    if (!force && !(m < OPEN_MIN && this.kiteOn() && rec.cues && !rec.cues.gift)) return null;
+    const cues = await this._cues();
+    if (!cues.available && rec.cues && rec.cues.available) return rec; // a failed reading never replaces a good one
+    this._applyCues(rec, { ...cues, refreshed: true });
+    this._save(rec);
+    return rec;
+  }
+
+  /** Once a minute: publish at 8:00 AM, and read the cues again if Zerodha connects before the open. */
+  async tick() {
+    if (this.publishDue()) await this.publish({ trigger: "the 8:00 AM clock" });
+    else await this.refreshCues();
+  }
+
+  start() {
+    if (this.timer) return;
+    this.timer = setInterval(() => {
+      this.tick().catch((err) => this.log.error(`[ten] ${err && err.message ? err.message : err}`));
+    }, 60000);
+    if (this.timer.unref) this.timer.unref();
+  }
+
+  stop() {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+  }
+
+  /* --------------------------------------------------------------------------- for the page */
+  /** How the published lists have done, over the scored sessions. */
+  summary() {
+    const done = this._lists().filter((r) => r.outcome).sort((a, b) => (a.id < b.id ? 1 : -1));
+    if (!done.length) return { sessions: 0, note: "No published list has been scored yet. The first is scored on the evening of its session." };
+    const avg = (f) => r2(done.reduce((a, r) => a + f(r), 0) / done.length);
+    const picks = done.reduce((a, r) => a + r.outcome.picks, 0);
+    const calls = done.reduce((a, r) => a + r.outcome.leanCalls, 0);
+    const right = done.reduce((a, r) => a + r.outcome.leanRight, 0);
+    const withAll = done.filter((r) => num(r.outcome.allRangePct));
+    return {
+      sessions: done.length,
+      from: done[done.length - 1].session,
+      to: done[0].session,
+      rangePct: avg((r) => r.outcome.rangePct),
+      allRangePct: withAll.length ? r2(withAll.reduce((a, r) => a + r.outcome.allRangePct, 0) / withAll.length) : null,
+      wider: withAll.filter((r) => r.outcome.rangePct > r.outcome.allRangePct).length,
+      compared: withAll.length,
+      inBandPct: picks ? r1((done.reduce((a, r) => a + r.outcome.inBand, 0) / picks) * 100) : null,
+      leanCalls: calls,
+      leanRightPct: calls ? r1((right / calls) * 100) : null,
+      days: done.slice(0, 20).map((r) => ({ session: r.session, rangePct: r.outcome.rangePct, allRangePct: r.outcome.allRangePct, leanCalls: r.outcome.leanCalls, leanRight: r.outcome.leanRight, picks: r.picks.map((p) => ({ symbol: p.symbol, lean: p.lean, rangePct: p.outcome ? p.outcome.rangePct : null, ocPct: p.outcome ? p.outcome.ocPct : null, leanRight: p.outcome ? p.outcome.leanRight : null })) })),
+      note: "A live record: lists as they were published, scored on the session's own prices. A few sessions prove nothing.",
+    };
+  }
+
+  view() {
+    const now = this.now();
+    const today = istDate(now);
+    const session = this.target(now);
+    const rec = this.list(session);
+    const m = this.record();
+    const trading = this.isTradingDay(today);
+    const min = istMin(now);
+    const safe = (f) => {
+      try {
+        return f();
+      } catch (_) {
+        return null;
+      }
+    };
+    return {
+      layer: VERSION,
+      at: new Date(now).toISOString(),
+      today,
+      session,
+      forToday: session === today,
+      phase: !trading ? "closed" : min < PUBLISH_MIN ? "before 8" : min < OPEN_MIN ? "before the open" : min < CLOSE_MIN ? "open" : "after the close",
+      publishAt: "8:00 AM",
+      list: rec,
+      why: rec ? "" : this.lastError || (m && m.available ? `The list for ${session} is prepared in the evening, once the day's histories are in, and published at 8:00 AM.` : "Not learned yet: the first evening run needs the NIFTY 500's daily history, which fills itself while Zerodha is connected."),
+      record: this.summary(),
+      model: m ? { at: m.at, available: Boolean(m.available), reason: m.reason || "", from: m.from || null, to: m.to || null, firstScored: m.firstScored || null, scored: m.scored || 0, stocks: m.stocks || 0, shapeSessions: m.shapeSessions || 0, rules: m.rules || null, rows: m.rows || [], ms: m.ms } : null,
+      stores: { daily: safe(() => this.daily.status()), wide: this.wide ? safe(() => this.wide.status()) : null },
+      job: this.job ? { ...this.job } : null,
+      error: this.lastError,
+      note: NOTE,
+    };
+  }
+
+  /** The list in brief, for the home page and the AI agent: the ten with their essentials, and the record in one line. */
+  brief() {
+    const now = this.now();
+    const session = this.target(now);
+    const rec = this.list(session);
+    const m = this.record();
+    const s = this.summary();
+    return {
+      layer: VERSION,
+      session,
+      forToday: session === istDate(now),
+      stage: rec ? rec.stage : null,
+      publishAt: "8:00 AM",
+      publishedAt: rec ? rec.publishedAt : null,
+      barsTo: rec ? rec.barsTo : null,
+      stale: Boolean(rec && rec.stale),
+      headline: rec && rec.cues && rec.cues.available ? rec.cues.headline : "",
+      proven: rec ? rec.proven : null,
+      picks: rec
+        ? rec.picks.map((p) => ({ rank: p.rank, symbol: p.symbol, sector: p.sector, close: p.close, expRangePct: p.expRangePct, usualRangePct: p.usualRangePct, lean: p.lean, leanProven: Boolean(p.leanProven), trend: p.trend ? p.trend.state : null, upAbove: p.plan ? p.plan.upAbove : null, downBelow: p.plan ? p.plan.downBelow : null, expOpen: p.expOpen ? p.expOpen.price : null }))
+        : [],
+      why: rec ? "" : this.lastError || (m && m.available ? `The list for ${session} is prepared in the evening and published at 8:00 AM.` : "Not learned yet: the first evening run needs the NIFTY 500's daily history, which fills itself while Zerodha is connected."),
+      record: s.sessions ? { sessions: s.sessions, rangePct: s.rangePct, allRangePct: s.allRangePct, leanCalls: s.leanCalls, leanRightPct: s.leanRightPct } : null,
+      note: NOTE,
+    };
+  }
+}
+
+module.exports = { MorningTen, buildUp, basicLevels, betaOf, reasonsOf, VERSION, MODEL, LISTS, INPUTS, PICKS };

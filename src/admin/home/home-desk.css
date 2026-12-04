@@ -641,3 +641,114 @@
     grid-row: 2;
   }
 }
+
+/* ------------------------------------------------------------------ the ten at 8 AM, in brief (4 Dec 2026) */
+.adm .hm.hm--kite .fs-ten {
+  gap: 12px;
+}
+.adm .hm.hm--kite .fs-pill.is-done {
+  border-color: var(--up-line);
+  background: var(--up-bg);
+  color: var(--up-ink);
+}
+.adm .hm.hm--kite .fs-ten__warn {
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--warn-line);
+  border-radius: 6px;
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+  font-size: var(--t-small);
+  line-height: 1.5;
+}
+.adm .hm.hm--kite .fs-ten__list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 232px), 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.adm .hm.hm--kite .fs-ten__row {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--line-2);
+  border-radius: 6px;
+  background: var(--surface);
+}
+.adm .hm.hm--kite .fs-ten__row.is-up {
+  border-left-color: var(--up-bright);
+}
+.adm .hm.hm--kite .fs-ten__row.is-down {
+  border-left-color: var(--down-candle);
+}
+.adm .hm.hm--kite .fs-ten__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+}
+.adm .hm.hm--kite .fs-ten__rank {
+  color: var(--ink-3);
+  font-size: var(--t-tag);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.adm .hm.hm--kite .fs-ten__top a {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.adm .hm.hm--kite .fs-ten__top b {
+  margin-left: auto;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.adm .hm.hm--kite .fs-ten__lean {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--t-tag);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.adm .hm.hm--kite .fs-ten__lean .is-up {
+  color: var(--up);
+  font-weight: 600;
+}
+.adm .hm.hm--kite .fs-ten__lean .is-down {
+  color: var(--down);
+  font-weight: 600;
+}
+.adm .hm.hm--kite .fs-ten__plan {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px 6px;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.adm .hm.hm--kite .fs-ten__plan dt {
+  color: var(--ink-2);
+  font-size: var(--t-tag);
+  line-height: 1.4;
+}
+.adm .hm.hm--kite .fs-ten__plan dd {
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--t-small);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.adm .hm.hm--kite .fs-ten__plan .is-up dd {
+  color: var(--up);
+}
+.adm .hm.hm--kite .fs-ten__plan .is-down dd {
+  color: var(--down);
+}
+@media (max-width: 559.98px) {
+  .adm .hm.hm--kite .fs-ten {
+    padding: 14px 12px;
+  }
+}

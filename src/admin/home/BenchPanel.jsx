@@ -6,6 +6,9 @@
 // Levels (4 Dec 2026): the same record now says which kinds of support and resistance held more often than their mirror
 // price (only those, the ones that broke more, and the three confluence rows are listed), and which volatility estimator
 // draws the day's high and low better than the average-range rule.
+//
+// Trend (4 Dec 2026): and whether the trend layer (published trend, momentum, change-point and market-state methods, fitted
+// and scored walk-forward on the long daily history) beats the usual drift for the next session, week, month and two months.
 import React, { useEffect, useState } from "react";
 import { api } from "../api";
 
@@ -14,12 +17,14 @@ const TONE = {
   "beats a coin": "is-up",
   "holds better than chance": "is-up",
   "beats the average-range rule": "is-up",
+  "beats the usual drift": "is-up",
+  "worse than the usual drift": "is-down",
   "loses money": "is-down",
   "worse than a coin": "is-down",
   "breaks more than chance": "is-down",
   "worse than the average-range rule": "is-down",
 };
-const PASSES = new Set(["passes the bench", "holds better than chance", "beats the average-range rule"]);
+const PASSES = new Set(["passes the bench", "holds better than chance", "beats the average-range rule", "beats the usual drift"]);
 const day = (iso) => (iso ? new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" }) : "");
 
 // passes on its own, but not once the number of engines tried at once is counted (the bench's `strict`, 4 Dec 2026)
@@ -68,6 +73,8 @@ export default function BenchPanel() {
   const levRows = lev ? [...said.slice(0, 12), ...(Array.isArray(lev.zones) ? lev.zones : [])] : [];
   const holding = kinds.filter((r) => r.verdict === "holds better than chance" && (!r.strict || r.strict.pass)).length;
   const rng = d.range && d.range.available && Array.isArray(d.range.rows) ? d.range.rows : [];
+  const trend = d.trend || null;
+  const trendRows = trend && trend.available && Array.isArray(trend.rows) ? trend.rows : [];
   return (
     <section className="fs-bench rv-ins" aria-labelledby="fs-bench-h">
       <header className="fs-an__head">
@@ -104,6 +111,21 @@ export default function BenchPanel() {
           <article aria-label="Day range">
             <h3>The day's high and low, against the average-range rule</h3>
             <Rows wrap rows={rng} figure={(r) => (r.key === "adr" ? `misses by ${r.missPct}% of the price · ${r.lead}` : `${r.skillPct > 0 ? "+" : ""}${r.skillPct}% on the score · ${r.lead}`)} />
+          </article>
+        )}
+        {trend && (
+          <article aria-label="Trend ahead">
+            <h3>The trend ahead, against the usual drift</h3>
+            {trendRows.length > 0 ? (
+              <>
+                <Rows wrap rows={trendRows} figure={(r) => (r.edge && r.edge.windows ? `${r.edge.dHitPct > 0 ? "+" : ""}${r.edge.dHitPct} points on direction over ${r.edge.windows} separate dates · ${r.lead}` : "too few dates")} />
+                <p className="fs-dim">
+                  Refitted every {trend.rules ? trend.rules.fold : 126} sessions and scored on the next ones, which it had never seen: {trend.scored} sessions of {trend.stocks} stocks ({day(trend.firstScored)} – {day(trend.to)}). Shares rise on average, so the yardstick is always calling the usual direction, not a coin.
+                </p>
+              </>
+            ) : (
+              <p className="fs-dim">{trend.reason || "Not measured yet."}</p>
+            )}
           </article>
         )}
       </div>

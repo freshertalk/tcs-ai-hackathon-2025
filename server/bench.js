@@ -14,6 +14,9 @@
 //   LEVELS (4 Dec 2026) the level map (market/levelmap.js): every standard kind of support and resistance, tested against
 //          its mirror price; and the day's high and low (market/rangefc.js): the volatility estimators of the literature
 //          scored against the average-range rule. Both keep their figures in the same record (`levels`, `range`).
+//   TREND  (4 Dec 2026) the trend ahead (market/trendfc.js, "trend-v1"): published trend, momentum, change-point and
+//          market-state methods, fitted and scored walk-forward on the LONG daily history (up to ten years of saved daily
+//          bars per stock, server/longhistory.js), against the usual drift and beside daily-v1 and daily-v2 (`trend`).
 //   ALSO   (step 3.2) the forecast bench: every forecasting engine's live calls, kept and checked by the engine itself,
 //          scored again with one set of definitions (market/forecastbench.js), in the same record under `forecasts`.
 
@@ -24,6 +27,7 @@ const DF2 = require("./market/dailyfc2");
 const DP = require("./market/daypicks");
 const LM = require("./market/levelmap");
 const RF = require("./market/rangefc");
+const TF = require("./market/trendfc");
 const { sessions: wholeSessions } = require("./robot/history");
 const { costOf } = require("./setuplab");
 
@@ -44,11 +48,15 @@ class Bench {
   /**
    * @param history   () → the robot's HistoryStore (bars(symbol), status()) or null
    * @param universe  () → the symbols to measure (the NIFTY 100)
+   * @param long      (symbol) → the stock's saved long daily bars [{ date, o, h, l, c, v }] or null (the trend layer); optional
+   * @param longAt    () → when the long history was last filled (ms) or null; optional
    */
-  constructor({ docs, history, universe, now = () => Date.now(), log = console }) {
+  constructor({ docs, history, universe, long = null, longAt = null, now = () => Date.now(), log = console }) {
     this.docs = docs;
     this.history = history;
     this.universe = universe;
+    this.long = long;
+    this.longAt = longAt;
     this.now = now;
     this.log = log;
     this.job = null; // { at, trigger, pass, total, done, current, error, finishedAt }
@@ -100,8 +108,16 @@ class Bench {
       /* read below */
     }
     const last = this.docs.read(DOC, null);
-    const stale = !last || !last.at || last.version !== B.VERSION || !last.forecasts || !last.levels || istDate(Date.parse(last.at)) < lastSession;
-    return stale && (this.hasData() || this.hasForecasts());
+    const stale = !last || !last.at || last.version !== B.VERSION || !last.forecasts || !last.levels || !last.trend || istDate(Date.parse(last.at)) < lastSession;
+    if (stale) return this.hasData() || this.hasForecasts();
+    // the long daily history was filled after the last run, which had none to read: measure the trend layer now
+    let filled = null;
+    try {
+      filled = typeof this.longAt === "function" ? this.longAt() : null;
+    } catch (_) {
+      filled = null;
+    }
+    return Boolean(!last.trend.available && filled && filled > Date.parse(last.at));
   }
 
   /** The saved bench, or { available: false }. */
@@ -139,6 +155,7 @@ class Bench {
   }
 
   async _run(h, uni) {
+    const names = uni; // the trend layer reads the saved daily bars, with or without the 5-minute history
     if (!h) uni = [];
     const proxy = new Map();
     for (const symbol of uni) {
@@ -202,11 +219,35 @@ class Bench {
     const levels = LM.report(levAcc);
     await pause();
     const range = RF.bench(ranges);
+    // the trend ahead: fitted and scored on the saved long daily bars (read from disk; nothing is asked of Zerodha here)
+    this.job.current = "the trend ahead";
+    await pause();
+    const longs = [];
+    if (typeof this.long === "function") {
+      for (const symbol of names) {
+        let days = null;
+        try {
+          days = this.long(symbol);
+        } catch (_) {
+          days = null;
+        }
+        if (days && days.length) longs.push({ symbol, days });
+        if (longs.length % 10 === 9) await pause();
+      }
+    }
+    let trend;
+    try {
+      trend = longs.length ? await TF.bench(longs, { pause }) : { version: TF.VERSION, available: false, reason: "No long daily history saved yet.", rows: [] };
+    } catch (err) {
+      this.log.error(`[bench] trend: ${err && err.message ? err.message : err}`);
+      trend = { version: TF.VERSION, available: false, reason: "The trend layer could not be measured on this run.", rows: [] };
+    }
+    if (!trend.available) trend.reason = `${trend.reason} The long daily history fills itself from Zerodha once a day outside market hours.`;
     this.job.pass = 4;
     this.job.current = "the forecasts";
     await pause();
     const forecasts = FB.report(FB.collect((name) => (typeof this.docs.items === "function" ? this.docs.items(name) : [])));
-    const rec = { at: new Date(this.now()).toISOString(), trigger: this.job.trigger, universe: "NIFTY 100 (today's members: stocks that left the index are not in the history)", stocks, ...rep, daily: dailyRep, daily2: daily2Rep, levels, range, forecasts };
+    const rec = { at: new Date(this.now()).toISOString(), trigger: this.job.trigger, universe: "NIFTY 100 (today's members: stocks that left the index are not in the history)", stocks, ...rep, daily: dailyRep, daily2: daily2Rep, levels, range, trend, forecasts };
     this.docs.write(DOC, rec);
     this.log.log(`[bench] ${rep.rows.length} trading engines over ${rep.sessions} sessions of ${stocks} stocks; ${forecasts.rows.length} forecasts over ${forecasts.sessions} sessions`);
     return rec;

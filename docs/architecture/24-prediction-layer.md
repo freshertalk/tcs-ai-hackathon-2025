@@ -11,6 +11,8 @@ Date: 4 December 2026. Nothing here is committed.
 | Next day, week and month | `daily-v1` |
 | Call card | `callcard-v1` |
 
+Later rounds added, in the same way: `daily-v2` (round 3), `levels-v2` and `range-v1` (round 5), `trend-v1` (round 6), `inplay-v1` and the list `ten-v1` (round 7).
+
 The bench scores the old and new engines on the same rules. A new layer is given weight only where it beats the best old engine on sessions it was never tuned on.
 
 **About the numbers.** Every accuracy figure that means anything comes from the year of NIFTY 100 5-minute bars stored on the VPS. They appear in `/api/admin/bench` after you commit, run `stock-deploy`, and the bench runs once outside market hours. This machine only has made-up prices, which check the arithmetic and nothing else. So the "after" columns below are filled in by the VPS, not by me. No accuracy figure in this report is a market result.
@@ -467,3 +469,351 @@ The mirror price removes this. With it, across 16 made-up worlds (928 tests of a
 2. If some kinds pass the strict reading: use them as the call card's stop and target anchors, as a new versioned option beside today's swing stop, and bench both.
 3. Keep each session's range lines and score them live, as the call card's calls are.
 4. Give the Level Book's paper trades the mirror test too, so its bounce and break results can be read against no-level prices.
+
+## Round 6 (4 December 2026, the owner: "use world's best proven prediction algorithms … trend predictions in advance … also suggest what else we need")
+
+### A plain answer first
+
+No algorithm is proven to predict share prices. What exists is a set of **published effects** that were found again on markets and years they were not discovered on. They are small (a few points on direction beyond what the usual drift already gives), they weaken once they are widely known (McLean & Pontiff, *Journal of Finance* 2016), and none of them works in every year.
+
+So this round does not claim accuracy. It brings those methods in as **inputs**, lets the past decide how much each one counts, and gives the result a place on the call card only for a horizon where it measurably beat everything already there, on sessions it had never seen. Whether it does so on real NSE prices is not known yet (see "Real figures").
+
+### What was found
+
+| Question | Before this round |
+|---|---|
+| **How much history?** | daily-v1 and daily-v2 are fitted on the one stored year of 5-minute bars. A month ahead has about four separate windows in the part they are scored on. Nothing can be proven a month ahead from that. |
+| **Was there more?** | Yes. `market.daily` already saves up to ten years of Zerodha's daily candles per stock. No forecaster was fitted on them, and nothing kept them filled for the whole NIFTY 100. |
+| **How far ahead?** | Next session, week and month. Nothing beyond a month. |
+| **A warning before a trend changes?** | None. |
+| **The yardstick** | A random walk with no drift. Shares rise on average, so over a month "always up" is right more than half the time with no skill at all. A forecaster can look good against that walk by leaning up every time. |
+
+Nothing above was changed or removed. daily-v1, daily-v2 and every earlier engine run exactly as before.
+
+### What was added
+
+**1. The long daily history, `server/longhistory.js` (new).** A supervisor duty, "Long daily history", runs once a day outside market hours while Zerodha is connected, just before the bench. It brings every NIFTY 100 stock's saved daily bars up to the last finished session: about one request per stock on a normal day. Only whole sessions are read (a bar that may still be forming is dropped). No AI, no order.
+
+**2. The trend layer, `server/market/trendfc.js` (new, `trend-v1`).** Twenty-two readings per stock per session. Each is an input; none is trusted by itself.
+
+| Group | Readings | Source |
+|---|---|---|
+| Trend and momentum | the last 3, 6 and 12-1 months' move, each divided by the stock's own volatility | time-series momentum: Moskowitz, Ooi & Pedersen (2012) |
+| Against the other stocks | 12-month momentum, the last month's move and nearness to the 52-week high, each **ranked** among the stocks that day | Jegadeesh & Titman (1993) |
+| Short-term reversal | the last session's, week's and month's move | Lehmann (1990), Jegadeesh (1990) |
+| 52-week high | how near the price is to it | George & Hwang (2004) |
+| Moving average | the price against its 200-session average | Brock, Lakonishok & LeBaron (1992) |
+| Beyond the market | 6 months' move beyond the market's own | residual momentum: Blitz, Huij & Martens (2011) |
+| A drift that changes | a Kalman filter for a slowly moving drift, at two speeds | the local-trend model: Harvey (1989) |
+| **A change of behaviour** | the chance that the stock's daily moves stopped looking like the stretch before, within the last two weeks | Bayesian online change-point detection: Adams & MacKay (2007) |
+| The market's state | its 1 and 6-month move; its volatility against its usual; the chance of the turbulent state of a two-state hidden Markov model, refitted on the past only | Cooper, Gutierrez & Hameed (2004), Daniel & Moskowitz (2016), Hamilton (1989) |
+| Other known effects | volatility ranked among the stocks; the largest one-day rise of the month; the volume trend | Ang, Hodrick, Xing & Zhang (2006), Bali, Cakici & Whitelaw (2011), Lee & Swaminathan (2000) |
+
+**How they are combined.**
+- A **ridge regression**, shrunk towards "no effect".
+- Then **gradient-boosted trees** on what the ridge still misses (`market/boost.js`, already in the project; Friedman 2001; the approach of Gu, Kelly & Xiu, *Review of Financial Studies* 2020). At most 40 small trees.
+- At every refit the plainer answer is one of the choices: "no drift at all", "only the usual drift", or the ridge at five strengths. The last block of the training data chooses. The trees are kept only if they cut the squared miss by 0.2% on rows they were not grown on.
+- So the layer can only add where the past shows it helped. On prices with nothing in them it falls back to the usual drift.
+
+**How it is judged.**
+- **Purged walk-forward** (López de Prado 2018). The model is refitted every 126 sessions on everything whose *outcome* was already known by then, and scored on the next 126 sessions. Every figure reported comes from those unseen sessions: about seven of the ten years.
+- It needs 20 stocks and at least 882 sessions (about three and a half years) before the first score.
+- **The yardstick is the usual drift**: always calling the direction that was usual in the training data. This is harder than a coin or a driftless walk.
+- **Verdict words:** "beats the usual drift", "worse than the usual drift", "not proven". To beat it the layer needs at least 30 separate dates one window apart, a direction gain above zero with t ≥ 2 (paired date by date), and a smaller miss.
+- Four horizons are tried, so each row also carries the stricter reading (Holm).
+- daily-v1 and daily-v2 are refitted on the year before each block, as they run today, and **scored on the very same forecasts**. So is the plain trend rule.
+- The layer **leads** a horizon only when it beats the drift, passes the strict reading, its 68% band held between 60% and 76% of the time, and it missed by less than both daily-v1 and daily-v2 with direction no worse. Otherwise the call card keeps daily-v2 (where that leads) or daily-v1, as before.
+
+**Horizons.** Next session, week (5 sessions), month (21) and **two months (42)**, which is new. A quarter was left out: the scored years give about 27 separate 63-session windows, under the 30 a verdict needs.
+
+**3. The trend as it stands, and the early warning.**
+- **The trend as it stands** is a plain rule: five trend readings (the last 3 months, the last 6 months, the 12 months before the last one, the price against its 200-session average, the slow Kalman drift). Up or down needs four of the five to agree; otherwise sideways. It also says for how many sessions it has stood. It is a description of what the price has done, not a forecast.
+- **The early warning** is the change-of-behaviour chance: "possible" from 20%, "likely" from 50%, with the market's state (calm or turbulent) beside it.
+- The bench measures what the warning has meant: how often the trend rule's month call was right with the warning on, and with it off. Until that differs by 3 points over at least 300 calls each side, the card says the warning has not been shown to matter and should be read as a caution only.
+
+**Why no deep network (LSTM, transformer).** The evidence that such models help comes from tens of thousands of stocks over decades. Here there are about 100 stocks and ten years of daily bars whose monthly outcomes overlap heavily, and a server with 1 GB of memory. On that much data a large network mostly memorises. A shrunk linear model with a few small trees is what the published comparisons favour at this size, and every extra thing tried makes a lucky pass more likely.
+
+### Mechanics checks (made-up prices only; not accuracy)
+
+| Check | Result |
+|---|---|
+| Random walks, nothing planted | Every horizon "not proven"; nothing leads; the 68% and 90% bands held about that often. |
+| A planted drift that persists (24 stocks, 1,500 sessions) | Next session, week and month beat the usual drift and lead. Two months stays "not proven": only 17 separate windows. |
+| No look-ahead | A session's readings do not change when that session's own outcome or any later bar is altered, including the ranks among stocks and the market's readings (tested). |
+| Ridge chosen only when it helps | On noise the choice is "no drift" or "the usual drift" (tested). |
+| Full size (100 stocks, about ten years) | About 11 s on this machine. About 50 MB held; completes with the heap capped at 300 MB (the VPS allows 800 MB). The longest stretch without yielding to other work is about a quarter of a second. |
+| What is stored | The model is about 11 KB and the trend record about 17 KB. |
+
+**Real figures do not exist yet.** They appear after a deploy and one evening with Zerodha connected: the long-history duty fills the daily bars, then the bench runs (a record without `trend` counts as stale, and the bench runs again once the bars arrive).
+
+### What you see
+
+- **Research → Stock research → Call card**, between the horizons and the levels: **"Trend ahead · a month and two months"**, four boxes.
+  - **The trend as it stands**: up, down or sideways; how many of the five readings agree; for how many sessions it has stood; each reading.
+  - **Next month** and **Next two months**: direction, the chance of a rise, the 68% and 90% price ranges, and what moved the forecast most. Marked "proven on the bench" only where it is; otherwise the verdict in words and "the chance is the layer's own estimate, not a measured record".
+  - **Early warning**: the chance of a change in the last two weeks, when the present stretch began, the market's state, and what the warning has meant on the bench.
+  - Below: how many unseen sessions it was measured on, with the dates.
+- **The horizons above it** (next session, week, month): a horizon shows the trend layer's forecast only where the layer leads on the bench; otherwise it is unchanged.
+- **The live record line** gains "Trend outlook so far": the month and two-month outlooks are kept when a card is viewed and scored when their time is up.
+- **Home → Which engines are proven**: a new list, "The trend ahead, against the usual drift", with each horizon's verdict, the points gained on direction, the number of separate dates and whether it leads.
+- **/vdesk → Automation**: "Long daily history" in the roster and the duties.
+
+### Before and after
+
+| | Before | After |
+|---|---|---|
+| History the daily forecasts are fitted on | 1 year (from 5-minute bars) | 1 year, unchanged, plus up to 10 years of daily bars for the trend layer |
+| Separate month-long windows scored | about 4 | about 80 over seven scored years |
+| Furthest horizon | a month | two months |
+| Published methods as inputs | momentum in v1; six readings in v2 | those, unchanged, plus 22 readings in trend-v1 |
+| Warning of a change | none | change-point chance and market state, with its bench record |
+| Yardstick | driftless random walk | that, unchanged for v1 and v2; the usual drift for trend-v1 |
+| Out-of-sample method | earlier 70% / latest 30% | that, unchanged; purged walk-forward, refitted every 126 sessions, for trend-v1 |
+| v1 and v2 against each other | each against the walk | also on the very same forecasts as trend-v1 |
+| Bench run | as before | about 11 s longer at full size |
+| Server tests | 1,158 | 1,173 |
+
+### Code changes
+
+- **New:** `server/market/trendfc.js` (1,206 lines), `server/longhistory.js` (148); tests `server/test/trendfc.test.js` (10), `server/test/longhistory.test.js` (3), `src/admin/stock/trade/CallCard.trend.test.js` (2).
+- **`server/market/service.js` (+10):** `dailyKept(symbol)` reads the saved daily candles without asking Zerodha.
+- **`server/app.js` (+26):** the long-history service, its supervisor duty placed before the bench, and its roster line.
+- **`server/bench.js` (+49):** runs `TF.bench` on the long bars and stores `trend`; a record without `trend` is stale; runs again when the bars arrive after a run that had none; a fault in the trend part never costs the rest of the record.
+- **`server/market/callcard.js` (+76):** per horizon, trend-v1 where it leads, else daily-v2, else daily-v1; the new `trend` block; faults there never cost the card.
+- **`server/callcard.js` (+55):** reads the long bars only when the bench has a trend model; keeps and scores the month and two-month outlooks; `live()` reports them apart from the other calls.
+- **`server/market/forecastbench.js` (+1):** kept trend outlooks are not counted as call-card calls.
+- **`src/admin/stock/trade/CallCard.jsx` (+133), `src/admin/home/BenchPanel.jsx` (+24):** the new section and list. No stylesheet was changed.
+- **Tests changed:** `bench.test.js` (+1), `callcard.test.js` (+1), `BenchPanel.test.js` (+1), `helpers/synthbars.js` (made-up daily bars).
+
+### Tests and checks
+
+- Server: **1,173 of 1,173**. Browser: **621 of 621** (the whole suite, run alone). Lint clean on every changed file.
+- Seen in a browser as a static page built from the real components and the app's real stylesheets, with made-up figures: no overflow and nothing cut off at 390, 768, 1024 and 1440 px; lowest text contrast 4.8:1 (light) and 4.9:1 (dark).
+- **Not done:** seen inside the running app; run against live Zerodha; any figure from real prices.
+
+### Limits, said plainly
+
+- **Today's NIFTY 100 only.** Stocks that fell out of the index are not in the history, and the ones in it are there partly because they rose. This flatters momentum. Read a "beats" verdict with that in mind until the membership history is added (item 2 below).
+- **Ten years is the most Zerodha gives.** Two months ahead has about 41 separate windows at best; newer listings have fewer.
+- **The ranks and the market's readings on the card are as of the last bench run** (the evening before), not the present minute.
+- **The warning may mean nothing.** It is shown with its own bench record so that this can be seen.
+- **The trend outlook's live record starts empty** and grows only from cards that are viewed. A month's outlook is scored a month later.
+- **A measured past is not a promise.** An effect that held for seven years can stop.
+
+### What else is needed for the best predictions this can give
+
+In order of what is likely to add most. None of it is built; each would come as its own versioned layer and earn its place on the bench.
+
+**First, measure.**
+1. **Deploy and read the real bench.** Until the VPS has run one evening, nothing in this round is known to help. Everything below should wait for that reading.
+
+**Better data (this matters more than better arithmetic).**
+2. **Index membership history.** Which stocks were in the NIFTY 100 on each past date (NSE publishes the changes). It removes the survivorship flattery above. Without it no long-horizon verdict is fully honest.
+3. **A wider universe: NIFTY 500.** The "against the other stocks" readings are measured five times more sharply with five times the stocks. It needs a memory check on the VPS first.
+4. **Results and corporate actions as dated events.** Result dates, dividends, splits, bonuses from NSE's public filings. The drift after results (Bernard & Thomas 1989) is among the most durable effects known, and a result day is exactly when a price range should be distrusted.
+5. **India VIX history.** Public, daily, many years. Implied volatility is usually a better guide to the coming range than past moves alone. A cheap input for the market's state and for the day's high and low.
+6. **Flows, stored by date.** FII and DII net buying, delivery percentage (already fetched, but only the last 20 sessions are kept), bulk and block deals, futures open interest by participant. All public from NSE; each must be stored with the time it became known.
+7. **Overnight cues, stored each morning** (first named in round 3). GIFT Nifty, the US close, USD/INR, crude. The desk reads them live already; the next-session forecast cannot learn from them until their history is kept.
+8. **Option history.** The option recorder started on 4 December 2026. After about three months, implied volatility, skew and put-call open interest per stock can enter the bench.
+9. **More years.** NSE's public end-of-day files go back much further than ten years. The hard part is adjusting for splits and bonuses correctly. It would make two months and a quarter provable.
+10. **Fundamentals.** Value, profitability and quality matter at a month and beyond. This needs a reliable source and is the largest piece of work in this list.
+
+**Better use of what is already forecast.**
+11. **Combine instead of choosing.** Today one layer leads a horizon. Weighting daily-v1, daily-v2 and trend-v1 by how each has done (Bates & Granger 1969) usually beats the best single one.
+12. **Forecast what a trader needs.** Not "up or down in a month" but "is the target reached before the stop" (triple-barrier labels and meta-labelling, López de Prado 2018), after costs, with a "no trade" answer when the edge is smaller than the costs.
+13. **Size by risk.** Smaller positions when volatility is high (Moreira & Muir 2017). This improves results even when direction calls do not improve at all.
+14. **Sector readings.** A stock's sector against the market (Moskowitz & Grinblatt 1999). Cheap, since the sector map exists.
+
+**Keeping it honest as it grows.**
+15. **Count every attempt.** Each new input or rule tried makes a lucky pass more likely. Keep one latest year that no fit ever touches and consult it rarely.
+16. **Watch the live record against the bench.** When a layer's live hit rate falls clearly below its benched one, demote it by itself, as the refiner's off-form alarm does.
+17. **Score the range lines and the level holds live**, as the calls are.
+
+**What will not help.** More indicators made from the same prices; a larger network on the same data; adjusting thresholds after seeing the results; asking an AI model for a price direction (it cannot be back-tested fairly, because the model has read about the past).
+
+### What comes next
+
+1. `stock-deploy`, keep Zerodha connected through one evening, then read **Home → Which engines are proven → The trend ahead, against the usual drift**.
+2. Send the bench JSON, as for Phase 3. The next step depends on what it shows: if nothing beats the drift, items 2 to 5 above come before any more modelling.
+
+## Round 7 (4 December 2026, the owner: "automatically download historical data of all NSE 500 stocks … learning … a nightly job … at 8 AM 10 stocks for the day, their levels, trends and reasons")
+
+### A plain answer first
+
+Four things were built, all beside what exists:
+
+1. **The NIFTY 500's history is downloaded by itself** every evening while Zerodha is connected: daily bars and 5-minute bars.
+2. **A new learner** (`inplay-v1`) is fitted on that history every night. It asks two questions about every liquid stock: how far will it move tomorrow against its usual, and which way from the open.
+3. **A nightly job** scores the morning's list, learns again and prepares the next list.
+4. **At 8:00 AM on every trading day** the list of ten is published with the morning's cues: each stock's expected move, lean, trend, every level and the reasons in words.
+
+No accuracy is promised and none is known yet. Every figure in this round comes from made-up prices and checks the mechanics only. Real figures appear after a deploy and the first evenings with Zerodha connected (see "What you need to do").
+
+No AI is used anywhere in this round, and nothing places an order.
+
+### What was found
+
+| Question | Before this round |
+|---|---|
+| **Which stocks have a stored history?** | The NIFTY 100 only: one year of 5-minute bars (the paper robot's store) and up to ten years of daily bars (round 6). The other 400 stocks of the NIFTY 500 had none. |
+| **Is there a list before the open?** | No. Stocks of the Day names stocks from 9:30, live. The Top 10 is made on request. Nothing was ready at 8 AM. |
+| **Open interest and the overnight cues** | Read live and shown, never kept by date. Nothing can learn from an input whose history was not stored. |
+| **What can run at 8 AM?** | A Zerodha session ends early every morning and needs a login by hand. So at 8 AM nothing can be downloaded. Everything that needs Zerodha has to be done the evening before. |
+
+Nothing above was changed or removed. Stocks of the Day, the Top 10, the morning call and every earlier engine run exactly as before.
+
+### What was added
+
+**1. The NIFTY 500's history, in two stores.**
+
+| | Daily bars | 5-minute bars |
+|---|---|---|
+| Code | `server/longhistory.js`, a second instance named `daily-500` | `server/widehistory.js` (new) |
+| Stocks | all 500 | the 400 the NIFTY 100 store does not keep (that store is unchanged and serves the other 100) |
+| How much | all Zerodha gives (up to ten years); the learner uses the latest five | one year on the first download, growing to about two |
+| **Where it is kept** | **in the market service's saved-candle files on the server's disk**, as the NIFTY 100's are; only a small index is in the database | **in the database**, one compressed record per stock, read only when needed (never held in memory) |
+| First download | 2 to 3 requests a stock | 5 requests a stock, about half an hour in all |
+| Every evening after | about 1 request a stock | 1 request a stock |
+| If interrupted | carries on from where it stopped | carries on; a long absence is read again from two days before the last stored bar, so no hole is left |
+| Without Zerodha | stops at the first stock and waits | the same; what is stored is untouched |
+
+To be plain about the wording of the request: the 5-minute bars, the model, the lists and the saved inputs are in the website's database. The daily bars are in files on the same server, because that is where the market service already keeps every daily candle; moving them would have meant changing existing code.
+
+The 5-minute store is left out of the nightly backup file on purpose. It is about 60 MB a year and can be downloaded again; the lists and the saved inputs are in the backup.
+
+**2. The learner, `server/market/inplay.js` (new, `inplay-v1`).**
+
+- **Will it move?** The next session's range (high to low, as a share of the open) against the stock's own 20-session usual. Ranges cluster: a stock that moved on volume after a quiet stretch tends to move again. This is the best-documented regularity in prices (Engle 1982; Corsi 2009; the narrowest-range-in-seven pattern, Crabel 1990) and it is the part of "which stocks today" that can honestly be learned.
+- **Which way?** From the open to the close of the next session. A far weaker effect (Lehmann 1990; Jegadeesh 1990). A lean is named only for the third of stocks the model leans hardest on, and only when the model found something stock-specific at all.
+- **Readings (18 per stock per session):** the last session's, week's and month's range and volume against their usual; the gap; the narrowest range in seven; an inside day; a close beyond the 20-session range; where it closed in the day's range; the last session's, week's and month's move; the place in the 20-session range; plus the market's own readings that day.
+- **Model:** a ridge regression for each question, shrunk towards "no effect". At every refit "nothing but the usual" is one of the choices, so the model can only add where the past shows it helped.
+- **The shape of the session, from the 5-minute bars:** the last hour's move, the close against the average price, the last hour's share of the volume, the first hour's share of the range, how directly the day moved. A second small model asks whether these explain what the first one missed. It is used only once it has cut the squared miss by 0.2% on at least 20,000 rows it was not fitted on, at t ≥ 2.
+- **Liquid means:** ₹50 or more a share and a 20-session average turnover of ₹25 crore or more a day.
+
+**How it is judged.**
+- **Walk-forward.** Refitted every 21 sessions on every outcome already known, scored on the next 21. Every figure comes from sessions nothing was fitted on.
+- **The yardsticks are what a trader would do anyway.** For the choice of stocks: the ten with the widest average range lately. For the lean: always calling the usual direction.
+- **Verdict words:** "beats the average-range rule", "beats the usual drift", "cuts the miss", "not proven", "worse than …". A pass needs 60 scored sessions and t ≥ 2, date by date.
+- Four things are tried, so each row also carries the stricter reading (Holm). **"Proven" on the page means the strict reading passed.**
+- The lean also has to pay after an estimated round-trip cost of 0.08% before the page says it paid.
+
+**Why no trees or network here.** Round 6 added trees where ten years of data could support them. Here the first job is a ranking that is honest and fast enough to refit every night on a small server. If the bench shows the ridge leaves something, trees can come as `inplay-v2`, beside this one.
+
+**3. The nightly job and 8:00 AM, `server/morningten.js` (new, `ten-v1`).**
+
+| When | What happens | Needs Zerodha? |
+|---|---|---|
+| Evening, after the close | The two downloads above (supervisor duties `daily-500`, then `wide-history`) | yes |
+| Then (`ten-night`) | **Score** the list published that morning against every liquid stock. **Learn** again. **Prepare** the next list as a draft: rank every liquid stock by expected move, take the first ten with no more than three from one sector, keep the next five as reserves. Read the futures' open interest for the fifteen. | only for the open interest |
+| 8:00 AM on a trading day (`ten-publish`, and the service's own minute clock) | Read the morning's cues and **publish** | no |
+| 8:00 to 9:15 AM | If the 8 AM reading had no GIFT Nifty and Zerodha connects, the cues are read once more | optional |
+
+- **The morning's cues** are the desk's existing market forecast: where the Nifty is expected to open and which way the day leans. GIFT Nifty is in it only when Zerodha is connected at that moment; otherwise the overseas closes stand in, and the page says which.
+- **If the evening was missed**, the list is prepared at 8:00 AM from what is stored, and the page says the prices are old.
+- **A run that cannot be measured never replaces a model that could.**
+
+**What each of the ten carries.**
+
+| | From |
+|---|---|
+| Expected move, its usual, and the band two sessions in three stay inside | `inplay-v1` |
+| Lean up or down from the open, how often such leans were right, "proven" or "not proven" | `inplay-v1` and its bench row |
+| The trend as it stands (up, down, sideways; how many of five readings; for how many sessions) | round 6's plain trend rule, on the long daily bars |
+| "Up above" and "Down below" | the last session's high and low: reference levels, not signals |
+| Pivot, R1, R2, S1, S2, the 20-session high and low | the daily bar |
+| Resistance and support zones with their measured hold rates | the call card's level map (round 5), from the stored 5-minute bars |
+| The day's likely high and low | the call card's range lines (round 5) |
+| The call card's next-session reading | shown beside the list's own lean |
+| Futures open interest against the price (long build-up, short covering and so on) | Zerodha, the evening before |
+| Delivery share against its average | NSE's delivery file |
+| Expected open | the Nifty's expected gap × the stock's usual move against the market |
+| Events on the calendar that day | the autopilot's calendar |
+| **The reasons, in words** | each from a reading with its number |
+
+**4. Inputs kept for later learning.** Every session the open interest of every stock future and the morning's cues are saved by date (`day_inputs`, in the backup). The model does **not** use them yet: an input with no stored history cannot be tested, and an untested input is not allowed to move the list. They are shown as reasons. Once a few months are stored they can enter the bench.
+
+### Mechanics checks (made-up prices only; not accuracy)
+
+| Check | Result |
+|---|---|
+| Prices with nothing in them (40 stocks, 700 sessions) | Both rows "not proven"; nothing leads; no lean is invented. |
+| Volatility planted in bursts | The model's ten moved more than the average-range rule's ten and more than every stock; strict pass. The direction row stays "not proven". |
+| A planted direction | The lean beats the usual drift and pays after costs; it is named for a third of the stocks only. The range row stays "not proven". |
+| A planted last-hour effect, 40 stocks | A clear effect but too few rows: "not proven", not used. With 120 stocks: "cuts the miss", used. |
+| No look-ahead | A session's readings do not change when that session's outcome or any later bar is altered (tested). |
+| Full size (500 stocks, 1,300 sessions) | About 2 s on this machine; the longest stretch without yielding about a quarter of a second; the stored model under 1 KB. |
+| The clock | Nothing before 8:00 AM, once at 8:00, not twice, not on a weekend or holiday; a missed evening is caught up (tested). |
+
+### What you see
+
+- **Research → Ten at 8 AM** (a new tab after Stocks of the Day).
+  - The top: the session it is for, "Draft" or "Published 8:00 AM", and a warning if the stored prices are old.
+  - Five tiles: the ten's expected move, how many lean up and down, whether the choice of stocks and the lean are proven, and the live record.
+  - **This morning's cues**: the headline, what it rests on, the overnight markets, the sectors with a tailwind or headwind, and whether GIFT Nifty was read.
+  - **Ten cards.** Each: expected move with its band and a bar against its usual; lean, trend and the call card's reading; "Up above", "Down below", expected open, pivot; R1/R2, S1/S2, likely high and low, volume, week and month, open interest, delivery, its move against the market; **why it is on the list**; and **all levels on one ladder**, highest first, with the last close in its place.
+  - After the session is scored, each card says what really happened.
+  - The next five; **how the published lists have done**, day by day; and **how the list is made and measured**, with the model's four bench rows and what is stored.
+  - Superadmins have "Run the evening job now" and "Read the cues again".
+- **/vdesk home → Ten at 8 AM**: the ten in brief (expected move, lean, trend, the two levels, expected open), each opening on the Desk. Off with the picks under Customize; foldable like every section.
+- **Research's top bar**: a "Ten at 8 AM" figure.
+- **/vdesk → Automation**: four new duties and two new systems ("NIFTY 500 history", "Ten at 8 AM").
+
+### Before and after
+
+| | Before | After |
+|---|---|---|
+| Stocks with a stored history | 100 | 500 |
+| 5-minute bars in the database | none (the NIFTY 100's are in the robot's store) | about 400 stocks, a year growing to two |
+| A list before the open | none | ten stocks at 8:00 AM, prepared the evening before |
+| Learning from the NIFTY 500 | none | refitted every night, scored walk-forward |
+| Open interest and overnight cues kept by date | no | yes, every session |
+| A live record of the morning list | none | every published list scored that evening |
+| Stocks of the Day, Top 10, morning call | as they were | unchanged |
+| Zerodha requests on a normal evening | about 200 | about 900 more |
+| Server tests | 1,173 | 1,197 |
+| Browser tests | 621 | 627 |
+
+### Code changes
+
+- **New (server):** `server/market/inplay.js` (875 lines), `server/morningten.js` (806), `server/widehistory.js` (266).
+- **New (pages):** `src/admin/stock/ten/MorningTen.jsx` (561), `src/admin/stock/ten/morning-ten.css` (732), `src/admin/home/TenPanel.jsx` (93).
+- **New (tests):** `server/test/inplay.test.js` (8 tests), `widehistory.test.js` (5), `morningten.test.js` (7), `ten-app.test.js` (3), `helpers/synthdaily.js`; `src/admin/stock/ten/MorningTen.test.js` (4), `src/admin/home/TenPanel.test.js` (2).
+- **`server/longhistory.js` (+21):** the same class can now serve 500 stocks. With an index record it opens no file to know what is stored; the NIFTY 100 instance behaves as before (tested).
+- **`server/app.js` (about +120):** the three services; routes `GET /api/admin/ten`, `GET /api/admin/ten/brief` (any signed-in admin), `POST /api/admin/ten/run` and `/cues` (superadmins); four supervisor duties placed before the backup; two roster lines; the live topic `ten`.
+- **`server/docs.js` (+4):** `morning_ten` among the kept lists; `day_inputs` on the cold shelf and in the backup.
+- **`src/admin/stock/trade/Research.jsx` (+20):** the tab, its count and the bar's figure.
+- **`src/admin/home/FirstSight.jsx` (+6), `useHomeData.js` (+3), `home-desk.css` (+111):** the home panel.
+
+### Tests and checks
+
+- Server: **1,197 of 1,197**. Lint clean on every changed file (one older warning in `server/app.js`, not from this round).
+- Browser: **627 of 627** (the whole suite, 120 files, run alone).
+- Seen in a browser as static pages built from the real components and the app's real stylesheets, with made-up figures: the list, the "no list yet" state and the home panel, at 390, 768, 1024 and 1440 px in both themes. Nothing spills, nothing is cut, no text ends in dots; every text measured at 4.5:1 or better (1,163 pieces of text on the list page).
+- **Not done:** seen inside the running app; run against live Zerodha; any download, any fit or any list from real prices.
+
+### Limits, said plainly
+
+- **Accuracy is not promised.** "Which stocks will move" is learnable in the published research; whether this model beats the simple average-range rule on NSE prices is not known until the bench has run on real bars. Until then the page says "Not proven", and the list is still a sensible ranking by expected range.
+- **The lean is weak by nature.** Expect it to be "not proven" on real prices for a long time, perhaps always. It is shown with its record so that this can be seen.
+- **Open interest and the cues do not move the list yet.** They are reasons and saved inputs only.
+- **Today's NIFTY 500 only.** Stocks that left the index are not in the history.
+- **"Up above" and "Down below" are reference levels**, the last session's high and low. They are not entries, stops or targets. Stocks of the Day remains the live plan from 9:30.
+- **GIFT Nifty at 8 AM needs Zerodha connected by then.** Otherwise the overseas closes stand in.
+- **An evening without Zerodha** means no new bars. The next morning's list is then prepared from older prices and says so.
+- **The daily bars are in files, not in the database** (see above).
+- **Memory.** The learner holds roughly 100 MB for a few seconds at full size on this machine. The VPS allows 800 MB and has restarted on memory before, so the first evening is worth watching on /vdesk → Automation.
+- **Loading 400 stored records each night has not been timed on the VPS.**
+- **A measured past is not a promise.**
+
+### What you need to do
+
+1. Commit, push and run `stock-deploy` (nothing is committed yet).
+2. That evening, log in to Zerodha on the Desk after 3:35 PM and leave it connected. The downloads run by themselves (about half an hour the first time), then the nightly job. /vdesk → Automation shows each step.
+3. The next trading day at 8:00 AM the first list is published. Log in to Zerodha before 8:00 if you want GIFT Nifty in the cues.
+4. Each evening the list is scored. After about 60 scored sessions on the bench's own history the verdicts mean something; the live record needs months.
+
+### What comes next
+
+1. Read the real bench rows on **Research → Ten at 8 AM → How the list is made and measured** after the first evening, and send them with the bench JSON.
+2. If the choice of stocks is "not proven" on real prices, the first things to try are from round 6's list: India VIX history and result dates as inputs (items 4 and 5), each tested before it counts.
+3. After about three months of saved inputs, test open interest and the overnight cues on the bench, as `inplay-v2` beside this one.

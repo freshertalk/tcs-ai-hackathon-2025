@@ -16,6 +16,11 @@
 // each with what the bench measured for it against its mirror price) and the day's likely high and low (market/rangefc.js).
 // Both are views beside the horizons; neither changes a horizon's entry, stop or target.
 //
+// TREND (4 Dec 2026): with the stock's long daily bars, the card also carries the trend block (market/trendfc.js, "trend-v1"):
+// the trend as it stands, how long it has stood, the outlook a month and two months ahead, the change-of-behaviour warning
+// and the market's state. trend-v1 takes the next session, week or month ONLY where the bench says it leads there; otherwise
+// daily-v2 or daily-v1 keeps the horizon exactly as before.
+//
 // It never places an order and never calls the AI.
 
 const TE = require("./traderedge");
@@ -23,6 +28,7 @@ const DF = require("./dailyfc");
 const DF2 = require("./dailyfc2");
 const LM = require("./levelmap");
 const RF = require("./rangefc");
+const TF = require("./trendfc");
 
 const num = (x) => typeof x === "number" && Number.isFinite(x);
 const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
@@ -44,7 +50,7 @@ function benchSays(bench, id, { daily = false, set = "daily" } = {}) {
   // a record from before the stricter reading existed has no `strict` and is read by its plain verdict
   const strictOk = !r.strict || r.strict.pass;
   const why = r.strict && !r.strict.pass && r.strict.why && /luck/.test(r.strict.why) ? `${r.why || ""} ${r.strict.why}`.trim() : r.why || "";
-  if (daily) return { proven: r.verdict === "beats the random walk" && strictOk, verdict: r.verdict, why, hitPct: r.model ? r.model.hitPct : null };
+  if (daily) return { proven: r.verdict === (set === "trend" ? TF.BEATS : "beats the random walk") && strictOk, verdict: r.verdict, why, hitPct: r.model ? r.model.hitPct : null };
   return { proven: r.verdict === "passes the bench" && strictOk, verdict: r.verdict, why, hitPct: r.latest ? r.latest.hitPct : null };
 }
 
@@ -109,8 +115,8 @@ function intraday(raw, bench) {
   };
 }
 
-/** Next session, week, month: dailyfc's ranges, with entry, stop and targets read off them. */
-function daily(bars, bench) {
+/** Next session, week, month: dailyfc's ranges, with entry, stop and targets read off them. @param tf trend-v1's forecasts now, or null */
+function daily(bars, bench, tf = null) {
   const model = bench && bench.daily && bench.daily.model;
   if (!model) return [];
   const days = DF.dailyOf(bars);
@@ -119,16 +125,21 @@ function daily(bars, bench) {
   const m2 = bench.daily2 && bench.daily2.model;
   const fc2 = m2 ? DF2.forecastNow(days, m2) || [] : [];
   const leads = (id) => Boolean(((bench.daily2 && bench.daily2.rows) || []).find((r) => r.id === `daily2:${id}` && r.leads));
+  // trend-v1 (4 Dec 2026) takes a horizon only where the bench says it leads there (it beat the usual drift, daily-v1 and
+  // daily-v2 on the same unseen forecasts of the long daily history); otherwise the choice below is exactly as before
+  const tLeads = (id) => Boolean(((bench.trend && bench.trend.rows) || []).find((r) => r.id === `trend:${id}` && r.leads));
   return fc1.map((f1) => {
-    const v2 = leads(f1.id) ? fc2.find((x) => x.id === f1.id) : null;
-    const f = v2 || f1;
+    const v3 = tf && tLeads(f1.id) ? (tf.horizons || []).find((x) => x.id === f1.id) || null : null;
+    const v2 = !v3 && leads(f1.id) ? fc2.find((x) => x.id === f1.id) : null;
+    const f = v3 || v2 || f1;
     const dir = side(f.pUp);
-    const said = v2 ? benchSays(bench, `daily2:${f.id}`, { daily: true, set: "daily2" }) : benchSays(bench, `daily:${f.id}`, { daily: true });
-    const pushes = v2 && v2.pushes && v2.pushes.length ? [`What moved the forecast most: ${v2.pushes.map((p) => `${p.name} (${p.push > 0 ? "up" : "down"})`).join(", ")}.`] : [];
+    const said = v3 ? benchSays(bench, `trend:${f.id}`, { daily: true, set: "trend" }) : v2 ? benchSays(bench, `daily2:${f.id}`, { daily: true, set: "daily2" }) : benchSays(bench, `daily:${f.id}`, { daily: true });
+    const lead = v3 || v2;
+    const pushes = lead && lead.pushes && lead.pushes.length ? [`What moved the forecast most: ${lead.pushes.map((p) => `${p.name} (${p.push > 0 ? "up" : "down"})`).join(", ")}.`] : [];
     const reasons = [`Regime: ${f.regime.replace("·", ", ")} volatility.`, `The model's lean: ${Math.round(f.pUp * 100)}% chance of a rise over ${f.name.toLowerCase()}.`, ...pushes, said.why];
-    const out = { id: f.id, h: f.h, name: f.name, layer: v2 ? DF2.VERSION : DF.VERSION, from: f.from, mid: f.mid, range68: { low: f.low68, high: f.high68 }, range90: { low: f.low90, high: f.high90 }, pUp: f.pUp, direction: dir, ...said };
+    const out = { id: f.id, h: f.h, name: f.name, layer: v3 ? TF.VERSION : v2 ? DF2.VERSION : DF.VERSION, from: f.from, mid: f.mid, range68: { low: f.low68, high: f.high68 }, range90: { low: f.low90, high: f.high90 }, pUp: f.pUp, direction: dir, ...said };
     out.probability = dir ? r2(dir === "up" ? f.pUp : 1 - f.pUp) : null;
-    out.probabilityNote = said.proven ? "From the model's held-out record against a random walk." : "The model's own estimate; the layer has not beaten a random walk on this horizon yet.";
+    out.probabilityNote = v3 ? "From the trend layer's record on sessions it was never fitted on, against the usual drift." : said.proven ? "From the model's held-out record against a random walk." : "The model's own estimate; the layer has not beaten a random walk on this horizon yet.";
     if (!dir) return { ...out, entry: null, stop: null, invalidation: null, targets: [], tradeable: false, tradeNote: "No clear lean.", reasons: ["No clear lean: the chance of a rise is close to even.", ...reasons] };
     const up = dir === "up";
     const entryEdge = up ? f.from - 0.5 * (f.from - f.low68) : f.from + 0.5 * (f.high68 - f.from);
@@ -151,14 +162,56 @@ function daily(bars, bench) {
   });
 }
 
+/** The trend block: the plain rule's state now, the layer's outlook a month and two months ahead, the warning, the market. */
+function trendBlock(tf, bench, hasLong) {
+  const rep = bench && bench.trend;
+  if (!tf) {
+    const reason = !rep ? "Not measured yet: the bench runs once a day outside market hours." : !rep.available ? rep.reason || "The trend layer has not been measured yet." : hasLong ? "Too little daily history for this stock yet (the trend readings need about a year)." : "This stock's long daily history could not be read just now.";
+    return { available: false, layer: TF.VERSION, reason };
+  }
+  const ahead = (tf.horizons || [])
+    .filter((f) => f.h >= 21)
+    .map((f) => {
+      const dir = side(f.pUp);
+      const said = benchSays(bench, `trend:${f.id}`, { daily: true, set: "trend" });
+      return { id: f.id, h: f.h, name: f.name, from: f.from, mid: f.mid, pUp: f.pUp, direction: dir, probability: dir ? r2(dir === "up" ? f.pUp : 1 - f.pUp) : null, range68: { low: f.low68, high: f.high68 }, range90: { low: f.low90, high: f.high90 }, pushes: f.pushes || [], ...said };
+    });
+  const w = rep && rep.warning ? rep.warning : null;
+  return {
+    available: true,
+    layer: TF.VERSION,
+    ...tf.trend,
+    ahead,
+    // what the warning has meant on the bench: how often the trend rule's month call was right with it on, and with it off
+    warning: w ? { matters: Boolean(w.matters), onHitPct: w.on ? w.on.hitPct : null, offHitPct: w.off ? w.off.hitPct : null, onCalls: w.on ? w.on.calls : 0 } : null,
+    measured: rep ? { from: rep.firstScored || null, to: rep.to || null, sessions: rep.scored || null, stocks: rep.stocks || null } : null,
+    asOf: tf.asOf || null,
+    note: "The trend as it stands is a plain rule (five well-known trend readings). The outlook is the trend layer's forecast; it counts only where the bench has proven it.",
+  };
+}
+
 /**
  * The card for one stock. @param bars 5-minute bars, oldest first (whole sessions plus today's so far)
+ * @param days  the stock's long daily bars, oldest first (the last one may be today's so far), or null
  * @param bench the saved bench record (or null)
  */
-function compose({ symbol, bars, bench = null, now = Date.now() }) {
+function compose({ symbol, bars, days = null, bench = null, now = Date.now() }) {
   const ok = (bars || []).filter((b) => b && num(b.t) && num(b.c));
   if (ok.length < 80) return { symbol, version: VERSION, available: false, reason: "Too little price history for this stock yet.", horizons: [] };
-  const horizons = [intraday(ok, bench), ...daily(ok, bench)].filter(Boolean);
+  // trend-v1 reads the long daily bars; a fault there never costs the card
+  let tf = null;
+  try {
+    tf = days && bench && bench.trend && bench.trend.available && bench.trend.model ? TF.forecastNow(days, bench.trend.model) : null;
+  } catch (_) {
+    tf = null;
+  }
+  const horizons = [intraday(ok, bench), ...daily(ok, bench, tf)].filter(Boolean);
+  let trend = null;
+  try {
+    trend = trendBlock(tf, bench, Boolean(days && days.length));
+  } catch (_) {
+    trend = null;
+  }
   // the level map and the day's range: each on its own, so that a fault in one never costs the card
   const today = istDate(now);
   let levels = null;
@@ -182,6 +235,7 @@ function compose({ symbol, bars, bench = null, now = Date.now() }) {
     price: r2(ok[ok.length - 1].c),
     benchAt: bench ? bench.at || null : null,
     horizons,
+    trend,
     levels,
     range,
     note: "Measured past, not a promise. Not financial advice. Nothing here places an order.",

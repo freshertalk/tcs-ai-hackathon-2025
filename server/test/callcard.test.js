@@ -198,3 +198,89 @@ test("the card carries the level map and the day's range: drawn without the benc
   assert.equal(next.range.forSession, "the next session");
   assert.match(next.range.fromWhat, /last close/);
 });
+
+test("the trend block: shown from the long daily bars, kept as its own calls, and it takes a horizon only where the bench says it leads", async () => {
+  const TF = require("../market/trendfc");
+  const { days: synthDays, rng: r2, gauss } = require("./helpers/synthbars");
+  const rr = r2(99);
+  const common = Array.from({ length: 900 }, () => gauss(rr) * 0.008);
+  const long = Array.from({ length: 20 }, (_, j) => ({ symbol: `S${j}`, days: synthDays(900, 1000 + j, { common }) }));
+  const trend = await TF.bench(long, { compare: false });
+  assert.equal(trend.available, true);
+  const bars = bars5(120);
+  const now = bars[bars.length - 1].t;
+  const plain = benchRecord(bars);
+  const days = long[0].days;
+
+  // no trend measurement yet, or no long bars: the block says why, and every horizon is exactly as before
+  const before = CC.compose({ symbol: "AAA", bars, bench: plain, now });
+  assert.equal(before.trend.available, false);
+  assert.match(before.trend.reason, /Not measured yet/);
+  const bench = { ...plain, trend };
+  const noBars = CC.compose({ symbol: "AAA", bars, bench, now });
+  assert.equal(noBars.trend.available, false);
+  assert.match(noBars.trend.reason, /could not be read/);
+  assert.deepEqual(noBars.horizons, before.horizons);
+  assert.match(CC.compose({ symbol: "AAA", bars, bench: { ...plain, trend: { available: false, reason: "No long daily history saved yet.", rows: [] } }, days, now }).trend.reason, /No long daily history/);
+
+  // with both: the block is there, and (leading nowhere) it changes no horizon
+  const card = CC.compose({ symbol: "AAA", bars, days, bench, now });
+  assert.equal(card.trend.available, true);
+  assert.equal(card.trend.layer, "trend-v1");
+  assert.ok(["up", "down", "sideways"].includes(card.trend.state));
+  assert.equal(card.trend.votes.length, 5);
+  assert.ok(card.trend.agree >= 3 && card.trend.agree <= 5 && card.trend.age >= 1);
+  assert.ok(["none", "possible", "likely"].includes(card.trend.change.level));
+  assert.ok(["calm", "turbulent"].includes(card.trend.market.state));
+  assert.deepEqual(card.trend.ahead.map((a) => a.id), ["month", "2month"]);
+  for (const a of card.trend.ahead) {
+    assert.equal(a.proven, false, "random walks prove nothing");
+    assert.ok(a.range68.low < a.from && a.from < a.range68.high && a.range90.low < a.range68.low);
+    assert.ok(a.direction === null ? a.probability === null : a.probability >= 0.55);
+  }
+  assert.equal(card.trend.warning.matters, false);
+  assert.deepEqual(card.horizons, before.horizons);
+
+  // pretend the week led (the real decision is the bench's): trend-v1 takes that horizon and no other
+  const led = { ...bench, trend: { ...trend, rows: trend.rows.map((r) => ({ ...r, leads: r.h === 5, verdict: r.h === 5 ? TF.BEATS : r.verdict, strict: r.h === 5 ? { pass: true } : r.strict })) } };
+  const by = Object.fromEntries(CC.compose({ symbol: "AAA", bars, days, bench: led, now }).horizons.map((h) => [h.id, h]));
+  assert.equal(by.week.layer, "trend-v1");
+  assert.equal(by.week.proven, true);
+  assert.match(by.week.probabilityNote, /never fitted on/);
+  assert.equal(by.day.layer, "daily-v1");
+  assert.equal(by.month.layer, "daily-v1");
+  assert.deepEqual(by.day, Object.fromEntries(before.horizons.map((h) => [h.id, h])).day);
+  for (const k of ["direction", "probability", "range68", "range90", "entry", "stop", "targets", "reasons", "tradeable"]) assert.ok(k in by.week, k);
+
+  // the service reads the market's daily candles, keeps the block's outlooks apart from the horizons' calls
+  const docs = memDocs();
+  const asked = [];
+  const market = {
+    candles: async (symbol, interval) => {
+      asked.push(interval);
+      if (interval === "day") return { candles: days.map((d) => ({ t: d.date, o: d.o, h: d.h, l: d.l, c: d.c, v: d.v })) };
+      return { candles: [] };
+    },
+  };
+  const history = { bars: () => bars, record: () => true };
+  const svc = new CallCards({ docs, market, history: () => history, bench: () => bench, now: () => now, log: { error() {} } });
+  const made = await svc.card("AAA");
+  assert.ok(asked.includes("day"));
+  assert.equal(made.trend.available, true);
+  const kept = docs.items(COLLECTION);
+  assert.deepEqual(kept.filter((r) => r.trend).map((r) => r.h).sort((a, z) => a - z), [21, 42]);
+  assert.deepEqual(kept.filter((r) => !r.trend).map((r) => r.h).sort((a, z) => a - z), [1, 5, 21]);
+  assert.ok(kept.filter((r) => r.trend).every((r) => /\|T(21|42)$/.test(r.id) && r.layer === "trend-v1" && r.targets.length === 0));
+  // today's bar comes from the 5-minute bars: the outlook starts from the price now
+  assert.equal(made.trend.ahead[0].from, made.price);
+  const live = svc.live();
+  assert.deepEqual(live.rows.map((r) => r.kept), [1, 1, 1]);
+  assert.deepEqual(live.trend.map((r) => [r.h, r.kept]), [[21, 1], [42, 1]]);
+  // the forecast bench never counts an outlook as a horizon's call
+  assert.deepEqual(kept.filter((r) => r.trend).map((r) => ({ ...r, actual: { movePct: 1 } })).flatMap(FB.fromCallcard), []);
+  // without a trend measurement the daily candles are not asked for at all
+  asked.length = 0;
+  const bare = new CallCards({ docs: memDocs(), market, history: () => history, bench: () => plain, now: () => now, log: { error() {} } });
+  assert.equal((await bare.card("AAA")).trend.available, false);
+  assert.ok(!asked.includes("day"));
+});

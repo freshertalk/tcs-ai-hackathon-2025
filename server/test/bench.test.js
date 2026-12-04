@@ -186,4 +186,39 @@ test("the runner: reads the stored year (whole sessions only), writes one record
   assert.equal(rec.range.version, "range-v1");
   assert.equal(rec.range.available, false, "two stocks are too few to draw the lines");
   assert.ok(JSON.stringify(rec.levels).length < 120000, "the level figures stay small in the record");
+  // no long daily history was given: the trend layer says so, and the record still counts as complete
+  assert.equal(rec.trend.version, "trend-v1");
+  assert.equal(rec.trend.available, false);
+  assert.match(rec.trend.reason, /No long daily history saved yet\. The long daily history fills itself from Zerodha/);
+});
+
+test("the trend layer is measured on the saved long daily bars, and again when they arrive after a run that had none", async () => {
+  const { days: synthDays } = require("./helpers/synthbars");
+  const docs = new FileDocs(fs.mkdtempSync(path.join(os.tmpdir(), "vpt-bench-trend-")));
+  const now = Date.parse("2026-12-04T12:00:00Z");
+  const names = Array.from({ length: 22 }, (_, j) => `S${j}`);
+  const kept = new Map();
+  let filledAt = null;
+  const quiet = { log() {}, error() {} };
+  const bench = new Bench({ docs, history: () => null, universe: () => names, long: (s) => kept.get(s) || null, longAt: () => filledAt, now: () => now, log: quiet });
+  const first = await bench.run({ trigger: "test" });
+  assert.equal(first.trend.available, false);
+  assert.equal(bench.behind("2026-12-04"), false, "measured today, and nothing new to read");
+  // the long history arrives later the same evening
+  names.forEach((s, j) => kept.set(s, synthDays(1010, 500 + j)));
+  kept.set("S21", synthDays(100, 9)); // too short: left out
+  filledAt = now + 60000;
+  assert.equal(bench.behind("2026-12-04"), true, "the trend layer has bars to read now");
+  const rec = await bench.run({ trigger: "test" });
+  assert.equal(rec.trend.available, true);
+  assert.equal(rec.trend.stocks, 21);
+  assert.equal(rec.trend.sessions, 1010);
+  assert.equal(rec.trend.folds, 2);
+  assert.deepEqual(rec.trend.rows.map((r) => r.id), ["trend:day", "trend:week", "trend:month", "trend:2month"]);
+  assert.ok(rec.trend.rows.every((r) => r.verdict && r.strict && r.leads === false));
+  assert.ok(rec.trend.model && rec.trend.model.beta[21].length === 23);
+  assert.equal(bench.behind("2026-12-04"), false);
+  // a fault in the reader costs the trend layer only
+  const broken = new Bench({ docs, history: () => null, universe: () => names, long: () => { throw new Error("disk"); }, now: () => now, log: quiet });
+  assert.equal((await broken.run({ trigger: "test" })).trend.available, false);
 });

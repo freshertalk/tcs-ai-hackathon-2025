@@ -8,6 +8,9 @@
 //             5-minute candles, the same request the Desk already makes
 //   KEEPS     collection "callcard_calls": { id, symbol, date, h, horizon, from, direction, pUp, low68…high90, stop, targets,
 //             layer, proven, actual?: { date, close, movePct, in68, in90, hitStop, hitT1 } }
+//   TREND     (4 Dec 2026) the stock's long daily bars (the market's saved daily candles, the same request the chart makes)
+//             go to the card for the trend block (market/trendfc.js); the block's month and two-month outlooks are kept
+//             and scored like the other calls, marked `trend: true` (their own live record, never mixed with the horizons')
 //   NEVER     places an order or calls the AI
 
 const CC = require("./market/callcard");
@@ -82,6 +85,35 @@ class CallCards {
     return [...by.values()].sort((a, z) => a.t - z.t);
   }
 
+  /**
+   * The stock's long daily bars for the trend block: the market's saved daily candles, with today's bar taken from the
+   * 5-minute bars (the price now) in place of a daily bar still forming. null when they cannot be read.
+   */
+  async long(symbol, bars) {
+    if (!this.market || typeof this.market.candles !== "function") return null;
+    let days = [];
+    try {
+      const c = await this.market.candles(symbol, "day");
+      let prev = "";
+      for (const b of (c && c.candles) || []) {
+        const date = typeof b.t === "string" && /^\d{4}-\d{2}-\d{2}/.test(b.t) ? b.t.slice(0, 10) : num(msOf(b.t)) ? istDate(msOf(b.t)) : "";
+        if (!date || date <= prev || !num(b.c) || b.c <= 0) continue;
+        days.push({ date, o: num(b.o) ? b.o : b.c, h: num(b.h) ? b.h : b.c, l: num(b.l) ? b.l : b.c, c: b.c, v: num(b.v) ? b.v : 0 });
+        prev = date;
+      }
+    } catch (_) {
+      return null;
+    }
+    if (days.length < 200) return null; // 5-minute candles under another name, or a new listing: not a long history
+    const DF = require("./market/dailyfc");
+    const today = DF.dailyOf((bars || []).slice(-80)).pop();
+    if (today && today.date >= days[days.length - 1].date) {
+      while (days.length && days[days.length - 1].date >= today.date) days.pop();
+      days.push({ date: today.date, o: today.o, h: today.h, l: today.l, c: today.c, v: today.v || 0 });
+    }
+    return days;
+  }
+
   /** The card for a stock (cached for a minute), and its calls kept. */
   async card(symbol) {
     const sym = String(symbol || "").toUpperCase().trim();
@@ -95,7 +127,9 @@ class CallCards {
     const hit = this._cache.get(sym);
     if (hit && now - hit.at < 60000) return hit.card;
     const bars = await this.bars(sym);
-    const card = CC.compose({ symbol: sym, bars, bench: this.bench(), now });
+    const bench = this.bench();
+    const days = bench && bench.trend && bench.trend.available ? await this.long(sym, bars) : null;
+    const card = CC.compose({ symbol: sym, bars, days, bench, now });
     if (this._cache.size > 200) this._cache.clear();
     this._cache.set(sym, { at: now, card });
     try {
@@ -137,6 +171,13 @@ class CallCards {
         layer: f.layer,
         proven: Boolean(f.proven),
       });
+    }
+    // the trend block's outlooks (a month and two months ahead): their own kept calls, marked so that they are never
+    // counted with the horizons'
+    for (const f of (card.trend && card.trend.available && card.trend.ahead) || []) {
+      const id = `${card.symbol}|${date}|T${f.h}`;
+      if (have.has(id) || !num(f.from)) continue;
+      out.push({ id, trend: true, symbol: card.symbol, date, h: f.h, horizon: `trend:${f.id}`, at: card.at, from: f.from, direction: f.direction, pUp: f.pUp, predPct: num(f.mid) ? r3((f.mid / f.from - 1) * 100) : null, low68: f.range68 && f.range68.low, high68: f.range68 && f.range68.high, low90: f.range90 && f.range90.low, high90: f.range90 && f.range90.high, stop: null, targets: [], tradeable: false, layer: card.trend.layer, proven: Boolean(f.proven) });
     }
     if (out.length) {
       this.docs.putItems(COLLECTION, out);
@@ -236,14 +277,16 @@ class CallCards {
   /** The live record: scored calls per horizon (the forecast bench gives the full figures). */
   live() {
     const all = this.docs.items(COLLECTION) || [];
-    const rows = [1, 5, 21].map((h) => {
-      const s = all.filter((r) => r.h === h && r.actual);
+    const row = (list, h) => {
+      const s = list.filter((r) => r.h === h && r.actual);
       const lean = s.filter((r) => r.direction && Math.abs(r.actual.movePct) >= 0.05);
       const hits = lean.filter((r) => (r.direction === "up") === r.actual.movePct > 0).length;
       const b68 = s.filter((r) => r.actual.in68 !== null);
-      return { h, kept: all.filter((r) => r.h === h).length, scored: s.length, leaning: lean.length, hitPct: lean.length ? r2((hits / lean.length) * 100) : null, band68Pct: b68.length ? r2((b68.filter((r) => r.actual.in68).length / b68.length) * 100) : null };
-    });
-    return { rows, from: all.reduce((a, r) => (!a || r.date < a ? r.date : a), null) };
+      return { h, kept: list.filter((r) => r.h === h).length, scored: s.length, leaning: lean.length, hitPct: lean.length ? r2((hits / lean.length) * 100) : null, band68Pct: b68.length ? r2((b68.filter((r) => r.actual.in68).length / b68.length) * 100) : null };
+    };
+    const calls = all.filter((r) => !r.trend);
+    const outlooks = all.filter((r) => r.trend);
+    return { rows: [1, 5, 21].map((h) => row(calls, h)), trend: [21, 42].map((h) => row(outlooks, h)), from: all.reduce((a, r) => (!a || r.date < a ? r.date : a), null) };
   }
 }
 

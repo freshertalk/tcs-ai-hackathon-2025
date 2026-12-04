@@ -113,6 +113,6 @@ test("upfront: index lines, the free AI briefing, today's picks with their plan 
 test("switched off under Customize, the briefing, picks and charts ask nothing", async () => {
   render(<FirstSight own={false} show={{ ...SHOW, briefing: false, picks: false, analytics: false }} />);
   await settle();
-  expect(mockCalls.some(([u]) => /review\/home|daypicks|screener|social/.test(u))).toBe(false);
+  expect(mockCalls.some(([u]) => /review\/home|daypicks|screener|social|\/ten/.test(u))).toBe(false);
   expect(screen.queryByRole("region", { name: "Market analytics" })).toBeNull();
 });

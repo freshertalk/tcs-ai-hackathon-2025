@@ -20,6 +20,7 @@ import { SetupLab } from "./SetupLab";
 import AutopilotPanel from "../autopilot/AutopilotPanel";
 import StockResearch from "./StockResearch";
 import DayPicks, { useDayPicks } from "../daypicks/DayPicks";
+import MorningTen, { useMorningTen } from "../ten/MorningTen";
 import HorizonCard, { HorizonBoard } from "../analyzer/HorizonCard";
 import ConsensusCard from "../analyzer/ConsensusCard";
 import AheadCard, { AheadBoard } from "../analyzer/AheadCard";
@@ -36,6 +37,8 @@ const PARTS = [
   { id: "stock", label: "Stock research", tip: "Pick any NSE stock (search Zerodha's list, or your watchlist): its full research on one screen, with the AI analyst." },
   // 29 Nov 2026: the NIFTY 500's most eligible intraday stocks today, long or short, with each call recorded, checked and learned from
   { id: "day", label: "Stocks of the Day", tip: "The NIFTY 500 stocks most eligible for intraday now, long or short — with plans, 5/15-minute forecasts, the verified record and the AI review." },
+  // 4 Dec 2026: ten stocks before the open, prepared the evening before from the NIFTY 500's stored history and published at 8:00 AM
+  { id: "ten", label: "Ten at 8 AM", tip: "The ten NIFTY 500 stocks expected to move most in the coming session, published at 8:00 AM: levels, lean, trend, reasons and the measured record. No AI." },
   { id: "prep", label: "Preparation", tip: "The research you ran for the next session: the summary, a note per stock, and the intraday plans." },
   { id: "top", label: "Top 10 & RSI watch", tip: "The Top 10 stocks to trade, picked by themselves, and the live RSI extremes of the NIFTY 500." },
   { id: "scanner", label: "Live scanner", tip: "The NIFTY 100 stocks eligible for intraday right now." },
@@ -254,6 +257,13 @@ function ResearchAi({ symbol }) {
 }
 
 /** "4 long · 3 short" from today's list, for the bar. */
+/** The 8 AM list in a few words: how many are listed and whether it is published yet. */
+const tenKpi = (d) => {
+  const l = d && d.list;
+  if (!l) return "not prepared yet";
+  return `${l.picks.length} stocks · ${l.stage === "final" ? "published" : "draft"}`;
+};
+
 const dayKpi = (d) => {
   const list = d && d.snap && !d.stale ? d.snap.list : [];
   if (!list.length) return d && d.phase && d.phase.id === "pre" ? "from 9:20" : "none listed";
@@ -278,6 +288,8 @@ export default function Research({ onOpen = null }) {
   const [part, setPart] = usePageTab("research", PART_IDS);
   // the Stocks of the Day (shared by its tab and the bar's headline figures)
   const day = useDayPicks();
+  // the ten at 8 AM (its tab and the bar's figure)
+  const ten = useMorningTen();
 
   const load = useCallback(async () => {
     try {
@@ -349,7 +361,7 @@ export default function Research({ onOpen = null }) {
     <>
     <PageHead
       title="Research"
-      text="One stock in full, today's best intraday candidates from the NIFTY 500, and what the desk prepared by itself."
+      text="One stock in full, today's best intraday candidates from the NIFTY 500, ten stocks before the open at 8 AM, and what the desk prepared by itself."
     />
     <PageBar
       label={phaseLabel}
@@ -357,13 +369,14 @@ export default function Research({ onOpen = null }) {
       kpis={[
         // first sight: today's candidates and how the calls have done
         { label: "Stocks of the day", value: dayKpi(day.d) },
+        { label: "Ten at 8 AM", value: tenKpi(ten.d), tip: "The list prepared the evening before and published at 8:00 AM on each trading day." },
         { label: "Calls (20 sessions)", value: day.d && day.d.record.total.n ? `${day.d.record.total.winPct}% made money` : "record building", more: true, tip: "Of the calls checked in the last 20 sessions, how many made money after costs." },
         { label: "Watchlist", value: `${watch.length} stock${watch.length === 1 ? "" : "s"}` },
         { label: "Last report", value: latest ? `${when(latest.at)} · ${latest.phase === "pre" ? "pre" : "post"}` : "none yet" },
         { label: "Researching", value: running ? `${job.done} of ${job.symbols.length}` : "idle", tone: running ? "warn" : "", more: true },
         { label: "AI notes", value: st.configured ? "on request" : "no key", more: true, tip: "AI credit is used only when you press Research with AI notes ticked." },
       ]}
-      tabs={PARTS.map((p) => (p.id === "prep" && report ? { ...p, count: report.stocks.length } : p.id === "day" && day.d && day.d.snap ? { ...p, count: day.d.snap.list.length } : p))}
+      tabs={PARTS.map((p) => (p.id === "prep" && report ? { ...p, count: report.stocks.length } : p.id === "day" && day.d && day.d.snap ? { ...p, count: day.d.snap.list.length } : p.id === "ten" && ten.d && ten.d.list ? { ...p, count: ten.d.list.picks.length } : p))}
       tab={part}
       onTab={setPart}
       updatedAt={latest ? latest.at : null}
@@ -373,8 +386,9 @@ export default function Research({ onOpen = null }) {
     />
     {part === "stock" && <StockResearch onOpen={onOpen} watchlist={watch} />}
     {part === "day" && <DayPicks data={day.d} error={day.error} reload={day.reload} onOpen={onOpen} />}
+    {part === "ten" && <MorningTen data={ten.d} error={ten.error} reload={ten.reload} onOpen={onOpen} />}
     {/* the other sections stay mounted behind their tabs (the live lists and plans keep working) */}
-    <div className="rs rs--panes" hidden={part === "stock" || part === "day"}>
+    <div className="rs rs--panes" hidden={part === "stock" || part === "day" || part === "ten"}>
       {/* on a wide screen: what to prepare stays in view on the left, from the top of the page; what the desk made by
           itself and what was prepared fill the right */}
       <div className="rs-side">

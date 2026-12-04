@@ -68,6 +68,37 @@ test("levels and the day's range: the kinds with a verdict, the confluence rows,
   expect(screen.getByText("beats the average-range rule")).toBeTruthy();
 });
 
+test("the trend ahead: each horizon against the usual drift, what it was scored on, and a plain reason when there is no long history", async () => {
+  const base = { available: true, at: "2026-12-04T15:00:00Z", sessions: 240, from: "2025-12-01", to: "2026-12-04", rows: [], forecasts: { rows: [] } };
+  mockApi.mockResolvedValue({
+    ...base,
+    trend: {
+      available: true,
+      scored: 1724,
+      stocks: 98,
+      firstScored: "2019-01-10",
+      to: "2026-12-03",
+      rules: { fold: 126 },
+      rows: [
+        { id: "trend:week", name: "Next week (5 sessions)", verdict: "beats the usual drift", why: "measured", strict: { pass: true }, edge: { windows: 344, dHitPct: 2.1, t: 3.4 }, lead: "leads this horizon" },
+        { id: "trend:month", name: "Next month (21 sessions)", verdict: "beats the usual drift", why: "measured", strict: { pass: false, why: "may be luck" }, edge: { windows: 82, dHitPct: 1.4, t: 2.1 }, lead: "given no weight: it has not beaten the usual drift; the earlier layers keep the call card" },
+        { id: "trend:2month", name: "Next two months (42 sessions)", verdict: "not proven", why: "too few", strict: { pass: false }, edge: { windows: 0, dHitPct: 0, t: null }, lead: "given no weight" },
+      ],
+    },
+  });
+  const { unmount } = render(<BenchPanel />);
+  expect(await screen.findByText("The trend ahead, against the usual drift")).toBeTruthy();
+  expect(screen.getByText("+2.1 points on direction over 344 separate dates · leads this horizon")).toBeTruthy();
+  expect(screen.getByText("beats the usual drift")).toBeTruthy();
+  expect(screen.getByText("beats the usual drift · may be luck")).toBeTruthy(); // passes alone, not with every horizon counted
+  expect(screen.getByText("too few dates")).toBeTruthy();
+  expect(screen.getByText(/Refitted every 126 sessions and scored on the next ones, which it had never seen: 1724 sessions of 98 stocks \(10 Jan 2019 – 3 Dec 2026\)/)).toBeTruthy();
+  unmount();
+  mockApi.mockResolvedValue({ ...base, trend: { available: false, reason: "No long daily history saved yet.", rows: [] } });
+  render(<BenchPanel />);
+  expect(await screen.findByText("No long daily history saved yet.")).toBeTruthy();
+});
+
 test("not measured yet says so; a member (403) sees nothing", async () => {
   mockApi.mockResolvedValue({ available: false, reason: "Not measured yet." });
   const { unmount } = render(<BenchPanel />);

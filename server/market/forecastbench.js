@@ -276,6 +276,7 @@ function fromOpen(rec) {
  * stock, scored on the close h sessions later; the band is the 68% range. */
 function fromCallcard(rec) {
   if (!rec || !rec.actual || !num(rec.actual.movePct) || !num(rec.h)) return [];
+  if (rec.trend) return []; // the trend block's outlooks keep their own live record (callcard.js `live().trend`)
   const id = rec.h === 1 ? "day" : rec.h === 5 ? "week" : rec.h === 21 ? "month" : null;
   if (!id) return [];
   const lean = rec.direction === "up" || rec.direction === "down" ? rec.direction : null;

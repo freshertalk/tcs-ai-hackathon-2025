@@ -595,6 +595,16 @@ class MarketService {
   }
 
   /**
+   * The daily candles already saved for a stock, with NO request to Zerodha (4 Dec 2026: the bench's trend layer reads the
+   * long history from here, server/longhistory.js). @returns { candles, fetchedAt } or null
+   */
+  dailyKept(symbol) {
+    if (!SYMBOL_RE.test(symbol)) return null;
+    const c = this._readCache(symbol);
+    return c ? { candles: c.candles, fetchedAt: c.fetchedAt } : null;
+  }
+
+  /**
    * Daily candles for a symbol.
    * @returns { candles, source, fetchedAt, stale, staleReason }
    */

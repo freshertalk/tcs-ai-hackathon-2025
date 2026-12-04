@@ -65,4 +65,33 @@ function bars5(n, seed, { volMode = "flat", sticky = false, start = "2025-11-03"
   return out;
 }
 
-module.exports = { rng, gauss, bars5 };
+/**
+ * n weekday DAILY bars (for the trend layer's tests). Every stock made with the same `start` shares one calendar.
+ * @param drift   "none": a random walk; "regime": the drift keeps one sign for about `hold` sessions, `size` usual moves a day
+ * @param common  the market's own daily moves (a list of n log returns) added to every stock, or null
+ * @param jumpAt  from this session on, the volatility is `jump` times larger (−1: never)
+ */
+function days(n, seed, { drift = "none", hold = 150, size = 0.08, sd = 0.015, start = "2016-01-04", common = null, jumpAt = -1, jump = 3 } = {}) {
+  const r = rng(seed);
+  const out = [];
+  let c = 300 + (seed % 70) * 11;
+  let dir = r() < 0.5 ? 1 : -1;
+  const d = new Date(`${start}T00:00:00Z`);
+  while (out.length < n) {
+    if (d.getUTCDay() !== 0 && d.getUTCDay() !== 6) {
+      const k = out.length;
+      if (drift === "regime" && r() < 1 / hold) dir = -dir;
+      const s = sd * (jumpAt >= 0 && k >= jumpAt ? jump : 1);
+      const move = (drift === "regime" ? dir * size * s : 0) + gauss(r) * s + (common ? common[k] : 0);
+      const o = c * (1 + gauss(r) * s * 0.2);
+      c = Math.max(1, c * Math.exp(move));
+      const h = Math.max(o, c) * (1 + Math.abs(gauss(r)) * s * 0.3);
+      const l = Math.min(o, c) * (1 - Math.abs(gauss(r)) * s * 0.3);
+      out.push({ date: d.toISOString().slice(0, 10), o, h, l, c, v: 100000 + Math.round(r() * 50000) });
+    }
+    d.setUTCDate(d.getUTCDate() + 1);
+  }
+  return out;
+}
+
+module.exports = { rng, gauss, bars5, days };

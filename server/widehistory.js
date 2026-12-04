@@ -1,0 +1,266 @@
+"use strict";
+// The NIFTY 500 history (4 December 2026, the owner: "automatically download historical data of all NSE 500 stocks over the
+// period of time and save in the website database … DrishtiAI learns from it"). The one-year store (robot/history.js) holds
+// the NIFTY 100 only, and holds it in memory. This is a NEW store beside it, which leaves that one exactly as it is:
+//
+//   WHAT     the 5-minute bars of every NIFTY 500 stock that the NIFTY 100 store does not already keep (about 400 stocks),
+//            a year on the first download and growing from there to about two years.
+//   WHERE    in the DATABASE, on the "cold" shelf (docs.coldPut: one compressed record per stock, read one at a time when
+//            something needs it and never held in memory). A small index (market/wide-history.json) says what is stored
+//            and how far it reaches, so that asking "what is missing?" reads no bars.
+//   WHEN     by itself, every evening outside market hours, as one of the automation supervisor's duties (app.js), while
+//            Zerodha is connected: one request a stock on a normal day. The first download is about five requests a stock
+//            and takes roughly half an hour; a stock is saved as soon as it is read, so a download that is interrupted
+//            (a restart, Zerodha not reachable) carries on where it stopped.
+//   READ     `bars(symbol)` answers for all 500: from the NIFTY 100 store for its stocks, from this shelf for the rest.
+//   GAPS     a stock that was away for a while (the server was off, Zerodha was not connected) is read again from two days
+//            before its last stored bar, not only the last ten days, so no hole is left behind.
+//
+// The bars come from the owner's own Zerodha connection; nothing is scraped. It reads the market only: no order, no AI.
+
+const H = require("./robot/history");
+
+const SHELF = "wide_history";
+const INDEX = "market/wide-history.json";
+const DAY = 86400000;
+const KEEP_DAYS = 800; // about two years: the store grows to this from the first year
+const YEAR_DAYS = H.YEAR_DAYS; // how far back the first download reaches
+const WINDOW_DAYS = 90; // bars read per request (Zerodha allows 100 days of 5-minute bars)
+const TOPUP_DAYS = 10;
+const SAVE_EVERY = 20; // the index is written after this many stocks, and at the end
+const num = (x) => typeof x === "number" && Number.isFinite(x);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** A stock's record id on the shelf: letters, digits, ".", "_" and "-" only ("M&M" → "M_26M"). */
+function idOf(symbol) {
+  const s = String(symbol || "").replace(/[^A-Za-z0-9.-]/g, (c) => `_${c.charCodeAt(0).toString(16)}`);
+  return (/^[A-Za-z0-9]/.test(s) ? s : `x${s}`).slice(0, 60);
+}
+
+class WideHistory {
+  /**
+   * @param docs      the store: read / write (the index) and coldPut / coldGet (the bars)
+   * @param market    the MarketService: instruments(), _instrument(symbol), _call(fn) — reads only
+   * @param universe  () → the NIFTY 500's symbols
+   * @param base      () → the NIFTY 100 store (robot/history.js HistoryStore) or null
+   * @param baseSymbols () → the symbols that store keeps
+   */
+  constructor({ docs, market, universe, base = () => null, baseSymbols = () => [], now = () => Date.now(), log = console, gapMs = 450 }) {
+    this.docs = docs;
+    this.market = market;
+    this.universe = universe;
+    this.base = base;
+    this.baseSymbols = baseSymbols;
+    this.now = now;
+    this.log = log;
+    this.gapMs = gapMs;
+    this.job = null;
+    this.lastError = "";
+    this.filledAt = null; // when the last run that saved something finished (ms)
+    this._tries = new Map(); // symbol → { n, at }
+    this._idx = null;
+  }
+
+  _index() {
+    if (!this._idx) {
+      const saved = this.docs && typeof this.docs.read === "function" ? this.docs.read(INDEX, null) : null;
+      this._idx = saved && saved.stocks && typeof saved.stocks === "object" ? saved : { stocks: {} };
+    }
+    return this._idx;
+  }
+
+  _saveIndex() {
+    if (this.docs && typeof this.docs.write === "function") this.docs.write(INDEX, this._index());
+  }
+
+  _all() {
+    try {
+      return [...new Set((this.universe() || []).map((s) => String(s || "").toUpperCase()).filter(Boolean))];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  _baseSet() {
+    try {
+      return new Set(this.baseSymbols() || []);
+    } catch (_) {
+      return new Set();
+    }
+  }
+
+  /** The stocks this store keeps itself: the NIFTY 500 without those the NIFTY 100 store already has. */
+  own() {
+    const base = this._baseSet();
+    return this._all().filter((s) => !base.has(s));
+  }
+
+  /** A stock's 5-minute bars, oldest first: from the NIFTY 100 store for its stocks, from the shelf for the rest. */
+  async bars(symbol) {
+    const sym = String(symbol || "").toUpperCase();
+    if (this._baseSet().has(sym)) {
+      const b = this.base();
+      return b && typeof b.bars === "function" ? b.bars(sym) : [];
+    }
+    if (!this.docs || typeof this.docs.coldGet !== "function") return [];
+    const rec = await this.docs.coldGet(SHELF, idOf(sym));
+    return rec && rec.symbol === sym ? H.unpack(rec) : [];
+  }
+
+  /** What the index says about one stock: { from, to, n, sessions, asOf } or null. */
+  entry(symbol) {
+    return this._index().stocks[String(symbol || "").toUpperCase()] || null;
+  }
+
+  _deepEdge() {
+    return H.dateOf(Date.parse(`${H.dateOf(this.now() - YEAR_DAYS * DAY)}T00:00:00Z`) + 20 * DAY);
+  }
+
+  /** The stocks that still need reading, with how (a year, or a top-up). Reads the index only. */
+  needs() {
+    const idx = this._index().stocks;
+    const expected = H.expectedSession(this.now());
+    const deepEdge = this._deepEdge();
+    const out = [];
+    for (const s of this.own()) {
+      const r = idx[s];
+      const t = this._tries.get(s);
+      if (t && t.n >= 3 && this.now() - t.at < 60 * 60000) continue;
+      if (t && this.now() - t.at < 10 * 60000) continue;
+      if (!r) out.push({ symbol: s, mode: "year" });
+      else if (r.from > deepEdge && !r.shallow) out.push({ symbol: s, mode: "year" });
+      else if (!r.asOf || r.asOf < expected) out.push({ symbol: s, mode: "topup" });
+    }
+    return out;
+  }
+
+  running() {
+    return Boolean(this.job && !this.job.finishedAt);
+  }
+
+  /** What is stored and how far it reaches (from the index; no bars are read). */
+  status() {
+    const idx = this._index().stocks;
+    const own = this.own();
+    const expected = H.expectedSession(this.now());
+    const rows = own.map((s) => idx[s]).filter(Boolean);
+    const current = rows.filter((r) => r.asOf && r.asOf >= expected).length;
+    let base = 0;
+    try {
+      const b = this.base();
+      base = b && typeof b.status === "function" ? b.status().stocks || 0 : 0;
+    } catch (_) {
+      base = 0;
+    }
+    return {
+      universe: this._all().length,
+      own: own.length,
+      stocks: rows.length,
+      base, // kept by the NIFTY 100 store
+      current,
+      sessions: rows.length ? Math.max(...rows.map((r) => r.sessions || 0)) : 0,
+      bars: rows.reduce((a, r) => a + (r.n || 0), 0),
+      kb: rows.reduce((a, r) => a + (r.kb || 0), 0),
+      from: rows.length ? rows.map((r) => r.from).filter(Boolean).sort()[0] : null,
+      to: rows.length ? rows.map((r) => r.to).filter(Boolean).sort().pop() : null,
+      asOf: expected,
+      complete: own.length > 0 && rows.length === own.length && current === own.length,
+      running: this.running(),
+      job: this.job ? { ...this.job } : null,
+      error: this.lastError,
+    };
+  }
+
+  async _read(symbol, from, to) {
+    const it = await this.market._instrument(symbol);
+    const out = [];
+    for (let end = to; end > from; end -= WINDOW_DAYS * DAY) {
+      const start = Math.max(from, end - WINDOW_DAYS * DAY);
+      const raw = await this.market._call((k) => k.historical(it.t, "5minute", new Date(start), new Date(end)));
+      for (const b of raw || []) {
+        const t = H.msOf(b.t);
+        if (num(t) && [b.o, b.h, b.l, b.c].every(num)) out.push({ t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v });
+      }
+      if (this.gapMs && end - WINDOW_DAYS * DAY > from) await sleep(this.gapMs);
+    }
+    return out;
+  }
+
+  /**
+   * Read what is missing for every stock that needs it and save each stock as soon as it is read. One run at a time.
+   * Resolves with { stocks, failed } when done; rejects when Zerodha is not connected or nothing at all could be read.
+   */
+  sync({ trigger = "itself", max = Infinity } = {}) {
+    if (!this.market) return Promise.reject(new Error("The history needs the market connection."));
+    if (this.running()) return Promise.resolve({ busy: true });
+    const todo = this.needs().slice(0, max);
+    this.job = { trigger, total: todo.length, done: 0, current: "", error: "", startedAt: new Date(this.now()).toISOString(), finishedAt: null, failed: 0 };
+    return this._sync(todo).finally(() => {
+      this.job.finishedAt = new Date(this.now()).toISOString();
+      this.job.current = "";
+    });
+  }
+
+  async _sync(todo) {
+    if (typeof this.market.instruments === "function") await this.market.instruments();
+    const now = this.now();
+    const expected = H.expectedSession(now);
+    const deepEdge = this._deepEdge();
+    const idx = this._index().stocks;
+    const failed = [];
+    let saved = 0;
+    let unsaved = 0;
+    for (const x of todo) {
+      this.job.current = x.symbol;
+      try {
+        const id = idOf(x.symbol);
+        const kept = await this.docs.coldGet(SHELF, id);
+        const old = kept && kept.symbol === x.symbol ? H.unpack(kept) : [];
+        // a record the index had lost (a restart before the index was saved) is topped up, not downloaded again
+        const deep = old.length > 0 && (kept.from <= deepEdge || kept.shallow);
+        const year = x.mode === "year" && !deep;
+        const lastT = old.length ? old[old.length - 1].t : 0;
+        const from = year || !lastT ? now - YEAR_DAYS * DAY : Math.max(now - YEAR_DAYS * DAY, Math.min(now - TOPUP_DAYS * DAY, lastT - 2 * DAY));
+        const fresh = await this._read(x.symbol, from, now);
+        const bars = H.merge(old, fresh, { keepDays: KEEP_DAYS, now });
+        const sess = H.sessions(bars);
+        const p = H.pack(bars);
+        // a stock that only has a short history (a recent listing) is not asked for a year again
+        const shallow = Boolean((kept && kept.shallow) || (year && fresh.length > 0 && p.from > deepEdge));
+        const at = new Date(now).toISOString();
+        await this.docs.coldPut(SHELF, id, { symbol: x.symbol, ...p, sessions: sess.size, asOf: expected, shallow, at });
+        idx[x.symbol] = { from: p.from, to: p.to, n: p.n, sessions: sess.size, asOf: expected, shallow, kb: Math.round((p.z.length * 0.75) / 1024), at };
+        this._tries.delete(x.symbol);
+        saved += 1;
+        unsaved += 1;
+        if (unsaved >= SAVE_EVERY) {
+          this._saveIndex();
+          unsaved = 0;
+        }
+      } catch (err) {
+        const t = this._tries.get(x.symbol) || { n: 0, at: 0 };
+        this._tries.set(x.symbol, { n: t.n + 1, at: this.now() });
+        const msg = String(err && err.message ? err.message : err).slice(0, 80);
+        failed.push({ symbol: x.symbol, error: msg });
+        this.job.failed += 1;
+        this.lastError = `${x.symbol}: ${msg}`;
+        if (err && err.code === "not_connected") {
+          this.job.error = "Zerodha is not connected.";
+          break;
+        }
+      }
+      this.job.done += 1;
+      if (this.gapMs) await sleep(this.gapMs);
+    }
+    if (unsaved) this._saveIndex();
+    if (!failed.length) this.lastError = "";
+    if (saved) {
+      this.filledAt = this.now();
+      this.log.log(`[wide-history] ${saved} stock${saved === 1 ? "" : "s"} saved${failed.length ? `, ${failed.length} failed` : ""}`);
+    }
+    if (this.job.error || (todo.length && saved === 0)) throw new Error(this.job.error || "No stock's 5-minute history could be read from Zerodha.");
+    return { stocks: saved, failed };
+  }
+}
+
+module.exports = { WideHistory, idOf, SHELF, INDEX, KEEP_DAYS };
