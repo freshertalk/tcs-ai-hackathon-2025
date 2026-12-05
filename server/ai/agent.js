@@ -229,7 +229,8 @@ class DeskAgent {
     if (r.id === "callcard") {
       if (!sym || typeof desk.callcard !== "function") return [];
       onStep(`Reading ${sym}'s call card, level map and range lines`);
-      return put(`card_${sym}`, await within(desk.callcard(sym), 15000), `call card ${sym}`);
+      // one read for everyone who wants this card in the same ten seconds (a scan, a comparison and a forecast often do)
+      return put(`card_${sym}`, await this.t._memo(`card:${sym}`, 10000, () => within(desk.callcard(sym), 15000)).catch(() => null), `call card ${sym}`);
     }
     if (r.id === "morning") {
       if (!sym || typeof desk.morning !== "function") return [];
@@ -263,7 +264,7 @@ class DeskAgent {
    * What is free and nearly always matters, read without asking a model.
    * @param want { exit: the question is about managing a position }
    */
-  async seed(plan, data, used, { owner, onStep, exit = false }) {
+  async seed(plan, data, used, { owner, onStep, exit = false, shared = true }) {
     const held = owner ? (plan.positions || []).filter((p) => p.exchange === "NSE" || p.exchange === "BSE").map((p) => p.symbol) : [];
     const asked = plan.named || plan.symbols || []; // what the question names, not every stock held
     // the positions the question is about: the ones it names, or all of them when it names none
@@ -280,8 +281,15 @@ class DeskAgent {
     for (const s of asked.slice(0, 2)) if (data[`card_${s}`] === undefined) jobs.push(this.read("callcard", { symbol: s }, ctx));
     if (asked[0] && data[`autopilot_${asked[0]}`] === undefined) jobs.push(this.read("autopilot", { symbol: asked[0] }, ctx));
     await Promise.all(jobs.map((j) => j.catch(() => [])));
-    for (const s of [...new Set([...asked, ...mine])].slice(0, 3)) await this.read("shared", { symbol: s }, ctx).catch(() => []);
+    // shared: false when the caller reads the shared research itself, after the prices it needs have been read (tradeai.js)
+    if (shared) await this.sharedFor([...new Set([...asked, ...mine])].slice(0, 3), ctx);
     return mine;
+  }
+
+  /** What the desk's other AI features have already found on these stocks (paid for once, read by all). */
+  async sharedFor(symbols, ctx) {
+    for (const s of symbols || []) await this.read("shared", { symbol: s }, ctx).catch(() => []);
+    return symbols || [];
   }
 
   /**

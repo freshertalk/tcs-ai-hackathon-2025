@@ -7,9 +7,22 @@ const mockCalls = [];
 const mockConv = { id: "abc123abc123", title: "SBIN check", updatedAt: new Date().toISOString(), pinned: false, count: 2, preview: "" };
 const mockReply = { answer: "### SBIN\n**Hold** while 799 holds.\n\n| Level | Price |\n|---|---|\n| VWAP | 803.2 |", datapoints: [{ label: "P&L", value: "+₹240" }], actions: [{ kind: "corrective", text: "Keep the stop at 799." }], forecast: { lean: "up", horizon: "next 30 minutes", scenarios: ["Above 809: 813"] }, confidence: "medium", followups: [], related: ["Where should I trail my stop on SBIN?"], meta: { used: ["SBIN"], by: ["A", "B", "C"], mergedBy: "A", sec: 12.3, steps: ["Reading SBIN"], models: [] } };
 const mockDesk = { symbol: "SBIN", price: 806, changePct: 0.7, lean: "up", agree: { up: 3, down: 0, of: 3 }, horizons: [{ id: "intraday", name: "Rest of today", direction: "up", probability: 0.58, low68: 800, high68: 812, stop: 799.5, targets: [812.5], proven: true }], next: [{ minutes: 15, price: 808.5, low: 804.9, high: 811.6, pUp: 0.64 }], ladder: [{ side: "resistance", price: 812, label: "Day high", holdPct: 61, tests: 140 }, { side: "support", price: 799, label: "Prev low", holdPct: null, tests: 0 }], range: { low90: 791, low68: 797, high68: 814, high90: 820, proven: false } };
+// the consultant (6 Dec 2026): the prompts of the person signed in, and an answer that comes back with the question
+const mockState = { ask: null, job: null };
+const mockPrompts = {
+  frequent: [{ text: "Key levels for SBIN", kind: "frequent", n: 4, instant: true }],
+  recent: [{ text: "Why is INFY falling?", kind: "recent", instant: false }],
+  ready: [{ text: "Brief me — the market, my positions and my watchlist now", kind: "you", instant: true }, { text: "When should I exit my positions?", kind: "position", instant: true }, { text: "Compare INFY and TCS", kind: "watchlist", instant: true }, { text: "Stocks of the Day", kind: "desk", instant: true }],
+  positions: ["SBIN"],
+  watchlists: [{ name: "IT", symbols: ["INFY", "TCS"], count: 2, open: true }],
+  person: { first: "Test" },
+};
 jest.mock("../api", () => ({
   api: (url, opts = {}) => {
     mockCalls.push([url, opts.method || "GET", opts.body]);
+    if (url === "/api/admin/tradeai/ask" && mockState.ask) return Promise.resolve(typeof mockState.ask === "function" ? mockState.ask(opts.body) : mockState.ask);
+    if (url.startsWith("/api/admin/tradeai/job/") && mockState.job) return Promise.resolve(mockState.job);
+    if (url.startsWith("/api/admin/tradeai/prompts")) return Promise.resolve(mockPrompts);
     if (url.startsWith("/api/admin/tradeai/suggest")) return Promise.resolve({ suggestions: [{ text: "My INFY short is down ₹300 — should I exit or hold?", why: "Open short · −₹300", kind: "position", score: 130 }], positions: 2 });
     if (url.startsWith("/api/admin/tradeai/convs/abc123abc123")) return Promise.resolve({ ...mockConv, messages: [{ id: "m1", role: "user", text: "How is SBIN?" }, { id: "m2", role: "assistant", text: mockReply.answer, reply: mockReply }] });
     if (url.startsWith("/api/admin/tradeai/convs/def456def456")) return Promise.resolve({ ...mockConv, id: "def456def456", title: "SBIN verdict", messages: [{ id: "d1", role: "user", text: "Desk verdict for SBIN" }, { id: "d2", role: "assistant", text: "**SBIN**", reply: { ...mockReply, answer: "**SBIN**", desk: mockDesk } }] });
@@ -35,6 +48,9 @@ const settle = () => act(async () => new Promise((r) => setTimeout(r, 300)));
 
 beforeEach(() => {
   mockCalls.length = 0;
+  mockState.ask = null;
+  mockState.job = null;
+  delete window.webkitSpeechRecognition;
   window.history.replaceState(null, "", "/vdesk/tradeai");
   Element.prototype.scrollTo = function scrollTo() {};
 });
@@ -255,7 +271,8 @@ test("an answer with the engines' verdict draws the desk card: calls by horizon,
 test("the sidebar's Engines, Desk cards and Prompt library open as panels; their prompts go into the box", async () => {
   render(page());
   await settle();
-  fireEvent.click(screen.getByRole("button", { name: "Engines" }));
+  // the sidebar's own entry (a phone and a tablet have the same place in the app bar at the foot)
+  fireEvent.click(document.querySelector(".tai-nav").querySelectorAll(".tai-nav__i")[2]);
   expect(screen.getByRole("region", { name: "Engines" }).textContent).toMatch(/Call card/);
   fireEvent.click(screen.getByRole("button", { name: /Key levels for RELIANCE/ }));
   expect(box().value).toBe("Key levels for RELIANCE");
@@ -272,4 +289,115 @@ test("the model and thinking level are one menu inside the box (the owner's)", a
   await settle();
   // no settings were read in this test's server: the menu needs the choices, so only the modes are in the box
   expect(screen.getByRole("group", { name: "How to answer" })).toBeTruthy();
+});
+
+/* ------------------------------------------------------------------ the consultant (6 Dec 2026) */
+const instantJob = (text) => ({ id: "j1", conv: "feed00feed00", steps: ["Working out what this needs"], startedAt: new Date().toISOString(), finishedAt: new Date().toISOString(), error: "", cancelled: false, route: { tier: "instant", intent: "levels" }, reply: { answer: `**${text}** answered from the desk.`, datapoints: [], actions: [], forecast: { lean: "n/a", horizon: "", scenarios: [] }, confidence: "high", followups: [], related: [], meta: { tier: "instant", used: ["SBIN"], by: [], models: [], ms: 180, sec: 0.2, timing: { planMs: 5, readMs: 170, modelMs: 0 } } }, message: { id: "a9", role: "assistant", text: `**${text}** answered from the desk.`, at: new Date().toISOString() } });
+
+test("your ready-made prompts pop up in the box: what you ask most first, your stocks as chips; one press asks, typing narrows them", async () => {
+  mockState.ask = (b) => ({ job: instantJob(b.text), conv: "feed00feed00", title: b.text, at: 0, asked: { id: "q9", role: "user", text: b.text, at: new Date().toISOString() } });
+  render(page());
+  await settle();
+  expect(mockCalls.some(([u]) => u === "/api/admin/tradeai/prompts")).toBe(true);
+  expect(screen.queryByRole("listbox", { name: "Ready-made prompts" })).toBeNull();
+  fireEvent.focus(box());
+  const list = screen.getByRole("listbox", { name: "Ready-made prompts" });
+  expect(list.textContent).toMatch(/You ask often.*Key levels for SBIN.*×4.*You asked lately.*Why is INFY falling\?.*Your positions.*When should I exit my positions\?/);
+  // your stocks: the one you hold first, then the open watchlist
+  expect(Array.from(list.querySelectorAll(".tai-ready__syms button")).map((b) => b.textContent)).toEqual(["SBIN", "INFY", "TCS"]);
+  // typing narrows the list to what matches; the headings go
+  fireEvent.change(box(), { target: { value: "compare" } });
+  expect(screen.getByRole("listbox", { name: "Ready-made prompts" }).textContent).toMatch(/^Compare INFY and TCS/);
+  // the arrow picks, Enter asks it at once
+  fireEvent.keyDown(box(), { key: "ArrowDown" });
+  fireEvent.keyDown(box(), { key: "Enter" });
+  await settle();
+  const ask = mockCalls.find(([u, m]) => u === "/api/admin/tradeai/ask" && m === "POST");
+  expect(ask[2]).toMatchObject({ text: "Compare INFY and TCS" });
+  expect(screen.queryByRole("listbox", { name: "Ready-made prompts" })).toBeNull();
+});
+
+test("an instant answer arrives with the question: it is shown whole at once, with where the time went — no polling, no second read of the chat", async () => {
+  mockState.ask = (b) => ({ job: instantJob(b.text), conv: "feed00feed00", title: b.text, at: 0, asked: { id: "q9", role: "user", text: b.text, at: new Date().toISOString() } });
+  render(page());
+  await settle();
+  fireEvent.change(box(), { target: { value: "Key levels for SBIN" } });
+  fireEvent.keyDown(box(), { key: "Enter" });
+  await act(async () => new Promise((r) => setTimeout(r, 60)));
+  // shown whole within a moment (an instant answer is not typed out)
+  expect(screen.getByText(/answered from the desk\./)).toBeTruthy();
+  expect(screen.getByText(/⚡ Instant — from the desk’s data \(SBIN\), no AI model · 0\.2s/)).toBeTruthy();
+  expect(mockCalls.some(([u]) => u.startsWith("/api/admin/tradeai/job/"))).toBe(false);
+  expect(mockCalls.some(([u]) => u.startsWith("/api/admin/tradeai/convs/feed00feed00"))).toBe(false);
+  expect(window.location.search).toBe("?c=feed00feed00");
+});
+
+test("a longer answer is followed with one waiting request, and the job's own message is added to the chat", async () => {
+  const done = instantJob("Should I buy SBIN now?");
+  done.reply.meta = { tier: "advice", used: ["SBIN"], by: ["Model A"], models: [], ms: 4200, sec: 4.2, timing: { planMs: 4, readMs: 300, modelMs: 3800 } };
+  mockState.ask = (b) => ({ job: { ...done, finishedAt: null, reply: null, message: null }, conv: "feed00feed00", title: b.text, at: 0, asked: { id: "q9", role: "user", text: b.text, at: new Date().toISOString() } });
+  mockState.job = done;
+  render(page());
+  await settle();
+  fireEvent.change(box(), { target: { value: "Should I buy SBIN now?" } });
+  fireEvent.keyDown(box(), { key: "Enter" });
+  await act(async () => new Promise((r) => setTimeout(r, 1200)));
+  const polls = mockCalls.filter(([u]) => u.startsWith("/api/admin/tradeai/job/"));
+  expect(polls.map(([u]) => u)).toEqual(["/api/admin/tradeai/job/j1?wait=1&seen=1"]);
+  expect(screen.getByText(/answered by Model A · read in 0\.3s, model 3\.8s/)).toBeTruthy();
+  expect(mockCalls.some(([u]) => u.startsWith("/api/admin/tradeai/convs/feed00feed00"))).toBe(false);
+});
+
+test("voice is for asking only: what is heard is shown and sent, the answer is never read aloud, and the desk listens again", async () => {
+  const made = [];
+  window.webkitSpeechRecognition = function FakeSR() {
+    made.push(this);
+    this.start = jest.fn();
+    this.abort = jest.fn();
+    this.stop = jest.fn();
+  };
+  const speak = jest.fn();
+  window.speechSynthesis = { speak, cancel: jest.fn() };
+  mockState.ask = (b) => ({ job: instantJob(b.text), conv: "feed00feed00", title: b.text, at: 0, asked: { id: "q9", role: "user", text: b.text, at: new Date().toISOString() } });
+  render(page());
+  await settle();
+  fireEvent.click(screen.getByRole("button", { name: "Voice mode" }));
+  expect(screen.getByText("Listening — ask your question")).toBeTruthy();
+  expect(made.length).toBe(1);
+  // the words appear as they are heard; the final ones are asked
+  act(() => made[0].onresult({ results: [Object.assign([{ transcript: "brief" }], { isFinal: false })] }));
+  expect(screen.getByText("“brief”")).toBeTruthy();
+  await act(async () => {
+    made[0].onresult({ results: [Object.assign([{ transcript: "brief me" }], { isFinal: true })] });
+    await new Promise((r) => setTimeout(r, 120));
+  });
+  const ask = mockCalls.find(([u, m]) => u === "/api/admin/tradeai/ask" && m === "POST");
+  expect(ask[2]).toMatchObject({ text: "brief me" });
+  expect(screen.getByText(/answered from the desk\./)).toBeTruthy();
+  expect(speak).not.toHaveBeenCalled();
+  expect(made.length).toBe(2); // listening for the next question, hands-free
+  // nothing heard: voice mode waits, with a Speak button
+  act(() => made[1].onend());
+  fireEvent.click(screen.getByRole("button", { name: "Speak" }));
+  expect(made.length).toBe(3);
+  fireEvent.click(screen.getByRole("button", { name: "End voice" }));
+  expect(screen.queryByText(/Voice mode is on/)).toBeNull();
+  delete window.speechSynthesis;
+});
+
+test("the app bar of a phone and a tablet: Chat, Prompts, Engines, Cards and Chats, each a press away; the library opens with your own prompts", async () => {
+  render(page());
+  await settle();
+  const bar = screen.getByRole("navigation", { name: "TradeAI sections" });
+  expect(Array.from(bar.querySelectorAll("button")).map((b) => b.textContent)).toEqual(["Chat", "Prompts", "Engines", "Cards", "Chats"]);
+  fireEvent.click(bar.querySelectorAll("button")[1]);
+  expect(screen.getByRole("region", { name: "Prompt library" })).toBeTruthy();
+  expect(bar.querySelectorAll("button")[1].getAttribute("aria-current")).toBe("page");
+  expect(screen.getByRole("region", { name: "Prompt library" }).textContent).toMatch(/You ask often.*Key levels for SBIN.*From your positions and watchlists.*Compare INFY and TCS/);
+  fireEvent.click(bar.querySelectorAll("button")[3]);
+  await settle();
+  expect(screen.getByRole("region", { name: "Desk cards" })).toBeTruthy();
+  fireEvent.click(bar.querySelectorAll("button")[0]);
+  expect(screen.queryByRole("region", { name: "Desk cards" })).toBeNull();
+  expect(bar.querySelectorAll("button")[0].getAttribute("aria-current")).toBe("page");
 });

@@ -947,3 +947,575 @@
     grid-column: 1 / -1;
   }
 }
+
+/* ============================================================================================================
+   The consultant (6 Dec 2026): ready-made prompts that pop up in the box, the logo shown whole, and — on a phone
+   and a tablet — TradeAI laid out as an app: one bar at the foot, the question box docked above it, larger targets.
+   ============================================================================================================ */
+
+/* ---- the logo is a rounded-square badge (public/drishti-logo.svg, corners of 23%): it is shown WHOLE. A circle cut
+        its gold rim at the four corners; a radius no larger than the badge's own cuts nothing. */
+.tai-app .tai-mark img,
+.tai-app .tai-avatar,
+.tai-app .tai-brand img {
+  border-radius: 23%;
+  object-fit: contain;
+}
+.tai-app .tai-mark::before {
+  border-radius: 30%;
+}
+.tai-app .tai-brand img {
+  width: 26px;
+  height: 26px;
+}
+
+/* ---- ready-made prompts: yours first (asked most, asked lately, your positions, your watchlists), then the desk's */
+.tai-ready {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 8px);
+  z-index: 32;
+  max-height: min(46vh, 400px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 8px;
+  border: 1px solid var(--line-2, var(--line));
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.2);
+  text-align: left;
+  animation: tai-rise 0.18s ease both;
+  scrollbar-width: thin;
+}
+/* on the welcome screen the box is high on the page: its prompts open below it */
+.tai-cw--big .tai-ready {
+  top: calc(100% + 8px);
+  bottom: auto;
+}
+.tai-ready__syms {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  padding: 2px 4px 8px;
+  border-bottom: 1px solid var(--line);
+}
+.tai-ready__syms > span {
+  margin-right: 2px;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.adm .tai-ready__syms button {
+  min-height: 30px;
+  padding: 3px 11px;
+  border: 1px solid var(--line-2, var(--line));
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.adm .tai-ready__syms button.is-held {
+  border-color: color-mix(in srgb, var(--tai-gold) 70%, var(--line));
+  background: color-mix(in srgb, var(--tai-gold) 14%, var(--surface));
+}
+.adm .tai-ready__syms button:hover {
+  border-color: var(--ink-2);
+}
+.tai-ready ul {
+  display: grid;
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tai-ready li {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: 10px;
+}
+.tai-ready li.is-pick,
+.tai-ready li[role="option"]:hover {
+  background: color-mix(in srgb, var(--tai-gold) 14%, var(--surface));
+}
+.tai-ready li.tai-ready__h {
+  padding: 8px 10px 3px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+.adm .tai-ready__ask {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+}
+.tai-ready__t {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.tai-ready__ask small {
+  flex: none;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.adm .tai-ready__edit {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.adm .tai-ready__edit:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+/* your own prompts at the head of the Prompt library */
+.tai-lib__mine h3 {
+  color: color-mix(in srgb, var(--tai-gold) 35%, var(--ink));
+}
+.tai-lib__mine small {
+  color: var(--ink-2);
+}
+
+/* ---- the app bar: drawn on a phone and a tablet only */
+.tai-tabs {
+  display: none;
+}
+@media (max-width: 1023px) {
+  .tai-app,
+  .tai-app.is-side {
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+  .tai-app .tai-main {
+    grid-row: 1;
+  }
+  /* the chats' drawer and its scrim stop above the app bar (an absolutely placed grid child is laid out in its own cell) */
+  .tai-app .tai-side,
+  .tai-app.is-side .tai-scrim {
+    grid-row: 1;
+    grid-column: 1;
+  }
+  .tai-app .tai-side {
+    width: min(340px, 88vw);
+  }
+  .tai-tabs {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    position: relative;
+    z-index: 40;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 2px;
+    padding: 4px max(6px, env(safe-area-inset-left, 0px)) calc(4px + env(safe-area-inset-bottom, 0px)) max(6px, env(safe-area-inset-right, 0px));
+    border-top: 1px solid var(--line);
+    background: var(--surface);
+  }
+  .adm .tai-tabs button {
+    display: grid;
+    justify-items: center;
+    align-content: center;
+    gap: 2px;
+    min-width: 0;
+    min-height: 52px;
+    padding: 6px 2px 5px;
+    border: 0;
+    border-radius: 12px;
+    background: transparent;
+    color: var(--ink-2);
+    font: inherit;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.2;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .adm .tai-tabs button.is-on {
+    background: color-mix(in srgb, var(--tai-gold) 18%, var(--surface));
+    color: var(--ink);
+  }
+  .adm .tai-tabs button:active {
+    background: var(--surface-2);
+  }
+  /* the bar has "Chats": the top bar does not need the sidebar's button */
+  .tai-app .tai-top__side {
+    display: none;
+  }
+  .tai-app .tai-top {
+    gap: 4px;
+    padding: 6px 8px;
+  }
+  /* a thumb's targets */
+  .tai-app .tai-icon {
+    width: 40px;
+    height: 40px;
+  }
+  .tai-app .tai-send {
+    width: 44px;
+    height: 44px;
+  }
+  .adm .tai-chips button,
+  .adm .tai-instant button,
+  .adm .tai-chipq button {
+    min-height: 40px;
+  }
+  .adm .tai-ready__ask {
+    min-height: 44px;
+    font-size: 15px;
+  }
+  .adm .tai-ready__edit {
+    width: 44px;
+    height: 44px;
+  }
+  .adm .tai-ready__syms button {
+    min-height: 36px;
+    font-size: 13px;
+  }
+  /* the welcome screen: the question box is docked at the foot, where the thumb is, exactly as in an open chat; what
+     is above it (the greeting, the prompts, the suggestions) scrolls behind it */
+  .tai-app .tai-welcome {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    min-height: 100%;
+    padding: 18px 14px 0;
+  }
+  .tai-app .tai-welcome > * {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .tai-app .tai-welcome > .tai-sugg,
+  .tai-app .tai-welcome > .tai-chipq,
+  .tai-app .tai-welcome > .tai-chips {
+    width: 100%;
+  }
+  .tai-app .tai-welcome > .tai-sugg {
+    margin-bottom: 14px;
+  }
+  .tai-app .tai-welcome > .tai-cw--big {
+    order: 60;
+    position: sticky;
+    bottom: 0;
+    z-index: 6;
+    margin-top: auto;
+    padding: 10px 0;
+    background: linear-gradient(to bottom, transparent, var(--paper) 12px);
+  }
+  .tai-app .tai-welcome > .tai-voicebar {
+    order: -1;
+    position: sticky;
+    top: 0;
+    z-index: 6;
+    width: 100%;
+  }
+  /* docked at the foot, its prompts open above it */
+  .tai-app .tai-cw--big .tai-ready {
+    top: auto;
+    bottom: calc(100% + 8px);
+  }
+  .tai-app .tai-mark {
+    width: 60px;
+    height: 60px;
+  }
+  .tai-app .tai-mark img {
+    width: 54px;
+    height: 54px;
+  }
+  .adm .tai-app .tai-welcome h1 {
+    font-size: 24px;
+  }
+  .tai-app .tai-foot {
+    padding-bottom: 8px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tai-ready {
+    animation: none;
+  }
+}
+/* a phone: the box's controls take two rows; Send stays at the right edge, under the thumb, and the box is one line
+   high until you type */
+@media (max-width: 640px) {
+  .tai-app .tai-comp__row {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    row-gap: 4px;
+  }
+  .tai-app .tai-comp__row > .tai-mm {
+    margin-right: auto;
+  }
+  .tai-app .tai-comp--big textarea {
+    min-height: 26px;
+  }
+  .tai-app .tai-welcome > .tai-cw--big {
+    padding: 8px 0 6px;
+  }
+}
+
+/* ==========================================================================================================
+   The compact layer (6 Dec 2026, the owner: "make bottom buttons smaller and sleeker … input box also should compact … overall
+   UI must be compact for better space utilization … remove i buttons … on clicking Default model it is not properly visible").
+   Loaded last in this file, so it wins over the layers above; nothing above is removed.
+   ========================================================================================================== */
+/* the "i" under the question box is gone on every screen */
+.tai-app .tai-meta,
+.tai-app .tai-info {
+  display: none;
+}
+.tai-mm__short {
+  display: none;
+}
+
+/* ---- every screen: a slimmer question box and tighter rhythm */
+.adm .tai-app .tai-comp {
+  padding: 8px 8px 6px 14px;
+  border-radius: 18px;
+}
+.tai-app .tai-comp__row {
+  min-height: 34px;
+  row-gap: 4px;
+}
+.tai-app .tai-comp .tai-attach {
+  width: 32px;
+  height: 32px;
+}
+.tai-app .tai-comp .tai-icon {
+  width: 32px;
+  height: 32px;
+}
+.tai-app .tai-send {
+  width: 34px;
+  height: 34px;
+}
+.adm .tai-app .tai-seg button {
+  padding: 3px 9px;
+  font-size: 12px;
+}
+.adm .tai-app .tai-mm__btn {
+  min-height: 30px;
+  padding: 3px 6px;
+  font-size: 12px;
+}
+.tai-app .tai-comp--big textarea {
+  min-height: 44px;
+}
+.tai-app .tai-cw {
+  gap: 4px;
+}
+.tai-app .tai-top {
+  min-height: 0;
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+.tai-app .tai-foot {
+  padding-top: 4px;
+  padding-bottom: 8px;
+}
+.tai-app .tai-welcome {
+  gap: 10px;
+}
+.adm .tai-app .tai-welcome h1 {
+  font-size: 26px;
+}
+.tai-app .tai-mark {
+  width: 52px;
+  height: 52px;
+}
+.tai-app .tai-mark img {
+  width: 46px;
+  height: 46px;
+}
+.adm .tai-app .tai-chips button,
+.adm .tai-app .tai-instant button {
+  padding: 4px 12px;
+  min-height: 30px;
+}
+.tai-app .tai-thread {
+  gap: 10px;
+}
+
+/* ---- a phone and a tablet: a slim app bar (icon and word on one line), one row of controls in the box */
+@media (max-width: 1023px) {
+  .tai-tabs {
+    gap: 2px;
+    padding: 3px max(4px, env(safe-area-inset-left, 0px)) calc(3px + env(safe-area-inset-bottom, 0px)) max(4px, env(safe-area-inset-right, 0px));
+  }
+  .adm .tai-tabs button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-height: 36px;
+    padding: 4px 2px;
+    border-radius: 9px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .adm .tai-tabs button svg {
+    flex: none;
+    width: 16px;
+    height: 16px;
+  }
+  .tai-app .tai-top {
+    padding: 2px 6px;
+  }
+  .tai-app .tai-icon {
+    width: 36px;
+    height: 36px;
+  }
+  .tai-app .tai-comp .tai-icon,
+  .tai-app .tai-comp .tai-attach {
+    width: 34px;
+    height: 34px;
+  }
+  .tai-app .tai-send {
+    width: 36px;
+    height: 36px;
+  }
+  .adm .tai-app .tai-chips button,
+  .adm .tai-app .tai-instant button,
+  .adm .tai-app .tai-chipq button {
+    min-height: 34px;
+  }
+  .tai-app .tai-welcome {
+    gap: 8px;
+    padding: 10px 12px 0;
+  }
+  .tai-app .tai-welcome > .tai-cw--big {
+    padding: 6px 0 4px;
+  }
+  .tai-app .tai-mark {
+    width: 44px;
+    height: 44px;
+  }
+  .tai-app .tai-mark img {
+    width: 40px;
+    height: 40px;
+  }
+  .adm .tai-app .tai-welcome h1 {
+    font-size: 20px;
+  }
+  .tai-app .tai-foot {
+    padding: 4px 8px 4px;
+  }
+  /* the model menu opens across the question box, so no part of it can leave the screen */
+  .tai-app .tai-comp {
+    position: relative;
+  }
+  .tai-app .tai-comp .tai-mm {
+    position: static;
+  }
+  .tai-app .tai-comp .tai-pop--mm {
+    left: 6px;
+    right: 6px;
+    min-width: 0;
+    max-width: none;
+    width: auto;
+  }
+}
+@media (max-width: 640px) {
+  /* one row: + · Auto Fast Deep · Model · microphone · voice · Send */
+  .tai-app .tai-comp__row {
+    flex-wrap: wrap; /* one row on any usual phone; a second line on a very narrow one, never past the edge */
+    justify-content: flex-end;
+    gap: 2px;
+  }
+  .tai-app .tai-comp .tai-icon {
+    width: 32px;
+    height: 32px;
+  }
+  .tai-app .tai-comp .tai-attach {
+    width: 30px;
+    height: 32px;
+  }
+  .tai-app .tai-send {
+    width: 34px;
+    height: 34px;
+  }
+  .adm .tai-app .tai-mm__btn {
+    gap: 3px;
+    padding: 3px 4px;
+  }
+  .tai-app .tai-comp__row > .tai-mm {
+    margin-right: 0;
+  }
+  .tai-app .tai-mm__name,
+  .tai-app .tai-mm__eff {
+    display: none;
+  }
+  .tai-mm__short {
+    display: inline;
+  }
+  .adm .tai-app .tai-seg button {
+    padding: 3px 6px;
+  }
+  .adm .tai-app .tai-comp {
+    padding: 6px 6px 5px 12px;
+    border-radius: 16px;
+  }
+  .tai-app .tai-comp--big textarea {
+    min-height: 24px;
+  }
+}
+@media (max-width: 640px) {
+  /* the spacer's place is taken by the model button's own margin, so the row keeps every pixel for its controls */
+  .tai-app .tai-comp__row > .tai-comp__spacer {
+    display: none;
+  }
+  .tai-app .tai-comp__row > .tai-mm {
+    margin-left: auto;
+  }
+  .tai-app .tai-comp .tai-icon {
+    width: 30px;
+  }
+  .tai-app .tai-comp .tai-attach {
+    width: 28px;
+  }
+  .adm .tai-app .tai-comp {
+    padding-left: 10px;
+  }
+}
+@media (max-width: 400px) {
+  .adm .tai-tabs button {
+    gap: 3px;
+    padding: 4px 0;
+    font-size: 11px;
+  }
+  .adm .tai-tabs button svg {
+    width: 15px;
+    height: 15px;
+  }
+}
+@media (max-width: 350px) {
+  /* the narrowest phones: the words alone, so no label runs into the next */
+  .adm .tai-tabs button svg {
+    display: none;
+  }
+}

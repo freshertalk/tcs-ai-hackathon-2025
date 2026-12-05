@@ -108,3 +108,19 @@
 .adm[data-desk="dark"] .vk-brand__name small {
   color: #e8935a;
 }
+
+/* The logo is shown WHOLE (6 Dec 2026). It is a rounded-square badge with a gold rim (public/drishti-logo.svg); the circle
+   it sat in cut that rim at the four corners. The mark is now the badge itself — no circle, no clip — at the same size. */
+.vk-brand__mark,
+.vk-brand--sm .vk-brand__mark {
+  padding: 0;
+  border-radius: 0;
+  overflow: visible;
+  background: none;
+  box-shadow: none;
+}
+.vk-brand__mark picture,
+.vk-brand__mark img {
+  border-radius: 0;
+  object-fit: contain;
+}

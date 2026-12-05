@@ -15,7 +15,7 @@
 // The trader can also pick: Fast (instant or a brief answer), Deep (always the long one) or Auto.
 // Also here: the instant answers themselves, written from the data as Markdown.
 
-const { deskVerdict, canVerdict } = require("./verdict");
+const { deskVerdict, canVerdict, ladderOf, partsOf } = require("./verdict");
 
 const MODES = ["auto", "fast", "deep"];
 
@@ -23,11 +23,21 @@ const JUDGE = /\b(should|shall|would|could|why|will|predict|forecast|expect|outl
 const STRONG = /\b(why|should|shall|would|could|recommend|advi[sc]e|suggest|buy|sell|short|hold|exit|enter|entry|book|average|trail|strategy|reason|explain|predict|forecast|will)\b/;
 const DEEP = /\b(deep|detailed|in.?depth|research|full analysis|compare|comparison|every stock|week ahead|next week|portfolio review|review (my|all)|all my (stocks|positions|trades)|thorough)\b/;
 
+const BRIEF_RE = /\b(brief me|(morning|market|daily|my|a|the) brief(ing)?\b(?! answer)|give me (a|the|my) (briefing|rundown|run.?down|round.?up|status update)|what (do i|should i) (need to )?know (now|today|right now|this morning)|catch me up|where do (i|things) stand|start my day|my day so far|summar(y|ise|ize) (of )?(my|the) day|what(?:'s| has| have)? changed)\b/;
+const SIZE_RE = /\b(position.?siz(e|ing)|how (many|much) (shares?|stocks?|qty|quantity|lots?)|what (qty|quantity|size)|(qty|quantity|size) (for|to|of|should|on) |how much (should|can|do|to) i (buy|risk|trade|put|take)|risk per trade|how many (can|should|do) i (buy|sell|short|trade|take))\b/;
+const SCAN_RE = /\b(scan (my |the |all my )?(watch ?lists?|stocks)|(my )?watch ?lists? (scan|now|today|movers|status)|which (of my |of the )?watch ?list stocks?|which stocks? (in|on|from|of) my watch ?lists?|(best|top|strongest|weakest) (stocks? )?(in|on|from|of) my watch ?lists?|what'?s moving (in|on) my watch ?lists?|show (me )?my watch ?lists?|how (is|are) my watch ?lists?( doing)?|(top|biggest|best|worst) (gainers?|losers?|movers?)|which stocks? (are|is) (moving|rising|falling|up|down)|what'?s moving)\b/;
+const COMPARE_RE = /\b(compare|comparison|versus|vs\.?|which (one )?is (the )?(better|stronger|weaker|best)|better (stock|buy|pick|trade)|stronger|weaker)\b/;
+
 const INTENTS = [
   // managing an open position: answered at once from the exit coach's live reading (tradeai.js seeds it)
-  ["exit", /\b(when (should|do|can|to) (i )?(exit|sell|book|close|get out|square off|cover)|where (should|do|can|to) (i )?(exit|book|sell|cover|trail|put (my|the) stop)|should i (exit|book|hold|close|sell|cover|keep holding|stay in|get out)|(exit|booking) (price|level|point|plan)|best (price|time|level) to (exit|sell|book|cover)|trail(ing)? (my |the )?stop|(stop|target) for my|what (do i|should i|to) do with my|manage my (position|trade)s?)\b/],
+  ["exit", /\b(when (should|do|can|to) (i )?(exit|sell|book|close|get out|square off|cover)|where (should|do|can|to) (i )?(exit|book|sell|cover|trail|put (my|the) stop)|should i (exit|book|hold|close|sell|cover|keep holding|stay in|get out)|(exit|booking) (price|level|point|plan)|best (price|time|level) to (exit|sell|book|cover)|trail(ing)? (my |the )?stop|(stop|target) for my|what (do i|should i|to) do with my|manage my (position|trade)s?|riskiest|most at risk|(which|what) (of my )?(positions?|trades?) (is|are) (the )?(worst|weakest|most (risky|in danger))|(worst|weakest) (of my )?positions?)\b/],
+  // the consultant's own answers (6 Dec 2026), each written from the desk's data with no model: the briefing (the market, your
+  // positions, your watchlists, the day's lists), the position size for a trade, and the scan of your watchlists
+  ["brief", BRIEF_RE],
+  ["size", SIZE_RE],
+  ["scan", SCAN_RE],
   // DrishtiAI's day lists and the calendar (5 Dec 2026): answered at once from Stocks of the Day, the Ten at 8 AM and NSE's own holiday list
-  ["daypicks", /\b(stocks? of the day|day ?picks|intraday picks|what (should|can|to) i trade today|best (intraday )?stocks? (to trade )?(today|now)|top (intraday )?picks( today)?)\b/],
+  ["daypicks", /\b(stocks? of the day|day ?picks|intraday picks|what (should|can|to) i trade today|best (intraday )?stocks? (to (trade|buy|sell|short) )?(today|now)|top (intraday )?picks( today)?)\b/],
   ["ten", /\b(ten at 8|8 ?am (list|ten|picks)|morning ten|stocks? in play|in.?play stocks?|top ten (for )?today)\b/],
   ["session", /\b((when|which|what) is the next trading (day|session)|is (the )?(market|nse|bse|exchange) (open|closed|a holiday)( (today|tomorrow|on \w+))?|market holiday|trading holiday|holiday (today|tomorrow)|next market holiday)\b/],
   ["goal",/\b((daily|today'?s|my) (target|goal|stop)|how am i doing|how is my day|(my )?(p&l|pnl|profit|loss) today|today'?s (p&l|pnl|profit|loss)|giving back|given back)\b/],
@@ -38,19 +48,26 @@ const INTENTS = [
   ["social", /\b(latest (news|headlines|tweets?|posts?)|(market|stock) news (now|today)|what'?s (the )?(news|buzz)|news (feed|now|today)|any news|tweets?|trending (stocks?|now)|most talked|social (media|feed|mood|sentiment)|news (mood|sentiment))\b/],
   ["global", /\b(gift ?nifty|sgx ?nifty|global (markets?|cues?)|world markets?|overseas|us markets?|wall street|dow jones|s&p ?500|nasdaq|nikkei|japan(ese)? markets?|singapore markets?|straits times|hang seng|asian? markets?|europe(an)? markets?|dax|ftse|how will (the )?(market|nifty) open|(market|nifty) open(ing)? (tomorrow|today)|pre.?open|pre.?market)\b/],
   ["options", /\b(option.?chain|options? (data|chain|oi)|pcr|put.?call ratio|max.?pain|open interest|call wall|put wall)\b/],
+  // two or three stocks side by side, each from its own desk verdict (6 Dec 2026)
+  ["compare", COMPARE_RE],
   // the desk verdict (5 Dec 2026): the call card, the consensus forecast, the level map and the day's range lines in one answer
-  ["forecast", /\b(forecast|prediction|predict|price target|target price|targets? (for|of|on)|where (will|is|would) \S+( \S+)? (go|head|be)|which way|direction (of|for)|bullish or bearish|bull or bear|entry,? stop|stop.?loss (for|on|of)|desk(?:'s)? verdict|verdict (on|for)|levels? to (buy|sell|trade)|buy or sell)\b/],
+  ["forecast", /\b(forecast|prediction|predict|price target|target price|targets? (for|of|on)|where (will|is|would) \S+( \S+)? (go|head|be)|which way|direction (of|for)|bullish or bearish|bull or bear|entry,? stop|stop.?loss (for|on|of)|desk(?:'s)? verdict|verdict (on|for)|levels? to (buy|sell|trade)|buy or sell|what will \S+( \S+)? do)\b/],
   ["plan", /\b(intraday plan|plan for|trade plan|trading plan|intraday (setup|levels))\b/],
   ["levels", /\b(support|resistance|supports|resistances|key levels|levels (of|for|in|on)|pivot( points?|s)?)\b/],
   ["outlook", /\b(outlook|next session|next trading (day|session))\b/],
-  ["call", /\b(live call|desk'?s (call|view|signal)|signal (on|for)|what does the desk say|technicals?|indicators?|rsi|vwap|macd|adx|supertrend)\b/],
+  // NSE's delivery figures (6 Dec 2026): published data, read as it is — no model
+  ["delivery", /\b(deliver(y|able)( percentage| percent| %| data| qty| quantity| volume)?)\b/],
+  ["call", /\b(live call|desk'?s (call|view|signal)|signal (on|for)|what does the desk say|technicals?|indicators?|rsi|vwap|macd|adx|supertrend|overbought|oversold|trend (of|in|for|on)|momentum|52.?week|order.?book|market depth|buyers|sellers|relative volume|bollinger)\b/],
   ["pnl", /\b(how did i do|my (p&l|pnl|results?|performance|win rate)( this| last| for)?|(this|last) (week|month)'?s? (p&l|pnl|results?)|last (7|30) days|journal (stats|summary))\b/],
-  ["market", /\b(how is the market|how'?s the market|market (today|now|mood|breadth)|nifty (today|now)|sectors? (today|now|leading|lagging|performance)|which sectors?|leading sectors?|lagging sectors?|market tide)\b/],
-  ["quote", /\b(price|ltp|quote|rate|trading at|how much is)\b/],
+  ["market", /\b(how is the market|how'?s the market|market (today|now|mood|breadth)|nifty (today|now)|sectors? (today|now|leading|lagging|performance)|which sectors?|leading sectors?|lagging sectors?|market tide|(it|tech|banking|bank|auto|pharma|metals?|fmcg|energy|realty|psu( bank)?s?|financials?|mid ?caps?) (sector|stocks|index|pack|space)|(sector|sectoral) (performance|moves?|indices|rotation|wise|heat ?map|strength)|(strongest|weakest|best|worst|top) sectors?|sectors? (is|are) (up|down|strong|weak|leading|lagging|rising|falling)|is (the )?(nifty|sensex|bank ?nifty|market) (up|down|green|red|positive|negative|rising|falling)|where is (the )?(nifty|sensex|bank ?nifty|market)|india vix|what does the market look like|market (looks?|status|trend|direction|update|overview|snapshot))\b/],
+  ["quote", /\b(price|ltp|quote|rate|trading at|how much is|volume|day'?s? (range|high|low)|today'?s (range|high|low|volume)|circuit( limits?)?)\b/],
 ];
-const NEEDS_SYMBOL = new Set(["quote", "plan", "levels", "outlook", "call", "forecast"]);
+const NEEDS_SYMBOL = new Set(["quote", "plan", "levels", "outlook", "call", "forecast", "delivery"]);
 // the desk verdict stays instant unless the question asks for a judgement in so many words
 const WHYISH = /\b(why|should|shall|would i|could i|recommend|advi[sc]e|suggest|explain|reason|worth)\b/;
+// the same for the consultant's own answers: "how many shares should I buy" is still arithmetic, "why" is not
+const WHYISH_OWN = /\b(why|recommend|advi[sc]e|explain|reason|worth)\b/;
+const DEEP_ONLY = /\b(deep|detailed|in.?depth|research|full analysis|thorough)\b/;
 
 /**
  * @param question the trader's words
@@ -65,16 +82,24 @@ function classify(question, { symbols = [], mode = "auto" } = {}) {
   for (const [id, re] of INTENTS) {
     if (!re.test(q)) continue;
     if (NEEDS_SYMBOL.has(id) && !symbols.length) continue; // a price, a plan, levels of what?
+    if (id === "compare" && symbols.length < 2) continue; // a comparison needs two stocks
     intent = id;
     break;
   }
-  const judge = JUDGE.test(q);
+  // "order book" is the name of a thing, not the verb "book" (a judgement word)
+  const qj = q.replace(/order.?book/g, "orderbook");
+  const judge = JUDGE.test(qj);
   if (m === "deep") return { tier: "deep", intent, why: "Deep was chosen: the default model thinks longer and writes a fuller answer." };
   // a plan or the option chain is the desk's own analysis: shown at once even when phrased as "should"
   // the desk's own analysis is shown at once even when phrased as "should"; readings of the market,
   // a stock's indicators or your results too, unless the question asks for a judgement (why, should…)
-  const analytic = ["exit", "plan", "options", "global", "social", "levels", "outlook", "daypicks", "ten", "session"].includes(intent) || (["market", "call", "pnl"].includes(intent) && !STRONG.test(q)) || (intent === "forecast" && !WHYISH.test(q));
-  if (intent && (!judge || analytic || m === "fast") && !(DEEP.test(q) && m === "auto")) return { tier: "instant", intent, why: "The desk's own data answers this — no model needed." };
+  // the consultant's answers (briefing, position size, watchlist scan, side-by-side) are the desk's own arithmetic: instant unless
+  // the question asks for a judgement in so many words; a scan with a condition ("…if the market opens lower") is a judgement too
+  const own = (["brief", "size", "compare"].includes(intent) && !WHYISH_OWN.test(q)) || (intent === "scan" && !WHYISH_OWN.test(q) && !/\b(if|because|in case)\b/.test(q));
+  const analytic = own || ["exit", "plan", "options", "global", "social", "levels", "outlook", "daypicks", "ten", "session"].includes(intent) || (["market", "call", "pnl", "delivery"].includes(intent) && !STRONG.test(qj)) || (intent === "forecast" && !WHYISH.test(q));
+  // "compare A and B" is a table of the desk's readings; it goes deep only when depth is asked for by name
+  const deepish = intent === "compare" ? DEEP_ONLY.test(q) : DEEP.test(q);
+  if (intent && (!judge || analytic || m === "fast") && !(deepish && m === "auto")) return { tier: "instant", intent, why: "The desk's own data answers this — no model needed." };
   if (m === "fast") return { tier: "fast", intent, why: "Fast was chosen: a brief answer from the default model." };
   if (DEEP.test(q)) return { tier: "deep", intent, why: "A question for depth: the default model thinks longer and writes a fuller answer." };
   if (judge) return { tier: "advice", intent, why: "A question of judgement: the default model, with the full data." };
@@ -142,8 +167,344 @@ function sessionAnswer(s) {
   return reply(lines.join("\n"), { followups: ["Ten at 8 AM list", "How will the market open tomorrow?", "Stocks of the Day"] });
 }
 
+/* ---- the consultant's own answers (6 Dec 2026): a briefing, a watchlist scan, a comparison and a position size — arithmetic on
+        what the desk has just read from Kite and its own engines. No model; never an order. */
+const istHour = (now) => new Date((Number(now) || Date.now()) + 5.5 * 3600000).getUTCHours();
+const hello = (person, now) => {
+  const h = istHour(now);
+  const part = h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
+  return person && person.first ? `${part}, ${person.first}` : part;
+};
+const leanCell = (h) => (!h ? "—" : h.direction ? `${h.direction === "up" ? "▲ up" : "▼ down"}${num(h.probability) ? ` ${Math.round(h.probability * 100)}%` : ""}${h.proven ? " ✓" : ""}` : "◆ none");
+const levelCell = (l) => (l && num(l.price) ? `${rs(l.price)}${num(l.holdPct) && l.tests ? ` (held ${Math.round(l.holdPct)}%)` : ""}` : "—");
+
+/** "Brief me": the session, the market, your day, your positions, your watchlists and the day's lists in one screen. */
+function briefAnswer(d, { person = null, now = Date.now() } = {}) {
+  const lines = [];
+  const attention = [];
+  const points = [];
+  const s = d.session;
+  lines.push(`**${hello(person, now)}.**${s && s.today ? ` Today, ${s.today.label}: ${s.today.text}.` : ""}${s && s.next && s.today && !/open/i.test(String(s.today.text)) ? ` Next trading day: **${s.next.label}**, opens ${s.next.openClock}.` : ""}`);
+  const mk = d.market && d.market.available !== false ? d.market : null;
+  if (mk && (mk.tide || (mk.sectors || []).length)) {
+    const sec = (mk.sectors || []).filter((x) => num(x.changePct)).sort((a, b) => b.changePct - a.changePct);
+    lines.push("", "### The market", `- ${mk.tide ? `**${mk.tide.label || "—"}**${num(mk.tide.score) ? ` (tide ${mk.tide.score})` : ""}${mk.tide.summary ? ` — ${mk.tide.summary}` : ""}` : "No tide reading right now."}`);
+    if (mk.vix && num(mk.vix.last)) lines.push(`- India VIX **${mk.vix.last.toFixed(2)}**${num(mk.vix.changePct) ? ` (${pc(mk.vix.changePct)})` : ""}`);
+    if (sec.length) lines.push(`- Leading: ${sec.slice(0, 2).map((x) => `${x.name} ${pc(x.changePct)}`).join(", ")}${sec.length > 3 ? ` · lagging: ${sec.slice(-2).reverse().map((x) => `${x.name} ${pc(x.changePct)}`).join(", ")}` : ""}`);
+    if (mk.tide && mk.tide.label) points.push({ label: "Market", value: String(mk.tide.label) });
+  }
+  const g = d.goal && d.goal.available && d.goal.enabled ? d.goal : null;
+  const pos = Array.isArray(d.positions) ? d.positions : null;
+  if (g || pos) {
+    lines.push("", "### Your day");
+    if (g) {
+      lines.push(goalLine(g));
+      if (g.state !== "ok") attention.push(`**${g.title}.** ${g.action}`);
+      points.push({ label: "Today", value: signed(g.pnl) });
+    }
+    if (pos && !pos.length) lines.push("You have **no open positions**.");
+    if (pos && pos.length) {
+      const tot = pos.reduce((a, p) => a + (p.pnl || 0), 0);
+      lines.push("", `**${pos.length} open position${pos.length === 1 ? "" : "s"}, ${signed(tot)} in all.**`, "", "| Stock | Side · Qty | Avg → Last | P&L | Exit coach |", "|---|---|---|---:|---|");
+      for (const p of pos.slice(0, 8)) {
+        const c = d[`position_${p.symbol}`] && d[`position_${p.symbol}`].coach;
+        lines.push(`| **${p.symbol}** | ${p.side} ${Math.abs(p.quantity)} | ${rs(p.average)} → ${rs(p.last)} | ${signed(p.pnl)} | ${c ? `${c.word} · exit ${rs(c.exit && c.exit.price)} · stop ${rs(c.stop)}` : "—"} |`);
+        if (c && c.state && c.state !== "hold") attention.push(`**${p.symbol}:** ${c.headline || c.word}`);
+      }
+      points.push({ label: "Open positions", value: `${pos.length} · ${signed(tot)}` });
+    }
+  }
+  const w = d.watch;
+  if (w && Array.isArray(w.movers) && w.movers.length) {
+    lines.push("", `### Your watchlist${w.lists && w.lists.length > 1 ? "s" : ""} (${w.total} stocks${w.lists && w.lists.length > 1 ? ` in ${w.lists.length} lists` : ""})`, "", "| Moving most | Price | Day | List |", "|---|---:|---:|---|");
+    for (const x of w.movers) lines.push(`| **${x.symbol}** ${x.changePct > 0 ? "▲" : "▼"} | ${rs(x.last)} | ${pc(x.changePct)} | ${x.list || "—"} |`);
+  }
+  const ten = d.ten && Array.isArray(d.ten.picks) ? d.ten.picks.slice(0, 5) : [];
+  const day = d.daypicks && Array.isArray(d.daypicks.picks) ? d.daypicks.picks.slice(0, 4) : [];
+  if (ten.length || day.length) {
+    lines.push("", "### The desk's lists");
+    if (ten.length) lines.push(`- **Ten at 8 AM${d.ten.session ? ` (${d.ten.session})` : ""}:** ${ten.map((p) => `${p.symbol}${p.lean && !/none|flat/i.test(p.lean) ? ` ${/up|long/i.test(p.lean) ? "▲" : /down|short/i.test(p.lean) ? "▼" : ""}` : ""}`).join(", ")}`);
+    if (day.length) lines.push(`- **Stocks of the Day:** ${day.map((p) => `${p.symbol} ${p.side === "long" ? "▲" : p.side === "short" ? "▼" : ""}`.trim()).join(", ")}`);
+  }
+  if (lines.length < 2) return null; // nothing could be read: let a model say so with whatever there is
+  if (attention.length) lines.splice(1, 0, "", "### Needs your attention", ...attention.slice(0, 5).map((x) => `- ${x}`));
+  lines.push("", "_Read from Zerodha's prices and DrishtiAI's own engines just now — no AI model. Measured readings, not promises; nothing here places an order._");
+  const p0 = pos && pos[0];
+  const m0 = w && w.movers && w.movers[0];
+  return reply(lines.join("\n"), {
+    datapoints: points.slice(0, 4),
+    actions: attention.slice(0, 4).map((x) => ({ kind: "corrective", text: x.replace(/\*\*/g, "") })),
+    followups: [p0 ? "When should I exit my positions?" : "Stocks of the Day", m0 ? `Forecast for ${m0.symbol} today` : "How is the market today?", "Scan my watchlist", ten[0] && `Key levels for ${ten[0].symbol}`].filter(Boolean).slice(0, 4),
+  });
+}
+
+/** "Scan my watchlist": every stock with its price, and the engines' lean on the ones moving most. */
+function scanAnswer(sc) {
+  if (!sc) return null;
+  if (!sc.available) return reply(sc.reason || "Your watchlists are empty.", { confidence: "high", followups: ["Stocks of the Day", "Ten at 8 AM list"] });
+  const rows = Array.isArray(sc.rows) ? sc.rows : [];
+  if (!rows.some((r) => num(r.last))) return null; // no prices: Zerodha is not connected
+  const read = rows.filter((r) => r.today || r.next).sort((a, b) => Math.abs(b.changePct || 0) - Math.abs(a.changePct || 0));
+  const rest = rows.filter((r) => !(r.today || r.next) && num(r.last)).sort((a, b) => Math.abs(b.changePct || 0) - Math.abs(a.changePct || 0));
+  const up = read.filter((r) => r.today && r.today.direction === "up").map((r) => r.symbol);
+  const down = read.filter((r) => r.today && r.today.direction === "down").map((r) => r.symbol);
+  const many = sc.lists && sc.lists.length > 1;
+  const lines = [`**Your watchlist${many ? "s" : ""}: ${sc.total} stock${sc.total === 1 ? "" : "s"}${many ? ` in ${sc.lists.length} lists` : ""}.**${read.length ? ` The engines were read on the ${read.length} moving most: ${up.length ? `**${up.join(", ")}** lean up today` : "none leans up today"}${down.length ? `, **${down.join(", ")}** lean down` : ""}.` : ""}`];
+  if (read.length) {
+    lines.push("", "| Stock | Price | Day | Today | Next session | Support | Resistance |", "|---|---:|---:|---|---|---:|---:|");
+    for (const r of read) lines.push(`| **${r.symbol}**${many && r.list ? ` · ${r.list}` : ""} | ${rs(r.last)} | ${pc(r.changePct)} | ${leanCell(r.today)}${r.today && r.today.tradeable ? " · set-up" : ""} | ${leanCell(r.next)} | ${levelCell(r.support)} | ${levelCell(r.resistance)} |`);
+  }
+  if (rest.length) {
+    lines.push("", read.length ? "### The rest, by today's move" : "### By today's move", "", "| Stock | Price | Day |", "|---|---:|---:|");
+    for (const r of rest.slice(0, 20)) lines.push(`| ${r.symbol}${many && r.list ? ` · ${r.list}` : ""} | ${rs(r.last)} | ${pc(r.changePct)} |`);
+    if (rest.length > 20) lines.push("", `_${rest.length - 20} more are quieter than these._`);
+  }
+  lines.push("", "_✓ = the bench has proven that horizon's method; “set-up” = a measured intraday set-up is live. From Zerodha's quotes and the call card — no AI model. Measured past, not a promise; nothing here places an order._");
+  const best = read.find((r) => r.today && r.today.tradeable) || read[0] || rest[0];
+  return reply(lines.join("\n"), {
+    datapoints: read.slice(0, 4).map((r) => ({ label: r.symbol, value: `${rs(r.last)} · ${pc(r.changePct)}` })),
+    followups: [best && `Forecast for ${best.symbol} today`, best && `Position size for ${best.symbol}`, read[1] && best && `Compare ${best.symbol} and ${read[1].symbol}`, "Stocks of the Day"].filter(Boolean).slice(0, 4),
+  });
+}
+
+/** Two or three stocks side by side, each from its own desk verdict. */
+function compareAnswer(symbols, d) {
+  const list = (symbols || []).slice(0, 3).map((s) => ({ s, v: deskVerdict(s, d, { ask: "forecast" }) })).filter((x) => x.v && x.v.desk);
+  if (list.length < 2) return null;
+  const hz = (k, id) => (k.horizons || []).find((h) => h.id === id) || null;
+  const side = (k, which) => {
+    const rows = (k.ladder || []).filter((l) => l.side === which);
+    return which === "support" ? rows[0] : rows[rows.length - 1];
+  };
+  const cell = (fn) => list.map((x) => fn(x.v.desk, x.s));
+  const row = (name, fn) => `| ${name} | ${cell(fn).join(" | ")} |`;
+  const lines = [`**${list.map((x) => x.s).join(" vs ")} — the desk's engines, side by side.**`, "", `| | ${list.map((x) => `**${x.s}**`).join(" | ")} |`, `|---|${list.map(() => "---").join("|")}|`];
+  lines.push(row("Price · day", (k) => `${rs(k.price)} · ${pc(k.changePct)}`));
+  lines.push(row("Engines that lean", (k) => (k.agree && k.agree.of ? `${k.agree.up} up · ${k.agree.down} down of ${k.agree.of}` : "none leans")));
+  lines.push(row("Rest of today", (k) => leanCell(hz(k, "intraday"))));
+  lines.push(row("Next session", (k) => leanCell(hz(k, "next"))));
+  lines.push(row("Next 15 min", (k) => {
+    const n = (k.next || []).find((h) => h.minutes === 15) || (k.next || [])[k.next ? k.next.length - 1 : 0];
+    return n && num(n.price) ? `${rs(n.price)}${num(n.pUp) ? ` · rise ${Math.round(n.pUp * 100)}%` : ""}` : "—";
+  }));
+  lines.push(row("Set-up now", (k) => {
+    const h = hz(k, "intraday");
+    return h && h.tradeable && num(h.stop) ? `stop ${rs(h.stop)}${h.targets && h.targets[0] ? ` · target ${rs(h.targets[0])}` : ""}` : "none live";
+  }));
+  lines.push(row("Nearest support", (k) => levelCell(side(k, "support"))));
+  lines.push(row("Nearest resistance", (k) => levelCell(side(k, "resistance"))));
+  // which the engines agree on most — a count of the engines, never a promise
+  const score = (k) => (k.agree && k.agree.of ? (Math.max(k.agree.up, k.agree.down) / k.agree.of) * Math.min(k.agree.of, 4) : 0);
+  const ranked = list.slice().sort((a, b) => score(b.v.desk) - score(a.v.desk));
+  const top = ranked[0].v.desk;
+  if (score(top) > 0 && score(top) > score(ranked[1].v.desk)) lines.push("", `**The engines agree most on ${ranked[0].s}:** ${Math.max(top.agree.up, top.agree.down)} of the ${top.agree.of} that lean point ${top.agree.up >= top.agree.down ? "up" : "down"}.`);
+  else lines.push("", "**Neither stands out:** the engines agree about as much on each.");
+  lines.push("", "_✓ = the bench has proven that horizon's method. Each column is that stock's own desk verdict (call card, consensus forecast, level map) on Zerodha's prices — no AI model. Measured past, not a promise; nothing here places an order. Ask “why” for the AI's judgement on top._");
+  return reply(lines.join("\n"), {
+    datapoints: list.map((x) => ({ label: x.s, value: `${rs(x.v.desk.price)} · ${x.v.desk.lean === "up" ? "▲ up" : x.v.desk.lean === "down" ? "▼ down" : x.v.desk.lean}` })),
+    confidence: "low",
+    followups: [`Forecast for ${ranked[0].s} today`, `Position size for ${ranked[0].s}`, `Why do the engines lean that way on ${ranked[0].s}?`, `Key levels for ${ranked[1].s}`],
+  });
+}
+
+/** A rupee figure in the trader's words: "2000", "2,000", "2k", "1.5 lakh". */
+function amount(text) {
+  const m = /([\d][\d,]*(?:\.\d+)?)\s*(k|thousand|lakhs?|lacs?|l|cr|crores?)?\b/i.exec(String(text || ""));
+  if (!m) return null;
+  const n = Number(m[1].replace(/,/g, ""));
+  if (!Number.isFinite(n)) return null;
+  const u = String(m[2] || "").toLowerCase();
+  return n * (u === "k" || u === "thousand" ? 1e3 : /^l/.test(u) ? 1e5 : /^cr/.test(u) ? 1e7 : 1);
+}
+
+/**
+ * The position size for a trade: the quantity whose loss at the stop equals the risk. The entry and the stop are the
+ * trader's own when stated, else the call card's set-up, else the nearest measured level. The risk is the trader's own
+ * when stated (₹ or % of margin), else 1% of the available margin, never more than what is left of the daily stop.
+ */
+function sizeAnswer(symbol, d, { question = "", person = null } = {}) {
+  const q = ` ${String(question || "").toLowerCase().replace(/,/g, "")} `;
+  const funds = d.funds && num(d.funds.available) ? d.funds.available : null;
+  const g = d.goal && d.goal.available && d.goal.enabled ? d.goal : null;
+  const room = g && num(g.stop) ? Math.max(0, Math.abs(g.stop) + Math.min(0, num(g.pnl) ? g.pnl : 0)) : null;
+  // the risk: "risk 2000", "₹1500 risk", "risk 0.5%", "1% risk"
+  let risk = null;
+  let riskWhy = "";
+  const rp = /risk(?:ing)?(?: of| is| =|:)?\s*(\d+(?:\.\d+)?)\s*(?:%|percent)/.exec(q) || /(\d+(?:\.\d+)?)\s*(?:%|percent)\s*(?:risk|of (?:my )?(?:capital|margin|funds|account))/.exec(q);
+  const ra = /risk(?:ing)?(?: of| is| =|:)?\s*(?:rs\.?|₹|inr)?\s*(\d[\d.]*\s*(?:k|thousand|lakhs?|lacs?|cr|crores?)?)\b(?!\s*%)/.exec(q) || /(?:rs\.?|₹|inr)\s*(\d[\d.]*\s*(?:k|thousand|lakhs?|lacs?)?)\s*(?:risk|loss|max loss)/.exec(q);
+  const capM = /(?:with|capital(?: of| is)?|using|have)\s*(?:rs\.?|₹|inr)?\s*(\d[\d.]*\s*(?:k|thousand|lakhs?|lacs?|cr|crores?)?)\b(?!\s*%)/.exec(q);
+  const capital = capM ? amount(capM[1]) : null;
+  const base = num(capital) && capital >= 1000 ? capital : funds;
+  if (rp && num(base)) {
+    risk = (base * Number(rp[1])) / 100;
+    riskWhy = `${Number(rp[1])}% of ${rs0(base)}, as you asked`;
+  } else if (ra && num(amount(ra[1]))) {
+    risk = amount(ra[1]);
+    riskWhy = "the risk you named";
+  } else if (num(base)) {
+    risk = base * 0.01;
+    riskWhy = `1% of ${rs0(base)}${num(capital) && capital >= 1000 ? " (the capital you named)" : ", your available margin"} — the usual ceiling for one intraday trade`;
+  }
+  let capped = false;
+  if (num(risk) && num(room) && room < risk) {
+    risk = room;
+    capped = true;
+  }
+  const name = person && person.first ? `${person.first}, ` : "";
+  if (!symbol) {
+    if (!num(base)) return null;
+    const lines = [`**${name}your risk budget for one trade: ${rs0(risk)}** (${riskWhy}${capped ? "; capped at what is left of today's daily stop" : ""}).`, "", "| Risk per trade | Rupees | Shares if the stop is ₹5 away | ₹10 away |", "|---|---:|---:|---:|"];
+    for (const p of [0.5, 1, 2]) lines.push(`| ${p}% | ${rs0((base * p) / 100)} | ${Math.floor((base * p) / 100 / 5)} | ${Math.floor((base * p) / 100 / 10)} |`);
+    if (g) lines.push("", goalLine(g));
+    lines.push("", "Name a stock (“position size for SBIN”) and the desk works out the quantity from its live set-up: entry, stop and target.", "", "_Arithmetic on your available margin — no AI model. Nothing here places an order._");
+    return reply(lines.join("\n"), { datapoints: [{ label: "Risk per trade", value: rs0(risk) }], followups: ["Scan my watchlist", "Stocks of the Day", "Show my positions"] });
+  }
+  const st = d[`stock_${symbol}`];
+  const last = st && st.quote && num(st.quote.last) ? st.quote.last : d[`card_${symbol}`] && d[`card_${symbol}`].card && num(d[`card_${symbol}`].card.price) ? d[`card_${symbol}`].card.price : null;
+  if (!num(last)) return null;
+  const parts = partsOf(symbol, d);
+  const today = parts.card ? (parts.card.horizons || []).find((h) => h.id === "intraday") : null;
+  const ladder = ladderOf(parts);
+  const sup = ladder.filter((l) => l.side === "support" && l.price < last)[0] || null;
+  const res = ladder.filter((l) => l.side === "resistance" && l.price > last).slice(-1)[0] || null;
+  const said = (re) => {
+    const m = re.exec(q);
+    return m && Number(m[1]) > 0 ? Number(m[1]) : null;
+  };
+  const stopSaid = said(/(?:stop.?loss|stop|sl)(?: at| is| of| =|:| price)?\s*(?:rs\.?|₹)?\s*(\d+(?:\.\d+)?)/);
+  const entrySaid = said(/(?:entry|enter|buy|sell|short|long)(?: at| is| of| =|:| price| near| around)?\s*(?:rs\.?|₹)?\s*(\d+(?:\.\d+)?)(?!\s*(?:shares?|qty|%))/);
+  const wantShort = /\b(short|sell)\b/.test(q) && !/\b(buy|long)\b/.test(q);
+  const wantLong = /\b(buy|long)\b/.test(q) && !/\b(short|sell)\b/.test(q);
+  const mid = (z) => (z && num(z.low) && num(z.high) ? (z.low + z.high) / 2 : null);
+  const plans = [];
+  const build = (sideName, entry, stop, target, from) => {
+    if (!num(entry) || !num(stop)) return;
+    const per = Math.abs(entry - stop);
+    if (!(per > 0) || (sideName === "long" && stop >= entry) || (sideName === "short" && stop <= entry)) return;
+    const qty = num(risk) ? Math.floor(risk / per) : null;
+    plans.push({ side: sideName, entry, stop, per, qty, cost: num(qty) ? qty * entry : null, target: num(target) ? target : null, r: num(target) ? Math.abs(target - entry) / per : null, from });
+  };
+  if (num(stopSaid)) {
+    const e = num(entrySaid) ? entrySaid : last;
+    build(stopSaid < e ? "long" : "short", e, stopSaid, stopSaid < e ? res && res.price : sup && sup.price, `your stop${num(entrySaid) ? " and entry" : ""}`);
+  } else if (today && today.direction && num(today.stop) && !((wantShort && today.direction === "up") || (wantLong && today.direction === "down"))) {
+    build(today.direction === "up" ? "long" : "short", num(entrySaid) ? entrySaid : mid(today.entry) || last, today.stop, today.targets && today.targets[0] ? today.targets[0].price : null, `the call card's set-up${today.tradeable ? "" : " (not tradeable right now)"}`);
+  }
+  if (!plans.length) {
+    const e = num(entrySaid) ? entrySaid : last;
+    if (!wantShort && sup) build("long", e, sup.price * 0.998, res && res.price, `a stop just under the nearest support (${sup.label})`);
+    if (!wantLong && res) build("short", e, res.price * 1.002, sup && sup.price, `a stop just over the nearest resistance (${res.label})`);
+  }
+  if (!plans.length) return null;
+  const lines = [];
+  const p0 = plans[0];
+  lines.push(num(p0.qty) ? `**${name}${symbol} at ${rs(last)}: ${p0.qty > 0 ? `${p0.qty} share${p0.qty === 1 ? "" : "s"} ${p0.side}` : "no size fits this risk"}${plans.length > 1 && plans[1].qty > 0 ? `, or ${plans[1].qty} short` : ""}** — so that a stop-out costs about ${rs0(risk)} (${riskWhy}${capped ? "; capped at what is left of today's daily stop" : ""}).` : `**${symbol} at ${rs(last)}: the risk is ${rs(p0.per)} a share ${p0.side}.** Your funds could not be read, so name a risk (“risk ₹2,000”) for the quantity.`);
+  lines.push("", "| Side | Entry | Stop | Risk a share | Quantity | Cost | Target · reward |", "|---|---:|---:|---:|---:|---:|---|");
+  for (const p of plans) lines.push(`| **${p.side}** | ${rs(p.entry)} | ${rs(p.stop)} | ${rs(p.per)} (${((p.per / p.entry) * 100).toFixed(2)}%) | **${num(p.qty) ? p.qty : "—"}** | ${num(p.cost) ? rs0(p.cost) : "—"} | ${num(p.target) ? `${rs(p.target)} · ${p.r.toFixed(1)}R${num(p.qty) ? ` (${signed(p.qty * Math.abs(p.target - p.entry))})` : ""}` : "—"} |`);
+  lines.push("", ...plans.map((p) => `- **${p.side}:** from ${p.from}.${num(p.r) && p.r < 1 ? " The target is nearer than the stop: the reward is smaller than the risk." : ""}`));
+  const cost = p0.cost;
+  if (num(cost) && num(funds)) lines.push(`- **Margin:** the full value is ${rs0(cost)} against ${rs0(funds)} available${cost <= funds ? ", so it fits without leverage" : ` — ${(cost / funds).toFixed(1)}× your margin. Intraday (MIS) leverage differs by stock; Kite's order window shows the exact margin before you place it`}.`);
+  if (g) lines.push("", goalLine(g));
+  if (num(room) && room <= 0) lines.push("", "**Today's daily stop is already used up: the desk's rule is no new trade today.**");
+  lines.push("", "_Quantity = risk ÷ (entry − stop): arithmetic on Zerodha's live price, the call card and the level map — no AI model. A size, not a call to trade; nothing here places an order._");
+  return reply(lines.join("\n"), {
+    datapoints: [{ label: "Quantity", value: num(p0.qty) ? String(p0.qty) : "—" }, { label: "Entry", value: rs(p0.entry) }, { label: "Stop", value: rs(p0.stop) }, num(risk) && { label: "Risk", value: rs0(risk) }].filter(Boolean),
+    followups: [`Forecast for ${symbol} today`, `Key levels for ${symbol}`, `Should I ${p0.side === "long" ? "buy" : "short"} ${symbol} now?`, "How am I doing against my daily goal?"],
+  });
+}
+
+/* ---- the market, asked about one thing (6 Dec 2026): sectors, one sector or one index — Kite's index quotes, no model */
+const nf = (x) => (num(x) ? Number(x).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—");
+const arrow = (x) => (x > 0 ? " ▲" : x < 0 ? " ▼" : "");
+/** The indices as a table (when the reading carries them). */
+function indexTable(mk) {
+  const rows = (mk.indices || []).filter((x) => x && num(x.last));
+  if (!rows.length) return [];
+  return ["| Index | Last | Change |", "|---|---:|---:|", ...rows.map((x) => `| ${x.name}${arrow(x.changePct)} | ${nf(x.last)} | ${pc(x.changePct)} |`), ""];
+}
+const SECTOR_ASK = [
+  ["IT", /\b(it|tech|technology|software) (sector|stocks|index|pack|space|companies)\b/],
+  ["Auto", /\bauto(mobile)?s?\b/],
+  ["Pharma", /\bpharma(ceutical)?s?\b/],
+  ["Metals", /\bmetals?\b/],
+  ["FMCG", /\bfmcg\b/],
+  ["Energy", /\benergy\b/],
+  ["Realty", /\b(realty|real estate)\b/],
+  ["PSU banks", /\bpsu( bank)?s?\b/],
+  ["Financials", /\b(financials?|finance|nbfcs?)\b/],
+  ["Midcaps", /\bmid ?caps?\b/],
+];
+const INDEX_ASK = [
+  ["Bank Nifty", /\bbank ?nifty\b/],
+  ["Sensex", /\bsensex\b/],
+  ["India VIX", /\b(india )?vix\b/],
+  ["Nifty 50", /\bnifty\b/],
+];
+function marketFocus(mk, question) {
+  const q = ` ${String(question || "").toLowerCase().replace(/\s+/g, " ")} `;
+  const sec = (mk.sectors || []).filter((x) => x && num(x.changePct)).sort((a, b) => b.changePct - a.changePct);
+  const when = mk.live === false ? "at the last close" : "now";
+  const asOf = mk.live === false ? "_The market is shut: these are the last session's closing figures._" : "";
+  const banks = /\bbank(s|ing)?\b/.test(q) && !/\bbank ?nifty\b/.test(q);
+  const named = SECTOR_ASK.filter(([name, re]) => re.test(q) && sec.some((x) => x.name === name)).map(([name]) => name);
+  if (banks) for (const n of ["PSU banks", "Financials"]) if (sec.some((x) => x.name === n) && !named.includes(n)) named.push(n);
+  const aboutSectors = /\b(sectors?|sectoral)\b/.test(q) || named.length > 0 || banks;
+  if (aboutSectors && sec.length) {
+    const n = sec.length;
+    const up = sec.filter((x) => x.changePct > 0);
+    const down = sec.filter((x) => x.changePct < 0).reverse();
+    const say = (list) => list.slice(0, 3).map((x) => `**${x.name}** ${pc(x.changePct)}`).join(", ");
+    const lines = [];
+    const bank = (mk.indices || []).find((x) => x && x.name === "Bank Nifty" && num(x.changePct));
+    if (banks && bank) lines.push(`**Bank Nifty is at ${nf(bank.last)}, ${pc(bank.changePct)} on the day.**`);
+    for (const name of named) {
+      const i = sec.findIndex((x) => x.name === name);
+      lines.push(`**${name}: ${pc(sec[i].changePct)} on the day** — ${i === 0 ? "the strongest" : i === n - 1 ? "the weakest" : `number ${i + 1}`} of the ${n} sectors the desk follows.`);
+    }
+    if (lines.length) lines.push("");
+    lines.push(`**Leading ${when}:** ${up.length ? say(up) : "no sector is up"}.`, `**Weak ${when}:** ${down.length ? say(down) : "no sector is down"}.`, "");
+    lines.push(`${up.length} of ${n} sectors are up, ${down.length} down${n - up.length - down.length ? `, ${n - up.length - down.length} flat` : ""}.`, "");
+    lines.push("| # | Sector | Change |", "|---:|---|---:|", ...sec.map((x, i) => `| ${i + 1} | ${x.name}${arrow(x.changePct)} | ${pc(x.changePct)} |`), "");
+    if (mk.tide) lines.push(`**The market ${when}: ${mk.tide.label || ""}${num(mk.tide.score) ? ` (tide ${mk.tide.score})` : ""}.** ${mk.tide.summary || ""}`, "");
+    for (const note of (mk.notes || []).slice(0, 2)) lines.push(`- ${note}`);
+    if (asOf) lines.push("", asOf);
+    lines.push("", "_Sector indices read from Kite just now, ranked by the desk — no AI model._");
+    return reply(lines.join("\n"), {
+      datapoints: sec.slice(0, 2).concat(sec.slice(-2)).filter((x, i, a) => a.indexOf(x) === i).map((x) => ({ label: x.name, value: pc(x.changePct) })),
+      followups: ["Stocks of the day", "Scan my watchlist", "How will the market open tomorrow?", "Why are these sectors moving today?"],
+    });
+  }
+  const qi = q.replace(/(bank|gift) ?nifty/g, (m) => m.replace(/ ?nifty/, "nifty")); // "bank nifty" is not a question about the Nifty 50
+  const idx = INDEX_ASK.map(([name, re]) => ((name === "Nifty 50" ? re.test(qi) : re.test(q)) ? (mk.indices || []).find((x) => x && x.name === name && num(x.last)) : null)).filter(Boolean);
+  if (idx.length) {
+    const lines = idx.slice(0, 2).map((x) => `**${x.name} is at ${nf(x.last)}, ${pc(x.changePct)} on the day${num(x.fromOpenPct) ? ` (${pc(x.fromOpenPct)} since the open)` : ""}.**`);
+    lines.push("", ...indexTable(mk));
+    if (mk.tide) lines.push(`**The market ${when}: ${mk.tide.label || ""}${num(mk.tide.score) ? ` (tide ${mk.tide.score})` : ""}.** ${mk.tide.summary || ""}`);
+    if (sec.length) lines.push("", `Sectors: ${sec.filter((x) => x.changePct > 0).length} up, ${sec.filter((x) => x.changePct < 0).length} down of ${sec.length} — strongest ${sec[0].name} ${pc(sec[0].changePct)}, weakest ${sec[sec.length - 1].name} ${pc(sec[sec.length - 1].changePct)}.`);
+    if (asOf) lines.push("", asOf);
+    lines.push("", "_Index quotes read from Kite just now — no AI model._");
+    return reply(lines.join("\n"), { datapoints: idx.slice(0, 2).map((x) => ({ label: x.name, value: `${nf(x.last)} · ${pc(x.changePct)}` })), followups: ["Which sectors are leading today, and which are weak?", "How will the market open tomorrow?", "Show the option chain of NIFTY"] });
+  }
+  return null;
+}
+
+/* ---- a pure data question whose data could not be read (6 Dec 2026): say so at once. A model has no live prices of its own,
+   so asking one would cost tokens to say the same. */
+const DATA_ONLY = new Set(["market", "quote", "scan", "delivery", "session", "daypicks", "ten", "brief"]);
+function missingAnswer(intent, d, { symbol = "" } = {}) {
+  if (!DATA_ONLY.has(intent)) return null;
+  const what = { market: "the market's indices and sectors", quote: `${symbol || "the stock"}'s live price`, scan: "your watchlists' live prices", delivery: `NSE's delivery figures for ${symbol || "the stock"}`, session: "the trading calendar", daypicks: "Stocks of the Day", ten: "the Ten at 8 AM", brief: "the market and your account" }[intent];
+  const st = symbol ? d[`stock_${symbol}`] : null;
+  const why = (d.market && d.market.reason) || (st && st.liveError) || (intent === "delivery" ? "NSE publishes them after the close, and none is on file for this stock yet." : "Zerodha did not answer in time, or it is not connected.");
+  return reply(`TradeAI could not read ${what} just now: ${why}\n\nThis is a question the data answers, so no AI model was asked — a model has no live prices of its own. Check the Zerodha connection and ask again.`, { confidence: "high", followups: ["Is the market open tomorrow?", "Show my positions", "Brief me"] });
+}
+
 /** The instant answer for an intent, from the gathered data — or null when the data is not there. */
-function instantAnswer(intent, d, { symbol = "" } = {}) {
+function instantAnswer(intent, d, { symbol = "", symbols = [], question = "", person = null, now = Date.now() } = {}) {
+  if (intent === "brief") return briefAnswer(d, { person, now });
+  if (intent === "scan") return scanAnswer(d.scan);
+  if (intent === "compare") return compareAnswer(symbols.length ? symbols : [symbol], d);
+  if (intent === "size") return sizeAnswer(symbol, d, { question, person });
   // the desk verdict (5 Dec 2026): the call card, the consensus forecast, the level map, the range lines — no model
   if (intent === "forecast") return deskVerdict(symbol, d, { ask: "forecast" });
   if (intent === "levels" && symbol && canVerdict(symbol, d) && (d[`card_${symbol}`] || {}).card && d[`card_${symbol}`].card.available) {
@@ -162,6 +523,11 @@ function instantAnswer(intent, d, { symbol = "" } = {}) {
     const list = symbol && all.some((p) => p.symbol === symbol) ? all.filter((p) => p.symbol === symbol) : all;
     if (!list.length) return null;
     const lines = [];
+    // "which of my positions is the riskiest?": the exit coach's pressure answers — highest first
+    if (list.length > 1 && /\b(riskiest|most at risk|worst|weakest|most risky|in danger)\b/i.test(question)) {
+      list.sort((a, b) => (b.coach.pressure || 0) - (a.coach.pressure || 0));
+      lines.push(`**Riskiest now: ${list[0].symbol}** — exit pressure ${list[0].coach.pressure}/100, the highest of your ${list.length} positions.`, "");
+    }
     for (const p of list) {
       const c = p.coach;
       const n = p.numbers;
@@ -246,9 +612,27 @@ function instantAnswer(intent, d, { symbol = "" } = {}) {
     const q = s && s.quote;
     if (!q || !num(q.last)) return null;
     return reply(
-      [`**${symbol}** is at **${rs(q.last)}** (${pc(q.changePct)} on the day).`, "", "| Open | High | Low | Prev close | VWAP | Buyers |", "|---|---|---|---|---|---|", `| ${rs(q.open)} | ${rs(q.high)} | ${rs(q.low)} | ${rs(q.prevClose)} | ${rs(q.vwap)} | ${num(q.buyersShare) ? `${q.buyersShare}%` : "—"} |`, "", q.upperCircuit ? `Circuit limits ${rs(q.lowerCircuit)} – ${rs(q.upperCircuit)}.` : ""].join("\n"),
+      [`**${symbol}** is at **${rs(q.last)}** (${pc(q.changePct)} on the day).`, "", "| Open | High | Low | Prev close | VWAP | Buyers |", "|---|---|---|---|---|---|", `| ${rs(q.open)} | ${rs(q.high)} | ${rs(q.low)} | ${rs(q.prevClose)} | ${rs(q.vwap)} | ${num(q.buyersShare) ? `${q.buyersShare}%` : "—"} |`, "", num(q.volume) ? `Volume today: ${Number(q.volume).toLocaleString("en-IN")} shares.` : "", q.upperCircuit ? `Circuit limits ${rs(q.lowerCircuit)} – ${rs(q.upperCircuit)}.` : ""].filter((x, i) => i < 6 || x).join("\n"),
       { followups: [`Should I buy ${symbol} now?`, `What is the intraday plan for ${symbol}?`, `Show the option chain of ${symbol}`] },
     );
+  }
+  if (intent === "delivery") {
+    const dv = d[`delivery_${symbol}`];
+    if (!dv || !dv.last) return null;
+    const l = dv.last;
+    const lines = [`**${symbol} — delivery on ${dv.asOf}: ${num(l.delivPct) ? `${l.delivPct}%` : "—"} of the traded quantity${num(dv.avgDelivPct) ? ` (its usual ${dv.avgDelivPct}%)` : ""}.**`];
+    if (dv.reading && dv.reading.text) lines.push("", `**${String(dv.reading.word || "").replace(/^./, (c) => c.toUpperCase())}:** ${dv.reading.text}`);
+    lines.push("", "| Session | Change | Volume | Delivery |", "|---|---:|---:|---:|");
+    for (const x of (dv.sessions || []).slice(0, 6)) lines.push(`| ${x.date} | ${pc(x.changePct)} | ${num(x.volume) ? Number(x.volume).toLocaleString("en-IN") : "—"} | ${num(x.delivPct) ? `${x.delivPct}%` : "—"} |`);
+    const extra = [];
+    if (dv.trend) extra.push(`the delivery share has been ${dv.trend} over the last sessions`);
+    if (num(dv.upDayShare)) extra.push(`${Math.round(dv.upDayShare * 100)}% of the delivered quantity of the last 10 sessions came on rising days`);
+    if (num(l.vsAvgVolume)) extra.push(`the last session's volume was ${l.vsAvgVolume}× the usual`);
+    if (extra.length) lines.push("", `${extra.join("; ").replace(/^./, (c) => c.toUpperCase())}.`);
+    const q1 = d[`stock_${symbol}`] && d[`stock_${symbol}`].quote;
+    if (q1 && num(q1.last)) lines.push("", `Now **${rs(q1.last)}** (${pc(q1.changePct)} on the day).`);
+    lines.push("", `_${dv.note || "Delivery is published by NSE after the close."} Read from NSE's own files — no model._`);
+    return reply(lines.join("\n"), { followups: [`Desk verdict for ${symbol}`, `What are the key levels for ${symbol}?`, `Should I hold ${symbol} for delivery?`] });
   }
   if (intent === "options") {
     const c = d.options;
@@ -344,6 +728,13 @@ function instantAnswer(intent, d, { symbol = "" } = {}) {
     if (lc) lines.push(`- **Live call:** ${lc.headline || lc.state}${num(lc.score) ? ` — score ${lc.score}${num(lc.threshold) ? ` of ${lc.threshold} needed` : ""}` : ""}.`, `- **VWAP:** ${rs(lc.vwap)}${num(lc.vsVwapPct) ? ` (price ${pc(lc.vsVwapPct)} from it)` : ""} · **RSI 5-min:** ${num(lc.rsi5) ? Math.round(lc.rsi5) : "—"}`);
     if (lc && Array.isArray(lc.earlyWarnings) && lc.earlyWarnings.length) lines.push(`- **Early warnings:** ${lc.earlyWarnings.join("; ")}`);
     if (dl) lines.push(`- **Daily:** score ${dl.score ? `${dl.score.value} (${dl.score.label})` : "—"} · RSI 14 ${num(dl.rsi14) ? Math.round(dl.rsi14) : "—"} · MACD histogram ${num(dl.macdHist) ? dl.macdHist.toFixed(2) : "—"} · ADX ${num(dl.adx) ? Math.round(dl.adx) : "—"}${dl.supertrendDir ? ` · Supertrend ${dl.supertrendDir > 0 ? "up" : "down"}` : ""}`);
+    const q0 = st.quote;
+    if (q0 && num(q0.high) && num(q0.low)) lines.push(`- **Today:** range ${rs(q0.low)} – ${rs(q0.high)}${num(q0.volume) ? ` · volume ${Number(q0.volume).toLocaleString("en-IN")} shares` : ""}${dl && num(dl.relVolume) ? ` (${dl.relVolume.toFixed(1)}× the usual)` : ""}`);
+    if (lc && (num(lc.last15Pct) || num(lc.last30Pct))) lines.push(`- **Momentum:** ${pc(lc.last15Pct)} in the last 15 minutes, ${pc(lc.last30Pct)} in the last 30`);
+    if (dl && num(dl.rsi14)) lines.push(`- **Overbought or oversold:** 14-day RSI ${Math.round(dl.rsi14)} — ${dl.rsi14 >= 70 ? "overbought" : dl.rsi14 <= 30 ? "oversold" : "neither"} (70 and 30 are the usual marks)`);
+    if (q0 && num(q0.buyersShare)) lines.push(`- **Order book:** buyers hold ${q0.buyersShare}% of the pending quantity${num(q0.buyersQty) && num(q0.sellersQty) ? ` (${Number(q0.buyersQty).toLocaleString("en-IN")} to buy, ${Number(q0.sellersQty).toLocaleString("en-IN")} to sell)` : ""}`);
+    const w52 = dl && dl.week52;
+    if (w52 && num(w52.high) && num(w52.low)) lines.push(`- **52 weeks:** high ${rs(w52.high)}, low ${rs(w52.low)}${num(w52.fromHighPct) ? ` — ${pc(w52.fromHighPct)} from the high` : ""}`);
     if (v && v.stance) lines.push(`- **All timeframes:** ${v.stance}${v.convictionLabel ? ` (${v.convictionLabel})` : ""}${v.summary ? ` — ${v.summary}` : ""}`);
     if (st.odds && st.odds.graded && st.odds.graded.length) lines.push(`- **Measured odds:** ${st.odds.graded.map((g) => `${g.kind} ${g.side} grade ${g.grade}${num(g.winPct) ? ` (${g.winPct}% of ${g.trades})` : ""}`).join("; ")}`);
     lines.push("", "_The desk's own engines — no model. Ask “should I…” for a judgement._");
@@ -363,9 +754,13 @@ function instantAnswer(intent, d, { symbol = "" } = {}) {
     const mk = d.market;
     if (mk && mk.available === false) return noData("market reading", mk.reason || "the market data is not available.");
     if (!mk) return null;
+    // a question about sectors or one index is answered about THAT, from Kite's index quotes (6 Dec 2026) — no model
+    const focused = marketFocus(mk, question);
+    if (focused) return focused;
     const lines = [];
     if (mk.tide) lines.push(`**The market now: ${mk.tide.label || ""}${num(mk.tide.score) ? ` (tide ${mk.tide.score})` : ""}.** ${mk.tide.summary || ""}`, "");
     if (mk.vix && num(mk.vix.last)) lines.push(`India VIX ${mk.vix.last.toFixed(2)}${num(mk.vix.changePct) ? ` (${pc(mk.vix.changePct)})` : ""}.`, "");
+    lines.push(...indexTable(mk));
     const sec = (mk.sectors || []).filter((x) => num(x.changePct)).sort((a, b) => b.changePct - a.changePct);
     if (sec.length) {
       lines.push("| Sector | Change |", "|---|---:|");
@@ -449,4 +844,7 @@ function knowledgeAnswer(hits) {
   return reply(lines.join("\n"), { confidence: "high", followups: [...more.map((h) => `Explain ${h.title.replace(/\s*\(.*\)$/, "")}`), "How does this apply to today's market?"].slice(0, 3) });
 }
 
-module.exports = { classify, instantAnswer, MODES, JUDGE, DEEP, isKnowledgeQuestion, knowledgeAnswer, dayPicksAnswer, tenAnswer, sessionAnswer };
+module.exports = {
+  marketFocus,
+  missingAnswer,
+  DATA_ONLY, classify, instantAnswer, MODES, JUDGE, DEEP, isKnowledgeQuestion, knowledgeAnswer, dayPicksAnswer, tenAnswer, sessionAnswer, briefAnswer, scanAnswer, compareAnswer, sizeAnswer };

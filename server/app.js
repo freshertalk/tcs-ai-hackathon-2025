@@ -2255,6 +2255,8 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   ai.tradeai.desk = makeDeskReaders({ market, flight, analysis, learn, now: opts.now || (() => Date.now()) });
   // …and the index history: NIFTY 50 and SENSEX month by month, the projections and their record
   ai.tradeai.desk.scanner = () => scanner.brief();
+  // every watchlist the trader keeps (the Watchlist page's tabs): TradeAI knows their stocks by name and scans them (6 Dec 2026)
+  ai.tradeai.desk.watchlists = () => market.lists();
   // …and the engines the rest of DrishtiAI shows (5 Dec 2026), so TradeAI says what the Desk says: the call card (the prediction
   // layer, the measured level map, the range lines), the morning call with the opening forecast, the autopilot playbook, Stocks of
   // the Day and the calendar. All read Kite's prices with the desk's arithmetic; none asks a model or places an order.
@@ -2320,13 +2322,45 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     }
   };
   const who = (req) => (req.user && req.user.email) || "";
+  // Who is asking (6 Dec 2026): their first name, for the answer's words; and — for a person the owner has given their OWN Zerodha
+  // account — that account, read-only (positions, funds, pending orders). A superadmin reads the site's account as before; anyone
+  // else reads no account at all. The account comes from the session and from nothing else.
+  const taPerson = (req) => {
+    const name = String((req.user && req.user.name) || "").trim();
+    const first = name.includes("@") ? "" : (name.split(/s+/)[0] || "").replace(/[^p{L}p{M}'-]/gu, "").slice(0, 24);
+    return { name: name.slice(0, 60), first };
+  };
+  const taAccount = (req) => {
+    if (req.user.role === "superadmin") return { account: null, own: false };
+    try {
+      const email = req.user.email;
+      if (!accounts.allowed(email) || !accounts.state(email).connected) return { account: null, own: false };
+      const t = accounts.tradingFor(email);
+      return {
+        own: true,
+        account: {
+          positions: async () => (await t.positions()).net,
+          funds: () => t.funds(),
+          orders: async () => (await t.orders()).filter((o) => /^(OPEN|TRIGGER PENDING|AMO REQ RECEIVED)$/.test(o.status)).map((o) => ({ symbol: o.symbol, side: o.side, quantity: o.quantity, price: o.price || o.trigger || 0, type: o.type })),
+        },
+      };
+    } catch (_) {
+      return { account: null, own: false };
+    }
+  };
+  const taScope = (req, fn) => {
+    const acc = taAccount(req);
+    return ai.tradeai.as({ who: who(req), account: acc.account, person: taPerson(req) }, () => fn(acc));
+  };
   app.post("/api/admin/tradeai/ask", requireAdmin, limiter(30, 10 * 60 * 1000), taWrap(async (req) => {
     const b = req.body || {};
     const text = String(b.text || "").trim();
     const attachments = Array.isArray(b.attachments) ? b.attachments.map((x) => String(x).slice(0, 40)).slice(0, 8) : []; // files read by /tradeai/attach
     if (!text && !attachments.length) throw Object.assign(new Error("Ask a question."), { status: 400 });
     const from = Number.isInteger(b.from) ? b.from : null; // edit / retry: go back to this question first
-    return ai.tradeai.start({ conv: b.conv ? String(b.conv) : null, text, attachments, owner: who(req), isOwner: req.user.role === "superadmin", from, temp: b.temp === true, mode: ["auto", "fast", "deep"].includes(b.mode) ? b.mode : null, ...(req.user.role === "superadmin" ? { model: b.model && typeof b.model === "object" ? { provider: String(b.model.provider || "").slice(0, 40), model: String(b.model.model || "").slice(0, 80) } : null, effort: ["auto", "low", "medium", "high"].includes(b.effort) ? b.effort : null } : {}) }); // the model and the thinking level are the owner's to choose: their key, their tokens
+    const acc = taAccount(req);
+    // waitMs: an answer from the desk's own data is ready in well under a second, so it comes back in this same response
+    return ai.tradeai.start({ conv: b.conv ? String(b.conv) : null, text, attachments, owner: who(req), isOwner: req.user.role === "superadmin", person: taPerson(req), account: acc.account, own: acc.own, waitMs: 1500, from, temp: b.temp === true, mode: ["auto", "fast", "deep"].includes(b.mode) ? b.mode : null, ...(req.user.role === "superadmin" ? { model: b.model && typeof b.model === "object" ? { provider: String(b.model.provider || "").slice(0, 40), model: String(b.model.model || "").slice(0, 80) } : null, effort: ["auto", "low", "medium", "high"].includes(b.effort) ? b.effort : null } : {}) }); // the model and the thinking level are the owner's to choose: their key, their tokens
   }));
   // a file attached to a question (an image, Word, Excel, PowerPoint, CSV or text): its bytes in, its description out; the file is read
   // on the server (ai/attach.js), kept for a few hours for the owner's questions, and never run or opened
@@ -2341,10 +2375,14 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   // how TradeAI answers: the default mode, and whether (and how often a day) the paid model may be used
   app.get("/api/admin/tradeai/settings", requireAdmin, limiter(120, 60 * 1000), taWrap(async () => ai.tradeai.status()));
   app.put("/api/admin/tradeai/settings", requireSuper, limiter(30, 10 * 60 * 1000), taWrap(async (req) => ai.tradeai.setSettings(req.body || {})));
-  app.get("/api/admin/tradeai/job/:id", requireAdmin, limiter(600, 60 * 1000), taWrap(async (req) => ai.tradeai.job(String(req.params.id), who(req))));
+  // ?wait=1&seen=N: the reply waits (8 s at most) for a step beyond the N the page has, or for the end — one request instead of many
+  app.get("/api/admin/tradeai/job/:id", requireAdmin, limiter(600, 60 * 1000), taWrap(async (req) => (req.query.wait ? ai.tradeai.jobWait(String(req.params.id), who(req), { seen: Math.max(0, Number(req.query.seen) || 0), ms: 8000 }) : ai.tradeai.job(String(req.params.id), who(req)))));
   app.post("/api/admin/tradeai/job/:id/stop", requireAdmin, limiter(60, 60 * 1000), taWrap(async (req) => ai.tradeai.cancel(String(req.params.id), who(req))));
   // the questions you are most likely to ask now (positions, orders, today's trades, movers, alerts)
-  app.get("/api/admin/tradeai/suggest", requireAdmin, limiter(60, 60 * 1000), taWrap(async (req) => ai.tradeai.suggest({ isOwner: req.user.role === "superadmin" })));
+  app.get("/api/admin/tradeai/suggest", requireAdmin, limiter(60, 60 * 1000), taWrap(async (req) => taScope(req, (acc) => ai.tradeai.suggest({ isOwner: req.user.role === "superadmin", own: acc.own }))));
+  // the ready-made prompts of the person signed in: the questions THEY ask most, their last ones, and prompts written from their
+  // open positions and the stocks of their watchlists (no AI is asked)
+  app.get("/api/admin/tradeai/prompts", requireAdmin, limiter(60, 60 * 1000), taWrap(async (req) => taScope(req, async (acc) => ({ ...(await ai.tradeai.prompts(who(req), { isOwner: req.user.role === "superadmin", own: acc.own })), person: { first: taPerson(req).first } }))));
   // every chat is its own record in the database; deleting one deletes it there
   app.get("/api/admin/tradeai/convs", requireAdmin, limiter(240, 60 * 1000), taWrap(async (req) => ai.tradeai.list(who(req), { q: String(req.query.q || "") })));
   // the sidebar's Desk cards: the latest card of each stock across your chats

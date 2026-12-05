@@ -145,6 +145,9 @@ const IcCards = () => <I size={17} d={<><rect x="3" y="5" width="14" height="14"
 const IcFilter = () => <I size={15} d={<path d="M4 6h16M7 12h10M10 18h4" />} />;
 const IcAt = () => <I size={16} d={<><circle cx="12" cy="12" r="4" /><path d="M16 12v1.5a2.5 2.5 0 0 0 5 0V12a9 9 0 1 0-3.5 7.1" /></>} />;
 const IcBolt = () => <I size={16} d={<path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z" />} />;
+// the phone and tablet app bar (6 Dec 2026)
+const IcChat = () => <I size={20} d={<path d="M20 12a8 8 0 0 1-11.6 7.1L4 20l1-4.2A8 8 0 1 1 20 12Z" />} />;
+const IcList = () => <I size={20} d={<><path d="M8 6h12M8 12h12M8 18h12" /><circle cx="4" cy="6" r="0.8" fill="currentColor" /><circle cx="4" cy="12" r="0.8" fill="currentColor" /><circle cx="4" cy="18" r="0.8" fill="currentColor" /></>} />;
 
 // how a question is answered (server/ai/route.js): Auto picks for each question
 const MODES = [
@@ -175,19 +178,24 @@ const ENGINES = [
   { id: "options", name: "Option chain", what: "OI by strike and its change, PCR, call and put walls, max pain, ATM IV.", ask: () => "Show the option chain of NIFTY" },
   { id: "global", name: "World and GIFT NIFTY", what: "GIFT NIFTY, the US, Europe, Asia, the rupee, crude and FII flows into an expected open.", ask: () => "How will the market open tomorrow?" },
   { id: "position", name: "Exit coach (your positions)", what: "HOLD / TIGHTEN / BOOK PART / EXIT NOW for each open position, with the stop and the next target.", ask: () => "When should I exit my positions?", owner: true },
+  { id: "brief", name: "Briefing", what: "The session, the market, your day against the goal, each open position with the exit coach's word, your watchlists' movers and the day's lists — in one screen, no AI model.", ask: () => "Brief me — the market, my positions and my watchlist now" },
+  { id: "scan", name: "Watchlist scan", what: "Every stock of every watchlist you keep with its live price; the engines' lean for today and the next session on the ones moving most.", ask: () => "Scan my watchlist" },
+  { id: "compare", name: "Side by side", what: "Two or three stocks, each from its own desk verdict: the engines that lean, today, the next session, the next 15 minutes, the nearest measured levels.", ask: (s) => `Compare ${s} and NIFTYBEES` },
+  { id: "size", name: "Position size", what: "Quantity = risk ÷ (entry − stop): from the call card's set-up or your own figures, your available margin and what is left of the daily stop.", ask: (s) => `Position size for ${s}` },
   { id: "session", name: "NSE calendar", what: "Today's status, the next trading day and its times, the coming holidays — from NSE's own list.", ask: () => "When is the next trading day?" },
 ];
 // the chips under the composer, Claude's "Code · Strategize · Write · Learn" place: each opens its prompts
 const CHIPS = [
   { id: "forecast", label: "Forecast", prompts: (s) => [`Desk verdict for ${s}`, `Where will ${s} be in the next 15 minutes?`, `Forecast for ${s} next session and this week`, `Opening price forecast for ${s}`, "How will the market open tomorrow?"] },
-  { id: "levels", label: "Levels", prompts: (s) => [`Key levels for ${s}`, `Target and stop loss for ${s}`, `Intraday plan for ${s}`, `Which levels held best on ${s}?`, "Support and resistance of NIFTY 50"] },
+  { id: "levels", label: "Levels", prompts: (s) => [`Key levels for ${s}`, `Target and stop loss for ${s}`, `Position size for ${s}`, `Intraday plan for ${s}`, `Which levels held best on ${s}?`, "Support and resistance of NIFTY 50"] },
   { id: "positions", label: "Positions", owner: true, prompts: () => ["Show my positions", "When should I exit my positions?", "How am I doing against my daily target?", "Review my trades today — what did I do well and badly?", "How did my trading go this month, and what should I fix?"] },
-  { id: "research", label: "Research", prompts: (s) => [`Deep research on ${s}`, "Stocks of the Day", "Ten at 8 AM list", `Compare ${s} with its sector today`, `Latest news on ${s}`] },
+  { id: "research", label: "Research", prompts: (s) => [`Deep research on ${s}`, "Scan my watchlist", "Stocks of the Day", "Ten at 8 AM list", `Compare ${s} with its sector today`, `Latest news on ${s}`] },
   { id: "market", label: "Market", prompts: () => ["How is the market today?", "Which sectors are leading today, and which are weak?", "Show the option chain of NIFTY", "What is GIFT Nifty saying?", "When is the next trading day?"] },
   { id: "learn", label: "Learn", prompts: () => ["What is open interest and how do I read it?", "Explain VWAP in simple words", "How should I size an intraday position?", "What is the F&O ban list?", "How does the closing auction work?"] },
 ];
 const ROUTE_ETA = { instant: "from the desk's data — no AI model", fast: "a brief answer · usually 3–12 s", advice: "the full data · usually 6–25 s", deep: "longer thinking · usually 20–60 s" };
-const SR = typeof window !== "undefined" ? window.SpeechRecognition || window.webkitSpeechRecognition : null;
+// the browser's own speech recognition, looked up when it is needed (voice is for ASKING only: nothing is ever read aloud)
+const speech = () => (typeof window !== "undefined" ? window.SpeechRecognition || window.webkitSpeechRecognition || null : null);
 
 /* ------------------------------------------------------------------------------ copy button */
 function CopyBtn({ text, label = "Copy" }) {
@@ -313,11 +321,12 @@ function ModelMenu({ choices, model, onModel, effort, onEffort, defaultName }) {
     <span className="tai-mm" ref={ref}>
       <button type="button" className="tai-mm__btn" onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open} aria-label={`AI model ${name}, thinking ${eff.name}`} data-tip="The AI model that answers and how hard it thinks: your control over tokens. Data questions never use a model.">
         <span className="tai-mm__name">{name.replace(/^Claude /, "")}</span>
+        <span className="tai-mm__short" aria-hidden="true">Model</span>
         <span className="tai-mm__eff">{eff.name}</span>
         <IcChev />
       </button>
       {open && (
-        <div className={`tai-pop ${place.up ? "tai-pop--up" : ""} tai-pop--right`} style={{ maxHeight: place.maxHeight }} role="menu" aria-label="Model and thinking">
+        <div className={`tai-pop ${place.up ? "tai-pop--up" : ""} tai-pop--right tai-pop--mm`} style={{ maxHeight: place.maxHeight }} role="menu" aria-label="Model and thinking">
           <h6>Model</h6>
           <button type="button" role="menuitemradio" aria-checked={!picked} onClick={() => onModel("")}>
             <span>Default{defaultName ? ` — ${defaultName}` : ""}</span>
@@ -376,7 +385,10 @@ function PlusMenu({ onPick, onMention, onPrompt, disabled }) {
   );
 }
 
-function Composer({ value, onChange, onSend, onStop, busy, disabled, big, inputRef, hint, mode, onMode, choices = null, model = "", onModel, effort = "auto", onEffort, defaultName = "", files = [], onFiles = null, onRemoveFile = null, voice = false, onVoice = null }) {
+// the ready-made prompts' headings, by where each prompt comes from (server/ai/tradeai.js prompts())
+const READY_HEAD = { frequent: "You ask often", recent: "You asked lately", you: "For you", position: "Your positions", watchlist: "Your watchlists", desk: "From the desk" };
+
+function Composer({ value, onChange, onSend, onStop, busy, disabled, big, inputRef, hint, mode, onMode, choices = null, model = "", onModel, effort = "auto", onEffort, defaultName = "", files = [], onFiles = null, onRemoveFile = null, voice = false, onVoice = null, prompts = null }) {
   const [listening, setListening] = useState(false);
   const [drag, setDrag] = useState(false);
   const picker = useRef(null);
@@ -387,6 +399,61 @@ function Composer({ value, onChange, onSend, onStop, busy, disabled, big, inputR
   const rec = useRef(null);
   const { term, list } = useMention(value);
   const showList = Boolean(term && list.length);
+  // Ready-made prompts (6 Dec 2026): the questions YOU ask most, your last ones, and prompts written from your open positions and
+  // the stocks of your watchlists. They pop up when the box is focused and empty, and narrow as you type; one press asks.
+  const [pOpen, setPOpen] = useState(false);
+  const [pPick, setPPick] = useState(-1);
+  // on a phone the box is one line high until you type: its hint is short enough to fit that line whole
+  const [small, setSmall] = useState(() => typeof window !== "undefined" && window.innerWidth < 640);
+  useEffect(() => {
+    const on = () => setSmall(window.innerWidth < 640);
+    window.addEventListener("resize", on);
+    return () => window.removeEventListener("resize", on);
+  }, []);
+  const boxRef = useRef(null);
+  const typed = value.trim().toLowerCase();
+  const pItems = useMemo(() => {
+    if (!prompts) return [];
+    const words = typed.split(/\s+/).filter(Boolean);
+    const seen = new Set();
+    const out = [];
+    for (const p of [...(prompts.frequent || []), ...(prompts.recent || []), ...(prompts.ready || [])]) {
+      const k = String(p.text || "").toLowerCase();
+      if (!k || seen.has(k) || k === typed) continue;
+      seen.add(k);
+      if (words.length && !words.every((w) => k.includes(w))) continue;
+      out.push(p);
+    }
+    return out.slice(0, words.length ? 6 : 14);
+  }, [prompts, typed]);
+  const pSyms = useMemo(() => {
+    if (!prompts || typed) return [];
+    const open = (prompts.watchlists || []).find((l) => l.open) || (prompts.watchlists || [])[0];
+    const held = (prompts.positions || []).map((s) => ({ s, held: true }));
+    const rest = ((open && open.symbols) || []).filter((s) => !(prompts.positions || []).includes(s)).map((s) => ({ s, held: false }));
+    return [...held, ...rest].slice(0, 8);
+  }, [prompts, typed]);
+  const showReady = pOpen && !busy && !disabled && !showList && !value.includes("\n") && value.length < 70 && (pItems.length > 0 || pSyms.length > 0);
+  useEffect(() => setPPick(-1), [typed, pOpen]);
+  useEffect(() => {
+    if (!pOpen) return undefined;
+    const away = (e) => boxRef.current && !boxRef.current.contains(e.target) && setPOpen(false);
+    document.addEventListener("mousedown", away);
+    document.addEventListener("touchstart", away, { passive: true });
+    return () => {
+      document.removeEventListener("mousedown", away);
+      document.removeEventListener("touchstart", away);
+    };
+  }, [pOpen]);
+  const askReady = (t) => {
+    setPOpen(false);
+    if (!busy) onSend(t);
+  };
+  const editReady = (t) => {
+    setPOpen(false);
+    onChange(t);
+    if (inputRef.current) inputRef.current.focus();
+  };
   // the box grows with the text, smoothly (the height is measured, then eased to — CSS transition on height), up to 40% of the screen,
   // and only then scrolls inside
   const fit = useCallback(() => {
@@ -452,6 +519,7 @@ function Composer({ value, onChange, onSend, onStop, busy, disabled, big, inputR
     if (inputRef.current) inputRef.current.focus();
   };
   const listen = () => {
+    const SR = speech();
     if (!SR) return;
     if (listening && rec.current) {
       rec.current.stop();
@@ -475,7 +543,7 @@ function Composer({ value, onChange, onSend, onStop, busy, disabled, big, inputR
     r.start();
   };
   return (
-    <div className={`tai-cw ${big ? "tai-cw--big" : ""}`}>
+    <div className={`tai-cw ${big ? "tai-cw--big" : ""}`} ref={boxRef}>
     <form
       className={`tai-comp ${big ? "tai-comp--big" : ""} ${drag ? "is-drag" : ""}`}
       onSubmit={(e) => {
@@ -515,14 +583,66 @@ function Composer({ value, onChange, onSend, onStop, busy, disabled, big, inputR
           ))}
         </ul>
       )}
+      {showReady && (
+        <div className="tai-ready" role="listbox" aria-label="Ready-made prompts">
+          {pSyms.length > 0 && (
+            <div className="tai-ready__syms" role="group" aria-label="Desk verdict for one of your stocks">
+              <span>Desk verdict</span>
+              {pSyms.map((x) => (
+                <button key={x.s} type="button" className={x.held ? "is-held" : ""} onMouseDown={(e) => e.preventDefault()} onClick={() => askReady(`Desk verdict for ${x.s}`)} data-tip={x.held ? `${x.s}: you hold it` : `${x.s}: on your watchlist`}>
+                  {x.s}
+                </button>
+              ))}
+            </div>
+          )}
+          <ul>
+            {pItems.map((p, i) => (
+              <React.Fragment key={p.text}>
+                {!typed && (i === 0 || pItems[i - 1].kind !== p.kind) && <li className="tai-ready__h" role="presentation">{READY_HEAD[p.kind] || "Prompts"}</li>}
+                <li role="option" aria-selected={i === pPick} className={i === pPick ? "is-pick" : ""}>
+                  <button type="button" className="tai-ready__ask" onMouseDown={(e) => e.preventDefault()} onClick={() => askReady(p.text)}>
+                    <span className="tai-ready__t">{p.text}</span>
+                    {p.n > 1 && <small aria-label={`asked ${p.n} times`}>×{p.n}</small>}
+                    {p.instant && (
+                      <small className="tai-ready__fast" aria-label="answered at once from the desk's data" data-tip="Answered at once from the desk's data — no AI model">
+                        ⚡
+                      </small>
+                    )}
+                  </button>
+                  <button type="button" className="tai-ready__edit" onMouseDown={(e) => e.preventDefault()} onClick={() => editReady(p.text)} aria-label={`Edit before asking: ${p.text}`} data-tip="Put it in the box to change it first">
+                    <IcEdit />
+                  </button>
+                </li>
+              </React.Fragment>
+            ))}
+          </ul>
+        </div>
+      )}
       <textarea
         ref={inputRef}
         rows={1}
         value={value}
         maxLength={4000}
         onChange={(e) => onChange(e.target.value)}
+        onFocus={() => setPOpen(true)}
         onPaste={onPaste}
         onKeyDown={(e) => {
+          if (showReady && e.key === "Escape") {
+            e.stopPropagation();
+            setPOpen(false);
+            return;
+          }
+          if (showReady && pItems.length && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+            e.preventDefault();
+            setPPick((p) => (e.key === "ArrowDown" ? (p + 1) % pItems.length : (p <= 0 ? pItems.length : p) - 1));
+            return;
+          }
+          if (showReady && pPick >= 0 && pItems[pPick] && (e.key === "Enter" || e.key === "Tab") && !e.shiftKey) {
+            e.preventDefault();
+            if (e.key === "Enter") askReady(pItems[pPick].text);
+            else editReady(pItems[pPick].text);
+            return;
+          }
           if (showList && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
             e.preventDefault();
             setPick((p) => (p + (e.key === "ArrowDown" ? 1 : list.length - 1)) % list.length);
@@ -538,8 +658,9 @@ function Composer({ value, onChange, onSend, onStop, busy, disabled, big, inputR
             if (!busy && canSend) onSend(value);
           }
         }}
-        placeholder={big ? "Ask about your positions, a stock, the market or your results… (@ for a stock, or attach a file)" : "Reply to TradeAI… (@ for a stock, or attach a file)"}
+        placeholder={small ? (big ? "Ask TradeAI anything…" : "Reply to TradeAI…") : big ? "Ask about your positions, a stock, the market or your results… (@ for a stock, or attach a file)" : "Reply to TradeAI… (@ for a stock, or attach a file)"}
         aria-label="Your question"
+        title={hint || undefined}
         disabled={disabled}
       />
       <div className="tai-comp__row">
@@ -573,13 +694,13 @@ function Composer({ value, onChange, onSend, onStop, busy, disabled, big, inputR
         <span className="tai-comp__spacer" />
         {value.length > 3400 && <span className="tai-comp__count">{value.length}/4000</span>}
         {choices && onModel && onEffort && <ModelMenu choices={choices} model={model} onModel={onModel} effort={effort} onEffort={onEffort} defaultName={defaultName} />}
-        {SR && !busy && (
+        {speech() && !busy && (
           <button type="button" className={`tai-icon tai-mic ${listening ? "is-on" : ""}`} onClick={listen} aria-label={listening ? "Stop listening" : "Speak your question"} aria-pressed={listening} data-tip={listening ? "Listening… press to stop" : "Speak your question"}>
             <IcMic />
           </button>
         )}
         {onVoice && !busy && (
-          <button type="button" className={`tai-icon tai-voice ${voice ? "is-on" : ""}`} onClick={onVoice} aria-label={voice ? "Turn voice mode off" : "Voice mode"} aria-pressed={voice} data-tip={voice ? "Voice mode is on: speak, and the answer is read aloud. Press to turn off." : "Voice mode: speak your question; TradeAI reads the answer aloud"}>
+          <button type="button" className={`tai-icon tai-voice ${voice ? "is-on" : ""}`} onClick={onVoice} aria-label={voice ? "Turn voice mode off" : "Voice mode"} aria-pressed={voice} data-tip={voice ? "Voice mode is on: speak each question, hands-free; the answers are shown, not spoken. Press to turn off." : "Voice mode: ask by voice, hands-free — each question is sent as you finish speaking; the answers are shown, not spoken"}>
             <IcWave />
           </button>
         )}
@@ -594,39 +715,31 @@ function Composer({ value, onChange, onSend, onStop, busy, disabled, big, inputR
         )}
       </div>
     </form>
-    {hint && (
-      <div className="tai-meta">
-        {hint && (
-          <span className="tai-info" tabIndex={0} role="img" aria-label={hint} data-tip={hint}>
-            i
-          </span>
-        )}
-      </div>
-    )}
     </div>
   );
 }
 
 /* ----------------------------------------------------------------------------- an answer */
-function useReveal(text, on) {
-  const [n, setN] = useState(on ? 0 : String(text || "").length);
+function useReveal(text, on, atOnce = false) {
+  const [n, setN] = useState(on && !atOnce ? 0 : String(text || "").length);
   useEffect(() => {
     const len = String(text || "").length;
-    if (!on || reduced()) {
+    // an answer from the desk's own data is shown whole, at once (6 Dec 2026): typing it out made an instant answer wait
+    if (!on || atOnce || reduced()) {
       setN(len);
       return undefined;
     }
-    // by the clock, on a timer (animation frames stop in a hidden tab): it always finishes in
-    // under two seconds, however busy the page is
+    // by the clock, on a timer (animation frames stop in a hidden tab): a model's answer is written out in well under a
+    // second, however busy the page is (it was up to 1.8 s)
     const t0 = Date.now();
-    const ms = Math.min(1800, 450 + len * 1.6);
+    const ms = Math.min(700, 220 + len * 0.5);
     const id = setInterval(() => {
       const i = Math.min(len, Math.ceil((len * (Date.now() - t0)) / ms));
       setN(i);
       if (i >= len) clearInterval(id);
     }, 30);
     return () => clearInterval(id);
-  }, [text, on]);
+  }, [text, on, atOnce]);
   return n;
 }
 
@@ -638,6 +751,10 @@ function Process({ meta }) {
   const tokens = u.input || u.output ? ` · ${(u.input || 0).toLocaleString("en-IN")} in / ${(u.output || 0).toLocaleString("en-IN")} out tokens` : "";
   const agentSteps = (meta.agent && meta.agent.steps) || [];
   const agentRead = agentSteps.reduce((a, x) => a + x.calls.filter((c) => c.ok).length, 0);
+  // where the time went (6 Dec 2026): reading the desk's data (all at once), and the model
+  const tm = meta.timing;
+  const s1 = (ms) => `${(Math.max(0, ms) / 1000).toFixed(1)}s`;
+  const where = tm && Number.isFinite(tm.readMs) ? ` · read in ${s1(tm.readMs)}${tm.modelMs ? `, model ${s1(tm.modelMs)}` : ""}` : "";
   const label =
     meta.tier === "instant"
       ? `⚡ Instant — from the desk’s data (${used.length ? used.join(", ") : "the desk"}), no AI model${sec !== null ? ` · ${sec}s` : ""}`
@@ -645,7 +762,7 @@ function Process({ meta }) {
         ? `♻ Reused — the same question on ${meta.sameData ? "the same data" : "nearly the same data (within 3 minutes)"}, answered ${meta.reusedAt ? new Date(meta.reusedAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }) : "earlier"} — no new AI call (Retry asks again)`
         : meta.engineOnly
         ? "Answered with the desk’s own arithmetic (no AI model answered)"
-        : `Read ${used.length ? used.join(", ") : "the desk"} · ${n > 1 ? `${n} models${meta.mergedBy ? ` · merged by ${meta.mergedBy}` : ""}` : `answered by ${(meta.by || [])[0] || "a model"}${meta.tier === "deep" ? " · thinking longer" : ""}`}${meta.fallback ? " · after a fallback" : ""}${meta.effort ? ` · thinking: ${meta.effort}` : ""}${agentSteps.length ? ` · agent: ${agentSteps.length} step${agentSteps.length === 1 ? "" : "s"}${agentRead ? `, read ${agentRead} more` : ""}` : ""}${tokens}`;
+        : `Read ${used.length ? used.join(", ") : "the desk"} · ${n > 1 ? `${n} models${meta.mergedBy ? ` · merged by ${meta.mergedBy}` : ""}` : `answered by ${(meta.by || [])[0] || "a model"}${meta.tier === "deep" ? " · thinking longer" : ""}`}${meta.fallback ? " · after a fallback" : ""}${meta.effort ? ` · thinking: ${meta.effort}` : ""}${agentSteps.length ? ` · agent: ${agentSteps.length} step${agentSteps.length === 1 ? "" : "s"}${agentRead ? `, read ${agentRead} more` : ""}` : ""}${where}${tokens}`;
   return (
     <details className="tai-proc">
       <summary>
@@ -806,7 +923,7 @@ function Answer({ m, fresh, last, onAsk, onRetry, busy }) {
   const r = m.reply || { answer: m.text, datapoints: [], actions: [], forecast: null, followups: [], related: [], meta: {} };
   const meta = r.meta || {};
   const text = String(r.answer || "");
-  const n = useReveal(text, fresh);
+  const n = useReveal(text, fresh, Boolean(m.reply && m.reply.meta && m.reply.meta.tier === "instant"));
   const done = n >= text.length;
   const related = r.related && r.related.length ? r.related : r.followups || [];
   const groups = ["corrective", "proactive", "watch"].map((k) => [k, (r.actions || []).filter((a) => a.kind === k)]).filter(([, l]) => l.length);
@@ -1006,8 +1123,9 @@ function Working({ job }) {
 }
 
 /* ------------------------------------------------------- voice mode and the sidebar's panels (5 Dec 2026) */
-function VoiceBar({ state, onStop }) {
-  const label = { listening: "Listening — ask your question", thinking: "Working on it…", speaking: "Reading the answer aloud", idle: "Voice mode is on — press the wave to speak again" }[state] || "Voice mode";
+function VoiceBar({ state, heard = "", onStop, onSpeak = null }) {
+  // voice is for asking only (6 Dec 2026): the answer is shown, never spoken
+  const label = { listening: heard ? `“${heard}”` : "Listening — ask your question", thinking: "Working on it…", idle: "Voice mode is on — press Speak for your next question" }[state] || "Voice mode";
   return (
     <div className={`tai-voicebar is-${state}`} role="status" aria-live="polite">
       <span className="tai-voicebar__wave" aria-hidden="true">
@@ -1017,6 +1135,11 @@ function VoiceBar({ state, onStop }) {
         <i />
       </span>
       <span>{label}</span>
+      {state === "idle" && onSpeak && (
+        <button type="button" className="adm-btn adm-btn--solid adm-btn--sm" onClick={onSpeak}>
+          Speak
+        </button>
+      )}
       <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={onStop}>
         End voice
       </button>
@@ -1025,13 +1148,13 @@ function VoiceBar({ state, onStop }) {
 }
 
 /** Engines, Desk cards and the Prompt library: Claude's Projects / Artifacts / library places, made for the desk. */
-function SidePanel({ panel, onClose, isOwner, sym, cards, onReload, onOpen, onUse }) {
+function SidePanel({ panel, onClose, isOwner, sym, cards, onReload, onOpen, onUse, mine = null, onAsk = null }) {
   const [stock, setStock] = useState("");
   const title = { engines: "Engines", cards: "Desk cards", library: "Prompt library" }[panel];
   const sub = {
     engines: "What TradeAI reads before it answers — the same engines the rest of DrishtiAI shows, on Zerodha's prices. Data questions are answered from them at once; the AI is asked only for a judgement.",
     cards: "The latest desk card of each stock from your chats: the engines' calls by horizon, the next 15 minutes and the measured levels.",
-    library: "Ready questions by topic. Pick one to put it in the box; change the stock before you send.",
+    library: "Your own prompts first — what you ask most, your positions, your watchlists: one press asks. Then ready questions by topic: pick one to put it in the box and change the stock before you send.",
   }[panel];
   return (
     <div className="tai-panel" role="region" aria-label={title}>
@@ -1104,6 +1227,29 @@ function SidePanel({ panel, onClose, isOwner, sym, cards, onReload, onOpen, onUs
       )}
       {panel === "library" && (
         <div className="tai-lib">
+          {mine &&
+            [
+              ["frequent", "You ask often", mine.frequent || []],
+              ["recent", "You asked lately", mine.recent || []],
+              ["yours", "From your positions and watchlists", (mine.ready || []).filter((p) => p.kind !== "desk")],
+            ]
+              .filter(([, , list]) => list.length)
+              .map(([id, name, list]) => (
+                <section key={id} className="tai-lib__mine">
+                  <h3>{name}</h3>
+                  <ul>
+                    {list.map((p) => (
+                      <li key={p.text}>
+                        <button type="button" onClick={() => (onAsk ? onAsk(p.text) : onUse(p.text))}>
+                          {p.text}
+                          {p.n > 1 ? <small> ×{p.n}</small> : null}
+                          {p.instant ? <small aria-label="answered at once"> ⚡</small> : null}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ))}
           {CHIPS.filter((c) => !c.owner || isOwner).map((c) => (
             <section key={c.id}>
               <h3>{c.label}</h3>
@@ -1321,6 +1467,17 @@ export default function TradeAI() {
       .catch(() => setSugg({ suggestions: [] }));
   }, []);
 
+  // the ready-made prompts of the person signed in: what they ask most, their positions, their watchlists (6 Dec 2026)
+  const [prompts, setPrompts] = useState(null);
+  const loadPrompts = useCallback(() => {
+    api("/api/admin/tradeai/prompts")
+      .then((d) => setPrompts(d && (Array.isArray(d.ready) || Array.isArray(d.frequent)) ? d : null))
+      .catch(() => {});
+  }, []);
+  useEffect(() => {
+    loadPrompts();
+  }, [loadPrompts]);
+
   // search the chats as you type (titles and messages)
   useEffect(() => {
     const id = setTimeout(() => loadList(q.trim()), q ? 250 : 0);
@@ -1328,34 +1485,49 @@ export default function TradeAI() {
   }, [q, loadList]);
 
   const follow = useCallback(
-    async (j0, convId) => {
+    async (j0, convId, opts = {}) => {
       let j = j0;
       setJob(j);
       stopRef.current = false;
-      let polls = 0;
+      let fails = 0;
       while (!j.finishedAt && !stopRef.current) {
-        // an instant answer is back in about a second: look often at first, then calmly
-        await sleep(polls < 6 ? 350 : 900);
-        polls += 1;
+        // ONE request that waits on the server for the job's next step or its end (6 Dec 2026) — the page used to ask every
+        // 350–900 ms, so an answer waited for the next look
+        const t0 = Date.now();
         try {
-          j = await api(`/api/admin/tradeai/job/${j.id}`);
+          j = await api(`/api/admin/tradeai/job/${j.id}?wait=1&seen=${(j.steps || []).length}`);
+          fails = 0;
         } catch (e) {
-          setErr(e.message);
-          break;
+          fails += 1;
+          if (fails > 2) {
+            setErr(e.message);
+            break;
+          }
         }
+        if (!j || !j.id) break;
         setJob(j);
+        // a server that answers without waiting (an older one, or a proxy that cut the wait): never spin
+        if (!j.finishedAt && Date.now() - t0 < 250) await sleep(400);
       }
-      if (j.error) setErr(j.error);
-      const c = await api(`/api/admin/tradeai/convs/${convId}`).catch(() => null);
-      if (c && openRef.current === convId) {
-        setConv(c);
-        const lastMsg = c.messages[c.messages.length - 1];
-        if (lastMsg && lastMsg.role === "assistant" && !j.cancelled && !stopRef.current) setFresh(lastMsg.id);
+      if (j && j.error) setErr(j.error);
+      const ok = j && j.finishedAt && j.message && j.reply && !j.cancelled && !j.error && !stopRef.current;
+      if (ok && openRef.current === convId && opts.local) {
+        // the job carries the saved answer: it is added to the chat as it is, without reading the whole chat again
+        setConv((c) => (c && (c.id === convId || !c.id) ? { ...c, id: convId, messages: [...c.messages.filter((x) => x.id !== j.message.id), { ...j.message, reply: j.reply }] } : c));
+        setFresh(j.message.id);
+      } else {
+        const c = await api(`/api/admin/tradeai/convs/${convId}`).catch(() => null);
+        if (c && c.messages && openRef.current === convId) {
+          setConv(c);
+          const lastMsg = c.messages[c.messages.length - 1];
+          if (lastMsg && lastMsg.role === "assistant" && j && !j.cancelled && !stopRef.current) setFresh(lastMsg.id);
+        }
       }
       setJob(null);
       loadList();
+      loadPrompts();
     },
-    [loadList]
+    [loadList, loadPrompts]
   );
 
   // a private chat is deleted as soon as you leave it (the server also deletes it six hours after its last turn)
@@ -1470,11 +1642,12 @@ export default function TradeAI() {
       const d = await api("/api/admin/tradeai/ask", { method: "POST", body: { conv: base.id, text: question, from, mode, ...(base.temp && !base.id ? { temp: true } : {}), ...(files.length ? { attachments: files.map((f) => f.id) } : {}), ...(isOwner ? { effort, ...(picked ? { model: { provider: picked.split("|")[0], model: picked.split("|").slice(1).join("|") } } : {}) } : {}) } });
       openRef.current = d.conv;
       setUrl(d.conv);
-      if (!base.id) {
-        setConv((c) => ({ ...c, id: d.conv }));
-        loadList();
-      }
-      await follow(d.job, d.conv);
+      // the server's own copy of the question (its id, its time) takes the place of the one shown while it was sent
+      setConv((c) => (c ? { ...c, id: d.conv, ...(d.title && !base.id ? { title: d.title } : {}), messages: d.asked ? [...c.messages.slice(0, -1), { ...c.messages[c.messages.length - 1], ...d.asked }] : c.messages } : c));
+      if (!base.id) loadList();
+      if (!d.job || !d.job.id) throw new Error("TradeAI did not start the answer. Try again.");
+      // an answer from the desk's own data is already in this response: follow() shows it without another request
+      await follow(d.job, d.conv, { local: Boolean(d.asked) });
     } catch (e) {
       setErr(e.message);
       setJob(null);
@@ -1487,34 +1660,54 @@ export default function TradeAI() {
     await api(`/api/admin/tradeai/job/${job.id}/stop`, { method: "POST" }).catch(() => null);
   };
 
-  /* ---- voice mode (5 Dec 2026): speak a question, hear the answer, speak again — the browser's own speech, nothing sent elsewhere */
+  /* ---- voice mode (5 Dec 2026; for asking only since 6 Dec 2026): speak a question, read the answer, speak again — the browser's
+     own speech recognition. The answer is shown on the screen and is never read aloud. */
   const [voice, setVoice] = useState(false);
-  const [voiceState, setVoiceState] = useState("idle"); // "listening" | "thinking" | "speaking" | "idle"
+  const [voiceState, setVoiceState] = useState("idle"); // "listening" | "thinking" | "idle"
+  const [heard, setHeard] = useState(""); // the words as they are recognised
   const voiceRef = useRef(false);
   const recRef = useRef(null);
   const sendRef = useRef(null);
   sendRef.current = send;
   const listenOnce = useCallback(() => {
+    const SR = speech();
     if (!SR || !voiceRef.current) return;
     const r = new SR();
     r.lang = "en-IN";
-    r.interimResults = false;
+    r.interimResults = true; // the words appear as they are heard
     r.maxAlternatives = 1;
-    let heard = false;
+    let sent = false;
+    let last = "";
+    const go = () => {
+      if (sent || !last || !voiceRef.current) return;
+      sent = true;
+      setHeard("");
+      setVoiceState("thinking");
+      sendRef.current(last);
+    };
     r.onresult = (e) => {
-      const said = Array.from(e.results)
+      const rs = Array.from(e.results);
+      last = rs
         .map((x) => x[0].transcript)
         .join(" ")
+        .replace(/\s+/g, " ")
         .trim();
-      if (said) {
-        heard = true;
-        setVoiceState("thinking");
-        sendRef.current(said);
+      setHeard(last);
+      if (rs.length && rs[rs.length - 1].isFinal !== false) go();
+    };
+    r.onend = () => {
+      go(); // some browsers end without a final result: what was heard is asked
+      if (!sent) {
+        setHeard("");
+        setVoiceState("idle");
       }
     };
-    r.onend = () => !heard && setVoiceState("idle");
-    r.onerror = () => setVoiceState("idle");
+    r.onerror = () => {
+      setHeard("");
+      setVoiceState("idle");
+    };
     recRef.current = r;
+    setHeard("");
     setVoiceState("listening");
     try {
       r.start();
@@ -1526,8 +1719,8 @@ export default function TradeAI() {
     voiceRef.current = false;
     setVoice(false);
     setVoiceState("idle");
+    setHeard("");
     if (recRef.current && recRef.current.abort) recRef.current.abort();
-    if (typeof window !== "undefined" && window.speechSynthesis) window.speechSynthesis.cancel();
   }, []);
   const toggleVoice = () => {
     if (voiceRef.current) return voiceOff();
@@ -1537,28 +1730,18 @@ export default function TradeAI() {
     return null;
   };
   useEffect(() => () => voiceOff(), [voiceOff]);
-  // a new answer while voice mode is on: read it aloud (the words, without the tables' symbols), then listen again
-  const spokenRef = useRef(null); // each answer is read once, whatever else refreshes the chat
+  // a new answer while voice mode is on: it is SHOWN (voice is for asking only — nothing is read aloud), and the desk listens
+  // for the next question at once, hands-free
+  const answeredRef = useRef(null); // once per answer, whatever else refreshes the chat
   useEffect(() => {
-    if (!fresh || !voiceRef.current || typeof window === "undefined" || !window.speechSynthesis || spokenRef.current === fresh) return;
-    const m = ((conv && conv.messages) || []).find((x) => x.id === fresh);
-    if (!m) return;
-    spokenRef.current = fresh;
-    const words = String(m.text || "")
-      .split("\n")
-      .filter((l) => !/^\s*\|/.test(l))
-      .join(". ")
-      .replace(/[#*_`>|]/g, " ")
-      .replace(/₹/g, "rupees ")
-      .replace(/\s+/g, " ")
-      .slice(0, 1400);
-    const u = new window.SpeechSynthesisUtterance(words);
-    u.lang = "en-IN";
-    u.onend = () => voiceRef.current && listenOnce();
-    setVoiceState("speaking");
-    window.speechSynthesis.cancel();
-    window.speechSynthesis.speak(u);
-  }, [fresh, conv, listenOnce]);
+    if (!fresh || !voiceRef.current || answeredRef.current === fresh) return;
+    answeredRef.current = fresh;
+    listenOnce();
+  }, [fresh, listenOnce]);
+  // a question that failed leaves voice mode waiting, not "working"
+  useEffect(() => {
+    if (!job && voiceRef.current) setVoiceState((v) => (v === "thinking" ? "idle" : v));
+  }, [job]);
 
   /* ---- the sidebar's Desk cards: the latest card of each stock across your chats */
   const loadCards = () => {
@@ -1612,7 +1795,9 @@ export default function TradeAI() {
   const msgs = (conv && conv.messages) || [];
   useEffect(() => {
     const el = scrollRef.current;
-    if (el && atBottom) el.scrollTo({ top: el.scrollHeight, behavior: reduced() ? "auto" : "smooth" });
+    /* The welcome screen opens at its top (logo and greeting in sight) —
+       only a conversation follows its newest line. */
+    if (el && atBottom && (msgs.length || job)) el.scrollTo({ top: el.scrollHeight, behavior: reduced() ? "auto" : "smooth" });
   }, [msgs.length, job, atBottom]);
   useEffect(() => {
     if (!fresh) return undefined;
@@ -1665,6 +1850,8 @@ export default function TradeAI() {
   }, [groups, filter, showAll]);
 
   const busy = Boolean(job);
+  // which place of the app bar is showing (the bar itself is drawn on a phone and a tablet only)
+  const tab = side ? "chats" : panel === "library" ? "prompts" : panel === "engines" ? "engines" : panel === "cards" ? "cards" : "chat";
   const lastAi = msgs.map((m) => m.role).lastIndexOf("assistant");
   const dangling = !busy && msgs.length > 0 && msgs[msgs.length - 1].role === "user" && conv && conv.id;
   const retryFrom = (i) => {
@@ -1672,7 +1859,9 @@ export default function TradeAI() {
     for (let k = i - 1; k >= 0; k -= 1) if (msgs[k].role === "user") return send(msgs[k].text, k);
     return null;
   };
-  const hint = isOwner ? "Reads your positions & P&L (read-only) · never down" : "Never down · account data is the owner’s only";
+  // a person the owner has given their OWN Zerodha account is answered from it (server/app.js taAccount)
+  const trader = Boolean(user && user.trader);
+  const hint = isOwner ? "Reads your positions & P&L (read-only) · never down" : trader ? "Reads your own Zerodha positions, funds and orders (read-only) · never places an order" : "Never down · account data is the owner’s only";
   const exportChat = () => {
     if (!conv || !conv.messages.length) return;
     const md = [`# ${conv.title}`, "", ...conv.messages.map((m) => `## ${m.role === "user" ? "You" : "TradeAI"} · ${new Date(m.at).toLocaleString("en-IN")}\n\n${m.text}\n`)].join("\n");
@@ -1691,7 +1880,9 @@ export default function TradeAI() {
     }
   };
   const instantChips = [
-    isOwner && "Show my positions",
+    "Brief me",
+    (isOwner || trader) && "Show my positions",
+    "Scan my watchlist",
     isOwner && "How am I doing against my daily target?",
     "Show the option chain of NIFTY",
     sugg && sugg.suggestions && (sugg.suggestions.find((x) => x.symbol) || {}).symbol ? `Intraday plan for ${sugg.suggestions.find((x) => x.symbol).symbol}` : null,
@@ -1821,7 +2012,7 @@ export default function TradeAI() {
         <section className="tai-main" aria-label="TradeAI">
           <header className="tai-top">
             {!side && (
-              <button type="button" className="tai-icon" onClick={toggleSide} aria-label="Show the chats">
+              <button type="button" className="tai-icon tai-top__side" onClick={toggleSide} aria-label="Show the chats">
                 <IcSide />
               </button>
             )}
@@ -1967,6 +2158,11 @@ export default function TradeAI() {
                   setText(t);
                   setTimeout(() => inputRef.current && inputRef.current.focus(), 0);
                 }}
+                mine={prompts}
+                onAsk={(t) => {
+                  setPanel(null);
+                  send(t);
+                }}
               />
             ) : !conv ? (
               <div className={`tai-welcome ${temp ? "is-private" : ""}`}>
@@ -1977,8 +2173,8 @@ export default function TradeAI() {
                   {greeting()}, {firstName(user)}
                 </h1>
                 <p className="tai-welcome__sub">{temp ? "Private chat — not saved in your chats, deleted when you leave it." : "Your trading desk's engines, read from Kite — the AI only where a judgement is needed."}</p>
-                {voice && <VoiceBar state={voiceState} onStop={voiceOff} />}
-                <Composer value={text} onChange={setText} onSend={(v) => send(v)} onStop={stop} busy={busy} big inputRef={inputRef} files={attached} onFiles={addFiles} onRemoveFile={removeFile} hint={hint} mode={mode} onMode={setMode} choices={isOwner && tset ? tset.choices : null} model={picked} onModel={setPicked} effort={effort} onEffort={setEffort} defaultName={tset && tset.lead ? tset.lead.name : ""} voice={voice} onVoice={SR ? toggleVoice : null} />
+                {voice && <VoiceBar state={voiceState} heard={heard} onStop={voiceOff} onSpeak={listenOnce} />}
+                <Composer value={text} onChange={setText} onSend={(v) => send(v)} onStop={stop} busy={busy} big inputRef={inputRef} files={attached} onFiles={addFiles} onRemoveFile={removeFile} hint={hint} mode={mode} onMode={setMode} choices={isOwner && tset ? tset.choices : null} model={picked} onModel={setPicked} effort={effort} onEffort={setEffort} defaultName={tset && tset.lead ? tset.lead.name : ""} voice={voice} onVoice={speech() ? toggleVoice : null} prompts={prompts} />
                 <div className="tai-chips" role="group" aria-label="Prompts by topic">
                   {CHIPS.filter((c) => !c.owner || isOwner).map((c) => (
                     <button key={c.id} type="button" className={chip === c.id ? "is-on" : ""} aria-pressed={chip === c.id} aria-expanded={chip === c.id} onClick={() => setChip(chip === c.id ? null : c.id)}>
@@ -2075,13 +2271,30 @@ export default function TradeAI() {
                   <IcDown />
                 </button>
               )}
-              {voice && <VoiceBar state={voiceState} onStop={voiceOff} />}
-              <Composer value={text} onChange={setText} onSend={(v) => send(v)} onStop={stop} busy={busy} inputRef={inputRef} files={attached} onFiles={addFiles} onRemoveFile={removeFile} hint={hint} mode={mode} onMode={setMode} choices={isOwner && tset ? tset.choices : null} model={picked} onModel={setPicked} effort={effort} onEffort={setEffort} defaultName={tset && tset.lead ? tset.lead.name : ""} voice={voice} onVoice={SR ? toggleVoice : null} />
+              {voice && <VoiceBar state={voiceState} heard={heard} onStop={voiceOff} onSpeak={listenOnce} />}
+              <Composer value={text} onChange={setText} onSend={(v) => send(v)} onStop={stop} busy={busy} inputRef={inputRef} files={attached} onFiles={addFiles} onRemoveFile={removeFile} hint={hint} mode={mode} onMode={setMode} choices={isOwner && tset ? tset.choices : null} model={picked} onModel={setPicked} effort={effort} onEffort={setEffort} defaultName={tset && tset.lead ? tset.lead.name : ""} voice={voice} onVoice={speech() ? toggleVoice : null} prompts={prompts} />
               <p className="tai-dim">{conv.temp ? "Private chat — not saved, deleted when you leave it. " : ""}TradeAI can be wrong and never places orders — a second opinion, not advice. You decide.</p>
             </div>
           )}
           {!conv && err && <p className="tai-err tai-err--welcome">{err}</p>}
         </section>
+
+        {/* On a phone and a tablet TradeAI is laid out as an app (6 Dec 2026): one bar at the foot, a thumb away, takes you to the
+            chat, your ready prompts, the engines, the desk cards and your saved chats. Hidden on a desktop, where the sidebar is. */}
+        <nav className="tai-tabs" aria-label="TradeAI sections">
+          {[
+            { id: "chat", label: "Chat", icon: <IcChat />, go: () => { setSide(false); setPanel(null); } },
+            { id: "prompts", label: "Prompts", icon: <IcBolt />, go: () => { setSide(false); setPanel("library"); } },
+            { id: "engines", label: "Engines", icon: <IcEngines />, go: () => { setSide(false); setPanel("engines"); } },
+            { id: "cards", label: "Cards", icon: <IcCards />, go: () => { setSide(false); loadCards(); setPanel("cards"); } },
+            { id: "chats", label: "Chats", icon: <IcList />, go: () => setSide((x) => !x) },
+          ].map((t) => (
+            <button key={t.id} type="button" className={tab === t.id ? "is-on" : ""} aria-current={tab === t.id ? "page" : undefined} onClick={t.go}>
+              {t.icon}
+              <span>{t.label}</span>
+            </button>
+          ))}
+        </nav>
       </div>
     </Shell>
   );

@@ -619,3 +619,10 @@
   width: 24px;
   height: 24px;
 }
+
+/* the logo beside the greeting is shown whole (6 Dec 2026): it is a rounded-square badge, and a circle cut its gold rim at
+   the corners; a radius no larger than the badge's own (23%) cuts nothing, and the halo follows the badge */
+.adm .hm.hm--kite .hm-top .hm-me__art,
+.hm-me__art {
+  border-radius: 23%;
+}

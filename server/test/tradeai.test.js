@@ -380,13 +380,32 @@ function desk(seen = []) {
   };
 }
 
-test("the agent: what is free is read first, the model names what else it needs, the desk reads it, and the answer is written from all of it", async () => {
-  const { ai, calls, plans } = boot({ steps: [{ thought: "The record of this kind of level and the option chain are missing.", calls: [{ tool: "learned", symbol: "SBIN", query: "" }, { tool: "position", symbol: "SBIN", query: "" }, { tool: "web", symbol: "", query: "SBIN quarterly results date" }, { tool: "no-such-reader", symbol: "", query: "" }], enough: true }] });
+test("advice in Auto (6 Dec 2026): no planning call — the desk reads what the question needs at the same time and the model is asked once", async () => {
+  const { ai, calls, plans } = boot({ steps: [{ thought: "never asked", calls: [{ tool: "learned", symbol: "SBIN", query: "" }], enough: true }] });
+  ai.setSettings({ provider: "anthropic", apiKey: KEYS.anthropic });
+  const seen = [];
+  ai.tradeai.desk = desk(seen);
+  const r = await ai.tradeai.answer("Will SBIN bounce from here? Should I add?", { owner: true });
+  assert.equal(r.meta.tier, "advice");
+  assert.deepEqual(seen.slice().sort(), ["levels SBIN", "reading SBIN", "tape SBIN"], "the held stock's position, tape and level map — and nothing a model asked for");
+  assert.equal(plans.length, 0, "no planning call");
+  assert.equal(calls.length, 1);
+  assert.deepEqual([calls[0].maxTokens, calls[0].effort], [8000, "low"]);
+  const at = (k) => calls[0].user.indexOf(`"${k}"`);
+  assert.ok(at("position_SBIN") > 0 && at("tape_SBIN") > 0 && at("levels_SBIN") > 0);
+  assert.ok(at("position_SBIN") < at("stock_SBIN"), "the position goes before the engines' snapshot");
+  assert.ok(!r.meta.agent || !r.meta.agent.steps.length);
+  // where the time went is kept with the answer
+  assert.ok(r.meta.timing && r.meta.timing.readMs >= 0 && r.meta.timing.modelMs >= 0);
+});
+
+test("the agent (Medium, High and Deep): what is free is read first, the model names what else it needs, the desk reads it, and the answer is written from all of it", async () => {
+  const { ai, calls, plans } = boot({ steps: [{ thought: "The record of this kind of level and the option chain are missing.", calls: [{ tool: "learned", symbol: "SBIN", query: "" }, { tool: "position", symbol: "SBIN", query: "" }, { tool: "no-such-reader", symbol: "", query: "" }], enough: true }] });
   ai.setSettings({ provider: "anthropic", apiKey: KEYS.anthropic });
   const seen = [];
   ai.tradeai.desk = desk(seen);
   const steps = [];
-  const r = await ai.tradeai.answer("Will SBIN bounce from here? Should I add?", { owner: true, onStep: (s) => steps.push(s) });
+  const r = await ai.tradeai.answer("Will SBIN bounce from here? Should I add?", { owner: true, effort: "medium", onStep: (s) => steps.push(s) });
   assert.equal(r.meta.tier, "advice");
   // the seed: the held stock's position, tape and level map — no model asked for them
   assert.deepEqual(seen.slice(0, 3).sort(), ["levels SBIN", "reading SBIN", "tape SBIN"]);
@@ -395,7 +414,6 @@ test("the agent: what is free is read first, the model names what else it needs,
   assert.deepEqual([plans[0].maxTokens, plans[0].effort], [1500, "low"]);
   assert.match(plans[0].user, /^READERS:\n- shared \(needs symbol\)/);
   assert.match(plans[0].user, /- position \(needs symbol\): The exit coach's live reading/);
-  assert.doesNotMatch(plans[0].user, /\[PAID\]/, "advice: the web is not offered");
   assert.match(plans[0].user, /ALREADY READ:[\s\S]*- position_SBIN: the exit coach's live reading of the open position — SBIN/);
   assert.doesNotMatch(plans[0].user, /DATA SO FAR/);
   assert.match(plans[0].user, /The trader asks: Will SBIN bounce from here\? Should I add\?\n\nStep 1 of 1\.$/);
@@ -406,13 +424,13 @@ test("the agent: what is free is read first, the model names what else it needs,
   assert.ok(steps.some((s) => /^Agent: The record of this kind of level/.test(s)), "the trader sees the agent's step");
   // the answer is written from everything, the position first
   assert.equal(calls.length, 1);
-  assert.deepEqual([calls[0].maxTokens, calls[0].effort], [8000, "low"]);
+  assert.deepEqual([calls[0].maxTokens, calls[0].effort], [8000, "medium"]);
   const at = (k) => calls[0].user.indexOf(`"${k}"`);
   assert.ok(at("position_SBIN") > 0 && at("tape_SBIN") > 0 && at("levels_SBIN") > 0 && at("learned_SBIN") > 0);
   assert.ok(at("position_SBIN") < at("stock_SBIN"), "the position goes before the engines' snapshot");
   assert.ok(r.meta.used.includes("exit coach SBIN") && r.meta.used.includes("what the desk has measured"));
   assert.deepEqual(r.meta.usage, { input: 800, output: 160 }, "the planning step and the answer, added up");
-  assert.equal(r.meta.effort, "low");
+  assert.equal(r.meta.effort, "medium");
 });
 
 test("the thinking level and the model are the trader's to choose: Low asks once, High lets the agent go further, and a picked model answers", async () => {

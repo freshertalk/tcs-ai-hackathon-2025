@@ -26,7 +26,10 @@ test("data questions are instant; judgement goes to one model; depth to the merg
   assert.equal(c("should I exit my positions now?", { mode: "deep" }).tier, "deep", "Deep chosen: the model thinks about it");
   assert.equal(c("why is SBIN falling?", { symbols: ["SBIN"] }).tier, "advice");
   assert.equal(c("what should I expect from the market next week?").tier, "deep");
-  assert.equal(c("compare SBIN and HDFCBANK", { symbols: ["SBIN", "HDFCBANK"] }).tier, "deep");
+  // a comparison is the desk's own side-by-side table (6 Dec 2026); asked for in depth, or in Deep, it is still the long answer
+  assert.deepEqual([c("compare SBIN and HDFCBANK", { symbols: ["SBIN", "HDFCBANK"] }).tier, c("compare SBIN and HDFCBANK", { symbols: ["SBIN", "HDFCBANK"] }).intent], ["instant", "compare"]);
+  assert.equal(c("compare SBIN and HDFCBANK in depth", { symbols: ["SBIN", "HDFCBANK"] }).tier, "deep");
+  assert.equal(c("compare SBIN and HDFCBANK", { symbols: ["SBIN", "HDFCBANK"], mode: "deep" }).tier, "deep");
   assert.equal(c("hello there").tier, "fast");
   assert.equal(c("show my positions", { mode: "deep" }).tier, "deep", "Deep chosen: always the combination");
   assert.equal(c("should I buy more SBIN?", { mode: "fast", symbols: ["SBIN"] }).tier, "fast", "Fast chosen: one quick model");
