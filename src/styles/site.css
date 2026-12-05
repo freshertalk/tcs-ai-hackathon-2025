@@ -2025,6 +2025,12 @@ h4 {
     bottom: max(14px, env(safe-area-inset-bottom));
   }
 }
+/* phones: no floating back-to-top arrow (5 Dec 2026, the owner: "in mobile view remove this top arrow from all the pages") */
+@media (max-width: 767.98px) {
+  .totop {
+    display: none !important;
+  }
+}
 
 /* =========================================================================
    Touch / motion / responsive refinements

@@ -406,6 +406,15 @@ html:has(.adm) {
 .adm:has(.tr-toast) .ux-top {
   display: none;
 }
+/* phones: no floating "back to top" arrow on any page (5 Dec 2026, the owner: "in mobile view remove this top arrow from all
+   the pages") — it sat over the bottom tabs and the content. The guide's own arrow (.doc-top) goes too. Tablets and wider
+   keep it; BackToTop.jsx is unchanged. */
+@media (max-width: 767.98px) {
+  .adm .ux-top,
+  .adm .doc-top {
+    display: none !important;
+  }
+}
 
 /* ------------------------------------------------------------------ 8. the AI request: at the top, where permission prompts belong */
 .adm .aiask {
