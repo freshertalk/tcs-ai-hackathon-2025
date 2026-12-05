@@ -212,7 +212,7 @@ export const websiteLd = () => ({
 export const FAQ = [
   {
     q: "Who is Vinay Kumar Tiwari?",
-    a: `Vinay Kumar Tiwari (also written Vinay Tiwari, विनय कुमार तिवारी) is an SAP BTP Solution Architect and Hindi author. He grew up in Ghazipur, Uttar Pradesh, studied in Indore and Pune, worked in Bengaluru (2015 to early 2026), lives in Noida, and has ${YEARS}+ years of enterprise delivery across IBM, TCS, Cognizant, Mindtree and Wipro. He wrote the Hindi novel दो कुल्हड़ चाय (Do Kulhad Chai).`,
+    a: `Vinay Kumar Tiwari (विनय कुमार तिवारी) is an SAP BTP Solution Architect and Hindi author. He grew up in Ghazipur, Uttar Pradesh, studied in Indore and Pune, worked in Bengaluru (2015 to early 2026), lives in Noida, and has ${YEARS}+ years of enterprise delivery across IBM, TCS, Cognizant, Mindtree and Wipro. He wrote the Hindi novel दो कुल्हड़ चाय (Do Kulhad Chai).`,
   },
   {
     q: "What does Vinay Tiwari specialise in?",

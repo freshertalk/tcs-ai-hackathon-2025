@@ -24,6 +24,8 @@ const PROFILE = {
   phone: "+91-7392062233",
   email: "vinay.tiwari.sap@gmail.com",
   linkedin: "https://www.linkedin.com/in/vinay-tiwari-sap",
+  // the same number as `phone`, on WhatsApp (the navbar's icon, 5 Dec 2026)
+  whatsapp: "https://wa.me/917392062233",
   website: "https://vinaytiwari.org",
   instagram: "https://www.instagram.com/_vinaytiwari/",
   authorEmail: "author.vinaytiwari1@gmail.com",

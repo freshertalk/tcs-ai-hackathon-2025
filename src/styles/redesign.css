@@ -240,6 +240,257 @@
   font-size: 0.92rem;
 }
 
+/* ---------------------------------------------------- nav: contact icons
+   The owner's four (5 Dec 2026): LinkedIn, call, WhatsApp, e-mail, beside the menu on every width. Each names its
+   value in a small label on pointing or keyboard focus; on a phone the tap simply opens it. */
+.v2 .cicons {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.v2 .cicons li {
+  display: flex;
+}
+.v2 .cicon {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  border: 1px solid var(--line-2);
+  border-radius: 50%;
+  color: var(--ink-2);
+  background: color-mix(in srgb, var(--paper) 70%, transparent);
+  transition:
+    background 0.3s var(--ease),
+    color 0.3s var(--ease),
+    border-color 0.3s var(--ease),
+    transform 0.3s var(--ease);
+}
+.v2 .cicon svg {
+  width: 17px;
+  height: 17px;
+}
+.v2 .cicon:hover,
+.v2 .cicon:focus-visible {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.v2 .cicon:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+.v2 .cicon:active {
+  transform: scale(0.94);
+}
+/* the label under the icon: the value the owner gave (number, address, profile) */
+.v2 .nav__contacts .cicon::after {
+  content: attr(data-tip);
+  position: absolute;
+  top: calc(100% + 10px);
+  left: 50%;
+  z-index: 2;
+  padding: 7px 11px;
+  border-radius: 8px;
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 0.78rem;
+  font-weight: 500;
+  letter-spacing: 0;
+  line-height: 1.2;
+  white-space: nowrap;
+  box-shadow: 0 10px 24px -12px rgba(40, 20, 10, 0.5);
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, -4px);
+  transition:
+    opacity 0.2s var(--ease),
+    transform 0.2s var(--ease);
+}
+/* the last two sit near the edge of the screen: their labels open leftwards, so they never run off it */
+.v2 .nav__contacts li:nth-last-child(-n + 2) .cicon::after {
+  left: auto;
+  right: 0;
+  transform: translateY(-4px);
+}
+@media (hover: hover) {
+  .v2 .nav__contacts .cicon:hover::after {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+  .v2 .nav__contacts li:nth-last-child(-n + 2) .cicon:hover::after {
+    transform: translateY(0);
+  }
+}
+.v2 .nav__contacts .cicon:focus-visible::after {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+.v2 .nav__contacts li:nth-last-child(-n + 2) .cicon:focus-visible::after {
+  transform: translateY(0);
+}
+.v2 .nav__end {
+  gap: 12px;
+}
+
+/* the menu now holds nine links and four contact rows: on a short phone it scrolls instead of spilling off the top */
+.v2 .menu {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  justify-content: safe center;
+}
+/* nothing in the menu is squeezed to fit: a squeezed line cut the big words in half (5 Dec 2026); the menu scrolls instead */
+.v2 .menu > * {
+  flex-shrink: 0;
+}
+/* the words follow the screen's height too, so nine links and the contact rows fit a laptop or phone without scrolling */
+.v2 .menu__item {
+  font-size: clamp(1.75rem, min(8.6vw, 5.4vh), 3.2rem);
+  line-height: 1.24;
+}
+/* the same four in the full-screen menu, with their values written out */
+.v2 .menu__contacts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  width: min(100%, 560px);
+  margin-top: 6px;
+}
+.v2 .menu__contacts .cicon {
+  justify-content: flex-start;
+  gap: 12px;
+  width: 100%;
+  height: auto;
+  min-height: 56px;
+  padding: 9px 14px;
+  border-radius: 14px;
+  text-align: left;
+}
+.v2 .menu__contacts .cicon svg {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  color: var(--accent);
+}
+.v2 .menu__contacts .cicon:hover svg,
+.v2 .menu__contacts .cicon:focus-visible svg {
+  color: inherit;
+}
+.v2 .cicon__text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.25;
+}
+.v2 .cicon__text b {
+  color: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+.v2 .cicon__text small {
+  overflow-wrap: anywhere;
+  font-size: 0.8rem;
+  color: inherit;
+  opacity: 0.86;
+}
+.v2 .menu__contacts .cicon:not(:hover):not(:focus-visible) .cicon__text b {
+  color: var(--ink);
+}
+.v2 .menu__contacts .cicon:not(:hover):not(:focus-visible) .cicon__text small {
+  color: var(--ink-2);
+  opacity: 1;
+}
+
+/* a link name never breaks over two lines ("Ask AI" did at 1,280px) */
+.v2 .nav__link {
+  white-space: nowrap;
+}
+/* 1,200–1,439px: everything is in the bar, packed a little closer */
+@media (min-width: 1200px) and (max-width: 1439px) {
+  .v2 .nav__row {
+    gap: 18px;
+  }
+  .v2 .nav__links {
+    gap: 14px;
+  }
+  .v2 .nav__end {
+    gap: 8px;
+  }
+  .v2 .cicons {
+    gap: 3px;
+  }
+}
+/* nine links and four icons need about 1,200px (the Contact pill became a plain link, 5 Dec 2026): below that the links
+   go into the menu, the icons stay */
+@media (max-width: 1199px) {
+  .v2 .nav__links {
+    display: none;
+  }
+  .v2 .nav__burger {
+    display: block;
+  }
+}
+@media (max-width: 640px) {
+  .v2 .nav__row {
+    gap: 10px;
+  }
+  .v2 .nav__end {
+    gap: 8px;
+  }
+  .v2 .cicons {
+    gap: 2px;
+  }
+  .v2 .cicon {
+    width: 34px;
+    height: 34px;
+  }
+  .v2 .cicon svg {
+    width: 16px;
+    height: 16px;
+  }
+  .v2 .nav__burger {
+    width: 44px;
+    height: 44px;
+  }
+  .v2 .nav__brand {
+    gap: 9px;
+    min-width: 0;
+    flex: 0 1 auto;
+  }
+  .v2 .nav__brand small {
+    display: none;
+  }
+  .v2 .menu__contacts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* narrow phones: the name takes two short lines so the four icons and the menu button still fit beside it */
+@media (max-width: 480px) {
+  .v2 .nav__brand > span:last-child {
+    max-width: 6.4em;
+    line-height: 1.12;
+  }
+}
+/* the narrowest phones (under 380px): the photo stands for the name in the bar (the hero's large name is right below);
+   the name stays for screen readers */
+@media (max-width: 379px) {
+  .v2 .nav__brand > span:last-child {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
 /* ------------------------------------------------------------------- hero */
 .v2 .hero {
   display: flex;

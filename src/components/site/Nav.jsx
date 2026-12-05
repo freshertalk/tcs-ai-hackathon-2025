@@ -7,12 +7,17 @@ import { motion, AnimatePresence, useScroll, useSpring } from "framer-motion";
 import { EASE } from "../ui/motion";
 import { scrollToId } from "../../hooks/useSmoothScroll";
 import Picture from "../ui/Picture";
+import { ContactIcons } from "./ContactIcons";
 
 export default function Nav({
   links = [],
   kicker = "",
   cta = null, // { id, label } — a pill that scrolls to a section
   contact = {},
+  // the icons beside the menu (5 Dec 2026): LinkedIn, call, WhatsApp, e-mail — see ContactIcons.jsx
+  contacts = null,
+  // the width from which the links show in the bar and the full-screen menu closes (site.css: 981px)
+  wideAt = 981,
 }) {
   const [stuck, setStuck] = useState(false);
   const [open, setOpen] = useState(false);
@@ -60,7 +65,7 @@ export default function Nav({
   useEffect(() => {
     if (!open) return undefined;
     const onKey = (e) => e.key === "Escape" && setOpen(false);
-    const mql = window.matchMedia("(min-width: 981px)");
+    const mql = window.matchMedia(`(min-width: ${wideAt}px)`);
     const onWide = (e) => e.matches && setOpen(false);
     window.addEventListener("keydown", onKey);
     mql.addEventListener("change", onWide);
@@ -68,7 +73,7 @@ export default function Nav({
       window.removeEventListener("keydown", onKey);
       mql.removeEventListener("change", onWide);
     };
-  }, [open]);
+  }, [open, wideAt]);
 
   const go = (id) => (e) => {
     e.preventDefault();
@@ -124,6 +129,7 @@ export default function Nav({
           </nav>
 
           <div className="nav__end">
+            {contacts && contacts.length > 0 && <ContactIcons items={contacts} className="nav__contacts" />}
             <button
               className={`nav__burger ${open ? "is-open" : ""}`}
               onClick={() => setOpen((v) => !v)}
@@ -141,6 +147,7 @@ export default function Nav({
         {open && (
           <motion.div
             className="menu"
+            data-lenis-prevent
             initial={{ clipPath: "inset(0 0 100% 0)" }}
             animate={{ clipPath: "inset(0 0 0% 0)" }}
             exit={{ clipPath: "inset(0 0 100% 0)" }}
@@ -181,10 +188,12 @@ export default function Nav({
                   {cta.label}
                 </a>
               )}
-              {contact.email && (
+              {/* with the icon row (which names the same e-mail and number) the plain two are not repeated */}
+              {!contacts?.length && contact.email && (
                 <a href={`mailto:${contact.email}`}>{contact.email}</a>
               )}
-              {contact.phone && <a href={`tel:${contact.phone}`}>{contact.phone}</a>}
+              {!contacts?.length && contact.phone && <a href={`tel:${contact.phone}`}>{contact.phone}</a>}
+              {contacts && contacts.length > 0 && <ContactIcons items={contacts} className="menu__contacts" withLabels />}
             </motion.div>
           </motion.div>
         )}

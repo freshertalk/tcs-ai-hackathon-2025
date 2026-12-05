@@ -9,6 +9,7 @@ import ScrollTop from "../components/site/ScrollTop";
 import Seo from "../components/seo/Seo";
 import Marquee from "../components/site/Marquee";
 import Assistant from "../components/site/Assistant";
+import { NAV_CONTACTS } from "../components/site/ContactIcons";
 
 import Hero from "../sections/Hero";
 import About from "../sections/About";
@@ -33,7 +34,9 @@ const LINKS = [
   { id: "projects", label: "Projects" },
   { id: "writer", label: "Writing" },
   { id: "credentials", label: "Credentials" },
-  { id: "assistant", label: "Ask AI" },
+  // 5 Dec 2026, the owner: "Ask AI" left the navbar (the Ask AI section itself stays on the page, working as before), and
+  // "Contact" is an ordinary link like the others instead of a filled pill
+  { id: "contact", label: "Contact" },
 ];
 
 const TICKER = [
@@ -64,8 +67,9 @@ export default function Home() {
       <Nav
         links={LINKS}
         kicker="Engineer & Author"
-        cta={{ id: "contact", label: "Contact" }}
         contact={{ email: PROFILE.email, phone: PROFILE.phone }}
+        contacts={NAV_CONTACTS}
+        wideAt={1200}
       />
 
       <main id="main">
