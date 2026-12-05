@@ -260,7 +260,8 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  flex-wrap: wrap;
+  flex: none; /* one line: a wrapped chip grew taller than the bar and pushed the clock onto the icons */
+  white-space: nowrap;
   padding: 4px 12px;
   border: 1px solid var(--line);
   border-radius: 99px;
@@ -678,8 +679,9 @@
   border-radius: 6px;
   font-weight: 600;
 }
-.tai-desk__price span {
-  color: var(--ink);
+.tai-desk__price span,
+.tai-desk__ladder li.tai-desk__price b {
+  color: var(--ink); /* the price now is neither a rise nor a fall (green on the tinted row was 4.4:1 in light) */
 }
 .tai-desk__hold {
   position: relative;
@@ -895,11 +897,37 @@
   background: var(--surface-2);
 }
 
+/* "jump to the latest" lives in the foot now: just above the composer, never over its buttons (a fixed offset sat on
+   the Deep button once the phone composer took two rows) */
+.adm .tai-foot {
+  position: relative;
+}
+.adm .tai-foot > .tai-down {
+  bottom: calc(100% + 10px);
+}
+
+/* section headings in answers: 55% gold was 4.0:1 on white; 35% keeps the gold hint and passes 4.5:1 in both themes */
+.adm h4.md-h {
+  color: color-mix(in srgb, var(--tai-gold) 35%, var(--ink));
+}
+
+/* "how this was answered" under a reply: wraps rather than ending in "…" (owner's no-overflow rule; the desk
+   verdict's label is long on a phone) */
+.adm .tai-proc__t {
+  overflow: visible;
+  white-space: normal;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+}
+
 /* ------------------------------------------------------------------------------------- small screens */
-@media (max-width: 899px) {
+@media (max-width: 1279px) {
+  /* the bar is shared with the chat's name and the market line: the chip keeps its dot and "Kite connected" */
   .tai-status small {
     display: none;
   }
+}
+@media (max-width: 899px) {
   .adm .tai-welcome h1 {
     font-size: 28px;
   }

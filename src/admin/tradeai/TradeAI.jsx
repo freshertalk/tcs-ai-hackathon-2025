@@ -284,10 +284,28 @@ function useOutside(open, setOpen) {
   return ref;
 }
 
+/** Where a composer menu opens: toward the larger room, above or below its button, and no taller than that room, so
+ * the top bar never covers its first items (the composer sits mid-screen on a new chat and at the foot in a chat). */
+function usePlace(open, ref) {
+  const [place, setPlace] = useState({ up: true, maxHeight: 420 });
+  useLayoutEffect(() => {
+    if (!open || !ref.current) return;
+    const r = ref.current.getBoundingClientRect();
+    const bar = document.querySelector(".tai-top");
+    const top = bar ? Math.max(0, bar.getBoundingClientRect().bottom) : 0;
+    const above = r.top - top - 14;
+    const below = window.innerHeight - r.bottom - 14;
+    const up = above >= below;
+    setPlace({ up, maxHeight: Math.max(160, Math.min(420, Math.floor(up ? above : below))) });
+  }, [open, ref]);
+  return place;
+}
+
 /** The model and the thinking level in one menu, inside the composer (the owner's: their key, their tokens). */
 function ModelMenu({ choices, model, onModel, effort, onEffort, defaultName }) {
   const [open, setOpen] = useState(false);
   const ref = useOutside(open, setOpen);
+  const place = usePlace(open, ref);
   const picked = choices.models.find((m) => `${m.provider}|${m.model}` === model);
   const name = (picked && picked.name) || defaultName || "Default model";
   const eff = choices.efforts.find((x) => x.id === effort) || choices.efforts[0] || { name: "Auto" };
@@ -299,7 +317,7 @@ function ModelMenu({ choices, model, onModel, effort, onEffort, defaultName }) {
         <IcChev />
       </button>
       {open && (
-        <div className="tai-pop tai-pop--up tai-pop--right" role="menu" aria-label="Model and thinking">
+        <div className={`tai-pop ${place.up ? "tai-pop--up" : ""} tai-pop--right`} style={{ maxHeight: place.maxHeight }} role="menu" aria-label="Model and thinking">
           <h6>Model</h6>
           <button type="button" role="menuitemradio" aria-checked={!picked} onClick={() => onModel("")}>
             <span>Default{defaultName ? ` — ${defaultName}` : ""}</span>
@@ -328,6 +346,7 @@ function ModelMenu({ choices, model, onModel, effort, onEffort, defaultName }) {
 function PlusMenu({ onPick, onMention, onPrompt, disabled }) {
   const [open, setOpen] = useState(false);
   const ref = useOutside(open, setOpen);
+  const place = usePlace(open, ref);
   const act = (fn) => () => {
     setOpen(false);
     fn();
@@ -338,7 +357,7 @@ function PlusMenu({ onPick, onMention, onPrompt, disabled }) {
         <IcPlus />
       </button>
       {open && (
-        <div className="tai-pop tai-pop--up" role="menu" aria-label="Add">
+        <div className={`tai-pop ${place.up ? "tai-pop--up" : ""}`} style={{ maxHeight: place.maxHeight }} role="menu" aria-label="Add">
           <button type="button" role="menuitem" onClick={act(onPick)}>
             <IcFile /> <span>Add files or photos</span>
           </button>
@@ -2048,13 +2067,14 @@ export default function TradeAI() {
             )}
           </div>
 
-          {conv && !panel && !atBottom && (
-            <button type="button" className="tai-down" onClick={() => setAtBottom(true)} aria-label="Jump to the latest">
-              <IcDown />
-            </button>
-          )}
           {conv && !panel && (
             <div className="tai-foot">
+              {!atBottom && (
+                // inside the foot, so it always sits just above the composer however tall the composer grows
+                <button type="button" className="tai-down" onClick={() => setAtBottom(true)} aria-label="Jump to the latest">
+                  <IcDown />
+                </button>
+              )}
               {voice && <VoiceBar state={voiceState} onStop={voiceOff} />}
               <Composer value={text} onChange={setText} onSend={(v) => send(v)} onStop={stop} busy={busy} inputRef={inputRef} files={attached} onFiles={addFiles} onRemoveFile={removeFile} hint={hint} mode={mode} onMode={setMode} choices={isOwner && tset ? tset.choices : null} model={picked} onModel={setPicked} effort={effort} onEffort={setEffort} defaultName={tset && tset.lead ? tset.lead.name : ""} voice={voice} onVoice={SR ? toggleVoice : null} />
               <p className="tai-dim">{conv.temp ? "Private chat — not saved, deleted when you leave it. " : ""}TradeAI can be wrong and never places orders — a second opinion, not advice. You decide.</p>
