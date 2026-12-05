@@ -679,14 +679,50 @@ NGINX
     return 1
   fi
 
-  # ---- one deploy at a time
+  # ---- one deploy at a time. Since 5 Dec 2026 the lock records which process holds it, so a lock left behind by a run that
+  # was cut off (the SSH window closed, the machine restarted) is cleared by the next run by itself. A run that is still
+  # going is never disturbed.
   local lock="$app_dir/.git/stock-deploy.lock"
+  # true while the run that took the lock is still going
+  lock_holder_alive() {
+    local pid="" list
+    if [ -f "$lock/pid" ]; then
+      pid="$(head -n 1 "$lock/pid" 2> /dev/null | tr -cd '0-9')"
+      [ -n "$pid" ] && [ "$pid" != "$$" ] || return 1
+      kill -0 "$pid" 2> /dev/null || return 1
+      # that number may belong to another program by now: only a stock-deploy counts
+      if [ -r "/proc/$pid/cmdline" ] && ! tr '\0' ' ' < "/proc/$pid/cmdline" | grep -q "stock-deploy"; then return 1; fi
+      return 0
+    fi
+    # a lock without its holder written down (made by an older copy of this script, or a run stopped in the very first
+    # instant): it is alive only while another stock-deploy runs
+    if command -v pgrep > /dev/null; then
+      list="$(mktemp)"
+      pgrep -f 'stock-deploy' > "$list" 2> /dev/null || true
+      if grep -vx "$$" "$list" | grep -q .; then
+        rm -f "$list"
+        return 0
+      fi
+      rm -f "$list"
+      return 1
+    fi
+    # no way to look at the running programs: only a lock older than three hours counts as left behind
+    [ -z "$(find "$lock" -maxdepth 0 -mmin +180 2> /dev/null)" ]
+  }
   if ! mkdir "$lock" 2> /dev/null; then
-    die "another stock-deploy is running. If none is (one was cut off), remove the marker:\n    rmdir '$lock'"
+    if lock_holder_alive; then
+      die "another stock-deploy is running (since $(date -r "$lock" '+%H:%M' 2> /dev/null || echo earlier)). Let it finish.\n    If you are sure none is running, remove the marker:  rm -rf '$lock'"
+    fi
+    note "${Y}A deploy that was cut off had left its lock behind: cleared.${N}"
+    rm -rf "$lock"
+    mkdir "$lock" 2> /dev/null || die "another stock-deploy started just now. Let it finish."
   fi
+  printf '%s\n' "$$" > "$lock/pid"
   # shellcheck disable=SC2064
-  trap "rmdir '$lock' 2> /dev/null || true" EXIT
+  trap "rm -rf '$lock' 2> /dev/null || true" EXIT
   trap 'exit 130' INT TERM
+  # the SSH window closing (HUP) also ends the run properly, lock removed (this is how the lock used to be left behind)
+  trap 'exit 129' HUP
 
   local started=$SECONDS
   local record="$app_dir/.git/stock-deploy-last" # the commit the last successful run deployed
