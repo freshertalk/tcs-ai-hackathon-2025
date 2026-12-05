@@ -9,6 +9,8 @@
 #   stock-deploy --nginx-limits  print nginx's flood limits (they go in /etc/nginx/conf.d)
 #   stock-deploy --nginx-apply   put both in place safely: test, reload, check /api — and put every
 #                                file back by itself if any step fails
+#   stock-deploy --nginx-cloudflare  print nginx's lines for when the site is behind Cloudflare (the
+#                                visitor's real address; needed before the switch, or the limits hit everyone)
 #   stock-deploy --keepalive  check the three restart layers (pm2, reboot, watchdog); print what is missing
 #   stock-deploy --help     this text
 #
@@ -54,9 +56,10 @@ main() {
     --nginx) mode="nginx" ;;
     --nginx-limits) mode="limits" ;;
     --nginx-apply) mode="nginx-apply" ;;
+    --nginx-cloudflare) mode="cloudflare" ;;
     --keepalive) mode="keepalive" ;;
     -h | --help)
-      sed -n '2,26p' "$self" | sed 's/^# \{0,1\}//'
+      sed -n '2,28p' "$self" | sed 's/^# \{0,1\}//'
       return 0
       ;;
     *) die "unknown option '$1'. Try: stock-deploy --help" ;;
@@ -143,8 +146,55 @@ main() {
 # The proxy_pass lines have NO path after the port: the address is passed on unchanged.
 # (With a trailing slash nginx would strip "/api/" and the app would not recognise it.)
 
+# ---- shield v1 (5 Dec 2026): what every request to this site meets first. The app has the same
+# rules again (server/shield.js), so they hold even if this file is missing.
+# Slow-connection floods ("slowloris"): a visitor that sends its request a byte at a time is cut off.
+server_tokens off;
+client_header_timeout 15s;
+client_body_timeout 30s;
+send_timeout 30s;
+keepalive_timeout 30s;
+reset_timedout_connection on;
+client_header_buffer_size 4k;
+large_client_header_buffers 4 16k;
+# Only the methods the site uses; CR, LF, NUL and other control characters in the address (header
+# splitting, log forging) are refused before anything reads them.
+if ($request_method !~ ^(GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS)$) {
+    return 405;
+}
+if ($request_uri ~* "%0[0-9a-f]|%1[0-9a-f]|%7f") {
+    return 400;
+}
+# Hidden files, backups, keys, logs and source maps are never served (/.well-known stays for Certbot).
+location ~ /\.(?!well-known/) {
+    return 404;
+}
+location ~* \.(?:env|git|svn|sql|sqlite|db|bak|old|orig|swp|tmp|ini|log|sh|conf|cfg|ya?ml|toml|lock|pem|key|crt|p12|map)$ {
+    return 404;
+}
+# Every address: at most 30 requests a second per visitor (a page and its pictures load in a burst),
+# and at most 100 open at once. /api and /vdesk below have their own, wider limits.
+limit_req zone=__APP___site burst=120 nodelay;
+limit_conn __APP___conn 100;
+# The public pages' security headers: HTTPS only, never framed, no guessing of file types, scripts and
+# styles only from this site (and Google's fonts and analytics). The app sends its own for /api and /vdesk.
+add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+add_header X-Content-Type-Options "nosniff" always;
+add_header X-Frame-Options "DENY" always;
+add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+add_header Permissions-Policy "geolocation=(), microphone=(), camera=(), payment=(), usb=()" always;
+add_header Cross-Origin-Opener-Policy "same-origin" always;
+add_header X-Permitted-Cross-Domain-Policies "none" always;
+add_header Content-Security-Policy "default-src 'self'; script-src 'self' https://www.googletagmanager.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com; media-src 'self'; manifest-src 'self'; worker-src 'self' blob:; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests" always;
+# ---- end of shield
+
 location ^~ /api/ {
     proxy_pass http://127.0.0.1:__PORT__;
+    proxy_connect_timeout 5s;
+    # the app sends its own headers here; only HTTPS-only is added (an add_header in a location also
+    # stops the public pages' policy above from reaching the app's pages)
+    proxy_hide_header Strict-Transport-Security;
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
     proxy_http_version 1.1;
     proxy_set_header Host $host;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -169,6 +219,10 @@ location = /vdesk {
     proxy_set_header Host $host;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_connect_timeout 5s;
+    proxy_read_timeout 60s;
+    proxy_hide_header Strict-Transport-Security;
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
 }
 location ^~ /vdesk/ {
     limit_req zone=__APP___pages burst=30 nodelay;
@@ -176,6 +230,10 @@ location ^~ /vdesk/ {
     proxy_set_header Host $host;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_connect_timeout 5s;
+    proxy_read_timeout 60s;
+    proxy_hide_header Strict-Transport-Security;
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
 }
 NGINX
   }
@@ -185,13 +243,24 @@ NGINX
     local rules="${STOCK_DEPLOY_NGINX_DIR:-/etc/nginx}/snippets/${app}-app.conf"
     [ -s "$rules" ] && grep -qF 'location ^~ /api/' "$rules" 2> /dev/null && ! grep -qF 'location ^~ /vdesk/' "$rules" 2> /dev/null
   }
+  # 5 Dec 2026: likewise a rules file written before the shield (timeouts, CR/LF and method rules, the public pages' security
+  # headers, the per-visitor limit on every address) is brought up to date by the normal deploy.
+  nginx_unshielded() {
+    local rules="${STOCK_DEPLOY_NGINX_DIR:-/etc/nginx}/snippets/${app}-app.conf"
+    [ -s "$rules" ] && grep -qF 'location ^~ /api/' "$rules" 2> /dev/null && ! grep -qF '# shield v1' "$rules" 2> /dev/null
+  }
   # ...and the normal deploy brings it up to date by itself, through --nginx-apply (which tests, reloads, checks, and puts
   # every file back if any step fails).
   nginx_refresh() {
-    nginx_outdated || return 0
-    say "nginx still passes the old private address: updating its rules"
+    if nginx_outdated; then
+      say "nginx still passes the old private address: updating its rules"
+    elif nginx_unshielded; then
+      say "nginx's rules predate the shield (timeouts, CR/LF rules, security headers): updating them"
+    else
+      return 0
+    fi
     if ! bash "$self" --nginx-apply; then
-      note "${Y}The private area at /vdesk will not open until nginx has the new rules. Try again:  stock-deploy --nginx-apply${N}"
+      note "${Y}nginx keeps its old rules (the site runs as before). Try again:  stock-deploy --nginx-apply${N}"
     fi
   }
   # nginx's flood limits: per visitor address, requests a second and open connections. These
@@ -202,10 +271,26 @@ NGINX
 # Save as /etc/nginx/conf.d/__APP__-limits.conf (nginx reads that folder in its http section).
 limit_req_zone $binary_remote_addr zone=__APP___api:10m rate=40r/s;
 limit_req_zone $binary_remote_addr zone=__APP___pages:10m rate=5r/s;
+limit_req_zone $binary_remote_addr zone=__APP___site:10m rate=30r/s;
 limit_conn_zone $binary_remote_addr zone=__APP___conn:10m;
 limit_req_status 429;
 limit_conn_status 429;
 NGINX
+  }
+  # Behind Cloudflare (optional, 5 Dec 2026): every request then comes from one of Cloudflare's few addresses, so nginx must
+  # read the visitor's own address from Cloudflare's header — or the per-visitor limits above would hold back everyone at
+  # once. Only Cloudflare's published ranges are trusted for that header. Fetched fresh from Cloudflare each time.
+  nginx_cloudflare() {
+    local v4 v6 list
+    command -v curl > /dev/null || die "curl is not installed."
+    v4="$(curl -fsS --max-time 15 https://www.cloudflare.com/ips-v4)" || die "Cloudflare's address list could not be fetched. Nothing was printed."
+    v6="$(curl -fsS --max-time 15 https://www.cloudflare.com/ips-v6)" || die "Cloudflare's address list could not be fetched. Nothing was printed."
+    list="$(printf '%s\n%s\n' "$v4" "$v6" | tr -d '\r' | grep -E '^[0-9a-fA-F:.]+/[0-9]{1,3}$' || true)"
+    [ "$(printf '%s\n' "$list" | grep -c .)" -ge 10 ] || die "Cloudflare's address list looks wrong (too short). Nothing was printed."
+    printf '# The visitor'"'"'s real address when the site is behind Cloudflare. Printed by: stock-deploy --nginx-cloudflare (%s)\n' "$(date -u +%F)"
+    printf '# Save as /etc/nginx/conf.d/cloudflare-realip.conf, test (sudo nginx -t), reload. Re-run now and then: the list changes.\n'
+    printf '%s\n' "$list" | sed 's/^/set_real_ip_from /; s/$/;/'
+    printf 'real_ip_header CF-Connecting-IP;\n'
   }
   if [ "$mode" = "nginx" ]; then
     nginx_rules
@@ -213,6 +298,10 @@ NGINX
   fi
   if [ "$mode" = "limits" ]; then
     nginx_limits
+    return 0
+  fi
+  if [ "$mode" = "cloudflare" ]; then
+    nginx_cloudflare
     return 0
   fi
 
@@ -379,8 +468,39 @@ NGINX
     [ -n "$site" ] || die "the nginx file for '${host:-this site}' could not be identified (none or several name it).\n    Find it with:  grep -Rl \"$host\" $ngx/sites-enabled $ngx/conf.d\n    then follow:   stock-deploy --doctor"
     note "the site's file ........ $site"
 
+    # 5 Dec 2026: a setting the site's own file already makes (a timeout, server_tokens…) is left to that file — nginx refuses
+    # the same setting twice in one block, and the whole update would then be put back
+    local d
+    for d in server_tokens client_header_timeout client_body_timeout send_timeout keepalive_timeout reset_timedout_connection client_header_buffer_size large_client_header_buffers; do
+      if grep -Eq "^[[:space:]]*${d}[[:space:]]" "$site" 2> /dev/null; then
+        sed -i "/^${d}[[:space:]]/d" "$tmp/rules"
+        note "kept the site's own .... $d"
+      fi
+    done
+
     # the zones may already be defined in another file (written by hand earlier): then that one is kept
     other_zone="$(grep -Rls "zone=${app}_api:" "$ngx/conf.d" "$ngx/nginx.conf" 2> /dev/null | grep -vF "$limits" || true)"
+    # ...and line by line (5 Dec 2026): a zone or status line another file already has is left out of ours, so a zone added
+    # later (the public pages' "site" zone) still arrives when the older ones were written by hand
+    if [ -n "$other_zone" ]; then
+      local line key keep="$tmp/limits.keep"
+      : > "$keep"
+      while IFS= read -r line; do
+        key=""
+        case "$line" in
+          limit_req_zone* | limit_conn_zone*) key="zone=$(printf '%s' "$line" | sed -n 's/.*zone=\([A-Za-z0-9_]*\):.*/\1/p'):" ;;
+          limit_req_status* | limit_conn_status*) key="${line%% *}" ;;
+        esac
+        if [ -n "$key" ] && grep -RlsE "^[[:space:]]*limit_[a-z_]+[[:space:]].*${key}|^[[:space:]]*${key}[[:space:]]" "$ngx/conf.d" "$ngx/nginx.conf" 2> /dev/null | grep -vqF "$limits"; then
+          continue
+        fi
+        printf '%s\n' "$line" >> "$keep"
+      done < "$tmp/limits"
+      if grep -Eq '^limit_' "$keep"; then
+        cp "$keep" "$tmp/limits"
+        other_zone="" # what is left (the new zones) is written to our own file
+      fi
+    fi
 
     # keep a copy of everything this may touch
     mkdir -p "$tmp/before"
@@ -513,6 +633,44 @@ NGINX
     fi
     if command -v free > /dev/null; then
       note "   This machine's memory: $(free -m | awk '/^Mem:/ {print $2 " MB in all, " $7 " MB available"}')"
+    fi
+    # 5. the shield (5 Dec 2026): the public home page carries the security headers, and an address with CR/LF is refused
+    if [ -n "$origin" ]; then
+      local shield_seen
+      shield_seen="$(node -e '
+        const base = process.argv[1];
+        const lib = base.startsWith("https:") ? require("https") : require("http");
+        const ask = (p) => new Promise((res) => {
+          const r = lib.get(base + p, { timeout: 8000 }, (x) => { x.resume(); res(x); });
+          r.on("timeout", () => { r.destroy(); res(null); });
+          r.on("error", () => res(null));
+        });
+        (async () => {
+          const home = await ask("/");
+          if (!home) return console.log("down");
+          const h = home.headers;
+          const missing = ["content-security-policy", "strict-transport-security", "x-frame-options", "x-content-type-options"].filter((k) => !h[k]);
+          const crlf = await ask("/%0d%0aX-Test:%201");
+          const map = await ask("/static/js/main.js.map");
+          const out = [];
+          if (missing.length) out.push("missing headers: " + missing.join(", "));
+          if (crlf && crlf.statusCode !== 400) out.push("an address with CR/LF was answered " + crlf.statusCode);
+          if (h.server && /\d/.test(h.server)) out.push("nginx tells its version (" + h.server + ")");
+          if (map && map.statusCode === 200) out.push("source maps are served");
+          console.log(out.length ? out.join("; ") : "ok");
+        })();
+      ' "$origin" 2> /dev/null || echo down)"
+      case "$shield_seen" in
+        ok) note "5. The shield is up (headers, CR/LF) ... ${G}yes${N}" ;;
+        down) note "5. The shield ... ${Y}could not check $origin from here${N}" ;;
+        *)
+          note "5. The shield is up (headers, CR/LF) ... ${R}NO${N}: $shield_seen"
+          note "   Put nginx's rules in place:  stock-deploy --nginx-apply"
+          note "   (if the headers are still missing after that, the site's own \"location /\" has add_header lines of its own;"
+          note "   see docs/security.md → \"If the doctor says the headers are missing\")"
+          bad=1
+          ;;
+      esac
     fi
     if [ "$bad" = 0 ]; then
       printf '\n%s    Everything is wired up.%s\n' "$G" "$N"
@@ -660,7 +818,8 @@ NGINX
   if [ "$build" = 1 ]; then
     say "Building the site"
     rm -rf build.next
-    if ! CI=false BUILD_PATH=build.next npm run build; then
+    # no source maps (5 Dec 2026): they would hand anyone the site's readable source, the private area's included
+    if ! CI=false GENERATE_SOURCEMAP=false BUILD_PATH=build.next npm run build; then
       rm -rf build.next
       die "the build failed (see above). The running site was not touched, and the server was not restarted."
     fi

@@ -84,7 +84,9 @@ test("served: each /vdesk address carries its own preview with the private heade
   fs.mkdirSync(build);
   fs.writeFileSync(path.join(build, "index.html"), '<!doctype html><html><head><title>Vinay Kumar Tiwari</title><meta property="og:title" content="Vinay Kumar Tiwari — public" /></head><body><div id="root"></div></body></html>');
   fs.writeFileSync(path.join(build, "admin.html"), `<!doctype html><html><head><meta charset="utf-8"/>${START}\n<title>DrishtiAI</title>\n<meta name="robots" content="noindex, nofollow, noarchive" />\n${END}\n</head><body><div id="root"></div></body></html>`);
-  const made = createApp({ dataDir: dir, buildDir: build, env: {}, alertWatch: false, socialWatch: false, holidayFetch: async () => { throw new Error("no network in tests"); } });
+  // shield off (5 Dec 2026): this test checks the page's own escaping of a forged Host header; the front guard refuses such a
+  // Host before the page is ever built (server/test/shield.test.js), which would hide what is checked here
+  const made = createApp({ dataDir: dir, buildDir: build, env: {}, alertWatch: false, socialWatch: false, shield: false, holidayFetch: async () => { throw new Error("no network in tests"); } });
   const server = await new Promise((r) => {
     const s = made.app.listen(0, "127.0.0.1", () => r(s));
   });

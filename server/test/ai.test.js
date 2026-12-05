@@ -1443,7 +1443,9 @@ test("the call card over HTTP: admins only, a bad symbol refused, and a card or 
   const s = await boot();
   t.after(s.close);
   assert.equal((await s.request("GET", "/api/admin/market/callcard/INFY")).status, 401);
-  assert.equal((await s.request("GET", "/api/admin/market/callcard/..%2Fx", { cookie: s.admin })).status, 400);
+  // refused: by the front guard as a path trick (404, server/shield.js, 5 Dec 2026), or by the route's own symbol check (400)
+  assert.ok([400, 404].includes((await s.request("GET", "/api/admin/market/callcard/..%2Fx", { cookie: s.admin })).status));
+  assert.equal((await s.request("GET", "/api/admin/market/callcard/bad%20symbol!", { cookie: s.admin })).status, 400, "the route's own check still refuses a bad symbol");
   const r = await s.request("GET", "/api/admin/market/callcard/INFY", { cookie: s.admin });
   assert.ok([200, 502].includes(r.status), r.text);
   if (r.status === 200) {

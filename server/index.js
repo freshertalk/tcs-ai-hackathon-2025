@@ -16,6 +16,7 @@ const { createApp } = require("./app");
 const { openDocs } = require("./docs");
 const { SUPERADMIN_EMAIL, ADMIN_BASE } = require("./config");
 const { installCrashHandlers, makeShutdown, watchStalls } = require("./lifecycle");
+const { hardenServer } = require("./shield");
 
 const PORT = Number(process.env.PORT) || 5000;
 // in production the app listens on 127.0.0.1 only (deploy/ecosystem.config.cjs): the world
@@ -65,6 +66,10 @@ async function main() {
     // pm2 (wait_ready in deploy/ecosystem.config.cjs) counts the process as up from this moment
     if (typeof process.send === "function") process.send("ready");
   });
+
+  // the HTTP server's own limits (server/shield.js, 5 Dec 2026): half-sent requests ("slowloris") time out, idle sockets
+  // close, headers are capped, a malformed request is answered 400 and closed — the live streams are not affected
+  hardenServer(server, { maxConnections: Number(process.env.SHIELD_MAX_CONNECTIONS) || 4000 });
 
   server.on("error", (err) => {
     if (err.code === "EADDRINUSE") {

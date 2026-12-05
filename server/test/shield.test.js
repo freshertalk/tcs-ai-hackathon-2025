@@ -1,0 +1,190 @@
+"use strict";
+// The front guard (server/shield.js, 5 Dec 2026): CR/LF and other control characters, path tricks, foreign hosts, methods,
+// overload shedding, per-address open requests, the HTTP server's own limits, and the public pages' security headers.
+// Run with:  node --test server/test/shield.test.js
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const http = require("node:http");
+const net = require("node:net");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+
+const { createApp } = require("../app");
+const { createShield, hardenServer, inspect, allowedHostsFrom, PUBLIC_CSP } = require("../shield");
+
+const req = (method, url, host = "vinaytiwari.org") => ({ method, url, headers: { host } });
+
+test("inspect: CR/LF, NUL and other control characters in the address are refused, raw or encoded", () => {
+  for (const url of ["/api/x%0d%0aSet-Cookie:%20a=b", "/x%0A", "/x?q=a%0db", "/x%00.js", "/x?y=%1b[31m", "/a%7f", "/a\r\nb", "/a\tb"]) {
+    assert.deepEqual(inspect(req("GET", url)), [400, "control_characters"], url);
+  }
+  assert.equal(inspect(req("GET", "/api/admin/social/feed?q=tata%20motors&limit=80")), null, "ordinary %-codes pass");
+  assert.equal(inspect(req("GET", "/vdesk/stock-report?view=journal")), null);
+});
+
+test("inspect: path tricks are 'not found'; malformed codes, long addresses and unused methods are refused", () => {
+  for (const url of ["/api/admin/vault/collection/..%2Fdb", "/../etc/passwd", "/static/..", "/a%5c..%5cb", "/x/%2e%2e/y", "/x/%252e%252e/y"]) {
+    assert.equal(inspect(req("GET", url))[0], 404, url);
+  }
+  assert.deepEqual(inspect(req("GET", "/%E0%A4%A")), [400, "malformed"]);
+  assert.deepEqual(inspect(req("GET", `/x?${"a".repeat(17000)}`)), [414, "too_long"]);
+  for (const m of ["TRACE", "TRACK", "CONNECT", "PROPFIND", "DEBUG"]) assert.deepEqual(inspect(req(m, "/")), [405, "method"], m);
+  for (const m of ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]) assert.equal(inspect(req(m, "/")), null, m);
+  assert.equal(inspect(req("GET", "/Do-Kulhad-Chai.v2.min.js")), null, "dots in a name are fine");
+});
+
+test("inspect: only the site's own host names (and this machine) when they are known", () => {
+  const allowedHosts = allowedHostsFrom({ PUBLIC_ORIGIN: "https://vinaytiwari.org" });
+  assert.deepEqual(allowedHosts, ["vinaytiwari.org", "www.vinaytiwari.org"]);
+  assert.equal(inspect(req("GET", "/", "vinaytiwari.org"), { allowedHosts }), null);
+  assert.equal(inspect(req("GET", "/", "WWW.VinayTiwari.org:443"), { allowedHosts }), null);
+  assert.equal(inspect(req("GET", "/", "127.0.0.1:5100"), { allowedHosts }), null, "the deploy doctor asks the port directly");
+  assert.equal(inspect(req("GET", "/", "localhost"), { allowedHosts }), null);
+  assert.deepEqual(inspect(req("GET", "/", "evil.example"), { allowedHosts }), [421, "host"]);
+  assert.deepEqual(inspect(req("GET", "/", 'evil"><script>.example'), { allowedHosts }), [400, "host"]);
+  assert.deepEqual(inspect(req("GET", "/", 'evil"><script>.example')), [400, "host"], "a Host that is not a name is refused even without a list");
+  assert.deepEqual(allowedHostsFrom({ ALLOWED_HOSTS: " a.org, B.org ", PUBLIC_ORIGIN: "https://c.org" }), ["a.org", "b.org"]);
+  assert.deepEqual(allowedHostsFrom({}), []);
+});
+
+/* ---- through a real server */
+
+function serve(handler) {
+  return new Promise((resolve) => {
+    const s = http.createServer(handler).listen(0, "127.0.0.1", () => resolve(s));
+  });
+}
+function get(port, p, headers = {}, method = "GET") {
+  return new Promise((resolve, reject) => {
+    const r = http.request({ host: "127.0.0.1", port, path: p, method, headers }, (res) => {
+      let body = "";
+      res.on("data", (c) => (body += c));
+      res.on("end", () => resolve({ status: res.statusCode, headers: res.headers, body }));
+    });
+    r.on("error", reject);
+    r.end();
+  });
+}
+// a raw request, as an attacker would type it
+function raw(port, text, { ms = 1500 } = {}) {
+  return new Promise((resolve) => {
+    const sock = net.connect(port, "127.0.0.1");
+    let out = "";
+    sock.on("data", (d) => (out += d));
+    sock.on("close", () => resolve(out));
+    sock.on("error", () => resolve(out));
+    sock.setTimeout(ms, () => {
+      sock.destroy();
+      resolve(out);
+    });
+    if (text) sock.write(text);
+  });
+}
+
+test("overload: visitors who are not signed in get a quick 503 first; the signed-in person and the health check go on", async (t) => {
+  let lag = 0;
+  const shield = createShield({ lag: () => lag, who: (r) => (r.headers.cookie === "me" ? { email: "o@x" } : null) });
+  const s = await serve((rq, rs) => {
+    rq.path = rq.url.split("?")[0];
+    shield.middleware(rq, rs, () => rs.end("ok"));
+  });
+  t.after(() => new Promise((r) => s.close(r)));
+  const port = s.address().port;
+  assert.equal((await get(port, "/api/x")).status, 200);
+  lag = 600; // behind: the anonymous wait, the owner does not
+  const anon = await get(port, "/api/x");
+  assert.equal(anon.status, 503);
+  assert.equal(anon.headers["retry-after"], "5");
+  assert.equal(JSON.parse(anon.body).error, "busy");
+  assert.equal((await get(port, "/api/x", { cookie: "me" })).status, 200);
+  assert.equal((await get(port, "/api/live")).status, 200, "the health check always answers");
+  lag = 5000; // far behind: everyone waits but the health check
+  assert.equal((await get(port, "/api/x", { cookie: "me" })).status, 503);
+  assert.equal((await get(port, "/api/live")).status, 200);
+  lag = 0;
+  assert.equal((await get(port, "/")).status, 200);
+  assert.ok(shield.status().shed >= 2);
+});
+
+test("one address cannot hold more than its share of requests open at once", async (t) => {
+  const shield = createShield({ lag: () => 0, env: { SHIELD_PER_ADDRESS: "3" } });
+  const held = [];
+  const s = await serve((rq, rs) => {
+    rq.path = rq.url.split("?")[0];
+    shield.middleware(rq, rs, () => held.push(rs)); // never answered until released
+  });
+  t.after(() => new Promise((r) => s.close(r)));
+  const port = s.address().port;
+  const agent = new http.Agent({ keepAlive: false, maxSockets: 10 });
+  const open = [0, 1, 2].map(() => new Promise((resolve) => http.get({ host: "127.0.0.1", port, path: "/x", agent }, (r) => { r.resume(); r.on("end", () => resolve(r.statusCode)); })));
+  while (held.length < 3) await new Promise((r) => setTimeout(r, 10));
+  const fourth = await get(port, "/x");
+  assert.equal(fourth.status, 429);
+  assert.equal(shield.status().inflight, 3);
+  held.forEach((rs) => rs.end("ok"));
+  assert.deepEqual(await Promise.all(open), [200, 200, 200]);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(shield.status().inflight, 0, "finished requests are counted out");
+  agent.destroy();
+  held.length = 0;
+});
+
+test("hardenServer: a request whose headers never finish is cut off; a malformed one is answered 400 and closed", async (t) => {
+  const s = hardenServer(http.createServer((rq, rs) => rs.end("ok")), { headersTimeout: 400, requestTimeout: 800 });
+  await new Promise((r) => s.listen(0, "127.0.0.1", r));
+  t.after(() => new Promise((r) => s.close(r)));
+  const port = s.address().port;
+  assert.equal(s.headersTimeout, 400);
+  assert.equal(s.maxHeadersCount, 100);
+  const slow = await raw(port, "GET / HTTP/1.1\r\nHost: x\r\nX-Slow: 1", { ms: 3000 }); // headers never end
+  assert.match(slow, /^HTTP\/1\.1 408|^$/, "cut off (408) or simply closed");
+  const smuggle = await raw(port, "GET / HTTP/1.1\r\nHost: x\r\nContent-Length: 4\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n");
+  assert.match(smuggle, /^HTTP\/1\.1 400/, "both lengths at once (request smuggling) is refused");
+  const split = await raw(port, "GET / HTTP/1.1\r\nHost: x\r\nX-A: a\rb\r\n\r\n");
+  assert.match(split, /^HTTP\/1\.1 400/, "a lone CR inside a header is refused");
+});
+
+test("through the app: CR/LF refused, foreign hosts refused, public pages carry the security headers, API keeps its own", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-shield-"));
+  const build = path.join(dir, "build");
+  fs.mkdirSync(build);
+  fs.writeFileSync(path.join(build, "index.html"), "<!doctype html><title>x</title>");
+  const made = createApp({ dataDir: dir, buildDir: build, env: { PUBLIC_ORIGIN: "https://vinaytiwari.org" }, alertWatch: false, socialWatch: false, holidayFetch: async () => { throw new Error("no network in tests"); } });
+  const s = await new Promise((r) => {
+    const x = made.app.listen(0, "127.0.0.1", () => r(x));
+  });
+  t.after(() => new Promise((r) => s.close(() => { made.shield.stop(); r(); })));
+  const port = s.address().port;
+  const site = { host: "vinaytiwari.org" };
+
+  const home = await get(port, "/", site);
+  assert.equal(home.status, 200);
+  assert.equal(home.headers["content-security-policy"], PUBLIC_CSP);
+  assert.equal(home.headers["x-frame-options"], "DENY");
+  assert.equal(home.headers["x-content-type-options"], "nosniff");
+  assert.equal(home.headers["x-permitted-cross-domain-policies"], "none");
+  assert.equal(home.headers["x-powered-by"], undefined);
+
+  const api = await get(port, "/api/auth/status", site);
+  assert.equal(api.status, 200);
+  assert.equal(api.headers["content-security-policy"], "frame-ancestors 'none'; object-src 'none'; base-uri 'self'", "the API keeps its own policy");
+
+  const crlf = await get(port, "/api/auth/status%0d%0aSet-Cookie:%20pwned=1", site);
+  assert.equal(crlf.status, 400);
+  assert.equal(crlf.headers["set-cookie"], undefined);
+  assert.equal((await get(port, "/?next=%0d%0aLocation:%20https://evil.example", site)).status, 400);
+  assert.equal((await get(port, "/", { host: "evil.example" })).status, 421);
+  assert.equal((await get(port, "/api/auth/status", { host: "127.0.0.1" })).status, 200, "this machine may always ask");
+  assert.equal((await get(port, "/", site, "TRACE")).status, 405);
+  assert.equal((await get(port, "/static/../../server/.env", site)).status, 404);
+});
+
+test("the nginx rules written by stock-deploy carry the same public policy as the app", () => {
+  const sh = fs.readFileSync(path.join(__dirname, "..", "..", "deploy", "stock-deploy.sh"), "utf8");
+  assert.ok(sh.includes(`add_header Content-Security-Policy "${PUBLIC_CSP}" always;`), "deploy/stock-deploy.sh must print PUBLIC_CSP unchanged");
+  for (const line of ["server_tokens off;", "client_header_timeout", "limit_req zone=__APP___site", 'if ($request_uri ~* "%0[0-9a-f]|%1[0-9a-f]|%7f")', "# shield v1"]) {
+    assert.ok(sh.includes(line), `stock-deploy.sh prints: ${line}`);
+  }
+});

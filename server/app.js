@@ -122,6 +122,8 @@ const { buildHealth } = require("./health");
 const { chargeParts } = require("./trading/journal");
 const { TradingService } = require("./trading/service");
 const { mountTrading } = require("./trading/routes");
+// the front guard (5 Dec 2026): CR/LF and other control characters, path tricks, foreign host names, methods, overload shedding
+const { createShield, PUBLIC_HEADERS } = require("./shield");
 
 const SESSION_COOKIE = "vpt_session";
 const OAUTH_COOKIE = "vpt_oauth";
@@ -555,6 +557,16 @@ function createApp(opts = {}) {
     app.set("trust proxy", hops === "true" ? 1 : /^\d+$/.test(hops) ? Number(hops) : env.TRUST_PROXY);
   }
 
+  // The front guard (server/shield.js, 5 Dec 2026): before anything else reads the request, an address with CR/LF or other
+  // control characters (raw or %-encoded), "..", a foreign Host header or an unused method is refused; when the server falls
+  // behind under a flood, visitors who are not signed in get a quick "try again" (503) so the process never piles up work
+  // until it falls over, and one address cannot hold dozens of requests open. SHIELD=off in server/.env switches it off.
+  const shield =
+    opts.shield === false || String(env.SHIELD || "").toLowerCase() === "off"
+      ? null
+      : createShield({ env, who: (req) => (parseCookies(req.headers.cookie)[SESSION_COOKIE] ? currentUser(req) : null), lag: opts.shieldLag });
+  if (shield) app.use(shield.middleware);
+
   // baseline headers on everything
   app.use((req, res, next) => {
     res.set({
@@ -563,6 +575,8 @@ function createApp(opts = {}) {
       "Permissions-Policy": "geolocation=(), microphone=(), camera=(), payment=(), usb=()",
       "Cross-Origin-Opener-Policy": "same-origin",
       "X-DNS-Prefetch-Control": "off",
+      // 5 Dec 2026: no Flash/PDF cross-domain policy files are honoured for this site
+      "X-Permitted-Cross-Domain-Policies": "none",
     });
     // over HTTPS, the browser is told to use nothing else for a year
     if (isSecure(req)) res.set("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
@@ -598,6 +612,10 @@ function createApp(opts = {}) {
         // the modern form of the same rule, plus no plugins and no foreign <base> (scripts are left to the existing rules)
         "Content-Security-Policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'self'",
       });
+    } else {
+      // the public site (5 Dec 2026): scripts and styles only from here (and Google's fonts and analytics), never framed —
+      // the same rules nginx adds when it serves these files itself (server/shield.js PUBLIC_CSP)
+      res.set(PUBLIC_HEADERS);
     }
     next();
   });
@@ -3003,6 +3021,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
 
   return {
     app,
+    shield,
     store,
     holidays,
     learning,

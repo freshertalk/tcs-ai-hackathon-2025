@@ -9,6 +9,10 @@
 import React, { useEffect } from "react";
 import { PAGES, SITE, graphFor, url } from "../../data/seo";
 
+// JSON for inside a <script> tag (5 Dec 2026): "<", ">", "&" and the two line separators are written as \u escapes, so no
+// text in the data can ever close the tag early and run as HTML. The JSON reads the same to every parser.
+const safeJson = (v) => JSON.stringify(v).replace(/[<>&\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
+
 export default function Seo({ page }) {
   const p = PAGES[page];
 
@@ -71,7 +75,7 @@ export default function Seo({ page }) {
       <script
         type="application/ld+json"
         // eslint-disable-next-line react/no-danger
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(graph) }}
+        dangerouslySetInnerHTML={{ __html: safeJson(graph) }}
       />
 
       {/*
