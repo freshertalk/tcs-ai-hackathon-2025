@@ -32,7 +32,7 @@ const CACHE_MAX = 300;
 
 // requests that are not one of the brains' features, but are still counted on the board
 const EXTRA = new Map(); // system prompt text → { id, name }
-const EXTRA_NAMES = { "brains-team": "AI refining a brain", other: "Other requests" };
+const EXTRA_NAMES = { "brains-team": "AI refining a brain", chattrade: "Chat Trade", other: "Other requests" };
 /** Give a system prompt a name on the board without giving it brains (the web searches, for instance). */
 function tag(system, id, name) {
   if (typeof system === "string" && id) {
@@ -195,6 +195,10 @@ class Engine {
       }
     };
     if (typeof client.search === "function") w.search = (args = {}) => run("search", args, (a) => client.search(a));
+    // 5 Dec 2026, Chat Trade: one round of a tool-using conversation. Through the same guard, lane and board as every request,
+    // but never cached or shared (each round answers a live conversation) and never given brains (its instructions are frozen
+    // for the whole conversation).
+    if (typeof client.turn === "function") w.turn = (args = {}) => run("turn", args, (a) => client.turn(a));
     return w;
   }
 

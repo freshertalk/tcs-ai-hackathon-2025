@@ -1,0 +1,237 @@
+import React from "react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import ChatTrade, { editable, isOpen, rs, secondsLeft } from "./ChatTrade";
+
+let mockCalls = [];
+let mockAnswers = {};
+jest.mock("../api", () => ({
+  api: (path, opts = {}) => {
+    mockCalls.push({ path, method: opts.method || "GET", body: opts.body });
+    const a = mockAnswers[`${opts.method || "GET"} ${path}`];
+    if (a instanceof Error) return Promise.reject(a);
+    return Promise.resolve(typeof a === "function" ? a(opts.body) : a || {});
+  },
+}));
+jest.mock("../visible", () => ({ everyVisible: () => () => {} }));
+const mockSnacks = [];
+jest.mock("../ux/snack", () => ({ snack: (text, opts) => mockSnacks.push({ text, ...(opts || {}) }) }));
+jest.mock("../dialog/DialogProvider", () => ({ useDialog: () => async () => true }));
+
+const B = "/api/admin/chattrade";
+const clock = { date: "2026-12-07", tradingDay: true, nowClock: "10:30", phase: "open", entryCutoff: { clock: "15:10" }, zerodhaSquareOff: { clock: "15:25" } };
+const status = (over = {}) => ({
+  version: "ct-1",
+  mode: "paper",
+  simulated: true,
+  trading: { enabled: false, connected: true },
+  guardian: "off",
+  clock,
+  locked: null,
+  settings: { provider: "auto", model: "", effort: "medium", entryType: "MARKET", exitType: "MARKET", etfs: false, fastConfirm: true, fastMax: 25000, largeValue: 200000, cardSeconds: 60, autoSquareOff: true, entryCutoffMin: 15, warnMin: 10, squareOffMin: 5, paperCapital: 500000, modelTimeoutSec: 30 },
+  model: { ready: true, provider: "anthropic", providerName: "Anthropic", model: "claude-opus-5-5", down: false, lastError: "" },
+  eod: { warned: false, done: false, skipped: false, auto: true, warnAt: "15:15", squareOffAt: "15:20" },
+  aliases: [],
+  panel: "/vdesk/trading",
+  waiting: 0,
+  ...over,
+});
+const leg = (o = {}) => ({ n: 1, action: "place", exchange: "NSE", product: "MIS", symbol: "SBIN", name: "STATE BANK OF INDIA", side: "BUY", role: "long", roleText: "BUY (new long)", quantity: 10, how: "10", type: "MARKET", price: null, trigger: null, variety: "regular", iceberg: null, last: 800, value: 8000, position: 0, stop: null, ...o });
+const card = (o = {}) => ({
+  id: "c1",
+  tag: "CTabc",
+  kind: "entry",
+  exchange: "NSE",
+  product: "MIS",
+  simulated: true,
+  title: "BUY (new long) 10 SBIN at market",
+  legs: [leg()],
+  short: false,
+  flags: [],
+  notes: [],
+  defaults: ["Order type MARKET (your default for entries)"],
+  inferred: [],
+  checks: [{ name: "Margin (simulated)", ok: true, text: "₹1,600 needed of ₹5,00,000 available." }],
+  margin: { needed: 1600, available: 500000, source: "simulated: value ÷ 5x intraday leverage" },
+  value: 8000,
+  confirm: "fast",
+  confirmWhy: [],
+  confirmText: "I confirm (SIMULATED): BUY (new long) 10 SBIN at market, NSE intraday (MIS).",
+  createdAt: new Date().toISOString(),
+  expiresAt: new Date(Date.now() + 60000).toISOString(),
+  status: "waiting",
+  ...o,
+});
+const chatWith = (messages) => ({ id: "t1", title: "buy 10 sbi", startedAt: "", updatedAt: new Date().toISOString(), messages });
+const reply = (cards, extra = {}) => ({ id: "m2", role: "assistant", text: "Here is the order.", cards, simulated: true, ms: 1800, model: "claude-opus-5-5", ...extra });
+
+beforeEach(() => {
+  mockCalls = [];
+  mockSnacks.length = 0;
+  mockAnswers = {
+    [`GET ${B}/status`]: status(),
+    [`GET ${B}/chats`]: { chats: [] },
+  };
+});
+
+// lets the presses' requests and the re-reads after them finish
+const flush = () => waitFor(() => new Promise((r) => setTimeout(r, 20)));
+
+const boot = async () => {
+  render(
+    <div className="adm">
+      <ChatTrade />
+    </div>
+  );
+  await screen.findAllByText(/^(SIMULATED · paper|LIVE · Zerodha)$/);
+};
+
+test("the helpers: time left, open, editable, rupees", () => {
+  const now = Date.parse("2026-12-07T05:00:00Z");
+  const c = card({ expiresAt: "2026-12-07T05:00:30Z" });
+  expect(secondsLeft(c, now)).toBe(30);
+  expect(isOpen(c, now)).toBe(true);
+  expect(isOpen(c, now + 31000)).toBe(false);
+  expect(isOpen({ ...c, status: "sent" }, now)).toBe(false);
+  expect(editable(c)).toBe(true);
+  expect(editable(card({ kind: "square_off" }))).toBe(false);
+  expect(editable(card({ legs: [leg(), leg({ n: 2 })] }))).toBe(false);
+  expect(rs(1600)).toBe("₹1,600");
+  expect(rs(null)).toBe("—");
+});
+
+test("Trading OFF: everything says SIMULATED, and a small card goes with one press", async () => {
+  mockAnswers[`POST ${B}/message`] = { chat: chatWith([{ id: "m1", role: "owner", text: "buy 10 sbi" }, reply([card()])]) };
+  mockAnswers[`POST ${B}/cards/c1/confirm`] = { card: card({ status: "sent" }) };
+  await boot();
+  expect(screen.getByText(/every card is SIMULATED/)).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("Your instruction"), { target: { value: "buy 10 sbi" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+  const art = await screen.findByRole("article");
+  expect(mockCalls.find((c) => c.path === `${B}/message`).body).toEqual({ chatId: "", text: "buy 10 sbi" });
+  expect(within(art).getAllByText("SIMULATED").length).toBeGreaterThan(0);
+  expect(within(art).getByText("NSE · Intraday (MIS)")).toBeTruthy();
+  expect(within(art).getByText(/your default was used/)).toBeTruthy();
+  expect(within(art).queryByText("(10)")).toBeNull(); // a plain count is not said twice
+  expect(within(art).queryByText(/\(10 shares\)/)).toBeNull();
+  const go = within(art).getByRole("button", { name: "Confirm (SIMULATED)" });
+  expect(go.disabled).toBe(false);
+  fireEvent.click(go);
+  await flush();
+  const sent = mockCalls.find((c) => c.path === `${B}/cards/c1/confirm`);
+  expect(sent.method).toBe("POST");
+  expect(sent.body).toEqual({ ack: false });
+  expect(mockSnacks.some((s) => /SIMULATED: Sent/.test(s.text))).toBe(true);
+});
+
+test("a short sell: labelled, and Confirm stays off until the box is ticked", async () => {
+  const sh = card({ id: "c2", short: true, simulated: false, confirm: "full", confirmWhy: ["it is a SHORT SELL"], title: "SHORT SELL (new short) 20 INFY at market", confirmText: "I confirm: SHORT SELL (new short) 20 INFY at market, NSE intraday (MIS).", legs: [leg({ symbol: "INFY", side: "SELL", role: "short", roleText: "SHORT SELL (new short)", quantity: 20 })] });
+  mockAnswers[`GET ${B}/status`] = status({ mode: "live", simulated: false, trading: { enabled: true, connected: true } });
+  mockAnswers[`GET ${B}/chats`] = { chats: [{ id: "t1", title: "sell 20 infy", updatedAt: new Date().toISOString() }] };
+  mockAnswers[`GET ${B}/chats/t1`] = { chat: chatWith([{ id: "m1", role: "owner", text: "sell 20 infy" }, reply([sh], { simulated: false })]) };
+  mockAnswers[`POST ${B}/cards/c2/confirm`] = { card: { ...sh, status: "sent" } };
+  await boot();
+  const art = await screen.findByRole("article");
+  expect(within(art).getByText("LIVE · Zerodha")).toBeTruthy();
+  expect(within(art).getByText(/You hold none of these shares/)).toBeTruthy();
+  const go = within(art).getByRole("button", { name: "Confirm — send to Zerodha" });
+  expect(go.disabled).toBe(true);
+  fireEvent.click(within(art).getByRole("checkbox"));
+  expect(go.disabled).toBe(false);
+  fireEvent.click(go);
+  await flush();
+  expect(mockCalls.find((c) => c.path === `${B}/cards/c2/confirm`).body).toEqual({ ack: true });
+});
+
+test("an expired card has no buttons and says nothing was sent", async () => {
+  mockAnswers[`GET ${B}/chats`] = { chats: [{ id: "t1", title: "x", updatedAt: new Date().toISOString() }] };
+  mockAnswers[`GET ${B}/chats/t1`] = { chat: chatWith([reply([card({ expiresAt: new Date(Date.now() - 1000).toISOString() })])]) };
+  await boot();
+  const art = await screen.findByRole("article");
+  expect(within(art).queryByRole("button", { name: /Confirm/ })).toBeNull();
+  expect(within(art).getByText(/Expired — nothing was sent/)).toBeTruthy();
+});
+
+test("the countdown runs on the server's clock, not the device's", async () => {
+  const serverNow = Date.now() + 3 * 86400000; // the device is three days behind the server
+  mockAnswers[`GET ${B}/status`] = status({ now: serverNow });
+  mockAnswers[`GET ${B}/chats`] = { chats: [{ id: "t1", title: "x", updatedAt: new Date().toISOString() }] };
+  mockAnswers[`GET ${B}/chats/t1`] = { chat: chatWith([reply([card({ expiresAt: new Date(serverNow + 30000).toISOString() })])]) };
+  await boot();
+  const art = await screen.findByRole("article");
+  const left = Number(within(art).getByText(/^\d+s$/).textContent.replace("s", ""));
+  expect(left).toBeGreaterThan(25);
+  expect(left).toBeLessThanOrEqual(30);
+});
+
+test("a decline shows the model's words and says nothing was prepared", async () => {
+  mockAnswers[`GET ${B}/chats`] = { chats: [{ id: "t1", title: "x", updatedAt: new Date().toISOString() }] };
+  mockAnswers[`GET ${B}/chats/t1`] = { chat: chatWith([{ id: "m1", role: "owner", text: "buy 50 reliance for delivery" }, reply([], { text: "", decline: { reason: "delivery_or_holdings", text: "Chat trading does intraday (MIS) only." } })]) };
+  await boot();
+  expect(await screen.findByText("Chat trading does intraday (MIS) only.")).toBeTruthy();
+  expect(screen.getByText(/Not done here: delivery \/ holdings\. Nothing was prepared\./)).toBeTruthy();
+  expect(screen.queryByRole("article")).toBeNull();
+});
+
+test("the model is down: chat ordering says so and points to the manual order panel", async () => {
+  mockAnswers[`GET ${B}/status`] = status({ model: { ready: true, provider: "anthropic", providerName: "Anthropic", model: "claude-opus-5-5", down: true, lastError: "timeout" } });
+  await boot();
+  const banner = screen.getByRole("alert");
+  expect(banner.textContent).toMatch(/unavailable/);
+  expect(within(banner).getByRole("link").getAttribute("href")).toBe("/vdesk/trading");
+});
+
+test("the kill switch: the first press arms it, the second sends it", async () => {
+  mockAnswers[`POST ${B}/kill`] = { text: "Kill switch: 0 orders cancelled.", locked: { day: "2026-12-07" } };
+  await boot();
+  fireEvent.click(screen.getByRole("button", { name: "Kill switch" }));
+  expect(mockCalls.some((c) => c.path === `${B}/kill`)).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: /Press again/ }));
+  await flush();
+  expect(mockCalls.find((c) => c.path === `${B}/kill`).body).toEqual({ confirm: "KILL" });
+});
+
+test("a question's answers are buttons that send the answer as the next message", async () => {
+  mockAnswers[`GET ${B}/chats`] = { chats: [{ id: "t1", title: "x", updatedAt: new Date().toISOString() }] };
+  mockAnswers[`GET ${B}/chats/t1`] = { chat: chatWith([{ id: "m1", role: "owner", text: "buy hdfc" }, reply([], { text: "HDFCBANK or HDFCLIFE?", question: { about: "stock", text: "HDFCBANK or HDFCLIFE?", options: ["HDFCBANK", "HDFCLIFE"] } })]) };
+  mockAnswers[`POST ${B}/message`] = (body) => ({ chat: chatWith([{ id: "m1", role: "owner", text: "buy hdfc" }, { id: "m3", role: "owner", text: body.text }]) });
+  await boot();
+  fireEvent.click(await screen.findByRole("button", { name: "HDFCBANK" }));
+  await flush();
+  expect(mockCalls.find((c) => c.path === `${B}/message`).body).toEqual({ chatId: "t1", text: "HDFCBANK" });
+});
+
+test("Edit sends the changed figures for the same checks; nothing is sent to the broker from it", async () => {
+  mockAnswers[`GET ${B}/chats`] = { chats: [{ id: "t1", title: "x", updatedAt: new Date().toISOString() }] };
+  mockAnswers[`GET ${B}/chats/t1`] = { chat: chatWith([reply([card()])]) };
+  mockAnswers[`POST ${B}/cards/c1/edit`] = { card: card({ status: "edited" }), replaced: card({ id: "c9", legs: [leg({ quantity: 12 })] }) };
+  await boot();
+  const art = await screen.findByRole("article");
+  fireEvent.click(within(art).getByRole("button", { name: "Edit" }));
+  fireEvent.change(within(art).getByLabelText("Shares"), { target: { value: "12" } });
+  fireEvent.click(within(art).getByRole("button", { name: "Check again" }));
+  await flush();
+  const e = mockCalls.find((c) => c.path === `${B}/cards/c1/edit`);
+  expect(e.body.quantity).toBe(12);
+  expect(e.body.type).toBe("MARKET");
+  expect(mockCalls.some((c) => /confirm/.test(c.path))).toBe(false);
+});
+
+test("Remember this? saves the name the model offered", async () => {
+  mockAnswers[`GET ${B}/chats`] = { chats: [{ id: "t1", title: "x", updatedAt: new Date().toISOString() }] };
+  mockAnswers[`GET ${B}/chats/t1`] = { chat: chatWith([reply([card()], { offer: { kind: "stock", phrase: "my bank stock", symbol: "HDFCBANK" } })]) };
+  mockAnswers[`POST ${B}/remember`] = { aliases: [] };
+  await boot();
+  fireEvent.click(await screen.findByRole("button", { name: /Remember “my bank stock” = HDFCBANK/ }));
+  await flush();
+  expect(mockCalls.find((c) => c.path === `${B}/remember`).body).toEqual({ kind: "stock", phrase: "my bank stock", symbol: "HDFCBANK" });
+});
+
+test("a failed send keeps the words in the box and says why", async () => {
+  mockAnswers[`POST ${B}/message`] = Object.assign(new Error("Still answering the previous message."), { status: 409 });
+  await boot();
+  fireEvent.change(screen.getByLabelText("Your instruction"), { target: { value: "buy 5 tcs" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+  await flush();
+  await waitFor(() => expect(screen.getByLabelText("Your instruction").value).toBe("buy 5 tcs"));
+  expect(mockSnacks.some((s) => s.tone === "error")).toBe(true);
+});

@@ -53,6 +53,30 @@ const usageOf = (m) => {
   return { inputTokens: u.input_tokens || 0, outputTokens: u.output_tokens || 0, cacheReadTokens: u.cache_read_input_tokens || 0 };
 };
 
+// Preserved thinking (turn() below): an old thinking block whose conversation prefix no longer matches is dropped, not refused.
+const BINDING_BETA = "thinking-binding-controls-2026-08-01";
+
+/**
+ * A provider-neutral transcript (see turn()) in the Messages API's shape. An assistant entry goes back exactly as Anthropic
+ * sent it when its own content was kept; otherwise (a conversation begun with another company) it is rebuilt from its text
+ * and calls. All the answers to one round's calls travel in one user message, as the API asks.
+ */
+function toAnthropic(transcript) {
+  const out = [];
+  for (const e of transcript || []) {
+    if (!e) continue;
+    if (e.role === "user") out.push({ role: "user", content: [{ type: "text", text: String(e.text || "") }] });
+    else if (e.role === "assistant") {
+      const own = Array.isArray(e.raw) && e.provider === "anthropic" ? e.raw : null;
+      const content = own || [...(e.text ? [{ type: "text", text: String(e.text) }] : []), ...(e.calls || []).map((c) => ({ type: "tool_use", id: c.id, name: c.name, input: c.input }))];
+      out.push({ role: "assistant", content: content.length ? content : [{ type: "text", text: "…" }] });
+    } else if (e.role === "tool") {
+      out.push({ role: "user", content: (e.results || []).map((r) => ({ type: "tool_result", tool_use_id: r.id, content: String(r.content || ""), ...(r.isError ? { is_error: true } : {}) })) });
+    }
+  }
+  return out;
+}
+
 class AiClient {
   constructor({ apiKey, model = DEFAULT_MODEL, fetchImpl, timeoutMs }) {
     if (!apiKey) throw new AiError("No Anthropic API key is set.", "not_configured", 409);
@@ -156,6 +180,59 @@ class AiClient {
     }
     const list = [...sources.values()].sort((a, b) => Number(b.cited) - Number(a.cited)).slice(0, 12);
     return { text, sources: list, searchErrors: errors, usage, model: this.model };
+  }
+
+  /**
+   * One round of a conversation in which the model may call tools (added 5 Dec 2026 for Chat Trade,
+   * docs/architecture/28-chat-trade.md). The caller keeps the transcript and answers the tools; this sends the transcript as
+   * it stands and reads the answer. Nothing here knows what the tools do.
+   *
+   * - Tools are strict (the provider holds every call to its schema) and tool choice is automatic: the current models refuse a
+   *   forced tool choice when thinking is on.
+   * - Thinking is adaptive. The conversation is append-only and its system prompt never changes, so earlier thinking stays
+   *   valid; should a prefix differ anyway, the API drops that old thinking instead of refusing (block_binding drop_block).
+   * - No server-side fallback here: a declined round is reported as declined, never answered by another model.
+   *
+   * @param transcript  provider-neutral entries: { role: "user", text } · { role: "assistant", text, calls: [{ id, name, input }],
+   *                    raw } · { role: "tool", results: [{ id, content, isError }] }. `raw` is this provider's own content for
+   *                    an assistant entry (thinking blocks included) and is sent back exactly as it came.
+   * @param tools       [{ name, description, schema }]
+   * @returns { stop: "tools" | "text", text, calls: [{ id, name, input }], raw, usage, model, servedBy }
+   */
+  async turn({ system, transcript, tools, maxTokens = 4000, effort = "medium" }) {
+    const messages = toAnthropic(transcript);
+    const body = {
+      model: this.model,
+      max_tokens: maxTokens,
+      // the tool list and the instructions are the same in every round of every chat: one cache breakpoint after them makes
+      // each later round read them from the cache (a tenth of the price) instead of paying for them again
+      system: [{ type: "text", text: String(system || ""), cache_control: { type: "ephemeral" } }],
+      messages,
+      tools: (tools || []).map((t) => ({ name: t.name, description: t.description, input_schema: t.schema, strict: true })),
+      tool_choice: { type: "auto" },
+      output_config: { effort },
+    };
+    let message;
+    try {
+      message = await this.client.beta.messages.create({ ...body, thinking: { type: "adaptive", block_binding: { prefix_mismatch_behavior: "drop_block" } }, betas: [BINDING_BETA] });
+    } catch (err) {
+      // a model or account without the binding control: the same round with plain adaptive thinking
+      if (!(err instanceof sdk.BadRequestError) || !/block_binding|binding|beta/i.test(String(err.message || ""))) throw explain(err);
+      try {
+        message = await this.client.messages.create({ ...body, thinking: { type: "adaptive" } });
+      } catch (err2) {
+        throw explain(err2);
+      }
+    }
+    if (message.stop_reason === "refusal") {
+      const why = message.stop_details && message.stop_details.explanation ? ` (${message.stop_details.explanation})` : "";
+      throw new AiError(`The model declined this request${why}. Nothing was done.`, "refused", 422);
+    }
+    if (message.stop_reason === "max_tokens") throw new AiError("The model's answer was cut off before it finished. Nothing was done.", "truncated", 502);
+    const content = message.content || [];
+    const calls = content.filter((b) => b.type === "tool_use").map((b) => ({ id: String(b.id || ""), name: String(b.name || ""), input: b.input }));
+    const text = content.filter((b) => b.type === "text").map((b) => b.text).join("").trim();
+    return { stop: calls.length ? "tools" : "text", text, calls, raw: content, provider: "anthropic", usage: usageOf(message), model: this.model, servedBy: message.model || this.model };
   }
 
   /** The cheapest possible request, to prove the key and the model work. */

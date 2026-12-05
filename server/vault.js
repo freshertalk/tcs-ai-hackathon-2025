@@ -108,6 +108,21 @@ const LISTS = {
     title: "Risk Guardian: each stock's calibration",
     what: "Per stock: its measured pullback profile, the dials tuned by walk-forward, and the out-of-sample comparison with a fixed-percentage trail.",
   },
+  ct_chats: {
+    group: "Trading records",
+    title: "Chat Trade: conversations",
+    what: "Every chat with the order desk: your messages, the model's answers and the conversation the model saw.",
+  },
+  ct_cards: {
+    group: "Trading records",
+    title: "Chat Trade: confirmation cards",
+    what: "Every card the desk prepared from a message: what it would send, the checks, your press, and each order's outcome.",
+  },
+  ct_learning: {
+    group: "The learning brain",
+    title: "Chat Trade: your own words",
+    what: "Edited cards and answered questions kept as examples of what your words meant (only those you promote are used).",
+  },
   autopilot_proposals: {
     group: "Forecasts and their scores",
     title: "Autopilot proposals",
@@ -670,7 +685,7 @@ class Vault {
             out.push({
               id: key,
               group: "Other records",
-              title: e.name === "trading/audit" ? "Trading audit log" : e.name === "riskguardian/audit" ? "Risk Guardian: audit log (every stop placed, moved or cancelled, every square-off)" : `Log: ${e.name}`,
+              title: e.name === "trading/audit" ? "Trading audit log" : e.name === "riskguardian/audit" ? "Risk Guardian: audit log (every stop placed, moved or cancelled, every square-off)" : e.name === "chattrade/audit" ? "Chat Trade: audit log (every message, model call, check, card, press and order, hash-chained)" : `Log: ${e.name}`,
               what: "",
               rows: 1,
               unit: "entries",

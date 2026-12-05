@@ -245,6 +245,7 @@ class KiteClient {
       type: col("instrument_type"),
       segment: col("segment"),
       exchange: col("exchange"),
+      tick: col("tick_size"),
     };
     if (c.token < 0 || c.symbol < 0) throw new KiteError("The instrument list has an unexpected format");
     const out = [];
@@ -252,7 +253,11 @@ class KiteClient {
       if (r[c.exchange] !== exchange) continue;
       const isIndex = r[c.segment] === "INDICES";
       if (!isIndex && r[c.type] !== "EQ") continue;
-      out.push({ s: r[c.symbol], n: r[c.name] || "", t: Number(r[c.token]), k: isIndex ? "INDEX" : "EQ" });
+      const row = { s: r[c.symbol], n: r[c.name] || "", t: Number(r[c.token]), k: isIndex ? "INDEX" : "EQ" };
+      // Tick size (added for Chat Trade, which puts every price on the stock's own tick). Kept only when the list has it.
+      const z = c.tick >= 0 ? Number(r[c.tick]) : NaN;
+      if (!isIndex && Number.isFinite(z) && z > 0) row.z = z;
+      out.push(row);
     }
     return out;
   }

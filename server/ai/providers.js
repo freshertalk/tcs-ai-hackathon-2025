@@ -324,6 +324,55 @@ class CompatClient {
     return { data, usage: this._usage(r.usage), model: this.model, servedBy: r.model || this.model };
   }
 
+  /**
+   * One round of a tool-using conversation (Chat Trade, 5 Dec 2026): the same contract as AiClient.turn() in client.js, in the
+   * Chat Completions shape with strict functions. One call per round (parallel calls are off, since strict schemas are not
+   * promised for parallel calls). OpenAI only: the other companies on this API are not trusted with tool calls that end in a
+   * card for real money.
+   */
+  async turn({ system, transcript, tools, maxTokens = 4000, effort = "medium" }) {
+    if (this.p.id !== "openai") throw new AiError(`${this.p.name}'s models are not used for chat trading. Pick Anthropic or OpenAI for it.`, "no_tools", 409);
+    const messages = [{ role: "system", content: system }];
+    for (const e of transcript || []) {
+      if (!e) continue;
+      if (e.role === "user") messages.push({ role: "user", content: String(e.text || "") });
+      else if (e.role === "assistant") {
+        const calls = (e.calls || []).map((c) => ({ id: c.id, type: "function", function: { name: c.name, arguments: JSON.stringify(c.input === undefined ? {} : c.input) } }));
+        messages.push({ role: "assistant", content: e.text ? String(e.text) : calls.length ? null : "…", ...(calls.length ? { tool_calls: calls } : {}) });
+      } else if (e.role === "tool") {
+        for (const r of e.results || []) messages.push({ role: "tool", tool_call_id: r.id, content: String(r.content || "") });
+      }
+    }
+    const body = {
+      model: this.model,
+      messages,
+      tools: (tools || []).map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.schema, strict: true } })),
+      tool_choice: "auto",
+      parallel_tool_calls: false,
+      [this.p.tokensField || "max_tokens"]: Math.min(maxTokens, this.p.maxOut || maxTokens),
+    };
+    if (effort && this._reasoning()) body.reasoning_effort = effortOf(effort);
+    const r = await call(this.p, this.fetch, `${this.p.base}/chat/completions`, { headers: this._auth(), body, timeoutMs: this.timeoutMs });
+    const choice = (r.choices || [])[0] || {};
+    const msg = choice.message || {};
+    if (msg.refusal) throw new AiError(`The model declined this request (${String(msg.refusal).slice(0, 160)}). Nothing was done.`, "refused", 422);
+    if (choice.finish_reason === "length") throw new AiError("The model's answer was cut off before it finished. Nothing was done.", "truncated", 502);
+    if (choice.finish_reason === "content_filter") throw new AiError("The company's content filter stopped this answer. Nothing was done.", "refused", 422);
+    const calls = [];
+    for (const c of msg.tool_calls || []) {
+      if (!c || c.type !== "function" || !c.function) continue;
+      let input;
+      try {
+        input = JSON.parse(c.function.arguments || "{}");
+      } catch (_) {
+        input = { __unreadable: String(c.function.arguments || "").slice(0, 200) }; // answered as an error by the caller, never acted on
+      }
+      calls.push({ id: String(c.id || ""), name: String(c.function.name || ""), input });
+    }
+    const text = typeof msg.content === "string" ? msg.content.trim() : "";
+    return { stop: calls.length ? "tools" : "text", text, calls, raw: null, provider: this.p.id, usage: this._usage(r.usage), model: this.model, servedBy: r.model || this.model };
+  }
+
   _usage(u = {}) {
     u = u || {};
     const cached = (u.prompt_tokens_details && u.prompt_tokens_details.cached_tokens) || u.prompt_cache_hit_tokens || 0;

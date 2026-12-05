@@ -23,6 +23,7 @@ import "./tradeai-chat.css";
 import { snack } from "../ux/snack";
 import { everyVisible } from "../visible";
 import { LiveClock } from "../ux/PageKit";
+import ChatTrade from "../chattrade/ChatTrade";
 
 /**
  * The market at first sight, in the top bar (27 Nov 2026): NIFTY 50, SENSEX, Bank Nifty and India VIX with their change, and NSE's
@@ -145,6 +146,8 @@ const IcCards = () => <I size={17} d={<><rect x="3" y="5" width="14" height="14"
 const IcFilter = () => <I size={15} d={<path d="M4 6h16M7 12h10M10 18h4" />} />;
 const IcAt = () => <I size={16} d={<><circle cx="12" cy="12" r="4" /><path d="M16 12v1.5a2.5 2.5 0 0 0 5 0V12a9 9 0 1 0-3.5 7.1" /></>} />;
 const IcBolt = () => <I size={16} d={<path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z" />} />;
+// Chat Trade (5 Dec 2026): NSE intraday orders from the owner's typed words, each sent only after a press on its card
+const IcTrade = ({ size = 17 }) => <I size={size} d={<><path d="M3 17l6-6 4 4 8-8" /><path d="M15 7h6v6" /></>} />;
 // the phone and tablet app bar (6 Dec 2026)
 const IcChat = () => <I size={20} d={<path d="M20 12a8 8 0 0 1-11.6 7.1L4 20l1-4.2A8 8 0 1 1 20 12Z" />} />;
 const IcList = () => <I size={20} d={<><path d="M8 6h12M8 12h12M8 18h12" /><circle cx="4" cy="6" r="0.8" fill="currentColor" /><circle cx="4" cy="12" r="0.8" fill="currentColor" /><circle cx="4" cy="18" r="0.8" fill="currentColor" /></>} />;
@@ -1398,7 +1401,8 @@ export default function TradeAI() {
   // the chat layout of 5 Dec 2026: a private chat (never listed, deleted when you leave it), voice mode, the sidebar's panels,
   // the chats' filter, the prompt chips, and whether Zerodha is connected (the desk's data comes from Kite)
   const [temp, setTemp] = useState(false);
-  const [panel, setPanel] = useState(null); // "engines" | "cards" | "library"
+  // "engines" | "cards" | "library" | "trade" (Chat Trade, the owner's only; /vdesk/tradeai?view=trade opens it)
+  const [panel, setPanel] = useState(() => (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("view") === "trade" ? "trade" : null));
   const [filter, setFilter] = useState("all"); // "all" | "pinned" | "today" | "week"
   const [filterOpen, setFilterOpen] = useState(false);
   const filterRef = useOutside(filterOpen, setFilterOpen);
@@ -1851,7 +1855,8 @@ export default function TradeAI() {
 
   const busy = Boolean(job);
   // which place of the app bar is showing (the bar itself is drawn on a phone and a tablet only)
-  const tab = side ? "chats" : panel === "library" ? "prompts" : panel === "engines" ? "engines" : panel === "cards" ? "cards" : "chat";
+  const tab = side ? "chats" : panel === "library" ? "prompts" : panel === "engines" ? "engines" : panel === "cards" ? "cards" : panel === "trade" ? "trade" : "chat";
+  const trading = panel === "trade" && isOwner; // Chat Trade fills the main column in place of the chat
   const lastAi = msgs.map((m) => m.role).lastIndexOf("assistant");
   const dangling = !busy && msgs.length > 0 && msgs[msgs.length - 1].role === "user" && conv && conv.id;
   const retryFrom = (i) => {
@@ -1937,6 +1942,12 @@ export default function TradeAI() {
               <IcBook />
               <span>Prompt library</span>
             </button>
+            {isOwner && (
+              <button type="button" className={`tai-nav__i ${panel === "trade" ? "is-on" : ""}`} onClick={() => setPanel(panel === "trade" ? null : "trade")} aria-pressed={panel === "trade"} data-tip="Type an NSE intraday order; it is sent only after your press on its card">
+                <IcTrade />
+                <span>Chat Trade</span>
+              </button>
+            )}
           </nav>
           <div className="tai-side__head">
             <h4>Chats</h4>
@@ -2016,7 +2027,9 @@ export default function TradeAI() {
                 <IcSide />
               </button>
             )}
-            {conv && conv.id && titleEdit ? (
+            {trading ? (
+              <span className="tai-title">Chat Trade</span>
+            ) : conv && conv.id && titleEdit ? (
               <input
                 className="tai-title-in"
                 defaultValue={conv.title}
@@ -2047,7 +2060,7 @@ export default function TradeAI() {
             </span>
             <MarketLine />
             {isOwner && <GoalChip />}
-            {!conv && (
+            {!conv && !trading && (
               <button type="button" className={`tai-icon tai-ghost ${temp ? "is-on" : ""}`} onClick={() => setTemp((t) => !t)} aria-pressed={temp} aria-label={temp ? "Private chat on" : "Start a private chat"} data-tip={temp ? "Private chat: not saved in your chats, deleted when you leave it. Press to turn off." : "Private chat: not saved in your chats"}>
                 <IcGhost />
               </button>
@@ -2132,6 +2145,9 @@ export default function TradeAI() {
             )}
           </header>
 
+          {trading ? (
+            <ChatTrade />
+          ) : (
           <div
             className="tai-scroll"
             ref={scrollRef}
@@ -2140,7 +2156,7 @@ export default function TradeAI() {
               setAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight < 80);
             }}
           >
-            {panel ? (
+            {panel && panel !== "trade" ? (
               <SidePanel
                 panel={panel}
                 onClose={() => setPanel(null)}
@@ -2262,6 +2278,7 @@ export default function TradeAI() {
               </div>
             )}
           </div>
+          )}
 
           {conv && !panel && (
             <div className="tai-foot">
@@ -2281,14 +2298,15 @@ export default function TradeAI() {
 
         {/* On a phone and a tablet TradeAI is laid out as an app (6 Dec 2026): one bar at the foot, a thumb away, takes you to the
             chat, your ready prompts, the engines, the desk cards and your saved chats. Hidden on a desktop, where the sidebar is. */}
-        <nav className="tai-tabs" aria-label="TradeAI sections">
+        <nav className={`tai-tabs ${isOwner ? "has-trade" : ""}`} aria-label="TradeAI sections">
           {[
             { id: "chat", label: "Chat", icon: <IcChat />, go: () => { setSide(false); setPanel(null); } },
             { id: "prompts", label: "Prompts", icon: <IcBolt />, go: () => { setSide(false); setPanel("library"); } },
             { id: "engines", label: "Engines", icon: <IcEngines />, go: () => { setSide(false); setPanel("engines"); } },
             { id: "cards", label: "Cards", icon: <IcCards />, go: () => { setSide(false); loadCards(); setPanel("cards"); } },
+            isOwner && { id: "trade", label: "Trade", icon: <IcTrade size={20} />, go: () => { setSide(false); setPanel("trade"); } },
             { id: "chats", label: "Chats", icon: <IcList />, go: () => setSide((x) => !x) },
-          ].map((t) => (
+          ].filter(Boolean).map((t) => (
             <button key={t.id} type="button" className={tab === t.id ? "is-on" : ""} aria-current={tab === t.id ? "page" : undefined} onClick={t.go}>
               {t.icon}
               <span>{t.label}</span>

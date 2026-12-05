@@ -35,6 +35,8 @@ const SIDES = ["BUY", "SELL"];
 const TYPES = ["MARKET", "LIMIT", "SL", "SL-M"];
 const PRODUCTS = ["CNC", "MIS", "NRML"];
 const VARIETIES = ["regular", "amo"];
+const ICEBERG = "iceberg"; // placed only by a caller inside the server (Chat Trade); changed and cancelled like the others
+const INTERNAL = Symbol.for("vpt.trading.internal"); // the mark that a request comes from code inside the server, not from a page
 const VALIDITIES = ["DAY", "IOC"];
 const SYMBOL_RE = /^[A-Z0-9][A-Z0-9&_.-]{0,39}$/;
 const ORDER_ID_RE = /^[0-9A-Za-z]{4,40}$/;
@@ -641,6 +643,19 @@ class TradingService {
       if (!(p === -1 || (p > 0 && p <= 100))) throw new TradingError("Market protection must be -1 (Zerodha's automatic limit) or a percentage above 0 and up to 100.");
       form.market_protection = String(p);
     }
+    // 5 Dec 2026, for Chat Trade: an iceberg order (Zerodha splits it into legs at the exchange). Only when a caller inside the
+    // server asks for it with its legs; LIMIT or SL only, 2 to 50 legs, as Zerodha takes them. The page's varieties are unchanged.
+    if (String(o.variety || "") === ICEBERG) {
+      // a request body is JSON and cannot carry this mark: only code inside the server can ask for an iceberg
+      if (o[INTERNAL] !== true) throw new TradingError("The variety must be regular or amo (after-market order).");
+      const legs = num(o.icebergLegs);
+      if (!(type === "LIMIT" || type === "SL")) throw new TradingError("An iceberg order must be LIMIT or SL.");
+      if (!(Number.isInteger(legs) && legs >= 2 && legs <= 50)) throw new TradingError("An iceberg order has 2 to 50 legs.");
+      if (quantity < legs) throw new TradingError("An iceberg order needs at least one share a leg.");
+      form.iceberg_legs = String(legs);
+      form.iceberg_quantity = String(Math.ceil(quantity / legs));
+      return { variety: ICEBERG, form, quantity, price: Number.isFinite(price) ? price : null, trigger: type === "SL" && Number.isFinite(trigger) ? trigger : null, side, exchange, symbol, product };
+    }
     const variety = VARIETIES.includes(String(o.variety || "regular")) ? String(o.variety || "regular") : null;
     if (!variety) throw new TradingError("The variety must be regular or amo (after-market order).");
     return { variety, form, quantity, price: Number.isFinite(price) ? price : null, trigger: (type === "SL" || type === "SL-M") && Number.isFinite(trigger) ? trigger : null, side, exchange, symbol, product };
@@ -887,7 +902,7 @@ class TradingService {
 
   async modify(variety, id, input, by) {
     this._requireOn();
-    if (!VARIETIES.includes(variety)) throw new TradingError("The variety must be regular or amo.");
+    if (!VARIETIES.includes(variety) && variety !== ICEBERG) throw new TradingError("The variety must be regular or amo.");
     if (!ORDER_ID_RE.test(String(id || ""))) throw new TradingError("That is not an order id.");
     if (!input || input.confirm !== true) throw new TradingError("The change was not confirmed.", "unconfirmed");
     const form = {};
@@ -940,7 +955,7 @@ class TradingService {
 
   async cancel(variety, id, input, by) {
     this._requireOn();
-    if (!VARIETIES.includes(variety)) throw new TradingError("The variety must be regular or amo.");
+    if (!VARIETIES.includes(variety) && variety !== ICEBERG) throw new TradingError("The variety must be regular or amo.");
     if (!ORDER_ID_RE.test(String(id || ""))) throw new TradingError("That is not an order id.");
     return this._once((input && input.clientRef) || "", () => this._send(by, "cancel", { id, variety }, () => this._client().cancel(variety, id)));
   }
@@ -1058,4 +1073,4 @@ class TradingService {
   }
 }
 
-module.exports = { TradingService, TradingError, LIVE, TAG, TAG_RE };
+module.exports = { TradingService, TradingError, LIVE, TAG, TAG_RE, INTERNAL };

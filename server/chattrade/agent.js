@@ -1,0 +1,147 @@
+"use strict";
+// Chat Trade · one owner message, answered by the model with tools (docs/architecture/28-chat-trade.md, sections 2 and 9).
+//
+// The loop: send the transcript → the model answers with text, or with tool calls → every call is checked against its schema
+// (a call that does not fit is answered as an error and never acted on) → read tools are answered with facts → write tools
+// are answered by the deterministic checks (a card, a server question, or a refusal) → the next round. The turn ends as
+// soon as a card, a question or a decline exists, or the model answers in words. At most MAX_ROUNDS rounds.
+//
+// A failure of the model (an outage, a timeout, a refusal, no key, no credit) ends the turn with NOTHING prepared: the
+// transcript is put back as it was before the message, and the caller says so. Nothing here ever guesses on its own.
+
+const { TOOLS, checkCall } = require("./tools");
+const { userBlock } = require("./prompt");
+
+const MAX_ROUNDS = 6;
+const MAX_WRITES = 4; // write calls acted on in one message (several stocks at once); more are refused
+const NEUTRAL_TOOLS = TOOLS.map((t) => ({ name: t.name, description: t.description, schema: t.schema }));
+
+class TurnError extends Error {
+  constructor(message, code = "model_failed", cause = null) {
+    super(message);
+    this.code = code;
+    this.cause = cause;
+  }
+}
+
+/** A promise that gives up after `ms` (the model is slow: nothing is guessed meanwhile). */
+function within(promise, ms, what) {
+  let timer = null;
+  const gate = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new TurnError(`${what} did not answer within ${Math.round(ms / 1000)} seconds.`, "timeout")), ms);
+    if (timer.unref) timer.unref();
+  });
+  return Promise.race([promise, gate]).finally(() => clearTimeout(timer));
+}
+
+const text = (x) => (typeof x === "string" ? x : JSON.stringify(x));
+
+/**
+ * @param client     an engine client with turn() (ai.toolClient())
+ * @param chat       { system, transcript } — the transcript is extended in place on success
+ * @param message    the owner's own typed words
+ * @param facts      for the server block: { clock, mode, aliases, sizes, defaults, locked }
+ * @param handlers   { read(name, input) → object, write(name, input) → { type, card | text | … } }
+ * @param opts       { effort, roundMs, totalMs, log(entry) }
+ * @returns { text, cards: [card], question, decline, offer, rounds, calls, usage, model, ms }
+ */
+async function runTurn({ client, chat, message, facts, handlers, opts = {} }) {
+  const started = Date.now();
+  const roundMs = opts.roundMs || 30000;
+  const totalMs = opts.totalMs || 90000;
+  const mark = chat.transcript.length;
+  const out = { text: "", cards: [], question: null, decline: null, offer: null, rounds: 0, calls: [], usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 }, model: client.spec ? client.spec.model : "", ms: 0, refusals: [] };
+  chat.transcript.push({ role: "user", text: userBlock(message, facts) });
+  let writes = 0;
+  try {
+    for (let round = 0; round < MAX_ROUNDS; round += 1) {
+      const left = totalMs - (Date.now() - started);
+      if (left <= 0) throw new TurnError(`The model took longer than ${Math.round(totalMs / 1000)} seconds in all.`, "timeout");
+      out.rounds += 1;
+      let r;
+      try {
+        r = await within(client.turn({ system: chat.system, transcript: chat.transcript, tools: NEUTRAL_TOOLS, effort: opts.effort || "medium", maxTokens: 4000 }), Math.min(roundMs, left), "The model");
+      } catch (err) {
+        if (err instanceof TurnError) throw err;
+        throw new TurnError(err && err.message ? err.message : "The model could not be reached.", (err && err.code) || "model_failed", err);
+      }
+      for (const k of Object.keys(out.usage)) out.usage[k] += (r.usage && r.usage[k]) || 0;
+      if (r.servedBy) out.model = r.servedBy;
+      chat.transcript.push({ role: "assistant", provider: r.provider, text: r.text || "", calls: r.calls || [], raw: r.raw || null });
+      if (opts.log) opts.log({ kind: "model", round: out.rounds, text: r.text || "", calls: (r.calls || []).map((c) => ({ name: c.name, input: c.input })) });
+      if (r.stop !== "tools" || !(r.calls || []).length) {
+        out.text = r.text || "";
+        break;
+      }
+      const results = [];
+      let ends = false;
+      for (const call of r.calls) {
+        out.calls.push({ name: call.name, input: call.input });
+        const answer = (content, isError = false) => results.push({ id: call.id, content: text(content), isError });
+        const shape = checkCall(call.name, call.input);
+        if (!shape.ok) {
+          answer(`This call does not fit the tool's schema, so nothing was done: ${shape.errors.slice(0, 4).join("; ")}.`, true);
+          if (opts.log) opts.log({ kind: "bad_call", name: call.name, errors: shape.errors.slice(0, 6) });
+          continue;
+        }
+        const name = call.name;
+        try {
+          if (name === "ask_user") {
+            out.question = { about: call.input.about, text: call.input.question, options: (call.input.options || []).slice(0, 4), from: "model" };
+            answer("The question is shown to the trader with the answers as buttons. Wait for their reply.");
+            ends = true;
+          } else if (name === "decline") {
+            out.decline = { reason: call.input.reason, text: call.input.message };
+            answer("Shown to the trader. Nothing was prepared.");
+            ends = true;
+          } else if (name === "remember") {
+            out.offer = { kind: call.input.kind, phrase: call.input.phrase, symbol: call.input.symbol, shares: call.input.shares };
+            answer("A 'Remember this?' button is shown. Nothing is saved unless the trader presses it.");
+          } else if (shape.tool.write) {
+            writes += 1;
+            if (writes > MAX_WRITES) {
+              answer(`At most ${MAX_WRITES} orders can be prepared from one message. Ask the trader to send the rest separately.`, true);
+              continue;
+            }
+            const res = await handlers.write(name, call.input);
+            if (opts.log) opts.log({ kind: "check", name, input: call.input, result: res.type, code: res.code || "", text: res.text || (res.card ? res.card.title : ""), cardId: res.card ? res.card.id : "" });
+            if (res.type === "card") {
+              out.cards.push(res.card);
+              answer(`Card ${res.card.id} is shown to the trader: ${res.card.title}.${res.card.simulated ? " SIMULATED (paper mode)." : ""} Nothing is sent until they press Confirm on it.`);
+              ends = true;
+            } else if (res.type === "question") {
+              out.question = { about: res.about, text: res.text, options: res.options, from: "server" };
+              answer(`The server did not prepare this order and asked the trader instead: "${res.text}" (answers: ${res.options.join(" / ")}). Wait for their reply.`);
+              ends = true;
+            } else {
+              out.refusals.push({ code: res.code, text: res.text });
+              answer(`Refused by the server, nothing prepared (${res.code}): ${res.text}`, true);
+            }
+          } else {
+            const data = await handlers.read(name, call.input);
+            answer(data);
+          }
+        } catch (err) {
+          answer(`The server could not answer this call: ${err && err.message ? err.message : err}. Nothing was done.`, true);
+          if (opts.log) opts.log({ kind: "tool_error", name, error: err && err.message ? err.message : String(err) });
+        }
+      }
+      chat.transcript.push({ role: "tool", results });
+      if (ends) {
+        out.text = r.text || "";
+        break;
+      }
+      if (round === MAX_ROUNDS - 1) out.text = r.text || "";
+    }
+  } catch (err) {
+    chat.transcript.length = mark; // the message never happened, as far as the model will know
+    throw err;
+  }
+  if (!out.text && !out.cards.length && !out.question && !out.decline) {
+    out.text = out.refusals.length ? `I could not prepare that: ${out.refusals[out.refusals.length - 1].text}` : out.rounds >= MAX_ROUNDS ? "I could not finish that in time. Nothing was prepared; please say it again, more simply." : "";
+  }
+  out.ms = Date.now() - started;
+  return out;
+}
+
+module.exports = { runTurn, TurnError, MAX_ROUNDS, MAX_WRITES, NEUTRAL_TOOLS };

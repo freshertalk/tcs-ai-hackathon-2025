@@ -442,6 +442,29 @@ class AiService {
     return this._modelOf(this._provider());
   }
 
+  /**
+   * A client for a tool-using conversation (Chat Trade, 5 Dec 2026, docs/architecture/28-chat-trade.md). Only Anthropic and
+   * OpenAI: the company asked for when it has a key, else the company in use when it is one of the two, else whichever of the
+   * two has a key. No fallback to another company or model: a round that fails is reported, never answered by a substitute.
+   * @param want  { provider: "auto" | "anthropic" | "openai", model, timeoutMs }
+   * @returns the engine client (with turn()), plus { providerId, model } on it as `spec`
+   */
+  toolClient({ provider = "auto", model = "", timeoutMs } = {}) {
+    const TOOL_COMPANIES = ["anthropic", "openai"];
+    const keyed = (pid) => Boolean(this._key(pid));
+    let pid = TOOL_COMPANIES.includes(provider) ? provider : null;
+    if (pid && !keyed(pid)) throw new AiError(`Chat trading is set to use ${providerOf(pid).name}, but no ${providerOf(pid).name} API key is saved. Add it in the AI settings.`, "not_configured", 409);
+    if (!pid) {
+      const inUse = this._provider();
+      pid = TOOL_COMPANIES.includes(inUse) && keyed(inUse) ? inUse : TOOL_COMPANIES.find(keyed) || null;
+    }
+    if (!pid) throw new AiError("Chat trading needs an Anthropic (Claude) or OpenAI API key. Add one in the AI settings.", "not_configured", 409);
+    const m = model && this.validModel(pid, model) ? model : this._modelOf(pid);
+    const client = this.engine.client({ providerId: pid, apiKey: this._key(pid), model: m, ...(timeoutMs ? { timeoutMs } : {}) }, { feature: "chattrade", brains: false });
+    client.spec = { providerId: pid, model: m, name: providerOf(pid).name };
+    return client;
+  }
+
   _testOf(pid) {
     const s = this._settings();
     if (s.aiTests && s.aiTests[pid] !== undefined) return s.aiTests[pid] || null;

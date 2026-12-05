@@ -1,0 +1,692 @@
+diff --git a/.gitignore b/.gitignore
+index 7e7f2fd..8491c87 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -29,3 +29,6 @@ yarn-error.log*
+ /server/data/
+ /server/node_modules/
+ /server/.env
++
++# Chat Trade evaluation reports (each run writes one; real-model runs are made on the VPS)
++server/chattrade/eval/results/
+diff --git a/server/ai/client.js b/server/ai/client.js
+index a312651..36c901c 100644
+--- a/server/ai/client.js
++++ b/server/ai/client.js
+@@ -53,6 +53,30 @@ const usageOf = (m) => {
+   return { inputTokens: u.input_tokens || 0, outputTokens: u.output_tokens || 0, cacheReadTokens: u.cache_read_input_tokens || 0 };
+ };
+ 
++// Preserved thinking (turn() below): an old thinking block whose conversation prefix no longer matches is dropped, not refused.
++const BINDING_BETA = "thinking-binding-controls-2026-08-01";
++
++/**
++ * A provider-neutral transcript (see turn()) in the Messages API's shape. An assistant entry goes back exactly as Anthropic
++ * sent it when its own content was kept; otherwise (a conversation begun with another company) it is rebuilt from its text
++ * and calls. All the answers to one round's calls travel in one user message, as the API asks.
++ */
++function toAnthropic(transcript) {
++  const out = [];
++  for (const e of transcript || []) {
++    if (!e) continue;
++    if (e.role === "user") out.push({ role: "user", content: [{ type: "text", text: String(e.text || "") }] });
++    else if (e.role === "assistant") {
++      const own = Array.isArray(e.raw) && e.provider === "anthropic" ? e.raw : null;
++      const content = own || [...(e.text ? [{ type: "text", text: String(e.text) }] : []), ...(e.calls || []).map((c) => ({ type: "tool_use", id: c.id, name: c.name, input: c.input }))];
++      out.push({ role: "assistant", content: content.length ? content : [{ type: "text", text: "…" }] });
++    } else if (e.role === "tool") {
++      out.push({ role: "user", content: (e.results || []).map((r) => ({ type: "tool_result", tool_use_id: r.id, content: String(r.content || ""), ...(r.isError ? { is_error: true } : {}) })) });
++    }
++  }
++  return out;
++}
++
+ class AiClient {
+   constructor({ apiKey, model = DEFAULT_MODEL, fetchImpl, timeoutMs }) {
+     if (!apiKey) throw new AiError("No Anthropic API key is set.", "not_configured", 409);
+@@ -158,6 +182,59 @@ class AiClient {
+     return { text, sources: list, searchErrors: errors, usage, model: this.model };
+   }
+ 
++  /**
++   * One round of a conversation in which the model may call tools (added 5 Dec 2026 for Chat Trade,
++   * docs/architecture/28-chat-trade.md). The caller keeps the transcript and answers the tools; this sends the transcript as
++   * it stands and reads the answer. Nothing here knows what the tools do.
++   *
++   * - Tools are strict (the provider holds every call to its schema) and tool choice is automatic: the current models refuse a
++   *   forced tool choice when thinking is on.
++   * - Thinking is adaptive. The conversation is append-only and its system prompt never changes, so earlier thinking stays
++   *   valid; should a prefix differ anyway, the API drops that old thinking instead of refusing (block_binding drop_block).
++   * - No server-side fallback here: a declined round is reported as declined, never answered by another model.
++   *
++   * @param transcript  provider-neutral entries: { role: "user", text } · { role: "assistant", text, calls: [{ id, name, input }],
++   *                    raw } · { role: "tool", results: [{ id, content, isError }] }. `raw` is this provider's own content for
++   *                    an assistant entry (thinking blocks included) and is sent back exactly as it came.
++   * @param tools       [{ name, description, schema }]
++   * @returns { stop: "tools" | "text", text, calls: [{ id, name, input }], raw, usage, model, servedBy }
++   */
++  async turn({ system, transcript, tools, maxTokens = 4000, effort = "medium" }) {
++    const messages = toAnthropic(transcript);
++    const body = {
++      model: this.model,
++      max_tokens: maxTokens,
++      // the tool list and the instructions are the same in every round of every chat: one cache breakpoint after them makes
++      // each later round read them from the cache (a tenth of the price) instead of paying for them again
++      system: [{ type: "text", text: String(system || ""), cache_control: { type: "ephemeral" } }],
++      messages,
++      tools: (tools || []).map((t) => ({ name: t.name, description: t.description, input_schema: t.schema, strict: true })),
++      tool_choice: { type: "auto" },
++      output_config: { effort },
++    };
++    let message;
++    try {
++      message = await this.client.beta.messages.create({ ...body, thinking: { type: "adaptive", block_binding: { prefix_mismatch_behavior: "drop_block" } }, betas: [BINDING_BETA] });
++    } catch (err) {
++      // a model or account without the binding control: the same round with plain adaptive thinking
++      if (!(err instanceof sdk.BadRequestError) || !/block_binding|binding|beta/i.test(String(err.message || ""))) throw explain(err);
++      try {
++        message = await this.client.messages.create({ ...body, thinking: { type: "adaptive" } });
++      } catch (err2) {
++        throw explain(err2);
++      }
++    }
++    if (message.stop_reason === "refusal") {
++      const why = message.stop_details && message.stop_details.explanation ? ` (${message.stop_details.explanation})` : "";
++      throw new AiError(`The model declined this request${why}. Nothing was done.`, "refused", 422);
++    }
++    if (message.stop_reason === "max_tokens") throw new AiError("The model's answer was cut off before it finished. Nothing was done.", "truncated", 502);
++    const content = message.content || [];
++    const calls = content.filter((b) => b.type === "tool_use").map((b) => ({ id: String(b.id || ""), name: String(b.name || ""), input: b.input }));
++    const text = content.filter((b) => b.type === "text").map((b) => b.text).join("").trim();
++    return { stop: calls.length ? "tools" : "text", text, calls, raw: content, provider: "anthropic", usage: usageOf(message), model: this.model, servedBy: message.model || this.model };
++  }
++
+   /** The cheapest possible request, to prove the key and the model work. */
+   async ping() {
+     try {
+diff --git a/server/ai/engine.js b/server/ai/engine.js
+index 4a8624a..e2899fa 100644
+--- a/server/ai/engine.js
++++ b/server/ai/engine.js
+@@ -32,7 +32,7 @@ const CACHE_MAX = 300;
+ 
+ // requests that are not one of the brains' features, but are still counted on the board
+ const EXTRA = new Map(); // system prompt text → { id, name }
+-const EXTRA_NAMES = { "brains-team": "AI refining a brain", other: "Other requests" };
++const EXTRA_NAMES = { "brains-team": "AI refining a brain", chattrade: "Chat Trade", other: "Other requests" };
+ /** Give a system prompt a name on the board without giving it brains (the web searches, for instance). */
+ function tag(system, id, name) {
+   if (typeof system === "string" && id) {
+@@ -195,6 +195,10 @@ class Engine {
+       }
+     };
+     if (typeof client.search === "function") w.search = (args = {}) => run("search", args, (a) => client.search(a));
++    // 5 Dec 2026, Chat Trade: one round of a tool-using conversation. Through the same guard, lane and board as every request,
++    // but never cached or shared (each round answers a live conversation) and never given brains (its instructions are frozen
++    // for the whole conversation).
++    if (typeof client.turn === "function") w.turn = (args = {}) => run("turn", args, (a) => client.turn(a));
+     return w;
+   }
+ 
+diff --git a/server/ai/providers.js b/server/ai/providers.js
+index 6f349e4..6625214 100644
+--- a/server/ai/providers.js
++++ b/server/ai/providers.js
+@@ -324,6 +324,55 @@ class CompatClient {
+     return { data, usage: this._usage(r.usage), model: this.model, servedBy: r.model || this.model };
+   }
+ 
++  /**
++   * One round of a tool-using conversation (Chat Trade, 5 Dec 2026): the same contract as AiClient.turn() in client.js, in the
++   * Chat Completions shape with strict functions. One call per round (parallel calls are off, since strict schemas are not
++   * promised for parallel calls). OpenAI only: the other companies on this API are not trusted with tool calls that end in a
++   * card for real money.
++   */
++  async turn({ system, transcript, tools, maxTokens = 4000, effort = "medium" }) {
++    if (this.p.id !== "openai") throw new AiError(`${this.p.name}'s models are not used for chat trading. Pick Anthropic or OpenAI for it.`, "no_tools", 409);
++    const messages = [{ role: "system", content: system }];
++    for (const e of transcript || []) {
++      if (!e) continue;
++      if (e.role === "user") messages.push({ role: "user", content: String(e.text || "") });
++      else if (e.role === "assistant") {
++        const calls = (e.calls || []).map((c) => ({ id: c.id, type: "function", function: { name: c.name, arguments: JSON.stringify(c.input === undefined ? {} : c.input) } }));
++        messages.push({ role: "assistant", content: e.text ? String(e.text) : calls.length ? null : "…", ...(calls.length ? { tool_calls: calls } : {}) });
++      } else if (e.role === "tool") {
++        for (const r of e.results || []) messages.push({ role: "tool", tool_call_id: r.id, content: String(r.content || "") });
++      }
++    }
++    const body = {
++      model: this.model,
++      messages,
++      tools: (tools || []).map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.schema, strict: true } })),
++      tool_choice: "auto",
++      parallel_tool_calls: false,
++      [this.p.tokensField || "max_tokens"]: Math.min(maxTokens, this.p.maxOut || maxTokens),
++    };
++    if (effort && this._reasoning()) body.reasoning_effort = effortOf(effort);
++    const r = await call(this.p, this.fetch, `${this.p.base}/chat/completions`, { headers: this._auth(), body, timeoutMs: this.timeoutMs });
++    const choice = (r.choices || [])[0] || {};
++    const msg = choice.message || {};
++    if (msg.refusal) throw new AiError(`The model declined this request (${String(msg.refusal).slice(0, 160)}). Nothing was done.`, "refused", 422);
++    if (choice.finish_reason === "length") throw new AiError("The model's answer was cut off before it finished. Nothing was done.", "truncated", 502);
++    if (choice.finish_reason === "content_filter") throw new AiError("The company's content filter stopped this answer. Nothing was done.", "refused", 422);
++    const calls = [];
++    for (const c of msg.tool_calls || []) {
++      if (!c || c.type !== "function" || !c.function) continue;
++      let input;
++      try {
++        input = JSON.parse(c.function.arguments || "{}");
++      } catch (_) {
++        input = { __unreadable: String(c.function.arguments || "").slice(0, 200) }; // answered as an error by the caller, never acted on
++      }
++      calls.push({ id: String(c.id || ""), name: String(c.function.name || ""), input });
++    }
++    const text = typeof msg.content === "string" ? msg.content.trim() : "";
++    return { stop: calls.length ? "tools" : "text", text, calls, raw: null, provider: this.p.id, usage: this._usage(r.usage), model: this.model, servedBy: r.model || this.model };
++  }
++
+   _usage(u = {}) {
+     u = u || {};
+     const cached = (u.prompt_tokens_details && u.prompt_tokens_details.cached_tokens) || u.prompt_cache_hit_tokens || 0;
+diff --git a/server/ai/service.js b/server/ai/service.js
+index cf6f980..c111b0b 100644
+--- a/server/ai/service.js
++++ b/server/ai/service.js
+@@ -442,6 +442,29 @@ class AiService {
+     return this._modelOf(this._provider());
+   }
+ 
++  /**
++   * A client for a tool-using conversation (Chat Trade, 5 Dec 2026, docs/architecture/28-chat-trade.md). Only Anthropic and
++   * OpenAI: the company asked for when it has a key, else the company in use when it is one of the two, else whichever of the
++   * two has a key. No fallback to another company or model: a round that fails is reported, never answered by a substitute.
++   * @param want  { provider: "auto" | "anthropic" | "openai", model, timeoutMs }
++   * @returns the engine client (with turn()), plus { providerId, model } on it as `spec`
++   */
++  toolClient({ provider = "auto", model = "", timeoutMs } = {}) {
++    const TOOL_COMPANIES = ["anthropic", "openai"];
++    const keyed = (pid) => Boolean(this._key(pid));
++    let pid = TOOL_COMPANIES.includes(provider) ? provider : null;
++    if (pid && !keyed(pid)) throw new AiError(`Chat trading is set to use ${providerOf(pid).name}, but no ${providerOf(pid).name} API key is saved. Add it in the AI settings.`, "not_configured", 409);
++    if (!pid) {
++      const inUse = this._provider();
++      pid = TOOL_COMPANIES.includes(inUse) && keyed(inUse) ? inUse : TOOL_COMPANIES.find(keyed) || null;
++    }
++    if (!pid) throw new AiError("Chat trading needs an Anthropic (Claude) or OpenAI API key. Add one in the AI settings.", "not_configured", 409);
++    const m = model && this.validModel(pid, model) ? model : this._modelOf(pid);
++    const client = this.engine.client({ providerId: pid, apiKey: this._key(pid), model: m, ...(timeoutMs ? { timeoutMs } : {}) }, { feature: "chattrade", brains: false });
++    client.spec = { providerId: pid, model: m, name: providerOf(pid).name };
++    return client;
++  }
++
+   _testOf(pid) {
+     const s = this._settings();
+     if (s.aiTests && s.aiTests[pid] !== undefined) return s.aiTests[pid] || null;
+diff --git a/server/app.js b/server/app.js
+index 125c4f1..811a820 100644
+--- a/server/app.js
++++ b/server/app.js
+@@ -124,6 +124,7 @@ const { TradingService } = require("./trading/service");
+ const { mountTrading } = require("./trading/routes");
+ const { ExitGuard, ExitGuardError } = require("./trading/exitguard");
+ const { RiskGuardian, GuardianError } = require("./riskguardian/engine");
++const { ChatTrade, ChatTradeError } = require("./chattrade/engine");
+ const { Feeds: GuardianFeeds } = require("./riskguardian/feeds");
+ const { Calibrator: GuardianCalibrator } = require("./riskguardian/calibrate");
+ // the front guard (5 Dec 2026): CR/LF and other control characters, path tricks, foreign host names, methods, overload shedding
+@@ -2609,6 +2610,59 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
+   app.post(`${RG}/halt/reset`, requireOwner, limiter(10, 10 * 60 * 1000), rgWrap(async (req) => ({ settings: riskGuardian.resetHalt(req.user.email) })));
+   app.post(`${RG}/left/cancel`, requireSuper, limiter(10, 60 * 1000), rgWrap(async (req) => riskGuardian.cancelLeft(req.user.email)));
+ 
++  // ── Chat Trade (5 Dec 2026, docs/architecture/28-chat-trade.md): NSE intraday orders from the owner's typed words. The model
++  // understands; validate.js decides; nothing is sent before the owner's press on a card. Trading OFF = the same flow, SIMULATED.
++  const chatTrade =
++    opts.chatTrade ||
++    new ChatTrade({
++      docs: store.docs,
++      market,
++      trading,
++      ai,
++      riskGuardian,
++      fetchImpl: opts.chatTradeFetch || opts.marketFetch || globalThis.fetch,
++      toolClient: opts.chatTradeClient || null,
++      publish: () => live.publish("chattrade", "chat"),
++      now: opts.now,
++      log: opts.log || console,
++    });
++  if (opts.chatTradeWatch !== false && opts.alertWatch !== false && !underTest) chatTrade.start();
++  else chatTrade.manual();
++  const ctWrap = (fn) => async (req, res) => {
++    try {
++      res.json(await fn(req));
++    } catch (err) {
++      const known = err instanceof ChatTradeError || (err && Number.isInteger(err.status) && err.status < 500);
++      if (!known) console.error("[chattrade]", err && err.message ? err.message : err);
++      res.status((err && Number.isInteger(err.status) && err.status) || 502).json({ error: (err && err.code) || "chattrade_failed", message: (err && err.message) || "Chat Trade failed. Check your orders and positions in Kite." });
++    }
++  };
++  const CT = "/api/admin/chattrade";
++  app.get(`${CT}/status`, requireSuper, limiter(600, 60 * 1000), ctWrap(async () => chatTrade.status()));
++  app.get(`${CT}/chats`, requireSuper, limiter(300, 60 * 1000), ctWrap(async (req) => ({ chats: chatTrade.chats(req.user.email) })));
++  app.get(`${CT}/chats/:id`, requireSuper, limiter(600, 60 * 1000), ctWrap(async (req) => ({ chat: chatTrade.chat(req.params.id, req.user.email) })));
++  app.post(`${CT}/chats`, requireSuper, limiter(30, 60 * 1000), ctWrap(async (req) => ({ chat: chatTrade.newChat(req.user.email) })));
++  // the ONLY door through which a chat turn starts: the signed-in owner's own typed words
++  app.post(`${CT}/message`, requireSuper, limiter(30, 60 * 1000), ctWrap(async (req) => chatTrade.message({ chatId: String((req.body || {}).chatId || ""), text: String((req.body || {}).text || "") }, req.user.email)));
++  // the ONLY door through which a card is sent: the owner's press
++  app.post(`${CT}/cards/:id/confirm`, requireSuper, limiter(30, 60 * 1000), ctWrap(async (req) => chatTrade.confirm(req.params.id, { ack: (req.body || {}).ack === true }, req.user.email)));
++  app.post(`${CT}/cards/:id/cancel`, requireSuper, limiter(60, 60 * 1000), ctWrap(async (req) => chatTrade.cancelCard(req.params.id, req.user.email)));
++  app.post(`${CT}/cards/:id/edit`, requireSuper, limiter(30, 60 * 1000), ctWrap(async (req) => chatTrade.edit(req.params.id, req.body || {}, req.user.email)));
++  app.post(`${CT}/cards/:id/refresh`, requireSuper, limiter(60, 60 * 1000), ctWrap(async (req) => ({ card: await chatTrade.refresh(req.params.id) })));
++  app.post(`${CT}/kill`, requireSuper, limiter(10, 60 * 1000), ctWrap(async (req) => chatTrade.kill(req.user.email, { confirm: (req.body || {}).confirm })));
++  app.post(`${CT}/unlock`, requireSuper, limiter(10, 10 * 60 * 1000), ctWrap(async (req) => {
++    if ((req.body || {}).confirm !== "UNLOCK") throw new ChatTradeError("Type UNLOCK to confirm.", "unconfirmed");
++    return chatTrade.unlock(req.user.email);
++  }));
++  app.post(`${CT}/eod/skip`, requireSuper, limiter(10, 60 * 1000), ctWrap(async (req) => chatTrade.skipSquareOff(req.user.email)));
++  app.put(`${CT}/settings`, requireSuper, limiter(40, 10 * 60 * 1000), ctWrap(async (req) => ({ settings: chatTrade.setSettings(req.body || {}, req.user.email) })));
++  app.post(`${CT}/remember`, requireSuper, limiter(30, 60 * 1000), ctWrap(async (req) => chatTrade.remember(req.body || {}, req.user.email)));
++  app.delete(`${CT}/remember/:id`, requireSuper, limiter(30, 60 * 1000), ctWrap(async (req) => chatTrade.forgetAlias(req.params.id, req.user.email)));
++  app.get(`${CT}/learning`, requireSuper, limiter(60, 60 * 1000), ctWrap(async () => ({ items: chatTrade.learning() })));
++  app.post(`${CT}/learning/:id/promote`, requireSuper, limiter(60, 60 * 1000), ctWrap(async (req) => ({ item: chatTrade.promote(req.params.id, (req.body || {}).on !== false, req.user.email) })));
++  app.delete(`${CT}/learning/:id`, requireSuper, limiter(60, 60 * 1000), ctWrap(async (req) => chatTrade.forget(req.params.id, req.user.email)));
++  app.get(`${CT}/audit`, requireSuper, limiter(60, 60 * 1000), ctWrap(async (req) => chatTrade.audit(Number(req.query.limit) || 200)));
++
+   const supervisor =
+     opts.supervisor ||
+     new Supervisor({
+@@ -3267,6 +3321,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
+     exitGuard,
+     riskGuardian,
+     rgCalibrator,
++    chatTrade,
+     get setupToken() {
+       return setupToken;
+     },
+diff --git a/server/docs.js b/server/docs.js
+index ab26aec..e5f20c3 100644
+--- a/server/docs.js
++++ b/server/docs.js
+@@ -32,15 +32,15 @@ const path = require("path");
+ 
+ /** The records that live here, by name (a path under server/data/ for the file store). */
+ const RECORDS = ["db.json", "ai/world.json", "ai/news.json", "ai/live.json", "ai/journal.json", "ai/debriefs.json", "ai/coach.json", "ai/research.json", "ai/trading-skills.md", "trading/journal.json", "ai/reviews.json", "market/behaviour.json", "ai/decisions.json", "market/edge.json", "market/signals.json", "market/alerts.json", "research/auto.json", "kundali/record.json", "loans/insight.json"];
+-const LOGS = { "trading/audit": "trading/audit.jsonl", "riskguardian/audit": "riskguardian/audit.jsonl" };
++const LOGS = { "trading/audit": "trading/audit.jsonl", "riskguardian/audit": "riskguardian/audit.jsonl", "chattrade/audit": "chattrade/audit.jsonl" };
+ /** Lists kept one record per item (a collection of its own in MongoDB, one file otherwise). */
+-const COLLECTIONS = ["journal_fills", "analysis_snapshots", "analysis_outcomes", "analysis_learnings", "robot_trades", "robot_days", "robot_study", "robot_history", "open_forecasts", "autopilot_proposals", "horizon_forecasts", "horizon_days", "horizon_learning", "tape_learning", "ahead_calls", "ahead_days", "evidence_calls", "evidence_days", "expenses", "loans", "consensus_calls", "morning_calls", "daypick_calls", "academy_content", "academy_progress", "callcard_calls", "morning_ten", "exit_guard", "rg_trades", "rg_days", "rg_calibration"];
++const COLLECTIONS = ["journal_fills", "analysis_snapshots", "analysis_outcomes", "analysis_learnings", "robot_trades", "robot_days", "robot_study", "robot_history", "open_forecasts", "autopilot_proposals", "horizon_forecasts", "horizon_days", "horizon_learning", "tape_learning", "ahead_calls", "ahead_days", "evidence_calls", "evidence_days", "expenses", "loans", "consensus_calls", "morning_calls", "daypick_calls", "academy_content", "academy_progress", "callcard_calls", "morning_ten", "exit_guard", "rg_trades", "rg_days", "rg_calibration", "ct_chats", "ct_cards", "ct_learning"];
+ /** Big records read one at a time, never held in memory (a collection "cold_<name>" in MongoDB, a folder of files otherwise). */
+ const COLD = ["market_tape", "loan_docs", "option_tape", "day_inputs"]; // loan_docs: the loan book's uploaded files (loan-intake.js); option_tape: the option recorder (optrecorder.js); day_inputs: each session's open interest and overnight cues (morningten.js). The NIFTY 500's 5-minute bars (wide_history, widehistory.js) are on this shelf too but NOT in this list: they can be downloaded again, so they stay out of the backups.
+ const LOG_KEEP = 2000; // entries of a log kept in memory (the database keeps them all)
+ const COLD_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,60}$/;
+ /** In the file store: what is a cache (downloaded again when missing), a key or a working file — never part of a backup. */
+-const NOT_RECORDS = [/^backups\//, /^media\//, /^cold\//, /^collections\//, /^market\/candles\//, /^market\/indices\//, /^market\/screener/, /^market\/delivery\//, /^health\//, /\.key$/, /\.tmp$/, /\.corrupt-\d+$/, /^market\/instruments\.json$/, /^market\/universe\.json$/, /^nfo\.json$/, /^holidays\.json$/, /^last-crash\.json$/, /^last-stop\.json$/];
++const NOT_RECORDS = [/^backups\//, /^media\//, /^cold\//, /^collections\//, /^market\/candles\//, /^market\/indices\//, /^market\/screener/, /^market\/delivery\//, /^health\//, /\.key$/, /\.tmp$/, /\.corrupt-\d+$/, /^market\/instruments\.json$/, /^chattrade\/mis\.json$/, /^market\/universe\.json$/, /^nfo\.json$/, /^holidays\.json$/, /^last-crash\.json$/, /^last-stop\.json$/];
+ 
+ const isText = (name) => name.endsWith(".md");
+ const clone = (v) => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
+diff --git a/server/live.js b/server/live.js
+index 6309d8f..a2241c7 100644
+--- a/server/live.js
++++ b/server/live.js
+@@ -48,6 +48,7 @@ const ROUTE_TOPICS = [
+   ["/api/admin/market", ["market"]],
+   ["/api/admin/trading/risk-guardian", ["riskguardian", "trading"]], // the Risk Guardian's mode, settings and kill switch (riskguardian/engine.js)
+   ["/api/admin/trading/exit-guard", ["exitguard", "trading"]], // the Exit Guard's settings and answers (trading/exitguard.js)
++  ["/api/admin/chattrade", ["chattrade"]], // Chat Trade: messages, cards, settings, kill switch (chattrade/engine.js)
+   ["/api/admin/trading", ["trading", "market", "health"]],
+   ["/api/admin/autopilot", ["autopilot"]],
+   ["/api/admin/automation", ["automation", "health"]],
+@@ -274,6 +275,7 @@ const DOC_TOPICS = [
+   [/^trading\/exitguard|^exit_guard$/, ["exitguard"]],
+   // the engine's own running notes (riskguardian/state.json, written every tick) are left out on purpose: its watcher says when a page should read again
+   [/^riskguardian\/(settings|calibration|audit)|^rg_(trades|days|calibration)$/, ["riskguardian"]],
++  [/^chattrade\/(settings|paper|audit)|^ct_(chats|cards|learning)$/, ["chattrade"]],
+   [/^social\//, ["social"]],
+   [/^(notify|whatsapp|temple)\//, ["system"]],
+   [/^accounts\//, ["accounts"]],
+diff --git a/server/market/kite.js b/server/market/kite.js
+index 962609c..3db4586 100644
+--- a/server/market/kite.js
++++ b/server/market/kite.js
+@@ -245,6 +245,7 @@ class KiteClient {
+       type: col("instrument_type"),
+       segment: col("segment"),
+       exchange: col("exchange"),
++      tick: col("tick_size"),
+     };
+     if (c.token < 0 || c.symbol < 0) throw new KiteError("The instrument list has an unexpected format");
+     const out = [];
+@@ -252,7 +253,11 @@ class KiteClient {
+       if (r[c.exchange] !== exchange) continue;
+       const isIndex = r[c.segment] === "INDICES";
+       if (!isIndex && r[c.type] !== "EQ") continue;
+-      out.push({ s: r[c.symbol], n: r[c.name] || "", t: Number(r[c.token]), k: isIndex ? "INDEX" : "EQ" });
++      const row = { s: r[c.symbol], n: r[c.name] || "", t: Number(r[c.token]), k: isIndex ? "INDEX" : "EQ" };
++      // Tick size (added for Chat Trade, which puts every price on the stock's own tick). Kept only when the list has it.
++      const z = c.tick >= 0 ? Number(r[c.tick]) : NaN;
++      if (!isIndex && Number.isFinite(z) && z > 0) row.z = z;
++      out.push(row);
+     }
+     return out;
+   }
+diff --git a/server/riskguardian/engine.js b/server/riskguardian/engine.js
+index 67e4ff8..b2c7f6c 100644
+--- a/server/riskguardian/engine.js
++++ b/server/riskguardian/engine.js
+@@ -1346,6 +1346,33 @@ class RiskGuardian extends EventEmitter {
+   async preTrade(order, by) {
+     const s = this.settings();
+     if (by === BY || s.mode === "off") return null;
++    const res = await this._limitsFor(order, s);
++    if (res.ok || res.reduces) return res;
++    this._audit("pre-trade", { symbol: order.symbol, exchange: order.exchange, side: order.side, quantity: order.quantity, by, refused: s.mode === "live", would: s.mode !== "live", checks: res.checks.filter((c) => !c.ok), why: res.message });
++    if (s.mode === "live") {
++      const err = new GuardianError(res.message, "rg_rejected", 423);
++      err.checks = res.checks;
++      throw err;
++    }
++    this._say(null, { level: "warn", title: `${order.symbol}: this order breaks a limit`, text: `${res.message} In Live it would have been refused. Paper: it was let through.`, key: `pre-${order.symbol}`, force: true });
++    return res;
++  }
++
++  /**
++   * 5 Dec 2026, for Chat Trade (docs/architecture/28-chat-trade.md): the same pre-trade limits as preTrade(), asked BEFORE a
++   * confirmation card is shown, so the card can say what the Guardian would decide. Side-effect free: nothing is written to
++   * the audit, nothing is said, nothing is refused. The order itself still meets preTrade() when it is sent.
++   * @returns { mode, ok, reduces, message, checks } — or { mode: "off" } when the Guardian is off
++   */
++  async check(order) {
++    const s = this.settings();
++    if (s.mode === "off") return { mode: "off", ok: true, checks: [] };
++    const res = await this._limitsFor(order, s);
++    return { mode: s.mode, ...res };
++  }
++
++  /** The pre-trade limits for one order (shared by preTrade and check). Reads only. */
++  async _limitsFor(order, s) {
+     const now = this.now();
+     let net = this._net && now - this._readAt < 3000 ? this._net : null;
+     if (!net) {
+@@ -1373,16 +1400,7 @@ class RiskGuardian extends EventEmitter {
+       /* without a reading the distance-based check is left out, and says so below */
+     }
+     const pf = this.paramsFor(order);
+-    const res = L.preTrade({ ...order, price }, snap, { ...s.limits, riskPerTradePct: pf.riskPct });
+-    if (res.ok || res.reduces) return res;
+-    this._audit("pre-trade", { symbol: order.symbol, exchange: order.exchange, side: order.side, quantity: order.quantity, by, refused: s.mode === "live", would: s.mode !== "live", checks: res.checks.filter((c) => !c.ok), why: res.message });
+-    if (s.mode === "live") {
+-      const err = new GuardianError(res.message, "rg_rejected", 423);
+-      err.checks = res.checks;
+-      throw err;
+-    }
+-    this._say(null, { level: "warn", title: `${order.symbol}: this order breaks a limit`, text: `${res.message} In Live it would have been refused. Paper: it was let through.`, key: `pre-${order.symbol}`, force: true });
+-    return res;
++    return L.preTrade({ ...order, price }, snap, { ...s.limits, riskPerTradePct: pf.riskPct });
+   }
+ 
+   /* ------------------------------------------------------- state on the disk */
+diff --git a/server/trading/service.js b/server/trading/service.js
+index f2a484b..b2d13ec 100644
+--- a/server/trading/service.js
++++ b/server/trading/service.js
+@@ -35,6 +35,8 @@ const SIDES = ["BUY", "SELL"];
+ const TYPES = ["MARKET", "LIMIT", "SL", "SL-M"];
+ const PRODUCTS = ["CNC", "MIS", "NRML"];
+ const VARIETIES = ["regular", "amo"];
++const ICEBERG = "iceberg"; // placed only by a caller inside the server (Chat Trade); changed and cancelled like the others
++const INTERNAL = Symbol.for("vpt.trading.internal"); // the mark that a request comes from code inside the server, not from a page
+ const VALIDITIES = ["DAY", "IOC"];
+ const SYMBOL_RE = /^[A-Z0-9][A-Z0-9&_.-]{0,39}$/;
+ const ORDER_ID_RE = /^[0-9A-Za-z]{4,40}$/;
+@@ -641,6 +643,19 @@ class TradingService {
+       if (!(p === -1 || (p > 0 && p <= 100))) throw new TradingError("Market protection must be -1 (Zerodha's automatic limit) or a percentage above 0 and up to 100.");
+       form.market_protection = String(p);
+     }
++    // 5 Dec 2026, for Chat Trade: an iceberg order (Zerodha splits it into legs at the exchange). Only when a caller inside the
++    // server asks for it with its legs; LIMIT or SL only, 2 to 50 legs, as Zerodha takes them. The page's varieties are unchanged.
++    if (String(o.variety || "") === ICEBERG) {
++      // a request body is JSON and cannot carry this mark: only code inside the server can ask for an iceberg
++      if (o[INTERNAL] !== true) throw new TradingError("The variety must be regular or amo (after-market order).");
++      const legs = num(o.icebergLegs);
++      if (!(type === "LIMIT" || type === "SL")) throw new TradingError("An iceberg order must be LIMIT or SL.");
++      if (!(Number.isInteger(legs) && legs >= 2 && legs <= 50)) throw new TradingError("An iceberg order has 2 to 50 legs.");
++      if (quantity < legs) throw new TradingError("An iceberg order needs at least one share a leg.");
++      form.iceberg_legs = String(legs);
++      form.iceberg_quantity = String(Math.ceil(quantity / legs));
++      return { variety: ICEBERG, form, quantity, price: Number.isFinite(price) ? price : null, trigger: type === "SL" && Number.isFinite(trigger) ? trigger : null, side, exchange, symbol, product };
++    }
+     const variety = VARIETIES.includes(String(o.variety || "regular")) ? String(o.variety || "regular") : null;
+     if (!variety) throw new TradingError("The variety must be regular or amo (after-market order).");
+     return { variety, form, quantity, price: Number.isFinite(price) ? price : null, trigger: (type === "SL" || type === "SL-M") && Number.isFinite(trigger) ? trigger : null, side, exchange, symbol, product };
+@@ -887,7 +902,7 @@ class TradingService {
+ 
+   async modify(variety, id, input, by) {
+     this._requireOn();
+-    if (!VARIETIES.includes(variety)) throw new TradingError("The variety must be regular or amo.");
++    if (!VARIETIES.includes(variety) && variety !== ICEBERG) throw new TradingError("The variety must be regular or amo.");
+     if (!ORDER_ID_RE.test(String(id || ""))) throw new TradingError("That is not an order id.");
+     if (!input || input.confirm !== true) throw new TradingError("The change was not confirmed.", "unconfirmed");
+     const form = {};
+@@ -940,7 +955,7 @@ class TradingService {
+ 
+   async cancel(variety, id, input, by) {
+     this._requireOn();
+-    if (!VARIETIES.includes(variety)) throw new TradingError("The variety must be regular or amo.");
++    if (!VARIETIES.includes(variety) && variety !== ICEBERG) throw new TradingError("The variety must be regular or amo.");
+     if (!ORDER_ID_RE.test(String(id || ""))) throw new TradingError("That is not an order id.");
+     return this._once((input && input.clientRef) || "", () => this._send(by, "cancel", { id, variety }, () => this._client().cancel(variety, id)));
+   }
+@@ -1058,4 +1073,4 @@ class TradingService {
+   }
+ }
+ 
+-module.exports = { TradingService, TradingError, LIVE, TAG, TAG_RE };
++module.exports = { TradingService, TradingError, LIVE, TAG, TAG_RE, INTERNAL };
+diff --git a/server/vault.js b/server/vault.js
+index f0ef16c..2b15ded 100644
+--- a/server/vault.js
++++ b/server/vault.js
+@@ -108,6 +108,21 @@ const LISTS = {
+     title: "Risk Guardian: each stock's calibration",
+     what: "Per stock: its measured pullback profile, the dials tuned by walk-forward, and the out-of-sample comparison with a fixed-percentage trail.",
+   },
++  ct_chats: {
++    group: "Trading records",
++    title: "Chat Trade: conversations",
++    what: "Every chat with the order desk: your messages, the model's answers and the conversation the model saw.",
++  },
++  ct_cards: {
++    group: "Trading records",
++    title: "Chat Trade: confirmation cards",
++    what: "Every card the desk prepared from a message: what it would send, the checks, your press, and each order's outcome.",
++  },
++  ct_learning: {
++    group: "The learning brain",
++    title: "Chat Trade: your own words",
++    what: "Edited cards and answered questions kept as examples of what your words meant (only those you promote are used).",
++  },
+   autopilot_proposals: {
+     group: "Forecasts and their scores",
+     title: "Autopilot proposals",
+@@ -670,7 +685,7 @@ class Vault {
+             out.push({
+               id: key,
+               group: "Other records",
+-              title: e.name === "trading/audit" ? "Trading audit log" : e.name === "riskguardian/audit" ? "Risk Guardian: audit log (every stop placed, moved or cancelled, every square-off)" : `Log: ${e.name}`,
++              title: e.name === "trading/audit" ? "Trading audit log" : e.name === "riskguardian/audit" ? "Risk Guardian: audit log (every stop placed, moved or cancelled, every square-off)" : e.name === "chattrade/audit" ? "Chat Trade: audit log (every message, model call, check, card, press and order, hash-chained)" : `Log: ${e.name}`,
+               what: "",
+               rows: 1,
+               unit: "entries",
+diff --git a/src/admin/privacy.jsx b/src/admin/privacy.jsx
+index 6e9e3c1..29773e1 100644
+--- a/src/admin/privacy.jsx
++++ b/src/admin/privacy.jsx
+@@ -30,6 +30,7 @@ export const MONEY_ZONES = [
+   ".hm-pulse",
+   // /vdesk's first screen: your funds, positions and holdings (the market's own prices beside them stay readable)
+   ".xg-money", // the Exit Guard popup's profit and charges (its prices stay readable)
++  ".ct-money", // Chat Trade: the margin needed and available on an order card (5 Dec 2026)
+   ".fs-acct",
+   ".fs-pos",
+   ".td",
+diff --git a/src/admin/tradeai/TradeAI.jsx b/src/admin/tradeai/TradeAI.jsx
+index 7da82fa..24795a2 100644
+--- a/src/admin/tradeai/TradeAI.jsx
++++ b/src/admin/tradeai/TradeAI.jsx
+@@ -23,6 +23,7 @@ import "./tradeai-chat.css";
+ import { snack } from "../ux/snack";
+ import { everyVisible } from "../visible";
+ import { LiveClock } from "../ux/PageKit";
++import ChatTrade from "../chattrade/ChatTrade";
+ 
+ /**
+  * The market at first sight, in the top bar (27 Nov 2026): NIFTY 50, SENSEX, Bank Nifty and India VIX with their change, and NSE's
+@@ -145,6 +146,8 @@ const IcCards = () => <I size={17} d={<><rect x="3" y="5" width="14" height="14"
+ const IcFilter = () => <I size={15} d={<path d="M4 6h16M7 12h10M10 18h4" />} />;
+ const IcAt = () => <I size={16} d={<><circle cx="12" cy="12" r="4" /><path d="M16 12v1.5a2.5 2.5 0 0 0 5 0V12a9 9 0 1 0-3.5 7.1" /></>} />;
+ const IcBolt = () => <I size={16} d={<path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z" />} />;
++// Chat Trade (5 Dec 2026): NSE intraday orders from the owner's typed words, each sent only after a press on its card
++const IcTrade = ({ size = 17 }) => <I size={size} d={<><path d="M3 17l6-6 4 4 8-8" /><path d="M15 7h6v6" /></>} />;
+ // the phone and tablet app bar (6 Dec 2026)
+ const IcChat = () => <I size={20} d={<path d="M20 12a8 8 0 0 1-11.6 7.1L4 20l1-4.2A8 8 0 1 1 20 12Z" />} />;
+ const IcList = () => <I size={20} d={<><path d="M8 6h12M8 12h12M8 18h12" /><circle cx="4" cy="6" r="0.8" fill="currentColor" /><circle cx="4" cy="12" r="0.8" fill="currentColor" /><circle cx="4" cy="18" r="0.8" fill="currentColor" /></>} />;
+@@ -1398,7 +1401,8 @@ export default function TradeAI() {
+   // the chat layout of 5 Dec 2026: a private chat (never listed, deleted when you leave it), voice mode, the sidebar's panels,
+   // the chats' filter, the prompt chips, and whether Zerodha is connected (the desk's data comes from Kite)
+   const [temp, setTemp] = useState(false);
+-  const [panel, setPanel] = useState(null); // "engines" | "cards" | "library"
++  // "engines" | "cards" | "library" | "trade" (Chat Trade, the owner's only; /vdesk/tradeai?view=trade opens it)
++  const [panel, setPanel] = useState(() => (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("view") === "trade" ? "trade" : null));
+   const [filter, setFilter] = useState("all"); // "all" | "pinned" | "today" | "week"
+   const [filterOpen, setFilterOpen] = useState(false);
+   const filterRef = useOutside(filterOpen, setFilterOpen);
+@@ -1851,7 +1855,8 @@ export default function TradeAI() {
+ 
+   const busy = Boolean(job);
+   // which place of the app bar is showing (the bar itself is drawn on a phone and a tablet only)
+-  const tab = side ? "chats" : panel === "library" ? "prompts" : panel === "engines" ? "engines" : panel === "cards" ? "cards" : "chat";
++  const tab = side ? "chats" : panel === "library" ? "prompts" : panel === "engines" ? "engines" : panel === "cards" ? "cards" : panel === "trade" ? "trade" : "chat";
++  const trading = panel === "trade" && isOwner; // Chat Trade fills the main column in place of the chat
+   const lastAi = msgs.map((m) => m.role).lastIndexOf("assistant");
+   const dangling = !busy && msgs.length > 0 && msgs[msgs.length - 1].role === "user" && conv && conv.id;
+   const retryFrom = (i) => {
+@@ -1937,6 +1942,12 @@ export default function TradeAI() {
+               <IcBook />
+               <span>Prompt library</span>
+             </button>
++            {isOwner && (
++              <button type="button" className={`tai-nav__i ${panel === "trade" ? "is-on" : ""}`} onClick={() => setPanel(panel === "trade" ? null : "trade")} aria-pressed={panel === "trade"} data-tip="Type an NSE intraday order; it is sent only after your press on its card">
++                <IcTrade />
++                <span>Chat Trade</span>
++              </button>
++            )}
+           </nav>
+           <div className="tai-side__head">
+             <h4>Chats</h4>
+@@ -2016,7 +2027,9 @@ export default function TradeAI() {
+                 <IcSide />
+               </button>
+             )}
+-            {conv && conv.id && titleEdit ? (
++            {trading ? (
++              <span className="tai-title">Chat Trade</span>
++            ) : conv && conv.id && titleEdit ? (
+               <input
+                 className="tai-title-in"
+                 defaultValue={conv.title}
+@@ -2047,7 +2060,7 @@ export default function TradeAI() {
+             </span>
+             <MarketLine />
+             {isOwner && <GoalChip />}
+-            {!conv && (
++            {!conv && !trading && (
+               <button type="button" className={`tai-icon tai-ghost ${temp ? "is-on" : ""}`} onClick={() => setTemp((t) => !t)} aria-pressed={temp} aria-label={temp ? "Private chat on" : "Start a private chat"} data-tip={temp ? "Private chat: not saved in your chats, deleted when you leave it. Press to turn off." : "Private chat: not saved in your chats"}>
+                 <IcGhost />
+               </button>
+@@ -2132,6 +2145,9 @@ export default function TradeAI() {
+             )}
+           </header>
+ 
++          {trading ? (
++            <ChatTrade />
++          ) : (
+           <div
+             className="tai-scroll"
+             ref={scrollRef}
+@@ -2140,7 +2156,7 @@ export default function TradeAI() {
+               setAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight < 80);
+             }}
+           >
+-            {panel ? (
++            {panel && panel !== "trade" ? (
+               <SidePanel
+                 panel={panel}
+                 onClose={() => setPanel(null)}
+@@ -2262,6 +2278,7 @@ export default function TradeAI() {
+               </div>
+             )}
+           </div>
++          )}
+ 
+           {conv && !panel && (
+             <div className="tai-foot">
+@@ -2281,14 +2298,15 @@ export default function TradeAI() {
+ 
+         {/* On a phone and a tablet TradeAI is laid out as an app (6 Dec 2026): one bar at the foot, a thumb away, takes you to the
+             chat, your ready prompts, the engines, the desk cards and your saved chats. Hidden on a desktop, where the sidebar is. */}
+-        <nav className="tai-tabs" aria-label="TradeAI sections">
++        <nav className={`tai-tabs ${isOwner ? "has-trade" : ""}`} aria-label="TradeAI sections">
+           {[
+             { id: "chat", label: "Chat", icon: <IcChat />, go: () => { setSide(false); setPanel(null); } },
+             { id: "prompts", label: "Prompts", icon: <IcBolt />, go: () => { setSide(false); setPanel("library"); } },
+             { id: "engines", label: "Engines", icon: <IcEngines />, go: () => { setSide(false); setPanel("engines"); } },
+             { id: "cards", label: "Cards", icon: <IcCards />, go: () => { setSide(false); loadCards(); setPanel("cards"); } },
++            isOwner && { id: "trade", label: "Trade", icon: <IcTrade size={20} />, go: () => { setSide(false); setPanel("trade"); } },
+             { id: "chats", label: "Chats", icon: <IcList />, go: () => setSide((x) => !x) },
+-          ].map((t) => (
++          ].filter(Boolean).map((t) => (
+             <button key={t.id} type="button" className={tab === t.id ? "is-on" : ""} aria-current={tab === t.id ? "page" : undefined} onClick={t.go}>
+               {t.icon}
+               <span>{t.label}</span>
+diff --git a/src/admin/tradeai/TradeAI.test.js b/src/admin/tradeai/TradeAI.test.js
+index eee0e62..f95e83c 100644
+--- a/src/admin/tradeai/TradeAI.test.js
++++ b/src/admin/tradeai/TradeAI.test.js
+@@ -389,7 +389,8 @@ test("the app bar of a phone and a tablet: Chat, Prompts, Engines, Cards and Cha
+   render(page());
+   await settle();
+   const bar = screen.getByRole("navigation", { name: "TradeAI sections" });
+-  expect(Array.from(bar.querySelectorAll("button")).map((b) => b.textContent)).toEqual(["Chat", "Prompts", "Engines", "Cards", "Chats"]);
++  // the owner's bar also has "Trade" (Chat Trade, 5 Dec 2026), between Cards and Chats
++  expect(Array.from(bar.querySelectorAll("button")).map((b) => b.textContent)).toEqual(["Chat", "Prompts", "Engines", "Cards", "Trade", "Chats"]);
+   fireEvent.click(bar.querySelectorAll("button")[1]);
+   expect(screen.getByRole("region", { name: "Prompt library" })).toBeTruthy();
+   expect(bar.querySelectorAll("button")[1].getAttribute("aria-current")).toBe("page");
+@@ -400,4 +401,11 @@ test("the app bar of a phone and a tablet: Chat, Prompts, Engines, Cards and Cha
+   fireEvent.click(bar.querySelectorAll("button")[0]);
+   expect(screen.queryByRole("region", { name: "Desk cards" })).toBeNull();
+   expect(bar.querySelectorAll("button")[0].getAttribute("aria-current")).toBe("page");
++  // Trade opens Chat Trade in place of the chat; Chat brings the chat back
++  fireEvent.click(bar.querySelectorAll("button")[4]);
++  await settle();
++  expect(screen.getByRole("region", { name: "Chat Trade status" })).toBeTruthy();
++  expect(bar.querySelectorAll("button")[4].getAttribute("aria-current")).toBe("page");
++  fireEvent.click(bar.querySelectorAll("button")[0]);
++  expect(screen.queryByRole("region", { name: "Chat Trade status" })).toBeNull();
+ });
+diff --git a/src/admin/tradeai/tradeai-chat.css b/src/admin/tradeai/tradeai-chat.css
+index 687cde7..3fd0824 100644
+--- a/src/admin/tradeai/tradeai-chat.css
++++ b/src/admin/tradeai/tradeai-chat.css
+@@ -1519,3 +1519,10 @@
+     display: none;
+   }
+ }
++
++/* Chat Trade (5 Dec 2026): the owner's app bar has a sixth place, "Trade" */
++@media (max-width: 1023px) {
++  .tai-tabs.has-trade {
++    grid-template-columns: repeat(6, minmax(0, 1fr));
++  }
++}

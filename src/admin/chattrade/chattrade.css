@@ -1,0 +1,609 @@
+/* Chat Trade (chattrade/ChatTrade.jsx), inside TradeAI's main column. Zerodha's tokens only (analyzer.css), so both themes
+   follow: every text colour is --ink / --ink-2 / --ink-3 / --accent / --up / --down on --surface or --surface-2 or a light
+   tint of them (4.5:1 or better in light and dark). Kite amber (--warn) is used for borders only: as text it does not read.
+   Nothing is clipped: long words wrap, buttons wrap to a new line. Selectors start at .adm so shared sheets do not win. */
+
+.adm .ct {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  font-size: 14px;
+  color: var(--ink);
+}
+.adm .ct * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.adm .ct p,
+.adm .ct ul,
+.adm .ct h2,
+.adm .ct h3,
+.adm .ct h4 {
+  margin: 0;
+}
+.adm .ct ul {
+  padding: 0;
+  list-style: none;
+}
+.adm .ct small,
+.adm .ct .ct-dim {
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 400;
+}
+.adm .ct .ct-bad {
+  color: var(--down);
+}
+.adm .ct .ct-grow {
+  flex: 1 1 0;
+}
+
+/* ---------------------------------------------------------------- the status bar */
+.adm .ct-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+.adm .ct .ct-mode {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+.adm .ct .ct-mode.is-sim {
+  color: var(--accent);
+}
+.adm .ct .ct-mode.is-live {
+  color: var(--down);
+}
+.adm .ct .ct-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.adm .ct .ct-chip.is-ok {
+  border-color: color-mix(in srgb, var(--up) 45%, var(--line-2));
+  color: var(--up);
+}
+.adm .ct .ct-chip.is-bad {
+  border-color: color-mix(in srgb, var(--down) 45%, var(--line-2));
+  color: var(--down);
+}
+.adm .ct-bar .adm-btn.is-on {
+  background: var(--surface-2);
+  border-color: var(--line-2);
+}
+.adm .ct .ct-kill {
+  font-weight: 700;
+}
+.adm .ct .ct-kill.is-armed {
+  outline: 2px solid var(--down);
+  outline-offset: 2px;
+}
+
+.adm .ct .ct-banner {
+  margin: 8px 16px 0;
+  padding: 8px 12px;
+  border: 1px solid var(--line-2);
+  border-left-width: 4px;
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+}
+.adm .ct .ct-banner.is-bad {
+  border-left-color: var(--down);
+}
+.adm .ct .ct-banner.is-warn {
+  border-left-color: var(--warn, #ff8f00);
+}
+.adm .ct .ct-banner a {
+  color: var(--accent);
+  font-weight: 600;
+}
+.adm .ct .ct-banner .adm-btn {
+  margin-left: 4px;
+}
+
+/* ---------------------------------------------------------------- the thread */
+.adm .ct-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.adm .ct-thread,
+.adm .ct-panel {
+  display: grid;
+  gap: 12px;
+  width: 100%;
+  max-width: 820px;
+  margin: 0 auto;
+  padding: 16px;
+}
+.adm .ct-hello {
+  display: grid;
+  gap: 10px;
+  padding: 24px 0 8px;
+}
+.adm .ct-hello h2 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.adm .ct-hello__eg {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.adm .ct-msg {
+  display: grid;
+  gap: 8px;
+  max-width: 100%;
+}
+.adm .ct-msg p {
+  white-space: pre-wrap;
+  line-height: 1.5;
+}
+.adm .ct-msg--me {
+  justify-self: end;
+  max-width: min(86%, 620px);
+  padding: 8px 12px;
+  border-radius: 12px 12px 4px 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+.adm .ct-msg--ai {
+  justify-self: start;
+  width: 100%;
+}
+.adm .ct-msg--server {
+  padding: 8px 12px;
+  border: 1px dashed var(--line-2);
+  border-radius: 8px;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.adm .ct-msg--server.is-bad {
+  border-style: solid;
+  border-left: 4px solid var(--down);
+  color: var(--ink);
+}
+.adm .ct-msg--server.is-eod {
+  border-style: solid;
+  border-left: 4px solid var(--warn, #ff8f00);
+  color: var(--ink);
+}
+.adm .ct-msg--server .adm-btn {
+  justify-self: start;
+}
+.adm .ct-msg__tag {
+  justify-self: start;
+}
+.adm .ct-msg__ms {
+  justify-self: start;
+}
+.adm .ct-decline {
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.adm .ct-q {
+  display: grid;
+  gap: 6px;
+}
+.adm .ct-q__opts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.adm .ct-offer {
+  justify-self: start;
+}
+.adm .ct-working {
+  justify-self: start;
+}
+
+/* ---------------------------------------------------------------- the order card */
+.adm .ct-card {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--line-2);
+  border-left: 4px solid var(--accent);
+  border-radius: 6px;
+  background: var(--surface);
+}
+.adm .ct-card.is-live {
+  border-left-color: var(--down);
+}
+.adm .ct-card.is-closed {
+  background: var(--surface-2);
+}
+.adm .ct-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+.adm .ct-card__where {
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+.adm .ct-left {
+  margin-left: auto;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.adm .ct-left.is-low {
+  color: var(--down);
+  font-weight: 700;
+}
+.adm .ct-card__title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
+  line-height: 1.4;
+}
+.adm .ct-short {
+  padding: 8px 10px;
+  border: 1px solid var(--down);
+  border-radius: 6px;
+  color: var(--ink);
+  font-size: 13px;
+}
+.adm .ct-short b {
+  color: var(--down);
+}
+.adm .ct-legs {
+  display: grid;
+  gap: 8px;
+}
+.adm .ct-leg {
+  display: grid;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+}
+.adm .ct-leg.is-cancel {
+  border-style: dashed;
+}
+.adm .ct-leg__main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+.adm .ct-side {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.adm .ct-side.is-buy {
+  color: var(--accent);
+}
+.adm .ct-side.is-sell {
+  color: var(--down);
+}
+.adm .ct-leg__sym {
+  font-weight: 600;
+  color: var(--ink);
+}
+.adm .ct-leg__facts {
+  display: grid;
+  gap: 2px;
+  color: var(--ink);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.adm .ct-leg__stop {
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.adm .ct-leg__out {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 6px;
+  padding-top: 4px;
+  border-top: 1px solid var(--line);
+}
+.adm .ct-leg__out p {
+  flex-basis: 100%;
+  font-size: 12px;
+}
+.adm .ct-flags,
+.adm .ct-notes,
+.adm .ct-checks {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+}
+.adm .ct-flags li {
+  padding: 6px 10px;
+  border-left: 4px solid var(--warn, #ff8f00);
+  border-radius: 4px;
+  background: var(--surface-2);
+  color: var(--ink);
+}
+.adm .ct-flags li.is-danger {
+  border-left-color: var(--down);
+}
+.adm .ct-flags li.is-info {
+  border-left-color: var(--accent);
+}
+.adm .ct-checks li {
+  color: var(--ink-2);
+}
+.adm .ct-checks li > span {
+  color: var(--up);
+  font-weight: 700;
+}
+.adm .ct-checks li.is-bad > span,
+.adm .ct-checks li.is-bad b {
+  color: var(--down);
+}
+.adm .ct-checks b {
+  color: var(--ink);
+  font-weight: 600;
+}
+.adm .ct-notes li {
+  color: var(--ink-2);
+}
+.adm .ct-notes li.is-warn {
+  color: var(--ink);
+  font-weight: 600;
+}
+.adm .ct-margin {
+  font-size: 13px;
+  color: var(--ink);
+}
+.adm .ct-do {
+  display: grid;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.adm .ct-ack {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--ink);
+  cursor: pointer;
+}
+.adm .ct-ack input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 1px 0 0;
+}
+.adm .ct-ack span {
+  display: grid;
+  gap: 2px;
+}
+.adm .ct-do__btns,
+.adm .ct-edit__do {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.adm .ct .ct-confirm {
+  min-height: 40px;
+  font-weight: 700;
+}
+.adm .ct-final {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.adm .ct-final.is-sent,
+.adm .ct-final.is-done {
+  color: var(--up);
+}
+.adm .ct-final.is-failed,
+.adm .ct-final.is-partly,
+.adm .ct-final.is-stale {
+  color: var(--down);
+}
+
+.adm .ct-edit {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.adm .ct-edit label {
+  display: grid;
+  gap: 2px;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.adm .ct-edit input,
+.adm .ct-edit select,
+.adm .ct-set__row input[type="number"],
+.adm .ct-set__row input[type="text"],
+.adm .ct-set__row select {
+  width: 100%;
+  min-height: 34px;
+  padding: 4px 8px;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+}
+.adm .ct-edit__do,
+.adm .ct-edit > p {
+  grid-column: 1 / -1;
+}
+
+/* ---------------------------------------------------------------- panels */
+.adm .ct-panel h3 {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.adm .ct-panel h4 {
+  margin-top: 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.adm .ct-panel > .adm-btn {
+  justify-self: start;
+}
+.adm .ct-set__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(120px, 220px);
+  align-items: center;
+  gap: 6px 12px;
+  font-size: 13px;
+  color: var(--ink);
+}
+.adm .ct-set__check {
+  grid-template-columns: auto minmax(0, 1fr);
+  justify-content: start;
+}
+.adm .ct-set__check input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+}
+.adm .ct-list {
+  display: grid;
+  gap: 6px;
+}
+.adm .ct-list > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  font-size: 13px;
+}
+.adm .ct-list__do {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.adm .ct-chatlink {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.adm .ct-chatlink.is-on > span {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* ---------------------------------------------------------------- the composer */
+.adm .ct-comp {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  width: 100%;
+  max-width: 820px;
+  margin: 0 auto;
+  padding: 8px 16px 0;
+}
+.adm .ct-comp textarea {
+  flex: 1;
+  min-height: 48px;
+  max-height: 160px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.4;
+  resize: vertical;
+}
+.adm .ct.is-live .ct-comp textarea {
+  border-color: color-mix(in srgb, var(--down) 50%, var(--line-2));
+}
+.adm .ct-comp textarea::placeholder {
+  color: var(--ink-3);
+}
+.adm .ct-comp .adm-btn {
+  min-height: 48px;
+}
+.adm .ct .ct-foot {
+  width: 100%;
+  max-width: 820px;
+  margin: 0 auto;
+  padding: 4px 16px 10px;
+}
+
+@media (max-width: 767px) {
+  .adm .ct-bar {
+    padding: 6px 10px;
+  }
+  /* a phone: the mode and the clock on one line, the four buttons on the next; the model's name only when it is failing */
+  .adm .ct-bar .ct-grow {
+    flex-basis: 100%;
+    height: 0;
+  }
+  .adm .ct-bar .ct-model.is-ok {
+    display: none;
+  }
+  .adm .ct-bar .adm-btn {
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+  .adm .ct .ct-banner {
+    margin: 6px 10px 0;
+  }
+  .adm .ct-thread,
+  .adm .ct-panel {
+    padding: 12px 10px;
+  }
+  .adm .ct-comp {
+    padding: 6px 10px 0;
+  }
+  .adm .ct .ct-foot {
+    padding: 4px 10px 8px;
+  }
+  .adm .ct-set__row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .adm .ct-set__check {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .adm .ct-msg--me {
+    max-width: 92%;
+  }
+}

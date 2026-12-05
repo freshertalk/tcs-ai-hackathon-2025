@@ -389,7 +389,8 @@ test("the app bar of a phone and a tablet: Chat, Prompts, Engines, Cards and Cha
   render(page());
   await settle();
   const bar = screen.getByRole("navigation", { name: "TradeAI sections" });
-  expect(Array.from(bar.querySelectorAll("button")).map((b) => b.textContent)).toEqual(["Chat", "Prompts", "Engines", "Cards", "Chats"]);
+  // the owner's bar also has "Trade" (Chat Trade, 5 Dec 2026), between Cards and Chats
+  expect(Array.from(bar.querySelectorAll("button")).map((b) => b.textContent)).toEqual(["Chat", "Prompts", "Engines", "Cards", "Trade", "Chats"]);
   fireEvent.click(bar.querySelectorAll("button")[1]);
   expect(screen.getByRole("region", { name: "Prompt library" })).toBeTruthy();
   expect(bar.querySelectorAll("button")[1].getAttribute("aria-current")).toBe("page");
@@ -400,4 +401,11 @@ test("the app bar of a phone and a tablet: Chat, Prompts, Engines, Cards and Cha
   fireEvent.click(bar.querySelectorAll("button")[0]);
   expect(screen.queryByRole("region", { name: "Desk cards" })).toBeNull();
   expect(bar.querySelectorAll("button")[0].getAttribute("aria-current")).toBe("page");
+  // Trade opens Chat Trade in place of the chat; Chat brings the chat back
+  fireEvent.click(bar.querySelectorAll("button")[4]);
+  await settle();
+  expect(screen.getByRole("region", { name: "Chat Trade status" })).toBeTruthy();
+  expect(bar.querySelectorAll("button")[4].getAttribute("aria-current")).toBe("page");
+  fireEvent.click(bar.querySelectorAll("button")[0]);
+  expect(screen.queryByRole("region", { name: "Chat Trade status" })).toBeNull();
 });

@@ -1346,6 +1346,33 @@ class RiskGuardian extends EventEmitter {
   async preTrade(order, by) {
     const s = this.settings();
     if (by === BY || s.mode === "off") return null;
+    const res = await this._limitsFor(order, s);
+    if (res.ok || res.reduces) return res;
+    this._audit("pre-trade", { symbol: order.symbol, exchange: order.exchange, side: order.side, quantity: order.quantity, by, refused: s.mode === "live", would: s.mode !== "live", checks: res.checks.filter((c) => !c.ok), why: res.message });
+    if (s.mode === "live") {
+      const err = new GuardianError(res.message, "rg_rejected", 423);
+      err.checks = res.checks;
+      throw err;
+    }
+    this._say(null, { level: "warn", title: `${order.symbol}: this order breaks a limit`, text: `${res.message} In Live it would have been refused. Paper: it was let through.`, key: `pre-${order.symbol}`, force: true });
+    return res;
+  }
+
+  /**
+   * 5 Dec 2026, for Chat Trade (docs/architecture/28-chat-trade.md): the same pre-trade limits as preTrade(), asked BEFORE a
+   * confirmation card is shown, so the card can say what the Guardian would decide. Side-effect free: nothing is written to
+   * the audit, nothing is said, nothing is refused. The order itself still meets preTrade() when it is sent.
+   * @returns { mode, ok, reduces, message, checks } — or { mode: "off" } when the Guardian is off
+   */
+  async check(order) {
+    const s = this.settings();
+    if (s.mode === "off") return { mode: "off", ok: true, checks: [] };
+    const res = await this._limitsFor(order, s);
+    return { mode: s.mode, ...res };
+  }
+
+  /** The pre-trade limits for one order (shared by preTrade and check). Reads only. */
+  async _limitsFor(order, s) {
     const now = this.now();
     let net = this._net && now - this._readAt < 3000 ? this._net : null;
     if (!net) {
@@ -1373,16 +1400,7 @@ class RiskGuardian extends EventEmitter {
       /* without a reading the distance-based check is left out, and says so below */
     }
     const pf = this.paramsFor(order);
-    const res = L.preTrade({ ...order, price }, snap, { ...s.limits, riskPerTradePct: pf.riskPct });
-    if (res.ok || res.reduces) return res;
-    this._audit("pre-trade", { symbol: order.symbol, exchange: order.exchange, side: order.side, quantity: order.quantity, by, refused: s.mode === "live", would: s.mode !== "live", checks: res.checks.filter((c) => !c.ok), why: res.message });
-    if (s.mode === "live") {
-      const err = new GuardianError(res.message, "rg_rejected", 423);
-      err.checks = res.checks;
-      throw err;
-    }
-    this._say(null, { level: "warn", title: `${order.symbol}: this order breaks a limit`, text: `${res.message} In Live it would have been refused. Paper: it was let through.`, key: `pre-${order.symbol}`, force: true });
-    return res;
+    return L.preTrade({ ...order, price }, snap, { ...s.limits, riskPerTradePct: pf.riskPct });
   }
 
   /* ------------------------------------------------------- state on the disk */

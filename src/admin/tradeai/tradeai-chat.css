@@ -1519,3 +1519,10 @@
     display: none;
   }
 }
+
+/* Chat Trade (5 Dec 2026): the owner's app bar has a sixth place, "Trade" */
+@media (max-width: 1023px) {
+  .tai-tabs.has-trade {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}

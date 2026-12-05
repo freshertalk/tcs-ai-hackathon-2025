@@ -124,6 +124,7 @@ const { TradingService } = require("./trading/service");
 const { mountTrading } = require("./trading/routes");
 const { ExitGuard, ExitGuardError } = require("./trading/exitguard");
 const { RiskGuardian, GuardianError } = require("./riskguardian/engine");
+const { ChatTrade, ChatTradeError } = require("./chattrade/engine");
 const { Feeds: GuardianFeeds } = require("./riskguardian/feeds");
 const { Calibrator: GuardianCalibrator } = require("./riskguardian/calibrate");
 // the front guard (5 Dec 2026): CR/LF and other control characters, path tricks, foreign host names, methods, overload shedding
@@ -2609,6 +2610,59 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   app.post(`${RG}/halt/reset`, requireOwner, limiter(10, 10 * 60 * 1000), rgWrap(async (req) => ({ settings: riskGuardian.resetHalt(req.user.email) })));
   app.post(`${RG}/left/cancel`, requireSuper, limiter(10, 60 * 1000), rgWrap(async (req) => riskGuardian.cancelLeft(req.user.email)));
 
+  // ── Chat Trade (5 Dec 2026, docs/architecture/28-chat-trade.md): NSE intraday orders from the owner's typed words. The model
+  // understands; validate.js decides; nothing is sent before the owner's press on a card. Trading OFF = the same flow, SIMULATED.
+  const chatTrade =
+    opts.chatTrade ||
+    new ChatTrade({
+      docs: store.docs,
+      market,
+      trading,
+      ai,
+      riskGuardian,
+      fetchImpl: opts.chatTradeFetch || opts.marketFetch || globalThis.fetch,
+      toolClient: opts.chatTradeClient || null,
+      publish: () => live.publish("chattrade", "chat"),
+      now: opts.now,
+      log: opts.log || console,
+    });
+  if (opts.chatTradeWatch !== false && opts.alertWatch !== false && !underTest) chatTrade.start();
+  else chatTrade.manual();
+  const ctWrap = (fn) => async (req, res) => {
+    try {
+      res.json(await fn(req));
+    } catch (err) {
+      const known = err instanceof ChatTradeError || (err && Number.isInteger(err.status) && err.status < 500);
+      if (!known) console.error("[chattrade]", err && err.message ? err.message : err);
+      res.status((err && Number.isInteger(err.status) && err.status) || 502).json({ error: (err && err.code) || "chattrade_failed", message: (err && err.message) || "Chat Trade failed. Check your orders and positions in Kite." });
+    }
+  };
+  const CT = "/api/admin/chattrade";
+  app.get(`${CT}/status`, requireSuper, limiter(600, 60 * 1000), ctWrap(async () => chatTrade.status()));
+  app.get(`${CT}/chats`, requireSuper, limiter(300, 60 * 1000), ctWrap(async (req) => ({ chats: chatTrade.chats(req.user.email) })));
+  app.get(`${CT}/chats/:id`, requireSuper, limiter(600, 60 * 1000), ctWrap(async (req) => ({ chat: chatTrade.chat(req.params.id, req.user.email) })));
+  app.post(`${CT}/chats`, requireSuper, limiter(30, 60 * 1000), ctWrap(async (req) => ({ chat: chatTrade.newChat(req.user.email) })));
+  // the ONLY door through which a chat turn starts: the signed-in owner's own typed words
+  app.post(`${CT}/message`, requireSuper, limiter(30, 60 * 1000), ctWrap(async (req) => chatTrade.message({ chatId: String((req.body || {}).chatId || ""), text: String((req.body || {}).text || "") }, req.user.email)));
+  // the ONLY door through which a card is sent: the owner's press
+  app.post(`${CT}/cards/:id/confirm`, requireSuper, limiter(30, 60 * 1000), ctWrap(async (req) => chatTrade.confirm(req.params.id, { ack: (req.body || {}).ack === true }, req.user.email)));
+  app.post(`${CT}/cards/:id/cancel`, requireSuper, limiter(60, 60 * 1000), ctWrap(async (req) => chatTrade.cancelCard(req.params.id, req.user.email)));
+  app.post(`${CT}/cards/:id/edit`, requireSuper, limiter(30, 60 * 1000), ctWrap(async (req) => chatTrade.edit(req.params.id, req.body || {}, req.user.email)));
+  app.post(`${CT}/cards/:id/refresh`, requireSuper, limiter(60, 60 * 1000), ctWrap(async (req) => ({ card: await chatTrade.refresh(req.params.id) })));
+  app.post(`${CT}/kill`, requireSuper, limiter(10, 60 * 1000), ctWrap(async (req) => chatTrade.kill(req.user.email, { confirm: (req.body || {}).confirm })));
+  app.post(`${CT}/unlock`, requireSuper, limiter(10, 10 * 60 * 1000), ctWrap(async (req) => {
+    if ((req.body || {}).confirm !== "UNLOCK") throw new ChatTradeError("Type UNLOCK to confirm.", "unconfirmed");
+    return chatTrade.unlock(req.user.email);
+  }));
+  app.post(`${CT}/eod/skip`, requireSuper, limiter(10, 60 * 1000), ctWrap(async (req) => chatTrade.skipSquareOff(req.user.email)));
+  app.put(`${CT}/settings`, requireSuper, limiter(40, 10 * 60 * 1000), ctWrap(async (req) => ({ settings: chatTrade.setSettings(req.body || {}, req.user.email) })));
+  app.post(`${CT}/remember`, requireSuper, limiter(30, 60 * 1000), ctWrap(async (req) => chatTrade.remember(req.body || {}, req.user.email)));
+  app.delete(`${CT}/remember/:id`, requireSuper, limiter(30, 60 * 1000), ctWrap(async (req) => chatTrade.forgetAlias(req.params.id, req.user.email)));
+  app.get(`${CT}/learning`, requireSuper, limiter(60, 60 * 1000), ctWrap(async () => ({ items: chatTrade.learning() })));
+  app.post(`${CT}/learning/:id/promote`, requireSuper, limiter(60, 60 * 1000), ctWrap(async (req) => ({ item: chatTrade.promote(req.params.id, (req.body || {}).on !== false, req.user.email) })));
+  app.delete(`${CT}/learning/:id`, requireSuper, limiter(60, 60 * 1000), ctWrap(async (req) => chatTrade.forget(req.params.id, req.user.email)));
+  app.get(`${CT}/audit`, requireSuper, limiter(60, 60 * 1000), ctWrap(async (req) => chatTrade.audit(Number(req.query.limit) || 200)));
+
   const supervisor =
     opts.supervisor ||
     new Supervisor({
@@ -3267,6 +3321,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     exitGuard,
     riskGuardian,
     rgCalibrator,
+    chatTrade,
     get setupToken() {
       return setupToken;
     },

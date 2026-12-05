@@ -29,3 +29,6 @@ yarn-error.log*
 /server/data/
 /server/node_modules/
 /server/.env
+
+# Chat Trade evaluation reports (each run writes one; real-model runs are made on the VPS)
+server/chattrade/eval/results/
