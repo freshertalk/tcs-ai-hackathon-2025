@@ -409,7 +409,7 @@ function Method({ d }) {
     <details className="an-card mt-method" data-jump="Method">
       <summary>How the list is made and measured</summary>
       <p>
-        Every evening the NIFTY 500's prices are downloaded by themselves while Zerodha is connected: daily bars for up to five years and 5-minute bars for a year, kept in the website's own storage. At night a model is fitted again on that history and asked two questions about each liquid stock: how far will it move tomorrow against its usual, and which way from the open. The ten widest expected moves are listed, no more than three from one sector, and published at 8:00 AM with the morning's cues.
+        Every evening the NIFTY 500's prices are downloaded by themselves while Zerodha is connected: daily bars for up to five years and 5-minute bars for a year, kept in the website's own storage. At night a model is fitted again on that history and asked two questions about each liquid stock: how far will it move tomorrow against its usual, and which way from the open. The ten widest expected moves among the NIFTY 100 stocks are listed (the model learns from all 500, but picks only from the 100), no more than three from one sector, and published at 8:00 AM with the morning's cues.
       </p>
       {m && m.available ? (
         <>
@@ -483,7 +483,7 @@ export default function MorningTen({ data, error, reload, onOpen }) {
           <div>
             <h2 id="mt-h">Ten at 8 AM</h2>
             <p className="mt-dim">
-              The ten NIFTY 500 stocks expected to move most on {dayWords(d.session)}, with their levels, lean, trend and reasons. Prepared the evening before from the stored history; published at 8:00 AM with the morning's cues.
+              The ten NIFTY 100 stocks expected to move most on {dayWords(d.session)}, with their levels, lean, trend and reasons. Prepared the evening before from the stored history; published at 8:00 AM with the morning's cues.
               {l ? ` Prices to ${dayWords(l.barsTo, false)}.` : ""}
             </p>
           </div>

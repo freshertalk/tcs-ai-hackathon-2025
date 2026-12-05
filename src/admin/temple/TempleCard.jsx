@@ -364,7 +364,7 @@ export default function TempleCard() {
         {isSuper && <p className="mdr-dim">Audio (MP3, M4A, OGG, WAV, WEBM, FLAC) or video (MP4, MOV, WEBM, MKV), up to 200 MB each and 2 GB in all. Use recordings you own or may use. A video plays as sound in the background; “Show video” shows its picture here.</p>}
         <Playlist t={t} isSuper={isSuper} />
       </div>
-      <p className="mdr-dim">The ॐ button in the header of every page plays or pauses it.</p>
+      <p className="mdr-dim">Play, pause and the volume are set here; once playing, it carries on softly on every page.</p>
       {isSuper && <Change t={t} />}
     </section>
   );

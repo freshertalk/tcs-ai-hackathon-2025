@@ -36,7 +36,7 @@ function memDocs() {
 // a bench record with the day's range lines measured (the average-range rule's own lines), as the call card reads it
 const BENCH = { available: true, range: { model: { leader: "adr", lines: { adr: { up: [0.4, 0.6, 1], down: [0.4, 0.6, 1] } }, har: { har: null, hargap: null } } } };
 
-function boot({ stocks = 48, cut = 700, now = at(FRI, "18:00"), withWide = true, withDaily = true, bench = BENCH } = {}) {
+function boot({ stocks = 48, cut = 700, now = at(FRI, "18:00"), withWide = true, withDaily = true, bench = BENCH, pickFrom = null } = {}) {
   // six banks that move far more than the rest, so the sector limit has something to limit
   const symbols = [...BANKS, ...Array.from({ length: stocks - BANKS.length }, (_, j) => `S${j}`)];
   const all = new Map(symbols.map((s, j) => [s, stock(702, 3000 + j, { mode: "vol", base: BANKS.includes(s) ? 0.03 : 0.008 + (j % 7) * 0.001 })]));
@@ -72,7 +72,7 @@ function boot({ stocks = 48, cut = 700, now = at(FRI, "18:00"), withWide = true,
     ],
   };
   const changes = [];
-  const ten = new MorningTen({ docs, market, daily, wide, universe: () => symbols, bench: () => bench, kiteOn: () => state.kite, onChange: () => changes.push(1), now: () => state.now, log: { log() {}, error() {} } });
+  const ten = new MorningTen({ docs, market, daily, wide, universe: () => symbols, pickFrom, bench: () => bench, kiteOn: () => state.kite, onChange: () => changes.push(1), now: () => state.now, log: { log() {}, error() {} } });
   return { ten, docs, state, all, symbols, changes };
 }
 
@@ -109,6 +109,28 @@ test("open interest against the price, in a trader's words; the daily levels; a 
   assert.ok(rs.some((s) => /Closed near the session's high/.test(s)));
   assert.ok(rs.some((s) => /open interest \+6\.2% with the price \+3\.10%: long build-up/.test(s)));
   assert.ok(rs.some((s) => /trend as it stands: up \(4 of 5 readings\), for 12 sessions/.test(s)));
+});
+
+test("the ten are chosen only from the NIFTY 100, while the model still learns from every stock of the universe", async () => {
+  // the "NIFTY 100" here: twenty of the quieter stocks and two of the far-moving banks
+  const hundred = ["SBIN", "AXISBANK", ...Array.from({ length: 20 }, (_, j) => `S${j}`)];
+  const b = boot({ pickFrom: () => hundred.map((x) => x.toLowerCase()) });
+  await b.ten.night({ trigger: "a test" });
+  const rec = b.ten.list(MON);
+  assert.equal(rec.picks.length, 10);
+  for (const p of [...rec.picks, ...rec.reserves]) assert.ok(hundred.includes(p.symbol), `${p.symbol} is not in the NIFTY 100`);
+  assert.ok(!["HDFCBANK", "ICICIBANK", "KOTAKBANK", "INDUSINDBK"].some((x) => rec.picks.some((p) => p.symbol === x)), "the banks outside the list are never picked, however far they move");
+  assert.deepEqual(rec.universe.pickFrom, { name: "NIFTY 100", members: 22, ranked: rec.universe.pickFrom.ranked });
+  assert.ok(rec.universe.pickFrom.ranked >= 10 && rec.universe.pickFrom.ranked <= 22);
+  assert.equal(b.docs.read(MODEL).stocks, 48, "the model learned from all 48 stocks, not just the 22");
+  // an empty list (NSE unread and no stored copy) leaves the choice as it was: any stock of the universe
+  const open = boot({ pickFrom: () => [] });
+  await open.ten.night({ trigger: "a test" });
+  assert.equal(open.ten.list(MON).universe.pickFrom, null);
+  assert.ok(open.ten.list(MON).picks.some((p) => ["HDFCBANK", "ICICIBANK", "KOTAKBANK", "INDUSINDBK"].includes(p.symbol)));
+  // a list none of whose stocks has a stored history: no list, and the reason said
+  const none = boot({ pickFrom: () => ["NOSUCH1", "NOSUCH2"] });
+  await assert.rejects(() => none.ten.night({ trigger: "a test" }), /None of the NIFTY 100 stocks could be ranked/);
 });
 
 test("the evening run learns and prepares ten stocks for the next trading day, with levels, trend and reasons", async () => {

@@ -1,0 +1,350 @@
+/* ==========================================================================
+   /vdesk — the "soft" layer (5 Dec 2026, the owner: "Redesign /vdesk page more elegant and enterprise grade also Compact,
+   smoother & softer UI"). Loaded after home-kite.css and only for this page: every rule starts at .hm.hm--kite.hm--soft
+   (Dashboard.jsx), one class more than the older layers (home.css, home-kite.css, ux/space.css), so it wins whatever order
+   the bundles load in. Nothing is removed: it re-dresses the same markup.
+     · a quiet canvas, each section a soft white card       · one compact header card: who you are and the three ways in
+     · the section tabs as a soft pill bar that follows      · tiles with 10px corners, a hairline, and a gentle lift on hover
+     · tighter rhythm (12px between cards)                    · the disclaimer last, in a muted card
+   Colours are the private area's own tokens (the Zerodha palette), so both themes follow; only neutrals are mixed here.
+   ========================================================================== */
+
+.adm .hm.hm--kite.hm--soft {
+  --hs-r: 12px; /* a card */
+  --hs-r-sm: 10px; /* a tile inside a card */
+  --hs-gap: 10px; /* between cards */
+  --hs-pad: 16px 18px; /* inside a card */
+  --hs-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --hs-card: var(--surface);
+  --hs-edge: var(--line);
+  --hs-shadow: 0 1px 2px rgba(16, 24, 40, 0.04), 0 1px 3px rgba(16, 24, 40, 0.05);
+  --hs-shadow-up: 0 6px 18px rgba(16, 24, 40, 0.08), 0 2px 4px rgba(16, 24, 40, 0.04);
+  padding-bottom: 28px;
+}
+.adm[data-desk="dark"] .hm.hm--kite.hm--soft {
+  --hs-edge: var(--line-2);
+  --hs-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --hs-shadow-up: 0 8px 22px rgba(0, 0, 0, 0.45);
+}
+
+/* the canvas: a neutral grey a step under white (in dark, Kite's body colour), so the white cards read as cards */
+.adm:has(.hm.hm--kite.hm--soft) {
+  background: color-mix(in srgb, var(--surface-2) 55%, var(--line));
+}
+.adm[data-desk="dark"]:has(.hm.hm--kite.hm--soft) {
+  background: var(--paper, #111111);
+}
+
+/* ------------------------------------------------------------------ the header card */
+.adm .hm.hm--kite.hm--soft .hm-top {
+  gap: 14px 14px;
+  grid-template-columns: 48px minmax(0, 1fr) auto;
+  margin: 14px 0 0;
+  padding: 16px 18px;
+  border: 1px solid var(--hs-edge);
+  border-radius: var(--hs-r);
+  background: var(--hs-card);
+  box-shadow: var(--hs-shadow);
+}
+.adm .hm.hm--kite.hm--soft .hm-top .hm-me__art {
+  width: 48px;
+  height: 48px;
+}
+.adm .hm.hm--kite.hm--soft .hm-top__who {
+  gap: 2px;
+}
+.adm .hm.hm--kite.hm--soft .hm-top h1 {
+  font-size: clamp(1.375rem, 1.1rem + 0.8vw, 1.75rem);
+  font-weight: 400;
+  letter-spacing: -0.015em;
+}
+.adm .hm.hm--kite.hm--soft .hm-top .hm-hero__k {
+  font-size: var(--t-small);
+}
+.adm .hm.hm--kite.hm--soft .hm-me__cta {
+  gap: 10px;
+}
+.adm .hm.hm--kite.hm--soft .hm-cta {
+  gap: 12px;
+  min-height: 56px;
+  padding: 9px 14px;
+  border-color: var(--hs-edge);
+  border-radius: var(--hs-r-sm);
+  transition: border-color 0.2s var(--hs-ease), background-color 0.2s var(--hs-ease), box-shadow 0.2s var(--hs-ease), transform 0.2s var(--hs-ease);
+}
+.adm .hm.hm--kite.hm--soft .hm-cta:hover {
+  box-shadow: var(--hs-shadow-up);
+  transform: translateY(-1px);
+}
+.adm .hm.hm--kite.hm--soft .hm-cta__ico {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+}
+.adm .hm.hm--kite.hm--soft .hm-cta__txt {
+  gap: 1px;
+}
+
+/* ------------------------------------------------------------------ the section tabs: a soft pill bar that follows */
+.adm .hm.hm--kite.hm--soft > .pj {
+  gap: 2px;
+  margin: 10px 0 0;
+  padding: 4px;
+  border: 1px solid var(--hs-edge);
+  border-radius: var(--hs-r);
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  -webkit-backdrop-filter: saturate(1.4) blur(10px);
+  backdrop-filter: saturate(1.4) blur(10px);
+  box-shadow: var(--hs-shadow);
+}
+.adm .hm.hm--kite.hm--soft > .pj button {
+  min-height: 32px;
+  padding: 0 12px;
+  border-bottom: 0;
+  border-radius: 8px;
+  color: var(--ink-2);
+  font-size: var(--t-small);
+  transition: background-color 0.18s var(--hs-ease), color 0.18s var(--hs-ease);
+}
+.adm .hm.hm--kite.hm--soft > .pj button:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+.adm .hm.hm--kite.hm--soft > .pj button.is-on {
+  background: color-mix(in srgb, var(--accent-2) 7%, var(--surface)); /* 10% left the orange at 4.48:1 on light */
+  color: var(--accent-2);
+  font-weight: 600;
+}
+.adm .hm.hm--kite.hm--soft > .pj button:focus-visible {
+  outline-offset: -2px;
+  border-radius: 8px;
+}
+
+/* ------------------------------------------------------------------ the page: soft cards with one rhythm */
+.adm .hm.hm--kite.hm--soft .hm-main {
+  gap: var(--hs-gap);
+  padding-top: var(--hs-gap);
+}
+.adm .hm.hm--kite.hm--soft .hm-main > *,
+.adm .hm.hm--kite.hm--soft .hm-main > :where(section, nav, div):not(.ns),
+.adm .hm.hm--kite.hm--soft .hm-main > .hm-card,
+.adm .hm.hm--kite.hm--soft .hm-main > .hm-fold,
+.adm .hm.hm--kite.hm--soft .hm-main > .hm-fold.is-closed,
+.adm .hm.hm--kite.hm--soft .hm-main > .fs {
+  padding: 0;
+  border-bottom: 0;
+}
+.adm .hm.hm--kite.hm--soft .hm-main > .fs {
+  display: grid;
+  gap: var(--hs-gap);
+}
+
+/* a section is a card: every fold that is not inside another fold, and not inside the next-trading-day card */
+.adm .hm.hm--kite.hm--soft .hm-fold:not(.hm-fold__body .hm-fold):not(.ns .hm-fold) {
+  padding: 6px 16px 14px;
+  border: 1px solid var(--hs-edge);
+  border-radius: var(--hs-r);
+  background: var(--hs-card);
+  box-shadow: var(--hs-shadow);
+  transition: box-shadow 0.2s var(--hs-ease);
+}
+.adm .hm.hm--kite.hm--soft .hm-fold.is-closed:not(.hm-fold__body .hm-fold):not(.ns .hm-fold) {
+  padding: 4px 14px;
+}
+.adm .hm.hm--kite.hm--soft .hm-fold.is-closed:not(.hm-fold__body .hm-fold):not(.ns .hm-fold):hover {
+  box-shadow: var(--hs-shadow-up);
+}
+/* a fold with nothing to draw leaves no card (Fold.jsx hides it) */
+.adm .hm.hm--kite.hm--soft .hm-fold[hidden] {
+  display: none !important;
+}
+/* the open card's "Hide" sits quietly at its top right; the section's own heading follows */
+.adm .hm.hm--kite.hm--soft .hm-fold:not(.is-closed) > .hm-fold__bar {
+  justify-content: flex-end;
+  width: 100%;
+  min-height: 20px;
+  margin: 0;
+  padding: 0;
+}
+.adm .hm.hm--kite.hm--soft .hm-fold:not(.is-closed) > .hm-fold__bar svg {
+  order: 2;
+  width: 14px;
+  height: 14px;
+}
+.adm .hm.hm--kite.hm--soft .hm-fold.is-closed > .hm-fold__bar {
+  min-height: 34px;
+}
+/* a section opened again eases in */
+.adm .hm.hm--kite.hm--soft .hm-fold__body:not([hidden]) {
+  animation: hs-in 0.24s var(--hs-ease);
+}
+@keyframes hs-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+/* a section inside a card carries no padding, rule or card of its own */
+.adm .hm.hm--kite.hm--soft .hm-fold__body > :where(section, nav, div),
+.adm .hm.hm--kite.hm--soft .hm-fold__body > .hm-card {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+.adm .hm.hm--kite.hm--soft .hm-h {
+  font-size: 1rem;
+  font-weight: 500;
+}
+
+/* the next trading day: one card, with its two day folds inside, divided by hairlines */
+.adm .hm.hm--kite.hm--soft .ns--main {
+  margin: 0;
+  padding: 14px 18px;
+  border-radius: var(--hs-r);
+  box-shadow: var(--hs-shadow);
+}
+.adm .hm.hm--kite.hm--soft .ns .hm-fold {
+  padding-top: 8px;
+}
+
+/* ------------------------------------------------------------------ tiles inside a card: soft corners, a gentle lift */
+.adm .hm.hm--kite.hm--soft :is(.hm-tile, .hm-feat, .hm-set, .hm-kundali, .hm-learn__card, .hm-learn__own, .cz-box, .hm-sys__tile) {
+  border-color: var(--hs-edge);
+  border-radius: var(--hs-r-sm);
+  transition: border-color 0.2s var(--hs-ease), box-shadow 0.2s var(--hs-ease), transform 0.2s var(--hs-ease), background-color 0.2s var(--hs-ease);
+}
+.adm .hm.hm--kite.hm--soft :is(a.hm-tile, .hm-feat, a.hm-set, a.hm-kundali, a.hm-learn__card):hover {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--hs-edge));
+  box-shadow: var(--hs-shadow-up);
+  transform: translateY(-1px);
+}
+.adm .hm.hm--kite.hm--soft .hm-tile__ico,
+.adm .hm.hm--kite.hm--soft .hm-feat__ico {
+  border-radius: 9px;
+}
+.adm .hm.hm--kite.hm--soft .hm-feat > a {
+  border-radius: inherit;
+}
+.adm .hm.hm--kite.hm--soft .hm-feat__t {
+  font-size: 1rem;
+  font-weight: 500;
+}
+.adm .hm.hm--kite.hm--soft .hm-find input {
+  height: 36px;
+  border-radius: 9px;
+}
+
+/* figures: a touch smaller and steadier */
+.adm .hm.hm--kite.hm--soft .hm-pc__v,
+.adm .hm.hm--kite.hm--soft .hm-today li a > b {
+  font-size: 1.25rem;
+  font-weight: 400;
+}
+
+/* ------------------------------------------------------------------ the disclaimer, last on the page */
+.adm .hm.hm--kite.hm--soft .hm-legal {
+  display: grid;
+  gap: 6px;
+  margin: 4px 0 0;
+  padding: 14px 18px;
+  border: 1px solid var(--hs-edge);
+  border-radius: var(--hs-r);
+  background: var(--surface-2);
+  color: var(--ink-2);
+}
+.adm .hm.hm--kite.hm--soft .hm-legal__h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--t-mid);
+  font-weight: 600;
+  line-height: 1.4;
+}
+.adm .hm.hm--kite.hm--soft .hm-legal__h svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: var(--ink-2);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+.adm .hm.hm--kite.hm--soft .hm-legal p {
+  max-width: 120ch;
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--t-small);
+  line-height: 1.65;
+  overflow-wrap: break-word;
+}
+
+/* ------------------------------------------------------------------ narrower screens */
+@media (max-width: 899.98px) {
+  .adm .hm.hm--kite.hm--soft .hm-top {
+    grid-template-columns: 48px minmax(0, 1fr);
+    gap: 12px;
+  }
+}
+@media (max-width: 639.98px) {
+  .adm .hm.hm--kite.hm--soft {
+    --hs-gap: 8px;
+  }
+  .adm .hm.hm--kite.hm--soft .hm-top {
+    margin-top: 10px;
+    padding: 14px;
+  }
+  .adm .hm.hm--kite.hm--soft .hm-me__cta {
+    gap: 8px;
+  }
+  .adm .hm.hm--kite.hm--soft .hm-cta {
+    min-height: 50px;
+    padding: 8px 12px;
+  }
+  .adm .hm.hm--kite.hm--soft > .pj {
+    margin-top: 8px;
+    padding: 3px;
+  }
+  .adm .hm.hm--kite.hm--soft > .pj button {
+    padding: 0 10px;
+  }
+  .adm .hm.hm--kite.hm--soft .hm-fold:not(.hm-fold__body .hm-fold):not(.ns .hm-fold) {
+    padding: 4px 12px 12px;
+  }
+  .adm .hm.hm--kite.hm--soft .hm-fold.is-closed:not(.hm-fold__body .hm-fold):not(.ns .hm-fold) {
+    padding: 2px 12px;
+  }
+  .adm .hm.hm--kite.hm--soft .ns--main {
+    padding: 12px 14px;
+  }
+  .adm .hm.hm--kite.hm--soft .hm-legal {
+    padding: 12px 14px;
+  }
+}
+@media (max-width: 559.98px) {
+  .adm .hm.hm--kite.hm--soft .hm-top {
+    grid-template-columns: 44px minmax(0, 1fr);
+  }
+  .adm .hm.hm--kite.hm--soft .hm-top .hm-me__art {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .adm .hm.hm--kite.hm--soft *,
+  .adm .hm.hm--kite.hm--soft .hm-fold__body:not([hidden]) {
+    animation: none;
+    transition: none;
+  }
+  .adm .hm.hm--kite.hm--soft :is(.hm-cta, a.hm-tile, .hm-feat, a.hm-set, a.hm-kundali, a.hm-learn__card):hover {
+    transform: none;
+  }
+}

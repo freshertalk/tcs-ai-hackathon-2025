@@ -1214,8 +1214,8 @@ downloads everything as a real .docx made in the browser (`docs/docx.js`: a stor
 same Word download.
 
 **The Mandir (`server/temple.js`, `src/admin/temple/`).** Shri Hanuman Chalisa as background audio only (no video, no
-floating window) at 5% on every private page, controlled from the Mandir card under Settings and an ॐ button in every
-header (one tab plays at a time; browsers need a first tap). Sources: an uploaded audio file (chunked upload, kept in
+floating window) at 5% on every private page, controlled from the Mandir card under Settings (the header ॐ button was removed on 5 Dec 2026;
+one tab plays at a time; browsers need a first tap). Sources: an uploaded audio file (chunked upload, kept in
 `server/data/media`, served to signed-in people with a week of browser caching) or an https audio link. A YouTube source is
 kept as a link only: YouTube's terms allow neither audio without its player nor downloading, so it never plays in the
 background. The brand in every private header is the public site's (`src/admin/BrandMark.jsx`): Vinay's photo in a circle, his name, and “DrishtiAI · AI Trading Advisor” under it; the favicon and the link previews use his photo too. The Panchmukhi Hanuman picture (`public/logo/PanchmukhiHanuman_logo-192.png`; the 3.5 MB original is kept in `art/logo/`, which is never published) stays on the Mandir card only.

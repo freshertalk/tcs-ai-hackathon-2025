@@ -2435,6 +2435,17 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       daily: daily500,
       wide: wideHistory,
       universe: nifty500,
+      // the ten come from the NIFTY 100 only (5 Dec 2026, the owner); NSE's own list, else the copy kept in the repo
+      pickFrom: () => {
+        try {
+          const l = market.indexList ? market.indexList.list("nifty100") : null;
+          if (l && l.length) return l;
+        } catch (_) {
+          /* the stored copy below */
+        }
+        return (INDEX_SNAP.indices && INDEX_SNAP.indices.nifty100) || [];
+      },
+      pickName: "NIFTY 100",
       bench: () => {
         const v = bench.view();
         return v && v.available ? v : null;
@@ -2850,7 +2861,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
         const d = daily500.status();
         return needs(w.stocks || d.kept ? "on" : "standing-by", w.stocks || d.kept ? `5-minute bars: ${w.stocks} of ${w.own} stocks, up to ${w.sessions} sessions, to ${w.to || "—"} · daily bars: ${d.kept} of ${d.stocks} stocks, to ${d.to || "—"}` : "fills itself after the close while Zerodha is connected");
       }),
-      sys("ten", "Ten at 8 AM", "Every evening: score, learn, prepare. Every trading day at 8:00 AM: ten NIFTY 500 stocks with levels, trend and reasons (no AI, no order)", () => {
+      sys("ten", "Ten at 8 AM", "Every evening: score, learn, prepare. Every trading day at 8:00 AM: ten NIFTY 100 stocks with levels, trend and reasons (no AI, no order)", () => {
         const v = morningTen.view();
         if (v.job) return needs("on", v.job.step);
         return needs(v.list ? "on" : "standing-by", v.list ? `${v.list.stage === "final" ? "published" : "prepared"} for ${v.list.session} from bars to ${v.list.barsTo} · ${v.record.sessions} list${v.record.sessions === 1 ? "" : "s"} scored` : v.why);

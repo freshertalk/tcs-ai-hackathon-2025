@@ -13,6 +13,7 @@
 
 import "./home.css";
 import "./home-kite.css";
+import "./home-soft.css";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "./api";
@@ -556,7 +557,7 @@ export default function Dashboard() {
 
   return (
     <Shell wide shubh>
-      <div className="hm hm--kite">
+      <div className="hm hm--kite hm--soft">
         <header className="hm-me hm-top" aria-labelledby="hm-hero-h">
           <DrishtiLogo className="hm-me__art" size={56} />
           <div className="hm-top__who">
@@ -781,6 +782,21 @@ export default function Dashboard() {
           </section>
           </Fold>
         )}
+
+        {/* the owner's disclaimer, word for word (5 Dec 2026), at the very foot of the page: always shown, never folded */}
+        <aside className="hm-legal" aria-labelledby="hm-legal-h">
+          <h2 id="hm-legal-h" className="hm-legal__h">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 11v5M12 8h.01" />
+            </svg>
+            Important information
+          </h2>
+          <p>
+            DrishtiAI is a personal informational research platform and not for public use. Nothing on this website or the platform is investment, financial, legal, or tax advice, a personal recommendation, or a solicitation to transact. DrishtiAI is not registered with the Securities and Exchange Board of India (SEBI) or the Reserve Bank of
+            India (RBI); it is not a stock broker, research analyst, investment adviser, or portfolio manager; and it does not execute transactions, provide access to any exchange or trading venue, or hold client funds or assets.
+          </p>
+        </aside>
         </div>
       </div>
     </Shell>

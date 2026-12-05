@@ -15,7 +15,6 @@ import { setTipsEnabled, useTipsEnabled } from "../../help/TipLayer";
 import { useTrade } from "../trade/TradeContext";
 import { num } from "../analyzer/format";
 import { useAlerts } from "./AlertsContext";
-import { TempleButton } from "../../temple/Temple";
 import AlertsPanel from "./AlertsPanel";
 import ResearchButton from "./ResearchPanel";
 import { GoalPill } from "../trade/DailyGoal";
@@ -253,7 +252,7 @@ export default function TopBar({ views, view, onView, theme, onTheme, onHelp, on
           </span>
         )}
         <ResearchButton symbol={symbol} />
-        <TempleButton />
+        {/* 5 Dec 2026: no ॐ (Mandir) button in the header any more; the Mandir card under Settings plays and pauses it. */}
         <button type="button" className="tm-icon" onClick={onTheme} aria-label={theme === "dark" ? "Light theme" : "Dark theme"} data-tip="Switch between dark and light. Shortcut: T.">
           {theme === "dark" ? "☀" : "☾"}
         </button>

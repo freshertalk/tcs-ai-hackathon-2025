@@ -65,7 +65,7 @@ export default function TenPanel({ ten, error, deskOf, allHref }) {
       {ten.picks.length ? (
         <>
           <p className="fs-dim">
-            The ten NIFTY 500 stocks expected to move most on {day(ten.session)}, from prices to {day(ten.barsTo)}.{ten.headline ? ` ${ten.headline}.` : ""}
+            The ten NIFTY 100 stocks expected to move most on {day(ten.session)}, from prices to {day(ten.barsTo)}.{ten.headline ? ` ${ten.headline}.` : ""}
           </p>
           {ten.stale && <p className="fs-ten__warn">Zerodha was not connected after the last session: this list rests on older prices.</p>}
           <ul className="fs-ten__list">

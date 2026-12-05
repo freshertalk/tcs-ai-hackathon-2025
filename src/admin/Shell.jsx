@@ -5,7 +5,6 @@ import { useAuth } from "./auth";
 import { adminPath } from "./paths";
 import { setTipsEnabled, useTipsEnabled } from "./help/TipLayer";
 import { useDeskTheme } from "./stock/analyzer/theme";
-import { TempleButton } from "./temple/Temple";
 import LiveBadge from "./LiveBadge";
 import BrandMark from "./BrandMark";
 import AccountMenu from "./AccountMenu";
@@ -83,7 +82,8 @@ export default function Shell({ crumb, notice, children, narrow, wide, fluid, sh
               {/* 24 Nov 2026: no full name and no Sign out button in the header — your photo opens the account menu
                   (full name, My profile, Sign out), as in the terminal. */}
               <LiveBadge />
-              <TempleButton />
+              {/* 5 Dec 2026: the ॐ (Mandir) button is no longer in the header (owner's call); the Mandir card under Settings
+                  still plays and pauses it. TempleButton stays in temple/Temple.jsx. */}
               <button type="button" className="tm-icon" onClick={toggleTheme} aria-label={theme === "dark" ? "Light theme" : "Dark theme"} data-tip="Switch between dark and light, here and in the trading terminal.">
                 {theme === "dark" ? "☀" : "☾"}
               </button>

@@ -38,7 +38,7 @@ const PARTS = [
   // 29 Nov 2026: the NIFTY 500's most eligible intraday stocks today, long or short, with each call recorded, checked and learned from
   { id: "day", label: "Stocks of the Day", tip: "The NIFTY 500 stocks most eligible for intraday now, long or short — with plans, 5/15-minute forecasts, the verified record and the AI review." },
   // 4 Dec 2026: ten stocks before the open, prepared the evening before from the NIFTY 500's stored history and published at 8:00 AM
-  { id: "ten", label: "Ten at 8 AM", tip: "The ten NIFTY 500 stocks expected to move most in the coming session, published at 8:00 AM: levels, lean, trend, reasons and the measured record. No AI." },
+  { id: "ten", label: "Ten at 8 AM", tip: "The ten NIFTY 100 stocks expected to move most in the coming session, published at 8:00 AM: levels, lean, trend, reasons and the measured record. No AI." },
   { id: "prep", label: "Preparation", tip: "The research you ran for the next session: the summary, a note per stock, and the intraday plans." },
   { id: "top", label: "Top 10 & RSI watch", tip: "The Top 10 stocks to trade, picked by themselves, and the live RSI extremes of the NIFTY 500." },
   { id: "scanner", label: "Live scanner", tip: "The NIFTY 100 stocks eligible for intraday right now." },

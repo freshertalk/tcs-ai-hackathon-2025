@@ -134,15 +134,20 @@ class MorningTen {
    * @param market    the MarketService (marketForecast, futuresBoard, futureDaily) — reads only
    * @param daily     the NIFTY 500 daily history (LongHistory: days(symbol))
    * @param wide      the NIFTY 500 5-minute history (WideHistory: bars(symbol))
-   * @param universe  () → the NIFTY 500's symbols
+   * @param universe  () → the NIFTY 500's symbols (what the model learns from and ranks)
+   * @param pickFrom  () → the symbols the ten may be chosen from (5 Dec 2026, the owner: "Ten at 8 AM stocks should be from
+   *                  NIFTY 100"); null or an empty list = any stock of the universe
+   * @param pickName  that list's name, said on the page
    * @param bench     () → the saved bench record or null (the call card's levels and range lines read it)
    */
-  constructor({ docs, market = null, daily, wide = null, universe, bench = () => null, delivery = null, events = null, isTradingDay = weekday, kiteOn = () => false, onChange = null, now = () => Date.now(), log = console }) {
+  constructor({ docs, market = null, daily, wide = null, universe, pickFrom = null, pickName = "NIFTY 100", bench = () => null, delivery = null, events = null, isTradingDay = weekday, kiteOn = () => false, onChange = null, now = () => Date.now(), log = console }) {
     this.docs = docs;
     this.market = market;
     this.daily = daily;
     this.wide = wide;
     this.universe = universe;
+    this.pickFrom = pickFrom;
+    this.pickName = pickName;
     this.bench = bench;
     this.delivery = delivery;
     this.events = events;
@@ -225,6 +230,17 @@ class MorningTen {
       return [...new Set((this.universe() || []).map((s) => String(s || "").toUpperCase()).filter(Boolean))];
     } catch (_) {
       return [];
+    }
+  }
+
+  /** The symbols the ten may come from, or null when any stock of the universe may. */
+  _pickable() {
+    if (typeof this.pickFrom !== "function") return null;
+    try {
+      const l = (this.pickFrom() || []).map((s) => String(s || "").toUpperCase()).filter(Boolean);
+      return l.length ? new Set(l) : null;
+    } catch (_) {
+      return null;
     }
   }
 
@@ -416,10 +432,14 @@ class MorningTen {
     const old = this.list(session);
     if (old && old.stage === "final" && old.barsTo === rank.date) return old; // already published from these bars
     const bySym = new Map(data.stocks.map((s) => [s.symbol, s]));
+    // the model ranks every stock it learned from (the NIFTY 500); the ten are chosen only from the NIFTY 100
+    const allowed = this._pickable();
+    const pool = allowed ? rank.list.filter((x) => allowed.has(x.symbol)) : rank.list;
+    if (allowed && !pool.length) throw new Error(`None of the ${this.pickName} stocks could be ranked: their daily history is not stored yet.`);
     // the first ten, no more than three from one sector; the next five are kept as reserves
     const perSector = new Map();
     const chosen = [];
-    for (const x of rank.list) {
+    for (const x of pool) {
       const sec = sectorOf(x.symbol);
       const n = perSector.get(sec) || 0;
       if (sec !== "Other" && n >= PER_SECTOR) continue;
@@ -456,7 +476,7 @@ class MorningTen {
       trigger,
       barsTo: rank.date,
       stale: rank.date < this.lastSession(), // the bars end before the last session: Zerodha was not connected after it
-      universe: { stocks: rank.stocks, eligible: rank.eligible, market: rank.market },
+      universe: { stocks: rank.stocks, eligible: rank.eligible, market: rank.market, pickFrom: allowed ? { name: this.pickName, members: allowed.size, ranked: pool.length } : null },
       proven: { activity: Boolean(m.model.a && m.model.a.leads), direction: Boolean(m.model.d && m.model.d.leads), pays: Boolean(m.model.d && m.model.d.pays) },
       picks: picks.slice(0, PICKS),
       reserves: picks.slice(PICKS).map((p) => ({ symbol: p.symbol, sector: p.sector, close: p.close, expRangePct: p.expRangePct, usualRangePct: p.usualRangePct, lean: p.lean })),

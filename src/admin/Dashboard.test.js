@@ -113,6 +113,20 @@ test("the page's sections are tabs under the header, and the owner's Personal th
   // the greeting, the ways in and the tabs are the top of the page; nothing is drawn above them
   expect(main.parentElement.firstElementChild.classList.contains("hm-top")).toBe(true);
   // each section sits under its own fold bar (home/Fold.jsx): the last one holds Personal
-  expect(main.lastElementChild.classList.contains("hm-fold")).toBe(true);
-  expect(main.lastElementChild.querySelector("[aria-labelledby]").getAttribute("aria-labelledby")).toBe("hm-about-h");
+  const folds = main.querySelectorAll(":scope > .hm-fold");
+  const lastFold = folds[folds.length - 1];
+  expect(lastFold.querySelector("[aria-labelledby]").getAttribute("aria-labelledby")).toBe("hm-about-h");
+  // and under it, at the very foot of the page, the owner's disclaimer (5 Dec 2026): always shown, never folded
+  expect(lastFold.nextElementSibling).toBe(main.lastElementChild);
+  expect(main.lastElementChild.classList.contains("hm-legal")).toBe(true);
+});
+
+test("the foot of /vdesk carries the owner's disclaimer, word for word, for every role", async () => {
+  render(page("admin"));
+  await settle();
+  const box = screen.getByRole("complementary", { name: "Important information" });
+  expect(box.textContent).toContain("DrishtiAI is a personal informational research platform and not for public use.");
+  expect(box.textContent).toContain("is not registered with the Securities and Exchange Board of India (SEBI) or the Reserve Bank of India (RBI);");
+  expect(box.textContent).toContain("it does not execute transactions, provide access to any exchange or trading venue, or hold client funds or assets.");
+  expect(box.closest(".hm-fold")).toBeNull();
 });
