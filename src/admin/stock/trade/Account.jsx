@@ -28,6 +28,8 @@ import "./trade.css";
 import "./account-page.css";
 import PageAi, { usePageReview } from "../review/PageAi";
 import { PositionsInsights } from "../review/Insights";
+import ExitGuardCard from "../../exitguard/ExitGuardCard";
+import RiskGuardianCard from "../../riskguardian/RiskGuardian";
 
 // The Journal's anatomy (23 Nov 2026): a head card, the sticky bar with the headline figures and this page's own
 // section tabs (the same state, the same remembered tab and the same one-section-at-a-time view as before), and
@@ -1041,6 +1043,9 @@ export default function Account({ compact = false, onOpen }) {
           </>
         )}
 
+        {/* the Exit Guard's switch, what it is watching and its record (5 Dec 2026); its popup is on every page */}
+        {!compact && <RiskGuardianCard />}
+        {!compact && <ExitGuardCard />}
         {!compact && trade.goal && <DailyGoalCard goal={trade.goal} onSaved={trade.reloadGoal} />}
         {!compact && <RiskGuard trade={trade} version={version} />}
 

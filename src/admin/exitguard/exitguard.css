@@ -1,0 +1,656 @@
+/* The Exit Guard's popup (exitguard/ExitGuard.jsx) and its settings card (ExitGuardCard.jsx). Tokens only, so both themes
+   follow; every text colour is --ink / --ink-2 / --ink-3 / --up / --down on --surface (4.5:1 or better in light and dark).
+   Docked at the bottom-right above the Positions bar; a sheet across the bottom on a phone. Nothing is clipped: long values
+   wrap, and a tall card scrolls inside itself with its two buttons always in view. The stack is a column that can never be
+   taller than the screen: one card is open, the other proposals wait above it as chips, and the open card gives way
+   (scrolling inside itself) when the screen is short. */
+
+.xg-wrap {
+  --xg-b: max(16px, env(safe-area-inset-bottom, 0px));
+  position: fixed;
+  right: max(16px, env(safe-area-inset-right, 0px));
+  bottom: var(--xg-b);
+  z-index: 2100; /* time-critical: above dialogs (2000) and the snack stack (1900) */
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  width: min(392px, calc(100vw - 32px));
+  max-height: calc(100vh - var(--xg-b) - 12px);
+  max-height: calc(100dvh - var(--xg-b) - 12px);
+  pointer-events: none;
+}
+.xg-wrap > * {
+  pointer-events: auto;
+}
+/* above the terminal's Positions bar, the open dock, and a phone's bottom navigation (the same steps the snack stack takes) */
+.adm:has(.tm-dock) .xg-wrap {
+  --xg-b: calc(40px + 12px + env(safe-area-inset-bottom, 0px));
+}
+.adm:has(.tm-dock.is-open) .xg-wrap {
+  --xg-b: calc(min(290px, 34vh) + 12px);
+}
+.adm:has(.tm--bnav) .xg-wrap {
+  --xg-b: calc(70px + 10px + env(safe-area-inset-bottom, 0px));
+}
+
+.xg-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.xg-card {
+  box-sizing: border-box;
+  display: grid;
+  flex: none; /* a short note keeps its height */
+  gap: 6px;
+  align-content: start;
+  width: 100%;
+  max-height: calc(100vh - var(--xg-b) - 64px);
+  max-height: calc(100dvh - var(--xg-b) - 64px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 10px 14px 0;
+  border: 1px solid var(--line-2, var(--line, #ddd));
+  border-top: 3px solid var(--accent-2, var(--accent, #c73a0e));
+  border-radius: 10px;
+  background: var(--surface, #fff);
+  color: var(--ink, #444);
+  box-shadow: 0 20px 44px -20px rgba(0, 0, 0, 0.55), 0 2px 10px rgba(0, 0, 0, 0.1);
+  font-size: var(--t-small, 13px);
+  line-height: 1.45;
+  animation: xg-in 0.22s ease-out;
+}
+.xg-card.is-live {
+  flex: 0 1 auto; /* the open proposal gives way on a short screen and scrolls inside itself */
+  min-height: 150px;
+}
+.xg-card.is-filled {
+  border-top-color: var(--up, #2c7f32);
+}
+.xg-card.is-bad {
+  border-top-color: var(--down, #c53f3a);
+}
+.xg-card * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.xg-card p,
+.xg-card dl,
+.xg-card ul,
+.xg-card h2,
+.xg-card h3 {
+  margin: 0;
+}
+
+.xg-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  gap: 8px;
+  align-items: center;
+}
+.xg-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent-2, var(--accent, #c73a0e));
+  animation: xg-pulse 1.4s ease-in-out infinite;
+}
+.xg-card:not(.is-live) .xg-dot {
+  animation: none;
+  background: var(--ink-3, #6b6b6b);
+}
+.xg-card.is-filled .xg-dot {
+  background: var(--up, #2c7f32);
+}
+.xg-card.is-bad .xg-dot {
+  background: var(--down, #c53f3a);
+}
+.xg-title {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-3, #6b6b6b);
+}
+.xg-sym {
+  margin-left: 4px;
+  font-size: 14px;
+  letter-spacing: 0;
+  color: var(--ink, #444);
+}
+.xg-left {
+  padding: 1px 8px;
+  border: 1px solid var(--line-2, #ddd);
+  border-radius: 999px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--ink, #444);
+}
+.xg-left.is-low {
+  border-color: var(--down, #c53f3a);
+  color: var(--down, #c53f3a);
+}
+.xg-icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink-2, #555);
+  cursor: pointer;
+}
+.xg-icon:hover {
+  border-color: var(--line-2, #ddd);
+  background: var(--surface-2, #fafafb);
+}
+.xg-icon:focus-visible,
+.xg-chip:focus-visible {
+  outline: 2px solid var(--accent, #0059c1);
+  outline-offset: 2px;
+}
+.xg-icon svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.xg-pos {
+  color: var(--ink-3, #6b6b6b);
+  font-size: 12px;
+}
+.xg-call {
+  font-size: 17px;
+  line-height: 1.3;
+  color: var(--ink, #444);
+}
+.xg-call strong {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.xg-kind {
+  margin-left: 2px;
+  padding: 1px 6px;
+  border: 1px solid var(--line-2, #ddd);
+  border-radius: 4px;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-2, #555);
+  vertical-align: 2px;
+}
+.xg-net {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  align-items: baseline;
+  color: var(--ink-2, #555);
+}
+.xg-net strong {
+  font-size: 16px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.xg-card .is-up {
+  color: var(--up, #2c7f32);
+}
+.xg-card .is-down {
+  color: var(--down, #c53f3a);
+}
+
+.xg-lead {
+  color: var(--ink, #444);
+  font-size: 12px;
+}
+.xg-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 14px;
+  padding: 6px 0 0;
+  border-top: 1px solid var(--line, #eee);
+}
+.xg-row {
+  display: grid;
+  gap: 0;
+}
+.xg-row dt {
+  color: var(--ink-3, #6b6b6b);
+  font-size: 12px;
+  line-height: 1.3;
+}
+.xg-row dd {
+  margin: 0;
+  color: var(--ink, #444);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+}
+/* every charge, in a line or two: the name, then its amount */
+.xg-card .xg-fees {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px 12px;
+  margin: 0;
+  padding: 6px 0 0;
+  border-top: 1px solid var(--line, #eee);
+  list-style: none;
+  color: var(--ink-3, #6b6b6b);
+  font-size: 12px;
+}
+.xg-fees b {
+  color: var(--ink, #444);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.xg-fees .is-total,
+.xg-fees .is-total b {
+  color: var(--ink, #444);
+  font-weight: 600;
+}
+/* the rest of the reasons and the price rules: one press away */
+.xg-more {
+  border-top: 1px solid var(--line, #eee);
+}
+.xg-more summary {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-height: 30px;
+  color: var(--accent, #0059c1);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+.xg-more summary::-webkit-details-marker {
+  display: none;
+}
+.xg-more summary::before {
+  content: "";
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-left: 2px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 0.15s ease;
+}
+.xg-more[open] summary::before {
+  transform: rotate(45deg);
+}
+.xg-more summary:focus-visible {
+  outline: 2px solid var(--accent, #0059c1);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.xg-more > * + * {
+  margin-top: 6px;
+}
+.xg-more[open] {
+  padding-bottom: 4px;
+}
+.xg-rule,
+.xg-note,
+.xg-small,
+.xg-whyend {
+  color: var(--ink-2, #555);
+  font-size: 12px;
+}
+.xg-rule strong {
+  color: var(--ink, #444);
+  font-weight: 600;
+}
+.xg-why {
+  display: grid;
+  gap: 3px;
+  padding-left: 16px;
+  color: var(--ink, #444);
+  font-size: 12px;
+}
+.xg-flag {
+  padding: 6px 8px;
+  border: 1px solid color-mix(in srgb, var(--warn, #ff8f00) 50%, var(--line, #eee));
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--warn, #ff8f00) 10%, var(--surface, #fff));
+  color: var(--ink, #444);
+  font-size: 12px;
+}
+.xg-flag.is-stop {
+  border-color: color-mix(in srgb, var(--down, #c53f3a) 55%, var(--line, #eee));
+  background: color-mix(in srgb, var(--down, #c53f3a) 8%, var(--surface, #fff));
+}
+
+/* the two answers: always in view, however tall the card */
+.xg-acts {
+  position: sticky;
+  bottom: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+  gap: 8px;
+  padding: 8px 0 4px;
+  background: var(--surface, #fff);
+}
+.adm .xg-acts .adm-btn {
+  justify-content: center;
+  min-height: 40px;
+  white-space: normal;
+  text-align: center;
+  line-height: 1.25;
+}
+.xg-small {
+  padding-bottom: 10px;
+}
+.xg-work,
+.xg-end {
+  display: grid;
+  gap: 6px;
+  padding: 4px 0 12px;
+}
+.xg-work {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+}
+.xg-work strong {
+  font-weight: 600;
+  color: var(--ink, #444);
+}
+.xg-spin {
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  border: 2px solid var(--line-2, #ddd);
+  border-top-color: var(--accent, #0059c1);
+  border-radius: 50%;
+  animation: xg-spin 0.8s linear infinite;
+}
+.xg-verdict {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink, #444);
+}
+
+/* folded: a small button that keeps the countdown in sight */
+.xg-chip {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 40px;
+  padding: 4px 14px;
+  border: 1px solid var(--accent-2, var(--accent, #c73a0e));
+  border-radius: 999px;
+  background: var(--surface, #fff);
+  color: var(--ink, #444);
+  box-shadow: 0 10px 24px -14px rgba(0, 0, 0, 0.5);
+  font: inherit;
+  font-size: var(--t-small, 13px);
+  cursor: pointer;
+}
+.xg-chip {
+  flex: none;
+  max-width: 100%;
+  flex-wrap: wrap;
+  text-align: left;
+}
+.xg-chip strong {
+  font-weight: 600;
+}
+.xg-chip__net {
+  color: var(--up, #2c7f32);
+  font-variant-numeric: tabular-nums;
+}
+.xg-chip__t {
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2, #555);
+}
+
+/* a phone: a sheet across the bottom */
+@media (max-width: 767.98px) {
+  .xg-wrap {
+    left: max(8px, env(safe-area-inset-left, 0px));
+    right: max(8px, env(safe-area-inset-right, 0px));
+    width: auto;
+  }
+  .xg-card {
+    max-height: min(74vh, calc(100vh - var(--xg-b) - 56px));
+    max-height: min(74dvh, calc(100dvh - var(--xg-b) - 56px));
+    padding: 10px 12px 0;
+  }
+  .xg-call {
+    font-size: 16px;
+  }
+}
+
+/* ---------------------------------------------------------------- the settings card on the Positions page */
+.xgc {
+  display: grid;
+  gap: 10px;
+}
+.xgc * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.xgc__head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  justify-content: space-between;
+}
+.xgc__head h2 {
+  margin: 0;
+}
+.xgc__state {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  padding: 2px 10px;
+  border: 1px solid var(--line-2, #ddd);
+  border-radius: 999px;
+  color: var(--ink-2, #555);
+  font-size: 12px;
+}
+.xgc__state.is-on {
+  border-color: color-mix(in srgb, var(--up, #2c7f32) 55%, var(--line, #eee));
+  color: var(--up, #2c7f32);
+}
+.xgc__lead,
+.xgc__why,
+.xgc__hint {
+  margin: 0;
+  color: var(--ink-2, #555);
+}
+.xgc__hint {
+  font-size: 12px;
+}
+.xgc__hint strong {
+  color: var(--ink, #444);
+  font-weight: 600;
+}
+.xgc__form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 10px 14px;
+  align-items: end;
+}
+.xgc__form label {
+  display: grid;
+  gap: 4px;
+  color: var(--ink-2, #555);
+  font-size: 12px;
+}
+.xgc__form select,
+.xgc__form input[type="number"] {
+  width: 100%;
+  min-height: 36px;
+  padding: 4px 8px;
+  border: 1px solid var(--line-2, #ddd);
+  border-radius: 6px;
+  background: var(--surface, #fff);
+  color: var(--ink, #444);
+  font: inherit;
+}
+.xgc__check {
+  display: flex !important;
+  gap: 8px;
+  align-items: center;
+  min-height: 36px;
+  font-size: var(--t-small, 13px) !important;
+  color: var(--ink, #444) !important;
+}
+.xgc__sub {
+  margin: 0;
+  font-size: var(--t-small, 13px);
+  font-weight: 600;
+  color: var(--ink, #444);
+}
+.xgc__scroll {
+  overflow-x: auto;
+}
+.xgc table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--t-small, 13px);
+}
+.xgc th,
+.xgc td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line, #eee);
+  text-align: left;
+  vertical-align: top;
+  color: var(--ink, #444);
+}
+.xgc th {
+  color: var(--ink-3, #6b6b6b);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.xgc td.is-num,
+.xgc th.is-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.xgc .is-up {
+  color: var(--up, #2c7f32);
+}
+.xgc .is-down {
+  color: var(--down, #c53f3a);
+}
+.xgc__stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+.xgc__stats div {
+  padding: 8px 10px;
+  border: 1px solid var(--line, #eee);
+  border-radius: 8px;
+  background: var(--surface-2, #fafafb);
+}
+.xgc__stats dt {
+  color: var(--ink-3, #6b6b6b);
+  font-size: 12px;
+}
+.xgc__stats dd {
+  margin: 0;
+  color: var(--ink, #444);
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.xgc__stats small {
+  display: block;
+  color: var(--ink-2, #555);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+/* a phone: each table row becomes its own block, every figure under its label, so nothing needs sideways scrolling */
+@media (max-width: 719.98px) {
+  .xgc thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .xgc table,
+  .xgc tbody {
+    display: block;
+  }
+  .xgc tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px 12px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--line, #eee);
+  }
+  .xgc tbody td,
+  .xgc tbody td.is-num {
+    display: block;
+    padding: 0;
+    border: 0;
+    text-align: left;
+  }
+  .xgc tbody td::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--ink-3, #6b6b6b);
+    font-size: 12px;
+    font-weight: 400;
+  }
+  .xgc tbody td[data-label="Stock"],
+  .xgc tbody td[data-label="Standing"],
+  .xgc tbody td[data-label="15 minutes later"] {
+    grid-column: 1 / -1;
+  }
+  .xgc tbody td[data-label="Stock"] {
+    font-weight: 600;
+  }
+}
+
+@keyframes xg-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes xg-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+@keyframes xg-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .xg-card,
+  .xg-dot,
+  .xg-spin {
+    animation: none;
+  }
+  .xg-more summary::before {
+    transition: none;
+  }
+}

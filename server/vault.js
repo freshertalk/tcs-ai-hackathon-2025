@@ -88,6 +88,26 @@ const LISTS = {
     title: "Call card: next day, week and month",
     what: "The first call card shown each session per stock, with the close that came and whether the range held.",
   },
+  exit_guard: {
+    group: "Trading records",
+    title: "Exit Guard: proposals",
+    what: "Every exit the guard proposed, your answer, the order that followed and what the price did afterwards.",
+  },
+  rg_trades: {
+    group: "Trading records",
+    title: "Risk Guardian: closed trades",
+    what: "Every position the engine watched: its entry, stops, exit, how much of the move was kept, and what each trail model would have done.",
+  },
+  rg_days: {
+    group: "Trading records",
+    title: "Risk Guardian: the days",
+    what: "Each day's result after charges, its best figure, the profit floor and any lock.",
+  },
+  rg_calibration: {
+    group: "The learning brain",
+    title: "Risk Guardian: each stock's calibration",
+    what: "Per stock: its measured pullback profile, the dials tuned by walk-forward, and the out-of-sample comparison with a fixed-percentage trail.",
+  },
   autopilot_proposals: {
     group: "Forecasts and their scores",
     title: "Autopilot proposals",
@@ -650,7 +670,7 @@ class Vault {
             out.push({
               id: key,
               group: "Other records",
-              title: e.name === "trading/audit" ? "Trading audit log" : `Log: ${e.name}`,
+              title: e.name === "trading/audit" ? "Trading audit log" : e.name === "riskguardian/audit" ? "Risk Guardian: audit log (every stop placed, moved or cancelled, every square-off)" : `Log: ${e.name}`,
               what: "",
               rows: 1,
               unit: "entries",

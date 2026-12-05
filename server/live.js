@@ -46,6 +46,8 @@ const ROUTE_TOPICS = [
   ["/api/admin/market/open-forecast", ["open"]],
   ["/api/admin/market/alerts", ["alerts", "market"]],
   ["/api/admin/market", ["market"]],
+  ["/api/admin/trading/risk-guardian", ["riskguardian", "trading"]], // the Risk Guardian's mode, settings and kill switch (riskguardian/engine.js)
+  ["/api/admin/trading/exit-guard", ["exitguard", "trading"]], // the Exit Guard's settings and answers (trading/exitguard.js)
   ["/api/admin/trading", ["trading", "market", "health"]],
   ["/api/admin/autopilot", ["autopilot"]],
   ["/api/admin/automation", ["automation", "health"]],
@@ -269,6 +271,9 @@ const DOC_TOPICS = [
   [/^market\/(signals|edge)/, ["research"]],
   [/^market\/expiry/, ["expiry"]],
   [/^flight\//, ["flight"]],
+  [/^trading\/exitguard|^exit_guard$/, ["exitguard"]],
+  // the engine's own running notes (riskguardian/state.json, written every tick) are left out on purpose: its watcher says when a page should read again
+  [/^riskguardian\/(settings|calibration|audit)|^rg_(trades|days|calibration)$/, ["riskguardian"]],
   [/^social\//, ["social"]],
   [/^(notify|whatsapp|temple)\//, ["system"]],
   [/^accounts\//, ["accounts"]],

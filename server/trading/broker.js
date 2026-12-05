@@ -16,6 +16,8 @@
 //   funds     GET    /user/margins
 //   pre-trade POST   /margins/orders            (JSON; a calculation — places nothing)
 //   charges   POST   /charges/orders            (JSON; the virtual contract note: Zerodha's own charges for orders — a calculation only)
+//   GTT       GET · POST /gtt/triggers · PUT · DELETE /gtt/triggers/:id   (a stop that survives the night; 5 Dec 2026, for the
+//             Risk Guardian — docs/architecture/26-risk-guardian.md. A GTT places a LIMIT order when its trigger is hit.)
 // Since 1 April 2026 Zerodha accepts API orders only from the static IP registered on the
 // Kite Connect app (SEBI's retail-algo rules); reads work from anywhere.
 
@@ -177,6 +179,40 @@ function shapeCharges(r) {
   return { parts, total: n(c.total) || Object.values(parts).reduce((a, v) => a + v, 0), taxType: String(c.transaction_tax_type || "") };
 }
 
+/** A GTT as the desk reads it: one line per trigger, whatever its number of legs. */
+function shapeGtt(g) {
+  const c = (g && g.condition) || {};
+  const orders = Array.isArray(g && g.orders) ? g.orders : [];
+  const o = orders[0] || {};
+  return {
+    id: Number(g.id) || 0,
+    status: String(g.status || ""),
+    type: String(g.type || ""),
+    legs: orders.length,
+    exchange: c.exchange || o.exchange || "",
+    symbol: c.tradingsymbol || o.tradingsymbol || "",
+    trigger: n((c.trigger_values || [])[0]),
+    triggers: (c.trigger_values || []).map(n),
+    last: n(c.last_price),
+    side: o.transaction_type || "",
+    quantity: n(o.quantity),
+    price: n(o.price),
+    product: o.product || "",
+    createdAt: g.created_at || null,
+    updatedAt: g.updated_at || null,
+    expiresAt: g.expires_at || null,
+  };
+}
+
+/** Kite's own parameters for a single-leg GTT (a stop that places one LIMIT order). */
+function gttForm({ exchange, symbol, side, quantity, product, trigger, price, last }) {
+  return {
+    type: "single",
+    condition: JSON.stringify({ exchange, tradingsymbol: symbol, trigger_values: [trigger], last_price: last }),
+    orders: JSON.stringify([{ exchange, tradingsymbol: symbol, transaction_type: side, quantity, order_type: "LIMIT", product, price }]),
+  };
+}
+
 class KiteBroker {
   constructor({ apiKey, accessToken, fetchImpl = globalThis.fetch, gapMs = 110 }) {
     this.apiKey = apiKey;
@@ -274,6 +310,28 @@ class KiteBroker {
     const d = await this._req("DELETE", `/orders/${encodeURIComponent(variety)}/${encodeURIComponent(id)}`);
     return { orderId: String((d && d.order_id) || id) };
   }
+
+  /* ----- GTT: good-till-triggered stops (the trading service checks every one before it gets here) ----- */
+
+  async gtts() {
+    return ((await this._req("GET", "/gtt/triggers")) || []).map(shapeGtt);
+  }
+
+  /** @param g  { exchange, symbol, side, quantity, product, trigger, price, last } — already checked by the trading service */
+  async placeGtt(g) {
+    const d = await this._req("POST", "/gtt/triggers", gttForm(g));
+    return { gttId: Number(d && d.trigger_id) || 0 };
+  }
+
+  async modifyGtt(id, g) {
+    const d = await this._req("PUT", `/gtt/triggers/${encodeURIComponent(id)}`, gttForm(g));
+    return { gttId: Number((d && d.trigger_id) || id) || 0 };
+  }
+
+  async deleteGtt(id) {
+    const d = await this._req("DELETE", `/gtt/triggers/${encodeURIComponent(id)}`);
+    return { gttId: Number((d && d.trigger_id) || id) || 0 };
+  }
 }
 
-module.exports = { KiteBroker, shapeCharges, shapeMargin, shapeOrder, shapePosition, shapeHolding, shapeTrade, shapeSegment };
+module.exports = { KiteBroker, shapeCharges, shapeMargin, shapeOrder, shapePosition, shapeHolding, shapeTrade, shapeSegment, shapeGtt, gttForm };

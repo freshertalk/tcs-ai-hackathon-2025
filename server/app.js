@@ -122,6 +122,10 @@ const { buildHealth } = require("./health");
 const { chargeParts } = require("./trading/journal");
 const { TradingService } = require("./trading/service");
 const { mountTrading } = require("./trading/routes");
+const { ExitGuard, ExitGuardError } = require("./trading/exitguard");
+const { RiskGuardian, GuardianError } = require("./riskguardian/engine");
+const { Feeds: GuardianFeeds } = require("./riskguardian/feeds");
+const { Calibrator: GuardianCalibrator } = require("./riskguardian/calibrate");
 // the front guard (5 Dec 2026): CR/LF and other control characters, path tricks, foreign host names, methods, overload shedding
 const { createShield, PUBLIC_HEADERS } = require("./shield");
 
@@ -1491,6 +1495,28 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     });
   });
   flight.on("board", (b) => boards.size && fPush("board", b));
+
+  /* ------------------------------------------------ the Exit Guard (server/trading/exitguard.js, 5 Dec 2026) */
+  // Every look the flight deck takes at an open position is also judged here: has a position in profit turned back? Then a
+  // PROPOSAL reaches every open private page as a popup. An order is sent only when the owner presses Approve there, and only
+  // through the trading service (the switch must be ON). It reads the readings above; it asks no AI model.
+  const exitGuard = opts.exitGuard || new ExitGuard({ trading, flight, market, docs: store.docs, publish: () => live.publish("exitguard", "guard"), now: opts.now, log: opts.log || console });
+  flight.on("pos", (v) => exitGuard.onLook(v));
+  flight.on("board", () => exitGuard.onBoard());
+  const xWrap = (fn) => async (req, res) => {
+    try {
+      res.json(await fn(req));
+    } catch (err) {
+      if (!(err instanceof ExitGuardError) && !(err && Number.isInteger(err.status) && err.status < 500)) console.error("[exit guard]", err && err.message ? err.message : err);
+      res.status((err && Number.isInteger(err.status) && err.status) || 502).json({ error: (err && err.code) || "exit_guard_failed", message: (err && err.message) || "The Exit Guard failed. Check the order book in Kite before trying again." });
+    }
+  };
+  app.get("/api/admin/trading/exit-guard", requireSuper, limiter(600, 60 * 1000), xWrap(async () => exitGuard.state()));
+  app.get("/api/admin/trading/exit-guard/record", requireSuper, limiter(60, 60 * 1000), xWrap(async (req) => exitGuard.record({ limit: Number(req.query.limit) || 100 })));
+  app.put("/api/admin/trading/exit-guard/settings", requireSuper, limiter(40, 10 * 60 * 1000), xWrap(async (req) => ({ settings: exitGuard.setSettings(req.body || {}, req.user.email) })));
+  // the owner's answers. Approve is the only request that can lead to an order; it is refused while the switch is OFF
+  app.post("/api/admin/trading/exit-guard/:id/approve", requireSuper, limiter(60, 60 * 1000), xWrap(async (req) => exitGuard.approve(req.params.id, req.body || {}, req.user.email)));
+  app.post("/api/admin/trading/exit-guard/:id/not-now", requireSuper, limiter(120, 60 * 1000), xWrap(async (req) => exitGuard.dismiss(req.params.id, req.user.email)));
   const fBeat = setInterval(() => boards.size && fPush("board", flight.board()), 15000); // the paths, frames and events, and a heartbeat
   if (fBeat.unref) fBeat.unref();
   app.get("/api/admin/flight/stream", requireSuper, (req, res) => {
@@ -2491,6 +2517,98 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     })
   );
 
+  /* ------------------------------------------- the Risk Guardian (server/riskguardian/, 5 Dec 2026) */
+  // An adaptive trailing stop for every open position, the day's profit floor, the loss limits and a kill switch
+  // (docs/architecture/26-risk-guardian.md). It ships in PAPER: everything is worked out and recorded, and nothing is sent.
+  // Live is the owner's own switch with a typed confirmation; every order it then sends goes through the trading service
+  // (the switch must be ON), and can only protect, tighten, cancel or close. It reads prices and stored bars; it asks no AI.
+  const rgHistory = async (symbol) => {
+    const own = robot.history && typeof robot.history.bars === "function" ? robot.history.bars(symbol) : [];
+    return own && own.length ? own : wideHistory.bars(symbol);
+  };
+  const rgCalibrator =
+    opts.rgCalibrator ||
+    new GuardianCalibrator({
+      docs: store.docs,
+      history: rgHistory,
+      // the watchlist, and whatever NSE stock is held right now
+      symbols: () => (market.mode() === "kite" ? [...new Set([...market.watchlist(), ...[...riskGuardian.trackers.values()].filter((t) => t.exchange === "NSE").map((t) => t.symbol)])] : []),
+      now: opts.now,
+      log: opts.log || console,
+    });
+  const rgFeeds = new GuardianFeeds({
+    market,
+    history: rgHistory,
+    optionIv: (symbol) => {
+      try {
+        return optionRecorder.history(symbol).atmIv;
+      } catch (_) {
+        return null;
+      }
+    },
+    calibration: (symbol) => riskGuardian.calibrationOf(symbol),
+    marketProfile: () => rgCalibrator.marketProfile(),
+    docs: store.docs,
+    now: opts.now,
+    log: opts.log || console,
+  });
+  const riskGuardian =
+    opts.riskGuardian ||
+    new RiskGuardian({
+      trading,
+      feeds: rgFeeds,
+      docs: store.docs,
+      publish: () => live.publish("riskguardian", "guardian"),
+      notify: (text) => notifier.send(text, "risk"),
+      mail: ({ subject, text }) => (mailer.configured() ? mailer.send({ to: SUPERADMIN_EMAIL, subject, text }) : null),
+      isTradingDay: (d) => nseCalendar.isTradingDay(d),
+      journalDays: ({ fromDay, toDay }) => trading.journal.days({ fromDay, toDay }).days.map((d) => ({ day: d.date, net: d.net })),
+      now: opts.now,
+      log: opts.log || console,
+    });
+  // every order placed through the desk passes the engine's pre-trade limits (it refuses only in Live; in Paper it warns)
+  trading.preTrade = (order, by) => riskGuardian.preTrade(order, by);
+  if (opts.riskGuardianWatch !== false && opts.alertWatch !== false && !underTest) riskGuardian.start();
+  const rgWrap = (fn) => async (req, res) => {
+    try {
+      res.json(await fn(req));
+    } catch (err) {
+      if (!(err instanceof GuardianError) && !(err && Number.isInteger(err.status) && err.status < 500)) console.error("[risk guardian]", err && err.message ? err.message : err);
+      res.status((err && Number.isInteger(err.status) && err.status) || 502).json({ error: (err && err.code) || "risk_guardian_failed", message: (err && err.message) || "The Risk Guardian failed. Check your positions and orders in Kite." });
+    }
+  };
+  const RG = "/api/admin/trading/risk-guardian";
+  app.get(RG, requireSuper, limiter(600, 60 * 1000), rgWrap(async () => riskGuardian.state()));
+  app.get(`${RG}/record`, requireSuper, limiter(60, 60 * 1000), rgWrap(async (req) => riskGuardian.record({ limit: Number(req.query.limit) || 100 })));
+  app.get(`${RG}/audit`, requireSuper, limiter(60, 60 * 1000), rgWrap(async (req) => riskGuardian.audit({ limit: Number(req.query.limit) || 200 })));
+  app.get(`${RG}/calibration`, requireSuper, limiter(60, 60 * 1000), rgWrap(async () => ({ status: rgCalibrator.status(), report: rgCalibrator.report() })));
+  app.post(
+    `${RG}/calibration/run`,
+    requireSuper,
+    limiter(6, 10 * 60 * 1000),
+    rgWrap(async (req) => {
+      const symbols = Array.isArray((req.body || {}).symbols) ? req.body.symbols.map((s) => String(s).toUpperCase()).filter((s) => /^[A-Z0-9][A-Z0-9&_.-]{0,39}$/.test(s)).slice(0, 50) : null;
+      // stored bars only: no network, no order, no AI. It runs behind this answer; the page reads the status.
+      if (!rgCalibrator.running()) rgCalibrator.run({ trigger: req.user.email, symbols, budgetMs: 15 * 60000 }).catch((err) => console.error("[risk guardian] calibration:", err && err.message ? err.message : err));
+      return { started: true, status: rgCalibrator.status() };
+    })
+  );
+  app.put(`${RG}/settings`, requireSuper, limiter(40, 10 * 60 * 1000), rgWrap(async (req) => ({ settings: riskGuardian.setSettings(req.body || {}, req.user.email) })));
+  // Off / Paper / Live. Live is the owner's alone, with the typed words, and only while the Trading switch is ON
+  app.put(`${RG}/mode`, requireSuper, limiter(20, 10 * 60 * 1000), rgWrap(async (req) => ({ settings: await riskGuardian.setMode(String((req.body || {}).mode || ""), { confirm: (req.body || {}).confirm, owner: Boolean(req.user.owner) }, req.user.email) })));
+  // the Kill Switch: the owner's own press. Cancels every pending order, closes every position, switches the engine Off
+  app.post(
+    `${RG}/kill`,
+    requireSuper,
+    limiter(10, 60 * 1000),
+    rgWrap(async (req) => {
+      if ((req.body || {}).confirm !== "KILL") throw new GuardianError("The Kill Switch was not confirmed.", "unconfirmed");
+      return riskGuardian.kill(req.user.email);
+    })
+  );
+  app.post(`${RG}/halt/reset`, requireOwner, limiter(10, 10 * 60 * 1000), rgWrap(async (req) => ({ settings: riskGuardian.resetHalt(req.user.email) })));
+  app.post(`${RG}/left/cancel`, requireSuper, limiter(10, 60 * 1000), rgWrap(async (req) => riskGuardian.cancelLeft(req.user.email)));
+
   const supervisor =
     opts.supervisor ||
     new Supervisor({
@@ -2759,6 +2877,21 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
           run: () => morningTen.publish({ trigger: "the supervisor" }),
         },
         {
+          // added 5 Dec 2026: the Risk Guardian's weekly calibration (stored bars only; no network, no order, no AI)
+          id: "rg-calibrate",
+          name: "Risk Guardian: weekly calibration",
+          what: "Once a week for every stock on your watchlist, from the stored 5-minute bars: measures the stock's own normal pullbacks and tunes its trailing-stop dials by walk-forward. Dials are kept only when they beat a plain fixed-percentage trail on sessions they had never seen, over at least 100 trades, in every kind of market; otherwise the defaults stay. Carries on where it stopped. No AI, no order.",
+          quietOnly: true,
+          every: 6 * 3600000,
+          maxMs: 45 * 60000,
+          due: () => {
+            if (rgCalibrator.running()) return "";
+            const n = rgCalibrator.dueList().length;
+            return n ? `${n} stock${n === 1 ? "" : "s"} due` : "";
+          },
+          run: () => rgCalibrator.run({ trigger: "the supervisor", budgetMs: 40 * 60000 }),
+        },
+        {
           // last on purpose: the day's backup is made after everything else has caught up
           id: "backup",
           name: "Backup of the whole database",
@@ -2835,6 +2968,15 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
         return needs(st.trained ? "on" : "learning", st.trained ? `learned from ${st.sessions} sessions (to ${st.trainedTo}) · ${st.calls} calls kept` : "learns from the stored NIFTY 100 history in the evening; fixed rules until then");
       }),
       sys("autopilot", "Autopilot", "Playbooks before the open, triggers watched all session, proposals checked against your limits and graded afterwards — it never sends an order", () => (autopilot.settings().on ? needs("on") : { state: "off", detail: "switched off under Research → Autopilot → Limits" })),
+      sys("exitguard", "Exit Guard", "Every live reading of an open position while the market is open and Trading is ON — it proposes an exit in a popup; an order is sent only when you press Approve", () => {
+        const g = exitGuard.state();
+        return g.settings.enabled ? (g.active ? needs("on", `${g.watching.length} position${g.watching.length === 1 ? "" : "s"} watched`) : needs("standing-by", g.why)) : { state: "off", detail: "switched off on the Positions page" };
+      }),
+      sys("riskguardian", "Risk Guardian", "Every two seconds while the market is open, and at once on every order update: a protective stop for every open position, trailed by that stock's own movement; the day's profit floor and loss limits. Paper: recorded only. Live (your own switch): real stop orders", () => {
+        const g = riskGuardian.state();
+        if (g.mode === "off") return { state: "off", detail: "switched Off on the Positions page" };
+        return g.why ? needs("standing-by", g.why) : needs("on", `${g.mode === "live" ? "LIVE" : "Paper"} · ${g.positions.length} position${g.positions.length === 1 ? "" : "s"} watched`);
+      }),
       sys("robot", "Paper robot", "Trades the live scanner's calls with play money all session; compares, corrects itself and studies the NIFTY 100's levels each evening", () => (robot.settings().on ? needs("on") : { state: "off", detail: "switched off under Trade Analysis → Robot" })),
       sys("scanner", "Live scanner", "Reads the NIFTY 100 from the live stream every two seconds while the market is open", () => needs(scanner.state === "live" ? "on" : "standing-by", scanner.state === "live" ? "streaming" : "starts with the session")),
       sys("research", "Research runs", "8:45 AM and 4:00 PM for the watchlist (data only; the AI's notes need your click)", () => (researchAuto.status().enabled ? needs("on") : { state: "off", detail: "switched off under Research" })),
@@ -2978,6 +3120,8 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   live.watch("open", () => openForecast.fingerprint());
   live.watch("expiry", () => expiryCal.fingerprint());
   live.watch("autopilot", () => autopilot.fingerprint());
+  live.watch("exitguard", () => exitGuard.fingerprint());
+  live.watch("riskguardian", () => riskGuardian.fingerprint());
   live.watch("ai", () => [ai.guard.status(), ai.status()]);
   live.watch("social", () => (market.social && typeof market.social.status === "function" ? market.social.status() : null));
   live.watch("learning", () => learning.fingerprint());
@@ -3120,6 +3264,9 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     accounts,
     prefs,
     autopilot,
+    exitGuard,
+    riskGuardian,
+    rgCalibrator,
     get setupToken() {
       return setupToken;
     },

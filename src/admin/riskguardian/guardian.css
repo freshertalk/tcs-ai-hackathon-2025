@@ -1,0 +1,787 @@
+/* The Risk Guardian's card on the Positions page (riskguardian/RiskGuardian.jsx and its tabs). Tokens only, so both
+   themes follow; every text colour is --ink / --ink-2 / --ink-3 / --up / --down on --surface or --surface-2 (4.5:1 or
+   better in light and dark). Nothing is clipped: long values wrap, a wide table scrolls inside its own frame on a
+   tablet and becomes one block a row on a phone. Selectors start at .adm so the shared sheets loaded later do not win. */
+
+.adm .gdn {
+  display: grid;
+  gap: 12px;
+}
+.adm .gdn * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.adm .gdn p,
+.adm .gdn ul,
+.adm .gdn ol,
+.adm .gdn dl,
+.adm .gdn h2,
+.adm .gdn h3 {
+  margin: 0;
+}
+.adm .gdn small {
+  color: var(--ink-3, #6b6b6b);
+  font-size: 12px;
+  font-weight: 400;
+}
+.adm .gdn .is-up {
+  color: var(--up, #2c7f32);
+}
+.adm .gdn .is-down {
+  color: var(--down, #c53f3a);
+}
+
+/* ---------------------------------------------------------------- head */
+.adm .gdn__head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+}
+.adm .gdn__state {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  border: 1px solid var(--line-2, #ddd);
+  border-radius: 999px;
+  color: var(--ink-2, #555);
+  font-size: 12px;
+  font-weight: 600;
+}
+.adm .gdn__state.is-paper {
+  border-color: var(--accent, #0059c1);
+  color: var(--accent, #0059c1);
+}
+.adm .gdn__state.is-live {
+  border-color: var(--down, #c53f3a);
+  color: var(--down, #c53f3a);
+}
+.adm .gdn__kill {
+  margin-left: auto;
+  min-height: 36px;
+}
+.adm .gdn__lead,
+.adm .gdn-hint,
+.adm .gdn-quiet,
+.adm .gdn-health {
+  color: var(--ink-2, #555);
+}
+.adm .gdn-hint,
+.adm .gdn-health {
+  font-size: 12px;
+}
+.adm .gdn-quiet {
+  padding: 10px 12px;
+  border: 1px dashed var(--line-2, #ddd);
+  border-radius: 8px;
+}
+.adm .gdn__sub {
+  font-size: var(--t-small, 13px);
+  font-weight: 600;
+  color: var(--ink, #444);
+}
+.adm .gdn-warn {
+  color: var(--down, #c53f3a);
+}
+.adm .gdn-banner {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  justify-content: space-between;
+}
+.adm .gdn-banner p {
+  flex: 1 1 260px;
+}
+
+/* ---------------------------------------------------------------- Off / Paper / Live and the presets */
+.adm .gdn-modes,
+.adm .gdn-presets {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.adm .gdn-mode,
+.adm .gdn-preset {
+  display: grid;
+  gap: 2px;
+  align-content: start;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--line-2, #ddd);
+  border-radius: 8px;
+  background: var(--surface, #fff);
+  color: var(--ink, #444);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.adm .gdn-mode b,
+.adm .gdn-preset b {
+  font-weight: 600;
+}
+.adm .gdn-mode span,
+.adm .gdn-preset span {
+  color: var(--ink-2, #555);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.adm .gdn-mode:hover:not(:disabled),
+.adm .gdn-preset:hover:not(:disabled) {
+  border-color: var(--ink-3, #6b6b6b);
+}
+.adm .gdn-mode[aria-checked="true"],
+.adm .gdn-preset[aria-checked="true"] {
+  border-color: var(--accent, #0059c1);
+  box-shadow: inset 0 0 0 1px var(--accent, #0059c1);
+  background: var(--surface-2, #fafafb);
+}
+.adm .gdn-mode.is-live[aria-checked="true"] {
+  border-color: var(--down, #c53f3a);
+  box-shadow: inset 0 0 0 1px var(--down, #c53f3a);
+}
+.adm .gdn-mode.is-off[aria-checked="true"] {
+  border-color: var(--ink-3, #6b6b6b);
+  box-shadow: inset 0 0 0 1px var(--ink-3, #6b6b6b);
+}
+.adm .gdn-mode:focus-visible,
+.adm .gdn-preset:focus-visible,
+.adm .gdn-tabs button:focus-visible,
+.adm .gdn-seg button:focus-visible {
+  outline: 2px solid var(--accent, #0059c1);
+  outline-offset: 2px;
+}
+.adm .gdn-mode:disabled,
+.adm .gdn-preset:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
+/* ---------------------------------------------------------------- tabs */
+.adm .gdn-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 4px;
+  border-bottom: 1px solid var(--line, #eee);
+}
+.adm .gdn-tabs button {
+  position: relative;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--ink-2, #555);
+  font: inherit;
+  font-size: var(--t-small, 13px);
+  cursor: pointer;
+}
+.adm .gdn-tabs button:hover {
+  color: var(--ink, #444);
+}
+.adm .gdn-tabs button[aria-selected="true"] {
+  color: var(--ink, #444);
+  font-weight: 700;
+}
+.adm .gdn-tabs button[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: -1px;
+  height: 3px;
+  border-radius: 3px 3px 0 0;
+  background: var(--accent, #0059c1);
+}
+.adm .gdn-panel {
+  display: grid;
+  gap: 12px;
+}
+.adm .gdn-seg {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.adm .gdn-seg button {
+  min-height: 34px;
+  padding: 4px 12px;
+  border: 1px solid var(--line-2, #ddd);
+  border-radius: 999px;
+  background: var(--surface, #fff);
+  color: var(--ink-2, #555);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.adm .gdn-seg button[aria-checked="true"] {
+  border-color: var(--accent, #0059c1);
+  color: var(--ink, #444);
+  font-weight: 600;
+}
+
+/* ---------------------------------------------------------------- the day meter */
+.adm .gdn-meter {
+  display: grid;
+  gap: 10px;
+}
+.adm .gdn-meter__track {
+  position: relative;
+  height: 14px;
+  margin: 8px 0 4px;
+  border: 1px solid var(--line-2, #ddd);
+  border-radius: 7px;
+  background: var(--surface-2, #fafafb);
+}
+.adm .gdn-meter__fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 6px;
+}
+.adm .gdn-meter__fill.is-up {
+  background: var(--up-bright, #4caf50);
+}
+.adm .gdn-meter__fill.is-down {
+  background: var(--down-candle, #df514c);
+}
+.adm .gdn-meter__mark {
+  position: absolute;
+  top: -6px;
+  bottom: -6px;
+  width: 0;
+  margin-left: -1px;
+  border-left: 2px solid var(--ink-3, #6b6b6b);
+}
+.adm .gdn-meter__mark.is-zero {
+  top: -2px;
+  bottom: -2px;
+  border-left-width: 1px;
+}
+.adm .gdn-meter__mark.is-loss {
+  border-left-color: var(--down, #c53f3a);
+}
+.adm .gdn-meter__mark.is-floor {
+  border-left-color: var(--up, #2c7f32);
+}
+.adm .gdn-meter__mark.is-arm {
+  border-left-style: dashed;
+  border-left-color: var(--up, #2c7f32);
+}
+.adm .gdn-meter__mark.is-target {
+  border-left-color: var(--accent, #0059c1);
+}
+.adm .gdn-meter__mark.is-peak {
+  border-left-style: dotted;
+  border-left-color: var(--ink, #444);
+}
+.adm .gdn-meter__now {
+  position: absolute;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  border: 2px solid var(--surface, #fff);
+  border-radius: 50%;
+  background: var(--ink, #444);
+}
+.adm .gdn-meter__key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  padding: 0;
+  list-style: none;
+  color: var(--ink-2, #555);
+  font-size: 12px;
+}
+.adm .gdn-meter__key li {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+.adm .gdn-meter__key i {
+  width: 0;
+  height: 12px;
+  border-left: 2px solid var(--ink-3, #6b6b6b);
+}
+.adm .gdn-meter__key .is-loss i {
+  border-left-color: var(--down, #c53f3a);
+}
+.adm .gdn-meter__key .is-floor i {
+  border-left-color: var(--up, #2c7f32);
+}
+.adm .gdn-meter__key .is-arm i {
+  border-left-style: dashed;
+  border-left-color: var(--up, #2c7f32);
+}
+.adm .gdn-meter__key .is-target i {
+  border-left-color: var(--accent, #0059c1);
+}
+.adm .gdn-meter__key .is-peak i {
+  border-left-style: dotted;
+  border-left-color: var(--ink, #444);
+}
+.adm .gdn-figs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+}
+.adm .gdn-figs div {
+  padding: 8px 10px;
+  border: 1px solid var(--line, #eee);
+  border-radius: 8px;
+  background: var(--surface-2, #fafafb);
+}
+.adm .gdn-figs dt {
+  color: var(--ink-3, #6b6b6b);
+  font-size: 12px;
+}
+.adm .gdn-figs dd {
+  margin: 0;
+  color: var(--ink, #444);
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+/* "limit −₹25,000.00" moves to the next line as one piece */
+.adm .gdn-figs dd small {
+  display: inline-block;
+  white-space: nowrap;
+}
+.adm .gdn-figs dd.is-up {
+  color: var(--up, #2c7f32);
+}
+.adm .gdn-figs dd.is-down {
+  color: var(--down, #c53f3a);
+}
+
+/* ---------------------------------------------------------------- tables */
+.adm .gdn-scroll {
+  overflow-x: auto;
+}
+.adm .gdn table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--t-small, 13px);
+}
+.adm .gdn th,
+.adm .gdn td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line, #eee);
+  text-align: left;
+  vertical-align: top;
+  color: var(--ink, #444);
+  background: none;
+  /* a cell breaks a word only when the word alone is wider than the cell: a stock's name is never cut in two */
+  overflow-wrap: break-word;
+}
+.adm .gdn th {
+  color: var(--ink-3, #6b6b6b);
+  font-size: 12px;
+  font-weight: 600;
+}
+.adm .gdn td.is-num,
+.adm .gdn th.is-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+/* a figure stays whole: the sign is never left on one line with its amount on the next */
+.adm .gdn td.is-num {
+  white-space: nowrap;
+}
+/* what stands inside a cell follows the cell's rule, so a column is never squeezed to a few letters a line */
+.adm .gdn td *,
+.adm .gdn th * {
+  overflow-wrap: inherit;
+}
+.adm .gdn-table--stocks td:first-child {
+  min-width: 96px;
+}
+/* seven columns of figures: a little less air between them, so the table fits a tablet without sideways scrolling */
+.adm .gdn-table--stocks th,
+.adm .gdn-table--stocks td {
+  padding-right: 5px;
+  padding-left: 5px;
+}
+.adm .gdn td.is-up,
+.adm .gdn td b.is-up {
+  color: var(--up, #2c7f32);
+}
+.adm .gdn td.is-down,
+.adm .gdn td b.is-down {
+  color: var(--down, #c53f3a);
+}
+.adm .gdn td small {
+  display: block;
+}
+.adm .gdn td.is-num small {
+  display: inline;
+}
+.adm .gdn-table--stocks td.is-num small,
+.adm .gdn-table--stocks td small {
+  display: block;
+}
+.adm .gdn-pos tbody tr:first-child td {
+  border-bottom: 0;
+  padding-bottom: 2px;
+}
+.adm .gdn-pos tbody.is-open tr:first-child td:first-child,
+.adm .gdn-pos tbody.is-open .gdn-pos__why td {
+  box-shadow: inset 3px 0 0 var(--down, #c53f3a);
+}
+.adm .gdn-pos__why td {
+  padding-top: 2px;
+  padding-bottom: 10px;
+  color: var(--ink-2, #555);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.adm .gdn-pos__why td p + p {
+  margin-top: 2px;
+}
+.adm .gdn-pos__why td b {
+  color: var(--ink, #444);
+  font-weight: 600;
+}
+.adm .gdn-stage,
+.adm .gdn-cover {
+  display: inline-block;
+  padding: 1px 8px;
+  border: 1px solid var(--line-2, #ddd);
+  border-radius: 999px;
+  color: var(--ink-2, #555);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.adm .gdn-stage.is-breakeven,
+.adm .gdn-stage.is-locking,
+.adm .gdn-cover.is-ok {
+  border-color: var(--up, #2c7f32);
+  color: var(--up, #2c7f32);
+}
+.adm .gdn-stage.is-tight {
+  border-color: var(--ink, #444);
+  color: var(--ink, #444);
+}
+.adm .gdn-cover.is-bad {
+  border-color: var(--down, #c53f3a);
+  color: var(--down, #c53f3a);
+}
+
+/* ---------------------------------------------------------------- alerts */
+.adm .gdn-alerts {
+  display: grid;
+  gap: 6px;
+  padding: 0;
+  list-style: none;
+}
+.adm .gdn-alerts li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px;
+  padding: 6px 10px;
+  border-left: 3px solid var(--line-2, #ddd);
+  background: var(--surface-2, #fafafb);
+  color: var(--ink-2, #555);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.adm .gdn-alerts li > span {
+  color: var(--ink-3, #6b6b6b);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.adm .gdn-alerts li b {
+  color: var(--ink, #444);
+  font-weight: 600;
+}
+.adm .gdn-alerts li.is-danger {
+  border-left-color: var(--down, #c53f3a);
+}
+.adm .gdn-alerts li.is-warn {
+  border-left-color: var(--warn, #ff8f00);
+}
+.adm .gdn-alerts li.is-ok {
+  border-left-color: var(--up, #2c7f32);
+}
+
+/* ---------------------------------------------------------------- limits */
+.adm .gdn-settings,
+.adm .gdn-cal,
+.adm .gdn-rec,
+.adm .gdn-audit,
+.adm .gdn-live {
+  display: grid;
+  gap: 12px;
+}
+.adm .gdn-group {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 10px 12px 12px;
+  border: 1px solid var(--line, #eee);
+  border-radius: 8px;
+}
+.adm .gdn-group legend {
+  padding: 0 6px;
+  color: var(--ink, #444);
+  font-size: var(--t-small, 13px);
+  font-weight: 600;
+}
+.adm .gdn-group__foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+}
+.adm .gdn-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 10px 14px;
+  align-items: start;
+}
+.adm .gdn-form--add {
+  align-items: end;
+}
+.adm .gdn-form--add > button {
+  min-height: 36px;
+  margin-bottom: 18px;
+}
+.adm .gdn-field {
+  display: grid;
+  gap: 4px;
+  color: var(--ink-2, #555);
+  font-size: 12px;
+}
+.adm .gdn-field em {
+  color: var(--ink-3, #6b6b6b);
+  font-style: normal;
+}
+.adm .gdn-field input,
+.adm .gdn-field select,
+.adm .gdn-over input {
+  width: 100%;
+  min-height: 36px;
+  padding: 4px 8px;
+  border: 1px solid var(--line-2, #ddd);
+  border-radius: 6px;
+  background: var(--surface, #fff);
+  color: var(--ink, #444);
+  font: inherit;
+  font-size: var(--t-small, 13px);
+  font-variant-numeric: tabular-nums;
+}
+.adm .gdn-field input:focus-visible,
+.adm .gdn-field select:focus-visible,
+.adm .gdn-over input:focus-visible {
+  outline: 2px solid var(--accent, #0059c1);
+  outline-offset: 1px;
+}
+.adm .gdn-check {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 36px;
+  color: var(--ink, #444);
+  font-size: var(--t-small, 13px);
+}
+.adm .gdn-check input {
+  flex: none;
+}
+.adm .gdn-over input {
+  min-width: 84px;
+}
+.adm .gdn-over td {
+  vertical-align: middle;
+}
+.adm .gdn-syms {
+  display: grid;
+  gap: 6px;
+  padding: 0;
+  list-style: none;
+}
+.adm .gdn-syms li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  border: 1px solid var(--line, #eee);
+  border-radius: 8px;
+  color: var(--ink-2, #555);
+  font-size: var(--t-small, 13px);
+}
+.adm .gdn-syms li b {
+  color: var(--ink, #444);
+}
+
+/* ---------------------------------------------------------------- per stock, record, audit */
+.adm .gdn-cal__bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px;
+  border: 1px solid var(--line, #eee);
+  border-radius: 8px;
+  background: var(--surface-2, #fafafb);
+  color: var(--ink-2, #555);
+  font-size: var(--t-small, 13px);
+}
+.adm .gdn-cal__bar p {
+  flex: 1 1 260px;
+}
+.adm .gdn-table--audit td:nth-child(2),
+.adm .gdn-table--audit td:nth-child(3) {
+  white-space: nowrap;
+}
+
+/* ---------------------------------------------------------------- before live */
+.adm .gdn-checks {
+  display: grid;
+  gap: 4px;
+  padding: 0;
+  list-style: none;
+  font-size: var(--t-small, 13px);
+}
+.adm .gdn-checks li {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: 6px;
+  color: var(--ink, #444);
+}
+.adm .gdn-checks li span {
+  font-weight: 700;
+  text-align: center;
+}
+.adm .gdn-checks li.is-ok span {
+  color: var(--up, #2c7f32);
+}
+.adm .gdn-checks li.is-bad,
+.adm .gdn-checks li.is-bad span {
+  color: var(--down, #c53f3a);
+}
+.adm .gdn-setup {
+  display: grid;
+  gap: 8px;
+}
+.adm .gdn-setup div {
+  display: grid;
+  grid-template-columns: minmax(120px, 180px) minmax(0, 1fr);
+  gap: 4px 14px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line, #eee);
+}
+.adm .gdn-setup dt {
+  color: var(--ink, #444);
+  font-size: var(--t-small, 13px);
+  font-weight: 600;
+}
+.adm .gdn-setup dd {
+  margin: 0;
+  color: var(--ink-2, #555);
+  font-size: var(--t-small, 13px);
+  line-height: 1.5;
+}
+.adm .gdn-paper {
+  display: grid;
+  gap: 6px;
+  padding-left: 22px;
+  color: var(--ink-2, #555);
+  font-size: var(--t-small, 13px);
+  line-height: 1.5;
+}
+
+/* ---------------------------------------------------------------- the two dialogs */
+.adm .gdn-dialog .gdn-list,
+.gdn-dialog .gdn-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding-left: 20px;
+  color: var(--ink-2, #555);
+  font-size: var(--t-small, 13px);
+  line-height: 1.5;
+}
+.gdn-dialog .gdn-list b {
+  color: var(--ink, #444);
+}
+.gdn-dialog * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* a narrow screen: the three choices stack */
+@media (max-width: 639.98px) {
+  .adm .gdn-modes,
+  .adm .gdn-presets {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .adm .gdn-setup div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .adm .gdn__kill {
+    margin-left: 0;
+  }
+}
+
+/* a phone: each table row becomes its own block, every figure under its label, so nothing needs sideways scrolling */
+@media (max-width: 719.98px) {
+  .adm .gdn thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .adm .gdn table,
+  .adm .gdn tbody {
+    display: block;
+  }
+  .adm .gdn tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px 12px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--line, #eee);
+  }
+  .adm .gdn tbody td,
+  .adm .gdn tbody td.is-num {
+    display: block;
+    padding: 0;
+    border: 0;
+    text-align: left;
+    white-space: normal;
+  }
+  .adm .gdn tbody td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--ink-3, #6b6b6b);
+    font-size: 12px;
+    font-weight: 400;
+  }
+  .adm .gdn tbody td:first-child,
+  .adm .gdn tbody td[data-label="Reason"],
+  .adm .gdn tbody td[data-label="What"],
+  .adm .gdn tbody td[data-label="In Paper, the stop"],
+  .adm .gdn tbody td[data-label="How it ended"],
+  .adm .gdn tbody td[colspan] {
+    grid-column: 1 / -1;
+  }
+  .adm .gdn-pos tbody tr:first-child {
+    border-bottom: 0;
+    padding-bottom: 0;
+  }
+  .adm .gdn-pos tbody.is-open tr:first-child td:first-child,
+  .adm .gdn-pos tbody.is-open .gdn-pos__why td {
+    box-shadow: none;
+  }
+  .adm .gdn-pos tbody.is-open {
+    box-shadow: inset 3px 0 0 var(--down, #c53f3a);
+    padding-left: 10px;
+  }
+}

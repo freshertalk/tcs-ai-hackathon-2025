@@ -1,4 +1,4 @@
-// Chapters: the trading switch and limits, the order ticket, exits, the daily goal, the risk guard, the journal,
+// Chapters: the trading switch and limits, the order ticket, exits, the daily goal, the risk guard, the exit guard, the journal,
 // paper trading, Trade Analysis, automatic research, and the terminal controls.
 // Written from server/trading/*, server/paper/*, server/analysis/*, server/research-auto.js and
 // the panels in src/admin/stock/{trade,paper,analysis,terminal}/.
@@ -235,6 +235,104 @@ export const TRADING = [
       { p: "A banner: “Locked for today. <reason> Since <time>. New trades are refused until tomorrow; you can still exit and cancel.” and four gauge bars when the guard is on and Zerodha is connected: Daily loss, Profit lock, Orders today and Open positions — amber at 75% of the limit, red when locked by loss. The order ticket’s pre-trade check shows the guard’s verdict before sending." },
       { p: "When Telegram is set up, the moment the guard locks the day a message reaches your phone with the reason." },
       { warn: "The guard applies only to orders sent from this site — orders placed in the Kite app are counted in P&L and orders but cannot be blocked. It has no auto-liquidation, and market orders can fill beyond your loss limit." },
+    ],
+  },
+
+  {
+    id: "exitguard",
+    part: "trading",
+    title: "The Exit Guard — book the profit when the price turns",
+    intro: "A position reaches a good profit, the price turns, and the profit is booked late or lost: the Journal’s exit-timing table shows it again and again. The Exit Guard watches every open cash position for that turn and proposes the exit in a live popup. It sends an order only when you press Approve.",
+    blocks: [
+      { p: "The guard **never sends an order by itself**. A proposal is words on a screen. The one order it can send is created inside your press of **Approve exit**, goes through the same order path as every other order (the trading switch, the audit log, Zerodha’s own checks), is always a **LIMIT** order, and can only **close the one position** the popup names. It never opens a position, never squares off in bulk, and uses no AI model: it is arithmetic on live readings, so it costs no AI credit." },
+      { h: "When it works" },
+      { ul: [
+        "Only while **Trading is ON**, Zerodha is connected and the market is open (and not in the last two minutes before the broker’s own intraday square-off).",
+        "On the site’s own Zerodha account, for **NSE and BSE cash positions**: intraday (MIS) long and short, and delivery (CNC) bought today. Futures, options and a CNC sale of holdings are left alone.",
+        "It needs the live stream with the order book: without a live best bid and offer it proposes nothing.",
+      ] },
+      { logic: {
+        title: "When it speaks",
+        who: "The server (server/trading/exitguard-rules.js), on every look the Live board takes at an open position: up to four a second.",
+        when: "Words: **best** = the most favourable price since entry; **run** = best minus your average (for a short, average minus best); **pullback** = how far the price has come back from the best; **R** = the stock’s own average one-minute range over the last ten minutes.",
+        steps: [
+          "**Worth protecting:** the run is at least the larger of 4 × R and 0.40% of your average, and closing would leave at least your minimum net profit (₹250 unless you change it).",
+          "**The price has turned:** the pullback is at least the largest of 3 ticks, 1 × R and 7.5% of the run. After a **sudden jump** (the last leg covered 3 × R within three minutes) 0.6 of that is enough, because jumps come back fastest.",
+          "**Not one stray print:** the pullback has held for three readings in a row and at least two seconds.",
+          "**With evidence:** at least two of seven confirmations — three prices in a row each further from the best; RSI was stretched at the best (68 or more for a long, 32 or less for a short) and has turned by 4 points; the order book is pressing against you; the last minute’s trades are net against you; the minute that made the best had double the usual volume and closed back from it; the price broke the last finished minute’s low (high for a short); the exit coach already says tighten, book part or exit.",
+          "**Or far enough:** one third of the run has been given back. Then no confirmation is needed.",
+          "**Still a profit:** the exit at the live best bid (long) or best offer (short) leaves a net profit after every charge. If not, it stays silent: losses are the stop-loss’s job, not this guard’s.",
+        ],
+        limits: "**Early**, **Balanced** and **Patient** (Positions → Exit Guard) change the figures only: Early needs 3 × R to arm, 0.8 × R of pullback and one confirmation; Patient needs 6 × R, 1.5 × R and three.",
+      } },
+      { h: "The popup" },
+      { p: "On every private page, bottom-right (a sheet at the bottom on a phone), with a sound: the stock, long or short, the quantity and your average; **what it would do** (sell or buy back, how many, at what limit price); the **net profit after charges**; the best price reached and when; the live price and the best bid or offer; the gross profit and how much has been given back; **every charge** (brokerage, STT, exchange charges, SEBI fee, GST, stamp duty) and their total; the lowest price it may sell at (the highest it may buy at, for a short); the first reason; and a countdown. The other reasons and the price rules (the floor it never crosses, how a small move is handled) open with one press inside the same card. Two buttons: **Approve exit** and **Not now**. It never takes the keyboard, and it folds to a small button so it does not sit on a chart." },
+      { p: "**One card is open at a time.** When two positions turn together, the second arrives as a small button above the first (the stock, its net profit, its countdown); press it to open that one, and the first folds. So the card you are reading never moves under your finger, there is never more than one Approve button on the screen, and each position is answered on its own. **A card that has just appeared cannot be pressed for a little over half a second**, and for twice that after a re-price: a popup that lands under a click already on its way, or the second half of a double-click, can never become an approval." },
+      { logic: {
+        title: "At what price",
+        who: "The server, at the moment you press Approve.",
+        when: "The position, the orders already waiting and the live price are all read again. What the popup showed is only what you approved against.",
+        steps: [
+          "**Every price sent is a price quoted in the live order book**: the best bid (to sell a long) or the best offer (to buy back a short), or a level of the book when the top level is smaller than your quantity. Nothing is computed and then sent, so each stock’s own tick size is respected.",
+          "**The floor:** the first price at which the round trip leaves a net profit after all charges. The order is never placed or moved past it. If the price is already past it, the approval is refused.",
+          "**The band:** how far an unfilled order may follow the price — a quarter of R, at least 2 ticks, at most 0.05% of the price (about ₹0.25 on a ₹1,200 stock).",
+          "**If the price moved while you were deciding:** in your favour, or against you by no more than the larger of two bands and 0.08% of the price, the order goes at the new best price. More than that, and nothing is sent: the popup shows the new figures and asks again.",
+          "**If it is not filled at once:** every 1.5 seconds, up to four times, the order is moved to the new best price inside the band. If the price leaves the band, the rest is cancelled and you are told. A new proposal needs a new approval.",
+          "**If a stop-loss is already waiting** for the whole position, that same order is changed into the exit and changed back if the exit is not filled: there are never two closing orders. Two or more waiting closing orders, or one for a different quantity, and the guard does not act.",
+          "**A wide spread** (the best bid far under the last traded price), a price more than a few seconds old, or a position that changed since the popup: the approval is refused and nothing is sent.",
+        ],
+        limits: "A limit order fixes the price, not the fill. A gap can jump the band, and Zerodha can reject an order a moment after accepting it: the popup says so in Zerodha’s own words and the position stays open.",
+      } },
+      { h: "Not now, and its record" },
+      { ul: [
+        "**Not now** leaves that position alone for three minutes (a setting), or until it makes a new best and turns again. A proposal that is not answered expires after 90 seconds. A proposal is withdrawn by itself when the price goes on to a new best, when the exit would no longer be a profit, or when Trading is switched off.",
+        "Every proposal, answer, order and outcome is kept (Positions → Exit Guard → its record, and the audit log). **Fifteen minutes after each one ends the price is read again**, so the card can count how often exiting was right and how often waiting was — for the ones you approved and the ones you refused alike.",
+      ] },
+      { warn: "No rule can promise a profit or the best price. The guard reads the last few minutes: it will sometimes propose an exit before a further run, and it cannot see a turn that comes with no warning. It was built and tested against a simulated Zerodha; judge it by its own record once it has run on live sessions." },
+    ],
+  },
+
+  {
+    id: "riskguardian",
+    part: "trading",
+    title: "The Risk Guardian: a stop on every position, and limits around the day",
+    intro: "For every open position it works out a stop from how that stock is moving right now, keeps it just outside the stock’s own normal pullbacks, and only ever moves it closer. Around the trades it guards the day with a profit floor and a loss limit, and the account with weekly, monthly and capital limits. It has three modes: Off, Paper and Live. It ships in Paper.",
+    blocks: [
+      { p: "**Paper** works everything out, shows it and records it, and sends nothing to Zerodha. **Live** places, moves and cancels real stop orders and closes positions by itself. Only the owner can switch Live on (Positions → Risk Guardian), by typing GO LIVE, and only while Trading is ON and Zerodha is connected. That switch is your approval for those orders; the dialog lists each kind. It never opens a position and uses no AI model, so it costs no AI credit. The Exit Guard is separate and still asks before each exit it proposes." },
+      { h: "The stop" },
+      { logic: {
+        title: "How far away the stop is",
+        who: "The server (server/riskguardian/trail.js), on every look: every 2 seconds, and at once when Zerodha reports an order update.",
+        when: "Words: **noise band** = how deep the deepest pullback of a move that paid has gone in this stock’s own history, in units of its own ATR; **expected move** = how far the stock moves in one bar right now; **R** = the distance of the first stop.",
+        steps: [
+          "**Never a fixed number or percentage.** Distance = the 80th percentile of the stock’s noise band × the expected move now × a multiplier. Four moves in five of that stock’s own history would have run to their end without touching it.",
+          "**The expected move** blends ATR(14) on 5-minute bars and the next timeframe up, the stock’s usual bar at this hour and weekday and, for F&O stocks, the move the ATM straddle implies scaled by India VIX. It is widened in a loud regime and narrowed in a quiet one.",
+          "**Floors:** never closer than a few ticks (low-priced stocks), nor than three live spreads plus slippage. An illiquid stock gets a wider stop and is marked.",
+          "**Structure:** a stop near a real level (swing low or high, VWAP, Supertrend, the previous day’s high or low, the opening range) is placed just beyond it, and never on a round number.",
+          "**Too large a position:** if the loss at that stop is more than your risk per trade, the size is cut. The stop is never tightened into the noise.",
+          "**As the trade develops:** full room at first; at +1R the stop goes to your entry plus charges; from +2R the band narrows step by step; fading momentum and the last 30 minutes narrow it faster.",
+          "**Never backwards.** The stop is only ever moved closer to the price.",
+        ],
+        limits: "The stop sits at Zerodha, so it still protects when this server or your connection is down: an exchange stop order for intraday positions (SL-M, or SL-limit for options and BSE), a GTT for delivery and carried F&O. A stop order cannot guarantee its price in a gap.",
+      } },
+      { ul: [
+        "A position opened in Kite’s own app is picked up within a few seconds and protected the same way.",
+        "If a stop cannot be placed within 5 seconds the position is closed and a critical alert is raised.",
+        "When a position closes by any route its stop is cancelled at once.",
+        "Intraday positions are closed a few minutes before Zerodha’s own square-off.",
+      ] },
+      { h: "The day and the account" },
+      { ul: [
+        "**Day P&L** is realised plus unrealised, after brokerage, STT, exchange charges, SEBI fee, GST and stamp duty.",
+        "**Profit floor:** from +1% of capital, half of the day’s best profit is kept (70% above +2%). The floor only rises. **Daily loss limit:** 2% of capital. When either is touched, every pending order is cancelled, every position is closed and new entries are refused for the rest of the day.",
+        "**Before an order:** risk per trade, open positions, exposure per stock and sector, lots and margin are checked. Live refuses an order that breaks a limit; Paper warns.",
+        "**Weekly and monthly loss limits** and a **capital floor** block new entries; the capital floor stays until the owner resets it.",
+        "**Kill Switch:** two presses cancel every pending order, close every position and switch the engine Off.",
+        "While the market is open a limit can be tightened but not loosened.",
+      ] },
+      { h: "Per stock, and its record" },
+      { p: "Once a week each stock on your watchlist is measured on its own stored history and its dials are tuned walk-forward: tuned on one stretch of sessions, tested on the sessions after it. Tuned dials are used only when they beat the best plain fixed-percentage trail on sessions they had never seen, over at least 100 trades, in every kind of market. **Per stock** shows each verdict and the reason. **Record** shows your closed trades and what a tighter, a wider and a fixed 0.5% trail would have done with them. **Audit log** holds every stop placed or moved and every square-off with its reason, on a chain that shows any tampering." },
+      { warn: "No stop can promise a profit or a price. The figures on the Per stock tab are history, after charges, and do not promise the future. The engine was built and tested against a simulated Zerodha: run it in Paper for at least two weeks and read Before Live on its card before you switch it on." },
     ],
   },
 

@@ -41,6 +41,7 @@ const ORDER_ID_RE = /^[0-9A-Za-z]{4,40}$/;
 const REF_RE = /^[A-Za-z0-9_-]{8,64}$/;
 const LIVE = new Set(["OPEN", "TRIGGER PENDING", "AMO REQ RECEIVED", "OPEN PENDING", "VALIDATION PENDING", "PUT ORDER REQ RECEIVED", "MODIFY PENDING", "MODIFY VALIDATION PENDING"]);
 const TAG = "vptdesk";
+const TAG_RE = /^[A-Za-z0-9]{1,20}$/;
 const REF_MS = 2 * 60000;
 const DEFAULTS = { maxQty: 5000, maxValue: 500000, protection: -1 };
 
@@ -406,6 +407,14 @@ class TradingService {
     return this.docs.tail("trading/audit", limit).reverse();
   }
 
+  /**
+   * One line in the audit log from a part of the desk that acts THROUGH this service (the Exit Guard's proposals, approvals and
+   * outcomes — 5 Dec 2026). It writes a line and nothing else: no order is sent by this.
+   */
+  note(by, action, input, result) {
+    this._audit(String(by || "desk").slice(0, 120), String(action || "note").slice(0, 80), input, result);
+  }
+
   /* -------------------------------------------------------------- broker */
 
   _client() {
@@ -610,7 +619,10 @@ class TradingService {
     if (product === "NRML" && CASH.has(exchange)) throw new TradingError("NRML is for F&O and commodities. Use CNC (delivery) or MIS (intraday) for stocks.");
     if (!VALIDITIES.includes(validity)) throw new TradingError("Validity must be DAY or IOC.");
     if (!(Number.isInteger(quantity) && quantity >= 1 && quantity <= 1000000)) throw new TradingError("The quantity must be a whole number above zero.");
-    const form = { exchange, tradingsymbol: symbol, transaction_type: side, order_type: type, product, quantity: String(quantity), validity, tag: TAG };
+    // 5 Dec 2026: a caller inside the server may mark its orders with a tag of its own (letters and digits, 20 at most — Kite's
+    // rule), so it can find them again in the order book. Anything else, and every order from a page, carries the desk's tag.
+    const tag = TAG_RE.test(String(o.tag || "")) ? String(o.tag) : TAG;
+    const form = { exchange, tradingsymbol: symbol, transaction_type: side, order_type: type, product, quantity: String(quantity), validity, tag };
     if (type === "LIMIT" || type === "SL") {
       if (!(price > 0)) throw new TradingError("A LIMIT or SL order needs a price above zero.");
       form.price = String(round2(price));
@@ -865,6 +877,9 @@ class TradingService {
     return this._once(input.clientRef, async () => {
       await this._guard(order);
       await this._limits(order, num(input.refPrice) > 0 ? num(input.refPrice) : null);
+      // 5 Dec 2026: one more check may be hung here by the server (the Risk Guardian's pre-trade limits). It runs AFTER the
+      // desk's own checks and can only refuse an order (by throwing), never change one. Nothing is hung here by default.
+      if (typeof this.preTrade === "function") await this.preTrade({ exchange: order.exchange, symbol: order.symbol, side: order.side, product: order.product, quantity: order.quantity, type: order.form.order_type, price: order.price, trigger: order.trigger, refPrice: num(input.refPrice) > 0 ? num(input.refPrice) : null }, by);
       const r = await this._send(by, "place", { variety: order.variety, ...order.form }, () => this._client().place(order.variety, order.form));
       return { ...r, variety: order.variety };
     });
@@ -944,7 +959,7 @@ class TradingService {
       const want = input.quantity === undefined || input.quantity === "" ? Math.abs(p.quantity) : num(input.quantity);
       if (!(Number.isInteger(want) && want >= 1 && want <= Math.abs(p.quantity))) throw new TradingError(`Exit quantity must be from 1 to ${Math.abs(p.quantity)}.`);
       const type = String(input.type || "MARKET").toUpperCase() === "LIMIT" ? "LIMIT" : "MARKET";
-      const order = this._form({ exchange, symbol, product, side: p.quantity > 0 ? "SELL" : "BUY", type, quantity: want, price: input.price, protection: input.protection });
+      const order = this._form({ exchange, symbol, product, side: p.quantity > 0 ? "SELL" : "BUY", type, quantity: want, price: input.price, protection: input.protection, tag: input.tag });
       const r = await this._send(by, "exit", { variety: order.variety, ...order.form }, () => this._client().place(order.variety, order.form));
       return { ...r, variety: order.variety, side: order.side, quantity: want };
     });
@@ -981,6 +996,58 @@ class TradingService {
     });
   }
 
+  /* ------------------------------------------------------------------ GTT */
+  // 5 Dec 2026, for the Risk Guardian (docs/architecture/26-risk-guardian.md): a stop for a position that may be carried
+  // overnight has to be a GTT, because a day order dies at the close. Only ONE kind of GTT can be placed from here: a single
+  // trigger whose LIMIT order CLOSES (part of) something already held. A GTT that would open a position is refused.
+
+  gtts() {
+    return this._call((b) => b.gtts());
+  }
+
+  async _gttForm(input) {
+    const exchange = String(input.exchange || "").toUpperCase();
+    const symbol = String(input.symbol || "").trim().toUpperCase();
+    const side = String(input.side || "").toUpperCase();
+    const product = String(input.product || "").toUpperCase();
+    const quantity = num(input.quantity);
+    const trigger = num(input.trigger);
+    const price = num(input.price);
+    const last = num(input.last);
+    if (!EXCHANGES.includes(exchange)) throw new TradingError("Choose an exchange: NSE, BSE, NFO, BFO, MCX, CDS or BCD.");
+    if (!SYMBOL_RE.test(symbol)) throw new TradingError("That is not a valid trading symbol.");
+    if (!SIDES.includes(side)) throw new TradingError("The GTT must be a BUY or a SELL.");
+    if (!(product === "CNC" || product === "NRML")) throw new TradingError("A GTT is for CNC (delivery) and NRML (F&O carry-forward) only. Intraday (MIS) positions are protected by a stop-loss order.");
+    if (product === "CNC" && !CASH.has(exchange)) throw new TradingError("CNC (delivery) is for NSE and BSE stocks.");
+    if (product === "NRML" && CASH.has(exchange)) throw new TradingError("NRML is for F&O and commodities.");
+    if (!(Number.isInteger(quantity) && quantity >= 1 && quantity <= 1000000)) throw new TradingError("The quantity must be a whole number above zero.");
+    if (!(trigger > 0) || !(price > 0) || !(last > 0)) throw new TradingError("A GTT needs a trigger price, a limit price and the last price, all above zero.");
+    if (side === "SELL" ? !(trigger < last && price <= trigger) : !(trigger > last && price >= trigger)) throw new TradingError("A protective GTT triggers on the losing side of the last price, and its limit lies at or beyond the trigger.");
+    if (!(await this._reduces({ exchange, symbol, product, side, quantity }))) throw new TradingError("This desk places a GTT only to close something already held. This one would open a position.", "gtt_opens", 422);
+    return { exchange, symbol, side, quantity, product, trigger: round2(trigger), price: round2(price), last: round2(last) };
+  }
+
+  async placeGtt(input, by) {
+    this._requireOn();
+    if (!input || input.confirm !== true) throw new TradingError("The GTT was not confirmed.", "unconfirmed");
+    const g = await this._gttForm(input);
+    return this._once(input.clientRef, () => this._send(by, "gtt place", { tradingsymbol: g.symbol, transaction_type: g.side, quantity: g.quantity, ...g }, () => this._client().placeGtt(g)));
+  }
+
+  async modifyGtt(id, input, by) {
+    this._requireOn();
+    if (!(Number.isInteger(Number(id)) && Number(id) > 0)) throw new TradingError("That is not a GTT id.");
+    if (!input || input.confirm !== true) throw new TradingError("The change was not confirmed.", "unconfirmed");
+    const g = await this._gttForm(input);
+    return this._once(input.clientRef, () => this._send(by, "gtt modify", { id: Number(id), tradingsymbol: g.symbol, transaction_type: g.side, quantity: g.quantity, ...g }, () => this._client().modifyGtt(Number(id), g)));
+  }
+
+  async deleteGtt(id, input, by) {
+    this._requireOn();
+    if (!(Number.isInteger(Number(id)) && Number(id) > 0)) throw new TradingError("That is not a GTT id.");
+    return this._once((input && input.clientRef) || "", () => this._send(by, "gtt delete", { id: Number(id) }, () => this._client().deleteGtt(Number(id))));
+  }
+
   /* ------------------------------------------------------- live updates */
 
   stream(send) {
@@ -991,4 +1058,4 @@ class TradingService {
   }
 }
 
-module.exports = { TradingService, TradingError, LIVE, TAG };
+module.exports = { TradingService, TradingError, LIVE, TAG, TAG_RE };

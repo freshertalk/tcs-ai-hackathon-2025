@@ -42,6 +42,7 @@ import ChartPage from "./stock/chart/ChartPage";
 import TradeAI from "./tradeai/TradeAI";
 import Social from "./social/Social";
 import AiAsks from "./AiAsks";
+import ExitGuard from "./exitguard/ExitGuard";
 import SnackHost from "./ux/SnackHost";
 import { PrivacyMasker } from "./privacy";
 import ButtonIcons from "./ux/ButtonIcons";
@@ -246,6 +247,9 @@ export default function AdminApp() {
         <TempleProvider>
         {/* what an automatic feature would like the AI for: a popup for the superadmin, "Allow once" or "Not now" */}
         {value.user && value.user.role === "superadmin" && <AiAsks />}
+        {/* the Exit Guard (5 Dec 2026): a position in profit has turned — a live popup on every private page proposes closing
+            that one position; an order is sent only on its "Approve exit" (exitguard/ExitGuard.jsx) */}
+        {value.user && value.user.role === "superadmin" && <ExitGuard />}
         {/* the snackbar (short notes at the bottom: saved, copied, offline…) and "back to top" on long pages */}
         {value.user && <SnackHost />}
         {value.user && <PrivacyMasker />}

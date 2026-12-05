@@ -1,0 +1,216 @@
+"use strict";
+// Risk Guardian · the reconcile planner (docs/architecture/26-risk-guardian.md, section 8).
+//
+// Given one position, the orders that exist for it at the broker and the stop the trail wants, it answers: what has to be
+// done NOW so that the position is covered by exactly its own quantity of stop, at the best stop reached so far?
+// It is pure — it reads no clock and sends nothing — so every case can be tested, and it is idempotent: run twice on the
+// same picture it asks for the same thing, and run after its own actions were carried out it asks for nothing.
+//
+// The order of concern is fixed, safest first:
+//   1. no position            → cancel every stop that guarded it (a leftover stop would open a reverse position);
+//   2. a stop that triggered and is not filling → cancel it and get out;
+//   3. more stop than position → shrink the stops (the excess would open a reverse position);
+//   4. less stop than position → cover the rest; if that keeps failing past the deadline → get out of the uncovered part;
+//   5. covered exactly        → move the stop up to the trail's level, when the step is worth an order.
+
+const V = require("./venue");
+
+const LIVE = new Set(["OPEN", "TRIGGER PENDING", "AMO REQ RECEIVED", "OPEN PENDING", "VALIDATION PENDING", "PUT ORDER REQ RECEIVED", "MODIFY PENDING", "MODIFY VALIDATION PENDING"]);
+const SETTLING = new Set(["OPEN PENDING", "VALIDATION PENDING", "PUT ORDER REQ RECEIVED", "MODIFY PENDING", "MODIFY VALIDATION PENDING"]);
+const DEFAULTS = { unprotectedSecs: 5, stuckSecs: 3, minImproveTicks: 2, minImprovePct: 0.05, minGapMs: 1500, maxMods: V.MAX_MODS - 1, tick: 0.05, slice: 0 };
+
+const pendingOf = (o) => (o.pending > 0 ? o.pending : Math.max(0, (o.quantity || 0) - (o.filled || 0) - (o.cancelled || 0)));
+const isStop = (o) => o.type === "SL" || o.type === "SL-M";
+const newMemory = () => ({ ours: [], adopted: [], mods: {}, sentAt: {}, triggeredAt: {}, unprotectedSince: null, failures: 0, retryAt: 0 });
+
+/**
+ * @param a { pos: { exchange, symbol, product, quantity (signed) } | null, orders: [today's orders in this symbol and product],
+ *            want: { type, trigger, price } | null, mem (newMemory), tag (this position's order tag), cfg, now }
+ * @returns { actions: [{ kind: "place" | "modify" | "cancel" | "exit" | "alert", … }], mem, cover: { qty, covered, stop, by } }
+ */
+function plan({ pos, orders = [], want = null, mem: given = null, tag = "", cfg: c = {}, now }) {
+  const cfg = { ...DEFAULTS, ...c };
+  const mem = { ...newMemory(), ...(given || {}) };
+  mem.ours = [...new Set(mem.ours)];
+  mem.adopted = [...new Set(mem.adopted)];
+  mem.mods = { ...mem.mods };
+  mem.sentAt = { ...mem.sentAt };
+  mem.triggeredAt = { ...mem.triggeredAt };
+  const actions = [];
+  const live = orders.filter((o) => LIVE.has(o.status) && pendingOf(o) > 0);
+  // an order carrying this position's tag is ours even if the answer to placing it never arrived
+  for (const o of live) if (tag && o.tag === tag && isStop(o) && !mem.ours.includes(o.id)) mem.ours.push(o.id);
+  const ours = (o) => mem.ours.includes(o.id);
+  const known = (o) => ours(o) || mem.adopted.includes(o.id);
+
+  // 1. no position: nothing of what guarded it may stay
+  if (!pos || !pos.quantity) {
+    for (const o of live.filter(known)) actions.push({ kind: "cancel", id: o.id, variety: o.variety || "regular", why: "the position is closed: a stop left behind could open a new position" });
+    return { actions, mem: { ...mem, unprotectedSince: null, failures: 0, retryAt: 0 }, cover: { qty: 0, covered: 0, stop: null, by: "none" } };
+  }
+
+  const closeSide = pos.quantity > 0 ? "SELL" : "BUY";
+  const qty = Math.abs(pos.quantity);
+  const closing = live.filter((o) => o.side === closeSide && o.product === pos.product);
+  const waiting = closing.filter((o) => isStop(o) && o.status !== "OPEN");
+  for (const o of waiting) if (!ours(o) && !mem.adopted.includes(o.id)) mem.adopted.push(o.id); // the owner's own stop, seen while the position is open
+  const mine = waiting.filter(ours);
+  const theirs = waiting.filter((o) => !ours(o));
+  const covered = waiting.reduce((a, o) => a + pendingOf(o), 0);
+  const nearest = (list) => (list.length ? list.reduce((a, o) => (closeSide === "SELL" ? Math.max(a, o.trigger) : Math.min(a, o.trigger)), closeSide === "SELL" ? -Infinity : Infinity) : null);
+  const cover = { qty, covered: Math.min(covered, qty), stop: nearest(waiting), by: mine.length && theirs.length ? "both" : mine.length ? "ours" : theirs.length ? "yours" : "none" };
+  const done = () => ({ actions, mem, cover });
+
+  // 2. a stop that has triggered and rests unfilled (the price ran past its limit or its protection)
+  const triggered = closing.filter((o) => o.status === "OPEN" && known(o));
+  for (const o of triggered) if (mem.triggeredAt[o.id] === undefined) mem.triggeredAt[o.id] = now;
+  const stuck = triggered.filter((o) => now - mem.triggeredAt[o.id] >= cfg.stuckSecs * 1000);
+  if (stuck.length) {
+    for (const o of stuck) actions.push({ kind: "cancel", id: o.id, variety: o.variety || "regular", why: "the stop was triggered but has not filled" });
+    actions.push({ kind: "exit", quantity: qty, critical: true, why: `the stop was triggered and did not fill within ${cfg.stuckSecs} seconds: closing at the market` });
+    return done();
+  }
+  if (triggered.length) return done(); // triggered a moment ago: it is given its few seconds to fill
+
+  // 3. more stop than position
+  if (covered > qty) {
+    let excess = covered - qty;
+    for (const o of [...mine].reverse().concat([...theirs].reverse())) {
+      if (excess <= 0) break;
+      if (SETTLING.has(o.status)) continue; // an order in mid-change is left until it settles
+      const p = pendingOf(o);
+      if (p <= excess) {
+        actions.push({ kind: "cancel", id: o.id, variety: o.variety || "regular", why: "the position is smaller than the stops that guard it" });
+        excess -= p;
+      } else {
+        actions.push({ kind: "modify", id: o.id, variety: o.variety || "regular", quantity: (o.quantity || p) - excess, why: "the position is smaller than its stop: the stop is cut to match" });
+        excess = 0;
+      }
+    }
+    return done();
+  }
+
+  // 4. less stop than position
+  if (covered < qty) {
+    if (mem.unprotectedSince === null || mem.unprotectedSince === undefined) mem.unprotectedSince = now;
+    const need = qty - covered;
+    const late = now - mem.unprotectedSince >= cfg.unprotectedSecs * 1000;
+    if (!want) {
+      actions.push({ kind: "alert", level: "danger", title: "A position has no stop", text: `${need} of ${qty} ${pos.symbol} are not covered by a stop and no stop level could be worked out.` });
+      return done();
+    }
+    if (late && mem.failures > 0) {
+      actions.push({ kind: "exit", quantity: need, critical: true, why: `a stop could not be placed for ${cfg.unprotectedSecs} seconds (${mem.failures} attempt${mem.failures === 1 ? "" : "s"} failed): closing the unprotected part` });
+      return done();
+    }
+    if (now < mem.retryAt) return done(); // backing off after a failure
+    // an order may not be larger than the exchange's freeze quantity: above it the stop goes out in slices (cfg.slice)
+    const cap = cfg.slice > 0 ? cfg.slice : Infinity;
+    const one = mine.length === 1 && !SETTLING.has(mine[0].status) ? mine[0] : null;
+    if (one && (mem.mods[one.id] || 0) < cfg.maxMods && (one.quantity || pendingOf(one)) + need <= cap) actions.push({ kind: "modify", id: one.id, variety: one.variety || "regular", quantity: (one.quantity || pendingOf(one)) + need, why: "the position grew: its stop is enlarged to match" });
+    else {
+      let left = need;
+      for (let n = 0; left > 0 && n < 10; n++) {
+        const q = Math.min(left, cap);
+        actions.push({ kind: "place", quantity: q, side: closeSide, type: want.type, trigger: want.trigger, price: want.price, why: covered || left < need ? "part of the position has no stop" : "a new position: its protective stop" });
+        left -= q;
+      }
+    }
+    return done();
+  }
+  mem.unprotectedSince = null;
+  mem.failures = 0;
+  mem.retryAt = 0;
+
+  // 5. covered exactly: trail
+  if (!want) return done();
+  const movable = mine.length ? mine : theirs.length === 1 ? theirs : []; // the owner's single stop is adopted — and only ever tightened
+  for (const o of movable) {
+    if (SETTLING.has(o.status)) continue;
+    const better = closeSide === "SELL" ? want.trigger > o.trigger : want.trigger < o.trigger;
+    if (!better) continue;
+    const step = Math.abs(want.trigger - o.trigger);
+    if (step < Math.max(cfg.minImproveTicks * cfg.tick, (o.trigger * cfg.minImprovePct) / 100) - 1e-9) continue; // not worth an order
+    if (now - (mem.sentAt[o.id] || 0) < cfg.minGapMs) continue;
+    // a limit stop keeps its own gap between trigger and limit
+    const price = o.type === "SL" ? (ours(o) && want.price > 0 ? want.price : Math.round((o.price + (want.trigger - o.trigger)) * 100) / 100) : undefined;
+    if (ours(o) && (mem.mods[o.id] || 0) >= cfg.maxMods) {
+      actions.push({ kind: "cancel", id: o.id, variety: o.variety || "regular", why: `the stop has been changed ${mem.mods[o.id]} times (Zerodha allows ${V.MAX_MODS}): it is replaced` });
+      actions.push({ kind: "place", quantity: pendingOf(o), side: closeSide, type: want.type, trigger: want.trigger, price: want.price, why: "the replacement stop" });
+    } else if (!ours(o) && (mem.mods[o.id] || 0) >= cfg.maxMods) {
+      continue; // the owner's own order is never cancelled to make room
+    } else {
+      actions.push({ kind: "modify", id: o.id, variety: o.variety || "regular", trigger: want.trigger, ...(price ? { price } : {}), why: closeSide === "SELL" ? "the trail moved up" : "the trail moved down" });
+    }
+  }
+  return done();
+}
+
+/** What the memory looks like after an action was carried out (ok) or refused (not ok). Pure. */
+function settle(mem, action, { ok, orderId = "", now, backoffMs = [250, 500, 1000, 2000, 4000] } = {}) {
+  const m = { ...newMemory(), ...mem, ours: [...(mem.ours || [])], mods: { ...(mem.mods || {}) }, sentAt: { ...(mem.sentAt || {}) } };
+  if (!ok) {
+    if (action.kind === "place" || (action.kind === "modify" && action.quantity)) {
+      m.failures = (m.failures || 0) + 1;
+      m.retryAt = now + backoffMs[Math.min(m.failures - 1, backoffMs.length - 1)];
+    }
+    return m;
+  }
+  if (action.kind === "place" && orderId && !m.ours.includes(orderId)) m.ours.push(orderId);
+  if (action.kind === "place" && orderId) m.sentAt[orderId] = now;
+  if (action.kind === "modify") {
+    m.mods[action.id] = (m.mods[action.id] || 0) + 1;
+    m.sentAt[action.id] = now;
+  }
+  return m;
+}
+
+/**
+ * The same question for a position that may be carried overnight, whose stop is a GTT.
+ * @param a { pos, gtts: [{ id, status, exchange, symbol, side, quantity, trigger, price }], want: { trigger, price, ok, why } | null,
+ *            mem: { gtt: id | null, sentAt, unprotectedSince, failures, retryAt }, cfg, now, last }
+ */
+function planGtt({ pos, gtts = [], want = null, mem: given = null, cfg: c = {}, now }) {
+  const cfg = { ...DEFAULTS, minGapMs: 60000, ...c };
+  const mem = { gtt: null, sentAt: 0, unprotectedSince: null, failures: 0, retryAt: 0, ...(given || {}) };
+  const actions = [];
+  const active = gtts.filter((g) => g.status === "active");
+  if (!pos || !pos.quantity) {
+    const g = active.find((x) => x.id === mem.gtt);
+    if (g) actions.push({ kind: "gtt-delete", id: g.id, why: "the position is closed: its GTT is removed" });
+    return { actions, mem: { ...mem, gtt: g ? mem.gtt : null, unprotectedSince: null, failures: 0 }, cover: { qty: 0, covered: 0, stop: null, by: "none" } };
+  }
+  const side = pos.quantity > 0 ? "SELL" : "BUY";
+  const qty = Math.abs(pos.quantity);
+  const same = active.filter((g) => g.exchange === pos.exchange && g.symbol === pos.symbol && g.side === side && g.legs === 1);
+  const mine = same.find((g) => g.id === mem.gtt) || null;
+  const theirs = same.filter((g) => g.id !== mem.gtt);
+  const guard = mine || (theirs.length === 1 ? theirs[0] : null);
+  const cover = { qty, covered: guard ? Math.min(qty, guard.quantity) : 0, stop: guard ? guard.trigger : null, by: mine ? "ours" : guard ? "yours" : "none" };
+  const done = () => ({ actions, mem, cover });
+  if (!guard) {
+    if (mem.unprotectedSince === null || mem.unprotectedSince === undefined) mem.unprotectedSince = now;
+    if (!want) return done();
+    if (!want.ok) {
+      actions.push({ kind: "alert", level: "warn", title: `${pos.symbol}: no GTT possible right now`, text: `${want.why}. The engine watches the price itself and closes the position if the stop is crossed while the desk is running.`, key: "gtt-close" });
+      return done();
+    }
+    if (now < mem.retryAt) return done();
+    actions.push({ kind: "gtt-place", side, quantity: qty, trigger: want.trigger, price: want.price, why: "a position that may be carried overnight: its stop is a GTT (a day order would die at the close)" });
+    return done();
+  }
+  mem.unprotectedSince = null;
+  if (!want || !want.ok) return done();
+  const better = side === "SELL" ? want.trigger > guard.trigger : want.trigger < guard.trigger;
+  const wrongQty = guard.quantity !== qty;
+  const step = Math.abs(want.trigger - guard.trigger);
+  const worth = better && step >= Math.max(cfg.minImproveTicks * cfg.tick, (guard.trigger * cfg.minImprovePct) / 100) - 1e-9 && now - (mem.sentAt || 0) >= cfg.minGapMs;
+  if (wrongQty || worth) {
+    const trigger = better ? want.trigger : guard.trigger;
+    const price = better ? want.price : guard.price;
+    actions.push({ kind: "gtt-modify", id: guard.id, side, quantity: qty, trigger, price, why: wrongQty ? "the position's size changed: its GTT is matched to it" : side === "SELL" ? "the trail moved up" : "the trail moved down" });
+  }
+  return done();
+}
+
+module.exports = { LIVE, SETTLING, DEFAULTS, newMemory, pendingOf, isStop, plan, settle, planGtt };

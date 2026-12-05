@@ -29,6 +29,7 @@ export const MONEY_ZONES = [
   ".hm-today",
   ".hm-pulse",
   // /vdesk's first screen: your funds, positions and holdings (the market's own prices beside them stay readable)
+  ".xg-money", // the Exit Guard popup's profit and charges (its prices stay readable)
   ".fs-acct",
   ".fs-pos",
   ".td",
