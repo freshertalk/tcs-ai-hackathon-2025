@@ -1,0 +1,921 @@
+/* TradeAI, laid out like a modern AI chat (5 Dec 2026, the owner: "the all features on UI level must be as same as available in
+   claude.ai/new"): a sidebar with New chat, Search, Engines, Desk cards and the Prompt library over the chats (filter, View all) and
+   an account row; a status chip in the top bar (Kite, market, AI on need) and a private-chat button; a serif greeting; the composer
+   holding "+", Auto · Fast · Deep, the model and thinking menu, the microphone and voice mode; topic chips under it; the desk card
+   in answers. DrishtiAI's logo and the private area's own colours (tokens from analyzer.css) — nothing recoloured. Loaded after
+   tradeai.css. */
+
+/* ---------------------------------------------------------------------------------------------- sidebar */
+.adm .tai-side__top {
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 10px 6px 14px;
+}
+.tai-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.tai-brand img {
+  flex: none;
+  border-radius: 6px;
+}
+.tai-brand b {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
+  letter-spacing: 0.01em;
+}
+.tai-nav {
+  display: grid;
+  gap: 1px;
+  padding: 4px 8px 6px;
+}
+.adm .tai-nav__i {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+.adm .tai-nav__i > svg {
+  flex: none;
+  color: var(--ink-2);
+}
+.adm .tai-nav__i:hover:not(:disabled),
+.adm .tai-nav__i.is-on {
+  background: var(--surface-2);
+}
+.adm .tai-nav__i:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.tai-nav__plus {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #fff;
+}
+.tai-nav__plus svg {
+  width: 14px;
+  height: 14px;
+}
+.adm .tai-nav__search {
+  cursor: text;
+}
+.adm .tai-nav__search input,
+.adm .tai-nav__search input:focus {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0 !important;
+  outline: 0;
+  box-shadow: none !important;
+  background: transparent !important;
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+}
+.adm .tai-nav__search:focus-within {
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--line-2);
+}
+.tai-side__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 10px 2px 16px;
+}
+.tai-side__head h4 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.tai-filter {
+  position: relative;
+}
+.adm .tai-viewall {
+  display: block;
+  width: calc(100% - 8px);
+  margin: 4px 4px 8px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.adm .tai-viewall:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+.tai-acct {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: auto;
+  padding: 10px 12px;
+  border-top: 1px solid var(--line);
+}
+.tai-acct__av {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  overflow: hidden;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface));
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+.tai-acct__av img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.tai-acct__who {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+}
+.tai-acct__who b {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.tai-acct__who small {
+  font-size: 12px;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.tai-acct__dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--ink-3);
+}
+.tai-acct__dot.is-on {
+  background: var(--up);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--up) 22%, transparent);
+}
+/* the old foot line and the old search box are not drawn any more (the sidebar's own entries replaced them) */
+.tai-app .tai-side__foot {
+  display: none;
+}
+
+/* --------------------------------------------------------------------------------------------- menus */
+.tai-pop {
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 6px);
+  left: 0;
+  display: grid;
+  gap: 1px;
+  min-width: 220px;
+  max-width: min(340px, calc(100vw - 24px));
+  max-height: min(420px, 60vh);
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.16);
+}
+.tai-pop--up {
+  top: auto;
+  bottom: calc(100% + 8px);
+}
+.tai-pop--right {
+  left: auto;
+  right: 0;
+}
+.tai-pop h6 {
+  margin: 6px 8px 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.adm .tai-pop button {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+.adm .tai-pop button:hover {
+  background: var(--surface-2);
+}
+.adm .tai-pop button > svg {
+  color: var(--ink-2);
+}
+.adm .tai-pop button small {
+  flex-basis: 100%;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.adm .tai-pop button[aria-checked="true"] {
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+}
+.adm .tai-pop button[aria-checked="true"] > span::after {
+  content: " ✓";
+  color: var(--accent);
+}
+
+/* ------------------------------------------------------------------------------------------ top bar */
+.tai-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 4px 12px;
+  border: 1px solid var(--line);
+  border-radius: 99px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.tai-status small {
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.tai-status i {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ink-3);
+}
+.tai-status.is-on i {
+  background: var(--up);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--up) 22%, transparent);
+}
+.tai-status.is-off i {
+  background: var(--down);
+}
+@media (min-width: 1100px) {
+  /* a new chat: the chip sits in the middle of the bar's free space, as on claude.ai — in the flow, so it can never
+     cover the market strip beside it (absolute centring did, with the sidebar open) */
+  .tai-status.is-center {
+    margin-inline: auto;
+  }
+}
+.tai-ghost.is-on {
+  background: var(--ink);
+  color: var(--surface);
+}
+.tai-ghost.is-on:hover:not(:disabled) {
+  background: var(--ink);
+  color: var(--surface);
+}
+/* the badge said what the status chip and the model menu now say */
+.tai-app .tai-badge {
+  display: none;
+}
+
+/* ------------------------------------------------------------------------------------------ welcome */
+.adm .tai-welcome h1 {
+  font-family: Georgia, "Iowan Old Style", "Times New Roman", serif;
+  font-weight: 500;
+  font-size: 34px;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  background: none;
+  -webkit-text-fill-color: currentColor;
+  color: var(--ink);
+}
+.tai-welcome.is-private .tai-mark {
+  filter: grayscale(1);
+}
+.tai-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  margin-top: 4px;
+}
+.adm .tai-chips button {
+  padding: 6px 14px;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.adm .tai-chips button:hover,
+.adm .tai-chips button.is-on {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line-2));
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+}
+.tai-chipq {
+  display: grid;
+  width: 100%;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.tai-chipq li + li {
+  border-top: 1px solid var(--line);
+}
+.adm .tai-chipq button {
+  display: block;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+.adm .tai-chipq button:hover {
+  background: var(--surface-2);
+}
+
+/* ------------------------------------------------------------------------------------------ composer */
+.tai-plus,
+.tai-mm {
+  position: relative;
+  flex: none;
+}
+.tai-seg {
+  display: inline-flex;
+  flex: none;
+  padding: 2px;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+.adm .tai-seg button {
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.adm .tai-seg button[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+}
+.adm .tai-mm__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.adm .tai-mm__btn:hover {
+  background: var(--surface-2);
+}
+.tai-mm__eff {
+  color: var(--ink-2);
+}
+.tai-voice.is-on {
+  background: var(--accent);
+  color: #fff;
+}
+.tai-voice.is-on:hover:not(:disabled) {
+  background: var(--accent);
+  color: #fff;
+}
+.tai-comp__row {
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+.tai-voicebar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+}
+.tai-voicebar > span:nth-child(2) {
+  flex: 1;
+  min-width: 140px;
+}
+.tai-voicebar__wave {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 18px;
+}
+.tai-voicebar__wave i {
+  width: 3px;
+  height: 6px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+.tai-voicebar.is-listening .tai-voicebar__wave i,
+.tai-voicebar.is-speaking .tai-voicebar__wave i {
+  animation: tai-wave 0.9s ease-in-out infinite;
+}
+.tai-voicebar__wave i:nth-child(2) {
+  animation-delay: 0.15s !important;
+}
+.tai-voicebar__wave i:nth-child(3) {
+  animation-delay: 0.3s !important;
+}
+.tai-voicebar__wave i:nth-child(4) {
+  animation-delay: 0.45s !important;
+}
+@keyframes tai-wave {
+  0%,
+  100% {
+    height: 5px;
+  }
+  50% {
+    height: 18px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tai-voicebar .tai-voicebar__wave i {
+    animation: none !important;
+  }
+}
+
+/* --------------------------------------------------------------------------------------- the desk card */
+.tai-desk {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--line-2);
+  border-left: 3px solid var(--ink-3);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.tai-desk.is-up {
+  border-left-color: var(--up);
+}
+.tai-desk.is-down {
+  border-left-color: var(--down);
+}
+.tai-desk__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+.tai-desk__sym {
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.tai-desk__sym b {
+  font-weight: 600;
+}
+.tai-desk__sym em {
+  margin-left: 6px;
+  font-style: normal;
+  font-size: 13px;
+}
+.tai-desk__lean {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.tai-desk__lean.is-up {
+  color: var(--up);
+}
+.tai-desk__lean.is-down {
+  color: var(--down);
+}
+.tai-desk__lean small {
+  font-weight: 400;
+  color: var(--ink-2);
+}
+.tai-desk__hz {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tai-desk__hz li {
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
+  font-size: 12px;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.tai-desk__hz b {
+  font-size: 14px;
+  color: var(--ink);
+}
+.tai-desk__hz li.is-up b {
+  color: var(--up);
+}
+.tai-desk__hz li.is-down b {
+  color: var(--down);
+}
+.tai-desk__hz i {
+  font-style: normal;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.tai-desk__hz i.is-proven {
+  color: var(--up);
+  font-weight: 600;
+}
+.tai-desk__plan {
+  color: var(--ink);
+}
+.tai-desk__next {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  font-variant-numeric: tabular-nums;
+}
+.tai-desk__next span {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 13px;
+}
+.tai-desk__next small,
+.tai-desk__next em {
+  font-style: normal;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.tai-desk__next b {
+  font-size: 14px;
+}
+.tai-desk__range {
+  display: grid;
+  gap: 4px;
+}
+.tai-desk__bar {
+  position: relative;
+  height: 8px;
+  border-radius: 99px;
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.tai-desk__band {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
+}
+.tai-desk__now {
+  position: absolute;
+  top: -4px;
+  width: 3px;
+  height: 16px;
+  margin-left: -1px;
+  border-radius: 2px;
+  background: var(--ink);
+}
+.tai-desk__ticks {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.tai-desk__ladder {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tai-desk__ladder li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(90px, 160px);
+  align-items: center;
+  gap: 10px;
+  padding: 6px 2px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.tai-desk__ladder li:first-child {
+  border-top: 0;
+}
+.tai-desk__ladder li.is-resistance b {
+  color: var(--down);
+}
+.tai-desk__ladder li.is-support b {
+  color: var(--up);
+}
+.tai-desk__lbl {
+  min-width: 0;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.tai-desk__price {
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  border-radius: 6px;
+  font-weight: 600;
+}
+.tai-desk__price span {
+  color: var(--ink);
+}
+.tai-desk__hold {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.tai-desk__hold i {
+  flex: none;
+  height: 6px;
+  max-width: 60px;
+  border-radius: 99px;
+  background: var(--accent);
+}
+.tai-desk__hold small {
+  font-size: 12px;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.tai-desk__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.adm .tai-desk__foot button {
+  padding: 5px 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.adm .tai-desk__foot button:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+
+/* ------------------------------------------------------------------------- the sidebar's panels */
+.tai-panel {
+  display: grid;
+  gap: 16px;
+  width: 100%;
+  max-width: 920px;
+  margin: 0 auto;
+  padding: 18px 18px 40px;
+}
+.tai-panel__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.tai-panel__head h2 {
+  margin: 0 0 4px;
+  font-family: Georgia, "Iowan Old Style", "Times New Roman", serif;
+  font-size: 24px;
+  font-weight: 500;
+  color: var(--ink);
+}
+.tai-panel__head p {
+  margin: 0;
+  max-width: 640px;
+  font-size: 13px;
+}
+.tai-eng,
+.tai-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tai-eng li {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.tai-eng b {
+  font-size: 14px;
+  color: var(--ink);
+}
+.tai-eng p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.adm .tai-eng button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  justify-self: start;
+  margin-top: 2px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.adm .tai-eng button:hover {
+  text-decoration: underline;
+}
+.tai-panel__new {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.adm .tai-panel__new input {
+  flex: 1;
+  min-width: 160px;
+  max-width: 280px;
+  padding: 7px 10px;
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  text-transform: uppercase;
+}
+.tai-cards li {
+  min-height: 92px;
+}
+.tai-cards.is-loading li {
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+.adm .tai-cards button {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  height: 100%;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.adm .tai-cards button:hover {
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--line));
+}
+.tai-cards__top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.tai-cards__top b {
+  font-size: 14px;
+}
+.tai-cards__px {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.tai-cards small {
+  font-size: 12px;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.tai-lib {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 14px;
+}
+.tai-lib section {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.tai-lib h3 {
+  margin: 0 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.tai-lib ul {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.adm .tai-lib button {
+  width: 100%;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.adm .tai-lib button:hover {
+  background: var(--surface-2);
+}
+
+/* ------------------------------------------------------------------------------------- small screens */
+@media (max-width: 899px) {
+  .tai-status small {
+    display: none;
+  }
+  .adm .tai-welcome h1 {
+    font-size: 28px;
+  }
+}
+@media (max-width: 560px) {
+  .tai-status {
+    display: none;
+  }
+  .tai-mm__name {
+    max-width: 96px;
+    overflow-wrap: anywhere;
+  }
+  .tai-desk__ladder li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .tai-desk__hold {
+    grid-column: 1 / -1;
+  }
+}

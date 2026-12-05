@@ -2255,6 +2255,23 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   ai.tradeai.desk = makeDeskReaders({ market, flight, analysis, learn, now: opts.now || (() => Date.now()) });
   // …and the index history: NIFTY 50 and SENSEX month by month, the projections and their record
   ai.tradeai.desk.scanner = () => scanner.brief();
+  // …and the engines the rest of DrishtiAI shows (5 Dec 2026), so TradeAI says what the Desk says: the call card (the prediction
+  // layer, the measured level map, the range lines), the morning call with the opening forecast, the autopilot playbook, Stocks of
+  // the Day and the calendar. All read Kite's prices with the desk's arithmetic; none asks a model or places an order.
+  ai.tradeai.desk.callcard = async (symbol) => ({ card: await callcards.card(symbol), live: callcards.live() });
+  ai.tradeai.desk.morning = async (symbol) => {
+    const [m, o] = await Promise.all([morning.view(symbol).catch(() => null), openForecast.view(symbol).catch(() => null)]);
+    // the opening forecast without its history, walk-forward test and learning tables (the page has those)
+    const open = o ? { available: o.available, target: o.target, phase: o.phase, final: o.final, reason: o.reason, current: o.current, preopen: o.preopen, todayOpen: o.todayOpen, last: o.last, scored: o.learning ? o.learning.scored : 0 } : null;
+    return { morning: m ? { available: m.available, stage: m.stage, reason: m.reason, call: m.call || null, record: m.record || null } : null, open };
+  };
+  ai.tradeai.desk.autopilot = async (symbol) => {
+    const p = await autopilot.playbook(symbol);
+    if (!p || !p.available) return p;
+    return { available: true, symbol: p.symbol, date: p.date, open: p.open, last: p.last, lean: p.lean, regime: p.regime, script: p.script, scenarios: (p.scenarios || []).slice(0, 8).map((s) => ({ id: s.id, label: s.label, kind: s.kind, side: s.side, plan: s.plan, status: s.status, learned: s.learned })), events: p.events };
+  };
+  ai.tradeai.desk.daypicks = () => daypicks.brief();
+  ai.tradeai.desk.session = () => nextSession({ now: opts.now ? opts.now() : exchangeClock.exchangeNow(), official: nseHolidays.snapshot(), upcomingCount: 4 });
   /* ---------------------------------------------------------------- Vinaypedia: Vinay's own learning (server/learning/service.js) */
   // the desk's knowledge base by area, official updates read from NSE/SEBI/Zerodha/RBI's own feeds every six hours (no AI), lessons the
   // AI writes on a click (or an "Allow once" popup when new circulars that matter arrive), and the admins' own learnings
@@ -2309,7 +2326,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     const attachments = Array.isArray(b.attachments) ? b.attachments.map((x) => String(x).slice(0, 40)).slice(0, 8) : []; // files read by /tradeai/attach
     if (!text && !attachments.length) throw Object.assign(new Error("Ask a question."), { status: 400 });
     const from = Number.isInteger(b.from) ? b.from : null; // edit / retry: go back to this question first
-    return ai.tradeai.start({ conv: b.conv ? String(b.conv) : null, text, attachments, owner: who(req), isOwner: req.user.role === "superadmin", from, mode: ["auto", "fast", "deep"].includes(b.mode) ? b.mode : null, ...(req.user.role === "superadmin" ? { model: b.model && typeof b.model === "object" ? { provider: String(b.model.provider || "").slice(0, 40), model: String(b.model.model || "").slice(0, 80) } : null, effort: ["auto", "low", "medium", "high"].includes(b.effort) ? b.effort : null } : {}) }); // the model and the thinking level are the owner's to choose: their key, their tokens
+    return ai.tradeai.start({ conv: b.conv ? String(b.conv) : null, text, attachments, owner: who(req), isOwner: req.user.role === "superadmin", from, temp: b.temp === true, mode: ["auto", "fast", "deep"].includes(b.mode) ? b.mode : null, ...(req.user.role === "superadmin" ? { model: b.model && typeof b.model === "object" ? { provider: String(b.model.provider || "").slice(0, 40), model: String(b.model.model || "").slice(0, 80) } : null, effort: ["auto", "low", "medium", "high"].includes(b.effort) ? b.effort : null } : {}) }); // the model and the thinking level are the owner's to choose: their key, their tokens
   }));
   // a file attached to a question (an image, Word, Excel, PowerPoint, CSV or text): its bytes in, its description out; the file is read
   // on the server (ai/attach.js), kept for a few hours for the owner's questions, and never run or opened
@@ -2330,6 +2347,8 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   app.get("/api/admin/tradeai/suggest", requireAdmin, limiter(60, 60 * 1000), taWrap(async (req) => ai.tradeai.suggest({ isOwner: req.user.role === "superadmin" })));
   // every chat is its own record in the database; deleting one deletes it there
   app.get("/api/admin/tradeai/convs", requireAdmin, limiter(240, 60 * 1000), taWrap(async (req) => ai.tradeai.list(who(req), { q: String(req.query.q || "") })));
+  // the sidebar's Desk cards: the latest card of each stock across your chats
+  app.get("/api/admin/tradeai/cards", requireAdmin, limiter(60, 60 * 1000), taWrap(async (req) => ai.tradeai.cards(who(req))));
   app.get("/api/admin/tradeai/convs/:id", requireAdmin, limiter(240, 60 * 1000), taWrap(async (req) => ai.tradeai.get(String(req.params.id), who(req))));
   app.put("/api/admin/tradeai/convs/:id", requireAdmin, limiter(60, 60 * 1000), taWrap(async (req) => ai.tradeai.rename(String(req.params.id), who(req), (req.body || {}).title)));
   app.put("/api/admin/tradeai/convs/:id/pin", requireAdmin, limiter(60, 60 * 1000), taWrap(async (req) => ai.tradeai.pin(String(req.params.id), who(req), (req.body || {}).pinned)));
@@ -2392,6 +2411,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   // its own clock publishes at 8:00 AM whatever the supervisor is busy with; the supervisor's duty below is the catch-up
   if (opts.tenWatch !== false && opts.alertWatch !== false && !underTest) morningTen.start();
   live.watch("ten", () => morningTen.fingerprint());
+  ai.tradeai.desk.ten = () => morningTen.brief(); // TradeAI reads the Ten at 8 AM as the Research tab shows it
   const tenWrap = (fn) => async (req, res) => {
     try {
       res.json(await fn(req));

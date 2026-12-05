@@ -72,6 +72,13 @@ const READERS = [
   { id: "playbook", needs: "query", about: "The desk's knowledge base, searched for the question (query: the topic in a few words): the Indian market and its rules (SEBI, NSE/BSE, the session and auctions, T+1 settlement, circuits and bands, surveillance lists, F&O rules and bans, margin), order types and execution, charges and taxes, disclosures and corporate actions, the indices and the data published daily; every major indicator (what it measures, settings, use, pitfalls); price action, levels, pivots and CPR, Fibonacci, candlesticks, chart patterns and gaps; volume, delivery data, open interest, the option chain, volume and market profile, order flow; strategies, day types, news; position sizing, expectancy, stops, pyramiding; psychology and routine; testing; macro drivers and sectors; fundamentals; and the documented methods of well-known traders and investors (Livermore, Wyckoff, O'Neil, Minervini, the Turtles, Market Wizards, Raschke, Crabel, Elder, Graham, Buffett, Lynch, Jhunjhunwala, Kedia and others) — plus what each coded set-up has MEASURED on this desk after costs. Free." },
   { id: "indices", needs: "query", about: "NIFTY 50 or SENSEX in history (query: NIFTY or SENSEX): month to date and year to date, how this calendar month has done each year (win rate, average, median, best and worst), the desk's projection for the month and the year with its 68% and 90% ranges and its measured walk-forward record, the AI's latest projection, the fall from the all-time high. Free." },
   { id: "lab", needs: "query", owner: true, about: "The Execution Lab's replay of a trading day (query: YYYY-MM-DD, or empty for the latest): every trade's best moment to have left, exit efficiency, habits that cost money, and the Coach's comparison with earlier days — what to prevent and what to keep." },
+  // the same engines the rest of DrishtiAI shows (5 Dec 2026): Kite's prices, the desk's arithmetic, no model
+  { id: "callcard", needs: "symbol", about: "The stock's call card (the prediction layer the Desk shows): direction, chance, 68% and 90% ranges, entry zone, stop and targets for the rest of today (edge-v1 set-ups), the next session, the week and the month (daily-v1/v2, trend-v1), each labelled with the forecast bench's verdict (proven or not); the trend and its month and two-month outlook; the level map (supports and resistances clustered from 55 kinds of level, how often each HELD against its mirror price, distance in ADRs); the day's high and low lines (68%, 90%); and the card's live record. Free." },
+  { id: "morning", needs: "symbol", about: "The morning call and the opening-price forecast: the predicted open (final at 9:00, with its band and the experts it blends), 9:45 and the day's high and low, made before the open, at the 9:08 auction and every 5 minutes to 9:40, with the record. Most useful before 10 AM or for tomorrow's open. Free." },
+  { id: "autopilot", needs: "symbol", about: "The stock's autopilot playbook: the lean with its calibrated reliability, the regime, the day's script and its scenarios (breakouts, pullbacks, fades) with entry, stop and targets, what each has learned (trades, average R, win rate), and the events today and upcoming. Never an order. Free." },
+  { id: "daypicks", about: "Stocks of the Day: the NIFTY 500's most eligible intraday stocks now, long or short, with score, chance, RSI, relative volume, ADX, distance from VWAP, futures build-up, entry, stop, target, reasons and the calls made today with their results, plus the measured record. Free." },
+  { id: "ten", about: "The Ten at 8 AM: the ten NIFTY 500 stocks likeliest to move most in the session, each with its expected range against its usual, the lean (proven or not), the trend, the levels for up and down and the expected open, with the list's record. Free." },
+  { id: "session", about: "The calendar: today's market status, the next trading day with its times (pre-open, open, close, the F&O closing auction), the days shut before it and the coming holidays, from NSE's own list. Free." },
   { id: "news", needs: "symbol", paid: true, via: ["news"], about: "A web search on the company's news today and whether it explains the move (kept for 30 minutes)." },
   { id: "web", needs: "query", paid: true, about: "An open web search for a fact from outside the desk (results, policy, a global event, a sector story). The query must be specific." },
 ];
@@ -97,11 +104,14 @@ const GIST = {
   indices_NIFTY: "NIFTY 50 in history, its projections and their record",
   indices_SENSEX: "SENSEX in history, its projections and their record",
   learned: "what the desk has measured about levels",
+  daypicks: "Stocks of the Day: ranked intraday stocks, calls today, record",
+  ten: "the Ten at 8 AM: stocks likeliest to move, ranges, leans",
+  session: "today's market status, the next trading day, holidays",
 };
 const gistOf = (key) => {
-  const m = key.match(/^(stock|tape|levels|position|shared|learned|web)_(.+)$/);
+  const m = key.match(/^(stock|tape|levels|position|shared|learned|web|card|morning|autopilot)_(.+)$/);
   if (!m) return GIST[key] || key;
-  const what = { stock: "the engines' snapshot (live call, verdict, ladder, indicators, habits, odds)", tape: "the tape (RSI, VWAP, Bollinger, volume, order book)", levels: "the level map with each level's record", position: "the exit coach's live reading of the open position", shared: "what the desk's AI already found", learned: "the measured record of levels", web: "a web search" }[m[1]];
+  const what = { stock: "the engines' snapshot (live call, verdict, ladder, indicators, habits, odds)", tape: "the tape (RSI, VWAP, Bollinger, volume, order book)", levels: "the level map with each level's record", position: "the exit coach's live reading of the open position", shared: "what the desk's AI already found", learned: "the measured record of levels", web: "a web search", card: "the call card: today/next session/week/month calls, measured level map, day range lines", morning: "the morning call and the opening-price forecast", autopilot: "the autopilot playbook: lean, regime, scenarios" }[m[1]];
   return `${what} — ${m[2]}`;
 };
 
@@ -118,7 +128,7 @@ class DeskAgent {
       if (r.owner && !owner) return false;
       if (r.paid && !web) return false;
       if (r.id === "shared") return Boolean(this.ai.shared);
-      if (["position", "tape", "levels", "lab", "learned", "indices", "picks", "scanner", "playbook"].includes(r.id)) return typeof desk[r.id === "position" ? "reading" : r.id] === "function";
+      if (["position", "tape", "levels", "lab", "learned", "indices", "picks", "scanner", "playbook", "callcard", "morning", "autopilot", "daypicks", "ten", "session"].includes(r.id)) return typeof desk[r.id === "position" ? "reading" : r.id] === "function";
       if (r.id === "web" || r.id === "news") return Boolean(this.ai._searchProvider && this.ai._searchProvider());
       // the consensus forecast, delivery and the deep research: offered where app.js handed them in
       if (r.id === "forecast") return typeof this.ai.deskConsensus === "function";
@@ -215,6 +225,27 @@ class DeskAgent {
       onStep("Reading the Execution Lab's replay and the Coach");
       return put("lab", await within(desk.lab(/^\d{4}-\d{2}-\d{2}$/.test(query) ? query : null), 20000), "Execution Lab");
     }
+    // the engines the rest of DrishtiAI shows (5 Dec 2026): read from Kite's prices by the desk's own arithmetic
+    if (r.id === "callcard") {
+      if (!sym || typeof desk.callcard !== "function") return [];
+      onStep(`Reading ${sym}'s call card, level map and range lines`);
+      return put(`card_${sym}`, await within(desk.callcard(sym), 15000), `call card ${sym}`);
+    }
+    if (r.id === "morning") {
+      if (!sym || typeof desk.morning !== "function") return [];
+      onStep(`Reading the morning call and the opening forecast for ${sym}`);
+      return put(`morning_${sym}`, await within(desk.morning(sym), 9000), `morning call ${sym}`);
+    }
+    if (r.id === "autopilot") {
+      if (!sym || typeof desk.autopilot !== "function") return [];
+      onStep(`Reading ${sym}'s playbook`);
+      return put(`autopilot_${sym}`, await within(desk.autopilot(sym), 12000), `playbook ${sym}`);
+    }
+    if (r.id === "daypicks" || r.id === "ten" || r.id === "session") {
+      if (typeof desk[r.id] !== "function") return [];
+      onStep({ daypicks: "Reading Stocks of the Day", ten: "Reading the Ten at 8 AM", session: "Reading NSE's calendar" }[r.id]);
+      return put(r.id, await within(Promise.resolve(desk[r.id]()), 8000), { daypicks: "Stocks of the Day", ten: "Ten at 8 AM", session: "the calendar" }[r.id]);
+    }
     if (r.id === "web") {
       const q = String(query || "").replace(/\s+/g, " ").trim().slice(0, 240);
       if (q.length < 6 || !this.ai._searchClient) return [];
@@ -244,6 +275,10 @@ class DeskAgent {
       jobs.push(this.read("tape", { symbol: s }, ctx));
       jobs.push(this.read("levels", { symbol: s }, ctx));
     }
+    // every stock the question names gets the same engines the Desk shows (5 Dec 2026): its call card (calls by horizon, the
+    // measured level map, the range lines) and, for the first, its playbook — free, from Kite's prices, before any model is asked
+    for (const s of asked.slice(0, 2)) if (data[`card_${s}`] === undefined) jobs.push(this.read("callcard", { symbol: s }, ctx));
+    if (asked[0] && data[`autopilot_${asked[0]}`] === undefined) jobs.push(this.read("autopilot", { symbol: asked[0] }, ctx));
     await Promise.all(jobs.map((j) => j.catch(() => [])));
     for (const s of [...new Set([...asked, ...mine])].slice(0, 3)) await this.read("shared", { symbol: s }, ctx).catch(() => []);
     return mine;
@@ -283,7 +318,7 @@ class DeskAgent {
         const reader = BY_ID.get(String(c.tool));
         const entry = { tool: reader.id, symbol: String(c.symbol || "").toUpperCase().slice(0, 20), query: String(c.query || "").slice(0, 240), ok: false, keys: [] };
         // what is already there is not read twice
-        const key = { position: "position", tape: "tape", levels: "levels", shared: "shared", learned: "learned", snapshot: "stock" }[reader.id];
+        const key = { position: "position", tape: "tape", levels: "levels", shared: "shared", learned: "learned", snapshot: "stock", callcard: "card", morning: "morning", autopilot: "autopilot" }[reader.id];
         if (key && entry.symbol && data[`${key}_${entry.symbol}`] !== undefined) continue;
         if (step.calls.some((x) => x.tool === entry.tool && x.symbol === entry.symbol && x.query === entry.query)) continue;
         if (reader.paid) {

@@ -35,6 +35,7 @@ const KC = require("../market/situation");
 const { DeskAgent } = require("./agent");
 const { AttachStore, promptBlock } = require("./attach");
 const { canSee } = require("./providers");
+const { deskVerdict } = require("./verdict");
 
 const MAX_Q = 4000; // characters of a question (it was 1500 before files could be attached)
 
@@ -88,7 +89,9 @@ How to answer:
 - The trade setup (DATA.setup): the morning's fifteen readings, measured by the desk itself and kept current — NIFTY and BANKNIFTY pivots, supports and resistances; the option chain's most OI, writing (OI added) and unwinding (OI shed) for calls and puts; PCR; max pain; India VIX; FII/DII cash flows (₹ crore); every F&O stock's futures build-up now and in the last session (long build-up, short build-up, short covering, long unwinding, with counts and the strongest names); high-delivery stocks; the F&O ban list; and a setup lean with its reasons and its measured record. DATA.setup_SYMBOL carries one stock's own build-up, ban and delivery. Use them for the market's picture and for each stock's context; a stock in the F&O ban takes no new derivative positions; quote the lean's record when you lean on it.
 - Delivery (DATA.delivery_SYMBOL): NSE's published share of traded quantity taken for delivery on the last sessions (never today's — it is published after the close), its 20-session average, the trend and the reading of the last session (accumulation, distribution, speculative churn). Use it for the days' picture, not for the next five minutes.
 - Deep research (DATA.research_SYMBOL): every data point the desk has on the stock in one read — the order book price by price on NSE and BSE (five bids and offers with quantities, pending buy and sell totals, the imbalance and any wall), the 15-minute forecaster's path to 30 minutes with its accuracy, the evidence desk's calls with the techniques speaking and their records, its live readings (futures open interest, the option chain, NIFTY and SENSEX, the sector, India VIX, GIFT NIFTY, Wall Street and Asia, each with whether it has proven itself), the early calls (reversal, carry-on, momentum), delivery, the world and the news. "missing" lists what could not be read — say so instead of guessing.
-- When the trader asks you to research, analyse or forecast a stock (or DATA.research_SYMBOL is present), write a full research note with these "### " sections, each with the actual numbers: **Verdict** (one line: lean, strength, horizon); **Next 5 and 15 minutes** (the consensus forecast: price, band, chance of a rise, the level likely touched first, which engine leads and its record); **Buyers and sellers** (the order book on NSE and BSE: best bids and offers with quantities, pending totals, imbalance, walls; the quote's buy and sell quantity); **Price, volume and delivery** (VWAP and the distance from it, volume against usual, the recent delivery and what it says); **Indicators** (RSI on 5 minutes and daily, MACD, ADX, Supertrend, Bollinger, EMAs — what they agree on and where they conflict); **Levels and how it behaved there** (the level map with each level's measured record and touch odds); **Market and the world** (NIFTY and SENSEX trend, the sector, India VIX, GIFT NIFTY, Wall Street and Asia — only those that are open or fresh, and whether each has proven itself here); **Options and open interest**; **Risks and what would change the view** (the level that cancels it); **Plan** (entry zone, stop, targets as levels, size by risk — never an instruction to trade). Weigh a reading by its measured record: a proven technique or live reading counts more; an unproven one is context.`;
+- When the trader asks you to research, analyse or forecast a stock (or DATA.research_SYMBOL is present), write a full research note with these "### " sections, each with the actual numbers: **Verdict** (one line: lean, strength, horizon); **Next 5 and 15 minutes** (the consensus forecast: price, band, chance of a rise, the level likely touched first, which engine leads and its record); **Buyers and sellers** (the order book on NSE and BSE: best bids and offers with quantities, pending totals, imbalance, walls; the quote's buy and sell quantity); **Price, volume and delivery** (VWAP and the distance from it, volume against usual, the recent delivery and what it says); **Indicators** (RSI on 5 minutes and daily, MACD, ADX, Supertrend, Bollinger, EMAs — what they agree on and where they conflict); **Levels and how it behaved there** (the level map with each level's measured record and touch odds); **Market and the world** (NIFTY and SENSEX trend, the sector, India VIX, GIFT NIFTY, Wall Street and Asia — only those that are open or fresh, and whether each has proven itself here); **Options and open interest**; **Risks and what would change the view** (the level that cancels it); **Plan** (entry zone, stop, targets as levels, size by risk — never an instruction to trade). Weigh a reading by its measured record: a proven technique or live reading counts more; an unproven one is context.
+- The call card (DATA.card_SYMBOL): the SAME prediction layer the Desk shows — for the rest of today (an edge-v1 set-up, or none), the next session, the week and the month: direction, chance, the 68% and 90% ranges, the entry zone, the stop and the targets, each labelled with the forecast bench's verdict ("proven" only where it beat its benchmark on unseen sessions); the trend and its outlook; the level map (supports and resistances, each with how often levels of that kind HELD against their mirror price, and the number of tests); the day's high and low lines. Anchor every price level, entry, stop and target you give on these engines (and the consensus forecast for minutes ahead) so TradeAI says what the rest of DrishtiAI says; when you differ, say which engine you differ from and why. Say "not proven" where the card says so; never upgrade an unproven call.
+- The morning call (DATA.morning_SYMBOL), the playbook (DATA.autopilot_SYMBOL), Stocks of the Day (DATA.daypicks), the Ten at 8 AM (DATA.ten) and the calendar (DATA.session) are the desk's own lists and calls: quote them with their records, and never present them as orders or promises.`;
 
 const SCHEMA = {
   type: "object",
@@ -158,7 +161,11 @@ class TradeAI {
 
   /* -------------------------------------------------------------------- conversations */
   async list(owner, { q = "" } = {}) {
-    return { convs: await this.chats.list(owner, { q }) };
+    const all = await this.chats.list(owner, { q });
+    // a private chat (5 Dec 2026) is never listed, and is deleted six hours after its last turn
+    const now = this.ai.now();
+    for (const c of all) if (c.temp && now - Date.parse(c.updatedAt) > 6 * 3600000) this.chats.remove(c.id, owner).catch(() => {});
+    return { convs: all.filter((c) => !c.temp) };
   }
   async get(id, owner) {
     const c = await this.chats.need(id, owner);
@@ -171,6 +178,22 @@ class TradeAI {
     for (const j of this.jobs.values()) if (j.conv === id && j.owner === owner) j.cancelled = true;
     await this.chats.remove(id, owner);
     return this.list(owner);
+  }
+  /** The sidebar's Desk cards (5 Dec 2026): the latest desk card of each stock from someone's last 30 chats. */
+  async cards(owner) {
+    const metas = (await this.chats.list(owner)).filter((c) => !c.temp).slice(0, 30);
+    const by = new Map();
+    for (const m of metas) {
+      const c = await this.chats.get(m.id, owner).catch(() => null);
+      for (const msg of (c && c.messages) || []) {
+        const d = msg.reply && msg.reply.desk;
+        if (!d || !d.symbol) continue;
+        const prev = by.get(d.symbol);
+        if (prev && prev.at >= msg.at) continue;
+        by.set(d.symbol, { conv: c.id, title: c.title, at: msg.at, symbol: d.symbol, price: d.price, changePct: d.changePct, lean: d.lean, agree: d.agree ? { up: d.agree.up, down: d.agree.down, of: d.agree.of } : null });
+      }
+    }
+    return { cards: [...by.values()].sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, 40) };
   }
   async rename(id, owner, title) {
     const t = String(title || "").replace(/\s+/g, " ").trim().slice(0, 80);
@@ -802,9 +825,17 @@ class TradeAI {
     // 1. instant: the desk's own data answers — no model
     if (route.tier === "instant") {
       onRoute({ ...route, model: null });
-      const need = { goal: ["goal", "positions"], positions: ["positions", "goal"], funds: ["funds", "goal"], orders: ["orders"], alerts: ["alerts"], exit: ["goal"], quote: ["quote"], options: ["options"], plan: ["plan"], global: ["global"], social: ["social"], levels: ["snapshot"], call: ["snapshot"], outlook: ["snapshot", "outlook"], market: ["market"], pnl: ["pnl"] }[route.intent] || [];
+      const need = { goal: ["goal", "positions"], positions: ["positions", "goal"], funds: ["funds", "goal"], orders: ["orders"], alerts: ["alerts"], exit: ["goal"], quote: ["quote"], options: ["options"], plan: ["plan"], global: ["global"], social: ["social"], levels: ["snapshot"], call: ["snapshot"], outlook: ["snapshot", "outlook"], market: ["market"], pnl: ["pnl"], forecast: ["snapshot", "forecast"], daypicks: [], ten: [], session: [] }[route.intent] || [];
       const { data, used } = await this.gather(plan, { owner, onStep, only: need });
       if (route.intent === "exit") await this.agent.seed(plan, data, used, { owner, onStep, exit: true }).catch(() => []);
+      // the engines the rest of DrishtiAI shows (5 Dec 2026), read for the instant answer: free, from Kite's prices
+      const s0i = plan.symbols[0] || "";
+      const ctx = { data, used, owner, onStep };
+      const extra = [];
+      if (s0i && ["forecast", "levels", "call", "outlook"].includes(route.intent)) extra.push(this.agent.read("callcard", { symbol: s0i }, ctx));
+      if (s0i && route.intent === "forecast") extra.push(this.agent.read("autopilot", { symbol: s0i }, ctx), this.agent.read("morning", { symbol: s0i }, ctx));
+      if (["daypicks", "ten", "session"].includes(route.intent)) extra.push(this.agent.read(route.intent, {}, ctx));
+      if (extra.length) await Promise.all(extra.map((p) => p.catch(() => [])));
       const r = instantAnswer(route.intent, data, { symbol: plan.symbols[0] || "" });
       if (r) return { ...r, related: this.related(q, r, data, plan), meta: { used, symbols: plan.symbols, tools: need, by: [], mergedBy: null, fallback: false, models: [], usage: { input: 0, output: 0 }, engineOnly: true, tier: "instant", intent: route.intent, why: route.why, ms: Date.now() - t0 } };
       route.tier = route.intent === "exit" ? "advice" : "fast"; // the data was not there: the model answers with what could be read
@@ -852,7 +883,7 @@ class TradeAI {
     // the agent: the model names what else it needs and the desk reads it, as many steps as the level gives
     const ag = await this.agent.run(q, { data, used, models, level, owner, history, onStep, fresh }).catch(() => ({ steps: [], usage: { input: 0, output: 0 }, tried: [] }));
     // the position, the tape, the levels and the shared research go first: a long answer is cut from the end
-    const first = Object.keys(data).filter((k) => /^(position|forecast|tape|levels|shared|research)_/.test(k));
+    const first = Object.keys(data).filter((k) => /^(position|forecast|card|tape|levels|shared|research)_/.test(k));
     const ordered = { asOf: data.asOf, plan: data.plan };
     for (const k of first) ordered[k] = data[k];
     for (const k of Object.keys(data)) if (ordered[k] === undefined) ordered[k] = data[k];
@@ -871,7 +902,15 @@ class TradeAI {
     const st = this.settings();
     const why = models.length ? "The AI model did not answer just now" : !st.usePaid ? "TradeAI's AI model is switched off (TradeAI settings)" : st.paidToday >= st.paidDailyCap ? `Today's limit of ${st.paidDailyCap} model answers is reached (TradeAI settings)` : "No AI key is saved — the default model is Claude Sonnet 5.5; save the Anthropic key on the AI page";
     const ai = r.data ? this._clean(r.data) : this.fallbackAnswer(q, data, why);
-    const out = { ...ai, related: this.related(q, ai, data, plan), meta: { used, symbols: plan.symbols, tools: plan.tools, by: r.by, mergedBy: r.mergedBy, fallback: r.fallback, models: r.tried, usage, engineOnly: !r.data, tier: route.tier, intent: route.intent || null, why: route.why, effort: level.effort, agent: { steps: ag.steps, allowed: level.steps }, picked: this._pick(model) ? models[0].name : null, ms: Date.now() - t0 } };
+    // the desk's card beside the model's words (5 Dec 2026): the same engines the rest of DrishtiAI shows, drawn by the page
+    let deskCard = null;
+    try {
+      const v = s0 ? deskVerdict(s0, data) : null;
+      deskCard = v ? v.desk : null;
+    } catch (_) {
+      deskCard = null;
+    }
+    const out = { ...ai, ...(deskCard ? { desk: deskCard } : {}), related: this.related(q, ai, data, plan), meta: { used, symbols: plan.symbols, tools: plan.tools, by: r.by, mergedBy: r.mergedBy, fallback: r.fallback, models: r.tried, usage, engineOnly: !r.data, tier: route.tier, intent: route.intent || null, why: route.why, effort: level.effort, agent: { steps: ag.steps, allowed: level.steps }, picked: this._pick(model) ? models[0].name : null, ms: Date.now() - t0 } };
     if (r.data && !hasFiles) {
       this._reuse.set(ckey, { at: this.ai.now(), dkey, reply: out });
       if (this._reuse.size > 200) this._reuse.delete(this._reuse.keys().next().value);
@@ -1021,7 +1060,7 @@ class TradeAI {
    * Start a chat turn as a background job (the page polls it). With from (the index of one of your
    * earlier questions), the chat goes back to that point first: that is how "edit" and "retry" work.
    */
-  async start({ conv = null, text, owner = "", isOwner = false, from = null, mode = null, model = null, effort = null, attachments = [] }) {
+  async start({ conv = null, text, owner = "", isOwner = false, from = null, mode = null, model = null, effort = null, attachments = [], temp = false }) {
     const running = [...this.jobs.values()].filter((j) => !j.finishedAt).length;
     if (running >= 3) throw Object.assign(new Error("TradeAI is already answering three questions. Try again in a moment."), { code: "busy", status: 429 });
     let files = this.attach.take(owner, attachments);
@@ -1031,7 +1070,7 @@ class TradeAI {
     let c = conv ? await this.chats.get(String(conv), owner) : null;
     if (conv && !c) throw Object.assign(new Error("That conversation is not there any more."), { code: "not_found", status: 404 });
     if (c && [...this.jobs.values()].some((j) => j.conv === c.id && !j.finishedAt)) throw Object.assign(new Error("This chat is still answering. Wait for it, or press Stop."), { code: "busy", status: 409 });
-    if (!c) c = { id: crypto.randomBytes(8).toString("hex"), owner, title: question.replace(/\s+/g, " ").slice(0, 60), createdAt: at, updatedAt: at, pinned: false, messages: [] };
+    if (!c) c = { id: crypto.randomBytes(8).toString("hex"), owner, title: question.replace(/\s+/g, " ").slice(0, 60), createdAt: at, updatedAt: at, pinned: false, messages: [], ...(temp ? { temp: true } : {}) };
     const cut = Number.isInteger(from) && from >= 0 && from < c.messages.length && c.messages[from].role === "user" ? from : null;
     // an edit or a retry of a question that had documents keeps them (a picture was not kept)
     if (cut !== null && !files.length && Array.isArray(c.messages[cut].files)) files = c.messages[cut].files.filter((f) => f.kind === "text" && f.text).map((f) => ({ kind: "text", name: f.name, text: f.text, chars: f.chars, truncated: f.truncated }));

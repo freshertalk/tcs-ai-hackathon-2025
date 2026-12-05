@@ -19,6 +19,7 @@ import Markdown, { inline } from "./markdown";
 import { GoalChip } from "../stock/trade/DailyGoal";
 import { ACCEPT, LONG_PASTE, MAX_BYTES, MAX_FILES, dropFile, isImage, nameOf, prepareImage, sizeText, uploadFile } from "./attach";
 import "./tradeai.css";
+import "./tradeai-chat.css";
 import { snack } from "../ux/snack";
 import { everyVisible } from "../visible";
 import { LiveClock } from "../ux/PageKit";
@@ -134,12 +135,56 @@ const IcRefresh = () => <I size={15} d={<><path d="M20 11a8 8 0 1 0-2.3 5.7" /><
 const IcMic = () => <I size={17} d={<><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></>} />;
 const IcGear = () => <I size={16} d={<><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z" /></>} />;
 const IcExport = () => <I size={16} d={<><path d="M12 3v12M7 10l5 5 5-5" /><path d="M5 21h14" /></>} />;
+// the chat layout of 5 Dec 2026: the sidebar's entries, a private chat, voice mode, the menus in the composer
+const IcGhost = () => <I size={18} d={<><path d="M5 20V10a7 7 0 0 1 14 0v10l-2.3-1.6L14.4 20 12 18.4 9.6 20l-2.3-1.6L5 20Z" /><circle cx="9.5" cy="10.5" r="0.6" fill="currentColor" /><circle cx="14.5" cy="10.5" r="0.6" fill="currentColor" /></>} />;
+const IcWave = () => <I size={17} d={<path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2" />} />;
+const IcChev = () => <I size={14} d={<path d="m6 9 6 6 6-6" />} />;
+const IcEngines = () => <I size={17} d={<><rect x="3" y="3" width="7" height="7" rx="2" /><rect x="14" y="3" width="7" height="7" rx="2" /><rect x="3" y="14" width="7" height="7" rx="2" /><path d="M14 17.5h7M17.5 14v7" /></>} />;
+const IcBook = () => <I size={17} d={<><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5v-15Z" /><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5" /></>} />;
+const IcCards = () => <I size={17} d={<><rect x="3" y="5" width="14" height="14" rx="2.5" /><path d="M7 3h11a3 3 0 0 1 3 3v11" /></>} />;
+const IcFilter = () => <I size={15} d={<path d="M4 6h16M7 12h10M10 18h4" />} />;
+const IcAt = () => <I size={16} d={<><circle cx="12" cy="12" r="4" /><path d="M16 12v1.5a2.5 2.5 0 0 0 5 0V12a9 9 0 1 0-3.5 7.1" /></>} />;
+const IcBolt = () => <I size={16} d={<path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z" />} />;
 
 // how a question is answered (server/ai/route.js): Auto picks for each question
 const MODES = [
   { id: "auto", label: "Auto", tip: "Each question goes the best way: data at once with no model, light questions briefly, advice with the full data, depth with longer thinking — all on the default model." },
   { id: "fast", label: "Fast", tip: "The quickest answer: the desk's data at once, or a brief answer from the default model." },
   { id: "deep", label: "Deep", tip: "The most thorough: the default model thinks longer and writes a fuller answer. Slower." },
+];
+// the chats' filter and how many recent chats show before "View all" (5 Dec 2026)
+const FILTERS = [
+  { id: "all", label: "All chats" },
+  { id: "pinned", label: "Pinned" },
+  { id: "today", label: "Today" },
+  { id: "week", label: "Last 7 days" },
+];
+const RECENT = 14;
+// what TradeAI reads, as the Engines panel lists them: the same engines the rest of DrishtiAI shows (server/ai/agent.js READERS)
+const ENGINES = [
+  { id: "callcard", name: "Call card", what: "Today, next session, week and month: direction, chance, 68%/90% ranges, entry, stop, targets — each with the bench's verdict.", ask: (s) => `Desk verdict for ${s}` },
+  { id: "forecast", name: "Consensus forecast", what: "Price, band and chance of a rise 5 and 15 minutes ahead; the level likely touched first.", ask: (s) => `Where will ${s} be in the next 15 minutes?` },
+  { id: "levels", name: "Level map", what: "Supports and resistances from 55 kinds of level, each with how often it HELD when tested.", ask: (s) => `Key levels for ${s}` },
+  { id: "snapshot", name: "Live call and verdict", what: "The live intraday call, the multi-timeframe verdict, daily indicators, patterns, habits and measured odds.", ask: (s) => `What does the desk's live call say on ${s}?` },
+  { id: "morning", name: "Morning call and open forecast", what: "The predicted open (final at 9:00), 9:45 and the day's high and low, scored every day.", ask: (s) => `Opening price forecast for ${s}` },
+  { id: "autopilot", name: "Autopilot playbook", what: "The lean, the regime and the day's scenarios with entry, stop and targets. Proposals only, never orders.", ask: (s) => `Playbook scenarios for ${s}` },
+  { id: "research", name: "Deep research dossier", what: "Order book on NSE and BSE, forecaster path, evidence desk, futures OI, options, sector, VIX, GIFT NIFTY, the world.", ask: (s) => `Deep research on ${s}` },
+  { id: "daypicks", name: "Stocks of the Day", what: "The NIFTY 500's most eligible intraday stocks, long or short, with entry, stop, target and record.", ask: () => "Stocks of the Day" },
+  { id: "ten", name: "Ten at 8 AM", what: "The ten stocks likeliest to move most in the session, published at 8:00 AM.", ask: () => "Ten at 8 AM list" },
+  { id: "scanner", name: "NIFTY 100 scanner", what: "Eligible intraday stocks now from the live stream, with plans and the scanner's record.", ask: () => "Which stocks does the live scanner show as eligible now?" },
+  { id: "options", name: "Option chain", what: "OI by strike and its change, PCR, call and put walls, max pain, ATM IV.", ask: () => "Show the option chain of NIFTY" },
+  { id: "global", name: "World and GIFT NIFTY", what: "GIFT NIFTY, the US, Europe, Asia, the rupee, crude and FII flows into an expected open.", ask: () => "How will the market open tomorrow?" },
+  { id: "position", name: "Exit coach (your positions)", what: "HOLD / TIGHTEN / BOOK PART / EXIT NOW for each open position, with the stop and the next target.", ask: () => "When should I exit my positions?", owner: true },
+  { id: "session", name: "NSE calendar", what: "Today's status, the next trading day and its times, the coming holidays — from NSE's own list.", ask: () => "When is the next trading day?" },
+];
+// the chips under the composer, Claude's "Code · Strategize · Write · Learn" place: each opens its prompts
+const CHIPS = [
+  { id: "forecast", label: "Forecast", prompts: (s) => [`Desk verdict for ${s}`, `Where will ${s} be in the next 15 minutes?`, `Forecast for ${s} next session and this week`, `Opening price forecast for ${s}`, "How will the market open tomorrow?"] },
+  { id: "levels", label: "Levels", prompts: (s) => [`Key levels for ${s}`, `Target and stop loss for ${s}`, `Intraday plan for ${s}`, `Which levels held best on ${s}?`, "Support and resistance of NIFTY 50"] },
+  { id: "positions", label: "Positions", owner: true, prompts: () => ["Show my positions", "When should I exit my positions?", "How am I doing against my daily target?", "Review my trades today — what did I do well and badly?", "How did my trading go this month, and what should I fix?"] },
+  { id: "research", label: "Research", prompts: (s) => [`Deep research on ${s}`, "Stocks of the Day", "Ten at 8 AM list", `Compare ${s} with its sector today`, `Latest news on ${s}`] },
+  { id: "market", label: "Market", prompts: () => ["How is the market today?", "Which sectors are leading today, and which are weak?", "Show the option chain of NIFTY", "What is GIFT Nifty saying?", "When is the next trading day?"] },
+  { id: "learn", label: "Learn", prompts: () => ["What is open interest and how do I read it?", "Explain VWAP in simple words", "How should I size an intraday position?", "What is the F&O ban list?", "How does the closing auction work?"] },
 ];
 const ROUTE_ETA = { instant: "from the desk's data — no AI model", fast: "a brief answer · usually 3–12 s", advice: "the full data · usually 6–25 s", deep: "longer thinking · usually 20–60 s" };
 const SR = typeof window !== "undefined" ? window.SpeechRecognition || window.webkitSpeechRecognition : null;
@@ -222,7 +267,97 @@ function FileChips({ files, onRemove }) {
   );
 }
 
-function Composer({ value, onChange, onSend, onStop, busy, disabled, big, inputRef, hint, mode, onMode, choices = null, model = "", onModel, effort = "auto", onEffort, defaultName = "", files = [], onFiles = null, onRemoveFile = null }) {
+/** Closes a menu on a click outside it or on Esc. */
+function useOutside(open, setOpen) {
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const close = (e) => ref.current && !ref.current.contains(e.target) && setOpen(false);
+    const esc = (e) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [open, setOpen]);
+  return ref;
+}
+
+/** The model and the thinking level in one menu, inside the composer (the owner's: their key, their tokens). */
+function ModelMenu({ choices, model, onModel, effort, onEffort, defaultName }) {
+  const [open, setOpen] = useState(false);
+  const ref = useOutside(open, setOpen);
+  const picked = choices.models.find((m) => `${m.provider}|${m.model}` === model);
+  const name = (picked && picked.name) || defaultName || "Default model";
+  const eff = choices.efforts.find((x) => x.id === effort) || choices.efforts[0] || { name: "Auto" };
+  return (
+    <span className="tai-mm" ref={ref}>
+      <button type="button" className="tai-mm__btn" onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open} aria-label={`AI model ${name}, thinking ${eff.name}`} data-tip="The AI model that answers and how hard it thinks: your control over tokens. Data questions never use a model.">
+        <span className="tai-mm__name">{name.replace(/^Claude /, "")}</span>
+        <span className="tai-mm__eff">{eff.name}</span>
+        <IcChev />
+      </button>
+      {open && (
+        <div className="tai-pop tai-pop--up tai-pop--right" role="menu" aria-label="Model and thinking">
+          <h6>Model</h6>
+          <button type="button" role="menuitemradio" aria-checked={!picked} onClick={() => onModel("")}>
+            <span>Default{defaultName ? ` — ${defaultName}` : ""}</span>
+            <small>Picked on the AI page; free NVIDIA models lead when set up</small>
+          </button>
+          {choices.models.map((m) => (
+            <button key={`${m.provider}|${m.model}`} type="button" role="menuitemradio" aria-checked={picked === m} onClick={() => onModel(`${m.provider}|${m.model}`)}>
+              <span>{m.name}</span>
+              <small>{m.company}</small>
+            </button>
+          ))}
+          <h6>Thinking</h6>
+          {choices.efforts.map((x) => (
+            <button key={x.id} type="button" role="menuitemradio" aria-checked={x.id === effort} onClick={() => onEffort(x.id)}>
+              <span>{x.name}</span>
+              {x.text ? <small>{x.text}</small> : null}
+            </button>
+          ))}
+        </div>
+      )}
+    </span>
+  );
+}
+
+/** "+": files, a stock, a desk prompt. The file input stays in the composer so a drop, a paste and the picker all reach it. */
+function PlusMenu({ onPick, onMention, onPrompt, disabled }) {
+  const [open, setOpen] = useState(false);
+  const ref = useOutside(open, setOpen);
+  const act = (fn) => () => {
+    setOpen(false);
+    fn();
+  };
+  return (
+    <span className="tai-plus" ref={ref}>
+      <button type="button" className="tai-icon tai-attach" onClick={() => setOpen((o) => !o)} disabled={disabled} aria-label="Attach files" aria-haspopup="menu" aria-expanded={open} data-tip={`Add pictures, PDF, Word, Excel, PowerPoint, CSV or text (up to ${MAX_FILES}, ${Math.round(MAX_BYTES / 1048576)} MB each), a stock, or a desk prompt — files can also be dropped or pasted here`}>
+        <IcPlus />
+      </button>
+      {open && (
+        <div className="tai-pop tai-pop--up" role="menu" aria-label="Add">
+          <button type="button" role="menuitem" onClick={act(onPick)}>
+            <IcFile /> <span>Add files or photos</span>
+          </button>
+          <button type="button" role="menuitem" onClick={act(onMention)}>
+            <IcAt /> <span>Mention a stock</span>
+          </button>
+          <button type="button" role="menuitem" onClick={act(() => onPrompt("Desk verdict for @"))}>
+            <IcBolt /> <span>Desk verdict for a stock</span>
+          </button>
+          <button type="button" role="menuitem" onClick={act(() => onPrompt("Stocks of the Day"))}>
+            <IcCards /> <span>Stocks of the Day</span>
+          </button>
+        </div>
+      )}
+    </span>
+  );
+}
+
+function Composer({ value, onChange, onSend, onStop, busy, disabled, big, inputRef, hint, mode, onMode, choices = null, model = "", onModel, effort = "auto", onEffort, defaultName = "", files = [], onFiles = null, onRemoveFile = null, voice = false, onVoice = null }) {
   const [listening, setListening] = useState(false);
   const [drag, setDrag] = useState(false);
   const picker = useRef(null);
@@ -392,16 +527,41 @@ function Composer({ value, onChange, onSend, onStop, busy, disabled, big, inputR
         {onFiles && (
           <>
             <input ref={picker} type="file" multiple accept={ACCEPT} hidden onChange={(e) => { take(e.target.files); e.target.value = ""; }} />
-            <button type="button" className="tai-icon tai-attach" onClick={() => picker.current && picker.current.click()} disabled={busy || files.length >= MAX_FILES} aria-label="Attach files" data-tip={`Attach pictures, PDF, Word, Excel, PowerPoint, CSV or text files (up to ${MAX_FILES}, ${Math.round(MAX_BYTES / 1048576)} MB each) — or drop or paste them here. A picture is read by a paid model that can see; the free ones read text.`}>
-              <IcPlus />
-            </button>
+            <PlusMenu
+              disabled={busy || files.length >= MAX_FILES}
+              onPick={() => picker.current && picker.current.click()}
+              onMention={() => {
+                onChange(`${value}${value && !/\s$/.test(value) ? " " : ""}@`);
+                if (inputRef.current) inputRef.current.focus();
+              }}
+              onPrompt={(t) => {
+                onChange(t);
+                if (inputRef.current) inputRef.current.focus();
+              }}
+            />
           </>
+        )}
+        {/* how to answer, Claude's "Chat | Cowork" place: Auto, Fast (the desk's data at once), Deep (the agent reads further) */}
+        {onMode && (
+          <div className="tai-seg" role="group" aria-label="How to answer">
+            {MODES.map((x) => (
+              <button key={x.id} type="button" aria-pressed={mode === x.id} onClick={() => onMode(x.id)} data-tip={x.tip}>
+                {x.label}
+              </button>
+            ))}
+          </div>
         )}
         <span className="tai-comp__spacer" />
         {value.length > 3400 && <span className="tai-comp__count">{value.length}/4000</span>}
+        {choices && onModel && onEffort && <ModelMenu choices={choices} model={model} onModel={onModel} effort={effort} onEffort={onEffort} defaultName={defaultName} />}
         {SR && !busy && (
           <button type="button" className={`tai-icon tai-mic ${listening ? "is-on" : ""}`} onClick={listen} aria-label={listening ? "Stop listening" : "Speak your question"} aria-pressed={listening} data-tip={listening ? "Listening… press to stop" : "Speak your question"}>
             <IcMic />
+          </button>
+        )}
+        {onVoice && !busy && (
+          <button type="button" className={`tai-icon tai-voice ${voice ? "is-on" : ""}`} onClick={onVoice} aria-label={voice ? "Turn voice mode off" : "Voice mode"} aria-pressed={voice} data-tip={voice ? "Voice mode is on: speak, and the answer is read aloud. Press to turn off." : "Voice mode: speak your question; TradeAI reads the answer aloud"}>
+            <IcWave />
           </button>
         )}
         {busy ? (
@@ -415,37 +575,8 @@ function Composer({ value, onChange, onSend, onStop, busy, disabled, big, inputR
         )}
       </div>
     </form>
-    {(onMode || (choices && onModel && onEffort) || hint) && (
+    {hint && (
       <div className="tai-meta">
-        {onMode && (
-          <div className="tai-modes" role="group" aria-label="How to answer">
-            {MODES.map((x) => (
-              <button key={x.id} type="button" aria-pressed={mode === x.id} onClick={() => onMode(x.id)} data-tip={x.tip}>
-                {x.id === "fast" ? "⚡ " : x.id === "deep" ? "🧠 " : ""}
-                {x.label}
-              </button>
-            ))}
-          </div>
-        )}
-        {choices && onModel && onEffort && (
-          <div className="tai-ctl">
-            <select className="tai-ctl__sel" value={choices.models.some((m) => `${m.provider}|${m.model}` === model) ? model : ""} onChange={(e) => onModel(e.target.value)} aria-label="AI model for this chat" data-tip="The AI model that answers: the default one, or any model of a company whose key is saved on the AI page.">
-              <option value="">Default{defaultName ? ` — ${defaultName}` : " model"}</option>
-              {choices.models.map((m) => (
-                <option key={`${m.provider}|${m.model}`} value={`${m.provider}|${m.model}`}>
-                  {m.name} · {m.company}
-                </option>
-              ))}
-            </select>
-            <select className="tai-ctl__sel" value={effort} onChange={(e) => onEffort(e.target.value)} aria-label="Thinking level" data-tip={(choices.efforts.find((x) => x.id === effort) || {}).text || "How hard the model thinks and how far the agent may read: your control over tokens."}>
-              {choices.efforts.map((x) => (
-                <option key={x.id} value={x.id}>
-                  Thinking: {x.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
         {hint && (
           <span className="tai-info" tabIndex={0} role="img" aria-label={hint} data-tip={hint}>
             i
@@ -536,6 +667,122 @@ function Process({ meta }) {
   );
 }
 
+/* ------------------------------------------------------------------- the desk card (5 Dec 2026) */
+const inr2 = (x) => (typeof x === "number" && Number.isFinite(x) ? `₹${x.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "—");
+const dirIcon = (d) => (d === "up" ? "▲" : d === "down" ? "▼" : "◆");
+
+/**
+ * The engines' verdict on one stock, drawn: the calls by horizon with the bench's word, the next 5 and 15 minutes, the day's
+ * range lines and the level ladder with each level's measured hold rate. The same engines the Desk shows; no model.
+ */
+function DeskCard({ desk, onAsk, busy }) {
+  if (!desk || !desk.symbol) return null;
+  const lean = desk.lean === "up" || desk.lean === "down" ? desk.lean : "flat";
+  const r = desk.range;
+  const span = r && [r.low90, r.low68, r.high68, r.high90].every((x) => typeof x === "number") ? r.high90 - r.low90 : 0;
+  const at = (x) => (span > 0 ? Math.max(0, Math.min(100, ((x - r.low90) / span) * 100)) : 50);
+  return (
+    <section className={`tai-desk is-${lean}`} aria-label={`Desk card for ${desk.symbol}`}>
+      <header className="tai-desk__head">
+        <span className="tai-desk__sym">
+          <b>{desk.symbol}</b> {inr2(desk.price)}
+          {typeof desk.changePct === "number" && <em className={desk.changePct > 0 ? "is-up" : desk.changePct < 0 ? "is-down" : ""}>{`${desk.changePct > 0 ? "+" : ""}${desk.changePct.toFixed(2)}%`}</em>}
+        </span>
+        <span className={`tai-desk__lean is-${lean}`}>
+          {lean === "up" ? "▲ Engines lean up" : lean === "down" ? "▼ Engines lean down" : desk.lean === "mixed" ? "◆ Engines mixed" : "◆ No clear lean"}
+          {desk.agree && desk.agree.of ? <small> · {Math.max(desk.agree.up, desk.agree.down)} of {desk.agree.of}</small> : null}
+        </span>
+      </header>
+      {desk.horizons && desk.horizons.length > 0 && (
+        <ul className="tai-desk__hz" aria-label="Calls by horizon">
+          {desk.horizons.map((h) => (
+            <li key={h.id} className={`is-${h.direction || "flat"}`}>
+              <small>{h.name}</small>
+              <b>
+                {dirIcon(h.direction)} {h.direction || "no lean"}
+                {typeof h.probability === "number" ? ` ${Math.round(h.probability * 100)}%` : ""}
+              </b>
+              <span>{typeof h.low68 === "number" ? `${inr2(h.low68)} – ${inr2(h.high68)}` : "—"}</span>
+              {typeof h.stop === "number" && <span className="tai-desk__plan">stop {inr2(h.stop)}{h.targets && h.targets[0] ? ` · target ${inr2(h.targets[0])}` : ""}</span>}
+              <i className={h.proven ? "is-proven" : ""}>{h.proven ? "✓ proven" : "not proven"}</i>
+            </li>
+          ))}
+        </ul>
+      )}
+      {desk.next && desk.next.length > 0 && (
+        <div className="tai-desk__next" aria-label="The next minutes">
+          {desk.next.map((n) => (
+            <span key={n.minutes}>
+              <small>{n.minutes} min</small>
+              <b className={n.pUp > 0.5 ? "is-up" : n.pUp < 0.5 ? "is-down" : ""}>{inr2(n.price)}</b>
+              <em>{typeof n.pUp === "number" ? `${Math.round(n.pUp * 100)}% rise` : ""}</em>
+            </span>
+          ))}
+        </div>
+      )}
+      {span > 0 && typeof desk.price === "number" && (
+        <div className="tai-desk__range" aria-label={`Day range lines: ${inr2(r.low90)} to ${inr2(r.high90)}`}>
+          <div className="tai-desk__bar">
+            <span className="tai-desk__band" style={{ left: `${at(r.low68)}%`, right: `${100 - at(r.high68)}%` }} />
+            <span className="tai-desk__now" style={{ left: `${at(desk.price)}%` }} aria-hidden="true" />
+          </div>
+          <div className="tai-desk__ticks">
+            <span>{inr2(r.low90)}</span>
+            <span>{inr2(r.low68)}</span>
+            <span>{inr2(r.high68)}</span>
+            <span>{inr2(r.high90)}</span>
+          </div>
+        </div>
+      )}
+      {desk.ladder && desk.ladder.length > 0 && (
+        <ol className="tai-desk__ladder" aria-label="Levels">
+          {desk.ladder.map((l, i) => {
+            const before = i > 0 && desk.ladder[i - 1].side === "resistance" && l.side === "support";
+            return (
+              <React.Fragment key={`${l.price}-${i}`}>
+                {(before || (i === 0 && l.side === "support")) && (
+                  <li className="tai-desk__price">
+                    <span>Price now</span>
+                    <b>{inr2(desk.price)}</b>
+                  </li>
+                )}
+                <li className={`is-${l.side}`}>
+                  <span className="tai-desk__lbl">{l.label}</span>
+                  <b>{inr2(l.price)}</b>
+                  <span className="tai-desk__hold" title={typeof l.holdPct === "number" ? `Held ${Math.round(l.holdPct)}% of ${l.tests} tests` : "Not measured"}>
+                    {typeof l.holdPct === "number" ? (
+                      <>
+                        <i style={{ width: `${Math.max(4, Math.min(100, l.holdPct))}%` }} />
+                        <small>{Math.round(l.holdPct)}% held</small>
+                      </>
+                    ) : (
+                      <small>not measured</small>
+                    )}
+                  </span>
+                </li>
+                {i === desk.ladder.length - 1 && l.side === "resistance" && (
+                  <li className="tai-desk__price">
+                    <span>Price now</span>
+                    <b>{inr2(desk.price)}</b>
+                  </li>
+                )}
+              </React.Fragment>
+            );
+          })}
+        </ol>
+      )}
+      <footer className="tai-desk__foot">
+        <span>Call card · consensus · level map — no AI model</span>
+        {onAsk && (
+          <button type="button" onClick={() => onAsk(`Why does the desk lean ${desk.lean === "up" || desk.lean === "down" ? desk.lean : "nowhere"} on ${desk.symbol}?`)} disabled={busy}>
+            Ask the AI why
+          </button>
+        )}
+      </footer>
+    </section>
+  );
+}
+
 function Answer({ m, fresh, last, onAsk, onRetry, busy }) {
   const r = m.reply || { answer: m.text, datapoints: [], actions: [], forecast: null, followups: [], related: [], meta: {} };
   const meta = r.meta || {};
@@ -553,6 +800,7 @@ function Answer({ m, fresh, last, onAsk, onRetry, busy }) {
         <Markdown text={done ? text : text.slice(0, n)} className={done ? "" : "is-typing"} />
         {done && (
           <div className="tai-extra">
+            {r.desk && <DeskCard desk={r.desk} onAsk={last ? onAsk : null} busy={busy} />}
             {r.datapoints && r.datapoints.length > 0 && (
               <section className="tai-dp" aria-label="Key numbers">
                 {r.datapoints.map((d, i) => (
@@ -738,6 +986,125 @@ function Working({ job }) {
   );
 }
 
+/* ------------------------------------------------------- voice mode and the sidebar's panels (5 Dec 2026) */
+function VoiceBar({ state, onStop }) {
+  const label = { listening: "Listening — ask your question", thinking: "Working on it…", speaking: "Reading the answer aloud", idle: "Voice mode is on — press the wave to speak again" }[state] || "Voice mode";
+  return (
+    <div className={`tai-voicebar is-${state}`} role="status" aria-live="polite">
+      <span className="tai-voicebar__wave" aria-hidden="true">
+        <i />
+        <i />
+        <i />
+        <i />
+      </span>
+      <span>{label}</span>
+      <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={onStop}>
+        End voice
+      </button>
+    </div>
+  );
+}
+
+/** Engines, Desk cards and the Prompt library: Claude's Projects / Artifacts / library places, made for the desk. */
+function SidePanel({ panel, onClose, isOwner, sym, cards, onReload, onOpen, onUse }) {
+  const [stock, setStock] = useState("");
+  const title = { engines: "Engines", cards: "Desk cards", library: "Prompt library" }[panel];
+  const sub = {
+    engines: "What TradeAI reads before it answers — the same engines the rest of DrishtiAI shows, on Zerodha's prices. Data questions are answered from them at once; the AI is asked only for a judgement.",
+    cards: "The latest desk card of each stock from your chats: the engines' calls by horizon, the next 15 minutes and the measured levels.",
+    library: "Ready questions by topic. Pick one to put it in the box; change the stock before you send.",
+  }[panel];
+  return (
+    <div className="tai-panel" role="region" aria-label={title}>
+      <header className="tai-panel__head">
+        <div>
+          <h2>{title}</h2>
+          <p className="tai-dim">{sub}</p>
+        </div>
+        <button type="button" className="tai-icon" onClick={onClose} aria-label={`Close ${title}`}>
+          <IcX />
+        </button>
+      </header>
+      {panel === "engines" && (
+        <ul className="tai-eng">
+          {ENGINES.filter((e) => !e.owner || isOwner).map((e) => (
+            <li key={e.id}>
+              <b>{e.name}</b>
+              <p>{e.what}</p>
+              <button type="button" onClick={() => onUse(e.ask(sym))}>
+                {e.ask(sym)} <IcArrow />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {panel === "cards" && (
+        <>
+          <form
+            className="tai-panel__new"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const s = stock.trim().toUpperCase();
+              if (s) onUse(`Desk verdict for ${s}`);
+            }}
+          >
+            <input value={stock} onChange={(e) => setStock(e.target.value.replace(/[^A-Za-z0-9&-]/g, "").slice(0, 20))} placeholder="A stock, e.g. SBIN" aria-label="Stock for a new desk card" />
+            <button type="submit" className="adm-btn adm-btn--solid adm-btn--sm" disabled={!stock.trim()}>
+              New card
+            </button>
+            <button type="button" className="tai-icon" onClick={onReload} aria-label="Refresh the cards" data-tip="Refresh">
+              <IcRefresh />
+            </button>
+          </form>
+          {cards === null ? (
+            <ul className="tai-cards is-loading" aria-hidden="true">
+              {[0, 1, 2].map((i) => (
+                <li key={i} />
+              ))}
+            </ul>
+          ) : cards.length ? (
+            <ul className="tai-cards">
+              {cards.map((c) => (
+                <li key={`${c.conv}-${c.symbol}`}>
+                  <button type="button" onClick={() => onOpen(c.conv)}>
+                    <span className="tai-cards__top">
+                      <b>{c.symbol}</b>
+                      <span className={`tai-desk__lean is-${c.lean === "up" || c.lean === "down" ? c.lean : "flat"}`}>{c.lean === "up" ? "▲ up" : c.lean === "down" ? "▼ down" : c.lean === "mixed" ? "◆ mixed" : "◆ no lean"}</span>
+                    </span>
+                    <span className="tai-cards__px">{inr2(c.price)}</span>
+                    <small>{c.title}</small>
+                    <small className="tai-dim">{c.at ? new Date(c.at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : ""}</small>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="tai-dim">No desk cards yet. Ask “Desk verdict for SBIN” (or any stock) and its card is kept here.</p>
+          )}
+        </>
+      )}
+      {panel === "library" && (
+        <div className="tai-lib">
+          {CHIPS.filter((c) => !c.owner || isOwner).map((c) => (
+            <section key={c.id}>
+              <h3>{c.label}</h3>
+              <ul>
+                {c.prompts(sym).map((t) => (
+                  <li key={t}>
+                    <button type="button" onClick={() => onUse(t)}>
+                      {t}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /* --------------------------------------------------------------------------------- sidebar */
 function ChatItem({ c, open, onOpen, onRename, onPin, onDelete }) {
   const [menu, setMenu] = useState(false);
@@ -863,6 +1230,30 @@ export default function TradeAI() {
       .then(setTset)
       .catch(() => setTset(null));
   }, []);
+  // the chat layout of 5 Dec 2026: a private chat (never listed, deleted when you leave it), voice mode, the sidebar's panels,
+  // the chats' filter, the prompt chips, and whether Zerodha is connected (the desk's data comes from Kite)
+  const [temp, setTemp] = useState(false);
+  const [panel, setPanel] = useState(null); // "engines" | "cards" | "library"
+  const [filter, setFilter] = useState("all"); // "all" | "pinned" | "today" | "week"
+  const [filterOpen, setFilterOpen] = useState(false);
+  const filterRef = useOutside(filterOpen, setFilterOpen);
+  const [showAll, setShowAll] = useState(false);
+  const [chip, setChip] = useState(null);
+  const [kite, setKite] = useState(null);
+  const [cards, setCards] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    const read = () =>
+      api("/api/admin/market/status")
+        .then((d) => alive && d && d.mode && setKite({ connected: d.mode === "kite", demo: d.mode === "demo", open: Boolean(d.marketHours) }))
+        .catch(() => {});
+    read();
+    const stop = everyVisible(read, 60000, { topics: ["market"] });
+    return () => {
+      alive = false;
+      if (stop) stop();
+    };
+  }, []);
   const inputRef = useRef(null);
   const scrollRef = useRef(null);
   const openRef = useRef(null);
@@ -948,9 +1339,18 @@ export default function TradeAI() {
     [loadList]
   );
 
+  // a private chat is deleted as soon as you leave it (the server also deletes it six hours after its last turn)
+  const convRef = useRef(null);
+  convRef.current = conv;
+  const leaveTemp = useCallback((nextId = null) => {
+    const c = convRef.current;
+    if (c && c.id && c.temp && c.id !== nextId) api(`/api/admin/tradeai/convs/${c.id}`, { method: "DELETE" }).catch(() => {});
+  }, []);
   const openChat = useCallback(
     async (id) => {
+      leaveTemp(id);
       setErr("");
+      setPanel(null); // a chat picked from the list shows the chat, not a panel left open over it
       if (narrow()) setSide(false);
       try {
         const c = await api(`/api/admin/tradeai/convs/${id}`);
@@ -965,7 +1365,7 @@ export default function TradeAI() {
         setUrl(null);
       }
     },
-    [follow]
+    [follow, leaveTemp]
   );
 
   // first load: the chat in the address (?c=), else a new chat with suggestions
@@ -982,6 +1382,10 @@ export default function TradeAI() {
 
   const fresh0 = () => {
     if (job) return;
+    leaveTemp();
+    setTemp(false);
+    setChip(null);
+    setPanel(null);
     openRef.current = null;
     setConv(null);
     setErr("");
@@ -1040,11 +1444,11 @@ export default function TradeAI() {
     setAttached([]);
     setFresh(null);
     setAtBottom(true);
-    const base = conv || { id: null, title: (question || (files[0] && files[0].name) || "Files").slice(0, 60), messages: [] };
+    const base = conv || { id: null, title: (question || (files[0] && files[0].name) || "Files").slice(0, 60), messages: [], ...(temp ? { temp: true } : {}) };
     const msgs = from !== null ? base.messages.slice(0, from) : base.messages;
     setConv({ ...base, messages: [...msgs, { id: `tmp-${Date.now()}`, role: "user", text: question, at: new Date().toISOString(), ...(files.length ? { files: files.map((f) => ({ name: f.name, kind: f.kind, chars: f.chars, truncated: f.truncated, thumb: f.thumb })) } : {}) }] });
     try {
-      const d = await api("/api/admin/tradeai/ask", { method: "POST", body: { conv: base.id, text: question, from, mode, ...(files.length ? { attachments: files.map((f) => f.id) } : {}), ...(isOwner ? { effort, ...(picked ? { model: { provider: picked.split("|")[0], model: picked.split("|").slice(1).join("|") } } : {}) } : {}) } });
+      const d = await api("/api/admin/tradeai/ask", { method: "POST", body: { conv: base.id, text: question, from, mode, ...(base.temp && !base.id ? { temp: true } : {}), ...(files.length ? { attachments: files.map((f) => f.id) } : {}), ...(isOwner ? { effort, ...(picked ? { model: { provider: picked.split("|")[0], model: picked.split("|").slice(1).join("|") } } : {}) } : {}) } });
       openRef.current = d.conv;
       setUrl(d.conv);
       if (!base.id) {
@@ -1062,6 +1466,87 @@ export default function TradeAI() {
     if (!job) return;
     stopRef.current = true;
     await api(`/api/admin/tradeai/job/${job.id}/stop`, { method: "POST" }).catch(() => null);
+  };
+
+  /* ---- voice mode (5 Dec 2026): speak a question, hear the answer, speak again — the browser's own speech, nothing sent elsewhere */
+  const [voice, setVoice] = useState(false);
+  const [voiceState, setVoiceState] = useState("idle"); // "listening" | "thinking" | "speaking" | "idle"
+  const voiceRef = useRef(false);
+  const recRef = useRef(null);
+  const sendRef = useRef(null);
+  sendRef.current = send;
+  const listenOnce = useCallback(() => {
+    if (!SR || !voiceRef.current) return;
+    const r = new SR();
+    r.lang = "en-IN";
+    r.interimResults = false;
+    r.maxAlternatives = 1;
+    let heard = false;
+    r.onresult = (e) => {
+      const said = Array.from(e.results)
+        .map((x) => x[0].transcript)
+        .join(" ")
+        .trim();
+      if (said) {
+        heard = true;
+        setVoiceState("thinking");
+        sendRef.current(said);
+      }
+    };
+    r.onend = () => !heard && setVoiceState("idle");
+    r.onerror = () => setVoiceState("idle");
+    recRef.current = r;
+    setVoiceState("listening");
+    try {
+      r.start();
+    } catch (_) {
+      setVoiceState("idle");
+    }
+  }, []);
+  const voiceOff = useCallback(() => {
+    voiceRef.current = false;
+    setVoice(false);
+    setVoiceState("idle");
+    if (recRef.current && recRef.current.abort) recRef.current.abort();
+    if (typeof window !== "undefined" && window.speechSynthesis) window.speechSynthesis.cancel();
+  }, []);
+  const toggleVoice = () => {
+    if (voiceRef.current) return voiceOff();
+    voiceRef.current = true;
+    setVoice(true);
+    listenOnce();
+    return null;
+  };
+  useEffect(() => () => voiceOff(), [voiceOff]);
+  // a new answer while voice mode is on: read it aloud (the words, without the tables' symbols), then listen again
+  const spokenRef = useRef(null); // each answer is read once, whatever else refreshes the chat
+  useEffect(() => {
+    if (!fresh || !voiceRef.current || typeof window === "undefined" || !window.speechSynthesis || spokenRef.current === fresh) return;
+    const m = ((conv && conv.messages) || []).find((x) => x.id === fresh);
+    if (!m) return;
+    spokenRef.current = fresh;
+    const words = String(m.text || "")
+      .split("\n")
+      .filter((l) => !/^\s*\|/.test(l))
+      .join(". ")
+      .replace(/[#*_`>|]/g, " ")
+      .replace(/₹/g, "rupees ")
+      .replace(/\s+/g, " ")
+      .slice(0, 1400);
+    const u = new window.SpeechSynthesisUtterance(words);
+    u.lang = "en-IN";
+    u.onend = () => voiceRef.current && listenOnce();
+    setVoiceState("speaking");
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(u);
+  }, [fresh, conv, listenOnce]);
+
+  /* ---- the sidebar's Desk cards: the latest card of each stock across your chats */
+  const loadCards = () => {
+    setCards(null);
+    api("/api/admin/tradeai/cards")
+      .then((d) => setCards(Array.isArray(d && d.cards) ? d.cards : []))
+      .catch(() => setCards([]));
   };
 
   const fail = (e) => {
@@ -1142,6 +1627,24 @@ export default function TradeAI() {
     return out;
   }, [convs]);
 
+  // the chats shown: the filter, then the most recent RECENT of them until "View all"
+  const shown = useMemo(() => {
+    const now = new Date();
+    const keep = (c) => (filter === "pinned" ? c.pinned : filter === "today" ? groupOf(c.updatedAt, now) === "Today" : filter === "week" ? ["Today", "Yesterday", "Previous 7 days"].includes(groupOf(c.updatedAt, now)) : true);
+    let left = showAll ? Infinity : RECENT;
+    let total = 0;
+    const out = [];
+    for (const g of groups) {
+      const items = g.items.filter(keep);
+      total += items.length;
+      const take = items.slice(0, Math.max(0, left));
+      left -= take.length;
+      if (take.length) out.push({ name: g.name, items: take });
+    }
+    const count = out.reduce((a, g) => a + g.items.length, 0);
+    return { groups: out, count, total, more: showAll ? 0 : total - count };
+  }, [groups, filter, showAll]);
+
   const busy = Boolean(job);
   const lastAi = msgs.map((m) => m.role).lastIndexOf("assistant");
   const dangling = !busy && msgs.length > 0 && msgs[msgs.length - 1].role === "user" && conv && conv.id;
@@ -1174,6 +1677,8 @@ export default function TradeAI() {
     "Show the option chain of NIFTY",
     sugg && sugg.suggestions && (sugg.suggestions.find((x) => x.symbol) || {}).symbol ? `Intraday plan for ${sugg.suggestions.find((x) => x.symbol).symbol}` : null,
   ].filter(Boolean);
+  // the stock the prompts are written about: the first one the suggestions name (your positions first), else a liquid name
+  const focusSym = (sugg && sugg.suggestions && (sugg.suggestions.find((x) => x.symbol) || {}).symbol) || "RELIANCE";
   const pickedName = isOwner && picked && tset && tset.choices ? (tset.choices.models.find((m) => `${m.provider}|${m.model}` === picked) || {}).name : null;
   const model = tset && tset.lead && tset.usePaid ? pickedName || tset.lead.name : "desk's data only";
   const badge = tset ? `${mode === "fast" ? "Fast" : mode === "deep" ? "Deep" : "Auto"} · ${model}${isOwner && effort !== "auto" ? ` · thinking ${effort}` : ""}` : "Auto";
@@ -1183,17 +1688,72 @@ export default function TradeAI() {
       <div className={`tai-app ${side ? "is-side" : ""}`} style={{ top }}>
         <aside className="tai-side" aria-label="Your chats">
           <div className="tai-side__top">
-            <button type="button" className="tai-new" onClick={fresh0} disabled={busy} data-tip="New chat (Ctrl Shift O)">
-              <IcNew /> New chat
-            </button>
-            <button type="button" className="tai-icon" onClick={toggleSide} aria-label="Hide the chats">
+            <span className="tai-brand">
+              <img src={LOGO_SRC} alt="" width="24" height="24" />
+              <b>TradeAI</b>
+            </span>
+            <button type="button" className="tai-icon" onClick={toggleSide} aria-label="Hide the chats" data-tip="Close the sidebar">
               <IcSide />
             </button>
           </div>
-          <label className="tai-search">
-            <IcSearch />
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search chats" aria-label="Search chats" />
-          </label>
+          <nav className="tai-nav" aria-label="TradeAI">
+            <button type="button" className="tai-nav__i tai-nav__new" onClick={fresh0} disabled={busy} data-tip="New chat (Ctrl Shift O)">
+              <span className="tai-nav__plus" aria-hidden="true">
+                <IcNew />
+              </span>
+              <span>New chat</span>
+            </button>
+            <label className="tai-nav__i tai-nav__search">
+              <IcSearch />
+              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" aria-label="Search chats" />
+            </label>
+            <button type="button" className={`tai-nav__i ${panel === "engines" ? "is-on" : ""}`} onClick={() => setPanel(panel === "engines" ? null : "engines")} aria-pressed={panel === "engines"}>
+              <IcEngines />
+              <span>Engines</span>
+            </button>
+            <button
+              type="button"
+              className={`tai-nav__i ${panel === "cards" ? "is-on" : ""}`}
+              onClick={() => {
+                if (panel !== "cards") loadCards();
+                setPanel(panel === "cards" ? null : "cards");
+              }}
+              aria-pressed={panel === "cards"}
+            >
+              <IcCards />
+              <span>Desk cards</span>
+            </button>
+            <button type="button" className={`tai-nav__i ${panel === "library" ? "is-on" : ""}`} onClick={() => setPanel(panel === "library" ? null : "library")} aria-pressed={panel === "library"}>
+              <IcBook />
+              <span>Prompt library</span>
+            </button>
+          </nav>
+          <div className="tai-side__head">
+            <h4>Chats</h4>
+            <span className="tai-filter" ref={filterRef}>
+              <button type="button" className="tai-icon" onClick={() => setFilterOpen((o) => !o)} aria-haspopup="menu" aria-expanded={filterOpen} aria-label={`Filter the chats: ${FILTERS.find((f) => f.id === filter).label}`} data-tip="Filter the chats">
+                <IcFilter />
+              </button>
+              {filterOpen && (
+                <div className="tai-pop tai-pop--right" role="menu" aria-label="Show">
+                  {FILTERS.map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={filter === f.id}
+                      onClick={() => {
+                        setFilter(f.id);
+                        setFilterOpen(false);
+                      }}
+                    >
+                      <span>{f.label}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </span>
+          </div>
           <nav className="tai-list">
             {convs === null && (
               <ul className="tai-skel" aria-hidden="true">
@@ -1202,8 +1762,8 @@ export default function TradeAI() {
                 ))}
               </ul>
             )}
-            {convs && !convs.length && <p className="tai-dim tai-list__empty">{q ? "No chat matches." : "Your chats will appear here — saved in the database, until you delete them."}</p>}
-            {groups.map((g) => (
+            {convs && !shown.count && <p className="tai-dim tai-list__empty">{q ? "No chat matches." : filter !== "all" ? "No chat here — try All chats." : "Your chats will appear here — saved in the database, until you delete them."}</p>}
+            {shown.groups.map((g) => (
               <div key={g.name} className="tai-group">
                 <h5>{g.name}</h5>
                 <ul>
@@ -1213,10 +1773,29 @@ export default function TradeAI() {
                 </ul>
               </div>
             ))}
+            {shown.more > 0 && (
+              <button type="button" className="tai-viewall" onClick={() => setShowAll(true)}>
+                View all <small>({shown.total})</small>
+              </button>
+            )}
+            {showAll && shown.total > RECENT && (
+              <button type="button" className="tai-viewall" onClick={() => setShowAll(false)}>
+                Show fewer
+              </button>
+            )}
           </nav>
-          <p className="tai-side__foot">
-            {convs ? `${convs.length} chat${convs.length === 1 ? "" : "s"}` : ""} · saved in the database
-          </p>
+          <footer className="tai-acct">
+            <span className="tai-acct__av" aria-hidden="true">
+              {user && user.picture ? <img src={user.picture} alt="" width="32" height="32" referrerPolicy="no-referrer" /> : firstName(user).charAt(0)}
+            </span>
+            <span className="tai-acct__who">
+              <b>{(user && user.name) || firstName(user)}</b>
+              <small>
+                {isOwner ? "Owner" : "Admin"} · {tset ? (tset.usePaid && tset.lead ? tset.lead.name : "Desk data only") : "TradeAI"}
+              </small>
+            </span>
+            <span className={`tai-acct__dot ${kite && kite.connected ? "is-on" : ""}`} role="img" aria-label={kite && kite.connected ? "Zerodha connected" : "Zerodha not connected"} data-tip={kite && kite.connected ? "Zerodha connected: prices from Kite" : "Zerodha not connected: the desk's data needs the morning login"} />
+          </footer>
         </aside>
         <button type="button" className="tai-scrim" aria-label="Close the chats" onClick={() => setSide(false)} tabIndex={-1} />
 
@@ -1249,8 +1828,20 @@ export default function TradeAI() {
               </button>
             )}
             <span className="tai-grow" />
+            {/* Claude's "Free plan · Upgrade" place: where the desk's data comes from and who answers */}
+            <span className={`tai-status ${!conv ? "is-center" : ""} ${kite && kite.connected ? "is-on" : "is-off"}`} role="status" aria-label={kite ? (kite.connected ? `Kite connected, market ${kite.open ? "open" : "closed"}` : kite.demo ? "Demo prices" : "Kite not connected") : "Kite"} data-tip={kite && kite.connected ? "Prices, bars and the order book come from Zerodha's Kite API; the desk's engines read them, and AI is used only where a judgement is asked" : "Zerodha is not connected: the desk's engines need the morning login on the Desk"}>
+              <i aria-hidden="true" />
+              {kite ? (kite.connected ? "Kite connected" : kite.demo ? "Demo prices" : "Kite not connected") : "Kite"}
+              {kite && kite.connected ? <small> · {kite.open ? "Market open" : "Market closed"}</small> : null}
+              <small> · {tset ? (tset.usePaid && tset.lead ? "AI on need" : "Desk data only") : "AI on need"}</small>
+            </span>
             <MarketLine />
             {isOwner && <GoalChip />}
+            {!conv && (
+              <button type="button" className={`tai-icon tai-ghost ${temp ? "is-on" : ""}`} onClick={() => setTemp((t) => !t)} aria-pressed={temp} aria-label={temp ? "Private chat on" : "Start a private chat"} data-tip={temp ? "Private chat: not saved in your chats, deleted when you leave it. Press to turn off." : "Private chat: not saved in your chats"}>
+                <IcGhost />
+              </button>
+            )}
             <span className="tai-badge" data-tip="Data questions are answered at once from the desk; everything else by the default AI model — brief for light questions, longer thinking for Deep. If it fails, the other saved companies are tried; if every model fails, the desk’s own arithmetic answers.">
               <i /> {badge}
             </span>
@@ -1339,16 +1930,61 @@ export default function TradeAI() {
               setAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight < 80);
             }}
           >
-            {!conv ? (
-              <div className="tai-welcome">
+            {panel ? (
+              <SidePanel
+                panel={panel}
+                onClose={() => setPanel(null)}
+                isOwner={isOwner}
+                sym={focusSym}
+                cards={cards}
+                onReload={loadCards}
+                onOpen={(id) => {
+                  setPanel(null);
+                  openChat(id);
+                }}
+                onUse={(t) => {
+                  setPanel(null);
+                  if (conv) fresh0();
+                  setText(t);
+                  setTimeout(() => inputRef.current && inputRef.current.focus(), 0);
+                }}
+              />
+            ) : !conv ? (
+              <div className={`tai-welcome ${temp ? "is-private" : ""}`}>
                 <div className="tai-mark" aria-hidden="true">
                   <img src={LOGO_SRC} alt="" width="64" height="64" />
                 </div>
                 <h1>
                   {greeting()}, {firstName(user)}
                 </h1>
-                <p className="tai-welcome__sub">What would you like to know about your trading today?</p>
-                <Composer value={text} onChange={setText} onSend={(v) => send(v)} onStop={stop} busy={busy} big inputRef={inputRef} files={attached} onFiles={addFiles} onRemoveFile={removeFile} hint={hint} mode={mode} onMode={setMode} choices={isOwner && tset ? tset.choices : null} model={picked} onModel={setPicked} effort={effort} onEffort={setEffort} defaultName={tset && tset.lead ? tset.lead.name : ""} />
+                <p className="tai-welcome__sub">{temp ? "Private chat — not saved in your chats, deleted when you leave it." : "Your trading desk's engines, read from Kite — the AI only where a judgement is needed."}</p>
+                {voice && <VoiceBar state={voiceState} onStop={voiceOff} />}
+                <Composer value={text} onChange={setText} onSend={(v) => send(v)} onStop={stop} busy={busy} big inputRef={inputRef} files={attached} onFiles={addFiles} onRemoveFile={removeFile} hint={hint} mode={mode} onMode={setMode} choices={isOwner && tset ? tset.choices : null} model={picked} onModel={setPicked} effort={effort} onEffort={setEffort} defaultName={tset && tset.lead ? tset.lead.name : ""} voice={voice} onVoice={SR ? toggleVoice : null} />
+                <div className="tai-chips" role="group" aria-label="Prompts by topic">
+                  {CHIPS.filter((c) => !c.owner || isOwner).map((c) => (
+                    <button key={c.id} type="button" className={chip === c.id ? "is-on" : ""} aria-pressed={chip === c.id} aria-expanded={chip === c.id} onClick={() => setChip(chip === c.id ? null : c.id)}>
+                      {c.label}
+                    </button>
+                  ))}
+                </div>
+                {chip && (
+                  <ul className="tai-chipq" aria-label={`${(CHIPS.find((c) => c.id === chip) || {}).label} prompts`}>
+                    {(CHIPS.find((c) => c.id === chip) || { prompts: () => [] }).prompts(focusSym).map((t) => (
+                      <li key={t}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setText(t);
+                            setChip(null);
+                            setTimeout(() => inputRef.current && inputRef.current.focus(), 0);
+                          }}
+                        >
+                          {t}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
                 {instantChips.length > 0 && (
                   <div className="tai-instant" aria-label="Instant answers">
                     <span>⚡ Instant</span>
@@ -1412,15 +2048,16 @@ export default function TradeAI() {
             )}
           </div>
 
-          {conv && !atBottom && (
+          {conv && !panel && !atBottom && (
             <button type="button" className="tai-down" onClick={() => setAtBottom(true)} aria-label="Jump to the latest">
               <IcDown />
             </button>
           )}
-          {conv && (
+          {conv && !panel && (
             <div className="tai-foot">
-              <Composer value={text} onChange={setText} onSend={(v) => send(v)} onStop={stop} busy={busy} inputRef={inputRef} files={attached} onFiles={addFiles} onRemoveFile={removeFile} hint={hint} mode={mode} onMode={setMode} choices={isOwner && tset ? tset.choices : null} model={picked} onModel={setPicked} effort={effort} onEffort={setEffort} defaultName={tset && tset.lead ? tset.lead.name : ""} />
-              <p className="tai-dim">TradeAI can be wrong and never places orders — a second opinion, not advice. You decide.</p>
+              {voice && <VoiceBar state={voiceState} onStop={voiceOff} />}
+              <Composer value={text} onChange={setText} onSend={(v) => send(v)} onStop={stop} busy={busy} inputRef={inputRef} files={attached} onFiles={addFiles} onRemoveFile={removeFile} hint={hint} mode={mode} onMode={setMode} choices={isOwner && tset ? tset.choices : null} model={picked} onModel={setPicked} effort={effort} onEffort={setEffort} defaultName={tset && tset.lead ? tset.lead.name : ""} voice={voice} onVoice={SR ? toggleVoice : null} />
+              <p className="tai-dim">{conv.temp ? "Private chat — not saved, deleted when you leave it. " : ""}TradeAI can be wrong and never places orders — a second opinion, not advice. You decide.</p>
             </div>
           )}
           {!conv && err && <p className="tai-err tai-err--welcome">{err}</p>}

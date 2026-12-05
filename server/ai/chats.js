@@ -19,7 +19,7 @@ const MAX_CONVS = 300; // per person: beyond this the oldest unpinned chat goes
 const ID_RE = /^[a-f0-9]{6,32}$/;
 
 const escapeRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const meta = (c) => ({ id: c.id, title: c.title, createdAt: c.createdAt, updatedAt: c.updatedAt, pinned: Boolean(c.pinned), count: c.count || (c.messages || []).length, preview: c.preview || "" });
+const meta = (c) => ({ id: c.id, title: c.title, createdAt: c.createdAt, updatedAt: c.updatedAt, pinned: Boolean(c.pinned), count: c.count || (c.messages || []).length, preview: c.preview || "", ...(c.temp ? { temp: true } : {}) });
 const order = (a, b) => (Boolean(b.pinned) - Boolean(a.pinned)) || (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0);
 const notFound = () => Object.assign(new Error("That conversation is not there any more."), { code: "not_found", status: 404 });
 

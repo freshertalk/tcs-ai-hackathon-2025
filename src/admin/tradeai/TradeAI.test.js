@@ -6,11 +6,15 @@ import TradeAI from "./TradeAI";
 const mockCalls = [];
 const mockConv = { id: "abc123abc123", title: "SBIN check", updatedAt: new Date().toISOString(), pinned: false, count: 2, preview: "" };
 const mockReply = { answer: "### SBIN\n**Hold** while 799 holds.\n\n| Level | Price |\n|---|---|\n| VWAP | 803.2 |", datapoints: [{ label: "P&L", value: "+₹240" }], actions: [{ kind: "corrective", text: "Keep the stop at 799." }], forecast: { lean: "up", horizon: "next 30 minutes", scenarios: ["Above 809: 813"] }, confidence: "medium", followups: [], related: ["Where should I trail my stop on SBIN?"], meta: { used: ["SBIN"], by: ["A", "B", "C"], mergedBy: "A", sec: 12.3, steps: ["Reading SBIN"], models: [] } };
+const mockDesk = { symbol: "SBIN", price: 806, changePct: 0.7, lean: "up", agree: { up: 3, down: 0, of: 3 }, horizons: [{ id: "intraday", name: "Rest of today", direction: "up", probability: 0.58, low68: 800, high68: 812, stop: 799.5, targets: [812.5], proven: true }], next: [{ minutes: 15, price: 808.5, low: 804.9, high: 811.6, pUp: 0.64 }], ladder: [{ side: "resistance", price: 812, label: "Day high", holdPct: 61, tests: 140 }, { side: "support", price: 799, label: "Prev low", holdPct: null, tests: 0 }], range: { low90: 791, low68: 797, high68: 814, high90: 820, proven: false } };
 jest.mock("../api", () => ({
   api: (url, opts = {}) => {
     mockCalls.push([url, opts.method || "GET", opts.body]);
     if (url.startsWith("/api/admin/tradeai/suggest")) return Promise.resolve({ suggestions: [{ text: "My INFY short is down ₹300 — should I exit or hold?", why: "Open short · −₹300", kind: "position", score: 130 }], positions: 2 });
     if (url.startsWith("/api/admin/tradeai/convs/abc123abc123")) return Promise.resolve({ ...mockConv, messages: [{ id: "m1", role: "user", text: "How is SBIN?" }, { id: "m2", role: "assistant", text: mockReply.answer, reply: mockReply }] });
+    if (url.startsWith("/api/admin/tradeai/convs/def456def456")) return Promise.resolve({ ...mockConv, id: "def456def456", title: "SBIN verdict", messages: [{ id: "d1", role: "user", text: "Desk verdict for SBIN" }, { id: "d2", role: "assistant", text: "**SBIN**", reply: { ...mockReply, answer: "**SBIN**", desk: mockDesk } }] });
+    if (url.startsWith("/api/admin/tradeai/cards")) return Promise.resolve({ cards: [{ conv: "def456def456", title: "SBIN verdict", at: new Date().toISOString(), symbol: "SBIN", price: 806, lean: "up" }] });
+    if (url.startsWith("/api/admin/market/status")) return Promise.resolve({ mode: "kite", marketHours: true });
     if (url.startsWith("/api/admin/tradeai/convs")) return Promise.resolve({ convs: [mockConv] });
     return Promise.resolve({});
   },
@@ -211,4 +215,61 @@ test("the box grows with what is typed: its height follows the text", async () =
   fireEvent.change(el, { target: { value: "x".repeat(10) } });
   expect(parseInt(el.style.height, 10)).toBeLessThanOrEqual(340); // then it scrolls inside
   expect(el.style.overflowY).toBe("auto");
+});
+
+/* ------------------------------------------------------------- the chat layout of 5 Dec 2026 */
+test("the topic chips open their prompts, and a prompt goes into the box to be edited", async () => {
+  render(page());
+  await settle();
+  fireEvent.click(screen.getByRole("button", { name: "Forecast" }));
+  fireEvent.click(screen.getByRole("button", { name: "Desk verdict for RELIANCE" }));
+  expect(box().value).toBe("Desk verdict for RELIANCE");
+});
+
+test("the status chip says Kite is connected; a private chat asks with temp and is not a saved chat", async () => {
+  render(page());
+  await settle();
+  expect(screen.getByRole("status", { name: /Kite connected/ }).textContent).toMatch(/Kite connected · Market open/);
+  fireEvent.click(screen.getByRole("button", { name: "Start a private chat" }));
+  expect(screen.getByText(/Private chat — not saved/)).toBeTruthy();
+  fireEvent.click(screen.getByText("Show my positions"));
+  await settle();
+  const ask = mockCalls.find(([u, m]) => u === "/api/admin/tradeai/ask" && m === "POST");
+  expect(ask[2].temp).toBe(true);
+});
+
+test("an answer with the engines' verdict draws the desk card: calls by horizon, the next minutes, the range, the ladder", async () => {
+  window.history.replaceState(null, "", "/vdesk/tradeai?c=def456def456");
+  render(page());
+  await settle();
+  const card = screen.getByRole("region", { name: "Desk card for SBIN" });
+  expect(card.textContent).toMatch(/Engines lean up · 3 of 3/);
+  expect(card.textContent).toMatch(/Rest of today/);
+  expect(card.textContent).toMatch(/✓ proven/);
+  expect(card.textContent).toMatch(/15 min₹808\.50/);
+  expect(card.textContent).toMatch(/61% held/);
+  expect(card.textContent).toMatch(/not measured/);
+  expect(card.textContent).toMatch(/Price now₹806\.00/);
+});
+
+test("the sidebar's Engines, Desk cards and Prompt library open as panels; their prompts go into the box", async () => {
+  render(page());
+  await settle();
+  fireEvent.click(screen.getByRole("button", { name: "Engines" }));
+  expect(screen.getByRole("region", { name: "Engines" }).textContent).toMatch(/Call card/);
+  fireEvent.click(screen.getByRole("button", { name: /Key levels for RELIANCE/ }));
+  expect(box().value).toBe("Key levels for RELIANCE");
+  fireEvent.click(screen.getByRole("button", { name: "Desk cards" }));
+  await settle();
+  expect(mockCalls.some(([u]) => u === "/api/admin/tradeai/cards")).toBe(true);
+  expect(screen.getByRole("region", { name: "Desk cards" }).textContent).toMatch(/SBIN verdict/);
+  fireEvent.click(screen.getByRole("button", { name: "Prompt library" }));
+  expect(screen.getByRole("region", { name: "Prompt library" }).textContent).toMatch(/Stocks of the Day/);
+});
+
+test("the model and thinking level are one menu inside the box (the owner's)", async () => {
+  render(page());
+  await settle();
+  // no settings were read in this test's server: the menu needs the choices, so only the modes are in the box
+  expect(screen.getByRole("group", { name: "How to answer" })).toBeTruthy();
 });

@@ -15,6 +15,8 @@
 // The trader can also pick: Fast (instant or a brief answer), Deep (always the long one) or Auto.
 // Also here: the instant answers themselves, written from the data as Markdown.
 
+const { deskVerdict, canVerdict } = require("./verdict");
+
 const MODES = ["auto", "fast", "deep"];
 
 const JUDGE = /\b(should|shall|would|could|why|will|predict|forecast|expect|outlook|advice|advise|suggest|recommend|best|worst|which|worth|explain|analy[sz]e|analysis|compare|strategy|risk|risky|safe|good time|enter|entry|exit|book|hold|average|averaging|trail|stop.?loss|tomorrow|next week|next month|news|reason|opinion|think|idea|setup|swing|long.?term|target for|buy|sell|short|go long|fix|mistake|improve|wrong|right)\b/;
@@ -24,6 +26,10 @@ const DEEP = /\b(deep|detailed|in.?depth|research|full analysis|compare|comparis
 const INTENTS = [
   // managing an open position: answered at once from the exit coach's live reading (tradeai.js seeds it)
   ["exit", /\b(when (should|do|can|to) (i )?(exit|sell|book|close|get out|square off|cover)|where (should|do|can|to) (i )?(exit|book|sell|cover|trail|put (my|the) stop)|should i (exit|book|hold|close|sell|cover|keep holding|stay in|get out)|(exit|booking) (price|level|point|plan)|best (price|time|level) to (exit|sell|book|cover)|trail(ing)? (my |the )?stop|(stop|target) for my|what (do i|should i|to) do with my|manage my (position|trade)s?)\b/],
+  // DrishtiAI's day lists and the calendar (5 Dec 2026): answered at once from Stocks of the Day, the Ten at 8 AM and NSE's own holiday list
+  ["daypicks", /\b(stocks? of the day|day ?picks|intraday picks|what (should|can|to) i trade today|best (intraday )?stocks? (to trade )?(today|now)|top (intraday )?picks( today)?)\b/],
+  ["ten", /\b(ten at 8|8 ?am (list|ten|picks)|morning ten|stocks? in play|in.?play stocks?|top ten (for )?today)\b/],
+  ["session", /\b((when|which|what) is the next trading (day|session)|is (the )?(market|nse|bse|exchange) (open|closed|a holiday)( (today|tomorrow|on \w+))?|market holiday|trading holiday|holiday (today|tomorrow)|next market holiday)\b/],
   ["goal",/\b((daily|today'?s|my) (target|goal|stop)|how am i doing|how is my day|(my )?(p&l|pnl|profit|loss) today|today'?s (p&l|pnl|profit|loss)|giving back|given back)\b/],
   ["positions", /\b((my|open) positions?|positions? (now|today)|what do i (hold|have)|my holdings?|my portfolio)\b/],
   ["funds", /\b(margin|funds|available (cash|balance)|buying power|how much (cash|money) (do )?i have)\b/],
@@ -32,6 +38,8 @@ const INTENTS = [
   ["social", /\b(latest (news|headlines|tweets?|posts?)|(market|stock) news (now|today)|what'?s (the )?(news|buzz)|news (feed|now|today)|any news|tweets?|trending (stocks?|now)|most talked|social (media|feed|mood|sentiment)|news (mood|sentiment))\b/],
   ["global", /\b(gift ?nifty|sgx ?nifty|global (markets?|cues?)|world markets?|overseas|us markets?|wall street|dow jones|s&p ?500|nasdaq|nikkei|japan(ese)? markets?|singapore markets?|straits times|hang seng|asian? markets?|europe(an)? markets?|dax|ftse|how will (the )?(market|nifty) open|(market|nifty) open(ing)? (tomorrow|today)|pre.?open|pre.?market)\b/],
   ["options", /\b(option.?chain|options? (data|chain|oi)|pcr|put.?call ratio|max.?pain|open interest|call wall|put wall)\b/],
+  // the desk verdict (5 Dec 2026): the call card, the consensus forecast, the level map and the day's range lines in one answer
+  ["forecast", /\b(forecast|prediction|predict|price target|target price|targets? (for|of|on)|where (will|is|would) \S+( \S+)? (go|head|be)|which way|direction (of|for)|bullish or bearish|bull or bear|entry,? stop|stop.?loss (for|on|of)|desk(?:'s)? verdict|verdict (on|for)|levels? to (buy|sell|trade)|buy or sell)\b/],
   ["plan", /\b(intraday plan|plan for|trade plan|trading plan|intraday (setup|levels))\b/],
   ["levels", /\b(support|resistance|supports|resistances|key levels|levels (of|for|in|on)|pivot( points?|s)?)\b/],
   ["outlook", /\b(outlook|next session|next trading (day|session))\b/],
@@ -40,7 +48,9 @@ const INTENTS = [
   ["market", /\b(how is the market|how'?s the market|market (today|now|mood|breadth)|nifty (today|now)|sectors? (today|now|leading|lagging|performance)|which sectors?|leading sectors?|lagging sectors?|market tide)\b/],
   ["quote", /\b(price|ltp|quote|rate|trading at|how much is)\b/],
 ];
-const NEEDS_SYMBOL = new Set(["quote", "plan", "levels", "outlook", "call"]);
+const NEEDS_SYMBOL = new Set(["quote", "plan", "levels", "outlook", "call", "forecast"]);
+// the desk verdict stays instant unless the question asks for a judgement in so many words
+const WHYISH = /\b(why|should|shall|would i|could i|recommend|advi[sc]e|suggest|explain|reason|worth)\b/;
 
 /**
  * @param question the trader's words
@@ -63,7 +73,7 @@ function classify(question, { symbols = [], mode = "auto" } = {}) {
   // a plan or the option chain is the desk's own analysis: shown at once even when phrased as "should"
   // the desk's own analysis is shown at once even when phrased as "should"; readings of the market,
   // a stock's indicators or your results too, unless the question asks for a judgement (why, should…)
-  const analytic = ["exit", "plan", "options", "global", "social", "levels", "outlook"].includes(intent) || (["market", "call", "pnl"].includes(intent) && !STRONG.test(q));
+  const analytic = ["exit", "plan", "options", "global", "social", "levels", "outlook", "daypicks", "ten", "session"].includes(intent) || (["market", "call", "pnl"].includes(intent) && !STRONG.test(q)) || (intent === "forecast" && !WHYISH.test(q));
   if (intent && (!judge || analytic || m === "fast") && !(DEEP.test(q) && m === "auto")) return { tier: "instant", intent, why: "The desk's own data answers this — no model needed." };
   if (m === "fast") return { tier: "fast", intent, why: "Fast was chosen: a brief answer from the default model." };
   if (DEEP.test(q)) return { tier: "deep", intent, why: "A question for depth: the default model thinks longer and writes a fuller answer." };
@@ -84,8 +94,65 @@ function goalLine(g) {
   return `**Daily goal:** today ${signed(g.pnl)} of the ${rs0(g.target)} target (${g.progressPct}%), daily stop ${rs0(g.stop)}${g.peak > 0 ? `, best today ${signed(g.peak)}` : ""}. ${g.state === "ok" ? "" : `**${g.title}.** ${g.action}`}`;
 }
 
+/* ---- DrishtiAI's day lists and the calendar (5 Dec 2026), read as the Research tab and the home page show them */
+/** Stocks of the Day (server/daypicks.js brief). */
+function dayPicksAnswer(b) {
+  if (!b) return null;
+  const picks = Array.isArray(b.picks) ? b.picks : [];
+  if (!picks.length) {
+    const watch = Array.isArray(b.watchBeforeOpen) ? b.watchBeforeOpen.slice(0, 8) : [];
+    const names = watch.map((x) => (typeof x === "string" ? x : x && x.symbol)).filter(Boolean);
+    return reply(`**Stocks of the Day: no list for this session yet** (${b.phase || "waiting"}).${names.length ? ` Being watched before the open: ${names.join(", ")}.` : ""} The list is made from the NIFTY 500 once the session has enough 5-minute bars.`, { confidence: "high", followups: ["Ten at 8 AM list", "How is the market today?", "When is the next trading day?"] });
+  }
+  const lines = [`**Stocks of the Day${b.asOf ? `, as of ${new Date(b.asOf).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" })}` : ""}** (${b.phase})${b.market ? ` — market: ${typeof b.market === "string" ? b.market : b.market.label || b.market.lean || ""}` : ""}.`, "", "| # | Stock | Side | Score | Entry · Stop · Target | Why |", "|---:|---|---|---:|---|---|"];
+  picks.slice(0, 10).forEach((p, i) => lines.push(`| ${i + 1} | **${p.symbol}** ${num(p.changePct) ? pc(p.changePct) : ""} | ${p.side === "long" ? "▲ long" : p.side === "short" ? "▼ short" : p.side || "—"} | ${num(p.score) ? Math.round(p.score) : "—"}${num(p.chancePct) ? ` · ${Math.round(p.chancePct)}%` : ""} | ${rs(p.entry)} · ${rs(p.stop)} · ${rs(p.target)} | ${(p.reasons || []).slice(0, 2).join("; ") || "—"} |`));
+  const calls = Array.isArray(b.callsToday) ? b.callsToday : [];
+  if (calls.length) lines.push("", `**Calls today:** ${calls.slice(0, 8).map((c) => `${c.symbol} ${c.side} ${c.at || ""} → ${c.result}${num(c.netR) ? ` (${c.netR > 0 ? "+" : ""}${c.netR}R)` : ""}`).join(" · ")}`);
+  const r = b.record || {};
+  if (num(r.forecast15RightPct)) lines.push("", `_Record over the last sessions: the 15-minute lean was right ${Math.round(r.forecast15RightPct)}% of the time${num(r.forecast5RightPct) ? `, the 5-minute ${Math.round(r.forecast5RightPct)}%` : ""}; ranking model ${b.modelProven ? "proven" : "still proving itself"}._`);
+  lines.push("", "_DrishtiAI's Stocks of the Day (Kite quotes and 5-minute bars, futures build-ups, delivery) — no AI model. Not advice, never a promise._");
+  const top = picks[0];
+  return reply(lines.join("\n"), { datapoints: picks.slice(0, 4).map((p) => ({ label: `${p.symbol} ${p.side}`, value: rs(p.entry) })), followups: [top && `Forecast for ${top.symbol} today`, top && `Key levels for ${top.symbol}`, "Ten at 8 AM list"].filter(Boolean) });
+}
+
+/** The Ten at 8 AM (server/morningten.js brief). */
+function tenAnswer(b) {
+  if (!b) return null;
+  const picks = Array.isArray(b.picks) ? b.picks : [];
+  if (!picks.length) return reply(`**Ten at 8 AM: no list for ${b.session || "the next session"} yet.** ${b.why || "It is published at 8:00 AM."}`, { confidence: "high", followups: ["Stocks of the Day", "When is the next trading day?"] });
+  const lines = [`**Ten at 8 AM for ${b.session}${b.forToday ? " (today)" : ""}**${b.publishedAt ? `, published ${new Date(b.publishedAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" })}` : ""}${b.stale ? " — stale" : ""}.`, ""];
+  if (b.headline) lines.push(`_${b.headline}_`, "");
+  lines.push("| # | Stock | Expected range | Lean | Up above · Down below | Expected open |", "|---:|---|---:|---|---|---:|");
+  for (const p of picks.slice(0, 10)) lines.push(`| ${p.rank} | **${p.symbol}**${p.sector ? ` · ${p.sector}` : ""} | ${num(p.expRangePct) ? `${p.expRangePct.toFixed(2)}%` : "—"}${num(p.usualRangePct) ? ` (usual ${p.usualRangePct.toFixed(2)}%)` : ""} | ${p.lean || "—"}${p.leanProven ? " ✓" : ""} | ${rs(p.upAbove)} · ${rs(p.downBelow)} | ${rs(p.expOpen)} |`);
+  const r = b.record;
+  if (r && r.sessions) lines.push("", `_Record: ${r.sessions} sessions; the ten's range beat the rest ${num(r.rangePct) && num(r.allRangePct) ? `(${r.rangePct.toFixed(2)}% vs ${r.allRangePct.toFixed(2)}%)` : ""}${r.leanCalls ? `; leans right ${num(r.leanRightPct) ? `${Math.round(r.leanRightPct)}%` : "—"} of ${r.leanCalls}` : ""}._`);
+  lines.push("", "_DrishtiAI's Ten at 8 AM (the NIFTY 500's history, learned each evening) — no AI model. The stocks likeliest to move, not a promise._");
+  return reply(lines.join("\n"), { followups: [`Forecast for ${picks[0].symbol} today`, "Stocks of the Day", "How will the market open tomorrow?"] });
+}
+
+/** The next trading day and the holidays (server/market/next-session.js, fed by NSE's own list). */
+function sessionAnswer(s) {
+  if (!s || !s.today || !s.next) return null;
+  const t = s.today;
+  const n = s.next;
+  const lines = [`**Today, ${t.label}: ${t.text}.**`, "", `**Next trading day: ${n.label}**${n.daysAway > 1 ? ` (in ${n.daysAway} days)` : ""} — pre-open ${n.preOpenClock}, opens ${n.openClock}, closes ${n.closeClock}.${n.closingAuction ? ` ${n.closingAuction.text}.` : ""}${n.special ? ` ${n.special}.` : ""}`];
+  if (Array.isArray(s.skipped) && s.skipped.length) lines.push("", `Shut before then: ${s.skipped.map((x) => `${x.short} (${x.reason === "holiday" ? x.name : "weekend"})`).join(", ")}.`);
+  if (Array.isArray(s.upcoming) && s.upcoming.length) lines.push("", "| Coming holiday | Day | In |", "|---|---|---:|", ...s.upcoming.map((h) => `| ${h.name} | ${h.short} | ${h.daysAway} days |`));
+  lines.push("", `_From ${s.calendar && s.calendar.source === "nse" ? "NSE's own holiday list" : "the desk's calendar"} — no model._`);
+  return reply(lines.join("\n"), { followups: ["Ten at 8 AM list", "How will the market open tomorrow?", "Stocks of the Day"] });
+}
+
 /** The instant answer for an intent, from the gathered data — or null when the data is not there. */
 function instantAnswer(intent, d, { symbol = "" } = {}) {
+  // the desk verdict (5 Dec 2026): the call card, the consensus forecast, the level map, the range lines — no model
+  if (intent === "forecast") return deskVerdict(symbol, d, { ask: "forecast" });
+  if (intent === "levels" && symbol && canVerdict(symbol, d) && (d[`card_${symbol}`] || {}).card && d[`card_${symbol}`].card.available) {
+    const v = deskVerdict(symbol, d, { ask: "levels" });
+    if (v) return v;
+  }
+  if (intent === "daypicks") return dayPicksAnswer(d.daypicks);
+  if (intent === "ten") return tenAnswer(d.ten);
+  if (intent === "session") return sessionAnswer(d.session);
   if (intent === "exit") {
     // the exit coach's live reading of each open position the question is about (DATA.position_SYMBOL)
     const all = Object.keys(d)
@@ -382,4 +449,4 @@ function knowledgeAnswer(hits) {
   return reply(lines.join("\n"), { confidence: "high", followups: [...more.map((h) => `Explain ${h.title.replace(/\s*\(.*\)$/, "")}`), "How does this apply to today's market?"].slice(0, 3) });
 }
 
-module.exports = { classify, instantAnswer, MODES, JUDGE, DEEP, isKnowledgeQuestion, knowledgeAnswer };
+module.exports = { classify, instantAnswer, MODES, JUDGE, DEEP, isKnowledgeQuestion, knowledgeAnswer, dayPicksAnswer, tenAnswer, sessionAnswer };
