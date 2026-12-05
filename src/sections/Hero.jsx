@@ -107,19 +107,6 @@ export default function Hero() {
               </p>
             </Reveal>
 
-            <div className="hero__stats">
-              {STATS.map((s, i) => (
-                <Reveal key={s.label} delay={0.4 + i * 0.07} y={20}>
-                  <div>
-                    <div className="stat__n">
-                      <Counter to={s.to} suffix={s.suffix} />
-                    </div>
-                    <div className="stat__l">{s.label}</div>
-                  </div>
-                </Reveal>
-              ))}
-            </div>
-
             <Reveal delay={0.6} className="hero__actions">
               <Magnetic>
                 <a
@@ -170,6 +157,21 @@ export default function Hero() {
               Ghazipur → Pune → Bengaluru → Noida
             </span>
           </motion.div>
+        </div>
+
+        {/* The four figures: a ruled band under both columns (4 Dec 2026), not a box
+            inside the copy. */}
+        <div className="hero__stats">
+          {STATS.map((s, i) => (
+            <Reveal key={s.label} delay={0.4 + i * 0.07} y={20}>
+              <div>
+                <div className="stat__n">
+                  <Counter to={s.to} suffix={s.suffix} />
+                </div>
+                <div className="stat__l">{s.label}</div>
+              </div>
+            </Reveal>
+          ))}
         </div>
       </motion.div>
 

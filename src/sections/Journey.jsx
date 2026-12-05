@@ -12,6 +12,10 @@ import {
 } from "../components/ui/motion";
 import { JOURNEY } from "../data/profile";
 
+// "Ghazipur, Uttar Pradesh" → the city set large, the state under it
+const city = (place) => place.split(", ")[0];
+const state = (place) => place.split(", ").slice(1).join(", ");
+
 export default function Journey() {
   return (
     <section className="section" id="journey">
@@ -45,7 +49,16 @@ export default function Journey() {
               variants={riseItem}
             >
               <span className="path__when">{j.when}</span>
-              <h3 className="path__place">{j.place}</h3>
+              <h3 className="path__place">
+                {city(j.place)}
+                {state(j.place) && (
+                  <>
+                    {/* read aloud and copied as before: "Ghazipur, Uttar Pradesh" */}
+                    <span className="sr-only">, </span>
+                    <span className="path__state">{state(j.place)}</span>
+                  </>
+                )}
+              </h3>
               <p className="path__what">{j.what}</p>
             </motion.div>
           ))}

@@ -233,6 +233,68 @@ function Typewriter({ text, onDone }) {
 }
 
 /* ---------------------------------------------------------- component */
+/* ------------------------------------------------------------------ */
+/* The hint inside the question box, longest first.                    */
+/* An <input> cannot wrap its hint, so in a narrow box the long one    */
+/* was cut off mid-word. The box shows the longest hint that fits it   */
+/* (4 Dec 2026). Before the page has measured anything — the static    */
+/* page, a test — it is the long one, as it always was.                */
+/* ------------------------------------------------------------------ */
+const HINTS = [
+  "Ask about the stack, the projects, or the writing…",
+  "Ask about the work or the writing…",
+  "Ask a question…",
+];
+
+function useFittingHint(ref) {
+  const [hint, setHint] = useState(HINTS[0]);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return undefined;
+    let live = true;
+
+    const pick = () => {
+      if (!live) return;
+      const cs = window.getComputedStyle(el);
+      const room =
+        el.clientWidth -
+        (parseFloat(cs.paddingLeft) || 0) -
+        (parseFloat(cs.paddingRight) || 0);
+      // not laid out yet (a hidden tab, a test): keep what is shown
+      if (!(room > 0)) return;
+      let ctx = null;
+      try {
+        ctx = document.createElement("canvas").getContext("2d");
+      } catch {
+        ctx = null;
+      }
+      if (!ctx) return;
+      ctx.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+      const fits = HINTS.find((h) => ctx.measureText(h).width + 2 <= room);
+      setHint(fits || HINTS[HINTS.length - 1]);
+    };
+
+    pick();
+    window.addEventListener("resize", pick);
+    // the web font changes the width of the words once it has loaded
+    document.fonts?.ready?.then(pick).catch(() => {});
+    let watcher = null;
+    if (typeof ResizeObserver === "function") {
+      watcher = new ResizeObserver(pick);
+      watcher.observe(el);
+    }
+
+    return () => {
+      live = false;
+      window.removeEventListener("resize", pick);
+      watcher?.disconnect();
+    };
+  }, [ref]);
+
+  return hint;
+}
+
 export default function Assistant() {
   const [log, setLog] = useState([
     {
@@ -245,6 +307,8 @@ export default function Assistant() {
   const [thinking, setThinking] = useState(false);
   const logRef = useRef(null);
   const mounted = useRef(false);
+  const boxRef = useRef(null);
+  const hint = useFittingHint(boxRef);
 
   // Keep the transcript pinned to the newest message — but scroll the log
   // box itself, never the page. scrollIntoView() on mount used to drag the
@@ -379,7 +443,8 @@ export default function Assistant() {
                 className="ai__input"
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
-                placeholder="Ask about the stack, the projects, or the writing…"
+                ref={boxRef}
+                placeholder={hint}
                 aria-label="Ask the assistant"
               />
               <button className="btn btn--solid" type="submit">

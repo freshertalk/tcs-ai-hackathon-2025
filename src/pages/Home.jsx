@@ -54,8 +54,9 @@ export default function Home() {
       ?.setAttribute("content", "#f8f4ec");
   }, []);
 
+  // `v2` switches on src/styles/redesign.css (4 Dec 2026); without the class the page is the earlier one
   return (
-    <div data-theme="tech">
+    <div data-theme="tech" className="v2">
       <Seo page="home" />
       <a className="skip" href="#main">
         Skip to content

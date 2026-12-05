@@ -12,6 +12,8 @@ import { isAdminPath } from "./admin/paths";
 import { loadAnalytics } from "./analytics/loadAnalytics";
 
 import "./styles/site.css";
+// the page as redrawn on 4 Dec 2026: one layer over site.css, every rule under `.v2` (see Home.jsx)
+import "./styles/redesign.css";
 
 // The private area is its own bundle: visitors to the public site never
 // download it.

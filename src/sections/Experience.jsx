@@ -29,8 +29,9 @@ export default function Experience() {
   const onKey = (e) => {
     const n = EXPERIENCE.length;
     let next = null;
-    if (e.key === "ArrowRight") next = (active + 1) % n;
-    if (e.key === "ArrowLeft") next = (active - 1 + n) % n;
+    // left/right for the row of tabs on a phone; up/down as well, for the rail they become on a wide screen
+    if (e.key === "ArrowRight" || e.key === "ArrowDown") next = (active + 1) % n;
+    if (e.key === "ArrowLeft" || e.key === "ArrowUp") next = (active - 1 + n) % n;
     if (e.key === "Home") next = 0;
     if (e.key === "End") next = n - 1;
     if (next === null) return;
@@ -63,74 +64,77 @@ export default function Experience() {
           </Reveal>
         </div>
 
-        <div
-          className="xp__tabs"
-          role="tablist"
-          aria-label="Employers"
-          onKeyDown={onKey}
-        >
-          {EXPERIENCE.map((c, i) => (
-            <button
-              key={`${c.company}-${i}`}
-              ref={(el) => (tabs.current[i] = el)}
-              role="tab"
-              id={`xp-tab-${i}`}
-              aria-selected={active === i}
-              aria-controls="xp-panel"
-              tabIndex={active === i ? 0 : -1}
-              className={`xp__tab ${active === i ? "is-on" : ""}`}
-              onClick={() => setActive(i)}
-            >
-              <span className="xp__tab-n">{short(c.company)}</span>
-              <span className="xp__tab-p">{span(c.period)}</span>
-            </button>
-          ))}
-        </div>
-
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.div
-            key={active}
-            id="xp-panel"
-            role="tabpanel"
-            aria-labelledby={`xp-tab-${active}`}
-            className="xp__panel"
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -8 }}
-            transition={{ duration: 0.28, ease: EASE }}
+        {/* employers and the selected one's work: side by side on a wide screen */}
+        <div className="xp__body">
+          <div
+            className="xp__tabs"
+            role="tablist"
+            aria-label="Employers"
+            onKeyDown={onKey}
           >
-            <div className="xp__co-h">
-              <h3 className="xp__co-n">{co.company}</h3>
-              <span className="xp__co-p">{co.period}</span>
-            </div>
-            <div className="xp__co-r">{co.role}</div>
-            <p className="xp__co-b">{co.blurb}</p>
+            {EXPERIENCE.map((c, i) => (
+              <button
+                key={`${c.company}-${i}`}
+                ref={(el) => (tabs.current[i] = el)}
+                role="tab"
+                id={`xp-tab-${i}`}
+                aria-selected={active === i}
+                aria-controls="xp-panel"
+                tabIndex={active === i ? 0 : -1}
+                className={`xp__tab ${active === i ? "is-on" : ""}`}
+                onClick={() => setActive(i)}
+              >
+                <span className="xp__tab-n">{short(c.company)}</span>
+                <span className="xp__tab-p">{span(c.period)}</span>
+              </button>
+            ))}
+          </div>
 
-            <div className="xp__items">
-              {co.items.map((it) => (
-                <div className="xp__item" key={it.title}>
-                  <h4 className="xp__item-t">{it.title}</h4>
-                  <div className="xp__item-c">{it.client}</div>
-                  <div className="xp__item-time">{it.time}</div>
-                  <ul className="xp__pts">
-                    {it.points.map((p) => (
-                      <li className="xp__pt" key={p}>
-                        <span>{p}</span>
-                      </li>
-                    ))}
-                  </ul>
-                  <div className="xp__tags">
-                    {it.tags.map((t) => (
-                      <span className="xp__tag" key={t}>
-                        {t}
-                      </span>
-                    ))}
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={active}
+              id="xp-panel"
+              role="tabpanel"
+              aria-labelledby={`xp-tab-${active}`}
+              className="xp__panel"
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.28, ease: EASE }}
+            >
+              <div className="xp__co-h">
+                <h3 className="xp__co-n">{co.company}</h3>
+                <span className="xp__co-p">{co.period}</span>
+              </div>
+              <div className="xp__co-r">{co.role}</div>
+              <p className="xp__co-b">{co.blurb}</p>
+
+              <div className="xp__items">
+                {co.items.map((it) => (
+                  <div className="xp__item" key={it.title}>
+                    <h4 className="xp__item-t">{it.title}</h4>
+                    <div className="xp__item-c">{it.client}</div>
+                    <div className="xp__item-time">{it.time}</div>
+                    <ul className="xp__pts">
+                      {it.points.map((p) => (
+                        <li className="xp__pt" key={p}>
+                          <span>{p}</span>
+                        </li>
+                      ))}
+                    </ul>
+                    <div className="xp__tags">
+                      {it.tags.map((t) => (
+                        <span className="xp__tag" key={t}>
+                          {t}
+                        </span>
+                      ))}
+                    </div>
                   </div>
-                </div>
-              ))}
-            </div>
-          </motion.div>
-        </AnimatePresence>
+                ))}
+              </div>
+            </motion.div>
+          </AnimatePresence>
+        </div>
       </div>
     </section>
   );
