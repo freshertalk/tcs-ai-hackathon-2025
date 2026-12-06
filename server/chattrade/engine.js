@@ -22,7 +22,7 @@ const { InstrumentMaster } = require("./master");
 const { clockFor } = require("./clock");
 const V = require("./validate");
 const { runTurn, TurnError } = require("./agent");
-const { systemPrompt } = require("./prompt");
+const { systemPrompt, inline } = require("./prompt");
 const { PaperBook } = require("./paper");
 const { VERSION } = require("./tools");
 const { INTERNAL } = require("../trading/service");
@@ -56,8 +56,15 @@ const median = (xs) => {
   return a.length ? (a.length % 2 ? a[(a.length - 1) / 2] : (a[a.length / 2 - 1] + a[a.length / 2]) / 2) : 0;
 };
 
+const KEEP_CARD_DAYS = 30; // cards older than this leave the record store (the audit log keeps every step)
+const KEEP_CHAT_DAYS = 90; // conversations not touched for this long leave it too
+const UNCERTAIN_MS = 2 * 60000; // an answer lost on the way: looked for by its tag this long, then taken as not sent
+const OPEN_LOOK_MS = 60000; // orders still working are read again (the stream's safety net) at most this often
+
 /** Is this failure a definite refusal (nothing was sent), or might the order have reached Zerodha? */
-const definite = (err) => Boolean(err && (err.code === "kite_refused" || err.code === "trading_off" || err.code === "not_connected" || err.code === "over_limit" || err.code === "risk_locked" || err.code === "unconfirmed" || err.code === "no_position" || err.code === "rg_rejected" || err.code === "no_price" || err.code === "invalid" || err.code === "paper_refused" || err.code === "not_pending" || err.code === "unknown_order" || err.code === "bad_quantity" || (Number.isInteger(err.status) && err.status >= 400 && err.status < 500)));
+// 6 Dec 2026 (the in-depth review): the trading service now says "uncertain" for a write whose answer never came back (a
+// gateway timeout, a 5xx, a dropped connection). That is never definite, whatever its status: the order may be at Zerodha.
+const definite = (err) => !(err && (err.uncertain === true || err.code === "uncertain")) && Boolean(err && (err.code === "kite_refused" || err.code === "trading_off" || err.code === "not_connected" || err.code === "over_limit" || err.code === "risk_locked" || err.code === "unconfirmed" || err.code === "no_position" || err.code === "rg_rejected" || err.code === "no_price" || err.code === "invalid" || err.code === "paper_refused" || err.code === "not_pending" || err.code === "unknown_order" || err.code === "bad_quantity" || (Number.isInteger(err.status) && err.status >= 400 && err.status < 500)));
 
 class ChatTrade {
   /**
@@ -67,11 +74,24 @@ class ChatTrade {
    * @param fetchImpl     for Zerodha's public intraday list
    * @param publish       () → tells open pages to read again
    */
-  constructor({ docs, market, trading, ai, riskGuardian = null, fetchImpl = globalThis.fetch, now = () => Date.now(), log = console, publish = () => {}, toolClient = null }) {
+  constructor({ docs, market, trading, ai, riskGuardian = null, fetchImpl = globalThis.fetch, now = () => Date.now(), log = console, publish = () => {}, toolClient = null, lease = null, tagWaitsMs = null }) {
     this.docs = docs;
     this.market = market;
     this.trading = trading;
     this.ai = ai;
+    // 6 Dec 2026 (the in-depth review): one server sends AUTOMATIC orders on this account (server/trading/lease.js); the
+    // end-of-day square-off asks it. A press (a card's Confirm, the kill switch) never does.
+    this.lease = lease;
+    // the account's one queue: a card's re-check and send, the kill switch's flatten, the end-of-day square-off and a stop after
+    // a fill run one at a time, so none of them works on a picture of the account another is changing
+    this._acct = Promise.resolve();
+    this._executing = new Set(); // cards being sent right now (the restart look leaves them alone)
+    this._stopBusy = new Set(); // "card-leg" whose stop is being placed
+    this._lastOpenLook = 0;
+    this._prunedDay = "";
+    // an answer lost on the way is looked for in the order book at these moments (milliseconds after the failure)
+    this._tagWaits = Array.isArray(tagWaitsMs) ? tagWaitsMs : [0, 700, 1500, 2800];
+    this._tagWaitsGiven = Array.isArray(tagWaitsMs);
     // the model client: the AI service's (Anthropic or OpenAI, through the AI Engine); a test hands in a scripted one
     this._toolClient = toolClient || ((spec) => this.ai.toolClient(spec));
     this.riskGuardian = riskGuardian;
@@ -120,6 +140,11 @@ class ChatTrade {
       onUpdate: (u) => this._onUpdate(u, "paper"),
     });
     this._unsub = null;
+    try {
+      this._prune();
+    } catch (err) {
+      this.log.error("[chattrade] old records could not be pruned:", err && err.message ? err.message : err);
+    }
   }
 
   /* ================================================================================================ running */
@@ -148,12 +173,48 @@ class ChatTrade {
       if (this.paper.hasWaiting()) await this.paper.tick();
     });
     every(15000, () => this.eodTick());
+    // 6 Dec 2026 (the in-depth review): cards left half-sent by a restart, answers lost on the way, fills the stream missed and
+    // stops still owed are looked after here (soon after the start, then every 15 s)
+    every(15000, () => this.recover());
+    const first = setTimeout(() => this.recover().catch((err) => this.log.error("[chattrade]", err && err.message ? err.message : err)), 2000);
+    if (first.unref) first.unref();
+    this._timers.push(first);
   }
 
-  /** In tests: no timers; the test calls eodTick(), paperTick() and refresh() itself. */
+  /** In tests: no timers; the test calls eodTick(), paperTick(), refresh() and recover() itself. */
   manual() {
     this._manual = true;
+    if (!this._tagWaitsGiven) this._tagWaits = [0, 25, 60, 120];
     this._subscribe();
+    this.recover().catch(() => {});
+  }
+
+  /**
+   * The account's one queue (6 Dec 2026, the in-depth review). `fn` runs once everything queued before it has finished. The
+   * kill switch passes waitMs: an emergency waits for the press in flight at most that long, then goes ahead.
+   */
+  _withAccount(fn, { waitMs = 0 } = {}) {
+    const before = this._acct;
+    let release;
+    const mine = new Promise((r) => (release = r));
+    this._acct = before.then(() => mine);
+    let gate = before;
+    if (waitMs > 0) {
+      gate = Promise.race([
+        before,
+        new Promise((r) => {
+          const t = setTimeout(r, waitMs);
+          if (t.unref) t.unref();
+        }),
+      ]);
+    }
+    return gate.then(async () => {
+      try {
+        return await fn();
+      } finally {
+        release();
+      }
+    });
   }
 
   stop() {
@@ -277,9 +338,11 @@ class ChatTrade {
       positions: async () => (await t.positions()).net,
       orders: () => t.orders(),
       funds: () => t.funds(),
-      place: (leg, card, ref, by) =>
+      // reduceOnly (6 Dec 2026): a stop after a fill, or a stop-type exit, goes only if it still closes what is held
+      place: (leg, card, ref, by, { reduceOnly = false } = {}) =>
         t.place(
           {
+            ...(reduceOnly ? { reduceOnly: true } : {}),
             [INTERNAL]: true,
             exchange: V.EXCHANGE,
             product: V.PRODUCT,
@@ -326,7 +389,7 @@ class ChatTrade {
       positions: () => p.positions(),
       orders: () => p.orders(),
       funds: () => p.funds(),
-      place: (leg, card) => p.place({ symbol: leg.symbol, side: leg.side, type: leg.type, quantity: leg.quantity, price: leg.price, trigger: leg.trigger, variety: leg.variety, icebergLegs: leg.iceberg ? leg.iceberg.legs : null, tag: card.tag, opening: OPENING.has(leg.role) }),
+      place: (leg, card, ref, by, { reduceOnly = false } = {}) => p.place({ symbol: leg.symbol, side: leg.side, type: leg.type, quantity: leg.quantity, price: leg.price, trigger: leg.trigger, variety: leg.variety, icebergLegs: leg.iceberg ? leg.iceberg.legs : null, tag: card.tag, opening: OPENING.has(leg.role), reduceOnly }),
       exit: (leg, card) => p.exit({ symbol: leg.symbol, quantity: leg.quantity, type: leg.type, price: leg.price, tag: card.tag }),
       modify: (leg) => p.modify(leg.orderId, { type: leg.after.type, quantity: leg.after.quantity, price: leg.after.price, trigger: leg.after.trigger }),
       cancel: (leg) => p.cancel(leg.orderId),
@@ -352,7 +415,16 @@ class ChatTrade {
   _audit(kind, data = {}, by = "") {
     try {
       this._seq += 1;
-      const entry = { at: new Date(this.now()).toISOString(), seq: this._seq, v: VERSION, kind, by: by || "", ...clone(data) };
+      // 6 Dec 2026 (the in-depth review): the data's own keys never overwrite the line's (a turn's step carried `kind` and
+      // turned "turn:model" into "model"; a `prev` or `hash` would have broken the chain). They are kept under a prefix.
+      const own = clone(data) || {};
+      for (const k of ["at", "seq", "v", "kind", "by", "prev", "hash"]) {
+        if (Object.prototype.hasOwnProperty.call(own, k)) {
+          own[k === "kind" ? "step" : `data_${k}`] = own[k];
+          delete own[k];
+        }
+      }
+      const entry = { at: new Date(this.now()).toISOString(), seq: this._seq, v: VERSION, kind, by: by || "", ...own };
       const prev = this._lastHash;
       const hash = sha(prev + JSON.stringify(entry));
       this.docs.append(AUDIT, { ...entry, prev, hash });
@@ -366,11 +438,19 @@ class ChatTrade {
   audit(limit = 200) {
     const rows = this.docs.tail(AUDIT, Math.min(2000, Math.max(1, limit)));
     let ok = true;
+    let gaps = 0;
     for (let i = 1; i < rows.length; i += 1) {
       const { prev, hash, ...entry } = rows[i];
       if (prev !== rows[i - 1].hash || sha(prev + JSON.stringify(entry)) !== hash) ok = false;
+      // 6 Dec 2026: lines that never reached the store (a crash before a queued write) show as a jump in the numbering
+      if (Number.isInteger(rows[i].seq) && Number.isInteger(rows[i - 1].seq) && rows[i].seq !== rows[i - 1].seq + 1) gaps += 1;
     }
-    return { intact: ok, rows: rows.reverse() };
+    // the newest line's own hash is checked too (the loop above checks each line against the one before it)
+    if (rows.length) {
+      const { prev, hash, ...entry } = rows[rows.length - 1];
+      if (typeof hash === "string" && hash && sha(String(prev || "") + JSON.stringify(entry)) !== hash) ok = false;
+    }
+    return { intact: ok, gaps, rows: rows.reverse() };
   }
 
   /* ================================================================================================ chats */
@@ -669,7 +749,18 @@ class ChatTrade {
       const o = orders.find((x) => x.id === String(input.order_id));
       symbol = o ? o.symbol : null;
     }
-    const f = { positions, orders, clock, settings: s, mode, rgLive: this._rgLive(), usualValue: this._usual(), now: this.now() };
+    // 6 Dec 2026 (the in-depth review): a leg whose answer was lost on the way may be at Zerodha. It is looked for in the book
+    // just read; one still not found counts as an order waiting (an exit is never doubled behind it) and is named on any new card
+    // for the same stock and side.
+    this._matchUncertain(orders, mode);
+    const unsure = this._uncertainLegs(mode);
+    const rgLive = this._rgLive();
+    // the stand-ins count as waiting for a new order and for a change (never doubled behind); a cancel or a square-off card is
+    // made from what the book really holds (a stand-in has no id at Zerodha to cancel)
+    const counted = unsure.length && (name === "place_order" || name === "modify_order");
+    // rgUnmanaged: the Guardian is not Live, so an RG order at Zerodha is nobody's: a square-off card cancels it first, and one
+    // such order may be cancelled from chat on its own card (validate.js)
+    const f = { positions, orders: counted ? [...orders, ...unsure.map((u) => u.order)] : orders, clock, settings: s, mode, rgLive, rgUnmanaged: !rgLive, usualValue: this._usual(), now: this.now() };
     if (symbol) {
       f.resolved = await this.master.resolve(symbol);
       f.quote = await this._quote(f.resolved.entry ? f.resolved.entry.s : String(symbol).toUpperCase());
@@ -683,6 +774,16 @@ class ChatTrade {
     else return { type: "refusal", code: "unknown", text: "Not a write tool." };
     if (res.type !== "card") return res;
     if (this._locked() && res.card.kind === "entry") return { type: "refusal", code: "locked", text: "Chat ordering is locked by the kill switch until the next session: no new positions. Exits, changes and cancels still work." };
+    // a change that makes an opening order larger is a new position too (6 Dec 2026)
+    if (this._locked() && res.card.opens) return { type: "refusal", code: "locked", text: "Chat ordering is locked by the kill switch until the next session: an order that opens a position cannot be made larger. Exits, changes that do not add, and cancels still work." };
+    for (const l of res.card.legs) {
+      const same = unsure.filter((u) => u.leg.symbol === l.symbol && u.leg.side === l.side && (l.action === "place" || l.action === "exit"));
+      if (same.length) res.card.flags.push({ level: "danger", text: `An earlier ${l.side} of ${l.symbol} (card ${same[0].card.id}, ${same[0].leg.quantity} shares) got no answer from Zerodha and may already be there; it is still being looked for in the order book. Check the order book before sending this one: it could double the position.` });
+    }
+    if (res.card.flags.some((x) => x.level === "danger") && res.card.confirm === "fast") {
+      res.card.confirm = "full";
+      res.card.confirmWhy = [...(res.card.confirmWhy || []), "it carries a warning"];
+    }
     res = await this._money(res, mode, book);
     if (res.type === "card") res.card.calls = [{ name, input: clone(input) }];
     return res;
@@ -713,6 +814,7 @@ class ChatTrade {
           card.margin = { needed: pv.margin, available: pv.available, source: "Zerodha's margin calculator", charges: pv.charges ? pv.charges.total : null };
         } else {
           const est = Math.round((leg.value / lev) * 100) / 100;
+          if (!Number.isFinite(est) || !(est > 0)) return refuse("no_price", "The margin for this order could not be worked out (no usable price). Nothing was prepared."); // 6 Dec 2026
           if (pv.available !== null && pv.available !== undefined && est > pv.available) return refuse("margin", `Not enough margin: about ${rs(est)} needed (value ÷ ${lev}x leverage), ${rs(pv.available)} available.`);
           card.margin = { needed: est, available: pv.available, source: `estimate: value ÷ ${lev}x intraday leverage (Zerodha's calculator did not answer)` };
           if (pv.marginNote) card.notes.push(pv.marginNote);
@@ -728,6 +830,7 @@ class ChatTrade {
           avail = null;
         }
         const need = Math.round((leg.value / lev) * 100) / 100;
+        if (!Number.isFinite(need) || !(need > 0)) return refuse("no_price", "The margin for this order could not be worked out (no usable price). Nothing was prepared."); // 6 Dec 2026
         if (avail !== null && need > avail) return refuse("margin", `Not enough simulated margin: about ${rs(need)} needed, ${rs(avail)} available in the paper account.`);
         card.margin = { needed: need, available: avail, source: `simulated: value ÷ ${lev}x intraday leverage` };
         card.checks.push({ name: "Margin (simulated)", ok: true, text: `${rs(need)} needed of ${rs(avail)} available.` });
@@ -780,6 +883,36 @@ class ChatTrade {
     }
     if (this._locked() && card.kind === "entry") throw new ChatTradeError("Chat ordering is locked by the kill switch until the next session.", "locked", 423);
     card.status = "checking"; // a second press now finds it busy
+    // 6 Dec 2026 (the in-depth review): the re-check and the send run in the account's one queue. Two cards pressed at once (a
+    // stop and a target for the same shares) each read "nothing waiting" and both went out; the kill switch could finish while a
+    // press was between its re-check and its send. Now the second press re-checks after the first has sent, and the kill switch
+    // and the end-of-day square-off wait for (or come before) a press, never in the middle of one.
+    return this._withAccount(() => this._confirmQueued(card, mode, by));
+  }
+
+  /** The rest of a press, in the account's queue: everything that may have changed while it waited is checked again. */
+  async _confirmQueued(card, mode, by) {
+    if (card.status !== "checking") throw new ChatTradeError(`This card is ${card.status}; nothing was sent.`, "not_waiting", 409);
+    if (Date.parse(card.expiresAt) < this.now()) {
+      card.status = "expired";
+      this._saveCard(card);
+      this.publish();
+      throw new ChatTradeError(`This card has expired (a card lasts ${this.settings().cardSeconds} seconds, because prices move). Nothing was sent: ask again.`, "expired", 410);
+    }
+    if ((this.mode() !== "live") !== Boolean(card.simulated)) {
+      card.status = "stale";
+      this._saveCard(card);
+      this.publish();
+      throw new ChatTradeError(`The Trading switch changed since this card was made (it was ${card.simulated ? "SIMULATED" : "LIVE"}). Nothing was sent: ask again.`, "mode_changed", 409);
+    }
+    if (this._locked() && (card.kind === "entry" || card.opens)) {
+      card.status = "cancelled";
+      card.failure = "The kill switch was pressed before this card was sent.";
+      this._saveCard(card);
+      this._audit("confirm_refused", { cardId: card.id, code: "locked", text: card.failure }, by);
+      this.publish();
+      throw new ChatTradeError("Chat ordering is locked by the kill switch until the next session. Nothing was sent.", "locked", 423);
+    }
     let fresh;
     try {
       const call = (card.calls || [])[0];
@@ -835,51 +968,88 @@ class ChatTrade {
     if (mode === "live") this._subscribe(); // a no-op once following; picks the stream up if the start could not
     const book = this._book(mode);
     const skip = new Set(); // a stock whose waiting order could not be withdrawn is not exited (it could be sold twice)
-    for (const leg of card.legs) {
-      const ref = `${card.id}-${leg.n}`;
-      if (leg.action === "exit" && skip.has(leg.symbol)) {
-        leg.ok = false;
-        leg.error = "Not sent: a waiting order in this stock could not be cancelled first, and exiting anyway could close it twice. Check the order book.";
-        continue;
-      }
-      try {
-        let r;
-        if (leg.action === "cancel") r = await book.cancel(leg, card, ref, by);
-        else if (leg.action === "modify") r = await book.modify(leg, card, ref, by);
-        else if (leg.action === "exit" && leg.type !== "SL" && leg.type !== "SL-M") r = await book.exit(leg, card, ref, by);
-        else r = await book.place(leg, card, ref, by);
-        leg.ok = true;
-        if (!leg.orderId) leg.orderId = String((r && r.orderId) || "");
-        if (!leg.status || leg.action === "cancel" || leg.action === "modify") leg.status = leg.action === "cancel" ? "CANCEL SENT" : leg.action === "modify" ? "CHANGE SENT" : "PLACED";
-        this._track(leg, card);
-      } catch (err) {
-        let found = null;
-        if (!definite(err) && (leg.action === "place" || leg.action === "exit")) found = await this._findByTag(book, card, leg);
-        if (found) {
-          leg.ok = true;
-          leg.orderId = found.id;
-          leg.status = found.status;
-          leg.note = "The answer was lost on the way; the order was found in the order book by its tag.";
-          this._track(leg, card);
-        } else {
+    this._executing.add(card.id);
+    try {
+      for (const leg of card.legs) {
+        const ref = `${card.id}-${leg.n}`;
+        if (leg.action === "exit" && skip.has(leg.symbol)) {
           leg.ok = false;
-          leg.error = err && err.message ? err.message : String(err);
-          if (!definite(err)) leg.error += " The outcome is not certain: check the order book before trying again.";
-          if (leg.action === "cancel" && card.kind === "square_off") skip.add(leg.symbol);
+          leg.error = "Not sent: a waiting order in this stock could not be cancelled first, and exiting anyway could close it twice. Check the order book.";
+          this._saveCard(card);
+          continue;
         }
+        // 6 Dec 2026 (the in-depth review): the kill switch pressed while this card was being sent: no new position after it
+        if (leg.action === "place" && OPENING.has(leg.role) && this._locked()) {
+          leg.ok = false;
+          leg.error = "Not sent: the kill switch was pressed while this card was being sent.";
+          this._saveCard(card);
+          continue;
+        }
+        leg.trying = true; // kept before the request: a restart in the middle knows this leg may have gone
+        this._saveCard(card);
+        try {
+          let r;
+          if (leg.action === "cancel") r = await book.cancel(leg, card, ref, by);
+          else if (leg.action === "modify") r = await book.modify(leg, card, ref, by);
+          else if (leg.action === "exit" && leg.type !== "SL" && leg.type !== "SL-M") r = await book.exit(leg, card, ref, by);
+          else r = await book.place(leg, card, ref, by, { reduceOnly: leg.action === "exit" }); // a stop-type exit only while it still closes
+          leg.ok = true;
+          if (!leg.orderId) leg.orderId = String((r && r.orderId) || "");
+          if (!leg.status || leg.action === "cancel" || leg.action === "modify") leg.status = leg.action === "cancel" ? "CANCEL SENT" : leg.action === "modify" ? "CHANGE SENT" : "PLACED";
+          this._track(leg, card);
+        } catch (err) {
+          let found = null;
+          const placing = leg.action === "place" || leg.action === "exit";
+          // an answer lost on the way: the order is looked for by its tag for a few seconds (6 Dec 2026: not just once)
+          if (!definite(err) && placing) found = await this._findByTag(book, card, leg, { waits: this._tagWaits });
+          if (found) {
+            leg.ok = true;
+            leg.orderId = String(found.id);
+            // 6 Dec 2026: "PLACED", not the order's state as found: the read of the book below then carries the fill through
+            // _onUpdate, so a stop given with the entry is placed (it never was when the found order had already filled)
+            leg.status = "PLACED";
+            leg.note = "The answer was lost on the way; the order was found in the order book by its tag.";
+            this._track(leg, card);
+          } else {
+            leg.ok = false;
+            leg.error = err && err.message ? err.message : String(err);
+            if (!definite(err)) {
+              leg.error += " The outcome is not certain: check the order book before trying again.";
+              // 6 Dec 2026 (the in-depth review): such an order may be at Zerodha. It is marked UNCERTAIN, looked for by its tag for
+              // two more minutes, counted as waiting by the checks, and named on any new card for the same stock and side —
+              // the chat never says "Not sent" about it, so asking again does not double it.
+              if (placing) {
+                leg.uncertain = true;
+                leg.status = "UNCERTAIN";
+                leg.uncertainSince = new Date(this.now()).toISOString();
+                leg.error += " Do NOT send it again: it may already be at Zerodha, and this card keeps looking for it in the order book by its tag.";
+              }
+            }
+            if (err && err.code === "would_open") leg.error = `Not sent: ${leg.symbol} no longer holds what this order would close (the position changed), so it could have opened a position the other way.`;
+            if (leg.action === "cancel" && card.kind === "square_off") skip.add(leg.symbol);
+          }
+        }
+        delete leg.trying;
+        this._saveCard(card); // 6 Dec 2026: each leg's outcome is kept at once — a restart in the middle finds what was sent
       }
+    } finally {
+      this._executing.delete(card.id);
     }
-    const sent = card.legs.filter((l) => l.ok);
-    card.status = sent.length === card.legs.length ? "sent" : sent.length ? "partly" : "failed";
+    card.status = this._statusOf(card);
+    card.uncertain = card.legs.some((l) => l.uncertain);
     card.sentAt = new Date(this.now()).toISOString();
     this._saveCard(card);
-    this._audit("sent", { cardId: card.id, status: card.status, legs: card.legs.map((l) => ({ n: l.n, action: l.action, symbol: l.symbol, ok: l.ok, orderId: l.orderId || "", error: l.error || "" })) }, by);
+    this._audit("sent", { cardId: card.id, status: card.status, uncertain: card.uncertain, legs: card.legs.map((l) => ({ n: l.n, action: l.action, symbol: l.symbol, ok: l.ok, uncertain: Boolean(l.uncertain), orderId: l.orderId || "", error: l.error || "" })) }, by);
     const chat = this._chats.get(card.chatId);
     if (chat) {
-      const failed = card.legs.filter((l) => !l.ok);
+      const failed = card.legs.filter((l) => !l.ok && !l.uncertain);
+      const unsure = card.legs.filter((l) => l.uncertain);
       const tag = card.simulated ? "SIMULATED: " : "";
-      const text = card.status === "failed" ? `${tag}Not sent. ${failed.map((l) => `${l.symbol}: ${l.error}`).join(" ")}` : `${tag}Sent to ${card.simulated ? "the paper book" : "Zerodha"}: ${card.title}.${failed.length ? ` Not sent: ${failed.map((l) => `${l.symbol} (${l.error})`).join("; ")}.` : ""} Status updates follow here.`;
-      this._say(chat, "server", text, { cardId: card.id, simulated: card.simulated });
+      const unsureText = unsure.length ? `NOT CONFIRMED by Zerodha: ${unsure.map((l) => `${l.roleText || l.side} ${l.quantity} ${l.symbol}`).join("; ")} may or may not have reached it. Do NOT send ${unsure.length === 1 ? "it" : "them"} again: this card keeps looking in the order book by its tag and says here what it finds.` : "";
+      let text;
+      if (card.status === "failed") text = `${tag}${unsure.length ? unsureText : "Not sent."}${failed.length ? ` ${unsure.length ? "Not sent: " : ""}${failed.map((l) => `${l.symbol}: ${l.error}`).join(" ")}` : ""}`;
+      else text = `${tag}Sent to ${card.simulated ? "the paper book" : "Zerodha"}: ${card.title}.${failed.length ? ` Not sent: ${failed.map((l) => `${l.symbol} (${l.error})`).join("; ")}.` : ""}${unsure.length ? ` ${unsureText}` : ""} Status updates follow here.`;
+      this._say(chat, "server", text, { cardId: card.id, simulated: card.simulated, ...(unsure.length ? { error: "uncertain" } : {}) });
       this._saveChat(chat);
     }
     // an order can fill before its id is known here (its update arrives inside the very request that placed it): read the book
@@ -892,14 +1062,317 @@ class ChatTrade {
     }
   }
 
-  async _findByTag(book, card, leg) {
-    try {
-      const orders = await book.orders();
-      const known = new Set(card.legs.map((l) => l.orderId).filter(Boolean));
-      return orders.find((o) => o.tag === card.tag && o.symbol === leg.symbol && o.side === (leg.action === "exit" && !leg.side ? o.side : leg.side) && Number(o.quantity) === Number(leg.quantity) && !known.has(o.id)) || null;
-    } catch (_) {
-      return null;
+  _statusOf(card) {
+    const sent = card.legs.filter((l) => l.ok);
+    return sent.length === card.legs.length ? "sent" : sent.length ? "partly" : "failed";
+  }
+
+  /** An order of this card in the book, matched by the card's tag, the stock, the side and the quantity, not yet claimed by a leg. */
+  _tagMatch(orders, card, want) {
+    const known = new Set(card.legs.flatMap((l) => [l.orderId, l.stop && l.stop.orderId]).filter(Boolean));
+    return (
+      (orders || []).find(
+        (o) =>
+          o &&
+          o.tag === card.tag &&
+          o.symbol === want.symbol &&
+          o.side === (want.action === "exit" && !want.side ? o.side : want.side) &&
+          Number(o.quantity) === Number(want.quantity) &&
+          (!want.stopType || o.type === want.stopType) &&
+          !known.has(String(o.id))
+      ) || null
+    );
+  }
+
+  /**
+   * An answer lost on the way: the order is looked for in the book by its tag. 6 Dec 2026 (the in-depth review): Zerodha's
+   * book can lag a moment behind a write, so it is read several times (`waits`, milliseconds after the failure), not once.
+   */
+  async _findByTag(book, card, want, { waits = [0] } = {}) {
+    const started = Date.now();
+    for (const w of waits) {
+      const delay = w - (Date.now() - started);
+      if (delay > 0) await new Promise((r) => setTimeout(r, delay));
+      try {
+        const hit = this._tagMatch(await book.orders(), card, want);
+        if (hit) return hit;
+      } catch (_) {
+        /* the book could not be read this time: the next look */
+      }
     }
+    return null;
+  }
+
+  _dayOf(iso) {
+    const t = Date.parse(iso || "");
+    return Number.isFinite(t) ? new Date(t + 5.5 * 3600000).toISOString().slice(0, 10) : "";
+  }
+
+  /** A leg whose answer was lost, found in the book: it was sent after all. */
+  _foundLater(card, leg, o, why) {
+    leg.ok = true;
+    leg.uncertain = false;
+    delete leg.trying;
+    leg.orderId = String(o.id);
+    leg.status = "PLACED"; // the order's own state follows through _onUpdate below (a fill places the stop)
+    leg.note = why;
+    if (leg.error) leg.lostAnswer = leg.error;
+    delete leg.error;
+    this._track(leg, card);
+    card.status = this._statusOf(card);
+    card.uncertain = card.legs.some((l) => l.uncertain);
+    this._saveCard(card);
+    this._audit("recovered", { cardId: card.id, n: leg.n, orderId: leg.orderId, status: o.status, how: why }, "");
+    const chat = this._chats.get(card.chatId);
+    if (chat) {
+      this._say(chat, "server", `${card.simulated ? "SIMULATED: " : ""}Found at ${card.simulated ? "the paper book" : "Zerodha"} by its tag: ${leg.roleText || leg.side} ${leg.quantity} ${leg.symbol} WAS sent (order ${leg.orderId}, ${o.status}). Do not send it again.`, { cardId: card.id, simulated: card.simulated });
+      this._saveChat(chat);
+    }
+    this._onUpdate({ id: o.id, status: o.status, filled: o.filled, quantity: o.quantity, average: o.average, message: o.message, symbol: o.symbol, side: o.side }, card.simulated ? "paper" : "live");
+  }
+
+  /** Legs still UNCERTAIN, looked for in a book just read (no request of its own). */
+  _matchUncertain(orders, mode) {
+    for (const card of this._cards.values()) {
+      if (Boolean(card.simulated) !== (mode !== "live") || this._executing.has(card.id)) continue;
+      for (const leg of card.legs || []) {
+        if (!leg.uncertain) continue;
+        const o = this._tagMatch(orders, card, leg);
+        if (o) this._foundLater(card, leg, o, "The answer was lost on the way; the order was found later in the order book by its tag.");
+      }
+    }
+  }
+
+  /**
+   * Legs still UNCERTAIN in this mode (younger than UNCERTAIN_MS), each with a stand-in for the order it may be: counted as
+   * waiting by the checks of a new order, and named on a new card for the same stock and side.
+   */
+  _uncertainLegs(mode) {
+    const now = this.now();
+    const out = [];
+    for (const card of this._cards.values()) {
+      if (Boolean(card.simulated) !== (mode !== "live")) continue;
+      for (const leg of card.legs || []) {
+        if (!leg.uncertain) continue;
+        const since = Date.parse(leg.uncertainSince || card.sentAt || card.createdAt || "");
+        if (!(now - since < UNCERTAIN_MS)) continue;
+        const stopType = leg.type === "SL" || leg.type === "SL-M";
+        out.push({ card, leg, order: { id: `uncertain-${card.id}-${leg.n}`, status: stopType ? "TRIGGER PENDING" : "OPEN", exchange: V.EXCHANGE, product: V.PRODUCT, variety: leg.variety || "regular", symbol: leg.symbol, side: leg.side, type: leg.type, quantity: leg.quantity, filled: 0, pending: leg.quantity, price: leg.price, trigger: leg.trigger, tag: card.tag, uncertain: true } });
+      }
+    }
+    return out;
+  }
+
+  /**
+   * 6 Dec 2026 (the in-depth review): what a restart, a lost answer or a missed update left behind, put right. Runs soon after
+   * the start and every 15 s (manual(): the test calls it).
+   *   · a card left "sending" by a restart: each leg that may have gone is looked for by its tag; a leg never tried is "not
+   *     sent"; nothing is sent again by itself (the owner's press was for that moment)
+   *   · a leg UNCERTAIN: looked for by its tag for UNCERTAIN_MS, then taken as not sent, and the chat says so
+   *   · orders still working: read again (the stream's safety net), so a fill while the server was down places the stop owed
+   *   · a stop owed after a fill and never placed: placed now (if the position is still open, and nothing says otherwise)
+   */
+  async recover({ force = false } = {}) {
+    if (this._recovering) return null;
+    this._recovering = true;
+    const out = { resolved: 0, notSent: 0, refreshed: 0, stops: 0 };
+    try {
+      const today = this._day();
+      if (this._prunedDay !== today) {
+        try {
+          this._prune();
+        } catch (err) {
+          this.log.error("[chattrade] old records could not be pruned:", err && err.message ? err.message : err);
+        }
+      }
+      const first = !this._recoveredOnce;
+      this._recoveredOnce = true;
+      const look = force || first || this.now() - this._lastOpenLook >= OPEN_LOOK_MS;
+      const cards = [...this._cards.values()].filter((c) => !this._executing.has(c.id) && this._dayOf(c.confirmedAt || c.createdAt) === today);
+      const books = new Map();
+      const ordersOf = async (mode) => {
+        if (!books.has(mode)) {
+          try {
+            books.set(mode, await this._book(mode).orders());
+          } catch (_) {
+            books.set(mode, null); // unreadable now: the next look
+          }
+        }
+        return books.get(mode);
+      };
+      for (const card of cards) {
+        const mode = card.simulated ? "paper" : "live";
+        if (card.status === "checking" && Date.parse(card.expiresAt) < this.now()) {
+          card.status = "expired"; // a press cut short by a restart before anything was sent
+          this._saveCard(card);
+          continue;
+        }
+        const halfSent = card.status === "sending";
+        const unsure = (card.legs || []).filter((l) => l.uncertain || (l.stop && l.stop.uncertain));
+        if (!halfSent && !unsure.length) continue;
+        const orders = await ordersOf(mode);
+        if (!orders) continue;
+        const notes = [];
+        for (const leg of card.legs || []) {
+          const placing = leg.action === "place" || leg.action === "exit";
+          if (halfSent && leg.ok === undefined && !leg.uncertain) {
+            if (!leg.trying) {
+              leg.ok = false;
+              leg.error = "Not sent: the server restarted before this part was sent. Nothing is sent again by itself: ask again if it is still wanted.";
+              notes.push(`${leg.symbol}: not sent (the server restarted first)`);
+              out.notSent += 1;
+              continue;
+            }
+            delete leg.trying;
+            if (placing) {
+              const o = this._tagMatch(orders, card, leg);
+              if (o) {
+                this._foundLater(card, leg, o, "The server restarted while this was being sent; the order was found in the order book by its tag.");
+                out.resolved += 1;
+                continue;
+              }
+              leg.ok = false;
+              leg.uncertain = true;
+              leg.status = "UNCERTAIN";
+              leg.uncertainSince = new Date(this.now()).toISOString();
+              leg.error = "The server restarted while this was being sent: the outcome is not certain. Do NOT send it again: this card keeps looking for it in the order book by its tag.";
+              notes.push(`${leg.symbol}: NOT CONFIRMED (still looking for it by its tag)`);
+              continue;
+            }
+            // a cancel or a change: what the order looks like now says whether it went
+            const target = orders.find((o) => String(o.id) === String(leg.orderId));
+            if (leg.action === "cancel" && target && String(target.status) === "CANCELLED") {
+              leg.ok = true;
+              leg.status = "CANCELLED";
+              leg.note = "The server restarted while this was being sent; the order book shows it cancelled.";
+            } else {
+              leg.ok = false;
+              leg.error = `The server restarted while this ${leg.action === "cancel" ? "cancel" : "change"} was being sent; the outcome is not certain${target ? ` (the order is now ${target.status})` : ""}. Check the order book.`;
+              notes.push(`${leg.symbol}: the ${leg.action === "cancel" ? "cancel" : "change"} is not certain`);
+            }
+            continue;
+          }
+          if (leg.uncertain) {
+            const o = this._tagMatch(orders, card, leg);
+            if (o) {
+              this._foundLater(card, leg, o, "The answer was lost on the way; the order was found later in the order book by its tag.");
+              out.resolved += 1;
+            } else if (this.now() - Date.parse(leg.uncertainSince || card.sentAt || card.createdAt || "") >= UNCERTAIN_MS) {
+              leg.uncertain = false;
+              leg.status = "NOT FOUND";
+              leg.error = `Not found at ${card.simulated ? "the paper book" : "Zerodha"}: looked for by its tag for ${Math.round(UNCERTAIN_MS / 60000)} minutes after the answer was lost, so it was most likely not sent. Check the order book before asking again.`;
+              notes.push(`${leg.symbol}: not found at ${card.simulated ? "the paper book" : "Zerodha"} after ${Math.round(UNCERTAIN_MS / 60000)} minutes, so most likely not sent`);
+              out.notSent += 1;
+            }
+          }
+          if (leg.stop && leg.stop.uncertain) {
+            const short = leg.role === "short" || leg.role === "add_short";
+            const o = this._tagMatch(orders, card, { symbol: leg.symbol, side: short ? "BUY" : "SELL", quantity: leg.stop.quantity, stopType: "SL-M" });
+            if (o) {
+              leg.stop.uncertain = false;
+              leg.stop.orderId = String(o.id);
+              leg.stop.status = o.status;
+              delete leg.stop.error;
+              this._track(leg, card);
+              notes.push(`${leg.symbol}: the stop-loss was found at ${card.simulated ? "the paper book" : "Zerodha"} by its tag (order ${o.id})`);
+            } else if (this.now() - Date.parse(leg.stop.uncertainSince || "") >= UNCERTAIN_MS) {
+              leg.stop.uncertain = false;
+              leg.stop.error = "the stop-loss was not found in the order book after its answer was lost";
+              notes.push(`${leg.symbol}: the stop-loss was NOT found at ${card.simulated ? "the paper book" : "Zerodha"}. The position may be unprotected: place a stop or exit`);
+            }
+          }
+        }
+        const was = card.status;
+        if (halfSent || was === "failed" || was === "partly") card.status = this._statusOf(card);
+        card.uncertain = card.legs.some((l) => l.uncertain);
+        if (halfSent && !card.sentAt) card.sentAt = new Date(this.now()).toISOString();
+        this._saveCard(card);
+        if (notes.length || was !== card.status) {
+          this._audit("recovered", { cardId: card.id, was, status: card.status, notes }, "");
+          const chat = this._chats.get(card.chatId);
+          if (chat && notes.length) {
+            this._say(chat, "server", `${card.simulated ? "SIMULATED: " : ""}${halfSent ? "After a restart, " : ""}${card.title}: ${notes.join("; ")}.`, { cardId: card.id, simulated: card.simulated });
+            this._saveChat(chat);
+          }
+        }
+      }
+      // orders still working, and stops owed after a fill
+      if (look) this._lastOpenLook = this.now();
+      for (const card of cards) {
+        if (!card.confirmedAt) continue;
+        const mode = card.simulated ? "paper" : "live";
+        const working = (card.legs || []).some((l) => (l.orderId && l.ok && !TERMINAL.has(String(l.status)) && l.action !== "cancel" && l.action !== "modify") || (l.stop && l.stop.orderId && !TERMINAL.has(String(l.stop.status))));
+        if (look && working) {
+          const orders = await ordersOf(mode);
+          if (orders) {
+            const byId = new Map(orders.map((o) => [String(o.id), o]));
+            for (const leg of card.legs) {
+              for (const id of [leg.ok && leg.action !== "cancel" && leg.action !== "modify" ? leg.orderId : null, leg.stop && leg.stop.orderId].filter(Boolean)) {
+                const o = byId.get(String(id));
+                if (o) this._onUpdate({ id: o.id, status: o.status, filled: o.filled, quantity: o.quantity, average: o.average, message: o.message, symbol: o.symbol, side: o.side }, mode);
+              }
+            }
+            out.refreshed += 1;
+          }
+        }
+        for (const leg of card.legs || []) {
+          const filled = leg.action === "place" && OPENING.has(leg.role) && leg.ok && (leg.status === "COMPLETE" || (leg.status === "CANCELLED" && Number(leg.filled) > 0));
+          if (filled && leg.stop && leg.stop.by === "chat" && !leg.stop.orderId && !leg.stop.error && !leg.stop.skipped && !leg.stop.uncertain) {
+            out.stops += 1;
+            await this._placeStop(card, leg, Number(leg.filled) || leg.quantity);
+          }
+        }
+      }
+      if (out.resolved || out.notSent) this.publish();
+      return out;
+    } finally {
+      this._recovering = false;
+    }
+  }
+
+  /**
+   * 6 Dec 2026 (the in-depth review): the record store and memory stay bounded. Cards older than KEEP_CARD_DAYS and chats not
+   * touched for KEEP_CHAT_DAYS leave the store (the audit log keeps every step); memory keeps a week of cards and the newest
+   * KEEP_CHATS chats; the provider's own copy of old answers (`raw`, the model's thinking) is dropped from chats not used today.
+   */
+  _prune() {
+    const now = this.now();
+    this._prunedDay = this._day();
+    const before = (days) => new Date(now - days * 86400000).toISOString();
+    const cardCut = before(KEEP_CARD_DAYS);
+    const chatCut = before(KEEP_CHAT_DAYS);
+    if (typeof this.docs.removeItems === "function") {
+      const oldCards = this.docs
+        .items(CARDS)
+        .filter((c) => c && c.createdAt && String(c.createdAt) < cardCut && !this._executing.has(c.id))
+        .map((c) => c.id);
+      if (oldCards.length) this.docs.removeItems(CARDS, oldCards);
+      const oldChats = this.docs
+        .items(CHATS)
+        .filter((c) => c && (c.updatedAt || c.startedAt) && String(c.updatedAt || c.startedAt) < chatCut && !this._busy.has(c.id))
+        .map((c) => c.id);
+      if (oldChats.length) this.docs.removeItems(CHATS, oldChats);
+    }
+    const weekAgo = before(7);
+    for (const [id, c] of this._cards) {
+      if (c.createdAt && String(c.createdAt) < weekAgo && !this._executing.has(id) && !["waiting", "checking", "sending"].includes(c.status)) this._cards.delete(id);
+    }
+    const chats = [...this._chats.values()].sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+    for (const c of chats.slice(KEEP_CHATS)) if (!this._busy.has(c.id)) this._chats.delete(c.id);
+    const dayAgo = before(1);
+    for (const c of this._chats.values()) {
+      if (this._busy.has(c.id) || !(String(c.updatedAt || "") < dayAgo)) continue;
+      let changed = false;
+      for (const e of c.transcript || []) {
+        if (e && e.raw) {
+          e.raw = null;
+          changed = true;
+        }
+      }
+      if (changed) this.docs.putItems(CHATS, [c]); // updatedAt is left as it was
+    }
+    this._legsByOrder = new Map();
+    for (const c of this._cards.values()) for (const l of c.legs || []) this._track(l, c);
   }
 
   /** Read the order book again for a card's orders (the stream's safety net). */
@@ -962,10 +1435,27 @@ class ChatTrade {
     this.publish();
   }
 
+  /**
+   * The stop given with an entry, after its fill. 6 Dec 2026 (the in-depth review): it runs in the account's queue (never in the
+   * middle of the kill switch or the square-off), once per leg, and only while it still protects something: not after the kill
+   * switch or today's square-off here, not when the Risk Guardian (Live) keeps its own, not for a position already closed, and
+   * never larger than what is held. Zerodha is asked to send it only if it still closes (reduceOnly).
+   */
   async _placeStop(card, leg, qty) {
+    const key = `${card.id}-${leg.n}`;
+    if (this._stopBusy.has(key)) return;
+    this._stopBusy.add(key);
+    try {
+      await this._withAccount(() => this._placeStopNow(card, leg, qty));
+    } finally {
+      this._stopBusy.delete(key);
+    }
+  }
+
+  async _placeStopNow(card, leg, qty) {
+    if (!leg.stop || leg.stop.by !== "chat" || leg.stop.orderId || leg.stop.error || leg.stop.skipped || leg.stop.uncertain) return;
     const mode = card.simulated ? "paper" : "live";
     const short = leg.role === "short" || leg.role === "add_short";
-    const q = await this._quote(leg.symbol);
     const chat = this._chats.get(card.chatId);
     const say = (text) => {
       if (chat) {
@@ -973,6 +1463,31 @@ class ChatTrade {
         this._saveChat(chat);
       }
     };
+    const skip = (why, text) => {
+      leg.stop.skipped = why;
+      leg.stop.status = "NOT PLACED";
+      this._saveCard(card);
+      this._audit("stop_skipped", { cardId: card.id, symbol: leg.symbol, why }, card.confirmedBy || "");
+      say(text);
+      this.publish();
+    };
+    if (this._locked()) return skip("kill", `${leg.symbol}: the stop-loss was NOT placed: the kill switch was pressed, and it closes positions rather than protecting them. Check the position.`);
+    const eod = this._st.eod;
+    if (eod && eod.day === this._day() && eod.squared) return skip("eod", `${leg.symbol}: the stop-loss was NOT placed: today's square-off here has already run. Check the position.`);
+    if (!card.simulated && this._rgLive()) return skip("guardian", `${leg.symbol}: the stop-loss was left to the Risk Guardian (Live), which places its own; a second stop could fire after the first and open a reverse position.`);
+    const book = this._book(mode);
+    let held = null;
+    try {
+      const p = V.misPositions(await book.positions()).find((x) => x.symbol === leg.symbol);
+      held = p ? Number(p.quantity) || 0 : 0;
+    } catch (_) {
+      held = null; // unreadable: Zerodha is asked to send it only if it still closes (reduceOnly)
+    }
+    if (held !== null) {
+      if (!(short ? held < 0 : held > 0)) return skip("closed", `${leg.symbol}: the stop-loss was NOT placed: the position is already closed${held ? " (it is now the other way)" : ""}, so a stop would open a new one.`);
+      qty = Math.min(qty, Math.abs(held));
+    }
+    const q = await this._quote(leg.symbol);
     if (q && q.last > 0 && ((short && q.last >= leg.stop.trigger) || (!short && q.last <= leg.stop.trigger))) {
       leg.stop.error = `the price (${rs(q.last)}) is already beyond the stop (${rs(leg.stop.trigger)})`;
       this._saveCard(card);
@@ -980,17 +1495,38 @@ class ChatTrade {
       return;
     }
     const stopLeg = { n: leg.n, action: "place", symbol: leg.symbol, side: short ? "BUY" : "SELL", type: "SL-M", quantity: qty, price: null, trigger: leg.stop.trigger, variety: "regular", role: "stop", last: q ? q.last : null };
+    leg.stop.quantity = qty;
     try {
-      const r = await this._book(mode).place(stopLeg, card, `${card.id}-s${leg.n}`, card.confirmedBy || "");
+      const r = await book.place(stopLeg, card, `${card.id}-s${leg.n}`, card.confirmedBy || "", { reduceOnly: true });
       leg.stop.orderId = String(r.orderId || "");
       leg.stop.status = "PLACED";
       this._track(leg, card);
       this._audit("stop_placed", { cardId: card.id, symbol: leg.symbol, trigger: leg.stop.trigger, quantity: qty, orderId: leg.stop.orderId }, card.confirmedBy || "");
       say(`${leg.symbol}: stop-loss placed (SL-M ${stopLeg.side} ${qty}, trigger ${rs(leg.stop.trigger)}).`);
     } catch (err) {
-      leg.stop.error = err && err.message ? err.message : String(err);
-      this._audit("stop_failed", { cardId: card.id, symbol: leg.symbol, error: leg.stop.error }, card.confirmedBy || "");
-      say(`${leg.symbol}: the stop-loss could NOT be placed (${leg.stop.error}). The position is unprotected: place a stop or exit.`);
+      if (err && err.code === "would_open") {
+        skip("closed", `${leg.symbol}: the stop-loss was NOT placed: the position is already closed (or smaller than the stop), so a stop could open a new one.`);
+        return;
+      }
+      const found = !definite(err) ? await this._findByTag(book, card, { symbol: stopLeg.symbol, side: stopLeg.side, quantity: qty, stopType: "SL-M" }, { waits: this._tagWaits }) : null;
+      if (found) {
+        leg.stop.orderId = String(found.id);
+        leg.stop.status = found.status;
+        leg.stop.note = "The answer was lost on the way; the stop was found in the order book by its tag.";
+        this._track(leg, card);
+        this._audit("stop_placed", { cardId: card.id, symbol: leg.symbol, trigger: leg.stop.trigger, quantity: qty, orderId: leg.stop.orderId, foundByTag: true }, card.confirmedBy || "");
+        say(`${leg.symbol}: stop-loss placed (SL-M ${stopLeg.side} ${qty}, trigger ${rs(leg.stop.trigger)}); its answer was lost, and it was found in the order book.`);
+      } else if (!definite(err)) {
+        leg.stop.uncertain = true;
+        leg.stop.status = "UNCERTAIN";
+        leg.stop.uncertainSince = new Date(this.now()).toISOString();
+        this._audit("stop_uncertain", { cardId: card.id, symbol: leg.symbol, error: err && err.message ? err.message : String(err) }, card.confirmedBy || "");
+        say(`${leg.symbol}: the stop-loss was sent but ${card.simulated ? "the paper book" : "Zerodha"} did NOT confirm it. It is being looked for in the order book; check it before placing another (two stops could open a reverse position).`);
+      } else {
+        leg.stop.error = err && err.message ? err.message : String(err);
+        this._audit("stop_failed", { cardId: card.id, symbol: leg.symbol, error: leg.stop.error }, card.confirmedBy || "");
+        say(`${leg.symbol}: the stop-loss could NOT be placed (${leg.stop.error}). The position is unprotected: place a stop or exit.`);
+      }
     }
     this._saveCard(card);
     this.publish();
@@ -1041,8 +1577,22 @@ class ChatTrade {
       if (changes.trigger !== undefined) input.new_trigger_price = num(changes.trigger);
     }
     const mode = this.mode();
-    const res = await this._prepare(call.name, input, mode);
-    if (res.type !== "card") return { card: this.cardView(card), refused: res.text, question: res.type === "question" ? { text: res.text, options: res.options } : null };
+    // 6 Dec 2026 (the in-depth review): Edit and Confirm pressed together both went through (an order sent AND a new card made
+    // from it). The card is now held while the edit is checked: a press finds it busy, and an edit finds a pressed card busy.
+    if (card.status !== "waiting") throw new ChatTradeError(`This card is ${card.status}; it cannot be edited.`, "not_waiting", 409);
+    card.status = "editing";
+    let res;
+    try {
+      res = await this._prepare(call.name, input, mode);
+    } catch (err) {
+      if (card.status === "editing") card.status = "waiting";
+      throw err;
+    }
+    if (card.status !== "editing") throw new ChatTradeError(`This card is ${card.status}; it cannot be edited.`, "not_waiting", 409); // the kill switch, meanwhile
+    if (res.type !== "card") {
+      card.status = "waiting";
+      return { card: this.cardView(card), refused: res.text, question: res.type === "question" ? { text: res.text, options: res.options } : null };
+    }
     card.status = "edited";
     card.replacedBy = res.card.id;
     Object.assign(res.card, { chatId: card.chatId, message: card.message, by: card.by, replaces: card.id });
@@ -1062,7 +1612,7 @@ class ChatTrade {
   /* ================================================================================================ kill switch, end of day */
 
   /** Cancels waiting NSE intraday orders and closes NSE intraday positions on Zerodha. */
-  async _flattenLive(by, { guardianToo, why }) {
+  async _flattenLive(by, { guardianToo, unmanagedGuardian = false, why }) {
     const t = this.trading;
     const out = [];
     const ref = (k) => `ctx${id8()}${k}`.slice(0, 40);
@@ -1073,7 +1623,11 @@ class ChatTrade {
       return [{ kind: "read", ok: false, error: err.message }];
     }
     const failedCancel = new Set();
-    for (const o of V.pendingMis(orders).filter((x) => guardianToo || !V.RG_TAG.test(String(x.tag || "")))) {
+    const tried = new Set();
+    // the Risk Guardian's orders: the kill switch takes them too; the square-off takes them only when the Guardian is not Live
+    // (a stop it left behind is nobody's, and would fire after the exit and open a reverse position) — 6 Dec 2026
+    for (const o of V.pendingMis(orders).filter((x) => guardianToo || unmanagedGuardian || !V.RG_TAG.test(String(x.tag || "")))) {
+      tried.add(String(o.id));
       try {
         await t.cancel(o.variety || "regular", o.id, { clientRef: ref("c") }, by);
         out.push({ kind: "cancel", symbol: o.symbol, orderId: o.id, ok: true });
@@ -1100,6 +1654,21 @@ class ChatTrade {
         out.push({ kind: "exit", symbol: p.symbol, ok: false, error: err.message });
       }
     }
+    // 6 Dec 2026 (the in-depth review): a chat order that reached the book while this ran (a stop placed after a fill, a press
+    // that was already on its way) is cancelled too, so nothing of chat's is left to fire after everything was closed
+    try {
+      const late = V.pendingMis(await t.orders()).filter((o) => !tried.has(String(o.id)) && /^CT[0-9A-F]{8}$/.test(String(o.tag || "")));
+      for (const o of late) {
+        try {
+          await t.cancel(o.variety || "regular", o.id, { clientRef: ref("l") }, by);
+          out.push({ kind: "cancel", symbol: o.symbol, orderId: o.id, ok: true, late: true });
+        } catch (err) {
+          out.push({ kind: "cancel", symbol: o.symbol, orderId: o.id, ok: false, late: true, error: err.message });
+        }
+      }
+    } catch (_) {
+      /* the book could not be read again: what was done above stands */
+    }
     this._audit("flatten", { why, results: out }, by);
     return out;
   }
@@ -1107,10 +1676,11 @@ class ChatTrade {
   /** The kill switch: everything intraday on NSE cancelled and closed, and chat ordering locked until the next session. */
   async kill(by = "", { confirm } = {}) {
     if (confirm !== "KILL") throw new ChatTradeError("The kill switch was not confirmed.", "unconfirmed");
+    // the lock first and at once: a press already on its way sends no new position after this moment (_execute looks)
     this._st.lock = { day: this._day(), by, at: new Date(this.now()).toISOString() };
     this._save();
     for (const c of this._cards.values()) {
-      if (c.status !== "waiting") continue;
+      if (c.status !== "waiting" && c.status !== "editing") continue;
       c.status = "cancelled";
       this._saveCard(c);
     }
@@ -1121,8 +1691,15 @@ class ChatTrade {
     } catch (_) {
       tradingOn = false;
     }
-    if (tradingOn) res.live = await this._flattenLive(by, { guardianToo: true, why: "the chat kill switch" });
-    res.paper = await this.paper.flatten("CTKILL").catch((err) => [{ kind: "paper", ok: false, error: err.message }]);
+    // 6 Dec 2026 (the in-depth review): the flatten runs in the account's queue — after a press in flight has sent (so what it
+    // opened is closed too), never in the middle of one; an emergency waits for it at most 20 seconds
+    await this._withAccount(
+      async () => {
+        if (tradingOn) res.live = await this._flattenLive(by, { guardianToo: true, why: "the chat kill switch" });
+        res.paper = await this.paper.flatten("CTKILL").catch((err) => [{ kind: "paper", ok: false, error: err.message }]);
+      },
+      { waitMs: 20000 }
+    );
     const failed = [...res.live, ...res.paper].filter((r) => !r.ok);
     const text = `Kill switch: ${res.live.filter((r) => r.ok && r.kind === "cancel").length} orders cancelled and ${res.live.filter((r) => r.ok && r.kind === "exit").length} positions closed on Zerodha${tradingOn ? "" : " (the Trading switch is OFF: nothing could be sent to Zerodha)"}; ${res.paper.filter((r) => r.ok).length} simulated actions. Chat ordering is locked until the next session.${failed.length ? ` NOT done: ${failed.map((r) => `${r.symbol || r.kind} (${r.error})`).join("; ")}. Check Kite now.` : ""}`;
     const chat = this._latestChat(by);
@@ -1162,6 +1739,11 @@ class ChatTrade {
 
   /** The end-of-day duties: a warning, then the square-off (both once a day). Called every 15 s by start(). */
   async eodTick() {
+    // 6 Dec 2026 (the in-depth review): in the account's queue, so a press in flight finishes first and its position is closed too
+    return this._withAccount(() => this._eodTickNow(), { waitMs: 20000 });
+  }
+
+  async _eodTickNow() {
     const c = this.clock();
     if (!c.tradingDay) return null;
     const now = this.now();
@@ -1204,14 +1786,30 @@ class ChatTrade {
       }
       this._audit("eod_warn", { open: list, pending: o.pending }, "");
     }
-    if (now >= c.ourSquareOff.at && now < c.zerodhaSquareOff.at && !eod.done) {
+    // 6 Dec 2026 (the in-depth review): the square-off is an AUTOMATIC order, so it goes only from the server that holds the
+    // trading lease (two servers on one account would each close the same positions: the second sell opens a short)
+    const due = now >= c.ourSquareOff.at && now < c.zerodhaSquareOff.at && !eod.done;
+    const leaseHeld = !due || !(s.autoSquareOff && !eod.skipped && mode === "live" && !rgLive) || !this.lease || this.lease.held();
+    if (due && !leaseHeld) {
+      if (!eod.otherSaid) {
+        eod.otherSaid = true;
+        this._save();
+        const why = this.lease && typeof this.lease.why === "function" ? this.lease.why() : "";
+        this._audit("eod_standby", { why }, "");
+        this.log.warn(`[chattrade] the square-off is left to the other server holding the trading lease. ${why}`);
+        say(`Square-off at ${c.ourSquareOff.clock}: another DrishtiAI server is running on this account and holds the right to send automatic orders, so this one does not square off (it would close the same positions twice). ${why} Check Kite.`);
+        acted = "standby";
+      }
+    } else if (now >= c.ourSquareOff.at && now < c.zerodhaSquareOff.at && !eod.done) {
       eod.done = true;
       this._save();
       if (!s.autoSquareOff || eod.skipped) {
         this._audit("eod_left", { why: !s.autoSquareOff ? "switched off" : "skipped today" }, "");
       } else {
         const results = { live: [], paper: [] };
-        if (mode === "live" && !rgLive) results.live = await this._flattenLive("chattrade-eod", { guardianToo: false, why: "the end-of-day square-off" });
+        eod.squared = true; // a stop still owed after a fill is not placed after this
+        this._save();
+        if (mode === "live" && !rgLive) results.live = await this._flattenLive("chattrade-eod", { guardianToo: false, unmanagedGuardian: true, why: "the end-of-day square-off" });
         results.paper = await this.paper.flatten("CTEOD").catch((err) => [{ kind: "paper", ok: false, error: err.message }]);
         const failed = [...results.live, ...results.paper].filter((r) => !r.ok);
         const closed = results.live.filter((r) => r.ok && r.kind === "exit").length;
@@ -1265,6 +1863,9 @@ class ChatTrade {
   async remember({ kind, phrase, symbol, shares } = {}, by = "") {
     const p = String(phrase || "").trim();
     if (p.length < 2 || p.length > 60) throw new ChatTradeError("The phrase must be 2 to 60 characters.");
+    // 6 Dec 2026 (the in-depth review): a saved name travels inside the server's own block of every later message: one line of
+    // plain words only (no line breaks, control characters or angle brackets)
+    if (inline(p, 60) !== p || /[<>]/.test(p)) throw new ChatTradeError("A saved name is one line of plain words: no line breaks, tabs or angle brackets.");
     let item;
     if (kind === "stock") {
       const r = await this.master.resolve(symbol);

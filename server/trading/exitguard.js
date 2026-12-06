@@ -39,7 +39,35 @@ const SCORE_AFTER_MS = 16 * 60000;
 const TICK_MS = 500;
 const REF_RE = /^[A-Za-z0-9_-]{8,64}$/;
 const SQUARE_OFF_MIN = 2; // minutes before the broker's own square-off: too late for the guard
+// 6 Dec 2026 (the in-depth review): the figures of the follow-ups that keep a closing order honest after the approval
+const HAND_MS = MAX_FOLLOW_MS + 20000; // how long one hand-over to the Risk Guardian lasts (renewed while a stop is put back)
+const CHECKS = 4; // reads of the order book (about five seconds) for an exit Zerodha did not confirm
+const LIMBO_MAX = 20; // reads of an order in a status that is neither waiting nor ended (CANCEL PENDING…) before it is said
+const SHORT_LOOKS = 2; // a position smaller than the order must read so twice (Zerodha's positions lag a fill by a moment)
+const BLIND_MAX = 4; // rounds without a readable position before the order is given up all the same
+const BACKOFF = [1500, 3000, 5000, 10000, 15000]; // between two tries of putting a stop back
+const TASK_TRIES = 240; // …about an hour of tries, then it is said plainly and left to the owner
+const SCORE_WAIT_MS = 250; // the clock waits at most this long for scoring and follow-up work started in one round
+const OVN_MS = 30000; // how often the overnight quantities of delivery positions are read again
+const RG_TAG_RE = R.RG_TAG_RE;
 const num = (x) => typeof x === "number" && Number.isFinite(x);
+const istDay = (ms) => new Date(ms + 5.5 * 3600000).toISOString().slice(0, 10);
+/** Resolves when `promise` settles or after `ms`, whichever is first (the promise itself carries on). The short timer keeps
+ *  the process awake for those few milliseconds on purpose: the round must end even when nothing else is running. */
+const atMost = (promise, ms) =>
+  new Promise((resolve) => {
+    const t = setTimeout(resolve, ms);
+    promise.then(
+      () => {
+        clearTimeout(t);
+        resolve();
+      },
+      () => {
+        clearTimeout(t);
+        resolve();
+      }
+    );
+  });
 const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
 const rs = R.rs;
 const ENDED = new Set(["filled", "part", "unfilled", "rejected", "failed", "unknown", "dismissed", "expired", "withdrawn"]);
@@ -62,9 +90,16 @@ class ExitGuard extends EventEmitter {
    * @param docs     the record store
    * @param publish  () => tell the open pages that something changed (the live channel's "exitguard" topic)
    */
-  constructor({ trading, flight = null, market = null, docs, publish = null, now = () => Date.now(), log = console }) {
+  constructor({ trading, flight = null, market = null, docs, publish = null, lease = null, riskGuardian = null, now = () => Date.now(), log = console }) {
     super();
     Object.assign(this, { trading, flight, market, docs, publish, now, log });
+    // 6 Dec 2026: the trading lease (server/trading/lease.js; absent = held) — asked only by follow-ups picked up after a
+    // restart, never by an approval — and the Risk Guardian (set by app.js), told when one of its stops becomes an exit
+    this.lease = lease;
+    this.riskGuardian = riskGuardian;
+    this._tasks = new Map(); // follow-ups that outlive a proposal: a stop to put back, a left-over exit to withdraw, an order to find
+    this._tasking = null;
+    this._ovn = { at: 0, map: new Map(), busy: false }; // delivery positions' overnight quantities (for the charges)
     this.watch = new Map(); // position key → { pos, mem, quote, last }
     this.proposals = new Map(); // id → proposal (live, working, or finished a short while ago)
     this._busy = new Set(); // position keys with an approval in flight
@@ -163,6 +198,92 @@ class ExitGuard extends EventEmitter {
     return null;
   }
 
+  /* ------------------------------------------------------------------------------ 6 Dec 2026: helpers of the in-depth review */
+  /** The streamed tick of a position's own instrument (for a BSE position: the BSE book, never NSE's). */
+  _tickOf(slot) {
+    try {
+      return slot && slot.token && this.market && this.market.ticker && typeof this.market.ticker.get === "function" ? this.market.ticker.get(slot.token) || null : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /**
+   * A BSE position's quote, from its own streamed BSE tick only. The market service's quotes are keyed "NSE:<symbol>", so a
+   * BSE exit used to be priced from NSE's book. No BSE tick, or an old one: no bid or offer (nothing is proposed or priced).
+   */
+  _bseQuote(slot, last = null) {
+    const t = this._tickOf(slot);
+    const at = t && num(t.at) && t.at <= this.now() ? t.at : 0;
+    const fresh = at && this.now() - at <= DEAD_MS;
+    return { last: t && num(t.last) && t.last > 0 ? t.last : last, bid: fresh && num(t.bid) && t.bid > 0 ? t.bid : null, ask: fresh && num(t.ask) && t.ask > 0 ? t.ask : null, at: at || 0 };
+  }
+
+  /**
+   * Shares of a delivery position carried from an earlier day (they pay delivery charges). The flight deck's view does not say,
+   * so the positions are read now and then; until they are, a CNC position is charged as delivery — the dearer reading, so a
+   * popup never shows more profit than the contract note will.
+   */
+  _overnightOf(pos) {
+    if (pos.product !== "CNC") return 0;
+    const now = this.now();
+    if (!this._ovn.busy && now - this._ovn.at >= OVN_MS) {
+      this._ovn.busy = true;
+      Promise.resolve()
+        .then(() => this.trading.positions())
+        .then((r) => {
+          const map = new Map();
+          for (const x of (r && r.net) || []) if (x && x.product === "CNC") map.set(`${x.exchange}:${x.symbol}:${x.product}`, Math.abs(Number(x.overnight) || 0));
+          this._ovn.map = map;
+        })
+        .catch(() => {})
+        .finally(() => {
+          this._ovn.busy = false;
+          this._ovn.at = this.now();
+        });
+    }
+    const v = this._ovn.map.get(pos.key);
+    return v === undefined ? pos.qty : v;
+  }
+
+  /** How much of THIS side of the position Zerodha shows now: { ok, qty, flipped }. ok false: the positions could not be read. */
+  async _held(x) {
+    try {
+      const { net } = await this.trading.positions();
+      const row = (net || []).find((r) => r.exchange === x.exchange && r.symbol === x.symbol && r.product === x.product && r.quantity !== 0);
+      if (!row) return { ok: true, qty: 0, flipped: false };
+      const side = row.quantity > 0 ? "long" : "short";
+      return { ok: true, qty: side === x.side ? Math.abs(row.quantity) : 0, flipped: side !== x.side };
+    } catch (_) {
+      return { ok: false, qty: null, flipped: false };
+    }
+  }
+
+  /** Tell the Risk Guardian (when it offers the hand-over): { offered, ok, why }. Never throws. */
+  async _rgSay(kind, payload) {
+    const rg = this.riskGuardian;
+    if (!rg || typeof rg[kind] !== "function") return { offered: false, ok: false, why: "" };
+    try {
+      const r = await rg[kind](payload);
+      return { offered: true, ok: !(r && r.ok === false), why: (r && (r.why || r.message || r.reason)) || "" };
+    } catch (err) {
+      return { offered: true, ok: false, why: err && err.message ? err.message : String(err) };
+    }
+  }
+
+  _rgDone(orderId) {
+    if (orderId) this._rgSay("exitDone", orderId).catch(() => {});
+  }
+
+  _handOver(x, orderId, by) {
+    return this._rgSay("exitInProgress", { exchange: x.exchange, symbol: x.symbol, product: x.product, orderId: orderId || null, by: by || "exit guard", until: this.now() + HAND_MS });
+  }
+
+  /** A write whose answer never came back (it may well have reached Zerodha). */
+  static uncertain(err) {
+    return Boolean(err && (err.uncertain === true || err.code === "uncertain" || err.name === "TimeoutError" || err.name === "AbortError"));
+  }
+
   static eligible(v) {
     if (!v || !(v.exchange === "NSE" || v.exchange === "BSE")) return false;
     if (v.product === "MIS") return v.side === "long" || v.side === "short";
@@ -186,22 +307,37 @@ class ExitGuard extends EventEmitter {
   _onLook(view) {
     const a = view && view.advice;
     if (!a || !a.metrics || !ExitGuard.eligible(view)) return;
+    this._recover(); // after a restart: what the last run left half done (once)
     const now = this.now();
     const m = a.metrics;
     const pos = { key: view.key, symbol: view.symbol, exchange: view.exchange, product: view.product, side: view.side, qty: Math.abs(view.qty), avg: view.avg, entryAt: view.entryAt };
+    pos.overnight = this._overnightOf(pos); // 6 Dec 2026: a carried delivery position is charged as delivery
     let w = this.watch.get(pos.key);
     if (!w || w.pos.side !== pos.side || w.pos.entryAt !== pos.entryAt) {
+      // 6 Dec 2026: a new trade in the same stock (reversed, or closed and opened again): what was proposed was about the old one
+      if (w) {
+        const old = this._liveFor(pos.key);
+        if (old && old.state === "live" && !this._busy.has(pos.key)) this._end(old, "withdrawn", { why: `The position is not the one proposed any more (now ${pos.side} ${pos.qty} at ${rs(pos.avg)}, a new trade).` });
+        else if (old && old.state === "working" && old.order) old.order.nextAt = now; // the order's follow-up reads the position at once
+      }
       w = { pos, mem: null, quote: null, last: null };
       this.watch.set(pos.key, w);
     } else if (w.pos.qty !== pos.qty || Math.abs(w.pos.avg - pos.avg) > 0.005) {
       // the position was added to or part-closed: what was proposed no longer describes it
       const p = this._liveFor(pos.key);
       if (p && p.state === "live") this._end(p, "withdrawn", { why: `The position changed (${p.qty} at ${rs(p.avg)} → ${pos.qty} at ${rs(pos.avg)}).` });
+      else if (p && p.state === "working" && p.order) p.order.nextAt = now; // 6 Dec 2026: the follow-up reads the position at once
       if (w.mem) Object.assign(w.mem, { holdN: 0, holdSince: 0 });
     }
     w.pos = pos;
-    w.quote = { last: m.last, bid: num(m.bid) ? m.bid : null, ask: num(m.ask) ? m.ask : null, at: now };
+    // 6 Dec 2026: the flight deck hands the SAME look over again when an AI answer or a level arrives (flight.js `_view`, with
+    // the look's own time in `at`). That is not a new reading: it is not judged twice, and its prices keep their own age.
+    const lookAt = num(view.at) && view.at > 0 ? view.at : null;
+    if (lookAt !== null && w.viewAt === lookAt) return;
+    w.viewAt = lookAt;
     const slot = this._slot(pos.key);
+    w.quote = { last: m.last, bid: num(m.bid) ? m.bid : null, ask: num(m.ask) ? m.ask : null, at: lookAt !== null && lookAt <= now ? lookAt : now };
+    if (pos.exchange === "BSE") w.quote = this._bseQuote(slot, m.last); // 6 Dec 2026: a BSE position, priced from the BSE book only
     const st = this.settings();
     const d = R.detect(pos, { now, last: m.last, bid: w.quote.bid, ask: w.quote.ask, bars: slot && slot.ctx ? slot.ctx.bars : [], unit: m.unit, rsi: m.rsi1, flow: this._flow(slot), coach: { state: a.state, word: a.word, pressure: a.pressure }, peak: m.peak }, w.mem, st);
     w.mem = d.memory;
@@ -218,12 +354,15 @@ class ExitGuard extends EventEmitter {
 
   /** The positions on the board changed: a position that is gone has nothing left to propose. */
   onBoard() {
+    this._recover();
     if (!this.flight || !this.flight.slots) return;
     for (const key of [...this.watch.keys()]) {
       if (this.flight.slots.has(key)) continue;
       this.watch.delete(key);
       const p = this._liveFor(key);
       if (p && p.state === "live" && !this._busy.has(key)) this._end(p, "withdrawn", { why: "The position is closed." });
+      // 6 Dec 2026: an exit order still working for a position that has gone is looked at now (and withdrawn: it would open one)
+      else if (p && p.state === "working" && p.order) p.order.nextAt = this.now();
     }
   }
 
@@ -257,6 +396,7 @@ class ExitGuard extends EventEmitter {
       action: pos.side === "long" ? "SELL" : "BUY",
       qty: pos.qty,
       avg: pos.avg,
+      overnight: num(pos.overnight) ? pos.overnight : 0,
       entryAt: pos.entryAt,
       state: "live",
       createdAt: now,
@@ -335,6 +475,9 @@ class ExitGuard extends EventEmitter {
       Object.assign(w.mem, { mutedUntil: quiet ? now + quiet : 0, mutedBest: w.mem.best, holdN: 0, holdSince: 0 });
     }
     this._note((p.approval && p.approval.by) || "exit guard", `exit guard: ${state}`, { id: p.id, symbol: p.symbol }, { ok: !["failed", "rejected", "unknown"].includes(state), why: p.why || "", filled: p.order ? p.order.filled : 0, average: p.order ? p.order.average : null });
+    // 6 Dec 2026: the Risk Guardian has its order back — unless the order may still be working ("unknown": the hand-over then
+    // runs out by itself) or a stop is still being put back (the follow-up says so when it is)
+    if (p.order && p.order.id && state !== "unknown" && !this._tasks.has(p.order.id)) this._rgDone(p.order.id);
     this.log.log(`[exit guard] ${p.symbol}: ${state}${p.why ? ` — ${p.why}` : ""}`);
     this._save(p);
     this._changed();
@@ -384,11 +527,17 @@ class ExitGuard extends EventEmitter {
     const w = this.watch.get(p.key);
     let q = w && w.quote ? w.quote : null;
     if (!q || now - q.at > STALE_MS || !num(p.side === "long" ? q.bid : q.ask)) {
-      try {
-        const got = this.market ? (await this.market.quotes([p.symbol])).quotes[p.symbol] : null;
-        if (got && num(got.last) && num(p.side === "long" ? got.bid : got.ask)) q = { last: got.last, bid: got.bid, ask: got.ask, at: this.now() };
-      } catch (_) {
-        /* the streamed reading stands, if it is not too old */
+      if (p.exchange === "BSE") {
+        // 6 Dec 2026: the market service's quotes are NSE's book ("NSE:<symbol>"): a BSE exit is read from its own BSE tick only
+        const t = this._bseQuote(this._slot(p.key), q ? q.last : null);
+        if (num(p.side === "long" ? t.bid : t.ask) && t.at) q = t;
+      } else {
+        try {
+          const got = this.market ? (await this.market.quotes([p.symbol])).quotes[p.symbol] : null;
+          if (got && num(got.last) && num(p.side === "long" ? got.bid : got.ask)) q = { last: got.last, bid: got.bid, ask: got.ask, at: this.now() };
+        } catch (_) {
+          /* the streamed reading stands, if it is not too old */
+        }
       }
     }
     return q && this.now() - q.at <= DEAD_MS ? q : null;
@@ -413,12 +562,24 @@ class ExitGuard extends EventEmitter {
     const row = (net || []).find((x) => x.exchange === p.exchange && x.symbol === p.symbol && x.product === p.product && x.quantity !== 0);
     if (!row) throw refuse("There is no open position in this stock any more. Nothing was sent.", "no_position", 409, "withdrawn");
     if ((row.quantity > 0 ? "long" : "short") !== p.side || Math.abs(row.quantity) !== p.qty) throw refuse(`The position has changed (it is now ${row.quantity}). Nothing was sent: a fresh proposal follows if the turn still holds.`, "position_changed", 409, "withdrawn");
+    // 6 Dec 2026: the same size but another average is another trade (closed and opened again): the popup was not about it
+    if (num(row.average) && row.average > 0 && num(p.avg) && p.avg > 0 && Math.abs(row.average - p.avg) > 0.005) throw refuse(`The position has changed (its average is now ${rs(row.average)}, not ${rs(p.avg)}: a new trade). Nothing was sent: a fresh proposal follows if the turn still holds.`, "position_changed", 409, "withdrawn");
     const pos = { key: p.key, symbol: p.symbol, exchange: p.exchange, product: p.product, side: p.side, qty: Math.abs(row.quantity), avg: num(row.average) && row.average > 0 ? row.average : p.avg, entryAt: p.entryAt, overnight: row.overnight };
+    p.overnight = Math.abs(Number(row.overnight) || 0); // the charges of the result are delivery charges for carried shares
 
     /* ---- what is already waiting for it */
-    const plan = R.planFor(pos, await this.trading.orders(), (x) => LIVE.has(x));
+    const book = await this.trading.orders();
+    const plan = R.planFor(pos, book, (x) => LIVE.has(x));
     p.plan = plan;
     if (plan.blocked) throw refuse(`${plan.blocked} Nothing was sent.`, "orders_waiting", 409);
+    if (plan.reuse) {
+      // 6 Dec 2026: an order an earlier exit turned into a LIMIT and could not put back is never taken for the owner's order:
+      // the stop it was is put back first (a second exit would otherwise "restore" the LIMIT and the stop would be gone)
+      const was = this._convertedFrom(plan.reuse);
+      if (was) throw refuse(`Your ${was.kind} (order ${plan.reuse.id}) is still the LIMIT of an earlier exit and is being put back first. Nothing was sent: approve again once it is back.`, "restoring", 409);
+      // a Risk Guardian stop changes hands only through the Guardian's own hand-over
+      if (RG_TAG_RE.test(String(plan.reuse.tag || "")) && !(this.riskGuardian && typeof this.riskGuardian.exitInProgress === "function")) throw refuse(`This position's stop-loss (order ${plan.reuse.id}) is the Risk Guardian's, and the Guardian cannot hand it over to the Exit Guard just now: changing it here would look to the Guardian like a stop that fired and did not fill. Nothing was sent: close this one from the Risk Guardian or Kite.`, "guardian_stop", 409);
+    }
 
     /* ---- the price, read now */
     const quote = await this._fresh(p);
@@ -431,6 +592,9 @@ class ExitGuard extends EventEmitter {
       throw refuse("There is no live bid or offer to price this exit against. Nothing was sent.", "no_quote", 409);
     }
     if (px.money.net <= 0) throw refuse("Closing now would no longer leave a profit after charges. Nothing was sent.", "not_a_profit", 409, "withdrawn");
+    // 6 Dec 2026: the owner's own minimum holds at the press too (charges read now: a carried delivery position pays more)
+    const minProfit = Number(this.settings().minProfit) || 0;
+    if (px.money.net < minProfit) throw refuse(`Closing now would leave about ${rs(px.money.net)} after charges, under your minimum of ${rs(minProfit)}. Nothing was sent.`, "too_small", 409);
     const seen = num(Number(input.seen)) && Number(input.seen) > 0 ? Number(input.seen) : p.price.touch;
     const moved = r2(s * (seen - px.touch)); // + : against the owner since he looked
     if (moved > p.price.drift + 1e-9) {
@@ -446,12 +610,26 @@ class ExitGuard extends EventEmitter {
     }
 
     /* ---- the one order */
-    if (p.state !== "live") throw refuse(`This proposal is ${WORD[p.state] || p.state}. Nothing was sent.`, "not_live", 409);
+    // 6 Dec 2026: the Risk Guardian is told BEFORE its stop is changed into the exit (or a closing LIMIT goes out), so it does
+    // not take the order for a stop that fired and did not fill, and keeps its own stop to what the exit leaves
+    const hand = await this._handOver(pos, plan.reuse ? plan.reuse.id : null, by);
+    if (plan.reuse && RG_TAG_RE.test(String(plan.reuse.tag || "")) && !hand.ok) {
+      this._rgDone(plan.reuse.id);
+      throw refuse(`The Risk Guardian did not hand over its stop-loss (order ${plan.reuse.id})${hand.why ? `: ${hand.why}` : ""}. Nothing was sent.`, "guardian_stop", 409);
+    }
+    if (p.state !== "live") {
+      if (plan.reuse) this._rgDone(plan.reuse.id);
+      throw refuse(`This proposal is ${WORD[p.state] || p.state}. Nothing was sent.`, "not_live", 409);
+    }
     const placedAt = this.now();
     p.state = "placing";
     p.approval = { by, at: placedAt, ref, answer: "approve", seen, touch: px.touch };
     Object.assign(p.price, { limit: px.limit, touch: px.touch, worst: px.worst, floor, last: quote.last, bid: quote.bid, ask: quote.ask, at: placedAt, stale: false });
     p.money = { ...px.money, bestNet: p.money.bestNet, givenBack: r2(p.money.bestNet - px.money.net) };
+    // 6 Dec 2026: written down BEFORE Zerodha is asked — with the orders already there, so the one this sends can be told apart
+    // afterwards (an answer that never came back, or a restart in this very second)
+    p.sending = { at: placedAt, side: p.action, qty: pos.qty, price: px.limit, reuse: plan.reuse ? plan.reuse.id : null, known: (book || []).filter((x) => x && x.symbol === p.symbol).map((x) => String(x.id)) };
+    this._save(p);
     let orderId = "";
     try {
       if (plan.reuse) {
@@ -462,8 +640,23 @@ class ExitGuard extends EventEmitter {
         orderId = r.orderId;
       }
     } catch (err) {
+      if (ExitGuard.uncertain(err)) {
+        // 6 Dec 2026: no answer is not "no order". It may be at the exchange: it is looked for in the order book (a few reads
+        // over about five seconds) and followed if found. It is never sent again, and never reported as not sent.
+        const now = this.now();
+        p.order = { id: plan.reuse ? plan.reuse.id : "", variety: plan.reuse ? plan.reuse.variety : "regular", reused: plan.reuse, placedAt, price: px.limit, anchor: px.touch, worst: px.worst, floor, qty: pos.qty, filled: 0, average: null, status: "unconfirmed", message: "", moves: [], steps: 0, misses: 0, nextAt: now + FIRST_MS, asked: "", unconfirmed: true, checks: 0 };
+        p.state = "working";
+        p.alert = "Zerodha did not confirm the exit. The Exit Guard is reading the order book for it: do not close this position by hand until this card says what it found.";
+        p.events.push({ at: now, kind: "unconfirmed", text: `Approved by you, but Zerodha did not confirm the ${plan.reuse ? `change of your ${plan.reuse.kind}` : "order"} (${err && err.message ? err.message : "no answer"}). It may be in the market: the order book is being read. Nothing will be sent again.` });
+        this._note(by, "exit guard: not confirmed", { id: p.id, symbol: p.symbol, side: p.action, quantity: pos.qty, limit: px.limit, reused: plan.reuse ? plan.reuse.id : null }, { ok: false, error: err && err.message ? err.message : "no answer" });
+        this._save(p);
+        this._changed();
+        this._ensureTimer();
+        throw new ExitGuardError("Zerodha did not confirm the exit. It may be in the market: the Exit Guard is reading the order book and will say what it finds. Do not send it again.", "uncertain", 504);
+      }
       const message = `${err && err.message ? err.message : "The order could not be sent."} ${plan.reuse ? "Your waiting order is as it was." : "No order is in the market."}`;
       this._end(p, "failed", { why: message });
+      if (plan.reuse) this._rgDone(plan.reuse.id);
       throw new ExitGuardError(message, (err && err.code) || "send_failed", (err && err.status) || 502);
     }
     if (!orderId) {
@@ -474,6 +667,7 @@ class ExitGuard extends EventEmitter {
     p.state = "working";
     p.events.push({ at: placedAt, kind: "approved", text: `Approved by you. ${plan.reuse ? `Your waiting ${plan.reuse.kind} was changed into` : "Sent"} ${p.action} ${pos.qty} ${p.symbol} LIMIT ${rs(px.limit)}${Math.abs(px.touch - seen) > 1e-9 ? ` (the best price had moved from ${rs(seen)} to ${rs(px.touch)})` : ""}. It may follow the price to ${rs(px.worst)} at most.` });
     this._note(by, "exit guard: approved", { id: p.id, symbol: p.symbol, side: p.action, quantity: pos.qty, limit: px.limit, seen, worst: px.worst, floor, reused: plan.reuse ? plan.reuse.id : null }, { ok: true, orderId });
+    if (!plan.reuse) this._handOver(pos, orderId, by).catch(() => {}); // the Guardian now knows the new order by its id
     this._save(p);
     this._changed();
     this._ensureTimer();
@@ -490,6 +684,8 @@ class ExitGuard extends EventEmitter {
     const o = p.order;
     const by = `${(p.approval && p.approval.by) || "owner"} (exit guard, approved ${R.clock(o.placedAt)})`;
     o.nextAt = now + STEP_MS;
+    // 6 Dec 2026: an exit Zerodha did not confirm, with no order id: found in the order book first (it is never sent again)
+    if (o.unconfirmed && !o.id) return this._findUnconfirmed(p);
     let row = null;
     try {
       row = (await this.trading.orders()).find((x) => x.id === o.id) || null;
@@ -498,7 +694,14 @@ class ExitGuard extends EventEmitter {
     }
     if (!row) {
       o.misses += 1;
-      if (o.misses >= 4) this._end(p, "unknown", { why: "The order could not be read back from Zerodha.", alert: `Check order ${o.id} in Kite now: it may still be in the market.` });
+      if (o.misses >= 4) {
+        // 6 Dec 2026: a stop turned into this exit is still put back, by the follow-up that outlives the proposal
+        if (o.reused) {
+          this._queueRestore(p, { reason: "The order could not be read back from Zerodha." });
+          p.events.push({ at: now, kind: "restoring", text: `The Exit Guard keeps trying to put your ${o.reused.kind} back (order ${o.id}) every few seconds.` });
+        }
+        this._end(p, "unknown", { why: "The order could not be read back from Zerodha.", alert: `Check order ${o.id} in Kite now: it may still be in the market.` });
+      }
       return;
     }
     Object.assign(o, { filled: row.filled || 0, average: row.average > 0 ? row.average : o.average, status: row.status, message: row.message || "" });
@@ -506,36 +709,95 @@ class ExitGuard extends EventEmitter {
       if (o.filled > 0 && num(o.average)) p.result = { ...R.money({ ...p, qty: o.filled }, o.average), filled: o.filled, of: o.qty };
       this._end(p, state, extra);
     };
+    if (o.unconfirmed) {
+      // 6 Dec 2026: a change of a waiting stop that Zerodha did not confirm: did it happen? (the order book says)
+      const converted = row.type === "LIMIT" && Math.abs(Number(row.price) - o.price) < 1e-6;
+      if (converted || !LIVE.has(row.status)) {
+        o.unconfirmed = false;
+        p.alert = "";
+        p.events.push({ at: now, kind: "confirmed", text: converted ? `The order book shows the change: order ${o.id} is now the exit, LIMIT ${rs(o.price)}. It is followed as usual.` : `Order ${o.id} reads "${row.status}" in the order book.` });
+        this._save(p);
+        this._changed();
+      } else {
+        o.checks = (o.checks || 0) + 1;
+        if (o.checks >= CHECKS) return done("failed", { why: `Zerodha did not confirm the change, and your ${o.reused ? o.reused.kind : "order"} (order ${o.id}) still reads as it was after ${o.checks} reads of the order book: nothing was changed.`, alert: "" });
+        return;
+      }
+    }
     if (row.status === "COMPLETE") return done("filled", { why: `Filled: ${p.action === "SELL" ? "sold" : "bought back"} ${o.filled} ${p.symbol} at ${rs(o.average)}.` });
     if (row.status === "REJECTED") return done("rejected", { why: `Zerodha rejected the order: ${row.message || "no reason given"}.`, alert: "The position is still open." });
-    if (row.status === "CANCELLED") return done(o.filled > 0 ? "part" : "unfilled", { why: o.filled > 0 ? `Partly filled: ${o.filled} of ${o.qty} at ${rs(o.average)}. The rest was cancelled${o.asked ? ` (${o.asked})` : ""}.` : `Not filled: the order was cancelled${o.asked ? ` (${o.asked})` : ""}. The position is still open.`, alert: o.filled > 0 ? `${o.qty - o.filled} ${p.symbol} are still open.` : "" });
-    if (!LIVE.has(row.status)) return; // between two states: read again
+    // (6 Dec 2026: a position already closed elsewhere is said as it is, and a stop cancelled by someone else is pointed out)
+    const after = o.flat ? ` The position had already been closed elsewhere${o.reused ? `, so your ${o.reused.kind} was NOT put back: on a closed position it would open a new one` : ""}.` : " The position is still open.";
+    const lost = o.reused && !o.asked ? ` Your ${o.reused.kind} was cancelled with it, not by the Exit Guard: check that the position still has a stop.` : "";
+    if (row.status === "CANCELLED") return done(o.filled > 0 ? "part" : "unfilled", { why: o.filled > 0 ? `Partly filled: ${o.filled} of ${o.qty} at ${rs(o.average)}. The rest was cancelled${o.asked ? ` (${o.asked})` : ""}.` : `Not filled: the order was cancelled${o.asked ? ` (${o.asked})` : ""}.${after}`, alert: `${o.filled > 0 && !o.flat ? `${o.qty - o.filled} ${p.symbol} are still open.` : ""}${lost}`.trim() });
+    if (!LIVE.has(row.status)) {
+      // between two states: read again — but an order stuck in such a status (CANCEL PENDING…) is said plainly in the end
+      o.limbo = (o.limbo || 0) + 1;
+      if (o.limbo >= LIMBO_MAX) {
+        if (o.reused) this._queueRestore(p, { reason: `Zerodha showed the order as "${row.status}" for too long.` });
+        return done("unknown", { why: `Zerodha has shown this order as "${row.status}" for about half a minute: the Exit Guard stops following it.`, alert: `Check order ${o.id} in Kite now.` });
+      }
+      return;
+    }
+    o.limbo = 0;
     if (o.asked) {
       // a cancel was asked for and the order is still waiting: read it a few more times, then say so plainly
       o.misses += 1;
       if (o.misses >= 4) done("unknown", { why: "The rest of the order was asked to be cancelled, but Zerodha still shows it waiting.", alert: `Check order ${o.id} in Kite now.` });
       return;
     }
-    const giveUp = async (reason) => {
+    // opts (6 Dec 2026): flat — the position is gone, so a re-used stop is NOT put back (it would open a new position): the order
+    // is cancelled instead; qty — only this much is still held: a re-used stop goes back for that much, a plain exit is cancelled
+    const giveUp = async (reason, opts = {}) => {
       o.asked = reason;
+      if (opts.flat) o.flat = true;
       try {
-        if (o.reused) {
+        if (o.reused && !opts.flat) {
           const back = { type: o.reused.type, confirm: true, clientRef: this._followRef(p) };
           if (o.reused.type === "LIMIT" || o.reused.type === "SL") back.price = o.reused.price;
           if (o.reused.type === "SL" || o.reused.type === "SL-M") back.trigger = o.reused.trigger;
+          if (num(opts.qty) && opts.qty > 0) back.quantity = (o.filled || 0) + opts.qty;
           await this.trading.modify(o.variety, o.id, back, by);
-          return done(o.filled > 0 ? "part" : "unfilled", { why: `${o.filled > 0 ? `Partly filled: ${o.filled} of ${o.qty} at ${rs(o.average)}.` : "Not filled."} ${reason} Your ${o.reused.kind} was put back as it was.`, alert: o.filled > 0 ? `${o.qty - o.filled} ${p.symbol} are still open.` : "" });
+          p.restored = true;
+          return done(o.filled > 0 ? "part" : "unfilled", { why: `${o.filled > 0 ? `Partly filled: ${o.filled} of ${o.qty} at ${rs(o.average)}.` : "Not filled."} ${reason} Your ${o.reused.kind} was put back ${back.quantity ? `for the ${opts.qty} still held` : "as it was"}.`, alert: o.filled > 0 ? `${o.qty - o.filled} ${p.symbol} are still open.` : "" });
         }
         await this.trading.cancel(o.variety, o.id, { clientRef: this._followRef(p) }, by);
         o.misses = 0;
         o.nextAt = this.now() + FIRST_MS; // the next read confirms the cancel (or a fill that came first)
       } catch (err) {
-        if (o.reused) return done("unknown", { why: `${reason} Your ${o.reused.kind} could NOT be put back: ${err && err.message ? err.message : "Zerodha did not answer"}.`, alert: `Order ${o.id} is still a LIMIT order at ${rs(o.price)}. Check it in Kite now.` });
+        if (o.reused && !opts.flat) {
+          // 6 Dec 2026: putting the stop back is not tried once only: the follow-up keeps trying until it is back
+          this._queueRestore(p, { reason, qty: num(opts.qty) ? opts.qty : null });
+          p.events.push({ at: this.now(), kind: "restoring", text: `The Exit Guard keeps trying to put your ${o.reused.kind} back (order ${o.id}) every few seconds.` });
+          return done("unknown", { why: `${reason} Your ${o.reused.kind} could NOT be put back: ${err && err.message ? err.message : "Zerodha did not answer"}.`, alert: `Order ${o.id} is still a LIMIT order at ${rs(o.price)}. Check it in Kite now.` });
+        }
         o.misses += 1; // perhaps it filled in that instant: the next read says
         o.nextAt = this.now() + FIRST_MS;
       }
       return null;
     };
+    // 6 Dec 2026: the position itself, read every round. An exit is never moved, nor a stop put back, on a position that is not
+    // there any more (closed in Kite, by the Risk Guardian, by a square-off): it would open a position the other way.
+    const held = await this._held(p);
+    const pending = R.pendingOf(row) || Math.max(0, o.qty - o.filled);
+    if (!held.ok) {
+      o.blind = (o.blind || 0) + 1;
+      if (o.blind < BLIND_MAX) return; // nothing is moved or put back blind: read again
+      if (o.reused) {
+        this._queueRestore(p, { reason: "The positions could not be read from Zerodha." });
+        p.events.push({ at: now, kind: "restoring", text: `The Exit Guard keeps trying to put your ${o.reused.kind} back (order ${o.id}) once the positions can be read.` });
+        return done("unknown", { why: "The positions could not be read from Zerodha for several seconds, so the order was neither moved nor put back here.", alert: `Order ${o.id} is still a LIMIT order at ${rs(o.price)}. Check it in Kite now.` });
+      }
+      return giveUp("The positions could not be read from Zerodha, so the order was not followed further.");
+    }
+    o.blind = 0;
+    if (held.qty === 0) return giveUp(held.flipped ? "The position is now the other way round (changed elsewhere)." : "The position was closed elsewhere.", { flat: true });
+    if (held.qty < pending) {
+      o.short = (o.short || 0) + 1;
+      if (o.short >= SHORT_LOOKS) return giveUp(`The position is now ${held.qty}, smaller than the ${pending} this order would still ${p.action === "SELL" ? "sell" : "buy"}.`, { qty: held.qty });
+      return; // read once more: Zerodha's positions can run a moment ahead of its order book
+    }
+    o.short = 0;
     if (o.steps >= MAX_STEPS || now - o.placedAt > MAX_FOLLOW_MS) return giveUp("It was not filled in time.");
     const quote = await this._fresh(p);
     o.steps += 1;
@@ -559,6 +821,197 @@ class ExitGuard extends EventEmitter {
         /* perhaps it filled in that instant: the next read says */
       }
     }
+  }
+
+  /** An exit Zerodha did not confirm: the new order of this approval in the order book (orders seen before it do not count). */
+  async _findUnconfirmed(p) {
+    const o = p.order;
+    let book = null;
+    try {
+      book = await this.trading.orders();
+    } catch (_) {
+      book = null;
+    }
+    const hit = book ? ExitGuard.matchSent(book, p, p.sending) : null;
+    if (hit) {
+      o.id = String(hit.id);
+      o.unconfirmed = false;
+      o.status = hit.status;
+      p.alert = "";
+      p.events.push({ at: this.now(), kind: "confirmed", text: `Zerodha did not answer, but the order is in the order book: ${hit.id} (${hit.status}). It is followed as usual.` });
+      this._handOver(p, o.id, (p.approval && p.approval.by) || "").catch(() => {});
+      o.nextAt = this.now(); // followed from the next round on
+      this._save(p);
+      this._changed();
+      return;
+    }
+    o.checks = (o.checks || 0) + 1;
+    if (o.checks >= CHECKS) this._end(p, "unknown", { why: `Zerodha did not confirm the exit, and it was not found in the order book after ${o.checks} reads over about five seconds.`, alert: "Not confirmed: check the order book in Kite before closing this position by hand. The Exit Guard did not send it again." });
+  }
+
+  /** The order an approval sent, told apart from the orders already there when it was sent. */
+  static matchSent(book, p, sending) {
+    if (!sending) return null;
+    const known = new Set((sending.known || []).map(String));
+    return (
+      (book || []).find(
+        (x) => x && !known.has(String(x.id)) && x.exchange === p.exchange && x.symbol === p.symbol && x.product === p.product && x.side === sending.side && Number(x.quantity) === Number(sending.qty) && x.type === "LIMIT" && Math.abs(Number(x.price) - Number(sending.price)) < 1e-6
+      ) || null
+    );
+  }
+
+  /* ------------------------------------------------------------------------------ 6 Dec 2026: follow-ups that outlive a proposal */
+  /** A stop turned into an exit that could not be put back yet: it is tried again until it is back (or nothing is left). */
+  _queueRestore(src, { reason = "", qty = null, recovered = false } = {}) {
+    const o = src.order;
+    if (!o || !o.id || !o.reused || this._tasks.has(String(o.id))) return;
+    const now = this.now();
+    this._tasks.set(String(o.id), { key: String(o.id), kind: "restore", id: String(o.id), variety: o.variety || "regular", reused: { ...o.reused }, pid: src.id, exchange: src.exchange, symbol: src.symbol, product: src.product, side: src.side, by: (src.approval && src.approval.by) || "owner", reason, qty, recovered, since: now, tries: 0, nextAt: recovered ? now : now + BACKOFF[0] });
+    this._ensureTimer();
+  }
+
+  _taskRef(t) {
+    return `xg-t-${String(t.id || t.pid).slice(-24)}-${t.tries}-${Math.round(this.now() % 100000)}`;
+  }
+
+  /** Writes what a follow-up did beside its proposal: in memory if it is still there, else in the record. */
+  _annotate(pid, ev, patch = {}) {
+    try {
+      const p = this.proposals.get(pid);
+      if (p) {
+        if (ev) p.events.push({ at: this.now(), ...ev });
+        Object.assign(p, patch);
+        this._save(p);
+      } else {
+        const rec = this.docs.items(NAME).find((x) => x.id === pid);
+        if (rec) this.docs.putItems(NAME, [{ ...rec, ...patch, events: [...(rec.events || []), ...(ev ? [{ at: this.now(), ...ev }] : [])].slice(-12) }]);
+      }
+    } catch (err) {
+      this.log.error("[exit guard] a follow-up could not be written down:", err && err.message ? err.message : err);
+    }
+    this._changed();
+  }
+
+  _taskDone(t, text, patch = {}) {
+    this._tasks.delete(t.key);
+    if (t.id) this._rgDone(t.id);
+    this._note(t.by, `exit guard: ${t.kind} done`, { id: t.pid, order: t.id || null, symbol: t.symbol }, { ok: true, text });
+    this.log.log(`[exit guard] ${t.symbol}: ${text}`);
+    this._annotate(t.pid, { kind: t.kind === "restore" ? "restored" : t.kind === "cancel" ? "withdrawn-order" : "checked", text }, { alert: "", ...patch });
+  }
+
+  _taskRetry(t, why) {
+    t.last = why;
+    t.nextAt = this.now() + BACKOFF[Math.min(Math.max(0, t.tries - 1), BACKOFF.length - 1)];
+    if (t.tries >= TASK_TRIES) {
+      this._tasks.delete(t.key);
+      this._annotate(t.pid, { kind: "gave-up", text: `The Exit Guard stopped trying after ${t.tries} tries (${why}).` }, { alert: `Order ${t.id || "?"} needs you: ${t.kind === "restore" ? `put your ${t.reused.kind} back` : "check it"} in Kite.` });
+      return;
+    }
+    if (t.tries === 1 || t.tries % 10 === 0) this._annotate(t.pid, null, { alert: t.kind === "restore" ? `Your ${t.reused.kind} is not back yet (${why}). The Exit Guard keeps trying every few seconds — check order ${t.id} in Kite.` : `Order ${t.id || "?"}: ${why}. The Exit Guard keeps trying — check Kite.` });
+  }
+
+  /** One round of the follow-ups (never two at once). */
+  _runTasks() {
+    if (this._tasking) return this._tasking;
+    if (!this._tasks.size) return null;
+    this._tasking = (async () => {
+      for (const t of [...this._tasks.values()]) {
+        if (this.now() < t.nextAt) continue;
+        // picked up after a restart: only the server holding the trading lease acts (a person's approval never asks it)
+        if (t.recovered && this.lease && typeof this.lease.held === "function" && !this.lease.held()) {
+          t.nextAt = this.now() + 5000;
+          continue;
+        }
+        try {
+          await this._task(t);
+        } catch (err) {
+          this._taskRetry(t, err && err.message ? err.message : String(err));
+        }
+      }
+    })().finally(() => {
+      this._tasking = null;
+    });
+    return this._tasking;
+  }
+
+  async _task(t) {
+    t.tries += 1;
+    const now = this.now();
+    let book;
+    try {
+      book = await this.trading.orders();
+    } catch (err) {
+      return this._taskRetry(t, "the order book could not be read");
+    }
+    if (t.kind === "find") {
+      // the last run was sending an order when it stopped: is it in the order book?
+      const hit = ExitGuard.matchSent(book, t, t.sending);
+      if (!hit) {
+        if (t.tries >= CHECKS) this._taskDone(t, "After the restart the order book was read: no order from this approval is in it. Nothing was sent.");
+        else t.nextAt = now + STEP_MS;
+        return null;
+      }
+      this._tasks.delete(t.key);
+      const id = String(hit.id);
+      this._annotate(t.pid, { kind: "found", text: `After the restart, order ${id} of this approval was found in the order book (${hit.status}).` }, { order: { id, placedAt: t.sending.at, price: Number(hit.price), qty: Number(hit.quantity), filled: Number(hit.filled) || 0, average: hit.average > 0 ? hit.average : null, status: hit.status, moves: [], reused: null } });
+      if (LIVE.has(hit.status)) this._tasks.set(id, { ...t, key: id, kind: "cancel", id, variety: hit.variety || "regular", tries: 0, nextAt: now });
+      return null;
+    }
+    const row = book.find((x) => String(x.id) === t.id);
+    if (!row) return this._taskRetry(t, `order ${t.id} is not in the order book`);
+    if (!LIVE.has(row.status)) {
+      if (row.status === "COMPLETE") return this._taskDone(t, `Order ${t.id} filled (${row.filled} at ${rs(row.average)}): there is nothing ${t.kind === "restore" ? "to put back" : "to withdraw"}.`);
+      if (row.status === "CANCELLED" || row.status === "REJECTED") return this._taskDone(t, t.kind === "restore" ? `Order ${t.id} is no longer waiting (${row.status}), so your ${t.reused.kind} could not be put back: check that the position has a stop.` : `Order ${t.id} is no longer waiting (${row.status}).`, t.kind === "restore" ? { alert: `Your ${t.reused.kind} (order ${t.id}) is gone (${row.status}): check that the position still has a stop.` } : {});
+      t.nextAt = now + STEP_MS; // between two states
+      return null;
+    }
+    const near = (a, b) => Math.abs((Number(a) || 0) - (Number(b) || 0)) < 1e-6;
+    if (t.kind === "restore" && row.type === t.reused.type && near(row.trigger, t.reused.trigger) && (!(t.reused.type === "LIMIT" || t.reused.type === "SL") || near(row.price, t.reused.price))) return this._taskDone(t, `Your ${t.reused.kind} (order ${t.id}) is back as it was.`, { restored: true });
+    const held = await this._held(t);
+    if (!held.ok) return this._taskRetry(t, "the positions could not be read");
+    const by = `${t.by} (exit guard${t.recovered ? ", after a restart" : ""})`;
+    await this._handOver(t, t.id, by); // the Risk Guardian keeps off the order while it is changed
+    if (t.kind === "cancel" || held.qty === 0) {
+      try {
+        await this.trading.cancel(t.variety, t.id, { clientRef: this._taskRef(t) }, by);
+      } catch (err) {
+        return this._taskRetry(t, err && err.message ? err.message : "Zerodha did not answer");
+      }
+      return this._taskDone(t, held.qty === 0 ? `Order ${t.id} was withdrawn: the position is closed${t.kind === "restore" ? `, so your ${t.reused.kind} was not put back (it would open a new position)` : ""}.` : `Order ${t.id}, left working when the server restarted, was cancelled: its follow-up had stopped. The position is still open.`);
+    }
+    const back = { type: t.reused.type, confirm: true, clientRef: this._taskRef(t) };
+    if (t.reused.type === "LIMIT" || t.reused.type === "SL") back.price = t.reused.price;
+    if (t.reused.type === "SL" || t.reused.type === "SL-M") back.trigger = t.reused.trigger;
+    const pending = R.pendingOf(row);
+    if (pending > held.qty) back.quantity = (Number(row.filled) || 0) + held.qty; // never more stop than position
+    try {
+      await this.trading.modify(t.variety, t.id, back, by);
+    } catch (err) {
+      return this._taskRetry(t, err && err.message ? err.message : "Zerodha did not answer");
+    }
+    return this._taskDone(t, `Your ${t.reused.kind} (order ${t.id}) was put back ${back.quantity ? `for the ${held.qty} still held` : "as it was"}${t.tries > 1 ? `, after ${t.tries} tries` : ""}.`, { restored: true });
+  }
+
+  /** Was this waiting order turned into an exit by an earlier proposal and never put back? → what it was, or null */
+  _convertedFrom(reuse) {
+    const id = String(reuse.id || "");
+    if (!id) return null;
+    const t = this._tasks.get(id);
+    if (t && t.kind === "restore") return t.reused;
+    const differs = (was) => was && (reuse.type !== was.type || Math.abs((Number(reuse.trigger) || 0) - (Number(was.trigger) || 0)) > 1e-6 || ((was.type === "LIMIT" || was.type === "SL") && Math.abs((Number(reuse.price) || 0) - (Number(was.price) || 0)) > 1e-6));
+    for (const p of this.proposals.values()) if (p.order && String(p.order.id) === id && p.order.reused && !p.restored && p.state === "unknown" && differs(p.order.reused)) return p.order.reused;
+    try {
+      const recs = this.docs.items(NAME).filter((x) => x && x.order && String(x.order.id) === id && x.order.reused).sort((a, b) => b.createdAt - a.createdAt);
+      const last = recs[0];
+      if (last && !last.restored && ["unknown", "working", "placing"].includes(last.state) && differs(last.order.reused)) {
+        this._queueRestore(last, { reason: "found while a new exit was being approved" });
+        return last.order.reused;
+      }
+    } catch (_) {
+      /* the record could not be read: the order book's own word stands */
+    }
+    return null;
   }
 
   /* ------------------------------------------------------------------------------ the clock */
@@ -593,6 +1046,7 @@ class ExitGuard extends EventEmitter {
   async _tick() {
     const now = this.now();
     let busy = false;
+    const later = []; // 6 Dec 2026: slow work started in this round but not awaited inside it (see below)
     for (const p of [...this.proposals.values()]) {
       if (p.state === "live") {
         busy = true;
@@ -601,12 +1055,19 @@ class ExitGuard extends EventEmitter {
         busy = true;
         if (now >= p.order.nextAt) await this._follow(p).catch((err) => this.log.error("[exit guard] following an order failed:", err && err.message ? err.message : err));
       } else if (ENDED.has(p.state)) {
-        if (!p.outcome && !p.scoreTries && now - p.endAt >= SCORE_AFTER_MS) await this._score(p).catch(() => {});
+        // 6 Dec 2026: the score reads Kite's minute history (a queue shared with the whole desk, a 25-second timeout). It used to
+        // be awaited right here, so while one old proposal was scored no order was followed, moved, cancelled or put back.
+        // It is started here and finished on its own (_score marks its try at once, so it never starts twice).
+        if (!p.outcome && !p.scoreTries && now - p.endAt >= SCORE_AFTER_MS) later.push(this._score(p).catch(() => {}));
         else if (!p.outcome && now - p.endAt < SCORE_AFTER_MS) busy = true;
         if (now - p.endAt > SCORE_AFTER_MS + 5 * 60000) this.proposals.delete(p.id);
       }
     }
-    if (!busy && !this.proposals.size) this.stop();
+    const tasks = this._runTasks(); // the stops to put back and the left-over orders (never two rounds of them at once)
+    if (tasks) later.push(tasks);
+    // the round waits a moment for that work (a quick answer is written in this round), never long enough to hold up the orders
+    if (later.length) await atMost(Promise.allSettled(later), SCORE_WAIT_MS);
+    if (!busy && !this.proposals.size && !this._tasks.size) this.stop();
   }
 
   /** Fifteen minutes on: what did the price do after the proposal ended? Written beside it, for approved and refused alike. */
@@ -655,14 +1116,29 @@ class ExitGuard extends EventEmitter {
     this._recovered = true;
     try {
       const now = this.now();
-      const left = this.docs.items(NAME).filter((p) => ["live", "placing", "working"].includes(p.state) && !this.proposals.has(p.id));
+      const all = this.docs.items(NAME);
+      const left = all.filter((p) => ["live", "placing", "working"].includes(p.state) && !this.proposals.has(p.id));
+      // 6 Dec 2026: what the last run left at Zerodha is not only flagged but seen to, by follow-ups that act only while this
+      // server holds the trading lease: a stop it had turned into an exit is put back (or, the position being closed, the
+      // exit withdrawn); an exit it was following is cancelled, as its follow-up would have done; an order it was sending at
+      // that very moment is looked for in the order book (it was written down before Zerodha was asked).
+      for (const p of left) {
+        if (p.state === "live") continue;
+        if (p.order && p.order.id && p.order.reused) this._queueRestore(p, { reason: "The server restarted while this order was being followed.", recovered: true });
+        else if (p.order && p.order.id && !this._tasks.has(String(p.order.id))) this._tasks.set(String(p.order.id), { key: String(p.order.id), kind: "cancel", id: String(p.order.id), variety: "regular", pid: p.id, exchange: p.exchange, symbol: p.symbol, product: p.product, side: p.side, by: (p.approval && p.approval.by) || "owner", recovered: true, since: now, tries: 0, nextAt: now });
+        else if (p.sending && p.sending.reuse) this._queueRestore({ ...p, order: { id: p.sending.reuse, variety: "regular", reused: p.plan && p.plan.reuse ? p.plan.reuse : null } }, { reason: "The server restarted while the stop was being changed.", recovered: true });
+        else if (p.sending) this._tasks.set(`find:${p.id}`, { key: `find:${p.id}`, kind: "find", pid: p.id, exchange: p.exchange, symbol: p.symbol, product: p.product, side: p.side, sending: p.sending, by: (p.approval && p.approval.by) || "owner", recovered: true, since: now, tries: 0, nextAt: now });
+      }
+      // …and a stop an earlier run could not put back before it stopped (the same day: day orders do not outlive it)
+      for (const p of all) if (p.state === "unknown" && p.order && p.order.id && p.order.reused && !p.restored && num(p.endAt) && istDay(p.endAt) === istDay(now)) this._queueRestore(p, { reason: "An earlier run could not put it back.", recovered: true });
+      if (this._tasks.size) this._ensureTimer();
       if (!left.length) return;
       this.docs.putItems(
         NAME,
         left.map((p) =>
           p.state === "live"
             ? { ...p, state: "expired", word: WORD.expired, endAt: now, secondsLeft: 0, why: "The server restarted before this was answered. Nothing was sent." }
-            : { ...p, state: "unknown", word: WORD.unknown, endAt: now, why: "The server restarted while this order was being followed.", alert: `Check order ${p.order ? p.order.id : ""} in Kite: it may still be in the market.` }
+            : { ...p, state: "unknown", word: WORD.unknown, endAt: now, why: "The server restarted while this order was being followed.", alert: p.order && p.order.id ? `Check order ${p.order.id} in Kite: it may still be in the market.${p.order.reused ? ` It was your ${p.order.reused.kind} (${p.order.reused.type}${p.order.reused.trigger > 0 ? `, trigger ${rs(p.order.reused.trigger)}` : ""}), turned into the exit: the Exit Guard puts it back.` : " The Exit Guard cancels it (its follow-up stopped with the restart)."}` : "The server restarted while the exit was being sent: the Exit Guard is reading the order book for it. Check Kite." }
         )
       );
     } catch (err) {

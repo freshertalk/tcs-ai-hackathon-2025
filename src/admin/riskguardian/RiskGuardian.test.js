@@ -375,6 +375,7 @@ test("the small words: money, how a position is covered, and the stock's profile
   expect(signed(0)).toBe("+₹0.00");
   expect(rs(null)).toBe("—");
   expect(coverWords(position({ cover: { covered: 60, kind: "GTT", stop: 790 }, qty: 100 }), "live")).toBe("GTT at Zerodha for 60 at ₹790.00 (60 of 100 covered)");
+  expect(coverWords(position({ cover: { covered: 100, stop: 790, by: "exit" }, qty: 100 }), "live")).toBe("Being closed by the Exit Guard: its order at Zerodha covers 100");
   expect(coverWords(position({ paper: { qty: 100, out: null, orders: [{ id: "p1", type: "SL-M", trigger: 796.4, quantity: 100 }] } }), "paper")).toBe("Paper: SL-M 100 at ₹796.40 would be at Zerodha");
   // a delivery position: the pretend GTT is not in the list of day orders, and is still named
   expect(coverWords(position({ product: "CNC", cover: { qty: 300, covered: 300, stop: 141.1, by: "ours", kind: "GTT" }, paper: { qty: 300, out: null, orders: [] } }), "paper")).toBe("Paper: a GTT for 300 at ₹141.10 would be at Zerodha");

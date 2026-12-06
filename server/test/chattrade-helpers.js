@@ -54,13 +54,17 @@ const placeCall = (o = {}) => ({ name: "place_order", input: { symbol: "SBIN", s
 /**
  * @param realModel  the evaluation's real-model run: the AI service's own tool client (the owner's key) instead of a script.
  *                   Orders still reach only the mock Kite server.
+ * @param again      6 Dec 2026, for the restart tests: { dir, sim, clock } of an earlier boot — a fresh server on the same data
+ *                   folder, the same mock Zerodha (its orders and positions as they stand) and the same clock.
  */
-async function boot({ stocks = { SBIN: [800, 5], INFY: [1500, 5], TATASTEEL: [150, 5], ILLIQ: [42, null] }, funds = 500000, script = scripted(), clockAt = T0, realModel = false } = {}) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-ct-"));
-  const clock = { t: clockAt };
-  const sim = new KiteMock({ now: () => clock.t });
-  sim.funds.opening = funds;
-  for (const [sym, [px, lev, name, tick]] of Object.entries(stocks)) sim.stock(sym, px, { leverage: lev, name: name || `${sym} LIMITED`, ...(tick ? { tick } : {}) });
+async function boot({ stocks = { SBIN: [800, 5], INFY: [1500, 5], TATASTEEL: [150, 5], ILLIQ: [42, null] }, funds = 500000, script = scripted(), clockAt = T0, realModel = false, again = null } = {}) {
+  const dir = again ? again.dir : fs.mkdtempSync(path.join(os.tmpdir(), "vpt-ct-"));
+  const clock = again ? again.clock : { t: clockAt };
+  const sim = again ? again.sim : new KiteMock({ now: () => clock.t });
+  if (!again) {
+    sim.funds.opening = funds;
+    for (const [sym, [px, lev, name, tick]] of Object.entries(stocks)) sim.stock(sym, px, { leverage: lev, name: name || `${sym} LIMITED`, ...(tick ? { tick } : {}) });
+  }
   let nonce = "";
   const quiet = { log() {}, error() {}, warn() {} };
   const made = createApp({
@@ -143,6 +147,7 @@ async function boot({ stocks = { SBIN: [800, 5], INFY: [1500, 5], TATASTEEL: [15
       made.exitGuard.stop();
       made.riskGuardian.stop();
       ct.stop();
+      if (made.tradingLease) made.tradingLease.release(); // as index.js does on a clean shutdown (6 Dec 2026)
       if (server.closeAllConnections) server.closeAllConnections();
       server.close(r);
     });

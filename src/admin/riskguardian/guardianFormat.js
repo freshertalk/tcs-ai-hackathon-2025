@@ -111,6 +111,8 @@ export function coverWords(p, mode) {
   }
   if (!c.covered) return "No stop at Zerodha yet";
   const part = c.covered < p.qty ? ` (${c.covered} of ${p.qty} covered)` : "";
+  // 6 Dec 2026: while the Exit Guard closes the position (a hand-over), its closing order is the cover, not a stop
+  if (c.by === "exit") return `Being closed by the Exit Guard: its order at Zerodha covers ${c.covered}${part}`;
   return `${c.kind === "GTT" ? "GTT" : "Stop order"} at Zerodha for ${c.covered}${isNum(c.stop) ? ` at ${rs(c.stop)}` : ""}${part}`;
 }
 

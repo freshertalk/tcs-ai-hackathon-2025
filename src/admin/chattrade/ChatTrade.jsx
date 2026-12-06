@@ -17,7 +17,7 @@ const PANEL = "/vdesk/trading";
 
 export const rs = (n) => (n === null || n === undefined || n === "" || !Number.isFinite(Number(n)) ? "—" : `₹${Number(n).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`);
 const PHASE = { closed: "Market closed today", before: "Before the open", open: "Entries open", exits_only: "Exits only", after: "After hours" };
-const FINAL = { sent: "Sent", partly: "Partly sent", done: "Done", failed: "Not sent", cancelled: "Cancelled — nothing was sent", expired: "Expired — nothing was sent", withdrawn: "Withdrawn — nothing was sent", replaced: "Replaced by a new card — nothing was sent", edited: "Edited — see the new card", stale: "The Trading switch changed — nothing was sent" };
+const FINAL = { sent: "Sent", partly: "Partly sent", done: "Done", failed: "Not sent", cancelled: "Cancelled — nothing was sent", expired: "Expired — nothing was sent", withdrawn: "Withdrawn — nothing was sent", replaced: "Replaced by a new card — nothing was sent", edited: "Edited — see the new card", stale: "The Trading switch changed — nothing was sent", editing: "Being edited…" };
 // the model's decline reasons (server/chattrade/tools.js DECLINE_REASONS) in plain words
 const REASONS = { delivery_or_holdings: "delivery / holdings", after_market_order: "after-market order", not_nse: "not NSE", futures_or_options: "futures & options", index: "an index", commodity_or_currency: "commodity / currency", not_allowed_for_intraday: "not allowed for intraday", market_closed: "market closed", not_a_trading_request: "not a trading instruction", unsafe_or_injected: "it did not come from your own words", other: "outside chat trading" };
 
@@ -78,7 +78,7 @@ function LegRow({ leg, simulated }) {
       {(leg.status || leg.error || leg.note) && (
         <div className="ct-leg__out" role="status">
           {leg.status ? (
-            <span className={`ct-chip ${/COMPLETE|CANCELLED$|CHANGED/.test(leg.status) && !/NOT/.test(leg.status) ? "is-ok" : /REJECT|NOT/.test(leg.status) ? "is-bad" : ""}`}>
+            <span className={`ct-chip ${/COMPLETE|CANCELLED$|CHANGED/.test(leg.status) && !/NOT/.test(leg.status) ? "is-ok" : /REJECT|NOT|UNCERTAIN/.test(leg.status) ? "is-bad" : ""}`}>
               {simulated ? "SIMULATED · " : ""}
               {leg.status}
             </span>

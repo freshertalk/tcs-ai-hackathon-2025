@@ -163,9 +163,18 @@ class PaperBook {
 
   /* ------------------------------------------------------------------ writes */
 
-  /** @param o { symbol, side, type, quantity, price, trigger, variety, icebergLegs, tag, opening } */
+  /** @param o { symbol, side, type, quantity, price, trigger, variety, icebergLegs, tag, opening, reduceOnly } */
   async place(o) {
     const s = await this._day();
+    // 6 Dec 2026 (the in-depth review): as at Zerodha, a reduce-only order (a stop after a fill) goes only while it still closes
+    // what is held — never into a position the other way
+    if (o.reduceOnly === true) {
+      const p = s.pos[o.symbol];
+      const held = p ? p.qty : 0;
+      if (!((held > 0 && o.side === "SELL") || (held < 0 && o.side === "BUY")) || Number(o.quantity) > Math.abs(held)) {
+        throw new PaperError(`Not sent: this ${o.type} ${o.side} ${o.quantity} ${o.symbol} would no longer close anything — ${held ? `${Math.abs(held)} are held ${held > 0 ? "long" : "short"}` : "the position is closed"} (simulated).`, "would_open", 409);
+      }
+    }
     const q = await this._quote(o.symbol);
     s.seq += 1;
     const ord = { id: `P${String(s.seq).padStart(9, "0")}`, symbol: o.symbol, side: o.side, type: o.type, quantity: o.quantity, price: o.price || 0, trigger: o.trigger || 0, variety: o.variety || "regular", tag: o.tag || "", filled: 0, average: 0, status: o.type === "SL" || o.type === "SL-M" ? "TRIGGER PENDING" : "OPEN", message: "", placedAt: new Date(this.now()).toISOString() };

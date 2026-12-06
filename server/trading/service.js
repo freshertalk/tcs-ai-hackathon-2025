@@ -76,6 +76,8 @@ class TradingService {
     this._broker = null;
     this._brokerKey = "";
     this._refs = new Map(); // clientRef → { at, result | promise }
+    this._exitQueue = new Map(); // "NSE:SBIN:MIS" → the tail of that position's exits, so they run one at a time (6 Dec 2026)
+    this._exitsSent = new Map(); // "NSE:SBIN:MIS" → [{ at, orderId, quantity, held }] for the last few seconds (6 Dec 2026)
     this._updates = []; // the latest order updates from Zerodha's stream
     this._listeners = new Set();
     if (!this.store.data.trading) this.store.update((d) => (d.trading = { enabled: false, changedAt: null, changedBy: "", ...DEFAULTS }));
@@ -756,9 +758,30 @@ class TradingService {
         this._broker = null;
         throw new TradingError("The Kite session has expired. Log in to Kite again.", "not_connected", 409);
       }
+      // 6 Dec 2026 (the in-depth test): a write whose answer never came back — Zerodha's gateway timing out (NetworkException,
+      // a 5xx), the 15-second timeout here, a dropped connection — may well have reached the exchange. It used to be reported
+      // as "Zerodha refused it", so Chat Trade said "Not sent" and the Exit Guard "No order is in the market" while the order
+      // sat at Zerodha; asking again doubled the position. Such an answer is now UNCERTAIN (code "uncertain"), and callers
+      // look the order up by its tag before saying anything. A definite refusal (Input, Order, Margin…) reads as before.
+      if (this._uncertain(err)) {
+        const e = new TradingError(`Zerodha did not confirm it (${err && err.message ? err.message : err}). The order may or may not have reached the exchange: check the order book before sending it again.`, "uncertain", 504);
+        e.uncertain = true;
+        e.kiteType = err instanceof KiteError ? err.type : err && err.name ? err.name : "";
+        e.kiteStatus = err instanceof KiteError ? err.status : 0;
+        throw e;
+      }
       if (err instanceof KiteError) throw new TradingError(`Zerodha refused it: ${err.message}`, "kite_refused", 422);
       throw err;
     }
+  }
+
+  /** Did this write fail without a definite answer from Zerodha? (then it may have gone through) */
+  _uncertain(err) {
+    if (!err || err instanceof TradingError) return false;
+    if (err instanceof KiteError) return err.type === "NetworkException" || err.status === 0 || err.status >= 500;
+    const name = String(err.name || "");
+    const code = String(err.code || (err.cause && err.cause.code) || "");
+    return name === "TimeoutError" || name === "AbortError" || /fetch failed|network|socket|time ?out|timed out|ECONNRESET|ETIMEDOUT|EPIPE|ECONNABORTED|ECONNREFUSED|UND_ERR/i.test(`${err.message || ""} ${code}`);
   }
 
   /**
@@ -895,6 +918,23 @@ class TradingService {
       // 5 Dec 2026: one more check may be hung here by the server (the Risk Guardian's pre-trade limits). It runs AFTER the
       // desk's own checks and can only refuse an order (by throwing), never change one. Nothing is hung here by default.
       if (typeof this.preTrade === "function") await this.preTrade({ exchange: order.exchange, symbol: order.symbol, side: order.side, product: order.product, quantity: order.quantity, type: order.form.order_type, price: order.price, trigger: order.trigger, refPrice: num(input.refPrice) > 0 ? num(input.refPrice) : null }, by);
+      // 6 Dec 2026 (the in-depth test): a protective stop worked out a moment ago (the Risk Guardian's, Chat Trade's stop after
+      // a fill) could reach Zerodha after the position it guards was closed — by the kill switch, an exit, a square-off — and
+      // then open a position the other way when it fired. Such callers say reduceOnly: the position is read once more here and
+      // the order goes only if it still closes (part of) what is held. An unreadable position list lets it through, as before.
+      if (input.reduceOnly === true) {
+        let p = null;
+        let readable = true;
+        try {
+          const { net } = await this.positions();
+          p = net.find((x) => x.exchange === order.exchange && x.symbol === order.symbol && x.product === order.product && x.quantity !== 0) || null;
+        } catch (_) {
+          readable = false;
+        }
+        if (readable && !(p && ((p.quantity > 0 && order.side === "SELL") || (p.quantity < 0 && order.side === "BUY")) && order.quantity <= Math.abs(p.quantity))) {
+          throw new TradingError(`Not sent: this ${order.form.order_type} ${order.side} ${order.quantity} ${order.symbol} would no longer close anything — ${p ? `${Math.abs(p.quantity)} are held ${p.quantity > 0 ? "long" : "short"}` : "the position is closed"} — and could open a position the other way.`, "would_open", 409);
+        }
+      }
       const r = await this._send(by, "place", { variety: order.variety, ...order.form }, () => this._client().place(order.variety, order.form));
       return { ...r, variety: order.variety };
     });
@@ -960,6 +1000,68 @@ class TradingService {
     return this._once((input && input.clientRef) || "", () => this._send(by, "cancel", { id, variety }, () => this._client().cancel(variety, id)));
   }
 
+  /**
+   * 6 Dec 2026 (the in-depth test of the Risk Guardian, the Exit Guard and Chat Trade together): every feature closes positions
+   * through exit(), and two of them could close the same one at the same moment — a chat card and an Exit Guard approval, a
+   * WhatsApp exit and the manual panel. Both read "100 held", both sold 100, and the long became an unasked-for short of 100.
+   * A LIMIT exit still waiting plus a second exit did the same once the limit filled. The rule the Risk Guardian already keeps
+   * for its own exits now holds for everyone: the exits of one position run one at a time, and the closing orders already
+   * working (LIMIT or MARKET, or a stop that has fired) are counted before another is sent. A stop still resting is NOT
+   * counted: it protects, it does not close, and an exit must never be blocked by one.
+   */
+  _oneAtATime(key, fn) {
+    const before = this._exitQueue.get(key) || Promise.resolve();
+    const run = before.then(fn, fn);
+    const tail = run.then(
+      () => undefined,
+      () => undefined
+    );
+    this._exitQueue.set(key, tail);
+    tail.then(() => {
+      if (this._exitQueue.get(key) === tail) this._exitQueue.delete(key);
+    });
+    return run;
+  }
+
+  /** The closing orders already working for one position: { orders, quantity }. An unreadable order book counts as none. */
+  async _closingWorking({ exchange, symbol, product, side }) {
+    let book;
+    try {
+      book = await this.orders();
+    } catch (err) {
+      this.log.warn(`[trading] the order book could not be read before an exit of ${symbol} (${err && err.message ? err.message : err}): sent without counting waiting exits`);
+      return { orders: [], quantity: 0 };
+    }
+    const pendingOf = (o) => (o.pending > 0 ? o.pending : Math.max(0, (o.quantity || 0) - (o.filled || 0) - (o.cancelled || 0)));
+    const live = book.filter((o) => LIVE.has(o.status) && o.exchange === exchange && o.symbol === symbol && o.product === product && o.side === side && pendingOf(o) > 0);
+    const ids = new Set(live.map((o) => o.id));
+    const working = live.filter((o) => !(o.status === "TRIGGER PENDING" && (o.type === "SL" || o.type === "SL-M")) && !(o.parentId && ids.has(String(o.parentId))));
+    return { orders: working, quantity: working.reduce((n, o) => n + pendingOf(o), 0) };
+  }
+
+  /**
+   * Zerodha's positions can lag a moment behind a fill. When an exit of this position was sent in the last 10 seconds and the
+   * position still reads exactly as it did then, the part of that exit already filled is taken as not yet shown.
+   */
+  async _notYetShown(key, held) {
+    const now = this.now();
+    const recent = (this._exitsSent.get(key) || []).filter((x) => now - x.at < 10000);
+    if (recent.length) this._exitsSent.set(key, recent);
+    else this._exitsSent.delete(key);
+    const stale = recent.filter((x) => x.held === held);
+    if (!stale.length) return 0;
+    let book = [];
+    try {
+      book = await this.orders();
+    } catch (_) {
+      return 0;
+    }
+    return stale.reduce((n, x) => {
+      const o = book.find((b) => b.id === x.orderId);
+      return n + (o ? Math.min(x.quantity, Number(o.filled) || 0) : 0);
+    }, 0);
+  }
+
   /** Close (part of) one open position with an opposite order. */
   async exit(input, by) {
     this._requireOn();
@@ -967,17 +1069,33 @@ class TradingService {
     const exchange = String(input.exchange || "").toUpperCase();
     const symbol = String(input.symbol || "").toUpperCase();
     const product = String(input.product || "").toUpperCase();
-    return this._once(input.clientRef, async () => {
-      const { net } = await this.positions();
-      const p = net.find((x) => x.exchange === exchange && x.symbol === symbol && x.product === product && x.quantity !== 0);
-      if (!p) throw new TradingError("There is no open position in that symbol and product any more.", "no_position", 409);
-      const want = input.quantity === undefined || input.quantity === "" ? Math.abs(p.quantity) : num(input.quantity);
-      if (!(Number.isInteger(want) && want >= 1 && want <= Math.abs(p.quantity))) throw new TradingError(`Exit quantity must be from 1 to ${Math.abs(p.quantity)}.`);
-      const type = String(input.type || "MARKET").toUpperCase() === "LIMIT" ? "LIMIT" : "MARKET";
-      const order = this._form({ exchange, symbol, product, side: p.quantity > 0 ? "SELL" : "BUY", type, quantity: want, price: input.price, protection: input.protection, tag: input.tag });
-      const r = await this._send(by, "exit", { variety: order.variety, ...order.form }, () => this._client().place(order.variety, order.form));
-      return { ...r, variety: order.variety, side: order.side, quantity: want };
-    });
+    const key = `${exchange}:${symbol}:${product}`;
+    return this._once(input.clientRef, () =>
+      this._oneAtATime(key, async () => {
+        const { net } = await this.positions();
+        const p = net.find((x) => x.exchange === exchange && x.symbol === symbol && x.product === product && x.quantity !== 0);
+        if (!p) throw new TradingError("There is no open position in that symbol and product any more.", "no_position", 409);
+        const held = Math.abs(p.quantity);
+        const side = p.quantity > 0 ? "SELL" : "BUY";
+        const shown = await this._notYetShown(key, held);
+        if (shown >= held) throw new TradingError(`${symbol} was just closed by an earlier exit (Zerodha's positions have not caught up yet). Nothing more was sent.`, "no_position", 409);
+        const working = await this._closingWorking({ exchange, symbol, product, side });
+        const free = held - shown - working.quantity;
+        const asked = input.quantity === undefined || input.quantity === "" ? null : num(input.quantity);
+        if (working.quantity > 0 && (free < 1 || (asked !== null && asked > free))) {
+          const list = working.orders.map((o) => `${o.id} (${o.type}${o.price > 0 ? ` ₹${o.price}` : ""}, ${o.pending > 0 ? o.pending : o.quantity})`).join(", ");
+          throw new TradingError(`An exit for ${working.quantity} of the ${held} ${symbol} held is already waiting: order ${list}. ${free >= 1 ? `At most ${free} more can be closed now. ` : ""}Cancel or change the waiting order first, or let it fill — a second exit could open a position the other way.`, "exit_waiting", 409);
+        }
+        const want = asked === null ? held - shown - working.quantity : asked;
+        if (!(Number.isInteger(want) && want >= 1 && want <= Math.abs(p.quantity))) throw new TradingError(`Exit quantity must be from 1 to ${Math.abs(p.quantity)}.`);
+        if (want > held - shown) throw new TradingError(`Exit quantity must be from 1 to ${held - shown}: an earlier exit has just filled ${shown} of them.`);
+        const type = String(input.type || "MARKET").toUpperCase() === "LIMIT" ? "LIMIT" : "MARKET";
+        const order = this._form({ exchange, symbol, product, side, type, quantity: want, price: input.price, protection: input.protection, tag: input.tag });
+        const r = await this._send(by, "exit", { variety: order.variety, ...order.form }, () => this._client().place(order.variety, order.form));
+        if (r && r.orderId) this._exitsSent.set(key, [...(this._exitsSent.get(key) || []), { at: this.now(), orderId: String(r.orderId), quantity: want, held }]);
+        return { ...r, variety: order.variety, side: order.side, quantity: want };
+      })
+    );
   }
 
   /** Emergency: optionally cancel every pending order, then exit every open position at market. */
@@ -999,13 +1117,26 @@ class TradingService {
       }
       const { net } = await this.positions();
       for (const p of net.filter((x) => x.quantity !== 0)) {
-        try {
-          const order = this._form({ exchange: p.exchange, symbol: p.symbol, product: p.product, side: p.quantity > 0 ? "SELL" : "BUY", type: "MARKET", quantity: Math.abs(p.quantity) });
-          const r = await this._send(by, "exit (exit all)", { variety: "regular", ...order.form }, () => this._client().place("regular", order.form));
-          results.push({ kind: "exit", symbol: p.symbol, product: p.product, quantity: Math.abs(p.quantity), side: order.side, orderId: r.orderId, ok: true });
-        } catch (err) {
-          results.push({ kind: "exit", symbol: p.symbol, product: p.product, quantity: Math.abs(p.quantity), ok: false, error: err.message });
-        }
+        // 6 Dec 2026: one position at a time with the other exits, and the closing orders still working are not sold twice
+        const side = p.quantity > 0 ? "SELL" : "BUY";
+        const key = `${p.exchange}:${p.symbol}:${p.product}`;
+        await this._oneAtATime(key, async () => {
+          try {
+            const working = await this._closingWorking({ exchange: p.exchange, symbol: p.symbol, product: p.product, side });
+            const shown = await this._notYetShown(key, Math.abs(p.quantity));
+            const qty = Math.abs(p.quantity) - working.quantity - shown;
+            if (qty < 1) {
+              results.push({ kind: "exit", symbol: p.symbol, product: p.product, quantity: 0, side, ok: true, waiting: true, note: shown >= Math.abs(p.quantity) ? "just closed by an earlier exit" : `an exit for ${working.quantity} is already waiting (${working.orders.map((o) => o.id).join(", ")})` });
+              return;
+            }
+            const order = this._form({ exchange: p.exchange, symbol: p.symbol, product: p.product, side, type: "MARKET", quantity: qty });
+            const r = await this._send(by, "exit (exit all)", { variety: "regular", ...order.form }, () => this._client().place("regular", order.form));
+            if (r && r.orderId) this._exitsSent.set(key, [...(this._exitsSent.get(key) || []), { at: this.now(), orderId: String(r.orderId), quantity: qty, held: Math.abs(p.quantity) }]);
+            results.push({ kind: "exit", symbol: p.symbol, product: p.product, quantity: qty, side: order.side, orderId: r.orderId, ok: true, ...(working.quantity ? { waiting: working.quantity } : {}) });
+          } catch (err) {
+            results.push({ kind: "exit", symbol: p.symbol, product: p.product, quantity: Math.abs(p.quantity), ok: false, error: err.message });
+          }
+        });
       }
       return { results, ok: results.every((r) => r.ok) };
     });

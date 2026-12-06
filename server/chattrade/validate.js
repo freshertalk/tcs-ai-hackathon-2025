@@ -18,6 +18,7 @@ const EXCHANGE = "NSE";
 const PRODUCT = "MIS";
 const PENDING = new Set(["OPEN", "TRIGGER PENDING", "OPEN PENDING", "VALIDATION PENDING", "PUT ORDER REQ RECEIVED", "MODIFY PENDING", "MODIFY VALIDATION PENDING", "AMO REQ RECEIVED"]);
 const RG_TAG = /^RG[0-9A-Z]{7}$/; // the Risk Guardian's own orders (riskguardian/venue.js): never changed or cancelled from chat
+const MAX_QTY = 1000000; // the most one order can carry (the trading service's own ceiling)
 
 const DEFAULT_SETTINGS = {
   provider: "auto",
@@ -160,6 +161,9 @@ function preparePlace(call, f) {
     if (trigger !== call.trigger_price) notes.push(`Trigger put on the ${rs(tick)} tick: ${rs(call.trigger_price)} → ${rs(trigger)}.`);
   }
   if (assumed) notes.push(`Tick size ${rs(tick)} assumed from NSE's price bands (Kite's list gave none for this stock today).`);
+  // 6 Dec 2026 (the in-depth review): a price under one tick was put on the tick as ₹0 and still got a card
+  if (needPrice && !(price > 0)) return refusal("bad_price", `The limit price ${call.price} is below one tick (${rs(tick)}) of ${symbol}, so no order can carry it. Ask the trader for the price.`);
+  if (needTrigger && !(trigger > 0)) return refusal("bad_price", `The trigger ${call.trigger_price} is below one tick (${rs(tick)}) of ${symbol}, so no order can carry it. Ask the trader for the trigger.`);
   const band = q && q.lowerCircuit > 0 && q.upperCircuit > 0 ? [q.lowerCircuit, q.upperCircuit] : null;
   for (const [label, v] of [["Limit price", price], ["Trigger", trigger]]) {
     if (v !== null && band && (v < band[0] || v > band[1])) return refusal("outside_circuit", `${label} ${rs(v)} is outside today's circuit band for ${symbol} (${rs(band[0])} – ${rs(band[1])}). Zerodha would reject it.`);
@@ -174,6 +178,9 @@ function preparePlace(call, f) {
   }
   if (type === "LIMIT" && last && (Math.abs(price - last) / last) * 100 > s.limitFarPct) flags.push({ level: "warn", text: `The limit ${rs(price)} is ${((Math.abs(price - last) / last) * 100).toFixed(1)}% from the last price (${rs(last)}). Check it is the price you meant.` });
   if (type === "LIMIT" && last && ((side === "BUY" && price > last * 1.005) || (side === "SELL" && price < last * 0.995))) flags.push({ level: "info", text: `A ${side === "BUY" ? "buy" : "sell"} limit on the far side of the market fills at once, like a market order.` });
+  // 6 Dec 2026 (the in-depth review): with no live price, neither the circuit band nor the distance from the market could be
+  // checked, and a limit ten times the price still got a one-press card. The full check now says so.
+  if (opening && needPrice && !(q && q.last > 0)) flags.push({ level: "warn", text: `There is no live price for ${symbol} just now, so the ${type === "SL" ? "limit" : "limit"} ${rs(price)} could not be checked against the market or today's circuit band. Check it is the price you meant.` });
 
   // 6. quantity, in whole shares
   const basis = needPrice ? price : last;
@@ -200,14 +207,27 @@ function preparePlace(call, f) {
     qty = Math.max(1, Math.floor((Math.abs(held) * v) / 100));
     how = `${v}% of ${Math.abs(held)} = ${qty} (rounded down, at least 1)`;
   }
+  // 6 Dec 2026 (the in-depth review): a size worked out from a price of ₹0 came to Infinity shares and still got a card
+  if (!(Number.isSafeInteger(qty) && qty >= 1)) return refusal("bad_quantity", `The quantity of ${symbol} could not be worked out as a whole number of shares (${how}). Ask the trader how many shares.`);
+  if (qty > MAX_QTY) return refusal("too_large", `${qty} shares is more than one order can carry (${MAX_QTY.toLocaleString("en-IN")} at most). Ask the trader again.`);
 
   // 7. an exit can close at most what is open, counting the exits already waiting
   if (!opening) {
-    const waiting = pendingMis(f.orders)
-      .filter((o) => o.symbol === symbol && o.side === side)
+    // 6 Dec 2026 (the in-depth test): the Risk Guardian's own resting stop is not an exit waiting to happen — it protects, and
+    // the Guardian withdraws it itself once the position is closed (as on a square-off card). Counting it refused every chat
+    // exit of a position the Guardian protects, and told the owner to cancel an order chat may not touch. Only while the
+    // Guardian is LIVE: a stop it left behind when switched to Paper/Off is nobody's any more and still counts as waiting.
+    const sameSide = pendingMis(f.orders).filter((o) => o.symbol === symbol && o.side === side);
+    const guardStops = sameSide.filter((o) => f.rgLive === true && RG_TAG.test(String(o.tag || "")) && String(o.status) === "TRIGGER PENDING" && (o.type === "SL" || o.type === "SL-M"));
+    if (guardStops.length) notes.push(`${symbol}: the Risk Guardian's stop is withdrawn by the Guardian itself once the position is closed.`);
+    const waiting = sameSide
+      .filter((o) => !guardStops.includes(o))
       .reduce((a, o) => a + (Number(o.pending) || Math.max(0, Number(o.quantity) - Number(o.filled || 0))), 0);
     if (qty > Math.abs(held)) return question("quantity", `You hold only ${sh(Math.abs(held))} of ${symbol} (${held > 0 ? "long" : "short"}). ${side === "SELL" ? "Sell" : "Buy"} all ${Math.abs(held)} to close it?`, [`${side === "SELL" ? "Sell" : "Buy"} all ${Math.abs(held)} ${symbol}`, "No, cancel"]);
-    if (waiting && qty + waiting > Math.abs(held)) return refusal("over_exit", `Pending ${side} orders for ${sh(waiting)} of ${symbol} are already waiting; with this one the exits (${qty + waiting}) would be more than the ${Math.abs(held)} you hold and could open a reverse position. Cancel the pending order first, or ${side === "SELL" ? "sell" : "buy"} at most ${Math.max(0, Math.abs(held) - waiting)}.`);
+    // a stop the Guardian left behind (it is not Live) counts as waiting; say which one it is, since only a press on its own
+    // cancel card ("cancel order …") takes it away
+    const leftOver = f.rgLive === true ? [] : sameSide.filter((o) => RG_TAG.test(String(o.tag || "")));
+    if (waiting && qty + waiting > Math.abs(held)) return refusal("over_exit", `Pending ${side} orders for ${sh(waiting)} of ${symbol} are already waiting; with this one the exits (${qty + waiting}) would be more than the ${Math.abs(held)} you hold and could open a reverse position. Cancel the pending order first, or ${side === "SELL" ? "sell" : "buy"} at most ${Math.max(0, Math.abs(held) - waiting)}.${leftOver.length ? ` ${leftOver.length === 1 ? `Order ${leftOver[0].id} is a stop` : `Orders ${leftOver.map((o) => o.id).join(", ")} are stops`} the Risk Guardian left at Zerodha when it stopped being Live: nobody manages ${leftOver.length === 1 ? "it" : "them"} now.` : ""}`);
   }
 
   // 8. iceberg
@@ -237,6 +257,7 @@ function preparePlace(call, f) {
 
   // 10. size against the owner's own usual
   const value = Math.round(qty * (basis || 0) * 100) / 100;
+  if (!Number.isFinite(value) || !(value > 0)) return refusal("no_price", `The value of this order in ${symbol} could not be worked out (no usable price). Nothing was prepared; try again in a moment or give a limit price.`);
   if (opening) {
     if (value > s.largeValue) flags.push({ level: "warn", text: `Large order: about ${rs0(value)}, above your ${rs0(s.largeValue)} line for a full check.` });
     else if (f.usualValue > 0 && value > f.usualValue * s.largeTimesUsual) flags.push({ level: "warn", text: `About ${rs0(value)}: ${Math.round(value / f.usualValue)} times your usual chat order (${rs0(f.usualValue)}). Check the quantity.` });
@@ -326,6 +347,8 @@ function prepareModify(call, f) {
     trigger = t2;
   }
   if (assumed) notes.push(`Tick size ${rs(tick)} assumed from NSE's price bands.`);
+  if (price !== null && !(price > 0)) return refusal("bad_price", `The new price is below one tick (${rs(tick)}) of ${o.symbol}, so no order can carry it.`);
+  if (trigger !== null && !(trigger > 0)) return refusal("bad_price", `The new trigger is below one tick (${rs(tick)}) of ${o.symbol}, so no order can carry it.`);
   const band = q && q.lowerCircuit > 0 && q.upperCircuit > 0 ? [q.lowerCircuit, q.upperCircuit] : null;
   for (const [label, v] of [["Price", price], ["Trigger", trigger]]) if (v !== null && band && (v < band[0] || v > band[1])) return refusal("outside_circuit", `${label} ${rs(v)} is outside today's circuit band (${rs(band[0])} – ${rs(band[1])}).`);
   if (type === "SL" && ((o.side === "BUY" && trigger > price) || (o.side === "SELL" && trigger < price))) return refusal("bad_stop", `For a stop-loss ${o.side} the trigger must be ${o.side === "BUY" ? "at or below" : "at or above"} the limit price.`);
@@ -333,20 +356,34 @@ function prepareModify(call, f) {
   let quantity = o.quantity;
   if (call.new_quantity !== null && call.new_quantity !== undefined) {
     if (!(Number.isInteger(call.new_quantity) && call.new_quantity > Number(o.filled || 0))) return refusal("bad_quantity", `The new quantity must be a whole number above the ${o.filled || 0} already filled.`);
+    if (call.new_quantity > MAX_QTY) return refusal("too_large", `${call.new_quantity} shares is more than one order can carry (${MAX_QTY.toLocaleString("en-IN")} at most).`);
     quantity = call.new_quantity;
   }
   // after the entry cut-off an order may only be changed in a way that does not add to what is opened
   const pos = misPositions(f.positions).find((p) => p.symbol === o.symbol);
   const reduces = pos && ((pos.quantity > 0 && o.side === "SELL") || (pos.quantity < 0 && o.side === "BUY"));
   if (!f.clock.entriesOpen && !reduces && quantity > o.quantity) return refusal("market_closed", `It is past ${f.clock.entryCutoff.clock}: an order that opens a position can no longer be made larger.`);
+  // 6 Dec 2026 (the in-depth review): a waiting EXIT made larger than the position closed it and then opened a position the
+  // other way (a short with one press, even after the entry cut-off). An exit may close at most what is held, counting the
+  // other exits already waiting; anything more is refused here, like an exit card.
+  if (reduces && quantity > o.quantity) {
+    const held = Math.abs(Number(pos.quantity));
+    const others = pendingMis(f.orders)
+      .filter((x) => x.id !== o.id && x.symbol === o.symbol && x.side === o.side && !(f.rgLive === true && RG_TAG.test(String(x.tag || "")) && String(x.status) === "TRIGGER PENDING"))
+      .reduce((a, x) => a + (Number(x.pending) || Math.max(0, Number(x.quantity) - Number(x.filled || 0))), 0);
+    const left = quantity - Number(o.filled || 0);
+    if (left + others > held) return refusal("over_exit", `Order ${id} closes your ${pos.quantity > 0 ? "long" : "short"} ${o.symbol} of ${held}${others ? ` (other exits for ${others} are waiting too)` : ""}. Making it ${quantity} would ${o.side === "SELL" ? "sell" : "buy"} more than is held and open a position the other way${o.side === "SELL" ? " (a SHORT)" : ""}. At most ${Math.max(0, held - others + Number(o.filled || 0))} in all.`);
+  }
+  const opens = !reduces && quantity > o.quantity; // makes larger an order that opens (or adds to) a position
   const flags = [];
+  if (opens) flags.push({ level: "warn", text: `This makes larger (${o.quantity} → ${quantity}) an order that opens ${o.side === "SELL" ? "or adds to a SHORT position" : "or adds to a position"} in ${o.symbol}.` });
   if (type === "LIMIT" && last && (Math.abs(price - last) / last) * 100 > s.limitFarPct) flags.push({ level: "warn", text: `The new limit ${rs(price)} is ${((Math.abs(price - last) / last) * 100).toFixed(1)}% from the last price (${rs(last)}).` });
   const before = { type: o.type, quantity: o.quantity, price: o.price > 0 ? o.price : null, trigger: o.trigger > 0 ? o.trigger : null };
   const after = { type, quantity, price, trigger };
   if (JSON.stringify(before) === JSON.stringify(after)) return refusal("nothing", `Order ${id} already is ${o.type} ${o.quantity}${o.price ? ` at ${rs(o.price)}` : ""}${o.trigger ? `, trigger ${rs(o.trigger)}` : ""}: nothing would change.`);
   const leg = { n: 1, action: "modify", exchange: EXCHANGE, product: PRODUCT, orderId: id, variety: o.variety || "regular", symbol: o.symbol, name: entry ? entry.n : "", side: o.side, role: "modify", roleText: "CHANGE", before, after, quantity, type, price, trigger, last, value: Math.round(quantity * (price || trigger || last || 0) * 100) / 100, tag: o.tag || "" };
   const change = [before.type !== after.type ? `${before.type} → ${after.type}` : "", before.quantity !== after.quantity ? `qty ${before.quantity} → ${after.quantity}` : "", before.price !== after.price && after.price !== null ? `price ${before.price ? rs(before.price) : "—"} → ${rs(after.price)}` : "", before.trigger !== after.trigger && after.trigger !== null ? `trigger ${before.trigger ? rs(before.trigger) : "—"} → ${rs(after.trigger)}` : ""].filter(Boolean).join(", ");
-  return finish({ kind: "modify", legs: [leg], short: false, flags, notes, defaults: [], inferred: [], title: `CHANGE ${o.side} ${o.symbol} (order ${id}): ${change}` }, f, s);
+  return finish({ kind: "modify", opens, legs: [leg], short: false, flags, notes, defaults: [], inferred: [], title: `CHANGE ${o.side} ${o.symbol} (order ${id}): ${change}` }, f, s);
 }
 
 /* ============================================================================================ cancel_orders */
@@ -371,11 +408,17 @@ function prepareCancel(call, f) {
     pick = pend;
     if (!pick.length) return refusal("nothing", "There is no pending NSE intraday order to cancel.");
   }
-  const guarded = pick.filter((o) => RG_TAG.test(String(o.tag || "")));
-  const mine = pick.filter((o) => !RG_TAG.test(String(o.tag || "")));
-  if (!mine.length) return refusal("guardian_order", `${guarded.length === 1 ? "That order belongs" : "Those orders belong"} to the Risk Guardian, which manages its own stops. Nothing else is pending.`);
-  const flags = guarded.length ? [{ level: "info", text: `${sh(guarded.length).replace("share", "order")} of the Risk Guardian left alone (it manages its own stops).` }] : [];
-  const legs = mine.map((o, i) => ({ n: i + 1, action: "cancel", exchange: EXCHANGE, product: PRODUCT, orderId: o.id, variety: o.variety || "regular", symbol: o.symbol, side: o.side, role: "cancel", roleText: "CANCEL", quantity: Number(o.pending) || o.quantity, type: o.type, price: o.price > 0 ? o.price : null, trigger: o.trigger > 0 ? o.trigger : null, value: 0, tag: o.tag || "" }));
+  // 6 Dec 2026 (the in-depth review): when the engine says the Guardian is NOT Live (f.rgUnmanaged), a stop it left at Zerodha is
+  // managed by nobody — the Guardian itself tells the owner to cancel such stops. The owner may then cancel ONE of them by its
+  // id, on a card that says so plainly; "cancel all" and "cancel in a stock" still leave them alone.
+  const unmanagedOne = f.rgUnmanaged === true && f.rgLive !== true && call.scope === "one";
+  const guarded = unmanagedOne ? [] : pick.filter((o) => RG_TAG.test(String(o.tag || "")));
+  const mine = unmanagedOne ? pick : pick.filter((o) => !RG_TAG.test(String(o.tag || "")));
+  if (!mine.length) return refusal("guardian_order", `${guarded.length === 1 ? "That order belongs" : "Those orders belong"} to the Risk Guardian, which manages its own stops. Nothing else is pending.${f.rgUnmanaged === true && f.rgLive !== true ? " The Guardian is not Live, so it no longer manages them: to cancel one, name it by its order id." : ""}`);
+  const flags = guarded.length ? [{ level: "info", text: `${sh(guarded.length).replace("share", "order")} of the Risk Guardian left alone (it manages its own stops).${f.rgUnmanaged === true && f.rgLive !== true ? " The Guardian is not Live, so nobody manages them now: cancel one by its order id if you mean to." : ""}` }] : [];
+  const leftOver = unmanagedOne ? mine.filter((o) => RG_TAG.test(String(o.tag || ""))) : [];
+  if (leftOver.length) flags.push({ level: "danger", text: `Order ${leftOver[0].id} is a stop the Risk Guardian left at Zerodha when it stopped being Live; nobody manages it now. Cancelling it leaves its ${leftOver[0].symbol} position without that stop.` });
+  const legs = mine.map((o, i) => ({ n: i + 1, action: "cancel", exchange: EXCHANGE, product: PRODUCT, orderId: o.id, variety: o.variety || "regular", symbol: o.symbol, side: o.side, role: "cancel", roleText: RG_TAG.test(String(o.tag || "")) ? "CANCEL (the Guardian's left-over stop)" : "CANCEL", quantity: Number(o.pending) || o.quantity, type: o.type, price: o.price > 0 ? o.price : null, trigger: o.trigger > 0 ? o.trigger : null, value: 0, tag: o.tag || "" }));
   return finish({ kind: "cancel", legs, short: false, flags, notes: [], defaults: [], inferred: [], title: legs.length === 1 ? `CANCEL ${legs[0].side} ${legs[0].quantity} ${legs[0].symbol} (order ${legs[0].orderId})` : `CANCEL ${legs.length} pending orders` }, f, s);
 }
 
@@ -421,12 +464,22 @@ function prepareSquareOff(call, f) {
       n += 1;
       legs.push({ n, action: "cancel", exchange: EXCHANGE, product: PRODUCT, orderId: o.id, variety: o.variety || "regular", symbol: o.symbol, side: o.side, role: "cancel", roleText: "CANCEL first", quantity: Number(o.pending) || o.quantity, type: o.type, price: o.price > 0 ? o.price : null, trigger: o.trigger > 0 ? o.trigger : null, value: 0, tag: o.tag || "" });
     }
-    if (rg.length) notes.push(`${p.symbol}: the Risk Guardian's stop is withdrawn by the Guardian itself once the position is closed.`);
+    // 6 Dec 2026 (the in-depth review): the Guardian withdraws its stop itself only while it is Live. When the engine says it is
+    // not (f.rgUnmanaged), its stop stays at Zerodha after the exit and would fire into a position the other way: it is
+    // cancelled first, on this card, with a danger line saying so.
+    const unmanaged = f.rgUnmanaged === true && f.rgLive !== true ? (pct === 100 ? rg : rg.filter((x) => x.side === side)) : [];
+    for (const o of unmanaged) {
+      n += 1;
+      legs.push({ n, action: "cancel", exchange: EXCHANGE, product: PRODUCT, orderId: o.id, variety: o.variety || "regular", symbol: o.symbol, side: o.side, role: "cancel", roleText: "CANCEL first (the Guardian's left-over stop)", quantity: Number(o.pending) || o.quantity, type: o.type, price: o.price > 0 ? o.price : null, trigger: o.trigger > 0 ? o.trigger : null, value: 0, tag: o.tag || "" });
+    }
+    if (unmanaged.length) flags.push({ level: "danger", text: `${p.symbol}: the Risk Guardian is not Live, so the stop it left at Zerodha (order ${unmanaged.map((o) => o.id).join(", ")}) is managed by nobody. Left in place it would fire after this exit and open a position the other way, so it is cancelled first, on this card.` });
+    else if (rg.length) notes.push(`${p.symbol}: the Risk Guardian's stop is withdrawn by the Guardian itself once the position is closed.`);
     let price = null;
     if (type === "LIMIT") {
       const entry = f.entries && f.entries.get ? f.entries.get(p.symbol) : null;
       const { tick } = tickOf(entry, call.price);
       price = onTick(call.price, tick, side === "BUY" ? "down" : "up");
+      if (!(price > 0)) return refusal("bad_price", `The limit price ${call.price} is below one tick (${rs(tick)}) of ${p.symbol}, so no order can carry it.`);
       if (price !== call.price) notes.push(`Limit price put on the ${rs(tick)} tick: ${rs(call.price)} → ${rs(price)}.`);
     }
     n += 1;
@@ -484,7 +537,9 @@ function finish(card, f, s) {
 
 /** The parts of a card that must not change between showing it and sending it. */
 function essence(card) {
-  return JSON.stringify((card.legs || []).map((l) => [l.action, l.symbol, l.side, l.quantity, l.type, l.price, l.trigger, l.orderId || "", l.variety || "", l.role || ""]).concat([card.short ? "short" : ""]));
+  // 6 Dec 2026 (the in-depth review): the stop that follows the fill is part of it — who places it (chat, or the Guardian when it
+  // is Live) and where. A Guardian switched to Live between the card and the press used to leave chat placing a second stop.
+  return JSON.stringify((card.legs || []).map((l) => [l.action, l.symbol, l.side, l.quantity, l.type, l.price, l.trigger, l.orderId || "", l.variety || "", l.role || "", l.stop ? `${l.stop.by}@${l.stop.trigger}` : ""]).concat([card.short ? "short" : ""]));
 }
 
-module.exports = { preparePlace, prepareModify, prepareCancel, prepareSquareOff, essence, onTick, misPositions, pendingMis, unrealised, DEFAULT_SETTINGS, PENDING, RG_TAG, EXCHANGE, PRODUCT, newTag };
+module.exports = { preparePlace, prepareModify, prepareCancel, prepareSquareOff, essence, onTick, misPositions, pendingMis, unrealised, DEFAULT_SETTINGS, PENDING, RG_TAG, EXCHANGE, PRODUCT, MAX_QTY, newTag };

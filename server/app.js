@@ -123,6 +123,7 @@ const { chargeParts } = require("./trading/journal");
 const { TradingService } = require("./trading/service");
 const { mountTrading } = require("./trading/routes");
 const { ExitGuard, ExitGuardError } = require("./trading/exitguard");
+const { TradingLease } = require("./trading/lease");
 const { RiskGuardian, GuardianError } = require("./riskguardian/engine");
 const { ChatTrade, ChatTradeError } = require("./chattrade/engine");
 const { Feeds: GuardianFeeds } = require("./riskguardian/feeds");
@@ -310,6 +311,9 @@ function createApp(opts = {}) {
       now: opts.now,
       gapMs: opts.marketGaps ? 0 : undefined,
     });
+  // 6 Dec 2026 (server/trading/lease.js): one server sends AUTOMATIC orders on this data folder's Zerodha account. A second
+  // DrishtiAI started on the same data (an overlapping pm2 restart, a start by hand) stands by and says so. Pressed orders never ask.
+  const tradingLease = opts.tradingLease || new TradingLease({ file: path.join(dataDir, "trading.lease"), now: opts.now, log: opts.log || console });
 
   // A person's OWN Zerodha account (server/accounts.js): someone on the admin list, switched on by the owner, connects
   // their own Kite ID and trades on it — their key, their switch, their limits, their audit trail. Each gets a trading
@@ -1501,7 +1505,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   // Every look the flight deck takes at an open position is also judged here: has a position in profit turned back? Then a
   // PROPOSAL reaches every open private page as a popup. An order is sent only when the owner presses Approve there, and only
   // through the trading service (the switch must be ON). It reads the readings above; it asks no AI model.
-  const exitGuard = opts.exitGuard || new ExitGuard({ trading, flight, market, docs: store.docs, publish: () => live.publish("exitguard", "guard"), now: opts.now, log: opts.log || console });
+  const exitGuard = opts.exitGuard || new ExitGuard({ trading, flight, market, docs: store.docs, publish: () => live.publish("exitguard", "guard"), lease: tradingLease, now: opts.now, log: opts.log || console });
   flight.on("pos", (v) => exitGuard.onLook(v));
   flight.on("board", () => exitGuard.onBoard());
   const xWrap = (fn) => async (req, res) => {
@@ -2564,11 +2568,14 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       mail: ({ subject, text }) => (mailer.configured() ? mailer.send({ to: SUPERADMIN_EMAIL, subject, text }) : null),
       isTradingDay: (d) => nseCalendar.isTradingDay(d),
       journalDays: ({ fromDay, toDay }) => trading.journal.days({ fromDay, toDay }).days.map((d) => ({ day: d.date, net: d.net })),
+      lease: tradingLease,
       now: opts.now,
       log: opts.log || console,
     });
   // every order placed through the desk passes the engine's pre-trade limits (it refuses only in Live; in Paper it warns)
   trading.preTrade = (order, by) => riskGuardian.preTrade(order, by);
+  // the Exit Guard tells the Risk Guardian when it turns a resting stop into a closing order (and reads which stops are its)
+  if (exitGuard && !exitGuard.riskGuardian) exitGuard.riskGuardian = riskGuardian;
   if (opts.riskGuardianWatch !== false && opts.alertWatch !== false && !underTest) riskGuardian.start();
   const rgWrap = (fn) => async (req, res) => {
     try {
@@ -2622,6 +2629,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       riskGuardian,
       fetchImpl: opts.chatTradeFetch || opts.marketFetch || globalThis.fetch,
       toolClient: opts.chatTradeClient || null,
+      lease: tradingLease,
       publish: () => live.publish("chattrade", "chat"),
       now: opts.now,
       log: opts.log || console,
@@ -3322,6 +3330,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     riskGuardian,
     rgCalibrator,
     chatTrade,
+    tradingLease,
     get setupToken() {
       return setupToken;
     },

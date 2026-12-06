@@ -38,15 +38,20 @@ function plan({ pos, orders = [], want = null, mem: given = null, tag = "", cfg:
   mem.triggeredAt = { ...mem.triggeredAt };
   const actions = [];
   const live = orders.filter((o) => LIVE.has(o.status) && pendingOf(o) > 0);
+  // 6 Dec 2026 (in-depth review): with a position open, only a stop on its CLOSING side is taken as ours by the tag. A stop of
+  // ours on the other side (left from before the position reversed) protects nothing and would ENLARGE the position if it
+  // fired: it is cancelled, after what this look does for the position itself.
+  const sideNow = pos && pos.quantity ? (pos.quantity > 0 ? "SELL" : "BUY") : null;
+  const wrongSide = sideNow ? live.filter((o) => tag && o.tag === tag && isStop(o) && o.side !== sideNow) : [];
   // an order carrying this position's tag is ours even if the answer to placing it never arrived
-  for (const o of live) if (tag && o.tag === tag && isStop(o) && !mem.ours.includes(o.id)) mem.ours.push(o.id);
+  for (const o of live) if (tag && o.tag === tag && isStop(o) && !mem.ours.includes(o.id) && (!sideNow || o.side === sideNow)) mem.ours.push(o.id);
   const ours = (o) => mem.ours.includes(o.id);
   const known = (o) => ours(o) || mem.adopted.includes(o.id);
 
   // 1. no position: nothing of what guarded it may stay
   if (!pos || !pos.quantity) {
     for (const o of live.filter(known)) actions.push({ kind: "cancel", id: o.id, variety: o.variety || "regular", why: "the position is closed: a stop left behind could open a new position" });
-    return { actions, mem: { ...mem, unprotectedSince: null, failures: 0, retryAt: 0 }, cover: { qty: 0, covered: 0, stop: null, by: "none" } };
+    return { actions, mem: { ...mem, unprotectedSince: null, failures: 0, retryAt: 0, unsure: null }, cover: { qty: 0, covered: 0, stop: null, by: "none" } };
   }
 
   const closeSide = pos.quantity > 0 ? "SELL" : "BUY";
@@ -59,7 +64,10 @@ function plan({ pos, orders = [], want = null, mem: given = null, tag = "", cfg:
   const covered = waiting.reduce((a, o) => a + pendingOf(o), 0);
   const nearest = (list) => (list.length ? list.reduce((a, o) => (closeSide === "SELL" ? Math.max(a, o.trigger) : Math.min(a, o.trigger)), closeSide === "SELL" ? -Infinity : Infinity) : null);
   const cover = { qty, covered: Math.min(covered, qty), stop: nearest(waiting), by: mine.length && theirs.length ? "both" : mine.length ? "ours" : theirs.length ? "yours" : "none" };
-  const done = () => ({ actions, mem, cover });
+  const tail = wrongSide.map((o) => ({ kind: "cancel", wrongSide: true, id: o.id, variety: o.variety || "regular", why: "a stop of ours on the wrong side of the position (left from before it reversed): it would enlarge the position if it fired" }));
+  const done = () => ({ actions: tail.length ? actions.concat(tail) : actions, mem, cover });
+  // a stop is found again once it shows: the doubt about an unanswered place is over
+  if (mem.unsure && covered >= qty) mem.unsure = null;
 
   // 2. a stop that has triggered and rests unfilled (the price ran past its limit or its protection)
   const triggered = closing.filter((o) => o.status === "OPEN" && known(o));
@@ -98,6 +106,13 @@ function plan({ pos, orders = [], want = null, mem: given = null, tag = "", cfg:
     if (!want) {
       actions.push({ kind: "alert", level: "danger", title: "A position has no stop", text: `${need} of ${qty} ${pos.symbol} are not covered by a stop and no stop level could be worked out.` });
       return done();
+    }
+    // 6 Dec 2026: a place whose answer never came (a timeout, a 5xx) may have reached Zerodha. Nothing more is placed until a
+    // look made after `clearAt` has read the order book without it (an order that landed carries this position's tag and is
+    // found above); only then is it taken as not sent, and the usual retry and deadline carry on.
+    if (mem.unsure) {
+      if (!(now >= mem.unsure.clearAt)) return done();
+      mem.unsure = null;
     }
     if (late && mem.failures > 0) {
       actions.push({ kind: "exit", quantity: need, critical: true, why: `a stop could not be placed for ${cfg.unprotectedSecs} seconds (${mem.failures} attempt${mem.failures === 1 ? "" : "s"} failed): closing the unprotected part` });
@@ -182,12 +197,23 @@ function planGtt({ pos, gtts = [], want = null, mem: given = null, cfg: c = {}, 
   }
   const side = pos.quantity > 0 ? "SELL" : "BUY";
   const qty = Math.abs(pos.quantity);
-  const same = active.filter((g) => g.exchange === pos.exchange && g.symbol === pos.symbol && g.side === side && g.legs === 1);
+  // 6 Dec 2026 (in-depth review): a GTT of another product is not this position's (the owner's stop on delivery HOLDINGS beside
+  // a position bought today was taken over and rewritten to the position's size). A GTT that names no product is still read.
+  const same = active.filter((g) => g.exchange === pos.exchange && g.symbol === pos.symbol && g.side === side && g.legs === 1 && (!g.product || !pos.product || g.product === pos.product));
   const mine = same.find((g) => g.id === mem.gtt) || null;
   const theirs = same.filter((g) => g.id !== mem.gtt);
-  const guard = mine || (theirs.length === 1 ? theirs[0] : null);
-  const cover = { qty, covered: guard ? Math.min(qty, guard.quantity) : 0, stop: guard ? guard.trigger : null, by: mine ? "ours" : guard ? "yours" : "none" };
+  // the owner's own GTT is adopted only when it is exactly this position's size: its quantity is never changed from here
+  const guard = mine || (theirs.length === 1 && theirs[0].quantity === qty ? theirs[0] : null);
+  // the owner's other GTTs on a position that can be shorted (F&O): what they cover is left out of ours, so the two together
+  // never sell more than is held. A delivery sale beyond what is held is refused by the exchange, so there nothing is taken off.
+  const foreign = pos.product === "CNC" ? 0 : Math.min(qty, theirs.filter((g) => g !== guard).reduce((n, g) => n + (g.quantity > 0 ? g.quantity : 0), 0));
+  const target = guard && guard !== mine ? guard.quantity : qty - foreign;
+  const cover = { qty, covered: Math.min(qty, (guard ? Math.min(qty, guard.quantity) : 0) + foreign), stop: guard ? guard.trigger : null, by: mine ? "ours" : guard ? "yours" : foreign > 0 ? "yours" : "none" };
   const done = () => ({ actions, mem, cover });
+  if (!guard && target <= 0) {
+    mem.unprotectedSince = null; // the owner's own GTTs cover all of it
+    return done();
+  }
   if (!guard) {
     if (mem.unprotectedSince === null || mem.unprotectedSince === undefined) mem.unprotectedSince = now;
     if (!want) return done();
@@ -196,19 +222,23 @@ function planGtt({ pos, gtts = [], want = null, mem: given = null, cfg: c = {}, 
       return done();
     }
     if (now < mem.retryAt) return done();
-    actions.push({ kind: "gtt-place", side, quantity: qty, trigger: want.trigger, price: want.price, why: "a position that may be carried overnight: its stop is a GTT (a day order would die at the close)" });
+    actions.push({ kind: "gtt-place", side, quantity: target, trigger: want.trigger, price: want.price, why: "a position that may be carried overnight: its stop is a GTT (a day order would die at the close)" });
     return done();
   }
   mem.unprotectedSince = null;
+  if (guard === mine && target <= 0) {
+    actions.push({ kind: "gtt-delete", id: guard.id, why: "the owner's own GTTs now cover the whole position: ours is removed so the two never sell more than is held" });
+    return done();
+  }
   if (!want || !want.ok) return done();
   const better = side === "SELL" ? want.trigger > guard.trigger : want.trigger < guard.trigger;
-  const wrongQty = guard.quantity !== qty;
+  const wrongQty = guard.quantity !== target;
   const step = Math.abs(want.trigger - guard.trigger);
   const worth = better && step >= Math.max(cfg.minImproveTicks * cfg.tick, (guard.trigger * cfg.minImprovePct) / 100) - 1e-9 && now - (mem.sentAt || 0) >= cfg.minGapMs;
   if (wrongQty || worth) {
     const trigger = better ? want.trigger : guard.trigger;
     const price = better ? want.price : guard.price;
-    actions.push({ kind: "gtt-modify", id: guard.id, side, quantity: qty, trigger, price, why: wrongQty ? "the position's size changed: its GTT is matched to it" : side === "SELL" ? "the trail moved up" : "the trail moved down" });
+    actions.push({ kind: "gtt-modify", id: guard.id, side, quantity: target, trigger, price, why: wrongQty ? "the position's size changed: its GTT is matched to it" : side === "SELL" ? "the trail moved up" : "the trail moved down" });
   }
   return done();
 }

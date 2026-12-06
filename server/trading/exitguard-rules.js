@@ -341,7 +341,8 @@ function planFor(pos, orders, isLive) {
   if (waiting !== Math.abs(pos.qty)) return { reuse: null, blocked: `A closing order for a different quantity is waiting (${word(o)}; the position is ${Math.abs(pos.qty)}). The Exit Guard never adds a second one: close this from Kite or the Positions page.`, notes };
   const kind = o.type === "SL" || o.type === "SL-M" ? "stop-loss" : "closing order";
   notes.unshift(`Your waiting ${kind} (${word(o)}) will be changed into this exit, and changed back if the exit is not filled. There are never two closing orders.`);
-  return { reuse: { id: o.id, variety: o.variety, type: o.type, price: o.price, trigger: o.trigger, quantity: waiting, kind }, blocked: null, notes };
+  // tag (6 Dec 2026): whose order it is — a Risk Guardian stop (RG…) is only re-used through the Guardian's hand-over
+  return { reuse: { id: o.id, variety: o.variety, type: o.type, price: o.price, trigger: o.trigger, quantity: waiting, kind, tag: o.tag || "" }, blocked: null, notes };
 }
 
 /* ------------------------------------------------------------------------------------ afterwards */
@@ -368,4 +369,10 @@ function outcomeOf(pos, ref, endAt, bars) {
   return { ref: r2(ref), after5: r2(p5), after15: r2(p15), bestAfter: r2(fav), worstAfter: r2(adv), saved, missed: r2(s * (fav - ref) * qty), verdict: saved === null ? "unknown" : saved > 0 ? "exit-better" : saved < 0 ? "wait-better" : "same" };
 }
 
-module.exports = { TICK, PROFILES, DEFAULTS, SPIKE, HOLD, cleanSettings, money, floorOf, rangeOf, bandOf, driftOf, priceFor, planFor, detect, newMemory, outcomeOf, onTick, upTick, downTick, rs, clock };
+/** What is still waiting of an order (Zerodha's pending, else quantity − filled − cancelled). */
+const pendingOf = (o) => (!o ? 0 : Number(o.pending) > 0 ? Number(o.pending) : Math.max(0, (Number(o.quantity) || 0) - (Number(o.filled) || 0) - (Number(o.cancelled) || 0)));
+
+/** The Risk Guardian's order tags (riskguardian/venue.js isOurs). */
+const RG_TAG_RE = /^RG[0-9A-Z]{7}$/;
+
+module.exports = { pendingOf, RG_TAG_RE, TICK, PROFILES, DEFAULTS, SPIKE, HOLD, cleanSettings, money, floorOf, rangeOf, bandOf, driftOf, priceFor, planFor, detect, newMemory, outcomeOf, onTick, upTick, downTick, rs, clock };

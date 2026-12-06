@@ -82,6 +82,47 @@ class GuardianError extends Error {
 }
 
 const keyOf = (p) => `${p.exchange}:${p.symbol}:${p.product}`;
+
+/**
+ * 6 Dec 2026: what is held of one stock in the HOLDINGS (settled + T1; an equity sells on either exchange). Counted generously:
+ * a delivery sale beyond what is held is refused by the exchange, while a GTT removed from shares still held protects nothing.
+ */
+const heldOf = (holdings, x) => {
+  const eq = (e) => e === "NSE" || e === "BSE";
+  const rows = (holdings || []).filter((h) => h && h.symbol === x.symbol && (h.exchange === x.exchange || (eq(h.exchange) && eq(x.exchange))));
+  const qty = rows.reduce((n, h) => n + Math.max(0, (Number(h.quantity) || 0) + (Number(h.t1) || 0)), 0);
+  return { qty, average: rows.length ? rows[0].average : null, last: rows.length ? rows[0].last : null };
+};
+
+const LAG_ALERT_MS = 10000; // positions behind the order book for longer than this: the owner is told
+const EXIT_UNSURE_MS = 5000; // an exit whose answer never came is looked for this long before another may be sent
+const HAND_DEFAULT_MS = 60000; // a hand-over (exitInProgress) that names no end lasts this long
+const HAND_MAX_MS = 10 * 60000; // and none lasts longer than this
+const HAND_MAX = 200; // hand-overs in force at once
+const FUNDS_RETRY_MS = 60000; // with a stand-in capital, Zerodha's funds are asked again this often
+const KILL_SETTLE_MS = 3000; // the Kill Switch waits at most this long for the look in flight before it acts
+const OWNER_KINDS = new Set(["kill", "flatten", "mode", "settings", "halt-reset", "left-cancelled", "pre-trade", "kill-sweep"]); // written even while standing by
+
+/**
+ * 6 Dec 2026: is this position row behind today's fills in the order book? Today's filled quantity on each side (child legs of
+ * an order in the book left out) against the most the row shows for that side. A row that carries no buy/sell figures at all
+ * cannot be compared and is taken as it is. Returns null, or what disagrees.
+ */
+const lagOf = (p, orders) => {
+  const shownBuy = Math.max(Number(p.dayBuyQty) || 0, Number(p.buyQty) || 0);
+  const shownSell = Math.max(Number(p.daySellQty) || 0, Number(p.sellQty) || 0);
+  if (!(shownBuy > 0 || shownSell > 0)) return null;
+  const mine = (orders || []).filter((o) => o && o.exchange === p.exchange && o.symbol === p.symbol && o.product === p.product && Number(o.filled) > 0 && o.variety !== "paper");
+  const ids = new Set((orders || []).map((o) => String(o.id)));
+  let buy = 0;
+  let sell = 0;
+  for (const o of mine) {
+    if (o.parentId && ids.has(String(o.parentId))) continue;
+    if (o.side === "BUY") buy += Number(o.filled);
+    else if (o.side === "SELL") sell += Number(o.filled);
+  }
+  return buy > shownBuy || sell > shownSell ? { buy, sell, shownBuy, shownSell } : null;
+};
 const segmentOf = (p) => (L.kindOf(p.exchange, p.symbol) === "option" ? "options" : L.kindOf(p.exchange, p.symbol) === "future" ? "futures" : p.product === "MIS" ? "intraday" : "delivery");
 const rs = (x) => `${x < 0 ? "−" : ""}₹${(Math.round(Math.abs(x) * 100) / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const better = (side, a, b) => (side === "short" ? a < b : a > b);
@@ -152,9 +193,22 @@ class RiskGuardian extends EventEmitter {
    * @param notify   (text) → Telegram/WhatsApp, optional · mail ({ subject, text }) → email, optional
    * @param journalDays ({ fromDay, toDay }) → [{ day, net }] finished days, for the week's and the month's limits
    */
-  constructor({ trading, feeds, docs, publish = null, notify = null, mail = null, isTradingDay = null, journalDays = null, now = () => Date.now(), log = console } = {}) {
+  constructor({ trading, feeds, docs, publish = null, notify = null, mail = null, isTradingDay = null, journalDays = null, lease = null, now = () => Date.now(), log = console } = {}) {
     super();
-    Object.assign(this, { trading, feeds, docs, publish, notify, mail, isTradingDay, journalDays, now, log });
+    Object.assign(this, { trading, feeds, docs, publish, notify, mail, isTradingDay, journalDays, lease, now, log });
+    // 6 Dec 2026 (in-depth review): the doors that change what the engine may send (the Kill Switch, a mode change) first stop
+    // the look in flight from sending anything more (`_epoch`, `_halt`); a second server on the same data stands by
+    // (`_standby`, server/trading/lease.js); an exit the Exit Guard is working is left to it (`_handover`); the last capital
+    // that could be read stands in when Zerodha's funds cannot be (`_capitalGood`).
+    this._epoch = 0;
+    this._halt = null;
+    this._standby = null;
+    this._standbyAlert = null;
+    this._offline = null;
+    this._handover = new Map();
+    this._capitalGood = null;
+    this._fundsFailedAt = 0;
+    this._capitalSaid = "";
     this.trackers = new Map();
     this.dayRec = null;
     this.periods = null;
@@ -232,6 +286,27 @@ class RiskGuardian extends EventEmitter {
       if (!st.connected) throw new GuardianError("Zerodha is not connected. Log in to Kite first.", "not_connected", 409);
       if (!st.enabled) throw new GuardianError("The Trading switch is OFF. Turn it on first: without it no stop can be placed.", "trading_off", 423);
     }
+    // 6 Dec 2026 (in-depth review): a look already under way used to carry on sending in the old mode after the switch (a real
+    // stop placed after "Paper" was chosen, missing from the list of stops left behind). From here it sends nothing more, and
+    // it is let finish before the mode changes.
+    this._epoch += 1;
+    const halt = { at: this.now(), why: `the mode is changing to ${mode}` };
+    this._halt = halt;
+    let settled = true;
+    try {
+      settled = await this._settle(16000);
+      return await this._switchMode(mode, by, settled);
+    } finally {
+      if (this._halt === halt) this._halt = null;
+      this._ensureTimer();
+      if (!this._manual) this.tick();
+    }
+  }
+
+  /** setMode() after the look in flight has finished (or the wait ran out: `settled` false). */
+  async _switchMode(mode, by, settled) {
+    const s = this.settings();
+    if (mode === s.mode) return s;
     const from = s.mode;
     this._settings = { ...s, mode };
     this._saveSettings(by);
@@ -259,10 +334,53 @@ class RiskGuardian extends EventEmitter {
     for (const tr of this.trackers.values()) tr.closing = null;
     this.trackers.clear(); // each mode starts from what Zerodha shows, not from the other mode's notes
     this._saved = new Map();
+    // 6 Dec 2026: the cleared notes are written at once — left on disk, a restart days later picked old trails up again
+    this._persist(this.now(), true);
+    // the look in flight did not finish in time: whatever it still sends is added to the list of stops left at Zerodha
+    if (!settled && from === "live" && this._busy) this._busy.then(() => this._refreshLeft(by)).catch(() => {});
     this._changed();
     this._ensureTimer();
     if (!this._manual) this.tick();
     return this._settings;
+  }
+
+  /** Waits for the look in flight, at most `ms`. True when it has finished. */
+  async _settle(ms) {
+    const busy = this._busy;
+    if (!busy) return true;
+    let timer = null;
+    const done = await Promise.race([
+      busy.then(
+        () => true,
+        () => true
+      ),
+      new Promise((resolve) => {
+        timer = setTimeout(() => resolve(false), ms);
+        if (timer.unref) timer.unref();
+      }),
+    ]);
+    if (timer) clearTimeout(timer);
+    return done;
+  }
+
+  /** Outside Live, after a late look: the engine's stops still resting are added to the list of those left behind. */
+  async _refreshLeft(by) {
+    const s = this.settings();
+    if (s.mode === "live") return;
+    let book;
+    try {
+      book = await this.trading.orders();
+    } catch (_) {
+      return;
+    }
+    const have = new Set(((s.left && s.left.orders) || []).map((o) => o.id));
+    const more = book.filter((o) => V.isOurs(o.tag) && PL.LIVE.has(o.status) && PL.isStop(o) && !have.has(o.id)).map((o) => ({ id: o.id, variety: o.variety || "regular", symbol: o.symbol, side: o.side, quantity: PL.pendingOf(o), trigger: o.trigger }));
+    if (!more.length) return;
+    const left = s.left || { at: new Date(this.now()).toISOString(), orders: [], gtts: [] };
+    this._settings = { ...s, left: { ...left, orders: left.orders.concat(more) } };
+    this._saveSettings(by || BY);
+    this._say(null, { level: "danger", title: "Stops left at Zerodha are no longer managed", text: `${this._settings.left.orders.length + this._settings.left.gtts.length} stop(s) placed by the engine stay at Zerodha. They still protect, but they are not moved any more and are NOT cancelled when you close those positions: cancel them yourself, or switch back to Live.`, key: "left", force: true });
+    this._changed();
   }
 
   /** Outside Live: which of the stops the engine once placed are still resting (they are nobody's to move now). */
@@ -319,6 +437,9 @@ class RiskGuardian extends EventEmitter {
 
   /** One line in the append-only log. Each line carries the hash of the one before it, so a changed or missing line shows. */
   _audit(kind, data = {}) {
+    // 6 Dec 2026: a server standing by shares the data folder with the one that trades; its own lines would break the chain of
+    // hashes. Only the owner's own presses are written while standing by.
+    if (this._standby && !OWNER_KINDS.has(kind)) return;
     try {
       if (this._lastHash === undefined) {
         const last = this.docs.tail(AUDIT, 1)[0];
@@ -420,6 +541,14 @@ class RiskGuardian extends EventEmitter {
       return { ok: true };
     }
     if (paper) return this._paper(tr, a, base, now);
+    // 6 Dec 2026 (in-depth review): the Kill Switch or a mode change happened while this look was running — nothing more is
+    // sent on the look's old picture (a stop placed after Exit All had read the book was left on a flat position)
+    if (env.epoch !== undefined && (env.epoch !== this._epoch || this._halt || this.settings().mode !== env.mode)) return { ok: false, blocked: true, halted: true };
+    // a second server on the same data holds the trading lease: this one sends nothing by itself, and says so once a spell
+    if (!this._leaseHeld()) {
+      this._leaseSpell(false, now);
+      return { ok: false, held: true, standby: true, urgent: true };
+    }
     if (!env.canSend) {
       this._say(null, { level: "danger", title: "Live, but the Trading switch is OFF", text: "The Risk Guardian cannot place, move or cancel any order while the Trading switch is OFF. Positions are NOT being protected by it. Turn the switch on, or protect them in Kite.", key: "live-off" });
       return { ok: false, blocked: true };
@@ -428,15 +557,17 @@ class RiskGuardian extends EventEmitter {
     const token = this._take(now);
     if (token === false || (token === "exits-only" && a.kind !== "exit" && a.kind !== "cancel")) {
       this._counts.held += 1;
-      return { ok: false, held: true, urgent };
+      return { ok: false, held: true, urgent, budget: token === "exits-only" };
     }
     const pos = { exchange: tr.exchange, symbol: tr.symbol, product: tr.product };
     try {
       let r = null;
-      if (a.kind === "place") r = await this.trading.place({ ...pos, side: a.side, type: a.type, quantity: a.quantity, trigger: a.trigger, ...(a.type === "SL" ? { price: a.price } : {}), validity: "DAY", variety: "regular", tag: tr.tag, confirm: true, clientRef: this._ref() }, BY);
+      // 6 Dec 2026: reduceOnly — the trading service reads the position once more and refuses ("would_open") a stop that would
+      // no longer close anything, so a stop worked out a moment ago can never land on a closed position
+      if (a.kind === "place") r = await this.trading.place({ ...pos, side: a.side, type: a.type, quantity: a.quantity, trigger: a.trigger, ...(a.type === "SL" ? { price: a.price } : {}), validity: "DAY", variety: "regular", tag: tr.tag, confirm: true, reduceOnly: true, clientRef: this._ref() }, BY);
       else if (a.kind === "modify") r = await this.trading.modify(a.variety || "regular", a.id, { ...(a.trigger !== undefined ? { trigger: a.trigger } : {}), ...(a.price !== undefined ? { price: a.price } : {}), ...(a.quantity !== undefined ? { quantity: a.quantity } : {}), confirm: true, clientRef: this._ref() }, BY);
       else if (a.kind === "cancel") r = await this.trading.cancel(a.variety || "regular", a.id, { clientRef: this._ref() }, BY);
-      else if (a.kind === "exit") r = await this.trading.exit({ ...pos, quantity: a.quantity, type: "MARKET", tag: tr.tag, confirm: true, clientRef: this._ref() }, BY);
+      else if (a.kind === "exit") r = await this.trading.exit({ ...pos, quantity: a.quantity, type: "MARKET", tag: tr.tag, confirm: true, reduceOnly: true, clientRef: this._ref() }, BY);
       else if (a.kind === "gtt-place") r = await this.trading.placeGtt({ ...pos, side: a.side, quantity: a.quantity, trigger: a.trigger, price: a.price, last: tr.last, confirm: true, clientRef: this._ref() }, BY);
       else if (a.kind === "gtt-modify") r = await this.trading.modifyGtt(a.id, { ...pos, side: a.side, quantity: a.quantity, trigger: a.trigger, price: a.price, last: tr.last, confirm: true, clientRef: this._ref() }, BY);
       else if (a.kind === "gtt-delete") r = await this.trading.deleteGtt(a.id, { clientRef: this._ref() }, BY);
@@ -447,11 +578,16 @@ class RiskGuardian extends EventEmitter {
       else if (a.kind === "exit") c.exits += 1;
       const id = r && (r.orderId || r.gttId) ? String(r.orderId || r.gttId) : a.id ? String(a.id) : "";
       this._audit(a.kind, { ...base, id, side: a.side, type: a.type, quantity: a.quantity, trigger: a.trigger, price: a.price, stop: tr.state ? tr.state.stop : null, last: tr.last, ok: true });
+      if (a.kind === "cancel" && env.cancelled) env.cancelled.add(String(a.id));
       return { ok: true, orderId: r && r.orderId ? String(r.orderId) : "", gttId: r && r.gttId ? r.gttId : null };
     } catch (err) {
       const message = err && err.message ? err.message : String(err);
       this._audit(a.kind, { ...base, id: a.id ? String(a.id) : "", side: a.side, type: a.type, quantity: a.quantity, trigger: a.trigger, price: a.price, last: tr.last, ok: false, error: message.slice(0, 300) });
-      return { ok: false, error: message, code: err && err.code ? err.code : "" };
+      // 6 Dec 2026: "uncertain" = no definite answer (a timeout, a 5xx): the order may be at Zerodha. A network-level failure
+      // (no HTTP answer at all) is given longer to show in the order book than a gateway's 5xx.
+      const uncertain = Boolean(err && (err.uncertain || err.code === "uncertain"));
+      const slow = uncertain && !(err.kiteStatus >= 500);
+      return { ok: false, error: message, code: err && err.code ? err.code : "", ...(uncertain ? { uncertain: true, waitMs: slow ? 2000 : 250 } : {}) };
     }
   }
 
@@ -605,7 +741,7 @@ class RiskGuardian extends EventEmitter {
       const now = this.now();
       const s = this.settings();
       if (s.mode === "off") return;
-      const urgent = [...this.trackers.values()].some((t) => t.cover && t.cover.covered < t.qty);
+      const urgent = this._urgent(now, s);
       const hours = this._marketHours(now);
       const gap = urgent ? FAST_MS : hours ? TICK_MS : IDLE_MS;
       if (now - last < gap) return;
@@ -613,6 +749,15 @@ class RiskGuardian extends EventEmitter {
       this.tick();
     }, 350);
     if (this._timer.unref) this._timer.unref();
+  }
+
+  /**
+   * Is a position not yet settled (looked at every 0.7 s instead of every 2)? 6 Dec 2026: in Paper a position whose pretend stop
+   * was hit (the real one kept) is not "unprotected" — it polled Zerodha every 0.7 s for the rest of the session. A position row
+   * behind the order book is looked at again soon.
+   */
+  _urgent(now, s = this.settings()) {
+    return [...this.trackers.values()].some((t) => (t.cover && t.cover.covered < (s.mode === "paper" ? t.paper.qty : t.qty)) || Boolean(t.lagging && now - t.lagging < 15000));
   }
 
   _marketHours(now) {
@@ -634,6 +779,57 @@ class RiskGuardian extends EventEmitter {
     this._changed();
   }
 
+  /** May this server send orders by itself? No lease given (one engine alone): yes. A lease that fails to answer: yes. */
+  _leaseHeld() {
+    if (!this.lease || typeof this.lease.held !== "function") return true;
+    try {
+      return Boolean(this.lease.held());
+    } catch (_) {
+      return true;
+    }
+  }
+
+  /**
+   * 6 Dec 2026: standing by while another server holds the trading lease — ONE alert a spell, with the lease's own words. When
+   * the lease is held again the alert goes, the deadlines start afresh and the next look adopts what rests at Zerodha.
+   */
+  _leaseSpell(held, now) {
+    if (!held) {
+      if (this._standby) return;
+      const why = (this.lease && typeof this.lease.why === "function" && this.lease.why()) || "Another DrishtiAI server is running on this account. This one stands by and sends no automatic orders while the other is alive.";
+      this._standby = { since: now, why };
+      this._audit("standby", { why });
+      this._say(null, { level: "warn", title: "Standing by: another DrishtiAI server is trading this account", text: why, key: "standby", force: true });
+      this._standbyAlert = this.alerts[this.alerts.length - 1] || null;
+      this._changed();
+      return;
+    }
+    if (!this._standby) return;
+    const since = this._standby.since;
+    this._standby = null;
+    if (this._standbyAlert) this.alerts = this.alerts.filter((a) => a !== this._standbyAlert);
+    this._standbyAlert = null;
+    for (const tr of this.trackers.values()) {
+      tr.mem = { ...tr.mem, unprotectedSince: null, failures: 0, retryAt: 0 };
+      tr.gmem = { ...tr.gmem, unprotectedSince: null, failures: 0, retryAt: 0 };
+    }
+    this._tradesDirty = true;
+    this._audit("standby-over", { since: new Date(since).toISOString(), why: "this server holds the trading lease again: positions and orders are read afresh and the stops already resting are adopted" });
+    this._say(null, { level: "ok", title: "This server sends the protective orders again", text: "The other server has stopped. Positions and orders are read afresh; the stops already at Zerodha are adopted, never placed twice.", key: "standby-over", force: true });
+    this._changed();
+  }
+
+  /** 6 Dec 2026: the Kite session went away while positions were being looked after — said once a spell, never silently. */
+  _offlineSpell(now, s) {
+    if (this._offline) return;
+    const open = [...this.trackers.values()];
+    if (!open.length) return;
+    this._offline = { since: now };
+    const live = s.mode === "live";
+    this._audit("offline", { positions: open.map((t) => t.key), why: "the Kite session is gone while positions are open: nothing can be read, trailed or closed from here" });
+    this._say(null, { level: live ? "danger" : "warn", title: "Zerodha is not connected: positions are not being looked after", text: `${open.length} position${open.length === 1 ? "" : "s"} (${open.map((t) => t.symbol).slice(0, 6).join(", ")}) ${open.length === 1 ? "is" : "are"} open and the Kite session is gone. Stops already at Zerodha still protect, but nothing is trailed${live ? ", squared off or closed on a locked day" : ""} until you log in to Kite again.`, key: "offline", force: true });
+  }
+
   async _tick() {
     const now = this.now();
     const s = this.settings();
@@ -643,14 +839,28 @@ class RiskGuardian extends EventEmitter {
       this._why = "The engine is Off: nothing is watched and nothing is sent.";
       return;
     }
+    // 6 Dec 2026 (in-depth review): the Kill Switch or a mode change is under way — this look stays out of its way
+    if (this._halt) return;
+    const epoch = this._epoch;
     const st = this.trading.status();
     this._tradingOn = Boolean(st.enabled);
     this._connected = Boolean(st.connected);
     if (!st.connected) {
       this._why = "Zerodha is not connected. Log in to Kite: until then nothing can be read or protected from here.";
+      // 6 Dec 2026: the session lost in the middle of the day used to be silent — the trail froze, nothing was squared off
+      if (this._marketHours(now)) this._offlineSpell(now, s);
       this._changed();
       return;
     }
+    if (this._offline) {
+      this._audit("online", { since: new Date(this._offline.since).toISOString(), why: "the Kite session is back: every position and stop is read again" });
+      this._say(null, { level: "ok", title: "Zerodha is connected again", text: "Positions and orders are read again; every stop is checked now.", key: "online", force: true });
+      this._offline = null;
+    }
+    // a second server on the same data: only the one holding the trading lease sends anything by itself (Live only)
+    const leased = s.mode !== "live" || this._leaseHeld();
+    if (s.mode === "live") this._leaseSpell(leased, now);
+    else if (this._standby) this._standbyQuiet();
     let net;
     let orders;
     try {
@@ -669,9 +879,13 @@ class RiskGuardian extends EventEmitter {
     this._net = net;
     this._orders = orders;
     this._readAt = now;
-    const env = { now, s, mode: s.mode, canSend: s.mode === "live" && Boolean(st.enabled), orders, gtts: null };
-    const open = net.filter((p) => p.quantity !== 0);
-    if (s.mode === "live" && (open.some((p) => V.carries(p.product)) || [...this.trackers.values()].some((t) => t.gmem && t.gmem.gtt))) {
+    const env = { now, s, mode: s.mode, canSend: s.mode === "live" && Boolean(st.enabled), orders, book: orders, gtts: null, epoch, leased, cancelled: new Set() };
+    // 6 Dec 2026: a delivery sale out of HOLDINGS shows in Kite's positions as a negative CNC row. Equity cannot be shorted for
+    // delivery, so that row is no short to protect: a BUY "stop" on it would buy the shares back.
+    const open = net.filter((p) => p.quantity !== 0 && !(p.product === "CNC" && p.quantity < 0 && (p.exchange === "NSE" || p.exchange === "BSE")));
+    for (const [k, h] of this._handover) if (!(now < h.until)) this._handover.delete(k); // a hand-over that was never closed ends by itself
+    const savedGtt = this._saved && [...this._saved.values()].some((t) => t && t.gmem && t.gmem.gtt);
+    if (s.mode === "live" && (open.some((p) => V.carries(p.product)) || [...this.trackers.values()].some((t) => t.gmem && (t.gmem.gtt || t.gmem.unsure)) || savedGtt)) {
       try {
         env.gtts = await this.trading.gtts();
       } catch (_) {
@@ -687,20 +901,145 @@ class RiskGuardian extends EventEmitter {
         this.log.error(`[risk guardian] ${keyOf(p)}:`, err && err.stack ? err.stack : err);
       }
     }
+    // 6 Dec 2026: delivery shares carried overnight leave Kite's positions for its HOLDINGS the next morning — they are still
+    // held, so their GTT stays (it was deleted as if the shares had been sold). Read once a look, only when needed.
+    let holdings;
+    const holdingOf = async (tr) => {
+      if (holdings === undefined) {
+        try {
+          holdings = await this.trading.holdings();
+        } catch (_) {
+          holdings = null;
+        }
+      }
+      return holdings ? heldOf(holdings, tr) : null;
+    };
     for (const tr of [...this.trackers.values()]) {
       if (seen.has(tr.key)) continue;
       try {
-        await this._gone(tr, env, net.find((p) => keyOf(p) === tr.key) || null);
+        const row = net.find((p) => keyOf(p) === tr.key) || null;
+        if (tr.product === "CNC" && !row && (tr.exchange === "NSE" || tr.exchange === "BSE")) {
+          const h = await holdingOf(tr);
+          if (h === null) continue; // the holdings could not be read: nothing is decided blind
+          if (h.qty > 0) {
+            await this._keepHolding(tr, env, h);
+            continue;
+          }
+        }
+        await this._gone(tr, env, row);
       } catch (err) {
         this.log.error(`[risk guardian] ${tr.key}:`, err && err.stack ? err.stack : err);
       }
     }
+    // 6 Dec 2026: positions remembered from before a restart that are no longer open — their stops and GTTs are withdrawn and
+    // the note is dropped (left in place, it was laid over an unrelated later trade in the same stock)
+    if (s.mode === "paper" || (s.mode === "live" && leased)) {
+      try {
+        await this._forgetSaved(env, seen, net, holdingOf);
+      } catch (err) {
+        this.log.error("[risk guardian] the remembered positions:", err && err.stack ? err.stack : err);
+      }
+    }
+    // the Kill Switch or a mode change came while this look was running: nothing more of it is acted on or written down
+    if (epoch !== this._epoch || this._halt) return;
     // the day's money comes after the stops: a new position is protected before anything else is read
     const fresh = await this._money(now, net, s);
     if (fresh) await this._lockDay(fresh, env);
     this._leftNow(orders);
-    this._persist(now);
+    if (leased) this._persist(now);
     this._changed();
+  }
+
+  /** Out of Live while standing by: the standby note goes quietly (nothing is sent outside Live anyway). */
+  _standbyQuiet() {
+    if (this._standbyAlert) this.alerts = this.alerts.filter((a) => a !== this._standbyAlert);
+    this._standby = null;
+    this._standbyAlert = null;
+  }
+
+  /**
+   * 6 Dec 2026: delivery shares carried into HOLDINGS keep their tracker and their GTT. A GTT of ours larger than what is held
+   * now (some were sold) is cut to it, at its own trigger and price — it is never loosened, never removed while shares remain.
+   */
+  async _keepHolding(tr, env, h) {
+    const { now } = env;
+    if (!tr.holding) this._audit("holding", { key: tr.key, symbol: tr.symbol, quantity: h.qty, gtt: tr.gmem.gtt, why: "the delivery position moved to the holdings overnight: the shares are still held, so their GTT stays" });
+    tr.holding = { qty: h.qty, at: now };
+    tr.seenAt = tr.seenAt || now;
+    const cover = { qty: h.qty, covered: 0, stop: tr.state ? tr.state.stop : null, by: "none" };
+    if (env.mode !== "live") {
+      tr.cover = cover;
+      return;
+    }
+    if (env.gtts === null) return; // the GTT list could not be read: nothing is touched blind
+    const g = tr.gmem.gtt ? (env.gtts || []).find((x) => x.id === tr.gmem.gtt && x.status === "active") : null;
+    if (!g) {
+      tr.cover = cover;
+      return;
+    }
+    tr.cover = { ...cover, covered: Math.min(h.qty, g.quantity), stop: g.trigger, by: "ours" };
+    if (g.quantity > h.qty && env.leased) {
+      const a = { kind: "gtt-modify", id: g.id, side: g.side, quantity: h.qty, trigger: g.trigger, price: g.price, why: "fewer shares are held than its GTT would sell: the GTT is cut to what is held" };
+      const r = await this._do(tr, a, env);
+      if (r.ok) {
+        tr.gmem.sentAt = now;
+        tr.cover = { ...tr.cover, covered: h.qty };
+      }
+    }
+  }
+
+  /**
+   * 6 Dec 2026: what was remembered from before a restart and is no longer open. Delivery shares now in the holdings are looked
+   * after again; for everything else the stops and the GTT the engine had placed are withdrawn and the note is dropped.
+   */
+  async _forgetSaved(env, seen, net, holdingOf) {
+    if (!this._saved || !this._saved.size) return;
+    const day = M.istDay(env.now);
+    for (const [key, saved] of [...this._saved.entries()]) {
+      if (seen.has(key) || this.trackers.has(key)) {
+        this._saved.delete(key);
+        continue;
+      }
+      if (!saved || !saved.side) {
+        this._saved.delete(key);
+        continue;
+      }
+      const tr = this._fromSaved(key, saved, env.now);
+      if (tr.product === "CNC" && (tr.exchange === "NSE" || tr.exchange === "BSE") && !net.some((p) => keyOf(p) === key)) {
+        const h = await holdingOf(tr);
+        if (h === null) continue; // the holdings could not be read: decided on a later look
+        if (h.qty > 0) {
+          this._saved.delete(key);
+          tr.qty = h.qty;
+          this.trackers.set(key, tr);
+          await this._keepHolding(tr, env, h);
+          continue;
+        }
+      }
+      tr.noRecord = saved.day !== day; // a trade of an earlier day is not written down as closed today
+      const nothing = !(tr.gmem && tr.gmem.gtt) && !(tr.mem && tr.mem.ours && tr.mem.ours.length);
+      if (nothing) {
+        this._saved.delete(key);
+        continue;
+      }
+      await this._gone(tr, env, net.find((p) => keyOf(p) === key) || null);
+      if (!this.trackers.has(key)) {
+        this._saved.delete(key);
+        this._audit("forgotten", { key, symbol: tr.symbol, day: saved.day || null, why: "remembered from before a restart but no longer open: what the engine had placed for it was withdrawn and the note dropped" });
+      }
+    }
+  }
+
+  /** A tracker rebuilt from a saved note alone (no position row). */
+  _fromSaved(key, saved, now) {
+    const parts = String(key).split(":");
+    const exchange = parts[0];
+    const product = parts[parts.length - 1];
+    const symbol = parts.slice(1, -1).join(":");
+    const day = M.istDay(now);
+    const qty = saved.state && saved.state.qty > 0 ? saved.state.qty : 0;
+    const entry = saved.state && M.num(saved.state.entry) ? saved.state.entry : 0;
+    return { key, exchange, symbol, product, side: saved.side, qty, multiplier: 1, entry, entryAt: saved.entryAt || now, seenAt: saved.seenAt || now, tag: saved.day === day && saved.tag ? saved.tag : V.tagFor(key, day), state: saved.state || null, mem: { ...PL.newMemory(), ...(saved.mem || {}) }, gmem: { gtt: null, sentAt: 0, unprotectedSince: null, failures: 0, retryAt: 0, ...(saved.gmem || {}) }, cover: null, sized: Boolean(saved.sized), closing: null, last: entry, shadows: saved.shadows || null, paper: { seq: 0, orders: [], over: {}, gtt: null, qty, fills: [], outAt: null, ...(saved.paper || {}) }, recovered: true, mfePeak: M.num(saved.mfePeak) ? saved.mfePeak : entry, slice: saved.slice || 0, exitAt: 0, hitSince: null };
   }
 
   /* ------------------------------------------------------- one open position */
@@ -712,7 +1051,18 @@ class RiskGuardian extends EventEmitter {
     const side = p.quantity > 0 ? "long" : "short";
     const qty = Math.abs(p.quantity);
     const tr = { key, exchange: p.exchange, symbol: p.symbol, product: p.product, side, qty, multiplier: p.multiplier > 0 ? p.multiplier : 1, entry: p.average, entryAt: now, seenAt: now, tag: V.tagFor(key, day), state: null, mem: PL.newMemory(), gmem: { gtt: null, sentAt: 0, unprotectedSince: null, failures: 0, retryAt: 0 }, cover: null, sized: false, closing: null, last: p.last, shadows: null, paper: { seq: 0, orders: [], over: {}, gtt: null, qty, fills: [], outAt: null }, recovered: false, mfePeak: p.average, slice: 0, exitAt: 0, hitSince: null };
-    if (saved && saved.side === side && saved.state) {
+    // 6 Dec 2026 (in-depth review): a saved trail is the SAME trade only if it is today's (or one that carries over), at the
+    // same entry and the same size. A note left from a trade that closed while the server was down was laid over a new trade
+    // in the same stock — its stop stood above the new price and the new position was sold at once.
+    const tol = Math.max(0.01, Math.abs(p.average) * 0.0001);
+    const same = saved && saved.state && (saved.day === day || V.carries(p.product)) && M.num(saved.state.entry) && Math.abs(saved.state.entry - p.average) <= tol && saved.state.qty === qty;
+    if (saved && saved.side === side && saved.state && !same) {
+      this._audit("not-restored", { key, symbol: p.symbol, saved: { day: saved.day || null, entry: saved.state.entry, qty: saved.state.qty }, now: { entry: p.average, qty }, why: "the remembered trail belongs to another trade (another day, entry or size): a fresh trail starts from this position" });
+      // the GTT the engine placed is still known as its own (it is never loosened from here, and goes when the position does)
+      if (saved.gmem && saved.gmem.gtt) tr.gmem = { ...tr.gmem, gtt: saved.gmem.gtt, sentAt: saved.gmem.sentAt || 0 };
+      if (saved.day === day && saved.mem && saved.mem.mods) tr.mem.mods = { ...saved.mem.mods };
+    }
+    if (saved && saved.side === side && saved.state && same) {
       // after a restart: the trail picks up where it stood (its stop, its stage, what it had learned about the orders)
       Object.assign(tr, { entryAt: saved.entryAt || now, seenAt: saved.seenAt || now, state: { ...saved.state, qty }, mem: { ...PL.newMemory(), ...(saved.mem || {}) }, gmem: { ...tr.gmem, ...(saved.gmem || {}) }, sized: Boolean(saved.sized), shadows: saved.shadows || null, mfePeak: M.num(saved.mfePeak) ? saved.mfePeak : p.average, recovered: true, slice: saved.slice || 0 });
       if (saved.paper && this.settings().mode === "paper") tr.paper = { ...tr.paper, ...saved.paper };
@@ -729,9 +1079,30 @@ class RiskGuardian extends EventEmitter {
     const paper = env.mode === "paper";
     let tr = this.trackers.get(key);
     const side = p.quantity > 0 ? "long" : "short";
+    // 6 Dec 2026 (in-depth review): orders cancelled earlier in this look still show in the book read at its start
+    if (env.cancelled && env.cancelled.size) env = { ...env, orders: env.orders.filter((o) => !env.cancelled.has(String(o.id))) };
+    // 6 Dec 2026: Zerodha's positions can lag a moment behind a fill the order book already shows (a stop that has just filled
+    // while the position still reads as held). Nothing is decided on such a row — an exit sent on it opened a reverse position.
+    if (!paper) {
+      const lag = lagOf(p, env.orders);
+      if (lag) {
+        if (tr) {
+          if (!tr.lagging) tr.lagging = now;
+          if (now - tr.lagging >= LAG_ALERT_MS) this._say(tr, { level: "danger", title: `${p.symbol}: Zerodha's positions and order book disagree`, text: `The order book shows ${lag.buy} bought and ${lag.sell} sold today; the position shows ${lag.shownBuy} and ${lag.shownSell}. Nothing is sent for this position until the two agree. Check it in Kite.`, key: "lagging" });
+        }
+        this._audit("lagging", { key, symbol: p.symbol, ...lag, why: "the position row is behind the fills in the order book: this look waits for it" });
+        return;
+      }
+      if (tr && tr.lagging) tr.lagging = null;
+    }
     if (tr && tr.side !== side) {
       this._say(tr, { level: "danger", title: `${p.symbol}: the position has REVERSED`, text: `It was ${tr.side} and is now ${side} ${Math.abs(p.quantity)}. Two closing orders may both have filled. The new position is being protected like any other; check it in Kite.`, key: "reversed", force: true });
       this._audit("reversed", { key, symbol: p.symbol, from: tr.side, to: side, quantity: Math.abs(p.quantity), why: "the position changed sides" });
+      // 6 Dec 2026 (in-depth review): the old side's stops are withdrawn FIRST — they now face the wrong way, and if one fired it
+      // would enlarge the new position (a SELL stop left under a short sells more). The old trade is recorded on the way.
+      await this._gone(tr, env, p);
+      if (this.trackers.has(key)) return; // a stop could not be withdrawn yet: tried again on the next look, nothing new meanwhile
+      if (env.cancelled && env.cancelled.size) env = { ...env, orders: env.orders.filter((o) => !env.cancelled.has(String(o.id))) };
       this.feeds.forget(key);
       this.trackers.delete(key);
       tr = null;
@@ -745,6 +1116,7 @@ class RiskGuardian extends EventEmitter {
       this._audit("reopened", { key, symbol: p.symbol, from: tr.qty, to: Math.abs(p.quantity), why: "the position was closed in full and opened again between two looks: the old trail ends here and a new one starts from the new entry" });
       await this._gone(tr, env, p);
       if (this.trackers.has(key)) return; // its old stop could not be withdrawn yet: tried again on the next look
+      if (env.cancelled && env.cancelled.size) env = { ...env, orders: env.orders.filter((o) => !env.cancelled.has(String(o.id))) };
       tr = null;
     }
     const isNew = !tr;
@@ -785,7 +1157,10 @@ class RiskGuardian extends EventEmitter {
     if (!tr.state) {
       tr.state = T.start({ side, entry: p.average, qty, entryAt: tr.entryAt }, ctx, tr.params);
       // an order of ours already resting (a restart with no saved state): its level is the stop reached so far
-      const mine = env.orders.filter((o) => o.tag === tr.tag && PL.isStop(o) && PL.LIVE.has(o.status) && o.symbol === p.symbol && o.product === p.product);
+      // 6 Dec 2026 (in-depth review): only a stop on the CLOSING side, resting on the protective side of the price, is a level
+      // reached so far — a stop of ours left from before the position reversed lay above the price and closed it at once
+      const closing = side === "long" ? "SELL" : "BUY";
+      const mine = env.orders.filter((o) => o.tag === tr.tag && PL.isStop(o) && PL.LIVE.has(o.status) && o.symbol === p.symbol && o.product === p.product && o.side === closing && (!(feed.last > 0) || (side === "long" ? o.trigger < feed.last : o.trigger > feed.last)));
       for (const o of mine) if (better(side, o.trigger, tr.state.stop)) tr.state.stop = o.trigger;
       this._audit("watch", { key, symbol: p.symbol, side, quantity: qty, entry: p.average, stop: tr.state.stop, distance: M.round2(Math.abs(p.average - tr.state.stop)), reason: tr.state.reason, profile: tr.profile.quality, params: tr.paramsFrom, tick: feed.tick, why: tr.recovered ? "picked up again after a restart" : mine.length ? "found with its stop already resting: adopted" : "a new position was seen" });
       tr.shadows = this._newShadows(p, tr, ctx);
@@ -828,6 +1203,28 @@ class RiskGuardian extends EventEmitter {
     const carry = V.carries(p.product);
     const mineOrders = (paper ? this._overlay(tr, env.orders) : env.orders).filter((o) => o.exchange === p.exchange && o.symbol === p.symbol && o.product === p.product);
 
+    // 6 Dec 2026: an exit the Exit Guard is working for this position (exitInProgress). Its order is not this engine's to cancel,
+    // change or take for a stop that fired and did not fill; what it will sell is left out of the size of any stop of ours.
+    const hand = this._handFor(key, now);
+    let handPending = 0;
+    if (hand) {
+      let unseen = !hand.ids.size; // its order is about to be sent: nothing is changed until it can be seen
+      for (const id of hand.ids) {
+        const o = mineOrders.find((x) => String(x.id) === id);
+        if (!o) {
+          unseen = true;
+          continue;
+        }
+        if (tr.mem.triggeredAt && tr.mem.triggeredAt[o.id] !== undefined) {
+          tr.mem = { ...tr.mem, triggeredAt: { ...tr.mem.triggeredAt } };
+          delete tr.mem.triggeredAt[o.id];
+        }
+        if (PL.LIVE.has(o.status)) handPending += PL.pendingOf(o);
+      }
+      tr.handover = { by: hand.by, until: hand.until, ids: [...hand.ids], pending: handPending };
+      if (unseen) return;
+    } else if (tr.handover) tr.handover = null;
+
     // the square-off time, the day's lock or the kill switch: this position is being closed
     if (!tr.closing && p.product === "MIS" && this._marketHours(now) && now >= feed.squareOffAt - s.engine.squareOffLeadMin * 60000 && now < feed.squareOffAt + 30 * 60000) {
       tr.closing = { how: "square-off", why: `the engine's own square-off, ${s.engine.squareOffLeadMin} minutes before Zerodha's (which costs ₹50 + GST an order)` };
@@ -843,8 +1240,8 @@ class RiskGuardian extends EventEmitter {
       return;
     }
 
-    // the size against the per-trade risk limit: the size gives way, never the stop
-    if (!tr.sized && !tr.state.fallback && this._capital > 0 && tr.cover && tr.cover.covered >= held) {
+    // the size against the per-trade risk limit: the size gives way, never the stop (not while an exit is handed over)
+    if (!hand && !tr.sized && !tr.state.fallback && this._capital > 0 && tr.cover && tr.cover.covered >= held) {
       const maxRisk = (this._capital * pf.riskPct) / 100;
       const allowed = T.sizeFor({ entry: p.average, stop: tr.state.initialStop, maxRisk: maxRisk / tr.multiplier, costPerShare: cost, lot: feed.lot });
       tr.risk = { maxRisk: M.round2(maxRisk), allowed, pct: pf.riskPct };
@@ -856,43 +1253,79 @@ class RiskGuardian extends EventEmitter {
       }
       tr.sized = true;
     }
-    if (tr.state.book && !actions.length) {
+    if (!hand && tr.state.book && !actions.length) {
       actions.push({ kind: "exit", quantity: Math.min(tr.state.book.qty, held - 1), how: "book", why: `partial booking at +${tr.params.bookAt}R: ${tr.state.book.qty} booked, the rest trailed` });
       delete tr.state.book;
     }
 
     if (!actions.length) {
       let res;
-      if (carry) {
+      // 6 Dec 2026: during a hand-over the planner sees the position less what the handed-over exit will sell, and not that order
+      const heldEff = hand ? Math.max(0, held - handPending) : held;
+      const posEff = hand ? { ...pos, quantity: side === "long" ? heldEff : -heldEff } : pos;
+      const planOrders = hand ? mineOrders.filter((o) => !hand.ids.has(String(o.id))) : mineOrders;
+      // 6 Dec 2026: a place or a GTT whose answer never came may have landed — it is looked for before anything is sent again
+      if (carry && tr.gmem.unsure && !paper) {
+        const u = tr.gmem.unsure;
+        if (env.gtts === null) return;
+        const taken = new Set([...this.trackers.values()].filter((t) => t !== tr && t.gmem && t.gmem.gtt).map((t) => t.gmem.gtt));
+        const g = (env.gtts || []).find((x) => x.status === "active" && !taken.has(x.id) && x.exchange === p.exchange && x.symbol === p.symbol && x.side === u.side && x.quantity === u.quantity && Math.abs(x.trigger - u.trigger) < 0.011);
+        if (g) {
+          tr.gmem = { ...tr.gmem, gtt: g.id, unsure: null, failures: 0, retryAt: 0, sentAt: now };
+          this._audit("gtt-found", { key, symbol: p.symbol, id: g.id, why: "the GTT whose answer never came was found at Zerodha: it is this position's, and none is placed again" });
+          this._persist(now, true);
+        } else if (now < u.clearAt) return;
+        else tr.gmem = { ...tr.gmem, unsure: null };
+      }
+      if (hand && heldEff === 0 && !carry) {
+        // everything held is being sold by the handed-over exit: no stop of ours stays beside it (both filling would reverse it)
+        const closeSide = side === "long" ? "SELL" : "BUY";
+        const extra = planOrders.filter((o) => PL.LIVE.has(o.status) && o.status === "TRIGGER PENDING" && PL.isStop(o) && o.side === closeSide && PL.pendingOf(o) > 0 && (tr.mem.ours.includes(o.id) || o.tag === tr.tag));
+        res = { actions: extra.map((o) => ({ kind: "cancel", id: o.id, variety: o.variety || "regular", why: "an exit handed over by the Exit Guard sells all that is held: the stop beside it is withdrawn" })), mem: tr.mem, cover: { qty: 0, covered: 0, stop: tr.state.stop, by: "none" } };
+      } else if (carry) {
         const want = through ? null : V.gttOrder(pos, tr.state.stop, feed.last, { tick: feed.tick, gttBufferPct: s.engine.gttBufferPct, optionBufferPct: s.engine.optionBufferPct });
         const gtts = paper ? (tr.paper.gtt ? [tr.paper.gtt] : []) : env.gtts;
         if (gtts === null) return; // the GTT list could not be read: nothing is touched blind
-        res = PL.planGtt({ pos, gtts, want, mem: tr.gmem, cfg, now });
+        res = PL.planGtt({ pos: posEff, gtts, want, mem: tr.gmem, cfg, now });
         tr.gmem = res.mem;
         tr.want = want ? { kind: "GTT", trigger: want.trigger, price: want.price, why: want.why, ok: want.ok } : null;
       } else {
         const order = V.stopOrder(pos, tr.state.stop, { tick: feed.tick, limitBufferPct: s.engine.limitBufferPct, optionBufferPct: s.engine.optionBufferPct, upperCircuit: feed.upperCircuit, lowerCircuit: feed.lowerCircuit });
         // a stop cannot rest on the wrong side of the price, and it is never moved on a stale one
         const want = through || feed.stale ? null : order;
-        res = PL.plan({ pos, orders: mineOrders, want: want || (feed.stale ? order : null), mem: tr.mem, tag: tr.tag, cfg: feed.stale ? { ...cfg, minImproveTicks: 1e9 } : cfg, now });
+        res = PL.plan({ pos: posEff, orders: planOrders, want: want || (feed.stale ? order : null), mem: tr.mem, tag: tr.tag, cfg: feed.stale ? { ...cfg, minImproveTicks: 1e9 } : cfg, now });
         tr.mem = res.mem;
         tr.want = { kind: order.type, trigger: order.trigger, price: order.price, why: order.why, ok: true };
       }
-      tr.cover = res.cover;
-      const uncovered = held - res.cover.covered;
+      tr.cover = hand ? { ...res.cover, qty: held, covered: Math.min(held, res.cover.covered + handPending), by: res.cover.by === "none" ? "exit" : res.cover.by } : res.cover;
+      const uncovered = heldEff - res.cover.covered;
       if (through && uncovered > 0) {
         const closeSide = side === "long" ? "SELL" : "BUY";
-        // a stop of ours that has fired and is working: the planner gives it its few seconds, then withdraws it and closes
-        const fired = res.actions.some((a) => a.kind === "exit" || a.kind === "cancel");
+        // a stop of ours that has fired and is working: the planner gives it its few seconds, then withdraws it and closes.
+        // 6 Dec 2026: a cancel of a stop on the wrong side (left from before a reversal) is not a stop that fired.
+        const fired = res.actions.some((a) => a.kind === "exit" || (a.kind === "cancel" && !a.wrongSide));
         const working = mineOrders.some((o) => PL.LIVE.has(o.status) && PL.pendingOf(o) > 0 && o.side === closeSide && o.variety !== "paper" && !(o.status === "TRIGGER PENDING" && PL.isStop(o)));
         const waited = now - tr.hitSince >= s.engine.stuckSecs * 1000;
         if (fired) actions.push(...res.actions);
         // otherwise the price is past the stop and nothing at the broker stands in the way (a gap, a late start, a GTT that
         // could not be placed): there is no order to wait for
         else if (working ? waited : !carry || waited) actions.push({ kind: "exit", quantity: uncovered, how: "through", critical: true, why: `the price (${rs(feed.last)}) is already through the stop (${rs(tr.state.stop)}) and no stop order stands: closing` });
+        // the wrong-side stops are withdrawn all the same (after the exit, which must not wait for them)
+        if (!fired) actions.push(...res.actions.filter((a) => a.kind === "cancel" && a.wrongSide));
       } else actions.push(...res.actions);
     }
     await this._run(tr, pos, actions, mineOrders, env);
+  }
+
+  /** The hand-over in force for one position (exitInProgress), or null. */
+  _handFor(key, now) {
+    const h = this._handover.get(key);
+    if (!h) return null;
+    if (!(now < h.until)) {
+      this._handover.delete(key);
+      return null;
+    }
+    return h;
   }
 
   /** In Paper the planner sees the real order book as the engine WOULD have left it, plus the pretend orders. */
@@ -922,14 +1355,51 @@ class RiskGuardian extends EventEmitter {
         else if (a.kind === "modify") tr.cover = { ...c, ...(a.trigger !== undefined ? { stop: a.trigger } : {}), ...(a.quantity !== undefined && a.quantity > c.covered ? { covered: Math.min(c.qty, a.quantity) } : {}) };
         else if (a.kind === "gtt-place" || a.kind === "gtt-modify") tr.cover = { ...c, covered: Math.min(c.qty, a.quantity), stop: a.trigger, by: c.by === "yours" && a.kind === "gtt-modify" ? "yours" : "ours" };
       }
+      if (r.halted) break; // 6 Dec 2026: the Kill Switch or a mode change: nothing more of this look is sent
       if (r.blocked) break;
       if (r.held) {
+        if (r.standby) break; // another server holds the trading lease
+        // 6 Dec 2026: Zerodha's order budget is nearly used up and only exits go out. A stop that cannot be placed for that
+        // reason counts as a failed attempt, so the deadline still closes the unprotected position (exits are still sent).
+        if (r.budget && a.kind === "place") {
+          tr.mem = PL.settle(tr.mem, a, { ok: false, now });
+          break;
+        }
         if (!r.urgent) continue; // a trail step waits for the next tick; nothing is lost
         break;
       }
+      // 6 Dec 2026: reduce-only — the stop would no longer close anything (the position closed a moment ago). Not a failure: the
+      // next look reads the position afresh and withdraws what guarded it.
+      if (!r.ok && r.code === "would_open") {
+        this._audit("not-needed", { key: tr.key, symbol: tr.symbol, action: a.kind, quantity: a.quantity, why: "Zerodha's positions show nothing left for this stop to close: it was not sent" });
+        break;
+      }
+      // 6 Dec 2026: no definite answer (a timeout, a 5xx): the order may be at Zerodha. It is looked for by this position's tag
+      // before anything is placed again — never sent twice.
+      if (!r.ok && r.uncertain && (a.kind === "place" || a.kind === "gtt-place")) {
+        if (a.kind === "place") {
+          tr.mem = PL.settle(tr.mem, a, { ok: false, now });
+          tr.mem.unsure = { at: now, clearAt: now + (r.waitMs || 2000), quantity: a.quantity, trigger: a.trigger };
+        } else {
+          tr.gmem.failures = (tr.gmem.failures || 0) + 1;
+          tr.gmem.unsure = { at: now, clearAt: now + ((r.waitMs || 2000) >= 2000 ? 5000 : 1000), side: a.side, quantity: a.quantity, trigger: a.trigger };
+        }
+        this._say(tr, { level: "warn", title: `${tr.symbol}: Zerodha did not confirm the ${a.kind === "place" ? "stop" : "GTT"}`, text: `${r.error || "No answer."} It may have reached Zerodha: the order book is read for it before anything is sent again.`, key: "unsure" });
+        break;
+      }
+      // 6 Dec 2026: a stop Zerodha will not change any more (its modification limit, also after a restart that lost the count)
+      // is replaced on the next look instead of being asked again and again
+      if (!r.ok && a.kind === "modify" && /maximum allowed order modifications|modifications exceeded|modification limit/i.test(r.error || "")) {
+        tr.mem = { ...tr.mem, mods: { ...(tr.mem.mods || {}), [a.id]: PL.DEFAULTS.maxMods } };
+        this._audit("mods-exhausted", { key: tr.key, symbol: tr.symbol, id: String(a.id), why: "Zerodha refused another change of this stop: it is replaced instead" });
+        break;
+      }
       if (a.kind.startsWith("gtt-")) {
-        if (r.ok) Object.assign(tr.gmem, { failures: 0, retryAt: 0, sentAt: now, ...(a.kind === "gtt-place" ? { gtt: r.gttId } : {}), ...(a.kind === "gtt-delete" ? { gtt: null } : {}) });
-        else if (a.kind !== "gtt-delete") {
+        if (r.ok) {
+          Object.assign(tr.gmem, { failures: 0, retryAt: 0, sentAt: now, unsure: null, ...(a.kind === "gtt-place" ? { gtt: r.gttId } : {}), ...(a.kind === "gtt-delete" ? { gtt: null } : {}) });
+          // 6 Dec 2026: the new GTT's id is written down at once (lost in the save throttle, the GTT outlived its position)
+          if (a.kind === "gtt-place") this._persist(now, true);
+        } else if (a.kind !== "gtt-delete") {
           tr.gmem.failures = (tr.gmem.failures || 0) + 1;
           tr.gmem.retryAt = now + [1000, 2000, 5000, 15000, 60000][Math.min(tr.gmem.failures - 1, 4)];
           this._say(tr, { level: tr.gmem.failures >= 3 ? "danger" : "warn", title: `${tr.symbol}: the GTT was refused`, text: `${r.error || "No answer."} The engine watches the price itself and closes the position if the stop is crossed while the desk is running — but nothing protects it at Zerodha. Place a GTT in Kite.`, key: "gtt-refused" });
@@ -937,6 +1407,8 @@ class RiskGuardian extends EventEmitter {
         continue;
       }
       tr.mem = PL.settle(tr.mem, a, { ok: r.ok, orderId: r.orderId || "", now });
+      // 6 Dec 2026: a new stop's id is written down at once — a restart a moment later must know it as the engine's own
+      if (r.ok && a.kind === "place") this._persist(now, true);
       if (!r.ok) {
         // an order above the exchange's freeze quantity: the size of one order is halved and the stop goes out in slices
         if ((a.kind === "place" || (a.kind === "modify" && a.quantity)) && /freeze|maximum allowed quantity|quantity exceeds/i.test(r.error || "")) {
@@ -959,6 +1431,29 @@ class RiskGuardian extends EventEmitter {
     const { now } = env;
     const paper = env.mode === "paper";
     const closeSide = pos.quantity > 0 ? "SELL" : "BUY";
+    if (!paper) {
+      // 6 Dec 2026: an exit the Exit Guard is working for this position is left to it — nothing is cancelled or sent beside it
+      const hand = this._handFor(tr.key, now);
+      if (hand && (!hand.ids.size || [...hand.ids].some((id) => {
+        const o = orders.find((x) => String(x.id) === id);
+        return !o || PL.LIVE.has(o.status);
+      }))) return false;
+      // 6 Dec 2026: an exit of ours whose answer never came may be in the market: it is looked for (by this position's tag)
+      // for a few seconds before another is sent — two exits that both fill reverse the position
+      if (tr.exitUnsure) {
+        const u = tr.exitUnsure;
+        const known = new Set(u.known || []);
+        const landed = (env.book || orders).some((o) => o.tag === tr.tag && o.side === u.side && !known.has(String(o.id)) && !(tr.mem.ours || []).includes(o.id) && !(PL.isStop(o) && o.status === "TRIGGER PENDING"));
+        if (landed) {
+          tr.exitUnsure = null;
+          this._audit("exit-found", { key: tr.key, symbol: tr.symbol, why: "the exit whose answer never came is in the order book: nothing is sent again, the next look reads the position afresh" });
+          return false;
+        }
+        if (now < u.clearAt) return false;
+        tr.exitUnsure = null;
+        this._audit("exit-not-found", { key: tr.key, symbol: tr.symbol, why: `the exit whose answer never came is not in the order book after ${Math.round((now - u.at) / 1000)} seconds: it is taken as not sent` });
+      }
+    }
     const working = orders.filter((o) => PL.LIVE.has(o.status) && PL.pendingOf(o) > 0 && o.side === closeSide && o.variety !== "paper" && !(o.status === "TRIGGER PENDING" && PL.isStop(o)));
     if (!paper && working.length) {
       // a closing order is already in the market (ours a moment ago, a stop that fired, the owner's own): it gets a few seconds
@@ -990,15 +1485,32 @@ class RiskGuardian extends EventEmitter {
         excess -= Math.min(p, excess);
       }
     }
+    // 6 Dec 2026: the cancels of this look are confirmed by one read of the order book before the exit goes — a cancel that
+    // has not taken yet, or a stop that filled while it was being cancelled, would make the exit a second sale
+    if (!paper && !(await this._cancelsSettled(tr, env))) return false;
     const slice = tr.slice > 0 ? tr.slice : Infinity;
     let left = Math.min(a.quantity, Math.abs(pos.quantity));
     let sent = false;
     let guard = 0;
+    // the engine's orders already known (by id) when this exit goes: an order of ours that shows later is this exit
+    const knownIds = (env.book || orders).filter((o) => o.tag === tr.tag).map((o) => String(o.id));
+    const sentIds = [];
     while (left > 0 && guard++ < 10) {
       const q = Math.min(left, slice);
       const r = await this._do(tr, { ...a, quantity: q }, env);
       if (!r.ok) {
         if (r.held || r.blocked) break;
+        // 6 Dec 2026: the trading service found nothing left to close, or another exit already waiting for these shares — the
+        // position is (being) closed by someone else: no alarm, the next look reads it afresh
+        if (r.code === "would_open" || r.code === "no_position" || r.code === "exit_waiting") {
+          this._audit("exit-not-sent", { key: tr.key, symbol: tr.symbol, quantity: q, code: r.code, why: r.code === "exit_waiting" ? "another exit for these shares is already waiting at Zerodha" : "Zerodha's positions show nothing left to close" });
+          break;
+        }
+        if (r.uncertain) {
+          tr.exitUnsure = { at: now, clearAt: now + EXIT_UNSURE_MS, side: closeSide, known: knownIds.concat(sentIds), quantity: q };
+          this._say(tr, { level: "warn", title: `${tr.symbol}: Zerodha did not confirm the exit`, text: `${r.error || "No answer."} It may be in the market: the order book is read for it, and no second exit is sent until it is clear.`, key: "exit-unsure", force: true });
+          break;
+        }
         if (/freeze|maximum allowed quantity|quantity exceeds/i.test(r.error || "") && q > 1) {
           const lot = tr.feed && tr.feed.lot > 1 ? tr.feed.lot : 1;
           tr.slice = Math.max(lot, Math.floor(q / 2 / lot) * lot);
@@ -1008,6 +1520,7 @@ class RiskGuardian extends EventEmitter {
         break;
       }
       sent = true;
+      if (r.orderId) sentIds.push(String(r.orderId));
       left -= q;
     }
     if (sent) {
@@ -1023,12 +1536,38 @@ class RiskGuardian extends EventEmitter {
     await this._exit(tr, pos, { kind: "exit", quantity: Math.abs(pos.quantity), how: tr.closing.how, why: tr.closing.why }, orders, env);
   }
 
+  /**
+   * 6 Dec 2026: the orders of this position cancelled in this look — are they really out, with nothing more filled? Zerodha
+   * accepts a cancel before the exchange has acted on it, and a stop can fill in that moment. True when an exit may go.
+   */
+  async _cancelsSettled(tr, env) {
+    if (!env.cancelled || !env.cancelled.size) return true;
+    const mine = (env.book || []).filter((o) => env.cancelled.has(String(o.id)) && o.exchange === tr.exchange && o.symbol === tr.symbol && o.product === tr.product);
+    if (!mine.length) return true;
+    let book;
+    try {
+      book = await this.trading.orders();
+    } catch (_) {
+      return false; // not confirmed: the exit waits a look
+    }
+    for (const was of mine) {
+      const o = book.find((x) => String(x.id) === String(was.id));
+      const filled = o ? Number(o.filled) || 0 : 0;
+      if (!o || PL.LIVE.has(o.status) || filled > (Number(was.filled) || 0)) {
+        this._audit("cancel-unsettled", { key: tr.key, symbol: tr.symbol, id: String(was.id), status: o ? o.status : "missing", filled, was: Number(was.filled) || 0, why: "a cancel of this look has not taken yet, or the order filled while it was being cancelled: the exit waits for the next look" });
+        return false;
+      }
+    }
+    return true;
+  }
+
   /* --------------------------------------------------------- a position gone */
 
   async _gone(tr, env, row) {
     const { now } = env;
     const paper = env.mode === "paper";
-    const orders = (paper ? tr.paper.orders : env.orders).filter((o) => o.symbol === tr.symbol && o.product === tr.product);
+    // 6 Dec 2026: orders already cancelled earlier in this look are not cancelled twice (the book read at its start shows them)
+    const orders = (paper ? tr.paper.orders : env.orders).filter((o) => o.symbol === tr.symbol && o.product === tr.product && !(env.cancelled && env.cancelled.has(String(o.id))));
     const res = PL.plan({ pos: null, orders, mem: tr.mem, tag: tr.tag, now });
     const actions = [...res.actions];
     if (tr.gmem.gtt && !paper) {
@@ -1043,7 +1582,9 @@ class RiskGuardian extends EventEmitter {
       if (!r.ok) {
         clean = false;
         tr.cancelFails = (tr.cancelFails || 0) + 1;
-        if (!r.held) this._say(tr, { level: "danger", title: `${tr.symbol}: a stop is still resting after the position closed`, text: `${r.error || "It could not be cancelled yet."} Cancel order ${a.id} in Kite now: if it triggers it opens a new position.`, key: "leftover" });
+        // 6 Dec 2026: standing by (another server sends) or halted (the Kill Switch, a mode change) is not a stop left behind
+        if (!r.held && !r.halted) this._say(tr, { level: "danger", title: `${tr.symbol}: a stop is still resting after the position closed`, text: `${r.error || "It could not be cancelled yet."} Cancel order ${a.id} in Kite now: if it triggers it opens a new position.`, key: "leftover" });
+        if (r.halted || r.standby) break;
       } else if (a.kind === "gtt-delete") tr.gmem.gtt = null;
     }
     if (!clean) return;
@@ -1052,7 +1593,8 @@ class RiskGuardian extends EventEmitter {
     } catch (_) {
       /* the position row's own average stands in */
     }
-    this._record(tr, row, now, env);
+    // 6 Dec 2026: the server standing by does not write the trade (the one holding the lease does), nor a trade of an earlier day
+    if (env.leased !== false && !tr.noRecord) this._record(tr, row, now, env);
     this.feeds.forget(tr.key);
     this.trackers.delete(tr.key);
     this._audit("closed", { key: tr.key, symbol: tr.symbol, quantity: tr.qty, why: actions.length ? "the position is closed: what guarded it was withdrawn" : "the position is closed: nothing was left resting" });
@@ -1182,6 +1724,7 @@ class RiskGuardian extends EventEmitter {
       this._saveDay();
       this.dayRec = null;
       this._capital = null;
+      this._capitalFrom = null;
       this._fundsAt = 0;
       this._daysCache = null;
     }
@@ -1221,17 +1764,46 @@ class RiskGuardian extends EventEmitter {
   async _money(now, net, s) {
     const day = M.istDay(now);
     if (s.limits.capitalSource === "fixed" && s.limits.capitalFixed > 0) this._capital = s.limits.capitalFixed;
-    else if (!(this._capital > 0) || now - this._fundsAt > FUNDS_MS) {
-      try {
-        const funds = await this.trading.funds();
-        this._funds = funds;
-        const base = baseOf(funds);
-        if (base > 0 && !(this._capital > 0)) this._capital = base; // the morning's figure stands for the day
-        this._marginAvailable = funds && funds.equity ? funds.equity.net : null;
-      } catch (_) {
-        /* the last figure stands */
+    else if (!(this._capital > 0) || this._capitalFrom === "fallback" || now - this._fundsAt > FUNDS_MS) {
+      if (!(this._capital > 0) || this._capitalFrom !== "fallback" || now - this._fundsAt > FUNDS_RETRY_MS) {
+        try {
+          const funds = await this.trading.funds();
+          this._funds = funds;
+          const base = baseOf(funds);
+          if (base > 0 && !(this._capital > 0)) this._capital = base; // the morning's figure stands for the day
+          // 6 Dec 2026: a figure read from Zerodha replaces the stand-in, and is kept (with its time) as the next stand-in
+          if (base > 0 && this._capitalFrom === "fallback") this._capital = base;
+          if (base > 0) {
+            this._capitalFrom = "funds";
+            this._capitalGood = { value: base, at: now };
+            this._fundsFailedAt = 0;
+          }
+          this._marginAvailable = funds && funds.equity ? funds.equity.net : null;
+        } catch (_) {
+          /* the last figure stands */
+          this._fundsFailedAt = now;
+        }
+        this._fundsAt = now;
       }
-      this._fundsAt = now;
+    }
+    // 6 Dec 2026 (in-depth review): Zerodha's funds could not be read (a permission error, say) and no capital was known — the
+    // day's loss limit and profit floor were silently not enforced. The last capital read stands in, and the owner is told.
+    if (!(this._capital > 0) && this._fundsFailedAt && !(s.limits.capitalSource === "fixed" && s.limits.capitalFixed > 0)) {
+      const g = this._capitalGood;
+      if (g && g.value > 0) {
+        this._capital = g.value;
+        this._capitalFrom = "fallback";
+        if (this._capitalSaid !== `${day}:fallback`) {
+          this._capitalSaid = `${day}:fallback`;
+          const hours = Math.max(0, Math.round((now - g.at) / 3600000));
+          this._audit("capital-fallback", { capital: g.value, readAt: new Date(g.at).toISOString(), why: "Zerodha's funds could not be read: the last capital read stands in for the day's limits" });
+          this._say(null, { level: "warn", title: "Capital: the last figure read stands in", text: `Zerodha's funds could not be read. The day's loss limit and profit floor use the last capital read, ${rs(g.value)} (${hours < 1 ? "less than an hour" : `${hours} hour${hours === 1 ? "" : "s"}`} ago), until Zerodha answers. Set a fixed capital in the settings if this persists.`, key: "capital-fallback", force: true });
+        }
+      } else if (this._capitalSaid !== `${day}:none`) {
+        this._capitalSaid = `${day}:none`;
+        this._audit("capital-unknown", { why: "Zerodha's funds could not be read and no capital was ever read: the percentage limits cannot be enforced" });
+        this._say(null, { level: "danger", title: "Capital unknown: the day's loss limit is NOT enforced", text: "Zerodha's funds could not be read and no earlier figure is known, so the daily loss limit, the profit floor and the per-trade risk cannot be worked out. New entries are refused in Live until Zerodha answers. Set a fixed capital in the settings, or watch your positions in Kite.", key: "capital-unknown", force: true });
+      }
     }
     if (this._tradesDirty || now - this._tradesAt > TRADES_MS) {
       try {
@@ -1279,6 +1851,9 @@ class RiskGuardian extends EventEmitter {
     for (const tr of this.trackers.values()) tr.closing = { how: "lock", why };
     this._lockWhy = why;
     if (paper) return;
+    // 6 Dec 2026: a server standing by (another holds the trading lease) or a look overtaken by the Kill Switch / a mode change
+    // sends nothing: the server that trades closes everything
+    if (env.leased === false || (env.epoch !== undefined && env.epoch !== this._epoch) || this._halt) return;
     if (!env.canSend) {
       this._say(null, { level: "danger", title: "The day is locked but nothing can be sent", text: "The Trading switch is OFF, so the engine cannot close anything. Close your positions in Kite now.", key: "lock-off", force: true });
       return;
@@ -1300,6 +1875,55 @@ class RiskGuardian extends EventEmitter {
    * engine's GTTs are removed, and the engine is switched Off. It works in any mode, because it is the owner acting.
    */
   async kill(by = "") {
+    // 6 Dec 2026 (in-depth review): the look in flight stops sending at once (a stop it placed after Exit All had read the book
+    // was left on a flat position with the engine Off). It is given a moment to finish, and what it still sent is swept up after.
+    this._epoch += 1;
+    const halt = { at: this.now(), why: "the Kill Switch" };
+    this._halt = halt;
+    try {
+      await this._settle(KILL_SETTLE_MS);
+      const out = await this._killNow(by);
+      await this._settle(16000);
+      await this._killSweep(by, out);
+      return out;
+    } finally {
+      if (this._halt === halt) this._halt = null;
+    }
+  }
+
+  /** After the Kill Switch: any order of the engine's still resting (sent by a look that was already in flight) is cancelled. */
+  async _killSweep(by, out) {
+    let st = { connected: false, enabled: false };
+    try {
+      st = this.trading.status();
+    } catch (_) {
+      return;
+    }
+    if (!st.connected || !st.enabled) return;
+    let book;
+    try {
+      book = await this.trading.orders();
+    } catch (_) {
+      return;
+    }
+    const left = book.filter((o) => V.isOurs(o.tag) && PL.LIVE.has(o.status) && !o.parentId);
+    if (!left.length) return;
+    const results = [];
+    for (const o of left) {
+      try {
+        await this.trading.cancel(o.variety || "regular", o.id, { clientRef: this._ref() }, by || BY);
+        results.push({ kind: "cancel", symbol: o.symbol, orderId: o.id, ok: true });
+      } catch (err) {
+        results.push({ kind: "cancel", symbol: o.symbol, orderId: o.id, ok: false, error: err && err.message ? err.message : String(err) });
+      }
+    }
+    out.results = (out.results || []).concat(results);
+    this._audit("kill-sweep", { by, results, why: "orders of the engine still resting after the Kill Switch (sent by a look already under way) are cancelled" });
+    const failed = results.filter((x) => !x.ok);
+    if (failed.length) this._say(null, { level: "danger", title: "Kill Switch: an order of the engine is still resting", text: `${failed.map((x) => `${x.symbol} order ${x.orderId}`).join(", ").slice(0, 300)} could not be cancelled. Cancel it in Kite now.`, key: "kill-sweep", force: true });
+  }
+
+  async _killNow(by = "") {
     const st = this.trading.status();
     const out = { sent: false, results: [], mode: "off", text: "" };
     this._audit("kill", { by, why: "the owner pressed the Kill Switch" });
@@ -1335,6 +1959,65 @@ class RiskGuardian extends EventEmitter {
     this._persist(this.now(), true);
     this._changed();
     return out;
+  }
+
+  /* ------------------------------------------------- the Exit Guard's hand-over */
+
+  /**
+   * 6 Dec 2026: the Exit Guard is closing a position with one order of its own (a stop of this engine's turned into a closing
+   * LIMIT, or a new LIMIT exit). Until exitDone(orderId) or `until`: that order is not cancelled, changed, replaced or taken for
+   * a stop that fired and did not fill; any stop of this engine's for the position is kept to what is held less what that order
+   * will sell (none when it sells everything); nothing else is sent to close the position beside it. orderId may be null for a
+   * moment (the order is about to be sent): then nothing is changed for the position until it is known or the hand-over ends.
+   * Outside Live nothing real is sent by this engine, so there is nothing to hand over (it is noted all the same).
+   * @returns { ok: true, until } | { ok: false, reason }
+   */
+  exitInProgress({ exchange, symbol, product, orderId = null, by = "", until = null } = {}) {
+    const now = this.now();
+    const ex = String(exchange || "").trim().toUpperCase();
+    const sym = String(symbol || "").trim().toUpperCase();
+    const prod = String(product || "").trim().toUpperCase();
+    if (!/^[A-Z]{2,4}$/.test(ex) || !sym || sym.length > 60 || !/^[A-Z]{2,5}$/.test(prod)) return { ok: false, reason: "Name the position: its exchange, symbol and product." };
+    const id = orderId === null || orderId === undefined || orderId === "" ? null : String(orderId).trim();
+    if (id !== null && !/^[0-9A-Za-z_-]{1,40}$/.test(id)) return { ok: false, reason: "That is not an order id." };
+    const asked = Number(until);
+    const end = Math.min(now + HAND_MAX_MS, Number.isFinite(asked) && asked > now ? asked : now + HAND_DEFAULT_MS);
+    const key = `${ex}:${sym}:${prod}`;
+    let h = this._handover.get(key);
+    if (h && !(now < h.until)) {
+      this._handover.delete(key);
+      h = null;
+    }
+    if (!h) {
+      for (const [k, x] of this._handover) if (!(now < x.until)) this._handover.delete(k);
+      if (this._handover.size >= HAND_MAX) return { ok: false, reason: "Too many exits are being handed over at once." };
+      h = { key, ids: new Set(), by: String(by || "").slice(0, 80), at: now, until: end };
+      this._handover.set(key, h);
+    }
+    if (id && !h.ids.has(id)) {
+      if (h.ids.size >= 20) return { ok: false, reason: "Too many orders are handed over for this position." };
+      h.ids.add(id);
+    }
+    h.until = Math.min(now + HAND_MAX_MS, Math.max(h.until, end));
+    const live = this.settings().mode === "live";
+    this._audit("handover", { key, orderId: id, by: h.by, until: new Date(h.until).toISOString(), live, why: "the Exit Guard is closing this position with its own order: that order is left to it and any stop of ours is kept to what it leaves" });
+    return live ? { ok: true, until: h.until } : { ok: true, until: h.until, noop: true, reason: "The Risk Guardian is not Live: it sends nothing real, so nothing needs handing over." };
+  }
+
+  /** 6 Dec 2026: the Exit Guard is done with that order — the position is looked after as usual again (an order that is again a resting stop is adopted). */
+  exitDone(orderId) {
+    const id = orderId === null || orderId === undefined ? "" : String(orderId).trim();
+    if (!id) return { ok: false, reason: "No order id." };
+    let found = false;
+    for (const [k, h] of this._handover) {
+      if (!h.ids.has(id)) continue;
+      found = true;
+      h.ids.delete(id);
+      if (!h.ids.size) this._handover.delete(k);
+      this._audit("handover-done", { key: k, orderId: id, why: "the Exit Guard is done with its order: the position is looked after as usual again" });
+    }
+    if (found) this.cue();
+    return { ok: true, found };
   }
 
   /* ---------------------------------------------------------- pre-trade check */
@@ -1400,7 +2083,29 @@ class RiskGuardian extends EventEmitter {
       /* without a reading the distance-based check is left out, and says so below */
     }
     const pf = this.paramsFor(order);
-    return L.preTrade({ ...order, price }, snap, { ...s.limits, riskPerTradePct: pf.riskPct });
+    const res = L.preTrade({ ...order, price }, snap, { ...s.limits, riskPerTradePct: pf.riskPct });
+    if (res.reduces) return res;
+    // 6 Dec 2026 (in-depth review): a delivery SELL of shares already held in the HOLDINGS only reduces risk — on a locked day it
+    // was refused as a "new entry" (the holdings are not in Kite's positions)
+    if (order.product === "CNC" && order.side === "SELL" && (order.exchange === "NSE" || order.exchange === "BSE") && (!res.ok || this._fundsFailedAt)) {
+      try {
+        const h = heldOf(await this.trading.holdings(), order);
+        if (h.qty > 0 && Number(order.quantity) <= h.qty) return { ok: true, code: "", message: "", checks: [{ name: "Reduces a position", ok: true, text: `A sale of shares already held (${h.qty} in the holdings) is never blocked.` }], maxQty: null, reduces: true };
+      } catch (_) {
+        /* the holdings could not be read: the order is judged as it stands */
+      }
+    }
+    return this._capitalCheck(res, s);
+  }
+
+  /** 6 Dec 2026: Zerodha's funds could not be read and no capital is known — a new entry cannot be checked against the limits. */
+  _capitalCheck(res, s) {
+    if (!res || res.ok === undefined || res.reduces) return res;
+    if (this._capital > 0 || !this._fundsFailedAt || (s.limits.capitalSource === "fixed" && s.limits.capitalFixed > 0)) return res;
+    const text = "Zerodha's funds could not be read and no capital is known, so the loss limit and the risk per trade cannot be checked. New entries wait until Zerodha answers (or set a fixed capital in the settings).";
+    const checks = (res.checks || []).filter((c) => c.name !== "Capital").concat([{ name: "Capital", ok: false, text }]);
+    const bad = checks.filter((c) => !c.ok);
+    return { ...res, ok: false, code: "rg_rejected", checks, message: `Risk Guardian: ${bad.map((c) => `${c.name} — ${c.text}`).join(" ")}` };
   }
 
   /* ------------------------------------------------------- state on the disk */
@@ -1411,7 +2116,7 @@ class RiskGuardian extends EventEmitter {
     try {
       const trackers = [...this.trackers.values()].map((t) => ({ key: t.key, day: M.istDay(now), tag: t.tag, side: t.side, entryAt: t.entryAt, seenAt: t.seenAt, state: t.state, mem: t.mem, gmem: t.gmem, sized: t.sized, shadows: t.shadows, mfePeak: t.mfePeak, slice: t.slice, paper: t.paper }));
       const { fresh, ...day } = this.dayRec || {};
-      this.docs.write(STATE, { v: VERSION, at: new Date(now).toISOString(), trackers, day: this.dayRec ? day : null, capital: this._capital });
+      this.docs.write(STATE, { v: VERSION, at: new Date(now).toISOString(), trackers, day: this.dayRec ? day : null, capital: this._capital, capitalGood: this._capitalGood || null });
     } catch (err) {
       this.log.error("[risk guardian] the state could not be saved:", err && err.message ? err.message : err);
     }
@@ -1426,6 +2131,8 @@ class RiskGuardian extends EventEmitter {
       const st = this.docs.read(STATE, null);
       if (!st || !Array.isArray(st.trackers)) return;
       for (const t of st.trackers) if (t && t.key) this._saved.set(t.key, t);
+      // 6 Dec 2026: the last capital read from Zerodha (any day) — the stand-in when the funds cannot be read
+      if (st.capitalGood && st.capitalGood.value > 0 && !this._capitalGood) this._capitalGood = { value: Number(st.capitalGood.value), at: Number(st.capitalGood.at) || 0 };
       if (st.day && st.day.day === M.istDay(now)) {
         this._savedDay = st.day;
         if (!(this._capital > 0) && st.capital > 0) this._capital = st.capital;
@@ -1463,6 +2170,8 @@ class RiskGuardian extends EventEmitter {
         cover: { ...cover, kind: V.carries(t.product) ? "GTT" : "stop order" }, protected: s.mode === "paper" ? cover.covered >= (t.paper.qty || 0) && t.paper.qty > 0 : cover.covered >= t.qty,
         want: t.want || null, closing: t.closing ? t.closing.why : "", risk: t.risk || null, tick: t.feed ? t.feed.tick : null, source: t.feed ? t.feed.source : "",
         paper: s.mode === "paper" ? { qty: t.paper.qty, out, orders: t.paper.orders.filter((o) => o.pending > 0).map((o) => ({ id: o.id, type: o.type, trigger: o.trigger, price: o.price, quantity: o.pending })) } : null,
+        // 6 Dec 2026 (additive): a row behind the order book, shares carried in the holdings, an exit handed over to the Exit Guard
+        lagging: t.lagging ? new Date(t.lagging).toISOString() : null, holding: t.holding ? t.holding.qty : null, handover: t.handover || null,
       };
     });
     const d = this.dayRec && this.dayRec.day === M.istDay(now) ? this.dayRec : null;
@@ -1474,6 +2183,11 @@ class RiskGuardian extends EventEmitter {
       health: { ...this._health, counts: { ...this._counts, minute: this._counts.minute.length }, limits: { perSecond: s.engine.maxOrdersPerSecond, zerodhaPerSecond: V.PER_SECOND, perMinute: V.PER_MINUTE, perDay: V.PER_DAY, modsPerOrder: V.MAX_MODS }, rulesAsOf: V.AS_OF },
       day: d ? { day: d.day, capital: d.capital, gross: d.gross, charges: d.charges, chargeParts: d.chargeParts || null, net: d.net, peak: d.peak, floor: d.floor, activated: d.activated, keepPct: d.keepPct, lossLimit: d.lossLimit, activateAt: d.activateAt, targetAt: d.targetAt, tighten: d.tighten, lock: d.lock } : null,
       periods: this.periods, halt: s.halt, left: s.left || null, positions, alerts: this.alerts.slice(-20).reverse(),
+      // 6 Dec 2026 (additive): standing by for another server, the Kite session gone, the stand-in capital, hand-overs in force
+      standby: this._standby ? { since: new Date(this._standby.since).toISOString(), why: this._standby.why } : null,
+      offline: this._offline ? { since: new Date(this._offline.since).toISOString() } : null,
+      capitalFrom: this._capitalFrom || null,
+      handovers: [...this._handover.values()].filter((h) => now < h.until).map((h) => ({ key: h.key, ids: [...h.ids], by: h.by, until: new Date(h.until).toISOString() })),
     };
   }
 
@@ -1487,7 +2201,7 @@ class RiskGuardian extends EventEmitter {
   fingerprint() {
     const s = this.settings();
     const d = this.dayRec;
-    return [s.mode, s.preset, s.halt ? 1 : 0, s.shadow.variant, this._why, this._health.brokerOk, this.alerts.length ? this.alerts[this.alerts.length - 1].at : 0, d ? [Math.round(d.net), d.floor, d.lock ? d.lock.kind : 0] : 0, [...this.trackers.values()].map((t) => [t.key, t.qty, t.state ? [t.state.stop, t.state.stage] : 0, t.cover ? [t.cover.covered, t.cover.by] : 0, t.paper.qty, t.closing ? 1 : 0])];
+    return [s.mode, s.preset, s.halt ? 1 : 0, s.shadow.variant, this._why, this._health.brokerOk, this._standby ? 1 : 0, this._offline ? 1 : 0, this.alerts.length ? this.alerts[this.alerts.length - 1].at : 0, d ? [Math.round(d.net), d.floor, d.lock ? d.lock.kind : 0] : 0, [...this.trackers.values()].map((t) => [t.key, t.qty, t.state ? [t.state.stop, t.state.stage] : 0, t.cover ? [t.cover.covered, t.cover.by] : 0, t.paper.qty, t.closing ? 1 : 0])];
   }
 }
 
