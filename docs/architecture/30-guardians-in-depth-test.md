@@ -20,7 +20,7 @@ and what to build next.
 - **Profit cannot be established here.** These changes stop losses that came from software faults; they do not add an
   edge. Whether the features make money is measured only on the VPS from real fills (section 7, items 12–14 propose how
   to measure it per feature).
-- Tests: server 1,492 of 1,492 pass (87 new), client 687 of 687.
+- Tests: server 1,502 of 1,502 pass (97 new), client 687 of 687.
 
 ## 2. How it was tested
 
@@ -95,13 +95,42 @@ id before resending, and `exitInProgress()` / `exitDone()` for the Exit Guard ha
 | 10 | Saved names unescaped in the prompt; frame-tag variants | names one plain line, frame built from code points |
 | 11 | Audit `kind` overwritten by a step's data; unbounded chats/cards | kept separately; gaps reported; cards > 30 days and chats idle > 90 days leave the store |
 
+### 3.5 The closing rule (the owner's requirement, added the same day)
+
+The owner's words: *if any position is already closed — by the auto trailing stop-loss or by an approved popup — the
+system won't sell or buy again automatically; it always checks the open position(s) before acting.*
+
+The audit found one gap left after sections 3.1–3.4: every route read Zerodha's **positions**, which lag a fill by a
+moment. A trailing stop that had just filled still showed as 100 shares held, so an exit approved in that moment (popup,
+chat card, the Guardian's own exit) was sent on the stale figure and turned the closed long into a short. The rule is now
+kept in one place, `server/trading/service.js`, which every engine's orders pass through:
+
+| Part | What it does |
+|---|---|
+| Both views of the position | "Held" is read on Zerodha's positions **and** its order book, which shows a fill the moment it happens. An exit uses only what both agree on; a protective stop uses the book-corrected figure (so a stop right after an entry fill is not refused). |
+| One sum | The orders closing one position — exits, resting stops, a stop turned into an exit — never add up to more than is held. Checked on `exit()`, `exitAll()`, `place({ reduceOnly })` and every `modify()` of a closing order (moving a stop, turning it into a LIMIT, following an exit's price). A change that makes an order smaller is always allowed. |
+| Stops withdrawn before an exit | An exit first cancels (or cuts) the position's resting stop-losses and reads the change back from the order book. A stop that filled meanwhile means the position is closed: nothing is sent and no stop is put back. An exit Zerodha then refuses puts the stop back as it was. |
+| Sweep | Closing orders sent from here that close more than is held after the position was closed another way (by hand in Kite, Zerodha's square-off) are withdrawn a moment after the fill is reported and every few seconds. Orders placed elsewhere are never touched (a resting stop with no position may be the owner's entry). Only with Trading ON and on the lease holder. |
+| One position at a time | Exits, reduce-only stops, changes to closing orders and the sweep of one position run one after another, so a stop cannot be weighed while an exit is withdrawing it. |
+
+Tested end to end in `server/test/closing-rule.test.js` (10 tests), each with Zerodha's positions frozen behind the fill:
+trailing stop filled → popup exit, chat card and the Guardian all send nothing; the stop fills while an exit withdraws it
+→ nothing sent, nothing put back; approved exit → the Guardian's stop withdrawn first, none re-placed, a later fall sells
+nothing; a waiting LIMIT exit → no second stop beside it; partial exit cuts the stop; refused exit restores it; closed by
+hand → sweep withdraws only what was sent from here; a stop on a closed position cannot be moved or turned into an exit;
+Exit All withdraws stops first; the sweeper runs by itself and not with Trading OFF.
+
+The trade-off this rule makes: while a LIMIT exit waits unfilled, the position has no separate stop beside it (two
+closing orders could both fill). The Exit Guard avoids that by turning the stop itself into its LIMIT and putting it back
+if it does not fill.
+
 ## 4. Changes to existing files (all additive)
 
 | File | Change |
 |---|---|
-| `server/trading/service.js` | per-position exit queue, working/just-sent exit accounting, `reduceOnly`, `uncertain` classification |
+| `server/trading/service.js` | per-position exit queue, working/just-sent exit accounting, `reduceOnly`, `uncertain` classification, the closing rule (section 3.5: both views of the position, one sum, stops withdrawn before an exit, sweep) |
 | `server/trading/lease.js` | new |
-| `server/app.js` | builds the lease; passes it to the Risk Guardian, the Exit Guard and Chat Trade; links the Exit Guard to the Guardian; returns `tradingLease` |
+| `server/app.js` | builds the lease; passes it to the Risk Guardian, the Exit Guard and Chat Trade; links the Exit Guard to the Guardian; returns `tradingLease`; starts the closing-rule sweeper (not under test) |
 | `server/index.js` | releases the lease on shutdown |
 | `server/riskguardian/*`, `server/trading/exitguard*.js`, `server/chattrade/*` | section 3 |
 | `src/admin/riskguardian/guardianFormat.js` | wording for a position being closed by the Exit Guard |
@@ -115,10 +144,10 @@ alert keeps its old sentence word for word). No existing assertion was changed o
 
 | Suite | Before | After |
 |---|---|---|
-| Server (`node --test "test/*.test.js"`) | 1,405 / 1,405 | **1,492 / 1,492** (195 s) |
+| Server (`node --test "test/*.test.js"`) | 1,405 / 1,405 | **1,502 / 1,502** (206 s) |
 | Client (`react-scripts test`) | 687 / 687 | **687 / 687** in 124 suites (one assertion added to an existing test) |
 
-New: 4 shared-layer, 11 cross-feature (incl. the soak), 30 Risk Guardian, 19 Exit Guard, 23 Chat Trade. Each
+New: 4 shared-layer, 11 cross-feature (incl. the soak), 30 Risk Guardian, 19 Exit Guard, 23 Chat Trade, 10 closing rule. Each
 feature's new tests were checked to fail on the code as it was in HEAD.
 
 ## 6. Still open (and why)
@@ -126,8 +155,8 @@ feature's new tests were checked to fail on the code as it was in HEAD.
 1. **Live behaviour at Zerodha is unverified.** Statuses, GTT behaviour, the modification limit and timings come from the
    simulator. Run a week in Paper, then Live with one share, before trusting any of it.
 2. **The Exit Guard does not pass `reduceOnly` and has no tag of its own**: existing tests pin its calls and its tag.
-   It closes through `trading.exit()`, which now refuses an exit beyond what is held, and finds its orders by id and
-   exact fields.
+   It closes through `trading.exit()` and `trading.modify()`, which keep the closing rule (section 3.5) for it, and finds
+   its orders by id and exact fields.
 3. **During an Exit Guard hand-over the Guardian's own exits wait** (up to the hand-over's end, 32 s). The Exit Guard's
    closing order is in the market meanwhile; a gap in those seconds is met by that order, not by a market exit.
 4. **The Guardian's stop is still replaced cancel-first after 24 changes**: placing first would double the cover for a

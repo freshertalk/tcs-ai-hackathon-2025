@@ -1334,6 +1334,12 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   const socialWatch = opts.socialWatchService || new SocialWatch({ social, now: opts.now, log: opts.log || console });
   // the watcher reads real feeds: never under the test runner, unless a test hands it a fake fetch
   const underTest = Boolean(process.env.NODE_TEST_CONTEXT) && !opts.socialFetch;
+  // 6 Dec 2026, the closing rule (trading/service.js): closing orders sent from here are withdrawn once their position is closed
+  // another way — a moment after each fill Zerodha reports and every few seconds; only on the server holding the trading lease
+  if (typeof trading.startSweeper === "function") {
+    trading.lease = tradingLease;
+    if (opts.tradingSweep !== false && opts.alertWatch !== false && !underTest) trading.startSweeper();
+  }
   if (opts.socialWatch !== false && opts.alertWatch !== false && !underTest) socialWatch.start();
   const sWrap = (fn) => async (req, res) => {
     try {
