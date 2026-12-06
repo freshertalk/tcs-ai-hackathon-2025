@@ -140,3 +140,26 @@ Most pages already used them. Two server facts mattered:
 - Live behaviour with real Zerodha ticks and the real 08:45 / 16:00 research runs can only be seen on the VPS on a trading day.
 - Accuracy: no change in this report makes a forecast more or less accurate. Measured accuracy stays where it is shown (the bench,
   the ledgers), with real figures only on the VPS.
+
+## 6. The first deploy stopped: "the rules this script prints look wrong" (fixed the same evening)
+
+**What happened.** The first `stock-deploy` with speed v1 (commit fcd9433) said "nginx's rules predate the shield", then
+stopped with "the rules this script prints look wrong, so nothing was changed". nginx kept its old rules and the site ran as before.
+
+**Cause.**
+- The script's checks looked for the text `# shield v1` and `# speed v1`. The rules it prints say `# ---- shield v1 (…)` and
+  `# ---- speed v1 (…)`, which never contain those strings.
+- So `nginx_unshielded()` was always true. That is why every deploy since 5 Dec said "predate the shield" and re-applied the
+  rules (harmless until now).
+- `--nginx-apply`'s own sanity check had just been given the speed mark, so it now refused the script's own rules.
+
+**Fix.**
+- One pattern per mark, `SHIELD_MARK` / `SPEED_MARK` (`^#( -+)? shield v1`), accepts both spellings.
+- All three checks use it: the two "is this file old?" checks and the apply's sanity check.
+- `server/test/shield.test.js` now checks that the marks find the lines the rules really print. It fails on the old script.
+
+**Checked.** `--nginx-apply` was run in a pretend nginx folder (stand-in `sudo`, `nginx` and `systemctl`), starting from a rules
+file with the shield and no speed:
+- The rules file gained the speed block, and `conf.d/vinaytiwari-speed.conf` was written.
+- The include line was found, and the run ended "nginx took the new files".
+- The real `nginx -t` runs only on the VPS. If it refuses, the script puts every file back.

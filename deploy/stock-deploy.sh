@@ -260,6 +260,10 @@ NGINX
   }
   # The private area moved from /me to /avp (28 Nov 2026) and then to /vdesk (29 Nov 2026). nginx passes to the app only the paths named in its rules file, so a
   # rules file written before the move would answer /vdesk with the public page. True when such an old file is installed.
+  # The marks a rules file carries once it has the shield and speed v1. The rules print them as "# ---- shield v1 (…)" and
+  # "# ---- speed v1 (…)"; 6 Dec 2026: the checks looked for "# shield v1" / "# speed v1", which those lines never contain, so
+  # a deploy always thought the rules were old, and --nginx-apply refused its own rules. Both spellings are accepted now.
+  local SHIELD_MARK='^#( -+)? shield v1' SPEED_MARK='^#( -+)? speed v1'
   nginx_outdated() {
     local rules="${STOCK_DEPLOY_NGINX_DIR:-/etc/nginx}/snippets/${app}-app.conf"
     [ -s "$rules" ] && grep -qF 'location ^~ /api/' "$rules" 2> /dev/null && ! grep -qF 'location ^~ /vdesk/' "$rules" 2> /dev/null
@@ -268,13 +272,13 @@ NGINX
   # headers, the per-visitor limit on every address) is brought up to date by the normal deploy.
   nginx_unshielded() {
     local rules="${STOCK_DEPLOY_NGINX_DIR:-/etc/nginx}/snippets/${app}-app.conf"
-    [ -s "$rules" ] && grep -qF 'location ^~ /api/' "$rules" 2> /dev/null && ! grep -qF '# shield v1' "$rules" 2> /dev/null
+    [ -s "$rules" ] && grep -qF 'location ^~ /api/' "$rules" 2> /dev/null && ! grep -qE "$SHIELD_MARK" "$rules" 2> /dev/null
   }
   # 6 Dec 2026: and a rules file written before "speed v1" (scripts sent compressed, /static/ kept by browsers) — without it
   # the private area could stay blank on a phone or tablet on a slow line.
   nginx_slow() {
     local rules="${STOCK_DEPLOY_NGINX_DIR:-/etc/nginx}/snippets/${app}-app.conf"
-    [ -s "$rules" ] && grep -qF 'location ^~ /api/' "$rules" 2> /dev/null && ! grep -qF '# speed v1' "$rules" 2> /dev/null
+    [ -s "$rules" ] && grep -qF 'location ^~ /api/' "$rules" 2> /dev/null && ! grep -qE "$SPEED_MARK" "$rules" 2> /dev/null
   }
   # ...and the normal deploy brings it up to date by itself, through --nginx-apply (which tests, reloads, checks, and puts
   # every file back if any step fails).
@@ -508,7 +512,7 @@ NGINX
     nginx_limits > "$tmp/limits"
     nginx_speed > "$tmp/speed"
     grep -qF 'location ^~ /api/' "$tmp/rules" && grep -qF "zone=${app}_api" "$tmp/rules" && grep -qF "zone=${app}_api:" "$tmp/limits" &&
-      grep -qF '# speed v1' "$tmp/rules" && grep -qF "\$${var}_static_cache" "$tmp/rules" && grep -qF "map \$uri \$${var}_static_cache" "$tmp/speed" ||
+      grep -qE "$SHIELD_MARK" "$tmp/rules" && grep -qE "$SPEED_MARK" "$tmp/rules" && grep -qF "\$${var}_static_cache" "$tmp/rules" && grep -qF "map \$uri \$${var}_static_cache" "$tmp/speed" ||
       die "the rules this script prints look wrong, so nothing was changed. Please report this."
     # 6 Dec 2026: ready-compressed copies (.gz) need nginx's gzip_static module; without it that one line is left out
     # (the files are then compressed as they are sent)

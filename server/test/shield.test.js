@@ -184,7 +184,7 @@ test("through the app: CR/LF refused, foreign hosts refused, public pages carry 
 test("the nginx rules written by stock-deploy carry the same public policy as the app", () => {
   const sh = fs.readFileSync(path.join(__dirname, "..", "..", "deploy", "stock-deploy.sh"), "utf8");
   assert.ok(sh.includes(`add_header Content-Security-Policy "${PUBLIC_CSP}" always;`), "deploy/stock-deploy.sh must print PUBLIC_CSP unchanged");
-  for (const line of ["server_tokens off;", "client_header_timeout", "limit_req zone=__APP___site", 'if ($request_uri ~* "%0[0-9a-f]|%1[0-9a-f]|%7f")', "# shield v1"]) {
+  for (const line of ["server_tokens off;", "client_header_timeout", "limit_req zone=__APP___site", 'if ($request_uri ~* "%0[0-9a-f]|%1[0-9a-f]|%7f")', "# ---- shield v1"]) {
     assert.ok(sh.includes(line), `stock-deploy.sh prints: ${line}`);
   }
 });
@@ -202,4 +202,33 @@ test("speed v1 (6 Dec 2026): scripts and styles go compressed, live streams neve
   assert.doesNotMatch(types, /text\/html/, "nginx always compresses text/html; listing it again only warns");
   // a setting the site's own file already makes is left to it (nginx refuses a directive twice in one block)
   assert.match(sh, /gzip gzip_vary gzip_proxied gzip_comp_level gzip_min_length gzip_types gzip_static expires; do/);
+});
+
+test("the deploy recognises its own rules: the shield and speed marks match the lines the rules print (6 Dec 2026)", () => {
+  // The checks looked for "# shield v1" / "# speed v1" while the rules print "# ---- shield v1 (…)" / "# ---- speed v1 (…)":
+  // every deploy thought the rules were old, and --nginx-apply refused its own rules ("the rules this script prints look wrong").
+  const sh = fs.readFileSync(path.join(__dirname, "..", "..", "deploy", "stock-deploy.sh"), "utf8");
+  const mark = (name) => {
+    const m = new RegExp(`${name}='([^']+)'`).exec(sh);
+    assert.ok(m, `stock-deploy.sh defines ${name}`);
+    return new RegExp(m[1], "m"); // the same extended regular expression grep -E reads
+  };
+  const shield = mark("SHIELD_MARK");
+  const speed = mark("SPEED_MARK");
+  // the lines the rules print (heredoc lines start at the left edge)
+  const printed = sh.split(/\r?\n/).filter((l) => /^# ---- (shield|speed) v1 /.test(l));
+  assert.equal(printed.length, 2, "the rules print one shield line and one speed line");
+  assert.ok(shield.test(printed.find((l) => l.includes("shield"))), "the shield mark finds the printed shield line");
+  assert.ok(speed.test(printed.find((l) => l.includes("speed"))), "the speed mark finds the printed speed line");
+  // a rules file from the shield's day (no speed) is seen as needing speed v1, and not as unshielded
+  const shieldOnly = "# ---- shield v1 (5 Dec 2026): …\nlocation ^~ /api/ {\n}\n";
+  assert.ok(shield.test(shieldOnly));
+  assert.ok(!speed.test(shieldOnly));
+  // the older spelling still counts, and a mark inside a sentence does not
+  assert.ok(speed.test("# speed v1\n"));
+  assert.ok(!speed.test("    # see speed v1 below\n"));
+  // all three checks use the marks: the two "is this file old?" checks and --nginx-apply's own sanity check
+  assert.equal((sh.match(/grep -qE "\$SHIELD_MARK"/g) || []).length, 2);
+  assert.equal((sh.match(/grep -qE "\$SPEED_MARK"/g) || []).length, 2);
+  assert.ok(!/grep -qF '# (shield|speed) v1'/.test(sh), "no check looks for the spelling the rules never print");
 });
