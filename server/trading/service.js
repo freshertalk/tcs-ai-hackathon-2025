@@ -20,10 +20,14 @@
 // routes hand it, but it has no way to reach this module.
 
 const path = require("path");
+const crypto = require("crypto");
 const { sessionFor } = require("../market/session");
 const { FileDocs } = require("../docs");
 const { KiteError } = require("../market/kite");
 const { KiteBroker } = require("./broker");
+const { ReadCache } = require("./readcache"); // 6 Dec 2026: shared account reads (switch "brokerCache")
+const { getCurrent: currentFlags } = require("../flags");
+const { withPriority } = require("../kite-governor"); // 6 Dec 2026: this loop's Zerodha calls go first (the "trade" lane)
 const risk = require("./risk");
 const discipline = require("./discipline");
 const { greenDays } = require("./greendays");
@@ -89,14 +93,23 @@ class TradingService {
     this.sweepAuto = false; // set by startSweeper(): sweep a moment after each fill or cancel Zerodha reports
     this.lease = null; // the trading lease (server/trading/lease.js): only its holder sweeps
     this._updates = []; // the latest order updates from Zerodha's stream
+    // 6 Dec 2026 (real-time rebuild): reads shared for a second between pages; any order update or write clears them
+    this.readCache = new ReadCache({ now: this.now });
     this._listeners = new Set();
+    // 6 Dec 2026 (real-time rebuild, switch "streamCatchup"): order updates and notices are numbered and the last EV_KEEP kept, so
+    // a page that reconnects (a tab that slept, a network that dropped) is sent exactly what it missed — see catchUp()
+    this._evBoot = crypto.randomBytes(4).toString("hex");
+    this._evSeq = 0;
+    this._evRing = [];
     if (!this.store.data.trading) this.store.update((d) => (d.trading = { enabled: false, changedAt: null, changedBy: "", ...DEFAULTS }));
     // order updates arrive on the market-data socket as text frames
     if (market && market.ticker) {
       market.ticker.on("text", (m) => {
         if (!m || m.type !== "order" || !m.data) return;
         const o = m.data;
+        if (this.readCache) this.readCache.invalidate("order-update");
         const u = { at: new Date(this.now()).toISOString(), id: String(o.order_id || ""), status: String(o.status || ""), symbol: o.tradingsymbol || "", side: o.transaction_type || "", filled: Number(o.filled_quantity) || 0, quantity: Number(o.quantity) || 0, average: Number(o.average_price) || 0, message: o.status_message || "" };
+        this._number("order", u);
         this._updates.unshift(u);
         this._updates.length = Math.min(this._updates.length, 50);
         for (const fn of this._listeners) fn(u);
@@ -415,7 +428,44 @@ class TradingService {
     const title = String(n.title || "").slice(0, 120);
     const text = String(n.text || "").slice(0, 400);
     if (!title && !text) return;
-    this._pushOut({ type: "notice", notice: { level: ["info", "warn", "danger", "ok"].includes(n.level) ? n.level : "info", title, text, symbol: n.symbol ? String(n.symbol).slice(0, 25) : "", at: new Date(this.now()).toISOString() } });
+    const notice = { level: ["info", "warn", "danger", "ok"].includes(n.level) ? n.level : "info", title, text, symbol: n.symbol ? String(n.symbol).slice(0, 25) : "", at: new Date(this.now()).toISOString() };
+    this._number("notice", notice);
+    this._pushOut({ type: "notice", notice });
+    if (typeof this.onNotice === "function") {
+      try {
+        this.onNotice(notice);
+      } catch (_) {
+        /* the critical-alert list is a listener; its problem is its own */
+      }
+    }
+  }
+
+  /** Give an order update or a notice its number and keep it for pages that reconnect (6 Dec 2026). */
+  _number(type, payload) {
+    payload.seq = ++this._evSeq;
+    this._evRing.push({ type, seq: payload.seq, payload });
+    if (this._evRing.length > 300) this._evRing.splice(0, this._evRing.length - 300);
+    return payload.seq;
+  }
+
+  /** The event id a page remembers: "<boot>.<seq>" (a restart starts a new boot, so old numbers are never confused). */
+  eventId(seq) {
+    return `${this._evBoot}.${seq}`;
+  }
+
+  /**
+   * What a page that reconnects with `lastId` missed: { events: [{ type, payload }] } in order, or { resync: reason } when that
+   * is unknowable (the server restarted, or more was missed than is kept) — the page then reads everything again.
+   */
+  catchUp(lastId) {
+    const m = /^([0-9a-f]{8})\.(\d+)$/.exec(String(lastId || ""));
+    if (!m) return { events: [] };
+    if (m[1] !== this._evBoot) return { resync: "restarted" };
+    const last = Number(m[2]);
+    if (last > this._evSeq) return { resync: "restarted" };
+    const oldest = this._evRing.length ? this._evRing[0].seq : this._evSeq + 1;
+    if (last + 1 < oldest) return { resync: "missed" };
+    return { events: this._evRing.filter((e) => e.seq > last).map((e) => ({ type: e.type, payload: e.payload })) };
   }
 
   audit(limit = 100) {
@@ -439,6 +489,11 @@ class TradingService {
     if (!this._broker || this._brokerKey !== key) {
       this._broker = new KiteBroker({ ...auth, fetchImpl: this.fetch, ...(this.gapMs !== undefined ? { gapMs: this.gapMs } : {}) });
       this._brokerKey = key;
+      // a new session: nothing read under the old one is handed out; every write (order, change, cancel, GTT) clears the reads
+      if (this.readCache) {
+        this.readCache.invalidate("session");
+        this._broker.onWrite = () => this.readCache.invalidate("write");
+      }
     }
     return this._broker;
   }
@@ -458,20 +513,26 @@ class TradingService {
 
   /* --------------------------------------------------------------- reads */
 
+  /** 6 Dec 2026: a read shared between callers for a second (trading/readcache.js), or straight to Zerodha with the switch off. */
+  _read(kind, fn) {
+    if (this.readCache && currentFlags().on("brokerCache")) return this.readCache.get(kind, () => this._call(fn));
+    return this._call(fn);
+  }
+
   funds() {
-    return this._call((b) => b.funds());
+    return this._read("funds", (b) => b.funds());
   }
   holdings() {
-    return this._call((b) => b.holdings());
+    return this._read("holdings", (b) => b.holdings());
   }
   positions() {
-    return this._call((b) => b.positions());
+    return this._read("positions", (b) => b.positions());
   }
   orders() {
-    return this._call((b) => b.orders());
+    return this._read("orders", (b) => b.orders());
   }
   trades() {
-    return this._call((b) => b.trades());
+    return this._read("trades", (b) => b.trades());
   }
   orderHistory(id) {
     if (!ORDER_ID_RE.test(String(id || ""))) throw new TradingError("That is not an order id.");
@@ -1544,7 +1605,7 @@ class TradingService {
     this._sweepEvery = setInterval(() => {
       n += 1;
       // every few seconds while closers wait; now and then anyway, to pick up the Risk Guardian's stops after a restart
-      if (this._closers.size || n % 10 === 0) this.sweep().catch((err) => this.log.warn(`[trading] closing rule sweep: ${err && err.message ? err.message : err}`));
+      if (this._closers.size || n % 10 === 0) withPriority("trade", () => this.sweep()).catch((err) => this.log.warn(`[trading] closing rule sweep: ${err && err.message ? err.message : err}`));
     }, everyMs);
     if (this._sweepEvery.unref) this._sweepEvery.unref();
   }

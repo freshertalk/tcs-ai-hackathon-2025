@@ -40,6 +40,7 @@ const { BRAND } = require("./brand");
 const KC = require("./market/situation");
 const { wantAi } = require("./ai/spend"); // an automatic AI wish becomes an ask the owner can allow (23 Nov 2026)
 const { guardedTick } = require("./heal");
+const { withPriority } = require("./kite-governor"); // 6 Dec 2026: the live board feeds open screens (the "interactive" lane)
 
 const IST = 5.5 * 3600 * 1000;
 const SETTINGS = "flight/settings.json";
@@ -883,7 +884,7 @@ class FlightDeck extends EventEmitter {
     if (this.market.ticker) this.market.ticker.on("tick", this._onTick);
     // every 2 s — but never two rounds at once (a slow Zerodha used to start duplicate reads of each position's inputs), and a
     // round stuck for 2 minutes is let go (server/heal.js)
-    const heal = guardedTick("flight", () => this.tick(), { ms: 2 * 60000, log: this.log });
+    const heal = guardedTick("flight", () => withPriority("interactive", () => this.tick()), { ms: 2 * 60000, log: this.log });
     const t = setInterval(() => {
       heal.tick();
     }, 2000);

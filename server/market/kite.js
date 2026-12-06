@@ -12,6 +12,10 @@
 //   limits     quote 1 req/s · historical 3 req/s · everything else 10 req/s
 
 const crypto = require("crypto");
+// 6 Dec 2026: one shared budget per API key with priority lanes (kite-governor.js), behind the "kiteGovernor" switch
+const { governorFor } = require("../kite-governor");
+const { getCurrent: currentFlags } = require("../flags");
+const governed = () => currentFlags().on("kiteGovernor");
 
 const API = "https://api.kite.trade";
 const LOGIN = "https://kite.zerodha.com/connect/login";
@@ -148,10 +152,14 @@ const stamp = (d) => {
 };
 
 class KiteClient {
-  constructor({ apiKey, accessToken, fetchImpl = globalThis.fetch, gaps = { quote: 1050, historical: 350, other: 110 } }) {
+  constructor({ apiKey, accessToken, fetchImpl = globalThis.fetch, gaps = { quote: 1050, historical: 350, other: 110 }, governor }) {
     this.apiKey = apiKey;
     this.accessToken = accessToken;
     this.fetch = fetchImpl;
+    // the key's shared budget (with the broker's calls on the same key); the throttles below stay for when the switch is off
+    // (zero gaps = a simulator or a test that asked for no spacing: no budget either)
+    const noSpacing = gaps && !gaps.quote && !gaps.historical && !gaps.other;
+    this.governor = governor !== undefined ? governor : noSpacing ? null : governorFor(apiKey);
     this.throttles = {
       quote: new Throttle(gaps.quote),
       historical: new Throttle(gaps.historical),
@@ -164,9 +172,9 @@ class KiteClient {
   }
 
   _get(bucket, path, { timeout = 15000 } = {}) {
-    return this.throttles[bucket].run(() =>
-      this.fetch(`${API}${path}`, { headers: this._headers(), signal: AbortSignal.timeout(timeout) })
-    );
+    const send = () => this.fetch(`${API}${path}`, { headers: this._headers(), signal: AbortSignal.timeout(timeout) });
+    if (this.governor && governed()) return this.governor.run(bucket, send);
+    return this.throttles[bucket].run(send);
   }
 
   /**

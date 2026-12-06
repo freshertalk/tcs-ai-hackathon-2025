@@ -12,6 +12,7 @@
 //   polling as a safety net, so a dead connection can only make things slower, never wrong.
 
 import { useEffect, useRef, useSyncExternalStore } from "react";
+import { openStream, shareAvailable } from "./transport";
 
 const URL_PATH = "/api/admin/live";
 const CHANNEL = "vpt-live";
@@ -139,11 +140,82 @@ function becomeLeader() {
   connect();
 }
 
+/* ------------------------------------------------------------------------------- the shared worker (6 Dec 2026) */
+// Where the browser has a SharedWorker (and the server's switch "sharedWorker" is on), the connection lives in /live-worker.js
+// for all tabs at once — no election, no relaying, and a hidden or frozen tab is fed by the same connection. Every tab gets each
+// event straight from the worker. The election below stays as the fallback.
+function startShared() {
+  if (!shareAvailable()) return false;
+  const src = openStream(URL_PATH, { types: ["hello", "change", "resync"], sticky: ["hello"] });
+  if (!src) return false;
+  es = src;
+  setState({ leader: false, shared: true });
+  src.addEventListener("hello", (e) => {
+    let d = {};
+    try {
+      d = JSON.parse(e.data);
+    } catch (_) {
+      /* ignore */
+    }
+    const restarted = boot && d.boot && d.boot !== boot;
+    if (d.boot) boot = d.boot;
+    fails = 0;
+    setState({ status: "live", at: Date.now() });
+    if (restarted) resync("restarted");
+  });
+  src.addEventListener("change", (e) => {
+    let d = {};
+    try {
+      d = JSON.parse(e.data);
+    } catch (_) {
+      return;
+    }
+    if (e.lastEventId) lastSeq = Number(e.lastEventId) || lastSeq;
+    dispatch(d.topic, { via: d.via });
+  });
+  src.addEventListener("resync", (e) => {
+    let d = {};
+    try {
+      d = JSON.parse(e.data);
+    } catch (_) {
+      /* ignore */
+    }
+    resync(d.reason || "resync");
+  });
+  src.onopen = () => {
+    fails = 0;
+    setState({ status: "live", at: Date.now() });
+  };
+  src.onerror = () => {
+    fails += 1;
+    setState({ status: fails >= 3 ? "offline" : "reconnecting", at: Date.now() });
+  };
+  return true;
+}
+
+/** A tab the browser froze and thawed, or restored from its back/forward cache, re-reads what it shows (6 Dec 2026). */
+function watchLifecycle() {
+  document.addEventListener("freeze", () => setState({ frozenAt: Date.now() }));
+  document.addEventListener("resume", () => resync("resumed"));
+  window.addEventListener("pageshow", (e) => {
+    if (e.persisted) resync("restored");
+  });
+}
+
 /* ------------------------------------------------------------------------------------------------------ start-up */
 function start() {
   if (started || typeof window === "undefined" || typeof EventSource === "undefined") return;
   started = true;
   setState({ status: "connecting", at: Date.now() });
+  watchLifecycle();
+  if (startShared()) {
+    window.addEventListener("online", () => resync("online"));
+    window.addEventListener("offline", () => setState({ status: "offline", at: Date.now() }));
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible" && Date.now() - state.last > 120000) resync("returned");
+    });
+    return;
+  }
   try {
     channel = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel(CHANNEL) : null;
   } catch (_) {

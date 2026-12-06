@@ -21,6 +21,7 @@ const crypto = require("node:crypto");
 const { InstrumentMaster } = require("./master");
 const { clockFor } = require("./clock");
 const V = require("./validate");
+const { withPriority } = require("../kite-governor"); // 6 Dec 2026: this loop's Zerodha calls go first (the "trade" lane)
 const { runTurn, TurnError } = require("./agent");
 const { systemPrompt, inline } = require("./prompt");
 const { PaperBook } = require("./paper");
@@ -165,7 +166,7 @@ class ChatTrade {
   start() {
     this._subscribe();
     const every = (ms, fn) => {
-      const t = setInterval(() => fn().catch((err) => this.log.error("[chattrade]", err && err.message ? err.message : err)), ms);
+      const t = setInterval(() => withPriority("trade", fn).catch((err) => this.log.error("[chattrade]", err && err.message ? err.message : err)), ms);
       if (t.unref) t.unref();
       this._timers.push(t);
     };

@@ -22,6 +22,7 @@ const { EventEmitter } = require("node:events");
 const crypto = require("node:crypto");
 const { LIVE } = require("./service");
 const R = require("./exitguard-rules");
+const { withPriority } = require("../kite-governor"); // 6 Dec 2026: this loop's Zerodha calls go first (the "trade" lane)
 const { nseOpen } = require("../alert-watch");
 const { squareOffAt } = require("../market/session");
 
@@ -1018,7 +1019,7 @@ class ExitGuard extends EventEmitter {
   _ensureTimer() {
     if (this._timer || this._manual) return;
     this._timer = setInterval(() => {
-      this.tick().catch(() => {});
+      withPriority("trade", () => this.tick()).catch(() => {});
     }, TICK_MS);
     if (this._timer.unref) this._timer.unref();
   }

@@ -130,6 +130,14 @@ const { Feeds: GuardianFeeds } = require("./riskguardian/feeds");
 const { Calibrator: GuardianCalibrator } = require("./riskguardian/calibrate");
 // the front guard (5 Dec 2026): CR/LF and other control characters, path tricks, foreign host names, methods, overload shedding
 const { createShield, PUBLIC_HEADERS } = require("./shield");
+// 6 Dec 2026 (real-time rebuild, docs/architecture/31-realtime-rebuild.md): switches, metrics, the Zerodha budget
+const { Flags, setCurrent: setCurrentFlags } = require("./flags");
+const { metrics } = require("./metrics");
+const { withPriority, governors } = require("./kite-governor");
+const { Warmup } = require("./warmup"); // 6 Dec 2026: warm start, readiness, Kite login alert, pre-market warm-up
+const { CriticalAlerts, alertForOrder } = require("./critical"); // 6 Dec 2026: one numbered list of critical alerts for every tab
+const { Idempotency } = require("./idempotency"); // 6 Dec 2026: an action pressed in two tabs is carried out once
+const { WarmTier } = require("./warmtier"); // 6 Dec 2026: the NIFTY 500 streamed, readings kept step by step (switch "warmTier", off)
 
 const SESSION_COOKIE = "vpt_session";
 const OAUTH_COOKIE = "vpt_oauth";
@@ -245,6 +253,11 @@ function createApp(opts = {}) {
   // where records live: MongoDB when the caller opened it (server/index.js with MONGO_URI), files otherwise
   const docs = opts.docs || new FileDocs(dataDir);
   const store = new Store(dataDir, docs);
+  // 6 Dec 2026 (real-time rebuild): the switches for every new piece (server/flags.js). The owner's live switch wins over the
+  // environment (FLAG_…=0/1), which wins over the default. A change is published on the live channel ("system").
+  const flags = opts.flags || new Flags({ docs: store.docs, env, onChange: (name) => live && live.publish("system", `flag:${name}`) });
+  setCurrentFlags(flags);
+  if (opts.metricsLoop !== false) metrics.watchLoop();
   // exchange holiday data, kept in step with the exchange's own publication
   const holidays = opts.holidays || new HolidayService({ dir: dataDir, fetchImpl: opts.holidayFetch });
   // NSE's own trading-holiday list (23 Nov 2026): read every six hours and handed to the server's trading-day rules
@@ -578,6 +591,10 @@ function createApp(opts = {}) {
       ? null
       : createShield({ env, who: (req) => (parseCookies(req.headers.cookie)[SESSION_COOKIE] ? currentUser(req) : null), lag: opts.shieldLag });
   if (shield) app.use(shield.middleware);
+  // 6 Dec 2026 (real-time rebuild): a request from a page is served in the "interactive" lane of the Zerodha budget
+  // (kite-governor.js): after orders and protection, before scheduled jobs
+  // A plain page view (GET) is marked "display": only it may be served an account read a moment old (trading/readcache.js)
+  app.use((req, res, next) => withPriority("interactive", next, { display: req.method === "GET" || req.method === "HEAD" }));
 
   // baseline headers on everything
   app.use((req, res, next) => {
@@ -707,6 +724,16 @@ function createApp(opts = {}) {
   // so they re-read at once; the watchers further down publish what no request caused. Registered before any route.
   const live = opts.liveHub || new LiveHub({ now: opts.now, log: opts.log || console });
   app.use("/api/admin", live.middleware());
+  // 6 Dec 2026 (real-time rebuild): once-only trading actions (switch "idempotency"): a request with an Idempotency-Key header is
+  // carried out once; the same key again (another tab, a double press, a retry) gets the first answer
+  const idempotency = opts.idempotency || new Idempotency({ docs: store.docs, now: opts.now, flags, metrics, userOf: (req) => currentUser(req) });
+  app.use(["/api/admin/trading", "/api/admin/chattrade"], idempotency.middleware());
+  // the warm start (switch "warmup"): while the first warm-up after a start runs, private API requests wait for it (up to 10 s)
+  // instead of being served from a cold cache. Never held: the live channel, the build check, the switches, health and metrics,
+  // the Kite login and its return (they must work for the warm-up to finish), and anything outside /api/admin.
+  const warmup = opts.warmup || new Warmup({ now: opts.now, log: opts.log || console, metrics, publish: () => live.publish("health", "warmup") });
+  const NEVER_HELD = /^\/(live|build|flags|metrics|warmup|health|market\/kite|accounts\/kite|alerts\/critical)(\/|$)/;
+  app.use("/api/admin", warmup.gate((req) => NEVER_HELD.test(req.path || "")));
   // every saved record publishes its topic (server/live.js watchDocs): a change made by a timer, the clock or a learner reaches
   // the open pages at once, exactly as one made by a button does
   if (opts.liveDocs !== false) watchDocs(store.docs, live);
@@ -746,6 +773,18 @@ function createApp(opts = {}) {
       }
       next();
     });
+
+  // 6 Dec 2026 (real-time rebuild): the switches. Every signed-in page reads which are on; superadmins see the full list with
+  // where each value comes from; only the owner changes one (null = back to the environment or the default).
+  app.get("/api/admin/flags", requireAdmin, (req, res) => res.json({ on: flags.client(), ...(req.user.role === "superadmin" ? { flags: flags.list() } : {}) }));
+  app.put("/api/admin/flags/:name", requireOwner, limiter(60, 10 * 60 * 1000), (req, res) => {
+    try {
+      const v = req.body && Object.prototype.hasOwnProperty.call(req.body, "on") ? req.body.on : null;
+      res.json({ on: flags.client(), flags: flags.set(req.params.name, v, req.user.email) });
+    } catch (err) {
+      res.status(err.status || 400).json({ error: err.code || "invalid", message: err.message });
+    }
+  });
 
   /* ------------------------------------------------------- public API */
 
@@ -1887,7 +1926,8 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       inSession: () => {
         const t = new Date((opts.now ? opts.now() : Date.now()) + 5.5 * 3600000);
         const m = t.getUTCHours() * 60 + t.getUTCMinutes();
-        return nseCalendar.isTradingDay(t.toISOString().slice(0, 10)) && m >= 9 * 60 && m < 15 * 60 + 45;
+        // from 8:30 (was 9:00, changed 6 Dec 2026): a planned restart must not throw away the pre-market warm-up (8:45–9:10)
+        return nseCalendar.isTradingDay(t.toISOString().slice(0, 10)) && m >= 8 * 60 + 30 && m < 15 * 60 + 45;
       },
     });
   const dropMap = (o, k) => () => o && o[k] && typeof o[k].clear === "function" && o[k].clear();
@@ -3153,6 +3193,182 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     res.json({ ...supervisor.status(), systems: automationSystems() });
   });
 
+  /* ------------------------------------------------- 6 Dec 2026: critical alerts, warm start, readiness and metrics */
+  // Critical alerts (server/critical.js, switch "criticalAlerts"): one numbered, kept list that every tab of a trader reads —
+  // stop-loss hits, rejected orders, exits proposed, the day locked, loss limits, the guardians' danger notices, price alerts,
+  // a missing Zerodha login. The hub only says "critical changed"; the page reads the list through its sign-in check.
+  const critical = opts.critical || new CriticalAlerts({ docs: store.docs, now: opts.now, log: opts.log || console, flags, metrics, publish: () => live.publish("critical", "alert") });
+  // the guardians' and the exit coach's popups (trading.notice): the ones that warn or alarm are kept
+  trading.onNotice = (n) => {
+    if (n && (n.level === "danger" || n.level === "warn")) critical.add({ kind: "notice", level: n.level, title: n.title, body: n.text, symbol: n.symbol });
+  };
+  // Zerodha's order updates on the market socket: rejections and stop-loss fills (and, quieter, other fills)
+  if (market.ticker && typeof market.ticker.on === "function") {
+    market.ticker.on("text", (m) => {
+      if (!m || m.type !== "order" || !m.data) return;
+      const a = alertForOrder(m.data);
+      if (a) critical.add(a);
+    });
+  }
+  {
+    const lockWas = trading.onLock;
+    trading.onLock = (lock) => {
+      critical.add({ id: `lock:${new Date((opts.now ? opts.now() : Date.now()) + 5.5 * 3600000).toISOString().slice(0, 10)}`, kind: "risk-lock", level: "danger", title: "The risk guard locked the day", body: `${(lock && lock.reason) || ""} New trades are refused until tomorrow; exits and cancels still work.` });
+      return typeof lockWas === "function" ? lockWas(lock) : null;
+    };
+    const discWas = trading.onDiscipline;
+    trading.onDiscipline = (e) => {
+      if (e) critical.add({ kind: e.level === "danger" ? "loss-limit" : "goal", level: e.level === "danger" ? "danger" : e.level === "success" ? "ok" : "warn", title: e.title, body: e.text });
+      return typeof discWas === "function" ? discWas(e) : null;
+    };
+  }
+  if (exitGuard && typeof exitGuard.on === "function") {
+    exitGuard.on("proposal", (v) => {
+      if (!v) return;
+      critical.add({ id: `xg:${v.id}`, kind: "exit-proposal", level: "warn", symbol: v.symbol, paper: v.mode === "paper", title: `${v.symbol}: the Exit Guard proposes closing`, body: `${(v.events && v.events[0] && v.events[0].text) || "A closing order is proposed."} Open Positions to approve or decline it.` });
+    });
+  }
+  if (typeof market.fireAlert === "function") {
+    const fireWas = market.fireAlert.bind(market);
+    market.fireAlert = (id, last) => {
+      const r = fireWas(id, last);
+      if (r && r.first && r.alert) {
+        const a = r.alert;
+        critical.add({ id: `price:${id}:${a.firedAt || ""}`, kind: "price-alert", level: "warn", symbol: a.symbol, title: `${a.symbol}: price alert`, body: `${a.symbol} is at ₹${Number(last).toFixed(2)}, ${a.dir === "above" ? "at or above" : "at or below"} ₹${a.price}.${a.note ? ` ${String(a.note).slice(0, 200)}` : ""}` });
+      }
+      return r;
+    };
+  }
+  app.get("/api/admin/alerts/critical", requireSuper, (req, res) => res.json({ ...critical.since(Number(req.query.after) || 0, Number(req.query.limit) || 100), seen: critical.seen(req.user.email), on: flags.on("criticalAlerts") }));
+  app.post("/api/admin/alerts/critical/seen", requireSuper, limiter(240, 60 * 1000), (req, res) => res.json({ seen: critical.markSeen(req.user.email, Number((req.body || {}).seq) || 0) }));
+
+  // The warm start (server/warmup.js, switch "warmup"): what every page needs first, before the server says it is ready; the steps
+  // that need Zerodha wait for its login (the owner is told) and run the moment it completes; again before 9:15 every trading day.
+  warmup.flags = flags;
+  warmup.isTradingDay = (d) => nseCalendar.isTradingDay(d);
+  warmup.kite = () => market.kiteState();
+  warmup.events = market.events || null;
+  warmup.alert = (a) => {
+    critical.add(a);
+    Promise.resolve()
+      .then(() => notifier.send(`🔑 ${a.title}\n${a.body}\n(${BRAND.name})`, "risk"))
+      .catch(() => {});
+  };
+  const positionSymbols = (p) => [...new Set(((p && p.net) || []).filter((x) => Number(x.quantity) !== 0 && x.exchange !== "NFO").map((x) => x.tradingsymbol))];
+  warmup.steps = [
+    {
+      id: "kite-session",
+      name: "Zerodha session",
+      run: () => {
+        const k = market.kiteState();
+        return k.connected ? `connected${k.user ? ` as ${k.user}` : ""}` : k.configured ? "no session: a login is needed" : "Zerodha is not set up";
+      },
+    },
+    { id: "instruments", name: "Instrument list", limitMs: 8000, run: () => withPriority("interactive", async () => `${(await market.instruments()).length} instruments`) },
+    {
+      id: "account",
+      name: "Positions, orders and funds",
+      needsKite: true,
+      run: () =>
+        withPriority("interactive", async () => {
+          const [p, o] = await Promise.all([trading.positions(), trading.orders()]);
+          await trading.funds().catch(() => null);
+          warmup._positions = positionSymbols(p);
+          return `${warmup._positions.length} open position${warmup._positions.length === 1 ? "" : "s"}, ${(o || []).length} order${(o || []).length === 1 ? "" : "s"} today`;
+        }),
+    },
+    {
+      id: "quotes",
+      name: "Quotes: positions, watchlist and indices",
+      needsKite: true,
+      run: () =>
+        withPriority("interactive", async () => {
+          const list = [...new Set([...(warmup._positions || []), ...market.watchlist()])].slice(0, 100);
+          if (!list.length) return "nothing to quote";
+          const q = await market.quotes(list);
+          return `${Object.keys((q && q.quotes) || {}).length} of ${list.length} quoted`;
+        }),
+    },
+    {
+      id: "context",
+      name: "Market context (indices, VIX, sectors)",
+      needsKite: true,
+      run: () =>
+        withPriority("interactive", async () => {
+          const c = await market.context();
+          return c && c.available ? `${(c.items || []).length} readings, ${(c.sectors || []).length} sectors` : (c && c.reason) || "not available";
+        }),
+    },
+    {
+      id: "screener",
+      name: "Screener (NIFTY 500 daily candles)",
+      needsKite: true,
+      background: true,
+      limitMs: 180000,
+      run: () =>
+        withPriority("background", async () => {
+          const b = await market.screenerBoard({ index: "nifty500" });
+          return `${((b && b.rows) || []).length} stocks`;
+        }),
+    },
+  ];
+  // The warm tier (server/warmtier.js, switch "warmTier", OFF by default): the screener universe streamed and kept up to date tick by
+  // tick, one numbered delta a second. Started when the switch is on and Zerodha is connected; stopped when the switch goes off.
+  const warmTier = opts.warmTier || new WarmTier({ market, flags, metrics, now: opts.now, log: opts.log || console, isTradingDay: (d) => nseCalendar.isTradingDay(d) });
+  const warmTierFollow = () => {
+    if (flags.on("warmTier") && market.mode() === "kite") warmTier.start().catch((err) => (opts.log || console).warn(`[warm tier] ${err && err.message ? err.message : err}`));
+    else if (!flags.on("warmTier") && warmTier.state === "on") warmTier.stop();
+  };
+  flags.watch((name) => name === "warmTier" && warmTierFollow());
+  if (market.events && typeof market.events.on === "function") market.events.on("kite", () => setTimeout(warmTierFollow, 100));
+  app.get("/api/admin/market/warm", requireAdmin, limiter(240, 60 * 1000), (req, res) => res.json(warmTier.snapshot()));
+  app.get("/api/admin/market/warm/stream", requireAdmin, (req, res) => {
+    res.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-transform", Connection: "keep-alive", "X-Accel-Buffering": "no" });
+    res.write("retry: 3000\n\n");
+    const last = Number.parseInt(req.headers["last-event-id"] || req.query.last || "0", 10) || 0;
+    const missed = last ? warmTier.since(last) : null;
+    const send = (d) => {
+      if (res.writableLength > 1048576) return res.end(); // a reader that stopped: it reconnects and catches up
+      return res.write(`id: ${d.seq}\nevent: delta\ndata: ${JSON.stringify(d)}\n\n`);
+    };
+    if (missed) missed.forEach(send);
+    else res.write(`event: snapshot\ndata: ${JSON.stringify(warmTier.snapshot())}\n\n`);
+    const off = warmTier.watch(send);
+    const beat = setInterval(() => res.write(": keep-alive\n\n"), 15000);
+    req.on("close", () => {
+      off();
+      clearInterval(beat);
+    });
+  });
+  app.post("/api/admin/warmup/run", requireSuper, limiter(10, 10 * 60 * 1000), (req, res) => {
+    warmup.run({ reason: "by hand" }).catch(() => {});
+    res.json(warmup.status());
+  });
+  // readiness for pm2/nginx/monitors: as little as a probe needs (no names, no figures)
+  app.get("/api/ready", (req, res) => {
+    const p = warmup.probe();
+    res.status(p.ready ? 200 : 503).json(p);
+  });
+  // Site health → Real-time: every number the rebuild is judged by (superadmins)
+  app.get("/api/admin/metrics", requireSuper, limiter(240, 60 * 1000), (req, res) => {
+    const mem = process.memoryUsage();
+    res.json({
+      at: new Date(opts.now ? opts.now() : Date.now()).toISOString(),
+      uptimeS: Math.round(process.uptime()),
+      memory: { rssMB: Math.round(mem.rss / 1048576), heapMB: Math.round(mem.heapUsed / 1048576), externalMB: Math.round(mem.external / 1048576) },
+      cache: { accountHitPct: metrics.hitRatio("cache.account") },
+      kite: governors().map((g) => g.snapshot()),
+      live: live.status(),
+      streams: { market: market.ticker && typeof market.ticker.status === "function" ? market.ticker.status() : null },
+      warmup: warmup.status(),
+      critical: critical.status(),
+      idempotency: idempotency.status(),
+      warmTier: warmTier.status(),
+      flags: flags.list(),
+      process: metrics.snapshot(),
+    });
+  });
+
   // The live channel (one connection per browser; see src/admin/live.js) and what the hub watches. A watcher's value is a cheap fingerprint of
   // the server's own state: when it changes, its topic is published and every page that shows it re-reads.
   app.get("/api/admin/live", requireAdmin, live.handler());
@@ -3339,7 +3555,13 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     riskGuardian,
     rgCalibrator,
     chatTrade,
+    flight,
     tradingLease,
+    flags,
+    warmup,
+    critical,
+    idempotency,
+    warmTier,
     get setupToken() {
       return setupToken;
     },

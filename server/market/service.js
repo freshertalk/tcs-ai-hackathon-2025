@@ -856,12 +856,13 @@ class MarketService {
     if (!this.ticker || !token) return () => {};
     this._focus.set(token, (this._focus.get(token) || 0) + 1);
     this._syncTicker();
-    this.ticker.subscribe([token]);
+    // 6 Dec 2026: an open position is the most important thing streamed (the planner never parks it)
+    this.ticker.subscribe([token], { mode: "full", priority: "position" });
     let done = false;
     return () => {
       if (done) return;
       done = true;
-      this.ticker.unsubscribe([token]);
+      this.ticker.unsubscribe([token], { mode: "full", priority: "position" });
       const left = (this._focus.get(token) || 1) - 1;
       if (left > 0) this._focus.set(token, left);
       else {
@@ -891,7 +892,7 @@ class MarketService {
    * Push live ticks for these symbols to `send` until the returned handle is closed.
    * send({ type: "tick", symbol, tick }) | send({ type: "status", state, reason })
    */
-  async stream(symbols, send, { focus = "" } = {}) {
+  async stream(symbols, send, { focus = "", max = 80 } = {}) {
     const off = (reason) => {
       send({ type: "status", state: "off", reason });
       return { close() {} };
@@ -901,7 +902,7 @@ class MarketService {
     if (mode !== "kite") return off(mode === "demo" ? "Demo prices do not stream." : "Zerodha is not connected.");
     await this.instruments();
     const byToken = new Map();
-    for (const s of [...new Set([...(focus ? [focus] : []), ...symbols])].filter((x) => SYMBOL_RE.test(x)).slice(0, 80)) {
+    for (const s of [...new Set([...(focus ? [focus] : []), ...symbols])].filter((x) => SYMBOL_RE.test(x)).slice(0, Math.min(240, Math.max(1, Number(max) || 80)))) {
       const t = this._token(s);
       if (t) byToken.set(t, s);
     }

@@ -46,7 +46,19 @@ function release() {
   else active = Math.max(0, active - 1);
 }
 
-async function send(path, method, body) {
+/**
+ * 6 Dec 2026 (real-time rebuild, switch "idempotency" on the server): a state-changing request that carries a `clientRef` (every
+ * order, exit, cancel and approval does) also sends it as an Idempotency-Key, so the same press arriving twice — from two tabs, a
+ * double click, a retry after a slow answer — is carried out once and the second gets the first answer. A caller may pass its own.
+ */
+export function idempotencyKeyFor(method, body, given) {
+  if (method === "GET") return "";
+  const raw = given || (body && typeof body.clientRef === "string" && body.clientRef ? `ref-${body.clientRef}` : "");
+  const key = String(raw).replace(/[^A-Za-z0-9._:-]/g, "-").slice(0, 120);
+  return key.length >= 8 ? key : "";
+}
+
+async function send(path, method, body, key = "") {
   await acquire();
   let freed = false;
   const free = () => {
@@ -68,6 +80,7 @@ async function send(path, method, body) {
         Accept: "application/json",
         "X-Requested-With": "vpt",
         ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+        ...(key ? { "Idempotency-Key": key } : {}),
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
@@ -93,11 +106,12 @@ function waitFor(res, attempt) {
   return base + Math.round(Math.random() * apiTuning.waitMs);
 }
 
-export async function api(path, { method = "GET", body } = {}) {
+export async function api(path, { method = "GET", body, idempotencyKey } = {}) {
   let res;
+  const key = idempotencyKeyFor(method, body, idempotencyKey);
   for (let attempt = 0; ; attempt += 1) {
     if (method === "GET" && coolUntil > Date.now()) await sleep(coolUntil - Date.now());
-    res = await send(path, method, body);
+    res = await send(path, method, body, key);
     const busy = res.status === 429 || res.status === 503;
     if (!busy || method !== "GET" || attempt >= apiTuning.retries) break;
     const wait = waitFor(res, attempt);

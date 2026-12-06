@@ -43,7 +43,8 @@ async function main() {
     process.exit(1);
   }
   flushDocs = () => docs.close();
-  const { app, setupToken, holidays, nseHolidays, exchangeClock, recorder, optionRecorder, tradingLease } = createApp({ docs });
+  const made = createApp({ docs });
+  const { app, setupToken, holidays, nseHolidays, exchangeClock, recorder, optionRecorder, tradingLease } = made;
 
   const server = app.listen(PORT, HOST, () => {
     // fetch the exchanges' official holiday data now, then every 6 hours
@@ -63,8 +64,24 @@ async function main() {
           `\n\n     ${setupToken}\n`
       );
     }
-    // pm2 (wait_ready in deploy/ecosystem.config.cjs) counts the process as up from this moment
-    if (typeof process.send === "function") process.send("ready");
+    // pm2 (wait_ready in deploy/ecosystem.config.cjs) counts the process as up from this moment.
+    // 6 Dec 2026 (real-time rebuild, switch "warmup"): only after the warm start — what every page needs first is loaded (at most
+    // 12 s, inside pm2's listen_timeout of 20 s); private pages wait for it meanwhile instead of being served cold. A missing
+    // Zerodha login does not hold it: the owner is told, and the steps that need Zerodha run the moment the login completes.
+    const say = () => {
+      if (typeof process.send === "function") process.send("ready");
+    };
+    if (made.warmup) {
+      made.warmup
+        .start()
+        .then((st) => console.log(`[warmup] ready in ${((st.readyMs || 0) / 1000).toFixed(1)} s (${st.state}${st.partial ? ", partial" : ""})`))
+        .catch((err) => console.error(`[warmup] ${err && err.message ? err.message : err}`))
+        .finally(() => {
+          say();
+          // the warm tier (switch "warmTier", off by default) starts after the warm start, when Zerodha is connected
+          if (made.warmTier && made.flags && made.flags.on("warmTier") && made.market.mode() === "kite") made.warmTier.start().catch(() => {});
+        });
+    } else say();
   });
 
   // the HTTP server's own limits (server/shield.js, 5 Dec 2026): half-sent requests ("slowloris") time out, idle sockets
@@ -92,7 +109,14 @@ async function main() {
   // kill_timeout is 10 s), so a restart can never hang on a stuck connection
   // the market recorder first: the minutes read since its last save go to the database before it closes
   // and the trading lease (6 Dec 2026) is let go, so the server pm2 starts next takes over automatic orders at once
-  const shutdown = makeShutdown({ server, closers: [() => recorder.stop(), () => optionRecorder.stop(), () => tradingLease && tradingLease.release(), () => docs.close()], stopFile: STOP_FILE });
+  // 6 Dec 2026: the guardians' and the flight deck's timers are stopped first (the flight deck saves its state), so nothing starts an
+  // order round while the process is closing; the stops already at Zerodha stay there and the next process adopts them
+  const stopIf = (o, fn = "stop") => () => o && typeof o[fn] === "function" && o[fn]();
+  const shutdown = makeShutdown({
+    server,
+    closers: [stopIf(made.warmup), stopIf(made.warmTier), stopIf(made.riskGuardian), stopIf(made.exitGuard), stopIf(made.chatTrade), stopIf(made.flight), stopIf(made.trading, "stopSweeper"), () => recorder.stop(), () => optionRecorder.stop(), () => tradingLease && tradingLease.release(), () => docs.close()],
+    stopFile: STOP_FILE,
+  });
   process.on("SIGINT", () => shutdown("SIGINT"));
   process.on("SIGTERM", () => shutdown("SIGTERM"));
   // pm2 on Windows sends a message instead of a signal

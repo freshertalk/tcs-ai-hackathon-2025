@@ -22,6 +22,7 @@
 
 const { EventEmitter } = require("node:events");
 const { nseOpen } = require("../alert-watch");
+const { withPriority } = require("../kite-governor"); // 6 Dec 2026: the live book feeds open screens (the "interactive" lane)
 
 const BASE_MS = 15000; // the base is read this often in market hours (while needed)
 const IDLE_MS = 60000; // … and this often outside them (while a page is looking)
@@ -157,7 +158,7 @@ class LiveBook extends EventEmitter {
     } catch (err) {
       this.log.error(`[livebook] order updates not followed: ${err && err.message ? err.message : err}`);
     }
-    const t = setInterval(() => this._loop().catch(() => {}), this.loopMs);
+    const t = setInterval(() => withPriority("interactive", () => this._loop()).catch(() => {}), this.loopMs);
     if (t.unref) t.unref();
     this.timers.push(t);
   }

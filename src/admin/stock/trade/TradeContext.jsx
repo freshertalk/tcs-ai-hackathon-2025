@@ -17,6 +17,7 @@ import { stopTicket } from "./tradeMath";
 import { bookStore, pulseOf } from "./liveBook";
 import { everyVisible } from "../../visible";
 import "./trade.css";
+import { openStream } from "../../transport";
 
 export const TradeContext = createContext(null);
 
@@ -105,7 +106,12 @@ export function TradeProvider({ children }) {
   // order updates, straight from Zerodha's stream
   useEffect(() => {
     if (!allowed || typeof EventSource === "undefined") return undefined;
-    const es = new EventSource("/api/admin/trading/stream");
+    // 6 Dec 2026: one trading stream for every tab through the shared worker when there is one (src/admin/transport.js); the
+    // latest hello, status, book and goal are handed at once to a tab that opens later
+    const es = openStream("/api/admin/trading/stream", { types: ["book", "goal", "status", "notice", "hello", "order", "resync"], sticky: ["hello", "status", "book", "goal"] });
+    if (!es) return undefined;
+    // the server could not say what this tab missed while it slept (a restart, too long away): read everything again
+    es.addEventListener("resync", () => setVersion((v) => v + 1));
     // the live book and the goal's standing ride on the same connection as the order updates
     es.addEventListener("book", (e) => {
       try {

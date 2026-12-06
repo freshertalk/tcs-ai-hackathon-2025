@@ -32,6 +32,7 @@ const V = require("./venue");
 const PL = require("./plan");
 const { sectorOf } = require("../market/sectors");
 const { baseOf } = require("../trading/discipline");
+const { withPriority } = require("../kite-governor"); // 6 Dec 2026: this loop's Zerodha calls go first (the "trade" lane)
 
 const VERSION = "rg-1";
 const BY = "risk-guardian";
@@ -746,7 +747,7 @@ class RiskGuardian extends EventEmitter {
       const gap = urgent ? FAST_MS : hours ? TICK_MS : IDLE_MS;
       if (now - last < gap) return;
       last = now;
-      this.tick();
+      withPriority("trade", () => this.tick());
     }, 350);
     if (this._timer.unref) this._timer.unref();
   }

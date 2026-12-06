@@ -44,6 +44,7 @@ import Social from "./social/Social";
 import AiAsks from "./AiAsks";
 import ExitGuard from "./exitguard/ExitGuard";
 import SnackHost from "./ux/SnackHost";
+import CriticalAlerts from "./ux/CriticalAlerts";
 import { PrivacyMasker } from "./privacy";
 import ButtonIcons from "./ux/ButtonIcons";
 import BackToTop from "./ux/BackToTop";
@@ -252,6 +253,8 @@ export default function AdminApp() {
         {value.user && value.user.role === "superadmin" && <ExitGuard />}
         {/* the snackbar (short notes at the bottom: saved, copied, offline…) and "back to top" on long pages */}
         {value.user && <SnackHost />}
+        {/* critical alerts in every tab, once (6 Dec 2026): stop hits, rejections, exits proposed, loss limits, a missing Kite login */}
+        {value.user && value.user.role === "superadmin" && <CriticalAlerts />}
         {value.user && <PrivacyMasker />}
         {value.user && <ButtonIcons />}
         {value.user && <BackToTop />}

@@ -1,0 +1,1459 @@
+diff --git a/server/app.js b/server/app.js
+index 7c0f5c5..668d6a0 100644
+--- a/server/app.js
++++ b/server/app.js
+@@ -130,6 +130,14 @@ const { Feeds: GuardianFeeds } = require("./riskguardian/feeds");
+ const { Calibrator: GuardianCalibrator } = require("./riskguardian/calibrate");
+ // the front guard (5 Dec 2026): CR/LF and other control characters, path tricks, foreign host names, methods, overload shedding
+ const { createShield, PUBLIC_HEADERS } = require("./shield");
++// 6 Dec 2026 (real-time rebuild, docs/architecture/31-realtime-rebuild.md): switches, metrics, the Zerodha budget
++const { Flags, setCurrent: setCurrentFlags } = require("./flags");
++const { metrics } = require("./metrics");
++const { withPriority, governors } = require("./kite-governor");
++const { Warmup } = require("./warmup"); // 6 Dec 2026: warm start, readiness, Kite login alert, pre-market warm-up
++const { CriticalAlerts, alertForOrder } = require("./critical"); // 6 Dec 2026: one numbered list of critical alerts for every tab
++const { Idempotency } = require("./idempotency"); // 6 Dec 2026: an action pressed in two tabs is carried out once
++const { WarmTier } = require("./warmtier"); // 6 Dec 2026: the NIFTY 500 streamed, readings kept step by step (switch "warmTier", off)
+ 
+ const SESSION_COOKIE = "vpt_session";
+ const OAUTH_COOKIE = "vpt_oauth";
+@@ -245,6 +253,11 @@ function createApp(opts = {}) {
+   // where records live: MongoDB when the caller opened it (server/index.js with MONGO_URI), files otherwise
+   const docs = opts.docs || new FileDocs(dataDir);
+   const store = new Store(dataDir, docs);
++  // 6 Dec 2026 (real-time rebuild): the switches for every new piece (server/flags.js). The owner's live switch wins over the
++  // environment (FLAG_…=0/1), which wins over the default. A change is published on the live channel ("system").
++  const flags = opts.flags || new Flags({ docs: store.docs, env, onChange: (name) => live && live.publish("system", `flag:${name}`) });
++  setCurrentFlags(flags);
++  if (opts.metricsLoop !== false) metrics.watchLoop();
+   // exchange holiday data, kept in step with the exchange's own publication
+   const holidays = opts.holidays || new HolidayService({ dir: dataDir, fetchImpl: opts.holidayFetch });
+   // NSE's own trading-holiday list (23 Nov 2026): read every six hours and handed to the server's trading-day rules
+@@ -578,6 +591,10 @@ function createApp(opts = {}) {
+       ? null
+       : createShield({ env, who: (req) => (parseCookies(req.headers.cookie)[SESSION_COOKIE] ? currentUser(req) : null), lag: opts.shieldLag });
+   if (shield) app.use(shield.middleware);
++  // 6 Dec 2026 (real-time rebuild): a request from a page is served in the "interactive" lane of the Zerodha budget
++  // (kite-governor.js): after orders and protection, before scheduled jobs
++  // A plain page view (GET) is marked "display": only it may be served an account read a moment old (trading/readcache.js)
++  app.use((req, res, next) => withPriority("interactive", next, { display: req.method === "GET" || req.method === "HEAD" }));
+ 
+   // baseline headers on everything
+   app.use((req, res, next) => {
+@@ -707,6 +724,16 @@ function createApp(opts = {}) {
+   // so they re-read at once; the watchers further down publish what no request caused. Registered before any route.
+   const live = opts.liveHub || new LiveHub({ now: opts.now, log: opts.log || console });
+   app.use("/api/admin", live.middleware());
++  // 6 Dec 2026 (real-time rebuild): once-only trading actions (switch "idempotency"): a request with an Idempotency-Key header is
++  // carried out once; the same key again (another tab, a double press, a retry) gets the first answer
++  const idempotency = opts.idempotency || new Idempotency({ docs: store.docs, now: opts.now, flags, metrics, userOf: (req) => currentUser(req) });
++  app.use(["/api/admin/trading", "/api/admin/chattrade"], idempotency.middleware());
++  // the warm start (switch "warmup"): while the first warm-up after a start runs, private API requests wait for it (up to 10 s)
++  // instead of being served from a cold cache. Never held: the live channel, the build check, the switches, health and metrics,
++  // the Kite login and its return (they must work for the warm-up to finish), and anything outside /api/admin.
++  const warmup = opts.warmup || new Warmup({ now: opts.now, log: opts.log || console, metrics, publish: () => live.publish("health", "warmup") });
++  const NEVER_HELD = /^\/(live|build|flags|metrics|warmup|health|market\/kite|accounts\/kite|alerts\/critical)(\/|$)/;
++  app.use("/api/admin", warmup.gate((req) => NEVER_HELD.test(req.path || "")));
+   // every saved record publishes its topic (server/live.js watchDocs): a change made by a timer, the clock or a learner reaches
+   // the open pages at once, exactly as one made by a button does
+   if (opts.liveDocs !== false) watchDocs(store.docs, live);
+@@ -747,6 +774,18 @@ function createApp(opts = {}) {
+       next();
+     });
+ 
++  // 6 Dec 2026 (real-time rebuild): the switches. Every signed-in page reads which are on; superadmins see the full list with
++  // where each value comes from; only the owner changes one (null = back to the environment or the default).
++  app.get("/api/admin/flags", requireAdmin, (req, res) => res.json({ on: flags.client(), ...(req.user.role === "superadmin" ? { flags: flags.list() } : {}) }));
++  app.put("/api/admin/flags/:name", requireOwner, limiter(60, 10 * 60 * 1000), (req, res) => {
++    try {
++      const v = req.body && Object.prototype.hasOwnProperty.call(req.body, "on") ? req.body.on : null;
++      res.json({ on: flags.client(), flags: flags.set(req.params.name, v, req.user.email) });
++    } catch (err) {
++      res.status(err.status || 400).json({ error: err.code || "invalid", message: err.message });
++    }
++  });
++
+   /* ------------------------------------------------------- public API */
+ 
+   // What the public site needs: the analytics ID (never on a local machine,
+@@ -1887,7 +1926,8 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
+       inSession: () => {
+         const t = new Date((opts.now ? opts.now() : Date.now()) + 5.5 * 3600000);
+         const m = t.getUTCHours() * 60 + t.getUTCMinutes();
+-        return nseCalendar.isTradingDay(t.toISOString().slice(0, 10)) && m >= 9 * 60 && m < 15 * 60 + 45;
++        // from 8:30 (was 9:00, changed 6 Dec 2026): a planned restart must not throw away the pre-market warm-up (8:45–9:10)
++        return nseCalendar.isTradingDay(t.toISOString().slice(0, 10)) && m >= 8 * 60 + 30 && m < 15 * 60 + 45;
+       },
+     });
+   const dropMap = (o, k) => () => o && o[k] && typeof o[k].clear === "function" && o[k].clear();
+@@ -3153,6 +3193,182 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
+     res.json({ ...supervisor.status(), systems: automationSystems() });
+   });
+ 
++  /* ------------------------------------------------- 6 Dec 2026: critical alerts, warm start, readiness and metrics */
++  // Critical alerts (server/critical.js, switch "criticalAlerts"): one numbered, kept list that every tab of a trader reads —
++  // stop-loss hits, rejected orders, exits proposed, the day locked, loss limits, the guardians' danger notices, price alerts,
++  // a missing Zerodha login. The hub only says "critical changed"; the page reads the list through its sign-in check.
++  const critical = opts.critical || new CriticalAlerts({ docs: store.docs, now: opts.now, log: opts.log || console, flags, metrics, publish: () => live.publish("critical", "alert") });
++  // the guardians' and the exit coach's popups (trading.notice): the ones that warn or alarm are kept
++  trading.onNotice = (n) => {
++    if (n && (n.level === "danger" || n.level === "warn")) critical.add({ kind: "notice", level: n.level, title: n.title, body: n.text, symbol: n.symbol });
++  };
++  // Zerodha's order updates on the market socket: rejections and stop-loss fills (and, quieter, other fills)
++  if (market.ticker && typeof market.ticker.on === "function") {
++    market.ticker.on("text", (m) => {
++      if (!m || m.type !== "order" || !m.data) return;
++      const a = alertForOrder(m.data);
++      if (a) critical.add(a);
++    });
++  }
++  {
++    const lockWas = trading.onLock;
++    trading.onLock = (lock) => {
++      critical.add({ id: `lock:${new Date((opts.now ? opts.now() : Date.now()) + 5.5 * 3600000).toISOString().slice(0, 10)}`, kind: "risk-lock", level: "danger", title: "The risk guard locked the day", body: `${(lock && lock.reason) || ""} New trades are refused until tomorrow; exits and cancels still work.` });
++      return typeof lockWas === "function" ? lockWas(lock) : null;
++    };
++    const discWas = trading.onDiscipline;
++    trading.onDiscipline = (e) => {
++      if (e) critical.add({ kind: e.level === "danger" ? "loss-limit" : "goal", level: e.level === "danger" ? "danger" : e.level === "success" ? "ok" : "warn", title: e.title, body: e.text });
++      return typeof discWas === "function" ? discWas(e) : null;
++    };
++  }
++  if (exitGuard && typeof exitGuard.on === "function") {
++    exitGuard.on("proposal", (v) => {
++      if (!v) return;
++      critical.add({ id: `xg:${v.id}`, kind: "exit-proposal", level: "warn", symbol: v.symbol, paper: v.mode === "paper", title: `${v.symbol}: the Exit Guard proposes closing`, body: `${(v.events && v.events[0] && v.events[0].text) || "A closing order is proposed."} Open Positions to approve or decline it.` });
++    });
++  }
++  if (typeof market.fireAlert === "function") {
++    const fireWas = market.fireAlert.bind(market);
++    market.fireAlert = (id, last) => {
++      const r = fireWas(id, last);
++      if (r && r.first && r.alert) {
++        const a = r.alert;
++        critical.add({ id: `price:${id}:${a.firedAt || ""}`, kind: "price-alert", level: "warn", symbol: a.symbol, title: `${a.symbol}: price alert`, body: `${a.symbol} is at ₹${Number(last).toFixed(2)}, ${a.dir === "above" ? "at or above" : "at or below"} ₹${a.price}.${a.note ? ` ${String(a.note).slice(0, 200)}` : ""}` });
++      }
++      return r;
++    };
++  }
++  app.get("/api/admin/alerts/critical", requireSuper, (req, res) => res.json({ ...critical.since(Number(req.query.after) || 0, Number(req.query.limit) || 100), seen: critical.seen(req.user.email), on: flags.on("criticalAlerts") }));
++  app.post("/api/admin/alerts/critical/seen", requireSuper, limiter(240, 60 * 1000), (req, res) => res.json({ seen: critical.markSeen(req.user.email, Number((req.body || {}).seq) || 0) }));
++
++  // The warm start (server/warmup.js, switch "warmup"): what every page needs first, before the server says it is ready; the steps
++  // that need Zerodha wait for its login (the owner is told) and run the moment it completes; again before 9:15 every trading day.
++  warmup.flags = flags;
++  warmup.isTradingDay = (d) => nseCalendar.isTradingDay(d);
++  warmup.kite = () => market.kiteState();
++  warmup.events = market.events || null;
++  warmup.alert = (a) => {
++    critical.add(a);
++    Promise.resolve()
++      .then(() => notifier.send(`🔑 ${a.title}\n${a.body}\n(${BRAND.name})`, "risk"))
++      .catch(() => {});
++  };
++  const positionSymbols = (p) => [...new Set(((p && p.net) || []).filter((x) => Number(x.quantity) !== 0 && x.exchange !== "NFO").map((x) => x.tradingsymbol))];
++  warmup.steps = [
++    {
++      id: "kite-session",
++      name: "Zerodha session",
++      run: () => {
++        const k = market.kiteState();
++        return k.connected ? `connected${k.user ? ` as ${k.user}` : ""}` : k.configured ? "no session: a login is needed" : "Zerodha is not set up";
++      },
++    },
++    { id: "instruments", name: "Instrument list", limitMs: 8000, run: () => withPriority("interactive", async () => `${(await market.instruments()).length} instruments`) },
++    {
++      id: "account",
++      name: "Positions, orders and funds",
++      needsKite: true,
++      run: () =>
++        withPriority("interactive", async () => {
++          const [p, o] = await Promise.all([trading.positions(), trading.orders()]);
++          await trading.funds().catch(() => null);
++          warmup._positions = positionSymbols(p);
++          return `${warmup._positions.length} open position${warmup._positions.length === 1 ? "" : "s"}, ${(o || []).length} order${(o || []).length === 1 ? "" : "s"} today`;
++        }),
++    },
++    {
++      id: "quotes",
++      name: "Quotes: positions, watchlist and indices",
++      needsKite: true,
++      run: () =>
++        withPriority("interactive", async () => {
++          const list = [...new Set([...(warmup._positions || []), ...market.watchlist()])].slice(0, 100);
++          if (!list.length) return "nothing to quote";
++          const q = await market.quotes(list);
++          return `${Object.keys((q && q.quotes) || {}).length} of ${list.length} quoted`;
++        }),
++    },
++    {
++      id: "context",
++      name: "Market context (indices, VIX, sectors)",
++      needsKite: true,
++      run: () =>
++        withPriority("interactive", async () => {
++          const c = await market.context();
++          return c && c.available ? `${(c.items || []).length} readings, ${(c.sectors || []).length} sectors` : (c && c.reason) || "not available";
++        }),
++    },
++    {
++      id: "screener",
++      name: "Screener (NIFTY 500 daily candles)",
++      needsKite: true,
++      background: true,
++      limitMs: 180000,
++      run: () =>
++        withPriority("background", async () => {
++          const b = await market.screenerBoard({ index: "nifty500" });
++          return `${((b && b.rows) || []).length} stocks`;
++        }),
++    },
++  ];
++  // The warm tier (server/warmtier.js, switch "warmTier", OFF by default): the screener universe streamed and kept up to date tick by
++  // tick, one numbered delta a second. Started when the switch is on and Zerodha is connected; stopped when the switch goes off.
++  const warmTier = opts.warmTier || new WarmTier({ market, flags, metrics, now: opts.now, log: opts.log || console, isTradingDay: (d) => nseCalendar.isTradingDay(d) });
++  const warmTierFollow = () => {
++    if (flags.on("warmTier") && market.mode() === "kite") warmTier.start().catch((err) => (opts.log || console).warn(`[warm tier] ${err && err.message ? err.message : err}`));
++    else if (!flags.on("warmTier") && warmTier.state === "on") warmTier.stop();
++  };
++  flags.watch((name) => name === "warmTier" && warmTierFollow());
++  if (market.events && typeof market.events.on === "function") market.events.on("kite", () => setTimeout(warmTierFollow, 100));
++  app.get("/api/admin/market/warm", requireAdmin, limiter(240, 60 * 1000), (req, res) => res.json(warmTier.snapshot()));
++  app.get("/api/admin/market/warm/stream", requireAdmin, (req, res) => {
++    res.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-transform", Connection: "keep-alive", "X-Accel-Buffering": "no" });
++    res.write("retry: 3000\n\n");
++    const last = Number.parseInt(req.headers["last-event-id"] || req.query.last || "0", 10) || 0;
++    const missed = last ? warmTier.since(last) : null;
++    const send = (d) => {
++      if (res.writableLength > 1048576) return res.end(); // a reader that stopped: it reconnects and catches up
++      return res.write(`id: ${d.seq}\nevent: delta\ndata: ${JSON.stringify(d)}\n\n`);
++    };
++    if (missed) missed.forEach(send);
++    else res.write(`event: snapshot\ndata: ${JSON.stringify(warmTier.snapshot())}\n\n`);
++    const off = warmTier.watch(send);
++    const beat = setInterval(() => res.write(": keep-alive\n\n"), 15000);
++    req.on("close", () => {
++      off();
++      clearInterval(beat);
++    });
++  });
++  app.post("/api/admin/warmup/run", requireSuper, limiter(10, 10 * 60 * 1000), (req, res) => {
++    warmup.run({ reason: "by hand" }).catch(() => {});
++    res.json(warmup.status());
++  });
++  // readiness for pm2/nginx/monitors: as little as a probe needs (no names, no figures)
++  app.get("/api/ready", (req, res) => {
++    const p = warmup.probe();
++    res.status(p.ready ? 200 : 503).json(p);
++  });
++  // Site health → Real-time: every number the rebuild is judged by (superadmins)
++  app.get("/api/admin/metrics", requireSuper, limiter(240, 60 * 1000), (req, res) => {
++    const mem = process.memoryUsage();
++    res.json({
++      at: new Date(opts.now ? opts.now() : Date.now()).toISOString(),
++      uptimeS: Math.round(process.uptime()),
++      memory: { rssMB: Math.round(mem.rss / 1048576), heapMB: Math.round(mem.heapUsed / 1048576), externalMB: Math.round(mem.external / 1048576) },
++      cache: { accountHitPct: metrics.hitRatio("cache.account") },
++      kite: governors().map((g) => g.snapshot()),
++      live: live.status(),
++      streams: { market: market.ticker && typeof market.ticker.status === "function" ? market.ticker.status() : null },
++      warmup: warmup.status(),
++      critical: critical.status(),
++      idempotency: idempotency.status(),
++      warmTier: warmTier.status(),
++      flags: flags.list(),
++      process: metrics.snapshot(),
++    });
++  });
++
+   // The live channel (one connection per browser; see src/admin/live.js) and what the hub watches. A watcher's value is a cheap fingerprint of
+   // the server's own state: when it changes, its topic is published and every page that shows it re-reads.
+   app.get("/api/admin/live", requireAdmin, live.handler());
+@@ -3339,7 +3555,13 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
+     riskGuardian,
+     rgCalibrator,
+     chatTrade,
++    flight,
+     tradingLease,
++    flags,
++    warmup,
++    critical,
++    idempotency,
++    warmTier,
+     get setupToken() {
+       return setupToken;
+     },
+diff --git a/server/chattrade/engine.js b/server/chattrade/engine.js
+index 404d3cb..5d731c1 100644
+--- a/server/chattrade/engine.js
++++ b/server/chattrade/engine.js
+@@ -21,6 +21,7 @@ const crypto = require("node:crypto");
+ const { InstrumentMaster } = require("./master");
+ const { clockFor } = require("./clock");
+ const V = require("./validate");
++const { withPriority } = require("../kite-governor"); // 6 Dec 2026: this loop's Zerodha calls go first (the "trade" lane)
+ const { runTurn, TurnError } = require("./agent");
+ const { systemPrompt, inline } = require("./prompt");
+ const { PaperBook } = require("./paper");
+@@ -165,7 +166,7 @@ class ChatTrade {
+   start() {
+     this._subscribe();
+     const every = (ms, fn) => {
+-      const t = setInterval(() => fn().catch((err) => this.log.error("[chattrade]", err && err.message ? err.message : err)), ms);
++      const t = setInterval(() => withPriority("trade", fn).catch((err) => this.log.error("[chattrade]", err && err.message ? err.message : err)), ms);
+       if (t.unref) t.unref();
+       this._timers.push(t);
+     };
+diff --git a/server/flight.js b/server/flight.js
+index d91ab45..3c01b8a 100644
+--- a/server/flight.js
++++ b/server/flight.js
+@@ -40,6 +40,7 @@ const { BRAND } = require("./brand");
+ const KC = require("./market/situation");
+ const { wantAi } = require("./ai/spend"); // an automatic AI wish becomes an ask the owner can allow (23 Nov 2026)
+ const { guardedTick } = require("./heal");
++const { withPriority } = require("./kite-governor"); // 6 Dec 2026: the live board feeds open screens (the "interactive" lane)
+ 
+ const IST = 5.5 * 3600 * 1000;
+ const SETTINGS = "flight/settings.json";
+@@ -883,7 +884,7 @@ class FlightDeck extends EventEmitter {
+     if (this.market.ticker) this.market.ticker.on("tick", this._onTick);
+     // every 2 s — but never two rounds at once (a slow Zerodha used to start duplicate reads of each position's inputs), and a
+     // round stuck for 2 minutes is let go (server/heal.js)
+-    const heal = guardedTick("flight", () => this.tick(), { ms: 2 * 60000, log: this.log });
++    const heal = guardedTick("flight", () => withPriority("interactive", () => this.tick()), { ms: 2 * 60000, log: this.log });
+     const t = setInterval(() => {
+       heal.tick();
+     }, 2000);
+diff --git a/server/index.js b/server/index.js
+index 53869c0..115b6e3 100644
+--- a/server/index.js
++++ b/server/index.js
+@@ -43,7 +43,8 @@ async function main() {
+     process.exit(1);
+   }
+   flushDocs = () => docs.close();
+-  const { app, setupToken, holidays, nseHolidays, exchangeClock, recorder, optionRecorder, tradingLease } = createApp({ docs });
++  const made = createApp({ docs });
++  const { app, setupToken, holidays, nseHolidays, exchangeClock, recorder, optionRecorder, tradingLease } = made;
+ 
+   const server = app.listen(PORT, HOST, () => {
+     // fetch the exchanges' official holiday data now, then every 6 hours
+@@ -63,8 +64,24 @@ async function main() {
+           `\n\n     ${setupToken}\n`
+       );
+     }
+-    // pm2 (wait_ready in deploy/ecosystem.config.cjs) counts the process as up from this moment
+-    if (typeof process.send === "function") process.send("ready");
++    // pm2 (wait_ready in deploy/ecosystem.config.cjs) counts the process as up from this moment.
++    // 6 Dec 2026 (real-time rebuild, switch "warmup"): only after the warm start — what every page needs first is loaded (at most
++    // 12 s, inside pm2's listen_timeout of 20 s); private pages wait for it meanwhile instead of being served cold. A missing
++    // Zerodha login does not hold it: the owner is told, and the steps that need Zerodha run the moment the login completes.
++    const say = () => {
++      if (typeof process.send === "function") process.send("ready");
++    };
++    if (made.warmup) {
++      made.warmup
++        .start()
++        .then((st) => console.log(`[warmup] ready in ${((st.readyMs || 0) / 1000).toFixed(1)} s (${st.state}${st.partial ? ", partial" : ""})`))
++        .catch((err) => console.error(`[warmup] ${err && err.message ? err.message : err}`))
++        .finally(() => {
++          say();
++          // the warm tier (switch "warmTier", off by default) starts after the warm start, when Zerodha is connected
++          if (made.warmTier && made.flags && made.flags.on("warmTier") && made.market.mode() === "kite") made.warmTier.start().catch(() => {});
++        });
++    } else say();
+   });
+ 
+   // the HTTP server's own limits (server/shield.js, 5 Dec 2026): half-sent requests ("slowloris") time out, idle sockets
+@@ -92,7 +109,14 @@ async function main() {
+   // kill_timeout is 10 s), so a restart can never hang on a stuck connection
+   // the market recorder first: the minutes read since its last save go to the database before it closes
+   // and the trading lease (6 Dec 2026) is let go, so the server pm2 starts next takes over automatic orders at once
+-  const shutdown = makeShutdown({ server, closers: [() => recorder.stop(), () => optionRecorder.stop(), () => tradingLease && tradingLease.release(), () => docs.close()], stopFile: STOP_FILE });
++  // 6 Dec 2026: the guardians' and the flight deck's timers are stopped first (the flight deck saves its state), so nothing starts an
++  // order round while the process is closing; the stops already at Zerodha stay there and the next process adopts them
++  const stopIf = (o, fn = "stop") => () => o && typeof o[fn] === "function" && o[fn]();
++  const shutdown = makeShutdown({
++    server,
++    closers: [stopIf(made.warmup), stopIf(made.warmTier), stopIf(made.riskGuardian), stopIf(made.exitGuard), stopIf(made.chatTrade), stopIf(made.flight), stopIf(made.trading, "stopSweeper"), () => recorder.stop(), () => optionRecorder.stop(), () => tradingLease && tradingLease.release(), () => docs.close()],
++    stopFile: STOP_FILE,
++  });
+   process.on("SIGINT", () => shutdown("SIGINT"));
+   process.on("SIGTERM", () => shutdown("SIGTERM"));
+   // pm2 on Windows sends a message instead of a signal
+diff --git a/server/live.js b/server/live.js
+index a2241c7..1244f86 100644
+--- a/server/live.js
++++ b/server/live.js
+@@ -14,7 +14,7 @@
+ //              the clock, a position closed by the exit coach, a session that expired.
+ //   RESILIENCE
+ //            · every event has a number; a page that reconnects says the last number it saw and is sent what it missed (the
+-//              last 300 are kept); if it missed more, or the server restarted (a new boot id), it is told to RESYNC and
++//              last 300 were kept; 5,000 since 6 Dec 2026); if it missed more, or the server restarted (a new boot id), it is told to RESYNC and
+ //              re-reads everything it shows
+ //            · a heartbeat every 15 seconds keeps proxies from closing an idle connection and lets a page notice a dead one
+ //            · the pages also keep their own slow polling as a safety net: this channel makes things instant, it is not the
+@@ -29,7 +29,13 @@
+ 
+ const crypto = require("node:crypto");
+ 
+-const KEEP = 300; // events kept for a page that reconnects
++const KEEP = 300; // events kept for a page that reconnects (before 6 Dec 2026)
++// 6 Dec 2026 (real-time rebuild): a tab that sleeps for minutes during a busy session can miss more than 300 pokes; events are
++// a few dozen bytes, so 5,000 are kept (about 250 KB) and a sleeping tab catches up exactly instead of re-reading everything
++const KEEP_NOW = 5000;
++// a page that stops reading (a frozen tab, a dead network) must not make the server hold an ever-growing backlog for it: past
++// this many bytes waiting, its connection is closed; it reconnects with its last number and is sent what it missed
++const BACKLOG_MAX = 1024 * 1024;
+ const BEAT_MS = 15000;
+ const WATCH_MS = 2500;
+ const MAX_CLIENTS = 300;
+@@ -80,6 +86,8 @@ const ROUTE_TOPICS = [
+   ["/api/admin/learning", ["learning"]],
+   ["/api/admin/academy/me", ["academy-me"]], // one person's own progress: only their pages need it
+   ["/api/admin/academy", ["academy"]],
++  ["/api/admin/alerts", ["critical"]], // 6 Dec 2026: an alert marked seen in one tab closes its popup in the others
++  ["/api/admin/warmup", ["health"]],
+ ];
+ 
+ function topicsForRoute(path) {
+@@ -89,7 +97,8 @@ function topicsForRoute(path) {
+ }
+ 
+ class LiveHub {
+-  constructor({ now = () => Date.now(), log = console, watchMs = WATCH_MS, beatMs = BEAT_MS } = {}) {
++  constructor({ now = () => Date.now(), log = console, watchMs = WATCH_MS, beatMs = BEAT_MS, keep = KEEP_NOW } = {}) {
++    this.keep = keep;
+     this.now = now;
+     this.log = log;
+     this.watchMs = watchMs;
+@@ -109,7 +118,8 @@ class LiveHub {
+   publish(topic, via = "api") {
+     const ev = { id: ++this.seq, topic, at: this.now(), via };
+     this.ring.push(ev);
+-    if (this.ring.length > KEEP) this.ring.splice(0, this.ring.length - KEEP);
++    const keep = this.keep || KEEP_NOW;
++    if (this.ring.length > keep) this.ring.splice(0, this.ring.length - keep);
+     this.stats.published += 1;
+     for (const c of this.clients) this._send(c, ev);
+     return ev;
+@@ -117,6 +127,13 @@ class LiveHub {
+ 
+   _send(c, ev) {
+     try {
++      // backpressure (6 Dec 2026): a client that has stopped reading is let go instead of buffered without end
++      if (c.res.writableLength > BACKLOG_MAX) {
++        this.stats.dropped = (this.stats.dropped || 0) + 1;
++        this.clients.delete(c);
++        c.res.end();
++        return;
++      }
+       c.res.write(`id: ${ev.id}\nevent: change\ndata: ${JSON.stringify({ topic: ev.topic, at: ev.at, via: ev.via })}\n\n`);
+     } catch (_) {
+       this.clients.delete(c);
+@@ -239,7 +256,7 @@ class LiveHub {
+   }
+ 
+   status() {
+-    return { boot: this.boot, seq: this.seq, clients: this.clients.size, watchers: [...this.watchers.keys()], ...this.stats };
++    return { boot: this.boot, seq: this.seq, clients: this.clients.size, kept: this.ring.length, keep: this.keep, watchers: [...this.watchers.keys()], ...this.stats };
+   }
+ }
+ 
+diff --git a/server/market/kite.js b/server/market/kite.js
+index 3db4586..2546035 100644
+--- a/server/market/kite.js
++++ b/server/market/kite.js
+@@ -12,6 +12,10 @@
+ //   limits     quote 1 req/s · historical 3 req/s · everything else 10 req/s
+ 
+ const crypto = require("crypto");
++// 6 Dec 2026: one shared budget per API key with priority lanes (kite-governor.js), behind the "kiteGovernor" switch
++const { governorFor } = require("../kite-governor");
++const { getCurrent: currentFlags } = require("../flags");
++const governed = () => currentFlags().on("kiteGovernor");
+ 
+ const API = "https://api.kite.trade";
+ const LOGIN = "https://kite.zerodha.com/connect/login";
+@@ -148,10 +152,14 @@ const stamp = (d) => {
+ };
+ 
+ class KiteClient {
+-  constructor({ apiKey, accessToken, fetchImpl = globalThis.fetch, gaps = { quote: 1050, historical: 350, other: 110 } }) {
++  constructor({ apiKey, accessToken, fetchImpl = globalThis.fetch, gaps = { quote: 1050, historical: 350, other: 110 }, governor }) {
+     this.apiKey = apiKey;
+     this.accessToken = accessToken;
+     this.fetch = fetchImpl;
++    // the key's shared budget (with the broker's calls on the same key); the throttles below stay for when the switch is off
++    // (zero gaps = a simulator or a test that asked for no spacing: no budget either)
++    const noSpacing = gaps && !gaps.quote && !gaps.historical && !gaps.other;
++    this.governor = governor !== undefined ? governor : noSpacing ? null : governorFor(apiKey);
+     this.throttles = {
+       quote: new Throttle(gaps.quote),
+       historical: new Throttle(gaps.historical),
+@@ -164,9 +172,9 @@ class KiteClient {
+   }
+ 
+   _get(bucket, path, { timeout = 15000 } = {}) {
+-    return this.throttles[bucket].run(() =>
+-      this.fetch(`${API}${path}`, { headers: this._headers(), signal: AbortSignal.timeout(timeout) })
+-    );
++    const send = () => this.fetch(`${API}${path}`, { headers: this._headers(), signal: AbortSignal.timeout(timeout) });
++    if (this.governor && governed()) return this.governor.run(bucket, send);
++    return this.throttles[bucket].run(send);
+   }
+ 
+   /**
+diff --git a/server/market/routes.js b/server/market/routes.js
+index 0db8304..1f1b856 100644
+--- a/server/market/routes.js
++++ b/server/market/routes.js
+@@ -4,6 +4,7 @@
+ 
+ const { MarketError, SYMBOL_RE } = require("./service");
+ const { KiteError } = require("./kite");
++const { getCurrent: currentFlags } = require("../flags"); // 6 Dec 2026: the merged-stream cap follows the "sharedWorker" switch
+ 
+ function mountMarket(app, deps) {
+   const { market, requireAdmin, limiter, currentUser, adminBase, helpers } = deps;
+@@ -149,7 +150,10 @@ function mountMarket(app, deps) {
+   // Live ticks, pushed to the page as Server-Sent Events: one long-lived response per open page.
+   // Ticks are forwarded as they arrive, batched to at most ten messages a second per symbol.
+   app.get("/api/admin/market/stream", requireAdmin, async (req, res) => {
+-    const symbols = String(req.query.symbols || "").split(",").map((s) => s.trim().toUpperCase()).filter((s) => SYMBOL_RE.test(s)).slice(0, 80);
++    // 6 Dec 2026 (switch "sharedWorker"): one stream may carry the symbols of every open tab (the shared worker merges them), so a
++    // merged stream (shared=1) may carry up to 240; a single page still 80
++    const cap = req.query.shared === "1" && currentFlags().on("sharedWorker") ? 240 : 80;
++    const symbols = String(req.query.symbols || "").split(",").map((s) => s.trim().toUpperCase()).filter((s) => SYMBOL_RE.test(s)).slice(0, cap);
+     res.writeHead(200, {
+       "Content-Type": "text/event-stream; charset=utf-8",
+       // no-transform keeps proxies and compression middleware from buffering the stream
+@@ -206,7 +210,7 @@ function mountMarket(app, deps) {
+       handle.close();
+     });
+     try {
+-      handle = await market.stream(symbols, send, { focus: String(req.query.focus || "").trim().toUpperCase() });
++      handle = await market.stream(symbols, send, { focus: String(req.query.focus || "").trim().toUpperCase(), max: cap });
+       if (!open) handle.close();
+     } catch (err) {
+       write("status", { state: "off", reason: err && err.message ? err.message : "The live stream could not start." });
+diff --git a/server/market/service.js b/server/market/service.js
+index f8299cd..abe28d9 100644
+--- a/server/market/service.js
++++ b/server/market/service.js
+@@ -856,12 +856,13 @@ class MarketService {
+     if (!this.ticker || !token) return () => {};
+     this._focus.set(token, (this._focus.get(token) || 0) + 1);
+     this._syncTicker();
+-    this.ticker.subscribe([token]);
++    // 6 Dec 2026: an open position is the most important thing streamed (the planner never parks it)
++    this.ticker.subscribe([token], { mode: "full", priority: "position" });
+     let done = false;
+     return () => {
+       if (done) return;
+       done = true;
+-      this.ticker.unsubscribe([token]);
++      this.ticker.unsubscribe([token], { mode: "full", priority: "position" });
+       const left = (this._focus.get(token) || 1) - 1;
+       if (left > 0) this._focus.set(token, left);
+       else {
+@@ -891,7 +892,7 @@ class MarketService {
+    * Push live ticks for these symbols to `send` until the returned handle is closed.
+    * send({ type: "tick", symbol, tick }) | send({ type: "status", state, reason })
+    */
+-  async stream(symbols, send, { focus = "" } = {}) {
++  async stream(symbols, send, { focus = "", max = 80 } = {}) {
+     const off = (reason) => {
+       send({ type: "status", state: "off", reason });
+       return { close() {} };
+@@ -901,7 +902,7 @@ class MarketService {
+     if (mode !== "kite") return off(mode === "demo" ? "Demo prices do not stream." : "Zerodha is not connected.");
+     await this.instruments();
+     const byToken = new Map();
+-    for (const s of [...new Set([...(focus ? [focus] : []), ...symbols])].filter((x) => SYMBOL_RE.test(x)).slice(0, 80)) {
++    for (const s of [...new Set([...(focus ? [focus] : []), ...symbols])].filter((x) => SYMBOL_RE.test(x)).slice(0, Math.min(240, Math.max(1, Number(max) || 80)))) {
+       const t = this._token(s);
+       if (t) byToken.set(t, s);
+     }
+diff --git a/server/market/ticker.js b/server/market/ticker.js
+index c757a4a..6900186 100644
+--- a/server/market/ticker.js
++++ b/server/market/ticker.js
+@@ -150,6 +150,22 @@ function encodeTicks(ticks) {
+  *          down (lost, retrying) · denied (Zerodha refused the session — no retry until it changes)
+  * Events:  "tick" (the latest merged tick for a token), "state" ({ state, reason })
+  */
++// 6 Dec 2026 (real-time rebuild, switch "tickPlanner"): Zerodha allows 3,000 instruments on one connection (3 connections per
++// API key). Every subscription now says what it needs and how much it matters; when more is asked than fits, the least important
++// is parked (not subscribed at Zerodha, reported in status()) instead of Zerodha refusing the lot. And each instrument is
++// streamed in the lightest mode anyone needs: "full" (184 bytes: depth, exchange time, OI — what every page and the guards use),
++// "quote" (44 bytes: price, OHLC, volume, buy/sell totals — the screener universe), "ltp" (8 bytes: the price alone).
++const CAP_PER_CONNECTION = 3000;
++const PRIORITY = { position: 0, order: 1, page: 2, watchlist: 3, universe: 4 };
++const MODES = ["full", "quote", "ltp"]; // heaviest first
++const plannerOn = () => {
++  try {
++    return require("../flags").getCurrent().on("tickPlanner");
++  } catch (_) {
++    return false;
++  }
++};
++
+ class KiteTicker extends EventEmitter {
+   constructor({ WebSocketImpl, now = () => Date.now(), retryMs = 1000, maxRetryMs = 30000, idleMs = 30000, staleMs = 15000 } = {}) {
+     super();
+@@ -170,6 +186,86 @@ class KiteTicker extends EventEmitter {
+     this.refs = new Map(); // token → how many listeners want it
+     this.ticks = new Map(); // token → latest merged tick
+     this.trail = new Map(); // token → [[ms, price], …]: about one point a second, a few minutes deep
++    // the planner (6 Dec 2026): token → { full, quote, ltp, pri: [counts by priority] }; what is subscribed at Zerodha and how
++    this.need = new Map();
++    this.active = new Map(); // token → mode sent to Zerodha
++    this.cap = CAP_PER_CONNECTION;
++  }
++
++  _needOf(t) {
++    let n = this.need.get(t);
++    if (!n) this.need.set(t, (n = { full: 0, quote: 0, ltp: 0, pri: [0, 0, 0, 0, 0] }));
++    return n;
++  }
++
++  _note(tokens, { mode = "full", priority = "page" } = {}, dir = 1) {
++    const m = MODES.includes(mode) ? mode : "full";
++    const p = PRIORITY[priority] !== undefined ? PRIORITY[priority] : PRIORITY.page;
++    for (const t of tokens) {
++      const n = this._needOf(t);
++      n[m] = Math.max(0, n[m] + dir);
++      n.pri[p] = Math.max(0, n.pri[p] + dir);
++      if (!n.full && !n.quote && !n.ltp) this.need.delete(t);
++    }
++  }
++
++  /** The plan: which tokens go to Zerodha and in which mode (the most important first, at most `cap`). */
++  plan() {
++    const rows = [];
++    for (const t of this.refs.keys()) {
++      const n = this.need.get(t) || { full: 1, quote: 0, ltp: 0, pri: [0, 0, 1, 0, 0] };
++      const rank = n.pri.findIndex((c) => c > 0);
++      rows.push({ t, rank: rank < 0 ? PRIORITY.page : rank, mode: n.full ? "full" : n.quote ? "quote" : "ltp" });
++    }
++    rows.sort((a, b) => a.rank - b.rank);
++    const keep = new Map();
++    const parked = [];
++    for (const r of rows) {
++      if (keep.size < this.cap) keep.set(r.t, r.mode);
++      else parked.push(r.t);
++    }
++    return { keep, parked };
++  }
++
++  /** Bring Zerodha's subscriptions in line with the plan: new ones, changed modes, ones no longer wanted (or parked). */
++  _reconcile() {
++    if (this.state !== "live" || !this.ws) return;
++    const { keep, parked } = this.plan();
++    this.parked = parked.length;
++    const add = { full: [], quote: [], ltp: [] };
++    const remode = { full: [], quote: [], ltp: [] };
++    const gone = [];
++    for (const [t, mode] of keep) {
++      const was = this.active.get(t);
++      if (!was) add[mode].push(t);
++      else if (was !== mode) remode[mode].push(t);
++    }
++    for (const t of this.active.keys()) if (!keep.has(t)) gone.push(t);
++    if (gone.length) {
++      this._write({ a: "unsubscribe", v: gone });
++      for (const t of gone) {
++        this.active.delete(t);
++        if (!this.refs.has(t)) {
++          this.ticks.delete(t);
++          this.trail.delete(t);
++        }
++      }
++    }
++    for (const m of MODES) {
++      if (add[m].length) {
++        this._write({ a: "subscribe", v: add[m] });
++        this._write({ a: "mode", v: [m, add[m]] });
++      }
++      if (remode[m].length) this._write({ a: "mode", v: [m, remode[m]] });
++      for (const t of [...add[m], ...remode[m]]) this.active.set(t, m);
++    }
++  }
++
++  /** For Site health: what is streamed, in which modes, and what had to be parked. */
++  status() {
++    const byMode = { full: 0, quote: 0, ltp: 0 };
++    for (const m of this.active.values()) byMode[m] += 1;
++    return { state: this.state, planner: plannerOn(), wanted: this.refs.size, subscribed: plannerOn() ? this.active.size : this.state === "live" ? this.refs.size : 0, parked: this.parked || 0, cap: this.cap, byMode, connections: this.ws ? 1 : 0, maxConnections: 3 };
+   }
+ 
+   /** Give (or take away) the session. A changed session drops the socket and starts again. */
+@@ -185,7 +281,10 @@ class KiteTicker extends EventEmitter {
+     else this._set(next ? "idle" : "off");
+   }
+ 
+-  subscribe(tokens) {
++  /** @param opts { mode: "full" | "quote" | "ltp", priority: "position" | "order" | "page" | "watchlist" | "universe" } — callers
++   *  that pass nothing get what everyone got before: full mode, page priority. Pass the same opts to unsubscribe. */
++  subscribe(tokens, opts) {
++    this._note(tokens, opts, 1);
+     const fresh = [];
+     for (const t of tokens) {
+       const n = this.refs.get(t) || 0;
+@@ -195,10 +294,14 @@ class KiteTicker extends EventEmitter {
+     clearTimeout(this._idleTimer);
+     if (!this.creds || this.denied) return;
+     if (!this.ws && !this._retryTimer) this._connect();
+-    else if (this.state === "live") this._ask(fresh);
++    else if (this.state === "live") {
++      if (plannerOn()) this._reconcile();
++      else this._ask(fresh);
++    }
+   }
+ 
+-  unsubscribe(tokens) {
++  unsubscribe(tokens, opts) {
++    this._note(tokens, opts, -1);
+     const gone = [];
+     for (const t of tokens) {
+       const n = (this.refs.get(t) || 0) - 1;
+@@ -210,7 +313,8 @@ class KiteTicker extends EventEmitter {
+       this.ticks.delete(t);
+       this.trail.delete(t);
+     });
+-    if (gone.length && this.state === "live") this._write({ a: "unsubscribe", v: gone });
++    if (plannerOn()) this._reconcile();
++    else if (gone.length && this.state === "live") this._write({ a: "unsubscribe", v: gone });
+     if (this.refs.size === 0) {
+       // nobody is watching: hang up after a short grace period
+       clearTimeout(this._idleTimer);
+@@ -271,6 +375,7 @@ class KiteTicker extends EventEmitter {
+     clearInterval(this._watchTimer);
+     const ws = this.ws;
+     this.ws = null;
++    this.active.clear();
+     this.ticks.clear();
+     this.trail.clear();
+     if (ws) {
+@@ -333,7 +438,9 @@ class KiteTicker extends EventEmitter {
+       this.attempt = 0;
+       this.lastMessageAt = this.now();
+       this._set("live");
+-      this._ask([...this.refs.keys()]);
++      this.active.clear();
++      if (plannerOn()) this._reconcile();
++      else this._ask([...this.refs.keys()]);
+       // a connection that goes quiet (no ticks and no heartbeat) is dead even if it never closes
+       this._watchTimer = setInterval(() => {
+         if (this.ws === ws && this.now() - this.lastMessageAt > this.staleMs) this._retry("no data from Zerodha — reconnecting");
+@@ -392,4 +499,4 @@ class KiteTicker extends EventEmitter {
+   }
+ }
+ 
+-module.exports = { KiteTicker, parseTicks, encodeTicks, parsePacket };
++module.exports = { KiteTicker, parseTicks, encodeTicks, parsePacket, CAP_PER_CONNECTION, PRIORITY };
+diff --git a/server/riskguardian/engine.js b/server/riskguardian/engine.js
+index 497874d..606b4a2 100644
+--- a/server/riskguardian/engine.js
++++ b/server/riskguardian/engine.js
+@@ -32,6 +32,7 @@ const V = require("./venue");
+ const PL = require("./plan");
+ const { sectorOf } = require("../market/sectors");
+ const { baseOf } = require("../trading/discipline");
++const { withPriority } = require("../kite-governor"); // 6 Dec 2026: this loop's Zerodha calls go first (the "trade" lane)
+ 
+ const VERSION = "rg-1";
+ const BY = "risk-guardian";
+@@ -746,7 +747,7 @@ class RiskGuardian extends EventEmitter {
+       const gap = urgent ? FAST_MS : hours ? TICK_MS : IDLE_MS;
+       if (now - last < gap) return;
+       last = now;
+-      this.tick();
++      withPriority("trade", () => this.tick());
+     }, 350);
+     if (this._timer.unref) this._timer.unref();
+   }
+diff --git a/server/test/live.test.js b/server/test/live.test.js
+index 27288b9..3f6cccb 100644
+--- a/server/test/live.test.js
++++ b/server/test/live.test.js
+@@ -31,7 +31,9 @@ test("a request belongs to the topics of its route, longest prefix first; anythi
+ });
+ 
+ test("events are numbered and reach every open page; a page that reconnects gets what it missed, or a resync", () => {
+-  const hub = new LiveHub({ log: quiet });
++  // 6 Dec 2026: the hub now keeps 5,000 events by default; this test keeps its original ring of 300 so "missed more than is
++  // kept → resync" is still checked with the same numbers (realtime.test.js checks the 5,000)
++  const hub = new LiveHub({ log: quiet, keep: 300 });
+   const a = fakeRes();
+   hub.handler()(fakeReq(), a);
+   assert.equal(a.head.code, 200);
+diff --git a/server/trading/broker.js b/server/trading/broker.js
+index 5e0154e..3add2b4 100644
+--- a/server/trading/broker.js
++++ b/server/trading/broker.js
+@@ -22,6 +22,8 @@
+ // Kite Connect app (SEBI's retail-algo rules); reads work from anywhere.
+ 
+ const { KiteError, Throttle, API } = require("../market/kite");
++const { governorFor, bucketFor } = require("../kite-governor");
++const { getCurrent: currentFlags } = require("../flags");
+ 
+ async function parse(res) {
+   let body = null;
+@@ -214,29 +216,43 @@ function gttForm({ exchange, symbol, side, quantity, product, trigger, price, la
+ }
+ 
+ class KiteBroker {
+-  constructor({ apiKey, accessToken, fetchImpl = globalThis.fetch, gapMs = 110 }) {
++  constructor({ apiKey, accessToken, fetchImpl = globalThis.fetch, gapMs = 110, governor }) {
+     this.apiKey = apiKey;
+     this.accessToken = accessToken;
+     this.fetch = fetchImpl;
+     // one queue for reads and writes alike: Zerodha allows 10 requests a second
+     this.throttle = new Throttle(gapMs);
++    // 6 Dec 2026: the API key's shared budget (kite-governor.js) — the same one the market client uses — with its quote,
++    // order and "other" buckets and priority lanes. The throttle above stays for when the "kiteGovernor" switch is off.
++    // (gapMs 0 = a simulator or a test that asked for no spacing: no budget either)
++    this.governor = governor !== undefined ? governor : gapMs === 0 ? null : governorFor(apiKey);
+   }
+ 
+   _req(method, p, form, json) {
+-    return this.throttle.run(async () =>
+-      parse(
+-        await this.fetch(`${API}${p}`, {
+-          method,
+-          headers: {
+-            "X-Kite-Version": "3",
+-            Authorization: `token ${this.apiKey}:${this.accessToken}`,
+-            ...(form ? { "Content-Type": "application/x-www-form-urlencoded" } : json ? { "Content-Type": "application/json" } : {}),
+-          },
+-          body: form ? new URLSearchParams(form).toString() : json ? JSON.stringify(json) : undefined,
+-          signal: AbortSignal.timeout(15000),
+-        })
+-      )
+-    );
++    const send = () =>
++      this.fetch(`${API}${p}`, {
++        method,
++        headers: {
++          "X-Kite-Version": "3",
++          Authorization: `token ${this.apiKey}:${this.accessToken}`,
++          ...(form ? { "Content-Type": "application/x-www-form-urlencoded" } : json ? { "Content-Type": "application/json" } : {}),
++        },
++        body: form ? new URLSearchParams(form).toString() : json ? JSON.stringify(json) : undefined,
++        signal: AbortSignal.timeout(15000),
++      });
++    // a write (order, change, cancel, GTT…) tells the owner's read cache that what it holds may be out of date — whatever the
++    // answer, since even a failed or lost write may have reached Zerodha (6 Dec 2026)
++    const wrote = method !== "GET" && typeof this.onWrite === "function" && !/^\/(margins|charges)\//.test(p);
++    const done = (x) => {
++      if (wrote) this.onWrite();
++      return x;
++    };
++    const fail = (err) => {
++      if (wrote) this.onWrite();
++      throw err;
++    };
++    if (this.governor && currentFlags().on("kiteGovernor")) return this.governor.run(bucketFor(method, p), send, { write: method !== "GET" }).then(parse).then(done, fail);
++    return this.throttle.run(async () => parse(await send())).then(done, fail);
+   }
+ 
+   async funds() {
+diff --git a/server/trading/exitguard.js b/server/trading/exitguard.js
+index 694a40a..c7ffcd7 100644
+--- a/server/trading/exitguard.js
++++ b/server/trading/exitguard.js
+@@ -22,6 +22,7 @@ const { EventEmitter } = require("node:events");
+ const crypto = require("node:crypto");
+ const { LIVE } = require("./service");
+ const R = require("./exitguard-rules");
++const { withPriority } = require("../kite-governor"); // 6 Dec 2026: this loop's Zerodha calls go first (the "trade" lane)
+ const { nseOpen } = require("../alert-watch");
+ const { squareOffAt } = require("../market/session");
+ 
+@@ -1018,7 +1019,7 @@ class ExitGuard extends EventEmitter {
+   _ensureTimer() {
+     if (this._timer || this._manual) return;
+     this._timer = setInterval(() => {
+-      this.tick().catch(() => {});
++      withPriority("trade", () => this.tick()).catch(() => {});
+     }, TICK_MS);
+     if (this._timer.unref) this._timer.unref();
+   }
+diff --git a/server/trading/livebook.js b/server/trading/livebook.js
+index 732f249..da48774 100644
+--- a/server/trading/livebook.js
++++ b/server/trading/livebook.js
+@@ -22,6 +22,7 @@
+ 
+ const { EventEmitter } = require("node:events");
+ const { nseOpen } = require("../alert-watch");
++const { withPriority } = require("../kite-governor"); // 6 Dec 2026: the live book feeds open screens (the "interactive" lane)
+ 
+ const BASE_MS = 15000; // the base is read this often in market hours (while needed)
+ const IDLE_MS = 60000; // … and this often outside them (while a page is looking)
+@@ -157,7 +158,7 @@ class LiveBook extends EventEmitter {
+     } catch (err) {
+       this.log.error(`[livebook] order updates not followed: ${err && err.message ? err.message : err}`);
+     }
+-    const t = setInterval(() => this._loop().catch(() => {}), this.loopMs);
++    const t = setInterval(() => withPriority("interactive", () => this._loop()).catch(() => {}), this.loopMs);
+     if (t.unref) t.unref();
+     this.timers.push(t);
+   }
+diff --git a/server/trading/routes.js b/server/trading/routes.js
+index 6c121da..b2fe820 100644
+--- a/server/trading/routes.js
++++ b/server/trading/routes.js
+@@ -15,6 +15,7 @@ const { AiError } = require("../ai/client");
+ const express = require("express");
+ const { periodRange, detectKind } = require("./journal");
+ const { JournalFiles, UploadError } = require("./uploads");
++const { getCurrent: currentFlags } = require("../flags"); // 6 Dec 2026: the trading stream's catch-up switch
+ 
+ function mountTrading(app, { trading, ai, requireSuper, limiter, capture = null, requireTrader = null }) {
+   // without accounts (a test, a tool): only the owner, on the site's own connection
+@@ -377,13 +378,28 @@ function mountTrading(app, { trading, ai, requireSuper, limiter, capture = null,
+     res.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-transform", Connection: "keep-alive", "X-Accel-Buffering": "no" });
+     res.write("retry: 3000\n\n");
+     let open = true;
+-    const off = trading.stream((ev) => open && res.write(`event: ${ev.type}\ndata: ${JSON.stringify(ev)}\n\n`));
++    // 6 Dec 2026 (switch "streamCatchup"): order updates and notices carry an id; a page that reconnects (EventSource sends the last
++    // id itself) is first sent exactly what it missed, or told to read everything again when that cannot be known
++    const catchup = currentFlags().on("streamCatchup") && typeof trading.catchUp === "function";
++    const idOf = (ev) => {
++      const seq = ev && ((ev.update && ev.update.seq) || (ev.notice && ev.notice.seq));
++      return catchup && seq ? `id: ${trading.eventId(seq)}\n` : "";
++    };
++    if (catchup) {
++      const c = trading.catchUp(req.headers["last-event-id"] || req.query.last || "");
++      if (c.resync) res.write(`event: resync\ndata: ${JSON.stringify({ reason: c.resync })}\n\n`);
++      else for (const e of c.events || []) {
++        const ev = e.type === "order" ? { type: "order", update: e.payload, replay: true } : { type: "notice", notice: e.payload, replay: true };
++        res.write(`${idOf(ev)}event: ${ev.type}\ndata: ${JSON.stringify(ev)}\n\n`);
++      }
++    }
++    const off = trading.stream((ev) => open && res.write(`${idOf(ev)}event: ${ev.type}\ndata: ${JSON.stringify(ev)}\n\n`));
+     // the same connection carries the live book (positions at streamed prices) and the daily goal's
+     // standing as they change: one stream per page for everything about the account
+     const offBook = trading.liveBook ? trading.liveBook.watch((v) => open && res.write(`event: book\ndata: ${JSON.stringify(v)}\n\n`)) : () => {};
+     const offGoal = typeof trading.watchGoal === "function" ? trading.watchGoal((g) => open && res.write(`event: goal\ndata: ${JSON.stringify(g)}\n\n`)) : () => {};
+     // status changes (the switch, the Zerodha session, the guard) and notices (the exit coach's warnings)
+-    const offPush = typeof trading.watchPush === "function" ? trading.watchPush((ev) => open && res.write(`event: ${ev.type}\ndata: ${JSON.stringify(ev)}\n\n`)) : () => {};
++    const offPush = typeof trading.watchPush === "function" ? trading.watchPush((ev) => open && res.write(`${idOf(ev)}event: ${ev.type}\ndata: ${JSON.stringify(ev)}\n\n`)) : () => {};
+     const beat = setInterval(() => open && res.write(": keep-alive\n\n"), 15000);
+     req.on("close", () => {
+       open = false;
+diff --git a/server/trading/service.js b/server/trading/service.js
+index 12461ba..1e5e7b4 100644
+--- a/server/trading/service.js
++++ b/server/trading/service.js
+@@ -20,10 +20,14 @@
+ // routes hand it, but it has no way to reach this module.
+ 
+ const path = require("path");
++const crypto = require("crypto");
+ const { sessionFor } = require("../market/session");
+ const { FileDocs } = require("../docs");
+ const { KiteError } = require("../market/kite");
+ const { KiteBroker } = require("./broker");
++const { ReadCache } = require("./readcache"); // 6 Dec 2026: shared account reads (switch "brokerCache")
++const { getCurrent: currentFlags } = require("../flags");
++const { withPriority } = require("../kite-governor"); // 6 Dec 2026: this loop's Zerodha calls go first (the "trade" lane)
+ const risk = require("./risk");
+ const discipline = require("./discipline");
+ const { greenDays } = require("./greendays");
+@@ -89,14 +93,23 @@ class TradingService {
+     this.sweepAuto = false; // set by startSweeper(): sweep a moment after each fill or cancel Zerodha reports
+     this.lease = null; // the trading lease (server/trading/lease.js): only its holder sweeps
+     this._updates = []; // the latest order updates from Zerodha's stream
++    // 6 Dec 2026 (real-time rebuild): reads shared for a second between pages; any order update or write clears them
++    this.readCache = new ReadCache({ now: this.now });
+     this._listeners = new Set();
++    // 6 Dec 2026 (real-time rebuild, switch "streamCatchup"): order updates and notices are numbered and the last EV_KEEP kept, so
++    // a page that reconnects (a tab that slept, a network that dropped) is sent exactly what it missed — see catchUp()
++    this._evBoot = crypto.randomBytes(4).toString("hex");
++    this._evSeq = 0;
++    this._evRing = [];
+     if (!this.store.data.trading) this.store.update((d) => (d.trading = { enabled: false, changedAt: null, changedBy: "", ...DEFAULTS }));
+     // order updates arrive on the market-data socket as text frames
+     if (market && market.ticker) {
+       market.ticker.on("text", (m) => {
+         if (!m || m.type !== "order" || !m.data) return;
+         const o = m.data;
++        if (this.readCache) this.readCache.invalidate("order-update");
+         const u = { at: new Date(this.now()).toISOString(), id: String(o.order_id || ""), status: String(o.status || ""), symbol: o.tradingsymbol || "", side: o.transaction_type || "", filled: Number(o.filled_quantity) || 0, quantity: Number(o.quantity) || 0, average: Number(o.average_price) || 0, message: o.status_message || "" };
++        this._number("order", u);
+         this._updates.unshift(u);
+         this._updates.length = Math.min(this._updates.length, 50);
+         for (const fn of this._listeners) fn(u);
+@@ -415,7 +428,44 @@ class TradingService {
+     const title = String(n.title || "").slice(0, 120);
+     const text = String(n.text || "").slice(0, 400);
+     if (!title && !text) return;
+-    this._pushOut({ type: "notice", notice: { level: ["info", "warn", "danger", "ok"].includes(n.level) ? n.level : "info", title, text, symbol: n.symbol ? String(n.symbol).slice(0, 25) : "", at: new Date(this.now()).toISOString() } });
++    const notice = { level: ["info", "warn", "danger", "ok"].includes(n.level) ? n.level : "info", title, text, symbol: n.symbol ? String(n.symbol).slice(0, 25) : "", at: new Date(this.now()).toISOString() };
++    this._number("notice", notice);
++    this._pushOut({ type: "notice", notice });
++    if (typeof this.onNotice === "function") {
++      try {
++        this.onNotice(notice);
++      } catch (_) {
++        /* the critical-alert list is a listener; its problem is its own */
++      }
++    }
++  }
++
++  /** Give an order update or a notice its number and keep it for pages that reconnect (6 Dec 2026). */
++  _number(type, payload) {
++    payload.seq = ++this._evSeq;
++    this._evRing.push({ type, seq: payload.seq, payload });
++    if (this._evRing.length > 300) this._evRing.splice(0, this._evRing.length - 300);
++    return payload.seq;
++  }
++
++  /** The event id a page remembers: "<boot>.<seq>" (a restart starts a new boot, so old numbers are never confused). */
++  eventId(seq) {
++    return `${this._evBoot}.${seq}`;
++  }
++
++  /**
++   * What a page that reconnects with `lastId` missed: { events: [{ type, payload }] } in order, or { resync: reason } when that
++   * is unknowable (the server restarted, or more was missed than is kept) — the page then reads everything again.
++   */
++  catchUp(lastId) {
++    const m = /^([0-9a-f]{8})\.(\d+)$/.exec(String(lastId || ""));
++    if (!m) return { events: [] };
++    if (m[1] !== this._evBoot) return { resync: "restarted" };
++    const last = Number(m[2]);
++    if (last > this._evSeq) return { resync: "restarted" };
++    const oldest = this._evRing.length ? this._evRing[0].seq : this._evSeq + 1;
++    if (last + 1 < oldest) return { resync: "missed" };
++    return { events: this._evRing.filter((e) => e.seq > last).map((e) => ({ type: e.type, payload: e.payload })) };
+   }
+ 
+   audit(limit = 100) {
+@@ -439,6 +489,11 @@ class TradingService {
+     if (!this._broker || this._brokerKey !== key) {
+       this._broker = new KiteBroker({ ...auth, fetchImpl: this.fetch, ...(this.gapMs !== undefined ? { gapMs: this.gapMs } : {}) });
+       this._brokerKey = key;
++      // a new session: nothing read under the old one is handed out; every write (order, change, cancel, GTT) clears the reads
++      if (this.readCache) {
++        this.readCache.invalidate("session");
++        this._broker.onWrite = () => this.readCache.invalidate("write");
++      }
+     }
+     return this._broker;
+   }
+@@ -458,20 +513,26 @@ class TradingService {
+ 
+   /* --------------------------------------------------------------- reads */
+ 
++  /** 6 Dec 2026: a read shared between callers for a second (trading/readcache.js), or straight to Zerodha with the switch off. */
++  _read(kind, fn) {
++    if (this.readCache && currentFlags().on("brokerCache")) return this.readCache.get(kind, () => this._call(fn));
++    return this._call(fn);
++  }
++
+   funds() {
+-    return this._call((b) => b.funds());
++    return this._read("funds", (b) => b.funds());
+   }
+   holdings() {
+-    return this._call((b) => b.holdings());
++    return this._read("holdings", (b) => b.holdings());
+   }
+   positions() {
+-    return this._call((b) => b.positions());
++    return this._read("positions", (b) => b.positions());
+   }
+   orders() {
+-    return this._call((b) => b.orders());
++    return this._read("orders", (b) => b.orders());
+   }
+   trades() {
+-    return this._call((b) => b.trades());
++    return this._read("trades", (b) => b.trades());
+   }
+   orderHistory(id) {
+     if (!ORDER_ID_RE.test(String(id || ""))) throw new TradingError("That is not an order id.");
+@@ -1544,7 +1605,7 @@ class TradingService {
+     this._sweepEvery = setInterval(() => {
+       n += 1;
+       // every few seconds while closers wait; now and then anyway, to pick up the Risk Guardian's stops after a restart
+-      if (this._closers.size || n % 10 === 0) this.sweep().catch((err) => this.log.warn(`[trading] closing rule sweep: ${err && err.message ? err.message : err}`));
++      if (this._closers.size || n % 10 === 0) withPriority("trade", () => this.sweep()).catch((err) => this.log.warn(`[trading] closing rule sweep: ${err && err.message ? err.message : err}`));
+     }, everyMs);
+     if (this._sweepEvery.unref) this._sweepEvery.unref();
+   }
+diff --git a/src/admin/AdminApp.jsx b/src/admin/AdminApp.jsx
+index 51d5ae2..f418021 100644
+--- a/src/admin/AdminApp.jsx
++++ b/src/admin/AdminApp.jsx
+@@ -44,6 +44,7 @@ import Social from "./social/Social";
+ import AiAsks from "./AiAsks";
+ import ExitGuard from "./exitguard/ExitGuard";
+ import SnackHost from "./ux/SnackHost";
++import CriticalAlerts from "./ux/CriticalAlerts";
+ import { PrivacyMasker } from "./privacy";
+ import ButtonIcons from "./ux/ButtonIcons";
+ import BackToTop from "./ux/BackToTop";
+@@ -252,6 +253,8 @@ export default function AdminApp() {
+         {value.user && value.user.role === "superadmin" && <ExitGuard />}
+         {/* the snackbar (short notes at the bottom: saved, copied, offline…) and "back to top" on long pages */}
+         {value.user && <SnackHost />}
++        {/* critical alerts in every tab, once (6 Dec 2026): stop hits, rejections, exits proposed, loss limits, a missing Kite login */}
++        {value.user && value.user.role === "superadmin" && <CriticalAlerts />}
+         {value.user && <PrivacyMasker />}
+         {value.user && <ButtonIcons />}
+         {value.user && <BackToTop />}
+diff --git a/src/admin/SystemRow.jsx b/src/admin/SystemRow.jsx
+index cd87df2..e4cf9f5 100644
+--- a/src/admin/SystemRow.jsx
++++ b/src/admin/SystemRow.jsx
+@@ -8,6 +8,7 @@ import { api } from "./api";
+ import { everyVisible } from "./visible";
+ import HealthCard from "./HealthCard";
+ import MaintenanceCard from "./MaintenanceCard";
++import RealtimeCard from "./RealtimeCard"; // 6 Dec 2026: the real-time rebuild's numbers and switches
+ import WhatsAppCard from "./WhatsAppCard";
+ import NotifyCard from "./NotifyCard";
+ import TempleCard from "./temple/TempleCard";
+@@ -144,7 +145,7 @@ export default function SystemRow({ isSuper }) {
+ 
+   const toggle = (id) => setOpen((o) => (o === id ? "" : id));
+   // Site health carries the maintenance switches for superadmins (phase 6): one door for settings and diagnostics
+-  const panels = { health: isSuper ? <><HealthCard /><MaintenanceCard /></> : <HealthCard />, auto: <AutomationCard />, data: <DataCard />, wa: <WhatsAppCard />, tg: <NotifyCard />, mandir: <TempleCard /> };
++  const panels = { health: isSuper ? <><HealthCard /><RealtimeCard /><MaintenanceCard /></> : <HealthCard />, auto: <AutomationCard />, data: <DataCard />, wa: <WhatsAppCard />, tg: <NotifyCard />, mandir: <TempleCard /> };
+   return (
+     <div className="hm-sys">
+       <ul className="hm-sys__row" data-n={isSuper ? 6 : 4} aria-label="System cards">
+diff --git a/src/admin/api.js b/src/admin/api.js
+index 2dcef06..fc0f6c9 100644
+--- a/src/admin/api.js
++++ b/src/admin/api.js
+@@ -46,7 +46,19 @@ function release() {
+   else active = Math.max(0, active - 1);
+ }
+ 
+-async function send(path, method, body) {
++/**
++ * 6 Dec 2026 (real-time rebuild, switch "idempotency" on the server): a state-changing request that carries a `clientRef` (every
++ * order, exit, cancel and approval does) also sends it as an Idempotency-Key, so the same press arriving twice — from two tabs, a
++ * double click, a retry after a slow answer — is carried out once and the second gets the first answer. A caller may pass its own.
++ */
++export function idempotencyKeyFor(method, body, given) {
++  if (method === "GET") return "";
++  const raw = given || (body && typeof body.clientRef === "string" && body.clientRef ? `ref-${body.clientRef}` : "");
++  const key = String(raw).replace(/[^A-Za-z0-9._:-]/g, "-").slice(0, 120);
++  return key.length >= 8 ? key : "";
++}
++
++async function send(path, method, body, key = "") {
+   await acquire();
+   let freed = false;
+   const free = () => {
+@@ -68,6 +80,7 @@ async function send(path, method, body) {
+         Accept: "application/json",
+         "X-Requested-With": "vpt",
+         ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
++        ...(key ? { "Idempotency-Key": key } : {}),
+       },
+       body: body !== undefined ? JSON.stringify(body) : undefined,
+     });
+@@ -93,11 +106,12 @@ function waitFor(res, attempt) {
+   return base + Math.round(Math.random() * apiTuning.waitMs);
+ }
+ 
+-export async function api(path, { method = "GET", body } = {}) {
++export async function api(path, { method = "GET", body, idempotencyKey } = {}) {
+   let res;
++  const key = idempotencyKeyFor(method, body, idempotencyKey);
+   for (let attempt = 0; ; attempt += 1) {
+     if (method === "GET" && coolUntil > Date.now()) await sleep(coolUntil - Date.now());
+-    res = await send(path, method, body);
++    res = await send(path, method, body, key);
+     const busy = res.status === 429 || res.status === 503;
+     if (!busy || method !== "GET" || attempt >= apiTuning.retries) break;
+     const wait = waitFor(res, attempt);
+diff --git a/src/admin/exitguard/ExitGuard.jsx b/src/admin/exitguard/ExitGuard.jsx
+index 3d7bda0..0321288 100644
+--- a/src/admin/exitguard/ExitGuard.jsx
++++ b/src/admin/exitguard/ExitGuard.jsx
+@@ -307,7 +307,10 @@ export default function ExitGuard({ armMs = ARM_MS }) {
+   const answer = async (p, what) => {
+     setBusy((b) => ({ ...b, [p.id]: what }));
+     try {
+-      const body = what === "approve" ? { clientRef: newRef(), seen: p.price.touch } : {};
++      // 6 Dec 2026: the approval's reference is the proposal and the price it showed, not a random one per tab — the same approval
++      // pressed in two tabs is then one approval, and the second tab gets the first answer (a new price makes a new reference)
++      const touch = Number(p.price && p.price.touch);
++      const body = what === "approve" ? { clientRef: Number.isFinite(touch) ? `xg-${p.id}-${Math.round(touch * 100)}`.replace(/[^A-Za-z0-9_-]/g, "-").slice(0, 64) : newRef(), seen: p.price.touch } : {};
+       const d = await api(`${URL}/${encodeURIComponent(p.id)}/${what === "approve" ? "approve" : "not-now"}`, { method: "POST", body });
+       merge(d);
+       if (d.repriced) setRearm((r) => ({ ...r, [p.id]: (r[p.id] || 0) + 1 }));
+diff --git a/src/admin/live.js b/src/admin/live.js
+index a2da738..145ce24 100644
+--- a/src/admin/live.js
++++ b/src/admin/live.js
+@@ -12,6 +12,7 @@
+ //   polling as a safety net, so a dead connection can only make things slower, never wrong.
+ 
+ import { useEffect, useRef, useSyncExternalStore } from "react";
++import { openStream, shareAvailable } from "./transport";
+ 
+ const URL_PATH = "/api/admin/live";
+ const CHANNEL = "vpt-live";
+@@ -139,11 +140,82 @@ function becomeLeader() {
+   connect();
+ }
+ 
++/* ------------------------------------------------------------------------------- the shared worker (6 Dec 2026) */
++// Where the browser has a SharedWorker (and the server's switch "sharedWorker" is on), the connection lives in /live-worker.js
++// for all tabs at once — no election, no relaying, and a hidden or frozen tab is fed by the same connection. Every tab gets each
++// event straight from the worker. The election below stays as the fallback.
++function startShared() {
++  if (!shareAvailable()) return false;
++  const src = openStream(URL_PATH, { types: ["hello", "change", "resync"], sticky: ["hello"] });
++  if (!src) return false;
++  es = src;
++  setState({ leader: false, shared: true });
++  src.addEventListener("hello", (e) => {
++    let d = {};
++    try {
++      d = JSON.parse(e.data);
++    } catch (_) {
++      /* ignore */
++    }
++    const restarted = boot && d.boot && d.boot !== boot;
++    if (d.boot) boot = d.boot;
++    fails = 0;
++    setState({ status: "live", at: Date.now() });
++    if (restarted) resync("restarted");
++  });
++  src.addEventListener("change", (e) => {
++    let d = {};
++    try {
++      d = JSON.parse(e.data);
++    } catch (_) {
++      return;
++    }
++    if (e.lastEventId) lastSeq = Number(e.lastEventId) || lastSeq;
++    dispatch(d.topic, { via: d.via });
++  });
++  src.addEventListener("resync", (e) => {
++    let d = {};
++    try {
++      d = JSON.parse(e.data);
++    } catch (_) {
++      /* ignore */
++    }
++    resync(d.reason || "resync");
++  });
++  src.onopen = () => {
++    fails = 0;
++    setState({ status: "live", at: Date.now() });
++  };
++  src.onerror = () => {
++    fails += 1;
++    setState({ status: fails >= 3 ? "offline" : "reconnecting", at: Date.now() });
++  };
++  return true;
++}
++
++/** A tab the browser froze and thawed, or restored from its back/forward cache, re-reads what it shows (6 Dec 2026). */
++function watchLifecycle() {
++  document.addEventListener("freeze", () => setState({ frozenAt: Date.now() }));
++  document.addEventListener("resume", () => resync("resumed"));
++  window.addEventListener("pageshow", (e) => {
++    if (e.persisted) resync("restored");
++  });
++}
++
+ /* ------------------------------------------------------------------------------------------------------ start-up */
+ function start() {
+   if (started || typeof window === "undefined" || typeof EventSource === "undefined") return;
+   started = true;
+   setState({ status: "connecting", at: Date.now() });
++  watchLifecycle();
++  if (startShared()) {
++    window.addEventListener("online", () => resync("online"));
++    window.addEventListener("offline", () => setState({ status: "offline", at: Date.now() }));
++    document.addEventListener("visibilitychange", () => {
++      if (document.visibilityState === "visible" && Date.now() - state.last > 120000) resync("returned");
++    });
++    return;
++  }
+   try {
+     channel = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel(CHANNEL) : null;
+   } catch (_) {
+diff --git a/src/admin/stock/analyzer/liveTicks.js b/src/admin/stock/analyzer/liveTicks.js
+index bdf0b05..cd2e539 100644
+--- a/src/admin/stock/analyzer/liveTicks.js
++++ b/src/admin/stock/analyzer/liveTicks.js
+@@ -12,14 +12,17 @@
+ // over HTTP/1.1 — every other request on the page had to queue behind them.
+ 
+ import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
++import { openMarketStream } from "../../transport";
+ 
+ export function createStore() {
+   const ticks = new Map();
+   const subs = new Map();
++  const any = new Set(); // 6 Dec 2026: told on every change (the once-a-second snapshot follows changes instead of a timer)
+   let version = 0;
+   const tell = (symbol) => {
+     const s = subs.get(symbol);
+     if (s) s.forEach((fn) => fn());
++    any.forEach((fn) => fn());
+   };
+   return {
+     set(symbol, tick) {
+@@ -43,6 +46,10 @@ export function createStore() {
+     },
+     snapshot: () => Object.fromEntries(ticks),
+     version: () => version,
++    onAny(fn) {
++      any.add(fn);
++      return () => any.delete(fn);
++    },
+   };
+ }
+ 
+@@ -188,7 +195,9 @@ export function createHub(open, wait = 60) {
+   };
+ }
+ 
+-const hub = createHub((url) => (typeof EventSource === "undefined" ? null : new EventSource(url)));
++// 6 Dec 2026: through the shared worker when the browser has one (one price stream for every tab, merged), else a plain
++// EventSource as before (src/admin/transport.js)
++const hub = createHub((url) => (typeof EventSource === "undefined" ? null : openMarketStream(url)));
+ 
+ export const TickContext = createContext(null);
+ const noop = () => () => {};
+@@ -234,15 +243,34 @@ export function useLiveTicks(symbols, enabled, focus = "") {
+       setSlow(NONE);
+       return undefined;
+     }
++    // 6 Dec 2026: driven by the ticks themselves, at most once a second, and not at all while the tab is hidden (it catches up
++    // the moment it is shown) — before, a timer ran every second in every tab whether anything had changed or not
+     let seen = -1;
+-    const id = setInterval(() => {
++    let last = 0;
++    let trail = null;
++    const hidden = () => typeof document !== "undefined" && document.visibilityState === "hidden";
++    const take = () => {
++      trail = null;
++      if (hidden()) return;
+       const v = hub.store.version();
+-      if (v !== seen) {
+-        seen = v;
+-        setSlow(hub.store.snapshot());
+-      }
+-    }, 1000);
+-    return () => clearInterval(id);
++      if (v === seen) return;
++      seen = v;
++      last = Date.now();
++      setSlow(hub.store.snapshot());
++    };
++    const poke = () => {
++      if (trail || hidden()) return;
++      trail = setTimeout(take, Math.max(0, 1000 - (Date.now() - last)));
++    };
++    const offAny = hub.store.onAny(poke);
++    const onShow = () => !hidden() && take();
++    if (typeof document !== "undefined") document.addEventListener("visibilitychange", onShow);
++    take();
++    return () => {
++      offAny();
++      clearTimeout(trail);
++      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onShow);
++    };
+   }, [on]);
+ 
+   return { store: hub.store, state: on ? status.state : "off", reason: on ? status.reason : "", slow };
+diff --git a/src/admin/stock/trade/TradeContext.jsx b/src/admin/stock/trade/TradeContext.jsx
+index e8989c7..aff51d4 100644
+--- a/src/admin/stock/trade/TradeContext.jsx
++++ b/src/admin/stock/trade/TradeContext.jsx
+@@ -17,6 +17,7 @@ import { stopTicket } from "./tradeMath";
+ import { bookStore, pulseOf } from "./liveBook";
+ import { everyVisible } from "../../visible";
+ import "./trade.css";
++import { openStream } from "../../transport";
+ 
+ export const TradeContext = createContext(null);
+ 
+@@ -105,7 +106,12 @@ export function TradeProvider({ children }) {
+   // order updates, straight from Zerodha's stream
+   useEffect(() => {
+     if (!allowed || typeof EventSource === "undefined") return undefined;
+-    const es = new EventSource("/api/admin/trading/stream");
++    // 6 Dec 2026: one trading stream for every tab through the shared worker when there is one (src/admin/transport.js); the
++    // latest hello, status, book and goal are handed at once to a tab that opens later
++    const es = openStream("/api/admin/trading/stream", { types: ["book", "goal", "status", "notice", "hello", "order", "resync"], sticky: ["hello", "status", "book", "goal"] });
++    if (!es) return undefined;
++    // the server could not say what this tab missed while it slept (a restart, too long away): read everything again
++    es.addEventListener("resync", () => setVersion((v) => v + 1));
+     // the live book and the goal's standing ride on the same connection as the order updates
+     es.addEventListener("book", (e) => {
+       try {
+diff --git a/src/admin/ux/PageKit.jsx b/src/admin/ux/PageKit.jsx
+index 1fcb4d1..c66d07e 100644
+--- a/src/admin/ux/PageKit.jsx
++++ b/src/admin/ux/PageKit.jsx
+@@ -29,11 +29,16 @@ export function LiveClock({ at = null }) {
+   const now = useExchangeNow(1000);
+   const live = useLive();
+   const on = live && (live.status === "live" || live === "live");
++  // 6 Dec 2026 (real-time rebuild): the connection's state in a word — LIVE; RECONNECTING for the first 30 s after it dropped;
++  // STALE after that (or offline): what is on screen may be old, and the page says so instead of looking live
++  const since = live && live.at ? Date.now() - live.at : 0;
++  const word = on ? "live" : live && live.status !== "offline" && since < 30000 ? "reconnecting" : live && live.status === "idle" ? "" : "stale";
+   const ago = at && !Number.isNaN(at.getTime()) ? Math.max(0, Math.round((now - at.getTime()) / 1000)) : null;
+   const agoText = ago === null ? "" : ago < 60 ? `${ago}s ago` : ago < 3600 ? `${Math.floor(ago / 60)}m ago` : `${Math.floor(ago / 3600)}h ago`;
+   return (
+     <span className={`wk-live ${on ? "is-on" : ""}`} data-tip={`NSE time, from the exchange clock. ${on ? "Live: this page updates the moment its data changes." : "Reconnecting to the live channel; the page still refreshes on its own timer."}${agoText ? ` Data read ${agoText}.` : ""}`}>
+       <i aria-hidden="true" />
++      {word ? <em className={`wk-live__state is-${word}`}>{word === "live" ? "LIVE" : word === "reconnecting" ? (live.status === "connecting" ? "CONNECTING" : "RECONNECTING") : "STALE"}</em> : null}
+       <b>{new Date(now).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit", second: "2-digit" })}</b>
+       <small>NSE{agoText ? ` · synced ${agoText}` : ""}</small>
+     </span>
+diff --git a/src/admin/ux/kite-pages.css b/src/admin/ux/kite-pages.css
+index 59ffb59..a881474 100644
+--- a/src/admin/ux/kite-pages.css
++++ b/src/admin/ux/kite-pages.css
+@@ -105,6 +105,28 @@
+   color: var(--ink-3);
+   font-size: var(--t-small);
+ }
++/* 6 Dec 2026: the connection's state in a word (LIVE / RECONNECTING / STALE) beside the dot */
++.adm .wk-live > .wk-live__state {
++  font-style: normal;
++  font-size: 11px;
++  font-weight: 600;
++  letter-spacing: 0.04em;
++  color: var(--ink-2);
++}
++.adm .wk-live > .wk-live__state.is-live {
++  color: var(--up-ink, var(--ink-2));
++}
++.adm .wk-live > .wk-live__state.is-reconnecting {
++  color: var(--warn-ink, var(--ink-2));
++}
++.adm .wk-live > .wk-live__state.is-stale {
++  color: var(--down-ink, var(--ink));
++}
++@media (max-width: 767px) {
++  .adm .wk-live > .wk-live__state.is-live {
++    display: none; /* on a phone the green dot says it; the warnings stay */
++  }
++}
+ 
+ /* ---------------------------------------------------------------- the tabs inside a page: Kite's underline */
+ .adm .tm-page .wk-tabs {

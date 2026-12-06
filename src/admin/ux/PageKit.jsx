@@ -29,11 +29,16 @@ export function LiveClock({ at = null }) {
   const now = useExchangeNow(1000);
   const live = useLive();
   const on = live && (live.status === "live" || live === "live");
+  // 6 Dec 2026 (real-time rebuild): the connection's state in a word — LIVE; RECONNECTING for the first 30 s after it dropped;
+  // STALE after that (or offline): what is on screen may be old, and the page says so instead of looking live
+  const since = live && live.at ? Date.now() - live.at : 0;
+  const word = on ? "live" : live && live.status !== "offline" && since < 30000 ? "reconnecting" : live && live.status === "idle" ? "" : "stale";
   const ago = at && !Number.isNaN(at.getTime()) ? Math.max(0, Math.round((now - at.getTime()) / 1000)) : null;
   const agoText = ago === null ? "" : ago < 60 ? `${ago}s ago` : ago < 3600 ? `${Math.floor(ago / 60)}m ago` : `${Math.floor(ago / 3600)}h ago`;
   return (
     <span className={`wk-live ${on ? "is-on" : ""}`} data-tip={`NSE time, from the exchange clock. ${on ? "Live: this page updates the moment its data changes." : "Reconnecting to the live channel; the page still refreshes on its own timer."}${agoText ? ` Data read ${agoText}.` : ""}`}>
       <i aria-hidden="true" />
+      {word ? <em className={`wk-live__state is-${word}`}>{word === "live" ? "LIVE" : word === "reconnecting" ? (live.status === "connecting" ? "CONNECTING" : "RECONNECTING") : "STALE"}</em> : null}
       <b>{new Date(now).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit", second: "2-digit" })}</b>
       <small>NSE{agoText ? ` · synced ${agoText}` : ""}</small>
     </span>

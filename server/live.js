@@ -14,7 +14,7 @@
 //              the clock, a position closed by the exit coach, a session that expired.
 //   RESILIENCE
 //            · every event has a number; a page that reconnects says the last number it saw and is sent what it missed (the
-//              last 300 are kept); if it missed more, or the server restarted (a new boot id), it is told to RESYNC and
+//              last 300 were kept; 5,000 since 6 Dec 2026); if it missed more, or the server restarted (a new boot id), it is told to RESYNC and
 //              re-reads everything it shows
 //            · a heartbeat every 15 seconds keeps proxies from closing an idle connection and lets a page notice a dead one
 //            · the pages also keep their own slow polling as a safety net: this channel makes things instant, it is not the
@@ -29,7 +29,13 @@
 
 const crypto = require("node:crypto");
 
-const KEEP = 300; // events kept for a page that reconnects
+const KEEP = 300; // events kept for a page that reconnects (before 6 Dec 2026)
+// 6 Dec 2026 (real-time rebuild): a tab that sleeps for minutes during a busy session can miss more than 300 pokes; events are
+// a few dozen bytes, so 5,000 are kept (about 250 KB) and a sleeping tab catches up exactly instead of re-reading everything
+const KEEP_NOW = 5000;
+// a page that stops reading (a frozen tab, a dead network) must not make the server hold an ever-growing backlog for it: past
+// this many bytes waiting, its connection is closed; it reconnects with its last number and is sent what it missed
+const BACKLOG_MAX = 1024 * 1024;
 const BEAT_MS = 15000;
 const WATCH_MS = 2500;
 const MAX_CLIENTS = 300;
@@ -80,6 +86,8 @@ const ROUTE_TOPICS = [
   ["/api/admin/learning", ["learning"]],
   ["/api/admin/academy/me", ["academy-me"]], // one person's own progress: only their pages need it
   ["/api/admin/academy", ["academy"]],
+  ["/api/admin/alerts", ["critical"]], // 6 Dec 2026: an alert marked seen in one tab closes its popup in the others
+  ["/api/admin/warmup", ["health"]],
 ];
 
 function topicsForRoute(path) {
@@ -89,7 +97,8 @@ function topicsForRoute(path) {
 }
 
 class LiveHub {
-  constructor({ now = () => Date.now(), log = console, watchMs = WATCH_MS, beatMs = BEAT_MS } = {}) {
+  constructor({ now = () => Date.now(), log = console, watchMs = WATCH_MS, beatMs = BEAT_MS, keep = KEEP_NOW } = {}) {
+    this.keep = keep;
     this.now = now;
     this.log = log;
     this.watchMs = watchMs;
@@ -109,7 +118,8 @@ class LiveHub {
   publish(topic, via = "api") {
     const ev = { id: ++this.seq, topic, at: this.now(), via };
     this.ring.push(ev);
-    if (this.ring.length > KEEP) this.ring.splice(0, this.ring.length - KEEP);
+    const keep = this.keep || KEEP_NOW;
+    if (this.ring.length > keep) this.ring.splice(0, this.ring.length - keep);
     this.stats.published += 1;
     for (const c of this.clients) this._send(c, ev);
     return ev;
@@ -117,6 +127,13 @@ class LiveHub {
 
   _send(c, ev) {
     try {
+      // backpressure (6 Dec 2026): a client that has stopped reading is let go instead of buffered without end
+      if (c.res.writableLength > BACKLOG_MAX) {
+        this.stats.dropped = (this.stats.dropped || 0) + 1;
+        this.clients.delete(c);
+        c.res.end();
+        return;
+      }
       c.res.write(`id: ${ev.id}\nevent: change\ndata: ${JSON.stringify({ topic: ev.topic, at: ev.at, via: ev.via })}\n\n`);
     } catch (_) {
       this.clients.delete(c);
@@ -239,7 +256,7 @@ class LiveHub {
   }
 
   status() {
-    return { boot: this.boot, seq: this.seq, clients: this.clients.size, watchers: [...this.watchers.keys()], ...this.stats };
+    return { boot: this.boot, seq: this.seq, clients: this.clients.size, kept: this.ring.length, keep: this.keep, watchers: [...this.watchers.keys()], ...this.stats };
   }
 }
 

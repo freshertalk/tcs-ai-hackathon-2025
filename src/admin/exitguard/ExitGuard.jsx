@@ -307,7 +307,10 @@ export default function ExitGuard({ armMs = ARM_MS }) {
   const answer = async (p, what) => {
     setBusy((b) => ({ ...b, [p.id]: what }));
     try {
-      const body = what === "approve" ? { clientRef: newRef(), seen: p.price.touch } : {};
+      // 6 Dec 2026: the approval's reference is the proposal and the price it showed, not a random one per tab — the same approval
+      // pressed in two tabs is then one approval, and the second tab gets the first answer (a new price makes a new reference)
+      const touch = Number(p.price && p.price.touch);
+      const body = what === "approve" ? { clientRef: Number.isFinite(touch) ? `xg-${p.id}-${Math.round(touch * 100)}`.replace(/[^A-Za-z0-9_-]/g, "-").slice(0, 64) : newRef(), seen: p.price.touch } : {};
       const d = await api(`${URL}/${encodeURIComponent(p.id)}/${what === "approve" ? "approve" : "not-now"}`, { method: "POST", body });
       merge(d);
       if (d.repriced) setRearm((r) => ({ ...r, [p.id]: (r[p.id] || 0) + 1 }));

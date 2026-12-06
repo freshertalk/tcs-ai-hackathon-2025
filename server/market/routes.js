@@ -4,6 +4,7 @@
 
 const { MarketError, SYMBOL_RE } = require("./service");
 const { KiteError } = require("./kite");
+const { getCurrent: currentFlags } = require("../flags"); // 6 Dec 2026: the merged-stream cap follows the "sharedWorker" switch
 
 function mountMarket(app, deps) {
   const { market, requireAdmin, limiter, currentUser, adminBase, helpers } = deps;
@@ -149,7 +150,10 @@ function mountMarket(app, deps) {
   // Live ticks, pushed to the page as Server-Sent Events: one long-lived response per open page.
   // Ticks are forwarded as they arrive, batched to at most ten messages a second per symbol.
   app.get("/api/admin/market/stream", requireAdmin, async (req, res) => {
-    const symbols = String(req.query.symbols || "").split(",").map((s) => s.trim().toUpperCase()).filter((s) => SYMBOL_RE.test(s)).slice(0, 80);
+    // 6 Dec 2026 (switch "sharedWorker"): one stream may carry the symbols of every open tab (the shared worker merges them), so a
+    // merged stream (shared=1) may carry up to 240; a single page still 80
+    const cap = req.query.shared === "1" && currentFlags().on("sharedWorker") ? 240 : 80;
+    const symbols = String(req.query.symbols || "").split(",").map((s) => s.trim().toUpperCase()).filter((s) => SYMBOL_RE.test(s)).slice(0, cap);
     res.writeHead(200, {
       "Content-Type": "text/event-stream; charset=utf-8",
       // no-transform keeps proxies and compression middleware from buffering the stream
@@ -206,7 +210,7 @@ function mountMarket(app, deps) {
       handle.close();
     });
     try {
-      handle = await market.stream(symbols, send, { focus: String(req.query.focus || "").trim().toUpperCase() });
+      handle = await market.stream(symbols, send, { focus: String(req.query.focus || "").trim().toUpperCase(), max: cap });
       if (!open) handle.close();
     } catch (err) {
       write("status", { state: "off", reason: err && err.message ? err.message : "The live stream could not start." });

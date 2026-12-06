@@ -150,6 +150,22 @@ function encodeTicks(ticks) {
  *          down (lost, retrying) · denied (Zerodha refused the session — no retry until it changes)
  * Events:  "tick" (the latest merged tick for a token), "state" ({ state, reason })
  */
+// 6 Dec 2026 (real-time rebuild, switch "tickPlanner"): Zerodha allows 3,000 instruments on one connection (3 connections per
+// API key). Every subscription now says what it needs and how much it matters; when more is asked than fits, the least important
+// is parked (not subscribed at Zerodha, reported in status()) instead of Zerodha refusing the lot. And each instrument is
+// streamed in the lightest mode anyone needs: "full" (184 bytes: depth, exchange time, OI — what every page and the guards use),
+// "quote" (44 bytes: price, OHLC, volume, buy/sell totals — the screener universe), "ltp" (8 bytes: the price alone).
+const CAP_PER_CONNECTION = 3000;
+const PRIORITY = { position: 0, order: 1, page: 2, watchlist: 3, universe: 4 };
+const MODES = ["full", "quote", "ltp"]; // heaviest first
+const plannerOn = () => {
+  try {
+    return require("../flags").getCurrent().on("tickPlanner");
+  } catch (_) {
+    return false;
+  }
+};
+
 class KiteTicker extends EventEmitter {
   constructor({ WebSocketImpl, now = () => Date.now(), retryMs = 1000, maxRetryMs = 30000, idleMs = 30000, staleMs = 15000 } = {}) {
     super();
@@ -170,6 +186,86 @@ class KiteTicker extends EventEmitter {
     this.refs = new Map(); // token → how many listeners want it
     this.ticks = new Map(); // token → latest merged tick
     this.trail = new Map(); // token → [[ms, price], …]: about one point a second, a few minutes deep
+    // the planner (6 Dec 2026): token → { full, quote, ltp, pri: [counts by priority] }; what is subscribed at Zerodha and how
+    this.need = new Map();
+    this.active = new Map(); // token → mode sent to Zerodha
+    this.cap = CAP_PER_CONNECTION;
+  }
+
+  _needOf(t) {
+    let n = this.need.get(t);
+    if (!n) this.need.set(t, (n = { full: 0, quote: 0, ltp: 0, pri: [0, 0, 0, 0, 0] }));
+    return n;
+  }
+
+  _note(tokens, { mode = "full", priority = "page" } = {}, dir = 1) {
+    const m = MODES.includes(mode) ? mode : "full";
+    const p = PRIORITY[priority] !== undefined ? PRIORITY[priority] : PRIORITY.page;
+    for (const t of tokens) {
+      const n = this._needOf(t);
+      n[m] = Math.max(0, n[m] + dir);
+      n.pri[p] = Math.max(0, n.pri[p] + dir);
+      if (!n.full && !n.quote && !n.ltp) this.need.delete(t);
+    }
+  }
+
+  /** The plan: which tokens go to Zerodha and in which mode (the most important first, at most `cap`). */
+  plan() {
+    const rows = [];
+    for (const t of this.refs.keys()) {
+      const n = this.need.get(t) || { full: 1, quote: 0, ltp: 0, pri: [0, 0, 1, 0, 0] };
+      const rank = n.pri.findIndex((c) => c > 0);
+      rows.push({ t, rank: rank < 0 ? PRIORITY.page : rank, mode: n.full ? "full" : n.quote ? "quote" : "ltp" });
+    }
+    rows.sort((a, b) => a.rank - b.rank);
+    const keep = new Map();
+    const parked = [];
+    for (const r of rows) {
+      if (keep.size < this.cap) keep.set(r.t, r.mode);
+      else parked.push(r.t);
+    }
+    return { keep, parked };
+  }
+
+  /** Bring Zerodha's subscriptions in line with the plan: new ones, changed modes, ones no longer wanted (or parked). */
+  _reconcile() {
+    if (this.state !== "live" || !this.ws) return;
+    const { keep, parked } = this.plan();
+    this.parked = parked.length;
+    const add = { full: [], quote: [], ltp: [] };
+    const remode = { full: [], quote: [], ltp: [] };
+    const gone = [];
+    for (const [t, mode] of keep) {
+      const was = this.active.get(t);
+      if (!was) add[mode].push(t);
+      else if (was !== mode) remode[mode].push(t);
+    }
+    for (const t of this.active.keys()) if (!keep.has(t)) gone.push(t);
+    if (gone.length) {
+      this._write({ a: "unsubscribe", v: gone });
+      for (const t of gone) {
+        this.active.delete(t);
+        if (!this.refs.has(t)) {
+          this.ticks.delete(t);
+          this.trail.delete(t);
+        }
+      }
+    }
+    for (const m of MODES) {
+      if (add[m].length) {
+        this._write({ a: "subscribe", v: add[m] });
+        this._write({ a: "mode", v: [m, add[m]] });
+      }
+      if (remode[m].length) this._write({ a: "mode", v: [m, remode[m]] });
+      for (const t of [...add[m], ...remode[m]]) this.active.set(t, m);
+    }
+  }
+
+  /** For Site health: what is streamed, in which modes, and what had to be parked. */
+  status() {
+    const byMode = { full: 0, quote: 0, ltp: 0 };
+    for (const m of this.active.values()) byMode[m] += 1;
+    return { state: this.state, planner: plannerOn(), wanted: this.refs.size, subscribed: plannerOn() ? this.active.size : this.state === "live" ? this.refs.size : 0, parked: this.parked || 0, cap: this.cap, byMode, connections: this.ws ? 1 : 0, maxConnections: 3 };
   }
 
   /** Give (or take away) the session. A changed session drops the socket and starts again. */
@@ -185,7 +281,10 @@ class KiteTicker extends EventEmitter {
     else this._set(next ? "idle" : "off");
   }
 
-  subscribe(tokens) {
+  /** @param opts { mode: "full" | "quote" | "ltp", priority: "position" | "order" | "page" | "watchlist" | "universe" } — callers
+   *  that pass nothing get what everyone got before: full mode, page priority. Pass the same opts to unsubscribe. */
+  subscribe(tokens, opts) {
+    this._note(tokens, opts, 1);
     const fresh = [];
     for (const t of tokens) {
       const n = this.refs.get(t) || 0;
@@ -195,10 +294,14 @@ class KiteTicker extends EventEmitter {
     clearTimeout(this._idleTimer);
     if (!this.creds || this.denied) return;
     if (!this.ws && !this._retryTimer) this._connect();
-    else if (this.state === "live") this._ask(fresh);
+    else if (this.state === "live") {
+      if (plannerOn()) this._reconcile();
+      else this._ask(fresh);
+    }
   }
 
-  unsubscribe(tokens) {
+  unsubscribe(tokens, opts) {
+    this._note(tokens, opts, -1);
     const gone = [];
     for (const t of tokens) {
       const n = (this.refs.get(t) || 0) - 1;
@@ -210,7 +313,8 @@ class KiteTicker extends EventEmitter {
       this.ticks.delete(t);
       this.trail.delete(t);
     });
-    if (gone.length && this.state === "live") this._write({ a: "unsubscribe", v: gone });
+    if (plannerOn()) this._reconcile();
+    else if (gone.length && this.state === "live") this._write({ a: "unsubscribe", v: gone });
     if (this.refs.size === 0) {
       // nobody is watching: hang up after a short grace period
       clearTimeout(this._idleTimer);
@@ -271,6 +375,7 @@ class KiteTicker extends EventEmitter {
     clearInterval(this._watchTimer);
     const ws = this.ws;
     this.ws = null;
+    this.active.clear();
     this.ticks.clear();
     this.trail.clear();
     if (ws) {
@@ -333,7 +438,9 @@ class KiteTicker extends EventEmitter {
       this.attempt = 0;
       this.lastMessageAt = this.now();
       this._set("live");
-      this._ask([...this.refs.keys()]);
+      this.active.clear();
+      if (plannerOn()) this._reconcile();
+      else this._ask([...this.refs.keys()]);
       // a connection that goes quiet (no ticks and no heartbeat) is dead even if it never closes
       this._watchTimer = setInterval(() => {
         if (this.ws === ws && this.now() - this.lastMessageAt > this.staleMs) this._retry("no data from Zerodha — reconnecting");
@@ -392,4 +499,4 @@ class KiteTicker extends EventEmitter {
   }
 }
 
-module.exports = { KiteTicker, parseTicks, encodeTicks, parsePacket };
+module.exports = { KiteTicker, parseTicks, encodeTicks, parsePacket, CAP_PER_CONNECTION, PRIORITY };

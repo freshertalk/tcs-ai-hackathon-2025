@@ -8,6 +8,7 @@ import { api } from "./api";
 import { everyVisible } from "./visible";
 import HealthCard from "./HealthCard";
 import MaintenanceCard from "./MaintenanceCard";
+import RealtimeCard from "./RealtimeCard"; // 6 Dec 2026: the real-time rebuild's numbers and switches
 import WhatsAppCard from "./WhatsAppCard";
 import NotifyCard from "./NotifyCard";
 import TempleCard from "./temple/TempleCard";
@@ -144,7 +145,7 @@ export default function SystemRow({ isSuper }) {
 
   const toggle = (id) => setOpen((o) => (o === id ? "" : id));
   // Site health carries the maintenance switches for superadmins (phase 6): one door for settings and diagnostics
-  const panels = { health: isSuper ? <><HealthCard /><MaintenanceCard /></> : <HealthCard />, auto: <AutomationCard />, data: <DataCard />, wa: <WhatsAppCard />, tg: <NotifyCard />, mandir: <TempleCard /> };
+  const panels = { health: isSuper ? <><HealthCard /><RealtimeCard /><MaintenanceCard /></> : <HealthCard />, auto: <AutomationCard />, data: <DataCard />, wa: <WhatsAppCard />, tg: <NotifyCard />, mandir: <TempleCard /> };
   return (
     <div className="hm-sys">
       <ul className="hm-sys__row" data-n={isSuper ? 6 : 4} aria-label="System cards">

@@ -22,6 +22,8 @@
 // Kite Connect app (SEBI's retail-algo rules); reads work from anywhere.
 
 const { KiteError, Throttle, API } = require("../market/kite");
+const { governorFor, bucketFor } = require("../kite-governor");
+const { getCurrent: currentFlags } = require("../flags");
 
 async function parse(res) {
   let body = null;
@@ -214,29 +216,43 @@ function gttForm({ exchange, symbol, side, quantity, product, trigger, price, la
 }
 
 class KiteBroker {
-  constructor({ apiKey, accessToken, fetchImpl = globalThis.fetch, gapMs = 110 }) {
+  constructor({ apiKey, accessToken, fetchImpl = globalThis.fetch, gapMs = 110, governor }) {
     this.apiKey = apiKey;
     this.accessToken = accessToken;
     this.fetch = fetchImpl;
     // one queue for reads and writes alike: Zerodha allows 10 requests a second
     this.throttle = new Throttle(gapMs);
+    // 6 Dec 2026: the API key's shared budget (kite-governor.js) — the same one the market client uses — with its quote,
+    // order and "other" buckets and priority lanes. The throttle above stays for when the "kiteGovernor" switch is off.
+    // (gapMs 0 = a simulator or a test that asked for no spacing: no budget either)
+    this.governor = governor !== undefined ? governor : gapMs === 0 ? null : governorFor(apiKey);
   }
 
   _req(method, p, form, json) {
-    return this.throttle.run(async () =>
-      parse(
-        await this.fetch(`${API}${p}`, {
-          method,
-          headers: {
-            "X-Kite-Version": "3",
-            Authorization: `token ${this.apiKey}:${this.accessToken}`,
-            ...(form ? { "Content-Type": "application/x-www-form-urlencoded" } : json ? { "Content-Type": "application/json" } : {}),
-          },
-          body: form ? new URLSearchParams(form).toString() : json ? JSON.stringify(json) : undefined,
-          signal: AbortSignal.timeout(15000),
-        })
-      )
-    );
+    const send = () =>
+      this.fetch(`${API}${p}`, {
+        method,
+        headers: {
+          "X-Kite-Version": "3",
+          Authorization: `token ${this.apiKey}:${this.accessToken}`,
+          ...(form ? { "Content-Type": "application/x-www-form-urlencoded" } : json ? { "Content-Type": "application/json" } : {}),
+        },
+        body: form ? new URLSearchParams(form).toString() : json ? JSON.stringify(json) : undefined,
+        signal: AbortSignal.timeout(15000),
+      });
+    // a write (order, change, cancel, GTT…) tells the owner's read cache that what it holds may be out of date — whatever the
+    // answer, since even a failed or lost write may have reached Zerodha (6 Dec 2026)
+    const wrote = method !== "GET" && typeof this.onWrite === "function" && !/^\/(margins|charges)\//.test(p);
+    const done = (x) => {
+      if (wrote) this.onWrite();
+      return x;
+    };
+    const fail = (err) => {
+      if (wrote) this.onWrite();
+      throw err;
+    };
+    if (this.governor && currentFlags().on("kiteGovernor")) return this.governor.run(bucketFor(method, p), send, { write: method !== "GET" }).then(parse).then(done, fail);
+    return this.throttle.run(async () => parse(await send())).then(done, fail);
   }
 
   async funds() {

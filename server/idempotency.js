@@ -1,0 +1,130 @@
+"use strict";
+// Once-only actions (6 Dec 2026, real-time rebuild; switch "idempotency").
+//
+// WHY    With several tabs open, the same order, Exit Guard approval, kill switch or Chat Trade confirmation can be pressed in
+//        two of them, or twice in one (a double click, a retry after a slow answer). The trading service already refuses a
+//        repeated clientRef for two minutes, in memory; this adds the standard HTTP way, kept for 24 hours and across a restart.
+//
+// HOW    A page sends `Idempotency-Key: <key>` with a state-changing request. The first request with that key (for that person,
+//        method and address) runs; its answer (status and body) is kept. A second request with the same key gets the same
+//        answer without running again (header `Idempotent-Replay: true`); one that arrives while the first is still running
+//        waits for it and gets its answer. A request with the same key but a different body is refused (422): that is a bug,
+//        never a repeat. Only SUCCESSFUL answers (2xx) are kept: a refused order can be corrected and sent again with the same
+//        reference — exactly the trading service's own rule (its clientRef is forgotten when an order is refused), which the order
+//        dialogs rely on. Requests without the header behave exactly as before.
+
+const crypto = require("node:crypto");
+
+const NAME = "system/idempotency.json";
+const TTL_MS = 24 * 3600 * 1000;
+const KEEP = 600;
+const KEY_RE = /^[A-Za-z0-9._:-]{8,120}$/;
+
+const hashOf = (v) => crypto.createHash("sha256").update(JSON.stringify(v === undefined ? null : v)).digest("hex").slice(0, 32);
+
+class Idempotency {
+  constructor({ docs = null, now = () => Date.now(), flags = null, metrics = null, ttlMs = TTL_MS, userOf = (req) => req.user || null } = {}) {
+    this.docs = docs;
+    this.now = now;
+    this.flags = flags;
+    this.metrics = metrics;
+    this.ttlMs = ttlMs;
+    this.userOf = userOf;
+    this.inflight = new Map(); // full key → { hash, waiters: [] }
+    this._s = null;
+  }
+
+  _on() {
+    return !this.flags || this.flags.on("idempotency");
+  }
+
+  _state() {
+    if (!this._s) {
+      const saved = this.docs ? this.docs.read(NAME, null) : null;
+      this._s = saved && typeof saved === "object" && saved.items ? saved : { items: {} };
+    }
+    return this._s;
+  }
+
+  _prune() {
+    const s = this._state();
+    const now = this.now();
+    const keys = Object.keys(s.items);
+    for (const k of keys) if (now - (s.items[k].at || 0) > this.ttlMs) delete s.items[k];
+    const left = Object.entries(s.items);
+    if (left.length > KEEP) {
+      left.sort((a, b) => a[1].at - b[1].at);
+      for (const [k] of left.slice(0, left.length - KEEP)) delete s.items[k];
+    }
+  }
+
+  _keep(full, rec) {
+    const s = this._state();
+    s.items[full] = rec;
+    this._prune();
+    if (this.docs) this.docs.write(NAME, s);
+  }
+
+  middleware() {
+    return (req, res, next) => {
+      if (req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS" || !this._on()) return next();
+      const key = req.get("Idempotency-Key");
+      if (!key) return next();
+      if (!KEY_RE.test(key)) return res.status(400).json({ error: "bad_request", message: "That Idempotency-Key is not valid." });
+      const u = this.userOf(req);
+      if (!u || !u.email) return next(); // the route answers 401 itself; nothing is kept for a stranger
+      const path = `${req.baseUrl || ""}${req.path || ""}`;
+      const full = `${String(u.email).toLowerCase()}|${req.method}|${path}|${key}`;
+      const hash = hashOf(req.body);
+      const send = (rec, how) => {
+        if (this.metrics) this.metrics.inc("idempotency.replay", 1, { how });
+        res.set("Idempotent-Replay", "true");
+        return res.status(rec.status).json(rec.body);
+      };
+      const done = this._state().items[full];
+      if (done && this.now() - done.at <= this.ttlMs) {
+        if (done.hash !== hash) return res.status(422).json({ error: "idempotency_mismatch", message: "This action was already sent with different details. Nothing was done this time." });
+        return send(done, "stored");
+      }
+      const running = this.inflight.get(full);
+      if (running) {
+        if (running.hash !== hash) return res.status(422).json({ error: "idempotency_mismatch", message: "This action is already being sent with different details. Nothing was done this time." });
+        running.waiters.push((rec) => (rec ? send(rec, "waited") : res.status(409).json({ error: "in_progress", message: "The same action was sent from another tab and its answer cannot be repeated here. Look at the order book before trying again." })));
+        return undefined;
+      }
+      const slot = { hash, waiters: [] };
+      this.inflight.set(full, slot);
+      const json = res.json.bind(res);
+      let captured = null;
+      res.json = (body) => {
+        captured = body;
+        return json(body);
+      };
+      const finish = () => {
+        if (this.inflight.get(full) !== slot) return;
+        this.inflight.delete(full);
+        const status = res.statusCode;
+        // only a success is kept: a refusal (4xx) can be corrected and sent again; a 5xx or a cut connection is left to the trading
+        // service's own checks (its clientRef, the order book), never answered from here
+        const rec = captured !== null && status >= 200 && status < 300 ? { status, body: captured, hash, at: this.now() } : null;
+        if (rec) this._keep(full, rec);
+        for (const w of slot.waiters) {
+          try {
+            w(rec);
+          } catch (_) {
+            /* that tab went away */
+          }
+        }
+      };
+      res.on("finish", finish);
+      res.on("close", finish);
+      return next();
+    };
+  }
+
+  status() {
+    return { on: this._on(), kept: Object.keys(this._state().items).length, running: this.inflight.size };
+  }
+}
+
+module.exports = { Idempotency, hashOf };

@@ -31,7 +31,9 @@ test("a request belongs to the topics of its route, longest prefix first; anythi
 });
 
 test("events are numbered and reach every open page; a page that reconnects gets what it missed, or a resync", () => {
-  const hub = new LiveHub({ log: quiet });
+  // 6 Dec 2026: the hub now keeps 5,000 events by default; this test keeps its original ring of 300 so "missed more than is
+  // kept → resync" is still checked with the same numbers (realtime.test.js checks the 5,000)
+  const hub = new LiveHub({ log: quiet, keep: 300 });
   const a = fakeRes();
   hub.handler()(fakeReq(), a);
   assert.equal(a.head.code, 200);

@@ -15,6 +15,7 @@ const { AiError } = require("../ai/client");
 const express = require("express");
 const { periodRange, detectKind } = require("./journal");
 const { JournalFiles, UploadError } = require("./uploads");
+const { getCurrent: currentFlags } = require("../flags"); // 6 Dec 2026: the trading stream's catch-up switch
 
 function mountTrading(app, { trading, ai, requireSuper, limiter, capture = null, requireTrader = null }) {
   // without accounts (a test, a tool): only the owner, on the site's own connection
@@ -377,13 +378,28 @@ function mountTrading(app, { trading, ai, requireSuper, limiter, capture = null,
     res.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-transform", Connection: "keep-alive", "X-Accel-Buffering": "no" });
     res.write("retry: 3000\n\n");
     let open = true;
-    const off = trading.stream((ev) => open && res.write(`event: ${ev.type}\ndata: ${JSON.stringify(ev)}\n\n`));
+    // 6 Dec 2026 (switch "streamCatchup"): order updates and notices carry an id; a page that reconnects (EventSource sends the last
+    // id itself) is first sent exactly what it missed, or told to read everything again when that cannot be known
+    const catchup = currentFlags().on("streamCatchup") && typeof trading.catchUp === "function";
+    const idOf = (ev) => {
+      const seq = ev && ((ev.update && ev.update.seq) || (ev.notice && ev.notice.seq));
+      return catchup && seq ? `id: ${trading.eventId(seq)}\n` : "";
+    };
+    if (catchup) {
+      const c = trading.catchUp(req.headers["last-event-id"] || req.query.last || "");
+      if (c.resync) res.write(`event: resync\ndata: ${JSON.stringify({ reason: c.resync })}\n\n`);
+      else for (const e of c.events || []) {
+        const ev = e.type === "order" ? { type: "order", update: e.payload, replay: true } : { type: "notice", notice: e.payload, replay: true };
+        res.write(`${idOf(ev)}event: ${ev.type}\ndata: ${JSON.stringify(ev)}\n\n`);
+      }
+    }
+    const off = trading.stream((ev) => open && res.write(`${idOf(ev)}event: ${ev.type}\ndata: ${JSON.stringify(ev)}\n\n`));
     // the same connection carries the live book (positions at streamed prices) and the daily goal's
     // standing as they change: one stream per page for everything about the account
     const offBook = trading.liveBook ? trading.liveBook.watch((v) => open && res.write(`event: book\ndata: ${JSON.stringify(v)}\n\n`)) : () => {};
     const offGoal = typeof trading.watchGoal === "function" ? trading.watchGoal((g) => open && res.write(`event: goal\ndata: ${JSON.stringify(g)}\n\n`)) : () => {};
     // status changes (the switch, the Zerodha session, the guard) and notices (the exit coach's warnings)
-    const offPush = typeof trading.watchPush === "function" ? trading.watchPush((ev) => open && res.write(`event: ${ev.type}\ndata: ${JSON.stringify(ev)}\n\n`)) : () => {};
+    const offPush = typeof trading.watchPush === "function" ? trading.watchPush((ev) => open && res.write(`${idOf(ev)}event: ${ev.type}\ndata: ${JSON.stringify(ev)}\n\n`)) : () => {};
     const beat = setInterval(() => open && res.write(": keep-alive\n\n"), 15000);
     req.on("close", () => {
       open = false;

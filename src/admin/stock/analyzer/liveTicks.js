@@ -12,14 +12,17 @@
 // over HTTP/1.1 — every other request on the page had to queue behind them.
 
 import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { openMarketStream } from "../../transport";
 
 export function createStore() {
   const ticks = new Map();
   const subs = new Map();
+  const any = new Set(); // 6 Dec 2026: told on every change (the once-a-second snapshot follows changes instead of a timer)
   let version = 0;
   const tell = (symbol) => {
     const s = subs.get(symbol);
     if (s) s.forEach((fn) => fn());
+    any.forEach((fn) => fn());
   };
   return {
     set(symbol, tick) {
@@ -43,6 +46,10 @@ export function createStore() {
     },
     snapshot: () => Object.fromEntries(ticks),
     version: () => version,
+    onAny(fn) {
+      any.add(fn);
+      return () => any.delete(fn);
+    },
   };
 }
 
@@ -188,7 +195,9 @@ export function createHub(open, wait = 60) {
   };
 }
 
-const hub = createHub((url) => (typeof EventSource === "undefined" ? null : new EventSource(url)));
+// 6 Dec 2026: through the shared worker when the browser has one (one price stream for every tab, merged), else a plain
+// EventSource as before (src/admin/transport.js)
+const hub = createHub((url) => (typeof EventSource === "undefined" ? null : openMarketStream(url)));
 
 export const TickContext = createContext(null);
 const noop = () => () => {};
@@ -234,15 +243,34 @@ export function useLiveTicks(symbols, enabled, focus = "") {
       setSlow(NONE);
       return undefined;
     }
+    // 6 Dec 2026: driven by the ticks themselves, at most once a second, and not at all while the tab is hidden (it catches up
+    // the moment it is shown) — before, a timer ran every second in every tab whether anything had changed or not
     let seen = -1;
-    const id = setInterval(() => {
+    let last = 0;
+    let trail = null;
+    const hidden = () => typeof document !== "undefined" && document.visibilityState === "hidden";
+    const take = () => {
+      trail = null;
+      if (hidden()) return;
       const v = hub.store.version();
-      if (v !== seen) {
-        seen = v;
-        setSlow(hub.store.snapshot());
-      }
-    }, 1000);
-    return () => clearInterval(id);
+      if (v === seen) return;
+      seen = v;
+      last = Date.now();
+      setSlow(hub.store.snapshot());
+    };
+    const poke = () => {
+      if (trail || hidden()) return;
+      trail = setTimeout(take, Math.max(0, 1000 - (Date.now() - last)));
+    };
+    const offAny = hub.store.onAny(poke);
+    const onShow = () => !hidden() && take();
+    if (typeof document !== "undefined") document.addEventListener("visibilitychange", onShow);
+    take();
+    return () => {
+      offAny();
+      clearTimeout(trail);
+      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onShow);
+    };
   }, [on]);
 
   return { store: hub.store, state: on ? status.state : "off", reason: on ? status.reason : "", slow };
