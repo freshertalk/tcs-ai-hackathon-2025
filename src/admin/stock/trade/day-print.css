@@ -263,11 +263,14 @@
   font-size: 9px;
 }
 
-/* printing: only the sheets, one A4 landscape page each */
+/* printing: only the sheets, one landscape page each. 6 Dec 2026: the page is the part A4 and Letter share (279.4 × 210 mm,
+   ux/print.js) and the A4-sized sheet is scaled to 0.89 inside 10 × 7 mm margins, centred, so nothing is cut at "Actual size"
+   on either paper (DayPrint.jsx puts the same rule last while printing). A named page: an unnamed rule here would have turned
+   every later print of the site landscape once this page had been opened. */
 @media print {
-  @page {
-    size: A4 landscape;
-    margin: 0;
+  @page dp-sheet {
+    size: 279.4mm 210mm;
+    margin: 10mm 7mm;
   }
   html.dp-printing,
   html.dp-printing body {
@@ -287,7 +290,9 @@
   html.dp-printing .dp-sheet {
     width: 297mm;
     min-height: 210mm;
-    margin: 0 !important;
+    zoom: 0.89;
+    page: dp-sheet;
+    margin: 0 auto !important;
     break-after: page;
     page-break-after: always;
     -webkit-print-color-adjust: exact;

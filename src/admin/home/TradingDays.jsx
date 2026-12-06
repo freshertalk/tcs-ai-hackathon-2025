@@ -14,7 +14,8 @@ import { indiaHolidays } from "../stock/holidays";
 import { DateRangeField } from "../DatePicker";
 import { privacyOn } from "../privacy";
 import { printInFrame } from "./retroPrint";
-import { daysPrintHtml } from "./tradingDaysPrint";
+import { paperPx } from "../ux/print";
+import { daysPrintHtml, daysPrintName } from "./tradingDaysPrint";
 import "./trading-days.css";
 
 const DAY = 86400000;
@@ -269,8 +270,9 @@ export default function TradingDays() {
   // every month of the range with each day's net, the counts, month by month and every day traded, on A4 landscape
   const print = () => {
     const at = new Date().toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
-    const html = daysPrintHtml({ sel, range: rng, today, days: (d && d.days) || [], holidays, counts, nseNote, at, hide: privacyOn() });
-    printInFrame(html, document, { width: 1123, height: 794 });
+    const fileName = daysPrintName(sel, rng, today);
+    const html = daysPrintHtml({ sel, range: rng, today, days: (d && d.days) || [], holidays, counts, nseNote, at, hide: privacyOn(), fileName });
+    printInFrame(html, document, paperPx("landscape"), fileName);
   };
   const words = (k) => {
     const t = describe(k);

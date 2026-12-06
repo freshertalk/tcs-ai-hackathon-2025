@@ -11,10 +11,15 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { hideAmounts, privacyOn } from "../../privacy";
+import { PAPER_MM, fitOnSheet, printPage } from "../../ux/print";
 import "./day-print.css";
 
 export const SHEET_W = 1123; // A4 landscape at 96 dpi
 export const SHEET_H = 794;
+// 6 Dec 2026 (the owner: a landscape PDF lost its right edge on Letter paper): the sheets are laid out for A4 as before and
+// put on the part A4 and Letter share (ux/print.js), scaled to 0.89 inside these margins (day-print.css), so the PDF and the
+// printout come out whole at "Actual size" on either paper.
+const SHEET_MARGIN = "10mm 7mm";
 const LOGO = "/drishti-512.png?v=3";
 const fin = (x) => typeof x === "number" && Number.isFinite(x);
 const ordinal = (n) => {
@@ -287,40 +292,41 @@ export default function DayPrint({ days, open, meta, onReady }) {
   );
 }
 
-/** Print the packed sheets: only they are shown while the browser's dialog is open (day-print.css). */
-export function printSheets(done) {
+/** Print the packed sheets: only they are shown while the browser's dialog is open (day-print.css).
+ *  name (6 Dec 2026): the file name "Save as PDF" offers; the tab wears it while the print window is open. */
+export function printSheets(done, name = "") {
   const root = document.documentElement;
   root.classList.add("dp-printing");
-  let finished = false;
-  const end = () => {
-    if (finished) return;
-    finished = true;
-    root.classList.remove("dp-printing");
-    window.removeEventListener("afterprint", end);
-    done && done();
-  };
-  window.addEventListener("afterprint", end);
-  setTimeout(() => {
-    window.print();
-    setTimeout(end, 1500); // browsers without afterprint
-  }, 50);
+  // the shared sheet and the name stay until the print window closes (afterprint), or 1.5 s after it returns without saying so
+  printPage({
+    name,
+    orientation: "landscape",
+    margin: SHEET_MARGIN,
+    delay: 50,
+    onDone: () => {
+      root.classList.remove("dp-printing");
+      done && done();
+    },
+  });
 }
 
 /** Save the packed sheets as one A4 landscape PDF (html2canvas + jsPDF, loaded only now). */
 export async function pdfSheets(root, fileName) {
   const [{ default: html2canvas }, { jsPDF }] = await Promise.all([import("html2canvas"), import("jspdf")]);
   const sheets = [...root.querySelectorAll(".dp-sheet")];
-  const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4", compress: true });
+  // the shared A4/Letter sheet (6 Dec 2026), landscape
+  const format = [PAPER_MM.short, PAPER_MM.long];
+  const doc = new jsPDF({ orientation: "landscape", unit: "mm", format, compress: true });
   for (let i = 0; i < sheets.length; i += 1) {
     const el = sheets[i];
     const c = await html2canvas(el, { scale: 2, backgroundColor: "#ffffff", useCORS: true, logging: false, width: SHEET_W, height: Math.max(SHEET_H, el.scrollHeight), windowWidth: SHEET_W });
-    if (i) doc.addPage("a4", "landscape");
-    // a sheet taller than A4 (one day with very many trades) is scaled down to fit, never cut
-    const h = Math.min(210, (c.height / c.width) * 297);
-    const w = h < 210 ? 297 : (c.width / c.height) * 210;
-    doc.addImage(c.toDataURL("image/jpeg", 0.93), "JPEG", (297 - w) / 2, 0, w, h);
+    if (i) doc.addPage(format, "landscape");
+    // as large as fits inside the margins, centred; a sheet taller than A4 (one day with very many trades) is scaled down
+    // to fit, never cut
+    const f = fitOnSheet(c.width, c.height, "landscape", 7);
+    doc.addImage(c.toDataURL("image/jpeg", 0.93), "JPEG", f.x, f.y, f.w, f.h);
   }
-  doc.setProperties({ title: "DrishtiAI · Retrospective · Day by day", author: "Vinay Kumar Tiwari", creator: "DrishtiAI" });
+  doc.setProperties({ title: String(fileName || "DrishtiAI · Retrospective · Day by day").replace(/\.pdf$/i, ""), author: "Vinay Kumar Tiwari", creator: "DrishtiAI" });
   doc.save(fileName);
   return sheets.length;
 }

@@ -25,6 +25,7 @@ import OtherLedger from "./OtherLedger";
 import PnlGrid from "./PnlGrid";
 import Retrospective from "./Retrospective";
 import GreenDays from "./GreenDays";
+import { fyWords, periodPart, printName, printPage } from "../../ux/print";
 import "./trade.css";
 const IST = 5.5 * 3600 * 1000;
 const day = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
@@ -513,6 +514,39 @@ function TradesJournal() {
   const ratesFrom = (per && per.ratesFrom) || "2020-07-01";
   const oldRates = d && d.trips ? d.trips.filter((t) => !t.open && Number.isFinite(t.exitAt) && new Date(t.exitAt + 19800000).toISOString().slice(0, 10) < ratesFrom).length : 0;
   const fileTag = period ? `${period.fromDay || "start"}_${period.toDay}` : "journal";
+  // The printed report (6 Dec 2026, the owner: "the file name should be appropriate with the date range … for all print
+  // functionalities"): "Save as PDF" offers "DrishtiAI - Journal report - FY 2017-18 (1 Apr 2017 to 31 Mar 2018)". A copy of
+  // the report is printed on its own (the rest of the page out of the print, not only invisible, so no blank sheets follow),
+  // on the part of the sheet A4 and Letter share (ux/print.js).
+  const reportName = () => {
+    if (!period) return printName("Journal report");
+    const fy = /^fy(?:-\d{4})?$/.test(period.id || "") && period.fromDay;
+    const what = fy ? fyWords(Number(period.fromDay.slice(0, 4))) : period.id === "custom" ? "" : String(period.label || "").replace(/\s*\(.*\)\s*$/, "");
+    return printName("Journal report", periodPart(what, period.fromDay, period.toDay));
+  };
+  const printReport = () => {
+    const src = document.querySelector(".jr-report");
+    if (!src) {
+      window.print();
+      return;
+    }
+    document.querySelectorAll(".jr-print-root").forEach((n) => n.remove());
+    const box = document.createElement("div");
+    box.className = "jr-print-root";
+    box.appendChild(src.cloneNode(true));
+    document.body.appendChild(box);
+    const root = document.documentElement;
+    root.classList.add("jr-printing");
+    printPage({
+      name: reportName(),
+      orientation: "portrait",
+      margin: "12mm 10mm",
+      onDone: () => {
+        root.classList.remove("jr-printing");
+        box.remove();
+      },
+    });
+  };
   // Zerodha's P&L report, figure for figure: the open positions come from the live book when the period reaches today
   const book = useLiveBook();
   const unreal = useMemo(() => unrealisedOf({ s, period, book }), [s, period, book]);
@@ -1045,7 +1079,7 @@ function TradesJournal() {
             </header>
             <p className="jc-info">Print a clean report of {label || "the period"} (Save as PDF from the print window), or download the data for your own analysis.</p>
             <div className="jr-exports">
-              <button type="button" className="adm-btn adm-btn--sm" onClick={() => window.print()} disabled={!s || !s.trades}>
+              <button type="button" className="adm-btn adm-btn--sm" onClick={printReport} disabled={!s || !s.trades}>
                 🖨 Print / save as PDF
               </button>
               <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={tripsCsv} disabled={!d || !d.trips.length}>

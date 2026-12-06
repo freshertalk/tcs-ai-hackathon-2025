@@ -4,6 +4,7 @@
 // that matches the filter (not only the page on screen). With "Hide amounts" on, the rupees are starred on paper too.
 
 import { hideAmounts } from "../privacy";
+import { nameTab, pageRule, paperPx } from "../ux/print";
 
 const fin = (x) => typeof x === "number" && Number.isFinite(x);
 const inr = (x) => (fin(x) ? `${x < 0 ? "−" : ""}₹${Math.abs(x).toLocaleString("en-IN", { maximumFractionDigits: 0 })}` : "—");
@@ -15,8 +16,9 @@ const dayLong = (k) => new Date(`${k}T00:00:00Z`).toLocaleDateString("en-IN", { 
 // 6 Dec 2026 (the owner: "best for Print Perspective; the filtered time duration, Month, Year … must be displayed on top when giving
 // print"): A4 portrait, the period chosen in a box at the top and again in a line at the head of every sheet, the six columns of
 // the screen with a one-line description under each heading, a row of totals at a glance, and how to read each column at the end.
+// The sheet (6 Dec 2026): the part A4 and Letter share (ux/print.js), so the saved PDF prints whole at "Actual size" on either.
 const CSS = `
-@page { size: A4 portrait; margin: 12mm 10mm; }
+${pageRule("portrait", "12mm 10mm")}
 * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 body { margin: 0; background: #fff; color: #111; font: 10.5px/1.4 "Open Sans", "Segoe UI", Arial, sans-serif; }
 .top { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; padding-bottom: 5px; border-bottom: 2px solid #111; }
@@ -68,8 +70,9 @@ const HEAD = [
   ["Cost of late exit", "given back + extra loss", ""],
 ];
 
-/** The whole print page, as HTML. Pure, for the tests. `period`: { title, dates } (6 Dec 2026); `range` alone still prints. */
-export function printHtml({ days, sum, period = null, range = "", filter, at, hide = false }) {
+/** The whole print page, as HTML. Pure, for the tests. `period`: { title, dates } (6 Dec 2026); `range` alone still prints.
+ *  `fileName` (6 Dec 2026): the page's title, the name "Save as PDF" offers (exitPrintName()). */
+export function printHtml({ days, sum, period = null, range = "", filter, at, hide = false, fileName = "" }) {
   const m = (s) => (hide ? hideAmounts(s) : s);
   const money = (x) => esc(m(inr(x)));
   const plus = (x) => esc(m(signed(x)));
@@ -113,7 +116,7 @@ export function printHtml({ days, sum, period = null, range = "", filter, at, hi
   ]
     .map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`)
     .join("");
-  const name = `Exit timing - ${pTitle}${pDates ? ` - ${pDates}` : ""}`;
+  const name = fileName || `Exit timing - ${pTitle}${pDates ? ` - ${pDates}` : ""}`;
   const line = `Exit timing, day by day · ${esc(pTitle)}${pDates ? ` · ${esc(pDates)}` : ""} · ${esc(filter)}`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(name)}</title><style>${CSS}</style></head><body>
 <header class="top"><div><div class="brand">DrishtiAI · AI Trading Advisor</div><h1>Exit timing, day by day</h1></div><div class="printed">Printed ${esc(at)}</div></header>
@@ -137,9 +140,12 @@ ${pDates ? `<dt>Dates</dt><dd>${esc(pDates)}</dd>` : ""}
 
 /**
  * Print a page of HTML from a hidden frame (Print, or Save as PDF from the same window). The frame is removed afterwards.
- * size: the frame's own size before printing (A4 portrait by default; Trading days prints landscape, 6 Dec 2026).
+ * size: the frame's own size before printing (the shared A4/Letter sheet, portrait by default; Trading days prints
+ * landscape, 6 Dec 2026).
+ * name (6 Dec 2026): the file name "Save as PDF" offers. Chrome names the file after the tab, not the frame, so the tab's
+ * title wears it while the print window is open (and the frame's, for browsers that read the frame's).
  */
-export function printInFrame(html, doc = document, size = { width: 794, height: 1123 }) {
+export function printInFrame(html, doc = document, size = paperPx("portrait"), name = "") {
   doc.querySelectorAll("iframe[data-rd-print]").forEach((f) => f.remove());
   const frame = doc.createElement("iframe");
   frame.setAttribute("data-rd-print", "");
@@ -152,10 +158,18 @@ export function printInFrame(html, doc = document, size = { width: 794, height: 
   win.document.open();
   win.document.write(html);
   win.document.close();
-  win.addEventListener("afterprint", () => setTimeout(() => frame.remove(), 500));
+  if (name) win.document.title = name;
+  const restore = nameTab(name, doc);
+  let fallback = null;
+  win.addEventListener("afterprint", () => {
+    clearTimeout(fallback);
+    restore();
+    setTimeout(() => frame.remove(), 500);
+  });
   setTimeout(() => {
     win.focus();
     win.print();
+    fallback = setTimeout(restore, 1500); // browsers that never say the print window closed
   }, 150);
   return frame;
 }

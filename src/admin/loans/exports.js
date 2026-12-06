@@ -6,6 +6,7 @@
 //   PDF    A4 landscape with jsPDF (already one of the site's libraries, loaded only when asked): headings repeated on each
 //          page, totals, page numbers. Its built-in fonts have no ₹ sign or Indian scripts, so amounts say "Rs" and other
 //          letters it cannot draw show as "?" (the CSV and Excel files keep them).
+import { PAPER_MM } from "../ux/print";
 
 /* ------------------------------------------------------------------ CSV */
 const csvCell = (v) => {
@@ -199,7 +200,9 @@ const RIGHT = new Set(["money", "rate", "int"]);
 
 /** The document, drawn. `JsPDF` is the library's class (passed in so the page loads it only when asked). */
 export function drawPdf(JsPDF, set, { stamp = [], summary = [] } = {}) {
-  const doc = new JsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
+  // 6 Dec 2026: the part of the sheet A4 and Letter share (279.4 × 210 mm, ux/print.js), so the PDF prints whole at "Actual size"
+  // on either paper; the layout below follows the page's own width and height
+  const doc = new JsPDF({ orientation: "landscape", unit: "mm", format: [PAPER_MM.short, PAPER_MM.long] });
   const W = doc.internal.pageSize.getWidth();
   const H = doc.internal.pageSize.getHeight();
   const M = 9;

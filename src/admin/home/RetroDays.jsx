@@ -19,6 +19,7 @@ import { fyLabel, fyList } from "./TradingDays";
 import { LINES } from "../stock/trade/collectRules";
 import { privacyOn } from "../privacy";
 import { printHtml, printInFrame } from "./retroPrint";
+import { periodPart, printName } from "../ux/print";
 import ExitInsights from "./ExitInsights";
 import Fold from "./Fold";
 import "./retro-days.css";
@@ -101,7 +102,16 @@ const LAST_WORDS = { "1w": "Last 7 days", "1m": "Last 30 days", "3m": "Last 3 mo
 export function periodOf(sel, range, today) {
   const title = sel.kind === "month" ? `Month: ${monthName(sel.m)}` : sel.kind === "fy" ? `Financial year ${fyLabel(sel.y).replace(/^FY /, "")}` : sel.kind === "custom" ? "Custom dates" : LAST_WORDS[sel.id] || LAST_WORDS["3m"];
   const toDate = (sel.kind === "month" || sel.kind === "fy") && range.to === today;
-  return { title, from: range.from, to: range.to, dates: `${dayLong(range.from)} to ${dayLong(range.to)}${toDate ? " (to date)" : ""}` };
+  // short: the period's name in a file name (6 Dec 2026): "November 2026", "FY 2017-18", "Last 3 months"; none for your own dates
+  const short = sel.kind === "month" ? monthName(sel.m) : sel.kind === "fy" ? fyLabel(sel.y) : sel.kind === "custom" ? "" : title;
+  return { title, short, from: range.from, to: range.to, dates: `${dayLong(range.from)} to ${dayLong(range.to)}${toDate ? " (to date)" : ""}` };
+}
+
+/** The name "Save as PDF" offers for the printed table (6 Dec 2026, the owner: "the file name should be appropriate with the date
+ *  range"): "DrishtiAI - Exit timing - FY 2017-18 (1 Apr 2017 to 31 Mar 2018)", and the days kept when not all of them. */
+export function exitPrintName(period, filter = "all") {
+  const which = FILTERS.find((f) => f[0] === filter);
+  return printName("Exit timing", periodPart(period.short, period.from, period.to), filter !== "all" && which ? which[1] : "");
 }
 
 /** A reminder that stays beside the table (2 Dec 2026, the owner: "add this near the new table, to remind always"): one line for the
@@ -493,7 +503,8 @@ export default function RetroDays() {
   const pages = Math.max(1, Math.ceil(days.length / PER));
   const at = Math.min(page, pages);
   const shown = days.slice((at - 1) * PER, at * PER);
-  const print = () =>
+  const print = () => {
+    const fileName = exitPrintName(period, filter);
     printInFrame(
       printHtml({
         days,
@@ -503,8 +514,13 @@ export default function RetroDays() {
         filter: FILTER_WORDS[filter],
         at: new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" }),
         hide: privacyOn(),
-      })
+        fileName,
+      }),
+      document,
+      undefined,
+      fileName
     );
+  };
   const toggle = useCallback(
     (date) =>
       setOpenDays((s) => {

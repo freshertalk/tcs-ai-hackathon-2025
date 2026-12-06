@@ -10,6 +10,7 @@ import { BRAND } from "../../brand";
 import { PARTS, CHAPTERS } from "./chapters";
 import { downloadDocx } from "./docx";
 import { PageBar, PageHead } from "../../ux/PageKit";
+import { dayWords, printName, printPage, todayIst } from "../../ux/print";
 import "./document.css";
 
 /* ── inline text: **bold**, `code`, and a highlight for the search words ───────────── */
@@ -283,7 +284,11 @@ export function DocView({ parts, chapters, kicker, title, lead, endNote, onWord,
     </button>
   ) : null;
   const printBtn = (
-    <button type="button" className={`${btn} doc-printbtn`} onClick={() => window.print()}>
+    <button
+      type="button"
+      className={`${btn} doc-printbtn`}
+      onClick={() => printPage({ name: printName(title, query.trim() ? `search ${query.trim()}` : "", `printed ${dayWords(todayIst())}`), orientation: "portrait", margin: "14mm 12mm" })}
+    >
       Print
     </button>
   );

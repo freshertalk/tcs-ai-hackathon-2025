@@ -9,6 +9,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import { createPortal } from "react-dom";
 import { api } from "../../api";
 import { snack } from "../../ux/snack";
+import { PAPER_MM, fitOnSheet, monthWords, periodPart, printName, printPage } from "../../ux/print";
 import { everyVisible } from "../../visible";
 import { MiniMonth, MonthPage, MONTHS, PAGE_H, PAGE_W, YearPage, entriesOf, KINDS } from "./Pages";
 import "./print-calendar.css";
@@ -142,7 +143,18 @@ function Agenda({ data, month }) {
   );
 }
 
-const fileBase = (data, scope, month) => `DrishtiAI-NSE-calendar-${data.year}${scope === "glance" ? "-year" : scope === "year12" ? "-all-months" : `-${String(month).padStart(2, "0")}`}`;
+// The name of the printout and of the saved files (6 Dec 2026, the owner: "the file name should be appropriate with the date
+// range"): "DrishtiAI - NSE calendar - March 2026 (1 Mar 2026 to 31 Mar 2026)", "… - 2026 at a glance (1 Jan 2026 to 31 Dec 2026)".
+export const fileBase = (data, scope, month) => {
+  const y = data.year;
+  if (scope === "glance" || scope === "year12") return printName("NSE calendar", periodPart(`${y}${scope === "glance" ? " at a glance" : ", all 12 months"}`, `${y}-01-01`, `${y}-12-31`));
+  const mm = String(month).padStart(2, "0");
+  const last = new Date(Date.UTC(y, Number(month), 0)).getUTCDate();
+  return printName("NSE calendar", periodPart(monthWords(`${y}-${mm}`), `${y}-${mm}-01`, `${y}-${mm}-${last}`));
+};
+// the A4 page is drawn as before and put on the part A4 and Letter share (ux/print.js), scaled to 0.89 inside these margins
+// (print-calendar.css), so the printout and the saved PDF come out whole at "Actual size" on either paper (6 Dec 2026)
+const SHEET_MARGIN = "10mm 7mm";
 
 export default function PrintCalendar() {
   const now = new Date();
@@ -187,16 +199,14 @@ export default function PrintCalendar() {
       setStage(null);
     };
     window.addEventListener("afterprint", done, { once: true });
-    const id = setTimeout(() => {
-      window.print();
-      setTimeout(() => root.classList.contains("pc-printing") && done(), 1500); // browsers without afterprint
-    }, 350);
+    // the tab wears the file name and the shared sheet is pinned while the print window is open (6 Dec 2026)
+    const stop = data ? printPage({ name: fileBase(data, scope, shownMonth), orientation: "landscape", margin: SHEET_MARGIN, delay: 350, onDone: () => root.classList.contains("pc-printing") && done() }) : () => {};
     return () => {
-      clearTimeout(id);
+      stop();
       window.removeEventListener("afterprint", done);
       root.classList.remove("pc-printing");
     };
-  }, [stage]);
+  }, [stage]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // PDF, PNG, JPG: each page drawn off screen at full size and photographed at twice its size
   const save = async (kind) => {
@@ -214,19 +224,22 @@ export default function PrintCalendar() {
       const base = fileBase(data, scope, shownMonth);
       if (kind === "pdf") {
         const { jsPDF } = jspdf;
-        const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4", compress: true });
+        // the shared A4/Letter sheet, the page as large as fits inside the margins (6 Dec 2026)
+        const format = [PAPER_MM.short, PAPER_MM.long];
+        const doc = new jsPDF({ orientation: "landscape", unit: "mm", format, compress: true });
         shots.forEach((c, i) => {
-          if (i) doc.addPage("a4", "landscape");
-          doc.addImage(c.toDataURL("image/jpeg", 0.92), "JPEG", 0, 0, 297, 210);
+          if (i) doc.addPage(format, "landscape");
+          const f = fitOnSheet(c.width, c.height, "landscape", 7);
+          doc.addImage(c.toDataURL("image/jpeg", 0.92), "JPEG", f.x, f.y, f.w, f.h);
         });
-        doc.setProperties({ title: `DrishtiAI NSE calendar ${data.year}`, author: "Vinay Kumar Tiwari", creator: "DrishtiAI" });
+        doc.setProperties({ title: base, author: "Vinay Kumar Tiwari", creator: "DrishtiAI" });
         doc.save(`${base}.pdf`);
       } else {
         const type = kind === "png" ? "image/png" : "image/jpeg";
         shots.forEach((c, i) => {
           const a = document.createElement("a");
           a.href = c.toDataURL(type, 0.95);
-          a.download = `${base}${shots.length > 1 ? `-${String(i + 1).padStart(2, "0")}` : ""}.${kind === "png" ? "png" : "jpg"}`;
+          a.download = `${base}${shots.length > 1 ? ` - page ${String(i + 1).padStart(2, "0")}` : ""}.${kind === "png" ? "png" : "jpg"}`;
           document.body.appendChild(a);
           a.click();
           a.remove();

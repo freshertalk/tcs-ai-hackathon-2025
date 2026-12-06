@@ -1,6 +1,7 @@
 // Printing "Trading days" on /vdesk (6 Dec 2026, the owner: "provide a print icon button which prints this section with all grid
 // and all data in landscape mode with best possible data available"). Written as a page of its own in a hidden frame (the same
-// way as Exit timing's print): black on white, A4 LANDSCAPE, nothing of the app's theme or folding can hide or cut it.
+// way as Exit timing's print): black on white, LANDSCAPE, nothing of the app's theme or folding can hide or cut it. The sheet is
+// the part A4 and Letter share (ux/print.js, 6 Dec 2026), so the saved PDF prints whole at "Actual size" on either paper.
 //
 //   the period chosen (in a box at the top, and in a line at the head of every table sheet)
 //   the counts of the screen and more: sessions, days traded, profit / loss days, the profit-day rate, realised P&L before
@@ -12,6 +13,7 @@
 // With "Hide amounts" on, every amount is starred on paper too. Pure: the page's HTML from the figures the section already holds.
 
 import { hideAmounts } from "../privacy";
+import { fyWords, monthWords, pageRule, periodPart, printName } from "../ux/print";
 
 const fin = (x) => typeof x === "number" && Number.isFinite(x);
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -34,6 +36,15 @@ export function cellAmount(x) {
   return `${sign}${trim((a / 100000).toFixed(2))}L`;
 }
 
+/** The name "Save as PDF" offers (6 Dec 2026, the owner: "the file name should be appropriate with the date range"):
+ *  "DrishtiAI - Trading days - FY 2017-18 (1 Apr 2017 to 31 Mar 2018)"; the month by name for "This month", the dates alone
+ *  for your own dates. */
+export function daysPrintName(sel, range, today) {
+  const p = periodWords(sel, range, today);
+  const label = sel && sel.kind === "fy" ? fyWords(sel.y) : sel && sel.kind === "custom" ? "" : sel && sel.n === 1 ? monthWords(p.from) : p.title;
+  return printName("Trading days", periodPart(label, p.from, p.to));
+}
+
 /** The period in words for the top of the page: { title, dates }. */
 export function periodWords(sel, range, today) {
   const yy = (y) => String((y + 1) % 100).padStart(2, "0");
@@ -43,7 +54,7 @@ export function periodWords(sel, range, today) {
 }
 
 const CSS = `
-@page { size: A4 landscape; margin: 9mm 10mm; }
+${pageRule("landscape", "9mm 10mm")}
 * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 body { margin: 0; background: #fff; color: #111; font: 10px/1.35 "Open Sans", "Segoe UI", Arial, sans-serif; }
 .top { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; padding-bottom: 4px; border-bottom: 2px solid #111; }
@@ -108,7 +119,7 @@ th.wd2 { text-align: left; }
  * The print page. Every figure is the section's own: the journal's days (net, gross, charges, trades, wins), the NSE holidays
  * and the counts. @param o { sel, range, today, days, holidays: Map, counts, nse, at, hide }
  */
-export function daysPrintHtml({ sel, range, today, days = [], holidays = new Map(), counts, nseNote = "", at = "", hide = false }) {
+export function daysPrintHtml({ sel, range, today, days = [], holidays = new Map(), counts, nseNote = "", at = "", hide = false, fileName = "" }) {
   const m = (s) => (hide ? hideAmounts(s) : s);
   const p = periodWords(sel, range, today);
   const inside = days.filter((d) => d.date >= p.from && d.date <= p.to).sort((a, b) => (a.date < b.date ? -1 : 1));
@@ -203,7 +214,7 @@ export function daysPrintHtml({ sel, range, today, days = [], holidays = new Map
   const hols = [...holidays.entries()].filter(([k]) => k >= p.from && k <= range.to).sort((a, b) => (a[0] < b[0] ? -1 : 1));
   const holText = hols.length ? hols.map(([k, n]) => `${dayLong(k)} (${esc(n)})`).join(" · ") : "none on a weekday";
 
-  return `<!doctype html><html lang="en-IN"><head><meta charset="utf-8"><title>${esc(`Trading days - ${p.title} - ${p.dates}`)}</title><style>${CSS}</style></head><body>
+  return `<!doctype html><html lang="en-IN"><head><meta charset="utf-8"><title>${esc(fileName || `Trading days - ${p.title} - ${p.dates}`)}</title><style>${CSS}</style></head><body>
 <div class="top"><div><div class="brand">DrishtiAI · AI Trading Advisor</div><h1>Trading days</h1></div><div class="printed">Printed ${esc(at)}</div></div>
 <dl class="period">
 <dt>Period</dt><dd class="main">${esc(p.title)}</dd>

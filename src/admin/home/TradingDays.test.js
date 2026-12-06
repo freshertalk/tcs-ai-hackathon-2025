@@ -1,7 +1,7 @@
 import React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import TradingDays, { countDays, fyList, fyOf, holidayMap, levelOf, monthStart, monthsBetween, monthsOf, rangeOf } from "./TradingDays";
-import { cellAmount, daysPrintHtml, periodWords } from "./tradingDaysPrint";
+import { cellAmount, daysPrintHtml, daysPrintName, periodWords } from "./tradingDaysPrint";
 
 const mockCalls = [];
 let mockAnswer = null;
@@ -146,9 +146,9 @@ test("print (6 Dec 2026): a landscape page of its own with the period on top, ev
   const frame = document.querySelector("iframe[data-rd-print]");
   frame.contentWindow.print = jest.fn();
   frame.contentWindow.focus = jest.fn();
-  expect(frame.style.width).toBe("1123px"); // landscape
+  expect(frame.style.width).toBe("1056px"); // landscape, on the sheet A4 and Letter share (6 Dec 2026)
   const doc = frame.contentDocument;
-  expect(doc.querySelector("style").textContent).toContain("size: A4 landscape");
+  expect(doc.querySelector("style").textContent).toContain("size: 279.4mm 210mm");
   const box = doc.querySelector(".period").textContent;
   expect(box).toContain("PeriodLast 3 months");
   expect(box).toMatch(/Dates1 Sept? 2026 to 27 Nov 2026\s*Counted/);
@@ -167,9 +167,12 @@ test("print (6 Dec 2026): a landscape page of its own with the period on top, ev
   expect(tables[0].querySelectorAll("tbody tr")).toHaveLength(4); // 3 months and the total
   expect(tables[1].querySelectorAll("tbody tr")).toHaveLength(5); // 4 days and the total
   expect(tables[1].querySelector("thead tr.cap").textContent).toMatch(/^Trading days · Last 3 months · /);
-  expect(doc.title).toMatch(/^Trading days - Last 3 months - /);
+  expect(doc.title).toMatch(/^DrishtiAI - Trading days - Last 3 months \(1 Sept? 2026 to 27 Nov 2026\)$/);
+  expect(document.title).toBe(doc.title); // the tab wears the name while the print window is open (Chrome names the PDF after it)
   jest.advanceTimersByTime(200);
   expect(frame.contentWindow.print).toHaveBeenCalled();
+  frame.contentWindow.dispatchEvent(new Event("afterprint"));
+  expect(document.title).not.toBe(doc.title);
   jest.useRealTimers();
 });
 
@@ -177,6 +180,11 @@ test("print words and amounts: a financial year, this month, k and L, and Hide a
   expect(periodWords({ kind: "fy", y: 2017 }, { from: "2017-04-01", to: "2018-03-31" }, "2026-12-06")).toMatchObject({ title: "Financial year 2017-18", from: "2017-04-01", to: "2018-03-31" });
   expect(periodWords({ kind: "last", n: 1 }, { from: "2026-12-01", to: "2026-12-06" }, "2026-12-06").title).toBe("This month");
   expect(periodWords({ kind: "fy", y: 2026 }, { from: "2026-04-01", to: "2027-03-31" }, "2026-12-06").dates).toMatch(/\(to date\)$/);
+  // the file names (6 Dec 2026)
+  expect(daysPrintName({ kind: "fy", y: 2017 }, { from: "2017-04-01", to: "2018-03-31" }, "2026-12-06")).toBe("DrishtiAI - Trading days - FY 2017-18 (1 Apr 2017 to 31 Mar 2018)");
+  expect(daysPrintName({ kind: "fy", y: 2026 }, { from: "2026-04-01", to: "2027-03-31" }, "2026-12-06")).toBe("DrishtiAI - Trading days - FY 2026-27 (1 Apr 2026 to 6 Dec 2026)");
+  expect(daysPrintName({ kind: "last", n: 1 }, { from: "2026-12-01", to: "2026-12-06" }, "2026-12-06")).toBe("DrishtiAI - Trading days - December 2026 (1 Dec 2026 to 6 Dec 2026)");
+  expect(daysPrintName({ kind: "custom" }, { from: "2026-10-05", to: "2026-11-20" }, "2026-12-06")).toBe("DrishtiAI - Trading days - 5 Oct 2026 to 20 Nov 2026");
   expect([cellAmount(640), cellAmount(-12345), cellAmount(1000), cellAmount(125000), cellAmount(-100000), cellAmount(null)]).toEqual(["+640", "−12.3k", "+1k", "+1.25L", "−1L", ""]);
   const days = [day("2017-11-08", 1600), day("2018-01-24", -2400)];
   const holidays = new Map([["2017-10-02", "Gandhi Jayanti"], ["2018-01-26", "Republic Day"]]);

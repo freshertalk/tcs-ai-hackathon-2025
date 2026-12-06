@@ -10,6 +10,7 @@ import { everyVisible } from "../../visible";
 import { DateRangeField } from "../../DatePicker";
 import "./retrospective.css";
 import DayPrint, { pdfSheets, printSheets } from "./DayPrint";
+import { dayWords, printName, spanWords, todayIst } from "../../ux/print";
 import { snack } from "../../ux/snack";
 
 const fin = (x) => typeof x === "number" && Number.isFinite(x);
@@ -571,18 +572,26 @@ export default function Retrospective() {
   const FILTER_WORDS = { all: "all days", repeat: "repeated mistakes", red: "red days", leaky: "kept under 40%", events: "event days" };
   const rangeWords = range.from || range.to ? `${range.from ? longDay(range.from) : "the start"} – ${range.to ? longDay(range.to) : "today"}` : "all time";
   const meta = { line: `${rangeWords} · ${FILTER_WORDS[filter] || "all days"} · days ${days.length ? first + 1 : 0}–${first + shown.length} of ${days.length}${pages > 1 ? ` (page ${pageNow} of ${pages})` : ""}` };
+  // the name of the printout and of the PDF (6 Dec 2026, the owner: "the file name should be appropriate with the date range"):
+  // "DrishtiAI - Retrospective day by day - 1 Nov 2026 to 6 Dec 2026 - Red days - page 2 of 3"
+  const fileName = useMemo(() => {
+    const to = (range.to || todayIst()).slice(0, 10);
+    const span = range.from ? spanWords(range.from.slice(0, 10), to) : `All days to ${dayWords(to)}`;
+    const which = filter && filter !== "all" && FILTER_WORDS[filter] ? FILTER_WORDS[filter].replace(/^./, (c) => c.toUpperCase()) : "";
+    return printName("Retrospective day by day", span, which, pages > 1 ? `page ${pageNow} of ${pages}` : "");
+  }, [range.from, range.to, filter, pages, pageNow]); // eslint-disable-line react-hooks/exhaustive-deps
   const onSheets = useCallback(
     (root) => {
-      if (job === "print") printSheets(() => setJob(null));
+      if (job === "print") printSheets(() => setJob(null), fileName);
       else if (job === "pdf") {
-        const name = `DrishtiAI-retrospective-${(range.from || "start").slice(0, 10)}-to-${(range.to || "today").slice(0, 10)}${pages > 1 ? `-page-${pageNow}` : ""}.pdf`;
+        const name = `${fileName}.pdf`;
         pdfSheets(root, name)
           .then((n) => snack(`Saved to this device as PDF (${n} sheet${n === 1 ? "" : "s"}).`, { tone: "ok", key: "rt-pdf" }))
           .catch((e) => snack(`Could not save the PDF: ${e.message || "the sheets could not be drawn."}`, { tone: "error", key: "rt-pdf" }))
           .finally(() => setJob(null));
       }
     },
-    [job, range.from, range.to, pages, pageNow]
+    [job, fileName]
   );
 
   return (

@@ -24,6 +24,7 @@ import KundaliChart from "./KundaliChart";
 import { HOUSE_NAMES, ORDINALS, antardashas, hindiDate, planetName, pratyantars, progress, runningOn, signName, todayYmd } from "./jyotish";
 import "./kundali.css";
 import { useTopics } from "../live";
+import { cleanName, printPage } from "../ux/print";
 
 const PART = 2 * 1024 * 1024; // each upload part (the server takes up to 2.5 MB)
 const size = (n) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
@@ -522,7 +523,9 @@ export default function Kundali() {
             जन्म कुंडली
           </span>
           <span className="kd-top__acts">
-            <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={() => window.print()}>
+            {/* 6 Dec 2026: "Save as PDF" offers "जन्म कुंडली - 6 दिसंबर 2026" (the transits are as of the day printed), on the part
+                of the sheet A4 and Letter share (ux/print.js) */}
+            <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={() => printPage({ name: cleanName("जन्म कुंडली", hindiDate(todayYmd())), orientation: "portrait", margin: "12mm 12mm" })}>
               छापें
             </button>
             <button type="button" className="kd-icon" onClick={toggleTheme} aria-label={theme === "dark" ? "दिन का रूप" : "रात का रूप"}>

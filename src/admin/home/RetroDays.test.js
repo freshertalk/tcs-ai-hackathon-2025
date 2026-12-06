@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import RetroDays from "./RetroDays";
 import Fold from "./Fold";
 import { printHtml } from "./retroPrint";
-import { totalsOf, monthList, periodOf, ReplayBar } from "./RetroDays";
+import { totalsOf, monthList, periodOf, ReplayBar, exitPrintName } from "./RetroDays";
 
 const mockCalls = [];
 let mockAnswer = null;
@@ -194,20 +194,31 @@ test("print: a chosen month or financial year is named at the top, with its date
   expect(box).toContain("Month: November 2026");
   expect(box).toContain("1 Nov 2026 to 30 Nov 2026");
   expect(box).toContain("Red days only (days that ended in a loss) · 1 day");
-  expect(frame.contentDocument.title).toBe("Exit timing - Month: November 2026 - 1 Nov 2026 to 30 Nov 2026");
+  // 6 Dec 2026: the name "Save as PDF" offers, on the frame and, while the print window is open, on the tab (Chrome takes the tab's)
+  const name = "DrishtiAI - Exit timing - November 2026 (1 Nov 2026 to 30 Nov 2026) - Red days";
+  expect(frame.contentDocument.title).toBe(name);
+  expect(document.title).toBe(name);
+  expect(frame.contentDocument.querySelector("style").textContent).toContain("size: 210mm 279.4mm"); // the sheet A4 and Letter share
   jest.advanceTimersByTime(200);
+  expect(frame.contentWindow.print).toHaveBeenCalled();
+  frame.contentWindow.dispatchEvent(new Event("afterprint"));
+  expect(document.title).not.toBe(name); // the tab's own title is back
   jest.useRealTimers();
   frame.remove();
 });
 
 test("the period in words: last days, a month, a financial year (to date while it runs) and your own dates", () => {
   const today = "2026-12-06";
-  expect(periodOf({ kind: "last", id: "3m" }, { from: "2026-09-06", to: today }, today)).toEqual({ title: "Last 3 months", from: "2026-09-06", to: today, dates: "6 Sept 2026 to 6 Dec 2026".replace("Sept", new Date("2026-09-06T00:00:00Z").toLocaleDateString("en-IN", { month: "short", timeZone: "UTC" })) });
+  expect(periodOf({ kind: "last", id: "3m" }, { from: "2026-09-06", to: today }, today)).toEqual({ title: "Last 3 months", short: "Last 3 months", from: "2026-09-06", to: today, dates: "6 Sept 2026 to 6 Dec 2026".replace("Sept", new Date("2026-09-06T00:00:00Z").toLocaleDateString("en-IN", { month: "short", timeZone: "UTC" })) });
   expect(periodOf({ kind: "last", id: "1w" }, { from: "2026-11-29", to: today }, today).title).toBe("Last 7 days");
   expect(periodOf({ kind: "month", m: "2026-12" }, { from: "2026-12-01", to: today }, today).dates).toBe("1 Dec 2026 to 6 Dec 2026 (to date)");
   expect(periodOf({ kind: "fy", y: 2019 }, { from: "2019-04-01", to: "2020-03-31" }, today)).toMatchObject({ title: "Financial year 2019-20", dates: "1 Apr 2019 to 31 Mar 2020" });
   expect(periodOf({ kind: "fy", y: 2026 }, { from: "2026-04-01", to: today }, today).dates).toBe("1 Apr 2026 to 6 Dec 2026 (to date)");
   expect(periodOf({ kind: "custom", from: "2026-11-02", to: "2026-11-13" }, { from: "2026-11-02", to: "2026-11-13" }, today).title).toBe("Custom dates");
+  // the file names (6 Dec 2026): the period by name and its dates; your own dates alone; the days kept when not all
+  expect(exitPrintName(periodOf({ kind: "fy", y: 2017 }, { from: "2017-04-01", to: "2018-03-31" }, today))).toBe("DrishtiAI - Exit timing - FY 2017-18 (1 Apr 2017 to 31 Mar 2018)");
+  expect(exitPrintName(periodOf({ kind: "custom" }, { from: "2026-11-02", to: "2026-11-13" }, today), "leaky")).toBe("DrishtiAI - Exit timing - 2 Nov 2026 to 13 Nov 2026 - Kept under 40%");
+  expect(exitPrintName(periodOf({ kind: "last", id: "1w" }, { from: "2026-11-29", to: today }, today), "events")).toBe("DrishtiAI - Exit timing - Last 7 days (29 Nov 2026 to 6 Dec 2026) - Event days");
 });
 
 test("print: text is escaped and 'Hide amounts' stars the rupees", () => {

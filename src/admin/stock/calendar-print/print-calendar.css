@@ -964,10 +964,14 @@
 .pc-print-root .pc-page + .pc-page {
   margin-top: 20px;
 }
+/* 6 Dec 2026: the page is the part A4 and Letter share (279.4 × 210 mm, ux/print.js) and the A4-sized page is scaled to 0.89
+   inside 10 × 7 mm margins, centred, so nothing is cut at "Actual size" on either paper (PrintCalendar.jsx puts the same rule
+   last while printing). A named page: an unnamed rule here would have turned every later print of the site landscape once
+   this page had been opened. */
 @media print {
-  @page {
-    size: A4 landscape;
-    margin: 0;
+  @page pc-page {
+    size: 279.4mm 210mm;
+    margin: 10mm 7mm;
   }
   html.pc-printing,
   html.pc-printing body {
@@ -987,7 +991,9 @@
   html.pc-printing .pc-page {
     width: 297mm;
     height: 210mm;
-    margin: 0 !important;
+    zoom: 0.89;
+    page: pc-page;
+    margin: 0 auto !important;
     break-after: page;
     page-break-after: always;
     -webkit-print-color-adjust: exact;
