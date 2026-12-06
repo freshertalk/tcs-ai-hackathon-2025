@@ -529,3 +529,36 @@ test("intraday brokerage per executed order, as Zerodha charges it: ₹20 or 0.0
   const [old] = roundTrips([fill("2026-11-12T09:20:00", "BUY", 100, 1000), fill("2026-11-12T10:00:00", "SELL", 100, 1010)]);
   assert.equal(old.orderBrokerage, null);
 });
+
+test("history back to FY 2017-18 (6 Dec 2026): a Console tradebook of that year is read, listed as its own year and kept from Zerodha's calculator", () => {
+  const j = freshJournal();
+  const head = "symbol,isin,trade_date,exchange,segment,series,trade_type,auction,quantity,price,trade_id,order_id,order_execution_time";
+  const rows = [head];
+  let n = 7000;
+  for (const d of ["2017-04-03", "2017-11-08", "2018-03-28"]) {
+    rows.push(`SBIN,INE062A01020,${d},NSE,EQ,EQ,buy,false,100,290.50,${(n += 1)},B${n},${d}T09:31:10`);
+    rows.push(`SBIN,INE062A01020,${d},NSE,EQ,EQ,sell,false,100,292.10,${(n += 1)},S${n},${d}T14:02:44`);
+  }
+  const r = j.importCsv(rows.join("\n"));
+  assert.deepEqual([r.added, r.skipped, r.fromDay, r.toDay], [6, 0, "2017-04-03", "2018-03-28"]);
+  // an older Console layout (tradingsymbol, day-first dates) is read too
+  assert.equal(j.importCsv("trade_date,tradingsymbol,exchange,segment,trade_type,quantity,price,order_id,trade_id,order_execution_time\n12-09-2017,TATASTEEL,NSE,EQ,BUY,50,640,9001,9101,12-09-2017 10:05:00\n12-09-2017,TATASTEEL,NSE,EQ,SELL,50,636.40,9002,9102,12-09-2017 11:40:00").added, 2);
+  // a trade of today, captured from Kite
+  j.ingestKite(trip("INFY", "2026-11-16 09:30:00", "2026-11-16 10:30:00", 10, 1500, 1510));
+  const per = j.periods(NOW);
+  assert.equal(per.firstDay, "2017-04-03");
+  assert.equal(per.ratesFrom, "2020-07-01");
+  // every financial year from 2017-18 is listed: the picker and the P&L-by-day year list read these
+  const fy17 = per.fys.find((f) => f.id === "fy-2017");
+  assert.deepEqual([fy17.label, fy17.fromDay, fy17.toDay, fy17.trades], ["FY 2017-18", "2017-04-01", "2018-03-31", 4]);
+  assert.equal(per.fys[per.fys.length - 1].id, "fy-2017");
+  assert.ok(per.months.some((m) => m.month === "2017-09" && m.fy === 2017));
+  // that year on its own, as the Journal shows it
+  const fy = periodRange("fy-2017", NOW);
+  const year = j.trips({ from: fy.from, to: fy.to }).filter((t) => !t.open);
+  assert.deepEqual(year.map((t) => t.symbol), ["SBIN", "TATASTEEL", "SBIN", "SBIN"]);
+  assert.deepEqual(year.map((t) => t.pnl), [160, -180, 160, 160]);
+  // Zerodha's calculator prices at today's rates: only the 2026 orders go to it, never the 2017-18 ones
+  const q = j.chargeQueue(1000);
+  assert.deepEqual(q.map((x) => x.day), ["2026-11-16", "2026-11-16"]);
+});

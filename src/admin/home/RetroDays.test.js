@@ -3,13 +3,15 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import RetroDays from "./RetroDays";
 import Fold from "./Fold";
 import { printHtml } from "./retroPrint";
-import { totalsOf, monthList, periodOf } from "./RetroDays";
+import { totalsOf, monthList, periodOf, ReplayBar } from "./RetroDays";
 
 const mockCalls = [];
 let mockAnswer = null;
+const mockBodies = [];
 jest.mock("../api", () => ({
-  api: (url) => {
+  api: (url, opts) => {
     mockCalls.push(url);
+    if (opts && opts.method) mockBodies.push({ url, method: opts.method, body: opts.body });
     return mockAnswer instanceof Error ? Promise.reject(mockAnswer) : Promise.resolve(mockAnswer);
   },
 }));
@@ -79,26 +81,33 @@ test("a day opens to its trades; filters count and narrow; the range is the Jour
   expect(container.querySelectorAll(".rd-table > tbody > tr:not(.rd-detail)")).toHaveLength(1);
 });
 
-test("the filters: week to a year, any financial year back to 2014-15, and any dates; each is read from the server and remembered", async () => {
+test("the filters, worded as on Trading days: week, this month, 3 / 6 / 12 months, any financial year back to 2014-15, and any dates; each is read from the server and remembered", async () => {
   render(<RetroDays />);
   await settle();
   const last = () => mockCalls[mockCalls.length - 1];
   const today = new Date(Date.now() + 19800000).toISOString().slice(0, 10);
   expect(screen.getByRole("button", { name: "3 months" }).getAttribute("aria-pressed")).toBe("true");
-  for (const name of ["Week", "Month", "3 months", "6 months", "1 year"]) expect(screen.getByRole("button", { name })).toBeTruthy();
+  for (const name of ["Week", "This month", "3 months", "6 months", "12 months", "Custom"]) expect(screen.getByRole("button", { name })).toBeTruthy();
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Week" })));
   expect(last()).toMatch(new RegExp(`from=\\d{4}-\\d{2}-\\d{2}&to=${today}$`));
   const days = (q) => Math.round((Date.parse(`${q.match(/to=([\d-]+)/)[1]}T00:00:00Z`) - Date.parse(`${q.match(/from=([\d-]+)/)[1]}T00:00:00Z`)) / 86400000);
   expect(days(last())).toBe(7);
-  await act(async () => fireEvent.click(screen.getByRole("button", { name: "1 year" })));
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "12 months" })));
   expect(days(last())).toBe(365);
   expect(JSON.parse(window.localStorage.getItem("vpt.home.retro"))).toEqual({ kind: "last", id: "1y" });
+  // this month: from its 1st to today, pressed, and the month list shows it
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "This month" })));
+  expect(last()).toBe(`/api/admin/analysis/retro?from=${today.slice(0, 7)}-01&to=${today}`);
+  expect(screen.getByRole("button", { name: "This month" }).getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByRole("combobox", { name: "Month" }).value).toBe(today.slice(0, 7));
   const fy = screen.getByRole("combobox", { name: "Financial year" });
   const years = [...fy.querySelectorAll("option")].map((o) => o.textContent);
   expect(years[years.length - 1]).toBe("FY 2014-15");
-  await act(async () => fireEvent.change(fy, { target: { value: "2019" } }));
-  expect(last()).toBe("/api/admin/analysis/retro?from=2019-04-01&to=2020-03-31");
-  fireEvent.click(screen.getByRole("button", { name: "Pick any dates" }));
+  await act(async () => fireEvent.change(fy, { target: { value: "2017" } }));
+  expect(last()).toBe("/api/admin/analysis/retro?from=2017-04-01&to=2018-03-31");
+  expect(fy.value).toBe("2017");
+  expect(screen.getByText(/Financial year 2017-18/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Custom" }));
   expect(screen.getByRole("button", { name: "Go" }).disabled).toBe(true);
 });
 
@@ -238,4 +247,46 @@ test("a section folds, stays mounted, remembers it, and a section that draws not
   expect(screen.getByRole("button", { name: /Alpha/ }).getAttribute("aria-expanded")).toBe("false");
   fireEvent.click(screen.getByRole("button", { name: /Alpha/ }));
   expect(JSON.parse(window.localStorage.getItem("vpt.home.fold"))).toEqual({});
+});
+
+test("replay old days (6 Dec 2026): what is missing, the button, progress with a stop, and the result", async () => {
+  jest.useFakeTimers();
+  const changed = jest.fn();
+  const range = { from: "2017-04-01", to: "2018-03-31" };
+  const { rerender } = render(<div className="adm"><ReplayBar info={{ missing: 3, noPrices: 0, job: null }} range={range} onChanged={changed} /></div>);
+  expect(screen.getByRole("status").textContent).toContain("3 days in this period have not been replayed yet");
+  expect(screen.getByRole("status").textContent).toContain("No AI, no orders");
+  mockAnswer = { job: { running: true, total: 3, done: 0, measured: 0, noPrices: 0, failed: 0, current: "2018-01-24", error: "" } };
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Replay 3 days" })));
+  expect(mockBodies[mockBodies.length - 1]).toEqual({ url: "/api/admin/analysis/retro/replay", method: "POST", body: { from: "2017-04-01", to: "2018-03-31", retry: false } });
+  expect(screen.getByRole("status").textContent).toMatch(/Replaying day 1 of 3 · 24 Jan 2018/);
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Stop" })));
+  expect(mockCalls[mockCalls.length - 1]).toBe("/api/admin/analysis/retro/replay/stop");
+  // the poll sees it finish: the result, and the table is read again
+  mockAnswer = { job: { running: true, total: 3, done: 3, measured: 2, noPrices: 1, failed: 0, current: null, error: "" } };
+  mockAnswer.job.running = false;
+  mockAnswer.job.finishedAt = "2026-12-06T10:00:00.000Z";
+  await act(async () => {
+    jest.advanceTimersByTime(2600);
+  });
+  await act(async () => Promise.resolve());
+  expect(screen.getByRole("status").textContent).toContain("Replayed 2 days · 1 day had no prices from Zerodha");
+  expect(changed).toHaveBeenCalled();
+  // nothing left but the days without prices: they can be tried again
+  rerender(<div className="adm"><ReplayBar info={{ missing: 0, noPrices: 1, job: null }} range={range} onChanged={changed} /></div>);
+  expect(screen.getByRole("status").textContent).toContain("1 day could not be replayed");
+  mockAnswer = { job: { running: false, total: 0, done: 0, finishedAt: "x" } };
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Try them again" })));
+  expect(mockBodies[mockBodies.length - 1].body.retry).toBe(true);
+  // a refusal is shown in words
+  rerender(<div className="adm"><ReplayBar info={{ missing: 2, noPrices: 0, job: null }} range={range} onChanged={changed} /></div>);
+  mockAnswer = new Error("Zerodha is not connected: log in to Kite first — the replay reads its 1-minute prices.");
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Replay 2 days" })));
+  expect(screen.getByRole("status").textContent).toContain("log in to Kite first");
+  jest.useRealTimers();
+});
+
+test("no strip when every day of the period is replayed", () => {
+  const { container } = render(<div className="adm"><ReplayBar info={{ missing: 0, noPrices: 0, job: null }} range={{ from: "2026-11-01", to: "2026-11-30" }} onChanged={() => {}} /></div>);
+  expect(container.querySelector(".rd-replay")).toBeNull();
 });

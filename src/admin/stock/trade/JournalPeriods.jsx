@@ -804,6 +804,9 @@ export function Sources({ per, ignoredManual, onChanged }) {
           <p>
             For everything since your account opened: on <b>console.zerodha.com</b> go to Reports → Tradebook, pick the segment (Equity — and F&amp;O, Currency or Commodity if you traded them), choose one financial year (1 April to 31 March) and download it as <b>XLSX or CSV</b>. Do it for every year, then upload all the files below at once.
           </p>
+          <p className="vd-note jp-src__back">
+            Console keeps these files from <b>FY 2017-18</b> (1 April 2017) onward, and one download covers at most 365 days, so take one file per year. For a year before 1 July 2020, download that year’s <b>Ledger</b> too and drop it in Day book → Match with Zerodha Console: charges for those years are otherwise worked out at today’s rates.
+          </p>
           <p className="vd-note">Each file is kept in the database exactly as it came (download it or read it again any time), and every trade in it is saved with all its columns — symbol, ISIN, segment, series, trade and order IDs, date and time, quantity and price.</p>
         </div>
         <div>

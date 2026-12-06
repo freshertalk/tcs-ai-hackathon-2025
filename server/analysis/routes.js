@@ -47,6 +47,14 @@ function mountAnalysis(app, { analysis, requireSuper, limiter }) {
     const ok = (x) => (/^\d{4}-\d{2}-\d{2}$/.test(String(x || "")) ? String(x) : null);
     return analysis.retroAi({ from: ok(b.from), to: ok(b.to), only: String(b.only || "").slice(0, 10) || null }, { provider: b.provider, model: b.model });
   }));
+  // replay old days (6 Dec 2026): every day of a range without a replay, one after another on Zerodha's 1-minute prices
+  app.get("/api/admin/analysis/retro/replay", requireSuper, wrap(async () => analysis.replayStatus()));
+  app.post("/api/admin/analysis/retro/replay", requireSuper, limiter(30, 10 * 60 * 1000), wrap(async (req) => {
+    const b = req.body || {};
+    const ok = (x) => (/^\d{4}-\d{2}-\d{2}$/.test(String(x || "")) ? String(x) : null);
+    return analysis.startReplay({ from: ok(b.from), to: ok(b.to), retry: b.retry === true });
+  }));
+  app.post("/api/admin/analysis/retro/replay/stop", requireSuper, wrap(async () => analysis.stopReplay()));
   app.post("/api/admin/analysis/day/:date/ai", requireSuper, limiter(20, 60 * 60 * 1000), wrap(async (req) => analysis.writeAi(req.params.date)));
   app.delete("/api/admin/analysis/day/:date", requireSuper, limiter(30, 10 * 60 * 1000), wrap(async (req) => analysis.remove(req.params.date)));
 }

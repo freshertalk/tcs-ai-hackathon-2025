@@ -31,6 +31,11 @@ const IST = 5.5 * 3600 * 1000;
 const NAME = "trading/journal.json";
 const FILLS = "journal_fills"; // one record per fill (docs.js items): years of trades would outgrow one record
 const MAX_FILLS = 300000;
+// Orders before this day are never sent to Zerodha's charge calculator (6 Dec 2026, for Console history back to FY 2017-18):
+// the calculator (Kite's virtual contract note) prices orders at TODAY's rates, and before 1 July 2020 stamp duty was set
+// state by state, so its answer would be shown as "Zerodha's own" while being wrong. Those days keep the estimate until the
+// Console Ledger of that year is matched (Day book -> Match with Zerodha Console), which sets each day to Zerodha's own figure.
+const RATES_FROM = "2020-07-01";
 const r2 = (x) => Math.round(x * 100) / 100;
 const istIso = (ms) => new Date(ms + IST).toISOString();
 
@@ -1037,6 +1042,7 @@ class TradeJournal {
     const IST_DAY = (ms) => istDay(ms);
     return [...orderBookOf(this._fillsList()).values()]
       .filter((o) => o.qty > 0 && o.value > 0 && (!kc[o.key] || kc[o.key].sig !== o.sig))
+      .filter((o) => IST_DAY(o.at) >= RATES_FROM) // older orders: today's rates would be wrong (see RATES_FROM)
       .sort((a, b) => b.at - a.at)
       .slice(0, limit)
       .map((o) => ({ key: o.key, sig: o.sig, day: IST_DAY(o.at), order: { order_id: String(o.orderId), exchange: o.exchange, tradingsymbol: o.symbol, transaction_type: o.side, variety: "regular", product: o.product || "MIS", order_type: "MARKET", quantity: o.qty, average_price: r2(o.value / o.qty) } }));
@@ -1658,6 +1664,8 @@ class TradeJournal {
       firstAt,
       firstDay: firstAt ? istDay(firstAt) : null,
       accountSince: d.accountSince,
+      // trades closed before this day: charges are an estimate at today's rates until that year's ledger is matched
+      ratesFrom: RATES_FROM,
       rows: ["today", "yesterday", "week", "month", "quarter", "6m", "9m", "12m", "fy"].map(row).filter(Boolean),
       fys: fys.filter(Boolean),
       all: row("all"),
@@ -1770,4 +1778,4 @@ class TradeJournal {
   }
 }
 
-module.exports = { TradeJournal, detectKind, applyChargeFix, roundTrips, charges, chargeParts, stats, summarize, byMonth, excursion, fromConsoleCsv, fromRows, readTradebook, parseWhen, exchangeOf, fromKite, parseTime, csvRows, periodRange, fyOf, fyLabel, istDay, MISTAKES, NAME, FILLS, MAX_FILLS };
+module.exports = { RATES_FROM, TradeJournal, detectKind, applyChargeFix, roundTrips, charges, chargeParts, stats, summarize, byMonth, excursion, fromConsoleCsv, fromRows, readTradebook, parseWhen, exchangeOf, fromKite, parseTime, csvRows, periodRange, fyOf, fyLabel, istDay, MISTAKES, NAME, FILLS, MAX_FILLS };

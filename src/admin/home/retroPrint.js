@@ -127,7 +127,7 @@ ${pDates ? `<dt>Dates</dt><dd>${esc(pDates)}</dd>` : ""}
 <tbody>${rows}${total}</tbody></table>
 <div class="cost">Exiting late cost you <b>${money(sum.late)}</b><small>${money(sum.left)} of profit given back after the best moment + ${money(sum.extra)} of extra loss on losing trades${sum.leastDays ? ` (they booked ${money(sum.bookedLoss)}; the smallest loss on offer was ${money(sum.leastLoss)})` : ""}.</small></div>
 <section class="notes"><h2>How to read this table</h2><dl>
-<dt>Best possible</dt><dd>What each trade was up at its best moment while you held it, added up for the day. Replayed on Zerodha’s 1-minute prices, which are kept for about 60 days; older days show “not replayed”.</dd>
+<dt>Best possible</dt><dd>What each trade was up at its best moment while you held it, added up for the day. Replayed on Zerodha’s 1-minute prices: the last 60 days by themselves, older days with the Replay button on the page; until then a day shows “not replayed”.</dd>
 <dt>Booked</dt><dd>The day’s net profit or loss as booked; “last exit” is the time of the day’s last exit.</dd>
 <dt>Kept</dt><dd>The profit you booked as a share of the best possible.</dd>
 <dt>Cost of late exit</dt><dd>Profit given back after the best moment, plus loss beyond the smallest loss a losing trade showed.</dd>
@@ -135,15 +135,18 @@ ${pDates ? `<dt>Dates</dt><dd>${esc(pDates)}</dd>` : ""}
 </body></html>`;
 }
 
-/** Print a page of HTML from a hidden frame (Print, or Save as PDF from the same window). The frame is removed afterwards. */
-export function printInFrame(html, doc = document) {
+/**
+ * Print a page of HTML from a hidden frame (Print, or Save as PDF from the same window). The frame is removed afterwards.
+ * size: the frame's own size before printing (A4 portrait by default; Trading days prints landscape, 6 Dec 2026).
+ */
+export function printInFrame(html, doc = document, size = { width: 794, height: 1123 }) {
   doc.querySelectorAll("iframe[data-rd-print]").forEach((f) => f.remove());
   const frame = doc.createElement("iframe");
   frame.setAttribute("data-rd-print", "");
   frame.setAttribute("aria-hidden", "true");
   frame.setAttribute("tabindex", "-1");
   // off screen rather than hidden: some browsers print a hidden frame blank
-  frame.style.cssText = "position:fixed;left:-10000px;top:0;width:794px;height:1123px;border:0;";
+  frame.style.cssText = `position:fixed;left:-10000px;top:0;width:${size.width}px;height:${size.height}px;border:0;`;
   doc.body.appendChild(frame);
   const win = frame.contentWindow;
   win.document.open();

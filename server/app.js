@@ -361,9 +361,10 @@ function createApp(opts = {}) {
       now: opts.now,
       log: opts.log || console,
       source: {
-        async closedTrips(date) {
-          // Zerodha only ever returns today's trades: bring them into the journal first, when connected
-          if (market.kiteAuth()) {
+        async closedTrips(date, { stored = false } = {}) {
+          // Zerodha only ever returns today's trades: bring them into the journal first, when connected (not for an old day
+          // being replayed: `stored` reads the journal only, 6 Dec 2026)
+          if (!stored && market.kiteAuth()) {
             try {
               trading.journal.ingestKite(await trading.trades());
             } catch (_) {
@@ -377,6 +378,8 @@ function createApp(opts = {}) {
         },
         // that day's 1-minute bars, for the Execution Lab's replay
         minuteBars: (symbol, fromMs, toMs) => market.minuteBarsBetween(symbol, fromMs, toMs),
+        // is Zerodha connected (the replay of old days needs it; 6 Dec 2026)
+        connected: () => Boolean(market.kiteAuth()),
         // the live board's recorded flights of that day (signals, levels, alerts), for the day snapshot's timeline.
         // `flight` is created further down; this is only called later, by the sweep or a request.
         flightDay: (date) => flight.day(date),

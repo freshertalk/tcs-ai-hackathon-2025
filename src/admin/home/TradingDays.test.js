@@ -1,6 +1,7 @@
 import React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import TradingDays, { countDays, fyList, fyOf, holidayMap, levelOf, monthStart, monthsBetween, monthsOf, rangeOf } from "./TradingDays";
+import { cellAmount, daysPrintHtml, periodWords } from "./tradingDaysPrint";
 
 const mockCalls = [];
 let mockAnswer = null;
@@ -130,4 +131,62 @@ test("a failed read says so", async () => {
   render(<TradingDays />);
   await settle();
   expect(screen.getByText(/Your trading days could not be read: Zerodha did not answer/)).toBeTruthy();
+});
+
+test("print (6 Dec 2026): a landscape page of its own with the period on top, every month's grid with each day's net, month by month and every day traded", async () => {
+  jest.useFakeTimers();
+  jest.setSystemTime(Date.parse(`${ANSWER.today}T12:00:00+05:30`)); // fake timers bring their own clock: held at the answer's day
+  render(
+    <div className="adm">
+      <TradingDays />
+    </div>
+  );
+  await settle();
+  fireEvent.click(screen.getByRole("button", { name: "Print the trading days" }));
+  const frame = document.querySelector("iframe[data-rd-print]");
+  frame.contentWindow.print = jest.fn();
+  frame.contentWindow.focus = jest.fn();
+  expect(frame.style.width).toBe("1123px"); // landscape
+  const doc = frame.contentDocument;
+  expect(doc.querySelector("style").textContent).toContain("size: A4 landscape");
+  const box = doc.querySelector(".period").textContent;
+  expect(box).toContain("PeriodLast 3 months");
+  expect(box).toMatch(/Dates1 Sept? 2026 to 27 Nov 2026\s*Counted/);
+  // the grids: September to November, oldest first; a traded date carries its net
+  expect([...doc.querySelectorAll(".month h3")].map((h) => h.firstChild.textContent)).toEqual(["September 2026", "October 2026", "November 2026"]);
+  const nov2 = [...doc.querySelectorAll(".month")][2].querySelectorAll(".c:not(.out)")[1];
+  expect(nov2.textContent).toBe("2+1.5k");
+  expect(nov2.className).toContain("u4");
+  // the counts, more than the screen shows
+  const kpis = [...doc.querySelectorAll(".kpis > div > span")].map((x) => x.textContent);
+  expect(kpis).toEqual(["NSE sessions", "Days you traded", "Profit days", "Loss days", "Profit-day rate", "Realised P&L", "Charges & taxes", "Net realised P&L", "Best day", "Worst day"]);
+  expect(doc.querySelector(".kpis").textContent).toContain("+₹950.00"); // net of the four days
+  // month by month and every day: the four days and a total
+  const tables = doc.querySelectorAll("table");
+  expect(tables).toHaveLength(2);
+  expect(tables[0].querySelectorAll("tbody tr")).toHaveLength(4); // 3 months and the total
+  expect(tables[1].querySelectorAll("tbody tr")).toHaveLength(5); // 4 days and the total
+  expect(tables[1].querySelector("thead tr.cap").textContent).toMatch(/^Trading days · Last 3 months · /);
+  expect(doc.title).toMatch(/^Trading days - Last 3 months - /);
+  jest.advanceTimersByTime(200);
+  expect(frame.contentWindow.print).toHaveBeenCalled();
+  jest.useRealTimers();
+});
+
+test("print words and amounts: a financial year, this month, k and L, and Hide amounts on paper", () => {
+  expect(periodWords({ kind: "fy", y: 2017 }, { from: "2017-04-01", to: "2018-03-31" }, "2026-12-06")).toMatchObject({ title: "Financial year 2017-18", from: "2017-04-01", to: "2018-03-31" });
+  expect(periodWords({ kind: "last", n: 1 }, { from: "2026-12-01", to: "2026-12-06" }, "2026-12-06").title).toBe("This month");
+  expect(periodWords({ kind: "fy", y: 2026 }, { from: "2026-04-01", to: "2027-03-31" }, "2026-12-06").dates).toMatch(/\(to date\)$/);
+  expect([cellAmount(640), cellAmount(-12345), cellAmount(1000), cellAmount(125000), cellAmount(-100000), cellAmount(null)]).toEqual(["+640", "−12.3k", "+1k", "+1.25L", "−1L", ""]);
+  const days = [day("2017-11-08", 1600), day("2018-01-24", -2400)];
+  const holidays = new Map([["2017-10-02", "Gandhi Jayanti"], ["2018-01-26", "Republic Day"]]);
+  const html = daysPrintHtml({ sel: { kind: "fy", y: 2017 }, range: { from: "2017-04-01", to: "2018-03-31" }, today: "2026-12-06", days, holidays, counts: countDays({ fromDay: "2017-04-01", toDay: "2018-03-31", days, holidays }), at: "6 Dec 2026", hide: true });
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  expect(doc.querySelectorAll(".month")).toHaveLength(12);
+  expect(doc.querySelector(".month h3").firstChild.textContent).toBe("April 2017");
+  expect(doc.body.textContent).not.toMatch(/₹\d/); // every amount starred
+  expect(doc.body.textContent).toContain("₹*****");
+  expect(doc.querySelector(".notes").textContent).toContain("Charges before July 2020 are an estimate");
+  expect(doc.querySelectorAll(".c.hol")).toHaveLength(2); // the NSE holidays of the year marked
+  expect(doc.querySelector(".notes").textContent).toContain("2 Oct 2017 (Gandhi Jayanti)");
 });

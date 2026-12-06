@@ -68,6 +68,28 @@
   font: inherit;
   font-size: var(--t-small);
 }
+/* 6 Dec 2026: the range buttons look like Trading days' — words, the chosen one filled; Custom outlined when open */
+.adm .rd .rd-ranges button.rd-range {
+  color: var(--ink-2);
+}
+.adm .rd .rd-ranges button.rd-range:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.adm .rd .rd-ranges button.rd-range[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow: none;
+}
+.adm .rd .rd-ranges button.rd-custom[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--accent);
+}
+.adm .rd .rd-fy select {
+  min-width: 140px;
+  padding: 3px 28px 3px 10px;
+}
 .adm .rd-pick {
   display: flex;
   flex-wrap: wrap;
@@ -500,4 +522,67 @@
   .adm .rd-table tfoot td.rd-noevent {
     display: none;
   }
+}
+
+/* 6 Dec 2026: replay old days — a quiet strip above the filters: what is missing, the button, then progress and a stop */
+.adm .rd-replay {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--line-2);
+  border-left: 3px solid var(--accent);
+  border-radius: 4px;
+  background: var(--surface);
+}
+.adm .rd-replay p {
+  flex: 1 1 320px;
+  min-width: 0;
+  color: var(--ink-2);
+  font-size: var(--t-small);
+  line-height: 1.45;
+}
+.adm .rd-replay p b {
+  color: var(--ink);
+}
+.adm .rd-replay small {
+  flex: 1 1 100%;
+}
+.adm .rd-replay button {
+  min-height: 32px;
+  padding: 3px 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--t-small);
+  cursor: pointer;
+}
+.adm .rd-replay button.rd-replay__go {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+.adm .rd-replay button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.adm .rd-replay__bar {
+  flex: 1 1 160px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--line);
+  overflow: hidden;
+}
+.adm .rd-replay__bar i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.4s ease;
+}
+.adm .rd-replay .rd-warn {
+  flex: 1 1 100%;
 }

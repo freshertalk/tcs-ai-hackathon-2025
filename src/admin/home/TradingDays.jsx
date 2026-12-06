@@ -12,6 +12,9 @@ import { api } from "../api";
 import { everyVisible } from "../visible";
 import { indiaHolidays } from "../stock/holidays";
 import { DateRangeField } from "../DatePicker";
+import { privacyOn } from "../privacy";
+import { printInFrame } from "./retroPrint";
+import { daysPrintHtml } from "./tradingDaysPrint";
 import "./trading-days.css";
 
 const DAY = 86400000;
@@ -258,6 +261,17 @@ export default function TradingDays() {
     if (tip && tip.k === k && Date.now() - shownAt.current > 450) setTip(null);
     else show(k, el);
   };
+  // how the NSE sessions are counted: the same words under the calendar and on paper
+  const nseNote = nse
+    ? `NSE sessions are the days the NIFTY 50 traded (its daily history${nse.last < toDay ? ` to ${shortDay(nse.last)}; after that by the calendar` : ""}).`
+    : "NSE sessions are counted from the calendar (weekdays less the holiday list). Open the Indices page once while Zerodha is connected to count them from NSE's own trading history.";
+  // 6 Dec 2026 (the owner: "a print icon button which prints this section with all grid and all data in landscape mode"):
+  // every month of the range with each day's net, the counts, month by month and every day traded, on A4 landscape
+  const print = () => {
+    const at = new Date().toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
+    const html = daysPrintHtml({ sel, range: rng, today, days: (d && d.days) || [], holidays, counts, nseNote, at, hide: privacyOn() });
+    printInFrame(html, document, { width: 1123, height: 794 });
+  };
   const words = (k) => {
     const t = describe(k);
     return t.day ? `${longDay(k)}: net ${rupees(t.day.net)}, realised ${rupees(t.day.gross)}, ${t.day.trades} trade${t.day.trades === 1 ? "" : "s"}` : `${longDay(k)}: ${t.note}`;
@@ -294,6 +308,11 @@ export default function TradingDays() {
           </label>
           <button type="button" className="td__custom" aria-pressed={sel.kind === "custom" || custom} aria-expanded={custom} onClick={() => setCustom((c) => !c)}>
             Custom
+          </button>
+          <button type="button" className="td__print" onClick={print} disabled={!d || state.loading} aria-label="Print the trading days" data-tip="Print every month of this range with each day's P&L, the counts, month by month and every day traded — on A4 landscape. Choose Save as PDF in the print window for a file.">
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M4.5 6V2.5h7V6M4.5 11.5H3a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v3.5a1 1 0 0 1-1 1h-1.5M4.5 9.5h7v4h-7z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+            </svg>
           </button>
         </div>
       </div>
@@ -395,9 +414,7 @@ export default function TradingDays() {
         <span className="td__legend-note">net of charges · weekends and NSE holidays greyed · hover or tap a date</span>
       </div>
       <p className={`td__dim td__how${open ? "" : " is-folded"}`}>
-        {nse
-          ? `NSE sessions are the days the NIFTY 50 traded (its daily history${nse.last < toDay ? ` to ${shortDay(nse.last)}; after that by the calendar` : ""}).`
-          : "NSE sessions are counted from the calendar (weekdays less the holiday list). Open the Indices page once while Zerodha is connected to count them from NSE's own trading history."}
+        {nseNote}
       </p>
 
       {tip && (

@@ -29,6 +29,11 @@ const crypto = require("node:crypto");
 const RETRO_AI = "analysis/retro-ai"; // the AI's retrospective reviews, by range, with the figures' signature they were written on
 const RETRO_KEEP = 24;
 const RETRO_RETRY_MS = 30 * 60000; // a free review that could not run is tried again after this
+// Replay old days (6 Dec 2026, the owner: "Yes, add it" — a button on Exit timing that replays every day of the chosen period
+// that has not been replayed): one day after another on Zerodha's 1-minute prices, in the background, with progress and a stop.
+const REPLAY = "analysis/replay"; // the days the replay tried, and what came of each
+const REPLAY_MAX = 400; // days in one run (more than a financial year of trading days)
+const REPLAY_EMPTY_STOP = 5; // this many days in a row without a single price: stopped (the login or the data add-on, not the days)
 
 const NAME = "analysis/days";
 // three tables of their own (a collection each in MongoDB, one file each otherwise), apart from the day reports
@@ -335,9 +340,9 @@ class DayAnalysis {
    * The lab for one day: its closed trades replayed on that day's 1-minute bars. Kept once worked out;
    * worked out again only when the day's trades change (or on refresh). Reads only.
    */
-  async lab(date, { refresh = false } = {}) {
+  async lab(date, { refresh = false, stored = false } = {}) {
     this._check(date);
-    const trips = (await this.source.closedTrips(date)) || [];
+    const trips = (await this.source.closedTrips(date, { stored })) || [];
     if (!trips.length) return { available: false, date, reason: "No closed trades in the journal for that day." };
     const sig = trips.map((t) => `${t.key || t.symbol}:${t.exitAt}:${t.net}`).sort().join("|");
     const have = this._labDoc().days[date];
@@ -733,7 +738,8 @@ Object.assign(DayAnalysis.prototype, {
     const fresh = have && have.sig === sig && have.review;
     if (!this._retroBusy) this._retroBusy = new Set();
     const tried = have && have.sig === sig && have.error && Date.parse(have.at) > this.now() - RETRO_RETRY_MS;
-    if (!fresh && !tried && r.totals.trades > 0 && choices.free && !this._retroBusy.has(key)) {
+    // not while old days are being replayed: the figures change with every day (the review follows once it is done)
+    if (!fresh && !tried && r.totals.trades > 0 && choices.free && !this._retroBusy.has(key) && !(this._replay && this._replay.running)) {
       this._retroBusy.add(key);
       desk
         .review(figures)
@@ -743,6 +749,7 @@ Object.assign(DayAnalysis.prototype, {
     }
     return {
       ...r,
+      replay: this.replayInfo(r),
       ai: {
         review: have && have.review ? have.review : null,
         by: have && have.review ? have.by : null,
@@ -766,6 +773,122 @@ Object.assign(DayAnalysis.prototype, {
     const rec = { sig, at: new Date(this.now()).toISOString(), review: x.data, by: { company: x.company, model: x.model, free: x.free, auto: false } };
     this._retroPut(key, rec);
     return { review: rec.review, by: rec.by, at: rec.at, current: true };
+  },
+
+  /* ------------------------------------------------------------- replay old days (6 Dec 2026) */
+
+  _replayDoc() {
+    const d = this.docs.read(REPLAY, null);
+    return { tried: (d && d.tried) || {} };
+  },
+
+  /** Did any trade of the day get its best moment measured? */
+  _measured(date) {
+    return this._tbl(OUTS).filter((r) => r.date === date && typeof r.peakPnl === "number" && r.outcome !== "unmeasured").length;
+  },
+
+  /**
+   * The days of a Retrospective range that have no replay: never tried, and tried without a single price (Zerodha had none:
+   * a renamed or delisted stock, delivery trades only, or no data add-on), plus the job when one is running or just ran.
+   */
+  replayInfo(r) {
+    const today = istParts(this.now()).date;
+    const tried = this._replayDoc().tried;
+    const open = (r.days || []).filter((d) => d.peak === null && (d.trades || 0) > 0 && d.date < today);
+    return {
+      missing: open.filter((d) => !tried[d.date]).length,
+      noPrices: open.filter((d) => tried[d.date]).length,
+      job: this.replayStatus().job,
+    };
+  },
+
+  /** The replay now: { job: { running, from, to, total, done, measured, noPrices, failed, current, startedAt, finishedAt, error } | null }. */
+  replayStatus() {
+    const j = this._replay;
+    if (!j) return { job: null };
+    const { stopAsked, ...shown } = j;
+    return { job: { ...shown, stopping: Boolean(stopAsked && j.running) } };
+  },
+
+  /**
+   * Replay every day of the range that has closed trades and no replay (newest first, at most REPLAY_MAX), one after another
+   * in the background. retry: the days tried before without a price are tried again. Reads prices only — no AI, no order.
+   */
+  async startReplay({ from = null, to = null, retry = false } = {}) {
+    if (this._replay && this._replay.running) return this.replayStatus();
+    if (typeof this.source.minuteBars !== "function") throw new AnalysisError("Replays need Zerodha's 1-minute prices, which this server cannot read.", "unavailable", 409);
+    if (typeof this.source.connected === "function" && !this.source.connected()) throw new AnalysisError("Zerodha is not connected: log in to Kite first — the replay reads its 1-minute prices.", "not_connected", 409);
+    const r = await this.retroRange({ from, to });
+    const today = istParts(this.now()).date;
+    const tried = this._replayDoc().tried;
+    const todo = (r.days || [])
+      .filter((d) => d.peak === null && (d.trades || 0) > 0 && d.date < today && (retry || !tried[d.date]))
+      .map((d) => d.date)
+      .sort()
+      .reverse()
+      .slice(0, REPLAY_MAX);
+    const job = { running: todo.length > 0, from: r.from, to: r.to, total: todo.length, done: 0, measured: 0, noPrices: 0, failed: 0, current: null, startedAt: new Date(this.now()).toISOString(), finishedAt: todo.length ? null : new Date(this.now()).toISOString(), error: "", stopAsked: false };
+    this._replay = job;
+    if (todo.length) this._runReplay(job, todo).catch((err) => this.log.log(`[analysis] replay: ${err && err.message ? err.message : err}`));
+    return this.replayStatus();
+  },
+
+  /** Stop after the day being replayed now. */
+  stopReplay() {
+    if (this._replay && this._replay.running) this._replay.stopAsked = true;
+    return this.replayStatus();
+  },
+
+  async _runReplay(job, todo) {
+    const pause = Number.isFinite(this.replayPauseMs) ? this.replayPauseMs : 800; // gentle on Zerodha's limits
+    let empty = 0;
+    let emptyDays = [];
+    try {
+      for (const date of todo) {
+        if (job.stopAsked) break;
+        if (typeof this.source.connected === "function" && !this.source.connected()) {
+          job.error = "The Zerodha session ended: log in to Kite again and press Replay to go on.";
+          break;
+        }
+        job.current = date;
+        const doc = this._replayDoc();
+        try {
+          await this.lab(date, { refresh: true, stored: true });
+          const n = this._measured(date);
+          doc.tried[date] = { at: new Date(this.now()).toISOString(), measured: n };
+          if (n) {
+            job.measured += 1;
+            empty = 0;
+            emptyDays = [];
+          } else {
+            job.noPrices += 1;
+            empty += 1;
+            emptyDays.push(date);
+          }
+        } catch (err) {
+          job.failed += 1;
+          doc.tried[date] = { at: new Date(this.now()).toISOString(), measured: 0, error: String((err && err.message) || err).slice(0, 200) };
+        }
+        this.docs.write(REPLAY, doc);
+        job.done += 1;
+        if (empty >= REPLAY_EMPTY_STOP) {
+          // days in a row without a price: more likely the login or Zerodha's historical-data add-on than the days themselves —
+          // those days are not marked as tried, so the next press tries them again
+          const d2 = this._replayDoc();
+          for (const k of emptyDays) delete d2.tried[k];
+          this.docs.write(REPLAY, d2);
+          job.noPrices -= emptyDays.length;
+          job.done -= emptyDays.length;
+          job.error = `Zerodha gave no 1-minute prices for ${REPLAY_EMPTY_STOP} days in a row, so the replay stopped. Check the Zerodha login (and that the account has Kite Connect's historical data), then press Replay again.`;
+          break;
+        }
+        if (pause > 0) await new Promise((res) => setTimeout(res, pause));
+      }
+    } finally {
+      job.running = false;
+      job.current = null;
+      job.finishedAt = new Date(this.now()).toISOString();
+    }
   },
 });
 

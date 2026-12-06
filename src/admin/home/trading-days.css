@@ -78,6 +78,32 @@
   font-size: var(--t-small);
   cursor: pointer;
 }
+/* 6 Dec 2026: the print button — an icon the height of Custom; prints the section on A4 landscape (tradingDaysPrint.js) */
+.td__print {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  min-height: 30px;
+  padding: 0;
+  border: 1px solid var(--line-2);
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.td__print svg {
+  width: 16px;
+  height: 16px;
+}
+.td__print:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.td__print:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
 .td__custom[aria-pressed="true"],
 .td__go:not(:disabled) {
   border-color: var(--accent);

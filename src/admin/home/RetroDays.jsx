@@ -40,6 +40,16 @@ const RANGES = [
   { id: "6m", label: "6 months", short: "6M", days: 182 },
   { id: "1y", label: "1 year", short: "1Y", days: 365 },
 ];
+// 6 Dec 2026 (the owner: "similar to [Trading days'] FY filter, implement the same for Exit timing"): the same buttons as Trading
+// days — This month · 3 months · 6 months · 12 months · the financial year · Custom — in words, not icons. Week stays in front
+// and the month list stays after the year; a choice saved as the last 30 days ("1m") still opens as before.
+const BUTTONS = [
+  { id: "1w", label: "Week", tip: "The last 7 days" },
+  { id: "month", label: "This month", tip: "From the 1st of this month to today" },
+  { id: "3m", label: "3 months", tip: "The last 3 months" },
+  { id: "6m", label: "6 months", tip: "The last 6 months" },
+  { id: "1y", label: "12 months", tip: "The last 12 months" },
+];
 const KEY = "vpt.home.retro";
 const readSel = () => {
   try {
@@ -64,13 +74,6 @@ export function rangeOf(sel, today) {
   const r = RANGES.find((x) => x.id === sel.id) || RANGES[2];
   return { from: back(today, r.days), to: today };
 }
-// a small calendar, its page number being the range (the words stay beside it)
-const Cal = () => (
-  <svg viewBox="0 0 16 16" aria-hidden="true">
-    <rect x="2" y="3" width="12" height="11" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.3" />
-    <path d="M2 6.5h12M5.5 1.8v2.4M10.5 1.8v2.4" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
-  </svg>
-);
 
 const FILTERS = [
   ["all", "All", () => true],
@@ -226,8 +229,107 @@ function Totals({ s }) {
   );
 }
 
+/**
+ * Replay old days (6 Dec 2026, the owner: "Yes, add it"): the days of the period with no replay have no Best possible, Kept or
+ * Cost — a press replays them one after another on Zerodha's 1-minute prices (the server's job: no AI, no order), with
+ * progress and a stop. Days Zerodha has no prices for are counted and can be tried again.
+ */
+export function ReplayBar({ info, range, onChanged }) {
+  const [job, setJob] = useState(info ? info.job : null);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const polls = useRef(0);
+  useEffect(() => setJob(info ? info.job : null), [info]);
+  const running = Boolean(job && job.running);
+  useEffect(() => {
+    if (!running) return undefined;
+    const id = setInterval(() => {
+      api("/api/admin/analysis/retro/replay")
+        .then((x) => {
+          const next = x && x.job;
+          setJob(next);
+          polls.current += 1;
+          // the table follows every few days, and once more at the end
+          if (!next || !next.running || polls.current % 4 === 0) onChanged();
+        })
+        .catch(() => {});
+    }, 2500);
+    return () => clearInterval(id);
+  }, [running, onChanged]);
+  const start = (retry = false) => {
+    setBusy(true);
+    setErr("");
+    api("/api/admin/analysis/retro/replay", { method: "POST", body: { from: range.from, to: range.to, retry } })
+      .then((x) => {
+        setJob(x && x.job);
+        if (x && x.job && !x.job.running) onChanged();
+      })
+      .catch((e) => setErr((e && e.message) || "The replay could not start."))
+      .finally(() => setBusy(false));
+  };
+  const stop = () => api("/api/admin/analysis/retro/replay/stop", { method: "POST", body: {} }).then((x) => setJob(x && x.job)).catch(() => {});
+  if (!info) return null;
+  const missing = info.missing || 0;
+  const noPrices = info.noPrices || 0;
+  const finished = job && !job.running && job.total > 0 && job.finishedAt;
+  if (!running && !finished && !missing && !noPrices && !err) return null;
+  const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+  return (
+    <div className="rd-replay" role="status">
+      {running ? (
+        <>
+          <p>
+            <b>Replaying day {Math.min(job.done + 1, job.total)} of {job.total}</b>
+            {job.current ? ` · ${dayLong(job.current)}` : ""}
+            {job.stopping ? " · stopping after this day…" : ""}
+          </p>
+          <span className="rd-replay__bar" aria-hidden="true">
+            <i style={{ width: `${job.total ? Math.round((job.done / job.total) * 100) : 0}%` }} />
+          </span>
+          <button type="button" onClick={stop} disabled={job.stopping}>
+            Stop
+          </button>
+          <small>Zerodha’s 1-minute prices, one day after another. The table fills in as each day is done.</small>
+        </>
+      ) : (
+        <>
+          {finished && (
+            <p>
+              <b>Replayed {plural(job.measured, "day")}</b>
+              {job.noPrices ? ` · ${plural(job.noPrices, "day")} had no prices from Zerodha` : ""}
+              {job.failed ? ` · ${job.failed} could not be read` : ""}.
+            </p>
+          )}
+          {missing > 0 && (
+            <p>
+              <b>{plural(missing, "day")}</b> in this period {missing === 1 ? "has" : "have"} not been replayed yet, so Best possible, Kept and Cost of late exit are blank for {missing === 1 ? "it" : "them"}.
+            </p>
+          )}
+          {missing === 0 && noPrices > 0 && (
+            <p>
+              <b>{plural(noPrices, "day")}</b> could not be replayed: Zerodha had no 1-minute prices for {noPrices === 1 ? "it" : "them"} (a renamed or delisted stock, or delivery trades only).
+            </p>
+          )}
+          {missing > 0 && (
+            <button type="button" className="rd-replay__go" onClick={() => start(false)} disabled={busy}>
+              {busy ? "Starting…" : `Replay ${plural(missing, "day")}`}
+            </button>
+          )}
+          {missing === 0 && noPrices > 0 && (
+            <button type="button" onClick={() => start(true)} disabled={busy}>
+              {busy ? "Starting…" : "Try them again"}
+            </button>
+          )}
+          {missing > 0 && <small>Reads Zerodha’s 1-minute prices for each day, one after another (Zerodha must be connected). No AI, no orders.</small>}
+        </>
+      )}
+      {(err || (job && job.error)) && <p className="rd-warn">{err || job.error}</p>}
+    </div>
+  );
+}
+
 function Trades({ d }) {
-  if (!d.tradesList.length) return <p className="rd-dim">This day’s trades were not replayed (Zerodha keeps 1-minute prices for about 60 days): only what was booked is known.</p>;
+  if (!d.tradesList.length) return <p className="rd-dim">This day’s trades have not been replayed yet: only what was booked is known. The last 60 days are replayed by themselves; for an older day press Replay above the table.</p>;
   return (
     <table className="rd-inner">
       <thead>
@@ -433,23 +535,14 @@ export default function RetroDays() {
         </div>
       </header>
       <div className="rd-ranges" role="group" aria-label="Range">
-        {RANGES.map((r) => (
-          <button key={r.id} type="button" aria-pressed={sel.kind === "last" && sel.id === r.id} aria-label={r.label} data-tip={`The last ${r.label.toLowerCase()}`} onClick={() => choose({ kind: "last", id: r.id })}>
-            <Cal />
-            <span>{r.short}</span>
-          </button>
-        ))}
-        <label className="rd-fy">
-          <span className="adm-sr">Month</span>
-          <select value={sel.kind === "month" ? sel.m : ""} onChange={(e) => e.target.value && choose({ kind: "month", m: e.target.value })} aria-label="Month">
-            <option value="">Month</option>
-            {monthList(today).map((m) => (
-              <option key={m} value={m}>
-                {monthName(m)}
-              </option>
-            ))}
-          </select>
-        </label>
+        {BUTTONS.map((b) => {
+          const on = b.id === "month" ? sel.kind === "month" && sel.m === today.slice(0, 7) : sel.kind === "last" && sel.id === b.id;
+          return (
+            <button key={b.id} type="button" className="rd-range" aria-pressed={on} data-tip={b.tip} onClick={() => choose(b.id === "month" ? { kind: "month", m: today.slice(0, 7) } : { kind: "last", id: b.id })}>
+              {b.label}
+            </button>
+          );
+        })}
         <label className="rd-fy">
           <span className="adm-sr">Financial year</span>
           <select value={sel.kind === "fy" ? String(sel.y) : ""} onChange={(e) => e.target.value && choose({ kind: "fy", y: Number(e.target.value) })} aria-label="Financial year">
@@ -461,9 +554,19 @@ export default function RetroDays() {
             ))}
           </select>
         </label>
-        <button type="button" aria-pressed={sel.kind === "custom" || custom} aria-expanded={custom} aria-label="Pick any dates" onClick={() => setCustom((c) => !c)}>
-          <Cal />
-          <span>Custom</span>
+        <label className="rd-fy rd-month">
+          <span className="adm-sr">Month</span>
+          <select value={sel.kind === "month" ? sel.m : ""} onChange={(e) => e.target.value && choose({ kind: "month", m: e.target.value })} aria-label="Month">
+            <option value="">Month</option>
+            {monthList(today).map((m) => (
+              <option key={m} value={m}>
+                {monthName(m)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button type="button" className="rd-range rd-custom" aria-pressed={sel.kind === "custom" || custom} aria-expanded={custom} data-tip="Pick any dates" onClick={() => setCustom((c) => !c)}>
+          Custom
         </button>
         <button type="button" className="rd-print" onClick={print} disabled={!days.length || state.loading} aria-label="Print this table or save it as PDF" data-tip="Print every day matching this range and filter, or choose Save as PDF in the print window.">
           <svg viewBox="0 0 16 16" aria-hidden="true">
@@ -486,6 +589,7 @@ export default function RetroDays() {
           </button>
         </form>
       )}
+      <ReplayBar info={d && d.replay} range={range} onChanged={load} />
       <div className="rd-filters" role="group" aria-label="Show days">
         {FILTERS.map(([id, label, f]) => (
           <button key={id} type="button" aria-pressed={filter === id} onClick={() => setFilter(id)}>
@@ -550,7 +654,7 @@ export default function RetroDays() {
         <ExitInsights from={range.from} to={range.to} only={filter === "all" ? "" : filter} label={`${rangeWords(sel, range)}${filter === "all" ? "" : `, ${FILTERS.find((f) => f[0] === filter)[1].toLowerCase()}`}`} />
       </Fold>
       <p className="rd-dim rd-foot">
-        <b>Best possible</b> adds up what each trade was up at its best moment while you held it (replayed on Zerodha’s 1-minute prices, kept for about 60 days). <b>Kept</b> is the profit booked as a share of it. <b>Cost of late exit</b> is the profit given back after the best moment plus any loss beyond the smallest loss a losing trade showed. The Journal’s Retrospective adds the mistakes and the AI review.
+        <b>Best possible</b> adds up what each trade was up at its best moment while you held it (replayed on Zerodha’s 1-minute prices: the last 60 days by themselves, older days with the Replay button). <b>Kept</b> is the profit booked as a share of it. <b>Cost of late exit</b> is the profit given back after the best moment plus any loss beyond the smallest loss a losing trade showed. The Journal’s Retrospective adds the mistakes and the AI review.
       </p>
     </section>
   );

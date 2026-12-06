@@ -509,6 +509,9 @@ function TradesJournal() {
   const netAll = s ? s.net : null; // already includes the period's other credits & debits
   const period = d && d.period;
   const label = period ? period.label : "";
+  // trades closed before Zerodha's rates of today applied (the server says from when): their charges stay an estimate
+  const ratesFrom = (per && per.ratesFrom) || "2020-07-01";
+  const oldRates = d && d.trips ? d.trips.filter((t) => !t.open && Number.isFinite(t.exitAt) && new Date(t.exitAt + 19800000).toISOString().slice(0, 10) < ratesFrom).length : 0;
   const fileTag = period ? `${period.fromDay || "start"}_${period.toDay}` : "journal";
   // Zerodha's P&L report, figure for figure: the open positions come from the live book when the period reaches today
   const book = useLiveBook();
@@ -621,6 +624,12 @@ function TradesJournal() {
             <b>{label}</b>
             {period.fromDay && period.id !== "custom" ? <span> · {period.fromDay === period.toDay ? dayLabel(period.toDay) : `${dayLabel(period.fromDay)} – ${dayLabel(period.toDay)}`}</span> : null}
             {sel.view ? <span className="jr-chip">view: {sel.view.name}</span> : null}
+          </p>
+        )}
+        {/* 6 Dec 2026: Console history goes back to FY 2017-18; charges before 1 July 2020 are worked out at today's rates */}
+        {oldRates > 0 && (
+          <p className="adm-alert adm-alert--info jr-oldrates">
+            {oldRates} trade{oldRates === 1 ? "" : "s"} here closed before {dayLabel(ratesFrom)}. Their charges are an estimate at today’s rates, and Zerodha’s rates were different then. To get Zerodha’s own figure for each day, download that year’s Ledger from Console and drop it in Day book → Match with Zerodha Console.
           </p>
         )}
         <Alert kind={hmsg.kind === "ok" ? "ok" : "error"}>{hmsg.text}</Alert>
