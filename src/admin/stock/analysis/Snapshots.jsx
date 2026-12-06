@@ -295,6 +295,12 @@ export function Outcomes({ onOpenDay }) {
       .then((r) => setSt({ loading: false, r, error: "" }))
       .catch((e) => setSt({ loading: false, r: null, error: e.message }));
   }, [range]);
+  // 6 Dec 2026: the range takes in today — outcomes the server records during the day show without a reload ("analysis" topic)
+  useTopics(["analysis", "trading"], () =>
+    api(`/api/admin/analysis/outcomes${range}`)
+      .then((r) => r && setSt({ loading: false, r, error: "" }))
+      .catch(() => {})
+  );
   const r = st.r;
   const names = useMemo(() => Object.fromEntries(((r && r.outcomes) || []).map((o) => [o.id, o])), [r]);
   const rows = useMemo(() => {
@@ -573,6 +579,14 @@ export function Learnings({ onOpenDay }) {
       .then((r) => setSt({ loading: false, r, error: "" }))
       .catch((e) => setSt({ loading: false, r: null, error: e.message }));
   }, []);
+  // 6 Dec 2026: a learning added in another tab, or by the nightly review, shows at once ("analysis" topic); not while a save of
+  // yours is on its way (its own answer fills the list), and what you are typing is never touched
+  useTopics(["analysis", "trading"], () => {
+    if (busy) return;
+    api("/api/admin/analysis/learnings")
+      .then((r) => r && setSt({ loading: false, r, error: "" }))
+      .catch(() => {});
+  });
   const act = async (fn) => {
     setBusy(true);
     try {

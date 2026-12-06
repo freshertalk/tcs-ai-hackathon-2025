@@ -1,5 +1,5 @@
 // src/App.js
-import React, { lazy, Suspense, useEffect, useLayoutEffect, useState } from "react";
+import React, { Suspense, useEffect, useLayoutEffect, useState } from "react";
 import { Routes, Route, useLocation, Navigate } from "react-router-dom";
 import { MotionConfig, AnimatePresence, motion } from "framer-motion";
 
@@ -10,14 +10,16 @@ import Cursor from "./components/site/Cursor";
 import Home from "./pages/Home";
 import { isAdminPath } from "./admin/paths";
 import { loadAnalytics } from "./analytics/loadAnalytics";
+import { lazyPage } from "./lazyPage";
+import { AdminBoot, BootBoundary } from "./AdminBoot";
 
 import "./styles/site.css";
 // the page as redrawn on 4 Dec 2026: one layer over site.css, every rule under `.v2` (see Home.jsx)
 import "./styles/redesign.css";
 
 // The private area is its own bundle: visitors to the public site never
-// download it.
-const AdminApp = lazy(() => import("./admin/AdminApp"));
+// download it. (6 Dec 2026) A failed download is tried again by itself; see src/lazyPage.js.
+const AdminApp = lazyPage(() => import("./admin/AdminApp"), { name: "AdminApp" });
 
 const EASE = [0.16, 1, 0.3, 1];
 
@@ -144,10 +146,14 @@ export default function App() {
   // /vdesk/* is a different application: none of the public
   // site's motion, preloader or analytics runs there.
   if (isAdminPath(pathname)) {
+    // (6 Dec 2026) the DrishtiAI loading screen while its script arrives (it was a blank page), and an error screen with
+    // "Try again" if it cannot arrive or fails while running — never a blank page
     return (
-      <Suspense fallback={null}>
-        <AdminApp />
-      </Suspense>
+      <BootBoundary>
+        <Suspense fallback={<AdminBoot />}>
+          <AdminApp />
+        </Suspense>
+      </BootBoundary>
     );
   }
   return <PublicSite />;

@@ -4,7 +4,7 @@
 // (server/market/indices.js); the AI's projection is checked against the index's own volatility and
 // scored with the desk's in one ledger, so both are backtested side by side.
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api";
 import { useTopics } from "../../live";
 import { useAuth } from "../../auth";
@@ -1084,6 +1084,18 @@ export default function Indices() {
   }, [tab, load, cmp, views]);
   // a refresh, a projection checked or an AI answer anywhere: the tab in view is read again at once
   useTopics(["indices"], () => load(tab));
+  // 6 Dec 2026: a tab looked at earlier is read again when you come back to it, so it never shows an old view (the old one stays
+  // on screen until the new one arrives)
+  const firstTab = useRef(true);
+  useEffect(() => {
+    if (firstTab.current) {
+      firstTab.current = false;
+      return;
+    }
+    if (tab === "compare" ? cmp : views[tab]) load(tab);
+    // only a change of tab should do this
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab]);
   const v = tab !== "compare" ? views[tab] : null;
   const ask = async (horizon) => {
     setAsking(horizon);

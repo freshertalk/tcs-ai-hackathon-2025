@@ -16,6 +16,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api";
 import { inr, isNum, num } from "../analyzer/format";
 import { CASH, describe, newRef, planNumbers, sizeForRisk, ticketProblem } from "./tradeMath";
+import { useLivePrices } from "../../live/prices";
 
 const TYPES = [
   { id: "MARKET", label: "Market" },
@@ -69,6 +70,14 @@ export default function OrderTicket({ prefill, enabled, connected, limits, onClo
       alive = false;
     };
   }, [t.symbol, derivative]);
+  // (6 Dec 2026) ...and kept live while the ticket is open: each tick from the shared stream replaces it, so the value shown
+  // and the price sent for the server's limit check are never minutes old. Without the stream the read above stands.
+  const { prices: livePx } = useLivePrices(derivative || !t.symbol ? [] : [t.symbol], !derivative && Boolean(t.symbol));
+  const tick = t.symbol ? livePx[t.symbol] : null;
+  const tickLast = tick && isNum(tick.last) && tick.last > 0 ? tick.last : null;
+  useEffect(() => {
+    if (tickLast !== null) setLtp(tickLast);
+  }, [tickLast]);
 
   useEffect(() => {
     if (first.current) first.current.focus();

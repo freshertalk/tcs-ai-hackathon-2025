@@ -110,6 +110,20 @@ export default function ChartPage() {
       .then(setStatus)
       .catch(() => {});
   }, []);
+  // 6 Dec 2026: the status is kept current, so a chart opened before the morning Zerodha login switches to the live tick stream
+  // the moment the login happens (the "market" topic fires on Zerodha's connection), with a minute's safety net
+  useEffect(
+    () =>
+      everyVisible(
+        () =>
+          api("/api/admin/market/status")
+            .then((s) => s && setStatus((old) => (old && old.mode === s.mode && old.connected === s.connected ? old : s)))
+            .catch(() => {}),
+        60000,
+        { catchUp: true, topics: ["market"] }
+      ),
+    []
+  );
   useEffect(() => {
     document.title = valid ? `${symbol} · Chart · ${BRAND.name}` : `Chart · ${BRAND.name}`;
     return () => {

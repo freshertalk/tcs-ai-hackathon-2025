@@ -54,7 +54,8 @@ export function usePageReview(page, { index = "", symbols = [], endpoint = "" } 
   }, [key]);
   useEffect(() => {
     load();
-    return everyVisible(load, 120000, { topics: ["research", "market"] });
+    // 6 Dec 2026: "review" too — a review finished by the server or in another tab shows at once (server/live.js review/)
+    return everyVisible(load, 120000, { topics: ["research", "market", "review"] });
   }, [load]);
   const running = Boolean(d && d.ai && d.ai.running);
   useEffect(() => {

@@ -66,6 +66,7 @@ const ROUTE_TOPICS = [
   ["/api/admin/paper", ["paper"]],
   ["/api/admin/research", ["research", "health"]],
   ["/api/admin/ai/research", ["research", "ai"]],
+  ["/api/admin/review", ["review"]], // 6 Dec 2026: the page reviews (page-review.js) — a review run in one tab shows in the others
   ["/api/admin/ai", ["ai", "health"]],
   ["/api/admin/scanner", ["scanner"]],
   ["/api/admin/picks", ["scanner", "research"]],
@@ -271,6 +272,8 @@ const DOC_TOPICS = [
   [/^callcard_calls$/, ["callcard"]],
   [/^analysis\/|^analysis_|^journal_fills$|^trading\/journal/, ["analysis", "trading"]],
   [/^picks\/|^research\/|^ai\/shared-research|^setups\/|^learn\//, ["research"]],
+  [/^ai\/research\.json$/, ["research"]], // 6 Dec 2026: an AI research report finished (by hand, or the 08:45/16:00 run) reaches open pages
+  [/^review\//, ["review"]], // 6 Dec 2026: a page review saved (review/pages) reaches every page that shows it
   [/^scanner\//, ["scanner"]],
   [/^indices\//, ["indices"]],
   [/^market\/(trade-setup|setup-)/, ["setup"]],

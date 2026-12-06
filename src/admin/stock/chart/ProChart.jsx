@@ -154,6 +154,24 @@ export default function ProChart({ symbol, live = false, height = null, standalo
       alive = false;
     };
   }, [compare.symbol, iv.kite, iv.group]);
+  // 6 Dec 2026: on an intraday chart the comparison line keeps step with the main series (re-read every minute, quietly — a
+  // failed re-read keeps the line drawn)
+  useEffect(() => {
+    if (!compare.symbol || !intraday) return undefined;
+    let alive = true;
+    const stop = everyVisible(
+      () =>
+        api(`/api/admin/market/candles/${encodeURIComponent(compare.symbol)}?interval=${iv.kite}`)
+          .then((d) => alive && d && Array.isArray(d.candles) && d.candles.length && setCompare((c) => (c.symbol === compare.symbol ? { ...c, bars: iv.group ? S.aggregate(S.toBars(d.candles), iv.group) : S.toBars(d.candles), error: "" } : c)))
+          .catch(() => {}),
+      60000,
+      { topics: ["market"] }
+    );
+    return () => {
+      alive = false;
+      stop();
+    };
+  }, [compare.symbol, intraday, iv.kite, iv.group]);
 
   // follow the dark / light switch
   useEffect(() => {

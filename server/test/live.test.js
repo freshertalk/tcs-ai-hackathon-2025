@@ -25,6 +25,7 @@ test("a request belongs to the topics of its route, longest prefix first; anythi
   assert.deepEqual(topicsForRoute("/api/admin/trading/enable?x=1"), ["trading", "market", "health"]);
   assert.deepEqual(topicsForRoute("/api/admin/ai/research"), ["research", "ai"]);
   assert.deepEqual(topicsForRoute("/api/admin/ai/spend"), ["ai", "health"]);
+  assert.deepEqual(topicsForRoute("/api/admin/review/advisor/ai"), ["review"]);
   assert.deepEqual(topicsForRoute("/api/admin/whatsapp"), ["system", "health"]);
   assert.deepEqual(topicsForRoute("/api/admin/unknown"), ["misc"]);
   assert.deepEqual(topicsForRoute("/api/admin/marketplace"), ["misc"], "a prefix is a whole path part");
@@ -143,6 +144,9 @@ test("every saved record publishes its topic: gathered for a moment, caches and 
   assert.deepEqual(topicsForDoc("expenses"), ["expenses"]);
   assert.deepEqual(topicsForDoc("analysis/days"), ["analysis", "trading"]);
   assert.equal(topicsForDoc("market/candles/INFY.json"), null);
+  // 6 Dec 2026: the AI research report and the page reviews publish too, so a finished run reaches open pages at once
+  assert.deepEqual(topicsForDoc("ai/research.json"), ["research"]);
+  assert.deepEqual(topicsForDoc("review/pages"), ["review"]);
   // a hub that throws can never fail a save
   undo();
   const angry = { publish: () => {

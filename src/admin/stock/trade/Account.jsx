@@ -19,6 +19,7 @@ import { DailyGoalCard } from "./DailyGoal";
 import { CASH, LIVE_STATUSES, holdingNumbers, newRef, positionDayChange, positionPnl, totals } from "./tradeMath";
 import { useLiveBook } from "./liveBook";
 import { everyVisible } from "../../visible";
+import { useTopics } from "../../live";
 import { useExchangeNow } from "../../clock/exchangeClock";
 import { PositionEvidence, usePositionEvidence } from "../analyzer/EvidenceCard";
 import { FigureBand, PageBar, PageHead, SectionHead } from "../../ux/PageKit";
@@ -456,6 +457,12 @@ export default function Account({ compact = false, onOpen }) {
   const [audit, setAudit] = useState(null);
   const [cancelling, setCancelling] = useState("");
   const version = trade ? trade.version : 0;
+  // 6 Dec 2026: once "Activity on this site" has been opened, a new switch change or order shows in it at once ("trading" topic)
+  useTopics(audit ? ["trading"] : [], () =>
+    api("/api/admin/trading/audit")
+      .then((x) => x && Array.isArray(x.audit) && setAudit(x.audit))
+      .catch(() => {})
+  );
   const setTab = (id) => {
     setTabState(id);
     try {

@@ -42,19 +42,18 @@ export function useMarketData(on) {
   const quotesUrl = watch.length ? `/api/admin/market/quotes?symbols=${encodeURIComponent([...INDICES.map((i) => i.symbol), ...watch].join(","))}` : QUOTES_URL;
   const fast = useReads(on ? { quotes: quotesUrl } : {}, status.status && status.status.marketHours ? 10000 : 60000, ["market"]);
   const mid = useReads(on ? { context: "/api/admin/market/context", alerts: "/api/admin/market/alerts" } : {}, 60000, ["market", "alerts"]);
-  const slow = useReads(
-    on ? { setup: "/api/admin/market/setup", expiries: "/api/admin/market/expiries" } : {},
-    180000,
-    ["expiry"]
-  );
+  const slow = useReads(on ? { expiries: "/api/admin/market/expiries" } : {}, 180000, ["expiry"]);
+  // 6 Dec 2026: the morning trade setup (lean, PCR, its record) has its own live topic, "setup" — it was read with the expiry
+  // calendar every 3 minutes and missed its own changes; now it is re-read the moment the setup changes, a minute's safety net
+  const setup = useReads(on ? { setup: "/api/admin/market/setup" } : {}, 60000, ["setup", "expiry"]);
   return {
     status: status.status,
     quotes: fast.quotes,
     context: mid.context,
     alerts: mid.alerts,
-    setup: slow.setup,
+    setup: setup.setup,
     expiries: slow.expiries,
-    errors: { ...status.errors, ...fast.errors, ...mid.errors, ...slow.errors },
+    errors: { ...status.errors, ...fast.errors, ...mid.errors, ...slow.errors, ...setup.errors },
   };
 }
 

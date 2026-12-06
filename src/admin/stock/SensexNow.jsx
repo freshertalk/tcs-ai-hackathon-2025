@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { api } from "../api";
 import { everyVisible } from "../visible";
+import { useLivePrices } from "../live/prices";
 
 const URL_ = "/api/admin/market/context";
 const isNum = (x) => typeof x === "number" && Number.isFinite(x);
@@ -43,7 +44,11 @@ const change = (x) => (isNum(x) ? `${x > 0 ? "+" : ""}${x.toFixed(2)}%` : "—")
 
 /** as="tile": a small block (label, price, change). Otherwise one line, with the price when `price`. */
 export default function SensexNow({ as = "line", price = false, className = "" }) {
-  const s = useSensex();
+  const s0 = useSensex();
+  // 6 Dec 2026: the SENSEX follows Zerodha's ticks like the NIFTY beside it (the context read stays the fallback, every 10 s)
+  const { prices } = useLivePrices(["SENSEX"]);
+  const tk = prices.SENSEX;
+  const s = s0 && tk && isNum(tk.last) && tk.last > 0 ? { ...s0, last: tk.last, changePct: isNum(tk.prevClose) && tk.prevClose > 0 ? ((tk.last - tk.prevClose) / tk.prevClose) * 100 : isNum(tk.changePct) ? tk.changePct : s0.changePct } : s0;
   if (!s || !isNum(s.last)) return null;
   const tone = s.changePct > 0 ? "is-up" : s.changePct < 0 ? "is-down" : "";
   if (as === "tile")

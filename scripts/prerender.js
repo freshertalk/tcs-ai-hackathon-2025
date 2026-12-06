@@ -138,7 +138,16 @@ function writeAdminShell(template) {
   </head>`
     )
     .replace(/<noscript>[\s\S]*?<\/noscript>/i, "<noscript>This private area needs JavaScript.</noscript>");
-  fs.writeFileSync(path.join(BUILD, "admin.html"), html, "utf8");
+  // (6 Dec 2026, speed v1) the DrishtiAI loading screen inside the root, shown before any script runs — a phone on a slow
+  // line used to see a blank page for as long as the scripts took (src/AdminBoot.jsx; React replaces it when it starts)
+  let boot = "";
+  try {
+    boot = require(path.join(SRC, "AdminBoot.jsx")).bootHtml();
+  } catch (err) {
+    console.warn(`[prerender] admin.html without its loading screen: ${err.message}`);
+  }
+  const shellHtml = boot ? html.replace('<div id="root"></div>', `<div id="root">${boot}</div>`) : html;
+  fs.writeFileSync(path.join(BUILD, "admin.html"), shellHtml, "utf8");
   console.log("[prerender] admin.html → bare shell for the private area");
 }
 

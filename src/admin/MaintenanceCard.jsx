@@ -12,6 +12,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { api } from "./api";
 import { adminPath } from "./paths";
 import { useDialog } from "./dialog/DialogProvider";
+import { everyVisible } from "./visible";
 
 export default function MaintenanceCard() {
   const ask = useDialog();
@@ -28,6 +29,18 @@ export default function MaintenanceCard() {
       .catch(() => setScan(null));
   }, []);
   useEffect(load, [load]);
+  // 6 Dec 2026: the memory gauge moves while the card is open (every 30 s, only while the tab is in view); a failed read keeps it
+  useEffect(
+    () =>
+      everyVisible(
+        () =>
+          api("/api/admin/system/memory")
+            .then((m) => m && setMem(m))
+            .catch(() => {}),
+        30000
+      ),
+    []
+  );
   const run = async (id, fn, done) => {
     setBusy(id);
     setNote("");

@@ -3454,6 +3454,32 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       }
       return ["/_headers", "/_redirects", "/admin.html"].includes(name.toLowerCase()) ? res.status(404).end() : next();
     });
+    // (6 Dec 2026, speed v1) the build's ready-compressed copies (.gz beside each script and stylesheet, written by
+    // scripts/precompress.js) for a browser that accepts them, when this app serves the site's files itself. nginx usually
+    // serves /static/ (and sends the same copies through gzip_static); without either, a phone on a slow line could wait
+    // past the browser's two-minute limit for the private area's scripts and see a blank page.
+    const staticRoot = path.join(buildDir, "static");
+    const ZIPPED = /\.(?:js|css|svg|json|txt)$/i;
+    app.use("/static", (req, res, next) => {
+      if ((req.method !== "GET" && req.method !== "HEAD") || !/\bgzip\b/i.test(String(req.headers["accept-encoding"] || ""))) return next();
+      let rel = "";
+      try {
+        rel = decodeURIComponent(req.path);
+      } catch (_) {
+        return next();
+      }
+      const file = path.resolve(staticRoot, `.${rel}`);
+      if (!file.startsWith(staticRoot + path.sep) || !ZIPPED.test(file)) return next();
+      fs.stat(`${file}.gz`, (err, st) => {
+        if (err || !st.isFile()) return next();
+        res.type(path.extname(file));
+        res.set({ "Content-Encoding": "gzip", Vary: "Accept-Encoding", "Content-Length": String(st.size), "Cache-Control": "public, max-age=31536000, immutable" });
+        if (req.method === "HEAD") return res.end();
+        const stream = fs.createReadStream(`${file}.gz`);
+        stream.on("error", () => res.destroy());
+        return stream.pipe(res);
+      });
+    });
     app.use(
       express.static(buildDir, {
         index: false,

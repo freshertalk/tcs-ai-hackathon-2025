@@ -7,7 +7,8 @@
 #   stock-deploy --doctor   check the wiring: pm2, the app's port, and whether the public address reaches the app
 #   stock-deploy --nginx    print the nginx rules that pass /api and /vdesk to the app
 #   stock-deploy --nginx-limits  print nginx's flood limits (they go in /etc/nginx/conf.d)
-#   stock-deploy --nginx-apply   put both in place safely: test, reload, check /api — and put every
+#   stock-deploy --nginx-speed   print how long browsers may keep the site's files (also /etc/nginx/conf.d)
+#   stock-deploy --nginx-apply   put all of them in place safely: test, reload, check /api — and put every
 #                                file back by itself if any step fails
 #   stock-deploy --nginx-cloudflare  print nginx's lines for when the site is behind Cloudflare (the
 #                                visitor's real address; needed before the switch, or the limits hit everyone)
@@ -55,6 +56,7 @@ main() {
     --doctor) mode="doctor" ;;
     --nginx) mode="nginx" ;;
     --nginx-limits) mode="limits" ;;
+    --nginx-speed) mode="speed" ;;
     --nginx-apply) mode="nginx-apply" ;;
     --nginx-cloudflare) mode="cloudflare" ;;
     --keepalive) mode="keepalive" ;;
@@ -134,7 +136,8 @@ main() {
   # The lines nginx needs so that /api and /vdesk reach the app while it goes on serving the
   # site's files itself. Printed, never written: you decide where they go.
   nginx_rules() {
-    sed "s/__PORT__/$port/g; s/__APP__/$app/g; s/__HOST__/${host:-your-domain}/g" << 'NGINX'
+    local var="${app//[^A-Za-z0-9_]/_}"
+    sed "s/__PORT__/$port/g; s/__APP__/$app/g; s/__VAR__/$var/g; s/__HOST__/${host:-your-domain}/g" << 'NGINX'
 # __HOST__ — the private area (/vdesk) and everything under /api run in the Node app
 # (pm2: __APP__, port __PORT__). nginx keeps serving the site's own files.
 # Printed by:  stock-deploy --nginx
@@ -142,6 +145,8 @@ main() {
 # Use: save this as /etc/nginx/snippets/__APP__-app.conf, then inside the site's
 # "server { … listen 443 ssl … }" block add, above its "location / {" line:
 #     include snippets/__APP__-app.conf;
+# The "expires" line below needs the map printed by  stock-deploy --nginx-speed
+# (save it as /etc/nginx/conf.d/__APP__-speed.conf). stock-deploy --nginx-apply does all of this.
 #
 # The proxy_pass lines have NO path after the port: the address is passed on unchanged.
 # (With a trailing slash nginx would strip "/api/" and the app would not recognise it.)
@@ -187,6 +192,22 @@ add_header Cross-Origin-Opener-Policy "same-origin" always;
 add_header X-Permitted-Cross-Domain-Policies "none" always;
 add_header Content-Security-Policy "default-src 'self'; script-src 'self' https://www.googletagmanager.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com; media-src 'self'; manifest-src 'self'; worker-src 'self' blob:; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests" always;
 # ---- end of shield
+
+# ---- speed v1 (6 Dec 2026): phones and tablets on a slow line. The private area's scripts come to a few megabytes;
+# sent uncompressed they could take longer than the browser waits for them (two minutes) and the page stayed blank.
+# Text (scripts, styles, the app's JSON answers) now goes compressed, usually a quarter of the size; the build leaves a
+# ready-compressed copy (.gz) beside each file, which nginx sends as it is. Live streams (text/event-stream) are not in
+# the list, so they are never held back. Files under /static/ carry a fingerprint of their content in their names (a new
+# build gives new names), so browsers may keep them a year; everything else is sent as before.
+gzip on;
+gzip_vary on;
+gzip_proxied any;
+gzip_comp_level 5;
+gzip_min_length 1024;
+gzip_types text/plain text/css text/xml text/javascript application/javascript application/json application/xml application/manifest+json image/svg+xml;
+gzip_static on;
+expires $__VAR___static_cache;
+# ---- end of speed
 
 location ^~ /api/ {
     proxy_pass http://127.0.0.1:__PORT__;
@@ -249,6 +270,12 @@ NGINX
     local rules="${STOCK_DEPLOY_NGINX_DIR:-/etc/nginx}/snippets/${app}-app.conf"
     [ -s "$rules" ] && grep -qF 'location ^~ /api/' "$rules" 2> /dev/null && ! grep -qF '# shield v1' "$rules" 2> /dev/null
   }
+  # 6 Dec 2026: and a rules file written before "speed v1" (scripts sent compressed, /static/ kept by browsers) — without it
+  # the private area could stay blank on a phone or tablet on a slow line.
+  nginx_slow() {
+    local rules="${STOCK_DEPLOY_NGINX_DIR:-/etc/nginx}/snippets/${app}-app.conf"
+    [ -s "$rules" ] && grep -qF 'location ^~ /api/' "$rules" 2> /dev/null && ! grep -qF '# speed v1' "$rules" 2> /dev/null
+  }
   # ...and the normal deploy brings it up to date by itself, through --nginx-apply (which tests, reloads, checks, and puts
   # every file back if any step fails).
   nginx_refresh() {
@@ -256,6 +283,8 @@ NGINX
       say "nginx still passes the old private address: updating its rules"
     elif nginx_unshielded; then
       say "nginx's rules predate the shield (timeouts, CR/LF rules, security headers): updating them"
+    elif nginx_slow; then
+      say "nginx sends the site's scripts uncompressed (slow on phones): updating its rules"
     else
       return 0
     fi
@@ -275,6 +304,21 @@ limit_req_zone $binary_remote_addr zone=__APP___site:10m rate=30r/s;
 limit_conn_zone $binary_remote_addr zone=__APP___conn:10m;
 limit_req_status 429;
 limit_conn_status 429;
+NGINX
+  }
+  # speed v1 (6 Dec 2026): how long browsers may keep the site's files. Also an http-section file (conf.d); the rules'
+  # "expires" line reads the value it sets.
+  nginx_speed() {
+    local var="${app//[^A-Za-z0-9_]/_}"
+    sed "s/__APP__/$app/g; s/__VAR__/$var/g" << 'NGINX'
+# How long browsers may keep __APP__'s files (speed v1). Printed by:  stock-deploy --nginx-speed
+# Save as /etc/nginx/conf.d/__APP__-speed.conf (nginx reads that folder in its http section).
+# Only /static/ is kept a year: the build names those files by a fingerprint of their content, so a new build has
+# new names. "off" leaves everything else (pages, /api, /vdesk) exactly as nginx and the app send it.
+map $uri $__VAR___static_cache {
+    default off;
+    ~^/static/ 1y;
+}
 NGINX
   }
   # Behind Cloudflare (optional, 5 Dec 2026): every request then comes from one of Cloudflare's few addresses, so nginx must
@@ -298,6 +342,10 @@ NGINX
   fi
   if [ "$mode" = "limits" ]; then
     nginx_limits
+    return 0
+  fi
+  if [ "$mode" = "speed" ]; then
+    nginx_speed
     return 0
   fi
   if [ "$mode" = "cloudflare" ]; then
@@ -406,6 +454,7 @@ NGINX
     note ""
     if [ "$have_rules" = 0 ]; then
       note "    stock-deploy --nginx-limits | sudo tee $ngx/conf.d/${app}-limits.conf > /dev/null"
+      note "    stock-deploy --nginx-speed | sudo tee $ngx/conf.d/${app}-speed.conf > /dev/null"
       note "    sudo mkdir -p $ngx/snippets && stock-deploy --nginx | sudo tee $rules > /dev/null"
     fi
     if [ "$have_line" = 0 ]; then
@@ -452,13 +501,21 @@ NGINX
     say "Putting nginx's rules for $app in place"
     command -v nginx > /dev/null || die "nginx is not installed on this machine."
     local ngx="${STOCK_DEPLOY_NGINX_DIR:-/etc/nginx}"
-    local rules="$ngx/snippets/${app}-app.conf" limits="$ngx/conf.d/${app}-limits.conf"
-    local tmp site="" files other_zone="" f
+    local rules="$ngx/snippets/${app}-app.conf" limits="$ngx/conf.d/${app}-limits.conf" speed="$ngx/conf.d/${app}-speed.conf"
+    local tmp site="" files other_zone="" other_map="" f var="${app//[^A-Za-z0-9_]/_}"
     tmp="$(mktemp -d)"
     nginx_rules > "$tmp/rules"
     nginx_limits > "$tmp/limits"
-    grep -qF 'location ^~ /api/' "$tmp/rules" && grep -qF "zone=${app}_api" "$tmp/rules" && grep -qF "zone=${app}_api:" "$tmp/limits" ||
+    nginx_speed > "$tmp/speed"
+    grep -qF 'location ^~ /api/' "$tmp/rules" && grep -qF "zone=${app}_api" "$tmp/rules" && grep -qF "zone=${app}_api:" "$tmp/limits" &&
+      grep -qF '# speed v1' "$tmp/rules" && grep -qF "\$${var}_static_cache" "$tmp/rules" && grep -qF "map \$uri \$${var}_static_cache" "$tmp/speed" ||
       die "the rules this script prints look wrong, so nothing was changed. Please report this."
+    # 6 Dec 2026: ready-compressed copies (.gz) need nginx's gzip_static module; without it that one line is left out
+    # (the files are then compressed as they are sent)
+    if ! nginx -V 2>&1 | grep -qF -- '--with-http_gzip_static_module'; then
+      sed -i '/^gzip_static[[:space:]]/d' "$tmp/rules"
+      note "left out ............... gzip_static (this nginx has no gzip_static module)"
+    fi
 
     # the site's own file: the one (in sites-enabled or conf.d) that names this host
     if [ -n "$host" ]; then
@@ -471,7 +528,8 @@ NGINX
     # 5 Dec 2026: a setting the site's own file already makes (a timeout, server_tokens…) is left to that file — nginx refuses
     # the same setting twice in one block, and the whole update would then be put back
     local d
-    for d in server_tokens client_header_timeout client_body_timeout send_timeout keepalive_timeout reset_timedout_connection client_header_buffer_size large_client_header_buffers; do
+    for d in server_tokens client_header_timeout client_body_timeout send_timeout keepalive_timeout reset_timedout_connection client_header_buffer_size large_client_header_buffers \
+      gzip gzip_vary gzip_proxied gzip_comp_level gzip_min_length gzip_types gzip_static expires; do
       if grep -Eq "^[[:space:]]*${d}[[:space:]]" "$site" 2> /dev/null; then
         sed -i "/^${d}[[:space:]]/d" "$tmp/rules"
         note "kept the site's own .... $d"
@@ -502,14 +560,18 @@ NGINX
       fi
     fi
 
+    # the browsers' keep-time map may already be defined by hand in another file: then that one is kept (nginx refuses
+    # the same variable twice)
+    other_map="$(grep -Rls "map[[:space:]].*\$${var}_static_cache" "$ngx/conf.d" "$ngx/nginx.conf" 2> /dev/null | grep -vF "$speed" || true)"
+
     # keep a copy of everything this may touch
     mkdir -p "$tmp/before"
-    for f in "$rules" "$limits" "$site"; do
+    for f in "$rules" "$limits" "$speed" "$site"; do
       if [ -f "$f" ]; then sudo cp -p "$f" "$tmp/before/$(printf '%s' "$f" | tr '/' '_')" || die "could not read $f (sudo)."; fi
     done
     restore() {
       local g
-      for g in "$rules" "$limits" "$site"; do
+      for g in "$rules" "$limits" "$speed" "$site"; do
         local saved="$tmp/before/$(printf '%s' "$g" | tr '/' '_')"
         if [ -f "$saved" ]; then sudo cp -p "$saved" "$g"; else sudo rm -f "$g"; fi
       done
@@ -527,6 +589,13 @@ NGINX
     else
       sudo install -m 644 "$tmp/limits" "$limits" || { restore; die "could not write $limits."; }
       note "the flood limits ....... $limits"
+    fi
+    if [ -n "$other_map" ]; then
+      note "the keep-time map ...... already defined in $other_map (kept)"
+      if [ -f "$tmp/before/$(printf '%s' "$speed" | tr '/' '_')" ]; then sudo rm -f "$speed"; fi
+    else
+      sudo install -m 644 "$tmp/speed" "$speed" || { restore; die "could not write $speed."; }
+      note "the keep-time map ...... $speed"
     fi
     note "the pass-through rules . $rules"
     if grep -qF "snippets/${app}-app.conf" "$site"; then

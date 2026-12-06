@@ -22,6 +22,7 @@ import "./tradeai.css";
 import "./tradeai-chat.css";
 import { snack } from "../ux/snack";
 import { everyVisible } from "../visible";
+import { useTopics } from "../live";
 import { LiveClock } from "../ux/PageKit";
 import ChatTrade from "../chattrade/ChatTrade";
 
@@ -1487,6 +1488,10 @@ export default function TradeAI() {
     const id = setTimeout(() => loadList(q.trim()), q ? 250 : 0);
     return () => clearTimeout(id);
   }, [q, loadList]);
+  // 6 Dec 2026: kept current while the page is open — a chat started or renamed in another tab or on another device shows in the
+  // list ("tradeai" topic), and the ready-made prompts follow your positions as they open and close ("trading", gently: 5 s apart)
+  useTopics(["tradeai"], () => loadList(q.trim()));
+  useTopics(["trading"], loadPrompts, { gap: 5000 });
 
   const follow = useCallback(
     async (j0, convId, opts = {}) => {

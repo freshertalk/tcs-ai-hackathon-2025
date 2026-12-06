@@ -10,6 +10,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { AutoResearch, DirectionCard } from "./Direction";
 import { useAuth } from "../../auth";
 import { api } from "../../api";
+import { everyVisible } from "../../visible";
 import { Alert, Loading } from "../../ui";
 import { useAiStatus } from "../../aiStatus";
 import AiBrain from "../analyzer/AiBrain";
@@ -333,6 +334,33 @@ export default function Research({ onOpen = null }) {
     }, 2000);
     return () => clearInterval(polling.current);
   }, [running, load, show]);
+
+  // 6 Dec 2026: kept current while the page is open — a report finished elsewhere (the 08:45 / 16:00 automatic runs, or a run
+  // started in another tab) shows up without a reload. Re-read quietly on the "research" topic, with a minute's safety net;
+  // while a job runs here the 2-second follow above does the work. The newest report replaces the one on screen only when the
+  // newest was the one on screen: a report picked from the list stays.
+  useEffect(() => {
+    if (running) return undefined;
+    const quiet = () =>
+      api("/api/admin/ai/research")
+        .then((s) => s && setSt(s))
+        .catch(() => {});
+    return everyVisible(quiet, 60000, { catchUp: true, topics: ["research"] });
+  }, [running]);
+  const shownRef = useRef("");
+  shownRef.current = shownId;
+  const newestSeen = useRef(null);
+  useEffect(() => {
+    const newest = st0 && Array.isArray(st0.reports) && st0.reports[0] ? st0.reports[0].id : "";
+    if (newestSeen.current === null) {
+      if (st0) newestSeen.current = newest; // the first fill: the effect on opening shows it
+      return;
+    }
+    if (!newest || newest === newestSeen.current) return;
+    const was = newestSeen.current;
+    newestSeen.current = newest;
+    if (!shownRef.current || shownRef.current === was) show(newest);
+  }, [st0, show]);
 
   const run = async () => {
     setError("");

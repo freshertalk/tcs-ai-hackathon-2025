@@ -16,6 +16,22 @@ import AiBrain from "../analyzer/AiBrain";
 import CallCard from "./CallCard";
 import "./stock-research.css";
 import { usePartGate } from "../../ux/partGate";
+import { useLivePrices } from "../../live/prices";
+
+// the dossier's quote with a live tick's figures put in (only those the tick really has)
+const withTick = (q, t) => {
+  const ok = (x) => typeof x === "number" && Number.isFinite(x) && x > 0;
+  const prevClose = ok(t.prevClose) ? t.prevClose : q.prevClose;
+  const out = { ...q, last: t.last, live: true };
+  if (ok(t.high)) out.high = Math.max(t.high, t.last);
+  if (ok(t.low)) out.low = Math.min(t.low, t.last);
+  if (ok(t.open)) out.open = t.open;
+  if (ok(prevClose)) {
+    out.prevClose = prevClose;
+    out.changePct = Math.round(((t.last - prevClose) / prevClose) * 10000) / 100;
+  } else if (typeof t.changePct === "number" && Number.isFinite(t.changePct)) out.changePct = t.changePct;
+  return out;
+};
 
 const fin = (x) => typeof x === "number" && Number.isFinite(x);
 const px = (x) => (fin(x) ? x.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—");
@@ -549,8 +565,13 @@ export default function StockResearch({ onOpen = null, watchlist = [] }) {
     return () => clearInterval(id);
   }, [running, loadExtra]);
 
+  // 6 Dec 2026: the headline price, change and day's range follow Zerodha's ticks the moment they arrive (the dossier is read
+  // every 30 s); without the stream, or for a field a tick does not carry (the circuit band), the dossier's own figures stand
+  const { prices: livePx } = useLivePrices(symbol ? [symbol] : [], Boolean(symbol));
   const d = dos.d;
-  const q = (d && d.quote) || {};
+  const q0 = (d && d.quote) || {};
+  const tk = d && symbol ? livePx[symbol] : null;
+  const q = tk && fin(tk.last) && tk.last > 0 ? withTick(q0, tk) : q0;
   const day = (d && d.daily) || {};
   const v = d && d.session && d.session.verdict;
   const live = d && d.session && d.session.liveCall;
@@ -602,7 +623,8 @@ export default function StockResearch({ onOpen = null, watchlist = [] }) {
               <span className={tone(q.changePct)}>
                 {fin(last) && fin(q.prevClose) ? `${last - q.prevClose >= 0 ? "+" : "−"}${px(Math.abs(last - q.prevClose))}` : ""} ({pc(q.changePct)})
               </span>
-              <small>read {timeWords(d.asOf)} IST</small>
+              {/* 6 Dec 2026: with a live tick in, the price is not the dossier's read time any more */}
+              <small>{q.live ? `live · Zerodha ticks · details read ${timeWords(d.asOf)} IST` : `read ${timeWords(d.asOf)} IST`}</small>
             </div>
             <div className="rx-head__act">
               {onOpen && (

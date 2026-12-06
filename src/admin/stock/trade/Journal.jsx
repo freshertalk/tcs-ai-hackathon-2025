@@ -449,6 +449,9 @@ function TradesJournal() {
   useEffect(() => loadPer(), [loadPer]);
   // the journal keeps itself current while the tab is in view
   useEffect(() => everyVisible(() => load(), 60000, { catchUp: true, topics: ["trading", "analysis"] }), [load]);
+  // 6 Dec 2026: the period figures (Today / Week / Month / FY, the FY chart, the month heatmap) keep step with the trade list:
+  // re-read on the same live topics and the same safety-net timer, quietly (the figures on screen stay until the new ones arrive)
+  useEffect(() => everyVisible(() => loadPer(), 60000, { catchUp: true, topics: ["trading", "analysis"] }), [loadPer]);
   const goTab = useCallback((t) => {
     setTab(t);
     try {

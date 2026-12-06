@@ -350,6 +350,13 @@ function PeriodLab() {
       .then((r) => setSt({ loading: false, r, error: "" }))
       .catch((e) => setSt({ loading: false, r: null, error: e.message }));
   }, [bounds]);
+  // 6 Dec 2026: the server replays days by itself (hourly, and after the close) — the period's figures follow quietly when it
+  // does ("analysis" topic); a failed re-read keeps what is on screen
+  useTopics(["analysis", "trading"], () =>
+    api(`/api/admin/analysis/lab?from=${bounds.from}&to=${bounds.to}`)
+      .then((r) => r && setSt({ loading: false, r, error: "" }))
+      .catch(() => {})
+  );
   const r = st.r;
   return (
     <>
@@ -469,6 +476,14 @@ export default function TradeAnalysis() {
       on = false;
     };
   }, []);
+  // 6 Dec 2026: the page bar's headline figures (score, net, exit efficiency, days replayed) follow the server's own replays
+  // ("analysis" topic) — re-read quietly; the day on screen is not changed
+  useTopics(["analysis", "trading"], () => {
+    const from = addDays(todayIst(), -59);
+    api(`/api/admin/analysis/lab?from=${from}&to=${todayIst()}`)
+      .then((lab) => lab && typeof lab.days === "number" && setRecent({ at: Date.now(), lab }))
+      .catch(() => {});
+  });
   const pick = (m) => {
     setMode(m);
     keep(MODE_KEY, m);

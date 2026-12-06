@@ -13,6 +13,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../../api";
 import { everyVisible } from "../../visible";
+import { istParts } from "../../clock/exchangeClock";
 import { Alert, Loading } from "../../ui";
 import { LineChart, dayLong, rs, rsSigned, tone } from "./charts";
 import { Chip, Tile } from "./Snapshots";
@@ -91,7 +92,10 @@ function Flight({ days }) {
   useEffect(() => {
     if (!date && days.length) setDate(days[0].date);
   }, [days, date]);
-  const [st] = useLoad(date ? `/api/admin/robot/day/${date}` : "", [date]);
+  // 6 Dec 2026: today's recording grows all session — while today is the day on screen it is re-read every 15 s and the
+  // moment the robot saves (its "robot" topic); an earlier day is read once, as before
+  const isToday = Boolean(date) && date === istParts().date;
+  const [st] = useLoad(date ? `/api/admin/robot/day/${date}` : "", [date], isToday ? 15000 : 0);
   const d = st.data;
   if (!days.length) return <p className="ta-empty">Nothing has been recorded yet: the robot records while Zerodha is connected in market hours.</p>;
   return (

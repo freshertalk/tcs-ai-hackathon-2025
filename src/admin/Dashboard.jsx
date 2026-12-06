@@ -187,7 +187,8 @@ function Pulse({ isSuper, ns, withPnl = true }) {
       }
     };
     load();
-    const stop = everyVisible(load, 30000, { topics: ["market", "trading", "horizon", "ai", "health", "open"] });
+    // 6 Dec 2026: "research" too — the Advisor's A/B counts shown here come from market/edge, which publishes "research"
+    const stop = everyVisible(load, 30000, { topics: ["market", "trading", "horizon", "ai", "health", "open", "research"] });
     return () => {
       alive = false;
       stop();
@@ -370,6 +371,20 @@ function PaperFeat() {
       .then((d) => setP(d && d.tested ? d : null))
       .catch(() => {});
   }, []);
+  // 6 Dec 2026: the paper engine trades all day — its switch, trade count and net are re-read the moment it changes ("paper"
+  // topic), with a minute's safety net; a failed read keeps what is on screen
+  useEffect(
+    () =>
+      everyVisible(
+        () =>
+          api("/api/admin/paper")
+            .then((d) => d && d.tested && setP(d))
+            .catch(() => {}),
+        60000,
+        { catchUp: true, topics: ["paper"] }
+      ),
+    []
+  );
   const t = p && p.tested;
   const rupees = (x) => (typeof x === "number" ? `${x < 0 ? "−" : x > 0 ? "+" : ""}₹${Math.abs(Math.round(x)).toLocaleString("en-IN")}` : "—");
   return (

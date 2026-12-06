@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { api, peek } from "../../api";
+import { useTopics } from "../../live";
 import { Alert, Loading } from "../../ui";
 import { day, inr, isNum, num, pct, signed, tone, when } from "./format";
 import { useTick } from "./liveTicks";
@@ -179,6 +180,12 @@ function OddsChip({ symbol, onOpen }) {
       alive = false;
     };
   }, [url]);
+  // 6 Dec 2026: the measured odds are re-worked by the server (market/edge publishes "research") — the chip follows at once
+  useTopics(["research"], () =>
+    api(url)
+      .then((d) => d && setR(d))
+      .catch(() => {})
+  );
   if (!r || !r.available) return null;
   const b = r.best;
   return (

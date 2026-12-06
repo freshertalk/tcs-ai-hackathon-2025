@@ -17,7 +17,7 @@
   },
   "scripts": {
     "start": "react-scripts start",
-    "build": "react-scripts build && npm run prerender",
+    "build": "react-scripts build && npm run prerender && node scripts/precompress.js",
     "prerender": "node scripts/prerender.js",
     "test": "react-scripts test",
     "eject": "react-scripts eject",

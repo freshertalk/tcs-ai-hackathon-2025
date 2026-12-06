@@ -188,3 +188,18 @@ test("the nginx rules written by stock-deploy carry the same public policy as th
     assert.ok(sh.includes(line), `stock-deploy.sh prints: ${line}`);
   }
 });
+
+test("speed v1 (6 Dec 2026): scripts and styles go compressed, live streams never; /static/ kept by browsers; the deploy brings old rules up to date", () => {
+  const sh = fs.readFileSync(path.join(__dirname, "..", "..", "deploy", "stock-deploy.sh"), "utf8");
+  for (const line of ["# ---- speed v1", "gzip on;", "gzip_proxied any;", "gzip_static on;", "expires $__VAR___static_cache;", "map $uri $__VAR___static_cache {", "~^/static/ 1y;", "nginx_slow()", "--nginx-speed"]) {
+    assert.ok(sh.includes(line), `stock-deploy.sh: ${line}`);
+  }
+  const types = (/^gzip_types (.*);$/m.exec(sh) || [])[1] || "";
+  assert.match(types, /application\/javascript/);
+  assert.match(types, /text\/css/);
+  assert.match(types, /application\/json/);
+  assert.doesNotMatch(types, /event-stream/, "live streams must never be compressed (nginx would hold them back)");
+  assert.doesNotMatch(types, /text\/html/, "nginx always compresses text/html; listing it again only warns");
+  // a setting the site's own file already makes is left to it (nginx refuses a directive twice in one block)
+  assert.match(sh, /gzip gzip_vary gzip_proxied gzip_comp_level gzip_min_length gzip_types gzip_static expires; do/);
+});
