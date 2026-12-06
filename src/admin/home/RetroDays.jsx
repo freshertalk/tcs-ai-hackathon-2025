@@ -4,6 +4,12 @@
 // day had on offer and when, what was booked and when, how much of the best was kept, what was left on the table and the least
 // loss against the loss booked. A day opens to its trades. No habit or mistake column here: those stay in the Journal.
 // Reads only; a trade saved anywhere is read at once over the live channel.
+//
+// 6 Dec 2026 (the owner: "more best way … tabular … compact … simple English clear labels and descriptions … best for Print
+// Perspective; the filtered time duration, Month, Year … must be displayed on top when giving print"): six columns instead of
+// eight. The event moved under the date; "Left on table" and "Least loss vs booked" became one "Cost of late exit" (profit given
+// back + extra loss, each still named in the cell, the least loss with it); every heading carries a one-line description; the
+// period chosen is written above the table and at the top of every printed sheet. The figures are the same server answer.
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
@@ -73,6 +79,8 @@ const FILTERS = [
   ["events", "Event days", (x) => x.events.length > 0],
 ];
 const PER = 10;
+/** Which days the print holds, in plain words. */
+const FILTER_WORDS = { all: "All days", red: "Red days only (days that ended in a loss)", leaky: "Days that kept under 40% of the best possible", events: "Event days only (expiries and other market events)" };
 const monthName = (m) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
 /** Every month from this one back to April 2014 (where the financial years start), newest first. */
 export function monthList(today) {
@@ -82,6 +90,16 @@ export function monthList(today) {
 }
 /** The chosen range in words, for the printed page and the analysis. */
 const rangeWords = (sel, range) => (sel.kind === "month" ? monthName(sel.m) : sel.kind === "fy" ? fyLabel(sel.y) : `${dayLong(range.from)} – ${dayLong(range.to)}`);
+const LAST_WORDS = { "1w": "Last 7 days", "1m": "Last 30 days", "3m": "Last 3 months", "6m": "Last 6 months", "1y": "Last 12 months" };
+/**
+ * The period on show, in words for the screen and the printed page (6 Dec 2026): what was chosen (a month, a financial year, the
+ * last few months or your own dates) and the first and last day it covers. "to date" when it runs up to today.
+ */
+export function periodOf(sel, range, today) {
+  const title = sel.kind === "month" ? `Month: ${monthName(sel.m)}` : sel.kind === "fy" ? `Financial year ${fyLabel(sel.y).replace(/^FY /, "")}` : sel.kind === "custom" ? "Custom dates" : LAST_WORDS[sel.id] || LAST_WORDS["3m"];
+  const toDate = (sel.kind === "month" || sel.kind === "fy") && range.to === today;
+  return { title, from: range.from, to: range.to, dates: `${dayLong(range.from)} to ${dayLong(range.to)}${toDate ? " (to date)" : ""}` };
+}
 
 /** A reminder that stays beside the table (2 Dec 2026, the owner: "add this near the new table, to remind always"): one line for the
  *  day, another on a press, and your own words from the daily goal's settings. */
@@ -130,6 +148,9 @@ export function totalsOf(days) {
   const least = days.filter((x) => fin(x.leastLoss));
   const left = add(days, (x) => x.left);
   const extra = add(days, (x) => x.extraLoss);
+  // 6 Dec 2026: the share kept over the days chosen, as each day's is worked (profit booked ÷ the best possible)
+  const keptDays = days.filter((x) => fin(x.peak) && x.peak > 0 && fin(x.bookedProfit));
+  const keptPeak = add(keptDays, (x) => x.peak);
   return {
     days: days.length,
     trades: add(days, (x) => x.trades),
@@ -142,8 +163,32 @@ export function totalsOf(days) {
     bookedLoss: add(least, (x) => x.bookedLoss),
     extra,
     late: left + extra,
+    kept: keptPeak > 0 ? Math.round((add(keptDays, (x) => x.bookedProfit) / keptPeak) * 100) : null,
   };
 }
+
+/** What exiting late cost: profit given back after the best moment and loss beyond the least loss, each named. */
+function Cost({ left, extra, least = null }) {
+  const l = fin(left) && left > 0 ? left : 0;
+  const e = fin(extra) && extra > 0 ? extra : 0;
+  if (!l && !e) return <span className="rd-dim">—</span>;
+  return (
+    <>
+      <b className="rd-lost">{inr(l + e)}</b>
+      <small>{l && e ? `${inr(l)} given back + ${inr(e)} extra loss` : l ? "profit given back" : `extra loss${fin(least) ? ` (could have been ${inr(least)})` : ""}`}</small>
+    </>
+  );
+}
+
+/** The column headings: a short name and one line saying what it holds (on a phone the name labels each figure). */
+const COLS = [
+  ["Day", "date · event", "The trading day, and any market event on it (an expiry, say). Press a day to see its trades."],
+  ["Trades", "count", "How many trades were closed that day."],
+  ["Best possible", "at each trade’s peak", "What the day’s trades were up at their best moments while you held them, added up (replayed on Zerodha’s 1-minute prices)."],
+  ["Booked", "net P&L · last exit", "The day’s net profit or loss as booked, and the time of its last exit."],
+  ["Kept", "of best possible", "The profit you booked as a share of the best possible."],
+  ["Cost of late exit", "given back + extra loss", "Profit given back after the best moment, plus loss beyond the smallest loss a losing trade showed."],
+];
 
 function Totals({ s }) {
   return (
@@ -155,33 +200,26 @@ function Totals({ s }) {
             {s.days} day{s.days === 1 ? "" : "s"}
           </small>
         </th>
-        <td className="rd-noevent" />
         <td data-label="Trades">
           <b>{s.trades}</b>
         </td>
-        <td data-label="Best on offer">
+        <td data-label="Best possible">
           <b className="is-up">{s.replayed ? signed(s.peak) : "—"}</b>
-          <small>
-            {s.replayed} day{s.replayed === 1 ? "" : "s"} replayed
-          </small>
+          {s.replayed < s.days ? (
+            <small>
+              {s.replayed} of {s.days} days replayed
+            </small>
+          ) : null}
         </td>
         <td data-label="Booked">
           <b className={tone(s.booked)}>{signed(s.booked)}</b>
-          <small>net, all {s.days}</small>
+          <small>net</small>
         </td>
-        <td className="rd-noevent" />
-        <td data-label="Left on table">
-          <b className="rd-lost">{inr(s.left)}</b>
-          <small>not exited in time</small>
+        <td data-label="Kept">
+          <b>{fin(s.kept) ? `${s.kept}%` : "—"}</b>
         </td>
-        <td data-label="Least loss vs booked">
-          {s.leastDays ? (
-            <span>
-              {inr(s.leastLoss)} <span className="rd-dim rd-vs">vs</span> <span className="is-down">{inr(s.bookedLoss)}</span>
-            </span>
-          ) : null}
-          <b className="rd-lost">{inr(s.extra)}</b>
-          <small>extra loss from late exits</small>
+        <td data-label="Cost of late exit">
+          <Cost left={s.left} extra={s.extra} />
         </td>
       </tr>
     </tfoot>
@@ -243,24 +281,33 @@ function Trades({ d }) {
 }
 
 function DayRow({ d, open, onToggle }) {
+  const events = d.events.map((e) => e.label).join(", ");
   return (
     <>
       <tr className={open ? "is-open" : ""}>
         <th scope="row" className="rd-date">
-          <button type="button" aria-expanded={open} aria-label={`${dayLong(d.date)}, ${d.weekday}: ${open ? "hide" : "show"} its trades`} onClick={() => onToggle(d.date)}>
+          <button type="button" aria-expanded={open} aria-label={`${dayLong(d.date)}, ${d.weekday}: ${open ? "hide" : "show"} its trades${events ? ` (${events})` : ""}`} onClick={() => onToggle(d.date)}>
             <i aria-hidden="true" />
             <b>{dayLong(d.date)}</b>
-            <small>{d.weekday}</small>
+            <small>
+              {String(d.weekday || "").slice(0, 3)}
+              {d.events.map((e, i) => (
+                <em key={i} className="rd-chip">
+                  {e.label}
+                </em>
+              ))}
+            </small>
           </button>
         </th>
-        <td data-label="Event" className={d.events.length ? "" : "rd-noevent"}>{d.events.length ? d.events.map((e, i) => <em key={i} className="rd-chip">{e.label}</em>) : <span className="rd-dim">—</span>}</td>
         <td data-label="Trades">{d.trades}</td>
-        <td data-label="Best on offer">
-          {fin(d.peak) ? <b className="is-up">{signed(d.peak)}</b> : <span className="rd-dim">not replayed</span>}
+        <td data-label="Best possible">
+          {fin(d.peak) ? d.peak > 0 ? <b className="is-up">{signed(d.peak)}</b> : <b>₹0</b> : <span className="rd-dim">not replayed</span>}
           {d.bestTrade ? (
             <small>
               {d.bestTrade.symbol} at {d.bestTrade.clock}
             </small>
+          ) : fin(d.peak) && d.peak <= 0 ? (
+            <small>never in profit</small>
           ) : null}
         </td>
         <td data-label="Booked">
@@ -274,24 +321,16 @@ function DayRow({ d, open, onToggle }) {
               <b>{d.capture}%</b>
             </span>
           ) : (
-            "—"
+            <span className="rd-dim">—</span>
           )}
         </td>
-        <td data-label="Left on table">{fin(d.left) && d.left > 0 ? inr(d.left) : "—"}</td>
-        <td data-label="Least loss vs booked">
-          {fin(d.leastLoss) ? (
-            <>
-              {inr(d.leastLoss)} <span className="rd-dim rd-vs">vs</span> <b className="is-down">{inr(d.bookedLoss)}</b>
-            </>
-          ) : fin(d.extraLoss) && d.extraLoss > 0 ? null : (
-            "—"
-          )}
-          {fin(d.extraLoss) && d.extraLoss > 0 ? <small>{inr(d.extraLoss)} extra loss</small> : null}
+        <td data-label="Cost of late exit">
+          <Cost left={d.left} extra={d.extraLoss} least={d.leastLoss} />
         </td>
       </tr>
       {open && (
         <tr className="rd-detail">
-          <td colSpan={8}>
+          <td colSpan={COLS.length}>
             <Trades d={d} />
           </td>
         </tr>
@@ -311,6 +350,7 @@ export default function RetroDays() {
   const seq = useRef(0);
   const today = istToday();
   const range = rangeOf(sel, today);
+  const period = periodOf(sel, range, today);
 
   const load = useCallback(() => {
     const mine = ++seq.current;
@@ -356,8 +396,9 @@ export default function RetroDays() {
       printHtml({
         days,
         sum,
+        period,
         range: rangeWords(sel, range),
-        filter: `${FILTERS.find((f) => f[0] === filter)[1]} days`.replace("days days", "days").replace("All days", "all days"),
+        filter: FILTER_WORDS[filter],
         at: new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" }),
         hide: privacyOn(),
       })
@@ -379,9 +420,12 @@ export default function RetroDays() {
       <header className="rd-head">
         <div>
           <h3 id="rd-h">Exit timing, day by day</h3>
+          <p className="rd-period">
+            <b>{period.title}</b> · {period.dates}
+          </p>
           <p>
             {t
-              ? `${t.days} day${t.days === 1 ? "" : "s"} · ${t.trades} trades · booked ${signed(t.booked)}${fin(t.capture) ? ` · kept ${t.capture}% of what was on offer` : ""}${state.loading ? " · reading…" : ""}`
+              ? `${t.days} day${t.days === 1 ? "" : "s"} · ${t.trades} trades · booked ${signed(t.booked)}${fin(t.capture) ? ` · kept ${t.capture}% of the best possible` : ""}${state.loading ? " · reading…" : ""}`
               : state.loading
                 ? "Reading your trades…"
                 : "Your best moments against what you booked."}
@@ -459,14 +503,12 @@ export default function RetroDays() {
           <table className="rd-table">
             <thead>
               <tr>
-                <th scope="col">Date · day</th>
-                <th scope="col">Event</th>
-                <th scope="col">Trades</th>
-                <th scope="col">Best on offer · when</th>
-                <th scope="col">Booked · when</th>
-                <th scope="col">Kept</th>
-                <th scope="col">Left on table</th>
-                <th scope="col">Least loss vs booked</th>
+                {COLS.map(([name, line, tip]) => (
+                  <th key={name} scope="col" data-tip={tip}>
+                    <span>{name}</span>
+                    <small>{line}</small>
+                  </th>
+                ))}
               </tr>
             </thead>
             <tbody>
@@ -477,9 +519,10 @@ export default function RetroDays() {
             <Totals s={sum} />
           </table>
           <p className="rd-cost">
-            Not exiting on time cost <b>{inr(sum.late)}</b>
+            Exiting late cost you <b>{inr(sum.late)}</b>
             <span>
-              {inr(sum.left)} of profit left on the table + {inr(sum.extra)} of extra loss
+              {inr(sum.left)} of profit given back after the best moment + {inr(sum.extra)} of extra loss on losing trades
+              {sum.leastDays ? ` (they booked ${inr(sum.bookedLoss)}; the smallest loss on offer was ${inr(sum.leastLoss)})` : ""}
             </span>
           </p>
         </div>
@@ -506,7 +549,9 @@ export default function RetroDays() {
       <Fold id="exit-ai" title="Analysis and AI review" jump="" note="win rate, timings, what to continue and avoid">
         <ExitInsights from={range.from} to={range.to} only={filter === "all" ? "" : filter} label={`${rangeWords(sel, range)}${filter === "all" ? "" : `, ${FILTERS.find((f) => f[0] === filter)[1].toLowerCase()}`}`} />
       </Fold>
-      <p className="rd-dim rd-foot">Best on offer is the most each trade was up while you held it (replayed on Zerodha’s 1-minute prices). The Journal’s Retrospective adds the mistakes and the AI review.</p>
+      <p className="rd-dim rd-foot">
+        <b>Best possible</b> adds up what each trade was up at its best moment while you held it (replayed on Zerodha’s 1-minute prices, kept for about 60 days). <b>Kept</b> is the profit booked as a share of it. <b>Cost of late exit</b> is the profit given back after the best moment plus any loss beyond the smallest loss a losing trade showed. The Journal’s Retrospective adds the mistakes and the AI review.
+      </p>
     </section>
   );
 }

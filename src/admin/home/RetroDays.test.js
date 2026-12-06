@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import RetroDays from "./RetroDays";
 import Fold from "./Fold";
 import { printHtml } from "./retroPrint";
-import { totalsOf, monthList } from "./RetroDays";
+import { totalsOf, monthList, periodOf } from "./RetroDays";
 
 const mockCalls = [];
 let mockAnswer = null;
@@ -28,16 +28,44 @@ beforeEach(() => {
   window.localStorage.clear();
 });
 
-test("the Retrospective's day-by-day columns, without Mistakes, from the same answer", async () => {
+test("the Retrospective's day-by-day figures, without Mistakes, in six plainly named columns", async () => {
   const { container } = render(<div className="adm"><RetroDays /></div>);
   await settle();
   expect(mockCalls.find((u) => u.includes("/analysis/retro"))).toMatch(/^\/api\/admin\/analysis\/retro\?from=\d{4}-\d{2}-\d{2}&to=\d{4}-\d{2}-\d{2}$/);
-  const head = [...container.querySelectorAll(".rd-table > thead th")].map((x) => x.textContent);
-  expect(head).toEqual(["Date · day", "Event", "Trades", "Best on offer · when", "Booked · when", "Kept", "Left on table", "Least loss vs booked"]);
+  // 6 Dec 2026: a name over one line of description in every heading
+  const heads = [...container.querySelectorAll(".rd-table > thead th")];
+  expect(heads.map((x) => x.querySelector("span").textContent)).toEqual(["Day", "Trades", "Best possible", "Booked", "Kept", "Cost of late exit"]);
+  expect(heads.map((x) => x.querySelector("small").textContent)).toEqual(["date · event", "count", "at each trade’s peak", "net P&L · last exit", "of best possible", "given back + extra loss"]);
+  for (const th of heads) expect(th.getAttribute("data-tip").length).toBeGreaterThan(20);
   const text = container.textContent;
-  for (const part of ["30 Nov 2026", "Monthly expiry", "+₹1,800", "SBIN at 09:48", "+₹600", "last exit 10:05", "33%", "₹1,200", "₹200", "₹500", "not replayed"]) expect(text).toContain(part);
-  for (const gone of ["Revenge trade", "×3", "clean", "repeating", "Mistakes"]) expect(text).not.toContain(gone);
-  expect(text).toContain("3 days · 6 trades · booked +₹900 · kept 40% of what was on offer");
+  for (const part of ["30 Nov 2026", "Mon", "Monthly expiry", "+₹1,800", "SBIN at 09:48", "+₹600", "last exit 10:05", "33%", "₹1,200", "profit given back", "not replayed"]) expect(text).toContain(part);
+  for (const gone of ["Revenge trade", "×3", "clean", "repeating", "Mistakes", "Left on table", "Least loss vs booked", "Best on offer"]) expect(text).not.toContain(gone);
+  expect(text).toContain("3 days · 6 trades · booked +₹900 · kept 40% of the best possible");
+  // the period on show is written above the table
+  expect(container.querySelector(".rd-period").textContent).toMatch(/^Last 3 months · \d{1,2} \w{3,4} \d{4} to \d{1,2} \w{3,4} \d{4}$/);
+  // the event sits under the date, and a reader hears it with the day
+  expect(container.querySelector(".rd-date .rd-chip").textContent).toBe("Monthly expiry");
+  expect(screen.getByRole("button", { name: "30 Nov 2026, Monday: show its trades (Monthly expiry)" })).toBeTruthy();
+});
+
+test("cost of late exit: profit given back, extra loss with the least loss, both, or nothing", async () => {
+  mockAnswer = {
+    ...ANSWER,
+    days: [
+      day("2026-11-30", { left: 900, extraLoss: 0 }),
+      day("2026-11-27", { peak: 0, bestTrade: null, capture: null, booked: -2230, left: null, leastLoss: -560, bookedLoss: -2229, extraLoss: 1521 }),
+      day("2026-11-26", { left: 400, extraLoss: 300, leastLoss: -100 }),
+      day("2026-11-25", { left: 0, extraLoss: 0 }),
+    ],
+  };
+  const { container } = render(<RetroDays />);
+  await settle();
+  const cells = [...container.querySelectorAll('.rd-table > tbody td[data-label="Cost of late exit"]')].map((x) => x.textContent);
+  expect(cells).toEqual(["₹900profit given back", "₹1,521extra loss (could have been −₹560)", "₹700₹400 given back + ₹300 extra loss", "—"]);
+  // a day that was never in profit says so instead of a green ₹0
+  const best = container.querySelectorAll('.rd-table > tbody td[data-label="Best possible"]')[1];
+  expect(best.textContent).toBe("₹0never in profit");
+  expect(best.querySelector(".is-up")).toBeNull();
 });
 
 test("a day opens to its trades; filters count and narrow; the range is the Journal's remembered one", async () => {
@@ -92,8 +120,16 @@ test("sums under the columns over every matching day, and what late exits cost",
   await settle();
   expect(screen.getByRole("heading", { name: "Exit timing, day by day" })).toBeTruthy();
   const foot = container.querySelector(".rd-table tfoot").textContent;
-  for (const part of ["Total", "2 days", "+₹1,800", "−₹1,630", "₹1,200", "−₹560", "−₹2,229", "₹1,669"]) expect(foot).toContain(part);
+  for (const part of ["Total", "2 days", "+₹1,800", "−₹1,630", "₹2,869", "₹1,200 given back + ₹1,669 extra loss"]) expect(foot).toContain(part);
   expect(container.querySelector(".rd-cost b").textContent).toBe("₹2,869");
+  const cost = container.querySelector(".rd-cost").textContent;
+  for (const part of ["Exiting late cost you", "₹1,200 of profit given back", "₹1,669 of extra loss", "they booked −₹2,229", "smallest loss on offer was −₹560"]) expect(cost).toContain(part);
+});
+
+test("the totals row's Kept is the profit booked over the best possible of the days chosen", () => {
+  const s = totalsOf([day("2026-11-30", { peak: 1000, bookedProfit: 400 }), day("2026-11-27", { peak: 3000, bookedProfit: 1200 }), day("2026-11-26", { peak: null, bookedProfit: 900 })]);
+  expect(s.kept).toBe(40);
+  expect(totalsOf([day("2026-11-30", { peak: 0, bookedProfit: 0 })]).kept).toBeNull();
 });
 
 test("a month can be chosen: it is read from its first day to its last", async () => {
@@ -118,12 +154,51 @@ test("print: every matching day (not only the page shown) as a plain table with 
   frame.contentWindow.print = jest.fn();
   frame.contentWindow.focus = jest.fn();
   expect(doc.querySelectorAll("tbody tr")).toHaveLength(14); // 13 days and the total
-  expect(doc.querySelector("thead").textContent).toContain("Left on table");
-  expect(doc.body.textContent).toContain("Not exiting on time cost");
+  expect(doc.querySelector("thead").textContent).toContain("Cost of late exit");
+  expect(doc.body.textContent).toContain("Exiting late cost you");
+  // 6 Dec 2026: the period chosen at the top of the page, and at the head of every sheet
+  const box = doc.querySelector(".period").textContent;
+  expect(box).toMatch(/PeriodLast 3 months/);
+  expect(box).toMatch(/Dates\d{1,2} \w{3,4} \d{4} to \d{1,2} \w{3,4} \d{4}/);
+  expect(box).toContain("Days shownAll days · 13 days");
+  expect(doc.querySelector("thead tr.cap").textContent).toMatch(/^Exit timing, day by day · Last 3 months · .+ · All days$/);
+  expect([...doc.querySelectorAll(".kpis > div > span")].map((x) => x.textContent)).toEqual(["Days", "Trades", "Best possible", "Booked", "Kept", "Cost of late exit"]);
+  expect(doc.querySelector(".notes").textContent).toContain("How to read this table");
   jest.advanceTimersByTime(200);
   expect(frame.contentWindow.print).toHaveBeenCalled();
   jest.useRealTimers();
   frame.remove();
+});
+
+test("print: a chosen month or financial year is named at the top, with its dates; a filter is said in words", async () => {
+  jest.useFakeTimers();
+  render(<RetroDays />);
+  await settle();
+  await act(async () => fireEvent.change(screen.getByRole("combobox", { name: "Month" }), { target: { value: "2026-11" } }));
+  await settle();
+  fireEvent.click(screen.getByRole("button", { name: /^Red days 1$/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Print this table or save it as PDF" }));
+  const frame = document.querySelector("iframe[data-rd-print]");
+  frame.contentWindow.print = jest.fn();
+  frame.contentWindow.focus = jest.fn();
+  const box = frame.contentDocument.querySelector(".period").textContent;
+  expect(box).toContain("Month: November 2026");
+  expect(box).toContain("1 Nov 2026 to 30 Nov 2026");
+  expect(box).toContain("Red days only (days that ended in a loss) · 1 day");
+  expect(frame.contentDocument.title).toBe("Exit timing - Month: November 2026 - 1 Nov 2026 to 30 Nov 2026");
+  jest.advanceTimersByTime(200);
+  jest.useRealTimers();
+  frame.remove();
+});
+
+test("the period in words: last days, a month, a financial year (to date while it runs) and your own dates", () => {
+  const today = "2026-12-06";
+  expect(periodOf({ kind: "last", id: "3m" }, { from: "2026-09-06", to: today }, today)).toEqual({ title: "Last 3 months", from: "2026-09-06", to: today, dates: "6 Sept 2026 to 6 Dec 2026".replace("Sept", new Date("2026-09-06T00:00:00Z").toLocaleDateString("en-IN", { month: "short", timeZone: "UTC" })) });
+  expect(periodOf({ kind: "last", id: "1w" }, { from: "2026-11-29", to: today }, today).title).toBe("Last 7 days");
+  expect(periodOf({ kind: "month", m: "2026-12" }, { from: "2026-12-01", to: today }, today).dates).toBe("1 Dec 2026 to 6 Dec 2026 (to date)");
+  expect(periodOf({ kind: "fy", y: 2019 }, { from: "2019-04-01", to: "2020-03-31" }, today)).toMatchObject({ title: "Financial year 2019-20", dates: "1 Apr 2019 to 31 Mar 2020" });
+  expect(periodOf({ kind: "fy", y: 2026 }, { from: "2026-04-01", to: today }, today).dates).toBe("1 Apr 2026 to 6 Dec 2026 (to date)");
+  expect(periodOf({ kind: "custom", from: "2026-11-02", to: "2026-11-13" }, { from: "2026-11-02", to: "2026-11-13" }, today).title).toBe("Custom dates");
 });
 
 test("print: text is escaped and 'Hide amounts' stars the rupees", () => {

@@ -1,5 +1,7 @@
-/* Day by day on /vdesk (RetroDays.jsx): a compact hairline table on a laptop, a card a day below 900px. Readable ink tokens;
-   colour only on the money and a small dot for how a trade ended (its name is always written). */
+/* Day by day on /vdesk (RetroDays.jsx): a compact hairline table from 900px, a card a day below. Readable ink tokens;
+   colour only on the money and a small dot for how a trade ended (its name is always written).
+   6 Dec 2026: six columns (was eight), so the table now holds at 1024px (it turned into cards below 1100px); each heading is a
+   name over one line of description. At 768px the section is about 600px wide: too narrow for six columns, so cards. */
 .adm .rd {
   display: grid;
   gap: 8px;
@@ -100,7 +102,7 @@
   font-size: 0.8125rem;
 }
 .adm .rd :is(th, td) {
-  padding: 7px 8px;
+  padding: 6px 8px;
   border-bottom: 1px solid var(--line);
   color: var(--ink);
   line-height: 1.4;
@@ -112,6 +114,53 @@
   font-size: var(--t-tag);
   font-weight: 600;
   white-space: nowrap;
+}
+.adm .rd-table > thead th {
+  padding-top: 6px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line-2);
+  cursor: help;
+}
+/* set shares, so a long event name does not widen the day column and push the figures apart */
+.adm .rd-table > thead th:nth-child(1) {
+  width: 23%;
+}
+.adm .rd-table > thead th:nth-child(2) {
+  width: 7%;
+}
+.adm .rd-table > thead th:nth-child(3) {
+  width: 17%;
+}
+.adm .rd-table > thead th:nth-child(4) {
+  width: 15%;
+}
+.adm .rd-table > thead th:nth-child(5) {
+  width: 13%;
+}
+.adm .rd-table > thead th:nth-child(6) {
+  width: 25%;
+}
+.adm .rd-table > thead th > span {
+  color: var(--ink-2);
+  font-size: var(--t-small);
+}
+.adm .rd-table > thead th > small {
+  color: var(--ink-3);
+  font-size: var(--t-tag);
+  font-weight: 400;
+  line-height: 1.35;
+}
+/* the period on show, above the summary */
+.adm .rd-head p.rd-period {
+  color: var(--ink-2);
+}
+.adm .rd-head p.rd-period b {
+  color: var(--ink);
+  font-weight: 600;
+}
+.adm .rd-date small .rd-chip {
+  margin: 0 0 0 6px;
+  vertical-align: 1px;
 }
 .adm .rd :is(thead th:first-child, .rd-date) {
   padding-left: 0;
@@ -253,7 +302,7 @@
 }
 
 /* below a laptop: a card a day, its figures in labelled cells; the trades inside it as small cards */
-@media (max-width: 1099.98px) {
+@media (max-width: 899.98px) {
   .adm .rd :is(.rd-table, .rd-inner),
   .adm .rd :is(.rd-table, .rd-inner) :is(tbody, tr, th, td) {
     display: block;
@@ -298,7 +347,7 @@
     color: var(--ink-3);
     font-size: var(--t-tag);
   }
-  .adm .rd-table > tbody > tr:not(.rd-detail) > :is(.rd-date, td[data-label="Event"]) {
+  .adm .rd-table > tbody > tr:not(.rd-detail) > :is(.rd-date, td[data-label="Event"], td[data-label="Cost of late exit"]) {
     grid-column: 1 / -1;
   }
   .adm .rd tr.rd-detail > td {
@@ -330,9 +379,6 @@
   }
 }
 
-.adm .rd td[data-label="Least loss vs booked"] {
-  white-space: nowrap;
-}
 .adm .rd td > span.rd-vs {
   display: inline;
 }
@@ -430,7 +476,7 @@
   color: var(--ink-3);
   font-size: var(--t-small);
 }
-@media (max-width: 1099.98px) {
+@media (max-width: 899.98px) {
   .adm .rd-table tfoot,
   .adm .rd-table tfoot :is(th, td) {
     display: block;
@@ -448,7 +494,7 @@
     border: 0;
     background: none;
   }
-  .adm .rd-table tfoot th {
+  .adm .rd-table tfoot :is(th, td[data-label="Cost of late exit"]) {
     grid-column: 1 / -1;
   }
   .adm .rd-table tfoot td.rd-noevent {
