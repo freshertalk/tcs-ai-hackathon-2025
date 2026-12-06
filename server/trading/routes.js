@@ -129,6 +129,14 @@ function mountTrading(app, { trading, ai, requireSuper, limiter, capture = null,
     const view = await trading.journalView(f);
     return { ...view, analytics: trading.journal.analytics(f), returns: trading.journal.returns(f, nowMs()), capital: trading.journal.capital() };
   }));
+  // Trading 2.0 (6 Dec 2026): every trade before the day it began (1 Nov 2026 unless another day is asked for) against every
+  // trade since, measured the same way; all trades, or intraday / delivery only
+  app.get("/api/admin/trading/journal/eras", requireSuper, wrap(async (req) => {
+    const q = req.query || {};
+    const okDay = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(String(q.split || "")) && !Number.isNaN(Date.parse(`${q.split}T00:00:00Z`));
+    const kind = ["intraday", "delivery"].includes(q.kind) ? q.kind : "";
+    return trading.journal.eras({ split: okDay ? String(q.split) : "", kind }, nowMs());
+  }));
   // day by day for the P&L grid (Zerodha Console's green/red days): the last 12 months by default, each day with its trades
   app.get("/api/admin/trading/journal/days", requireSuper, wrap(async (req) => {
     const q = req.query || {};

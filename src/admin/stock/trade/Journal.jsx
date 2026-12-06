@@ -26,6 +26,7 @@ import PnlGrid from "./PnlGrid";
 import Retrospective from "./Retrospective";
 import GreenDays from "./GreenDays";
 import { fyWords, periodPart, printName, printPage } from "../../ux/print";
+import Trading2 from "./Trading2";
 import "./trade.css";
 const IST = 5.5 * 3600 * 1000;
 const day = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
@@ -456,7 +457,7 @@ function TradesJournal() {
       /* remembered for this visit only */
     }
   }, []);
-  // 1–6 switch the tabs (not while typing)
+  // 1–7 switch the tabs (not while typing)
   useEffect(() => {
     const onKey = (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -1107,6 +1108,9 @@ function TradesJournal() {
 
         </>
       )}
+
+      {/* 6 Dec 2026: before and since Trading 2.0 began, over the whole history (the period above does not apply) */}
+      {tab === "v2" && <Trading2 />}
     </div>
   );
 }

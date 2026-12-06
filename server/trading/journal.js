@@ -24,6 +24,7 @@
 const crypto = require("node:crypto");
 const { readXlsx } = require("./xlsx");
 const retro = require("./retro");
+const eras = require("./eras");
 const R = require("./returns");
 const O = require("./otherbook");
 
@@ -1716,6 +1717,15 @@ class TradeJournal {
       health: retro.health(summary),
       prev: this._prevOf(filters),
     };
+  }
+
+  /**
+   * Trading 2.0 (6 Dec 2026, the owner): every closed trade on record before the day it began against every one from that day,
+   * each era measured the same way (eras.js). Independent of the page's period; kind "intraday" / "delivery" narrows both.
+   */
+  eras({ split = "", kind = "" } = {}, now = Date.now()) {
+    const closed = this.trips({ kind }).filter((t) => !t.open);
+    return { ...eras.compareEras(closed, { summarize, split: split || undefined, now }), kind: kind || "", firstAt: this.firstAt() };
   }
 
   /* -------------------------------------------------------------- the retrospective */

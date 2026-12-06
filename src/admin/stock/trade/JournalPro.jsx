@@ -58,6 +58,8 @@ export const TABS = [
   { id: "trades", label: "Trades", key: "4", tip: "Every round trip: search, sort, tag, export." },
   { id: "calendar", label: "Calendar", key: "5", tip: "Every day and month, every period and financial year." },
   { id: "reports", label: "Reports", key: "6", tip: "Print or save a report, download the data, the AI review and where the history comes from." },
+  // 6 Dec 2026 (the owner): every trade before 1 Nov 2026 against every trade since — health, results, behaviour and strategy
+  { id: "v2", label: "Trading 2.0", key: "7", tip: "Your trading before 1 Nov 2026 against your trading since: health, win rate, profit and loss, habits and strategy, side by side." },
 ];
 
 /** The strip that stays under the top bar while the page scrolls: the period's headline figures and the tabs. */
