@@ -452,3 +452,39 @@ test("8 Dec 2026: the check itself — intraday answers pass, delivery-priced on
   assert.equal(deliveryLike({ ...t, intraday: false }, { brokerage: 0, stt: 1567, exchange: 48, sebi: 1.57, gst: 9, stamp: 120 }), false);
   assert.equal(deliveryLike({ ...t, exchange: "NFO" }, { brokerage: 0, stt: 1567, exchange: 48, sebi: 1.57, gst: 9, stamp: 120 }), false);
 });
+
+test("8 Dec 2026: the ledger corrects a plain intraday day past ₹50 when the charges it implies are believable — the 7 Dec case", () => {
+  const { plausibleCharges } = require("../trading/journal");
+  const j = j0();
+  j.add([ofill("2026-12-07T09:30:00", "SELL", 830, 927.23, "S7", "TECHM"), ofill("2026-12-07T15:11:00", "BUY", 830, 961.35, "B7", "TECHM")], "kite");
+  const t0 = j.trips({})[0];
+  // Zerodha's calculator answered with figures that pass the delivery check but are well off (₹150 too many)
+  const q = j.chargeQueue();
+  j.setKiteCharges(q.map((o) => ({ key: o.key, sig: o.sig, parts: o.order.transaction_type === "SELL" ? { brokerage: 20, stt: 280, exchange: 40, sebi: 1, gst: 11, stamp: 0 } : { brokerage: 20, stt: 0, exchange: 40, sebi: 1, gst: 11, stamp: 30 }, total: 0 })), at("2026-12-07T20:00:00"));
+  const t = j.trips({})[0];
+  assert.equal(t.chargeSource, "kite");
+  assert.equal(t.charges, 454);
+  const ledgerNet = -28681.88; // Zerodha's ledger: "Net settlement for Equity with settlement number: 2026230"
+  const implied = Math.round((t.pnl - ledgerNet) * 100) / 100;
+  assert.ok(plausibleCharges(implied, t0.chargesPub), `₹${implied} against an estimate of ₹${t0.chargesPub}`);
+  j.importLedger(Buffer.from(ledgerCsv([["2026-12-07", ledgerNet]])), { name: "ledger.csv" }, at("2026-12-08T20:00:00"));
+  const before = j.reconcile().days[0];
+  assert.ok(Math.abs(before.diff) > 50, `more than ₹50 off (${before.diff})`);
+  assert.equal(before.status, "off", "believable charges: corrected, not left to check");
+  const m = j.applyMatch({}, at("2026-12-08T20:00:00"));
+  assert.deepEqual(m.corrected, ["2026-12-07"]);
+  const after = j.trips({})[0];
+  assert.equal(after.net, ledgerNet, "the day's net is Zerodha's own");
+  assert.equal(after.charges, implied);
+  assert.equal(m.reconcile.days[0].status, "corrected");
+});
+
+test("8 Dec 2026: charges the ledger implies are believable only above nothing and within half to twice the estimate", () => {
+  const { plausibleCharges } = require("../trading/journal");
+  assert.equal(plausibleCharges(359.38, 369.37), true);
+  assert.equal(plausibleCharges(907.48, 907.27), true);
+  assert.equal(plausibleCharges(-20, 369), false, "a ledger above the realised P&L: a trade is missing or extra");
+  assert.equal(plausibleCharges(1200, 369), false, "more than twice: something else is in the day");
+  assert.equal(plausibleCharges(100, 369), false);
+  assert.equal(plausibleCharges(50, 0), false);
+});

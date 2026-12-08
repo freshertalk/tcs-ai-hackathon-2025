@@ -309,6 +309,11 @@ function orderBookOf(fills) {
   return book;
 }
 
+/** 8 Dec 2026: are these the charges of a day whose published-rate estimate is `pub`? (positive, half to twice the estimate) */
+function plausibleCharges(implied, pub) {
+  return Number.isFinite(implied) && Number.isFinite(pub) && pub > 0 && implied > 0 && implied >= pub * 0.5 && implied <= pub * 2;
+}
+
 /**
  * 8 Dec 2026: does Zerodha's answer for an INTRADAY equity trade carry delivery charges? Intraday STT is 0.025% of the sell side
  * only and stamp duty 0.003% of the buy side; delivery STT is 0.1% of both sides and stamp 0.015%. An answer whose STT or stamp is
@@ -1185,9 +1190,10 @@ class TradeJournal {
     for (const t of this._baseTrips()) {
       const k = t.open ? null : istDay(t.exitAt);
       if (!k) continue;
-      const g = byDay.get(k) || { pnl: 0, est: 0, now: 0, n: 0, plain: true };
+      const g = byDay.get(k) || { pnl: 0, est: 0, now: 0, pub: 0, n: 0, plain: true };
       g.pnl += t.pnl;
       g.est += t.chargesEst;
+      g.pub += Number.isFinite(t.chargesPub) ? t.chargesPub : t.chargesEst;
       g.now += t.charges;
       g.n += 1;
       if (!t.intraday || !["NSE", "BSE"].includes(t.exchange)) g.plain = false;
@@ -1211,6 +1217,11 @@ class TradeJournal {
         if (fix && Math.abs(appNow - L) <= 1) status = "corrected";
         else if (Math.abs(diff) <= 1) status = "match";
         else if (Math.abs(diff) <= 50) status = "off";
+        // 8 Dec 2026: the realised P&L comes from the fills themselves, so on a plain intraday day what the ledger differs by is
+        // charges. When the charges the ledger implies are believable (above nothing, between half and twice the published-rate
+        // estimate) the day is corrected even past ₹50: 7 Dec 2026 was ₹878 off because Zerodha's calculator had priced its MIS
+        // orders at delivery rates, and stayed wrong. A missing or extra trade moves the day by far more and is still left to check.
+        else if (plausibleCharges(g.pnl - L, g.pub)) status = "off";
         else status = "check";
       }
       return { date, ledger: L === undefined ? null : L, app, appNow, diff, fix: r2(fix), status, trades: g ? g.n : 0, note: ledger[date] ? undefined : "not in the ledger" };
@@ -1482,7 +1493,8 @@ class TradeJournal {
       const c = t.open ? 0 : charges(t);
       const parts = t.open ? null : chargeParts(t);
       // each charge on its own (brokerage, STT, exchange, SEBI, GST, stamp duty, DP), for the charges breakdown
-      return { ...t, charges: c, chargesEst: c, partsEst: parts, brokerage: t.open ? 0 : r2(parts.brokerage), parts: parts ? Object.fromEntries(Object.entries(parts).map(([k, v]) => [k, r2(v)])) : null, net: r2(t.pnl - c) };
+      // chargesPub (8 Dec 2026): the estimate by the published rates, kept whatever Zerodha's calculator says later
+      return { ...t, charges: c, chargesEst: c, chargesPub: c, partsEst: parts, brokerage: t.open ? 0 : r2(parts.brokerage), parts: parts ? Object.fromEntries(Object.entries(parts).map(([k, v]) => [k, r2(v)])) : null, net: r2(t.pnl - c) };
     });
     const dd = this._load();
     applyKiteCharges(trips, dd.kiteCharges, orderBookOf(list));
@@ -1809,4 +1821,4 @@ class TradeJournal {
   }
 }
 
-module.exports = { RATES_FROM, TradeJournal, detectKind, applyChargeFix, deliveryLike, roundTrips, charges, chargeParts, stats, summarize, byMonth, excursion, fromConsoleCsv, fromRows, readTradebook, parseWhen, exchangeOf, fromKite, parseTime, csvRows, periodRange, fyOf, fyLabel, istDay, MISTAKES, NAME, FILLS, MAX_FILLS };
+module.exports = { RATES_FROM, TradeJournal, detectKind, applyChargeFix, deliveryLike, plausibleCharges, roundTrips, charges, chargeParts, stats, summarize, byMonth, excursion, fromConsoleCsv, fromRows, readTradebook, parseWhen, exchangeOf, fromKite, parseTime, csvRows, periodRange, fyOf, fyLabel, istDay, MISTAKES, NAME, FILLS, MAX_FILLS };
