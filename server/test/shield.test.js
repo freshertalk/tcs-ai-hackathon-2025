@@ -229,6 +229,21 @@ test("the deploy recognises its own rules: the shield and speed marks match the 
   assert.ok(!speed.test("    # see speed v1 below\n"));
   // all three checks use the marks: the two "is this file old?" checks and --nginx-apply's own sanity check
   assert.equal((sh.match(/grep -qE "\$SHIELD_MARK"/g) || []).length, 2);
-  assert.equal((sh.match(/grep -qE "\$SPEED_MARK"/g) || []).length, 2);
+  // (7 Dec 2026: a third — nginx_stale_map() reads the speed mark before looking at the keep-time map)
+  assert.equal((sh.match(/grep -qE "\$SPEED_MARK"/g) || []).length, 3);
   assert.ok(!/grep -qF '# (shield|speed) v1'/.test(sh), "no check looks for the spelling the rules never print");
+});
+
+test("fresh v1 (7 Dec 2026): nginx makes browsers ask again for pages and fixed-name files; the deploy updates an older map", () => {
+  const sh = fs.readFileSync(path.join(__dirname, "..", "..", "deploy", "stock-deploy.sh"), "utf8");
+  for (const line of ["# fresh v1", String.raw`~\.html$ epoch;`, "/live-worker.js epoch;", "/manifest.json epoch;", "nginx_stale_map()", "elif nginx_stale_map; then"]) {
+    assert.ok(sh.includes(line), `stock-deploy.sh: ${line}`);
+  }
+  // the map's default stays "off": the app's own no-store on /api and /vdesk must never be replaced by nginx
+  const map = /map \$uri \$__VAR___static_cache \{([\s\S]*?)\n\}/.exec(sh);
+  assert.ok(map, "the keep-time map is printed");
+  assert.match(map[1], /default off;/);
+  assert.doesNotMatch(map[1], /vdesk|\/api/);
+  // --nginx-apply refuses a printed map without the fresh lines
+  assert.match(sh, /grep -qF '# fresh v1' "\$tmp\/speed"/);
 });

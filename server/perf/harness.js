@@ -207,6 +207,10 @@ async function boot({ size = 600, positions = 3, gaps, extra = {} } = {}) {
   const names = universe(size);
   // Zerodha's tokens carry the segment in their lowest byte (1 = NSE equity, 9 = an index); the parser scales prices by it
   names.forEach((s, i) => (sim.instrument("NSE", s, { last: 100 + (i % 400) * 2.5, name: `${s} LTD` }).token = (i + 1) * 256 + 1));
+  // 7 Dec 2026: the made-up stocks are on the simulator's intraday (MIS) list, as most NSE stocks are on Zerodha's — before,
+  // the simulator rejected the MIS buys below ("MIS is not allowed"), so the harness ran with no open positions at all and
+  // the live book, the Risk Guardian and the Exit Guard had nothing to watch
+  if (sim.mis instanceof Map) names.forEach((s) => sim.mis.set(s, 5));
   ["NIFTY 50", "NIFTY BANK", "INDIA VIX"].forEach((s, i) => (sim.instrument("NSE", s, { last: s === "INDIA VIX" ? 13 : 24000 }).token = (900 + i) * 256 + 9));
   // about 18 months of daily candles for every instrument, so history reads (screener, RSI, daily cache) find data as in production
   const days = [];

@@ -466,7 +466,8 @@ test("not filled: the order follows the best price inside the band, then gives u
   await s.tick(800);
   const done = s.get(p.id);
   assert.equal(done.state, "unfilled");
-  assert.match(done.why, /Not filled: the order was cancelled \(The price left the band you approved \(₹1,218\.10 at most; it is ₹1,217\.55\)\.\)/);
+  // 7 Dec 2026: the reason follows as its own sentence (it read "cancelled (The price left … ₹1,217.55).)")
+  assert.match(done.why, /^Not filled: the order was cancelled\. The price left the band you approved \(₹1,218\.10 at most; it is ₹1,217\.55\)\. The position is still open\.$/);
   assert.equal(s.kite.net.find((x) => x.tradingsymbol === "SBIN").quantity, 100, "still open");
   assert.equal(s.kite.posted().length, 1, "and no second order was placed by itself");
   // a fresh proposal may follow, and needs a fresh approval

@@ -280,6 +280,12 @@ NGINX
     local rules="${STOCK_DEPLOY_NGINX_DIR:-/etc/nginx}/snippets/${app}-app.conf"
     [ -s "$rules" ] && grep -qF 'location ^~ /api/' "$rules" 2> /dev/null && ! grep -qE "$SPEED_MARK" "$rules" 2> /dev/null
   }
+  # 7 Dec 2026: and a keep-time map written before "fresh v1" (pages and fixed-name files asked for again every time)
+  nginx_stale_map() {
+    local ngx="${STOCK_DEPLOY_NGINX_DIR:-/etc/nginx}"
+    local rules="$ngx/snippets/${app}-app.conf" speed="$ngx/conf.d/${app}-speed.conf"
+    [ -s "$rules" ] && grep -qE "$SPEED_MARK" "$rules" 2> /dev/null && [ -s "$speed" ] && ! grep -qF '# fresh v1' "$speed" 2> /dev/null
+  }
   # ...and the normal deploy brings it up to date by itself, through --nginx-apply (which tests, reloads, checks, and puts
   # every file back if any step fails).
   nginx_refresh() {
@@ -289,6 +295,8 @@ NGINX
       say "nginx's rules predate the shield (timeouts, CR/LF rules, security headers): updating them"
     elif nginx_slow; then
       say "nginx sends the site's scripts uncompressed (slow on phones): updating its rules"
+    elif nginx_stale_map; then
+      say "browsers may keep old copies of the site's pages: updating nginx's keep-time map"
     else
       return 0
     fi
@@ -322,6 +330,12 @@ NGINX
 map $uri $__VAR___static_cache {
     default off;
     ~^/static/ 1y;
+    # fresh v1 (7 Dec 2026): pages and the few files with fixed names are asked for again every time ("epoch" = no-cache:
+    # a quick "not changed" when nothing did), so no browser ever needs its cache cleared by hand after a deploy — an old
+    # copy of a page would name scripts the new build no longer has
+    ~\.html$ epoch;
+    /live-worker.js epoch;
+    /manifest.json epoch;
 }
 NGINX
   }
@@ -512,7 +526,7 @@ NGINX
     nginx_limits > "$tmp/limits"
     nginx_speed > "$tmp/speed"
     grep -qF 'location ^~ /api/' "$tmp/rules" && grep -qF "zone=${app}_api" "$tmp/rules" && grep -qF "zone=${app}_api:" "$tmp/limits" &&
-      grep -qE "$SHIELD_MARK" "$tmp/rules" && grep -qE "$SPEED_MARK" "$tmp/rules" && grep -qF "\$${var}_static_cache" "$tmp/rules" && grep -qF "map \$uri \$${var}_static_cache" "$tmp/speed" ||
+      grep -qE "$SHIELD_MARK" "$tmp/rules" && grep -qE "$SPEED_MARK" "$tmp/rules" && grep -qF "\$${var}_static_cache" "$tmp/rules" && grep -qF "map \$uri \$${var}_static_cache" "$tmp/speed" && grep -qF '# fresh v1' "$tmp/speed" ||
       die "the rules this script prints look wrong, so nothing was changed. Please report this."
     # 6 Dec 2026: ready-compressed copies (.gz) need nginx's gzip_static module; without it that one line is left out
     # (the files are then compressed as they are sent)

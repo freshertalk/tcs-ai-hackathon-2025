@@ -69,3 +69,35 @@ test("the build's .gz copies go to browsers that accept gzip; others get the pla
     assert.ok(!r.body.toString().includes("not for visitors"), p);
   }
 });
+
+test("pages and fixed-name files are asked for again every time; fingerprinted files are kept a year (7 Dec 2026)", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-fresh-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const build = path.join(dir, "build");
+  fs.mkdirSync(path.join(build, "static", "js"), { recursive: true });
+  fs.writeFileSync(path.join(build, "index.html"), "<!doctype html><html><head><title>x</title></head><body><div id=\"root\"></div></body></html>");
+  fs.writeFileSync(path.join(build, "live-worker.js"), "self.onconnect = () => {};");
+  fs.writeFileSync(path.join(build, "manifest.json"), "{}");
+  fs.writeFileSync(path.join(build, "google1d.html"), "google-site-verification");
+  fs.writeFileSync(path.join(build, "logo.svg"), "<svg/>");
+  fs.writeFileSync(path.join(build, "static", "js", "main.abc123.js"), "x=1;");
+  const made = createApp({ dataDir: dir, buildDir: build, env: {}, alertWatch: false, socialWatch: false, shield: false, holidayFetch: async () => { throw new Error("no network in tests"); } });
+  const server = await new Promise((r) => {
+    const s = made.app.listen(0, "127.0.0.1", () => r(s));
+  });
+  t.after(() => new Promise((r) => server.close(r)));
+  const head = (p) =>
+    new Promise((resolve, reject) => {
+      http
+        .get({ host: "127.0.0.1", port: server.address().port, path: p }, (res) => {
+          res.resume();
+          res.on("end", () => resolve(res.headers));
+        })
+        .on("error", reject);
+    });
+  assert.equal((await head("/live-worker.js?b=abc123"))["cache-control"], "no-cache");
+  assert.equal((await head("/manifest.json"))["cache-control"], "no-cache");
+  assert.equal((await head("/google1d.html"))["cache-control"], "no-cache");
+  assert.match((await head("/static/js/main.abc123.js"))["cache-control"], /max-age=31536000, immutable/);
+  assert.match((await head("/logo.svg"))["cache-control"], /max-age=3600/, "other files keep their hour");
+});

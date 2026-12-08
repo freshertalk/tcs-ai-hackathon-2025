@@ -269,12 +269,20 @@ function coach(pos, bars, tick, opts = {}) {
   else state = pressure >= 70 ? "exit-now" : pressure >= 45 ? "book-part" : pressure >= 25 ? "tighten" : "hold";
   // steady: it steps up at once, but steps down only after a while (a minute; three after EXIT NOW)
   // and only once the pressure is clearly under the line it crossed — no flicker around a threshold
+  // 7 Dec 2026: what made it rise is remembered (mem.why), so a word that is being KEPT says why, instead of borrowing a reason
+  // to stay ("EXIT NOW — … Holding near its best" read as a contradiction, seen in the simulator after a stop was hit).
+  const whyNow = hard || (parts.slice().sort((a, b) => b.pts - a.pts)[0] || {}).text || "";
+  let kept = false;
   if (RANK[state] < RANK[mem.state]) {
     const floor = { tighten: 25, "book-part": 45, "exit-now": gainPct < 0 ? 55 : 70 }[mem.state] || 0;
     const waited = now - mem.stateAt >= (mem.state === "exit-now" ? 180000 : 60000);
-    if (!waited || pressure > floor - 8) state = mem.state;
+    if (!waited || pressure > floor - 8) {
+      state = mem.state;
+      kept = true;
+    }
   }
-  if (state !== mem.state) Object.assign(mem, { state, stateAt: now });
+  if (state !== mem.state) Object.assign(mem, { state, stateAt: now, why: whyNow });
+  else if (!kept && whyNow) mem.why = whyNow;
 
   /* ---- the prices */
   if (RANK[state] >= 1 && !hard) {
@@ -308,7 +316,9 @@ function coach(pos, bars, tick, opts = {}) {
 
   const exitReasons = parts.slice().sort((a, b) => b.pts - a.pts).map((p) => p.text);
   if (hard) exitReasons.unshift(hard);
-  const top = exitReasons[0] || hold[0] || "";
+  // a kept word with no reason of its own any more: the reason it rose, and when (in the past tense)
+  const keptWhy = kept && !exitReasons.length && mem.why ? `Since ${clock(mem.stateAt)}: ${String(mem.why).replace(/ is hit\.$/, " was hit.")} The word eases after a calm ${mem.state === "exit-now" ? "three minutes" : "minute"}.` : "";
+  const top = exitReasons[0] || keptWhy || hold[0] || "";
   const headline =
     state === "exit-now"
       ? `EXIT NOW — about ${rs(exit.price)}. ${top}`

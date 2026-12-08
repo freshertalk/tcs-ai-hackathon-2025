@@ -9,6 +9,7 @@
 // Kept small and free of the private area's stylesheets: it is part of the public site's first script.
 import React from "react";
 import { isChunkError } from "./lazyPage";
+import { crashHeal } from "./storageDoctor";
 
 // Zerodha Kite's two themes (src/admin/stock/analyzer/analyzer.css): every text 4.5:1 or better on its background.
 export const BOOT_CSS = `
@@ -122,6 +123,9 @@ export class BootBoundary extends React.Component {
   componentDidCatch(error, info) {
     // eslint-disable-next-line no-console
     console.error("[vdesk] the private area could not start:", error, info && info.componentStack);
+    // 7 Dec 2026: crashing twice within two minutes resets this browser's saved app state once and reloads
+    // (src/storageDoctor.js) — what clearing the browser's data by hand would have done
+    if (!isChunkError(error) && crashHeal()) window.location.reload();
   }
 
   render() {

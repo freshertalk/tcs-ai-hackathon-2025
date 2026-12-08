@@ -3486,6 +3486,9 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
         setHeaders(res, file) {
           const hashed = file.includes(`${path.sep}static${path.sep}`);
           res.set("Cache-Control", hashed ? "public, max-age=31536000, immutable" : "public, max-age=3600");
+          // 7 Dec 2026: a page, the live connection's worker and the app manifest have fixed names, so a browser must ask
+          // again each time (a quick "not changed" when nothing did) — an hour-old copy could name scripts a deploy removed
+          if (!hashed && /(?:\.html|[\\/]live-worker\.js|[\\/]manifest\.json)$/i.test(file)) res.set("Cache-Control", "no-cache");
           // The static-file library is older than the AVIF format and would send such a file as a
           // nameless download — which a browser told not to guess types (nosniff, above) may refuse
           // to draw as a picture.

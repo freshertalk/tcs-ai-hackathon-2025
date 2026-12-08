@@ -1,5 +1,6 @@
 import React from "react";
 import { isChunkError, retryFailedPages } from "../lazyPage";
+import { crashHeal } from "../storageDoctor";
 
 /**
  * Around a page that loads on demand (6 Dec 2026, speed v1). If its script cannot be downloaded even after the
@@ -26,6 +27,8 @@ export default class PageBoundary extends React.Component {
   componentDidCatch(error, info) {
     // eslint-disable-next-line no-console
     console.error("[vdesk] a page could not be shown:", error, info && info.componentStack);
+    // 7 Dec 2026: crashing twice within two minutes resets this browser's saved app state once and reloads (storageDoctor.js)
+    if (!isChunkError(error) && crashHeal()) window.location.reload();
   }
 
   render() {

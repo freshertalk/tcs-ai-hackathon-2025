@@ -39,6 +39,11 @@ const SHOW_MS = 45000; // a finished proposal stays on the popup this long (the 
 const SCORE_AFTER_MS = 16 * 60000;
 const TICK_MS = 500;
 const REF_RE = /^[A-Za-z0-9_-]{8,64}$/;
+// 7 Dec 2026: why an order was given up is already a sentence; it follows as one (it read "cancelled (It was not filled in time.).")
+const sayWhy = (why) => {
+  const t = String(why || "").trim();
+  return t ? ` ${/[.!?]$/.test(t) ? t : `${t}.`}` : "";
+};
 const SQUARE_OFF_MIN = 2; // minutes before the broker's own square-off: too late for the guard
 // 6 Dec 2026 (the in-depth review): the figures of the follow-ups that keep a closing order honest after the approval
 const HAND_MS = MAX_FOLLOW_MS + 20000; // how long one hand-over to the Risk Guardian lasts (renewed while a stop is put back)
@@ -730,7 +735,7 @@ class ExitGuard extends EventEmitter {
     // (6 Dec 2026: a position already closed elsewhere is said as it is, and a stop cancelled by someone else is pointed out)
     const after = o.flat ? ` The position had already been closed elsewhere${o.reused ? `, so your ${o.reused.kind} was NOT put back: on a closed position it would open a new one` : ""}.` : " The position is still open.";
     const lost = o.reused && !o.asked ? ` Your ${o.reused.kind} was cancelled with it, not by the Exit Guard: check that the position still has a stop.` : "";
-    if (row.status === "CANCELLED") return done(o.filled > 0 ? "part" : "unfilled", { why: o.filled > 0 ? `Partly filled: ${o.filled} of ${o.qty} at ${rs(o.average)}. The rest was cancelled${o.asked ? ` (${o.asked})` : ""}.` : `Not filled: the order was cancelled${o.asked ? ` (${o.asked})` : ""}.${after}`, alert: `${o.filled > 0 && !o.flat ? `${o.qty - o.filled} ${p.symbol} are still open.` : ""}${lost}`.trim() });
+    if (row.status === "CANCELLED") return done(o.filled > 0 ? "part" : "unfilled", { why: o.filled > 0 ? `Partly filled: ${o.filled} of ${o.qty} at ${rs(o.average)}. The rest was cancelled.${sayWhy(o.asked)}` : `Not filled: the order was cancelled.${sayWhy(o.asked)}${after}`, alert: `${o.filled > 0 && !o.flat ? `${o.qty - o.filled} ${p.symbol} are still open.` : ""}${lost}`.trim() });
     if (!LIVE.has(row.status)) {
       // between two states: read again — but an order stuck in such a status (CANCEL PENDING…) is said plainly in the end
       o.limbo = (o.limbo || 0) + 1;

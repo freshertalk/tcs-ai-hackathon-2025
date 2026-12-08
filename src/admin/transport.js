@@ -9,6 +9,8 @@
 // A page restored from the browser's back/forward cache re-opens its streams; the worker reconnects them with the last event
 // number, so nothing is lost.
 
+import { pageBuild } from "../buildId";
+
 const FLAG_KEY = "drishti.flags"; // the server's switches, as last read (src/admin/flags.js keeps it fresh)
 // A stream that fails this many times through the worker without EVER opening means the worker cannot reach the server from
 // this browser (some embedded browsers, policies and privacy modes block a shared worker's network while the page's works):
@@ -68,7 +70,10 @@ function canShare() {
 function getPort() {
   if (port || !canShare()) return port;
   try {
-    const w = new window.SharedWorker("/live-worker.js", { name: "drishti-live" });
+    // 7 Dec 2026: one worker per build — an old worker (a tab open before a deploy, or a copy in the browser's cache) is never
+    // reused by a page of a newer build, so nobody has to clear the cache by hand after an update
+    const b = pageBuild();
+    const w = new window.SharedWorker(`/live-worker.js?b=${encodeURIComponent(b)}`, { name: `drishti-live-${b}` });
     port = w.port;
     port.onmessage = onMessage;
     port.start();
