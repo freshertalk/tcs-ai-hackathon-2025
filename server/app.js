@@ -106,6 +106,7 @@ const { MemoryGovernor } = require("./memory");
 const { DeliveryStore } = require("./market/delivery");
 const { dossier } = require("./dossier");
 const { Recorder } = require("./recorder");
+const { Nowcast } = require("./nowcast");
 const { OptionRecorder } = require("./optrecorder");
 const { Accounts, AccountError } = require("./accounts");
 const { Prefs, DEFAULTS: PREF_DEFAULTS, OPTIONS: PREF_OPTIONS } = require("./prefs");
@@ -2085,6 +2086,16 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     opts.recorder ||
     new Recorder({ market, docs: store.docs, universe: () => robot.universe(), horizon, playbook: ai.playbook, isTradingDay: (d) => nseCalendar.isTradingDay(d), now: opts.now, log: opts.log || console });
   horizon.flow = recorder; // the forecast shows the order book and open interest of the bar's close, and uses them once they are proven
+  // The live-price update (server/nowcast.js, 8 Dec 2026): between bar closes the 5- and 15-minute forecast is updated with the price
+  // traded now; each evening the recorded sessions are replayed to measure it, and it leads the Desk only once it is proven to miss less.
+  const nowcast = opts.nowcast || new Nowcast({ docs: store.docs, recorder, horizon, now: opts.now, log: opts.log || console });
+  horizon.nowcast = nowcast;
+  app.get("/api/admin/market/nowcast", requireAdmin, (req, res) => res.json(nowcast.status()));
+  app.post("/api/admin/market/nowcast/learn", requireSuper, limiter(12, 60 * 60 * 1000), async (req, res) => {
+    nowcast.learn({ trigger: "you asked" }).catch(() => {});
+    await new Promise((r) => setTimeout(r, 120));
+    res.json(nowcast.status());
+  });
   if (market.ticker && opts.recorderWatch !== false && opts.alertWatch !== false && !underTest) recorder.start();
   app.get("/api/admin/recorder", requireAdmin, (req, res) => res.json(recorder.status()));
   app.post("/api/admin/recorder/learn", requireSuper, limiter(12, 60 * 60 * 1000), async (req, res) => {
@@ -2932,6 +2943,17 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
             return n ? `${n} recorded session${n === 1 ? "" : "s"} not learned yet` : "";
           },
           run: () => recorder.learn({ trigger: "the supervisor" }),
+        },
+        {
+          id: "nowcast-learner",
+          name: "Live-price update: evening learning",
+          what: "Replays every recorded session: at each minute after a 5-minute bar's close, the forecaster's call is updated with the price traded then and scored against what happened, out of sample. The update leads the 5- and 15-minute forecast only once it is proven to miss less.",
+          quietOnly: true,
+          due: () => {
+            const n = nowcast.behind();
+            return n ? `${n} recorded session${n === 1 ? "" : "s"} not replayed yet` : "";
+          },
+          run: () => nowcast.learn({ trigger: "the supervisor" }),
         },
         {
           id: "vinaypedia",

@@ -23,6 +23,7 @@
 
 const H = require("./market/horizon");
 const B = require("./market/boost"); // the decision trees: the forecaster's nonlinear stage (22 Nov 2026)
+const N = require("./market/nowcast"); // the live-price update between bar closes (8 Dec 2026)
 const { sessions, msOf } = require("./robot/history");
 
 const IST = 5.5 * 3600 * 1000;
@@ -275,14 +276,14 @@ class Horizon {
    * Learn from every stored session of every NIFTY 100 stock. The newest quarter of the sessions is held back and
    * scored out of sample; then the model is fitted on all of it. One run at a time. Resolves with the summary.
    */
-  train({ trigger = "manual" } = {}) {
+  train({ trigger = "manual", recipe = H.RECIPE } = {}) {
     if (this._job && !this._job.finishedAt) return Promise.resolve({ busy: true });
     const stocks = this._stocks();
     if (!stocks.length) return Promise.reject(new HorizonError("There is no stored history to learn from yet: the NIFTY 100's 5-minute history is downloaded under Paper trading. It needs Zerodha connected.", "no_history", 409));
     const wait = this.guard ? this.guard.wait("horizon-train", trigger) : "";
     if (wait) return Promise.reject(new HorizonError(`Training waits: ${wait}.`, "deferred", 409));
     this._job = { kind: "train", trigger, phase: "reading the market", total: stocks.length, done: 0, rows: 0, startedAt: iso(this.now()), finishedAt: null, error: "" };
-    const run = this._train(stocks)
+    const run = this._train(stocks, recipe)
       .catch((err) => {
         this._job.error = err.message || String(err);
         this.lastError = this._job.error;
@@ -295,8 +296,9 @@ class Horizon {
     return this.guard ? this.guard.track("horizon-train", trigger, run) : run;
   }
 
-  async _train(stocks) {
+  async _train(stocks, recipe = H.RECIPE) {
     const job = this._job;
+    const honest = recipe >= 2; // recipe 2 (8 Dec 2026): point-in-time scales, a split by session, a fair sample, per-horizon calibration
     // pass A: the market's own 5-minute moves (an average of the stocks), date by date
     const mktAcc = new Map();
     for (const s of stocks) {
@@ -324,6 +326,11 @@ class Horizon {
     if (dates.length < 40) throw new HorizonError(`Only ${dates.length} stored sessions: the model needs at least 40 to learn from.`, "short_history", 409);
     const cut = dates[Math.floor(dates.length * 0.75)];
     const newest = dates[dates.length - 1];
+    // recipe 2: the unseen sessions alternate between the half that CHOOSES and the half that only MEASURES, whole sessions
+    // at a time (rows of one session move together: halves made of alternate rows of the same sessions are not independent)
+    const valDates = dates.filter((d) => d > cut);
+    const pickDate = new Set(valDates.filter((_, i) => i % 2 === 0));
+    const valSample = honest ? new B.Reservoir(160000, 11) : null; // a fair sample of every unseen row, not the first stocks' rows
     // pass B: every stock's rows
     job.phase = "learning";
     job.done = 0;
@@ -339,11 +346,15 @@ class Horizon {
       const days = this._days(s);
       const prof = H.buildProfile(days, mkt);
       if (prof) {
-        profiles[s] = prof;
+        profiles[s] = prof; // the live forecast's profile: from the newest sessions (refreshed every evening)
+        const pit = new Map();
         for (let d = 1; d < days.length; d += 1) {
           const date = days[d][0];
           if (date > newest) continue;
-          const ctx = this._ctxFor(prof, days, d, mkt);
+          // recipe 2: the scale this session would have had live — from the sessions before it only
+          const use = honest ? H.profileAt(days, d, mkt, pit) : prof;
+          if (!use) continue;
+          const ctx = this._ctxFor(use, days, d, mkt);
           if (!ctx.prevClose) continue;
           const rows = H.dayRows(days[d][1], ctx, { targets: true, stride: STRIDE });
           const w = H.DECAY_DAY ** H.daysBetween(date, newest);
@@ -356,7 +367,11 @@ class Horizon {
             } else {
               val.add(row.x, row.y, w);
               valSeg[sg].add(row.x, row.y, w);
-              if (valRows.length < 160000 && (row.s & 2) === 0) {
+              if (honest) {
+                row.sym = s;
+                row.date = date;
+                valSample.add(row);
+              } else if (valRows.length < 160000 && (row.s & 2) === 0) {
                 row.sym = s;
                 valRows.push(row);
               }
@@ -372,8 +387,10 @@ class Horizon {
     await tick();
     // The unseen rows are split in two. Every CHOICE (which model, how much of the experts, the calibration, each stock's
     // scale, the width of the band) is made on one half; every NUMBER SHOWN is measured on the other, which chose nothing.
-    const pick = valRows.filter((_, i) => i % 2 === 0);
-    const judge = valRows.filter((_, i) => i % 2 === 1);
+    if (honest) valRows.push(...valSample.items);
+    const pick = honest ? valRows.filter((row) => pickDate.has(row.date)) : valRows.filter((_, i) => i % 2 === 0);
+    const judge = honest ? valRows.filter((row) => !pickDate.has(row.date)) : valRows.filter((_, i) => i % 2 === 1);
+    if (honest && (pick.length < 2000 || judge.length < 2000)) throw new HorizonError("Too few unseen sessions to choose and to measure on.", "short_history", 409);
     // 1. the contest between the candidate models (the original inputs / all inputs / all inputs shrunk harder)
     const Ws = H.fitCandidates(train);
     if (!Ws[0]) throw new HorizonError("Not enough examples to fit the model.", "short_history", 409);
@@ -410,8 +427,13 @@ class Horizon {
     const resSd = H.resSdOf(ev);
     ev = H.scoreRows(H.emptyEval(), Wtrain, pick, { resSd, keepZ: true, segs: segsTrain, slope, scales });
     const z70 = H.z70Of(ev);
+    // 5b. recipe 2: each horizon's own band width (starts at 1: z70 is already each horizon's own) and its calibration of the
+    //     stated chance (a temperature, chosen on the choosing half)
+    const bandK = honest ? H.HORIZONS.map(() => 1) : null;
+    const tempEv = honest ? H.tempEvidence(null, Wtrain, pick, { resSd, bandK, slope, segs: segsTrain, scales }) : null;
+    const temp = honest ? H.chooseTemp(tempEv) : null;
     // 6. the numbers shown: the model as it will be used, and the original model alone, both on the half that chose nothing
-    const used = H.scoreRows(H.emptyEval(), Wtrain, judge, { resSd, z70, slope, keepZ: false, segs: segsTrain, scales });
+    const used = H.scoreRows(H.emptyEval(), Wtrain, judge, { resSd, z70, slope, keepZ: false, segs: segsTrain, scales, ...(honest ? { bandK, temp, liveP: true } : {}) });
     const pooledOnly = H.summariseEval(H.scoreRows(H.emptyEval(), Ws[0], judge, { keepZ: false }));
     // 7. the decision trees: what the model as used still misses, learned nonlinearly; per target, used only where they cut the
     //    miss on the choosing half AND the half that chose nothing confirms it (market/boost.js)
@@ -448,10 +470,12 @@ class Horizon {
       z70,
       slope: Array.from(slope, (v) => Math.round(v * 1000) / 1000),
       bandScale: 1,
+      recipe,
+      ...(honest ? { bandK, temp, tempEv: { n: tempEv.n, ll: tempEv.ll.map((r) => r.map((v) => r2(v))) } } : {}),
       profiles,
       seg,
       live: old && old.live ? old.live : { bias: {}, tilt: {}, n: 0 },
-      validation: { from: dates.find((d) => d > cut) || null, to: newest, trainTo: cut, sessions: dates.length, stocks: Object.keys(profiles).length, examples: valRows.length, horizons: H.summariseEval(used), pooled: pooledOnly.map((x) => ({ h: x.h, skill: x.skill, dirAcc: x.dirAcc })) },
+      validation: { from: dates.find((d) => d > cut) || null, to: newest, trainTo: cut, sessions: dates.length, stocks: Object.keys(profiles).length, examples: valRows.length, horizons: H.summariseEval(used), pooled: pooledOnly.map((x) => ({ h: x.h, skill: x.skill, dirAcc: x.dirAcc })), ...(honest ? { recipe, split: "by session", scales: "point in time", choose: pick.length, measure: judge.length, chooseSessions: pickDate.size, measureSessions: valDates.length - pickDate.size } : { recipe }) },
       learned: { days: 0, lastAt: null },
       rows: train.n,
       boost,
@@ -551,6 +575,13 @@ class Horizon {
     const evs = new Map(dates.map((d) => [d, H.emptyEval()]));
     const counts = new Map(dates.map((d) => [d, 0]));
     const stockStat = m.stockStat || {};
+    // recipe 2 (8 Dec 2026): each horizon's band and stated chance are checked as the live forecast states them, and the
+    // decision trees are scored on the new sessions with and without their correction (market/boost.js, the nightly guard)
+    const perK = Array.isArray(m.bandK);
+    const evsK = perK ? new Map(dates.map((d) => [d, H.emptyEval()])) : null;
+    let tempEv = perK && m.tempEv ? { n: Math.round(m.tempEv.n * 0.97), ll: m.tempEv.ll.map((r) => r.map((v) => v * 0.97)) } : null;
+    const hasTrees = Boolean(m.boost && Array.isArray(m.boost.trees) && m.boost.trees.some((t) => Array.isArray(t) && t.length));
+    let guard = hasTrees ? B.guardFade(m.boost.guard || null) : null;
     job.phase = "forecasting and learning from the new sessions";
     job.done = 0;
     for (const s of stocks) {
@@ -569,6 +600,11 @@ class Horizon {
           const one = H.emptyEval();
           H.scoreRows(one, W, rows, { resSd: m.resSd, z70: m.z70, slope: m.slope, bandScale: m.bandScale, keepZ: false, segs, scales });
           H.scoreRows(evs.get(date), W, rows, { resSd: m.resSd, z70: m.z70, slope: m.slope, bandScale: m.bandScale, keepZ: false, segs, scales });
+          if (perK) {
+            H.scoreRows(evsK.get(date), W, rows, { resSd: m.resSd, z70: m.z70, slope: m.slope, bandK: m.bandK, temp: m.temp, liveP: true, keepZ: false, segs, scales });
+            tempEv = H.tempEvidence(tempEv, W, rows, { resSd: m.resSd, bandK: m.bandK, slope: m.slope, segs, scales });
+          }
+          if (hasTrees) guard = B.guardAdd(guard, m.boost, rows, (row) => H.predictRow(W, row.x, m.slope, H.segFor(segs, row.s), scales && row.sym ? scales[row.sym] || 1 : 1));
           H.alphaEvidence(evidence, W, segNow ? segNow.W : null, rows);
           H.arenaEvidence(arena, Wall, rows);
           // with and without the stocks' scales (as they stood), then the day goes into this stock's own record
@@ -613,6 +649,7 @@ class Horizon {
     let resSd = m.resSd;
     let slope = m.slope;
     let bandScale = m.bandScale || 1;
+    let bandK = perK ? m.bandK.slice() : null;
     const dayRecords = [];
     for (const date of dates) {
       const ev = evs.get(date);
@@ -621,6 +658,10 @@ class Horizon {
       const cov = ev.n[k3] ? ev.cover[k3] / ev.n[k3] : 0.7;
       // too few outcomes inside the band → widen; too many → narrow (a gentle step each day)
       bandScale = Math.max(0.6, Math.min(2, bandScale * Math.exp(1.2 * (0.7 - cov))));
+      // recipe 2: the same gentle step for every horizon, from that horizon's own coverage (the 5-minute band no longer
+      // follows the 15-minute one's)
+      const evk = perK ? evsK.get(date) : null;
+      if (perK) bandK = bandK.map((bk, kk) => (evk.n[kk] ? Math.max(0.6, Math.min(2, bk * Math.exp(1.2 * (0.7 - evk.cover[kk] / evk.n[kk])))) : bk));
       resSd = resSd.map((row, k) =>
         row.map((sd, b) => {
           const [n, ss] = ev.res[k][b];
@@ -629,7 +670,7 @@ class Horizon {
       );
       // ev was measured WITH the present factor: a ratio of 1 means "as bold as it should be", so the factor moves by the ratio
       slope = slope.map((sl, k) => (ev.pp[k] > 0 ? Math.max(0.3, Math.min(1.5, sl * (0.9 + 0.1 * Math.max(0, Math.min(2, ev.pa[k] / ev.pp[k]))))) : sl));
-      dayRecords.push({ id: date, date, at: iso(this.now()), stocks: stocks.length, rows: counts.get(date), bandScale: r4(bandScale), horizons: H.summariseEval(ev) });
+      dayRecords.push({ id: date, date, at: iso(this.now()), stocks: stocks.length, rows: counts.get(date), bandScale: r4(bandScale), horizons: H.summariseEval(ev), ...(perK ? { bandK: bandK.map(r4), asShown: H.summariseEval(evk).map((x) => ({ h: x.h, coverage: x.coverage, bins: x.bins })) } : {}) });
     }
     this.docs.putItems(DAYS, dayRecords);
     m.stats = stats.toJSON();
@@ -644,6 +685,21 @@ class Horizon {
     m.resSd = resSd;
     m.slope = Array.from(slope, (v) => Math.round(v * 1000) / 1000);
     m.bandScale = r4(bandScale);
+    if (perK) m.bandK = bandK.map(r4);
+    if (tempEv) {
+      m.tempEv = { n: tempEv.n, ll: tempEv.ll.map((r) => r.map((v) => r2(v))) };
+      m.temp = H.chooseTemp(tempEv);
+    }
+    if (hasTrees && guard) {
+      const was = m.boost.on.slice();
+      m.boost.guard = { n: guard.n, se0: guard.se0.map((v) => r2(v)), se1: guard.se1.map((v) => r2(v)) };
+      m.boost.on = B.guardDecide(m.boost, guard);
+      const flipped = m.boost.on.map((v, kk) => (v !== was[kk] ? `${H.TARGETS[kk]} ${v ? "back on" : "off"}` : null)).filter(Boolean);
+      if (flipped.length) {
+        m.boost.guardAt = iso(this.now());
+        this.log.log(`[horizon] decision trees checked on the new sessions: ${flipped.join(", ")}`);
+      }
+    }
     m.lastDate = newest;
     m.stockStat = stockStat;
     m.rows = stats.n;
@@ -862,6 +918,11 @@ class Horizon {
     const closeSlot = liveCloseSlot(closeSlotOf(prior), prior.length ? istDate(prior[prior.length - 1].t) : null, today);
     const closeMin = SESSION.OPEN_MIN + closeSlot * 5;
     if (min >= closeMin + 5) return { reason: closeSlot < H.SESSION_BARS ? `Continuous trading in this stock ended at ${SESSION.clockOf(closeMin)} (its closing auction follows); the next forecast comes at 9:20 on the next trading day.` : "The market has closed; the next forecast comes at 9:20 on the next trading day.", closed: true };
+    // reliability guards (8 Dec 2026): a forecast is never made from bars that stopped coming, nor for a stock that is not trading
+    const lastEnd = done[done.length - 1].t + H.BAR;
+    if (now - lastEnd > 2 * H.BAR + 60000 && min < closeMin) return { reason: `Zerodha's 5-minute bars for this stock are late: the newest finished one ended at ${SESSION.clockOf(minuteOfDay(lastEnd))}. The forecast waits for fresh bars rather than forecasting from old ones.`, stale: true };
+    const tail = done.slice(-3);
+    if (tail.length === 3 && tail.every((b) => b.h === b.l && !(b.v > 0))) return { reason: "No trades in this stock for the last 15 minutes (a halt, or locked at its price band): there is no movement to forecast.", stale: true };
     let daily = [];
     try {
       daily = ((await this.market.daily(symbol)).candles || []).filter((c) => String(c.t).slice(0, 10) < today);
@@ -882,6 +943,9 @@ class Horizon {
     } catch (_) {
       mk = null; // without the index the market inputs stay at zero
     }
+    // said on the screen when the index's bars are missing at the stock's last bar: the market's own move is then left out
+    const lastSlot = H.slotOf(done[done.length - 1].t);
+    const marketMissing = !mk || !num(mk[lastSlot]);
     const ctx = {
       sigma: prof.sigma,
       day: prof.day,
@@ -921,7 +985,8 @@ class Horizon {
     // today's rows bar by bar, for the early calls (they read the same inputs, turned to face the move)
     const rows = H.dayRows(done, ctx, { targets: false, stride: 1 });
     // `bars` and `ctx`: the finished bars and their context, for the evidence desk (server/evidence.js reads its techniques from them)
-    return { fc, rows, bars: done, ctx, evidence, tilt, bias, bias1, prevClose, now, flow, flowTilt: tilts ? tilts[H.HORIZONS.indexOf(3)] || 0 : 0, flowTilt1: tilts ? tilts[H.HORIZONS.indexOf(1)] || 0 : 0 };
+    const late = now - lastEnd > H.BAR + 90000; // one bar missing: still forecast, and said
+    return { fc, rows, bars: done, ctx, evidence, tilt, bias, bias1, prevClose, now, flow, flowTilt: tilts ? tilts[H.HORIZONS.indexOf(3)] || 0 : 0, flowTilt1: tilts ? tilts[H.HORIZONS.indexOf(1)] || 0 : 0, marketMissing, late };
   }
 
   _flowFor(symbol, endMs) {
@@ -962,10 +1027,12 @@ class Horizon {
     const m = this._usable();
     const base = this._baseView(symbol, m);
     const hit = this._cache.get(symbol);
-    if (hit && now - hit.at < 15000) return { ...base, ...hit.part };
+    if (hit && now - hit.at < 15000) return this._withLive({ ...base, ...hit.part }, hit, symbol, now);
     let part;
+    let fcNow = null;
     try {
       const r = await this._compute(symbol);
+      fcNow = r && r.fc ? r.fc : null;
       this._remember(symbol, r, now);
       if (!r.fc) part = { available: false, reason: r.reason, closed: Boolean(r.closed) };
       else {
@@ -998,14 +1065,146 @@ class Horizon {
           evidence: { news: r.evidence.news ?? null, aiLive: r.evidence.aiLive ?? null, tilt: r4(r.tilt), bias: r4(r.bias) },
           // the order book and open interest the recorder read at the bar's close; `inUse` only once they have proved themselves
           flow: r.flow && r.flow.read ? { ...r.flow.read, inUse: Boolean(r.flow.on), tilt: r4(r.flowTilt), gain15: r.flow.gain ?? null, scored: r.flow.evidence || 0 } : null,
+          // reliability notes (8 Dec 2026): what the forecast could not see, said plainly
+          notes: [
+            ...(r.marketMissing ? ["NIFTY 50's 5-minute bars were not available just now, so the market's own move is left out of this forecast."] : []),
+            ...(r.late ? ["The newest 5-minute bar has not arrived from Zerodha yet: this forecast starts from the bar before it."] : []),
+          ],
         };
       }
     } catch (err) {
       part = { available: false, reason: err.message || "The forecast could not be made." };
     }
-    this._cache.set(symbol, { at: now, part });
+    const entry = { at: now, part, fc: fcNow };
+    this._cache.set(symbol, entry);
     if (this._cache.size > 80) this._cache.clear();
-    return { ...base, ...part };
+    return this._withLive({ ...base, ...part }, entry, symbol, now);
+  }
+
+  /* --------------------------------------------------------------------------- the live-price update (8 Dec 2026) */
+  /** The last traded price of a stock now, from the live stream or a quote (shared for a few seconds), or null. */
+  async _livePrice(symbol, now) {
+    if (!this.market || typeof this.market.quotes !== "function") return null;
+    try {
+      const r = await this.market.quotes([symbol]);
+      const q = r && r.quotes ? r.quotes[symbol] : null;
+      if (!q || !num(q.last) || q.last <= 0) return null;
+      const t = q.time ? String(q.time) : "";
+      const tradeAt = t ? Date.parse(/[zZ]$|[+-]\d\d:?\d\d$/.test(t) ? t : `${t.replace(" ", "T")}+05:30`) : NaN;
+      const age = num(tradeAt) ? now - tradeAt : null;
+      return {
+        price: q.last,
+        at: now,
+        tradeAt: num(tradeAt) ? tradeAt : null,
+        age,
+        streamed: Boolean(q.streamed),
+        upper: num(q.upperCircuit) && q.upperCircuit > 0 ? q.upperCircuit : null,
+        lower: num(q.lowerCircuit) && q.lowerCircuit > 0 ? q.lowerCircuit : null,
+        // no trade for three minutes: the last price is not the price now (an illiquid moment), so it is not used
+        stale: num(age) && age > 3 * 60000,
+      };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /** The live-price update's record (the service that learns it, server/nowcast.js), or null. */
+  _nowcastModel() {
+    try {
+      const n = typeof this.nowcast === "function" ? this.nowcast() : this.nowcast;
+      return n && typeof n.model === "function" ? n : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /**
+   * The view with the live price: the forecast updated with the price traded now (market/nowcast.js). The update LEADS the
+   * headline only once the evening replay of the recorded sessions has proved it misses less than the bar's own forecast at
+   * 5 and at 15 minutes; until then the bar's forecast leads and the update's record is shown beside it.
+   */
+  async _withLive(view, entry, symbol, now) {
+    if (!view || !view.available || !entry || !entry.fc) return view;
+    const out = { ...view, notes: [...(view.notes || [])] };
+    let live = null;
+    try {
+      live = await this._livePrice(symbol, now);
+    } catch (_) {
+      live = null;
+    }
+    const svc = this._nowcastModel();
+    let record = null;
+    let model = null;
+    try {
+      model = svc ? svc.model() : null;
+      record = N.summary(model);
+    } catch (_) {
+      record = null;
+    }
+    const circuit = live && (live.upper || live.lower) ? { upper: live.upper, lower: live.lower } : null;
+    if (live && live.upper && live.price >= live.upper - 0.001) out.notes.push(`At its upper price band (₹${live.upper}): it cannot trade higher today, so no forecast goes above it.`);
+    if (live && live.lower && live.price <= live.lower + 0.001) out.notes.push(`At its lower price band (₹${live.lower}): it cannot trade lower today, so no forecast goes below it.`);
+    let upd = null;
+    let why = "";
+    if (!live) why = "No live price for this stock just now.";
+    else if (live.stale) why = `No trade for ${Math.round(live.age / 60000)} minutes: the last price is not the price now.`;
+    else {
+      upd = N.update(entry.fc, live, model, { circuit });
+      if (upd && upd.reason) {
+        why = upd.reason;
+        upd = null;
+      }
+    }
+    const leads = Boolean(upd && record && record.leads);
+    out.livePrice = live ? { price: live.price, at: iso(live.at), tradeAt: live.tradeAt ? iso(live.tradeAt) : null, streamed: live.streamed, stale: Boolean(live.stale) } : null;
+    out.nowcast = {
+      leads,
+      available: Boolean(upd),
+      reason: upd ? "" : why,
+      at: upd ? iso(upd.at) : null,
+      price: upd ? upd.price : null,
+      moveSincePct: upd ? upd.moveSincePct : null,
+      elapsedMin: upd ? upd.elapsedMin : null,
+      horizons: upd ? Object.values(upd.horizons).map((x) => ({ minutes: x.minutes, at: iso(x.at), price: x.price, pct: x.pct, low: x.low, high: x.high, pUp: x.pUp, share: x.share })) : [],
+      record,
+    };
+    if (!leads) return out;
+    const head = H.headline(upd, now);
+    const head5 = H.headline(upd, now, 2.5);
+    const shape = (hd, group) => {
+      if (!hd) return null;
+      const call = H.callOf(hd);
+      return {
+        minutesAhead: Math.max(1, Math.round((hd.at - now) / 60000)),
+        at: iso(hd.at),
+        h: hd.h,
+        price: hd.price,
+        pct: hd.pct,
+        low: hd.low,
+        high: hd.high,
+        pUp: hd.pUp,
+        sdPct: hd.sd,
+        call,
+        reach: hd.reach ? { minutes: hd.reach.minutes, up: hd.reach.up, down: hd.reach.down } : null,
+        grade: this._gradeLineNow(record && record[group], call),
+        basis: "live",
+        from: { price: upd.price, at: iso(upd.at) },
+      };
+    };
+    // the bar's own headlines stay beside the updated ones (what the check scores; what the consensus blend reads)
+    out.barHeadline = view.headline || null;
+    out.barHeadline5 = view.headline5 || null;
+    if (head) out.headline = shape(head, N.groupOf(H.HORIZONS.indexOf(head.h)));
+    if (head5) out.headline5 = shape(head5, N.groupOf(H.HORIZONS.indexOf(head5.h)));
+    return out;
+  }
+
+  /** The grade line of an updated call: how often such a call was right on the replayed recorded sessions. */
+  _gradeLineNow(g, call) {
+    if (!g || !call || !call.p) return null;
+    const bin = (g.bins || []).find((b) => call.p >= b.lo && call.p < (b.hi >= 1 ? 1.0001 : b.hi));
+    if (!bin || !bin.calls) return { statedP: call.p, calls: 0, acc: null, text: "Updated with the live price: the replayed record has almost no call this strong yet, so how reliable one is cannot be said — treat it as unproven." };
+    return { statedP: call.p, calls: bin.calls, acc: bin.acc, text: `Updated with the live price. When such an updated call leaned this strongly (${Math.round(bin.lo * 100)}–${Math.round(bin.hi * 100)}%) on recorded sessions it had not learned from, it was right ${Math.round(bin.acc * 100)}% of the time (${bin.calls.toLocaleString("en-IN")} calls), judged against the price at the moment of the call.` };
   }
 
   /** The part of a view that does not need the market: the record and what has been learned. */
@@ -1048,6 +1247,17 @@ class Horizon {
       testedFrom: v.from,
       testedTo: v.to,
       bandScale: m.bandScale,
+      recipe: m.recipe || 1,
+      bandK: Array.isArray(m.bandK) ? m.bandK : null,
+      temp: Array.isArray(m.temp) ? m.temp : null,
+      nowcast: (() => {
+        try {
+          const svc = this._nowcastModel();
+          return svc ? N.summary(svc.model()) : null;
+        } catch (_) {
+          return null;
+        }
+      })(),
       experts: this._experts(m),
       contest: this._contest(m),
       trees: B.summaryOf(m.boost, H.TARGETS),
@@ -1502,7 +1712,8 @@ class Horizon {
       const old = m && m.trainedAt && now - Date.parse(m.trainedAt) > RETRAIN_DAYS * 86400000;
       const h = this._historyStore();
       // `m.boost === undefined`: a model trained before the decision trees existed — trained again once, so it gets them
-      if ((!m || !m.W || m.version !== H.MODEL_VERSION || old || m.boost === undefined) && h) {
+      // `recipe` older than H.RECIPE (8 Dec 2026): trained again once with the honest recipe; the old model serves meanwhile
+      if ((!m || !m.W || m.version !== H.MODEL_VERSION || old || m.boost === undefined || (m.W && m.version === H.MODEL_VERSION && (m.recipe || 1) < H.RECIPE)) && h) {
         const st = h.status();
         if (st.stocks >= 30 && st.sessions >= 60) {
           this._tryAt = now;

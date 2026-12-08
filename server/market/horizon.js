@@ -65,6 +65,14 @@ const D = FEATURES.length;
 // 4 (2026-11-20): the closing rush and the last-hour input count back from when continuous trading really ends in the
 // stock (ctx.closeSlot: 3:15 PM for stocks with a closing auction since 3 August 2026), not from a fixed 3:30 PM.
 const MODEL_VERSION = 4; // the stored sums are tied to the list of inputs: a model of another version is retrained
+// The training recipe (8 Dec 2026). 1: one profile per stock (its newest 40 sessions) scaled every session it learned from and
+// was tested on, and the unseen rows were split in two by alternate rows of the same sessions. 2: each session is scaled by a
+// profile built from the sessions BEFORE it only (as the live forecast is), the unseen rows are split by alternate SESSIONS, the
+// tested rows are a fair sample of all of them, and each horizon gets its own band width and its own calibration of the stated
+// chance. A model of an older recipe keeps serving while the new one is trained (it is retrained once, by itself).
+const RECIPE = 2;
+const PIT_EVERY = 5; // a point-in-time profile is rebuilt every five sessions (the cost of one per session buys nothing)
+const TEMPS = [0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.4, 1.6, 1.8, 2];
 const T = TARGETS.length;
 const MAXH = Math.max(...HORIZONS);
 const DECAY_DAY = 0.998; // an old day counts a little less each calendar day (half-life about a year)
@@ -176,6 +184,21 @@ function buildProfile(days, mkt = null) {
     n: recent.length,
     lastDate: days.length ? days[days.length - 1][0] : null,
   };
+}
+
+/**
+ * A stock's profile as it stood before session `d` (recipe 2): built from the sessions before it only, so the scale of a
+ * session the model learns from — or is tested on — holds nothing of that session or of any later one. Rebuilt every
+ * PIT_EVERY sessions; null while too little history comes before (those sessions are not learned from).
+ * @param cache a Map kept by the caller for one stock
+ */
+function profileAt(days, d, mkt = null, cache = null) {
+  const end = d - (d % PIT_EVERY);
+  if (end <= 0) return null;
+  if (cache && cache.has(end)) return cache.get(end);
+  const p = buildProfile(days.slice(Math.max(0, end - 40), end), mkt);
+  if (cache) cache.set(end, p);
+  return p;
 }
 
 /** The market's 5-minute returns by date, as the average of many stocks' (a proxy for the index). Map date → Float64Array(75). */
@@ -729,7 +752,9 @@ function chooseAlpha(acc) {
  * Score a model on rows: direction, miss against "no move", the band, the stated-probability table and the residuals
  * by regime. `resSd` (T×BUCKETS) is needed for probabilities and bands; without it only residuals are gathered.
  */
-function scoreRows(ev, W, rows, { resSd = null, z70 = null, slope = null, bandScale = 1, keepZ = true, every = 1, segs = null, scales = null } = {}) {
+function scoreRows(ev, W, rows, { resSd = null, z70 = null, slope = null, bandScale = 1, keepZ = true, every = 1, segs = null, scales = null, bandK = null, temp = null, liveP = false } = {}) {
+  // `bandK` (recipe 2): one band width per horizon in place of the one `bandScale`. `liveP`: the stated chance exactly as the
+  // live forecast states it — Φ(temperature × move ÷ (spread × band width)) — so the table of stated chances is the screen's own.
   let c = 0;
   for (const row of rows) {
     c += 1;
@@ -754,8 +779,9 @@ function scoreRows(ev, W, rows, { resSd = null, z70 = null, slope = null, bandSc
           const sd = resSd[k][row.bucket];
           const z = sd > 0 ? Math.abs(e) / sd : 0;
           if (keepZ && ev.zs[k].length < 40000) ev.zs[k].push(Math.round(z * 100) / 100);
-          if (z70 && z <= z70[k] * bandScale) ev.cover[k] += 1;
-          const pUp = phi(p[k] / sd);
+          const bs = bandK && num(bandK[k]) ? bandK[k] : bandScale;
+          if (z70 && z <= z70[k] * bs) ev.cover[k] += 1;
+          const pUp = liveP ? phi(((temp && num(temp[k]) ? temp[k] : 1) * p[k]) / (sd * bs)) : phi(p[k] / sd);
           const side = Math.max(pUp, 1 - pUp);
           const right = (pUp >= 0.5) === (y > 0) ? 1 : 0;
           if (y !== 0) {
@@ -790,6 +816,48 @@ function z70Of(ev) {
     if (z.length < 200) return 1.04;
     const s = [...z].sort((a, b) => a - b);
     return s[Math.floor(s.length * 0.7)] || 1.04;
+  });
+}
+
+/* ---- the stated chance, calibrated per horizon (recipe 2) ----
+   The chance of a rise is Φ(move ÷ spread). That is right only if the misses are bell-shaped and the spread is exactly
+   right; neither is checked by the squared error. So each horizon gets a temperature: the stated chance is
+   Φ(temperature × move ÷ spread), and the temperature is the one with the smallest log loss on rows the model had not seen
+   (a temperature below 1 makes the calls humbler; above 1, bolder). 1 stays unless another is clearly better, and the
+   evidence is added to every evening, fading slowly. */
+/** Add to the evidence: each temperature's log loss per return horizon on `rows`, with the spread the live forecast uses. */
+function tempEvidence(acc, W, rows, { resSd, bandK = null, bandScale = 1, slope = null, segs = null, scales = null } = {}) {
+  const a = acc || { n: 0, ll: HORIZONS.map(() => TEMPS.map(() => 0)) };
+  if (!resSd) return a;
+  for (const row of rows) {
+    const p = predictRow(W, row.x, slope, segFor(segs, row.s), scales && row.sym ? scales[row.sym] || 1 : 1);
+    let used = false;
+    for (let k = 0; k < HORIZONS.length; k += 1) {
+      const y = row.y[k];
+      if (!num(y) || y === 0) continue;
+      const bs = bandK && num(bandK[k]) ? bandK[k] : bandScale;
+      const sd = resSd[k][row.bucket] * bs;
+      if (!(sd > 0)) continue;
+      const ratio = p[k] / sd;
+      for (let i = 0; i < TEMPS.length; i += 1) {
+        const q = Math.max(1e-6, Math.min(1 - 1e-6, phi(TEMPS[i] * ratio)));
+        a.ll[k][i] -= y > 0 ? Math.log(q) : Math.log(1 - q);
+      }
+      used = true;
+    }
+    if (used) a.n += 1;
+  }
+  return a;
+}
+
+/** The temperature each horizon has earned: the best on the evidence, or 1 when the best is not clearly better than 1. */
+function chooseTemp(acc) {
+  const one = TEMPS.indexOf(1);
+  if (!acc || acc.n < 2000) return HORIZONS.map(() => 1);
+  return acc.ll.map((row) => {
+    let best = one;
+    for (let i = 0; i < row.length; i += 1) if (row[i] < row[best]) best = i;
+    return row[one] > 0 && (row[one] - row[best]) / row[one] >= MIN_GAIN ? TEMPS[best] : 1;
   });
 }
 
@@ -834,12 +902,15 @@ function forecastFrom(rawBars, ctx, model, { bias = 0, tilt = 0, tilts = null, l
   for (let k = 0; k < HORIZONS.length; k += 1) {
     const h = HORIZONS[k];
     if (h > left) continue;
-    const sd = model.resSd[k][row.bucket] * scale;
+    // recipe 2: each horizon's own band width (bandK) and its own calibration of the stated chance (temp); without them, as before
+    const sd = model.resSd[k][row.bucket] * (Array.isArray(model.bandK) && num(model.bandK[k]) ? model.bandK[k] : scale);
+    const temp = Array.isArray(model.temp) && num(model.temp[k]) ? model.temp[k] : 1;
     // `tilts`: a correction of its own for each horizon (the recorded order book and open interest, when they have earned one)
     const mu = clip(p[k] + biasAt(k) + tilt + (tilts && num(tilts[k]) ? tilts[k] : 0), 2.5); // beyond 2.5σ the inputs are outside anything it has learned from
     const move = mu * sg; // fraction
-    const pUp = phi(mu / sd);
-    const z = (model.z70 ? model.z70[k] : 1.04) * sd;
+    const pUp = phi((temp * mu) / sd);
+    const zk = model.z70 ? model.z70[k] : 1.04;
+    const z = zk * sd;
     horizons[h] = {
       h,
       minutes: h * 5,
@@ -850,6 +921,7 @@ function forecastFrom(rawBars, ctx, model, { bias = 0, tilt = 0, tilts = null, l
       high: Math.round(price * (1 + (mu + z) * sg) * 20) / 20,
       pUp: r4(pUp),
       sd: r4(sd * sg * 100),
+      z: r4(zk), // the band's half-width in spreads (the live-price update, market/nowcast.js, keeps the band's coverage)
     };
   }
   const reach = {};
@@ -981,6 +1053,7 @@ module.exports = {
   buildProfile, marketFromStocks, marketFromBars, dayRows, dayStat, priorContext,
   Stats, fit, solve, dot,
   emptyEval, predictRow, scoreRows, resSdOf, z70Of, summariseEval,
+  RECIPE, PIT_EVERY, TEMPS, profileAt, tempEvidence, chooseTemp,
   SEGMENTS, ALPHAS, SEG_MIN_ROWS, segOf, segFor, alphaEvidence, chooseAlpha,
   BASE_D, V2_D, MODEL_VERSION, CANDIDATES, fitCandidates, arenaEvidence, chooseChampion, SCALE_K, stockScaleOf, MIN_GAIN,
   forecastFrom, headline, callOf, settle, verdictOf, };

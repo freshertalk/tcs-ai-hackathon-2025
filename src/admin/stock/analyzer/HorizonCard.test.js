@@ -212,3 +212,77 @@ test("the price bar's forecast chips: both calls and the check's count; the card
   expect(screen.getByText("Next 5 and 15 minutes")).toBeTruthy();
   expect(api).not.toHaveBeenCalled();
 });
+
+test("updated with the live price: the header says from which price and when, the notes say what it could not see, and the update's record is shown", async () => {
+  const nowcast = {
+    leads: true,
+    available: true,
+    reason: "",
+    at: "2026-11-17T05:38:12.000Z",
+    price: 1084,
+    horizons: [
+      { minutes: 5, at: "2026-11-17T05:40:00.000Z", price: 1084.3, pct: 0.03, low: 1083.5, high: 1085.1, pUp: 0.56, share: 0.36 },
+      { minutes: 20, at: "2026-11-17T05:55:00.000Z", price: 1085.9, pct: 0.18, low: 1082.6, high: 1089.2, pUp: 0.63, share: 0.84 },
+    ],
+    record: null,
+  };
+  const record = { leads: true, mode: "bridge", days: 12, rows: 900000, lastDate: "2026-11-16", short: { n: 400000, gainPct: 31.4, dirNow: 0.53, coverNow: 0.7, bins: [] }, long: { n: 500000, gainPct: 9.8, dirNow: 0.52, coverNow: 0.71, bins: [] }, need: { rows: 20000, days: 3, gainPct: 0.2 } };
+  api.mockResolvedValue({
+    ...view,
+    headline: { ...view.headline, basis: "live", from: { price: 1084, at: "2026-11-17T05:38:12.000Z" }, pct: 0.17 },
+    barHeadline: view.headline,
+    nowcast,
+    notes: ["NIFTY 50's 5-minute bars were not available just now, so the market's own move is left out of this forecast."],
+    learning: { ...view.learning, nowcast: record },
+  });
+  render(<HorizonCard symbol="SBIN" />);
+  expect(await screen.findByText(/updated with the live price ₹1,084.00 at/)).toBeTruthy();
+  expect(screen.getByLabelText("What this forecast could not see").textContent).toContain("NIFTY 50's 5-minute bars were not available");
+  expect(screen.getByText("Live-price update").parentElement.textContent).toContain("in use · on 12 recorded sessions it cut the miss by 31.4% at 5–10 min and 9.8% at 15–30 min");
+  fireEvent.click(screen.getByRole("button", { name: "Details" }));
+  expect(screen.getByText("Move from now")).toBeTruthy();
+  expect(screen.getByText("Chance above now")).toBeTruthy();
+});
+
+test("until the live-price update is proven, the bar's forecast leads and the update is said to be measured, not used", async () => {
+  const record = { leads: false, mode: "bridge", days: 1, rows: 120000, lastDate: "2026-11-16", short: { n: 50000, gainPct: 30.2, bins: [] }, long: { n: 70000, gainPct: 9.1, bins: [] }, need: { rows: 20000, days: 3, gainPct: 0.2 } };
+  api.mockResolvedValue({ ...view, nowcast: { leads: false, available: true, horizons: [], record }, notes: [], learning: { ...view.learning, nowcast: record } });
+  render(<HorizonCard symbol="SBIN" />);
+  expect(await screen.findByText(/from the bar that closed at/)).toBeTruthy();
+  expect(screen.getByText("Live-price update").parentElement.textContent).toContain("being measured, not used yet · on 1 recorded session it cut the miss by 30.2%");
+  expect(screen.getByText("Live-price update").parentElement.textContent).toContain("it needs 3 sessions and 20,000 scored forecasts with a cut at both");
+  expect(screen.queryByLabelText("What this forecast could not see")).toBeNull();
+});
+
+test("the board says how the forecaster was tested, each horizon's band and chance, and lets the owner replay the recorded sessions", async () => {
+  const board = {
+    trained: true,
+    learning: {
+      trained: true,
+      examples: 1020000,
+      lastDate: "2026-11-16",
+      daysLearned: 4,
+      recipe: 2,
+      bandK: [1.12, 1, 0.98, 1, 1.05],
+      temp: [0.9, 1, 1, 1, 1],
+      nowcast: { leads: false, mode: "bridge", days: 0, rows: 0, lastDate: null, short: { n: 0, gainPct: null }, long: { n: 0, gainPct: null }, need: { rows: 20000, days: 3, gainPct: 0.2 } },
+      trees: { rows: 30000, inUse: 1, targets: [{ target: "r1", on: true, trees: 44, cutPct: 1.8 }, { target: "u3", on: false, trees: 61, cutPct: 3.2, offByGuard: true }] },
+    },
+    validation: null,
+    days: [],
+    live: { n: 0 },
+    job: null,
+  };
+  api.mockResolvedValue(board);
+  render(<HorizonBoard />);
+  expect(await screen.findByText("How it was tested:")).toBeTruthy();
+  expect(screen.getByText("How it was tested:").parentElement.textContent).toContain("each session scaled only by the sessions before it");
+  expect(screen.getByText("Bands and chances, per horizon:").parentElement.textContent).toContain("5 min ×1.12, chance ×0.90 · 10 min ×1.00");
+  expect(screen.getByText("Decision trees:").parentElement.textContent).toContain("switched off by the nightly check (they stopped helping on new sessions): 15-min high");
+  expect(screen.getByText("Live-price update:").parentElement.textContent).toContain("being measured, not used yet — no recorded session replayed yet");
+  api.mockClear();
+  api.mockResolvedValue(board);
+  fireEvent.click(screen.getByRole("button", { name: "Replay recorded sessions" }));
+  await waitFor(() => expect(api).toHaveBeenCalledWith("/api/admin/market/nowcast/learn", { method: "POST" }));
+  await waitFor(() => expect(api).toHaveBeenCalledWith("/api/admin/market/horizon"));
+});

@@ -329,6 +329,18 @@ class Recorder {
     this._saveIndex();
   }
 
+  /** Every recorded session on the shelf: [{ date, taken }] oldest first (the live-price update replays them, server/nowcast.js). */
+  recordedDates() {
+    return Object.values(this._index().days || {})
+      .map((d) => ({ date: d.date, taken: d.taken || 0 }))
+      .sort((a, b) => (a.date < b.date ? -1 : 1));
+  }
+
+  /** The session being recorded now ("" outside the session): it is replayed only after its close. */
+  openDate() {
+    return this.day && T.slotOf(this.now()) >= 0 ? this.day.date : "";
+  }
+
   /** A stored session (today's from memory), or null. */
   async dayOf(date) {
     if (this.day && this.day.date === date) return this.day;

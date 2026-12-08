@@ -269,15 +269,80 @@ function addTo(p, boost, row) {
   return p;
 }
 
+/* ---- the nightly guard (8 Dec 2026) ----
+   The trees are grown once, at training, on what the linear model of that day missed. The linear model then learns again
+   every evening; the trees do not. So every evening the trees are also scored on the new sessions — which they never saw —
+   with and without their correction, the evidence fading slowly. A target's trees stay on while they do no harm; when they
+   start to add to the miss over at least GUARD_ROWS scored rows they are switched off, and they come back only when they cut
+   the miss again by half of MIN_GAIN. Trees switched off at training (empty) never come back: they were never kept. */
+const GUARD_ROWS = 20000;
+const GUARD_FADE = 0.97;
+
+/** Add one session's rows to the guard's evidence. `predict(row)` = the linear model's call as the live forecast makes it. */
+function guardAdd(acc, boost, rows, predict) {
+  const nT = boost && Array.isArray(boost.trees) ? boost.trees.length : 0;
+  const a = acc || { n: 0, se0: new Array(nT).fill(0), se1: new Array(nT).fill(0) };
+  if (!nT || !boost.trees.some((t) => Array.isArray(t) && t.length)) return a;
+  for (const row of rows) {
+    const x = featuresOf(row);
+    if (boost.features && x.length !== boost.features) return a;
+    const p = predict(row);
+    let used = false;
+    for (let k = 0; k < nT; k += 1) {
+      const list = boost.trees[k];
+      const y = row.y ? row.y[k] : NaN;
+      if (!Array.isArray(list) || !list.length || !num(y) || !num(p[k])) continue;
+      let add = 0;
+      for (const t of list) add += treeAt(t, x);
+      const e0 = y - p[k];
+      a.se0[k] += e0 * e0;
+      a.se1[k] += (e0 - add) ** 2;
+      used = true;
+    }
+    if (used) a.n += 1;
+  }
+  return a;
+}
+
+/** Fade the guard's old evidence (once per session learned). */
+function guardFade(acc) {
+  if (!acc) return acc;
+  return { n: Math.round(acc.n * GUARD_FADE), se0: acc.se0.map((v) => v * GUARD_FADE), se1: acc.se1.map((v) => v * GUARD_FADE) };
+}
+
+/** Which targets' trees are on after the guard's evidence: `on` unchanged until there is enough of it. */
+function guardDecide(boost, acc, minRows = GUARD_ROWS) {
+  if (!boost || !Array.isArray(boost.on)) return [];
+  if (!acc || acc.n < minRows) return boost.on.slice();
+  return boost.on.map((was, k) => {
+    const list = boost.trees[k];
+    if (!Array.isArray(list) || !list.length) return false;
+    const s0 = acc.se0[k] || 0;
+    const s1 = acc.se1[k] || 0;
+    if (!(s0 > 0)) return was;
+    const gain = (s0 - s1) / s0;
+    return was ? gain >= 0 : gain >= MIN_GAIN / 2;
+  });
+}
+
 /** The booster, for the screen: in use for which targets, and by how much it cut the miss on sessions it had not seen. */
 function summaryOf(boost, names) {
   if (!boost || !boost.record) return null;
   return {
     trainedAt: boost.trainedAt || null,
     rows: boost.trainedRows,
-    targets: boost.record.map((r, k) => ({ target: names ? names[k] : k, on: r.on, trees: r.trees, cutPct: r4(r.gainJudge * 100) })),
+    targets: boost.record.map((r, k) => ({
+      target: names ? names[k] : k,
+      on: Boolean(boost.on[k]),
+      trees: r.trees,
+      cutPct: r4(r.gainJudge * 100),
+      // the nightly guard: the cut on the sessions learned since training (null until it has a record)
+      sinceCutPct: boost.guard && boost.guard.se0 && boost.guard.se0[k] > 0 ? r4(((boost.guard.se0[k] - boost.guard.se1[k]) / boost.guard.se0[k]) * 100) : null,
+      offByGuard: Boolean(r.on && !boost.on[k]),
+    })),
     inUse: boost.on.filter(Boolean).length,
+    guardRows: boost.guard ? boost.guard.n : 0,
   };
 }
 
-module.exports = { N_BINS, DEPTH, NODES, MIN_LEAF, LR, MAX_TREES, SAMPLE, MIN_GAIN, rng, featuresOf, Reservoir, edgesOf, binOf, treeAt, growTree, trainBooster, addTo, summaryOf };
+module.exports = { N_BINS, DEPTH, NODES, MIN_LEAF, LR, MAX_TREES, SAMPLE, MIN_GAIN, GUARD_ROWS, rng, featuresOf, Reservoir, edgesOf, binOf, treeAt, growTree, trainBooster, addTo, summaryOf, guardAdd, guardFade, guardDecide };

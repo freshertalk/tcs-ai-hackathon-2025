@@ -16,12 +16,16 @@ const TREE_NAME = { r1: "5 min", r2: "10 min", r3: "15 min", r4: "20 min", r6: "
 
 const enc = encodeURIComponent;
 const clock = (iso) => (iso ? new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "");
+const clockS = (iso) => (iso ? new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "");
 const day = (iso) => (iso ? new Date(`${String(iso).slice(0, 10)}T00:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short" }) : "—");
 const pc = (x, d = 0) => (isNum(x) ? `${(x * 100).toFixed(d)}%` : "—");
 const sgn = (x, d = 2) => (isNum(x) ? `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(x).toFixed(d)}%` : "—");
 const tone = (x) => (!isNum(x) || x === 0 ? "flat" : x > 0 ? "up" : "down");
 
-/** The forecast for a stock, re-read every 30 seconds while the page is visible (the server keeps one per finished 5-minute bar). */
+/**
+ * The forecast for a stock, re-read every 15 seconds while the page is visible: the server keeps one per finished 5-minute
+ * bar, and between bars it is updated with the price traded now (server/market/nowcast.js) once that update is proven.
+ */
 export function useHorizon(symbol, enabled = true) {
   const gate = usePartGate(); // a hidden page tab stops asking (phase 7, P1)
   const url = `/api/admin/market/horizon/${enc(symbol || "")}`;
@@ -39,7 +43,7 @@ export function useHorizon(symbol, enabled = true) {
         .then((d) => alive && setS({ loading: false, data: d, error: "" }))
         .catch((e) => alive && setS((p) => ({ loading: false, data: p.data, error: e.message })));
     read();
-    const stop = everyVisible(read, 30000, { topics: ["horizon"], gate });
+    const stop = everyVisible(read, 15000, { topics: ["horizon"], gate });
     return () => {
       alive = false;
       if (stop) stop();
@@ -50,8 +54,14 @@ export function useHorizon(symbol, enabled = true) {
 
 /** The price path: now, 5, 10, 15, 20 and 30 minutes, the band around it, and the headline marked. */
 function Path({ d }) {
-  const anchor = d.anchor.price;
-  const pts = [{ m: 0, price: anchor, low: anchor, high: anchor }, ...d.horizons.map((h) => ({ m: h.minutes, price: h.price, low: h.low, high: h.high }))];
+  // updated with the live price (when that update leads): the path starts from the price now, each point at its minutes from now
+  const nc = d.nowcast && d.nowcast.leads && d.nowcast.available && d.nowcast.horizons.length ? d.nowcast : null;
+  const anchor = nc ? nc.price : d.anchor.price;
+  const from = nc ? Date.parse(nc.at) : Date.parse(d.anchor.at);
+  const pts = [
+    { m: 0, at: null, price: anchor, low: anchor, high: anchor },
+    ...(nc ? nc.horizons : d.horizons).map((h) => ({ m: nc ? Math.max(0, (Date.parse(h.at) - from) / 60000) : h.minutes, at: h.at, price: h.price, low: h.low, high: h.high })),
+  ];
   const W = 300;
   const Hh = 78;
   const pad = 6;
@@ -71,10 +81,10 @@ function Path({ d }) {
       {pts.map((p) => (
         <circle
           key={p.m}
-          className={`hz-path__dot ${head && p.m === head.h * 5 ? "is-head" : ""}`}
+          className={`hz-path__dot ${head && p.at === head.at ? "is-head" : ""}`}
           cx={x(p.m)}
           cy={y(p.price)}
-          r={head && p.m === head.h * 5 ? 4 : 2.4}
+          r={head && p.at === head.at ? 4 : 2.4}
         />
       ))}
       {[0, 15, 30].map((m) => (
@@ -121,6 +131,7 @@ function Accuracy({ d }) {
             </span>
           </li>
         )}
+        {l.nowcast && <NowcastLine r={l.nowcast} leads={Boolean(d.nowcast && d.nowcast.leads)} />}
         {l.trained && (
           <li>
             <b>Learning</b>
@@ -132,6 +143,26 @@ function Accuracy({ d }) {
         )}
       </ul>
     </div>
+  );
+}
+
+const pct1 = (x) => (isNum(x) ? `${x.toFixed(1)}%` : "—");
+
+/** The live-price update's record: in use or being measured, and what it has cut on the replayed recorded sessions. */
+function NowcastLine({ r, leads }) {
+  if (!r) return null;
+  const measured = r.days > 0 && isNum(r.short.gainPct) && isNum(r.long.gainPct);
+  return (
+    <li data-tip="Between bar closes the forecast is updated with the price traded now. Each evening every recorded session is replayed minute by minute and the update is scored against the bar's own forecast on sessions it had not learned from. It leads only once it is proven to miss less at 5 and at 15 minutes.">
+      <b>Live-price update</b>
+      <span>
+        {leads ? "in use" : r.leads ? "proven (no live price just now)" : "being measured, not used yet"}
+        {measured
+          ? ` · on ${r.days} recorded session${r.days === 1 ? "" : "s"} it cut the miss by ${pct1(r.short.gainPct)} at 5–10 min and ${pct1(r.long.gainPct)} at 15–30 min`
+          : " · no recorded session replayed yet"}
+        {!r.leads && measured ? ` · it needs ${r.need.days} sessions and ${r.need.rows.toLocaleString("en-IN")} scored forecasts with a cut at both` : ""}
+      </span>
+    </li>
   );
 }
 
@@ -194,21 +225,28 @@ function Checks({ c, compact }) {
 }
 
 function Details({ d }) {
+  const nc = d.nowcast && d.nowcast.leads && d.nowcast.available && d.nowcast.horizons.length ? d.nowcast : null;
   return (
     <div className="hz-more">
+      {nc && (
+        <p className="hz-dim">
+          Updated with the live price {inr(nc.price)} at {clockS(nc.at)}: moves and chances are from that price. The bar that closed at {clock(d.anchor.at)} ({inr(d.anchor.price)}) is where the
+          forecaster's own reading starts.
+        </p>
+      )}
       <div className="hz-scroll">
         <table className="hz-table">
           <thead>
             <tr>
               <th>Time</th>
               <th className="hz-n">Price</th>
-              <th className="hz-n">Move</th>
+              <th className="hz-n">{nc ? "Move from now" : "Move"}</th>
               <th className="hz-n">70% band</th>
-              <th className="hz-n">Chance up</th>
+              <th className="hz-n">{nc ? "Chance above now" : "Chance up"}</th>
             </tr>
           </thead>
           <tbody>
-            {d.horizons.map((h) => (
+            {(nc ? nc.horizons : d.horizons).map((h) => (
               <tr key={h.minutes}>
                 <th scope="row">
                   {clock(h.at)} <small>+{h.minutes} min</small>
@@ -394,7 +432,9 @@ export default function HorizonCard({ symbol, enabled = true, compact = false, s
         )}
         {head && (
           <small className="hz-when">
-            for {clock(head.at)} · from the bar that closed at {clock(d.anchor.at)} · {head.minutesAhead} min ahead
+            {head.basis === "live" && head.from
+              ? `for ${clock(head.at)} · updated with the live price ${inr(head.from.price)} at ${clockS(head.from.at)} · ${head.minutesAhead} min ahead`
+              : `for ${clock(head.at)} · from the bar that closed at ${clock(d.anchor.at)} · ${head.minutesAhead} min ahead`}
           </small>
         )}
         {d.available && (
@@ -435,7 +475,7 @@ export default function HorizonCard({ symbol, enabled = true, compact = false, s
                   <b>{head.reach ? inr(head.reach.down.price) : "—"}</b>
                   <span>{head.reach ? sgn(head.reach.down.pct) : ""}</span>
                 </div>
-                <div className="hz-box" data-tip="The model's chance that the price is higher at that time than now.">
+                <div className="hz-box" data-tip={head.basis === "live" ? "The chance that the price is higher at that time than the price traded now." : "The model's chance that the price is higher at that time than now."}>
                   <small>Chance higher</small>
                   <b>{pc(head.pUp)}</b>
                   <span>{call && call.grade !== "none" ? `grade ${call.grade}` : "no edge"}</span>
@@ -490,6 +530,13 @@ export default function HorizonCard({ symbol, enabled = true, compact = false, s
           </div>
         </>
       )}
+      {d.available && Array.isArray(d.notes) && d.notes.length > 0 && (
+        <ul className="hz-notes" role="status" aria-label="What this forecast could not see">
+          {d.notes.map((n) => (
+            <li key={n.slice(0, 40)}>{n}</li>
+          ))}
+        </ul>
+      )}
       <Checks c={d.checks} compact={compact} />
       <Accuracy d={d} />
       {more && d.available && <Details d={d} />}
@@ -498,6 +545,42 @@ export default function HorizonCard({ symbol, enabled = true, compact = false, s
 }
 
 const MINUTES = [5, 10, 15, 20, 30];
+
+/** How the forecaster keeps itself honest (8 Dec 2026): the recipe, each horizon's band and chance, and the live-price update. */
+function Reliability({ l, owner, busy, replay }) {
+  if (!l) return null;
+  const nc = l.nowcast;
+  return (
+    <>
+      <p className="hz-why" data-tip="The scale of every session it learns from is taken from the sessions before it only (as the live forecast's is), and the sessions it had not seen alternate between the half that chooses and the half that only measures — so the numbers in the table above are not flattered.">
+        <b>How it was tested:</b>{" "}
+        {l.recipe >= 2
+          ? "honestly — each session scaled only by the sessions before it, choices made on alternate unseen sessions and the numbers measured on the others."
+          : "with the older recipe (it trains again by itself with the honest one; the forecasts carry on meanwhile)."}
+      </p>
+      {Array.isArray(l.bandK) && (
+        <p className="hz-why" data-tip="Each forecast horizon keeps its own band width, moved a little every evening by how many outcomes it really held (70% is the aim), and its own calibration of the stated chance (a temperature: below 1 makes the chances humbler, above 1 bolder, chosen on unseen sessions).">
+          <b>Bands and chances, per horizon:</b>{" "}
+          {MINUTES.map((m, i) => `${m} min ×${num(l.bandK[i], 2)}${Array.isArray(l.temp) && l.temp[i] !== 1 ? `, chance ×${num(l.temp[i], 2)}` : ""}`).join(" · ")}
+        </p>
+      )}
+      {nc && (
+        <p className="hz-why" data-tip="Between bar closes the forecast is updated with the price traded now (a Brownian bridge: the part of the horizon already gone is known). Every recorded session is replayed minute by minute and the update is scored, before it is learned, against the bar's own forecast.">
+          <b>Live-price update:</b> {nc.leads ? "in use" : "being measured, not used yet"}
+          {nc.days > 0
+            ? ` — on ${nc.days} recorded session${nc.days === 1 ? "" : "s"} (to ${day(nc.lastDate)}) it cut the miss by ${pct1(nc.short.gainPct)} at 5–10 min and ${pct1(nc.long.gainPct)} at 15–30 min; direction from the price at the moment ${pc(nc.short.dirNow, 1)} at 5–10 min, band held ${pc(nc.short.coverNow, 0)}`
+            : " — no recorded session replayed yet (the market recorder keeps every minute; the replay runs after the close)"}
+          .
+          {owner && (
+            <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm hz-inline-btn" disabled={busy} onClick={replay}>
+              Replay recorded sessions
+            </button>
+          )}
+        </p>
+      )}
+    </>
+  );
+}
 
 /** What the forecaster has measured about itself, and the two buttons that make it learn. */
 export function HorizonBoard() {
@@ -519,6 +602,16 @@ export function HorizonBoard() {
     setMsg("");
     try {
       setS({ loading: false, data: await api(path, { method: "POST" }), error: "" });
+    } catch (e) {
+      setMsg(e.message);
+    }
+  };
+  // the live-price update's replay answers with its own status: the board is read again afterwards
+  const replay = async () => {
+    setMsg("");
+    try {
+      await api("/api/admin/market/nowcast/learn", { method: "POST" });
+      read();
     } catch (e) {
       setMsg(e.message);
     }
@@ -678,7 +771,7 @@ export function HorizonBoard() {
             </p>
           )}
           {d.learning.trees && (
-            <p className="hz-why hz-trees" data-tip="Gradient-boosted decision trees learn what the straight-line model still misses (a threshold, an interaction, the time of day). For each forecast they are used only where they cut the miss on sessions they had not seen, confirmed on a second set that chose nothing.">
+            <p className="hz-why hz-trees" data-tip="Gradient-boosted decision trees learn what the straight-line model still misses (a threshold, an interaction, the time of day). For each forecast they are used only where they cut the miss on sessions they had not seen, confirmed on a second set that chose nothing — and every evening they are checked again on the new sessions, and switched off where they stop helping.">
               <b>Decision trees:</b>{" "}
               {d.learning.trees.inUse
                 ? `in use for ${d.learning.trees.inUse} of ${d.learning.trees.targets.length} forecasts — ${d.learning.trees.targets
@@ -686,9 +779,16 @@ export function HorizonBoard() {
                     .map((t) => `${TREE_NAME[t.target] || t.target} −${t.cutPct}% error`)
                     .join(", ")}`
                 : "grown, but not in use: on unseen sessions they did not cut the miss"}
+              {d.learning.trees.targets.some((t) => t.offByGuard)
+                ? ` · switched off by the nightly check (they stopped helping on new sessions): ${d.learning.trees.targets
+                    .filter((t) => t.offByGuard)
+                    .map((t) => TREE_NAME[t.target] || t.target)
+                    .join(", ")}`
+                : ""}
               .
             </p>
           )}
+          <Reliability l={d.learning} owner={owner} busy={busy} replay={replay} />
           {d.learning.lessons && d.learning.lessons.length > 0 && (
             <details className="hz-lessons">
               <summary>What it has learned so far ({d.learning.lessons.length} findings — also written into the AI’s skills file)</summary>
