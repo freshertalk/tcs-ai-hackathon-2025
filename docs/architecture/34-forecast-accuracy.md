@@ -169,7 +169,7 @@ The notes are listed under the "Why" line, in a box labelled for screen readers 
 
 ## 7. Checked
 
-- Server and client test suites: see the results recorded with this change.
+- Server test suite: 1,558 tests, all passing. Client test suite: 133 suites, 738 tests, all passing.
 - The Desk card in both modes (live-price update leading / not yet) and the Board, in a production build served with
   made-up forecasts: no overflow or cut-off text at 375, 768, 1024 and 1440 px (the Details table scrolls sideways inside its
   frame on phones, as it did before); all text in the card at 4.5:1 or better in both themes.

@@ -9,6 +9,10 @@
 // bar), so it never covers the page's top. A note may carry a title and two actions; a thin line under it shows the time left
 // (5 s by default, 7 s for an error) and stops while it is held. The daily goal's alert, price alerts and order notes all come
 // here now.
+//
+// CLEAR ALL (8 Dec 2026, the owner: "provide single button icon as well which clears all notification together"): while two or
+// more notes are listed (on screen or waiting), one small button sits above the stack and closes them all at once, the waiting
+// ones too. Each note's onClose is still told once, so an alert closed this way counts as seen, exactly as if its × was pressed.
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { SNACK_CLOSE, SNACK_EVENT, closeSnack, snack } from "./snack";
@@ -26,7 +30,7 @@ const ICON = {
 
 let seq = 0;
 
-function Snack({ s, onClose }) {
+function Snack({ s, onClose, out = false }) {
   const [hold, setHold] = useState(false);
   const actions = (Array.isArray(s.actions) && s.actions.length ? s.actions : s.action && s.action.label ? [s.action] : []).filter((x) => x && x.label).slice(0, 2);
   const [leaving, setLeaving] = useState(false);
@@ -68,7 +72,7 @@ function Snack({ s, onClose }) {
   };
   return (
     <div
-      className={`ux-snack ux-snack--${s.tone} ${s.title ? "has-title" : ""} ${hold ? "is-held" : ""} ${leaving ? "is-leaving" : ""}`}
+      className={`ux-snack ux-snack--${s.tone} ${s.title ? "has-title" : ""} ${hold ? "is-held" : ""} ${leaving || out ? "is-leaving" : ""}`}
       role={s.tone === "error" ? "alert" : "status"}
       aria-live={s.tone === "error" ? "assertive" : "polite"}
       style={dx ? { transform: `translateX(${dx}px)`, opacity: Math.max(0.2, 1 - Math.abs(dx) / 200) } : undefined}
@@ -173,11 +177,52 @@ export default function SnackHost() {
       return cur.filter((x) => x.id !== id);
     });
   }, []);
+  // Clear all: the notes listed at the press fade out together and leave; one arriving meanwhile stays. The newest is told
+  // first, so an alert's "seen" mark (the highest number wins) is sent once rather than once per alert.
+  const [clearing, setClearing] = useState(null);
+  const clearAll = useCallback(() => {
+    const ids = new Set(list.map((x) => x.id));
+    if (!ids.size) return;
+    setClearing(ids);
+    setTimeout(() => {
+      setList((cur) => {
+        cur
+          .filter((x) => ids.has(x.id))
+          .reverse()
+          .forEach((gone) => {
+            if (gone.onClose && !gone.told) {
+              gone.told = true;
+              setTimeout(() => gone.onClose(), 0);
+            }
+          });
+        return cur.filter((x) => !ids.has(x.id));
+      });
+      setClearing(null);
+    }, 180);
+  }, [list]);
   const shown = list.slice(0, MAX);
   return (
     <section className="ux-snacks" aria-label="Notifications">
+      {list.length > 1 && (
+        <button
+          type="button"
+          className="ux-snacks__clear"
+          data-ico="none"
+          aria-label={`Clear all ${list.length} notifications`}
+          title="Clear all notifications"
+          onClick={clearAll}
+          disabled={Boolean(clearing)}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 7h11M4 12h9M4 17h7" />
+            <path d="m15.5 14.5 5 5m0-5-5 5" />
+          </svg>
+          <span>Clear all</span>
+          <b className="ux-snacks__n">{list.length}</b>
+        </button>
+      )}
       {shown.map((s) => (
-        <Snack key={s.id} s={s} onClose={remove} />
+        <Snack key={s.id} s={s} onClose={remove} out={Boolean(clearing && clearing.has(s.id))} />
       ))}
       {list.length > MAX && <p className="ux-snacks__more">{list.length - MAX} more waiting</p>}
     </section>

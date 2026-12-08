@@ -52,7 +52,8 @@
 }
 
 /* ------------------------------------------------------------------ the icon a button's words call for */
-.adm [data-ico]::before {
+/* data-ico="none" is the opt-out (ButtonIcons.jsx): no icon is drawn for it. Before 8 Dec 2026 it drew an empty square. */
+.adm [data-ico]:not([data-ico="none"])::before {
   content: "";
   flex: none;
   display: inline-block;

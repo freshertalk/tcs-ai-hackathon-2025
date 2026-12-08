@@ -293,6 +293,61 @@ html:has(.adm) {
   font-size: var(--t-tag);
   pointer-events: auto;
 }
+/* Clear all (8 Dec 2026): one small soft pill above the stack, at its right edge, shown while two or more notes are listed.
+   It wears the page's own ink and surface (not a tone colour), so it reads as a control over the notes, not as one more note. */
+.ux-snacks__clear {
+  justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 6px 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 99px;
+  background: var(--surface);
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--t-tag);
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  box-shadow: 0 6px 18px -10px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+  pointer-events: auto;
+  animation: ux-snack-in 0.26s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+}
+.ux-snacks__clear:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+.ux-snacks__clear:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.ux-snacks__clear:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.ux-snacks__clear svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.ux-snacks__n {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 99px;
+  background: var(--surface-2);
+  color: var(--ink);
+  font-weight: 600;
+}
 @keyframes ux-snack-in {
   from {
     opacity: 0;
@@ -457,6 +512,7 @@ html:has(.adm) {
 @media (prefers-reduced-motion: reduce) {
   .ux-snack,
   .ux-snack.is-leaving,
+  .ux-snacks__clear,
   .ux-top,
   .ux-skel__tile,
   .ux-skel__line {
