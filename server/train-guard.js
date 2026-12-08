@@ -134,4 +134,32 @@ class TrainGuard {
   }
 }
 
-module.exports = { TrainGuard, NAME, GRACE_MS, BASE_MS, MAX_MS };
+/**
+ * 8 Dec 2026 (additive): put the supervisor's heavy jobs that had no guard under one. For each duty named in `kinds`
+ * (duty id → guard id): its waitFor also says "waits because …" when the guard refuses an automatic start (memory tight,
+ * just started, a run that never ended), so the supervisor holds it as "waiting" instead of starting it; and its run is
+ * recorded begun/ended with track(). A duty already wrapped is left alone.
+ */
+const HEAVY = { bench: "bench-run", "flow-learner": "flow-learn", "nowcast-learner": "nowcast-learn", "ten-night": "ten-night" };
+function guardHeavyDuties(duties, guard, kinds = HEAVY, trigger = "the supervisor") {
+  if (!guard || !Array.isArray(duties)) return 0;
+  let n = 0;
+  for (const d of duties) {
+    const id = kinds[d && d.id];
+    if (!id || d.guarded || typeof d.run !== "function") continue;
+    const baseWait = typeof d.waitFor === "function" ? d.waitFor : null;
+    d.waitFor = () => {
+      const w = baseWait ? baseWait() : "";
+      if (w) return w;
+      const g = guard.wait(id, trigger);
+      return g ? `waits because ${g}` : "";
+    };
+    const baseRun = d.run;
+    d.run = () => guard.track(id, trigger, Promise.resolve().then(() => baseRun()));
+    d.guarded = id;
+    n++;
+  }
+  return n;
+}
+
+module.exports = { TrainGuard, NAME, GRACE_MS, BASE_MS, MAX_MS, HEAVY, guardHeavyDuties };

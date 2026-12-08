@@ -175,6 +175,25 @@ class Morning {
     };
   }
 
+  /** 8 Dec 2026, for the supervisor: why the morning call should learn again ("" = it is up to date or cannot now). */
+  behind() {
+    if (this._training) return "";
+    const store = this._store();
+    if (!store || typeof store.status !== "function") return "";
+    let st;
+    try {
+      st = store.status();
+    } catch (_) {
+      return "";
+    }
+    if (st.running) return "";
+    const to = st.fullTo || st.to;
+    if (!to) return "";
+    const m = this.model();
+    if (!m) return st.stocks >= 30 ? "no model yet" : "";
+    return m.trainedTo && to > m.trainedTo ? `stored sessions reach ${to}, learned only to ${m.trainedTo}` : "";
+  }
+
   /* --------------------------------------------------------------------------- learning */
   /**
    * Fit the model on the whole stored history and test it on its newest fifth. `trigger` "you asked" is never refused by the
@@ -946,18 +965,25 @@ class Morning {
       const m = this.model();
       const store = this._store();
       let to = null;
+      let running = false;
       try {
-        to = store && typeof store.status === "function" ? store.status().to : null;
+        const st = store && typeof store.status === "function" ? store.status() : null;
+        // 8 Dec 2026: the session nine stocks in ten hold (fullTo), and never while the history is being topped up
+        to = st ? st.fullTo || st.to || null : null;
+        running = Boolean(st && st.running);
       } catch (_) {
         to = null;
       }
-      if (to && (!m || to > m.trainedTo)) {
-        this._learnTriedOn = today;
+      if (to && !running && (!m || to > m.trainedTo)) {
+        let deferred = false;
         try {
-          await this.train({ trigger: "itself" });
+          const r = await this.train({ trigger: "itself" });
+          // 8 Dec 2026: the training guard said "not now" — the day is NOT counted as tried (it used to be skipped until tomorrow)
+          deferred = Boolean(r && r.ok === false && /^Not now/.test(String(r.reason || "")));
         } catch (err) {
           this.log.error(`[morning] ${err.message}`);
         }
+        if (!deferred) this._learnTriedOn = today;
         this._prune();
       }
     }

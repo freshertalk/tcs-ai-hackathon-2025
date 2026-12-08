@@ -60,6 +60,34 @@ const SESSION = require("./market/session");
 const { guardedTick } = require("./heal");
 const { liveCloseSlot } = SESSION;
 
+/** 8 Dec 2026: the newest stored session the learners may take — nine stocks in ten hold it (`fullTo`); `to` when not known. */
+function learnTo(st) {
+  if (!st) return null;
+  return (Object.prototype.hasOwnProperty.call(st, "fullTo") && st.fullTo) || st.to || null;
+}
+/** The cap on the dates learned: only a store that reports `fullTo` caps (null: no cap, as before). */
+function capOf(st) {
+  return st && Object.prototype.hasOwnProperty.call(st, "fullTo") ? learnTo(st) : null;
+}
+
+/**
+ * 8 Dec 2026: should an automatic retrain keep the old model? Only between comparable models (same version and recipe, both
+ * with decision trees settled) and only when the new one is clearly worse at 15 minutes on BOTH honest out-of-sample figures:
+ * explained variance lower by more than 0.02 and direction lower by more than one point. Returns the reason, or "".
+ */
+function keepOldModel(old, neu) {
+  if (!old || !old.W || !neu || old.version !== neu.version || (old.recipe || 1) !== (neu.recipe || 1) || old.boost === undefined) return "";
+  const at15 = (m) => ((m.validation && m.validation.horizons) || []).find((x) => x.h === 3) || null;
+  const a = at15(old);
+  const b = at15(neu);
+  if (!a || !b || ![a.skill, b.skill, a.dirAcc, b.dirAcc].every((v) => typeof v === "number" && Number.isFinite(v))) return "";
+  if (b.skill < a.skill - 0.02 && b.dirAcc < a.dirAcc - 0.01) {
+    const pc = (v) => `${Math.round(v * 1000) / 10}%`;
+    return `out of sample at 15 minutes it explained ${pc(b.skill)} and called ${pc(b.dirAcc)} of directions, against ${pc(a.skill)} and ${pc(a.dirAcc)} for the model in use`;
+  }
+  return "";
+}
+
 class HorizonError extends Error {
   constructor(message, code = "horizon", status = 400) {
     super(message);
@@ -283,7 +311,7 @@ class Horizon {
     const wait = this.guard ? this.guard.wait("horizon-train", trigger) : "";
     if (wait) return Promise.reject(new HorizonError(`Training waits: ${wait}.`, "deferred", 409));
     this._job = { kind: "train", trigger, phase: "reading the market", total: stocks.length, done: 0, rows: 0, startedAt: iso(this.now()), finishedAt: null, error: "" };
-    const run = this._train(stocks, recipe)
+    const run = this._train(stocks, recipe, trigger)
       .catch((err) => {
         this._job.error = err.message || String(err);
         this.lastError = this._job.error;
@@ -296,7 +324,7 @@ class Horizon {
     return this.guard ? this.guard.track("horizon-train", trigger, run) : run;
   }
 
-  async _train(stocks, recipe = H.RECIPE) {
+  async _train(stocks, recipe = H.RECIPE, trigger = "manual") {
     const job = this._job;
     const honest = recipe >= 2; // recipe 2 (8 Dec 2026): point-in-time scales, a split by session, a fair sample, per-horizon calibration
     // pass A: the market's own 5-minute moves (an average of the stocks), date by date
@@ -480,6 +508,18 @@ class Horizon {
       rows: train.n,
       boost,
     };
+    // 8 Dec 2026: an automatic retrain (the five-weekly one) no longer replaces a comparable model that measured clearly better:
+    // each model's own out-of-sample 15-minute figures are compared (the old one has learned the new one's test sessions since,
+    // so it cannot be measured on them fairly). A retrain you ask for, or one for new inputs (version or recipe), always replaces.
+    const keep = trigger !== "you asked" && trigger !== "manual" ? keepOldModel(old, model) : "";
+    if (keep) {
+      const kept = { ...old, kept: { at: iso(this.now()), why: keep, challenger: { lastDate: model.lastDate, validation: model.validation.horizons.filter((x) => x.h === 3).map((x) => ({ h: x.h, skill: x.skill, dirAcc: x.dirAcc })) } } };
+      this._saveModel(kept);
+      this._cache.clear();
+      this.lastError = "";
+      this.log.log(`[horizon] the retrained model was not used: ${keep}`);
+      return { rows: train.n, sessions: dates.length, stocks: model.validation.stocks, validation: model.validation, kept: true, why: keep };
+    }
     this._saveModel(model);
     this._cache.clear();
     this.lastError = "";
@@ -519,10 +559,18 @@ class Horizon {
     const job = this._job;
     const newDates = new Set();
     const per = new Map();
+    // 8 Dec 2026: never past the session most stocks already hold — a date learned half-downloaded is marked done for good
+    let cap = "";
+    try {
+      const h = this._historyStore();
+      cap = h ? capOf(h.status()) || "" : "";
+    } catch (_) {
+      cap = "";
+    }
     for (const s of stocks) {
       const days = this._days(s);
       per.set(s, days.length);
-      for (const [date] of days) if (date > m.lastDate) newDates.add(date);
+      for (const [date] of days) if (date > m.lastDate && (!cap || date <= cap)) newDates.add(date);
     }
     const dates = [...newDates].sort();
     if (!dates.length) {
@@ -534,7 +582,7 @@ class Horizon {
     const mktAcc = new Map();
     for (const s of stocks) {
       for (const [date, raw] of this._days(s)) {
-        if (date <= m.lastDate) continue;
+        if (date <= m.lastDate || !newDates.has(date)) continue;
         const bars = H.cleanBars(raw);
         let a = mktAcc.get(date);
         if (!a) mktAcc.set(date, (a = { s: new Float64Array(H.SESSION_BARS), c: new Float64Array(H.SESSION_BARS) }));
@@ -590,7 +638,7 @@ class Horizon {
       if (prof) {
         for (let d = 1; d < days.length; d += 1) {
           const date = days[d][0];
-          if (date <= m.lastDate) continue;
+          if (date <= m.lastDate || !newDates.has(date)) continue;
           const ctx = this._ctxFor(prof, days, d, mkt);
           if (!ctx.prevClose) continue;
           const rows = H.dayRows(days[d][1], ctx, { targets: true, stride: STRIDE });
@@ -718,13 +766,24 @@ class Horizon {
     return Boolean(this._usable()) && !(this._job && !this._job.finishedAt);
   }
 
+  /** 8 Dec 2026: the newest session the learners may take (nine stocks in ten hold it), also while a top-up runs; null when unknown. */
+  learnCap() {
+    const h = this._historyStore();
+    if (!h) return null;
+    try {
+      return capOf(h.status());
+    } catch (_) {
+      return null;
+    }
+  }
+
   /** The newest session the stored price history holds ("" when there is none, or while it is being topped up). */
   storedTo() {
     const h = this._historyStore();
     if (!h) return "";
     try {
       const st = h.status();
-      return st.running ? "" : st.to || "";
+      return st.running ? "" : learnTo(st) || "";
     } catch (_) {
       return "";
     }
@@ -1643,7 +1702,9 @@ class Horizon {
       return { busy, train: false, learn: false, to: null };
     }
     const m = this._usable();
-    return { busy, train: !m && st.stocks >= 30 && st.sessions >= 60, learn: Boolean(m && st.to && st.to > m.lastDate), to: st.to || null, lastDate: m ? m.lastDate : null };
+    // 8 Dec 2026: learn only up to the session nine stocks in ten already hold (`fullTo`), not the newest of any one stock
+    const to = learnTo(st);
+    return { busy, train: !m && st.stocks >= 30 && st.sessions >= 60, learn: Boolean(m && to && to > m.lastDate), to: to || null, lastDate: m ? m.lastDate : null };
   }
 
   /* --------------------------------------------------------------------------- the clock */
@@ -1709,7 +1770,7 @@ class Horizon {
     // never trained: do it as soon as the history is there (and again every five weeks)
     if (now - this._tryAt >= 30 * 60000 && !(this._job && !this._job.finishedAt) && !(this.guard && this.guard.wait("horizon-train", "itself"))) {
       const m = this.model();
-      const old = m && m.trainedAt && now - Date.parse(m.trainedAt) > RETRAIN_DAYS * 86400000;
+      const old = m && m.trainedAt && now - Date.parse(m.trainedAt) > RETRAIN_DAYS * 86400000 && !(m.kept && m.kept.at && now - Date.parse(m.kept.at) < RETRAIN_DAYS * 86400000);
       const h = this._historyStore();
       // `m.boost === undefined`: a model trained before the decision trees existed — trained again once, so it gets them
       // `recipe` older than H.RECIPE (8 Dec 2026): trained again once with the honest recipe; the old model serves meanwhile
@@ -1740,4 +1801,4 @@ class Horizon {
   }
 }
 
-module.exports = { Horizon, HorizonError, COLLECTION, DAYS, MODEL, LEARNING, SECTION };
+module.exports = { Horizon, HorizonError, COLLECTION, DAYS, MODEL, LEARNING, SECTION, keepOldModel };

@@ -44,6 +44,16 @@ const TAPE_KEEP = 45;
 const RECORD_DAYS = 20;
 const DAILY_DAYS = 400; // about a year of sessions: one request a stock
 const EPOCHS = 160;
+/** A small fixed string hash (FNV-1a), for even thinning that comes out the same every evening. */
+function hashOf(str) {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i += 1) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h;
+}
+const WIDE_MAX = 150000; // 8 Dec 2026: at most this many replayed NIFTY 500 decisions beside the NIFTY 100's (memory)
 const CALL_WEIGHT = 5; // one of the desk's own live calls counts as much as five replayed ones
 
 const num = (x) => typeof x === "number" && Number.isFinite(x);
@@ -89,7 +99,10 @@ class DayPicks {
    * @param setup           the trade setup (futures build-ups, delivery, the F&O ban)
    * @param consensus       the 5- and 15-minute forecast
    */
-  constructor({ market, docs, history = () => null, historySymbols = () => [], universe = null, setup = null, consensus = null, guard = null, playbook = null, isTradingDay = null, now = () => Date.now(), log = console, gapMs = 360 }) {
+  constructor({ market, docs, history = () => null, historySymbols = () => [], universe = null, setup = null, consensus = null, guard = null, playbook = null, isTradingDay = null, now = () => Date.now(), log = console, gapMs = 360, wide = null, wideMax = WIDE_MAX }) {
+    // 8 Dec 2026 (additive): () → the NIFTY 500 5-minute shelf (widehistory.js: own() and async bars()), or null
+    this.wide = typeof wide === "function" ? wide : () => wide;
+    this.wideMax = wideMax;
     this.market = market;
     this.docs = docs;
     this.history = history;
@@ -705,6 +718,34 @@ class DayPicks {
     const held = await fit([...train, ...live.filter((s) => s.date < cut)], "Learning from the older sessions");
     const evaluation = D.evaluate(held, test);
     const final = await fit([...samples, ...live], "Learning from every session");
+    // 8 Dec 2026 (additive): a challenger that also learns from the rest of the NIFTY 500 (the stocks the scan reads); it
+    // replaces the NIFTY 100 model only when it does at least as well on the same unseen sessions of all 500
+    const wide = await this._wideChallenger({ job, proxy, samples, stocks, cut, held, live, fit }).catch((err) => {
+      this.log.error(`[daypicks] the NIFTY 500 challenger failed: ${err && err.message ? err.message : err}`);
+      return { used: false, why: `it could not be built (${err && err.message ? err.message : err})` };
+    });
+    if (wide && wide.used) {
+      const doc = {
+        trainedAt: iso(this.now()),
+        trigger,
+        stocks: stocks.length + wide.stocks,
+        sessions: dates.length,
+        from: dates[0],
+        to: dates[dates.length - 1],
+        testFrom: cut,
+        samples: samples.length + wide.samples,
+        liveCalls: live.length,
+        model: wide.model,
+        proven: wide.evaluation.proven,
+        evaluation: wide.evaluation,
+        bands: D.byBand(wide.test),
+        all: D.stats(wide.test),
+        wide: { used: true, why: wide.why, stocks: wide.stocks, samples: wide.samples, thin: wide.thin, narrow: wide.narrow },
+      };
+      this.docs.write(MODEL, doc);
+      job.finishedAt = iso(this.now());
+      return { samples: doc.samples, proven: doc.proven, wide: true };
+    }
     const doc = {
       trainedAt: iso(this.now()),
       trigger,
@@ -720,10 +761,76 @@ class DayPicks {
       evaluation,
       bands: D.byBand(test),
       all: D.stats(test),
+      ...(wide ? { wide: { used: false, why: wide.why, stocks: wide.stocks || 0, samples: wide.samples || 0, ...(wide.challenger ? { challenger: wide.challenger } : {}) } } : {}),
     };
     this.docs.write(MODEL, doc);
     job.finishedAt = iso(this.now());
     return { samples: samples.length, proven: doc.proven };
+  }
+
+  /**
+   * 8 Dec 2026: the NIFTY 500 challenger. Replays the stocks the NIFTY 500 shelf keeps beyond the NIFTY 100 (read one at a
+   * time from the cold shelf, against the same NIFTY 100 market of the day, so every input means what it meant before),
+   * thinned evenly when there would be more than `wideMax` decisions. Both models are scored on the same unseen sessions —
+   * the NIFTY 100's and the rest of the 500's — and the challenger is used only when its top picks earned at least as much
+   * per trade as the NIFTY 100 model's, on at least 100 picks. null when there is no shelf to read.
+   */
+  async _wideChallenger({ job, proxy, samples, stocks, cut, held, live, fit }) {
+    let shelf = null;
+    try {
+      shelf = this.wide();
+    } catch (_) {
+      shelf = null;
+    }
+    if (!shelf || typeof shelf.own !== "function" || typeof shelf.bars !== "function") return null;
+    const have = new Set(stocks);
+    const own = (shelf.own() || []).filter((s) => s && !have.has(s));
+    if (!own.length) return null;
+    // thin evenly (by a fixed hash of stock, day and time) when the whole shelf would give too many decisions
+    const perStock = samples.length / Math.max(1, stocks.length);
+    const k = Math.max(1, Math.ceil((own.length * perStock) / Math.max(1, this.wideMax)));
+    const keep = (s) => k === 1 || hashOf(`${s.symbol}|${s.date}|${s.slot}`) % k === 0;
+    job.step = "Replaying the rest of the NIFTY 500";
+    job.done = 0;
+    job.total = own.length;
+    const extra = [];
+    let used = 0;
+    for (const s of own) {
+      const bars = await shelf.bars(s);
+      if (bars && bars.length > 75 * 20) {
+        const xs = D.replayStock(s, bars, proxy).filter(keep);
+        if (xs.length) {
+          for (const x of xs) extra.push(x);
+          used += 1;
+        }
+      }
+      job.done += 1;
+      await tick();
+    }
+    if (extra.length < 500) return { used: false, why: `only ${extra.length} decisions could be replayed from the rest of the NIFTY 500`, stocks: used, samples: extra.length };
+    const testNarrow = samples.filter((x) => x.date >= cut);
+    const testAll = testNarrow.concat(extra.filter((x) => x.date >= cut));
+    const heldWide = await fit([...samples.filter((x) => x.date < cut), ...extra.filter((x) => x.date < cut), ...live.filter((x) => x.date < cut)], "Learning the older sessions of all 500");
+    const evNarrow = D.evaluate(held, testAll);
+    const evWide = D.evaluate(heldWide, testAll);
+    const a = evNarrow.topModel;
+    const b = evWide.topModel;
+    const fig = (m) => `${m.n} picks, ${m.avgR === null || m.avgR === undefined ? "–" : m.avgR} R a trade`;
+    const challenger = { stocks: used, samples: extra.length, topModel: b, narrowTopModel: a };
+    const better = b && a && b.n >= 100 && typeof b.avgR === "number" && typeof a.avgR === "number" && b.avgR >= a.avgR;
+    if (!better) return { used: false, why: `the model that also learned the rest of the NIFTY 500 did not do as well on the unseen sessions (${fig(b)} against ${fig(a)} for the NIFTY 100 model)`, stocks: used, samples: extra.length, challenger };
+    const model = await fit([...samples, ...extra, ...live], "Learning every session of all 500");
+    return {
+      used: true,
+      why: `on the same unseen sessions of all 500 its top picks did at least as well (${fig(b)} against ${fig(a)} for the NIFTY 100 model)`,
+      stocks: used,
+      samples: extra.length,
+      thin: k,
+      model,
+      evaluation: evWide,
+      test: testAll,
+      narrow: { topModel: a, proven: evNarrow.proven },
+    };
   }
 
   /* ----------------------------------------------------------------------------- what the pages read */

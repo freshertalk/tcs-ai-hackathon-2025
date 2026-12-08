@@ -38,3 +38,18 @@ test("the card lists what runs by itself, what is behind and why, what the super
   });
   await waitFor(() => expect(mockApi).toHaveBeenCalledWith("/api/admin/automation/run", { method: "POST" }));
 });
+
+test("8 Dec 2026: a download that only waits for the Zerodha login, and a learner held back for a download, say so", async () => {
+  mockApi.mockResolvedValue({
+    ...data,
+    duties: [
+      { id: "history", name: "NIFTY 100 history (5-minute bars)", what: "Tops up the stored year.", state: "blocked", reason: "waits for the Zerodha login: 12 stocks not up to date", lastOkAt: null, lastError: "", nextAt: null },
+      { id: "forecaster-learn", name: "15-minute forecaster: evening learning", what: "Learns.", state: "waiting", reason: "sessions to 2026-11-18 are stored, learned only to 2026-11-17", waitsFor: "waits for the NIFTY 100 5-minute top-up to finish", lastOkAt: null, lastError: "", nextAt: null },
+    ],
+  });
+  render(<AutomationCard />);
+  expect(await screen.findByText("Needs your Zerodha login")).toBeTruthy();
+  expect(screen.getByText(/Waits for the Zerodha login: 12 stocks not up to date\./)).toBeTruthy();
+  expect(screen.getByText("Waits for a download")).toBeTruthy();
+  expect(screen.getByText(/It waits for the NIFTY 100 5-minute top-up to finish\./)).toBeTruthy();
+});

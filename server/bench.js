@@ -51,7 +51,10 @@ class Bench {
    * @param long      (symbol) → the stock's saved long daily bars [{ date, o, h, l, c, v }] or null (the trend layer); optional
    * @param longAt    () → when the long history was last filled (ms) or null; optional
    */
-  constructor({ docs, history, universe, long = null, longAt = null, now = () => Date.now(), log = console }) {
+  constructor({ docs, history, universe, long = null, longAt = null, wide = null, wideSymbols = null, now = () => Date.now(), log = console }) {
+    // 8 Dec 2026 (additive): the NIFTY 500 daily bars (wide(symbol) → days like long's; wideSymbols() → the 500), optional
+    this.wide = wide;
+    this.wideSymbols = wideSymbols;
     this.docs = docs;
     this.history = history;
     this.universe = universe;
@@ -243,15 +246,115 @@ class Bench {
       trend = { version: TF.VERSION, available: false, reason: "The trend layer could not be measured on this run.", rows: [] };
     }
     if (!trend.available) trend.reason = `${trend.reason} The long daily history fills itself from Zerodha once a day outside market hours.`;
+    // 8 Dec 2026 (additive): next day / week / month also fitted on the saved 10-year daily bars (and those plus the NIFTY 500's
+    // daily bars), scored on the SAME latest sessions as the one-year run; a longer-history model is published to the call
+    // card only when it did at least as well on every horizon. The one-year figures stay in the record either way.
+    let dailyPick = { used: "year", why: "" };
+    let dailyOut = dailyRep;
+    let daily2Out = daily2Rep;
+    try {
+      this.job.current = "next day, week and month on the long daily history";
+      await pause();
+      const picked = await this._dailyLong(longs, dailyRep, daily2Rep);
+      dailyPick = picked.pick;
+      if (picked.daily) dailyOut = picked.daily;
+      if (picked.daily2) daily2Out = picked.daily2;
+    } catch (err) {
+      this.log.error(`[bench] daily on the long history: ${err && err.message ? err.message : err}`);
+      dailyPick = { used: "year", why: "the long daily history could not be measured on this run" };
+    }
     this.job.pass = 4;
     this.job.current = "the forecasts";
     await pause();
     const forecasts = FB.report(FB.collect((name) => (typeof this.docs.items === "function" ? this.docs.items(name) : [])));
-    const rec = { at: new Date(this.now()).toISOString(), trigger: this.job.trigger, universe: "NIFTY 100 (today's members: stocks that left the index are not in the history)", stocks, ...rep, daily: dailyRep, daily2: daily2Rep, levels, range, trend, forecasts };
+    const rec = { at: new Date(this.now()).toISOString(), trigger: this.job.trigger, universe: "NIFTY 100 (today's members: stocks that left the index are not in the history)", stocks, ...rep, daily: dailyOut, daily2: daily2Out, ...(dailyOut !== dailyRep || daily2Out !== daily2Rep ? { dailyYear: dailyRep, daily2Year: daily2Rep } : {}), dailyPick, levels, range, trend, forecasts };
     this.docs.write(DOC, rec);
     this.log.log(`[bench] ${rep.rows.length} trading engines over ${rep.sessions} sessions of ${stocks} stocks; ${forecasts.rows.length} forecasts over ${forecasts.sessions} sessions`);
     return rec;
   }
 }
 
-module.exports = { Bench, BenchError, DOC };
+/**
+ * 8 Dec 2026: is a challenger daily bench at least as good as the one-year one on every horizon? Both were scored on the same
+ * latest sessions (same cut). "At least as good": the horizons' miss skill (rmseSkill) adds up to at least as much, no
+ * horizon is worse by more than rounding (0.005), no fewer horizons beat the random walk, and it reaches at least as far as
+ * the one-year run. "" when it is, otherwise why not.
+ */
+const SKILL_SLACK = 0.005;
+function notAsGood(cand, year) {
+  if (!cand || !cand.available) return (cand && cand.reason) || "not measured";
+  if (!year || !year.available) return ""; // nothing to beat: the one-year run had too little history
+  if (cand.to < year.to) return `its daily bars reach ${cand.to}, before the one-year run's ${year.to}`;
+  const by = new Map((cand.rows || []).map((r) => [r.h, r]));
+  for (const r of year.rows || []) {
+    const c = by.get(r.h);
+    const a = r.model && r.model.rmseSkill;
+    const b = c && c.model && c.model.rmseSkill;
+    if (typeof a !== "number") continue;
+    if (typeof b !== "number" || b < a - SKILL_SLACK) return `${r.name || `${r.h} days`}: miss skill ${typeof b === "number" ? b : "–"} against ${a} for the one-year model`;
+  }
+  const beats = (x) => (x.rows || []).filter((r) => r.verdict === "beats the random walk").length;
+  if (beats(cand) < beats(year)) return `beats the random walk on ${beats(cand)} horizons against ${beats(year)}`;
+  const sc = skillSum(cand);
+  const sy = skillSum(year);
+  if (sc < sy) return `its miss skill adds up to ${Math.round(sc * 1000) / 1000} against ${Math.round(sy * 1000) / 1000} for the one-year model`;
+  return "";
+}
+
+/** Sum of the horizons' miss skill (also the tie-break between two challengers that both pass). */
+function skillSum(b) {
+  return (b.rows || []).reduce((a, r) => a + (r.model && typeof r.model.rmseSkill === "number" ? r.model.rmseSkill : 0), 0);
+}
+
+Bench.prototype._dailyLong = async function _dailyLong(longs, year, year2) {
+  const pick = { used: "year", why: "", tried: [] };
+  if (!longs.length || !year || !year.available || !year.trainedTo) {
+    pick.why = longs.length ? "the one-year run had too little history to compare with" : "no long daily history saved yet";
+    return { pick };
+  }
+  const cut = year.trainedTo;
+  // the NIFTY 500's daily bars, for the stocks the long history does not hold (fitting only: scoring stays on the same stocks)
+  let extra = [];
+  if (typeof this.wide === "function" && typeof this.wideSymbols === "function") {
+    const have = new Set(longs.map((x) => x.symbol));
+    let syms = [];
+    try {
+      syms = (this.wideSymbols() || []).filter((x) => x && !have.has(x)).slice(0, 450);
+    } catch (_) {
+      syms = [];
+    }
+    for (const symbol of syms) {
+      let days = null;
+      try {
+        days = this.wide(symbol);
+      } catch (_) {
+        days = null;
+      }
+      if (days && days.length >= 80) extra.push({ symbol, days });
+      if (extra.length % 25 === 24) await pause();
+    }
+  }
+  const tries = [{ id: "long", label: "the 10-year daily bars of the NIFTY 100", fitOn: null }];
+  if (extra.length) tries.push({ id: "long+500", label: `the 10-year daily bars of the NIFTY 100 and the daily bars of ${extra.length} more NIFTY 500 stocks`, fitOn: longs.concat(extra) });
+  let best = null;
+  for (const t of tries) {
+    await pause();
+    const d1 = DF.bench(longs, { cut, fitOn: t.fitOn });
+    await pause();
+    const d2 = DF2.bench(longs, { cut, fitOn: t.fitOn });
+    const why1 = notAsGood(d1, year);
+    const why2 = notAsGood(d2, year2);
+    pick.tried.push({ id: t.id, label: t.label, daily: why1 || "at least as good", daily2: why2 || "at least as good", skill: Math.round(skillSum(d1) * 1000) / 1000, skill2: Math.round(skillSum(d2) * 1000) / 1000 });
+    if (!why1 && (!best || !best.d1 || skillSum(d1) > skillSum(best.d1))) best = { ...(best || {}), d1, t1: t };
+    if (!why2 && (!best || !best.d2 || skillSum(d2) > skillSum(best.d2))) best = { ...(best || {}), d2, t2: t };
+  }
+  const out = { pick };
+  const tag = (b, t) => ({ ...b, source: { id: t.id, label: t.label, cut } });
+  if (best && best.d1) out.daily = tag(best.d1, best.t1);
+  if (best && best.d2) out.daily2 = tag(best.d2, best.t2);
+  pick.used = out.daily || out.daily2 ? [out.daily ? `daily-v1: ${best.t1.id}` : "daily-v1: year", out.daily2 ? `daily-v2: ${best.t2.id}` : "daily-v2: year"].join(", ") : "year";
+  pick.why = out.daily || out.daily2 ? `scored on the same sessions from ${cut}, the longer history did at least as well on every horizon` : `the longer history did not do at least as well on every horizon (scored on the same sessions from ${cut}); the one-year models stay`;
+  return out;
+};
+
+module.exports = { Bench, BenchError, DOC, notAsGood };

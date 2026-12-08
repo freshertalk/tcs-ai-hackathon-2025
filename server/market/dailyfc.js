@@ -251,11 +251,13 @@ function verdictOf(m, w) {
 /**
  * Score the layer over every stock: fit on the earlier part, measure on the latest. @param stocks [{ symbol, days }]
  */
-function bench(stocks, { split = 0.7 } = {}) {
+function bench(stocks, { split = 0.7, cut: fixedCut = null, fitOn = null } = {}) {
   const dates = [...new Set(stocks.flatMap((s) => s.days.map((d) => d.date)))].sort();
   if (dates.length < 80) return { version: VERSION, available: false, reason: `Too little daily history: ${dates.length} sessions (needs 80).`, rows: [] };
-  const cut = dates[Math.floor(dates.length * split)];
-  const model = fit(stocks, cut);
+  // 8 Dec 2026 (additive): `cut` scores on the same latest sessions as another run; `fitOn` fits on more stocks than are scored
+  const cut = fixedCut || dates[Math.floor(dates.length * split)];
+  const fitStocks = Array.isArray(fitOn) && fitOn.length ? fitOn : stocks;
+  const model = fit(fitStocks, cut);
   const late = dates.filter((d) => d >= cut);
   const rows = [];
   for (const [h, id, name] of H) {
@@ -280,7 +282,7 @@ function bench(stocks, { split = 0.7 } = {}) {
   // three horizons tried at once: the stricter reading counts that (bench.js holm), the plain verdict stays as it is
   holm(rows, { passWord: "beats the random walk", tOf: (r) => r.model.t, dfOf: (r) => (r.model.tSample || 0) - 1 });
   // the model used for today's forecasts is fitted on every session (the figures above are from the held-out part only)
-  return { version: VERSION, available: true, sessions: dates.length, from: dates[0], to: dates[dates.length - 1], trainedTo: cut, stocks: stocks.length, rows, model: compact(fit(stocks, "9999-12-31")) };
+  return { version: VERSION, available: true, sessions: dates.length, from: dates[0], to: dates[dates.length - 1], trainedTo: cut, stocks: stocks.length, ...(fitStocks !== stocks ? { fittedOn: fitStocks.length } : {}), rows, model: compact(fit(fitStocks, "9999-12-31")) };
 }
 
 /** A model small enough to keep in the bench record: k, and each residual list cut to 201 quantiles. */

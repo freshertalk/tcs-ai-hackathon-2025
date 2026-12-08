@@ -121,6 +121,26 @@ class Supervisor {
     }
   }
 
+  /** 8 Dec 2026 (optional duty hooks): what this duty waits for before it may run ("" = nothing). */
+  _waitFor(d) {
+    if (typeof d.waitFor !== "function") return "";
+    try {
+      return String(d.waitFor() || "");
+    } catch (_) {
+      return "";
+    }
+  }
+
+  /** 8 Dec 2026: work this duty would do but cannot start (most often: Zerodha is not logged in) — "" when nothing waits. */
+  _blocked(d) {
+    if (typeof d.blocked !== "function") return "";
+    try {
+      return String(d.blocked() || "");
+    } catch (_) {
+      return "";
+    }
+  }
+
   /** Ask every duty whether it is behind; run the first that is and may run now. @returns the id started, or null */
   async tick() {
     if (this.running) return null;
@@ -139,6 +159,8 @@ class Supervisor {
         continue;
       }
       if (d.quietOnly && !quiet) continue;
+      // 8 Dec 2026: a learner waits while the download it learns from is still running (it used to learn a half-filled evening)
+      if (this._waitFor(d)) continue;
       const wait = Math.max(rec.gap || 0, 0);
       if (rec.lastRunAt && now - Date.parse(rec.lastRunAt) < wait) continue;
       await this._run(d, reason, rec);
@@ -202,11 +224,16 @@ class Supervisor {
     const quiet = this.quiet(now);
     const duties = this.duties.map((d) => {
       const rec = s.duties[d.id] || {};
-      const reason = this._reason(d);
+      const due = this._reason(d);
       const running = Boolean(this.running && this.running.id === d.id);
-      const state = running ? "running" : !reason ? "ok" : rec.lastError ? "failed" : d.quietOnly && !quiet ? "waiting" : "behind";
-      const nextAt = reason && !running && rec.lastRunAt && rec.gap ? new Date(Date.parse(rec.lastRunAt) + rec.gap).toISOString() : null;
-      return { id: d.id, name: d.name, what: d.what, state, reason, quietOnly: Boolean(d.quietOnly), runs: rec.runs || 0, lastRunAt: rec.lastRunAt || null, lastOkAt: rec.lastOkAt || null, lastError: rec.lastError || "", nextAt };
+      // 8 Dec 2026: a duty with nothing to do only because Zerodha is not logged in is shown "blocked", not "ok"; one held back
+      // until a download ends is shown "waiting" with what it waits for
+      const blocked = !running && !due ? this._blocked(d) : "";
+      const holds = !running && due ? this._waitFor(d) : "";
+      const reason = due || blocked;
+      const state = running ? "running" : blocked ? "blocked" : !due ? "ok" : rec.lastError ? "failed" : holds || (d.quietOnly && !quiet) ? "waiting" : "behind";
+      const nextAt = due && !running && rec.lastRunAt && rec.gap ? new Date(Date.parse(rec.lastRunAt) + rec.gap).toISOString() : null;
+      return { id: d.id, name: d.name, what: d.what, state, reason, ...(holds ? { waitsFor: holds } : {}), quietOnly: Boolean(d.quietOnly), runs: rec.runs || 0, lastRunAt: rec.lastRunAt || null, lastOkAt: rec.lastOkAt || null, lastError: rec.lastError || "", nextAt };
     });
     return {
       at: new Date(now).toISOString(),

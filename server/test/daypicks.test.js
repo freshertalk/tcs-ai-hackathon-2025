@@ -282,3 +282,63 @@ test("an earlier session's list never passes as today's; the review is made afre
   assert.notEqual(pr._key("daypicks", "", ""), before);
   assert.deepEqual(svc.brief().picks.map((x) => x.symbol), ["NEW"]);
 });
+
+test("8 Dec 2026: the NIFTY 500 challenger is learned beside the NIFTY 100 model and used only when it does at least as well", async (t) => {
+  const days = weekdays(60, "2026-11-30");
+  const store = {};
+  const symbols = Array.from({ length: 16 }, (_, k) => `T${k}`);
+  symbols.forEach((s, k) => (store[s] = history(days, 120 + 40 * k, 100 + k * 7)));
+  const wideStore = {};
+  const others = Array.from({ length: 10 }, (_, k) => `W${k}`);
+  others.forEach((s, k) => (wideStore[s] = history(days, 300 + 25 * k, 400 + k * 11)));
+  let reads = 0;
+  const shelf = { own: () => [...others, "T0"], bars: async (s) => (reads++, wideStore[s] || store[s] || []) };
+  const make = (wide, extra = {}) =>
+    new DayPicks({ market: { mode: () => "kite" }, docs: new FileDocs(fs.mkdtempSync(path.join(os.tmpdir(), "vpt-dp-"))), history: () => ({ bars: (s) => store[s], record: (s) => (store[s] ? { id: s } : null) }), historySymbols: () => symbols, wide, now: () => at("2026-11-30", "16:00"), log: { log() {}, error() {} }, ...extra });
+
+  // no shelf: exactly the model of before (no "wide" note)
+  const plain = make(null);
+  await plain.train({ trigger: "you asked" });
+  assert.equal("wide" in plain.model(), false);
+  assert.equal(plain.model().stocks, 16);
+
+  // the challenger's verdict decides; the NIFTY 100's own stocks are not read twice
+  const real = D.evaluate;
+  t.after(() => (D.evaluate = real));
+  const fixed = (avgR) => ({ topModel: { n: 200, avgR }, topRules: { n: 200, avgR: 0 }, all: { n: 900 }, calibration: [], proven: avgR > 0.03 });
+  let calls = 0;
+  D.evaluate = (m, test) => (++calls === 1 ? real(m, test) : calls === 2 ? fixed(0.05) : fixed(0.02));
+  const worse = make(() => shelf);
+  await worse.train({ trigger: "you asked" });
+  const w = worse.model();
+  assert.equal(w.wide.used, false);
+  assert.match(w.wide.why, /did not do as well/);
+  assert.equal(w.stocks, 16, "the NIFTY 100 model stays");
+  assert.ok(w.wide.stocks === 10 && w.wide.samples >= 500, JSON.stringify(w.wide));
+  assert.equal(reads, 10);
+
+  calls = 0;
+  D.evaluate = (m, test) => (++calls === 1 ? real(m, test) : calls === 2 ? fixed(0.02) : fixed(0.05));
+  const better = make(() => shelf);
+  await better.train({ trigger: "you asked" });
+  const b = better.model();
+  assert.equal(b.wide.used, true);
+  assert.match(b.wide.why, /at least as well/);
+  assert.equal(b.stocks, 26);
+  assert.equal(b.proven, true);
+  assert.equal(b.evaluation.topModel.avgR, 0.05);
+  assert.equal(b.model.coef.length, D.FEATURES.length);
+  assert.equal(b.wide.narrow.topModel.avgR, 0.02);
+
+  // too many decisions: thinned evenly, and the same way every time
+  D.evaluate = real;
+  const thin = make(() => shelf, { wideMax: 300 });
+  await thin.train({ trigger: "you asked" });
+  const th = thin.model();
+  const n1 = th.wide.samples;
+  assert.ok(th.wide.used ? th.wide.thin > 1 : true);
+  const thin2 = make(() => shelf, { wideMax: 300 });
+  await thin2.train({ trigger: "you asked" });
+  assert.equal(thin2.model().wide.samples, n1);
+  assert.ok(n1 < w.wide.samples, `${n1} < ${w.wide.samples}`);
+});

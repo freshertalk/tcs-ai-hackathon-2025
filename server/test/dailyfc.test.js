@@ -91,3 +91,76 @@ test("too little history says so", () => {
   assert.equal(rep.available, false);
   assert.match(rep.reason, /Too little/);
 });
+
+test("8 Dec 2026: a fixed cut scores on the same sessions; fitOn fits on more stocks than are scored; the default is unchanged", () => {
+  const stocks = Array.from({ length: 6 }, (_, j) => ({ symbol: `S${j}`, days: days(260, 70 + j) }));
+  const more = Array.from({ length: 6 }, (_, j) => ({ symbol: `X${j}`, days: days(260, 170 + j) }));
+  const plain = DF.bench(stocks);
+  assert.deepEqual(DF.bench(stocks, { cut: null, fitOn: null }), plain);
+  assert.equal("fittedOn" in plain, false);
+  const cut = stocks[0].days[200].date;
+  const fixed = DF.bench(stocks, { cut });
+  assert.equal(fixed.trainedTo, cut);
+  const wide = DF.bench(stocks, { cut, fitOn: stocks.concat(more) });
+  assert.equal(wide.fittedOn, 12);
+  assert.equal(wide.stocks, 6);
+  assert.equal(wide.rows[0].model.n, fixed.rows[0].model.n, "scored on the same forecasts");
+  const DF2 = require("../market/dailyfc2");
+  const w2 = DF2.bench(stocks, { cut, fitOn: stocks.concat(more) });
+  assert.equal(w2.trainedTo, cut);
+  assert.equal(w2.fittedOn, 12);
+  assert.deepEqual(DF2.bench(stocks, {}), DF2.bench(stocks));
+});
+
+test("8 Dec 2026: the bench publishes a longer-history daily model only when it is at least as good on every horizon", async () => {
+  const { Bench, notAsGood } = require("../bench");
+  const row = (h, skill, verdict = "not proven") => ({ h, name: `${h} d`, model: { rmseSkill: skill }, verdict });
+  const year = { available: true, to: "2026-12-04", trainedTo: "2026-08-01", rows: [row(1, 0.01), row(5, 0.02, "beats the random walk")] };
+  assert.equal(notAsGood({ available: true, to: "2026-12-04", rows: [row(1, 0.01), row(5, 0.03, "beats the random walk")] }, year), "");
+  assert.match(notAsGood({ available: true, to: "2026-12-04", rows: [row(1, 0.0), row(5, 0.05, "beats the random walk")] }, year), /1 d: miss skill/);
+  assert.equal(notAsGood({ available: true, to: "2026-12-04", rows: [row(1, 0.006), row(5, 0.05, "beats the random walk")] }, year), "", "rounding is not a loss");
+  assert.match(notAsGood({ available: true, to: "2026-12-04", rows: [row(1, 0.007), row(5, 0.02, "beats the random walk")] }, year), /adds up to/);
+  assert.match(notAsGood({ available: true, to: "2026-12-04", rows: [row(1, 0.02), row(5, 0.03)] }, year), /beats the random walk on 0/);
+  assert.match(notAsGood({ available: true, to: "2026-12-01", rows: [row(1, 0.5), row(5, 0.5, "beats the random walk")] }, year), /reach 2026-12-01/);
+  assert.match(notAsGood({ available: false, reason: "Too little" }, year), /Too little/);
+  assert.equal(notAsGood({ available: true, to: "2026-12-04", rows: [] }, { available: false }), "");
+
+  // a strong, made-up persistence over 4 years: the long history (and the extra stocks) can only help or tie
+  const push = (i, rets) => (rets.length >= 20 ? 0.9 * (rets.slice(-20).reduce((a, x) => a + x, 0) / 20) : 0);
+  const longs = Array.from({ length: 12 }, (_, j) => ({ symbol: `L${j}`, days: days(1000, 900 + j, push) }));
+  const extra = new Map(Array.from({ length: 8 }, (_, j) => [`E${j}`, days(600, 1900 + j, push)]));
+  const shortOf = (s) => ({ symbol: s.symbol, days: s.days.slice(-250) });
+  const DF2 = require("../market/dailyfc2");
+  const y1 = DF.bench(longs.map(shortOf));
+  const y2 = DF2.bench(longs.map(shortOf));
+  const bench = new Bench({ docs: null, history: () => null, universe: () => [], wide: (s) => extra.get(s) || null, wideSymbols: () => [...extra.keys(), "L0"], log: { log() {}, error() {} } });
+  const out = await bench._dailyLong(longs, y1, y2);
+  assert.equal(out.pick.tried.length, 2);
+  assert.match(out.pick.tried[1].label, /8 more NIFTY 500 stocks/);
+  for (const d of [out.daily, out.daily2].filter(Boolean)) {
+    assert.equal(d.trainedTo, y1.trainedTo, "scored on the same latest sessions");
+    assert.equal(d.source.cut, y1.trainedTo);
+  }
+  if (out.daily) assert.equal(notAsGood(out.daily, y1), "");
+  if (out.daily2) assert.equal(notAsGood(out.daily2, y2), "");
+  assert.match(out.pick.why, /same sessions/);
+  // a weak one-year run (it missed by more than "no move" everywhere): the longer history is published, tagged with its source
+  const weak = { ...y1, rows: y1.rows.map((r) => ({ ...r, verdict: "worse than the random walk", model: { ...r.model, rmseSkill: -0.5 } })) };
+  const won = await bench._dailyLong(longs, weak, y2);
+  assert.ok(won.daily, JSON.stringify(won.pick.tried));
+  assert.match(won.daily.source.id, /^long/);
+  assert.equal(won.daily.model.trainedTo, "every session");
+  assert.match(won.pick.used, /daily-v1: long/);
+  assert.match(won.pick.why, /at least as well/);
+
+  // a one-year run that cannot be matched: the one-year models stay
+  const strong = { ...y1, rows: y1.rows.map((r) => ({ ...r, model: { ...r.model, rmseSkill: 0.99 } })) };
+  const strong2 = { ...y2, rows: y2.rows.map((r) => ({ ...r, model: { ...r.model, rmseSkill: 0.99 } })) };
+  const kept = await bench._dailyLong(longs, strong, strong2);
+  assert.equal(kept.daily, undefined);
+  assert.equal(kept.daily2, undefined);
+  assert.equal(kept.pick.used, "year");
+  assert.match(kept.pick.why, /one-year models stay/);
+  // nothing saved yet
+  assert.match((await bench._dailyLong([], y1, y2)).pick.why, /no long daily history/);
+});

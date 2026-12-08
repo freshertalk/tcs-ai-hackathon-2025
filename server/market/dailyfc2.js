@@ -184,14 +184,16 @@ function forecastAt(days, S, i, model, h, mkt) {
 /**
  * Score v2 beside v1 and the random walk, on the same latest-part forecasts. @param stocks [{ symbol, days }]
  */
-function bench(stocks, { split = 0.7 } = {}) {
+function bench(stocks, { split = 0.7, cut: fixedCut = null, fitOn = null } = {}) {
   const dates = [...new Set(stocks.flatMap((s) => s.days.map((d) => d.date)))].sort();
   if (dates.length < 80) return { version: VERSION, available: false, reason: `Too little daily history: ${dates.length} sessions (needs 80).`, rows: [] };
-  const cut = dates[Math.floor(dates.length * split)];
+  // 8 Dec 2026 (additive): `cut` scores on the same latest sessions as another run; `fitOn` fits on more stocks than are scored
+  const cut = fixedCut || dates[Math.floor(dates.length * split)];
+  const fitStocks = Array.isArray(fitOn) && fitOn.length ? fitOn : stocks;
   const late = dates.filter((d) => d >= cut);
-  const mkt = marketOf(stocks);
-  const m2 = fit(stocks, cut, mkt);
-  const m1 = DF.fit(stocks, cut);
+  const mkt = marketOf(fitStocks);
+  const m2 = fit(fitStocks, cut, mkt);
+  const m1 = DF.fit(fitStocks, cut);
   const rows = [];
   for (const [h, id, name] of DF.H) {
     const b2 = DF.emptyBox();
@@ -225,8 +227,8 @@ function bench(stocks, { split = 0.7 } = {}) {
     r.leads = Boolean(r.verdict === "beats the random walk" && r.strict && r.strict.pass && missLess && dirOk);
     r.lead = r.leads ? "v2 leads this horizon" : "v1 keeps the call card; v2 kept running, given no weight";
   }
-  const live = fit(stocks, "9999-12-31", mkt);
-  return { version: VERSION, available: true, sessions: dates.length, from: dates[0], to: dates[dates.length - 1], trainedTo: cut, stocks: stocks.length, rows, model: compact(live, mkt) };
+  const live = fit(fitStocks, "9999-12-31", mkt);
+  return { version: VERSION, available: true, sessions: dates.length, from: dates[0], to: dates[dates.length - 1], trainedTo: cut, stocks: stocks.length, ...(fitStocks !== stocks ? { fittedOn: fitStocks.length } : {}), rows, model: compact(live, mkt) };
 }
 
 /** Small enough to keep in the bench record: weights, 201 residual quantiles per horizon, and the market's last 30 sessions. */

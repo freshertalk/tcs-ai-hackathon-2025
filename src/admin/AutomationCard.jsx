@@ -9,8 +9,8 @@ import { everyVisible } from "./visible";
 
 const WORD = { on: "On", off: "Off", "needs-zerodha": "Waits for Zerodha", "needs-you": "Needs you", learning: "Learning", "standing-by": "Standing by", "click-only": "Click only", unknown: "Unknown" };
 const TONE = { on: "ok", learning: "ok", "standing-by": "ok", "click-only": "ok", off: "off", "needs-zerodha": "warn", "needs-you": "warn", unknown: "warn" };
-const DUTY = { ok: "Up to date", behind: "Behind", waiting: "Waits for the close", failed: "Last try failed", running: "Running now" };
-const DTONE = { ok: "ok", behind: "warn", waiting: "warn", failed: "error", running: "ok" };
+const DUTY = { ok: "Up to date", behind: "Behind", waiting: "Waits for the close", failed: "Last try failed", running: "Running now", blocked: "Needs your Zerodha login" };
+const DTONE = { ok: "ok", behind: "warn", waiting: "warn", failed: "error", running: "ok", blocked: "warn" };
 const when = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "—");
 
 export default function AutomationCard() {
@@ -82,13 +82,14 @@ export default function AutomationCard() {
       <ul className="auto__list">
         {d.duties.map((x) => (
           <li key={x.id} className={`auto__row is-${DTONE[x.state] || "warn"}`}>
-            <span className="auto__state">{DUTY[x.state] || x.state}</span>
+            <span className="auto__state">{x.state === "waiting" && x.waitsFor ? "Waits for a download" : DUTY[x.state] || x.state}</span>
             <span className="auto__body">
               <b>{x.name}</b>
               <span>{x.what}</span>
               {(x.reason || x.lastOkAt || x.lastError) && (
                 <small>
-                  {x.reason ? `Behind: ${x.reason}. ` : ""}
+                  {x.reason ? (x.state === "blocked" ? `${x.reason.charAt(0).toUpperCase()}${x.reason.slice(1)}. ` : `Behind: ${x.reason}. `) : ""}
+                  {x.waitsFor ? `It ${x.waitsFor}. ` : ""}
                   {x.lastError ? `Last try failed: ${x.lastError}. ` : ""}
                   {x.nextAt ? `Next look ${when(x.nextAt)}. ` : ""}
                   {x.lastOkAt ? `Last caught up ${when(x.lastOkAt)}.` : ""}

@@ -100,7 +100,7 @@ const { ExpiryCalendar } = require("./expiry");
 const { askDefault, team: aiTeam } = require("./ai/mixture");
 const { LiveHub, watchDocs } = require("./live");
 const { Supervisor } = require("./supervisor");
-const { TrainGuard } = require("./train-guard");
+const { TrainGuard, guardHeavyDuties } = require("./train-guard");
 const { Consensus } = require("./consensus");
 const { TradeSetup } = require("./setup");
 const { MemoryGovernor } = require("./memory");
@@ -1876,7 +1876,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   // from (with a year of the NIFTY 100's stored history). Reads only; no AI model, never an order.
   const daypicks =
     opts.daypicks ||
-    new DayPicks({ market, docs: store.docs, history: () => robot.history, historySymbols: () => robot.universe(), setup, consensus, guard: trainGuard, playbook: ai.playbook, isTradingDay: (d) => nseCalendar.isTradingDay(d), now: opts.now, log: opts.log || console, gapMs: opts.daypicksGapMs });
+    new DayPicks({ market, docs: store.docs, history: () => robot.history, historySymbols: () => robot.universe(), wide: () => (opts.daypicksWide === false ? null : wideHistory), setup, consensus, guard: trainGuard, playbook: ai.playbook, isTradingDay: (d) => nseCalendar.isTradingDay(d), now: opts.now, log: opts.log || console, gapMs: opts.daypicksGapMs });
   if (market.ticker && opts.daypicksWatch !== false && opts.alertWatch !== false) daypicks.start();
   const dpWrap = (fn) => async (req, res) => {
     try {
@@ -2276,7 +2276,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   // The long daily history (server/longhistory.js, 4 Dec 2026): up to ten years of saved daily bars per NIFTY 100 stock, kept
   // filled once a day; the bench's trend layer (market/trendfc.js) is fitted and scored on it. Reads the market's own cache.
   const longHistory = opts.longHistoryService || new LongHistory({ market, universe: () => robot.universe(), now: opts.now, log: opts.log || console });
-  const bench = opts.benchService || new Bench({ docs: store.docs, history: () => robot.history, universe: () => robot.universe(), long: (symbol) => longHistory.days(symbol), longAt: () => longHistory.filledAt, now: opts.now, log: opts.log || console });
+  const bench = opts.benchService || new Bench({ docs: store.docs, history: () => robot.history, universe: () => robot.universe(), long: (symbol) => longHistory.days(symbol), longAt: () => longHistory.filledAt, wide: (symbol) => daily500.days(symbol), wideSymbols: () => (opts.benchWide === false ? [] : nifty500()), now: opts.now, log: opts.log || console });
   const benchWrap = (fn) => async (req, res) => {
     try {
       res.json(await fn(req));
@@ -2512,7 +2512,10 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   // The automation supervisor (server/supervisor.js): every minute it asks each duty whether it is behind and runs the first that is —
   // so an evening's learning missed because the server or Zerodha was down is caught up by itself, and the one download that used to
   // wait for a page to be opened starts on its own. It calls the services' own methods only: no order, no AI model.
+  // 8 Dec 2026: `assumeKite` is set only for one synchronous look (kiteBlocked below): "what would be due if Zerodha were connected?"
+  let assumeKite = false;
   const kiteOn = () => {
+    if (assumeKite) return true;
     try {
       return market.mode() === "kite" && (typeof market.kiteState !== "function" || Boolean(market.kiteState().connected));
     } catch (_) {
@@ -2748,6 +2751,35 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   app.delete(`${CT}/learning/:id`, requireSuper, limiter(60, 60 * 1000), ctWrap(async (req) => chatTrade.forget(req.params.id, req.user.email)));
   app.get(`${CT}/audit`, requireSuper, limiter(60, 60 * 1000), ctWrap(async (req) => chatTrade.audit(Number(req.query.limit) || 200)));
 
+  // 8 Dec 2026: the NIFTY 100 history knows NSE's holidays (a weekday holiday is no session to download)
+  if (robot.history && !robot.history.isTradingDay) robot.history.isTradingDay = (d) => nseCalendar.isTradingDay(d);
+  /** 8 Dec 2026: a duty's reason as it would be with Zerodha connected — shown as "blocked: waits for the Zerodha login". */
+  const kiteBlocked = (due) => () => {
+    if (kiteOn()) return "";
+    assumeKite = true;
+    let r = "";
+    try {
+      r = String(due() || "");
+    } catch (_) {
+      r = "";
+    } finally {
+      assumeKite = false;
+    }
+    return r ? `waits for the Zerodha login: ${r}` : "";
+  };
+  /** 8 Dec 2026: the downloads still running that a learner should not learn half of. */
+  const downloadsBusy = (which) => () => {
+    const b = [];
+    try {
+      if (which.includes("nifty100") && robot.history && robot.history.status().running) b.push("the NIFTY 100 5-minute top-up");
+      if (which.includes("wide") && wideHistory && typeof wideHistory.running === "function" && wideHistory.running()) b.push("the NIFTY 500 5-minute top-up");
+      if (which.includes("daily") && daily500 && typeof daily500.running === "function" && daily500.running()) b.push("the NIFTY 500 daily top-up");
+      if (which.includes("daily") && longHistory && typeof longHistory.running === "function" && longHistory.running()) b.push("the NIFTY 100 10-year daily top-up");
+    } catch (_) {
+      /* a store that cannot say is not waited for */
+    }
+    return b.length ? `waits for ${b.join(" and ")} to finish` : "";
+  };
   const supervisor =
     opts.supervisor ||
     new Supervisor({
@@ -3053,6 +3085,56 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
         },
       ],
     });
+  // 8 Dec 2026 (additive): downloads say when they only wait for the Zerodha login; learners wait for the downloads they learn from
+  if (Array.isArray(supervisor.duties)) {
+    const KITE = new Set(["history", "long-history", "daily-500", "wide-history", "screener-history", "daypicks", "behaviour"]);
+    const WAIT = { "forecaster-learn": ["nifty100"], "forecaster-train": ["nifty100"], "early-calls-learn": ["nifty100"], "early-calls-train": ["nifty100"], "evidence-learn": ["nifty100"], "evidence-train": ["nifty100"], bench: ["nifty100", "daily"], "ten-night": ["wide", "daily"], daypicks: ["nifty100"], "morning-learn": ["nifty100"] };
+    // Stocks of the Day: also behind when its model is older than the last finished session (its own clock retrains only in the
+    // evening of a trading day the server was up for); a failed training is now recorded instead of swallowed
+    const dp = supervisor.duties.find((d) => d.id === "daypicks");
+    if (dp && !dp.patched && typeof daypicks.model === "function") {
+      const baseDue = dp.due;
+      dp.due = () => {
+        const r = baseDue();
+        if (r || !kiteOn()) return r;
+        const m = daypicks.model();
+        const at = m && m.trainedAt ? new Date(Date.parse(m.trainedAt) + 5.5 * 3600000).toISOString().slice(0, 10) : "";
+        return at && at < supervisor.lastSession() ? `learned last on ${at}, before the session of ${supervisor.lastSession()}` : "";
+      };
+      dp.run = async () => {
+        try {
+          await daypicks.train();
+        } catch (err) {
+          if (err && err.code === "deferred") return; // the training guard said "not now": tried again later, not a failure
+          throw err;
+        }
+      };
+      dp.patched = true;
+    }
+    // the morning call's evening learning had no catch-up: a missed evening (or a "not now" from the guard) waited a day
+    if (!supervisor.duties.some((d) => d.id === "morning-learn") && morning && typeof morning.behind === "function") {
+      const i = supervisor.duties.findIndex((d) => d.id === "daypicks");
+      supervisor.duties.splice(i >= 0 ? i : supervisor.duties.length, 0, {
+        id: "morning-learn",
+        name: "Morning call: evening learning",
+        what: "Learns the morning predictions again from the stored history once it holds a new session (normally at 4 PM; here when that was missed).",
+        quietOnly: true,
+        due: () => morning.behind(),
+        run: async () => {
+          const r = await morning.train({ trigger: "the supervisor" });
+          if (r && r.ok === false && !/^Not now/.test(String(r.reason || ""))) throw new Error(r.reason || "the morning call could not learn");
+        },
+      });
+    }
+    for (const d of supervisor.duties) {
+      if (KITE.has(d.id) && !d.blocked && typeof d.due === "function") d.blocked = kiteBlocked(d.due);
+      if (WAIT[d.id] && !d.waitFor) d.waitFor = downloadsBusy(WAIT[d.id]);
+    }
+    // the heavy jobs the training guard did not cover yet (the forecaster, early calls and evidence already use it): they wait
+    // while memory is tight, in the minutes after a start, and after a run that never ended (the server stopped mid-way);
+    // each run is recorded begun/ended so such a stop is noticed next time
+    if (trainGuard) guardHeavyDuties(supervisor.duties, trainGuard);
+  }
   if (opts.supervisorWatch !== false && opts.alertWatch !== false && !underTest) supervisor.start();
   // every system that runs by itself, in one list: its schedule in words and whether it is on (for /vdesk → Automation)
   const automationSystems = () => {

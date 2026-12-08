@@ -279,7 +279,9 @@ class Ahead {
 
   async _learnDays(m) {
     const job = this._job;
-    const dates = this.horizon.storedDates().filter((d) => d > m.lastDate);
+    // 8 Dec 2026: never past the session nine stocks in ten hold (the forecaster's storedTo), so a half-downloaded evening is not marked learned
+    const capTo = typeof this.horizon.learnCap === "function" ? this.horizon.learnCap() || "" : "";
+    const dates = this.horizon.storedDates().filter((d) => d > m.lastDate && (!capTo || d <= capTo));
     if (!dates.length) {
       job.phase = "nothing new";
       return { days: 0 };

@@ -85,11 +85,13 @@ function sessions(bars, { minBars = MIN_SESSION_BARS } = {}) {
 }
 
 /** The date of the last session that should be in the record: today after 3:35 PM on a weekday, else the weekday before. */
-function expectedSession(now) {
+function expectedSession(now, isTradingDay = null) {
   let d = new Date(now + IST);
   const afterClose = d.getUTCHours() * 60 + d.getUTCMinutes() >= 15 * 60 + 35;
   let day = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
-  const wk = (x) => x.getUTCDay() !== 0 && x.getUTCDay() !== 6;
+  // 8 Dec 2026: with the exchange calendar an NSE holiday on a weekday is not a session (before, all ~100 stocks were read
+  // again for a day that could not exist, every holiday); weekdays only when no calendar is given, as before
+  const wk = (x) => x.getUTCDay() !== 0 && x.getUTCDay() !== 6 && (typeof isTradingDay !== "function" || isTradingDay(x.toISOString().slice(0, 10)) !== false);
   if (!(wk(day) && afterClose)) {
     do day = new Date(day.getTime() - 86400000);
     while (!wk(day));
@@ -97,12 +99,24 @@ function expectedSession(now) {
   return day.toISOString().slice(0, 10);
 }
 
+/** The newest session that at least nine in ten of the wanted stocks hold (null with fewer than half of them stored). */
+function fullTo(stocks, wanted) {
+  const tos = stocks.map((r) => r.to).filter(Boolean).sort();
+  if (!tos.length || tos.length < Math.max(1, Math.ceil(wanted / 2))) return null;
+  const k = Math.max(0, Math.min(tos.length - 1, Math.floor(Math.max(wanted, tos.length) * 0.1)));
+  // the k-th oldest "to" among the wanted stocks: 90% of them reach at least this far (missing ones count as not reaching)
+  const missing = Math.max(0, wanted - tos.length);
+  const idx = k - missing;
+  return idx < 0 ? null : tos[idx];
+}
+
 class HistoryStore {
   /**
    * @param market    the MarketService: instruments(), _instrument(symbol), _call(fn) — reads only
    * @param universe  () → the symbols to keep
    */
-  constructor({ docs, market, universe, now = () => Date.now(), log = console, gapMs = 450 }) {
+  constructor({ docs, market, universe, now = () => Date.now(), log = console, gapMs = 450, isTradingDay = null }) {
+    this.isTradingDay = isTradingDay; // 8 Dec 2026: the exchange calendar (app.js sets it); weekdays without it
     this.docs = docs;
     this.market = market;
     this.universe = universe;
@@ -131,7 +145,7 @@ class HistoryStore {
     const rows = this._tbl();
     const want = this.universe();
     const have = new Map(rows.map((r) => [r.id, r]));
-    const expected = expectedSession(this.now());
+    const expected = expectedSession(this.now(), this.isTradingDay);
     const target = dateOf(this.now() - YEAR_DAYS * 86400000);
     const stocks = want.map((s) => have.get(s)).filter(Boolean);
     const current = stocks.filter((r) => r.asOf && r.asOf >= expected).length;
@@ -148,6 +162,9 @@ class HistoryStore {
       kb: Math.round(stocks.reduce((a, r) => a + (r.z ? r.z.length * 0.75 : 0), 0) / 1024),
       from: stocks.length ? stocks.map((r) => r.from).filter(Boolean).sort()[0] : null,
       to: stocks.length ? stocks.map((r) => r.to).filter(Boolean).sort().pop() : null,
+      // 8 Dec 2026: the newest session nine stocks in ten already hold — what the learners may learn up to. `to` (the newest of
+      // ANY stock) let a learner take a half-downloaded evening, mark it learned, and never see the late stocks of that day.
+      fullTo: fullTo(stocks, want.length),
       asOf: expected,
       complete: want.length > 0 && stocks.length === want.length && current === want.length && deep >= Math.floor(want.length * 0.9),
       upToDate: want.length > 0 && current === want.length,
@@ -160,7 +177,7 @@ class HistoryStore {
   /** The stocks that still need reading, with how (a year, or a top-up). */
   needs() {
     const have = new Map(this._tbl().map((r) => [r.id, r]));
-    const expected = expectedSession(this.now());
+    const expected = expectedSession(this.now(), this.isTradingDay);
     const deepEdge = dateOf(Date.parse(`${dateOf(this.now() - YEAR_DAYS * 86400000)}T00:00:00Z`) + 20 * 86400000);
     const out = [];
     for (const s of this.universe()) {
@@ -207,14 +224,18 @@ class HistoryStore {
   async _sync(todo) {
     if (typeof this.market.instruments === "function") await this.market.instruments();
     const now = this.now();
-    const expected = expectedSession(now);
+    const expected = expectedSession(now, this.isTradingDay);
     const failed = [];
     let saved = 0;
     for (const x of todo) {
       this.job.current = x.symbol;
       try {
         const old = this.record(x.symbol);
-        const from = x.mode === "year" || !old ? now - YEAR_DAYS * 86400000 : now - TOPUP_DAYS * 86400000;
+        // 8 Dec 2026: a top-up reaches back to two days before the stock's last stored session (at least ten days, at most a
+        // year), as the wide store does — after an outage longer than ten days the hole used to stay for good
+        const lastAt = old && old.to ? Date.parse(`${old.to}T00:00:00+05:30`) : NaN;
+        const topFrom = Number.isFinite(lastAt) ? Math.max(now - YEAR_DAYS * 86400000, Math.min(now - TOPUP_DAYS * 86400000, lastAt - 2 * 86400000)) : now - TOPUP_DAYS * 86400000;
+        const from = x.mode === "year" || !old ? now - YEAR_DAYS * 86400000 : topFrom;
         const fresh = await this._read(x.symbol, from, now);
         const bars = merge(old ? unpack(old) : [], fresh, { now });
         const sess = sessions(bars);
@@ -235,9 +256,11 @@ class HistoryStore {
       if (this.gapMs) await sleep(this.gapMs);
     }
     if (!failed.length) this.lastError = "";
+    // 8 Dec 2026: a run in which every stock failed is an error the supervisor records (it used to end as a quiet "partial")
+    if (!saved && failed.length && todo.length) throw new Error(`no stock could be read (${failed.length} failed): ${this.lastError}`);
     if (saved) this.log.log(`[robot] history: ${saved} stock${saved === 1 ? "" : "s"} saved${failed.length ? `, ${failed.length} failed` : ""}`);
     return { stocks: saved, failed };
   }
 }
 
-module.exports = { HistoryStore, pack, unpack, merge, sessions, expectedSession, msOf, dateOf, TABLE, KEEP_DAYS, YEAR_DAYS };
+module.exports = { HistoryStore, fullTo, pack, unpack, merge, sessions, expectedSession, msOf, dateOf, TABLE, KEEP_DAYS, YEAR_DAYS };
