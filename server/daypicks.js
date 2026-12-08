@@ -19,6 +19,7 @@
 const D = require("./market/daypicks");
 const { msOf } = require("./robot/history");
 const SNAP = require("./market/index-snapshots.json");
+const { cleanGroup } = require("./market/groups");
 
 const IST = 5.5 * 3600 * 1000;
 const DAY = 86400000;
@@ -30,6 +31,8 @@ const LEARN = "daypicks/learning.json";
 const CALLS = "daypick_calls";
 const SECTION = "## What the desk's Stocks of the Day calls have measured (written by itself after each session)";
 const SHORTLIST = 40;
+const GROUP_SHORT = 3; // 8 Dec 2026: the strongest few of each stock group are read too, so every group has a list
+const GROUP_EXTRA = 36; // … but no more than this many extra reads a scan
 const TOP = 12;
 const FORECASTS = 8;
 const SAMPLE_EVERY = 60000;
@@ -99,7 +102,12 @@ class DayPicks {
    * @param setup           the trade setup (futures build-ups, delivery, the F&O ban)
    * @param consensus       the 5- and 15-minute forecast
    */
-  constructor({ market, docs, history = () => null, historySymbols = () => [], universe = null, setup = null, consensus = null, guard = null, playbook = null, isTradingDay = null, now = () => Date.now(), log = console, gapMs = 360, wide = null, wideMax = WIDE_MAX }) {
+  constructor({ market, docs, history = () => null, historySymbols = () => [], universe = null, setup = null, consensus = null, guard = null, playbook = null, isTradingDay = null, now = () => Date.now(), log = console, gapMs = 360, wide = null, wideMax = WIDE_MAX, groups = null, storedDaily = null }) {
+    // 8 Dec 2026 (additive): (symbol) → the stock's stored daily bars [{ date, o, h, l, c, v }] (the NIFTY 500 daily store,
+    // filled each evening): the morning step reads them instead of asking Zerodha again in market hours, when they are current
+    this.storedDaily = storedDaily;
+    // 8 Dec 2026 (additive): () → [{ id, name, group, symbols }] (market/groups.js), for the "pick from" dropdown
+    this.groups = groups;
     // 8 Dec 2026 (additive): () → the NIFTY 500 5-minute shelf (widehistory.js: own() and async bars()), or null
     this.wide = typeof wide === "function" ? wide : () => wide;
     this.wideMax = wideMax;
@@ -217,7 +225,8 @@ class DayPicks {
   /** Every stock's daily candles, read once a day (resumes after an interruption). */
   prepare() {
     return this._once("prepare", async () => {
-      if (!this._connected()) throw new DayPicksError("Stocks of the Day needs the Zerodha connection (log in to Kite on the Desk).", "not_connected", 409);
+      // 8 Dec 2026: with the stored daily bars it can start before Zerodha connects (the rest waits for the connection)
+      if (!this._connected() && typeof this.storedDaily !== "function") throw new DayPicksError("Stocks of the Day needs the Zerodha connection (log in to Kite on the Desk).", "not_connected", 409);
       const today = istDate(this.now());
       let doc = this._statsDoc();
       if (doc.date !== today) doc = { date: today, map: {}, complete: false };
@@ -227,7 +236,51 @@ class DayPicks {
       const job = this._job("prepare", "Reading each stock's daily history", uni.length);
       job.done = uni.length - need.length;
       let since = 0;
-      await pool(need, 2, async (s) => {
+      // the session before today: the stored bars must reach it to stand in for Zerodha's
+      let prev = today;
+      for (let i = 0; i < 15; i += 1) {
+        prev = new Date(Date.parse(`${prev}T00:00:00Z`) - DAY).toISOString().slice(0, 10);
+        if (this.isTradingDay(prev)) break;
+      }
+      const stored = (sym) => {
+        if (typeof this.storedDaily !== "function") return null;
+        try {
+          const days = this.storedDaily(sym);
+          if (!days || days.length < 15 || days[days.length - 1].date < prev) return null;
+          return days.slice(-(DAILY_DAYS + 5)).map((d) => ({ t: d.date, o: d.o, h: d.h, l: d.l, c: d.c, v: d.v }));
+        } catch (_) {
+          return null;
+        }
+      };
+      // stocks whose stored bars are current are done at once, with no request
+      let fromStore = 0;
+      const ask = [];
+      const retryStore = !this._storeTriedAt || this.now() - this._storeTriedAt > 10 * 60000;
+      if (retryStore) this._storeTriedAt = this.now();
+      for (const s of need) {
+        if (!retryStore) {
+          ask.push(s);
+          continue;
+        }
+        const c = stored(s);
+        if (c) {
+          doc.map[s] = D.dayStats(c.filter((x) => String(x.t).slice(0, 10) < today));
+          fromStore += 1;
+          job.done += 1;
+        } else ask.push(s);
+      }
+      doc.fromStore = (doc.fromStore || 0) + fromStore;
+      if (fromStore) this.docs.write(STATS, doc);
+      if (!this._connected()) {
+        if (!ask.length) {
+          doc.complete = true;
+          this.docs.write(STATS, doc);
+        }
+        job.finishedAt = iso(this.now());
+        if (ask.length && !fromStore && !Object.keys(doc.map).length) throw new DayPicksError("Stocks of the Day needs the Zerodha connection (log in to Kite on the Desk).", "not_connected", 409);
+        return doc;
+      }
+      await pool(ask, 2, async (s) => {
         try {
           const candles = await this._daily(s);
           doc.map[s] = D.dayStats((candles || []).filter((c) => String(c.t).slice(0, 10) < today));
@@ -485,6 +538,26 @@ class DayPicks {
       const today = p.date;
       const open = this.calls().filter((c) => c.date === today).map((c) => c.symbol);
       const short = [...new Set([...pre.slice(0, SHORTLIST).map((x) => x.symbol), ...open])].filter((s) => stats[s] && this.quotes[s]);
+      // 8 Dec 2026: the strongest few of each stock group too (bounded), so a group chosen on the page has stocks read
+      const groupList = this._groupList();
+      if (groupList.length) {
+        const inShort = new Set(short);
+        let room = GROUP_EXTRA;
+        for (const g of groupList) {
+          if (room <= 0) break;
+          const mem = new Set(g.symbols);
+          let n = 0;
+          for (const x of pre) {
+            if (n >= GROUP_SHORT || room <= 0) break;
+            if (!mem.has(x.symbol)) continue;
+            n += 1;
+            if (inShort.has(x.symbol) || !stats[x.symbol] || !this.quotes[x.symbol]) continue;
+            inShort.add(x.symbol);
+            short.push(x.symbol);
+            room -= 1;
+          }
+        }
+      }
       const model = this.model();
       const items = [];
       const job = this._job("scan", "Reading the 5-minute bars of the shortlist", short.length);
@@ -518,6 +591,18 @@ class DayPicks {
         watch: watch.map((x) => ({ symbol: x.symbol, side: x.side, score: x.score, price: x.price, changePct: x.changePct, why: x.reasons[0] ? x.reasons[0].text : x.why })),
         modelUsed: Boolean(model && model.proven),
       };
+      // 8 Dec 2026: the same ranking cut to each stock group (no extra rules: the qualified stocks of the group, in order)
+      if (groupList.length) {
+        const extra = {};
+        snap.groups = {};
+        for (const g of groupList) {
+          const mem = new Set(g.symbols);
+          const mine = qualify.filter((x) => mem.has(x.symbol)).slice(0, TOP);
+          snap.groups[g.id] = { name: g.name, members: mem.size, read: items.filter((x) => mem.has(x.symbol)).length, list: mine.map((x) => x.symbol) };
+          for (const x of mine) if (!listed.has(x.symbol) && !extra[x.symbol]) extra[x.symbol] = strip(x);
+        }
+        snap.extra = extra;
+      }
       this.docs.write(LATEST, snap);
       this.scanAt = now;
       job.finishedAt = iso(this.now());
@@ -873,10 +958,11 @@ class DayPicks {
   }
 
   /** Before the open and after the close: what to watch, from the daily candles alone. */
-  candidates() {
+  candidates(members = null) {
     const doc = this._statsDoc();
     const rows = [];
     for (const [symbol, st] of Object.entries(doc.map || {})) {
+      if (members && !members.has(symbol)) continue;
       if (!st || !(st.atrPct >= D.ELIGIBLE.atrPct) || !(st.turnoverCr >= 100) || !(st.prevClose >= D.ELIGIBLE.price)) continue;
       const up = st.prevClose > st.ema20 && (st.ret5 || 0) > 0;
       const down = st.prevClose < st.ema20 && (st.ret5 || 0) < 0;
@@ -898,9 +984,43 @@ class DayPicks {
     return rest;
   }
 
-  view() {
+  /** 8 Dec 2026: the stock groups on offer, or []. */
+  _groupList() {
+    try {
+      return typeof this.groups === "function" ? this.groups() || [] : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /** The groups a page may choose from (the NIFTY 500, the scan's own universe, is the default). */
+  groupChoices(latest = this._latest()) {
+    const held = (latest && latest.groups) || {};
+    const list = this._groupList().map((g) => ({ id: g.id, name: g.name, group: g.group, members: g.symbols.length, ready: g.id === "nifty500" || Boolean(held[g.id]), default: g.id === "nifty500" }));
+    if (list.length && !list.some((g) => g.default)) list.unshift({ id: "nifty500", name: "NIFTY 500", group: "Broad market indices", members: null, ready: true, default: true });
+    return list;
+  }
+
+  /** A saved scan cut to one group: the snapshot with the group's own list (ranks within the group), or null. */
+  _groupSnap(latest, id) {
+    if (!latest || !id || id === "nifty500" || !latest.groups || !latest.groups[id]) return null;
+    const own = new Map((latest.list || []).map((x) => [x.symbol, x]));
+    const ex = latest.extra || {};
+    const g = latest.groups[id];
+    const list = g.list.map((sym, k) => {
+      const x = own.get(sym) || ex[sym];
+      return x ? { ...x, rank: k + 1 } : null;
+    }).filter(Boolean);
+    return { ...latest, list, group: { id, name: g.name, members: g.members, read: g.read } };
+  }
+
+  view({ group = "" } = {}) {
     const p = this.phase();
-    const latest = this._latest();
+    const full = this._latest();
+    const gid = cleanGroup(group);
+    const gs = gid && gid !== "nifty500" ? this._groupSnap(full, gid) : null;
+    const latest = gs || full;
+    const gDef = gid && gid !== "nifty500" ? this._groupList().find((g) => g.id === gid) : null;
     const fresh = latest && latest.date === p.date ? latest : null;
     const today = this.calls().filter((c) => c.date === (fresh ? fresh.date : latest ? latest.date : p.date)).sort((a, b) => a.at - b.at);
     const symbols = [...new Set([...(latest ? latest.list.map((x) => x.symbol) : []), ...today.map((c) => c.symbol)])];
@@ -917,7 +1037,8 @@ class DayPicks {
       stale: Boolean(latest && latest.date !== p.date),
       snap: latest ? { ...latest, list: listOf.map(({ x, ...rest }) => rest) } : null,
       calls: today.map((c) => ({ id: c.id, symbol: c.symbol, side: sideWord(c.side), clock: c.clock, at: c.at, entry: c.entry, stop: c.stop, target: c.target, score: c.score, chance: c.chance, forecast: c.forecast, live: c.live, outcome: c.outcome, record: records[c.symbol] || null })),
-      candidates: p.id === "open" && fresh ? [] : this.candidates(),
+      candidates: p.id === "open" && fresh ? [] : this.candidates(gDef ? new Set(gDef.symbols) : null),
+      group: { chosen: gs ? gid : gDef ? gid : "nifty500", missing: Boolean(gDef && full && full.date === p.date && !gs), choices: this.groupChoices(full) },
       record: this.record(),
       model: this._modelView(),
       learning: this._learning(),
@@ -930,8 +1051,8 @@ class DayPicks {
   }
 
   /** For the AI review and the other pages: the list and the record in brief. */
-  brief() {
-    const v = this.view();
+  brief({ group = "" } = {}) {
+    const v = this.view({ group });
     // only today's own list is "the list": an earlier session's never passes as today's
     const s = v.snap && !v.stale ? v.snap : null;
     return {

@@ -2,8 +2,10 @@
 // each stock's expected move, lean, trend and the two levels to watch, opening on the Desk; all the levels and the reasons are
 // one press away in Research. Reads only: no AI is asked, nothing is posted, no order is placed.
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { num, price } from "./homeData";
+import { api } from "../api";
+import GroupPicker, { useGroupChoice } from "../ux/GroupPicker";
 
 const day = (k) => (k ? new Date(`${k}T00:00:00Z`).toLocaleDateString("en-IN", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" }) : "");
 /** The time of day in India, to the minute ("8:00 AM"). */
@@ -48,9 +50,31 @@ function Row({ p, deskOf }) {
   );
 }
 
-export default function TenPanel({ ten, error, deskOf, allHref }) {
+/** 8 Dec 2026: the ten of a chosen stock group (NIFTY 50, NIFTY IT …), read from the server; null while the default is shown. */
+function useGroupTen(group, base) {
+  const [d, setD] = useState({ group: "", ten: null, error: "" });
+  const stamp = base ? `${base.session}|${base.stage}|${base.publishedAt || ""}` : "";
+  useEffect(() => {
+    if (!group) return undefined;
+    let alive = true;
+    api(`/api/admin/ten/brief?group=${encodeURIComponent(group)}`)
+      .then((x) => alive && setD({ group, ten: x, error: "" }))
+      .catch((e) => alive && setD({ group, ten: null, error: e.message || "Could not be read." }));
+    return () => {
+      alive = false;
+    };
+  }, [group, stamp]);
+  return group && d.group === group ? d : { group, ten: null, error: "" };
+}
+
+export default function TenPanel({ ten: base, error, deskOf, allHref }) {
+  const [group, setGroup] = useGroupChoice("ten");
+  const chosen = useGroupTen(group, base);
+  const ten = group && chosen.ten ? chosen.ten : base;
   // nothing read yet (or an older server): the section leaves no bar
   if (!ten || !ten.session) return error ? <p className="fs-dim">The 8 AM list could not be read: {error}</p> : null;
+  const gName = ten.group && ten.group.name ? ten.group.name : "NIFTY 100";
+  const missing = Boolean(group && chosen.ten && ten.group && ten.group.id !== group);
   const final = ten.stage === "final";
   const r = ten.record;
   return (
@@ -58,14 +82,17 @@ export default function TenPanel({ ten, error, deskOf, allHref }) {
       <header className="fs-box__head">
         <h2 id="fs-ten-h">Ten at 8 AM</h2>
         <span className={`fs-pill ${final ? "is-done" : ""}`}>{!ten.picks.length ? "not prepared yet" : final ? `published ${istTime(ten.publishedAt)}` : `draft · published ${ten.publishAt || "8:00 AM"}`}</span>
-        <a href={allHref} target="_blank" rel="noopener noreferrer">
+        <a href={`${allHref}${group ? `&group=${encodeURIComponent(group)}` : ""}`} target="_blank" rel="noopener noreferrer">
           All levels &amp; reasons
         </a>
       </header>
+      <GroupPicker id="fs-ten-group" choices={(base && base.choices) || []} value={group} onChange={setGroup} />
+      {missing && <p className="fs-ten__warn">No ten has been prepared for {((base && base.choices) || []).find((c) => c.id === group)?.name || "that group"} yet: the evening run adds it. Until then the {gName} list is shown.</p>}
+      {group && chosen.error && <p className="fs-ten__warn">That group could not be read just now: {chosen.error}</p>}
       {ten.picks.length ? (
         <>
           <p className="fs-dim">
-            The ten NIFTY 100 stocks expected to move most on {day(ten.session)}, from prices to {day(ten.barsTo)}.{ten.headline ? ` ${ten.headline}.` : ""}
+            The {ten.picks && ten.picks.length > 0 && ten.picks.length < 10 ? `${ten.picks.length === 1 ? "one" : ten.picks.length} listed` : "ten"} {gName} {ten.picks && ten.picks.length === 1 ? "stock" : "stocks"} expected to move most on {day(ten.session)}, from prices to {day(ten.barsTo)}.{ten.headline ? ` ${ten.headline}.` : ""}
           </p>
           {ten.stale && <p className="fs-ten__warn">Zerodha was not connected after the last session: this list rests on older prices.</p>}
           <ul className="fs-ten__list">

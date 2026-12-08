@@ -23,6 +23,8 @@ const GRACE_MS = 5 * 60000;
 const BASE_MS = 30 * 60000;
 const MAX_MS = 24 * 3600000;
 const MANUAL = new Set(["you asked", "manual"]);
+// jobs that download history before they learn (the forecaster's evening learning tops the NIFTY 100 store up first)
+const DOWNLOAD_IDS = ["horizon-learn"];
 
 const iso = (ms) => new Date(ms).toISOString();
 const ended = (r) => Boolean(r && r.endedAt && (!r.startedAt || Date.parse(r.endedAt) >= Date.parse(r.startedAt)));
@@ -33,7 +35,12 @@ class TrainGuard {
    * @param startedAt  when this server process started (ms); the grace counts from it
    * @param graceMs    how long after a start automatic training waits (5 minutes)
    */
-  constructor({ docs, now = () => Date.now(), startedAt = null, graceMs = GRACE_MS, baseMs = BASE_MS, maxMs = MAX_MS, log = console } = {}) {
+  constructor({ docs, now = () => Date.now(), startedAt = null, graceMs = GRACE_MS, baseMs = BASE_MS, maxMs = MAX_MS, log = console, hold = null, downloadHold = null, downloadIds = DOWNLOAD_IDS } = {}) {
+    // 8 Dec 2026 (additive): the owner's hours (market/hours.js). hold(now) → why heavy work waits now ("" = it may run);
+    // downloadHold(now) the same for the jobs in downloadIds, which download history first. None by default (tests, tools).
+    this.hold = hold;
+    this.downloadHold = downloadHold;
+    this.downloadIds = new Set(downloadIds || []);
     this.docs = docs;
     this.now = now;
     this.startedAt = Number.isFinite(startedAt) ? startedAt : now();
@@ -73,6 +80,9 @@ class TrainGuard {
   wait(id, trigger = "itself") {
     if (MANUAL.has(String(trigger))) return "";
     const now = this.now();
+    // the owner's hours: market hours are kept for the trading desk (a press is never held back)
+    const h = this.downloadIds.has(id) && typeof this.downloadHold === "function" ? this.downloadHold(now) : typeof this.hold === "function" ? this.hold(now) : "";
+    if (h) return h;
     const up = now - this.startedAt;
     // memory is tight (server/memory.js): a heavy job now would push the process into pm2's limit
     if (this.memory && typeof this.memory.pressure === "function" && this.memory.pressure()) return "memory is tight right now (the server is dropping its caches); automatic training waits until it is back to normal";
@@ -140,7 +150,7 @@ class TrainGuard {
  * just started, a run that never ended), so the supervisor holds it as "waiting" instead of starting it; and its run is
  * recorded begun/ended with track(). A duty already wrapped is left alone.
  */
-const HEAVY = { bench: "bench-run", "flow-learner": "flow-learn", "nowcast-learner": "nowcast-learn", "ten-night": "ten-night" };
+const HEAVY = { bench: "bench-run", "flow-learner": "flow-learn", "nowcast-learner": "nowcast-learn", "ten-night": "ten-night", "ten-groups": "ten-groups" };
 function guardHeavyDuties(duties, guard, kinds = HEAVY, trigger = "the supervisor") {
   if (!guard || !Array.isArray(duties)) return 0;
   let n = 0;

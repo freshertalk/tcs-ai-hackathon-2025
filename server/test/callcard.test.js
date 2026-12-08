@@ -284,3 +284,14 @@ test("the trend block: shown from the long daily bars, kept as its own calls, an
   assert.equal((await bare.card("AAA")).trend.available, false);
   assert.ok(!asked.includes("day"));
 });
+
+test("8 Dec 2026: each horizon says which history the model in use learned from", () => {
+  const { learnedFrom } = require("../market/callcard");
+  assert.equal(learnedFrom(null, "daily"), "");
+  assert.equal(learnedFrom({ daily: { available: true, from: "2025-12-05" } }, "daily"), "the year of daily bars from 2025-12-05");
+  assert.equal(learnedFrom({ daily: { available: true, from: "2016-12-05", source: { id: "long-3y", from: "2022-08-01" } } }, "daily"), "daily bars from 2022-08-01");
+  assert.match(learnedFrom({ daily2: { available: true, source: { id: "long-3y+500", from: "2022-08-01" } } }, "daily2"), /with more NIFTY 500 stocks/);
+  assert.equal(learnedFrom({ trend: { available: true } }, "trend"), "all of the saved long daily history");
+  assert.equal(learnedFrom({ trend: { available: true, window: { label: "3 years" } } }, "trend"), "the last 3 years of daily bars at each refit");
+  assert.equal(learnedFrom({ trend: { available: false } }, "trend"), "");
+});

@@ -115,3 +115,37 @@ test("the Calendar: your results by kind of day and weekday, and a free review o
   assert.equal((await pr.view("calendar")).ai.review.summary, "review-calendar");
   assert.match(read, /Christmas/);
 });
+
+test("8 Dec 2026: the Ten at 8 AM has its own free review, one per stock group; Stocks of the Day's review is per group too", async () => {
+  const store = new Map();
+  const docs = { read: (k, d) => (store.has(k) ? JSON.parse(store.get(k)) : d), write: (k, v) => store.set(k, JSON.stringify(v)) };
+  const asked = [];
+  const ai = {
+    _key: (pid) => (pid === "nvidia" ? "k" : ""),
+    modelsFor: (pid) => [{ id: `${pid}-a`, name: "A" }],
+    _modelOf: (pid) => `${pid}-a`,
+    validModel: (pid, id) => String(id).startsWith(pid),
+    _settings: () => ({}),
+    engine: { client: (cfg, meta) => ({ ask: async (req) => (asked.push([meta.feature, req.user]), { data: { summary: `${meta.feature}` }, model: cfg.model }) }) },
+  };
+  const tenGroups = [];
+  const ten = (group) => (tenGroups.push(group), { date: "2026-11-30", group: { id: group || "nifty100", name: group === "niftyit" ? "NIFTY IT" : "NIFTY 100" }, picks: [{ symbol: group === "niftyit" ? "TCS" : "ALPHA", rank: 1 }] });
+  const dpGroups = [];
+  const daypicks = { brief: ({ group }) => (dpGroups.push(group), { phase: "open", picks: [{ symbol: "ALPHA" }], callsToday: [] }) };
+  const pr = new PageReview({ docs, ai, market: {}, ten, daypicks, records: (s) => recordsBySymbol({ rows: ROWS, symbols: s }), now: () => Date.parse("2026-11-28T05:00:00Z") });
+  await pr.view("ten", {});
+  await pr.view("ten", { index: "niftyit" });
+  await pr.view("daypicks", { index: "niftyit" });
+  await new Promise((r) => setTimeout(r, 10));
+  const tenAsks = asked.filter((x) => x[0] === "review-ten");
+  assert.equal(tenAsks.length, 2, "one review per group");
+  assert.ok(tenAsks.some((x) => /TCS/.test(x[1])) && tenAsks.some((x) => /ALPHA/.test(x[1])));
+  assert.ok(tenGroups.includes("niftyit"));
+  assert.ok(tenGroups.includes("nifty100") || tenGroups.includes(""), "no group: the Ten's own list, not the NIFTY 50's");
+  assert.ok(!tenGroups.includes("nifty50"));
+  assert.ok(dpGroups.includes("niftyit"));
+  assert.equal((await pr.view("ten", { index: "niftyit" })).ai.review.summary, "review-ten");
+  await pr.view("ten", { index: "niftyit" });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(asked.filter((x) => x[0] === "review-ten").length, 2, "not asked twice in one phase");
+});

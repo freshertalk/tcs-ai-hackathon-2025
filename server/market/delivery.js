@@ -308,7 +308,8 @@ class DeliveryStore {
 
   start() {
     if (this.timer) return;
-    const run = () => this.refresh().catch((err) => this.log.error(`[delivery] ${err.message}`));
+    // 8 Dec 2026: the owner's hours (set by the app): NSE's files are read outside market hours, from 3:45 PM on a trading day
+    const run = () => (typeof this.downloadHold === "function" && this.downloadHold(this.now()) ? Promise.resolve() : this.refresh()).catch((err) => this.log.error(`[delivery] ${err.message}`));
     this.first = setTimeout(run, FIRST_MS);
     if (this.first.unref) this.first.unref();
     this.timer = setInterval(run, EVERY_MS);

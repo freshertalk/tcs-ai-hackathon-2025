@@ -101,6 +101,8 @@ const { askDefault, team: aiTeam } = require("./ai/mixture");
 const { LiveHub, watchDocs } = require("./live");
 const { Supervisor } = require("./supervisor");
 const { TrainGuard, guardHeavyDuties } = require("./train-guard");
+const { groupsOf, cleanGroup } = require("./market/groups");
+const { MorningAI } = require("./morning-ai");
 const { Consensus } = require("./consensus");
 const { TradeSetup } = require("./setup");
 const { MemoryGovernor } = require("./memory");
@@ -115,6 +117,7 @@ const { Vault } = require("./vault");
 const zlibLib = require("zlib");
 const { Autopilot } = require("./autopilot");
 const nseCalendar = require("./market/nse-holidays");
+const hours = require("./market/hours"); // 8 Dec 2026: the owner's hours (no heavy work 7:45 AM–3:35 PM, downloads from 3:45 PM)
 const { makeDeskReaders } = require("./desk-readers");
 const { IndexHistory, IndexError } = require("./index-history");
 const { TopPicks, PicksError } = require("./picks");
@@ -1756,7 +1759,13 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   // Automatic training and evening learning (forecaster, early calls, evidence desk) wait 5 minutes after a start and are never
   // started again at once after a run the server did not live through (server/train-guard.js: the once-a-minute 502 loop of
   // 21 Nov 2026). Under the test runner there is none unless a test passes one, so the tests' timing is as before.
-  const trainGuard = opts.trainGuard !== undefined ? opts.trainGuard : process.env.NODE_TEST_CONTEXT ? null : new TrainGuard({ docs: store.docs, now: opts.now, log: opts.log || console });
+  // 8 Dec 2026: the owner's hours — under the test runner only when a test asks (opts.hours), so the tests' clocks are as before
+  const ownerHours = opts.hours !== undefined ? Boolean(opts.hours) : !process.env.NODE_TEST_CONTEXT;
+  if (ownerHours) hours.setCalendar((d) => nseCalendar.isTradingDay(d));
+  const heavyHold = (t) => (ownerHours ? hours.heavyHold(t) : "");
+  const downloadHold = (t) => (ownerHours ? hours.downloadHold(t) : "");
+  const trainGuard = opts.trainGuard !== undefined ? opts.trainGuard : process.env.NODE_TEST_CONTEXT ? null : new TrainGuard({ docs: store.docs, now: opts.now, log: opts.log || console, hold: heavyHold, downloadHold });
+  if (ownerHours && robot && !robot.heavyHold) robot.heavyHold = heavyHold;
   const horizon =
     opts.horizon ||
     new Horizon({ market, docs: store.docs, history: () => robot.history, universe: () => robot.universe(), ai, playbook: ai.playbook, guard: trainGuard, now: opts.now, log: opts.log || console });
@@ -1876,7 +1885,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   // from (with a year of the NIFTY 100's stored history). Reads only; no AI model, never an order.
   const daypicks =
     opts.daypicks ||
-    new DayPicks({ market, docs: store.docs, history: () => robot.history, historySymbols: () => robot.universe(), wide: () => (opts.daypicksWide === false ? null : wideHistory), setup, consensus, guard: trainGuard, playbook: ai.playbook, isTradingDay: (d) => nseCalendar.isTradingDay(d), now: opts.now, log: opts.log || console, gapMs: opts.daypicksGapMs });
+    new DayPicks({ market, docs: store.docs, history: () => robot.history, historySymbols: () => robot.universe(), wide: () => (opts.daypicksWide === false ? null : wideHistory), groups: () => groupsOf(market.indexList), setup, consensus, guard: trainGuard, playbook: ai.playbook, isTradingDay: (d) => nseCalendar.isTradingDay(d), now: opts.now, log: opts.log || console, gapMs: opts.daypicksGapMs });
   if (market.ticker && opts.daypicksWatch !== false && opts.alertWatch !== false) daypicks.start();
   const dpWrap = (fn) => async (req, res) => {
     try {
@@ -1894,7 +1903,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     p.catch(() => {});
     return daypicks.view();
   };
-  app.get("/api/admin/daypicks", requireAdmin, limiter(240, 60 * 1000), dpWrap(async () => daypicks.view()));
+  app.get("/api/admin/daypicks", requireAdmin, limiter(240, 60 * 1000), dpWrap(async (req) => daypicks.view({ group: req.query.group })));
   app.post("/api/admin/daypicks/refresh", requireSuper, limiter(12, 10 * 60 * 1000), dpWrap(async () => dpStart(() => (daypicks.phase().id === "open" ? daypicks.scan({ trigger: "you asked" }) : daypicks.prepare()))));
   app.post("/api/admin/daypicks/learn", requireSuper, limiter(6, 60 * 60 * 1000), dpWrap(async () => dpStart(() => daypicks.settle().then(() => daypicks.train({ trigger: "you asked" })))));
   ai.deskSetupFor = (symbol) => setup.forStock(symbol);
@@ -2015,6 +2024,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   // The Advisor's and the Screener's AI review and your record on their stocks (28 Nov 2026): NVIDIA's free models by themselves (once per
   // page, index and session phase), a paid model only on a press; the record for the owner only.
   const pageReview = new PageReview({
+    ten: (group) => morningTen.brief({ group }), // 8 Dec 2026: the Ten at 8 AM's AI review (free by itself, paid on a press)
     docs: store.docs,
     ai,
     market,
@@ -2070,6 +2080,20 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   const whoOf = (req) => require("crypto").createHash("sha256").update(String(req.user.email || req.user.id || "")).digest("hex").slice(0, 12);
   app.get("/api/admin/review/positions", requireTrader, limiter(120, 60 * 1000), hWrap(async (req) => pageReview.view("positions", { symbols: reviewSyms(req.query.symbols), isOwner: req.user.role === "superadmin", trading: req.trading, who: whoOf(req) })));
   app.post("/api/admin/review/positions/ai", requireTrader, limiter(20, 60 * 60 * 1000), hWrap(async (req) => pageReview.analyse("positions", { provider: (req.body || {}).provider, model: (req.body || {}).model, trading: req.trading, who: whoOf(req), isOwner: req.user.role === "superadmin" })));
+  // 8 Dec 2026 (the owner): the 7:30 AM analysis — NVIDIA's free models, then one paid request each trading morning (switchable)
+  const morningAi =
+    opts.morningAi ||
+    new MorningAI({ docs: store.docs, review: pageReview, ai, ten: () => morningTen.brief(), kiteOn: () => kiteOn(), isTradingDay: (d) => nseCalendar.isTradingDay(d), now: opts.now, log: opts.log || console });
+  if (opts.morningAiWatch !== false && opts.alertWatch !== false && !underTest) morningAi.start();
+  app.get("/api/admin/morning-ai", requireAdmin, limiter(120, 60 * 1000), hWrap(async (req) => {
+    const v = morningAi.view();
+    return req.user.role === "superadmin" ? v : { ...v, settings: { mode: v.settings.mode } };
+  }));
+  app.post("/api/admin/morning-ai/run", requireSuper, limiter(6, 60 * 60 * 1000), hWrap(async () => {
+    morningAi.run({ trigger: "you asked", press: true }).catch(() => {});
+    return morningAi.view();
+  }));
+  app.put("/api/admin/morning-ai/settings", requireOwner, limiter(30, 10 * 60 * 1000), hWrap(async (req) => morningAi.setSettings(req.body || {})));
   app.get("/api/admin/review/:page", requireAdmin, limiter(120, 60 * 1000), hWrap(async (req) => pageReview.view(String(req.params.page), { index: req.query.index, symbols: reviewSyms(req.query.symbols), isOwner: req.user.role === "superadmin" })));
   app.post("/api/admin/review/:page/ai", requireAdmin, limiter(20, 60 * 60 * 1000), hWrap(async (req) => pageReview.analyse(String(req.params.page), { index: (req.body || {}).index, provider: (req.body || {}).provider, model: (req.body || {}).model, isOwner: req.user.role === "superadmin" })));
   app.get("/api/admin/research/stock/:symbol", requireAdmin, limiter(120, 60 * 1000), hWrap(async (req) => stockResearch.view(csSym(req), { isOwner: req.user.role === "superadmin" })));
@@ -2557,6 +2581,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
         return (INDEX_SNAP.indices && INDEX_SNAP.indices.nifty100) || [];
       },
       pickName: "NIFTY 100",
+      groups: () => groupsOf(market.indexList), // 8 Dec 2026: a ten for each stock group too (the dropdown)
       bench: () => {
         const v = bench.view();
         return v && v.available ? v : null;
@@ -2579,9 +2604,9 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       res.status(err.status || 502).json({ error: err.code || "ten_failed", message: err.message || "The list could not be made just now." });
     }
   };
-  app.get("/api/admin/ten", requireAdmin, limiter(240, 60 * 1000), tenWrap(async () => morningTen.view()));
+  app.get("/api/admin/ten", requireAdmin, limiter(240, 60 * 1000), tenWrap(async (req) => morningTen.view({ group: req.query.group })));
   // the ten in brief, for the home page
-  app.get("/api/admin/ten/brief", requireAdmin, limiter(240, 60 * 1000), tenWrap(async () => morningTen.brief()));
+  app.get("/api/admin/ten/brief", requireAdmin, limiter(240, 60 * 1000), tenWrap(async (req) => morningTen.brief({ group: req.query.group })));
   // a superadmin may run the evening job now, or have the morning's cues read again; the job runs in the background
   app.post(
     "/api/admin/ten/run",
@@ -2789,6 +2814,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       // nothing in the first 5 minutes after a start (none under the test runner unless a test asks)
       graceMs: opts.supervisorGraceMs !== undefined ? opts.supervisorGraceMs : process.env.NODE_TEST_CONTEXT ? 0 : 5 * 60000,
       isTradingDay: (d) => nseCalendar.isTradingDay(d),
+      ...(ownerHours ? { quietFrom: hours.HEAVY_FROM, quietTo: hours.HEAVY_TO } : {}), // 8 Dec 2026: the owner's 7:45 AM
       duties: [
         {
           id: "history",
@@ -3085,10 +3111,13 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
         },
       ],
     });
+  // 8 Dec 2026: the owner's hours on the modules that download on their own clocks (minute bars after the close, the set-up
+  // lab's 5-minute history, NSE's delivery files): from 3:45 PM on a trading day, never in market hours
+  if (ownerHours) for (const x of [learn, setupLab, delivery]) if (x && !x.downloadHold) x.downloadHold = downloadHold;
   // 8 Dec 2026 (additive): downloads say when they only wait for the Zerodha login; learners wait for the downloads they learn from
   if (Array.isArray(supervisor.duties)) {
     const KITE = new Set(["history", "long-history", "daily-500", "wide-history", "screener-history", "daypicks", "behaviour"]);
-    const WAIT = { "forecaster-learn": ["nifty100"], "forecaster-train": ["nifty100"], "early-calls-learn": ["nifty100"], "early-calls-train": ["nifty100"], "evidence-learn": ["nifty100"], "evidence-train": ["nifty100"], bench: ["nifty100", "daily"], "ten-night": ["wide", "daily"], daypicks: ["nifty100"], "morning-learn": ["nifty100"] };
+    const WAIT = { "forecaster-learn": ["nifty100"], "forecaster-train": ["nifty100"], "early-calls-learn": ["nifty100"], "early-calls-train": ["nifty100"], "evidence-learn": ["nifty100"], "evidence-train": ["nifty100"], bench: ["nifty100", "daily"], "ten-night": ["wide", "daily"], "ten-groups": ["wide", "daily"], daypicks: ["nifty100"], "morning-learn": ["nifty100"] };
     // Stocks of the Day: also behind when its model is older than the last finished session (its own clock retrains only in the
     // evening of a trading day the server was up for); a failed training is now recorded instead of swallowed
     const dp = supervisor.duties.find((d) => d.id === "daypicks");
@@ -3111,6 +3140,18 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       };
       dp.patched = true;
     }
+    // 8 Dec 2026: a Ten at 8 AM list prepared before the stock-group lists existed gets them, outside market hours
+    if (!supervisor.duties.some((d) => d.id === "ten-groups") && typeof morningTen.groupsBehind === "function") {
+      const i = supervisor.duties.findIndex((d) => d.id === "ten-night");
+      supervisor.duties.splice(i >= 0 ? i + 1 : supervisor.duties.length, 0, {
+        id: "ten-groups",
+        name: "Ten at 8 AM: a ten for each stock group",
+        what: "Cuts the coming session's ranking to each stock group (NIFTY 50, NIFTY 200, NIFTY IT …) when the list was prepared without them. Reads stored bars only.",
+        quietOnly: true,
+        due: () => morningTen.groupsBehind(),
+        run: () => morningTen.fillGroups({ trigger: "the supervisor" }),
+      });
+    }
     // the morning call's evening learning had no catch-up: a missed evening (or a "not now" from the guard) waited a day
     if (!supervisor.duties.some((d) => d.id === "morning-learn") && morning && typeof morning.behind === "function") {
       const i = supervisor.duties.findIndex((d) => d.id === "daypicks");
@@ -3129,6 +3170,19 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     for (const d of supervisor.duties) {
       if (KITE.has(d.id) && !d.blocked && typeof d.due === "function") d.blocked = kiteBlocked(d.due);
       if (WAIT[d.id] && !d.waitFor) d.waitFor = downloadsBusy(WAIT[d.id]);
+    }
+    // 8 Dec 2026 (the owner): historical downloads start at 3:45 PM on a trading day, when the day's bars are final
+    const DOWNLOADS = new Set(["history", "long-history", "daily-500", "wide-history", "screener-history"]);
+    for (const d of supervisor.duties) {
+      if (!DOWNLOADS.has(d.id) || d.hoursHeld) continue;
+      const base = typeof d.waitFor === "function" ? d.waitFor : null;
+      d.waitFor = () => {
+        const w = base ? base() : "";
+        if (w) return w;
+        const h = downloadHold(supervisor.now());
+        return h ? `waits because ${h}` : "";
+      };
+      d.hoursHeld = true;
     }
     // the heavy jobs the training guard did not cover yet (the forecaster, early calls and evidence already use it): they wait
     // while memory is tight, in the minutes after a start, and after a run that never ended (the server stopped mid-way);

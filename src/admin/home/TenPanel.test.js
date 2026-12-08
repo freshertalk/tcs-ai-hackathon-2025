@@ -1,10 +1,23 @@
 import React from "react";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import TenPanel from "./TenPanel";
+
+const mockCalls = [];
+jest.mock("../api", () => ({
+  api: (url) => {
+    mockCalls.push(url);
+    const g = new URL(url, "http://x").searchParams.get("group");
+    return Promise.resolve({ ...mockTen, group: { id: g, name: "NIFTY IT" }, picks: [{ ...mockTen.picks[0], symbol: "TCS" }] });
+  },
+}));
 
 // made-up figures: they check the panel, they say nothing about real prices
 const pick = (rank, symbol, over = {}) => ({ rank, symbol, sector: "Metals", close: 500, expRangePct: 3.4, usualRangePct: 2.1, lean: "up", leanProven: false, trend: "up", upAbove: 506, downBelow: 488, expOpen: 502.75, ...over });
 const TEN = {
+  choices: [
+    { id: "nifty100", name: "NIFTY 100", group: "Broad market indices", ready: true, default: true },
+    { id: "niftyit", name: "NIFTY IT", group: "Sectoral indices", ready: true },
+  ],
   layer: "ten-v1",
   session: "2026-12-07",
   forToday: true,
@@ -20,6 +33,7 @@ const TEN = {
   record: { sessions: 3, rangePct: 3.9, allRangePct: 2.6, leanCalls: 8, leanRightPct: 50 },
   note: "A ranking of evidence.",
 };
+const mockTen = TEN;
 const deskOf = (s) => `/vdesk/stock-report?s=${s}`;
 
 test("the published ten in brief: expected move, lean (and whether it is proven), trend, the two levels, and the record", () => {
@@ -53,4 +67,19 @@ test("not prepared yet says why; old prices are flagged; nothing read leaves not
   rerender(<TenPanel ten={{ ...TEN, stage: "draft", stale: true, publishedAt: null }} error={null} deskOf={deskOf} allHref="#" />);
   expect(screen.getByText("draft · published 8:00 AM")).toBeTruthy();
   expect(screen.getByText(/Zerodha was not connected after the last session/)).toBeTruthy();
+});
+
+test("8 Dec 2026: pick the ten from a stock group; the choice is read from the server and kept in the link", async () => {
+  window.localStorage.removeItem("drishti.group.ten");
+  mockCalls.length = 0;
+  render(<TenPanel ten={TEN} error={null} deskOf={deskOf} allHref="/vdesk/stock-report?view=research&part=ten" />);
+  const box = screen.getByRole("region", { name: "Ten at 8 AM" });
+  expect(box.textContent).toMatch(/The 3 listed NIFTY 100 stocks/);
+  expect(mockCalls).toEqual([]);
+  fireEvent.change(screen.getByLabelText("Pick from"), { target: { value: "niftyit" } });
+  expect(await within(box).findByRole("listitem", { name: "1. TCS" })).toBeTruthy();
+  expect(mockCalls[0]).toBe("/api/admin/ten/brief?group=niftyit");
+  expect(box.textContent).toMatch(/The one listed NIFTY IT stock expected/);
+  expect(within(box).getByRole("link", { name: "All levels & reasons" }).getAttribute("href")).toMatch(/part=ten&group=niftyit$/);
+  window.localStorage.removeItem("drishti.group.ten");
 });

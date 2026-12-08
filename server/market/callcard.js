@@ -54,6 +54,15 @@ function benchSays(bench, id, { daily = false, set = "daily" } = {}) {
   return { proven: r.verdict === "passes the bench" && strictOk, verdict: r.verdict, why, hitPct: r.latest ? r.latest.hitPct : null };
 }
 
+/** In words, the history a published daily layer learned from: "" when the bench record does not say. */
+function learnedFrom(bench, set) {
+  const rec = bench && bench[set];
+  if (!rec || !rec.available) return "";
+  if (set === "trend") return rec.window ? `the last ${rec.window.label} of daily bars at each refit` : "all of the saved long daily history";
+  if (rec.source && rec.source.from) return `daily bars from ${rec.source.from}${rec.source.id && /\+500$/.test(rec.source.id) ? " (with more NIFTY 500 stocks)" : ""}`;
+  return rec.from ? `the year of daily bars from ${rec.from}` : "";
+}
+
 /** The least reward-to-risk worth a trade: below it the card says "watch only" (the direction may still be right). */
 const MIN_RR = 1.5;
 function worth(targets) {
@@ -138,6 +147,8 @@ function daily(bars, bench, tf = null) {
     const pushes = lead && lead.pushes && lead.pushes.length ? [`What moved the forecast most: ${lead.pushes.map((p) => `${p.name} (${p.push > 0 ? "up" : "down"})`).join(", ")}.`] : [];
     const reasons = [`Regime: ${f.regime.replace("·", ", ")} volatility.`, `The model's lean: ${Math.round(f.pUp * 100)}% chance of a rise over ${f.name.toLowerCase()}.`, ...pushes, said.why];
     const out = { id: f.id, h: f.h, name: f.name, layer: v3 ? TF.VERSION : v2 ? DF2.VERSION : DF.VERSION, from: f.from, mid: f.mid, range68: { low: f.low68, high: f.high68 }, range90: { low: f.low90, high: f.high90 }, pUp: f.pUp, direction: dir, ...said };
+    // 8 Dec 2026: which history the model in use learned from (the bench picks the window that measured best; see bench.js)
+    out.learnedFrom = learnedFrom(bench, v3 ? "trend" : v2 ? "daily2" : "daily");
     out.probability = dir ? r2(dir === "up" ? f.pUp : 1 - f.pUp) : null;
     out.probabilityNote = v3 ? "From the trend layer's record on sessions it was never fitted on, against the usual drift." : said.proven ? "From the model's held-out record against a random walk." : "The model's own estimate; the layer has not beaten a random walk on this horizon yet.";
     if (!dir) return { ...out, entry: null, stop: null, invalidation: null, targets: [], tradeable: false, tradeNote: "No clear lean.", reasons: ["No clear lean: the chance of a rise is close to even.", ...reasons] };
@@ -242,4 +253,4 @@ function compose({ symbol, bars, days = null, bench = null, now = Date.now() }) 
   };
 }
 
-module.exports = { VERSION, MIN_RR, compose, benchSays, worth };
+module.exports = { VERSION, MIN_RR, compose, benchSays, worth, learnedFrom };

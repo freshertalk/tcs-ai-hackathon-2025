@@ -44,7 +44,10 @@ class Supervisor {
    * @param duties        [{ id, name, what, due: () => string, run: async () => any, quietOnly?: boolean, every?: ms }]
    * @param isTradingDay  (YYYY-MM-DD) => boolean (the exchange calendar); weekdays when not given
    */
-  constructor({ docs = null, duties = [], isTradingDay = weekdayOf, now = () => Date.now(), log = console, graceMs = 0, startedAt = null } = {}) {
+  constructor({ docs = null, duties = [], isTradingDay = weekdayOf, now = () => Date.now(), log = console, graceMs = 0, startedAt = null, quietFrom = 8 * 60 + 30, quietTo = 15 * 60 + 35 } = {}) {
+    // 8 Dec 2026 (additive): the hours heavy duties wait for (the app passes the owner's 7:45 AM; 8:30 AM stays the default)
+    this.quietFrom = quietFrom;
+    this.quietTo = quietTo;
     this.graceMs = graceMs; // nothing runs in the first minutes after the server starts (0: no wait)
     this.startedAt = Number.isFinite(startedAt) ? startedAt : now();
     this.docs = docs;
@@ -62,7 +65,7 @@ class Supervisor {
   quiet(now = this.now()) {
     if (!this.isTradingDay(istDate(now))) return true;
     const m = minuteOfDay(now);
-    return m < 8 * 60 + 30 || m >= 15 * 60 + 35;
+    return m < this.quietFrom || m >= this.quietTo;
   }
 
   /** The date of the last session that is over: today after 3:35 PM on a trading day, else the trading day before. */

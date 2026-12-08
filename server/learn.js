@@ -248,6 +248,8 @@ class LearnWatch {
     const now = this.now();
     const today = istDate(now);
     if (!weekday(today) || minuteOfDay(now) < 15 * 60 + 40) return;
+    // 8 Dec 2026: the owner's hours (set by the app): minute bars are downloaded from 3:45 PM
+    if (typeof this.downloadHold === "function" && this.downloadHold(now)) return;
     if (now - this._tryAt < 10 * 60000) return;
     const ix = this.docs.read(INDEX, null) || { days: {} };
     if (ix.days[today] !== undefined && !this._missing(today, { includeToday: false }).length) return; // nothing is due

@@ -135,8 +135,10 @@ test("8 Dec 2026: the bench publishes a longer-history daily model only when it 
   const y2 = DF2.bench(longs.map(shortOf));
   const bench = new Bench({ docs: null, history: () => null, universe: () => [], wide: (s) => extra.get(s) || null, wideSymbols: () => [...extra.keys(), "L0"], log: { log() {}, error() {} } });
   const out = await bench._dailyLong(longs, y1, y2);
-  assert.equal(out.pick.tried.length, 2);
-  assert.match(out.pick.tried[1].label, /8 more NIFTY 500 stocks/);
+  // windows shortest first (5 years cannot be filled by this 4-year history), then the NIFTY 500's extra stocks once
+  assert.deepEqual(out.pick.tried.map((x) => x.id.replace(/^long-?\w*\+500$/, "+500")), ["long-2y", "long-3y", "long", "+500"]);
+  assert.match(out.pick.tried[3].label, /8 more NIFTY 500 stocks/);
+  assert.ok(out.pick.tried[0].from > out.pick.tried[1].from && out.pick.tried[1].from > out.pick.tried[2].from);
   for (const d of [out.daily, out.daily2].filter(Boolean)) {
     assert.equal(d.trainedTo, y1.trainedTo, "scored on the same latest sessions");
     assert.equal(d.source.cut, y1.trainedTo);
@@ -149,6 +151,12 @@ test("8 Dec 2026: the bench publishes a longer-history daily model only when it 
   const won = await bench._dailyLong(longs, weak, y2);
   assert.ok(won.daily, JSON.stringify(won.pick.tried));
   assert.match(won.daily.source.id, /^long/);
+  assert.ok(won.daily.source.window && won.daily.source.from, JSON.stringify(won.daily.source));
+  // the shortest window that passes wins unless a longer one is better by more than rounding
+  const passed = won.pick.tried.filter((x) => x.daily === "at least as good");
+  const first = passed[0];
+  const chosen = won.pick.tried.find((x) => x.id === won.daily.source.id);
+  assert.ok(chosen === first || chosen.skill > first.skill + 0.005, JSON.stringify(won.pick.tried));
   assert.equal(won.daily.model.trainedTo, "every session");
   assert.match(won.pick.used, /daily-v1: long/);
   assert.match(won.pick.why, /at least as well/);

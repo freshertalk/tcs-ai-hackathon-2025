@@ -16,6 +16,7 @@ import { sparkOf, topPicks, movers } from "./pulse";
 import Analytics from "./Analytics";
 import PicksPanel from "./PicksPanel";
 import TenPanel from "./TenPanel";
+import MorningAiPanel from "./MorningAiPanel";
 import PageAi, { usePageReview } from "../stock/review/PageAi";
 import { IndexStrip, MarketRead, priceStamp } from "./MarketPanels";
 import { AccountPanel, PositionsNow } from "./AccountPanels";
@@ -107,6 +108,11 @@ export default function FirstSight({ own, show, statusLine = null }) {
             {briefing && <Briefing onOpen={openDesk} />}
             {withPicks && <PicksPanel picks={picks} error={desk.daypicksError} live={live.slow || {}} deskOf={deskOf} allHref={`${terminal("research")}&part=day`} />}
           </div>
+        </Fold>
+      )}
+      {briefing && (
+        <Fold id="morning-ai" title="7:30 AM AI analysis" jump="7:30 AI">
+          <MorningAiPanel onOpen={openDesk} />
         </Fold>
       )}
       {withPicks && (

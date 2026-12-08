@@ -222,6 +222,8 @@ class SetupLab {
     if (this.job && !this.job.finishedAt) return;
     if (!this._live()) return;
     const now = this.now();
+    // 8 Dec 2026: the owner's hours (set by the app): no download-and-backtest in market hours, not even the first one
+    if (typeof this.downloadHold === "function" && this.downloadHold(now)) return;
     const m = istMin(now);
     const last = this.docs.read(LAB, null);
     const ranToday = last && istDate(Date.parse(last.at)) === istDate(now);

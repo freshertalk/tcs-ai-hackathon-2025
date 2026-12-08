@@ -54,6 +54,7 @@ import "../exitguard/exitguard.css";
 import "../riskguardian/guardian.css";
 import "./trade/scanner.css";
 import "./daypicks/day-picks.css";
+import "../ux/group-picker.css";
 import "./ten/morning-ten.css";
 import "./trade/journal-pro.css";
 import "./trade/journal-charts.css";

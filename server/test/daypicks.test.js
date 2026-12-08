@@ -342,3 +342,70 @@ test("8 Dec 2026: the NIFTY 500 challenger is learned beside the NIFTY 100 model
   assert.equal(thin2.model().wide.samples, n1);
   assert.ok(n1 < w.wide.samples, `${n1} < ${w.wide.samples}`);
 });
+
+test("8 Dec 2026: the scan's ranking cut to each stock group; the page and the brief show the chosen group", async () => {
+  const f = fake();
+  const docs = new FileDocs(fs.mkdtempSync(path.join(os.tmpdir(), "vpt-dp-")));
+  const groups = () => [
+    { id: "nifty500", name: "NIFTY 500", group: "Broad market indices", symbols: f.uni },
+    { id: "grpbeta", name: "GROUP BETA", group: "Sectoral indices", symbols: ["BETA", "GAMMA", "DELTA"] },
+    { id: "grpnone", name: "GROUP NONE", group: "Sectoral indices", symbols: ["GAMMA", "DELTA"] },
+  ];
+  const svc = new DayPicks({ market: f.market, docs, universe: () => f.uni, now: f.now, gapMs: 0, groups, log: { log() {}, error() {} } });
+  await svc.prepare();
+  await svc.sample();
+  const snap = await svc.scan();
+  assert.ok(snap.groups && snap.groups.grpbeta && snap.groups.grpnone);
+  assert.deepEqual(snap.groups.grpbeta.list, ["BETA"]);
+  assert.deepEqual(snap.groups.grpnone.list, [], "a group whose stocks are quiet has an empty list, honestly");
+  const v = svc.view({ group: "grpbeta" });
+  assert.equal(v.group.chosen, "grpbeta");
+  assert.deepEqual(v.snap.list.map((x) => [x.symbol, x.rank]), [["BETA", 1]]);
+  assert.equal(v.snap.group.name, "GROUP BETA");
+  assert.ok(v.group.choices.find((c) => c.id === "nifty500").default);
+  assert.ok(v.group.choices.find((c) => c.id === "grpbeta").ready);
+  assert.ok(svc.view().snap.list.length >= 2, "no group: the full list as before");
+  assert.ok(svc.view().snap.list.some((x) => x.symbol === "ALPHA"));
+  const b = svc.brief({ group: "grpbeta" });
+  assert.deepEqual(b.picks.map((p) => p.symbol), ["BETA"]);
+  const odd = svc.view({ group: "nosuchgroup" });
+  assert.equal(odd.group.chosen, "nifty500");
+});
+
+test("8 Dec 2026: the morning's daily statistics come from the stored daily bars, even before Zerodha connects", async () => {
+  const f = fake();
+  const docs = new FileDocs(fs.mkdtempSync(path.join(os.tmpdir(), "vpt-dp-")));
+  let mode = "off";
+  const market = { ...f.market, mode: () => mode };
+  // the stored NIFTY 500 daily bars, as daily500.days(sym) gives them ({ date, o, h, l, c, v }), up to the session before
+  const stored = {};
+  let asked = 0;
+  const realCall = f.market._call;
+  market._call = async (fn) => (asked += 1, realCall(fn));
+  for (const s of f.uni) {
+    let out = [];
+    await realCall(async (k) => (out = await k.historical(s, "day")));
+    stored[s] = out.map((d) => ({ date: String(d.t).slice(0, 10), o: d.o, h: d.h, l: d.l, c: d.c, v: d.v }));
+  }
+  stored.GAMMA = stored.GAMMA.slice(0, -3); // a stock whose stored bars stop short is asked of Zerodha
+  const svc = new DayPicks({ market, docs, universe: () => f.uni, now: f.now, gapMs: 0, storedDaily: (s) => stored[s], log: { log() {}, error() {} } });
+  const doc = await svc.prepare();
+  assert.equal(asked, 0, "nothing was asked of Zerodha");
+  assert.equal(doc.fromStore, 3);
+  assert.equal(doc.complete, false, "GAMMA still needs Zerodha");
+  assert.ok(doc.map.ALPHA && doc.map.ALPHA.prevClose > 0);
+  // the same statistics as from Zerodha's own daily bars
+  const kiteSvc = new DayPicks({ market: f.market, docs: new FileDocs(fs.mkdtempSync(path.join(os.tmpdir(), "vpt-dp-"))), universe: () => f.uni, now: f.now, gapMs: 0, log: { log() {}, error() {} } });
+  const kd = await kiteSvc.prepare();
+  assert.equal(doc.map.ALPHA.prevClose, kd.map.ALPHA.prevClose);
+  assert.equal(doc.map.ALPHA.atrPct, kd.map.ALPHA.atrPct);
+  // once Zerodha connects, the rest is asked
+  mode = "kite";
+  svc._busy.clear();
+  const done = await svc.prepare();
+  assert.equal(done.complete, true);
+  assert.ok(done.map.GAMMA);
+  // without stored bars and without Zerodha: the plain refusal as before
+  const none = new DayPicks({ market: { mode: () => "off" }, docs: new FileDocs(fs.mkdtempSync(path.join(os.tmpdir(), "vpt-dp-"))), universe: () => f.uni, now: f.now, log: { log() {}, error() {} } });
+  await assert.rejects(none.prepare(), { code: "not_connected" });
+});

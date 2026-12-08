@@ -11,6 +11,9 @@ import { everyVisible } from "../../visible";
 import { inr, isNum, pct } from "../analyzer/format";
 import { usePartGate } from "../../ux/partGate";
 import "./morning-ten.css";
+import GroupPicker, { useGroupChoice } from "../../ux/GroupPicker";
+import PageAi, { usePageReview } from "../review/PageAi";
+import "../review/review.css";
 
 const URL = "/api/admin/ten";
 
@@ -18,12 +21,22 @@ const URL = "/api/admin/ten";
 export function useMorningTen() {
   const gate = usePartGate(); // a hidden page tab stops asking
   const [s, setS] = useState({ d: null, error: "" });
+  // 8 Dec 2026: the chosen stock group (the /vdesk panel's link may name one: ?group=…), remembered on this device
+  const [group, setGroupRaw] = useGroupChoice("ten");
+  useEffect(() => {
+    try {
+      const g = new URLSearchParams(window.location.search).get("group");
+      if (g && /^[a-z0-9]{2,40}$/.test(g)) setGroupRaw(g);
+    } catch (_) {
+      /* no address to read */
+    }
+  }, [setGroupRaw]);
   const load = useCallback(
     () =>
-      api(URL)
+      api(group ? `${URL}?group=${encodeURIComponent(group)}` : URL)
         .then((d) => setS({ d: d && d.layer ? d : null, error: "" }))
         .catch((e) => setS((p) => ({ d: p.d, error: e.message || "Could not be read." }))),
-    []
+    [group]
   );
   useEffect(() => {
     load();
@@ -36,7 +49,7 @@ export function useMorningTen() {
     const id = setInterval(load, 5000);
     return () => clearInterval(id);
   }, [busy, load]);
-  return { ...s, reload: load };
+  return { ...s, reload: load, group, setGroup: setGroupRaw };
 }
 
 const clock = (iso) => (iso ? new Date(iso).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit", hour12: true }).toUpperCase() : "—");
@@ -448,12 +461,15 @@ function Method({ d }) {
   );
 }
 
-export default function MorningTen({ data, error, reload, onOpen }) {
+export default function MorningTen({ data, error, reload, onOpen, group = "", setGroup = null }) {
   const { user } = useAuth() || {};
   const owner = Boolean(user && user.role === "superadmin");
   const [busy, setBusy] = useState("");
   const [msg, setMsg] = useState("");
   const d = data;
+  // 8 Dec 2026: the AI review of the list shown (NVIDIA's free models by themselves; a paid model on a press)
+  const tenSyms = useMemo(() => (d && d.list && Array.isArray(d.list.picks) ? d.list.picks.map((p) => p.symbol) : []), [d]);
+  const [review, reloadReview] = usePageReview(tenSyms.length ? "ten" : "", { index: group || "nifty100", symbols: tenSyms });
 
   const act = async (what) => {
     setBusy(what);
@@ -483,11 +499,13 @@ export default function MorningTen({ data, error, reload, onOpen }) {
           <div>
             <h2 id="mt-h">Ten at 8 AM</h2>
             <p className="mt-dim">
-              The ten NIFTY 100 stocks expected to move most on {dayWords(d.session)}, with their levels, lean, trend and reasons. Prepared the evening before from the stored history; published at 8:00 AM with the morning's cues.
+              The {l && l.picks && l.picks.length > 0 && l.picks.length < 10 ? `${l.picks.length === 1 ? "one" : l.picks.length} listed` : "ten"} {(l && l.group && l.group.name) || "NIFTY 100"} {l && l.picks && l.picks.length === 1 ? "stock" : "stocks"} expected to move most on {dayWords(d.session)}, with their levels, lean, trend and reasons. Prepared the evening before from the stored history; published at 8:00 AM with the morning's cues.
               {l ? ` Prices to ${dayWords(l.barsTo, false)}.` : ""}
             </p>
+            {d.group && d.group.missing && <p className="mt-dim">No ten has been prepared for {((d.group.choices || []).find((c) => c.id === group) || {}).name || "that group"} yet: the evening run adds it. Until then the NIFTY 100 list is shown.</p>}
           </div>
           <div className="mt-top__acts">
+            {setGroup && <GroupPicker id="mt-group" choices={(d.group && d.group.choices) || []} value={group} onChange={setGroup} />}
             <span className={`mt-stage ${final ? "is-final" : ""}`}>{status}</span>
             {owner && (
               <>
@@ -553,6 +571,7 @@ export default function MorningTen({ data, error, reload, onOpen }) {
         </section>
       )}
 
+      {tenSyms.length > 0 && <PageAi page="ten" title="AI review" index={group || "nifty100"} data={review} onDone={reloadReview} onOpen={onOpen} />}
       <Record r={d.record} />
       <Method d={d} />
       <p className="mt-foot">{d.note} No method predicts every move, and a measured past does not guarantee the next session: trade only with a stop, sized so a loss is small.</p>

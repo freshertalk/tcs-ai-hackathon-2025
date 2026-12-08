@@ -74,7 +74,10 @@ function Horizon({ h }) {
           <li key={i}>{r}</li>
         ))}
       </ul>
-      <small className="rx-dim">Layer {h.layer}</small>
+      <small className="rx-dim">
+        Layer {h.layer}
+        {h.learnedFrom ? ` · learned from ${h.learnedFrom}` : ""}
+      </small>
     </div>
   );
 }

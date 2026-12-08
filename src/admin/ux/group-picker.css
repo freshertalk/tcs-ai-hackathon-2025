@@ -1,0 +1,28 @@
+/* The "pick from" dropdown (8 Dec 2026): theme tokens only, so both themes keep their contrast; it wraps, never spills. */
+.grp-pick {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 100%;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.grp-pick > span {
+  white-space: nowrap;
+}
+.grp-pick select {
+  min-height: 32px;
+  max-width: 100%;
+  padding: 4px 8px;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+}
+.grp-pick select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}

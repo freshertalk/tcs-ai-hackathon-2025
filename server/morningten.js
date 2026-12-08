@@ -31,6 +31,7 @@ const TF = require("./market/trendfc");
 const H = require("./robot/history");
 const { sectorOf } = require("./market/sectors");
 const { eventsOn } = require("./market/events");
+const G = require("./market/groups");
 
 const VERSION = "ten-v1";
 const MODEL = "market/inplay-model.json";
@@ -140,7 +141,10 @@ class MorningTen {
    * @param pickName  that list's name, said on the page
    * @param bench     () → the saved bench record or null (the call card's levels and range lines read it)
    */
-  constructor({ docs, market = null, daily, wide = null, universe, pickFrom = null, pickName = "NIFTY 100", bench = () => null, delivery = null, events = null, isTradingDay = weekday, kiteOn = () => false, onChange = null, now = () => Date.now(), log = console }) {
+  constructor({ docs, market = null, daily, wide = null, universe, pickFrom = null, pickName = "NIFTY 100", pickId = "nifty100", groups = null, bench = () => null, delivery = null, events = null, isTradingDay = weekday, kiteOn = () => false, onChange = null, now = () => Date.now(), log = console }) {
+    // 8 Dec 2026 (additive): () → [{ id, name, group, symbols }] (market/groups.js): a ten is prepared for each group too
+    this.groups = groups;
+    this.pickId = pickId;
     this.docs = docs;
     this.market = market;
     this.daily = daily;
@@ -417,6 +421,125 @@ class MorningTen {
   }
 
   /**
+   * 8 Dec 2026: a ten for every stock group, cut from the same ranking (no more than three from one sector, except inside a
+   * one-sector group). The default group's ten are the list's own picks; any other stock gets its details once, however many
+   * groups it is in. @returns { groups: { id: { name, group, members, ranked, symbols } }, details: { symbol: pick } } or null
+   */
+  async _groupLists(ranked, bySym, own, { bench, market, evs, session, leanProven }) {
+    let list = [];
+    try {
+      list = typeof this.groups === "function" ? this.groups() || [] : [];
+    } catch (_) {
+      list = [];
+    }
+    if (!list.length) return null;
+    const have = new Map(own.map((p) => [p.symbol, p]));
+    const groups = {};
+    const want = new Set();
+    for (const g of list) {
+      const members = new Set(g.symbols);
+      const pool = ranked.filter((x) => members.has(x.symbol));
+      const cap = !G.oneSector(g);
+      const perSector = new Map();
+      const chosen = [];
+      for (const x of pool) {
+        const sec = sectorOf(x.symbol);
+        const n = perSector.get(sec) || 0;
+        if (cap && sec !== "Other" && n >= PER_SECTOR) continue;
+        perSector.set(sec, n + 1);
+        chosen.push(x);
+        if (chosen.length >= PICKS) break;
+      }
+      groups[g.id] = { name: g.name, group: g.group, members: members.size, ranked: pool.length, symbols: chosen.map((x) => x.symbol) };
+      for (const x of chosen) if (!have.has(x.symbol)) want.add(x.symbol);
+    }
+    const byRank = new Map(ranked.map((x) => [x.symbol, x]));
+    const extra = [...want].filter((sym) => byRank.has(sym) && bySym.has(sym));
+    const oi = extra.length ? await this._openInterest(extra, session) : null;
+    const details = {};
+    for (const sym of extra) {
+      const p = await this._detail(byRank.get(sym), bySym.get(sym), { bench, oi, market, evs, session });
+      p.leanProven = leanProven;
+      details[sym] = p;
+      await breathe();
+    }
+    return { groups, details };
+  }
+
+  /** 8 Dec 2026: the coming session's list was prepared without the group lists (before they existed): what is missing, or "". */
+  groupsBehind() {
+    const rec = this.list(this.target());
+    if (!rec || rec.slim || rec.groups || this.running()) return "";
+    let n = 0;
+    try {
+      n = typeof this.groups === "function" ? (this.groups() || []).length : 0;
+    } catch (_) {
+      n = 0;
+    }
+    return n ? `the list for ${rec.session} has no ten for the ${n} stock groups yet` : "";
+  }
+
+  /** Add the group lists to the coming session's saved list, from the same stored bars and model (outside market hours). */
+  async fillGroups({ trigger = "itself" } = {}) {
+    const rec = this.list(this.target());
+    if (!rec || rec.groups || this.running()) return rec;
+    const m = this.record();
+    if (!m || !m.available || !m.model) return rec;
+    this.job = { what: "groups", at: new Date(this.now()).toISOString(), step: "a ten for each stock group" };
+    try {
+      const data = await this._load({ shapes: true });
+      const rank = IP.rankNow(data.stocks.map((x) => ({ symbol: x.symbol, days: x.days, shape: x.lastShape })), m.model);
+      if (!rank.available || rank.date !== rec.barsTo) return rec; // the bars moved on: tonight's run prepares a new list anyway
+      let evs = null;
+      if (this.events) {
+        try {
+          evs = await this.events();
+        } catch (_) {
+          evs = null;
+        }
+      }
+      const g = await this._groupLists(rank.list, new Map(data.stocks.map((x) => [x.symbol, x])), rec.picks, { bench: this.bench(), market: this._marketMoves(data.stocks), evs, session: rec.session, leanProven: Boolean(m.model.d && m.model.d.leads) });
+      if (!g) return rec;
+      const now = this.list(rec.session) || rec; // re-read: the 8 AM publish may have added the cues meanwhile
+      now.groups = g.groups;
+      now.details = g.details;
+      if (now.cues) this._applyCues(now, now.cues);
+      this._save(now);
+      this.log.log(`[ten] group lists added for ${now.session} (${trigger}): ${Object.keys(g.groups).length} groups`);
+      return now;
+    } finally {
+      this.job = null;
+      this._tell();
+    }
+  }
+
+  /** The ten of one group from a saved list (each with its rank in the group), or null when the list has no such group. */
+  groupPicks(rec, id) {
+    if (!rec || !id || !rec.groups || !rec.groups[id]) return null;
+    const own = new Map((rec.picks || []).map((p) => [p.symbol, p]));
+    const det = rec.details || {};
+    const picks = rec.groups[id].symbols.map((sym, k) => {
+      const p = own.get(sym) || det[sym];
+      return p ? { ...p, rank: k + 1 } : null;
+    }).filter(Boolean);
+    return { id, ...rec.groups[id], picks };
+  }
+
+  /** The groups a page may choose from: the default first, each with whether today's list holds it. */
+  groupChoices(rec) {
+    let list = [];
+    try {
+      list = typeof this.groups === "function" ? this.groups() || [] : [];
+    } catch (_) {
+      list = [];
+    }
+    const held = (rec && rec.groups) || {};
+    const out = list.map((g) => ({ id: g.id, name: g.name, group: g.group, members: g.symbols.length, ready: Boolean(held[g.id]) || g.id === this.pickId, default: g.id === this.pickId }));
+    if (!out.some((g) => g.default)) out.unshift({ id: this.pickId, name: this.pickName, group: "Broad market indices", members: null, ready: true, default: true });
+    return out;
+  }
+
+  /**
    * Rank every liquid stock for the session after the last stored bar and save the first ten as a draft.
    * @returns the saved list, or throws with the reason there is none
    */
@@ -484,6 +607,17 @@ class MorningTen {
       publishedAt: null,
       outcome: null,
     };
+    // 8 Dec 2026: the same ranking cut to each stock group (NIFTY 50, NIFTY 200, NIFTY IT …), prepared now so that choosing a
+    // group on the page needs no work during market hours
+    try {
+      const g = await this._groupLists(rank.list, bySym, picks, { bench, market, evs, session, leanProven: Boolean(m.model.d && m.model.d.leads) });
+      if (g) {
+        rec.groups = g.groups;
+        rec.details = g.details;
+      }
+    } catch (err) {
+      this.log.error(`[ten] group lists: ${err && err.message ? err.message : err}`);
+    }
     this._save(rec);
     // the session's extra inputs, kept for learning later (not used by the model yet)
     if (oi && typeof this.docs.coldPut === "function") {
@@ -554,7 +688,7 @@ class MorningTen {
     const slim = [];
     all.slice(KEEP_FULL, KEEP_LISTS).forEach((rec) => {
       if (rec.slim) return;
-      slim.push({ ...rec, slim: true, cues: rec.cues ? { headline: rec.cues.headline, gapPct: rec.cues.gapPct, lean: rec.cues.lean, at: rec.cues.at } : null, reserves: [], picks: rec.picks.map((p) => ({ symbol: p.symbol, sector: p.sector, rank: p.rank, close: p.close, expRangePct: p.expRangePct, usualRangePct: p.usualRangePct, low68Pct: p.low68Pct, high68Pct: p.high68Pct, lean: p.lean, leanProven: p.leanProven, plan: p.plan, outcome: p.outcome || null })) });
+      slim.push({ ...rec, groups: undefined, details: undefined, slim: true, cues: rec.cues ? { headline: rec.cues.headline, gapPct: rec.cues.gapPct, lean: rec.cues.lean, at: rec.cues.at } : null, reserves: [], picks: rec.picks.map((p) => ({ symbol: p.symbol, sector: p.sector, rank: p.rank, close: p.close, expRangePct: p.expRangePct, usualRangePct: p.usualRangePct, low68Pct: p.low68Pct, high68Pct: p.high68Pct, lean: p.lean, leanProven: p.leanProven, plan: p.plan, outcome: p.outcome || null })) });
     });
     if (slim.length) this.docs.putItems(LISTS, slim);
     const gone = all.slice(KEEP_LISTS).map((r) => r.id);
@@ -638,7 +772,7 @@ class MorningTen {
   /** What the morning's cues mean for each pick: where it is likely to open, from its usual move against the market's. */
   _applyCues(rec, cues) {
     rec.cues = cues;
-    for (const p of rec.picks) {
+    for (const p of [...rec.picks, ...Object.values(rec.details || {})]) {
       p.reasons = (p.reasons || []).filter((s) => !s.startsWith("This morning:"));
       p.expOpen = null;
       if (!cues.available || !num(cues.gapPct)) continue;
@@ -761,11 +895,15 @@ class MorningTen {
     };
   }
 
-  view() {
+  view({ group = "" } = {}) {
     const now = this.now();
     const today = istDate(now);
     const session = this.target(now);
-    const rec = this.list(session);
+    const full = this.list(session);
+    // 8 Dec 2026: a chosen stock group shows its own ten from the same list (the default group is the list itself)
+    const gid = G.cleanGroup(group);
+    const gp = full && gid && gid !== this.pickId ? this.groupPicks(full, gid) : null;
+    const rec = gp ? { ...full, picks: gp.picks, reserves: [], group: { id: gp.id, name: gp.name, members: gp.members, ranked: gp.ranked } } : full;
     const m = this.record();
     const trading = this.isTradingDay(today);
     const min = istMin(now);
@@ -785,6 +923,7 @@ class MorningTen {
       phase: !trading ? "closed" : min < PUBLISH_MIN ? "before 8" : min < OPEN_MIN ? "before the open" : min < CLOSE_MIN ? "open" : "after the close",
       publishAt: "8:00 AM",
       list: rec,
+      group: { chosen: gp ? gp.id : this.pickId, missing: Boolean(full && gid && gid !== this.pickId && !gp), choices: this.groupChoices(full) },
       why: rec ? "" : this.lastError || (m && m.available ? `The list for ${session} is prepared in the evening, once the day's histories are in, and published at 8:00 AM.` : "Not learned yet: the first evening run needs the NIFTY 500's daily history, which fills itself while Zerodha is connected."),
       record: this.summary(),
       model: m ? { at: m.at, available: Boolean(m.available), reason: m.reason || "", from: m.from || null, to: m.to || null, firstScored: m.firstScored || null, scored: m.scored || 0, stocks: m.stocks || 0, shapeSessions: m.shapeSessions || 0, rules: m.rules || null, rows: m.rows || [], ms: m.ms } : null,
@@ -796,10 +935,13 @@ class MorningTen {
   }
 
   /** The list in brief, for the home page and the AI agent: the ten with their essentials, and the record in one line. */
-  brief() {
+  brief({ group = "" } = {}) {
     const now = this.now();
     const session = this.target(now);
-    const rec = this.list(session);
+    const full = this.list(session);
+    const gid = G.cleanGroup(group);
+    const gp = full && gid && gid !== this.pickId ? this.groupPicks(full, gid) : null;
+    const rec = gp ? { ...full, picks: gp.picks } : full;
     const m = this.record();
     const s = this.summary();
     return {
@@ -812,6 +954,8 @@ class MorningTen {
       barsTo: rec ? rec.barsTo : null,
       stale: Boolean(rec && rec.stale),
       headline: rec && rec.cues && rec.cues.available ? rec.cues.headline : "",
+      group: gp ? { id: gp.id, name: gp.name } : { id: this.pickId, name: this.pickName },
+      choices: this.groupChoices(full),
       proven: rec ? rec.proven : null,
       picks: rec
         ? rec.picks.map((p) => ({ rank: p.rank, symbol: p.symbol, sector: p.sector, close: p.close, expRangePct: p.expRangePct, usualRangePct: p.usualRangePct, lean: p.lean, leanProven: Boolean(p.leanProven), trend: p.trend ? p.trend.state : null, upAbove: p.plan ? p.plan.upAbove : null, downBelow: p.plan ? p.plan.downBelow : null, expOpen: p.expOpen ? p.expOpen.price : null }))

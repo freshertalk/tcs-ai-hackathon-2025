@@ -330,3 +330,52 @@ test("older lists keep each pick's essentials and outcome only", async () => {
   assert.ok(lists.slice(5).every((r) => r.slim && !r.picks[0].reasons && r.picks[0].plan && r.picks[0].expRangePct > 0));
   assert.equal(b.ten.summary().sessions, 8);
 });
+
+test("8 Dec 2026: a ten for each stock group, cut from the same ranking; the page and the brief show the chosen group", async () => {
+  const hundred = ["SBIN", "AXISBANK", ...Array.from({ length: 20 }, (_, j) => `S${j}`)];
+  const b = boot({ pickFrom: () => hundred });
+  const banks = { id: "niftybank", name: "NIFTY BANK", group: "Indices eligible in derivatives", symbols: [...BANKS] };
+  const quiet = { id: "niftyit", name: "NIFTY IT", group: "Sectoral indices", symbols: Array.from({ length: 30 }, (_, j) => `S${j + 10}`) };
+  b.ten.groups = () => [{ id: "nifty100", name: "NIFTY 100", group: "Broad market indices", symbols: hundred }, banks, quiet];
+  await b.ten.night({ trigger: "a test" });
+  const rec = b.ten.list(MON);
+  assert.ok(rec.groups && rec.groups.niftybank && rec.groups.niftyit);
+  // a one-sector group has no "three from one sector" cap: all six banks may be listed
+  assert.ok(rec.groups.niftybank.symbols.length > 3, "more than three from one sector");
+  for (const s of rec.groups.niftybank.symbols) assert.ok(BANKS.includes(s));
+  for (const s of rec.groups.niftyit.symbols) assert.ok(quiet.symbols.includes(s));
+  assert.equal(rec.groups.niftyit.symbols.length, 10);
+  // the default group is the list itself; a stock in two groups is detailed once
+  for (const s of Object.keys(rec.details)) assert.ok(!rec.picks.some((p) => p.symbol === s));
+  const v = b.ten.view({ group: "niftybank" });
+  assert.equal(v.group.chosen, "niftybank");
+  assert.equal(v.list.group.name, "NIFTY BANK");
+  assert.deepEqual(v.list.picks.map((p) => p.rank), v.list.picks.map((_, k) => k + 1));
+  assert.ok(v.list.picks.every((p) => p.levels && p.reasons && p.reasons.length));
+  assert.ok(v.group.choices.some((c) => c.id === "niftyit" && c.ready));
+  assert.equal(v.group.choices.find((c) => c.default).id, "nifty100");
+  assert.equal(b.ten.view().list.picks[0].symbol, rec.picks[0].symbol, "no group: the list as before");
+  const br = b.ten.brief({ group: "niftyit" });
+  assert.equal(br.group.id, "niftyit");
+  assert.ok(br.picks.every((p) => quiet.symbols.includes(p.symbol)));
+  assert.ok(Array.isArray(br.choices) && br.choices.length === 3);
+  // an unknown group: the default list, said to be missing
+  const odd = b.ten.view({ group: "niftynothing" });
+  assert.equal(odd.group.missing, true);
+  assert.equal(odd.list.picks[0].symbol, rec.picks[0].symbol);
+  // the morning cues reach the group-only stocks too
+  b.state.now = at(MON, "08:00");
+  await b.ten.publish({ trigger: "a test" });
+  const pub = b.ten.list(MON);
+  for (const p of Object.values(pub.details)) assert.ok(p.expOpen && p.expOpen.price > 0, p.symbol);
+  // a list prepared before the groups existed gets them by the catch-up, from the same bars
+  b.state.now = at(FRI, "18:00");
+  const old = boot({ pickFrom: () => hundred });
+  await old.ten.night({ trigger: "a test" });
+  assert.equal(old.ten.groupsBehind(), "");
+  old.ten.groups = b.ten.groups;
+  assert.match(old.ten.groupsBehind(), /3 stock groups/);
+  await old.ten.fillGroups({ trigger: "a test" });
+  assert.ok(old.ten.list(MON).groups.niftybank);
+  assert.equal(old.ten.groupsBehind(), "");
+});

@@ -248,3 +248,48 @@ test("too little history, too few stocks or no model: it says so and forecasts n
   assert.equal(TF.verdictOf({ windows: 80, dHitPct: 3, t: 1.2, missSkill: 0.01 }).verdict, "not proven");
   assert.equal(TF.verdictOf({ windows: 80, dHitPct: -1, t: -1, missSkill: -0.05 }).verdict, TF.WORSE);
 });
+
+test("8 Dec 2026: a rolling window scores the very same sessions; the bench uses a shorter window only when it is at least as good", async () => {
+  const { Bench, trendNotAsGood } = require("../bench");
+  const U = universe(24, 1500, { drift: "regime", size: 0.25, hold: 120 });
+  const all = await TF.bench(U);
+  const short = await TF.bench(U, { lookback: 252 });
+  assert.equal(short.firstScored, all.firstScored);
+  assert.equal(short.to, all.to);
+  assert.equal(short.rules.lookback, 252);
+  assert.equal("lookback" in all.rules, false);
+  assert.equal(short.rows.length, all.rows.length);
+  for (let k = 0; k < all.rows.length; k += 1) assert.equal(short.rows[k].model.n, all.rows[k].model.n, "the same forecasts are scored");
+
+  // the gate
+  const row = (h, missSkill, verdict = "not proven", leads = false) => ({ h, name: `${h} s`, edge: { missSkill }, verdict, leads });
+  const base = { available: true, firstScored: "2020-01-01", to: "2026-12-04", rows: [row(5, 0.02, TF.BEATS, true), row(21, 0.03)] };
+  const like = (rows, extra = {}) => ({ available: true, firstScored: "2020-01-01", to: "2026-12-04", rows, ...extra });
+  assert.equal(trendNotAsGood(like([row(5, 0.02, TF.BEATS, true), row(21, 0.031)]), base), "");
+  assert.equal(trendNotAsGood(like([row(5, 0.016, TF.BEATS, true), row(21, 0.04)]), base), "", "rounding is not a loss");
+  assert.match(trendNotAsGood(like([row(5, 0.01, TF.BEATS, true), row(21, 0.05)]), base), /5 s: miss skill/);
+  assert.match(trendNotAsGood(like([row(5, 0.017, TF.BEATS, true), row(21, 0.03)]), base), /adds up/);
+  assert.match(trendNotAsGood(like([row(5, 0.03), row(21, 0.04)]), base), /beats the usual drift on 0/);
+  assert.match(trendNotAsGood(like([row(5, 0.03, TF.BEATS), row(21, 0.04)]), base), /leads 0/);
+  assert.match(trendNotAsGood(like(base.rows, { firstScored: "2021-01-01" }), base), /other sessions/);
+
+  // the bench: the window is tried, and published only when the gate says so
+  const bench = new Bench({ docs: null, history: () => null, universe: () => [], log: { log() {}, error() {} } });
+  bench.job = { current: "" };
+  const w = [{ id: "1y", n: 252, label: "1 year" }];
+  const got = await bench._trendWindows(U, all, w);
+  assert.equal(got.pick.tried.length, 2);
+  const why = trendNotAsGood(short, all);
+  if (why) {
+    assert.equal(got.trend, undefined);
+    assert.equal(got.pick.used, "all");
+  } else {
+    assert.equal(got.pick.used, "1y");
+    assert.equal(got.trend.window.sessions, 252);
+    assert.equal(got.trend.model.version, TF.VERSION);
+  }
+  // a window as long as the history changes nothing, so it is not tried
+  const none = await bench._trendWindows(U, all, [{ id: "9y", n: 2268, label: "9 years" }]);
+  assert.equal(none.pick.tried.length, 0);
+  assert.match(none.pick.why, /not much longer/);
+});

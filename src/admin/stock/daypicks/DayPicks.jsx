@@ -13,6 +13,7 @@ import PageAi, { usePageReview } from "../review/PageAi";
 import "../review/review.css";
 import "./day-picks.css";
 import { usePartGate } from "../../ux/partGate";
+import GroupPicker, { useGroupChoice } from "../../ux/GroupPicker";
 
 const URL = "/api/admin/daypicks";
 
@@ -20,12 +21,14 @@ const URL = "/api/admin/daypicks";
 export function useDayPicks() {
   const gate = usePartGate(); // a hidden page tab stops asking (phase 7, P1)
   const [s, setS] = useState({ d: null, error: "" });
+  // 8 Dec 2026: the chosen stock group (NIFTY 50, NIFTY IT …), remembered on this device
+  const [group, setGroup] = useGroupChoice("daypicks");
   const load = useCallback(
     () =>
-      api(URL)
+      api(group ? `${URL}?group=${encodeURIComponent(group)}` : URL)
         .then((d) => setS({ d: d && d.phase ? d : null, error: "" }))
         .catch((e) => setS((p) => ({ d: p.d, error: e.message || "Could not be read." }))),
-    []
+    [group]
   );
   useEffect(() => {
     load();
@@ -37,7 +40,7 @@ export function useDayPicks() {
     const id = setInterval(load, 4000);
     return () => clearInterval(id);
   }, [busy, load]);
-  return { ...s, reload: load };
+  return { ...s, reload: load, group, setGroup };
 }
 
 const clock = (iso) => (iso ? new Date(iso).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" }) : "—");
@@ -471,7 +474,7 @@ function Learning({ d }) {
   );
 }
 
-export default function DayPicks({ data, error, reload, onOpen }) {
+export default function DayPicks({ data, error, reload, onOpen, group = "", setGroup = null }) {
   const { user } = useAuth() || {};
   const owner = Boolean(user && user.role === "superadmin");
   const [busy, setBusy] = useState("");
@@ -481,7 +484,7 @@ export default function DayPicks({ data, error, reload, onOpen }) {
   const symbols = useMemo(() => [...new Set([...list.map((x) => x.symbol), ...((d && d.calls) || []).map((c) => c.symbol)])].slice(0, 60), [list, d]);
   const ticks = useLiveTicks(symbols, Boolean(d && d.connected && d.phase && d.phase.id === "open" && symbols.length));
   const live = ticks.slow || {};
-  const [review, reloadReview] = usePageReview(d && (list.length || (d.candidates || []).length) ? "daypicks" : "", { symbols });
+  const [review, reloadReview] = usePageReview(d && (list.length || (d.candidates || []).length) ? "daypicks" : "", { symbols, index: group || "nifty500" });
 
   const act = async (what) => {
     setBusy(what);
@@ -508,12 +511,13 @@ export default function DayPicks({ data, error, reload, onOpen }) {
           <div>
             <h2 id="sd-h">Stocks of the Day</h2>
             <p className="sd-dim">
-              NIFTY 500 · long or short intraday candidates with price action, volatility, volume and momentum ·{" "}
+              {(s && s.group && s.group.name) || "NIFTY 500"} · long or short intraday candidates with price action, volatility, volume and momentum ·{" "}
               {s ? `${d.stale ? `from ${dayWords(s.date)} ` : ""}scanned ${clock(s.at)}` : "no scan yet"}
-              {s ? ` · ${s.counts.universe} stocks → ${s.counts.liquid} liquid and active → ${s.counts.read} read → ${s.counts.qualified} qualify` : ""}
+              {s && s.group ? ` · ${s.group.members} stocks in the group, ${s.group.read} read in the NIFTY 500 scan → ${s.list.length} qualify` : s ? ` · ${s.counts.universe} stocks → ${s.counts.liquid} liquid and active → ${s.counts.read} read → ${s.counts.qualified} qualify` : ""}
             </p>
           </div>
           <div className="sd-top__acts">
+            {setGroup && <GroupPicker id="sd-group" choices={(d.group && d.group.choices) || []} value={group} onChange={setGroup} />}
             <span className={`sd-phase is-${d.phase.id}`}>{d.phase.label}</span>
             {owner && (
               <>
@@ -527,6 +531,7 @@ export default function DayPicks({ data, error, reload, onOpen }) {
             )}
           </div>
         </div>
+        {d.group && d.group.missing && <p className="sd-dim">The last scan has no list for {((d.group.choices || []).find((c) => c.id === d.group.chosen) || {}).name || "that group"} yet: the next scan (every 3 minutes in market hours) adds it. Until then the NIFTY 500 list is shown.</p>}
         {job && (
           <div className="sd-job" role="status">
             <span>
@@ -587,7 +592,7 @@ export default function DayPicks({ data, error, reload, onOpen }) {
 
       <Candidates d={d} onOpen={onOpen} />
       <CallsTable d={d} live={live} onOpen={onOpen} />
-      {(list.length > 0 || (d.candidates || []).length > 0) && <PageAi page="daypicks" title="AI review" data={review} onDone={reloadReview} onOpen={onOpen} />}
+      {(list.length > 0 || (d.candidates || []).length > 0) && <PageAi page="daypicks" title="AI review" index={group || "nifty500"} data={review} onDone={reloadReview} onOpen={onOpen} />}
       <Charts d={d} onOpen={onOpen} />
       <Learning d={d} />
       <p className="sd-foot">

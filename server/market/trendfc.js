@@ -804,7 +804,9 @@ function verdictOf(e) {
  * @param pause   an async pause between the heavy steps, so the server stays responsive
  * @param trees   false: the ridge alone        @param compare false: daily-v1 and daily-v2 are not refitted beside it
  */
-async function bench(stocks, { pause = async () => {}, trees = true, compare = true, seed = 2026 } = {}) {
+async function bench(stocks, { pause = async () => {}, trees = true, compare = true, seed = 2026, lookback = null } = {}) {
+  // 8 Dec 2026 (additive): `lookback` (sessions) fits each step on only the latest blocks whose outcome was known, instead of
+  // everything since the start; the scored sessions are exactly the same, so the two can be compared
   const it = prepareSteps(stocks);
   let step = it.next();
   while (!step.done) {
@@ -867,19 +869,40 @@ async function bench(stocks, { pause = async () => {}, trees = true, compare = t
   const cum = H.map(() => newStat()); // the sums of blocks 0 … tb−2
   const cumTo = H.map(() => 0);
   /** The model that may be used from block `tb` on: fitted on blocks 0 … tb−1, the last of them doing the choosing. */
-  const fitAt = (hk, tb) => {
-    while (cumTo[hk] < tb - 1) {
-      addStat(cum[hk], stats[hk][cumTo[hk]]);
-      cumTo[hk] += 1;
+  const LB = Number.isFinite(lookback) && lookback > 0 ? Math.max(1, Math.round(lookback / FOLD)) : 0; // blocks
+  /** The sums and training rows of blocks lo … tb−2 only (the rolling window), built afresh for this step. */
+  const windowAt = (hk, tb) => {
+    const lo = Math.max(0, tb - 1 - LB);
+    const st = newStat();
+    const res = new BO.Reservoir(SAMPLE, seed + hk + 97 * tb);
+    for (let b = lo; b <= tb - 2; b += 1) {
+      addStat(st, stats[hk][b]);
+      for (const pk of rowsOut[hk][b]) res.add(pk);
     }
-    while (fed[hk] < tb - 1) {
-      for (const pk of rowsOut[hk][fed[hk]]) pool[hk].add(pk);
-      fed[hk] += 1;
+    return { st, items: res.items };
+  };
+  const fitAt = (hk, tb) => {
+    let cumUse;
+    let train;
+    if (LB) {
+      const w = windowAt(hk, tb);
+      cumUse = w.st;
+      train = w.items;
+    } else {
+      while (cumTo[hk] < tb - 1) {
+        addStat(cum[hk], stats[hk][cumTo[hk]]);
+        cumTo[hk] += 1;
+      }
+      while (fed[hk] < tb - 1) {
+        for (const pk of rowsOut[hk][fed[hk]]) pool[hk].add(pk);
+        fed[hk] += 1;
+      }
+      cumUse = cum[hk];
+      train = pool[hk].items;
     }
     const val = stats[hk][tb - 1];
-    const fit = chooseFit(cum[hk], val);
+    const fit = chooseFit(cumUse, val);
     const yOf = yOfH[hk];
-    const train = pool[hk].items;
     const all = rowsOut[hk][tb - 1];
     const step = Math.max(1, Math.ceil(all.length / PICK));
     const pick = all.filter((_, k) => k % step === 0);
@@ -1082,7 +1105,7 @@ async function bench(stocks, { pause = async () => {}, trees = true, compare = t
     scored: G - t0,
     folds: K,
     stocks: use.length,
-    rules: { warm: WARM, minTrain: MIN_TRAIN, fold: FOLD, windows: PASS.windows, t: PASS.t, compareWindow: COMPARE_WINDOW },
+    rules: { warm: WARM, minTrain: MIN_TRAIN, fold: FOLD, windows: PASS.windows, t: PASS.t, compareWindow: COMPARE_WINDOW, ...(LB ? { lookback: LB * FOLD } : {}) },
     rows,
     warning,
     model: compact(live, pre, lastG),

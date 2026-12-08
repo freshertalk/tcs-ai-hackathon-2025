@@ -23,6 +23,11 @@
 // its own daily limit and its own gap per stock, and only while its switch on the AI page is on. Such a request runs in an
 // "opened" context; nothing on a timer can create one.
 //
+// A SECOND NARROW EXCEPTION, by the owner's instruction of 2026-12-08 ("if required, run once paid AI in morning 7:30 AM IST to do
+// proper AI analysis and display the results"): the morning analysis (server/morning-ai.js) may make ONE paid request on a
+// trading day, from 7:30 AM, while its switch on the AI page allows it. Such a request runs in a "morning" context, which only
+// that job creates; morningAllowed() says whether today's one request is still unused.
+//
 // ASKING INSTEAD OF FAILING (23 Nov 2026, the owner's request: "whenever you need AI … display a popup requesting"): an automatic
 // feature that would like the AI calls wants({ key, feature, why }, run). When the rule allows it, run() goes at once; otherwise
 // the wish is kept as an ASK — the private area shows it in a popup ("DrishtiAI would like to use the AI for …: Allow once / Not
@@ -54,6 +59,7 @@ class SpendGuard {
     this.als = new AsyncLocalStorage();
     this._rec = null;
     this.openAllowed = null; // () => boolean: is the AI read on opening a stock switched on? (set by the app, server/evidence.js)
+    this.morningAllowed = null; // () => boolean: may the 7:30 AM analysis make its one paid request now? (server/morning-ai.js)
     this._asks = new Map(); // key → { key, feature, why, page, first, last, n, run }
     this._snooze = new Map(); // key → until (ms)
     this.onAsk = null; // () => void: a new or changed ask (the app tells every open page)
@@ -178,6 +184,7 @@ class SpendGuard {
     if (this.clicked()) return { ok: true, why: "a click" };
     const c = this.context();
     if (c && c.opened && typeof this.openAllowed === "function" && this.openAllowed()) return { ok: true, why: "a stock was opened, and the owner allowed one AI read of it" };
+    if (c && c.morning && typeof this.morningAllowed === "function" && this.morningAllowed()) return { ok: true, why: "the owner's 7:30 AM analysis (one paid request a trading day)" };
     if (this._load().auto) return { ok: true, why: "the owner allowed the AI to run on its own" };
     return { ok: false, why: "no click" };
   }

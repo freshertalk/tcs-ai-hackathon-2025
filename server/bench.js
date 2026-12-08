@@ -246,6 +246,24 @@ class Bench {
       trend = { version: TF.VERSION, available: false, reason: "The trend layer could not be measured on this run.", rows: [] };
     }
     if (!trend.available) trend.reason = `${trend.reason} The long daily history fills itself from Zerodha once a day outside market hours.`;
+    // 8 Dec 2026 (owner: "if 10 years is not required, only take the appropriate date range"): the trend layer is measured
+    // again fitted on only the last 3 and 5 years at each step (the very same scored sessions); a shorter window is published
+    // when it is at least as good as all of the history, the shortest such one unless a longer is better by more than rounding
+    let trendAll = null;
+    let trendPick = { used: "all", why: "", tried: [] };
+    if (trend.available) {
+      try {
+        const picked = await this._trendWindows(longs, trend);
+        trendPick = picked.pick;
+        if (picked.trend) {
+          trendAll = trend;
+          trend = picked.trend;
+        }
+      } catch (err) {
+        this.log.error(`[bench] trend windows: ${err && err.message ? err.message : err}`);
+        trendPick = { used: "all", why: "the shorter windows could not be measured on this run", tried: [] };
+      }
+    }
     // 8 Dec 2026 (additive): next day / week / month also fitted on the saved 10-year daily bars (and those plus the NIFTY 500's
     // daily bars), scored on the SAME latest sessions as the one-year run; a longer-history model is published to the call
     // card only when it did at least as well on every horizon. The one-year figures stay in the record either way.
@@ -267,7 +285,7 @@ class Bench {
     this.job.current = "the forecasts";
     await pause();
     const forecasts = FB.report(FB.collect((name) => (typeof this.docs.items === "function" ? this.docs.items(name) : [])));
-    const rec = { at: new Date(this.now()).toISOString(), trigger: this.job.trigger, universe: "NIFTY 100 (today's members: stocks that left the index are not in the history)", stocks, ...rep, daily: dailyOut, daily2: daily2Out, ...(dailyOut !== dailyRep || daily2Out !== daily2Rep ? { dailyYear: dailyRep, daily2Year: daily2Rep } : {}), dailyPick, levels, range, trend, forecasts };
+    const rec = { at: new Date(this.now()).toISOString(), trigger: this.job.trigger, universe: "NIFTY 100 (today's members: stocks that left the index are not in the history)", stocks, ...rep, daily: dailyOut, daily2: daily2Out, ...(dailyOut !== dailyRep || daily2Out !== daily2Rep ? { dailyYear: dailyRep, daily2Year: daily2Rep } : {}), dailyPick, levels, range, trend, ...(trendAll ? { trendAll } : {}), trendPick, forecasts };
     this.docs.write(DOC, rec);
     this.log.log(`[bench] ${rep.rows.length} trading engines over ${rep.sessions} sessions of ${stocks} stocks; ${forecasts.rows.length} forecasts over ${forecasts.sessions} sessions`);
     return rec;
@@ -281,6 +299,13 @@ class Bench {
  * the one-year run. "" when it is, otherwise why not.
  */
 const SKILL_SLACK = 0.005;
+/** The windows of long daily history tried before the scored sessions (sessions; n null = all of it). */
+const WINDOWS = [
+  { id: "2y", n: 504, label: "2 years" },
+  { id: "3y", n: 756, label: "3 years" },
+  { id: "5y", n: 1260, label: "5 years" },
+  { id: "all", n: null, label: "all of it" },
+];
 function notAsGood(cand, year) {
   if (!cand || !cand.available) return (cand && cand.reason) || "not measured";
   if (!year || !year.available) return ""; // nothing to beat: the one-year run had too little history
@@ -334,22 +359,43 @@ Bench.prototype._dailyLong = async function _dailyLong(longs, year, year2) {
       if (extra.length % 25 === 24) await pause();
     }
   }
-  const tries = [{ id: "long", label: "the 10-year daily bars of the NIFTY 100", fitOn: null }];
-  if (extra.length) tries.push({ id: "long+500", label: `the 10-year daily bars of the NIFTY 100 and the daily bars of ${extra.length} more NIFTY 500 stocks`, fitOn: longs.concat(extra) });
+  // 8 Dec 2026 (owner: "if 10 years is not required, only take the appropriate date range"): the long history is tried in
+  // windows that end at the cut — 2, 3 and 5 years before it, and all of it — shortest first; a longer window is chosen only
+  // when it scores better by more than rounding, so the shortest window that does as well wins. The NIFTY 500's extra stocks
+  // are then tried once, in the window chosen. Every try is scored on the same latest sessions as the one-year run.
+  const allDates = [...new Set(longs.flatMap((x) => x.days.map((d) => d.date)))].sort();
+  const ci = allDates.findIndex((d) => d >= cut);
+  const startOf = (n) => (n && ci > n ? allDates[ci - n] : "");
+  const sliceFrom = (list, from) => (from ? list.map((x) => ({ symbol: x.symbol, days: x.days.filter((d) => d.date >= from) })).filter((x) => x.days.length >= 80) : list);
+  const span = ci >= 0 ? ci : allDates.length;
+  const windows = WINDOWS.filter((w) => !w.n || span > w.n + 21); // a window the history cannot fill is the same as "all of it"
+  const tries = windows.map((w) => ({ id: w.n ? `long-${w.id}` : "long", label: w.n ? `the last ${w.label} of the NIFTY 100's daily bars before the scored sessions` : "the 10-year daily bars of the NIFTY 100", window: w, fitOn: null }));
   let best = null;
-  for (const t of tries) {
+  const run = async (t) => {
+    const from = startOf(t.window.n);
+    t.from = from || allDates[0];
+    const score = sliceFrom(longs, from);
+    const fit = t.fitOn ? sliceFrom(t.fitOn, from) : null;
+    if (score.length < 1) return;
     await pause();
-    const d1 = DF.bench(longs, { cut, fitOn: t.fitOn });
+    const d1 = DF.bench(score, { cut, fitOn: fit });
     await pause();
-    const d2 = DF2.bench(longs, { cut, fitOn: t.fitOn });
+    const d2 = DF2.bench(score, { cut, fitOn: fit });
     const why1 = notAsGood(d1, year);
     const why2 = notAsGood(d2, year2);
-    pick.tried.push({ id: t.id, label: t.label, daily: why1 || "at least as good", daily2: why2 || "at least as good", skill: Math.round(skillSum(d1) * 1000) / 1000, skill2: Math.round(skillSum(d2) * 1000) / 1000 });
-    if (!why1 && (!best || !best.d1 || skillSum(d1) > skillSum(best.d1))) best = { ...(best || {}), d1, t1: t };
-    if (!why2 && (!best || !best.d2 || skillSum(d2) > skillSum(best.d2))) best = { ...(best || {}), d2, t2: t };
+    pick.tried.push({ id: t.id, label: t.label, from: from || allDates[0], daily: why1 || "at least as good", daily2: why2 || "at least as good", skill: Math.round(skillSum(d1) * 1000) / 1000, skill2: Math.round(skillSum(d2) * 1000) / 1000 });
+    // shortest first: a later (longer or wider) try replaces only when it is better by more than rounding
+    const gain = (b, d) => !b || skillSum(d) > skillSum(b) + SKILL_SLACK;
+    if (!why1 && gain(best && best.d1, d1)) best = { ...(best || {}), d1, t1: t };
+    if (!why2 && gain(best && best.d2, d2)) best = { ...(best || {}), d2, t2: t };
+  };
+  for (const t of tries) await run(t);
+  if (extra.length) {
+    const w = (best && (best.t1 || best.t2) && (best.t1 || best.t2).window) || windows[windows.length - 1];
+    await run({ id: `${w.n ? `long-${w.id}` : "long"}+500`, label: `${w.n ? `the last ${w.label}` : "the 10-year daily bars"} of the NIFTY 100 and the daily bars of ${extra.length} more NIFTY 500 stocks`, window: w, fitOn: longs.concat(extra) });
   }
   const out = { pick };
-  const tag = (b, t) => ({ ...b, source: { id: t.id, label: t.label, cut } });
+  const tag = (b, t) => ({ ...b, source: { id: t.id, label: t.label, cut, from: t.from, window: t.window.label } });
   if (best && best.d1) out.daily = tag(best.d1, best.t1);
   if (best && best.d2) out.daily2 = tag(best.d2, best.t2);
   pick.used = out.daily || out.daily2 ? [out.daily ? `daily-v1: ${best.t1.id}` : "daily-v1: year", out.daily2 ? `daily-v2: ${best.t2.id}` : "daily-v2: year"].join(", ") : "year";
@@ -357,4 +403,68 @@ Bench.prototype._dailyLong = async function _dailyLong(longs, year, year2) {
   return out;
 };
 
-module.exports = { Bench, BenchError, DOC, notAsGood };
+/**
+ * 8 Dec 2026: is a trend-v1 run on a shorter window at least as good as the run on all of the history? Both must have scored
+ * the same sessions. Against the usual drift (edge.missSkill): adds up to at least as much and no horizon worse beyond
+ * rounding; and no fewer horizons that beat the drift or lead the call card. "" when it is, otherwise why not.
+ */
+function trendNotAsGood(cand, all) {
+  if (!cand || !cand.available) return (cand && cand.reason) || "not measured";
+  if (!all || !all.available) return "";
+  if (cand.firstScored !== all.firstScored || cand.to !== all.to) return "it scored other sessions";
+  const ms = (r) => (r && r.edge && typeof r.edge.missSkill === "number" ? r.edge.missSkill : null);
+  const by = new Map((cand.rows || []).map((r) => [r.h, r]));
+  let sc = 0;
+  let sa = 0;
+  for (const r of all.rows || []) {
+    const a = ms(r);
+    const b = ms(by.get(r.h));
+    if (a === null) continue;
+    if (b === null || b < a - SKILL_SLACK) return `${r.name || `${r.h} sessions`}: miss skill ${b === null ? "–" : b} against ${a} with all of the history`;
+    sc += b;
+    sa += a;
+  }
+  if (sc < sa) return `its miss skill adds up to ${Math.round(sc * 1000) / 1000} against ${Math.round(sa * 1000) / 1000} with all of the history`;
+  const count = (x, f) => (x.rows || []).filter(f).length;
+  const beats = (r) => r.verdict === TF.BEATS;
+  if (count(cand, beats) < count(all, beats)) return `beats the usual drift on ${count(cand, beats)} horizons against ${count(all, beats)}`;
+  if (count(cand, (r) => r.leads) < count(all, (r) => r.leads)) return `leads ${count(cand, (r) => r.leads)} horizons against ${count(all, (r) => r.leads)}`;
+  return "";
+}
+const trendSkill = (b) => (b.rows || []).reduce((a, r) => a + (r.edge && typeof r.edge.missSkill === "number" ? r.edge.missSkill : 0), 0);
+
+/** The trend windows tried (sessions), shortest first. */
+const TREND_WINDOWS = [
+  { id: "3y", n: 756, label: "3 years" },
+  { id: "5y", n: 1260, label: "5 years" },
+];
+
+Bench.prototype._trendWindows = async function _trendWindows(longs, all, windows = TREND_WINDOWS) {
+  const pick = { used: "all", why: "", tried: [] };
+  // a window changes anything only when the walk-forward has more blocks than it holds: at least two steps restricted
+  const K = Math.floor(((all.sessions || 0) - TF.WARM - TF.MIN_TRAIN) / TF.FOLD);
+  const usable = windows.filter((w) => K - Math.max(1, Math.round(w.n / TF.FOLD)) >= 2);
+  if (!usable.length) {
+    pick.why = "the saved history is not much longer than the shortest window tried, so all of it is used";
+    return { pick };
+  }
+  let best = null;
+  for (const w of usable) {
+    this.job.current = `the trend ahead, fitted on the last ${w.label}`;
+    await pause();
+    const t = await TF.bench(longs, { pause, lookback: w.n });
+    const why = trendNotAsGood(t, all);
+    pick.tried.push({ id: w.id, label: w.label, result: why || "at least as good", skill: Math.round(trendSkill(t) * 1000) / 1000 });
+    if (!why && (!best || trendSkill(t) > trendSkill(best.t) + SKILL_SLACK)) best = { t, w };
+  }
+  pick.tried.push({ id: "all", label: "all of it", result: "the yardstick", skill: Math.round(trendSkill(all) * 1000) / 1000 });
+  if (!best) {
+    pick.why = "no shorter window did at least as well on the same sessions; all of the history is used";
+    return { pick };
+  }
+  pick.used = best.w.id;
+  pick.why = `fitted on only the last ${best.w.label} at each step it did at least as well on the same sessions, so the shorter window is used`;
+  return { pick, trend: { ...best.t, window: { id: best.w.id, label: best.w.label, sessions: best.w.n } } };
+};
+
+module.exports = { Bench, BenchError, DOC, notAsGood, WINDOWS, trendNotAsGood, TREND_WINDOWS };

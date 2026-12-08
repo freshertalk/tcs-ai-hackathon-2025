@@ -413,8 +413,8 @@ export default function Research({ onOpen = null }) {
       tabsLabel="Research sections"
     />
     {part === "stock" && <StockResearch onOpen={onOpen} watchlist={watch} />}
-    {part === "day" && <DayPicks data={day.d} error={day.error} reload={day.reload} onOpen={onOpen} />}
-    {part === "ten" && <MorningTen data={ten.d} error={ten.error} reload={ten.reload} onOpen={onOpen} />}
+    {part === "day" && <DayPicks data={day.d} error={day.error} reload={day.reload} onOpen={onOpen} group={day.group} setGroup={day.setGroup} />}
+    {part === "ten" && <MorningTen data={ten.d} error={ten.error} reload={ten.reload} onOpen={onOpen} group={ten.group} setGroup={ten.setGroup} />}
     {/* the other sections stay mounted behind their tabs (the live lists and plans keep working) */}
     <div className="rs rs--panes" hidden={part === "stock" || part === "day" || part === "ten"}>
       {/* on a wide screen: what to prepare stays in view on the left, from the top of the page; what the desk made by

@@ -727,6 +727,8 @@ class PaperRobot {
    */
   _learnAuto(now) {
     if (this._learnBusy || !this.history || !this._connected()) return;
+    // 8 Dec 2026: the owner's hours (set by the app, market/hours.js): no history download or relearning in market hours
+    if (typeof this.heavyHold === "function" && this.heavyHold(now)) return;
     if (now - this._learnCheckAt < 30000) return;
     this._learnCheckAt = now;
     const t = istParts(now);
