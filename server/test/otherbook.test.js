@@ -377,7 +377,7 @@ test("Zerodha's own charges replace the estimate trade by trade: the orders are 
   assert.deepEqual([kite.parts.brokerage, kite.parts.stt, kite.parts.stamp, kite.parts.gst], [40, 10, 3, 8]);
   assert.equal(kite.net, Math.round((kite.pnl - 66) * 100) / 100);
   assert.equal(j.trips({}).find((t) => t.symbol === "SBIN").chargeSource, undefined);
-  assert.deepEqual(j.chargesStatus(), { trades: 2, kite: 1, pending: 0, orders: 2 });
+  assert.deepEqual(j.chargesStatus(), { trades: 2, kite: 1, refused: 0, pending: 0, orders: 2 });
   // a Console file's correction is measured against Kite's figure, not the old estimate
   assert.equal(kite.chargesEst, 66);
   // the same order read again with a different quantity is priced again
@@ -397,4 +397,58 @@ test("Zerodha being unreachable leaves the estimate and says so", async () => {
   assert.equal(svc.journal.trips({})[0].chargeSource, undefined);
   const off = new TradingService({ dir, store: { data: {}, update(fn) { fn(this.data); } }, market: { kiteAuth: () => null }, gapMs: 0, log: { log() {}, error() {} } });
   assert.match((await off.refreshCharges()).error, /not connected/);
+});
+
+// 8 Dec 2026: Zerodha's calculator answered the owner's MIS orders with DELIVERY rates (TECHM 830 short on 7 Dec: ₹1,237.22 for a
+// round trip whose intraday charges are about ₹370). Its figures as they came back, order by order.
+const deliveryFetch = async (url, init = {}) => {
+  const orders = JSON.parse(init.body);
+  return { ok: true, status: 200, json: async () => ({ status: "success", data: orders.map((o) => {
+    const v = o.quantity * o.average_price;
+    const stt = Math.round(v * 0.001 * 100) / 100;
+    const exch = Math.round(v * 0.0000307 * 100) / 100;
+    const sebi = Math.round(v * 0.000001 * 100) / 100;
+    const gst = Math.round(0.18 * (exch + sebi) * 100) / 100;
+    const stamp = o.transaction_type === "BUY" ? Math.round(v * 0.00015) : 0;
+    return { ...o, price: o.average_price, charges: { transaction_tax: stt, transaction_tax_type: "stt", exchange_turnover_charge: exch, sebi_turnover_charge: sebi, brokerage: 0, stamp_duty: stamp, gst: { igst: gst, cgst: 0, sgst: 0, total: gst }, total: stt + exch + sebi + gst + stamp } };
+  }) }) };
+};
+
+test("8 Dec 2026: a delivery-priced answer for an intraday trade is not taken — the estimate by the published rates stays", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-kc3-"));
+  const market = { kiteAuth: () => ({ apiKey: "k", accessToken: "t" }), forgetSession() {} };
+  const svc = new TradingService({ dir, store: { data: {}, update(fn) { fn(this.data); } }, market, fetchImpl: deliveryFetch, gapMs: 0, log: { log() {}, error() {} } });
+  const j = svc.journal;
+  // the 7 Dec TECHM short: three sells, one buy back, MIS, all the same day
+  j.add([
+    ofill("2026-12-07T09:30:00", "SELL", 300, 927.5, "S1", "TECHM"),
+    ofill("2026-12-07T09:40:00", "SELL", 300, 927.0, "S2", "TECHM"),
+    ofill("2026-12-07T09:50:00", "SELL", 230, 927.2, "S3", "TECHM"),
+    ofill("2026-12-07T15:11:00", "BUY", 830, 961.35, "B1", "TECHM"),
+  ], "kite");
+  const before = j.trips({}).find((t) => t.symbol === "TECHM");
+  const r = await svc.refreshCharges();
+  assert.deepEqual([r.done, r.error], [4, ""]);
+  const t = j.trips({}).find((x) => x.symbol === "TECHM");
+  assert.equal(t.chargeSource, "estimate");
+  assert.equal(t.kiteRefused, true);
+  assert.equal(t.charges, before.charges, "the estimate, not Zerodha's delivery figure");
+  assert.ok(t.charges > 300 && t.charges < 420, `about ₹370 for this round trip (${t.charges})`);
+  assert.equal(t.parts.brokerage, 80, "₹20 an executed order, four orders");
+  assert.equal(t.net, Math.round((t.pnl - t.charges) * 100) / 100);
+  assert.deepEqual(j.chargesStatus(), { trades: 1, kite: 0, refused: 1, pending: 0, orders: 4 });
+  const day = j.days({ fromDay: "2026-12-07", toDay: "2026-12-07" }).days[0];
+  assert.equal(day.charges, t.charges);
+  assert.equal(day.brokerage, 80);
+});
+
+test("8 Dec 2026: the check itself — intraday answers pass, delivery-priced ones do not, delivery trades are not judged", () => {
+  const { deliveryLike } = require("../trading/journal");
+  const est = { brokerage: 40, stt: 192.4, exchange: 48.12, sebi: 1.57, gst: 16.14, stamp: 23.94, dp: 0 };
+  const t = { intraday: true, exchange: "NSE", partsEst: est };
+  assert.equal(deliveryLike(t, { brokerage: 40, stt: 192.4, exchange: 46.6, sebi: 1.57, gst: 15.9, stamp: 24 }), false, "Zerodha's own intraday figure, rupee-rounded stamp");
+  assert.equal(deliveryLike(t, { brokerage: 40, stt: 1011.39, exchange: 48.12, sebi: 1.57, gst: 16.14, stamp: 120 }), true, "the 7 Dec answer");
+  assert.equal(deliveryLike(t, { brokerage: 0, stt: 192.4, exchange: 48.12, sebi: 1.57, gst: 8.95, stamp: 24 }), true, "no brokerage on an intraday trade");
+  assert.equal(deliveryLike({ ...t, intraday: false }, { brokerage: 0, stt: 1567, exchange: 48, sebi: 1.57, gst: 9, stamp: 120 }), false);
+  assert.equal(deliveryLike({ ...t, exchange: "NFO" }, { brokerage: 0, stt: 1567, exchange: 48, sebi: 1.57, gst: 9, stamp: 120 }), false);
 });

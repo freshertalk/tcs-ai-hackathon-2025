@@ -310,6 +310,19 @@ function orderBookOf(fills) {
 }
 
 /**
+ * 8 Dec 2026: does Zerodha's answer for an INTRADAY equity trade carry delivery charges? Intraday STT is 0.025% of the sell side
+ * only and stamp duty 0.003% of the buy side; delivery STT is 0.1% of both sides and stamp 0.015%. An answer whose STT or stamp is
+ * well above the intraday figure (half again, plus a rupee for rounding), or with no brokerage where intraday has some, is
+ * delivery-priced. Delivery and F&O trades are not judged here.
+ */
+function deliveryLike(t, kite) {
+  if (!t.intraday || !["NSE", "BSE"].includes(t.exchange) || !t.partsEst) return false;
+  const est = t.partsEst;
+  const over = (h) => (kite[h] || 0) > (est[h] || 0) * 1.5 + 1;
+  return over("stt") || over("stamp") || (!(kite.brokerage > 0) && est.brokerage >= 1);
+}
+
+/**
  * Charges from Zerodha itself (its virtual contract note) replace the estimate for every closed trade whose orders all have
  * them: each order's heads, split by the trade's share of the order, plus the estimated DP charge (the depository's, not in the
  * note). The estimate stays what the corrections (a ledger, a P&L statement) are measured against — now a much closer one.
@@ -331,6 +344,14 @@ function applyKiteCharges(trips, kc, book) {
     }
     if (!ok) continue;
     const rounded = Object.fromEntries(HEADS.map((h) => [h, r2(parts[h])]));
+    // 8 Dec 2026: Zerodha's calculator prices each order on its own, and since about 30 Nov it has answered the owner's MIS orders
+    // with DELIVERY rates (no brokerage, STT 0.1% on the buy too, stamp 0.015%): a ₹320 intraday round trip came back as ₹1,237.
+    // An answer that does not fit an intraday trade is not taken; the estimate by the published rates stays (the header's figure).
+    if (deliveryLike(t, rounded)) {
+      t.chargeSource = "estimate";
+      t.kiteRefused = true;
+      continue;
+    }
     rounded.dp = (t.partsEst && t.partsEst.dp) || 0;
     const total = r2(Object.values(rounded).reduce((a, v) => a + v, 0));
     t.charges = total;
@@ -1061,7 +1082,7 @@ class TradeJournal {
   /** How many closed trades carry Zerodha's own charges, and how many orders are still to be priced. */
   chargesStatus() {
     const all = this._baseTrips().filter((t) => !t.open);
-    return { trades: all.length, kite: all.filter((t) => t.chargeSource === "kite").length, pending: this.chargeQueue(100000).length, orders: orderBookOf(this._fillsList()).size };
+    return { trades: all.length, kite: all.filter((t) => t.chargeSource === "kite").length, refused: all.filter((t) => t.kiteRefused).length, pending: this.chargeQueue(100000).length, orders: orderBookOf(this._fillsList()).size };
   }
 
   /* ------------------------------------------------------------------ other credits & debits */
@@ -1788,4 +1809,4 @@ class TradeJournal {
   }
 }
 
-module.exports = { RATES_FROM, TradeJournal, detectKind, applyChargeFix, roundTrips, charges, chargeParts, stats, summarize, byMonth, excursion, fromConsoleCsv, fromRows, readTradebook, parseWhen, exchangeOf, fromKite, parseTime, csvRows, periodRange, fyOf, fyLabel, istDay, MISTAKES, NAME, FILLS, MAX_FILLS };
+module.exports = { RATES_FROM, TradeJournal, detectKind, applyChargeFix, deliveryLike, roundTrips, charges, chargeParts, stats, summarize, byMonth, excursion, fromConsoleCsv, fromRows, readTradebook, parseWhen, exchangeOf, fromKite, parseTime, csvRows, periodRange, fyOf, fyLabel, istDay, MISTAKES, NAME, FILLS, MAX_FILLS };

@@ -50,6 +50,10 @@ const IDLE_MS = 60000;
 const FUNDS_MS = 60000;
 const TRADES_MS = 20000;
 const ALERT_GAP_MS = 60000;
+/** 8 Dec 2026: Zerodha's answer when the order came from an address not on the Kite app's static-IP whitelist. */
+function ipRefused(text) {
+  return /IP[^.]*not allowed|allowed IPs|static[ -]?ip/i.test(String(text || ""));
+}
 const KEEP_TRADES = 2000;
 const PROMOTE_MIN = 40;
 
@@ -1165,6 +1169,11 @@ class RiskGuardian extends EventEmitter {
       for (const o of mine) if (better(side, o.trigger, tr.state.stop)) tr.state.stop = o.trigger;
       this._audit("watch", { key, symbol: p.symbol, side, quantity: qty, entry: p.average, stop: tr.state.stop, distance: M.round2(Math.abs(p.average - tr.state.stop)), reason: tr.state.reason, profile: tr.profile.quality, params: tr.paramsFrom, tick: feed.tick, why: tr.recovered ? "picked up again after a restart" : mine.length ? "found with its stop already resting: adopted" : "a new position was seen" });
       tr.shadows = this._newShadows(p, tr, ctx);
+      // 8 Dec 2026 (additive): the Trading switch is ON but the engine is in Paper — the owner expected a real stop the moment
+      // the order filled and saw none. Said once per new position: nothing protects it at Zerodha until Live or a stop in Kite.
+      if (env.mode === "paper" && this._tradingOn && !tr.recovered && !env.orders.some((o) => PL.isStop(o) && PL.LIVE.has(o.status) && o.symbol === p.symbol && o.product === p.product && o.side === closing)) {
+        this._say(tr, { level: "warn", title: `${p.symbol}: no stop at Zerodha`, text: `The Trading switch is ON, but the Risk Guardian is in Paper: its stop at ${M.round2(tr.state.stop)} is worked out and recorded only, nothing is sent. Place a stop in Kite yourself, or switch the Risk Guardian to Live on the Positions page (owner, typed ${LIVE_WORDS}).`, key: "paper-unprotected" });
+      }
     } else if (!feed.stale) {
       const before = tr.state.stop;
       tr.state = T.step(tr.state, ctx, tr.params);
@@ -1417,7 +1426,10 @@ class RiskGuardian extends EventEmitter {
           tr.slice = Math.max(lot, Math.floor((a.quantity || tr.qty) / 2 / lot) * lot);
           this._audit("slice", { key: tr.key, symbol: tr.symbol, slice: tr.slice, why: "Zerodha refused the quantity as above the freeze limit: orders are cut into slices" });
         }
-        if (a.kind === "place") this._say(tr, { level: tr.mem.failures >= 2 ? "danger" : "warn", title: `${tr.symbol}: the stop was refused`, text: `${r.error || "No answer."} Attempt ${tr.mem.failures}; trying again. If it is still unprotected after ${s.engine.unprotectedSecs} seconds the position is closed.`, key: "stop-refused" });
+        // 8 Dec 2026 (additive): Zerodha's static-IP refusal says nothing about what it means here — every order from this server
+        // is refused, the stop and the exit after the deadline alike — so the owner is told to protect the position in Kite.
+        if (a.kind === "place" && ipRefused(r.error)) this._say(tr, { level: "danger", title: `${tr.symbol}: the stop was refused (server address not allowed)`, text: `${r.error} Until this server's address is on the Kite app's IP whitelist (developers.kite.trade), Zerodha refuses every order from here: no stop can be placed and the exit after ${s.engine.unprotectedSecs} seconds is refused too. Protect this position in Kite yourself.`, key: "stop-refused" });
+        else if (a.kind === "place") this._say(tr, { level: tr.mem.failures >= 2 ? "danger" : "warn", title: `${tr.symbol}: the stop was refused`, text: `${r.error || "No answer."} Attempt ${tr.mem.failures}; trying again. If it is still unprotected after ${s.engine.unprotectedSecs} seconds the position is closed.`, key: "stop-refused" });
         if (a.kind === "cancel") this._say(tr, { level: "danger", title: `${tr.symbol}: a stop could not be cancelled`, text: `${r.error || "No answer."} Order ${a.id} may still be resting at Zerodha. Check Kite: a stop left behind can open a new position.`, key: "cancel-failed" });
         break; // what follows depended on this one
       }

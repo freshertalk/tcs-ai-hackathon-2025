@@ -409,6 +409,8 @@ export default function RiskGuardianCard() {
   };
   const left = g.left ? g.left.orders.length + g.left.gtts.length : 0;
   const open = g.positions.filter((p) => !p.protected).length;
+  // 8 Dec 2026: positions with nothing resting at Zerodha (no stop of the engine's, none of yours) — in Paper with Trading ON
+  const bare = g.positions.filter((p) => !(p.cover && p.cover.covered >= p.qty)).length;
 
   return (
     <section className={`an-card tr-card gdn is-${mode}`} aria-labelledby="gdn-h">
@@ -435,6 +437,21 @@ export default function RiskGuardianCard() {
         ))}
       </div>
       {g.why && mode !== "off" && <p className="tr-note">{g.why}</p>}
+      {mode === "paper" && g.tradingOn && bare > 0 && (
+        <div className="tr-note is-bad gdn-banner gdn-paper-bare" role="alert">
+          <p>
+            <b>
+              {bare} open position{bare === 1 ? " has" : "s have"} no stop at Zerodha.
+            </b>{" "}
+            The Trading switch lets orders go out, but the Risk Guardian is in <b>Paper</b>: its stops are worked out and recorded only, nothing is sent. Place a stop in Kite yourself, or switch to Live to have stops placed and trailed by the engine.
+          </p>
+          {owner && (
+            <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" disabled={busy} onClick={() => setMode("live")}>
+              Switch to Live
+            </button>
+          )}
+        </div>
+      )}
       {mode === "live" && open > 0 && (
         <p className="tr-note is-bad" role="alert">
           {open} position{open === 1 ? " is" : "s are"} not fully protected at Zerodha right now. The engine is working on it; if a stop cannot be placed within {s.engine.unprotectedSecs} seconds the position is closed.

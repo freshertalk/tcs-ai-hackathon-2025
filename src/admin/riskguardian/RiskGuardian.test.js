@@ -1,5 +1,5 @@
 import React from "react";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import RiskGuardianCard, { DayMeter } from "./RiskGuardian";
 import { AuthContext } from "../auth";
 import { markAmounts } from "../privacy";
@@ -383,4 +383,28 @@ test("the small words: money, how a position is covered, and the stock's profile
   expect(coverWords(position({ paper: { qty: 50, out: { qty: 50, price: 812, how: "book", at: 1 }, orders: [{ id: "p2", type: "SL-M", trigger: 801.2, quantity: 50 }] } }), "paper")).toBe("Paper: SL-M 50 at ₹801.20 would be at Zerodha; 50 already closed on paper at about ₹812.00");
   expect(profileWords(position({ fallback: true }))).toMatch(/not called calibrated/);
   expect(profileWords(position({ profile: { quality: "none", sessions: null, pullbacks: null }, calibrated: null }))).toMatch(/Too little history for a profile of its own/);
+});
+
+test("8 Dec 2026: Paper with the Trading switch ON and nothing resting at Zerodha says so, with a way to Live for the owner", async () => {
+  const bare = position({ protected: true, cover: { qty: 100, covered: 0, stop: null, by: "none", kind: "stop order" } });
+  await show(state({ positions: [bare] }));
+  const banner = document.querySelector(".gdn-paper-bare");
+  expect(banner).not.toBeNull();
+  expect(banner.textContent).toContain("1 open position has no stop at Zerodha.");
+  expect(banner.textContent).toContain("the Risk Guardian is in Paper");
+  fireEvent.click(within(banner).getByRole("button", { name: "Switch to Live" }));
+  expect(screen.getByRole("dialog")).not.toBeNull();
+  expect(mockCalls.filter((c) => c.method !== "GET")).toHaveLength(0);
+});
+
+test("8 Dec 2026: no such banner with your own stop resting, with the Trading switch OFF, or in Live", async () => {
+  await show(state());
+  expect(document.querySelector(".gdn-paper-bare")).toBeNull();
+  cleanup();
+  const bare = position({ cover: { qty: 100, covered: 0, stop: null, by: "none", kind: "stop order" } });
+  await show(state({ tradingOn: false, positions: [bare] }));
+  expect(document.querySelector(".gdn-paper-bare")).toBeNull();
+  cleanup();
+  await show(state({ mode: "live", positions: [bare] }));
+  expect(document.querySelector(".gdn-paper-bare")).toBeNull();
 });

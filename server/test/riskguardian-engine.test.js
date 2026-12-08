@@ -933,3 +933,54 @@ test("the screens' figures: entry, stop, stage, rupees at risk and locked, the d
   assert.equal(cal.report.stocks, 0);
   assert.equal(cal.status.running, false);
 });
+
+/* ------------------------------------------- 8 Dec 2026: "Trading ON but no stop was placed" */
+
+test("Paper with the Trading switch ON: a new position gets a warning that nothing protects it at Zerodha, once, and no order is sent", async (t) => {
+  const s = await boot();
+  t.after(s.close);
+  await s.switchOn();
+  s.buy("SBIN", 100);
+  await s.tick(0);
+  assert.equal(s.rg.state().mode, "paper");
+  assert.equal(s.stops("SBIN").length, 0, "Paper sends nothing");
+  assert.equal(s.ordersSent().length, 0);
+  const warn = s.rg.state().alerts.filter((a) => /no stop at Zerodha/.test(a.title));
+  assert.equal(warn.length, 1);
+  assert.equal(warn[0].level, "warn");
+  assert.match(warn[0].text, /Trading switch is ON, but the Risk Guardian is in Paper/);
+  assert.match(warn[0].text, /Live/);
+  await s.tick();
+  await s.tick();
+  assert.equal(s.rg.state().alerts.filter((a) => /no stop at Zerodha/.test(a.title)).length, 1, "said once, not every look");
+});
+
+test("Paper with the Trading switch OFF, or a position with your own stop in Kite: no such warning", async (t) => {
+  const s = await boot();
+  t.after(s.close);
+  s.buy("SBIN", 100);
+  await s.tick(0);
+  assert.equal(s.rg.state().alerts.filter((a) => /no stop at Zerodha/.test(a.title)).length, 0, "Trading OFF: orders cannot go out anyway");
+  await s.switchOn();
+  s.buy("INFY", 10);
+  s.sim.manual({ symbol: "INFY", side: "SELL", quantity: 10, type: "SL-M", trigger: 1480 });
+  await s.tick();
+  assert.ok(s.pos("INFY"), "the position is watched");
+  assert.equal(s.stops("INFY").length, 1, "your stop rests at Zerodha");
+  assert.equal(s.rg.state().alerts.filter((a) => /INFY: no stop at Zerodha/.test(a.title)).length, 0, "your own stop is resting");
+});
+
+test("Live: Zerodha's static-IP refusal of the stop is explained — protect it in Kite, the exit will be refused too", async (t) => {
+  const s = await boot({ live: true });
+  t.after(s.close);
+  s.buy("SBIN", 100);
+  s.sim.fail({ method: "POST", path: /^\/orders\/regular$/, times: 1, status: 403, message: "IP (2001:db8::1) is not allowed to place orders for this app. Update allowed IPs on the Kite developer console.", type: "PermissionException" });
+  await s.tick(0);
+  assert.equal(s.stops("SBIN").length, 0);
+  const a = s.rg.state().alerts.find((x) => /stop was refused/.test(x.title));
+  assert.ok(a, "an alert");
+  assert.equal(a.level, "danger");
+  assert.match(a.title, /server address not allowed/);
+  assert.match(a.text, /IP whitelist/);
+  assert.match(a.text, /Protect this position in Kite yourself/);
+});
