@@ -6,6 +6,7 @@ import React from "react";
 import { num, percent, pnlWords, price, rupees, tone } from "./homeData";
 import { istTime } from "./MarketPanels";
 import { Bars, Donut } from "../stock/review/charts";
+import { chargesTip } from "../stock/trade/dayCharges";
 import "../stock/review/review.css";
 
 const MIX_CLASSES = ["is-b", "is-c", "is-day", "is-swing", "is-long", "is-none"];
@@ -45,9 +46,9 @@ function AccountCharts({ account }) {
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many || `${one}s`}`;
 
-function Row({ k, v, valueTone }) {
+function Row({ k, v, valueTone, tip }) {
   return (
-    <div className="fs-line">
+    <div className="fs-line" data-tip={tip}>
       <dt>{k}</dt>
       <dd className={valueTone || ""}>{v}</dd>
     </div>
@@ -77,7 +78,10 @@ function Funds({ equity, error }) {
   );
 }
 
-function Positions({ n, room, error }) {
+function Positions({ n, charges = null, room, error }) {
+  // 8 Dec 2026, the owner: the day's brokerage + taxes and the net P&L beside the P&L (trade/dayCharges.js). The net is this
+  // card's own total minus the charges, so the two figures always agree on screen.
+  const net = charges && n && num(n.total) ? Math.round((n.total - charges.total) * 100) / 100 : null;
   return (
     <div className="fs-fig">
       <h3>Positions · total P&amp;L</h3>
@@ -91,6 +95,8 @@ function Positions({ n, room, error }) {
           <dl>
             <Row k="Booked P&L" v={pnlWords(n.booked)} valueTone={tone(n.booked)} />
             <Row k="Open P&L" v={pnlWords(n.unrealised)} valueTone={tone(n.unrealised)} />
+            {charges && <Row k="Charges & taxes (estimate)" v={rupees(charges.total)} tip={chargesTip({ ...charges, net })} />}
+            {charges && num(net) && <Row k="Net P&L" v={pnlWords(net)} valueTone={tone(net)} tip={chargesTip({ ...charges, net })} />}
             <Row k="Given back if all stops fill" v={n.open ? rupees(n.giveBack) : "—"} />
             {room && num(room.loss) && <Row k="Loss room left today" v={rupees(room.loss)} />}
           </dl>
@@ -159,7 +165,7 @@ export function AccountPanel({ status, account, error, positionsHref, deskHref }
         <>
           <div className="fs-figs">
             <Funds equity={account.equity} error={account.errors.funds} />
-            <Positions n={account.numbers} room={account.room} error={account.errors.positions} />
+            <Positions n={account.numbers} charges={account.charges} room={account.room} error={account.errors.positions} />
             <Holdings h={account.holdings} error={account.errors.holdings} />
           </div>
           <AccountCharts account={account} />

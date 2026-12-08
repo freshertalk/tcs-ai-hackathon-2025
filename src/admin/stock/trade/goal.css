@@ -386,6 +386,42 @@
   .dg-pill .dg-pill__bar {
     display: none;
   }
+  /* the day's charges and the net P&L under the goal (8 Dec 2026), as the P&L pill shows them on wider screens */
+  .tm .tm-top .tm-status .tm-pill--btn.dg-pill.dg-pill--net {
+    flex-wrap: wrap;
+    justify-content: center;
+    row-gap: 0;
+    padding-top: 2px;
+    padding-bottom: 2px;
+    line-height: 1.2;
+  }
+  .tm .tm-top .tm-status .dg-pill--net .dg-pill__net {
+    display: block;
+  }
+}
+/* hidden on wider screens, where the P&L pill beside the goal shows them */
+.dg-pill__net {
+  display: none;
+  flex-basis: 100%;
+  color: var(--ink-2);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  white-space: nowrap;
+}
+.dg-pill__net em {
+  color: var(--ink);
+  font-style: normal;
+}
+.dg-pill__net strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+.dg-pill__net strong.is-up {
+  color: var(--up);
+}
+.dg-pill__net strong.is-down {
+  color: var(--down);
 }
 
 .adm .dg__note {

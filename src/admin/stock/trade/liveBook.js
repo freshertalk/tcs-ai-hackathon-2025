@@ -28,10 +28,13 @@ export function useLiveBook() {
   return useSyncExternalStore(bookStore.subscribe, bookStore.get, bookStore.get);
 }
 
-/** The top bar's and the dock's figures from a book: today's P&L (the day's M2M) and the open count. */
+/**
+ * The top bar's and the dock's figures from a book: today's P&L (the day's M2M) and the open count — and (8 Dec 2026) the day's
+ * charges & taxes and the net P&L (server/trading/daycharges.js; null until the server has read today's trades).
+ */
 export function pulseOf(book) {
   if (!book || !book.available) return null;
-  return { pnl: book.day, total: book.pnl, open: book.open, at: Date.parse(book.at) || Date.now(), live: Boolean(book.live && book.streaming) };
+  return { pnl: book.day, total: book.pnl, open: book.open, at: Date.parse(book.at) || Date.now(), live: Boolean(book.live && book.streaming), charges: book.charges || null };
 }
 
 /**

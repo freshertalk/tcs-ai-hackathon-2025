@@ -68,6 +68,7 @@ const { Notifier, mountNotify } = require("./notify");
 const { AlertWatch } = require("./alert-watch");
 const { DisciplineWatch } = require("./discipline-watch");
 const { LiveBook } = require("./trading/livebook");
+const { dayCharges } = require("./trading/daycharges"); // 8 Dec 2026: the day's charges & taxes and the net P&L
 const { Scanner, ScannerError } = require("./scanner");
 const { SetupLab, SetupLabError } = require("./setuplab");
 const { Bench, BenchError } = require("./bench");
@@ -2320,6 +2321,17 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   ai.tradeai.account = {
     positions: async () => (await trading.positions()).net,
     funds: () => trading.funds(),
+    // 8 Dec 2026: the day's charges & taxes and the net P&L (trading/daycharges.js, an estimate) — the live book's when it has
+    // them (the same figures as the top bar), else from today's trades and positions read now
+    charges: async () => {
+      const v = liveBook && typeof liveBook.view === "function" ? liveBook.view() : null;
+      if (v && v.available && v.charges) return { day: v.day, ...v.charges };
+      const [p, trades] = await Promise.all([trading.positions(), trading.trades()]);
+      const net = (p && p.net) || [];
+      const day = Math.round(net.reduce((a, x) => a + (Number.isFinite(x.m2m) ? x.m2m : Number.isFinite(x.pnl) ? x.pnl : 0), 0) * 100) / 100;
+      const c = dayCharges({ trades, positions: net, day });
+      return c ? { day, ...c } : null;
+    },
     history: async () => {
       const days = analysis.list({}).slice(0, 31);
       const sum = (f) => days.reduce((s, d) => s + (f(d.summary || {}) || 0), 0);
@@ -2432,6 +2444,11 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
         account: {
           positions: async () => (await t.positions()).net,
           funds: () => t.funds(),
+          // 8 Dec 2026: their day's charges & taxes and net P&L, from their own account (accounts.js book)
+          charges: async () => {
+            const b = await accounts.book(email);
+            return b && b.available && b.charges ? { day: b.day, ...b.charges } : null;
+          },
           orders: async () => (await t.orders()).filter((o) => /^(OPEN|TRIGGER PENDING|AMO REQ RECEIVED)$/.test(o.status)).map((o) => ({ symbol: o.symbol, side: o.side, quantity: o.quantity, price: o.price || o.trigger || 0, type: o.type })),
         },
       };

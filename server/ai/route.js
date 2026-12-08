@@ -114,6 +114,13 @@ const signed = (x, d = 0) => (num(x) ? `${x > 0 ? "+" : x < 0 ? "−" : ""}${rs(
 const pc = (x) => (num(x) ? `${x > 0 ? "+" : ""}${x.toFixed(2)}%` : "—");
 const reply = (answer, extra = {}) => ({ answer, datapoints: [], actions: [], forecast: { lean: "n/a", horizon: "", scenarios: [] }, confidence: "high", followups: [], ...extra });
 
+/** 8 Dec 2026: the day's charges & taxes and the net P&L in one line (data.dayCharges, from trading/daycharges.js), or "". */
+function chargesLine(c) {
+  if (!c || !num(c.chargesAndTaxes)) return "";
+  const parts = [num(c.onOrdersToday) ? `${rs(c.onOrdersToday)} on today's orders` : "", num(c.toCloseOpen) && c.toCloseOpen > 0 ? `${rs(c.toCloseOpen)} to close what is open` : ""].filter(Boolean).join(" + ");
+  return `Today's P&L **${signed(c.dayPnl, 2)}** · charges & taxes about **${rs(c.chargesAndTaxes)}**${parts ? ` (${parts})` : ""} · net P&L **${signed(c.netPnl, 2)}**${num(c.toCloseOpen) && c.toCloseOpen > 0 ? " if everything were closed now" : ""}. _An estimate by Zerodha's published rates; the contract note is the final figure._`;
+}
+
 function goalLine(g) {
   if (!g || !g.available || !g.enabled) return "";
   return `**Daily goal:** today ${signed(g.pnl)} of the ${rs0(g.target)} target (${g.progressPct}%), daily stop ${rs0(g.stop)}${g.peak > 0 ? `, best today ${signed(g.peak)}` : ""}. ${g.state === "ok" ? "" : `**${g.title}.** ${g.action}`}`;
@@ -203,6 +210,7 @@ function briefAnswer(d, { person = null, now = Date.now() } = {}) {
       points.push({ label: "Today", value: signed(g.pnl) });
     }
     if (pos && !pos.length) lines.push("You have **no open positions**.");
+    if (chargesLine(d.dayCharges)) lines.push("", chargesLine(d.dayCharges));
     if (pos && pos.length) {
       const tot = pos.reduce((a, p) => a + (p.pnl || 0), 0);
       lines.push("", `**${pos.length} open position${pos.length === 1 ? "" : "s"}, ${signed(tot)} in all.**`, "", "| Stock | Side · Qty | Avg → Last | P&L | Exit coach |", "|---|---|---|---:|---|");
@@ -588,7 +596,7 @@ function instantAnswer(intent, d, { symbol = "", symbols = [], question = "", pe
     const rows = d.positions.map((p) => `| ${p.symbol} | ${p.side} | ${Math.abs(p.quantity)} | ${rs(p.average)} | ${rs(p.last)} | ${signed(p.pnl)} |`);
     const worst = d.positions.slice().sort((a, b) => (a.pnl || 0) - (b.pnl || 0))[0];
     return reply(
-      [`You have **${d.positions.length} open position${d.positions.length === 1 ? "" : "s"}**, ${signed(tot)} in all.`, "", "| Stock | Side | Qty | Avg | Last | P&L |", "|---|---|---|---|---|---|", ...rows, "", d.goal ? goalLine(d.goal) : ""].join("\n"),
+      [`You have **${d.positions.length} open position${d.positions.length === 1 ? "" : "s"}**, ${signed(tot)} in all.`, "", "| Stock | Side | Qty | Avg | Last | P&L |", "|---|---|---|---|---|---|", ...rows, "", ...(chargesLine(d.dayCharges) ? [chargesLine(d.dayCharges), ""] : []), d.goal ? goalLine(d.goal) : ""].join("\n"),
       { followups: [`What should I do with my ${worst.symbol} ${worst.side}?`, "Which of my positions is the riskiest right now?", "Where should I trail my stops?"] },
     );
   }

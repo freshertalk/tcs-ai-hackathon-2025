@@ -13,12 +13,12 @@ import BrandMark from "../../BrandMark";
 import AccountMenu from "../../AccountMenu";
 import { setTipsEnabled, useTipsEnabled } from "../../help/TipLayer";
 import { useTrade } from "../trade/TradeContext";
-import { num } from "../analyzer/format";
 import { useAlerts } from "./AlertsContext";
 import AlertsPanel from "./AlertsPanel";
 import ResearchButton from "./ResearchPanel";
 import { GoalPill } from "../trade/DailyGoal";
 import { pulseOf, useLiveBook } from "../trade/liveBook";
+import { chargesTip, signedRs } from "../trade/dayCharges";
 import { useStreamState } from "../analyzer/liveTicks";
 import { everyVisible } from "../../visible";
 import { onTopics } from "../../live";
@@ -146,6 +146,37 @@ function UserMenu() {
   );
 }
 
+/**
+ * Today's P&L in the bar, and under it (8 Dec 2026, the owner: "below to that display the brokerage+taxes as well and net
+ * profit/loss as well") the day's charges & taxes and the net P&L — an estimate by Zerodha's published rates that moves with
+ * every streamed price (trade/dayCharges.js). Until the server has read today's trades the pill is the one line it was.
+ */
+export function PnlPill({ pulse, onClick }) {
+  const c = pulse.charges;
+  const tip = `Today’s P&L on all positions, open and closed (the day’s M2M, by Zerodha’s own formula)${pulse.live ? ", live: it moves with every streamed price" : ", as Zerodha last reported it"}.${c ? ` ${chargesTip(c)}` : " Before charges."}`;
+  return (
+    <button type="button" className={`tm-pill tm-pill--btn tm-pnl ${c ? "tm-pnl--net" : ""} ${pulse.pnl > 0 ? "is-up" : pulse.pnl < 0 ? "is-down" : ""}`} onClick={onClick} data-tip={tip}>
+      <span className="tm-pnl__row">
+        <span className="tm-x">P&amp;L </span>
+        <b>{signedRs(pulse.pnl)}</b>
+        <small className="tm-x">{pulse.open} open</small>
+      </span>
+      {c && (
+        <span className="tm-pnl__sub">
+          <span className="tm-pnl__chg">
+            <span className="tm-pnl__long">Charges</span>
+            <span className="tm-pnl__short">Chg</span> <em>₹{Math.abs(c.total).toLocaleString("en-IN", { maximumFractionDigits: 0 })}</em>
+          </span>
+          <span className="tm-pnl__dot" aria-hidden="true">·</span>
+          <span className="tm-pnl__net">
+            Net <strong className={c.net > 0 ? "is-up" : c.net < 0 ? "is-down" : ""}>{signedRs(c.net, 0)}</strong>
+          </span>
+        </span>
+      )}
+    </button>
+  );
+}
+
 export default function TopBar({ views, view, onView, theme, onTheme, onHelp, onPalette, symbol, alertsOpen, onAlerts }) {
   const alerts = useAlerts();
   const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || "");
@@ -229,13 +260,7 @@ export default function TopBar({ views, view, onView, theme, onTheme, onHelp, on
             {trade.enabled ? "ON" : "OFF"}
           </button>
         )}
-        {trade && pulse && (
-          <button type="button" className={`tm-pill tm-pill--btn tm-pnl ${pulse.pnl > 0 ? "is-up" : pulse.pnl < 0 ? "is-down" : ""}`} onClick={() => onView("account")} data-tip={`Today’s P&L on all positions, open and closed (the day’s M2M, by Zerodha’s own formula)${pulse.live ? ", live: it moves with every streamed price" : ", as Zerodha last reported it"}.`}>
-            <span className="tm-x">P&amp;L </span>
-            <b>{`${pulse.pnl > 0 ? "+" : pulse.pnl < 0 ? "−" : ""}₹${num(Math.abs(pulse.pnl))}`}</b>
-            <small className="tm-x">{pulse.open} open</small>
-          </button>
-        )}
+        {trade && pulse && <PnlPill pulse={pulse} onClick={() => onView("account")} />}
         {trade && trade.goal && <GoalPill goal={trade.goal} onClick={() => onView("account")} />}
         {/* "collect your profit": its alert button is drawn here, so it never lies over the page (CollectGuard.jsx) */}
         <span id="cg-slot" className="cg-slot" />

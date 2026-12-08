@@ -97,3 +97,16 @@ test("when the desk's data cannot be read, the answer says why at once — no mo
   assert.equal(classify("key levels for SBIN", { symbols: ["SBIN"] }).intent, "levels");
   assert.equal(classify("intraday plan for SBIN", { symbols: ["SBIN"] }).intent, "plan");
 });
+
+test("instant answers (8 Dec 2026): the day's charges & taxes and the net P&L under the positions and in the briefing's day", () => {
+  const dayCharges = { dayPnl: 17081.65, chargesAndTaxes: 289.86, brokerage: 40.33, taxesAndFees: 249.53, onOrdersToday: 68.76, toCloseOpen: 221.1, netPnl: 16791.79, note: "estimate" };
+  const positions = [{ symbol: "TECHM", side: "long", quantity: 410, average: 1634.5, last: 1676.2, pnl: 17081.65 }];
+  const a = instantAnswer("positions", { positions, dayCharges }).answer;
+  assert.match(a, /charges & taxes about \*\*₹289\.86\*\* \(₹68\.76 on today's orders \+ ₹221\.10 to close what is open\) · net P&L \*\*\+₹16,791\.79\*\* if everything were closed now/);
+  assert.match(a, /estimate by Zerodha's published rates/);
+  // without the figures the answer is as it was
+  assert.doesNotMatch(instantAnswer("positions", { positions }).answer, /charges/i);
+  // nothing open: no closing cost, no "if closed now"
+  const flat = instantAnswer("positions", { positions, dayCharges: { ...dayCharges, toCloseOpen: 0, chargesAndTaxes: 68.76, netPnl: 17012.89 } }).answer;
+  assert.match(flat, /about \*\*₹68\.76\*\* \(₹68\.76 on today's orders\) · net P&L \*\*\+₹17,012\.89\*\*\./);
+});

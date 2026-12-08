@@ -26,6 +26,7 @@ import { TradeProvider, useTrade } from "./trade/TradeContext";
 import { GoalBanner } from "./trade/DailyGoal";
 import CollectGuard from "./trade/CollectGuard";
 import { pulseOf, useLiveBook } from "./trade/liveBook";
+import { chargesTip, costRs, signedRs } from "./trade/dayCharges";
 import { useDeskTheme } from "./analyzer/theme";
 import { useAuth } from "../auth";
 import TopBar from "./terminal/TopBar";
@@ -158,6 +159,13 @@ function Dock({ open, onToggle }) {
         {p ? (
           <span className={p.pnl > 0 ? "is-up" : p.pnl < 0 ? "is-down" : ""}>
             P&amp;L {`${p.pnl > 0 ? "+" : p.pnl < 0 ? "−" : ""}₹${Math.abs(p.pnl).toLocaleString("en-IN", { maximumFractionDigits: 2, minimumFractionDigits: 2 })}`} · {p.open} open
+            {/* 8 Dec 2026: the day's charges & taxes and the net P&L (trade/dayCharges.js), as in the top bar */}
+            {p.charges && (
+              <span className="tm-dock__net" data-tip={chargesTip(p.charges)}>
+                {" "}
+                · charges <span>{costRs(p.charges.total)}</span> · net <b className={p.charges.net > 0 ? "is-up" : p.charges.net < 0 ? "is-down" : ""}>{signedRs(p.charges.net)}</b>
+              </span>
+            )}
           </span>
         ) : (
           <span>{trade.connected ? "reading…" : "Zerodha not connected"}</span>

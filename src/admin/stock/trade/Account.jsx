@@ -18,6 +18,8 @@ import RiskGuard from "./RiskGuard";
 import { DailyGoalCard } from "./DailyGoal";
 import { CASH, LIVE_STATUSES, holdingNumbers, newRef, positionDayChange, positionPnl, totals } from "./tradeMath";
 import { useLiveBook } from "./liveBook";
+import { chargesTip, costRs } from "./dayCharges";
+import { hideAmounts, usePrivacy } from "../../privacy";
 import { everyVisible } from "../../visible";
 import { useTopics } from "../../live";
 import { useExchangeNow } from "../../clock/exchangeClock";
@@ -515,6 +517,12 @@ export default function Account({ compact = false, onOpen }) {
   const tot = totals({ positions, holdings }, liveOf);
   // today's figure, the same one the top bar and the dock show (Zerodha's day M2M, live)
   const dayPnl = bookOn ? book.day : tot.posPnl;
+  // 8 Dec 2026: the day's charges & taxes and the net P&L (server/trading/daycharges.js) — the live book's, moving with every
+  // price; the summary's own copy until the book has them. null until the server has read today's trades.
+  const dayCharges = (bookOn && book.charges) || (d && d.charges) || null;
+  // a sentence with amounts in it (the figure band's line under the P&L) is starred as words when amounts are hidden
+  const privacy = usePrivacy().on;
+  const words = (t) => (privacy ? hideAmounts(t) : t);
   const canTrade = Boolean(status && status.enabled && status.connected);
   // 28 Nov 2026: the AI's review of your book (NVIDIA's free models by themselves; a paid model on a press) — the full page only
   const [review, reloadReview] = usePageReview(compact || !(status && status.connected) ? "" : "positions", { symbols });
@@ -589,6 +597,12 @@ export default function Account({ compact = false, onOpen }) {
             labelTitle="Zerodha"
             kpis={[
               { label: "Total P&L", value: d ? signedMoney(dayPnl) : null, tone: d ? tone(dayPnl) : "", tip: "Today’s profit or loss on all positions, open and closed (the day’s M2M, by Zerodha’s own formula) — the same figure as the top bar and the dock." },
+              ...(dayCharges
+                ? [
+                    { label: "Charges & taxes", value: costRs(dayCharges.total), tip: chargesTip(dayCharges) },
+                    { label: "Net P&L", value: signedMoney(dayCharges.net), tone: tone(dayCharges.net), tip: chargesTip(dayCharges) },
+                  ]
+                : []),
               { label: "Open positions", value: d ? tot.open : null },
               { label: "Margin available", value: equity ? money(equity.net) : null, tip: "Equity margin available for new trades, as Zerodha reports it." },
               { label: "Trading", value: status ? (tradingOn ? "ON" : "OFF") : null, tone: tradingOn ? "warn" : "", tip: tradingOn ? "The trading switch is ON: Buy, Sell, Exit, Modify and Cancel send real orders to your Zerodha account." : "The trading switch is OFF: Buy, Sell, Exit, Modify and Cancel are greyed out and the server refuses them." },
@@ -623,7 +637,7 @@ export default function Account({ compact = false, onOpen }) {
           <>
             {!compact && (
               <>
-                <PositionGlance numbers={numbers} dayPnl={dayPnl} margin={margin} room={room} goal={trade.goal} mis={mis} />
+                <PositionGlance numbers={numbers} dayPnl={dayPnl} charges={dayCharges} margin={margin} room={room} goal={trade.goal} mis={mis} />
                 <Attention items={needs} open={numbers.open > 0} />
                 <PositionsInsights
                   positions={positions.map((p) => ({ symbol: p.symbol, product: p.product, quantity: p.quantity, pnl: positionPnl(p, priceOf(p)) }))}
@@ -1018,7 +1032,7 @@ export default function Account({ compact = false, onOpen }) {
                     value: signedMoney(dayPnl),
                     tone: tone(dayPnl),
                     tip: "Today’s profit or loss on all positions, open and closed (the day’s M2M, by Zerodha’s own formula) — the same figure as the top bar and the dock, live with every streamed price.",
-                    sub: `${tot.open} open · ${positions.length - tot.open} closed today${bookOn && Math.abs(book.pnl - book.day) >= 1 ? ` · ${signedMoney(book.pnl)} since entry` : ""}`,
+                    sub: words(`${tot.open} open · ${positions.length - tot.open} closed today${bookOn && Math.abs(book.pnl - book.day) >= 1 ? ` · ${signedMoney(book.pnl)} since entry` : ""}${dayCharges ? ` · net ${signedMoney(dayCharges.net)} after ₹${num(Math.abs(dayCharges.total))} charges & taxes` : ""}`),
                   },
                   { label: "Holdings · Total P&L", value: signedMoney(tot.holdPnl), tone: tone(tot.holdPnl), tip: "Profit or loss on your delivery holdings against what you paid for them.", sub: `${pct(tot.holdPnlPct)} on ${money(tot.invested)}` },
                   { label: "Holdings · Day’s P&L", value: signedMoney(tot.holdDay), tone: tone(tot.holdDay), tip: "How much your holdings have moved since yesterday’s close.", sub: `current value ${money(tot.current)}` },

@@ -27,6 +27,7 @@ const { BRAND } = require("./brand");
 // morning (or set an approved template name, used outside that window).
 
 const crypto = require("node:crypto");
+const { dayCharges } = require("./trading/daycharges"); // 8 Dec 2026: the day's charges & taxes and the net P&L
 
 const NAME = "whatsapp/settings.json";
 const GRAPH = "https://graph.facebook.com/v21.0";
@@ -444,7 +445,18 @@ ${sum((s) => s.trades)} trades on ${pick.length} day(s) · ${sum((s) => s.wins)}
     const { net } = await this.trading.positions();
     const rows = net.filter((p) => p.pnl || p.quantity !== 0);
     const tot = rows.reduce((s, p) => s + (p.pnl || 0), 0);
-    return `💰 *Today's P&L* ${inr(tot)}\n${rows.slice(0, 12).map((p) => `${p.symbol} ${p.quantity !== 0 ? `(open ${p.quantity})` : "(closed)"}: ${inr(p.pnl)}`).join("\n") || "No trades today."}`;
+    // 8 Dec 2026: the day's charges & taxes and the net P&L after the list (an estimate; left out when the trades cannot be read)
+    let after = "";
+    try {
+      if (typeof this.trading.trades === "function") {
+        // the net is this message's own P&L figure minus the charges, so the two lines always agree
+        const c = dayCharges({ trades: await this.trading.trades(), positions: net, day: tot });
+        if (c && (c.total > 0 || rows.length)) after = `\nCharges & taxes ≈ ₹${Math.round(c.total).toLocaleString("en-IN")} · *Net ${inr(c.net)}*${c.open ? " if all closed now" : ""} (estimate)`;
+      }
+    } catch (_) {
+      after = "";
+    }
+    return `💰 *Today's P&L* ${inr(tot)}\n${rows.slice(0, 12).map((p) => `${p.symbol} ${p.quantity !== 0 ? `(open ${p.quantity})` : "(closed)"}: ${inr(p.pnl)}`).join("\n") || "No trades today."}${after}`;
   }
 
   async _quote(symbol) {

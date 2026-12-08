@@ -26,6 +26,7 @@ const { TradingService } = require("./trading/service");
 const { loginUrl, exchangeToken, KiteError } = require("./market/kite");
 const { tokenExpiry } = require("./market/service");
 const { totals, keyOf } = require("./trading/livebook");
+const { dayCharges } = require("./trading/daycharges"); // 8 Dec 2026: the day's charges & taxes and the net P&L
 
 const DOC = "accounts/secrets.json";
 const AUDIT_KEEP = 500;
@@ -356,9 +357,12 @@ class Accounts {
     const at = new Date(this.now()).toISOString();
     if (!this.state(email).connected) return { at, available: false, connected: false, error: "", streaming: false };
     try {
-      const p = await t.positions();
+      // today's trades beside the positions, for the day's charges (8 Dec 2026); a failed read leaves the charges out, never the P&L
+      const [p, trades] = await Promise.all([t.positions(), typeof t.trades === "function" ? Promise.resolve().then(() => t.trades()).catch(() => null) : Promise.resolve(null)]);
       const rows = ((p && p.net) || []).map((x) => ({ ...x, live: false }));
-      return { at, available: true, connected: true, baseAt: at, error: "", streaming: false, ...totals(rows), live: false, positions: rows.map((x) => ({ key: keyOf(x), ...x })) };
+      const sums = totals(rows);
+      const charges = Array.isArray(trades) ? dayCharges({ trades, positions: rows, day: sums.day }) : null;
+      return { at, available: true, connected: true, baseAt: at, error: "", streaming: false, ...sums, live: false, charges, chargesAt: charges ? at : null, positions: rows.map((x) => ({ key: keyOf(x), ...x })) };
     } catch (err) {
       return { at, available: false, connected: true, error: err && err.message ? err.message : "Could not read the positions.", streaming: false };
     }

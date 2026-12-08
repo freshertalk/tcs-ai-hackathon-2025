@@ -10,7 +10,8 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../api";
 import { GearButton } from "../../ui";
 import { everyVisible } from "../../visible";
-import { bookStore, useLiveGoal } from "./liveBook";
+import { bookStore, useLiveBook, useLiveGoal } from "./liveBook";
+import { chargesTip, signedRs } from "./dayCharges";
 import { closeSnack, snack } from "../../ux/snack";
 import { hideAmounts, usePrivacy } from "../../privacy";
 import "./goal.css";
@@ -158,10 +159,14 @@ const toneOf = (g) => (!g || !g.available ? "flat" : g.state === "target-hit" ? 
 /** The top bar's pill: today's P&L against the target, always in view. */
 export function GoalPill({ goal: given, onClick }) {
   const goal = useLiveGoal(given); // the P&L moves with every tick, between the server's readings
+  // 8 Dec 2026: the day's charges & taxes and the net P&L (trade/dayCharges.js). Drawn only on a phone, where this pill takes
+  // the P&L pill's place (goal.css); the goal itself still counts the P&L before charges, as before.
+  const book = useLiveBook();
+  const c = book && book.available ? book.charges || null : null;
   if (!goal || !goal.available || !goal.enabled) return null;
   const t = toneOf(goal);
   return (
-    <button type="button" className={`tm-pill tm-pill--btn dg-pill dg-pill--${t}`} onClick={onClick} data-tip={`Daily goal: target ${rs(goal.target)} (${goal.config.targetPct}% of ${rs(goal.base)} available margin), stop ${rs(goal.stop)}. ${goal.title}. ${goal.action}`}>
+    <button type="button" className={`tm-pill tm-pill--btn dg-pill dg-pill--${t} ${c ? "dg-pill--net" : ""}`} onClick={onClick} data-tip={`Daily goal: target ${rs(goal.target)} (${goal.config.targetPct}% of ${rs(goal.base)} available margin), stop ${rs(goal.stop)}. ${goal.title}. ${goal.action}${c ? ` ${chargesTip(c)}` : ""}`}>
       <span className="dg-pill__k">{goal.state === "target-hit" ? "🎯" : goal.level === "danger" ? "🛑" : goal.level === "warning" ? "⚠" : "Goal"}</span>
       <b>
         {signed(goal.pnl)}
@@ -170,6 +175,11 @@ export function GoalPill({ goal: given, onClick }) {
       <span className="dg-pill__bar" aria-hidden="true">
         <i style={{ width: `${Math.max(0, Math.min(100, goal.progressPct))}%` }} />
       </span>
+      {c && (
+        <span className="dg-pill__net">
+          Chg <em>₹{Math.abs(c.total).toLocaleString("en-IN", { maximumFractionDigits: 0 })}</em> · Net <strong className={c.net > 0 ? "is-up" : c.net < 0 ? "is-down" : ""}>{signedRs(c.net, 0)}</strong>
+        </span>
+      )}
     </button>
   );
 }

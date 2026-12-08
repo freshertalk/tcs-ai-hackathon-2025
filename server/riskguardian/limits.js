@@ -103,7 +103,8 @@ function chargesOf(trades) {
     for (const k of Object.keys(sum)) sum[k] += p[k] || 0;
   }
   const total = sum.brokerage + sum.stt + sum.exchange + sum.sebi + sum.gst + sum.stamp + sum.dp;
-  return { total: M.round2(total), brokerage: M.round2(sum.brokerage), stt: M.round2(sum.stt), exchange: M.round2(sum.exchange), sebi: M.round2(sum.sebi), gst: M.round2(sum.gst), stamp: M.round2(sum.stamp + sum.dp), orders };
+  // `stamp` keeps the DP charge inside it, as before; `dp` (8 Dec 2026, added) says how much of it is the DP charge
+  return { total: M.round2(total), brokerage: M.round2(sum.brokerage), stt: M.round2(sum.stt), exchange: M.round2(sum.exchange), sebi: M.round2(sum.sebi), gst: M.round2(sum.gst), stamp: M.round2(sum.stamp + sum.dp), dp: M.round2(sum.dp), orders };
 }
 
 /** What closing a position now would add in charges (one more order a position), for an honest "net if flattened" figure. */

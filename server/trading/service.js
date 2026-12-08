@@ -32,6 +32,7 @@ const risk = require("./risk");
 const discipline = require("./discipline");
 const { greenDays } = require("./greendays");
 const { TradeJournal, excursion } = require("./journal");
+const { dayCharges } = require("./daycharges"); // 8 Dec 2026: the day's charges & taxes and the net P&L beside the P&L
 
 const EXCHANGES = ["NSE", "BSE", "NFO", "BFO", "MCX", "CDS", "BCD"];
 const CASH = new Set(["NSE", "BSE"]);
@@ -557,6 +558,16 @@ class TradingService {
     );
     out.status = this.status();
     out.squareOff = this._squareOffs((out.positions && out.positions.net) || []);
+    // 8 Dec 2026: the day's charges & taxes (an estimate by Zerodha's published rates) and the net P&L, from today's trades and
+    // the positions at Zerodha's prices (trading/daycharges.js); null when the trades could not be read
+    try {
+      const net = (out.positions && out.positions.net) || [];
+      const day = Math.round(net.reduce((a, p) => a + (Number.isFinite(p.m2m) ? p.m2m : Number.isFinite(p.pnl) ? p.pnl : 0), 0) * 100) / 100;
+      out.charges = Array.isArray(out.trades) && out.positions ? dayCharges({ trades: out.trades, positions: net, day }) : null;
+    } catch (err) {
+      out.charges = null;
+      this.log.error("[trading] day charges:", err && err.message ? err.message : err);
+    }
     // Zerodha only ever returns today's trades: keep each one in the journal as it is seen
     if (Array.isArray(out.trades)) {
       try {

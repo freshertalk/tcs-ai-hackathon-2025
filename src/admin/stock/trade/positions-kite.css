@@ -83,6 +83,16 @@
   font-weight: 600;
   overflow-wrap: anywhere;
 }
+/* the net P&L after the day's charges & taxes, under a hairline like a total (8 Dec 2026) */
+.pd-pairs .pd-net-k,
+.pd-pairs .pd-net {
+  margin-top: 2px;
+  padding-top: 3px;
+  border-top: 1px solid var(--line);
+}
+.pd-pairs .pd-net-k {
+  color: var(--ink-2);
+}
 @media (max-width: 1360px) {
   .pd-glance {
     grid-template-columns: repeat(3, minmax(0, 1fr));

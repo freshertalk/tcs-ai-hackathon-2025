@@ -480,9 +480,14 @@ class TradeAI {
       jobs.push(
         (async () => {
           try {
-            const [pos, funds] = await Promise.all([plan.positions.length ? plan.positions : this._positions(), this._memo(`funds:${this._who()}`, 3000, () => Promise.resolve().then(() => acct.funds())).catch(() => null)]);
+            // 8 Dec 2026: the day's charges & taxes and the net P&L beside them (read-only; an estimate by Zerodha's published rates)
+            const chargesRead = typeof acct.charges === "function" ? this._memo(`charges:${this._who()}`, 3000, () => this._within(Promise.resolve().then(() => acct.charges()), 5000)).catch(() => null) : Promise.resolve(null);
+            const [pos, funds, ch] = await Promise.all([plan.positions.length ? plan.positions : this._positions(), this._memo(`funds:${this._who()}`, 3000, () => Promise.resolve().then(() => acct.funds())).catch(() => null), chargesRead]);
             data.positions = pos.slice(0, 10).map((p) => ({ symbol: p.symbol, exchange: p.exchange, product: p.product, side: p.quantity > 0 ? "long" : "short", quantity: p.quantity, average: p.average, last: p.last, pnl: r2(p.pnl), m2m: r2(p.m2m) }));
             data.funds = funds && funds.equity ? { available: funds.equity.net, used: funds.equity.used } : null;
+            if (ch && !ch.__timeout && Number.isFinite(ch.total)) {
+              data.dayCharges = { dayPnl: r2(ch.day), chargesAndTaxes: r2(ch.total), brokerage: r2(ch.brokerage), taxesAndFees: r2(ch.taxes), onOrdersToday: ch.orders ? r2(ch.orders.total) : null, toCloseOpen: ch.close ? r2(ch.close.total) : null, netPnl: Number.isFinite(ch.net) ? r2(ch.net) : null, note: "estimate by Zerodha's published rates; net = what would be left if every open position were closed now" };
+            }
             used.push("positions");
           } catch (e) {
             data.positions = { error: e.message };

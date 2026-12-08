@@ -215,3 +215,19 @@ test("the timed update goes out in market hours while a position is open, at mos
   await s.wa.tick();
   assert.equal(s.sent.length, before + 2);
 });
+
+test("PNL (8 Dec 2026): today's P&L, then the day's charges & taxes and the net; without a trades reader it is as before", async () => {
+  const s = boot();
+  const before = await say(s, "PNL");
+  assert.match(before, /Today's P&L\* \+₹240/);
+  assert.doesNotMatch(before, /Charges/);
+  s.trading.trades = async () => [{ exchange: "NSE", symbol: "SBIN", product: "MIS", side: "BUY", quantity: 40, price: 800, orderId: "1" }];
+  const after = await say(s, "PNL");
+  assert.match(after, /Today's P&L\* \+₹240/);
+  // the buy (₹32,000: ₹13.48) and selling 40 at ₹806 (₹32,240: ₹20.67, STT included): ₹34 in all, so the net is ₹206
+  assert.match(after, /Charges & taxes ≈ ₹34 · \*Net \+₹206\* if all closed now \(estimate\)/);
+  s.trading.trades = async () => {
+    throw new Error("Zerodha did not answer.");
+  };
+  assert.doesNotMatch(await say(s, "PNL"), /Charges/, "a failed read leaves the line out");
+});

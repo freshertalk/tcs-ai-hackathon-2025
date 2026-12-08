@@ -114,6 +114,8 @@ export function accountNumbers(summary, quotes, now) {
       ? { available: equity.net, used: equity.used ? equity.used.debits : null, opening: equity.available ? equity.available.opening : null, usedPct: margin ? margin.pct : null }
       : null,
     numbers,
+    // 8 Dec 2026: the day's charges & taxes (server/trading/daycharges.js, an estimate) — null until today's trades are read
+    charges: summary.charges || null,
     open,
     room,
     stats,

@@ -19,10 +19,17 @@
 //
 // It only reads the account and the market. It never places, changes or cancels an order. It lives
 // outside server/ai, which holds no timers.
+//
+//   CHARGES (8 Dec 2026, the owner: "below the P&L display the brokerage+taxes as well and net profit/loss"): the book also
+//          carries the day's charges & taxes and the net P&L (trading/daycharges.js — an estimate by Zerodha's published
+//          rates). Today's trades are read once when the book starts, again whenever a fill changes the positions (until the
+//          trades list agrees with them), and every two minutes in market hours as a safety net; the cost of closing what is
+//          open moves with every streamed price, like the P&L.
 
 const { EventEmitter } = require("node:events");
 const { nseOpen } = require("../alert-watch");
 const { withPriority } = require("../kite-governor"); // 6 Dec 2026: the live book feeds open screens (the "interactive" lane)
+const { dayCharges, tradesMatch, fillsSig } = require("./daycharges");
 
 const BASE_MS = 15000; // the base is read this often in market hours (while needed)
 const IDLE_MS = 60000; // … and this often outside them (while a page is looking)
@@ -31,6 +38,9 @@ const EMIT_MS = 250; // at most four pushes a second
 const LOOP_MS = 2000;
 const AFTER_ORDER = [0, 1500, 5000];
 const KEEPALIVE_TOKEN = 256265; // NIFTY 50: keeps the socket (and its order updates) up in market hours
+const TRADES_MS = 120000; // today's trades are read again this often in market hours, even with no fill seen (a safety net)
+const TRADES_RETRY_MS = 60000; // after a failed read of the trades, the next try waits this long
+const TRADES_TRIES = 2; // reads that may disagree with the positions before the trades list is taken as it is
 
 const num = (x) => typeof x === "number" && Number.isFinite(x);
 const r2 = (x) => Math.round(x * 100) / 100;
@@ -97,7 +107,7 @@ function totals(rows) {
 }
 
 class LiveBook extends EventEmitter {
-  constructor({ trading, market, now = () => Date.now(), log = console, isOpen = nseOpen, every = BASE_MS, idleEvery = IDLE_MS, emitMs = EMIT_MS, loopMs = LOOP_MS, afterOrder = AFTER_ORDER, keepAliveToken = KEEPALIVE_TOKEN }) {
+  constructor({ trading, market, now = () => Date.now(), log = console, isOpen = nseOpen, every = BASE_MS, idleEvery = IDLE_MS, emitMs = EMIT_MS, loopMs = LOOP_MS, afterOrder = AFTER_ORDER, keepAliveToken = KEEPALIVE_TOKEN, tradesEvery = TRADES_MS }) {
     super();
     this.setMaxListeners(200);
     this.trading = trading;
@@ -111,6 +121,13 @@ class LiveBook extends EventEmitter {
     this.loopMs = loopMs;
     this.afterOrder = afterOrder;
     this.keepAliveToken = keepAliveToken;
+    this.tradesEvery = tradesEvery;
+    // today's trades, for the day's charges (see CHARGES above): null until read
+    this.trades = null;
+    this._tradesSig = null; // the positions' fills (fillsSig) the trades list was last taken for
+    this._tradesAt = 0;
+    this._tradesFailAt = 0;
+    this._tradesTries = 0;
     this.base = null; // { net, day, at }
     this.error = "";
     this.prices = new Map(); // token → { last, at }
@@ -194,6 +211,7 @@ class LiveBook extends EventEmitter {
     const open = this.isOpen(this.now());
     this._keep(connected && open);
     if (!connected) {
+      this._forgetTrades();
       if (this.base) {
         this.base = null;
         this.error = "";
@@ -263,6 +281,7 @@ class LiveBook extends EventEmitter {
     if (!this._connected()) {
       this.base = null;
       this.error = "";
+      this._forgetTrades();
       this._hold([]);
       this._push(true);
       return this.view();
@@ -279,7 +298,47 @@ class LiveBook extends EventEmitter {
       this.error = err && err.message ? err.message : String(err);
     }
     this._push(true);
+    // the positions go out first; the day's charges follow as soon as today's trades are read (when a read is due)
+    if (this.base && this._tradesDue(this.now())) await this._readTrades();
     return this.view();
+  }
+
+  /* ----------------------------------------------------------- today's trades (the day's charges) */
+  _forgetTrades() {
+    this.trades = null;
+    this._tradesSig = null;
+    this._tradesAt = 0;
+    this._tradesTries = 0;
+  }
+
+  /** A read of today's trades is due: never read, a fill changed the positions, or the safety-net interval has passed. */
+  _tradesDue(at) {
+    if (!this.base || !this.trading || typeof this.trading.trades !== "function") return false;
+    if (this._tradesFailAt && at - this._tradesFailAt < TRADES_RETRY_MS) return false;
+    if (this.trades === null || fillsSig(this.base.net) !== this._tradesSig) return true;
+    return this.isOpen(at) && at - this._tradesAt >= this.tradesEvery;
+  }
+
+  /** Read today's trades. A failed read keeps the last list (and its charges); it is tried again a minute later. */
+  async _readTrades() {
+    const sig = fillsSig(this.base.net);
+    try {
+      const trades = await this.trading.trades();
+      this.trades = Array.isArray(trades) ? trades : [];
+      this._tradesAt = this.now();
+      this._tradesFailAt = 0;
+      // Zerodha's trades list and its positions catch up with a fill a moment apart: until they agree, the next read of the
+      // positions reads the trades again (twice at most; a converted position, say, never agrees and is taken as it is)
+      if (tradesMatch(this.trades, this.base ? this.base.net : []) || this._tradesTries >= TRADES_TRIES) {
+        this._tradesSig = sig;
+        this._tradesTries = 0;
+      } else {
+        this._tradesTries += 1;
+      }
+      this._push(true);
+    } catch (_) {
+      this._tradesFailAt = this.now() || 1;
+    }
   }
 
   _priced(net) {
@@ -313,6 +372,7 @@ class LiveBook extends EventEmitter {
     const tk = this.market && this.market.ticker;
     if (!this.base) return { at: new Date(this.now()).toISOString(), available: false, connected: this._connected(), error: this.error, streaming: Boolean(tk && tk.isLive && tk.isLive()) };
     const rows = this._priced(this.base.net);
+    const sums = totals(rows);
     return {
       at: new Date(this.now()).toISOString(),
       available: true,
@@ -320,7 +380,11 @@ class LiveBook extends EventEmitter {
       baseAt: new Date(this.base.at).toISOString(),
       error: this.error,
       streaming: Boolean(tk && tk.isLive && tk.isLive()),
-      ...totals(rows),
+      ...sums,
+      // 8 Dec 2026: the day's charges & taxes and the net P&L (trading/daycharges.js), at the same streamed prices; null until
+      // today's trades have been read
+      charges: this.trades ? dayCharges({ trades: this.trades, positions: rows, day: sums.day }) : null,
+      chargesAt: this.trades && this._tradesAt ? new Date(this._tradesAt).toISOString() : null,
       positions: rows.map((p) => ({ key: keyOf(p), ...p, unrealisedOpen: openUnrealised(p) })),
     };
   }

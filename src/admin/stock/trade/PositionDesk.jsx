@@ -19,6 +19,7 @@ import { PositionEvidence } from "../analyzer/EvidenceCard";
 import { TradeButtons } from "./TradeContext";
 import { positionDayChange, positionPnl } from "./tradeMath";
 import { awayPct, minutesTo, openPnl, openPnlPct, posKey, protection } from "./positionMath";
+import { chargesTip, costRs, splitParts } from "./dayCharges";
 import "./positions-kite.css";
 
 const rupees = (x, d = 0) => (isNum(x) ? `${x < 0 ? "−" : ""}₹${num(Math.abs(x), d)}` : "—");
@@ -96,18 +97,46 @@ function Meter({ value, level = "", label }) {
   );
 }
 
-export function PositionGlance({ numbers: n, dayPnl, margin, room, goal, mis }) {
+export function PositionGlance({ numbers: n, dayPnl, charges = null, margin, room, goal, mis }) {
   const now = useExchangeNow(15000);
   const first = mis[0] || null; // the earliest square-off among the open MIS positions
   const left = first ? minutesTo(first.min, now) : null;
   return (
     <section className={`pd-glance ${dayPnl > 0 ? "is-up" : dayPnl < 0 ? "is-down" : ""}`} aria-label="Positions at a glance">
-      <Cell title="Today’s P&L" value={signed(dayPnl)} valueClass={cls(dayPnl)} tip="Today’s profit or loss on every position, open and closed (the day’s M2M, by Zerodha’s own formula). Before brokerage and charges." className="pd-g--main">
+      <Cell
+        title="Today’s P&L"
+        value={signed(dayPnl)}
+        valueClass={cls(dayPnl)}
+        tip={`Today’s profit or loss on every position, open and closed (the day’s M2M, by Zerodha’s own formula), before brokerage and charges.${charges ? ` ${chargesTip(charges)}` : ""}`}
+        className="pd-g--main"
+      >
         <span className="pd-pairs">
           <em>Booked</em> <strong className={cls(n.booked)}>{signed(n.booked)}</strong>
           <em>Open</em> <strong className={cls(n.unrealised)}>{signed(n.unrealised)}</strong>
+          {/* 8 Dec 2026, the owner: the brokerage + taxes and the net P&L under the P&L (trade/dayCharges.js) */}
+          {charges && (
+            <>
+              <em>Charges &amp; taxes</em> <strong className="pd-cost">{costRs(charges.total)}</strong>
+              <em className="pd-net-k">Net P&amp;L</em> <strong className={`pd-net ${cls(charges.net)}`}>{signed(charges.net)}</strong>
+            </>
+          )}
         </span>
-        <span className="pd-note">before charges</span>
+        <span className="pd-note">
+          {charges ? (
+            <>
+              {/* each amount in a span of its own, so "Hide amounts" stars it (privacy.jsx marks only a figure standing alone) */}
+              {splitParts(charges).map((x, i) => (
+                <React.Fragment key={x.words}>
+                  {i ? " + " : ""}
+                  <span>{rupees(x.amount, 2)}</span> {x.words}
+                </React.Fragment>
+              ))}
+              {` · estimate${charges.close && charges.close.count ? "; net if all closed now" : ""}`}
+            </>
+          ) : (
+            "before charges"
+          )}
+        </span>
       </Cell>
 
       <Cell title="Open positions" value={n.open} tip="Open now, how they lean, and their value at the live price.">
