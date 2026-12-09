@@ -18,6 +18,7 @@ import { bookStore, pulseOf } from "./liveBook";
 import { everyVisible } from "../../visible";
 import "./trade.css";
 import { openStream } from "../../transport";
+import { isExchangeToday } from "../../clock/exchangeClock";
 
 export const TradeContext = createContext(null);
 
@@ -141,6 +142,8 @@ export function TradeProvider({ children }) {
       try {
         const n = (JSON.parse(e.data) || {}).notice;
         if (!n) return;
+        // 9 Dec 2026: a tab that slept overnight is sent what it missed; an earlier day's notes are not shown (today's only)
+        if (n.at && !isExchangeToday(n.at)) return;
         say(`${n.title}${n.text ? ` — ${n.text}` : ""}`, n.level === "danger" ? "error" : n.level === "warn" ? "warn" : n.level === "ok" ? "ok" : "info");
         let muted = false;
         try {

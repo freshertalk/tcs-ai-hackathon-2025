@@ -35,6 +35,18 @@ export function exchangeNow() {
   return Date.now() + state.offset;
 }
 
+/** The exchange's date (IST, YYYY-MM-DD) of a moment in ms (default: now on NSE's clock). */
+export function exchangeDay(ms = exchangeNow()) {
+  const t = Number(ms);
+  return Number.isFinite(t) ? new Date(t + 5.5 * 3600000).toISOString().slice(0, 10) : "";
+}
+
+/** Did this moment (ms or an ISO string) fall on today's exchange date (IST)? Unknown times count as not today. */
+export function isExchangeToday(at, now = exchangeNow()) {
+  const t = typeof at === "number" ? at : Date.parse(at || "");
+  return Number.isFinite(t) && exchangeDay(t) === exchangeDay(now);
+}
+
 /** What the page knows about its clock: { synced, offset, rtt, accuracy, source, syncedAt, error }. */
 export function clockStatus() {
   return { ...state };

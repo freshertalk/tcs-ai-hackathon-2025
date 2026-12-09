@@ -1,7 +1,7 @@
 import React from "react";
 import { act, render, screen } from "@testing-library/react";
 import { api } from "../api";
-import { clockStatus, exchangeNow, resetExchangeClock, syncClock, useExchangeNow } from "./exchangeClock";
+import { clockStatus, exchangeDay, exchangeNow, isExchangeToday, resetExchangeClock, syncClock, useExchangeNow } from "./exchangeClock";
 
 jest.mock("../api", () => ({ api: jest.fn() }));
 
@@ -57,4 +57,14 @@ test("a clock on the page turns over on the edge of the exchange's second", asyn
     jest.advanceTimersByTime(802); // to the next exchange second's edge (+2 ms)
   });
   expect(screen.getByTestId("t").textContent).toBe("02.002");
+});
+
+test("9 Dec 2026: the exchange date is IST's, so a notice from yesterday afternoon is not today's after midnight IST", () => {
+  const now = Date.parse("2026-12-09T00:30:00+05:30"); // still 8 Dec in UTC
+  expect(exchangeDay(now)).toBe("2026-12-09");
+  expect(isExchangeToday("2026-12-08T15:20:00+05:30", now)).toBe(false);
+  expect(isExchangeToday("2026-12-09T00:10:00+05:30", now)).toBe(true);
+  expect(isExchangeToday(Date.parse("2026-12-09T23:59:00+05:30"), now)).toBe(true);
+  expect(isExchangeToday("", now)).toBe(false);
+  expect(isExchangeToday("not a time", now)).toBe(false);
 });

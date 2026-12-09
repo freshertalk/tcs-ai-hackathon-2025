@@ -133,3 +133,46 @@ test("the first read after a long absence: alerts older than 12 hours are counte
   expect(mockSnack.mock.calls.map((c) => c[1].title)).toEqual(["Loss limit reached"]);
   expect(mockApi).toHaveBeenCalledWith("/api/admin/alerts/critical/seen", { method: "POST", body: { seq: 1 } });
 });
+
+test("9 Dec 2026: only today's alerts (IST) pop up, even within 12 hours; yesterday's are counted as seen", async () => {
+  jest.setSystemTime(new Date("2026-12-09T01:00:00+05:30")); // ten hours after yesterday's last alerts
+  mockApi.mockImplementation((url) => {
+    if (url.startsWith("/api/admin/alerts/critical?")) {
+      return Promise.resolve({
+        on: true,
+        seen: 0,
+        items: [
+          { seq: 1, at: "2026-12-08T15:10:00+05:30", kind: "notice", level: "danger", title: "A green day has turned red", notify: true },
+          { seq: 2, at: "2026-12-08T15:20:00+05:30", kind: "notice", level: "warn", title: "BOOK PART — PAYTM long 350", notify: true },
+          { seq: 3, at: "2026-12-09T00:30:00+05:30", kind: "login", level: "warn", title: "Zerodha login needed", notify: false },
+        ],
+      });
+    }
+    return Promise.resolve({ ok: true, on: {} });
+  });
+  render(<CriticalAlerts />);
+  await flush();
+  expect(mockSnack.mock.calls.map((c) => c[1].title)).toEqual(["Zerodha login needed"]);
+  expect(mockApi).toHaveBeenCalledWith("/api/admin/alerts/critical/seen", { method: "POST", body: { seq: 2 } });
+});
+
+test("9 Dec 2026: a popup still open at midnight IST (a tab left open overnight) is closed and counted as seen", async () => {
+  jest.setSystemTime(new Date("2026-12-08T23:58:00+05:30"));
+  let items = [{ seq: 4, at: "2026-12-08T15:20:00+05:30", kind: "notice", level: "warn", title: "You have given back 99% of today's best", notify: false }];
+  mockApi.mockImplementation((url) => {
+    if (url.startsWith("/api/admin/alerts/critical?")) return Promise.resolve({ on: true, seen: 0, items });
+    return Promise.resolve({ ok: true, on: {} });
+  });
+  render(<CriticalAlerts />);
+  await flush();
+  expect(mockSnack).toHaveBeenCalledTimes(1);
+  expect(mockClose).not.toHaveBeenCalledWith("crit-4");
+  items = [];
+  jest.setSystemTime(new Date("2026-12-09T00:01:00+05:30"));
+  await act(async () => {
+    jest.advanceTimersByTime(60000);
+  });
+  await flush();
+  expect(mockClose).toHaveBeenCalledWith("crit-4");
+  expect(mockApi).toHaveBeenCalledWith("/api/admin/alerts/critical/seen", { method: "POST", body: { seq: 4 } });
+});

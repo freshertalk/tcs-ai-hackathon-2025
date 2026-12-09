@@ -8,6 +8,9 @@
 //   · while the tab is hidden: a desktop notification (asked for once, by a button — browsers allow it only on a press), shown by
 //     ONE tab (a Web Lock per alert), the optional sound from that tab only, and the tab title flashing with the count;
 //   · catches up on what arrived while no tab was open (the last 12 hours; older ones are counted, not popped up).
+//   · 9 Dec 2026 (the owner: "make sure it must display today's notification only"): only alerts of TODAY's exchange date (IST)
+//     are popped up, on every read; an earlier day's are counted as seen, and a popup still open when the date changes (a tab
+//     left open overnight) is closed.
 // It also keeps the server's switches where the shared connection can read them (transport.js).
 // It shows; it never trades.
 
@@ -17,6 +20,7 @@ import { onTopics, useTopics } from "../live";
 import { snack, closeSnack } from "./snack";
 import { rememberFlags } from "../transport";
 import { chime } from "../stock/trade/DailyGoal";
+import { exchangeDay, isExchangeToday } from "../clock/exchangeClock";
 
 const ASKED = "drishti.notify.asked";
 const SOUND = "drishti.crit.sound";
@@ -51,6 +55,7 @@ export default function CriticalAlerts() {
   const last = useRef(0); // the newest number this tab has read
   const seen = useRef(0); // the person's "seen up to" number (server)
   const shown = useRef(new Set()); // popups open in this tab
+  const dayOf = useRef(new Map()); // seq → the exchange date of each open popup
   const pending = useRef(0);
   const baseTitle = useRef("");
   const flash = useRef(null);
@@ -87,6 +92,7 @@ export default function CriticalAlerts() {
     (a) => {
       if (shown.current.has(a.seq)) return;
       shown.current.add(a.seq);
+      dayOf.current.set(a.seq, exchangeDay(Date.parse(a.at)));
       pending.current += 1;
       snack(a.body || a.title, {
         title: `${a.paper ? "Paper · " : ""}${a.title}`,
@@ -95,6 +101,7 @@ export default function CriticalAlerts() {
         ms: a.level === "danger" || a.level === "warn" ? 0 : 30000,
         onClose: () => {
           shown.current.delete(a.seq);
+          dayOf.current.delete(a.seq);
           pending.current = Math.max(0, pending.current - 1);
           setTitle();
           markSeen(a.seq);
@@ -123,6 +130,22 @@ export default function CriticalAlerts() {
     [markSeen, setTitle]
   );
 
+  /** Close the popups of an earlier exchange date (a tab left open overnight) and count them as seen. */
+  const closeOld = useCallback(() => {
+    const today = exchangeDay();
+    for (const seq of [...shown.current]) {
+      const d = dayOf.current.get(seq);
+      if (d && d !== today) {
+        shown.current.delete(seq);
+        dayOf.current.delete(seq);
+        pending.current = Math.max(0, pending.current - 1);
+        closeSnack(`crit-${seq}`);
+        markSeen(seq);
+      }
+    }
+    setTitle();
+  }, [markSeen, setTitle]);
+
   const read = useCallback(async () => {
     let d;
     try {
@@ -138,6 +161,11 @@ export default function CriticalAlerts() {
     for (const a of items) {
       last.current = Math.max(last.current, a.seq);
       if (a.seq <= seen.current) continue;
+      // only today's alerts are popped up (an earlier session's are counted as seen)
+      if (!isExchangeToday(a.at)) {
+        markSeen(a.seq);
+        continue;
+      }
       // on the first read, what is older than 12 hours is not popped up (it is counted as seen)
       if (first.current && now - Date.parse(a.at) > CATCH_UP_MS) {
         markSeen(a.seq);
@@ -146,6 +174,7 @@ export default function CriticalAlerts() {
       show(a);
     }
     first.current = false;
+    closeOld();
     // seen in another tab (or device): close the popups here too
     for (const seq of [...shown.current]) {
       if (seq <= seen.current) {
@@ -155,7 +184,7 @@ export default function CriticalAlerts() {
       }
     }
     setTitle();
-  }, [markSeen, setTitle, show]);
+  }, [markSeen, setTitle, show, closeOld]);
 
   // the server's switches, for the shared connection (read at start and whenever they change)
   const readFlags = useCallback(() => {
@@ -169,6 +198,7 @@ export default function CriticalAlerts() {
     readFlags();
     const onShow = () => {
       if (!hidden()) {
+        closeOld();
         read();
         setTitle();
       }
@@ -207,10 +237,15 @@ export default function CriticalAlerts() {
       window.removeEventListener("pageshow", onResume);
       clearInterval(flash.current);
     };
-  }, [read, readFlags, setTitle]);
+  }, [read, readFlags, setTitle, closeOld]);
 
   // read at once even while hidden (useTopics would wait until the tab is shown: a desktop alert must not)
   useEffect(() => onTopics(["critical"], () => read()), [read]);
+  // the date changes at midnight IST: yesterday's popups leave even if nothing new arrives
+  useEffect(() => {
+    const id = setInterval(closeOld, 60000);
+    return () => clearInterval(id);
+  }, [closeOld]);
   useTopics(["system"], readFlags, { gap: 2000 });
   return null;
 }
