@@ -31,7 +31,9 @@ export function useDragSort(kind, onDrop) {
   const start = useCallback(
     (id, ids, e) => {
       if (e.button > 0) return;
-      const from = { id, x: e.clientX, y: e.clientY, order: ids, moved: false };
+      // 9 Dec 2026: a list in a scrolling box of its own (data-drag-box, the groups dropdown) scrolls itself near its edges
+      const own = e.currentTarget && e.currentTarget.closest ? e.currentTarget.closest(`[data-drag-box="${kind}"]`) : null;
+      const from = { id, x: e.clientX, y: e.clientY, order: ids, moved: false, box: own };
       ref.current = from;
       dragged.current = false;
       const move = (ev) => {
@@ -45,7 +47,11 @@ export function useDragSort(kind, onDrop) {
         const target = under && under.closest(`[data-drag="${kind}"]`);
         if (target) d.order = movedTo(d.order, d.id, target.getAttribute("data-drag-id"));
         // near the top or bottom edge the page scrolls, so a long list can be crossed in one drag
-        if (ev.clientY < 90) window.scrollBy(0, -14);
+        if (d.box && d.box.getBoundingClientRect) {
+          const r = d.box.getBoundingClientRect();
+          if (ev.clientY < r.top + 28) d.box.scrollTop -= 12;
+          else if (ev.clientY > r.bottom - 28) d.box.scrollTop += 12;
+        } else if (ev.clientY < 90) window.scrollBy(0, -14);
         else if (ev.clientY > window.innerHeight - 60) window.scrollBy(0, 14);
         setState({ id: d.id, order: d.order });
       };

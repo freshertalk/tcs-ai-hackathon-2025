@@ -54,7 +54,9 @@ test("stocks and group tabs move by keyboard (as by drag), and each order is sav
   await settle();
   await act(async () => fireEvent.keyDown(screen.getByRole("button", { name: /^Move BETA/ }), { key: "ArrowUp" }));
   expect(mockApi).toHaveBeenCalledWith("/api/admin/market/watchgroups/list", { method: "PUT", body: { id: "main", symbols: ["BETA", "ALPHA"] } });
-  await act(async () => fireEvent.keyDown(screen.getByRole("tab", { name: /NIFTY BANK/ }), { key: "ArrowLeft", altKey: true }));
+  // 9 Dec 2026: the groups are in a dropdown; a row moves up with Alt + ↑ (as by dragging its handle)
+  fireEvent.click(screen.getByRole("button", { name: /^Watchlist group: Main/ }));
+  await act(async () => fireEvent.keyDown(screen.getByRole("option", { name: /NIFTY BANK/ }), { key: "ArrowUp", altKey: true }));
   expect(mockApi).toHaveBeenCalledWith("/api/admin/market/watchgroups", { method: "PUT", body: { tabs: ["niftybank", "list:main"] } });
 });
 
@@ -62,7 +64,8 @@ test("an index group starts with its index, which cannot be moved or removed; no
   window.localStorage.clear();
   render(<WatchlistPage />);
   await settle();
-  fireEvent.click(screen.getByRole("tab", { name: /NIFTY BANK/ }));
+  fireEvent.click(screen.getByRole("button", { name: /^Watchlist group: Main/ }));
+  fireEvent.click(screen.getByRole("option", { name: /NIFTY BANK/ }));
   await settle();
   const rows = document.querySelectorAll(".wb-table tbody tr");
   expect(rows[0].className).toContain("is-index");

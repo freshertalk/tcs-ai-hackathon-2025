@@ -396,6 +396,217 @@
   margin-left: auto;
   padding-bottom: 6px;
 }
+
+/* 9 Dec 2026 (the owner): the groups in one dropdown, its rows dragged up or down (GroupTabs.jsx) */
+.adm .wb-groups:has(.wb-pick) {
+  flex-wrap: wrap;
+  padding-bottom: 8px;
+}
+.adm .wb-groups:has(.wb-pick) .wb-groups__acts {
+  padding-bottom: 0;
+}
+.adm .wb-pick {
+  position: relative;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+}
+.adm .wb-pick__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  min-height: 38px;
+  padding: 6px 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--t-base, 14px);
+  text-align: left;
+  cursor: pointer;
+}
+.adm .wb-pick__btn:hover,
+.adm .wb-pick__btn[aria-expanded="true"] {
+  border-color: var(--accent);
+}
+.adm .wb-pick__label {
+  color: var(--ink-3);
+  font-size: var(--t-tag, 12px);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.adm .wb-pick__btn b {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--accent);
+  font-weight: 600;
+}
+.adm .wb-pick__btn small,
+.adm .wb-pick__of {
+  color: var(--ink-3);
+  font-size: var(--t-tag, 12px);
+  white-space: nowrap;
+}
+.adm .wb-pick__of {
+  padding-left: 8px;
+  border-left: 1px solid var(--line-2);
+}
+.adm .wb-pick__btn i,
+.adm .wb-opt__name i {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--kite-orange, #ff5722);
+}
+.adm .wb-pick__caret {
+  color: var(--ink-3);
+  font-size: 12px;
+  transition: transform 0.15s ease;
+}
+.adm .wb-pick__btn[aria-expanded="true"] .wb-pick__caret {
+  transform: rotate(180deg);
+}
+.adm .wb-pick__menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 40;
+  display: grid;
+  gap: 6px;
+  width: min(440px, calc(100vw - 24px));
+  padding: 8px;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  background: var(--surface);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.18);
+}
+.adm .wb-pick__find {
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 10px;
+  border: 1px solid var(--line-2);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--t-small, 13px);
+}
+.adm .wb-pick__hint {
+  margin: 0;
+  padding: 0 4px;
+  color: var(--ink-3);
+  font-size: var(--t-tag, 12px);
+  line-height: 1.4;
+}
+.adm .wb-pick__list {
+  max-height: min(60vh, 460px);
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+}
+.adm .wb-opt {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 4px 10px;
+  min-height: 40px;
+  padding: 4px 8px 4px 4px;
+  border-radius: 4px;
+  color: var(--ink-2);
+  font-size: var(--t-small, 13px);
+  cursor: pointer;
+  user-select: none;
+}
+.adm .wb-opt:hover,
+.adm .wb-opt:focus-visible {
+  background: var(--surface-2);
+  outline: none;
+}
+.adm .wb-opt:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.adm .wb-opt[aria-selected="true"] {
+  background: var(--accent-soft, var(--surface-2));
+  color: var(--accent);
+}
+.adm .wb-opt.is-own {
+  color: var(--ink);
+  font-weight: 600;
+}
+.adm .wb-opt[aria-selected="true"].is-own {
+  color: var(--accent);
+}
+.adm .wb-opt.is-dragging {
+  background: var(--accent-soft, var(--surface-2));
+  box-shadow: 0 0 0 1px var(--accent);
+  cursor: grabbing;
+}
+.adm .wb-opt__grip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 32px;
+  color: var(--ink-3);
+  font-size: 16px;
+  cursor: grab;
+  touch-action: none;
+}
+.adm .wb-opt__name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.adm .wb-opt small {
+  color: var(--ink-3);
+  font-size: var(--t-tag, 12px);
+  font-weight: 400;
+  text-align: right;
+}
+.adm .wb-opt__tick {
+  color: var(--accent);
+  font-weight: 700;
+}
+.adm .wb-pick__none {
+  padding: 10px 8px;
+  color: var(--ink-3);
+  font-size: var(--t-small, 13px);
+}
+/* a phone: the finder, the list and the figures fit one screen; the row's description goes under its name */
+@media (max-width: 559.98px) {
+  .adm .wb-pick {
+    flex: 1 1 100%;
+  }
+  .adm .wb-pick__btn {
+    width: 100%;
+  }
+  .adm .wb-pick__caret {
+    margin-left: auto;
+  }
+  .adm .wb-pick__menu {
+    width: calc(100vw - 24px);
+  }
+  .adm .wb-opt {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  .adm .wb-opt small {
+    grid-column: 2;
+    grid-row: 2;
+    text-align: left;
+  }
+  .adm .wb-opt__tick {
+    grid-column: 3;
+    grid-row: 1 / span 2;
+  }
+}
 .adm :is(.wb-new, .wb-arrange, .wb-own button, .wb-name button, .wb-pages button) {
   min-height: 32px;
   padding: 4px 12px;
