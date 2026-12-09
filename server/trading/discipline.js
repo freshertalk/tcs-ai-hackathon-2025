@@ -15,9 +15,23 @@
 // reached; exits always go through.)
 //
 // Pure functions: the trading service supplies the numbers and keeps the day's record.
+//
+// 9 Dec 2026 (the owner: "Today's best data is wrong"): until Zerodha's beginning-of-day reset (early morning), its positions
+// still carry the LAST session's trades and P&L. The day's record starts at midnight IST, so yesterday's figures were counted as
+// today's best and a "given back" reminder followed. Now the day is counted only from 9:00 AM IST (the pre-open) on an NSE
+// trading day; before that (and on a day without a session) the goal says it has not started, records nothing and raises
+// nothing. A best recorded before 9:00 AM (an old record) is cleared, with the reminders it raised, and the morning margin read
+// before then is read again.
 
 const IST = 5.5 * 3600 * 1000;
 const istDay = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
+const SESSION_FROM = "09:00"; // IST: the pre-open; Zerodha's positions are today's by then
+/** When the day's counting starts (ms): 9:00 AM IST on that date. */
+const sessionStart = (date) => Date.parse(`${date}T${SESSION_FROM}:00+05:30`);
+const weekday = (date) => {
+  const d = new Date(`${date}T00:00:00Z`).getUTCDay();
+  return d >= 1 && d <= 5;
+};
 const num = (x) => typeof x === "number" && Number.isFinite(x);
 const r0 = (x) => Math.round(x);
 const rs = (x) => `₹${Math.round(Math.abs(x)).toLocaleString("en-IN")}`;
@@ -81,10 +95,34 @@ const dayPnlOf = (net) => net.reduce((a, p) => a + (num(p.m2m) ? p.m2m : num(p.p
  * @param a { cfg, day (the stored record for today, or null), now, funds, positions: { net } }
  * @returns { standing, day (the record to store), fresh: [events raised now] }
  */
-function assess({ cfg, day, now, funds, positions }) {
+function assess({ cfg, day, now, funds, positions, session }) {
   const today = istDay(now);
   const rec = day && day.day === today ? { ...day, pos: { ...(day.pos || {}) }, events: [...(day.events || [])], last: { ...(day.last || {}) } } : { day: today, base: null, peak: 0, trough: 0, pos: {}, events: [], last: {} };
-  if (!num(rec.base) || rec.base <= 0) rec.base = baseOf(funds);
+  // 9 Dec 2026: today counts only from 9:00 AM IST on a trading day (`session`: the caller's NSE calendar says; else weekdays)
+  const start = sessionStart(today);
+  const inSession = (typeof session === "boolean" ? session : weekday(today)) && now >= start;
+  if (!inSession) {
+    const reason = typeof session === "boolean" && !session && now >= start ? "No NSE session today: the daily goal starts with the next session." : "Today's session has not started: until Zerodha's morning reset its positions still show the last session. The daily goal counts from 9:00 AM.";
+    return { standing: { enabled: cfg.enabled, available: false, waiting: true, day: today, reason, pnl: 0, open: 0 }, day: rec, fresh: [] };
+  }
+  // a best (and its reminders) recorded before the session began came from the last session's positions: cleared
+  if (num(rec.peakAt) && rec.peakAt < start) {
+    rec.peak = 0;
+    rec.peakAt = null;
+    rec.trough = 0;
+    rec.pos = {};
+    rec.last = {};
+    rec.events = rec.events.filter((e) => e && Date.parse(e.at) >= start);
+    rec.cleared = new Date(now).toISOString();
+  }
+  // the morning margin read before the session may be the last session's: read once more in the session
+  // (only when a new reading is at hand: a failed read keeps the old margin rather than none)
+  const fresh0 = baseOf(funds);
+  if ((!num(rec.baseAt) || rec.baseAt < start) && num(fresh0) && fresh0 > 0) rec.base = null;
+  if (!num(rec.base) || rec.base <= 0) {
+    rec.base = baseOf(funds);
+    if (num(rec.base) && rec.base > 0) rec.baseAt = now;
+  }
   const base = rec.base;
   const net = (positions && positions.net) || [];
   const pnl = dayPnlOf(net);
@@ -237,4 +275,4 @@ function assess({ cfg, day, now, funds, positions }) {
   };
 }
 
-module.exports = { DISCIPLINE_DEFAULTS, cleanDiscipline, baseOf, assess, istDay, dayPnlOf };
+module.exports = { DISCIPLINE_DEFAULTS, cleanDiscipline, baseOf, assess, istDay, dayPnlOf, sessionStart };

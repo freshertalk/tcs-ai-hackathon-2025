@@ -329,6 +329,8 @@ function createApp(opts = {}) {
       now: opts.now,
       gapMs: opts.marketGaps ? 0 : undefined,
     });
+  // 9 Dec 2026: the daily goal counts only NSE trading days (from 9:00 AM IST); tests keep weekdays unless they pass a calendar
+  if (trading && !trading.isTradingDay && !opts.trading) trading.isTradingDay = (d) => nseCalendar.isTradingDay(d);
   // 6 Dec 2026 (server/trading/lease.js): one server sends AUTOMATIC orders on this data folder's Zerodha account. A second
   // DrishtiAI started on the same data (an overlapping pm2 restart, a start by hand) stands by and says so. Pressed orders never ask.
   const tradingLease = opts.tradingLease || new TradingLease({ file: path.join(dataDir, "trading.lease"), now: opts.now, log: opts.log || console });

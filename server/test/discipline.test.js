@@ -147,3 +147,50 @@ test("the watcher looks only in NSE hours while Zerodha is connected, and never 
   assert.equal(await off.tick(), null);
   assert.equal(Object.keys(trading).some((k) => /place|order|exit/i.test(k)), false, "it is handed no way to trade");
 });
+
+test("9 Dec 2026: before 9:00 AM Zerodha's positions are still the last session's — they are not today's best", () => {
+  const D = "2026-12-09";
+  const t = (hhmm) => Date.parse(`${D}T${hhmm}:00+05:30`);
+  // 00:30 and 07:00: the last session's closed trades (+₹20,263) are still in Zerodha's positions
+  const y = [pos("PAYTM", 0, 1700, 20263)];
+  let out = assess({ cfg, day: null, now: t("00:30"), funds: funds(), positions: { net: y } });
+  assert.equal(out.standing.available, false);
+  assert.equal(out.standing.waiting, true);
+  assert.match(out.standing.reason, /has not started.*9:00 AM/);
+  assert.equal(out.fresh.length, 0);
+  assert.equal(out.day.peak, 0, "nothing recorded");
+  out = assess({ cfg, day: out.day, now: t("07:00"), funds: funds(), positions: { net: y } });
+  assert.equal(out.day.peak, 0);
+  // 9:20: Zerodha has reset; today's own trades
+  out = assess({ cfg, day: out.day, now: t("09:20"), funds: funds(200000), positions: { net: [pos("SBIN", 0, 800, 3218)] } });
+  assert.equal(out.standing.available, true);
+  assert.equal(out.standing.peak, 3218);
+  assert.equal(out.standing.state, "protect");
+  assert.ok(!out.fresh.some((e) => e.kind === "giveback"), "no 'given back' from yesterday's best");
+});
+
+test("9 Dec 2026: an old record whose best was taken before 9:00 AM is cleared, with its reminders; the margin is read again", () => {
+  const D = "2026-12-09";
+  const t = (hhmm) => Date.parse(`${D}T${hhmm}:00+05:30`);
+  const old = { day: D, base: 50000, peak: 20263, peakAt: t("00:30"), trough: 0, pos: {}, events: [{ id: "x", at: new Date(t("10:00")).toISOString(), kind: "giveback" }, { id: "y", at: new Date(t("01:00")).toISOString(), kind: "giveback" }], last: { giveback: new Date(t("10:00")).toISOString() } };
+  const out = assess({ cfg, day: old, now: t("11:00"), funds: funds(200000), positions: { net: [pos("SBIN", 0, 800, 3218)] } });
+  assert.equal(out.standing.peak, 3218, "today's own best");
+  assert.equal(out.standing.state, "protect", "not 'given back 84%'");
+  assert.equal(out.standing.base, 200000, "the margin read in the session");
+  assert.ok(!out.day.events.some((e) => e.id === "y"), "a reminder raised before 9:00 AM is dropped");
+  // a later read with a failed funds call keeps the margin
+  const again = assess({ cfg, day: out.day, now: t("11:05"), funds: null, positions: { net: [pos("SBIN", 0, 800, 3300)] } });
+  assert.equal(again.standing.base, 200000);
+  assert.equal(again.standing.peak, 3300);
+});
+
+test("9 Dec 2026: a day without an NSE session (a holiday, a weekend) records nothing", () => {
+  const sat = Date.parse("2026-12-12T11:00:00+05:30");
+  const a = assess({ cfg, day: null, now: sat, funds: funds(), positions: { net: [pos("SBIN", 0, 800, 20263)] } });
+  assert.equal(a.standing.available, false);
+  assert.equal(a.day.peak, 0);
+  const hol = Date.parse("2026-12-25T11:00:00+05:30");
+  const b = assess({ cfg, day: null, now: hol, funds: funds(), positions: { net: [pos("SBIN", 0, 800, 20263)] }, session: false });
+  assert.match(b.standing.reason, /No NSE session today/);
+  assert.equal(b.fresh.length, 0);
+});

@@ -231,12 +231,20 @@ class TradingService {
     const stored = this._state().disciplineDay || null;
     const today = discipline.istDay(this.now());
     // the margin is read once a day: the target must not move as the day's trades use margin
-    const needFunds = !stored || stored.day !== today || !(stored.base > 0);
+    // 9 Dec 2026: and again once in the session when it was read before 9:00 AM (it may be the last session's)
+    const needFunds = !stored || stored.day !== today || !(stored.base > 0) || !(stored.baseAt >= discipline.sessionStart(today));
     // the live book (livebook.js) when the app has one: the positions at the streamed prices, so the
     // goal judges the P&L of this second, not of the last read
     const live = typeof this.livePositions === "function" ? this.livePositions : () => this.positions();
     const [positions, funds] = await Promise.all([live(), needFunds ? this.funds().catch(() => null) : null]);
-    const out = discipline.assess({ cfg, day: stored, now: this.now(), funds, positions });
+    // 9 Dec 2026: is today an NSE trading day? (the app sets isTradingDay to NSE's calendar; weekdays otherwise)
+    let session;
+    try {
+      session = typeof this.isTradingDay === "function" ? Boolean(this.isTradingDay(today)) : undefined;
+    } catch (_) {
+      session = undefined;
+    }
+    const out = discipline.assess({ cfg, day: stored, now: this.now(), funds, positions, session });
     if (JSON.stringify(out.day) !== JSON.stringify(stored)) {
       this.store.update((d) => {
         d.trading = { ...this._state(), disciplineDay: out.day };
