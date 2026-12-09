@@ -119,6 +119,24 @@
   font-size: var(--t-tag);
   font-weight: 600;
 }
+/* 9 Dec 2026 (the owner): on a laptop or wider the header row stays on screen while the rows scroll, right under the page's
+   sticky top bar (--wb-stick: its measured height, WatchlistPage useStickUnder). Below 1200px the rows are labelled cards and the
+   header row is not drawn. */
+@media (min-width: 1200px) {
+  .adm .wb-table thead th {
+    position: sticky;
+    top: var(--wb-stick, var(--tm-top, 46px));
+    z-index: 6;
+    background: var(--surface);
+    box-shadow: inset 0 -1px 0 var(--line);
+  }
+  .adm .wb-table thead th:first-child {
+    border-top-left-radius: 6px;
+  }
+  .adm .wb-table thead th:last-child {
+    border-top-right-radius: 6px;
+  }
+}
 .adm .wb-table thead button {
   padding: 0;
   border: 0;

@@ -15,7 +15,7 @@
 // Open interest and the rest are read every 5 seconds while the market is open; the daily reading
 // (RSI, trend) once a minute on the server; delivery is NSE's file, published once after the close. Reads only.
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { api, peek } from "../../api";
 import { adminPath } from "../../paths";
 import { everyVisible } from "../../visible";
@@ -247,8 +247,41 @@ function Row({ row, nifty, onRemove, drag = null }) {
   );
 }
 
+/**
+ * 9 Dec 2026 (the owner: "when I scroll the page down table heading is disappeared"): the table's header row stays on screen
+ * under the page's sticky top bar. The bar's height changes with the width (rows wrap, the Shubh Labh band), so it is measured:
+ * the lowest bottom edge of the sticky bars at the top of the page, handed to the stylesheet as --wb-stick.
+ */
+export function useStickUnder() {
+  useLayoutEffect(() => {
+    const el = typeof document !== "undefined" ? document.documentElement : null;
+    if (!el || typeof window === "undefined" || typeof document === "undefined") return undefined;
+    const bars = () => Array.from(document.querySelectorAll(".tm-top, .adm-head"));
+    const put = () => {
+      let bottom = 0;
+      for (const b of bars()) {
+        const cs = window.getComputedStyle(b);
+        if ((cs.position !== "sticky" && cs.position !== "fixed") || cs.display === "none") continue;
+        const top = parseFloat(cs.top);
+        bottom = Math.max(bottom, (Number.isFinite(top) ? top : 0) + (b.offsetHeight || 0));
+      }
+      el.style.setProperty("--wb-stick", `${Math.ceil(bottom)}px`);
+    };
+    put();
+    window.addEventListener("resize", put);
+    const ro = typeof ResizeObserver === "function" ? new ResizeObserver(put) : null;
+    if (ro) for (const b of bars()) ro.observe(b);
+    return () => {
+      window.removeEventListener("resize", put);
+      if (ro) ro.disconnect();
+      el.style.removeProperty("--wb-stick");
+    };
+  }, []);
+}
+
 export default function WatchlistPage() {
   const ask = useDialog();
+  useStickUnder(); // 9 Dec 2026: the table's header row stays under the top bar
   const [status, setStatus] = useState(() => peek("/api/admin/market/status"));
   const [groups, setGroups] = useState(null);
   const [max, setMax] = useState(0);
