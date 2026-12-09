@@ -78,6 +78,18 @@ function SwitchBar({ trade, status, onExitAll }) {
     }
     setBusy(false);
   };
+  // 9 Dec 2026: the switch's schedule (ON 9:15 AM, OFF 3:15 PM on NSE trading days; OFF on weekends and holidays)
+  const auto = status && status.auto ? status.auto : null;
+  const setAuto = async (enabled) => {
+    setErr("");
+    try {
+      await api("/api/admin/trading/auto-switch", { method: "PUT", body: { enabled } });
+      await trade.refresh();
+      trade.say(enabled ? "The schedule is on: Trading turns ON and OFF by itself on trading days." : "The schedule is off: the switch moves only when you press it.", "info");
+    } catch (x) {
+      setErr(x.message);
+    }
+  };
   const saveLimits = async (e) => {
     e.preventDefault();
     setErr("");
@@ -124,6 +136,24 @@ function SwitchBar({ trade, status, onExitAll }) {
           </button>
         </div>
       </div>
+      {auto && (
+        <div className="tr-auto">
+          <label className="tr-auto__toggle">
+            <input type="checkbox" checked={auto.enabled} onChange={(e) => setAuto(e.target.checked)} />
+            <span>Automatic</span>
+          </label>
+          <p>
+            {auto.enabled ? (
+              <>
+                {auto.words}
+                {auto.today && auto.today.trading === false ? " No NSE session today." : ""} When it turns OFF, orders from this site (exits and cancels too) are refused until you turn it on again; Kite itself still works.
+              </>
+            ) : (
+              <>The schedule is off: the switch moves only when you press it.</>
+            )}
+          </p>
+        </div>
+      )}
       {asking && (
         <div className="tr-ask" role="alertdialog" aria-label="Turn trading on?">
           <p>
@@ -1083,3 +1113,6 @@ export default function Account({ compact = false, onOpen }) {
     </TickContext.Provider>
   );
 }
+
+// 9 Dec 2026: for its test (the schedule line under the switch)
+export { SwitchBar };

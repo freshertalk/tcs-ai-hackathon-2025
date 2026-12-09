@@ -52,6 +52,8 @@ function mountTrading(app, { trading, ai, requireSuper, limiter, capture = null,
   app.get("/api/admin/trading/audit", requireTrader, wrap(async (req) => ({ audit: T(req).audit(150) })));
 
   app.put("/api/admin/trading/switch", requireTrader, wrap(async (req) => T(req).setSwitch(Boolean((req.body || {}).on), by(req))));
+  // 9 Dec 2026: the switch's schedule (ON at 9:15 AM, OFF at 3:15 PM on NSE trading days; OFF on weekends and holidays)
+  app.put("/api/admin/trading/auto-switch", requireTrader, wrap(async (req) => T(req).setAutoSwitch(req.body || {}, by(req))));
   app.put("/api/admin/trading/limits", requireTrader, wrap(async (req) => T(req).setLimits(req.body || {}, by(req))));
 
   // the pre-trade check: margin and charges by Zerodha's calculator, plus the desk's own rules.

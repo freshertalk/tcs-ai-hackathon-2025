@@ -331,6 +331,31 @@ function createApp(opts = {}) {
     });
   // 9 Dec 2026: the daily goal counts only NSE trading days (from 9:00 AM IST); tests keep weekdays unless they pass a calendar
   if (trading && !trading.isTradingDay && !opts.trading) trading.isTradingDay = (d) => nseCalendar.isTradingDay(d);
+  // 9 Dec 2026, the owner: Trading ON at 9:15 AM and OFF at 3:15 PM on each NSE trading day, OFF on weekends and holidays, by
+  // itself (trading/service.js autoSwitchTick); a change by hand is never undone the same day. Every account: the site's and each
+  // person's own (accounts.js). Not under tests unless asked (opts.autoSwitch).
+  const autoSwitchAll = () => {
+    const list = [trading];
+    try {
+      if (typeof accounts !== "undefined" && accounts && accounts._services) for (const t of accounts._services.values()) list.push(t);
+    } catch (_) {
+      /* accounts not ready yet */
+    }
+    for (const t of list) {
+      if (!t || typeof t.autoSwitchTick !== "function") continue;
+      if (!t.isTradingDay) t.isTradingDay = (d) => nseCalendar.isTradingDay(d);
+      try {
+        t.autoSwitchTick();
+      } catch (err) {
+        (opts.log || console).error(`[trading] the switch's schedule: ${err && err.message ? err.message : err}`);
+      }
+    }
+  };
+  if (opts.autoSwitch === true || (opts.autoSwitch !== false && !process.env.NODE_TEST_CONTEXT && !opts.trading)) {
+    const autoTimer = setInterval(autoSwitchAll, 20000);
+    if (autoTimer.unref) autoTimer.unref();
+    setTimeout(autoSwitchAll, 3000).unref?.();
+  }
   // 6 Dec 2026 (server/trading/lease.js): one server sends AUTOMATIC orders on this data folder's Zerodha account. A second
   // DrishtiAI started on the same data (an overlapping pm2 restart, a start by hand) stands by and says so. Pressed orders never ask.
   const tradingLease = opts.tradingLease || new TradingLease({ file: path.join(dataDir, "trading.lease"), now: opts.now, log: opts.log || console });

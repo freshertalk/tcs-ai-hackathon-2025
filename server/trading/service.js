@@ -52,6 +52,22 @@ const TAG_RE = /^[A-Za-z0-9]{1,20}$/;
 const REF_MS = 2 * 60000;
 const DEFAULTS = { maxQty: 5000, maxValue: 500000, protection: -1 };
 
+// 9 Dec 2026, the owner: "make Trading ON automatically at 9:15 AM on each trading day and make it turn Off by 3:15 PM on each
+// trading day automatically. let user decide to manual turn on / off as per its own choice. on all weekends, market holidays keep
+// this Trading OFF by default." The schedule moves the switch ONCE at each time (catching up after a restart while the window
+// lasts); a change made by hand after that time is never undone the same day. It sends no order itself.
+const AUTO_SWITCH = { enabled: true, on: "09:15", off: "15:15" };
+const AUTO_BY = "the automatic schedule";
+const hhmmOk = (x) => /^([01]\d|2[0-3]):[0-5]\d$/.test(String(x || ""));
+const clock12 = (hhmm) => {
+  const [h, m] = hhmm.split(":").map(Number);
+  return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+};
+const weekdayOf = (date) => {
+  const d = new Date(`${date}T00:00:00Z`).getUTCDay();
+  return d >= 1 && d <= 5;
+};
+
 class TradingError extends Error {
   constructor(message, code = "invalid", status = 400) {
     super(message);
@@ -141,7 +157,98 @@ class TradingService {
       // the risk guard's rules and today's lock, if any (the live standing needs Zerodha: riskStatus())
       risk: this._risk(),
       riskLock: this._riskLock(),
+      auto: this.autoSwitch(), // 9 Dec 2026: the 9:15 AM ON / 3:15 PM OFF schedule
     };
+  }
+
+  /* ------------------------------------------------- the switch's schedule (9 Dec 2026) */
+
+  /** The schedule as the page shows it: { enabled, on, off, words, today: { trading, on, off } }. */
+  autoSwitch() {
+    const raw = this._state().autoSwitch || {};
+    const cfg = { enabled: raw.enabled === undefined ? AUTO_SWITCH.enabled : Boolean(raw.enabled), on: hhmmOk(raw.on) ? raw.on : AUTO_SWITCH.on, off: hhmmOk(raw.off) ? raw.off : AUTO_SWITCH.off };
+    const today = risk.istDay(this.now());
+    const done = this._state().autoDone || {};
+    return {
+      ...cfg,
+      words: `ON at ${clock12(cfg.on)} and OFF at ${clock12(cfg.off)} on NSE trading days; OFF on weekends and market holidays. You can still turn it on or off yourself at any time.`,
+      today: { day: today, trading: this._tradingDay(today), on: done.day === today ? done.on || null : null, off: done.day === today ? done.off || null : null },
+    };
+  }
+
+  /** Switch the schedule on or off (the owner's choice; the times stay 9:15 AM and 3:15 PM unless given). */
+  setAutoSwitch({ enabled, on, off } = {}, by) {
+    const cur = this.autoSwitch();
+    if (on !== undefined && !hhmmOk(on)) throw new TradingError("Give the time as HH:MM (24-hour), for example 09:15.");
+    if (off !== undefined && !hhmmOk(off)) throw new TradingError("Give the time as HH:MM (24-hour), for example 15:15.");
+    const next = { enabled: enabled === undefined ? cur.enabled : Boolean(enabled), on: on || cur.on, off: off || cur.off };
+    if (next.on >= next.off) throw new TradingError("The ON time must come before the OFF time.");
+    this.store.update((d) => {
+      d.trading = { ...this._state(), autoSwitch: next };
+    });
+    this._audit(by, "auto-switch", next, { ok: true });
+    this.pushStatus();
+    return this.status();
+  }
+
+  _tradingDay(date) {
+    try {
+      return typeof this.isTradingDay === "function" ? Boolean(this.isTradingDay(date)) : weekdayOf(date);
+    } catch (_) {
+      return weekdayOf(date);
+    }
+  }
+
+  /**
+   * Move the switch when the schedule says (called every 20 s by the app; nothing in tests unless asked).
+   * @returns "on" | "off" | "" — what it did now
+   */
+  autoSwitchTick(now = this.now()) {
+    const cfg = this.autoSwitch();
+    if (!cfg.enabled) return "";
+    const today = risk.istDay(now);
+    const st = this._state();
+    const done = st.autoDone && st.autoDone.day === today ? { ...st.autoDone } : { day: today };
+    const at = (hhmm) => Date.parse(`${today}T${hhmm}:00+05:30`);
+    // a change by hand at or after `t` today is the person's choice: the schedule leaves it
+    const byHand = (t) => Boolean(st.changedAt && st.changedBy !== AUTO_BY && Date.parse(st.changedAt) >= t);
+    const save = () =>
+      this.store.update((d) => {
+        d.trading = { ...this._state(), autoDone: done };
+      });
+    const iso = new Date(now).toISOString();
+    let did = "";
+    if (!this._tradingDay(today)) {
+      // weekends and NSE holidays: OFF once at the start of the day (a later switch by hand stays)
+      if (done.holiday) return "";
+      done.holiday = iso;
+      if (st.enabled && !byHand(at("00:00"))) {
+        this.setSwitch(false, AUTO_BY);
+        did = "off";
+      }
+      save();
+    } else if (now >= at(cfg.off)) {
+      if (done.off) return "";
+      done.off = iso;
+      if (st.enabled && !byHand(at(cfg.off))) {
+        this.setSwitch(false, AUTO_BY);
+        did = "off";
+      }
+      save();
+    } else if (now >= at(cfg.on)) {
+      if (done.on) return "";
+      done.on = iso;
+      if (!st.enabled && !byHand(at(cfg.on))) {
+        this.setSwitch(true, AUTO_BY);
+        did = "on";
+      }
+      save();
+    }
+    if (did) {
+      this.pushStatus();
+      this.notice({ level: "info", title: did === "on" ? "Trading is ON" : "Trading is OFF", text: did === "on" ? `Turned on by the schedule at ${clock12(cfg.on)}: orders from this site go to your Zerodha account.` : this._tradingDay(today) ? `Turned off by the schedule at ${clock12(cfg.off)}: buy, sell, exit and cancel from this site are refused until you turn it on. Kite itself still works.` : "No NSE session today: the schedule keeps trading off." });
+    }
+    return did;
   }
 
   /* ----------------------------------------------------------- risk guard */

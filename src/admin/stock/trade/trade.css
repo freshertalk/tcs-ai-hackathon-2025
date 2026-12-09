@@ -71,6 +71,39 @@
   font-size: var(--t-base);
   color: var(--ink-2);
 }
+/* 9 Dec 2026: the switch's schedule, under the switch */
+.tr-auto {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 6px 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line-2);
+}
+.tr-auto__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  font-size: var(--t-base);
+  font-weight: 600;
+  color: var(--ink);
+  cursor: pointer;
+}
+.tr-auto__toggle input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--accent, currentColor);
+}
+.tr-auto > p {
+  flex: 1 1 260px;
+  min-width: 0;
+  margin: 6px 0 0;
+  font-size: var(--t-sm, 12px);
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
 .tr-switchbar__actions {
   display: flex;
   flex-wrap: wrap;
