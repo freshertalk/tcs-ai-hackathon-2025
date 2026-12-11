@@ -1,0 +1,89 @@
+"use strict";
+// 11 Dec 2026, the owner: "this score and trend is different from desk and other places". The Watchlist read 420 days of
+// history while the Desk reads its saved ~10 years, so the 200-day averages — and the score and its word — differed.
+// Every page now scores the same bars. Made-up figures only.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { WatchBoard } = require("../watchboard");
+const { summarize, withToday } = require("../market/analyze");
+
+// a made-up random walk; with seed 77 the Desk's ten-year read says -6 (Neutral) and a 290-day read says -53 (Strongly bearish)
+function history(n, endDate, seed0 = 77) {
+  const end = Date.parse(`${endDate}T00:00:00Z`);
+  const out = [];
+  let p = 100;
+  let seed = seed0;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5;
+  for (let i = 0; i < n; i += 1) {
+    p *= 1 + rnd() * 0.04;
+    out.push({ t: new Date(end - (n - 1 - i) * 86400000).toISOString().slice(0, 10), o: p * 0.998, h: p * 1.01, l: p * 0.99, c: p, v: 100000 + Math.round(rnd() * 20000) });
+  }
+  return out;
+}
+
+test("today's bar: moved to the live price when it is there, added when the session began after the history was read", () => {
+  const c = [{ t: "2026-12-10", o: 10, h: 11, l: 9, c: 10, v: 5 }, { t: "2026-12-11", o: 10, h: 10.5, l: 9.8, c: 10.2, v: 7 }];
+  const moved = withToday(c, { last: 10.4, high: 10.6, low: 9.7, volume: 9 }, "2026-12-11");
+  assert.deepEqual(moved[1], { t: "2026-12-11", o: 10, h: 10.6, l: 9.7, c: 10.4, v: 9 });
+  const before = c.slice(0, 1);
+  const added = withToday(before, { last: 10.3, open: 10.1, high: 10.5, low: 10, volume: 4, time: "2026-12-11 10:15:00" }, "2026-12-11");
+  assert.deepEqual(added[1], { t: "2026-12-11", o: 10.1, h: 10.5, l: 10, c: 10.3, v: 4 });
+  // yesterday's quote (pre-open) adds nothing; no quote changes nothing
+  assert.equal(withToday(before, { last: 10.3, time: "2026-12-10 15:29:59" }, "2026-12-11"), before);
+  assert.equal(withToday(c, null, "2026-12-11"), c);
+});
+
+test("the Watchlist's score and word are the Desk's: the same ten-year history with today's bar at the live price", async () => {
+  const today = "2026-12-11";
+  const long = history(2500, today);
+  const quote = { last: long[long.length - 1].c * 0.99, prevClose: long[long.length - 2].c, open: long[long.length - 1].o, high: long[long.length - 1].h, low: long[long.length - 1].l * 0.99, volume: 150000, time: `${today} 13:35:16` };
+  let liteAsked = 0;
+  const market = {
+    mode: () => "kite",
+    watchlist: () => ["HINDCOPPER"],
+    instruments: async () => [{ s: "HINDCOPPER", n: "Hindustan Copper" }],
+    quotes: async () => ({ quotes: { HINDCOPPER: quote } }),
+    index: async () => null,
+    daily: async () => ({ candles: long, source: "kite" }),
+    historyLite: async () => {
+      liteAsked += 1;
+      return long.slice(-290);
+    },
+    derivatives: async () => [],
+    _call: async (fn) => fn({ quotes: async () => ({}) }),
+  };
+  const wb = new WatchBoard({ market, now: () => Date.parse(`${today}T08:05:00Z`) });
+  const v = await wb.view({ show: ["HINDCOPPER"] });
+  const row = v.rows.find((r) => r.symbol === "HINDCOPPER");
+  assert.ok(row && row.daily, "the stock was read");
+
+  const desk = summarize(withToday(long, quote, today), { index: null });
+  assert.equal(row.daily.score, desk.score, "the same score as the Desk");
+  assert.equal(row.daily.label, desk.label, "the same word as the Desk");
+  assert.equal(liteAsked, 0, "the short read is only a fallback");
+
+  // and the short read really would have differed here — the reason for the fix
+  const short = summarize(withToday(long.slice(-290), quote, today), { index: null });
+  assert.notEqual(short.score, desk.score);
+});
+
+test("when the saved history cannot be had, the short read is still used", async () => {
+  const today = "2026-12-11";
+  const long = history(400, today);
+  const market = {
+    mode: () => "kite",
+    watchlist: () => ["ALPHA"],
+    instruments: async () => [{ s: "ALPHA", n: "Alpha" }],
+    quotes: async () => ({ quotes: { ALPHA: { last: long[long.length - 1].c } } }),
+    index: async () => null,
+    daily: async () => {
+      throw new Error("not saved");
+    },
+    historyLite: async () => long,
+    derivatives: async () => [],
+    _call: async (fn) => fn({ quotes: async () => ({}) }),
+  };
+  const wb = new WatchBoard({ market, now: () => Date.parse(`${today}T08:05:00Z`) });
+  const v = await wb.view({ show: ["ALPHA"] });
+  assert.ok(v.rows.find((r) => r.symbol === "ALPHA").daily.score !== undefined);
+});

@@ -9,7 +9,9 @@ jest.mock("../../api", () => ({ api: (...a) => mockApi(...a), peek: () => null }
 jest.mock("../analyzer/liveTicks", () => ({ TickContext: require("react").createContext(null), useTick: () => null, useLiveTicks: () => ({ store: null, state: "live", slow: {} }) }));
 
 // made-up figures
-const row = (symbol, score, rsi) => ({ symbol, name: `${symbol} Ltd`, quote: { last: 110, prevClose: 100, open: 101, high: 112, low: 99, volume: 250000, upperCircuit: 121, lowerCircuit: 99 }, daily: { score, label: "x", rsi, high52: 150, low52: 80, avgVolume: 100000, setups: [], warnings: [] }, delivery: { date: "2026-11-27", qty: 120000, pct: 48.2, word: "ordinary" }, future: symbol === "ALPHA" ? { oi: 4200000 } : null, build: symbol === "ALPHA" ? { kind: "long build-up", oiChangePct: 3.5 } : null });
+// the server sends the desk's own word for the score (market/analyze.js label())
+const word = (s) => (s >= 50 ? "Strongly bullish" : s >= 20 ? "Bullish" : s > -20 ? "Neutral" : s > -50 ? "Bearish" : "Strongly bearish");
+const row = (symbol, score, rsi) => ({ symbol, name: `${symbol} Ltd`, quote: { last: 110, prevClose: 100, open: 101, high: 112, low: 99, volume: 250000, upperCircuit: 121, lowerCircuit: 99 }, daily: { score, label: word(score), rsi, high52: 150, low52: 80, avgVolume: 100000, setups: [], warnings: [] }, delivery: { date: "2026-11-27", qty: 120000, pct: 48.2, word: "ordinary" }, future: symbol === "ALPHA" ? { oi: 4200000 } : null, build: symbol === "ALPHA" ? { kind: "long build-up", oiChangePct: 3.5 } : null });
 // BETA trades weakly today too, so its downward daily score reads Bearish
 const GROUPS = { max: 30, groups: [{ id: "list:main", name: "Main", kind: "own", count: 2, active: true }, { id: "niftybank", name: "NIFTY BANK", kind: "index", index: "NIFTY BANK", count: 12 }] };
 const BOARD = { group: "list:main", rows: [row("ALPHA", 45, 61), { ...row("BETA", -40, 28), quote: { last: 99.5, prevClose: 100, open: 101, high: 112, low: 99, volume: 250000 } }], failed: {} };
@@ -35,6 +37,9 @@ test("one row a stock with its figures, filters, a Desk link to a new tab and re
   const a = rows[0].textContent;
   for (const part of ["121.00 10.0% away", "99.00 10.0% away", "ALPHA Ltd", "110.00", "+10.00", "+10.00%", "48.2%", "42.00 L", "long build-up", "61.0", "Bullish", "150.00"]) expect(a).toContain(part);
   expect(rows[1].textContent).toContain("Bearish");
+  // 11 Dec 2026: the badge carries the desk's own word and score, and today's trading is said beside it, never swapped in
+  expect(rows[0].querySelector(".wb-chip").textContent).toBe("▲ Bullish");
+  expect(rows[0].querySelector(".wb-view small").textContent).toBe("score +45 · strong today");
   const desk = screen.getByRole("link", { name: "Open BETA on the Desk in a new tab" });
   expect([desk.getAttribute("href"), desk.getAttribute("target")]).toEqual(["/vdesk/stock-report?s=BETA", "_blank"]);
   fireEvent.click(screen.getByRole("button", { name: /^Bearish 1/ }));
@@ -79,7 +84,7 @@ test("an index group starts with its index, which cannot be moved or removed; no
 
 test("the Indices group has index columns only, gives India VIX no direction, and keeps your order", async () => {
   window.localStorage.clear();
-  const index = (symbol, name, extra = {}) => ({ symbol, name, section: "Market", contract: "", desk: true, quote: { last: 110, prevClose: 100, open: 101, high: 112, low: 99 }, daily: { score: 45, label: "x", rsi: 55, high52: 150, low52: 80, ret1w: 1.5, ret1m: -2.25, ret1y: 12, dma50: 105, dma200: 100 }, ...extra });
+  const index = (symbol, name, extra = {}) => ({ symbol, name, section: "Market", contract: "", desk: true, quote: { last: 110, prevClose: 100, open: 101, high: 112, low: 99 }, daily: { score: 45, label: "Bullish", rsi: 55, high52: 150, low52: 80, ret1w: 1.5, ret1m: -2.25, ret1y: 12, dma50: 105, dma200: 100 }, ...extra });
   const rows = [index("NIFTY BANK", "NIFTY BANK"), index("INDIA VIX", "INDIA VIX"), index("CRUDE FUT", "Crude oil (MCX)", { desk: false, contract: "MCX:CRUDEOIL26DECFUT", daily: { score: null, rsi: null, high52: null, low52: null, ret1w: 1, ret1m: 2, ret1y: null, dma50: null, dma200: null } })];
   mockApi.mockImplementation((url) => {
     if (url === "/api/admin/market/status") return Promise.resolve({ mode: "kite", marketHours: false });

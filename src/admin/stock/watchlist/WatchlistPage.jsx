@@ -111,7 +111,9 @@ function figuresOf(row, tick, nifty) {
     rsi: isNum(d.rsi) ? d.rsi : null,
     score: isNum(d.score) ? d.score : null,
     today,
-    view: viewOf(d.score, today),
+    // 11 Dec 2026, the owner: the word must match the Desk's. The view is the desk's own daily score band (±20), and how the
+    // stock trades today is said beside it ("weak today") instead of turning a Bearish score into Neutral.
+    view: viewOf(d.score),
   };
 }
 
@@ -220,8 +222,8 @@ function Row({ row, nifty, onRemove, drag = null }) {
       <Cell label="DrishtiAI" className="wb-view">
         {f.view ? (
           <>
-            <span className={`wb-chip is-${f.view}`} data-tip={`The desk's daily technical score ${isNum(f.score) ? signed(f.score, 0) : "—"} of ±100${d.label ? ` (${d.label})` : ""}, checked against how it trades today. A reading, not advice.${flags.length ? ` ${flags.join(" · ")}` : ""}`}>
-              {f.view === "bullish" ? "▲ Bullish" : f.view === "bearish" ? "▼ Bearish" : "● Neutral"}
+            <span className={`wb-chip is-${f.view}`} data-tip={`The desk's daily technical score ${isNum(f.score) ? signed(f.score, 0) : "—"} of ±100${d.label ? ` (${d.label})` : ""} — the same reading the Desk shows, on the same daily history with today's bar at the live price.${today ? ` Today it trades ${today} against the NIFTY.` : ""} A reading, not advice.${flags.length ? ` ${flags.join(" · ")}` : ""}`}>
+              {f.view === "bullish" ? "▲" : f.view === "bearish" ? "▼" : "●"} {d.label || (f.view === "bullish" ? "Bullish" : f.view === "bearish" ? "Bearish" : "Neutral")}
             </span>
             <small>
               {isNum(f.score) ? `score ${signed(f.score, 0)}` : ""}
@@ -606,7 +608,7 @@ export default function WatchlistPage() {
           </nav>
         )}
         <p className="wb-note">
-          DrishtiAI’s view is the desk’s daily technical score checked against today’s trading — arithmetic on prices, not advice and not a promise.{" "}
+          DrishtiAI’s view is the desk’s daily technical score — the same score and word the Desk shows — with how the stock trades today beside it; arithmetic on prices, not advice and not a promise.{" "}
           {indices
             ? "The dollar (USD/INR), crude, gold and silver are the nearest futures on Zerodha (CDS and MCX), and GIFT NIFTY is the future at GIFT City; a contract lives a few months, so it has no 52-week range or yearly move. India VIX measures expected swings: higher means more fear, not a direction."
             : "Delivery is NSE’s published file (after the close). Open interest is the nearest month’s future; stocks without futures show none."}

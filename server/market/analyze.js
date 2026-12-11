@@ -398,6 +398,27 @@ function analyze(candles, opts = {}) {
 }
 
 /** The few numbers a watchlist row needs. */
+/**
+ * 11 Dec 2026, the owner: "this score and trend is different from desk and other places". Every page that scores a stock's
+ * daily chart now scores the SAME bars: the saved daily history (about ten years) with today's bar moved to the live price.
+ * Today's bar is replaced when the history already has it, and added when the session has begun today (the quote's last
+ * trade is dated today) but the history was read before the open. Without a usable quote the bars are returned unchanged.
+ * @param candles daily bars {t:"YYYY-MM-DD",o,h,l,c,v}  @param quote {last, open, high, low, volume, time}  @param today "YYYY-MM-DD" (IST)
+ */
+function withToday(candles, quote, today) {
+  const ok = (x) => typeof x === "number" && Number.isFinite(x) && x > 0;
+  if (!Array.isArray(candles) || !candles.length || !quote || !ok(quote.last) || !today) return candles;
+  const bar = candles[candles.length - 1];
+  if (String(bar.t).slice(0, 10) === today) {
+    return [...candles.slice(0, -1), { ...bar, h: ok(quote.high) ? quote.high : Math.max(bar.h, quote.last), l: ok(quote.low) ? quote.low : Math.min(bar.l, quote.last), c: quote.last, v: ok(quote.volume) ? quote.volume : bar.v }];
+  }
+  if (String(bar.t).slice(0, 10) < today && String(quote.time || "").slice(0, 10) === today) {
+    const last = quote.last;
+    return [...candles, { t: today, o: ok(quote.open) ? quote.open : last, h: ok(quote.high) ? quote.high : last, l: ok(quote.low) ? quote.low : last, c: last, v: ok(quote.volume) ? quote.volume : 0 }];
+  }
+  return candles;
+}
+
 function summarize(candles, opts = {}) {
   const a = analyze(candles, { ...opts, chartBars: 1 });
   if (!a.enoughData) return { enoughData: false };
@@ -415,4 +436,4 @@ function summarize(candles, opts = {}) {
   };
 }
 
-module.exports = { analyze, summarize, MIN_BARS };
+module.exports = { analyze, summarize, withToday, MIN_BARS };

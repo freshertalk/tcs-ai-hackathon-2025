@@ -11,7 +11,7 @@
 // (the quote is shared for 2.5 s inside the market service, the futures here for 3 s). Prices on the page move tick by tick on
 // the live stream; this feed brings what the stream does not carry.
 
-const { summarize } = require("./market/analyze");
+const { summarize, withToday } = require("./market/analyze");
 const { indicesView, INDEX_LIST } = require("./watchindices");
 
 const SLOW_MS = 60000;
@@ -153,9 +153,23 @@ class WatchBoard {
     const job = (this._chain = this._chain.then(async () => {
       try {
         // a futures contract is asked for by its own token; everything else by its symbol
-        const candles = token
-          ? (await this.market._call((k) => k.historical(token, "day", new Date(this.now() - 420 * 86400000), new Date(this.now())))).map((c) => ({ ...c, t: String(c.t).slice(0, 10) }))
-          : typeof this.market.historyLite === "function" ? await this.market.historyLite(symbol) : (await this.market.daily(symbol)).candles;
+        // 11 Dec 2026: a stock is scored on the Desk's own saved history (about ten years, daily()), not a 420-day read —
+        // the 200-day averages, and so the score and its word, came out different from the Desk's. The short read stays
+        // as the fallback when the saved history cannot be had.
+        const lite = async () => (typeof this.market.historyLite === "function" ? this.market.historyLite(symbol) : (await this.market.daily(symbol)).candles);
+        let candles;
+        if (token) {
+          candles = (await this.market._call((k) => k.historical(token, "day", new Date(this.now() - 420 * 86400000), new Date(this.now())))).map((c) => ({ ...c, t: String(c.t).slice(0, 10) }));
+        } else if (typeof this.market.daily === "function") {
+          try {
+            const d = await this.market.daily(symbol);
+            candles = d && Array.isArray(d.candles) && d.candles.length ? d.candles : await lite();
+          } catch (_) {
+            candles = await lite();
+          }
+        } else {
+          candles = await lite();
+        }
         if (this._candles.size > 700) this._candles.clear();
         this._candles.set(symbol, { day, candles: candles || [] });
       } catch (_) {
@@ -182,13 +196,10 @@ class WatchBoard {
     if (hit && now - hit.at < SLOW_MS) return hit.out;
     const kept = this._candles.get(symbol);
     if (!kept || !kept.candles.length) return null;
-    let c = kept.candles;
-    // today's bar moves with the price
+    // today's bar moves with the price — the same rule the Desk uses (market/analyze.js withToday), which also adds
+    // today's bar when the history was read before the open
     const today = new Date(now + IST).toISOString().slice(0, 10);
-    if (quote && num(quote.last) && String(c[c.length - 1].t).slice(0, 10) === today) {
-      const bar = c[c.length - 1];
-      c = [...c.slice(0, -1), { ...bar, h: num(quote.high) && quote.high > 0 ? quote.high : bar.h, l: num(quote.low) && quote.low > 0 ? quote.low : bar.l, c: quote.last, v: num(quote.volume) && quote.volume > 0 ? quote.volume : bar.v }];
-    }
+    const c = withToday(kept.candles, quote, today);
     const year = c.slice(-252);
     const before = c.slice(-21, -1).map((x) => x.v).filter(num);
     const s = summarize(c, { index });

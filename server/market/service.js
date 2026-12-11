@@ -20,7 +20,7 @@ const { EventEmitter } = require("events");
 const path = require("path");
 
 const { KiteClient, KiteError, loginUrl, exchangeToken } = require("./kite");
-const { analyze, summarize } = require("./analyze");
+const { analyze, summarize, withToday } = require("./analyze");
 const { runBacktest } = require("./backtest");
 const { STRATEGIES, byId, buildContext } = require("./strategies");
 const I = require("./indicators");
@@ -1783,8 +1783,28 @@ class MarketService {
 
   /* --------------------------------------------------------------- analysis */
 
-  async analysis(symbol, { chartBars = 260 } = {}) {
+  /**
+   * 11 Dec 2026: the daily bars every page scores (Desk, Watchlist, scan): the saved history with today's bar at the live
+   * price. `quote` may be given (the Watchlist has one already); otherwise the streamed tick and the last polled quote are
+   * used, both already in memory, so this asks Zerodha for nothing beyond daily().
+   */
+  async dailyScored(symbol, quote) {
     const d = await this.daily(symbol);
+    if (d.source !== "kite") return d;
+    const q = quote === undefined ? this._todayQuote(symbol) : quote;
+    return { ...d, candles: withToday(d.candles, q, istDate(this.now())) };
+  }
+
+  /** The newest quote already in memory for a stock (polled in the last minute, with the streamed tick on top), or null. */
+  _todayQuote(symbol) {
+    const hit = this._quoteAt && this._quoteAt.get(symbol);
+    const polled = hit && hit.q && this.now() - hit.at < 60000 ? hit.q : null;
+    const tick = this._liveQuote(symbol);
+    return polled || tick ? { ...(polled || {}), ...(tick || {}) } : null;
+  }
+
+  async analysis(symbol, { chartBars = 260 } = {}) {
+    const d = await this.dailyScored(symbol);
     const index = symbol === INDEX_SYMBOL ? null : await this.index();
     const inProgress = this._inProgress(d);
     const a = analyze(d.candles, { index, inProgress, chartBars: Math.max(60, Math.min(520, Number(chartBars) || 260)) });
@@ -2373,7 +2393,7 @@ class MarketService {
     const rows = [];
     for (const symbol of symbols) {
       try {
-        const d = await this.daily(symbol);
+        const d = await this.dailyScored(symbol);
         rows.push({ symbol, source: d.source, stale: d.stale, ...summarize(d.candles, { index }) });
       } catch (err) {
         rows.push({ symbol, enoughData: false, error: err.message });

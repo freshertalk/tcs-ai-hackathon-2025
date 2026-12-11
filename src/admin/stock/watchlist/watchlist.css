@@ -286,6 +286,14 @@
   .adm .wb-table tbody tr > .wb-stock {
     grid-column: 1 / -1;
   }
+  /* 11 Dec 2026: the badge carries the desk's own word ("Strongly bearish"), wider than one card column */
+  .adm .wb-table tbody tr > .wb-view {
+    grid-column: span 2;
+  }
+  .adm .wb-table tbody tr > .wb-view .wb-chip {
+    max-width: 100%;
+    white-space: normal;
+  }
   .adm .wb-stock small {
     max-width: none;
   }
