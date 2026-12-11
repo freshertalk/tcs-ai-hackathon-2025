@@ -10,6 +10,12 @@
 // eight. The event moved under the date; "Left on table" and "Least loss vs booked" became one "Cost of late exit" (profit given
 // back + extra loss, each still named in the cell, the least loss with it); every heading carries a one-line description; the
 // period chosen is written above the table and at the top of every printed sheet. The figures are the same server answer.
+//
+// 11 Dec 2026 (the owner: "under Booked display P&L (not net P&L), before tax and charges … for analysis, what was the day high and
+// how much I booked; below each P&L display the actual Net P&L, and make this table most attractive and best"): Booked now leads
+// with the day's P&L before charges and taxes, so it sits beside Best possible on the same footing (both are price moves), and
+// the net that reached the account is written under it with the charges between them. A strip of six figures opens the table,
+// each day carries a green or red edge, and the bars and amounts read at a glance.
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
@@ -164,12 +170,16 @@ export function totalsOf(days) {
   // 6 Dec 2026: the share kept over the days chosen, as each day's is worked (profit booked ÷ the best possible)
   const keptDays = days.filter((x) => fin(x.peak) && x.peak > 0 && fin(x.bookedProfit));
   const keptPeak = add(keptDays, (x) => x.peak);
+  // 11 Dec 2026: before charges (the day's net where an older answer has no gross) and the charges themselves
+  const gross = add(days, (x) => (fin(x.gross) ? x.gross : x.booked));
   return {
     days: days.length,
     trades: add(days, (x) => x.trades),
     replayed: replayed.length,
     peak: add(days, (x) => x.peak),
     booked: add(days, (x) => x.booked),
+    gross,
+    charges: add(days, (x) => x.charges),
     left,
     leastDays: least.length,
     leastLoss: add(least, (x) => x.leastLoss),
@@ -193,15 +203,65 @@ function Cost({ left, extra, least = null }) {
   );
 }
 
+/** Booked (11 Dec 2026): the P&L before charges in front, the net that reached the account under it, then the charges. */
+export function Booked({ gross, net, charges, last = "" }) {
+  const g = fin(gross) ? gross : net;
+  const c = fin(charges) && Math.abs(charges) >= 0.5 ? charges : null;
+  return (
+    <>
+      <b className={`rd-amt ${tone(g)}`}>{signed(g)}</b>
+      <span className={`rd-net ${tone(net)}`}>
+        <em>Net</em> {signed(net)}
+      </span>
+      {c != null || last ? (
+        <small className="rd-fees">
+          {c != null ? <span>{inr(c)} charges</span> : null}
+          {c != null && last ? " · " : ""}
+          {last ? <span>last exit {last}</span> : null}
+        </small>
+      ) : null}
+    </>
+  );
+}
+
 /** The column headings: a short name and one line saying what it holds (on a phone the name labels each figure). */
 const COLS = [
   ["Day", "date · event", "The trading day, and any market event on it (an expiry, say). Press a day to see its trades."],
   ["Trades", "count", "How many trades were closed that day."],
   ["Best possible", "at each trade’s peak", "What the day’s trades were up at their best moments while you held them, added up (replayed on Zerodha’s 1-minute prices)."],
-  ["Booked", "net P&L · last exit", "The day’s net profit or loss as booked, and the time of its last exit."],
+  ["Booked", "P&L before charges · net below", "The day’s profit or loss before charges and taxes, on the same footing as Best possible. Under it, the net P&L that reached your account, the charges between the two, and the time of the last exit."],
   ["Kept", "of best possible", "The profit you booked as a share of the best possible."],
   ["Cost of late exit", "given back + extra loss", "Profit given back after the best moment, plus loss beyond the smallest loss a losing trade showed."],
 ];
+
+/** Six figures over the days chosen (11 Dec 2026), the table's first sight: the best on offer, what was booked before charges,
+ *  the charges, the net, the share kept and what late exits cost. */
+export function Strip({ s }) {
+  const items = [
+    ["Best possible", s.replayed ? signed(s.peak) : "—", s.replayed ? "is-up" : "", s.replayed < s.days ? `${s.replayed} of ${s.days} days replayed` : "at each trade’s peak"],
+    ["Booked P&L", signed(s.gross), tone(s.gross), "before charges and taxes"],
+    ["Charges & taxes", inr(s.charges), "", "brokerage, STT, GST, stamp duty"],
+    ["Net P&L", signed(s.booked), tone(s.booked), "what reached your account"],
+    ["Kept", fin(s.kept) ? `${s.kept}%` : "—", "", "of the best possible"],
+    ["Cost of late exit", inr(s.late), s.late > 0 ? "is-down" : "", "given back + extra loss"],
+  ];
+  return (
+    <dl className="rd-strip" aria-label="The days chosen, added up">
+      {items.map(([k, v, c, note]) => (
+        <div key={k} className={k === "Net P&L" ? `rd-strip__net ${c}` : ""}>
+          <dt>{k}</dt>
+          <dd className={c}>{v}</dd>
+          <dd className="rd-strip__note">{note}</dd>
+          {k === "Kept" && fin(s.kept) ? (
+            <dd className={`rd-strip__bar${s.kept >= 70 ? " is-good" : s.kept < 30 ? " is-bad" : ""}`} aria-hidden="true">
+              <i style={{ width: `${Math.max(0, Math.min(100, s.kept))}%` }} />
+            </dd>
+          ) : null}
+        </div>
+      ))}
+    </dl>
+  );
+}
 
 function Totals({ s }) {
   return (
@@ -217,7 +277,7 @@ function Totals({ s }) {
           <b>{s.trades}</b>
         </td>
         <td data-label="Best possible">
-          <b className="is-up">{s.replayed ? signed(s.peak) : "—"}</b>
+          <b className="rd-amt is-up">{s.replayed ? signed(s.peak) : "—"}</b>
           {s.replayed < s.days ? (
             <small>
               {s.replayed} of {s.days} days replayed
@@ -225,8 +285,7 @@ function Totals({ s }) {
           ) : null}
         </td>
         <td data-label="Booked">
-          <b className={tone(s.booked)}>{signed(s.booked)}</b>
-          <small>net</small>
+          <Booked gross={s.gross} net={s.booked} charges={s.charges} />
         </td>
         <td data-label="Kept">
           <b>{fin(s.kept) ? `${s.kept}%` : "—"}</b>
@@ -378,8 +437,10 @@ function Trades({ d }) {
               )}
             </td>
             <td data-label="Booked">
-              <b className={tone(t.booked)}>{signed(t.booked)}</b>
-              <small>at {t.exitClock || "—"}</small>
+              <b className={tone(fin(t.gross) ? t.gross : t.booked)}>{signed(fin(t.gross) ? t.gross : t.booked)}</b>
+              <small>
+                {fin(t.gross) && fin(t.booked) && Math.abs(t.gross - t.booked) >= 0.5 ? `net ${signed(t.booked)} · ` : ""}at {t.exitClock || "—"}
+              </small>
             </td>
             <td data-label="Left / extra loss">{fin(t.left) && t.left > 0 ? `left ${inr(t.left)}` : fin(t.extraLoss) && t.extraLoss > 0 ? `${inr(t.extraLoss)} beyond the least loss` : "—"}</td>
             <td data-label="What happened">
@@ -396,7 +457,7 @@ function DayRow({ d, open, onToggle }) {
   const events = d.events.map((e) => e.label).join(", ");
   return (
     <>
-      <tr className={open ? "is-open" : ""}>
+      <tr className={`rd-day${open ? " is-open" : ""}${d.booked > 0 ? " is-green" : d.booked < 0 ? " is-red" : ""}`}>
         <th scope="row" className="rd-date">
           <button type="button" aria-expanded={open} aria-label={`${dayLong(d.date)}, ${d.weekday}: ${open ? "hide" : "show"} its trades${events ? ` (${events})` : ""}`} onClick={() => onToggle(d.date)}>
             <i aria-hidden="true" />
@@ -411,9 +472,11 @@ function DayRow({ d, open, onToggle }) {
             </small>
           </button>
         </th>
-        <td data-label="Trades">{d.trades}</td>
+        <td data-label="Trades">
+          <b className="rd-count">{d.trades}</b>
+        </td>
         <td data-label="Best possible">
-          {fin(d.peak) ? d.peak > 0 ? <b className="is-up">{signed(d.peak)}</b> : <b>₹0</b> : <span className="rd-dim">not replayed</span>}
+          {fin(d.peak) ? d.peak > 0 ? <b className="rd-amt is-up">{signed(d.peak)}</b> : <b className="rd-amt">₹0</b> : <span className="rd-dim">not replayed</span>}
           {d.bestTrade ? (
             <small>
               {d.bestTrade.symbol} at {d.bestTrade.clock}
@@ -423,8 +486,7 @@ function DayRow({ d, open, onToggle }) {
           ) : null}
         </td>
         <td data-label="Booked">
-          <b className={tone(d.booked)}>{signed(d.booked)}</b>
-          {d.lastExit ? <small>last exit {d.lastExit}</small> : null}
+          <Booked gross={d.gross} net={d.booked} charges={d.charges} last={d.lastExit} />
         </td>
         <td data-label="Kept">
           {fin(d.capture) ? (
@@ -543,7 +605,7 @@ export default function RetroDays() {
           </p>
           <p>
             {t
-              ? `${t.days} day${t.days === 1 ? "" : "s"} · ${t.trades} trades · booked ${signed(t.booked)}${fin(t.capture) ? ` · kept ${t.capture}% of the best possible` : ""}${state.loading ? " · reading…" : ""}`
+              ? `${t.days} day${t.days === 1 ? "" : "s"} · ${t.trades} trades · ${fin(t.gross) ? `P&L ${signed(t.gross)} before charges · net ${signed(t.booked)}` : `booked ${signed(t.booked)}`}${fin(t.capture) ? ` · kept ${t.capture}% of the best possible` : ""}${state.loading ? " · reading…" : ""}`
               : state.loading
                 ? "Reading your trades…"
                 : "Your best moments against what you booked."}
@@ -620,6 +682,8 @@ export default function RetroDays() {
       )}
       {days.length ? (
         <div className="rd-scroll">
+          <Strip s={sum} />
+          <div className="rd-card">
           <table className="rd-table">
             <thead>
               <tr>
@@ -638,6 +702,7 @@ export default function RetroDays() {
             </tbody>
             <Totals s={sum} />
           </table>
+          </div>
           <p className="rd-cost">
             Exiting late cost you <b>{inr(sum.late)}</b>
             <span>
@@ -670,7 +735,7 @@ export default function RetroDays() {
         <ExitInsights from={range.from} to={range.to} only={filter === "all" ? "" : filter} label={`${rangeWords(sel, range)}${filter === "all" ? "" : `, ${FILTERS.find((f) => f[0] === filter)[1].toLowerCase()}`}`} />
       </Fold>
       <p className="rd-dim rd-foot">
-        <b>Best possible</b> adds up what each trade was up at its best moment while you held it (replayed on Zerodha’s 1-minute prices: the last 60 days by themselves, older days with the Replay button). <b>Kept</b> is the profit booked as a share of it. <b>Cost of late exit</b> is the profit given back after the best moment plus any loss beyond the smallest loss a losing trade showed. The Journal’s Retrospective adds the mistakes and the AI review.
+        <b>Best possible</b> adds up what each trade was up at its best moment while you held it (replayed on Zerodha’s 1-minute prices: the last 60 days by themselves, older days with the Replay button). <b>Booked</b> is the P&L before charges and taxes, so it compares straight with Best possible; the net under it is what reached your account after the charges. <b>Kept</b> is the profit booked (before charges) as a share of the best possible. <b>Cost of late exit</b> is the profit given back after the best moment plus any loss beyond the smallest loss a losing trade showed. The Journal’s Retrospective adds the mistakes and the AI review.
       </p>
     </section>
   );

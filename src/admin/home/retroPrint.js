@@ -29,7 +29,7 @@ h1 { margin: 1px 0 0; font-size: 18px; line-height: 1.2; }
 .period dt { color: #444; font-weight: 600; }
 .period dd { margin: 0; }
 .period dd.main { font-size: 13px; font-weight: 700; }
-.kpis { display: grid; grid-template-columns: repeat(6, 1fr); margin: 0 0 10px; border: 1px solid #bbb; break-inside: avoid; }
+.kpis { display: grid; grid-template-columns: repeat(7, 1fr); margin: 0 0 10px; border: 1px solid #bbb; break-inside: avoid; }
 .kpis div { padding: 5px 8px; border-left: 1px solid #ddd; }
 .kpis div:first-child { border-left: 0; }
 .kpis div > span { display: block; color: #555; font-size: 8.5px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
@@ -44,6 +44,7 @@ thead tr.cap th { padding: 0 0 3px; border: 0; background: #fff; color: #555; fo
 td.l, th.l { text-align: left; }
 tbody tr:nth-child(even) td { background: #f8f8f8; }
 small { display: block; color: #555; font-size: 9px; }
+small.net { color: #222; font-size: 9.5px; font-weight: 600; }
 .ev { display: inline-block; margin-left: 4px; padding: 0 4px; border: 1px solid #999; border-radius: 2px; color: #333; font-size: 8.5px; }
 .dim { color: #666; }
 .up { color: #1b6e24; }
@@ -65,7 +66,7 @@ const HEAD = [
   ["Day", "date · event", "l"],
   ["Trades", "count", ""],
   ["Best possible", "at each trade’s peak", ""],
-  ["Booked", "net P&L · last exit", ""],
+  ["Booked", "P&L before charges · net below", ""],
   ["Kept", "of best possible", ""],
   ["Cost of late exit", "given back + extra loss", ""],
 ];
@@ -85,13 +86,20 @@ export function printHtml({ days, sum, period = null, range = "", filter, at, hi
     const why = l && e ? `${money(l)} given back + ${money(e)} extra loss` : l ? "profit given back" : `extra loss${fin(least) ? ` (could have been ${money(least)})` : ""}`;
     return `<span class="down">${money(l + e)}</span><small>${why}</small>`;
   };
+  // Booked (11 Dec 2026): the P&L before charges and taxes, the net under it, then the charges and the last exit
+  const booked = (gross, net, charges, last = "") => {
+    const g = fin(gross) ? gross : net;
+    const c = fin(charges) && Math.abs(charges) >= 0.5 ? charges : null;
+    const tail = [c != null ? `${money(c)} charges` : "", last ? `last exit ${esc(last)}` : ""].filter(Boolean).join(" · ");
+    return `<span class="${tone(g)}">${plus(g)}</span><small class="net">Net <span class="${tone(net)}">${plus(net)}</span></small>${tail ? `<small>${tail}</small>` : ""}`;
+  };
   const rows = days
     .map(
       (d) => `<tr>
 <td class="l"><b>${esc(dayLong(d.date))}</b><small>${esc(String(d.weekday || "").slice(0, 3))}${d.events.map((e) => `<span class="ev">${esc(e.label)}</span>`).join("")}</small></td>
 <td>${esc(d.trades)}</td>
 <td>${fin(d.peak) ? (d.peak > 0 ? `<span class="up">${plus(d.peak)}</span>` : "₹0") : `<span class="dim">not replayed</span>`}${d.bestTrade ? `<small>${esc(d.bestTrade.symbol)} at ${esc(d.bestTrade.clock)}</small>` : fin(d.peak) && d.peak <= 0 ? "<small>never in profit</small>" : ""}</td>
-<td><span class="${tone(d.booked)}">${plus(d.booked)}</span>${d.lastExit ? `<small>last exit ${esc(d.lastExit)}</small>` : ""}</td>
+<td>${booked(d.gross, d.booked, d.charges, d.lastExit)}</td>
 <td>${fin(d.capture) ? `${esc(d.capture)}%` : `<span class="dim">—</span>`}</td>
 <td>${cost(d.left, d.extraLoss, d.leastLoss)}</td>
 </tr>`
@@ -102,7 +110,7 @@ export function printHtml({ days, sum, period = null, range = "", filter, at, hi
 <td class="l">Total<small>${sum.days} day${sum.days === 1 ? "" : "s"}</small></td>
 <td>${sum.trades}</td>
 <td><span class="up">${sum.replayed ? plus(sum.peak) : "—"}</span>${sum.replayed < sum.days ? `<small>${sum.replayed} of ${sum.days} days replayed</small>` : ""}</td>
-<td><span class="${tone(sum.booked)}">${plus(sum.booked)}</span><small>net</small></td>
+<td>${booked(sum.gross, sum.booked, sum.charges)}</td>
 <td>${fin(sum.kept) ? `${sum.kept}%` : "—"}</td>
 <td>${cost(sum.left, sum.extra)}</td>
 </tr>`;
@@ -110,7 +118,8 @@ export function printHtml({ days, sum, period = null, range = "", filter, at, hi
     ["Days", esc(sum.days)],
     ["Trades", esc(sum.trades)],
     ["Best possible", sum.replayed ? `<span class="up">${plus(sum.peak)}</span>` : "—"],
-    ["Booked", `<span class="${tone(sum.booked)}">${plus(sum.booked)}</span>`],
+    ["Booked P&L", `<span class="${tone(fin(sum.gross) ? sum.gross : sum.booked)}">${plus(fin(sum.gross) ? sum.gross : sum.booked)}</span>`],
+    ["Net P&L", `<span class="${tone(sum.booked)}">${plus(sum.booked)}</span>`],
     ["Kept", fin(sum.kept) ? `${sum.kept}%` : "—"],
     ["Cost of late exit", `<span class="down">${money(sum.late)}</span>`],
   ]
@@ -131,7 +140,7 @@ ${pDates ? `<dt>Dates</dt><dd>${esc(pDates)}</dd>` : ""}
 <div class="cost">Exiting late cost you <b>${money(sum.late)}</b><small>${money(sum.left)} of profit given back after the best moment + ${money(sum.extra)} of extra loss on losing trades${sum.leastDays ? ` (they booked ${money(sum.bookedLoss)}; the smallest loss on offer was ${money(sum.leastLoss)})` : ""}.</small></div>
 <section class="notes"><h2>How to read this table</h2><dl>
 <dt>Best possible</dt><dd>What each trade was up at its best moment while you held it, added up for the day. Replayed on Zerodha’s 1-minute prices: the last 60 days by themselves, older days with the Replay button on the page; until then a day shows “not replayed”.</dd>
-<dt>Booked</dt><dd>The day’s net profit or loss as booked; “last exit” is the time of the day’s last exit.</dd>
+<dt>Booked</dt><dd>The day’s profit or loss before charges and taxes, so it compares straight with Best possible. “Net” under it is what reached your account after the charges; “last exit” is the time of the day’s last exit.</dd>
 <dt>Kept</dt><dd>The profit you booked as a share of the best possible.</dd>
 <dt>Cost of late exit</dt><dd>Profit given back after the best moment, plus loss beyond the smallest loss a losing trade showed.</dd>
 </dl></section>

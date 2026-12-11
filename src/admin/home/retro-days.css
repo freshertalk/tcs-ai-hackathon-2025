@@ -586,3 +586,291 @@
 .adm .rd-replay .rd-warn {
   flex: 1 1 100%;
 }
+
+/* ── 11 Dec 2026: the table's new look (the owner: "make this table most attractive and best") ──────────────────────────────
+   A strip of six figures first; the table in a framed card with a tinted heading band; each day a green or red edge (the
+   Net amount says it too: colour is never the only sign); money in a larger weight; Booked = P&L before charges, the net in a
+   soft pill under it, then the charges and the last exit. Zerodha tokens only, readable in both themes. */
+.adm .rd .rd-strip {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 0;
+  margin: 0 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.adm .rd .rd-strip > div {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  min-width: 0;
+  padding: 10px 14px;
+  border-left: 1px solid var(--line);
+}
+.adm .rd .rd-strip > div:first-child {
+  border-left: 0;
+}
+.adm .rd .rd-strip dt {
+  color: var(--ink-2);
+  font-size: var(--t-small);
+  font-weight: 600;
+}
+.adm .rd .rd-strip dd {
+  margin: 0;
+  min-width: 0;
+  color: var(--ink);
+  font-size: 1.125rem;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.adm .rd .rd-strip dd.is-up {
+  color: var(--up-ink);
+}
+.adm .rd .rd-strip dd.is-down {
+  color: var(--down-ink);
+}
+.adm .rd .rd-strip dd.rd-strip__note {
+  color: var(--ink-2);
+  font-size: var(--t-tag);
+  font-weight: 400;
+  line-height: 1.35;
+}
+.adm .rd .rd-strip > div.rd-strip__net {
+  background: var(--surface-2);
+}
+.adm .rd .rd-strip > div.rd-strip__net.is-up {
+  background: var(--up-bg);
+}
+.adm .rd .rd-strip > div.rd-strip__net.is-down {
+  background: var(--down-bg);
+}
+.adm .rd .rd-strip dd.rd-strip__bar {
+  position: relative;
+  height: 5px;
+  margin-top: 4px;
+  border-radius: 3px;
+  background: var(--line-2);
+  overflow: hidden;
+}
+.adm .rd .rd-strip dd.rd-strip__bar i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--ink-3);
+}
+.adm .rd .rd-strip dd.rd-strip__bar.is-good i {
+  background: var(--up);
+}
+.adm .rd .rd-strip dd.rd-strip__bar.is-bad i {
+  background: var(--down);
+}
+@media (max-width: 1199.98px) {
+  .adm .rd .rd-strip {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .adm .rd .rd-strip > div:nth-child(3n + 1) {
+    border-left: 0;
+  }
+  .adm .rd .rd-strip > div:nth-child(n + 4) {
+    border-top: 1px solid var(--line);
+  }
+}
+@media (max-width: 559.98px) {
+  .adm .rd .rd-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .adm .rd .rd-strip > div:nth-child(n) {
+    border-left: 1px solid var(--line);
+    border-top: 0;
+  }
+  .adm .rd .rd-strip > div:nth-child(2n + 1) {
+    border-left: 0;
+  }
+  .adm .rd .rd-strip > div:nth-child(n + 3) {
+    border-top: 1px solid var(--line);
+  }
+  .adm .rd .rd-strip > div {
+    padding: 8px 10px;
+  }
+  .adm .rd .rd-strip dd {
+    font-size: 1rem;
+  }
+}
+
+/* the table in a framed card (from a laptop up) */
+@media (min-width: 900px) {
+  .adm .rd .rd-card {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--surface);
+    overflow: hidden;
+  }
+  .adm .rd .rd-card .rd-table > thead th {
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--line-2);
+    background: var(--surface-2);
+    vertical-align: bottom;
+  }
+  .adm .rd .rd-card .rd-table > thead th > span {
+    color: var(--ink);
+    font-size: 0.8125rem;
+    font-weight: 600;
+  }
+  .adm .rd .rd-card .rd-table > thead th > small {
+    color: var(--ink-2);
+  }
+  .adm .rd .rd-card .rd-table > :is(tbody, tfoot) > tr > :is(th, td) {
+    padding: 10px 12px;
+  }
+  .adm .rd .rd-card .rd-table > thead th:first-child,
+  .adm .rd .rd-card .rd-table > :is(tbody, tfoot) > tr > :first-child {
+    padding-left: 16px;
+  }
+  .adm .rd .rd-card .rd-table > thead th:last-child,
+  .adm .rd .rd-card .rd-table > :is(tbody, tfoot) > tr > :last-child {
+    padding-right: 16px;
+  }
+  /* each day's edge: green for a day that ended up, red for one that ended down */
+  .adm .rd .rd-card tr.rd-day > th:first-child {
+    box-shadow: inset 3px 0 0 transparent;
+  }
+  .adm .rd .rd-card tr.rd-day.is-green > th:first-child {
+    box-shadow: inset 3px 0 0 var(--up);
+  }
+  .adm .rd .rd-card tr.rd-day.is-red > th:first-child {
+    box-shadow: inset 3px 0 0 var(--down);
+  }
+  .adm .rd .rd-card tr.rd-day.is-open {
+    background: var(--surface-2);
+  }
+  .adm .rd .rd-card tr.rd-detail > td {
+    padding: 4px 16px 12px 34px;
+    background: var(--surface-2);
+  }
+  .adm .rd .rd-card .rd-table > tbody > tr:last-child > :is(th, td) {
+    border-bottom: 0;
+  }
+  .adm .rd .rd-card .rd-table tfoot :is(th, td) {
+    border-top: 1px solid var(--line-2);
+  }
+}
+/* the money: one size larger, tabular, so the columns line up and read first */
+.adm .rd b.rd-amt {
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+.adm .rd b.rd-count {
+  font-weight: 600;
+}
+.adm .rd .rd-date button > b {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+/* the net under the P&L: a soft pill, its word written so colour is never the only sign */
+.adm .rd td > span.rd-net {
+  display: inline-block;
+  margin: 3px 0 1px;
+  padding: 0 7px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--ink);
+  font-size: var(--t-small);
+  font-weight: 600;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+.adm .rd td > span.rd-net.is-up {
+  background: var(--up-bg);
+  color: var(--up-ink);
+}
+.adm .rd td > span.rd-net.is-down {
+  background: var(--down-bg);
+  color: var(--down-ink);
+}
+.adm .rd span.rd-net em {
+  margin-right: 2px;
+  font-style: normal;
+  font-weight: 400;
+}
+.adm .rd td > span.rd-net + small {
+  display: block;
+}
+/* the share kept: a wider bar */
+.adm .rd .rd-kept {
+  grid-template-columns: 60px auto;
+}
+.adm .rd .rd-kept i,
+.adm .rd .rd-kept::before {
+  height: 6px;
+}
+/* phones and tablets: the day's edge on its card */
+@media (max-width: 899.98px) {
+  .adm .rd .rd-table > tbody > tr.rd-day.is-green {
+    border-left: 3px solid var(--up);
+  }
+  .adm .rd .rd-table > tbody > tr.rd-day.is-red {
+    border-left: 3px solid var(--down);
+  }
+  .adm .rd td > span.rd-net {
+    white-space: normal;
+  }
+}
+/* 11 Dec 2026: Booked holds three lines now, so it takes a little of Day's and Cost's share */
+.adm .rd-table > thead th:nth-child(1) {
+  width: 20%;
+}
+.adm .rd-table > thead th:nth-child(2) {
+  width: 6%;
+}
+.adm .rd-table > thead th:nth-child(4) {
+  width: 20%;
+}
+.adm .rd-table > thead th:nth-child(6) {
+  width: 22%;
+}
+/* a laptop (900–1279px): slimmer padding, and the day column keeps room for an event's name on one line */
+.adm .rd .rd-chip {
+  white-space: nowrap;
+}
+@media (min-width: 900px) and (max-width: 1279.98px) {
+  .adm .rd .rd-card .rd-table > :is(thead, tbody, tfoot) > tr > :is(th, td) {
+    padding-right: 8px;
+    padding-left: 8px;
+  }
+  .adm .rd .rd-card .rd-table > thead th:first-child,
+  .adm .rd .rd-card .rd-table > :is(tbody, tfoot) > tr > :first-child {
+    padding-left: 12px;
+  }
+  .adm .rd .rd-card .rd-table > thead th:last-child,
+  .adm .rd .rd-card .rd-table > :is(tbody, tfoot) > tr > :last-child {
+    padding-right: 12px;
+  }
+  .adm .rd-table > thead th:nth-child(1) {
+    width: 23%;
+  }
+  .adm .rd-table > thead th:nth-child(2) {
+    width: 5%;
+  }
+  .adm .rd-table > thead th:nth-child(3) {
+    width: 17%;
+  }
+  .adm .rd-table > thead th:nth-child(4) {
+    width: 20%;
+  }
+  .adm .rd-table > thead th:nth-child(5) {
+    width: 13%;
+  }
+  .adm .rd-table > thead th:nth-child(6) {
+    width: 22%;
+  }
+  .adm .rd .rd-kept {
+    grid-template-columns: 44px auto;
+  }
+}
+/* the charges and the last exit break between them, never inside one */
+.adm .rd small.rd-fees > span {
+  white-space: nowrap;
+}

@@ -37,7 +37,7 @@ test("the Retrospective's day-by-day figures, without Mistakes, in six plainly n
   // 6 Dec 2026: a name over one line of description in every heading
   const heads = [...container.querySelectorAll(".rd-table > thead th")];
   expect(heads.map((x) => x.querySelector("span").textContent)).toEqual(["Day", "Trades", "Best possible", "Booked", "Kept", "Cost of late exit"]);
-  expect(heads.map((x) => x.querySelector("small").textContent)).toEqual(["date · event", "count", "at each trade’s peak", "net P&L · last exit", "of best possible", "given back + extra loss"]);
+  expect(heads.map((x) => x.querySelector("small").textContent)).toEqual(["date · event", "count", "at each trade’s peak", "P&L before charges · net below", "of best possible", "given back + extra loss"]);
   for (const th of heads) expect(th.getAttribute("data-tip").length).toBeGreaterThan(20);
   const text = container.textContent;
   for (const part of ["30 Nov 2026", "Mon", "Monthly expiry", "+₹1,800", "SBIN at 09:48", "+₹600", "last exit 10:05", "33%", "₹1,200", "profit given back", "not replayed"]) expect(text).toContain(part);
@@ -48,6 +48,27 @@ test("the Retrospective's day-by-day figures, without Mistakes, in six plainly n
   // the event sits under the date, and a reader hears it with the day
   expect(container.querySelector(".rd-date .rd-chip").textContent).toBe("Monthly expiry");
   expect(screen.getByRole("button", { name: "30 Nov 2026, Monday: show its trades (Monthly expiry)" })).toBeTruthy();
+});
+
+test("Booked leads with the P&L before charges, the net under it, then the charges; the strip adds them up (11 Dec 2026)", async () => {
+  mockAnswer = {
+    ...ANSWER,
+    totals: { ...ANSWER.totals, gross: 9738, booked: 9256 },
+    days: [day("2026-12-11", { gross: 9038, booked: 8756, charges: 282, lastExit: "15:23" }), day("2026-12-10", { gross: 700, booked: 500, charges: 200, peak: 1800 })],
+  };
+  const { container } = render(<div className="adm"><RetroDays /></div>);
+  await settle();
+  const cell = container.querySelector('.rd-table > tbody td[data-label="Booked"]');
+  expect(cell.querySelector(".rd-amt").textContent).toBe("+₹9,038");
+  expect(cell.querySelector(".rd-net").textContent).toBe("Net +₹8,756");
+  expect(cell.querySelector(".rd-net").className).toContain("is-up");
+  expect(cell.querySelector("small").textContent).toBe("₹282 charges · last exit 15:23");
+  expect(container.querySelector(".rd-table > tbody tr.rd-day").className).toContain("is-green");
+  const strip = [...container.querySelectorAll(".rd-strip > div")].map((x) => [x.querySelector("dt").textContent, x.querySelector("dd").textContent]);
+  expect(strip).toEqual([["Best possible", "+₹3,600"], ["Booked P&L", "+₹9,738"], ["Charges & taxes", "₹482"], ["Net P&L", "+₹9,256"], ["Kept", "—"], ["Cost of late exit", "₹2,400"]]);
+  const foot = container.querySelector('.rd-table tfoot td[data-label="Booked"]').textContent;
+  expect(foot).toBe("+₹9,738Net +₹9,256₹482 charges");
+  expect(container.textContent).toContain("P&L +₹9,738 before charges · net +₹9,256");
 });
 
 test("cost of late exit: profit given back, extra loss with the least loss, both, or nothing", async () => {
@@ -171,7 +192,7 @@ test("print: every matching day (not only the page shown) as a plain table with 
   expect(box).toMatch(/Dates\d{1,2} \w{3,4} \d{4} to \d{1,2} \w{3,4} \d{4}/);
   expect(box).toContain("Days shownAll days · 13 days");
   expect(doc.querySelector("thead tr.cap").textContent).toMatch(/^Exit timing, day by day · Last 3 months · .+ · All days$/);
-  expect([...doc.querySelectorAll(".kpis > div > span")].map((x) => x.textContent)).toEqual(["Days", "Trades", "Best possible", "Booked", "Kept", "Cost of late exit"]);
+  expect([...doc.querySelectorAll(".kpis > div > span")].map((x) => x.textContent)).toEqual(["Days", "Trades", "Best possible", "Booked P&L", "Net P&L", "Kept", "Cost of late exit"]);
   expect(doc.querySelector(".notes").textContent).toContain("How to read this table");
   jest.advanceTimersByTime(200);
   expect(frame.contentWindow.print).toHaveBeenCalled();

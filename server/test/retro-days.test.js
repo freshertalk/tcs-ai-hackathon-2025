@@ -34,6 +34,11 @@ test("each day sets its best moments against what was booked, with the time, and
   assert.equal(d10.extraLoss, 400, "booked −500 when −100 was the least loss on offer");
   assert.equal(d10.tradesList[0].habits.find((h) => h.title === "Revenge trade").nth, 2);
   assert.equal(r.days.find((d) => d.date === "2026-11-12").peak, null);
+  // Booked before charges, with the net and the charges between them (11 Dec 2026)
+  const d12 = r.days.find((d) => d.date === "2026-11-12");
+  assert.deepEqual([d12.gross, d12.booked, d12.charges], [160, 150, 10], "the journal's gross, net and charges");
+  assert.deepEqual([d10.gross, d10.charges], [-500, 0], "no journal day: the trades' own gross");
+  assert.deepEqual([r.totals.gross, r.totals.charges], [160 + -500 + 700, 10], "the period's P&L before charges and its charges");
   const w2l = r.habits.find((h) => h.title === "Winner turned loser");
   assert.deepEqual([w2l.count, w2l.ever, w2l.repeating], [1, 2, true]);
   assert.equal(r.totals.winnersToLosers, 1);

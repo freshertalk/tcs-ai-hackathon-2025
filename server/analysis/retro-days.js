@@ -97,6 +97,11 @@ function retroDays({ rows = [], days = [], events = {}, from, to, dates = null }
     const best = profitable.length ? profitable.reduce((a, t) => (t.best.pnl > a.best.pnl ? t : a)) : null;
     const peak = sum(profitable, (t) => t.best.pnl);
     const bookedNet = g.booked ? g.booked.net : r2(sum(trades, (t) => t.booked));
+    // 11 Dec 2026 (the owner: "under Booked display P&L (not net P&L), before tax and charges … below each P&L, display actual
+    // Net P&L"): the day's P&L before charges and taxes (the journal's gross; the trades' own gross when the journal has no day),
+    // set against Best possible, which is a price move and so also before charges; the charges are what lies between the two.
+    const bookedGross = g.booked && num(g.booked.gross) ? g.booked.gross : trades.some((t) => num(t.gross)) ? r2(sum(trades, (t) => t.gross)) : null;
+    const charges = g.booked && num(g.booked.charges) ? g.booked.charges : num(bookedGross) && num(bookedNet) ? r2(bookedGross - bookedNet) : null;
     const bookedProfit = sum(trades.filter((t) => (t.gross || 0) > 0), (t) => t.gross);
     const habits = {};
     for (const t of trades) for (const h of t.habits) {
@@ -113,6 +118,8 @@ function retroDays({ rows = [], days = [], events = {}, from, to, dates = null }
       trades: trades.length || g.tradesBooked,
       replayed: measured.length,
       booked: bookedNet,
+      gross: bookedGross,
+      charges,
       bookedProfit: r2(bookedProfit),
       bookedLoss: r2(sum(losers, (t) => t.booked)),
       peak: measured.length ? r2(peak) : null,
@@ -192,6 +199,8 @@ function retroDays({ rows = [], days = [], events = {}, from, to, dates = null }
       trades: sum(out, (d) => d.trades),
       replayedDays: out.filter((d) => d.replayed).length,
       booked: r2(sum(out, (d) => d.booked)),
+      gross: r2(sum(out, (d) => (num(d.gross) ? d.gross : d.booked))),
+      charges: r2(sum(out, (d) => d.charges)),
       peak: r2(peak),
       left: r2(sum(out, (d) => d.left)),
       extraLoss: r2(sum(out, (d) => d.extraLoss)),
