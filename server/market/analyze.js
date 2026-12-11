@@ -405,10 +405,25 @@ function analyze(candles, opts = {}) {
  * trade is dated today) but the history was read before the open. Without a usable quote the bars are returned unchanged.
  * @param candles daily bars {t:"YYYY-MM-DD",o,h,l,c,v}  @param quote {last, open, high, low, volume, time}  @param today "YYYY-MM-DD" (IST)
  */
+const PREV_CLOSE_GAP = 0.02; // the exchange's previous close and the saved history's agree within this (the last trade and the official close differ a little)
+const REBASE_GAP = 0.3; // further than this from the saved last close is a re-based history, not a day's move (NSE's widest band is 20%)
 function withToday(candles, quote, today) {
   const ok = (x) => typeof x === "number" && Number.isFinite(x) && x > 0;
   if (!Array.isArray(candles) || !candles.length || !quote || !ok(quote.last) || !today) return candles;
   const bar = candles[candles.length - 1];
+  // 11 Dec 2026: a live price far from the saved history means the history is wrong for today (a split, bonus or demerger
+  // re-bases every past price). The verdict refuses such a stock by comparing the live price with the saved last close
+  // (market/verdict.js, the same 30%); moving today's bar to the live price would hide exactly that, so the saved bars are
+  // left as they are and the refusal stands.
+  if (ok(bar.c) && Math.abs(quote.last / bar.c - 1) > REBASE_GAP) return candles;
+  // The same for a smaller re-basing (a 5:4 bonus moves every past price by 20%, inside the line above): the exchange's
+  // previous close must be one of the last two closes in the saved history, as the verdict also checks. When it is not, the
+  // history and the exchange are out of step (re-based prices, or a session missing), and a bar at the live price beside
+  // them would read as a crash or a surge that never happened. A quote without a previous close is taken as before.
+  if (ok(quote.prevClose)) {
+    const near = (x) => ok(x) && Math.abs(quote.prevClose / x - 1) < PREV_CLOSE_GAP;
+    if (!near(bar.c) && !near(candles.length >= 2 ? candles[candles.length - 2].c : null)) return candles;
+  }
   if (String(bar.t).slice(0, 10) === today) {
     return [...candles.slice(0, -1), { ...bar, h: ok(quote.high) ? quote.high : Math.max(bar.h, quote.last), l: ok(quote.low) ? quote.low : Math.min(bar.l, quote.last), c: quote.last, v: ok(quote.volume) ? quote.volume : bar.v }];
   }

@@ -30,8 +30,13 @@ test("the view is the daily score, made neutral when today strongly contradicts 
 });
 
 test("one row a stock with its figures, filters, a Desk link to a new tab and removal", async () => {
+  window.localStorage.clear();
   render(<WatchlistPage />);
   for (let i = 0; i < 4; i += 1) await act(async () => Promise.resolve());
+  // 11 Dec 2026: the page opens on the trading view; "All figures" is the full table, every figure in one row as before
+  expect(screen.getByRole("button", { name: "Trading" }).getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(screen.getByRole("button", { name: "All figures" }));
+  expect(window.localStorage.getItem("vpt.wl.view")).toBe("all");
   const rows = document.querySelectorAll(".wb-table tbody tr");
   expect(rows.length).toBe(2);
   const a = rows[0].textContent;
@@ -124,4 +129,76 @@ test("11 Dec 2026: in the session the cell leads with the Desk's live call, in t
   expect(a.querySelector(".wb-view").textContent).toContain("live score +78");
   expect(a.querySelector(".wb-daily").textContent).toBe("Daily: Strongly bearish -85");
   expect(b.querySelector(".wb-chip").textContent).toBe("▼ WAIT · short side");
+});
+
+test("11 Dec 2026: the trading view shows what a day trader acts on, from the Desk's own call and forecast, and the counts are the filters", async () => {
+  window.localStorage.clear();
+  const base = row("ALPHA", 45, 61);
+  // made-up figures: ALPHA is long in play with a plan and a forecast; BETA waits between two triggers, a hair under its upper circuit
+  const alpha = {
+    ...base,
+    quote: { ...base.quote, avgPrice: 108, buyQty: 600, sellQty: 400 },
+    live: { available: true, state: "long", side: "long", headline: "Long — in play", score: 78, threshold: 35, rsi5: 71, plan: { side: "long", entry: 110, stop: 108.9, riskPct: 1, target: 111.1, targetLabel: "1R" } },
+    cast: { asOf: "2026-12-11T06:10:00.000Z", h5: { minutesAhead: 4, price: 110.55, pct: 0.5, pUp: 0.6, low: 110, high: 111, lean: "up", tier: "proven", passed: false }, h15: { minutesAhead: 14, price: 111.1, pct: 1, pUp: 0.62, low: 110.2, high: 112, lean: "up", tier: "proven", passed: false } },
+  };
+  const beta = { ...row("BETA", -40, 28), quote: { last: 99.5, prevClose: 100, open: 101, high: 112, low: 99, volume: 250000, avgPrice: 100.5, upperCircuit: 100.5, lowerCircuit: 90 }, live: { available: true, state: "wait", side: "none", headline: "Wait", score: -5, triggers: { long: 101.2, short: 98.9 } }, cast: null };
+  mockApi.mockImplementation((url) => {
+    if (url === "/api/admin/market/status") return Promise.resolve({ mode: "kite", marketHours: true });
+    if (url === "/api/admin/market/watchgroups") return Promise.resolve(GROUPS);
+    if (url.startsWith("/api/admin/market/watchboard")) return Promise.resolve({ group: "list:main", rows: [alpha, beta], failed: {} });
+    return Promise.resolve({ watchlist: [] });
+  });
+  render(<WatchlistPage />);
+  for (let i = 0; i < 4; i += 1) await act(async () => Promise.resolve());
+  expect(document.querySelector(".wb-table").className).toContain("is-trade");
+  const head = [...document.querySelectorAll(".wb-table thead th button")].map((b) => b.textContent);
+  expect(head).toEqual(["Stock", "Price · change", "Today’s range", "vs VWAP", "Volume · flow", "RSI", "Next 15 · 5 min", "Act on", "DrishtiAI"]);
+  const [a, b] = document.querySelectorAll(".wb-table tbody tr");
+  const cell = (tr, c) => tr.querySelector(`.${c}`).textContent.replace(/\s+/g, " ").trim();
+  expect(cell(a, "wb-ltp")).toBe("110.00+10.00 (+10.00%)");
+  expect(cell(a, "wb-range")).toBe("99.00112.00Open 101.00 · Prev 100.00");
+  expect(a.querySelector(".wb-rng__bar").getAttribute("aria-label")).toBe("Today's range 99.00 to 112.00; open 101.00; price 110.00; VWAP 108.00");
+  expect(cell(a, "wb-vwap")).toBe("+1.85%108.00");
+  expect(cell(a, "wb-vol")).toBe("2.50 L 2.5×60% buy");
+  expect(cell(a, "wb-rsi")).toBe("61.05m 71");
+  // the forecast's change is measured from the price now (110.00), not from when it was made
+  expect(cell(a, "wb-cast")).toBe("111.10 +1.00%5m 110.55 +0.50%");
+  expect(cell(a, "wb-act")).toBe("Buy 110.00 SL 108.90Target 111.10 (1R) · risk 1%");
+  expect(a.className).toContain("is-play-long");
+  // the same reading as the Desk's head: the live call leads, the daily score under it
+  expect(a.querySelector(".wb-chip").textContent).toBe("▲ LONG in play");
+  expect(a.querySelector(".wb-daily").textContent).toBe("Daily: Bullish +45");
+  // BETA: waiting between two prices, no forecast standing, and close to its circuit — said in the row
+  expect(cell(b, "wb-act")).toBe("Long above 101.20Short below 98.90");
+  expect(cell(b, "wb-cast")).toBe("—");
+  expect(b.querySelector(".wb-notes").textContent).toBe("1.0% to upper circuit");
+  expect(b.className).not.toContain("is-play");
+  // the counts are the filters; pressing one again shows everything
+  const chip = (name) => screen.getByRole("button", { name });
+  expect([chip(/^▲ Up 1/), chip(/^▼ Down 1/), chip(/^Above VWAP 1/), chip(/^▲ Long in play 1/), chip(/^▼ Short in play 0/), chip(/^Bullish 1/), chip(/^Bearish 1/)].length).toBe(7);
+  fireEvent.click(chip(/^▲ Long in play 1/));
+  expect([...document.querySelectorAll(".wb-table tbody tr th b")].map((x) => x.textContent)).toEqual(["ALPHA"]);
+  fireEvent.click(chip(/^▲ Long in play 1/));
+  expect(document.querySelectorAll(".wb-table tbody tr").length).toBe(2);
+  // every figure can still order the table: the ones that are not a trading column are listed after them
+  const options = [...screen.getByRole("combobox", { name: "Order by" }).querySelectorAll("option")].map((o) => o.textContent);
+  for (const o of ["Distance from VWAP", "Forecast, next 15 minutes", "Live call score", "Nearest a circuit", "Delivery", "Open interest", "Nearest 52W high"]) expect(options).toContain(o);
+  await act(async () => fireEvent.change(screen.getByRole("combobox", { name: "Order by" }), { target: { value: "vsVwap" } }));
+  expect([...document.querySelectorAll(".wb-table tbody tr th b")].map((x) => x.textContent)).toEqual(["ALPHA", "BETA"]);
+  // no order buttons here: orders are placed on the Desk only
+  expect(screen.queryByRole("button", { name: /^(Buy|Sell)/ })).toBeNull();
+});
+
+test("11 Dec 2026: after the close (no live call) the cell leads with the daily word and score, and the live-call chips are not offered", async () => {
+  window.localStorage.clear();
+  render(<WatchlistPage />);
+  for (let i = 0; i < 4; i += 1) await act(async () => Promise.resolve());
+  const [a, b] = document.querySelectorAll(".wb-table tbody tr");
+  expect(a.querySelector(".wb-chip").textContent).toBe("▲ Bullish");
+  expect(a.querySelector(".wb-view small").textContent).toBe("score +45 · strong today");
+  expect(b.querySelector(".wb-chip").textContent).toBe("▼ Bearish");
+  expect(b.querySelector(".wb-view small").textContent).toBe("score -40 · weak today");
+  expect(a.querySelector(".wb-act").textContent).toBe("—");
+  expect(screen.queryByRole("button", { name: /Long in play/ })).toBeNull();
+  expect(screen.getByRole("heading", { name: "Watchlist" })).toBeTruthy();
 });

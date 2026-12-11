@@ -300,8 +300,13 @@ class Bestcast {
    * a stock with no forecast yet says why.
    */
   board() {
+    return { asOf: iso(this.now()), rows: this.rows(), record: this.record(), rule: RULE, checkRule: CHECK_RULE };
+  }
+
+  /** The latest forecast of every followed stock, without the record (11 Dec 2026: the Watchlist reads these every few seconds). */
+  rows() {
     const now = this.now();
-    const rows = this.watching().map((s) => {
+    return this.watching().map((s) => {
       const v = this._latest.get(s);
       if (!v || !v.available) return { symbol: s, available: false, reason: "No forecast yet: the next comes a minute after the next 5-minute bar closes." };
       const age = now - Date.parse(v.asOf);
@@ -310,7 +315,6 @@ class Bestcast {
       const cut = (x) => (x ? { minutesAhead: Math.max(0, Math.round((Date.parse(x.at) - now) / 60000)), at: x.at, price: x.price, low: x.low, high: x.high, pct: x.pct, pUp: x.pUp, lean: x.lean, tier: x.tier, from: x.from, passed: Date.parse(x.at) <= now } : null);
       return { symbol: s, available: true, asOf: v.asOf, ageMin: Math.round(age / 60000), price: v.price, h5: cut(h5), h15: cut(h15) };
     });
-    return { asOf: iso(now), rows, record: this.record(), rule: RULE, checkRule: CHECK_RULE };
   }
 
   async tickOnce() {

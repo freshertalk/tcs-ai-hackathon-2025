@@ -1893,7 +1893,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   if (market.ticker && opts.horizonWatch !== false && opts.alertWatch !== false && opts.setupWatch !== false) setup.start();
   consensus.setup = setup;
   // the Watchlist page (29 Nov 2026): every figure for the open watchlist in one read (server/watchboard.js)
-  const watchboard = new WatchBoard({ market, delivery, docs: store.docs, now: opts.now });
+  const watchboard = new WatchBoard({ market, delivery, docs: store.docs, now: opts.now, casts: () => ({ rows: bestcast.rows() }) });
   // the Watchlist's groups: your own lists and NSE's indices, with the order you dragged them into
   const groupWrap = (fn) => async (req, res) => {
     try {

@@ -14,6 +14,8 @@ import VerdictPanel from "./VerdictPanel";
 import IntradayChart from "./IntradayChart";
 import AiPanel from "./AiPanel";
 import useVerdict, { callActive, callLabel, callTone } from "./useVerdict";
+import { dailyWords } from "./reading";
+import { exchangeNow } from "../../clock/exchangeClock";
 import useTripwires from "./useTripwires";
 import useTape from "./useTape";
 import useCopilot from "./useCopilot";
@@ -212,7 +214,14 @@ function OddsChip({ symbol, onOpen }) {
   );
 }
 
-function Ticker({ symbol, meta, px: polledPx, chg: polledChg, chgPct: polledPct, sub: polledSub, call, odds = null, forecast = null, mis = null }) {
+const SCORE_EVERY_MS = 60000; // the server's one daily reading a minute (market/service.js SCORE_SLOT_MS)
+
+function Ticker({ symbol, meta, px: polledPx, chg: polledChg, chgPct: polledPct, sub: polledSub, call, odds = null, forecast = null, mis = null, daily = null }) {
+  // 11 Dec 2026 (the owner: "in both these screens the score should be correct and similar"): the daily reading the Watchlist
+  // shows ("▼ Strongly bearish · score -85") is in the head too, in the same words (reading.js). It leads when there is no
+  // live call (after the close, before the open), and stands under the live call while the session runs.
+  const dw = daily ? dailyWords(daily.value, daily.label) : null;
+  const callOn = Boolean(call && call.available);
   // the price reads the live stream directly: each tick lands here at once, without redrawing the page
   const tick = useTick(symbol);
   const streamed = Boolean(tick && isNum(tick.last));
@@ -240,12 +249,28 @@ function Ticker({ symbol, meta, px: polledPx, chg: polledChg, chgPct: polledPct,
         <p className="sv__meta">{meta}</p>
       </div>
       <div className="sv__tk-call">
-        <span className={`callchip is-${callTone(call)} ${callActive(call) ? "is-active" : ""}`}>{callLabel(call)}</span>
+        {callOn || !dw ? (
+          <span className={`callchip is-${callTone(call)} ${callActive(call) ? "is-active" : ""}`}>{callLabel(call)}</span>
+        ) : (
+          <span
+            className={`callchip sv__tk-word is-${dw.view === "bullish" ? "long" : dw.view === "bearish" ? "short" : "flat"}`}
+            data-tip={`The daily chart's technical score ${dw.score} of ±100 (${dw.word}): the same reading, on the same bars, as the Watchlist shows. It leads here because there is no live intraday call now. A reading, not advice.`}
+          >
+            {dw.chip}
+          </span>
+        )}
         <small>
-          {call && call.available
+          {callOn
             ? `${call.weakening ? "⚠ weakening · " : ""}${call.session.label} · score ${call.score > 0 ? "+" : ""}${call.score}`
-            : "live call off"}
+            : dw
+              ? `score ${dw.score} · live call off`
+              : "live call off"}
         </small>
+        {callOn && dw ? (
+          <small className="sv__tk-daily" data-tip={`The daily chart's technical score ${dw.score} of ±100: the same reading, on the same bars, as the Watchlist's "Daily" line. It is the bigger picture; the call above is today's tape.`}>
+            Daily: {dw.word} {dw.score}
+          </small>
+        ) : null}
         {/* when Zerodha squares off intraday positions in this stock (3:12 PM in the F&O list), always in view */}
         <MisChip sq={mis} />
       </div>
@@ -337,9 +362,24 @@ export default function StockView({ symbol, quote, status, streaming = false, in
   useEffect(() => load(false), [load]);
 
   // while the market is open, refresh the reading once a minute without flicker
+  // 11 Dec 2026 (the owner: "the score should be correct and similar"): the server keeps ONE daily reading per stock per clock
+  // minute for every page (market/service.js scoreQuote). The Desk now reads it two seconds into each minute on NSE's clock,
+  // so its score changes at the same moment as the Watchlist's, not up to a minute apart. Until that first beat the page still
+  // listens for the server's "market" events and catches up when the tab is shown again. Outside market hours (when nothing
+  // was re-read before) it looks again every five minutes, so a Desk left open over the close ends on the day's final reading.
   useEffect(() => {
-    if (!live || !status.marketHours) return undefined;
-    return everyVisible(() => load(true), 60000, { topics: ["market"] });
+    if (!live) return undefined;
+    if (!status.marketHours) return everyVisible(() => load(true), 5 * 60000, { topics: ["market"] });
+    let stop = everyVisible(() => load(true), 24 * 3600000, { topics: ["market"] });
+    const id = setTimeout(() => {
+      stop();
+      load(true);
+      stop = everyVisible(() => load(true), SCORE_EVERY_MS, { topics: ["market"] });
+    }, SCORE_EVERY_MS - (exchangeNow() % SCORE_EVERY_MS) + 2000);
+    return () => {
+      clearTimeout(id);
+      stop();
+    };
   }, [live, status.marketHours, load]);
 
   // the verdict tab only exists on narrower screens
@@ -447,6 +487,7 @@ export default function StockView({ symbol, quote, status, streaming = false, in
         chg={pxChg}
         chgPct={pxChgPct}
         call={dayCall}
+        daily={a && a.enoughData && a.score ? a.score : null}
         mis={morning && morning.squareOff}
         odds={
           <OddsChip

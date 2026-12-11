@@ -1094,3 +1094,59 @@
     white-space: normal;
   }
 }
+
+/* ==========================================================================
+   11 Dec 2026 (the owner: "in both these screens the score should be correct and similar … better space").
+   The head says the daily reading in the Watchlist's words (reading.js): it leads when there is no live call, and stands
+   under the live call while the session runs. On a laptop the MIS square-off notice sits beside the call instead of under
+   it, so the head is no taller than before.
+   ========================================================================== */
+.adm .tm .an.dk4 .sv__head .sv__tk-call .sv__tk-word {
+  letter-spacing: 0;
+  text-transform: none; /* "▼ Strongly bearish", as the Watchlist writes it */
+}
+.adm .tm .an.dk4 .sv__head .sv__tk-call small.sv__tk-daily {
+  color: var(--ink-2);
+}
+@media (min-width: 1200px) {
+  .adm .tm .an.dk4 .sv__head .sv__tk-call {
+    grid-template-columns: auto auto;
+    align-items: center;
+    column-gap: 10px;
+  }
+  .adm .tm .an.dk4 .sv__head .sv__tk-call > .mc-mis {
+    grid-row: 1;
+    grid-column: 1;
+  }
+  .adm .tm .an.dk4 .sv__head .sv__tk-call > .callchip {
+    grid-row: 1;
+    grid-column: 2;
+    justify-self: end;
+  }
+  .adm .tm .an.dk4 .sv__head .sv__tk-call > small {
+    grid-column: 1 / -1;
+  }
+}
+
+/* 11 Dec 2026: the "Next 5 & 15 minutes" panel (11 Dec) had no place of its own in the cockpit, so the grid dropped it into
+   the first free cell: one column wide above the first-sight panel, or at the very bottom when the stock had notices. It
+   has its place now — the full width, right under the first-sight panel, as its own notes say (NextMoves.jsx). */
+@media (min-width: 1280px) {
+  .adm .tm .an.dk4 .sv--cockpit {
+    grid-template-areas:
+      "head head"
+      "notes notes"
+      "glance glance"
+      "next next"
+      "low rail"
+      "review rail"
+      "top rail"
+      "body rail"
+      "fc rail";
+    grid-template-rows: auto auto auto auto auto auto auto auto 1fr;
+  }
+  .adm .tm .an.dk4 .sv--cockpit > .nm {
+    grid-area: next;
+    margin-top: 12px;
+  }
+}

@@ -819,3 +819,439 @@
     display: none;
   }
 }
+
+/* ================================================================ 11 Dec 2026: the day-trading redesign
+   (the owner: "redesign … as best as you can for day trading activity … and better space"). One slim bar in place of the
+   head card, the counts as filter chips, and the trading view: two lines a stock. The full table ("All figures") keeps the
+   rules above. */
+.adm .wb {
+  gap: 10px;
+}
+.adm .wb-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  min-width: 0;
+}
+.adm .wb-title {
+  margin: 0;
+  color: var(--ink);
+  font-size: 1.125rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+/* the group picker, the tools and the feed are items of the one bar */
+.adm .wb-top :is(.wb-groups, .wb-tools) {
+  display: contents;
+}
+.adm .wb-top .wb-tools .wl__search {
+  flex: 1 1 220px;
+  max-width: 340px;
+}
+.adm .wb-top .wb-pick__btn {
+  min-height: 34px;
+  padding: 4px 10px;
+}
+.adm .wb-top .wb-tools .wl__search input,
+.adm .wb-top .wb-find {
+  min-height: 34px;
+}
+.adm .wb-top .wb-own {
+  margin-left: 0;
+}
+.adm .wb-top .wb-live {
+  order: 8;
+  margin-left: auto;
+}
+.adm .wb-top .wb-groups__acts {
+  order: 9;
+  margin-left: 0;
+  padding-bottom: 0;
+}
+
+/* the counts are the filters */
+.adm .wb-sum {
+  gap: 8px 12px;
+}
+.adm .wb-breadth {
+  flex: none;
+  width: 64px;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--down);
+}
+.adm .wb-breadth i {
+  display: block;
+  height: 100%;
+  border-right: 2px solid var(--surface);
+  background: var(--up);
+}
+.adm .wb-filters button {
+  min-height: 30px;
+  padding: 3px 11px;
+  border-radius: 99px;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+.adm .wb-filters button:hover {
+  border-color: var(--accent);
+}
+.adm .wb-filters button b {
+  margin-left: 3px;
+  font-variant-numeric: tabular-nums;
+}
+.adm .wb-filters button:is(.is-up, .is-long) b {
+  color: var(--up);
+}
+.adm .wb-filters button:is(.is-down, .is-short) b {
+  color: var(--down);
+}
+/* a little air before each family of chips: today, the live call, the daily reading */
+.adm .wb-filters button:is(.is-up, .is-long, .is-bullish) {
+  margin-left: 8px;
+}
+.adm .wb-filters button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: none;
+  font-weight: 600;
+}
+.adm .wb-seg {
+  display: inline-flex;
+  flex: none;
+  margin-left: auto;
+  overflow: hidden;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+}
+.adm .wb-seg button {
+  min-height: 30px;
+  padding: 3px 12px;
+  border: 0;
+  background: var(--surface);
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--t-small);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.adm .wb-seg button + button {
+  border-left: 1px solid var(--line-2);
+}
+.adm .wb-seg button[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--on-solid, #fff);
+  font-weight: 600;
+}
+.adm .wb-seg + .wb-sort {
+  margin-left: 0;
+}
+
+/* ---------------------------------------------------------------- the trading view's cells */
+.adm .wb-table .wb-none {
+  color: var(--ink-3);
+}
+.adm .wb-table.is-trade :is(th, td) {
+  padding: 6px 8px;
+  line-height: 1.35;
+}
+.adm .wb-table.is-trade th.wb-stock {
+  padding-left: 2px;
+}
+.adm .wb-table.is-trade .wb-stock small {
+  max-width: 26ch;
+}
+/* a stock with a trade in play carries its side at the row's edge */
+.adm .wb-table.is-trade tr.is-play-long > .wb-stock {
+  box-shadow: inset 3px 0 0 var(--up);
+}
+.adm .wb-table.is-trade tr.is-play-short > .wb-stock {
+  box-shadow: inset 3px 0 0 var(--down);
+}
+.adm .wb-notes span {
+  display: inline-block;
+  margin: 1px 8px 0 0;
+  font-size: var(--t-tag);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.adm .wb-notes .is-warn {
+  color: var(--warn-ink);
+}
+.adm .wb-table.is-trade .wb-ltp b {
+  border-radius: 3px;
+}
+.adm .wb-table .wb-ltp.is-tick-up b {
+  animation: wb-tick-up 0.7s ease-out;
+}
+.adm .wb-table .wb-ltp.is-tick-down b {
+  animation: wb-tick-down 0.7s ease-out;
+}
+@keyframes wb-tick-up {
+  from {
+    background: var(--up-line);
+  }
+}
+@keyframes wb-tick-down {
+  from {
+    background: var(--down-line);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .adm .wb-table .wb-ltp b {
+    animation: none !important;
+  }
+  .adm .wb-filters button {
+    transition: none;
+  }
+}
+/* today's range: low — [open to price] — high, VWAP marked */
+.adm .wb-table td > .wb-rng {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 7px;
+}
+.adm .wb-table .wb-rng em {
+  color: var(--ink-2);
+}
+.adm .wb-rng__bar {
+  position: relative;
+  flex: 1 1 64px;
+  min-width: 48px;
+  max-width: 130px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--line-2);
+}
+.adm .wb-rng__bar i {
+  position: absolute;
+}
+.adm .wb-rng__body {
+  top: -2px;
+  height: 8px;
+  border-radius: 2px;
+}
+.adm .wb-rng__body.is-up {
+  background: var(--up);
+}
+.adm .wb-rng__body.is-down {
+  background: var(--down);
+}
+.adm .wb-rng__vwap {
+  top: -5px;
+  width: 2px;
+  height: 14px;
+  margin-left: -1px;
+  background: var(--accent);
+}
+.adm .wb-rng__now {
+  top: -4px;
+  width: 3px;
+  height: 12px;
+  margin-left: -1.5px;
+  border-radius: 1px;
+  background: var(--ink);
+}
+.adm .wb-table .wb-vwap b {
+  font-weight: 600;
+}
+.adm .wb-table td b:is(.is-up, .is-down) {
+  font-weight: 600;
+}
+.adm .wb-table .wb-vol em.is-hot {
+  color: var(--warn-ink);
+  font-weight: 700;
+}
+/* the waiting buy/sell split */
+.adm .wb-table td > .wb-flow {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  white-space: nowrap;
+}
+.adm .wb-flow > i {
+  display: block;
+  flex: none;
+  width: 40px;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--down);
+}
+.adm .wb-flow > i > i {
+  display: block;
+  height: 100%;
+  background: var(--up);
+}
+.adm .wb-table :is(.wb-cast, .wb-act) :is(span, small) {
+  white-space: nowrap;
+}
+.adm .wb-table .wb-act > span > :is(span, small) {
+  display: block;
+}
+.adm .wb-table .wb-act i {
+  font-style: normal;
+  font-weight: 700;
+}
+.adm .wb-table .wb-act i.is-up {
+  color: var(--up);
+}
+.adm .wb-table .wb-act i.is-down {
+  color: var(--down);
+}
+/* DrishtiAI: the call and its score on one line, the daily reading under them */
+.adm .wb-table.is-trade td.wb-view > .wb-chip + small {
+  display: inline-block;
+  margin-left: 6px;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.adm .wb-table.is-trade td.wb-view > .wb-daily {
+  margin-top: 2px;
+}
+.adm .wb-chip.is-wait {
+  background: var(--surface-2);
+}
+
+/* a card a stock below a laptop: the price and the range first, then the rest */
+@media (max-width: 1199.98px) {
+  .adm .wb-table.is-trade tbody tr > :is(.wb-range, .wb-act) {
+    grid-column: span 2;
+  }
+  .adm .wb-table.is-trade td > :is(.wb-rng, .wb-flow) {
+    justify-content: flex-start;
+  }
+  .adm .wb-rng__bar {
+    max-width: none;
+  }
+  .adm .wb-table.is-trade tr.is-play-long,
+  .adm .wb-table.is-trade tr.is-play-short {
+    border-left-width: 3px;
+  }
+  .adm .wb-table.is-trade tr.is-play-long {
+    border-left-color: var(--up);
+  }
+  .adm .wb-table.is-trade tr.is-play-short {
+    border-left-color: var(--down);
+  }
+  .adm .wb-table.is-trade tr:is(.is-play-long, .is-play-short) > .wb-stock {
+    box-shadow: none;
+  }
+  .adm .wb-table.is-trade :is(.wb-cast, .wb-act) :is(span, small) {
+    white-space: normal;
+  }
+  .adm .wb-table.is-trade td.wb-view > .wb-chip + small {
+    margin-left: 0;
+    display: block;
+  }
+}
+@media (max-width: 759.98px) {
+  .adm .wb-top .wb-live {
+    order: 0;
+  }
+  .adm .wb-seg {
+    margin-left: 0;
+  }
+  .adm .wb-filters button:is(.is-up, .is-long, .is-bullish) {
+    margin-left: 0;
+  }
+}
+
+/* a smaller laptop (1200–1359px): every line stays one line; the least needed words give way, never a figure */
+.adm .wb-table.is-trade :is(.wb-ltp, .wb-range, .wb-vwap, .wb-rsi, .wb-vol) :is(b, small, span) {
+  white-space: nowrap;
+}
+@media (min-width: 1200px) and (max-width: 1359.98px) {
+  .adm .wb-table.is-trade :is(th, td) {
+    padding: 6px 5px;
+  }
+  .adm .wb-table.is-trade .wb-roomy {
+    display: none; /* the stop's distance is in the cell's note on hover */
+  }
+  .adm .wb-table.is-trade td.wb-view > .wb-chip + small {
+    display: block;
+    margin-left: 0;
+  }
+  .adm .wb-table.is-trade .wb-stock small {
+    max-width: 18ch;
+  }
+  .adm .wb-sum {
+    gap: 8px;
+  }
+  .adm .wb-sort > span,
+  .adm .wb-breadth {
+    display: none;
+  }
+  .adm .wb-filters {
+    gap: 5px;
+  }
+  .adm .wb-filters button {
+    padding: 3px 8px;
+  }
+  .adm .wb-filters button:is(.is-up, .is-long, .is-bullish) {
+    margin-left: 4px;
+  }
+}
+
+/* the trading view's card (below a laptop): tighter, and the cells that explain themselves carry no caption */
+@media (max-width: 1199.98px) {
+  .adm .wb-table.is-trade tbody tr {
+    gap: 8px;
+    padding: 10px 12px;
+  }
+  .adm .wb-table.is-trade tbody tr > :is(.wb-ltp, .wb-range, .wb-view)[data-label]::before {
+    content: none;
+  }
+  .adm .wb-table.is-trade tbody tr > .wb-ltp b {
+    font-size: 1.0625rem;
+  }
+  .adm .wb-table.is-trade tbody tr > .wb-view {
+    grid-column: 1 / -1;
+  }
+  .adm .wb-table.is-trade tbody tr > td.wb-view > :is(.wb-chip + small, .wb-daily) {
+    display: inline-block;
+    margin: 0 0 0 8px;
+    vertical-align: middle;
+  }
+}
+/* a phone: the title and the feed share a line, the group and "New group" the next; the chips are smaller */
+@media (max-width: 759.98px) {
+  .adm .wb-title {
+    order: -3;
+  }
+  .adm .wb-top .wb-live {
+    order: -2;
+  }
+  .adm .wb-top .wb-groups__acts {
+    order: 0;
+  }
+  .adm .wb-top .wb-pick {
+    flex: 1 1 200px;
+  }
+  .adm .wb-breadth {
+    display: none;
+  }
+  .adm .wb-filters {
+    gap: 5px;
+  }
+  .adm .wb-filters button {
+    min-height: 28px;
+    padding: 2px 9px;
+  }
+  .adm .wb-sort {
+    margin-left: auto;
+  }
+}
+@media (max-width: 759.98px) {
+  /* the view switch and the order share one line: the select names itself */
+  .adm .wb-sort > span {
+    display: none;
+  }
+  .adm .wb-sort select {
+    max-width: 100%;
+  }
+}

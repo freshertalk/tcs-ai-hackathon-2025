@@ -87,6 +87,7 @@ const SYMBOL_RE = /^[A-Z0-9][A-Z0-9&._ -]{0,24}$/;
 const MAX_LISTS = 30; // named watchlists (10 until 29 Nov 2026: the Watchlist page shows them as tabs)
 const MAX_WATCHLIST = 40;
 const INDEX_SYMBOL = "NIFTY 50";
+const SCORE_SLOT_MS = 60000; // the daily score is one reading a minute, the same on every page (scoreQuote)
 // SENSEX is BSE's index (29 Nov 2026, shown beside the NIFTY): not in the NSE instrument list, so it is named here
 const SENSEX = { s: "SENSEX", n: "SENSEX", t: 265, k: "INDEX" }; // the token in INDEX_TOKENS below
 const quoteKey = (s) => (s === "SENSEX" ? "BSE:SENSEX" : `NSE:${s}`);
@@ -1791,8 +1792,86 @@ class MarketService {
   async dailyScored(symbol, quote) {
     const d = await this.daily(symbol);
     if (d.source !== "kite") return d;
-    const q = quote === undefined ? this._todayQuote(symbol) : quote;
+    // one bar to score per stock per minute (scoreQuote below): asked for only when this minute's is not yet kept
+    const kept = this._scoreKept(symbol);
+    const q = kept || this.scoreQuote(symbol, quote === undefined ? await this._quoteNow(symbol) : quote);
     return { ...d, candles: withToday(d.candles, q, istDate(this.now())) };
+  }
+
+  /**
+   * 11 Dec 2026 (the owner: "in both these screens the score should be correct and similar"): ONE READING A MINUTE, THE SAME
+   * FOR EVERY PAGE. The daily score is worked out on today's bar at the live price, and each page used to take that price at
+   * its own moment (the Desk on its minute, the Watchlist on its own), so near a line (an average, a breakout level) the two
+   * could show different scores for up to a minute. Now the quote that moves today's bar is kept per stock for the minute
+   * (IST clock minutes): whoever asks first in a minute sets it, and the Desk, the Watchlist, the screener, the Advisor and
+   * the live call's daily context all score that same bar until the next minute begins. The live price, the live call's own
+   * tape and every order path are untouched: they keep reading each tick.
+   */
+  scoreQuote(symbol, quote) {
+    const kept = this._scoreKept(symbol);
+    if (kept) return kept;
+    if (!quote) return null;
+    if (!this._scoreQ) this._scoreQ = new Map();
+    const slot = Math.floor(this.now() / SCORE_SLOT_MS);
+    if (this._scoreQ.size > 900) {
+      // earlier minutes' quotes go first, so this minute's reading is never dropped half-way through it
+      for (const [k, v] of this._scoreQ) if (v.slot !== slot) this._scoreQ.delete(k);
+      if (this._scoreQ.size > 900) this._scoreQ.clear();
+    }
+    this._scoreQ.set(symbol, { slot, quote });
+    return quote;
+  }
+
+  _scoreKept(symbol) {
+    const hit = this._scoreQ ? this._scoreQ.get(symbol) : null;
+    return hit && hit.slot === Math.floor(this.now() / SCORE_SLOT_MS) ? hit.quote : null;
+  }
+
+  /** The newest live intraday call made for a stock by anyone (the Desk polls it every few seconds): { at, day } or null. */
+  liveDay(symbol) {
+    return (this._dayAt && this._dayAt.get(symbol)) || null;
+  }
+
+  /** When the minute's reading was set and when the next begins (the Desk reads again just after). */
+  scoreClock() {
+    const now = this.now();
+    const from = Math.floor(now / SCORE_SLOT_MS) * SCORE_SLOT_MS;
+    return { everyMs: SCORE_SLOT_MS, from: new Date(from).toISOString(), nextInMs: from + SCORE_SLOT_MS - now };
+  }
+
+  /**
+   * 11 Dec 2026 (the owner: "make sure in both these screens the score should be correct and similar"): the quote that moves
+   * today's bar is no longer a matter of luck. Before, the Desk used a quote only when one happened to be in memory (polled in
+   * the last minute, or streaming); after the close that was often not so, and the Desk scored the saved bar (a snapshot up
+   * to 3 hours old: an afternoon price and a part of the day's volume) while the Watchlist, which always has a quote, scored
+   * the day's last price and full volume. Now a quote is asked for when none is in memory (one light request, shared with
+   * every other reader for 2.5 seconds), so both pages score the same bar at any hour. Never fatal: without a quote the
+   * saved bars are scored as they are.
+   */
+  async _quoteNow(symbol) {
+    const q = this._todayQuote(symbol);
+    if (q || this.mode() !== "kite") return q;
+    try {
+      return (await this.quotes([symbol])).quotes[symbol] || null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /**
+   * The benchmark with today's bar at the live index value, by the same rule as a stock's (11 Dec 2026). The score's "vs the
+   * index, 3 months" part (15 of its 100 points) is only counted when the index has a bar for the stock's last day: with the
+   * stock's bar moved to today and the index's saved bars a few minutes or hours behind, that part dropped out on one page
+   * and not on another. Never fatal: without the index the factor is dropped, as before.
+   */
+  async indexScored() {
+    try {
+      if (this.mode() !== "kite") return await this.index();
+      const d = await this.dailyScored(INDEX_SYMBOL);
+      return { name: INDEX_SYMBOL, candles: d.candles };
+    } catch (_) {
+      return this.index();
+    }
   }
 
   /** The newest quote already in memory for a stock (polled in the last minute, with the streamed tick on top), or null. */
@@ -1805,7 +1884,7 @@ class MarketService {
 
   async analysis(symbol, { chartBars = 260 } = {}) {
     const d = await this.dailyScored(symbol);
-    const index = symbol === INDEX_SYMBOL ? null : await this.index();
+    const index = symbol === INDEX_SYMBOL ? null : await this.indexScored();
     const inProgress = this._inProgress(d);
     const a = analyze(d.candles, { index, inProgress, chartBars: Math.max(60, Math.min(520, Number(chartBars) || 260)) });
     return {
@@ -1815,6 +1894,8 @@ class MarketService {
       stale: d.stale,
       staleReason: d.staleReason,
       barInProgress: inProgress && a.enoughData,
+      // 11 Dec 2026: the minute this reading belongs to; the Desk reads again just after the next one begins
+      reading: this.scoreClock(),
       ...a,
     };
   }
@@ -1856,11 +1937,12 @@ class MarketService {
     // 11 Dec 2026: the same daily bars as the Desk's analysis and the Watchlist (today's bar at the live price)
     const d = await this.dailyScored(symbol);
     const mode = this.mode();
-    const index = symbol === INDEX_SYMBOL ? null : await this.index();
+    const index = symbol === INDEX_SYMBOL ? null : await this.indexScored();
     const inProgress = this._inProgress(d);
     // the daily analysis only changes when the daily bars do; the verdict is polled every few seconds
     const lastBar = d.candles[d.candles.length - 1];
-    const key = `${d.fetchedAt}|${d.candles.length}|${lastBar ? `${lastBar.c}|${lastBar.h}|${lastBar.l}` : ""}|${inProgress}|${index ? index.candles.length : 0}`;
+    const idxBar = index && index.candles.length ? index.candles[index.candles.length - 1] : null;
+    const key = `${d.fetchedAt}|${d.candles.length}|${lastBar ? `${lastBar.c}|${lastBar.h}|${lastBar.l}|${lastBar.v}` : ""}|${inProgress}|${index ? `${index.candles.length}|${idxBar ? idxBar.c : ""}` : 0}`;
     let cached = this._analysisAt.get(symbol);
     if (!cached || cached.key !== key) {
       cached = { key, a: analyze(d.candles, { index, inProgress, chartBars: 1 }) };
@@ -1929,6 +2011,13 @@ class MarketService {
     const v = buildVerdict({ analysis: a, candles: d.candles, quote, intradayBars: bars, priorBars: prior, inProgress, stale: d.stale, nowMs: this.now(), market, micro: mode === "kite" ? this._tapeNow(symbol) : null, fast });
     if (v.available && mode !== "kite") v.day = { available: false, reason: mode === "demo" ? "Demo prices have no live tape. Connect Zerodha for the live intraday call." : "Zerodha is not connected, so there is no live tape to read.", session: v.day.session };
     else if (v.available && !v.day.available && barsNote) v.day.reason = barsNote;
+    // 11 Dec 2026: the newest live call of each stock is kept for a short while, so a page that shows it for many stocks (the
+    // Watchlist) shows the very call the Desk just made for the stock it has open, not its own from up to a minute before.
+    if (v.available && v.day) {
+      if (!this._dayAt) this._dayAt = new Map();
+      if (this._dayAt.size > 300) this._dayAt.clear();
+      this._dayAt.set(symbol, { at: this.now(), day: v.day });
+    }
     return {
       symbol,
       source: d.source,
@@ -2391,7 +2480,17 @@ class MarketService {
       this._edgeStale();
     }
     const symbols = this.watchlist();
-    const index = await this.index();
+    const index = await this.indexScored();
+    // 11 Dec 2026: one request for every stock's quote, so each row's bar for today is moved without asking one by one
+    if (this.mode() === "kite") {
+      for (let i = 0; i < symbols.length; i += 100) {
+        try {
+          await this.quotes(symbols.slice(i, i + 100));
+        } catch (_) {
+          /* a row without a quote is scored on its saved bars */
+        }
+      }
+    }
     const rows = [];
     for (const symbol of symbols) {
       try {

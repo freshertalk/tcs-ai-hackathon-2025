@@ -348,3 +348,28 @@
     grid-column: 1 / -1;
   }
 }
+
+/* 11 Dec 2026 (the owner: "better space"): with no forecast to show (before the forecaster has learned, outside market
+   hours) the panel is one line — its title, the reason, the link to the followed stocks — instead of a block. The tiles
+   keep the full panel. */
+.nm:not(:has(> .nm-tiles)) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 14px;
+  padding: 7px 12px;
+}
+.nm:not(:has(> .nm-tiles)) > .nm-head {
+  display: contents;
+}
+.nm:not(:has(> .nm-tiles)) .nm-when:empty {
+  display: none;
+}
+.nm:not(:has(> .nm-tiles)) > .nm-dim {
+  flex: 1 1 320px;
+  order: 1;
+}
+.nm:not(:has(> .nm-tiles)) .nm-link {
+  order: 2;
+  margin-left: auto;
+}

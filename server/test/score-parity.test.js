@@ -128,3 +128,18 @@ test("the Watchlist row carries the Desk's live call (its verdict) for a stock t
   assert.equal(v2.rows.find((r) => r.symbol === "HINDCOPPER").live, null);
   assert.equal(asked, 2);
 });
+
+test("a live price that disagrees with the saved history is not scored as today's bar (a split or bonus not yet in the history)", () => {
+  const c = [{ t: "2026-12-09", o: 100, h: 101, l: 99, c: 100, v: 5 }, { t: "2026-12-10", o: 100, h: 102, l: 99, c: 101, v: 6 }];
+  // a 1:1 bonus: the exchange trades at half the saved prices — the saved bars are left alone, so the verdict's refusal stands
+  assert.equal(withToday(c, { last: 50.4, prevClose: 50.5, open: 50.5, high: 51, low: 50, volume: 9, time: "2026-12-11 10:15:00" }, "2026-12-11"), c);
+  // a 5:4 bonus (prices × 0.8) is inside the 30% line, but the exchange's previous close matches neither of the last two closes
+  assert.equal(withToday(c, { last: 81, prevClose: 80.8, open: 80.8, high: 81.5, low: 80.5, volume: 9, time: "2026-12-11 10:15:00" }, "2026-12-11"), c);
+  // an ordinary day: the previous close is the history's last close, and today's bar is added at the live price
+  const ok = withToday(c, { last: 103, prevClose: 101, open: 101.5, high: 103.5, low: 101, volume: 9, time: "2026-12-11 10:15:00" }, "2026-12-11");
+  assert.deepEqual(ok[2], { t: "2026-12-11", o: 101.5, h: 103.5, l: 101, c: 103, v: 9 });
+  // the saved history already has today's bar: the previous close is the bar before it
+  const withBar = [...c, { t: "2026-12-11", o: 101.5, h: 102, l: 101, c: 101.8, v: 3 }];
+  assert.equal(withToday(withBar, { last: 103, prevClose: 101, high: 103.5, low: 101, volume: 9 }, "2026-12-11")[2].c, 103);
+  assert.equal(withToday(withBar, { last: 103, prevClose: 90, high: 103.5, low: 101, volume: 9 }, "2026-12-11"), withBar);
+});

@@ -42,13 +42,40 @@ const MOVERS = { gainers: { name: "Top Gainers", dir: 1 }, losers: { name: "Top 
 const MOVERS_FROM = "nifty100";
 const MOVERS_N = 20;
 const changeOf = (q) => (q && num(q.last) && num(q.prevClose) && q.prevClose > 0 ? q.last / q.prevClose - 1 : null);
+/**
+ * 11 Dec 2026 (the owner: "redesign … for day trading activity"): the prices to act on, from the Desk's own live call, so the
+ * Watchlist can show them without opening each stock: the plan when a trade is in play (entry, stop, first target), else the
+ * two triggers (long only above, short only below), and the tape's VWAP and 5-minute RSI. Nothing is worked out here.
+ */
+function actOn(d) {
+  const out = {};
+  const p = d.plan;
+  if (p && num(p.entry) && num(p.stop)) {
+    const t = Array.isArray(p.targets) && p.targets.length ? p.targets[0] : null;
+    out.plan = { side: p.side === "short" ? "short" : "long", entry: p.entry, stop: p.stop, riskPct: num(p.riskPct) ? p.riskPct : null, target: t && num(t.price) ? t.price : null, targetLabel: t && t.label ? String(t.label) : "" };
+  }
+  const g = d.triggers;
+  if (g && num(g.long) && num(g.short)) out.triggers = { long: g.long, short: g.short };
+  const m = d.movement || {};
+  if (num(m.vwap)) out.vwap = m.vwap;
+  if (num(m.rsi5)) out.rsi5 = Math.round(m.rsi5);
+  if (num(m.m15Pct)) out.m15Pct = m.m15Pct;
+  return out;
+}
+/** What a row shows of a live call (market.verdict → day). */
+function liveOut(d, now) {
+  return d && d.available
+    ? { available: true, state: d.state, side: d.side, headline: d.headline, score: num(d.score) ? d.score : null, threshold: num(d.threshold) ? d.threshold : null, ...actOn(d), at: new Date(now).toISOString() }
+    : { available: false, reason: (d && d.reason) || "No live call now.", at: new Date(now).toISOString() };
+}
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const num = (x) => typeof x === "number" && Number.isFinite(x);
 const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
 
 class WatchBoard {
-  constructor({ market, delivery = null, docs = null, now = () => Date.now() }) {
+  constructor({ market, delivery = null, docs = null, now = () => Date.now(), casts = null }) {
     this.market = market;
+    this.casts = casts; // () => { rows: [{ symbol, available, asOf, h5, h15 }] } — the Desk's 5- and 15-minute forecasts
     this.delivery = delivery;
     this.docs = docs;
     this.now = now;
@@ -81,9 +108,7 @@ class WatchBoard {
       try {
         const v = await this.market.verdict(symbol);
         const d = v && v.available !== false && v.day ? v.day : null;
-        const out = d && d.available
-          ? { available: true, state: d.state, side: d.side, headline: d.headline, score: num(d.score) ? d.score : null, threshold: num(d.threshold) ? d.threshold : null, at: new Date(this.now()).toISOString() }
-          : { available: false, reason: (d && d.reason) || "No live call now.", at: new Date(this.now()).toISOString() };
+        const out = liveOut(d, this.now());
         if (this._live.size > 700) this._live.clear();
         this._live.set(symbol, { at: this.now(), day: today, out });
       } catch (_) {
@@ -236,8 +261,16 @@ class WatchBoard {
   _daily(symbol, index, quote) {
     const hit = this._slow.get(symbol);
     const now = this.now();
-    if (hit && now - hit.at < SLOW_MS) return hit.out;
     const kept = this._candles.get(symbol);
+    // 11 Dec 2026 (the owner: "the score should be correct and similar"): the bar scored is the one the Desk scores this
+    // minute (market.scoreQuote keeps one quote per stock per minute for every page), so the reading is worked out again when
+    // that bar, the index's bar or the history changes, not on this page's own clock. A market without that rule (a test
+    // double) keeps the old one: at most once a minute.
+    const shared = typeof this.market.scoreQuote === "function";
+    if (shared) quote = this.market.scoreQuote(symbol, quote);
+    const ix = index && index.candles && index.candles.length ? index.candles[index.candles.length - 1] : null;
+    const key = shared ? `${kept ? `${kept.day}|${kept.candles.length}` : ""}|${quote ? `${quote.last}|${quote.high}|${quote.low}|${quote.volume}|${quote.time || ""}` : ""}|${ix ? `${ix.t}|${ix.c}` : ""}` : "";
+    if (hit && (shared ? hit.key === key : now - hit.at < SLOW_MS)) return hit.out;
     if (!kept || !kept.candles.length) return null;
     // today's bar moves with the price — the same rule the Desk uses (market/analyze.js withToday), which also adds
     // today's bar when the history was read before the open
@@ -260,7 +293,7 @@ class WatchBoard {
       warnings: s.enoughData ? s.bearishToday : [],
     };
     if (this._slow.size > 700) this._slow.clear();
-    this._slow.set(symbol, { at: now, out });
+    this._slow.set(symbol, { at: now, key, out });
     return out;
   }
 
@@ -347,7 +380,17 @@ class WatchBoard {
     const asked = new Set(show);
     const onScreen = asked.size ? g.symbols.filter((s) => asked.has(s)) : g.symbols.slice(0, PAGE);
     const focus = indexSymbol ? [indexSymbol, ...onScreen] : onScreen;
-    const index = focus.length ? await tried("index", () => this.market.index(), null) : null;
+    // 11 Dec 2026: the same benchmark the Desk scores against (the index with today's bar at its live value)
+    const index = focus.length ? await tried("index", () => (typeof this.market.indexScored === "function" ? this.market.indexScored() : this.market.index()), null) : null;
+    // the Desk's forecast for about 5 and 15 minutes ahead, for the stocks it follows (already worked out; nothing is asked)
+    const casts = new Map();
+    if (this.casts) {
+      try {
+        for (const c of (this.casts() || {}).rows || []) if (c && c.available) casts.set(c.symbol, { asOf: c.asOf, h5: c.h5 || null, h15: c.h15 || null });
+      } catch (_) {
+        /* the rows are shown without a forecast */
+      }
+    }
     const liveNow = {};
     const liveJobs = [];
     for (const s of onScreen.slice(0, LIVE_MAX)) {
@@ -375,6 +418,11 @@ class WatchBoard {
       if (!isIndex) {
         const kept = this._live.get(symbol);
         row.live = (kept && kept.day === new Date(this.now() + IST).toISOString().slice(0, 10) ? kept.out : null) || liveNow[symbol] || null;
+        // 11 Dec 2026 (the owner: "the score should be correct and similar"): when the Desk (or anything else) has made a
+        // newer live call for this stock than this page's own, that one is shown, so the two screens agree to the second
+        const newer = typeof this.market.liveDay === "function" ? this.market.liveDay(symbol) : null;
+        if (newer && newer.day && (!kept || newer.at > kept.at) && this.now() - newer.at < LIVE_MS && new Date(newer.at + IST).toISOString().slice(0, 10) === new Date(this.now() + IST).toISOString().slice(0, 10)) row.live = liveOut(newer.day, newer.at);
+        row.cast = casts.get(symbol) || null;
       }
       return row;
     });

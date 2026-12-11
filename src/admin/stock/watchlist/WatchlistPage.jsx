@@ -14,13 +14,25 @@
 //
 // Open interest and the rest are read every 5 seconds while the market is open; the daily reading
 // (RSI, trend) once a minute on the server; delivery is NSE's file, published once after the close. Reads only.
+//
+// TRADING VIEW (11 Dec 2026, the owner: "redesign … as best as you can for day trading activity … and better space"). The
+// page opens on the columns a day trader acts on, two lines a row: price and change, the day's range drawn as a bar (low to
+// high, open to price, VWAP marked), the distance from VWAP, volume against its 20-day average with the waiting buy/sell
+// split, RSI (daily and 5-minute), the Desk's forecast for about 15 and 5 minutes ahead, the prices to act on from the Desk's
+// live call (entry, stop and target, or the two triggers), and DrishtiAI's reading (the live call over the daily score — the
+// same words and figures as the Desk's head, analyzer/reading.js). "All figures" is the full table as it was, one press away
+// and remembered: 52-week range, circuit limits, delivery, open interest and the rest. The page head card became one slim
+// bar, and the counts became the filters themselves (up, down, above VWAP, long or short in play, bullish, bearish, neutral).
+// Nothing is worked out here that the server has not already worked out; no orders, no AI.
 
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, peek } from "../../api";
 import { adminPath } from "../../paths";
 import { everyVisible } from "../../visible";
 import { Alert, Loading } from "../../ui";
-import { PageHead } from "../../ux/PageKit";
+// 11 Dec 2026: the head card (ux/PageKit) gave way to the slim bar, but its stylesheet keeps its place in the page's style
+// order (scripts/page-styles.js follows the imports), so no other page's look moves because of this one
+import "../../ux/pagekit.css";
 import { SymbolSearch } from "../analyzer/Watchlist";
 import GroupTabs from "./GroupTabs";
 import { useDragSort } from "./useDragSort";
@@ -29,6 +41,7 @@ import { TickContext, useLiveTicks, useTick } from "../analyzer/liveTicks";
 import { radarLabel, radarScore } from "../analyzer/radar";
 import { compact, day, num as figure, pct, signed, tone } from "../analyzer/format";
 import { viewOf } from "./view";
+import { dailyWords, liveWords } from "../analyzer/reading";
 import IndexRow, { INDEX_COLUMNS, indexFigures } from "./IndexRow";
 import "./watchlist.css";
 
@@ -43,11 +56,47 @@ const remembered = () => {
   }
 };
 const isNum = (x) => typeof x === "number" && Number.isFinite(x);
+const VIEW_KEY = "vpt.wl.view";
+const rememberedView = () => {
+  try {
+    return window.localStorage.getItem(VIEW_KEY) === "all" ? "all" : "trade";
+  } catch (_) {
+    return "trade";
+  }
+};
+// the counts are the filters: each chip says how many rows it would show, and shows them when pressed
 const FILTERS = [
-  ["all", "All"],
-  ["bullish", "Bullish"],
-  ["bearish", "Bearish"],
-  ["neutral", "Neutral"],
+  ["all", "All", "", () => true],
+  ["up", "▲ Up", "today", (f) => f.change > 0],
+  ["down", "▼ Down", "today", (f) => f.change < 0],
+  ["aboveVwap", "Above VWAP", "today", (f) => isNum(f.vsVwap) && f.vsVwap > 0],
+  ["long", "▲ Long in play", "live", (f) => f.liveState === "long"],
+  ["short", "▼ Short in play", "live", (f) => f.liveState === "short"],
+  ["bullish", "Bullish", "daily", (f) => f.view === "bullish"],
+  ["bearish", "Bearish", "daily", (f) => f.view === "bearish"],
+  ["neutral", "Neutral", "daily", (f) => f.view === "neutral"],
+];
+const FILTER_TIPS = {
+  up: "Stocks above yesterday's close.",
+  down: "Stocks below yesterday's close.",
+  aboveVwap: "Stocks trading above today's average traded price (VWAP): buyers have had the better of the day so far.",
+  long: "Stocks where the Desk's live intraday call is LONG in play now.",
+  short: "Stocks where the Desk's live intraday call is SHORT in play now.",
+  bullish: "Daily technical score +20 or more.",
+  bearish: "Daily technical score −20 or less.",
+  neutral: "Daily technical score between −20 and +20.",
+};
+// the trading view's columns (11 Dec 2026); each sorts by the figure named first
+const TRADE_COLUMNS = [
+  ["symbol", "Stock"],
+  ["changePct", "Price · change"],
+  ["pos", "Today’s range"],
+  ["vsVwap", "vs VWAP"],
+  ["relVolume", "Volume · flow"],
+  ["rsi", "RSI"],
+  ["cast15", "Next 15 · 5 min"],
+  ["liveScore", "Act on"],
+  ["score", "DrishtiAI"],
 ];
 const COLUMNS = [
   ["symbol", "Stock"],
@@ -67,7 +116,28 @@ const COLUMNS = [
 
 // names and distances are read "smallest first"; every other column "largest first"
 const ascFirst = (key) => key === "symbol" || key === "toCircuit";
-const SORT_LABELS = { fromHigh: "Nearest 52W high", toCircuit: "Nearest a circuit", range: "Day's range", vs200: "Above 200-day average" };
+const SORT_LABELS = {
+  fromHigh: "Nearest 52W high",
+  toCircuit: "Nearest a circuit",
+  range: "Day's range",
+  vs200: "Above 200-day average",
+  changePct: "Change today",
+  pos: "Place in today's range",
+  vsVwap: "Distance from VWAP",
+  relVolume: "Volume against 20-day",
+  cast15: "Forecast, next 15 minutes",
+  liveScore: "Live call score",
+  score: "Daily score",
+};
+// every figure can order the table in either view: the ones that are not a column of the view on screen are listed after it
+const MORE_SORTS = { trade: ["open", "prevClose", "fromHigh", "toCircuit", "volume", "delivery", "oi"], all: ["pos", "vsVwap", "relVolume", "cast15", "liveScore"] };
+const SORT_NAMES = { open: "Open", prevClose: "Last close", volume: "Volume", delivery: "Delivery", oi: "Open interest" };
+
+/** The Desk's forecast for one horizon against the price now: { price, pct, low, high, pUp, mins, tier } or null once its time has passed. */
+function castOf(h, last) {
+  if (!h || h.passed || !isNum(h.price) || !isNum(last) || last <= 0) return null;
+  return { price: h.price, pct: ((h.price - last) / last) * 100, low: h.low, high: h.high, pUp: h.pUp, mins: h.minutesAhead, tier: h.tier, lean: h.lean };
+}
 
 /** A row's figures: the polled quote with the newest tick over it. */
 function figuresOf(row, tick, nifty) {
@@ -85,7 +155,22 @@ function figuresOf(row, tick, nifty) {
   const lower = q.lowerCircuit > 0 ? q.lowerCircuit : null;
   const toUpper = isNum(last) && last > 0 && upper ? ((upper - last) / last) * 100 : null;
   const toLower = isNum(last) && last > 0 && lower ? ((last - lower) / last) * 100 : null;
+  // 11 Dec 2026, the trading view: today's average traded price, the price's place in the day's range, the waiting buy/sell
+  // split, the Desk's live call and its forecast — all already in the row; nothing new is asked of the server per stock
+  const lv = row.live && row.live.available ? row.live : null;
+  const vwap = isNum(q.avgPrice) && q.avgPrice > 0 ? q.avgPrice : lv && isNum(lv.vwap) && lv.vwap > 0 ? lv.vwap : null;
+  const cast5 = castOf(row.cast && row.cast.h5, last);
+  const cast15 = castOf(row.cast && row.cast.h15, last);
   return {
+    vwap,
+    vsVwap: isNum(last) && vwap ? ((last - vwap) / vwap) * 100 : null,
+    pos: isNum(last) && q.high > q.low && q.low > 0 ? Math.max(0, Math.min(100, ((last - q.low) / (q.high - q.low)) * 100)) : null,
+    buyPct: q.buyQty > 0 && q.sellQty > 0 ? (q.buyQty / (q.buyQty + q.sellQty)) * 100 : null,
+    liveState: lv ? lv.state : "",
+    liveScore: lv && isNum(lv.score) ? lv.score : null,
+    castFive: cast5,
+    castQuarter: cast15,
+    cast15: cast15 ? cast15.pct : null,
     upper,
     lower,
     toUpper,
@@ -119,15 +204,8 @@ function figuresOf(row, tick, nifty) {
 
 // 11 Dec 2026, the owner: the Desk's headline is its live intraday call ("LONG in play · score +78"); the Watchlist shows the
 // same call, in the same words, above the daily reading — the two answer different questions (today's tape, the daily chart).
-const LIVE_WORD = { long: "LONG", short: "SHORT", "wait-long": "WAIT", "wait-short": "WAIT", wait: "WAIT", "no-trade": "NO TRADE" };
-const LIVE_MARK = { long: "▲", short: "▼", "wait-long": "▲", "wait-short": "▼", wait: "◆", "no-trade": "■" };
-const LIVE_TONE = { long: "bullish", short: "bearish", "wait-long": "wait", "wait-short": "wait", wait: "wait", "no-trade": "wait" };
-export function liveWords(live) {
-  if (!live || !live.available || !LIVE_WORD[live.state]) return null;
-  const inPlay = live.state === "long" || live.state === "short";
-  const side = live.side && live.side !== "none" ? ` · ${live.side} side` : "";
-  return { chip: `${LIVE_MARK[live.state]} ${LIVE_WORD[live.state]}${inPlay ? " in play" : side}`, tone: LIVE_TONE[live.state] };
-}
+// 11 Dec 2026: the words live in analyzer/reading.js, shared with the Desk's head, so both screens say the same thing.
+export { liveWords };
 
 /** One cell; `label` is what a phone's card shows beside it. */
 const Cell = ({ label, className = "", children }) => (
@@ -136,6 +214,241 @@ const Cell = ({ label, className = "", children }) => (
   </td>
 );
 
+/**
+ * DrishtiAI's reading, the same cell in both views and the same words as the Desk's head (analyzer/reading.js): the live
+ * intraday call leads while there is one, with the daily score under it; otherwise the daily score leads.
+ */
+function ViewCell({ row, f, today, flags }) {
+  const d = row.daily || {};
+  const lw = liveWords(row.live);
+  const dw = dailyWords(f.score, d.label);
+  return (
+    <Cell label="DrishtiAI" className="wb-view">
+      {lw ? (
+        <>
+          <span className={`wb-chip is-${lw.tone}`} data-tip={`The Desk's live intraday call — the same as at the top of the Desk: ${row.live.headline || ""}${isNum(row.live.score) ? ` (score ${signed(row.live.score, 0)}${isNum(row.live.threshold) ? `, needs ±${row.live.threshold}` : ""})` : ""}. Read from today's 5-minute tape, refreshed about every minute. A reading, not advice.`}>
+            {lw.chip}
+          </span>
+          <small>{isNum(row.live.score) ? `live score ${signed(row.live.score, 0)}` : "live call"}</small>
+          {dw ? (
+            <small className="wb-daily" data-tip={`The daily chart's technical score ${dw.score} of ±100 — the Desk's "Daily" line, on the same daily bars and the same minute's reading. It is the bigger picture; the live call above is today's tape.${flags.length ? ` ${flags.join(" · ")}` : ""}`}>
+              Daily: {dw.word} {dw.score}
+            </small>
+          ) : null}
+        </>
+      ) : dw ? (
+        <>
+          <span className={`wb-chip is-${dw.view}`} data-tip={`The desk's daily technical score ${dw.score} of ±100 (${dw.word}) — the same reading the Desk's head shows, on the same daily bars with today's bar at the live price, set once a minute for every page.${today ? ` Today it trades ${today} against the NIFTY.` : ""} A reading, not advice.${flags.length ? ` ${flags.join(" · ")}` : ""}`}>
+            {dw.chip}
+          </span>
+          <small>
+            score {dw.score}
+            {today ? ` · ${today} today` : ""}
+          </small>
+        </>
+      ) : (
+        <small>{row.pending ? "reading…" : "—"}</small>
+      )}
+    </Cell>
+  );
+}
+
+/** The price flashes green or red for a moment when it moves (the Desk's head does the same). */
+function useFlash(value) {
+  const [flash, setFlash] = useState("");
+  const was = useRef(null);
+  useEffect(() => {
+    const before = was.current;
+    was.current = value;
+    if (before === null || value === null || before === value) return undefined;
+    setFlash(value > before ? "up" : "down");
+    const id = setTimeout(() => setFlash(""), 700);
+    return () => clearTimeout(id);
+  }, [value]);
+  return flash;
+}
+
+const at = (x, lo, hi) => `${Math.max(0, Math.min(100, ((x - lo) / (hi - lo)) * 100)).toFixed(1)}%`;
+
+/** Today's range as one bar: low at the left, high at the right, the body from the open to the price, VWAP marked. */
+function DayRange({ f }) {
+  if (!isNum(f.low) || !isNum(f.high) || !isNum(f.last)) return <span className="wb-none">—</span>;
+  const flat = f.high <= f.low;
+  const open = isNum(f.open) ? f.open : f.last;
+  const a = Math.min(open, f.last);
+  const b = Math.max(open, f.last);
+  return (
+    <span className="wb-rng">
+      <em>{figure(f.low)}</em>
+      <span
+        className="wb-rng__bar"
+        role="img"
+        aria-label={`Today's range ${figure(f.low)} to ${figure(f.high)}; open ${figure(f.open)}; price ${figure(f.last)}${isNum(f.vwap) ? `; VWAP ${figure(f.vwap)}` : ""}`}
+        data-tip={`Today's low (left) to high (right). The thick part runs from the open to the price now: green above the open, red below. ${isNum(f.vwap) ? "The blue mark is VWAP, today's average traded price. " : ""}${isNum(f.pos) ? `The price is ${Math.round(f.pos)}% of the way up the day's range.` : ""}`}
+      >
+        {!flat && <i className={`wb-rng__body is-${f.last >= open ? "up" : "down"}`} style={{ left: at(a, f.low, f.high), width: `max(3px, calc(${at(b, f.low, f.high)} - ${at(a, f.low, f.high)}))` }} />}
+        {!flat && isNum(f.vwap) && f.vwap >= f.low && f.vwap <= f.high && <i className="wb-rng__vwap" style={{ left: at(f.vwap, f.low, f.high) }} />}
+        {!flat && <i className="wb-rng__now" style={{ left: at(f.last, f.low, f.high) }} />}
+      </span>
+      <em>{figure(f.high)}</em>
+    </span>
+  );
+}
+
+const CAST_TIP = "The Desk's combined forecast (the forecaster, its live update, the consensus and \"no change\", weighed by their measured misses), made on each finished 5-minute bar for the stocks the Desk follows live. The change is from the price now. A forecast is an estimate with a measured record, never a promise; open the Desk for its band and its record.";
+
+/** One row of the trading view: the figures a day trader acts on, two lines a stock. */
+function TradeRow({ row, nifty, onRemove, drag = null }) {
+  const tick = useTick(row.symbol);
+  const f = figuresOf(row, tick, nifty);
+  const d = row.daily || {};
+  const lv = row.live && row.live.available ? row.live : null;
+  const today = radarLabel(f.today);
+  const flash = useFlash(isNum(f.last) ? f.last : null);
+  const flags = [...(d.setups || []).map((x) => `▲ ${x}`), ...(d.warnings || []).map((x) => `▼ ${x}`)];
+  // what would otherwise need the full table: said only when it matters to a trade today
+  const notes = [];
+  if (isNum(f.toUpper) && f.toUpper < 2) notes.push(["warn", f.toUpper <= 0 ? "at upper circuit" : `${f.toUpper.toFixed(1)}% to upper circuit`]);
+  if (isNum(f.toLower) && f.toLower < 2) notes.push(["warn", f.toLower <= 0 ? "at lower circuit" : `${f.toLower.toFixed(1)}% to lower circuit`]);
+  if (isNum(f.fromHigh) && f.fromHigh >= -1) notes.push(["up", "at 52W high"]);
+  if (isNum(f.fromLow) && f.fromLow <= 1) notes.push(["down", "at 52W low"]);
+  const build = row.build && isNum(row.build.oiChangePct) ? `OI ${pct(row.build.oiChangePct, 1)} ${row.build.kind}` : "";
+  const c15 = f.castQuarter;
+  const c5 = f.castFive;
+  const plan = lv && lv.plan ? lv.plan : null;
+  const trig = lv && lv.triggers ? lv.triggers : null;
+  const play = f.liveState === "long" || f.liveState === "short" ? ` is-play-${f.liveState}` : "";
+  return (
+    <tr className={`${row.isIndex ? "is-index" : ""}${drag && drag.dragging ? " is-dragging" : ""}${play}`} {...(drag ? { "data-drag": "row", "data-drag-id": row.symbol } : {})}>
+      <th scope="row" className="wb-stock">
+        {drag ? (
+          <button type="button" className="wb-grip" onPointerDown={drag.onPointerDown} onKeyDown={drag.onKeyDown} aria-label={`Move ${row.symbol}: drag, or use the up and down arrow keys`}>
+            <i aria-hidden="true" />
+          </button>
+        ) : (
+          <span className="wb-grip is-none" aria-hidden="true" />
+        )}
+        <span>
+          <b>
+            {row.isIndex ? row.name || row.symbol : row.symbol}
+            {row.isIndex && <em>Index</em>}
+          </b>
+          <small>{row.isIndex ? "the group’s index" : row.name || "—"}</small>
+          {notes.length > 0 && (
+            <small className="wb-notes">
+              {notes.map(([t, text]) => (
+                <span key={text} className={`is-${t}`}>
+                  {text}
+                </span>
+              ))}
+            </small>
+          )}
+        </span>
+      </th>
+      <Cell label="Price · change" className={`wb-ltp${flash ? ` is-tick-${flash}` : ""}`}>
+        <b>{figure(f.last)}</b>
+        <small className={`is-${tone(f.change)}`}>
+          {signed(f.change)} ({pct(f.changePct)})
+        </small>
+      </Cell>
+      <Cell label="Today’s range" className="wb-range">
+        <DayRange f={f} />
+        <small>
+          Open {figure(f.open)} · Prev {figure(f.prevClose)}
+        </small>
+      </Cell>
+      <Cell label="vs VWAP" className="wb-vwap">
+        <b className={`is-${tone(f.vsVwap)}`}>{pct(f.vsVwap)}</b>
+        <small data-tip="VWAP: today's average traded price. Above it, buyers have had the better of the day; below it, sellers.">{isNum(f.vwap) ? figure(f.vwap) : ""}</small>
+      </Cell>
+      <Cell label="Volume · flow" className="wb-vol">
+        <span>
+          {compact(f.volume)}
+          {isNum(f.relVolume) ? <em className={f.relVolume >= 1.5 ? "is-hot" : ""}> {f.relVolume.toFixed(1)}×</em> : null}
+        </span>
+        {isNum(f.buyPct) ? (
+          <small className="wb-flow" data-tip={`Of the quantity waiting in the order book, ${Math.round(f.buyPct)}% is on the buy side and ${100 - Math.round(f.buyPct)}% on the sell side. Waiting orders can be withdrawn; it is a lean, not a signal.${build ? ` Futures: ${build}.` : ""}`}>
+            <i aria-hidden="true">
+              <i style={{ width: `${Math.round(f.buyPct)}%` }} />
+            </i>
+            {Math.round(f.buyPct)}% buy
+          </small>
+        ) : (
+          <small>{isNum(f.relVolume) ? "of 20-day" : ""}</small>
+        )}
+      </Cell>
+      <Cell label="RSI" className={isNum(f.rsi) ? (f.rsi >= 70 ? "wb-rsi is-hot" : f.rsi <= 30 ? "wb-rsi is-cold" : "wb-rsi") : "wb-rsi"}>
+        <b data-tip="RSI on the daily chart (14 days): 70 or more is stretched up, 30 or less stretched down.">{isNum(f.rsi) ? f.rsi.toFixed(1) : "—"}</b>
+        <small data-tip="RSI on today's 5-minute bars, from the Desk's live call.">{lv && isNum(lv.rsi5) ? `5m ${lv.rsi5}` : ""}</small>
+      </Cell>
+      <Cell label="Next 15 · 5 min" className="wb-cast">
+        {c15 || c5 ? (
+          <>
+            {c15 ? (
+              <span data-tip={`In about ${c15.mins} minutes: ${figure(c15.price)}${isNum(c15.low) && isNum(c15.high) ? `, likely between ${figure(c15.low)} and ${figure(c15.high)}` : ""}${isNum(c15.pUp) ? `; chance of a rise ${Math.round(c15.pUp * 100)}%` : ""}${c15.tier ? ` (${c15.tier})` : ""}. ${CAST_TIP}`}>
+                {figure(c15.price)} <em className={`is-${tone(c15.pct)}`}>{pct(c15.pct)}</em>
+              </span>
+            ) : (
+              <span className="wb-none">—</span>
+            )}
+            <small data-tip={c5 ? `In about ${c5.mins} minutes: ${figure(c5.price)}${isNum(c5.pUp) ? `; chance of a rise ${Math.round(c5.pUp * 100)}%` : ""}. ${CAST_TIP}` : undefined}>
+              {c5 ? (
+                <>
+                  5m {figure(c5.price)} <em className={`is-${tone(c5.pct)}`}>{pct(c5.pct)}</em>
+                </>
+              ) : (
+                "5m after this bar"
+              )}
+            </small>
+          </>
+        ) : (
+          <span className="wb-none" data-tip="The Desk forecasts the stocks it follows live, on each finished 5-minute bar while the market is open. None is standing for this stock now.">
+            —
+          </span>
+        )}
+      </Cell>
+      <Cell label="Act on" className="wb-act">
+        {plan ? (
+          <span data-tip={`From the Desk's live call (${row.live.headline || ""}): the entry, the stop-loss and the first target it works with${isNum(plan.riskPct) ? `; the stop is ${plan.riskPct}% away` : ""}. A reading, not advice; orders are placed only by you, on the Desk.`}>
+            <span>
+              <i className={`is-${plan.side === "short" ? "down" : "up"}`}>{plan.side === "short" ? "Sell" : "Buy"}</i> {figure(plan.entry)} <em>SL {figure(plan.stop)}</em>
+            </span>
+            <small>
+              {isNum(plan.target) ? `Target ${figure(plan.target)}${plan.targetLabel ? ` (${plan.targetLabel})` : ""}` : ""}
+              {isNum(plan.riskPct) ? <span className="wb-roomy">{`${isNum(plan.target) ? " · " : ""}risk ${plan.riskPct}%`}</span> : null}
+            </small>
+          </span>
+        ) : trig ? (
+          <span data-tip="The Desk's live call is waiting: it turns long only above the first price and short only below the second. A reading, not advice.">
+            <span>
+              <i className="is-up">Long</i> above {figure(trig.long)}
+            </span>
+            <small>
+              <i className="is-down">Short</i> below {figure(trig.short)}
+            </small>
+          </span>
+        ) : (
+          <span className="wb-none" data-tip="No live intraday call now (the market is closed, the stock has not traded today, or the call is still being read).">
+            —
+          </span>
+        )}
+      </Cell>
+      <ViewCell row={row} f={f} today={today} flags={flags} />
+      <td className="wb-acts">
+        <a className="wb-desk" href={`${adminPath("/stock-report")}?s=${encodeURIComponent(row.symbol)}`} target="_blank" rel="noopener noreferrer" aria-label={`Open ${row.symbol} on the Desk in a new tab`}>
+          Desk
+        </a>
+        {onRemove && (
+          <button type="button" className="wb-rm" onClick={() => onRemove(row.symbol)} aria-label={`Remove ${row.symbol} from the watchlist`}>
+            ×
+          </button>
+        )}
+      </td>
+    </tr>
+  );
+}
+
+/** One row of the full table ("All figures"): every figure, as the page has shown them since 29 Nov 2026. */
 function Row({ row, nifty, onRemove, drag = null }) {
   const tick = useTick(row.symbol);
   const f = figuresOf(row, tick, nifty);
@@ -231,33 +544,7 @@ function Row({ row, nifty, onRemove, drag = null }) {
       <Cell label="RSI" className={isNum(f.rsi) ? (f.rsi >= 70 ? "wb-rsi is-hot" : f.rsi <= 30 ? "wb-rsi is-cold" : "wb-rsi") : ""}>
         <b>{isNum(f.rsi) ? f.rsi.toFixed(1) : "—"}</b>
       </Cell>
-      <Cell label="DrishtiAI" className="wb-view">
-        {liveWords(row.live) ? (
-          <>
-            <span className={`wb-chip is-${liveWords(row.live).tone}`} data-tip={`The Desk's live intraday call — the same as at the top of the Desk: ${row.live.headline || ""}${isNum(row.live.score) ? ` (score ${signed(row.live.score, 0)}${isNum(row.live.threshold) ? `, needs ±${row.live.threshold}` : ""})` : ""}. Read from today's 5-minute tape, refreshed about every minute. A reading, not advice.`}>
-              {liveWords(row.live).chip}
-            </span>
-            <small>{isNum(row.live.score) ? `live score ${signed(row.live.score, 0)}` : "live call"}</small>
-            {f.view ? (
-              <small className="wb-daily" data-tip={`The daily chart's technical score ${isNum(f.score) ? signed(f.score, 0) : "—"} of ±100 — the Desk's "Daily reading", on the same daily history. It is the bigger picture; the live call above is today's tape.${flags.length ? ` ${flags.join(" · ")}` : ""}`}>
-                Daily: {d.label || f.view} {isNum(f.score) ? signed(f.score, 0) : ""}
-              </small>
-            ) : null}
-          </>
-        ) : f.view ? (
-          <>
-            <span className={`wb-chip is-${f.view}`} data-tip={`The desk's daily technical score ${isNum(f.score) ? signed(f.score, 0) : "—"} of ±100${d.label ? ` (${d.label})` : ""} — the same reading the Desk shows, on the same daily history with today's bar at the live price.${today ? ` Today it trades ${today} against the NIFTY.` : ""} A reading, not advice.${flags.length ? ` ${flags.join(" · ")}` : ""}`}>
-              {f.view === "bullish" ? "▲" : f.view === "bearish" ? "▼" : "●"} {d.label || (f.view === "bullish" ? "Bullish" : f.view === "bearish" ? "Bearish" : "Neutral")}
-            </span>
-            <small>
-              {isNum(f.score) ? `score ${signed(f.score, 0)}` : ""}
-              {today ? ` · ${today} today` : ""}
-            </small>
-          </>
-        ) : (
-          <small>{row.pending ? "reading…" : "—"}</small>
-        )}
-      </Cell>
+      <ViewCell row={row} f={f} today={today} flags={flags} />
       <td className="wb-acts">
         {/* in its own tab (29 Nov 2026), so the watchlist stays where it is and the new tab names the stock and its price */}
         <a className="wb-desk" href={`${adminPath("/stock-report")}?s=${encodeURIComponent(row.symbol)}`} target="_blank" rel="noopener noreferrer" aria-label={`Open ${row.symbol} on the Desk in a new tab`}>
@@ -321,6 +608,16 @@ export default function WatchlistPage() {
   const [renaming, setRenaming] = useState(null);
   const [mine, setMine] = useState(null); // your dragged order, shown until the server answers with it
   const [show, setShow] = useState("");
+  const [look, setLook] = useState(rememberedView); // "trade" (the day-trading columns) | "all" (every figure)
+  const pickLook = (v) => {
+    setLook(v);
+    setSort({ key: "", dir: "desc" });
+    try {
+      window.localStorage.setItem(VIEW_KEY, v);
+    } catch (_) {
+      /* private mode: the choice lasts for this visit */
+    }
+  };
 
   const mode = status ? status.mode : "";
   const open = Boolean(status && status.marketHours);
@@ -392,7 +689,9 @@ export default function WatchlistPage() {
   const current = board && (!groupId || !board.group || board.group === groupId) ? board : null;
   const own = Boolean(group && group.kind === "own");
   const indices = Boolean(group && group.kind === "indices");
-  const columns = indices ? INDEX_COLUMNS : COLUMNS;
+  const trade = look === "trade" && !indices;
+  const columns = indices ? INDEX_COLUMNS : trade ? TRADE_COLUMNS : COLUMNS;
+  const moreSorts = indices ? [] : MORE_SORTS[trade ? "trade" : "all"];
   const read = useCallback((r, tick, n) => (indices ? indexFigures(r, tick, n, figuresOf) : figuresOf(r, tick, n)), [indices]);
   const rows = useMemo(() => (current ? current.rows : []), [current]);
   const indexRow = rows.find((r) => r.isIndex) || null;
@@ -494,10 +793,13 @@ export default function WatchlistPage() {
   };
 
   const views = onPage;
-  const tally = (v) => views.filter((x) => x.f.view === v).length;
-  const up = views.filter((x) => x.f.change > 0).length;
-  const down = views.filter((x) => x.f.change < 0).length;
-  let shown = filter === "all" ? views : views.filter((x) => x.f.view === filter);
+  const test = Object.fromEntries(FILTERS.map(([id, , , fn]) => [id, fn]));
+  const tally = (v) => views.filter((x) => test[v](x.f)).length;
+  // a chip is offered when it could show something: the live-call and VWAP chips only while those are being read
+  const chips = FILTERS.filter(([id, , kind]) => id === filter || kind !== "live" || views.some((x) => x.f.liveState)).filter(([id]) => id === filter || id !== "aboveVwap" || views.some((x) => isNum(x.f.vsVwap)));
+  const up = tally("up");
+  const down = tally("down");
+  let shown = filter === "all" || !test[filter] ? views : views.filter((x) => test[filter](x.f));
   if (drag.order) {
     const rank = new Map(drag.order.map((s, i) => [s, i]));
     shown = [...shown].sort((a, b) => rank.get(a.row.symbol) - rank.get(b.row.symbol));
@@ -511,71 +813,86 @@ export default function WatchlistPage() {
   return (
     <TickContext.Provider value={live.store}>
       <div className="wb">
-        <PageHead
-          title="Watchlist"
-          text="Your own groups and NSE’s indices. Drag a stock or a group to reorder it; press Desk for everything about a stock."
-          actions={
-            <span className={`wb-live${streaming ? " is-on" : ""}`} role="status">
-              <i aria-hidden="true" />
-              {mode === "demo" ? "Demo prices" : mode !== "kite" ? "Zerodha not connected" : streaming ? "Live, tick by tick" : open ? "Reading every 5 seconds" : "Market closed"}
-            </span>
-          }
-        />
-        {kite && list.length > 0 && <GroupTabs groups={list} selected={groupId} max={max} onSelect={choose} onArrange={arrange} onCreate={create} />}
-        <section className="wb-tools" aria-label="Watchlist tools">
-          {own && <SymbolSearch id="wb-add" onPick={add} taken={symbols} label="Add a stock" placeholder="Add a stock: name or symbol" />}
-          {members.length > 10 && (
-            <input type="search" className="wb-find" value={find} onChange={(e) => { setFind(e.target.value); setPage(0); }} placeholder="Find in this group" aria-label="Find in this group" />
-          )}
-          {own && (
-            <span className="wb-own">
-              {renaming === null ? (
-                <>
-                  {!group.active && (
-                    <button type="button" onClick={() => listAction({ action: "open", id: group.id.slice(5) })} data-tip="Make this the list the Desk, Advisor, Research and the other pages follow.">
-                      Use across the desk
+        {/* 11 Dec 2026: one slim bar (the title, the group, add, find, the group's own actions, the feed) in place of the head card */}
+        <header className="wb-top">
+          <h3 className="wb-title">Watchlist</h3>
+          {kite && list.length > 0 && <GroupTabs groups={list} selected={groupId} max={max} onSelect={choose} onArrange={arrange} onCreate={create} />}
+          <section className="wb-tools" aria-label="Watchlist tools">
+            {own && <SymbolSearch id="wb-add" onPick={add} taken={symbols} label="Add a stock" placeholder="Add a stock: name or symbol" />}
+            {members.length > 10 && (
+              <input type="search" className="wb-find" value={find} onChange={(e) => { setFind(e.target.value); setPage(0); }} placeholder="Find in this group" aria-label="Find in this group" />
+            )}
+            {own && (
+              <span className="wb-own">
+                {renaming === null ? (
+                  <>
+                    {!group.active && (
+                      <button type="button" onClick={() => listAction({ action: "open", id: group.id.slice(5) })} data-tip="Make this the list the Desk, Advisor, Research and the other pages follow.">
+                        Use across the desk
+                      </button>
+                    )}
+                    <button type="button" onClick={() => setRenaming(group.name)}>
+                      Rename
                     </button>
-                  )}
-                  <button type="button" onClick={() => setRenaming(group.name)}>
-                    Rename
-                  </button>
-                  {list.filter((g) => g.kind === "own").length > 1 && (
-                    <button type="button" className="is-danger" onClick={destroy}>
-                      Delete group
+                    {list.filter((g) => g.kind === "own").length > 1 && (
+                      <button type="button" className="is-danger" onClick={destroy}>
+                        Delete group
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <form className="wb-name" onSubmit={(e) => { e.preventDefault(); listAction({ action: "rename", id: group.id.slice(5), name: renaming }); }}>
+                    <input value={renaming} onChange={(e) => setRenaming(e.target.value)} maxLength={30} aria-label="Group name" autoFocus />
+                    <button type="submit">Save</button>
+                    <button type="button" onClick={() => setRenaming(null)}>
+                      Cancel
                     </button>
-                  )}
-                </>
-              ) : (
-                <form className="wb-name" onSubmit={(e) => { e.preventDefault(); listAction({ action: "rename", id: group.id.slice(5), name: renaming }); }}>
-                  <input value={renaming} onChange={(e) => setRenaming(e.target.value)} maxLength={30} aria-label="Group name" autoFocus />
-                  <button type="submit">Save</button>
-                  <button type="button" onClick={() => setRenaming(null)}>
-                    Cancel
-                  </button>
-                </form>
-              )}
-            </span>
-          )}
-        </section>
+                  </form>
+                )}
+              </span>
+            )}
+          </section>
+          <span className={`wb-live${streaming ? " is-on" : ""}`} role="status">
+            <i aria-hidden="true" />
+            {mode === "demo" ? "Demo prices" : mode !== "kite" ? "Zerodha not connected" : streaming ? "Live, tick by tick" : open ? "Reading every 5 seconds" : "Market closed"}
+          </span>
+        </header>
         <section className="wb-sum" aria-label="The watchlist at a glance">
+          {/* the day's breadth as one bar: how many are up, how many down */}
+          {up + down > 0 && (
+            <span className="wb-breadth" role="img" aria-label={`${up} up, ${down} down${pages > 1 ? " on this page" : ""}`} data-tip={`${up} of these stocks are above yesterday's close and ${down} below${pages > 1 ? " (on this page)" : ""}.`}>
+              <i style={{ width: `${Math.round((up / (up + down)) * 100)}%` }} />
+            </span>
+          )}
           <div className="wb-filters" role="group" aria-label="Show">
-            {FILTERS.map(([id, label]) => (
-              <button key={id} type="button" className={`is-${id}`} aria-pressed={filter === id} onClick={() => setFilter(id)}>
+            {chips.map(([id, label, kind]) => (
+              <button key={id} type="button" className={`is-${id}${kind ? ` is-kind-${kind}` : ""}`} aria-pressed={filter === id} onClick={() => setFilter(filter === id && id !== "all" ? "all" : id)} data-tip={FILTER_TIPS[id]}>
                 {label} <b>{id === "all" ? sorted.length : tally(id)}</b>
               </button>
             ))}
           </div>
-          <p>
-            <span className="is-up">▲ {up} up</span> <span className="is-down">▼ {down} down</span>
-            {pages > 1 && <span>on this page</span>}
-          </p>
+          {!indices && (
+            <div className="wb-seg" role="group" aria-label="Columns">
+              <button type="button" aria-pressed={trade} onClick={() => pickLook("trade")} data-tip="The columns a day trader acts on: price, today's range, VWAP, volume and flow, RSI, the next 15 and 5 minutes, the prices to act on and DrishtiAI's reading.">
+                Trading
+              </button>
+              <button type="button" aria-pressed={!trade} onClick={() => pickLook("all")} data-tip="Every figure in one row: open, day high and low, last close, 52-week range, circuit limits, volume, delivery, open interest, RSI and DrishtiAI's reading.">
+                All figures
+              </button>
+            </div>
+          )}
           <label className="wb-sort">
-            Order by
-            <select value={sort.key} onChange={(e) => { setSort({ key: e.target.value, dir: ascFirst(e.target.value) ? "asc" : "desc" }); setPage(0); }}>
+            <span>Order by</span>
+            <select value={sort.key} aria-label="Order by" onChange={(e) => { setSort({ key: e.target.value, dir: ascFirst(e.target.value) ? "asc" : "desc" }); setPage(0); }}>
               <option value="">{movers ? "Biggest move first" : "My order (drag)"}</option>
               {columns.map(([k, l]) => (
                 <option key={k} value={k}>
                   {SORT_LABELS[k] || l}
+                </option>
+              ))}
+              {moreSorts.map((k) => (
+                <option key={k} value={k}>
+                  {SORT_LABELS[k] || SORT_NAMES[k] || k}
                 </option>
               ))}
             </select>
@@ -589,7 +906,7 @@ export default function WatchlistPage() {
             {mode === "none" ? "Connect Zerodha on the Desk, then add stocks here." : own || !group ? "This group is empty. Add a stock above." : movers ? "No NIFTY 100 stock has moved this way yet." : "NSE’s list of this index’s stocks has not been read yet. It is fetched by itself; look again in a minute."}
           </p>
         ) : (
-          <table className={`wb-table${indices ? " is-indices" : ""}`}>
+          <table className={`wb-table${indices ? " is-indices" : ""}${trade ? " is-trade" : ""}`}>
             <thead>
               <tr>
                 {columns.map(([k, label]) => (
@@ -606,11 +923,13 @@ export default function WatchlistPage() {
               </tr>
             </thead>
             <tbody>
-              {indexRow && <Row key={indexRow.symbol} row={indexRow} nifty={nifty} />}
+              {indexRow && (trade ? <TradeRow key={indexRow.symbol} row={indexRow} nifty={nifty} /> : <Row key={indexRow.symbol} row={indexRow} nifty={nifty} />)}
               {shown.map(({ row }) => {
                 const handle = canDrag ? { dragging: drag.dragging === row.symbol, onPointerDown: (e) => drag.start(row.symbol, ids, e), onKeyDown: (e) => drag.key(row.symbol, ids, e) } : null;
                 return indices ? (
                   <IndexRow key={row.symbol} row={row} nifty={nifty} drag={handle} figuresOf={figuresOf} />
+                ) : trade ? (
+                  <TradeRow key={row.symbol} row={row} nifty={nifty} onRemove={own ? remove : null} drag={handle} />
                 ) : (
                   <Row key={row.symbol} row={row} nifty={nifty} onRemove={own ? remove : null} drag={handle} />
                 );
@@ -632,7 +951,8 @@ export default function WatchlistPage() {
           </nav>
         )}
         <p className="wb-note">
-          DrishtiAI’s view is the desk’s daily technical score — the same score and word the Desk shows — with how the stock trades today beside it; arithmetic on prices, not advice and not a promise.{" "}
+          Your own groups and NSE’s indices: drag a stock or a group to reorder it; press Desk for everything about a stock. DrishtiAI’s view is the desk’s daily technical score — the same score and word the Desk shows, set once a minute for every page — with the Desk’s live intraday call above it while the market is open; arithmetic on prices, not advice and not a promise.{" "}
+          {trade ? "“Act on” and “Next 15 · 5 min” are the Desk’s own live call and forecast, shown here so you need not open each stock; “All figures” has the 52-week range, circuit limits, delivery and open interest. " : ""}
           {indices
             ? "The dollar (USD/INR), crude, gold and silver are the nearest futures on Zerodha (CDS and MCX), and GIFT NIFTY is the future at GIFT City; a contract lives a few months, so it has no 52-week range or yearly move. India VIX measures expected swings: higher means more fear, not a direction."
             : "Delivery is NSE’s published file (after the close). Open interest is the nearest month’s future; stocks without futures show none."}
