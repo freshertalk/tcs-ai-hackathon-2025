@@ -34,7 +34,7 @@ const DEFAULTS = Object.freeze({
   nav: { order: [], hidden: [] }, // [] = the built-in order, nothing hidden
   start: "analyzer", // the workspace the terminal opens on
   desk: { board: true, dock: "auto", chart: "pro" },
-  home: { status: true, today: true, workspaces: true, market: true, account: true, briefing: true, picks: true, analytics: true }, // the blocks of /vdesk
+  home: { status: true, today: true, workspaces: true, market: true, account: true, briefing: true, picks: true, analytics: true, bench: true, cockpit: true }, // the blocks of /vdesk (bench + cockpit: 11 Dec 2026 — "bench" was missing here, so that switch was never kept)
 });
 
 const DENSITY_V = 2; // records from before compact became the default have no "v" (see Prefs.get)

@@ -416,17 +416,120 @@ class WatchBoard {
       row.pending = !row.daily && this._queue.has(symbol);
       if (!isIndex) Object.assign(row, { delivery: this._delivery(symbol), future: futures[symbol] || null, build: this._build(symbol, setup) });
       if (!isIndex) {
-        const kept = this._live.get(symbol);
-        row.live = (kept && kept.day === new Date(this.now() + IST).toISOString().slice(0, 10) ? kept.out : null) || liveNow[symbol] || null;
         // 11 Dec 2026 (the owner: "the score should be correct and similar"): when the Desk (or anything else) has made a
         // newer live call for this stock than this page's own, that one is shown, so the two screens agree to the second
-        const newer = typeof this.market.liveDay === "function" ? this.market.liveDay(symbol) : null;
-        if (newer && newer.day && (!kept || newer.at > kept.at) && this.now() - newer.at < LIVE_MS && new Date(newer.at + IST).toISOString().slice(0, 10) === new Date(this.now() + IST).toISOString().slice(0, 10)) row.live = liveOut(newer.day, newer.at);
+        row.live = this._liveShown(symbol, liveNow[symbol]);
         row.cast = casts.get(symbol) || null;
       }
       return row;
     });
     return { at: new Date(this.now()).toISOString(), mode: this.market.mode(), group: g.id, listId: g.listId, index: g.meta ? g.meta.name : null, rows, failed };
+  }
+
+  /** The live call a row shows: this page's own, or a newer one the Desk (or anything else) has made for the stock today. */
+  _liveShown(symbol, fallback = null) {
+    const today = new Date(this.now() + IST).toISOString().slice(0, 10);
+    const kept = this._live.get(symbol);
+    let live = (kept && kept.day === today ? kept.out : null) || fallback || null;
+    const newer = typeof this.market.liveDay === "function" ? this.market.liveDay(symbol) : null;
+    if (newer && newer.day && (!kept || newer.at > kept.at) && this.now() - newer.at < LIVE_MS && new Date(newer.at + IST).toISOString().slice(0, 10) === today) live = liveOut(newer.day, newer.at);
+    return live;
+  }
+
+  /**
+   * 11 Dec 2026 (/vdesk's "Trading now"; the owner: "redesign /vdesk … best for day trading"): which of the stocks you follow
+   * have a trade in play by the Desk's own live call, the strongest first, then those waiting on a side; and, while no live
+   * call is running (before the open, after the close, a holiday), the strongest and the weakest daily readings for the
+   * session ahead. These are the SAME calls and scores the Watchlist and the Desk show (one live call a stock, one daily
+   * reading a minute, market/service.js): nothing new is worked out here, no AI is asked and no order can come from it.
+   * A part that cannot be read is named in `failed`; the rest is still answered.
+   */
+  async inPlay({ limit = 6 } = {}) {
+    const n = Math.max(1, Math.min(12, Math.round(Number(limit)) || 6));
+    const g = this._group("");
+    const symbols = g.symbols.slice(0, LIVE_MAX);
+    const at = new Date(this.now()).toISOString();
+    const empty = { at, mode: this.market.mode(), followed: g.symbols.length, read: 0, session: "none", counts: { long: 0, short: 0, waitLong: 0, waitShort: 0, flat: 0, pending: 0 }, inPlay: [], waiting: [], leaders: { bullish: [], bearish: [] }, failed: {} };
+    if (!symbols.length) return empty;
+    const failed = {};
+    const tried = async (part, read, fallback) => {
+      try {
+        return await read();
+      } catch (err) {
+        failed[part] = (err && err.message) || "could not be read";
+        return fallback;
+      }
+    };
+    const quotes = await tried("quotes", () => this._allQuotes(symbols), {});
+    const names = await tried("names", () => this._names(), new Map());
+    const index = await tried("index", () => (typeof this.market.indexScored === "function" ? this.market.indexScored() : this.market.index()), null);
+    const casts = new Map();
+    if (this.casts) {
+      try {
+        for (const c of (this.casts() || {}).rows || []) if (c && c.available) casts.set(c.symbol, { asOf: c.asOf, h5: c.h5 || null, h15: c.h15 || null });
+      } catch (_) {
+        /* shown without a forecast */
+      }
+    }
+    const liveNow = {};
+    const jobs = [];
+    for (const s of symbols) {
+      const { kept, job } = this._liveCall(s, quotes[s] || null, symbols.length);
+      liveNow[s] = kept;
+      if (job && !kept) jobs.push(job);
+    }
+    await Promise.race([Promise.all([...symbols.map((s) => this._history(s)), ...jobs]), sleep(WAIT_MS)]);
+    const rows = symbols.map((symbol) => {
+      const q = quotes[symbol] || null;
+      let daily = null;
+      try {
+        daily = this._daily(symbol, index, q);
+      } catch (_) {
+        daily = null;
+      }
+      const change = changeOf(q);
+      return {
+        symbol,
+        name: names.get(symbol) || "",
+        last: q && num(q.last) ? q.last : null,
+        changePct: change === null ? null : r2(change * 100),
+        daily: daily && num(daily.score) ? { score: daily.score, label: daily.label, rsi: daily.rsi } : null,
+        live: this._liveShown(symbol, liveNow[symbol]),
+        cast: casts.get(symbol) || null,
+        pending: !daily && this._queue.has(symbol),
+      };
+    });
+    // the strongest reading first: how far the live score stands beyond what the call needs, then the score itself
+    const margin = (r) => (num(r.live.score) ? Math.abs(r.live.score) - (num(r.live.threshold) ? Math.abs(r.live.threshold) : 0) : -1e9);
+    const strong = (a, b) => margin(b) - margin(a) || Math.abs(b.live.score || 0) - Math.abs(a.live.score || 0) || a.symbol.localeCompare(b.symbol);
+    const live = rows.filter((r) => r.live && r.live.available);
+    const playing = live.filter((r) => r.live.state === "long" || r.live.state === "short").sort(strong);
+    const waiting = live.filter((r) => r.live.state === "wait-long" || r.live.state === "wait-short").sort(strong);
+    const scored = rows.filter((r) => r.daily);
+    const counts = {
+      long: playing.filter((r) => r.live.state === "long").length,
+      short: playing.filter((r) => r.live.state === "short").length,
+      waitLong: waiting.filter((r) => r.live.state === "wait-long").length,
+      waitShort: waiting.filter((r) => r.live.state === "wait-short").length,
+      flat: live.length - playing.length - waiting.length,
+      pending: rows.filter((r) => !r.live && !r.daily).length,
+    };
+    return {
+      at,
+      mode: this.market.mode(),
+      followed: g.symbols.length,
+      read: symbols.length,
+      session: live.length ? "live" : scored.length ? "daily" : "none",
+      counts,
+      inPlay: playing.slice(0, n),
+      waiting: waiting.slice(0, n),
+      // for the session ahead: the daily chart's leaders on each side (±20 is where the score starts to lean)
+      leaders: {
+        bullish: scored.filter((r) => r.daily.score >= 20).sort((a, b) => b.daily.score - a.daily.score || a.symbol.localeCompare(b.symbol)).slice(0, Math.ceil(n / 2)),
+        bearish: scored.filter((r) => r.daily.score <= -20).sort((a, b) => a.daily.score - b.daily.score || a.symbol.localeCompare(b.symbol)).slice(0, Math.ceil(n / 2)),
+      },
+      failed,
+    };
   }
 }
 

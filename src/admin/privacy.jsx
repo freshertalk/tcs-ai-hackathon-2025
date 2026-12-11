@@ -32,6 +32,7 @@ export const MONEY_ZONES = [
   ".xg-money", // the Exit Guard popup's profit and charges (its prices stay readable)
   ".ct-money", // Chat Trade: the margin needed and available on an order card (5 Dec 2026)
   ".fs-acct",
+  ".ck-money", // "Trading now" (11 Dec 2026): today's P&L, loss room and margin
   ".fs-pos",
   ".td",
   ".ex",

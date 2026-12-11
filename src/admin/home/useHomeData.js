@@ -76,6 +76,16 @@ export function useDeskData({ analytics, picks, sparks, live, open }) {
   return { candles, board: board.board, boardError: board.errors.board || null, social: news.social, daypicks: day.daypicks, daypicksError: day.errors.daypicks || null, ten: ten.ten, tenError: ten.errors.ten || null };
 }
 
+/**
+ * 11 Dec 2026: the followed stocks with a trade in play (server/watchboard.js inPlay — the Desk's own live calls, kept by
+ * the server for a minute a stock). Every 15 seconds while the market is open, every 2 minutes otherwise, and at once when
+ * the market's live topic says so. `on` false reads nothing.
+ */
+export function useInPlay(on, open) {
+  const d = useReads(on ? { inplay: "/api/admin/market/watchboard/inplay?limit=6" } : {}, open ? 15000 : 120000, ["market"]);
+  return { data: d.inplay, error: d.errors.inplay || "" };
+}
+
 /** The signed-in person's own Zerodha account: its status first, and the figures only while it is connected. */
 export function useAccountData(on) {
   const s = useReads(on ? { status: "/api/admin/trading/status" } : {}, 60000, ["trading"]);

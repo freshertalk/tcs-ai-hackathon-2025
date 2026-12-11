@@ -14,6 +14,7 @@
 
 const nseCalendarModule = require("./nse-holidays");
 const { sessionFor, clockOf } = require("./session");
+const { phaseTable } = require("./intraday");
 
 const IST = 5.5 * 3600 * 1000;
 const DAY = 86400000;
@@ -58,6 +59,11 @@ function timesFor(date) {
     openClock: clockOf(OPEN_MIN),
     closeClock: all.closeClock,
     closingAuction,
+    // 11 Dec 2026 (/vdesk's session rail): when the broker squares off intraday (MIS) positions, and the day's phases as the
+    // live call names them (market/intraday.js phaseTable), each with the moments it runs between
+    squareOffAt: at(date, fno.squareOffMin),
+    squareOffClock: fno.squareOffClock,
+    phases: phaseTable(date, { cas: true }).map((p) => ({ ...p, fromAt: at(date, p.fromMin), toAt: at(date, p.toMin) })),
   };
 }
 

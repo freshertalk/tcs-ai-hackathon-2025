@@ -107,7 +107,9 @@ test("the page's sections are tabs under the header, and the owner's Personal th
   await settle();
   const tabs = [...screen.getByRole("navigation", { name: "The sections of this page" }).querySelectorAll("button")].map((b) => b.textContent);
   expect(tabs).toEqual(expect.arrayContaining(["Overview", "Today", "Workspaces", "Settings & system", "Personal"]));
-  expect(tabs[0]).toBe("Overview");
+  // 11 Dec 2026: "Trading now" (the session and the ways in) leads the live market, so its tab comes first
+  expect(tabs[0]).toBe("Now");
+  expect(tabs.indexOf("Overview")).toBeGreaterThan(0);
   expect(tabs[tabs.length - 1]).toBe("Personal");
   const main = document.querySelector(".hm.hm--kite .hm-main");
   // the greeting, the ways in and the tabs are the top of the page; nothing is drawn above them

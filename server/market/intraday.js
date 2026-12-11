@@ -39,6 +39,36 @@ const PHASES = {
 };
 
 /**
+ * 11 Dec 2026 (/vdesk's session rail): the trading day's phases in order, with their clock ranges, for a date. The same
+ * boundaries and words sessionAt() answers with, so the home page's rail and every stock's live call name the same phase at
+ * the same minute. Minutes after midnight IST. Pure.
+ */
+function phaseTable(date, { cas = true } = {}) {
+  const day = sessionFor(date, { cas });
+  const marks = [
+    ["preopen", T.open - 15, T.open],
+    ["opening", T.open, T.rangeSet],
+    ["morning", T.rangeSet, T.midday],
+    ["midday", T.midday, T.afternoon],
+    ["afternoon", T.afternoon, T.cutoff],
+    ["late", T.cutoff, day.squareOffMin],
+    ["squareoff", day.squareOffMin, T.close],
+  ];
+  return marks
+    .filter(([, from, to]) => to > from)
+    .map(([id, fromMin, toMin]) => ({
+      id,
+      label: PHASES[id].label,
+      note: id === "squareoff" ? `The broker closes open intraday (MIS) positions automatically from ${day.squareOffClock}. Be flat before that.` : PHASES[id].note,
+      entries: PHASES[id].entries,
+      fromMin,
+      toMin,
+      from: clockOf(fromMin),
+      to: clockOf(toMin),
+    }));
+}
+
+/**
  * Where the clock is in the trading day. Holidays are not known here — no bars means no call.
  * The square-off is the broker's for that date (market/session.js): 3:12 PM in a stock with a closing auction (the F&O list)
  * since 3 August 2026, 3:25 PM in the rest; 3:15 PM before. `cas` = the stock has a closing auction (assumed when not known).
@@ -619,4 +649,4 @@ function liveCall({ bars, prior = [], quote, atr, done, pivots = {}, circuit = n
   };
 }
 
-module.exports = { liveCall, sessionAt, tradeTime, buildTape, fastRead, barStart, PHASES };
+module.exports = { liveCall, sessionAt, phaseTable, tradeTime, buildTape, fastRead, barStart, PHASES };

@@ -865,3 +865,616 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
+
+
+/* ==========================================================================================================================
+   TRADING NOW + IN PLAY (11 Dec 2026, the owner: "redesign /vdesk page … which could be best for day trading").
+   home/Cockpit.jsx: the session as a rail, your money as tiles, what needs a look, the ways in; and the followed stocks
+   with a trade in play. Tokens only (analyzer.css), so both themes hold 4.5:1; nothing clips or ends in "…".
+   ========================================================================================================================== */
+.adm .hm.hm--kite .ck {
+  gap: 12px;
+  padding: 14px 18px 16px;
+}
+.adm .hm.hm--kite .ck-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.adm .hm.hm--kite .ck-head h2 {
+  color: var(--ink);
+  font-family: var(--f-ui);
+  font-size: 1.125rem;
+  font-weight: 400;
+  line-height: 1.35;
+}
+.adm .hm.hm--kite .ck-phase {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 11px;
+  border: 1px solid var(--line-2);
+  border-radius: 99px;
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: var(--t-mid);
+  font-weight: 600;
+  line-height: 1.4;
+}
+.adm .hm.hm--kite .ck-phase i {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ink-3);
+}
+.adm .hm.hm--kite .ck-phase.is-go {
+  border-color: var(--up-line);
+  background: var(--up-bg);
+  color: var(--up-ink);
+}
+.adm .hm.hm--kite .ck-phase.is-go i {
+  background: var(--up);
+}
+.adm .hm.hm--kite .ck-phase.is-hold {
+  border-color: var(--warn-line);
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+}
+.adm .hm.hm--kite .ck-phase.is-hold i {
+  background: var(--warn-ink);
+}
+/* the page-order control, at the head's right */
+.adm .hm.hm--kite .ck-order {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0;
+  margin-left: auto;
+}
+.adm .hm.hm--kite .ck-order__k {
+  margin-right: 8px;
+  color: var(--ink-2);
+  font-size: var(--t-small);
+}
+.adm .hm.hm--kite .ck-order button {
+  min-height: 28px;
+  margin: 0 0 0 -1px;
+  padding: 3px 11px;
+  border: 1px solid var(--line-2);
+  border-radius: 0;
+  background: var(--surface);
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--t-small);
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.adm .hm.hm--kite .ck-order button:first-of-type {
+  margin-left: 0;
+  border-radius: 6px 0 0 6px;
+}
+.adm .hm.hm--kite .ck-order button:last-of-type {
+  border-radius: 0 6px 6px 0;
+}
+.adm .hm.hm--kite .ck-order button:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+.adm .hm.hm--kite .ck-order button[aria-pressed="true"] {
+  position: relative;
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--ink);
+  font-weight: 600;
+}
+/* the phase's note beside what comes next by the clock */
+.adm .hm.hm--kite .ck-when {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 24px;
+}
+.adm .hm.hm--kite .ck-note {
+  flex: 1 1 320px;
+  min-width: 0;
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--t-mid);
+  line-height: 1.5;
+}
+.adm .hm.hm--kite .ck-next {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--ink-2);
+  font-size: var(--t-mid);
+  line-height: 1.5;
+}
+.adm .hm.hm--kite .ck-next li {
+  white-space: nowrap;
+}
+.adm .hm.hm--kite .ck-next b {
+  color: var(--ink);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.adm .hm.hm--kite .ck-next em {
+  color: var(--ink-2);
+  font-style: normal;
+}
+.adm .hm.hm--kite .ck-next .is-squareoff b,
+.adm .hm.hm--kite .ck-next .is-cutoff b {
+  color: var(--warn-ink);
+}
+/* the day as a bar */
+.adm .hm.hm--kite .ck-rail {
+  display: grid;
+  gap: 3px;
+}
+.adm .hm.hm--kite .ck-bar {
+  position: relative;
+  height: 22px;
+  border-radius: 6px;
+  background: var(--surface-2);
+}
+.adm .hm.hm--kite .ck-seg {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  border-left: 2px solid var(--surface);
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+  font-size: var(--t-tag);
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+.adm .hm.hm--kite .ck-seg:first-child {
+  border-left: 0;
+  border-radius: 6px 0 0 6px;
+}
+.adm .hm.hm--kite .ck-seg.is-squareoff {
+  border-radius: 0 6px 6px 0;
+}
+.adm .hm.hm--kite .ck-seg.is-go {
+  background: var(--up-bg);
+  color: var(--up-ink);
+}
+.adm .hm.hm--kite .ck-seg.is-done {
+  background: var(--surface-2);
+  color: var(--ink-2);
+}
+.adm .hm.hm--kite .ck-seg.is-now {
+  box-shadow: inset 0 -3px 0 var(--accent);
+}
+/* a segment's name is drawn only where it always fits: the three long phases; the cut-off on a wide screen */
+.adm .hm.hm--kite .ck-seg > span {
+  display: none;
+}
+.adm .hm.hm--kite .ck-seg.is-morning > span,
+.adm .hm.hm--kite .ck-seg.is-midday > span,
+.adm .hm.hm--kite .ck-seg.is-afternoon > span {
+  display: inline;
+}
+@media (min-width: 1100px) {
+  .adm .hm.hm--kite .ck-seg.is-late > span {
+    display: inline;
+  }
+}
+.adm .hm.hm--kite .ck-now {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 3px;
+  margin-left: -1.5px;
+  border-radius: 2px;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--surface);
+}
+.adm .hm.hm--kite .ck-ticks {
+  position: relative;
+  height: 16px;
+  color: var(--ink-2);
+  font-size: var(--t-tag);
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
+}
+.adm .hm.hm--kite .ck-ticks span {
+  position: absolute;
+  top: 0;
+  white-space: nowrap;
+}
+.adm .hm.hm--kite .ck-quiet {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--t-mid);
+  line-height: 1.5;
+}
+/* your money */
+.adm .hm.hm--kite .ck-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(168px, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.adm .hm.hm--kite .ck-tile {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  min-width: 0;
+  padding: 10px 12px 11px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--line-2);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.adm .hm.hm--kite .ck-tile.is-pnl {
+  border-left-color: var(--accent);
+}
+.adm .hm.hm--kite .ck-tile.is-warn {
+  border-left-color: var(--warn-ink);
+}
+.adm .hm.hm--kite .ck-tile.is-danger {
+  border-left-color: var(--down);
+}
+.adm .hm.hm--kite .ck-tile__k {
+  color: var(--ink-2);
+  font-size: var(--t-small);
+  line-height: 1.4;
+}
+.adm .hm.hm--kite .ck-tile__v {
+  color: var(--ink);
+  font-size: 1.25rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.adm .hm.hm--kite .ck-tile__v.is-up {
+  color: var(--up-ink);
+}
+.adm .hm.hm--kite .ck-tile__v.is-down {
+  color: var(--down-ink);
+}
+.adm .hm.hm--kite .ck-tile small {
+  color: var(--ink-2);
+  font-size: var(--t-small);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.adm .hm.hm--kite .ck-tile.is-danger small {
+  color: var(--down-ink);
+}
+.adm .hm.hm--kite .ck-meter {
+  display: block;
+  height: 4px;
+  margin-top: 5px;
+  border-radius: 2px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.adm .hm.hm--kite .ck-meter i {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--accent);
+}
+.adm .hm.hm--kite .ck-tile.is-goal .ck-meter i {
+  background: var(--up);
+}
+.adm .hm.hm--kite .ck-tile.is-warn .ck-meter i {
+  background: var(--warn-ink);
+}
+.adm .hm.hm--kite .ck-tile.is-danger .ck-meter i {
+  background: var(--down);
+}
+/* what needs a look */
+.adm .hm.hm--kite .ck-attn {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--t-mid);
+  line-height: 1.5;
+}
+.adm .hm.hm--kite .ck-attn li {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  padding: 6px 10px;
+  border: 1px solid var(--warn-line);
+  border-radius: 6px;
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+}
+.adm .hm.hm--kite .ck-attn li.is-danger {
+  border-color: var(--down-line);
+  background: var(--down-bg);
+  color: var(--down-ink);
+}
+.adm .hm.hm--kite .ck-attn li.is-more {
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: var(--ink-2);
+  font-size: var(--t-small);
+}
+.adm .hm.hm--kite .ck-attn i {
+  flex: none;
+  font-style: normal;
+  font-weight: 700;
+}
+/* the ways in */
+.adm .hm.hm--kite .ck-launch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.adm .hm.hm--kite .ck-launch a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 99px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: var(--t-mid);
+  font-weight: 600;
+  line-height: 1.4;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.adm .hm.hm--kite .ck-launch a:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.adm .hm.hm--kite .ck-launch svg {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  color: var(--ink-2);
+}
+
+/* ---- in play ---- */
+.adm .hm.hm--kite .ipl {
+  gap: 12px;
+  padding: 14px 18px 14px;
+}
+.adm .hm.hm--kite .ipl-counts {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  color: var(--ink-2);
+  font-size: var(--t-mid);
+  font-variant-numeric: tabular-nums;
+}
+.adm .hm.hm--kite .ipl-counts .is-up {
+  color: var(--up-ink);
+}
+.adm .hm.hm--kite .ipl-counts .is-down {
+  color: var(--down-ink);
+}
+.adm .hm.hm--kite .ipl-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px 28px;
+}
+@media (min-width: 1100px) {
+  .adm .hm.hm--kite .ipl-cols {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.adm .hm.hm--kite .ipl-col {
+  min-width: 0;
+}
+.adm .hm.hm--kite .ipl-col h3 {
+  margin: 0 0 4px;
+  color: var(--ink);
+  font-size: var(--t-mid);
+  font-weight: 600;
+  line-height: 1.5;
+}
+.adm .hm.hm--kite .ipl-col h3 small {
+  color: var(--ink-2);
+  font-size: var(--t-small);
+  font-weight: 400;
+}
+.adm .hm.hm--kite .ipl-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.adm .hm.hm--kite .ipl-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-areas:
+    "sym px call"
+    "act act more";
+  align-items: center;
+  gap: 2px 14px;
+  padding: 7px 0 7px 10px;
+  border-top: 1px solid var(--line);
+  border-left: 3px solid transparent;
+  font-size: var(--t-mid);
+  line-height: 1.4;
+}
+.adm .hm.hm--kite .ipl-row.is-bullish {
+  border-left-color: var(--up);
+}
+.adm .hm.hm--kite .ipl-row.is-bearish {
+  border-left-color: var(--down);
+}
+.adm .hm.hm--kite .ipl-sym {
+  grid-area: sym;
+  min-width: 0;
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.adm .hm.hm--kite .ipl-sym:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+.adm .hm.hm--kite .ipl-px {
+  grid-area: px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+.adm .hm.hm--kite .ipl-px b {
+  color: var(--ink);
+  font-weight: 600;
+}
+.adm .hm.hm--kite .ipl-px em {
+  color: var(--ink-2);
+  font-size: var(--t-small);
+  font-style: normal;
+}
+.adm .hm.hm--kite .ipl .ipl-px em.is-up,
+.adm .hm.hm--kite .ipl .ipl-act i.is-up {
+  color: var(--up-ink);
+}
+.adm .hm.hm--kite .ipl .ipl-px em.is-down,
+.adm .hm.hm--kite .ipl .ipl-act i.is-down {
+  color: var(--down-ink);
+}
+.adm .hm.hm--kite .ipl-call {
+  grid-area: call;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
+}
+.adm .hm.hm--kite .ipl-call small {
+  min-width: 62px;
+  color: var(--ink-2);
+  font-size: var(--t-tag);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.adm .hm.hm--kite .ipl-act {
+  grid-area: act;
+  min-width: 0;
+  color: var(--ink);
+  font-size: var(--t-small);
+  font-variant-numeric: tabular-nums;
+}
+.adm .hm.hm--kite .ipl-act i {
+  font-style: normal;
+  font-weight: 700;
+}
+.adm .hm.hm--kite .ipl-name {
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.adm .hm.hm--kite .ipl-more {
+  grid-area: more;
+  color: var(--ink-2);
+  font-size: var(--t-tag);
+  text-align: right;
+  white-space: nowrap;
+}
+.adm .hm.hm--kite .ipl-sep,
+.adm .hm.hm--kite .ipl-none {
+  color: var(--ink-2);
+}
+.adm .hm.hm--kite .ipl-empty,
+.adm .hm.hm--kite .ipl-foot {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--t-small);
+  line-height: 1.5;
+}
+.adm .hm.hm--kite .ipl-empty {
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+  font-size: var(--t-mid);
+}
+.adm .hm.hm--kite .ipl-chip {
+  display: inline-block;
+  padding: 2px 9px;
+  border: 1px solid var(--line-2);
+  border-radius: 99px;
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: var(--t-tag);
+  font-weight: 700;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.adm .hm.hm--kite .ipl-chip.is-bullish {
+  border-color: var(--up-line);
+  background: var(--up-bg);
+  color: var(--up-ink);
+}
+.adm .hm.hm--kite .ipl-chip.is-bearish {
+  border-color: var(--down-line);
+  background: var(--down-bg);
+  color: var(--down-ink);
+}
+/* a narrow column: the call and its prices go under the name and the price */
+@media (max-width: 719.98px) {
+  .adm .hm.hm--kite .ck,
+  .adm .hm.hm--kite .ipl {
+    padding: 12px 12px 14px;
+  }
+  .adm .hm.hm--kite .ck-order {
+    margin-left: 0;
+  }
+  .adm .hm.hm--kite .ck-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .adm .hm.hm--kite .ck-tile__v {
+    font-size: 1.0625rem;
+  }
+  .adm .hm.hm--kite .ck-ticks .is-late {
+    display: none;
+  }
+  .adm .hm.hm--kite .ipl-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "sym px"
+      "call call"
+      "act act"
+      "more more";
+  }
+  .adm .hm.hm--kite .ipl-call {
+    justify-content: flex-start;
+  }
+  .adm .hm.hm--kite .ipl-more {
+    text-align: left;
+    white-space: normal;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .adm .hm.hm--kite .ck-launch a {
+    transition: none;
+  }
+}
+
+/* While the live market leads the page, the next-trading-day strip keeps its date, times, countdown and today's state on top
+   and leaves the days in between and the calendar's check to the review order (and to the Calendar page). */
+.adm .hm.hm--kite .hm-main.is-live > .ns .ns__skips,
+.adm .hm.hm--kite .hm-main.is-live > .ns .ns__verify {
+  display: none;
+}

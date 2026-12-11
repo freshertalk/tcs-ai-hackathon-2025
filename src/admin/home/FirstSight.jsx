@@ -11,7 +11,7 @@ import { adminPath } from "../paths";
 import { useExchangeNow } from "../clock/exchangeClock";
 import { INDICES, accountNumbers, indexCells, watchSummary } from "./homeData";
 import { useLiveTicks } from "../stock/analyzer/liveTicks";
-import { useAccountData, useDeskData, useMarketData } from "./useHomeData";
+import { useAccountData, useDeskData, useInPlay, useMarketData } from "./useHomeData";
 import { sparkOf, topPicks, movers } from "./pulse";
 import Analytics from "./Analytics";
 import PicksPanel from "./PicksPanel";
@@ -22,6 +22,7 @@ import { IndexStrip, MarketRead, priceStamp } from "./MarketPanels";
 import { AccountPanel, PositionsNow } from "./AccountPanels";
 import Fold from "./Fold";
 import BenchPanel from "./BenchPanel";
+import { Cockpit, InPlay } from "./Cockpit";
 
 const terminal = (view, symbol) => {
   const q = [view ? `view=${view}` : "", symbol ? `s=${encodeURIComponent(symbol)}` : ""].filter(Boolean).join("&");
@@ -43,8 +44,12 @@ function Briefing({ onOpen }) {
 /**
  * @param own         may this person see an account here: the owner, a superadmin, or a member with their own Zerodha account
  * @param statusLine  the page's status row (Dashboard.jsx), shown under the indices
+ * @param ns          the next-session answer (11 Dec 2026): the "Trading now" band reads the session's times and phases from it
+ * @param live        the live market leads the page (trading hours, or the person's choice): your open positions and your
+ *                    account come right under what is in play, before the briefing and the picks
+ * @param launch      [{ label, href }] the trading workspaces "Trading now" opens; `order` the page-order control
  */
-export default function FirstSight({ own, show, statusLine = null }) {
+export default function FirstSight({ own, show, statusLine = null, ns = null, live: liveFirst = false, launch = [], order = null }) {
   const market = show.market !== false;
   const mine = own && show.account !== false;
   // the briefing, the picks and the charts belong to the market's half: off with it
@@ -53,6 +58,8 @@ export default function FirstSight({ own, show, statusLine = null }) {
   const analytics = market && show.analytics !== false;
   // the bench's verdicts (phase 4): read once when shown; off with the market half or on its own under Customize
   const bench = market && show.bench !== false;
+  // "Trading now" and "In play" (11 Dec 2026): on unless switched off under Customize; in play belongs to the market's half
+  const cockpit = show.cockpit !== false;
   const data = useMarketData(market);
   const acct = useAccountData(mine);
   const now = useExchangeNow(60000);
@@ -62,6 +69,7 @@ export default function FirstSight({ own, show, statusLine = null }) {
   // waiting for the next read. Outside market hours, or without the stream, the timed read alone is shown as before.
   const positionSyms = ((acct.summary && acct.summary.positions && acct.summary.positions.net) || []).filter((p) => p.exchange === "NSE" && p.quantity !== 0).map((p) => p.symbol);
   const desk = useDeskData({ analytics, picks: withPicks, sparks: market, live: Boolean(status && status.mode === "kite"), open: Boolean(status && status.marketHours) });
+  const inPlay = useInPlay(market && cockpit, Boolean(status && status.marketHours));
   const picks = useMemo(() => topPicks(desk.daypicks), [desk.daypicks]);
   const moved = useMemo(() => movers(desk.board), [desk.board]);
   const shownSyms = [...((picks && picks.picks) || []), ...moved.gainers, ...moved.losers].map((x) => x.symbol);
@@ -93,62 +101,79 @@ export default function FirstSight({ own, show, statusLine = null }) {
     if (line) sparks[c.symbol] = line;
   }
   const openDesk = (symbol) => window.open(deskOf(symbol), "_blank", "noopener,noreferrer");
-  if (!market && !mine && !statusLine) return null;
-  return (
-    <div className="fs">
-      {market && (
-        <Fold id="indices" title="Indices" jump="">
-          <IndexStrip cells={cells} context={context} watch={summary} stamp={priceStamp(status, quotes, context)} deskHref={terminal("")} sparks={sparks} />
-        </Fold>
-      )}
-      {statusLine}
-      {(briefing || withPicks) && (
-        <Fold id="ai-picks" title={briefing && withPicks ? "AI briefing & picks" : briefing ? "AI briefing" : "Picks"} jump={briefing && withPicks ? "AI & picks" : briefing ? "AI briefing" : "Picks"}>
-          <div className={`fs-duo ${briefing && withPicks ? "" : "is-single"}`}>
-            {briefing && <Briefing onOpen={openDesk} />}
-            {withPicks && <PicksPanel picks={picks} error={desk.daypicksError} live={live.slow || {}} deskOf={deskOf} allHref={`${terminal("research")}&part=day`} />}
-          </div>
-        </Fold>
-      )}
-      {briefing && (
-        <Fold id="morning-ai" title="7:30 AM AI analysis" jump="7:30 AI">
-          <MorningAiPanel onOpen={openDesk} />
-        </Fold>
-      )}
-      {withPicks && (
-        <Fold id="ten" title="Ten at 8 AM" jump="Ten at 8">
-          <TenPanel ten={desk.ten} error={desk.tenError} deskOf={deskOf} allHref={`${terminal("research")}&part=ten`} />
-        </Fold>
-      )}
-      {(market || mine) && (
-        <div className={`fs-pair ${market && mine ? "" : "is-single"}`}>
-          {mine && (
-            <Fold id="account" title="Account">
-              <AccountPanel status={acct.status} account={account} error={acct.errors.summary || acct.errors.status} positionsHref={terminal("account")} deskHref={terminal("")} />
-            </Fold>
-          )}
-          {market && (
-            <Fold id="before-you-trade" title="Before you trade">
-              <MarketRead context={context} setup={setup} expiries={expiries} alerts={alerts} setupHref={terminal("setup")} calendarHref={terminal("calendar")} />
-            </Fold>
-          )}
+  if (!market && !mine && !statusLine && !cockpit) return null;
+  // each block of the first screen, by name; the order below decides where it stands
+  const blocks = {
+    cockpit: cockpit && (
+      <Fold key="cockpit" id="cockpit" title="Trading now" jump="">
+        <Cockpit ns={ns} mine={mine} status={acct.status} account={account} accountError={acct.errors.summary || acct.errors.status || ""} launch={launch} deskHref={terminal("")} order={order} />
+      </Fold>
+    ),
+    indices: market && (
+      <Fold key="indices" id="indices" title="Indices" jump="">
+        <IndexStrip cells={cells} context={context} watch={summary} stamp={priceStamp(status, quotes, context)} deskHref={terminal("")} sparks={sparks} />
+      </Fold>
+    ),
+    inplay: market && cockpit && (
+      <Fold key="inplay" id="in-play" title="In play" jump="">
+        <InPlay data={inPlay.data} error={inPlay.error} deskOf={deskOf} watchlistHref={terminal("watchlist")} deskHref={terminal("")} />
+      </Fold>
+    ),
+    status: statusLine ? <React.Fragment key="status">{statusLine}</React.Fragment> : null,
+    aiPicks: (briefing || withPicks) && (
+      <Fold key="ai-picks" id="ai-picks" title={briefing && withPicks ? "AI briefing & picks" : briefing ? "AI briefing" : "Picks"} jump={briefing && withPicks ? "AI & picks" : briefing ? "AI briefing" : "Picks"}>
+        <div className={`fs-duo ${briefing && withPicks ? "" : "is-single"}`}>
+          {briefing && <Briefing onOpen={openDesk} />}
+          {withPicks && <PicksPanel picks={picks} error={desk.daypicksError} live={live.slow || {}} deskOf={deskOf} allHref={`${terminal("research")}&part=day`} />}
         </div>
-      )}
-      {mine && (
-        <Fold id="open-positions" title="Open positions">
-          <PositionsNow account={account} deskOf={deskOf} positionsHref={terminal("account")} />
-        </Fold>
-      )}
-      {analytics && (
-        <Fold id="analytics" title="Analytics">
-          <Analytics context={context} setup={setup} board={board} boardError={desk.boardError} social={desk.social} deskOf={deskOf} screenerHref={terminal("screener")} setupHref={terminal("setup")} socialHref={adminPath("/social")} />
-        </Fold>
-      )}
-      {bench && (
-        <Fold id="bench" title="Which engines are proven" jump="Proven">
-          <BenchPanel />
-        </Fold>
-      )}
-    </div>
-  );
+      </Fold>
+    ),
+    morning: briefing && (
+      <Fold key="morning-ai" id="morning-ai" title="7:30 AM AI analysis" jump="7:30 AI">
+        <MorningAiPanel onOpen={openDesk} />
+      </Fold>
+    ),
+    ten: withPicks && (
+      <Fold key="ten" id="ten" title="Ten at 8 AM" jump="Ten at 8">
+        <TenPanel ten={desk.ten} error={desk.tenError} deskOf={deskOf} allHref={`${terminal("research")}&part=ten`} />
+      </Fold>
+    ),
+    pair: (market || mine) && (
+      <div key="pair" className={`fs-pair ${market && mine ? "" : "is-single"}`}>
+        {mine && (
+          <Fold id="account" title="Account">
+            <AccountPanel status={acct.status} account={account} error={acct.errors.summary || acct.errors.status} positionsHref={terminal("account")} deskHref={terminal("")} />
+          </Fold>
+        )}
+        {market && (
+          <Fold id="before-you-trade" title="Before you trade">
+            <MarketRead context={context} setup={setup} expiries={expiries} alerts={alerts} setupHref={terminal("setup")} calendarHref={terminal("calendar")} />
+          </Fold>
+        )}
+      </div>
+    ),
+    positions: mine && (
+      <Fold key="open-positions" id="open-positions" title="Open positions">
+        <PositionsNow account={account} deskOf={deskOf} positionsHref={terminal("account")} />
+      </Fold>
+    ),
+    analytics: analytics && (
+      <Fold key="analytics" id="analytics" title="Analytics">
+        <Analytics context={context} setup={setup} board={board} boardError={desk.boardError} social={desk.social} deskOf={deskOf} screenerHref={terminal("screener")} setupHref={terminal("setup")} socialHref={adminPath("/social")} />
+      </Fold>
+    ),
+    bench: bench && (
+      <Fold key="bench" id="bench" title="Which engines are proven" jump="Proven">
+        <BenchPanel />
+      </Fold>
+    ),
+  };
+  // 11 Dec 2026 (the owner: "redesign /vdesk … best for day trading"). While the live market leads: the session and your
+  // money, the indices, what is in play, your open positions and your account, and only then the briefing and the picks.
+  // At every other time the order the page has always had, with "Trading now" and "In play" at its head. Nothing is left out
+  // either way; the blocks keep their state when the order turns over (they are keyed).
+  const ORDER = liveFirst
+    ? ["cockpit", "indices", "inplay", "positions", "pair", "status", "aiPicks", "morning", "ten", "analytics", "bench"]
+    : ["cockpit", "indices", "inplay", "status", "aiPicks", "morning", "ten", "pair", "positions", "analytics", "bench"];
+  return <div className={`fs${liveFirst ? " is-live" : ""}`}>{ORDER.map((k) => blocks[k] || null)}</div>;
 }

@@ -202,6 +202,7 @@ export default function CustomizeCard() {
           <p className="cz-note">The Desk still remembers what you last did on a device; these are what a new device starts with, and what this one switches to now.</p>
           <h3>This page</h3>
           <div className="cz-checks">
+            <Check label="Trading now" checked={prefs.home.cockpit !== false} onChange={(cockpit) => save({ home: { cockpit } })} tip="The band at the head of the live market: where the clock is in the trading day, your P&L, loss room and positions, and under the indices the followed stocks with a trade in play." />
             <Check label="Status row" checked={prefs.home.status} onChange={(status) => save({ home: { status } })} />
             <Check label="Market now" checked={prefs.home.market} onChange={(market) => save({ home: { market } })} tip="The indices, and what to know before a trade." />
             <Check label="Your account" checked={prefs.home.account} onChange={(account) => save({ home: { account } })} tip="Funds, positions, holdings and open positions, where you have a Zerodha account here." />

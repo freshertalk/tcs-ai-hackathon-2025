@@ -1905,6 +1905,14 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   app.get("/api/admin/market/watchgroups", requireAdmin, groupWrap(async () => watchboard.groups()));
   app.put("/api/admin/market/watchgroups", requireAdmin, limiter(600, 60 * 1000), groupWrap(async (req) => watchboard.arrange(req.body || {})));
   app.put("/api/admin/market/watchgroups/list", requireAdmin, limiter(600, 60 * 1000), groupWrap(async (req) => market.setListSymbols(String((req.body || {}).id || ""), (req.body || {}).symbols)));
+  // /vdesk's "Trading now" (11 Dec 2026): the followed stocks with a trade in play, from the same live calls and scores
+  app.get("/api/admin/market/watchboard/inplay", requireAdmin, limiter(300, 60 * 1000), async (req, res) => {
+    try {
+      res.json(await watchboard.inPlay({ limit: Number(req.query.limit) || 6 }));
+    } catch (err) {
+      res.status(err && err.status ? err.status : 502).json({ error: (err && err.code) || "inplay_failed", message: (err && err.message) || "The stocks in play could not be read." });
+    }
+  });
   app.get("/api/admin/market/watchboard", requireAdmin, limiter(600, 60 * 1000), async (req, res) => {
     try {
       res.json(await watchboard.view({ setup, group: String(req.query.group || "").slice(0, 60), show: String(req.query.show || "").split(",").filter(Boolean).slice(0, 60) }));

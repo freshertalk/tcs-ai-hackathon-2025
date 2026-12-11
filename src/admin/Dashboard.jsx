@@ -38,6 +38,8 @@ import FirstSight from "./home/FirstSight";
 import TradingDays from "./home/TradingDays";
 import RetroDays from "./home/RetroDays";
 import Fold from "./home/Fold";
+import { OrderSwitch } from "./home/Cockpit";
+import { pageOrder, readOrder, saveOrder } from "./home/sessionRail";
 
 const WORKSPACES = [
   { view: "watchlist", label: "Watchlist", text: "Your stocks with price, delivery, open interest, RSI and the desk’s view" },
@@ -92,6 +94,8 @@ const WsIcon = ({ label }) => (
   </svg>
 );
 const terminal = (view) => `${adminPath("/stock-report")}${view ? `?view=${view}` : ""}`;
+// the workspaces a trading day uses, in the order they are reached for ("Trading now" opens them, 11 Dec 2026)
+const LAUNCH = ["Watchlist", "Desk", "Now", "Positions", "Screener", "Trade setup"];
 
 function greeting(date = new Date()) {
   const h = date.getHours();
@@ -569,6 +573,33 @@ export default function Dashboard() {
   const startView = start ? start.view : "";
   // the next trading day by NSE's calendar: one answer for the strip (drawn at the top for every screen) and the status row
   const ns = useNextSession();
+  // 11 Dec 2026 (the owner: "redesign /vdesk … best for day trading"): the page's order follows the day. From 8:15 AM to
+  // 3:45 PM on a trading day the live market leads (the session, your money, the indices, what is in play, your positions)
+  // and your trading days and exit timing follow it; at every other time those two come first, as before. "Page order" on
+  // the Trading now band overrides the clock, and the choice is kept on this device.
+  const [orderChoice, setOrderChoice] = useState(readOrder);
+  const pickOrder = (id) => {
+    saveOrder(id);
+    setOrderChoice(id);
+  };
+  const order = pageOrder(orderChoice, ns && ns.data ? ns.data.today : null, dayNow.getTime());
+  const launch = useMemo(
+    () => LAUNCH.map((l) => WORKSPACES.find((w) => w.label === l)).filter((w) => w && mayOpen(w, user) && !prefs.nav.hidden.includes(w.view || "analyzer")).map((w) => ({ label: w.label, text: w.text, href: terminal(w.view) })),
+    [user, prefs.nav.hidden]
+  );
+  // the days you traded, green and red, with the sessions NSE held, and each day's best on offer against what you booked
+  // (superadmins: the Journal is theirs)
+  const review = isSuper ? (
+    <>
+      <Fold id="days" title="Trading days">
+        <TradingDays />
+      </Fold>
+      {/* each day's best on offer against what you booked: the Journal's Retrospective table, without its Mistakes column */}
+      <Fold id="day-by-day" title="Exit timing" note="what late exits cost you, day by day">
+        <RetroDays />
+      </Fold>
+    </>
+  ) : null;
 
   return (
     <Shell wide shubh>
@@ -633,21 +664,12 @@ export default function Dashboard() {
         {/* the sections as Kite's underline tabs, staying on screen as the page scrolls */}
         <PageJumps stuck within=".hm" select="[data-jump]" min={2} label="The sections of this page" />
 
-        <div className="hm-main">
+        <div className={`hm-main${order === "live" ? " is-live" : ""}`}>
         {/* the next trading day by NSE's calendar, first under the header and its tabs */}
+        {/* review first: your trading days and exit timing under the dates, as before; live first: the strip alone, and
+            those two after the live market (below) */}
         <NextSession ns={ns} place="main">
-          {/* the days you traded, green and red, with the sessions NSE held (superadmins: the Journal is theirs) */}
-          {isSuper && (
-            <>
-              <Fold id="days" title="Trading days">
-                <TradingDays />
-              </Fold>
-              {/* each day's best on offer against what you booked: the Journal's Retrospective table, without its Mistakes column */}
-              <Fold id="day-by-day" title="Exit timing" note="what late exits cost you, day by day">
-                <RetroDays />
-              </Fold>
-            </>
-          )}
+          {order === "review" ? review : null}
         </NextSession>
 
         {/* what you need before and while you trade: the indices first, then the status line, then the rest. The account is
@@ -655,6 +677,10 @@ export default function Dashboard() {
         <FirstSight
           own={isSuper || Boolean(user.trader)}
           show={prefs.home}
+          ns={ns}
+          live={order === "live"}
+          launch={launch}
+          order={<OrderSwitch choice={orderChoice} mode={order} onPick={pickOrder} />}
           statusLine={
             prefs.home.status && (
               <Fold id="market" title="Market & desk" jump="Overview">
@@ -668,6 +694,9 @@ export default function Dashboard() {
             )
           }
         />
+
+        {/* live first: your trading days and exit timing come after the live market */}
+        {order === "live" ? review : null}
 
         {prefs.home.today && (
           <Fold id="today" title="Today at a glance" jump="Today">
