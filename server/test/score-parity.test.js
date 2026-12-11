@@ -87,3 +87,44 @@ test("when the saved history cannot be had, the short read is still used", async
   const v = await wb.view({ show: ["ALPHA"] });
   assert.ok(v.rows.find((r) => r.symbol === "ALPHA").daily.score !== undefined);
 });
+
+test("the Watchlist row carries the Desk's live call (its verdict) for a stock that traded today; not before the open", async () => {
+  const today = "2026-12-11";
+  const long = history(400, today);
+  let asked = 0;
+  const quote = { last: 395.1, time: `${today} 13:54:01` };
+  const market = {
+    mode: () => "kite",
+    watchlist: () => ["HINDCOPPER"],
+    instruments: async () => [{ s: "HINDCOPPER", n: "Hindustan Copper" }],
+    quotes: async () => ({ quotes: { HINDCOPPER: quote } }),
+    index: async () => null,
+    daily: async () => ({ candles: long, source: "kite" }),
+    verdict: async () => {
+      asked += 1;
+      return { available: true, day: { available: true, state: "long", side: "long", headline: "Long — in play", score: 78, threshold: 35 } };
+    },
+    derivatives: async () => [],
+    _call: async (fn) => fn({ quotes: async () => ({}) }),
+  };
+  let t = Date.parse(`${today}T08:24:00Z`);
+  const wb = new WatchBoard({ market, now: () => t });
+  const v = await wb.view({ show: ["HINDCOPPER"] });
+  const live = v.rows.find((r) => r.symbol === "HINDCOPPER").live;
+  assert.deepEqual([live.state, live.headline, live.score, live.threshold], ["long", "Long — in play", 78, 35]);
+  // kept for a minute: the next reads ask nothing new
+  t += 20000;
+  await wb.view({ show: ["HINDCOPPER"] });
+  assert.equal(asked, 1);
+  t += 60000;
+  await wb.view({ show: ["HINDCOPPER"] });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(asked, 2, "refreshed after a minute");
+
+  // before the open (the last trade is yesterday's) nothing is asked and no call is shown
+  quote.time = "2026-12-10 15:29:59";
+  const wb2 = new WatchBoard({ market, now: () => Date.parse(`${today}T03:00:00Z`) });
+  const v2 = await wb2.view({ show: ["HINDCOPPER"] });
+  assert.equal(v2.rows.find((r) => r.symbol === "HINDCOPPER").live, null);
+  assert.equal(asked, 2);
+});

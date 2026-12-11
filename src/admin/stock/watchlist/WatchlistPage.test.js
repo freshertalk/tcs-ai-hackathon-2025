@@ -107,3 +107,21 @@ test("the Indices group has index columns only, gives India VIX no direction, an
   await act(async () => fireEvent.keyDown(screen.getByRole("button", { name: /^Move INDIA VIX/ }), { key: "ArrowUp" }));
   expect(mockApi).toHaveBeenCalledWith("/api/admin/market/watchgroups", { method: "PUT", body: { group: "indices", order: ["INDIA VIX", "NIFTY BANK", "CRUDE FUT"] } });
 });
+
+test("11 Dec 2026: in the session the cell leads with the Desk's live call, in the Desk's words, and keeps the daily reading under it", async () => {
+  const strongBear = { ...row("HINDCOPPER", -85, 36), live: { available: true, state: "long", side: "long", headline: "Long — in play", score: 78, threshold: 35 } };
+  const waiting = { ...row("TATASTEEL", -95, 37), live: { available: true, state: "wait-short", side: "short", headline: "Wait — short only below ₹159.50", score: -20 } };
+  mockApi.mockImplementation((url) => {
+    if (url === "/api/admin/market/status") return Promise.resolve({ mode: "kite", marketHours: true });
+    if (url === "/api/admin/market/watchgroups") return Promise.resolve(GROUPS);
+    if (url.startsWith("/api/admin/market/watchboard")) return Promise.resolve({ group: "list:main", rows: [strongBear, waiting], failed: {} });
+    return Promise.resolve({ watchlist: [] });
+  });
+  render(<WatchlistPage />);
+  for (let i = 0; i < 4; i += 1) await act(async () => Promise.resolve());
+  const [a, b] = document.querySelectorAll(".wb-table tbody tr");
+  expect(a.querySelector(".wb-chip").textContent).toBe("▲ LONG in play");
+  expect(a.querySelector(".wb-view").textContent).toContain("live score +78");
+  expect(a.querySelector(".wb-daily").textContent).toBe("Daily: Strongly bearish -85");
+  expect(b.querySelector(".wb-chip").textContent).toBe("▼ WAIT · short side");
+});

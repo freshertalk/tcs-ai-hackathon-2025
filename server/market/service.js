@@ -1853,12 +1853,14 @@ class MarketService {
    * bars weakens the reading and is stated, it never breaks it.
    */
   async verdict(symbol) {
-    const d = await this.daily(symbol);
+    // 11 Dec 2026: the same daily bars as the Desk's analysis and the Watchlist (today's bar at the live price)
+    const d = await this.dailyScored(symbol);
     const mode = this.mode();
     const index = symbol === INDEX_SYMBOL ? null : await this.index();
     const inProgress = this._inProgress(d);
     // the daily analysis only changes when the daily bars do; the verdict is polled every few seconds
-    const key = `${d.fetchedAt}|${d.candles.length}|${inProgress}|${index ? index.candles.length : 0}`;
+    const lastBar = d.candles[d.candles.length - 1];
+    const key = `${d.fetchedAt}|${d.candles.length}|${lastBar ? `${lastBar.c}|${lastBar.h}|${lastBar.l}` : ""}|${inProgress}|${index ? index.candles.length : 0}`;
     let cached = this._analysisAt.get(symbol);
     if (!cached || cached.key !== key) {
       cached = { key, a: analyze(d.candles, { index, inProgress, chartBars: 1 }) };

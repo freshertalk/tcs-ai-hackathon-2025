@@ -21,6 +21,12 @@ const WAIT_MS = 2500;
 const DOC = "market/watchgroups.json";
 const IST = 5.5 * 3600000;
 const SYMBOL_RE = /^[A-Z0-9][A-Z0-9&._ -]{0,24}$/;
+// 11 Dec 2026: the Desk's live intraday call per stock on screen. Each refresh reads the Desk's own verdict (two short
+// Zerodha reads), one stock at a time, at most every minute — slower for a long list, so the list costs about one
+// stock every 4 seconds whatever its length.
+const LIVE_MS = 60000;
+const LIVE_EACH_MS = 4000;
+const LIVE_MAX = 60;
 // the index tabs, in the owner's order; each is named in full, as NSE writes it ("NIFTY BANK", never "Bank")
 const INDEX_TABS = [
   "nifty50", "niftynext50", "niftybank", "niftyfinance", "nifty100",
@@ -52,6 +58,43 @@ class WatchBoard {
     this._chain = Promise.resolve();
     this._fut = null;
     this._quotes = null;
+    this._live = new Map(); // symbol → { at, out } — the Desk's live call
+    this._liveBusy = new Map();
+    this._liveChain = Promise.resolve();
+  }
+
+  /**
+   * The Desk's live intraday call for a stock (market.verdict → day), kept and refreshed in the background. Only for a
+   * stock that has traded today (its quote's last trade is dated today), so nothing is asked before the open, at the
+   * weekend or on a holiday. Returns { kept, job }: what is known now and the refresh, if one was started.
+   */
+  _liveCall(symbol, quote, count) {
+    const hit = this._live.get(symbol);
+    const now = this.now();
+    const today = new Date(now + IST).toISOString().slice(0, 10);
+    const traded = quote && String(quote.time || "").slice(0, 10) === today;
+    if (!traded || typeof this.market.verdict !== "function" || this.market.mode() !== "kite") return { kept: hit && hit.day === today ? hit.out : null, job: null };
+    const every = Math.max(LIVE_MS, count * LIVE_EACH_MS);
+    if (hit && hit.day === today && now - hit.at < every) return { kept: hit.out, job: null };
+    if (this._liveBusy.has(symbol)) return { kept: hit && hit.day === today ? hit.out : null, job: this._liveBusy.get(symbol) };
+    const job = (this._liveChain = this._liveChain.then(async () => {
+      try {
+        const v = await this.market.verdict(symbol);
+        const d = v && v.available !== false && v.day ? v.day : null;
+        const out = d && d.available
+          ? { available: true, state: d.state, side: d.side, headline: d.headline, score: num(d.score) ? d.score : null, threshold: num(d.threshold) ? d.threshold : null, at: new Date(this.now()).toISOString() }
+          : { available: false, reason: (d && d.reason) || "No live call now.", at: new Date(this.now()).toISOString() };
+        if (this._live.size > 700) this._live.clear();
+        this._live.set(symbol, { at: this.now(), day: today, out });
+      } catch (_) {
+        // the last call stays shown; it is tried again on the next refresh
+        if (hit) this._live.set(symbol, { ...hit, at: this.now() });
+      } finally {
+        this._liveBusy.delete(symbol);
+      }
+    }));
+    this._liveBusy.set(symbol, job);
+    return { kept: hit && hit.day === today ? hit.out : null, job };
   }
 
   _saved() {
@@ -305,7 +348,15 @@ class WatchBoard {
     const onScreen = asked.size ? g.symbols.filter((s) => asked.has(s)) : g.symbols.slice(0, PAGE);
     const focus = indexSymbol ? [indexSymbol, ...onScreen] : onScreen;
     const index = focus.length ? await tried("index", () => this.market.index(), null) : null;
-    const reading = Promise.all(focus.map((s) => this._history(s)));
+    const liveNow = {};
+    const liveJobs = [];
+    for (const s of onScreen.slice(0, LIVE_MAX)) {
+      if (s === indexSymbol) continue;
+      const { kept, job } = this._liveCall(s, quotes[s] || null, Math.min(onScreen.length, LIVE_MAX));
+      liveNow[s] = kept;
+      if (job && !kept) liveJobs.push(job);
+    }
+    const reading = Promise.all([...focus.map((s) => this._history(s)), ...liveJobs]);
     await Promise.race([reading, sleep(WAIT_MS)]);
     const futures = onScreen.length ? await tried("openInterest", () => this._futures(onScreen), {}) : {};
     const focused = new Set(focus);
@@ -321,6 +372,10 @@ class WatchBoard {
       }
       row.pending = !row.daily && this._queue.has(symbol);
       if (!isIndex) Object.assign(row, { delivery: this._delivery(symbol), future: futures[symbol] || null, build: this._build(symbol, setup) });
+      if (!isIndex) {
+        const kept = this._live.get(symbol);
+        row.live = (kept && kept.day === new Date(this.now() + IST).toISOString().slice(0, 10) ? kept.out : null) || liveNow[symbol] || null;
+      }
       return row;
     });
     return { at: new Date(this.now()).toISOString(), mode: this.market.mode(), group: g.id, listId: g.listId, index: g.meta ? g.meta.name : null, rows, failed };

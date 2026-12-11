@@ -117,6 +117,18 @@ function figuresOf(row, tick, nifty) {
   };
 }
 
+// 11 Dec 2026, the owner: the Desk's headline is its live intraday call ("LONG in play · score +78"); the Watchlist shows the
+// same call, in the same words, above the daily reading — the two answer different questions (today's tape, the daily chart).
+const LIVE_WORD = { long: "LONG", short: "SHORT", "wait-long": "WAIT", "wait-short": "WAIT", wait: "WAIT", "no-trade": "NO TRADE" };
+const LIVE_MARK = { long: "▲", short: "▼", "wait-long": "▲", "wait-short": "▼", wait: "◆", "no-trade": "■" };
+const LIVE_TONE = { long: "bullish", short: "bearish", "wait-long": "wait", "wait-short": "wait", wait: "wait", "no-trade": "wait" };
+export function liveWords(live) {
+  if (!live || !live.available || !LIVE_WORD[live.state]) return null;
+  const inPlay = live.state === "long" || live.state === "short";
+  const side = live.side && live.side !== "none" ? ` · ${live.side} side` : "";
+  return { chip: `${LIVE_MARK[live.state]} ${LIVE_WORD[live.state]}${inPlay ? " in play" : side}`, tone: LIVE_TONE[live.state] };
+}
+
 /** One cell; `label` is what a phone's card shows beside it. */
 const Cell = ({ label, className = "", children }) => (
   <td data-label={label} className={className}>
@@ -220,7 +232,19 @@ function Row({ row, nifty, onRemove, drag = null }) {
         <b>{isNum(f.rsi) ? f.rsi.toFixed(1) : "—"}</b>
       </Cell>
       <Cell label="DrishtiAI" className="wb-view">
-        {f.view ? (
+        {liveWords(row.live) ? (
+          <>
+            <span className={`wb-chip is-${liveWords(row.live).tone}`} data-tip={`The Desk's live intraday call — the same as at the top of the Desk: ${row.live.headline || ""}${isNum(row.live.score) ? ` (score ${signed(row.live.score, 0)}${isNum(row.live.threshold) ? `, needs ±${row.live.threshold}` : ""})` : ""}. Read from today's 5-minute tape, refreshed about every minute. A reading, not advice.`}>
+              {liveWords(row.live).chip}
+            </span>
+            <small>{isNum(row.live.score) ? `live score ${signed(row.live.score, 0)}` : "live call"}</small>
+            {f.view ? (
+              <small className="wb-daily" data-tip={`The daily chart's technical score ${isNum(f.score) ? signed(f.score, 0) : "—"} of ±100 — the Desk's "Daily reading", on the same daily history. It is the bigger picture; the live call above is today's tape.${flags.length ? ` ${flags.join(" · ")}` : ""}`}>
+                Daily: {d.label || f.view} {isNum(f.score) ? signed(f.score, 0) : ""}
+              </small>
+            ) : null}
+          </>
+        ) : f.view ? (
           <>
             <span className={`wb-chip is-${f.view}`} data-tip={`The desk's daily technical score ${isNum(f.score) ? signed(f.score, 0) : "—"} of ±100${d.label ? ` (${d.label})` : ""} — the same reading the Desk shows, on the same daily history with today's bar at the live price.${today ? ` Today it trades ${today} against the NIFTY.` : ""} A reading, not advice.${flags.length ? ` ${flags.join(" · ")}` : ""}`}>
               {f.view === "bullish" ? "▲" : f.view === "bearish" ? "▼" : "●"} {d.label || (f.view === "bullish" ? "Bullish" : f.view === "bearish" ? "Bearish" : "Neutral")}
