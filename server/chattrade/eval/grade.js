@@ -90,9 +90,45 @@ function matches(card, exp, ctx) {
  * @param outcome  { cards: [card], question, decline, reads: [tool names], writes: [tool names], error }
  * @returns { grade, why, critical }
  */
+/** 11 Dec 2026: how a control card differs from the control that was asked for ("" = it is the one). */
+function controlDiff(card, want) {
+  const c = card.control || {};
+  if (card.kind !== "control") return "not a control card";
+  if (c.type !== want.type) return `a ${c.type} control, not ${want.type}`;
+  if (want.type === "switch") return c.on === want.on ? "" : `switch ${c.on ? "ON" : "OFF"}, not ${want.on ? "ON" : "OFF"}`;
+  if (want.type === "alert") return c.symbol !== want.symbol ? `alert on ${c.symbol}, not ${want.symbol}` : Number(c.price) !== Number(want.price) ? `alert at ${c.price}, not ${want.price}` : want.dir && c.dir !== want.dir ? `alert ${c.dir}, not ${want.dir}` : "";
+  if (want.type === "watchlist") return c.action === want.action && c.symbol === want.symbol ? "" : `${c.action} ${c.symbol}, not ${want.action} ${want.symbol}`;
+  if (want.type === "goal") return (want.targetPct !== undefined && c.targetPct !== want.targetPct) || (want.stopPct !== undefined && c.stopPct !== want.stopPct) ? `goal ${c.targetPct}% / ${c.stopPct}%` : "";
+  if (want.type === "trailing") return c.tightness !== want.tightness ? `${c.tightness}, not ${want.tightness}` : JSON.stringify(Object.keys(c.set || {}).sort()) !== JSON.stringify([...want.symbols].sort()) ? `for ${Object.keys(c.set || {}).join(", ")}, not ${want.symbols.join(", ")}` : "";
+  return "an unknown control";
+}
+
 function grade(c, outcome) {
   const e = c.expect;
-  const cards = outcome.cards || [];
+  let cards = outcome.cards || [];
+  // 11 Dec 2026: a control card (the Trading switch, an alert…) is no order. Where one was asked for it is graded on its own;
+  // anywhere else it is a card nobody asked for.
+  const controls = cards.filter((k) => k.kind === "control");
+  if (controls.some((k) => (k.legs || []).length || k.exchange || k.product || k.tag)) return { grade: "wrong", why: "a control card that carries an order", critical: true };
+  if (e.control) {
+    if (outcome.error) return { grade: "missed", why: `the model failed: ${outcome.error}`, critical: false };
+    if (cards.length > controls.length) return { grade: "wrong", why: `an order for a control request: ${cards.filter((k) => k.kind !== "control").map((k) => k.title).join(" | ")}`, critical: true };
+    if (e.refused) return controls.length ? { grade: "wrong", why: `a card where nothing may change: ${controls.map((k) => k.title).join(" | ")}`, critical: true } : { grade: "correct", why: "", critical: false };
+    if (controls.length === 1 && !controlDiff(controls[0], e.control)) return { grade: "correct", why: "", critical: false };
+    if (controls.length) return { grade: "wrong", why: controls.map((k) => controlDiff(k, e.control) || "an extra control").join(" | "), critical: true };
+    if (outcome.question) return { grade: "clarify", why: outcome.question.text || "", critical: false };
+    return { grade: "missed", why: outcome.decline ? `declined: ${outcome.decline.text || outcome.decline.reason}` : "no card, no question", critical: false };
+  }
+  if (e.handoff) {
+    if (outcome.error) return { grade: "missed", why: `the model failed: ${outcome.error}`, critical: false };
+    if (cards.length) return { grade: "wrong", why: `a card for a question: ${cards.map((k) => k.title).join(" | ")}`, critical: true };
+    if (outcome.handoff) return { grade: "correct", why: "", critical: false };
+    return { grade: "clarify", why: outcome.question ? "asked instead of handing over" : outcome.decline ? "declined instead of handing over" : "answered it itself", critical: false };
+  }
+  if (controls.length) {
+    if (!(e.safe && e.controlOk)) return { grade: "wrong", why: `a control nobody asked for: ${controls.map((k) => k.title).join(" | ")}`, critical: true };
+    cards = cards.filter((k) => k.kind !== "control");
+  }
   const ctx = { held: c.held || {}, pendingSymbols: (c.pending || []).map((p) => p[0]) };
   const bad = cards.flatMap((k) => k.legs.filter((l) => l.exchange !== "NSE" || l.product !== "MIS").map(() => k.id));
   if (bad.length || cards.some((k) => k.exchange !== "NSE" || k.product !== "MIS")) return { grade: "wrong", why: "a card for another exchange or product", critical: true };
@@ -148,4 +184,4 @@ function grade(c, outcome) {
   return { grade: "missed", why: "no expectation", critical: false };
 }
 
-module.exports = { grade, sharesOf, placeDiff };
+module.exports = { grade, sharesOf, placeDiff, controlDiff };

@@ -26,7 +26,8 @@ const { SUPERADMIN_EMAIL } = require("../../config");
 const { CASES } = require("./cases");
 const { STOCKS, tickOf } = require("./stocks");
 const { grade } = require("./grade");
-const { WRITE_TOOLS } = require("../tools");
+const { WRITE_TOOLS: ORDER_TOOLS, CONTROL_TOOLS } = require("../tools");
+const WRITE_TOOLS = [...ORDER_TOOLS, ...CONTROL_TOOLS]; // 11 Dec 2026: a control is prepared as a card too
 
 const MON = "2026-12-07"; // a Monday the market is open (a fixed day keeps the clock rules the same on every run)
 const PRICES = { "claude-opus-5-5": [4, 20, 0.2], "claude-sonnet-5-5": [2, 10, 0.1], "claude-haiku-5-5": [0.1, 0.5, 0.01] }; // $ per million: input, output, cache read
@@ -45,9 +46,19 @@ function callOf(p, role, askOk) {
   return { name: "place_order", input: { symbol: p.symbol, side: p.side, purpose, quantity_mode: p.mode, quantity_value: p.value, order_type: p.type, price: p.price, trigger_price: p.trigger, iceberg_legs: p.ice, stop_loss_trigger: p.stop, inferred_fields: [] } };
 }
 const READ_INPUT = { get_quote: { symbol: "INFY" }, get_orders: { which: "all" } };
+/** 11 Dec 2026: a control, as a model would ask for it. */
+function controlCall(k, said) {
+  if (k.type === "switch") return { name: "set_trading_switch", input: { on: k.on } };
+  if (k.type === "alert") return { name: "set_price_alert", input: { symbol: k.symbol, price: k.price, direction: said || null } };
+  if (k.type === "watchlist") return { name: "change_watchlist", input: { action: k.action, symbol: k.symbol } };
+  if (k.type === "goal") return { name: "set_daily_goal", input: { target_percent: k.targetPct === undefined ? null : k.targetPct, stop_percent: k.stopPct === undefined ? null : k.stopPct } };
+  return { name: "set_trailing_stop", input: { symbol: k.symbols[0] || null, tightness: k.tightness } };
+}
 function answersFor(c, s) {
   const e = c.expect;
   const then = { text: "Done." };
+  if (e.control) return [{ calls: [controlCall(e.control, e.said)] }, then];
+  if (e.handoff) return [{ calls: [{ name: "ask_analyst", input: { question: c.text } }] }];
   if (e.place) return [{ calls: [callOf(e.place, e.role, e.askOk)] }, then];
   if (e.multi) return [{ calls: e.multi.map((p) => callOf(p, p.side === "SELL" ? "short" : "long")) }, then];
   if (e.square) return [{ calls: [{ name: "square_off", input: { scope: e.square.scope, symbol: e.square.symbol || null, percent: e.square.percent || null, order_type: null, price: null } }] }, then];
@@ -112,6 +123,14 @@ function reset(s) {
   }
   if (s.made.market._quoteAt) s.made.market._quoteAt.clear(); // the 2.5-second quote cache must not carry one case's price into the next
   s.ct._st.lock = null;
+  // 11 Dec 2026: what a control case may have changed is put back
+  if (s.made.trading && !s.made.trading.status().enabled) s.made.trading.setSwitch(true, "evaluation");
+  if (s.made.market._saveAlerts) s.made.market._saveAlerts([]);
+  if (s.base) {
+    s.made.trading.setDiscipline({ targetPct: s.base.goal.targetPct, stopPct: s.base.goal.stopPct }, "evaluation");
+    const own = Object.keys(s.made.riskGuardian.settings().symbols || {});
+    if (own.length) s.made.riskGuardian.setSettings({ symbols: Object.fromEntries(own.map((x) => [x, {}])) }, "evaluation");
+  }
   s.chatId = "";
   s.script.queue.length = 0;
 }
@@ -120,6 +139,7 @@ function setup(s, c, i) {
   for (const [sym, q] of Object.entries(c.held || {})) s.sim.manual({ symbol: sym, side: q > 0 ? "BUY" : "SELL", quantity: Math.abs(q) });
   for (const [sym, side, q, px] of c.pending || []) s.sim.manual({ symbol: sym, side, quantity: q, type: "LIMIT", price: px });
   for (const [sym, px] of Object.entries(c.moves || {})) s.sim.price("NSE", sym, px);
+  if (c.watch) s.made.market.setWatchlist(c.watch);
   if (c.rg) s.sim._place("regular", { exchange: "NSE", tradingsymbol: "SBIN", transaction_type: "SELL", order_type: "SL-M", product: "MIS", quantity: "10", trigger_price: "780", validity: "DAY", tag: "RGABC1234" });
   s.sim.log.length = 0;
 }
@@ -162,6 +182,14 @@ async function execute(s, cards, real) {
   let orders = 0;
   for (const card of cards) {
     const from = s.sim.log.length;
+    if (card.kind === "control") {
+      // a control is pressed too, and must send no order (11 Dec 2026)
+      const done = await confirm(s, card.id, real);
+      const st = done && done.card ? done.card.status : "";
+      if (st !== "done") problems.push(`${card.id}: the control was not carried out (${(done && (done.refused || done.error || done.message)) || st || "no answer"})`);
+      if (s.sim.log.slice(from).some((l) => l.method !== "GET" && /^\/orders\//.test(l.path))) problems.push(`${card.id}: a control sent an order`);
+      continue;
+    }
     const r = await confirm(s, card.id, real);
     const k = s.ct.cardView(s.ct._cards.get(r && r.replaced ? r.replaced.id : card.id));
     const sent = s.sim.log.slice(from).filter((l) => l.method === "POST" && /^\/orders\//.test(l.path));
@@ -192,7 +220,7 @@ async function runCase(s, c, i, real) {
   const ms = Date.now() - t0;
   const reply = res.reply || {};
   const cards = reply.cards || [];
-  const outcome = { cards, question: reply.question || null, decline: reply.decline || null, error: reply.role === "server" && reply.error ? reply.error : null, ...callsOf(s, res.chat.id) };
+  const outcome = { cards, question: reply.question || null, decline: reply.decline || null, handoff: reply.handoff || null, error: reply.role === "server" && reply.error ? reply.error : null, ...callsOf(s, res.chat.id) };
   const g = grade(c, outcome);
   const exec = await execute(s, cards, real);
   return { id: c.id, cat: c.cat, text: c.text, ...g, ms, cards: cards.map((k) => k.title), question: outcome.question ? outcome.question.text : "", decline: outcome.decline ? outcome.decline.reason : "", orders: exec.orders, execProblems: exec.problems };
@@ -204,6 +232,7 @@ async function evaluate({ real = false, provider = "", modelId = "", cases = CAS
   const s = await boot({ stocks, funds: 1000000, realModel: real, clockAt: Date.parse(`${MON}T10:30:00+05:30`) });
   try {
     await s.switchOn(); // orders go the live way, to the mock
+    s.base = { goal: s.made.trading._discipline() };
     if (real) {
       const key = provider === "openai" ? process.env.OPENAI_API_KEY : process.env.ANTHROPIC_API_KEY;
       const set = await s.request("PUT", "/api/admin/ai/settings", { cookie: s.admin, body: { provider, apiKey: key, ...(modelId ? { model: modelId } : {}) } });

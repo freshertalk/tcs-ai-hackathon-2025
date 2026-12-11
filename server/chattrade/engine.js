@@ -25,7 +25,8 @@ const { withPriority } = require("../kite-governor"); // 6 Dec 2026: this loop's
 const { runTurn, TurnError } = require("./agent");
 const { systemPrompt, inline } = require("./prompt");
 const { PaperBook } = require("./paper");
-const { VERSION } = require("./tools");
+const { VERSION, CONTROL_TOOLS } = require("./tools");
+const C = require("./controls"); // 11 Dec 2026: the desk's controls asked for in chat (the Trading switch, trailing, alerts, the watchlist, the goal)
 const { INTERNAL } = require("../trading/service");
 
 const STATE = "chattrade/settings.json";
@@ -585,7 +586,7 @@ class ChatTrade {
    * The owner's typed message. The ONLY way a turn starts.
    * @returns { chat, reply }
    */
-  async message({ chatId = "", text = "" } = {}, by = "") {
+  async message({ chatId = "", text = "", context = [] } = {}, by = "") {
     const words = String(text || "").trim();
     if (!words) throw new ChatTradeError("Type an instruction or a question.");
     if (words.length > MAX_TEXT) throw new ChatTradeError(`Keep a message under ${MAX_TEXT} characters.`);
@@ -620,10 +621,11 @@ class ChatTrade {
       }
 
       const s = this.settings();
-      const facts = { clock: this.clock(), mode, locked: this._locked(), defaults: { entryType: s.entryType, exitType: s.exitType }, aliases: this._st.aliases.filter((a) => a.kind === "stock"), sizes: this._st.aliases.filter((a) => a.kind === "size") };
+      const facts = { clock: this.clock(), mode, locked: this._locked(), defaults: { entryType: s.entryType, exitType: s.exitType }, aliases: this._st.aliases.filter((a) => a.kind === "stock"), sizes: this._st.aliases.filter((a) => a.kind === "size"), context: (Array.isArray(context) ? context : []).map((x) => String(x || "").toUpperCase().replace(/[^A-Z0-9&_.-]/g, "").slice(0, 24)).filter(Boolean).slice(0, 5) };
       const cards = [];
       const handlers = {
         read: (name, input) => this._read(name, input, mode),
+        link: (input) => C.screenLink(input),
         write: async (name, input) => {
           const res = await this._prepare(name, input, mode);
           if (res.type === "card") {
@@ -672,16 +674,19 @@ class ChatTrade {
         question: out.question,
         decline: out.decline,
         offer: out.offer,
-        simulated,
+        ...(out.links && out.links.length ? { links: out.links } : {}),
+        ...(out.handoff ? { handoff: out.handoff } : {}),
+        // a turn that only changes a control, opens a screen or hands over is not an order: it is not labelled SIMULATED
+        simulated: simulated && !out.handoff && !(out.cards.length && out.cards.every((c) => c.kind === "control")),
         model: out.model,
         ms: out.ms,
       });
       // learning: an answered question that ended in a card is kept as a candidate example
-      if (prevAsk && prevAsk.question && out.cards.length === 1) {
+      if (prevAsk && prevAsk.question && out.cards.length === 1 && out.cards[0].kind !== "control") {
         const before = [...chat.messages].reverse().find((m) => m.role === "owner" && m.id !== ownerMsg.id);
         if (before) this._candidate({ message: `${before.text} → asked "${prevAsk.question.text}" → "${words}"`, meant: out.cards[0].title, source: "answered" }, by);
       }
-      this._audit("reply", { chatId: chat.id, text: out.text, cards: out.cards.map((c) => ({ id: c.id, title: c.title, confirm: c.confirm })), question: out.question, decline: out.decline, rounds: out.rounds, ms: out.ms, model: out.model, usage: out.usage }, by);
+      this._audit("reply", { chatId: chat.id, text: out.text, cards: out.cards.map((c) => ({ id: c.id, title: c.title, confirm: c.confirm })), question: out.question, decline: out.decline, handoff: out.handoff || null, links: out.links || [], rounds: out.rounds, ms: out.ms, model: out.model, usage: out.usage }, by);
       this._saveChat(chat);
       this.publish();
       return { chat: this.chatView(chat), reply: { ...clone(reply), cards: out.cards.map((c) => this.cardView(c)) } };
@@ -728,12 +733,284 @@ class ChatTrade {
       const c = this.clock();
       return { now: c.nowClock, date: c.date, phase: c.phase, summary: c.message, newEntriesUntil: c.entryCutoff.clock, warningAt: c.warn.clock, squareOffHereAt: c.ourSquareOff.clock, zerodhaSquareOffAt: c.zerodhaSquareOff.clock, minutesToZerodhaSquareOff: c.tradingDay ? Math.max(0, Math.round((c.zerodhaSquareOff.at - this.now()) / 60000)) : null, autoSquareOffHere: this.settings().autoSquareOff };
     }
+    if (name === "get_protection") return this._protection(mode);
+    if (name === "get_levels") {
+      const r = await this.master.resolve(input.symbol);
+      if (!r.entry) return { error: r.message, nearest: (r.candidates || []).map((c) => c.symbol) };
+      const desk = this.ai && this.ai.tradeai ? this.ai.tradeai.desk : null;
+      if (!desk || typeof desk.levels !== "function") return { symbol: r.entry.s, error: "The desk's level map is not available just now." };
+      let map = null;
+      try {
+        map = await desk.levels(r.entry.s);
+      } catch (err) {
+        return { symbol: r.entry.s, error: `The level map could not be read (${err && err.message ? err.message : err}).` };
+      }
+      if (!map) return { symbol: r.entry.s, error: "No live price for this stock just now, so no levels." };
+      return { symbol: r.entry.s, last: map.last, minutesToSquareOff: map.minutesToSquareOff, above: (map.above || []).slice(0, 5), below: (map.below || []).slice(0, 5), tick: r.entry.z || null, note: "The desk's own levels, as the Desk screen shows them: readings, not instructions. Offer them; the trader chooses the price." };
+    }
     return { error: "unknown tool" };
+  }
+
+  /** 11 Dec 2026: how the open positions are protected, and how the switches stand (the get_protection tool). */
+  async _protection(mode) {
+    let t = { enabled: false, connected: false };
+    try {
+      t = this.trading.status();
+    } catch (_) {
+      /* shown as off */
+    }
+    let g = null;
+    try {
+      g = this.riskGuardian ? this.riskGuardian.state() : null;
+    } catch (_) {
+      g = null;
+    }
+    const out = {
+      tradingSwitch: t.enabled ? "ON" : "OFF",
+      switchLastChangedBy: t.changedBy || null,
+      automaticSchedule: t.auto ? (t.auto.enabled ? t.auto.words : "off") : null,
+      zerodhaConnected: Boolean(t.connected),
+      chatOrders: mode === "live" ? "LIVE: a confirmed card goes to Zerodha" : "SIMULATED: the Trading switch is OFF, so cards fill on a paper book",
+      killSwitchLocked: this._locked(),
+      riskGuardian: g
+        ? { mode: g.mode, meaning: g.mode === "live" ? "it places and trails a real stop for every position by itself" : g.mode === "paper" ? "it works each stop out and records it; nothing rests at Zerodha" : "off: nothing is trailed", changedOn: "Positions → Risk Guardian, by the owner (not from chat)" }
+        : { mode: "not available" },
+      positions: [],
+      unprotected: [],
+    };
+    try {
+      const book = this._book(mode);
+      const [positions, orders] = await Promise.all([book.positions(), book.orders()]);
+      const pend = V.pendingMis(orders);
+      for (const p of V.misPositions(positions)) {
+        const qty = Math.abs(p.quantity);
+        const closing = p.quantity > 0 ? "SELL" : "BUY";
+        const stops = pend.filter((o) => o.symbol === p.symbol && o.side === closing && (o.type === "SL" || o.type === "SL-M"));
+        const covered = Math.min(qty, stops.reduce((a, o) => a + Math.max(0, Number(o.quantity) - Number(o.filled || 0)), 0));
+        const tr = g ? (g.positions || []).find((x) => x.symbol === p.symbol && x.exchange === V.EXCHANGE) : null;
+        const byGuardian = Boolean(tr && g.mode === "live" && tr.protected);
+        out.positions.push({
+          symbol: p.symbol,
+          side: p.quantity > 0 ? "long" : "short",
+          quantity: qty,
+          average: p.average,
+          last: p.last,
+          stopOrdersWaiting: stops.map((o) => ({ id: o.id, type: o.type, trigger: o.trigger || null, quantity: o.quantity, byRiskGuardian: V.RG_TAG.test(String(o.tag || "")) })),
+          sharesCoveredByStops: covered,
+          guardian: tr ? { stop: tr.stop, stage: tr.stage, distanceRupees: tr.distance ? tr.distance.rs : null, restsAtZerodha: byGuardian } : null,
+          protected: covered >= qty || byGuardian,
+        });
+        if (!(covered >= qty || byGuardian)) out.unprotected.push(p.symbol);
+      }
+    } catch (err) {
+      out.error = `The ${mode === "live" ? "Zerodha" : "paper"} account could not be read (${err && err.message ? err.message : err}).`;
+    }
+    if (mode !== "live") out.simulated = true;
+    return out;
+  }
+
+  /* ================================================================================================ the desk's controls (11 Dec 2026) */
+
+  /** What a control is checked against, read now. */
+  async _controlFacts(name, input, mode) {
+    const s = this.settings();
+    const f = { now: this.now(), settings: s, clock: this.clock(), mode };
+    try {
+      f.trading = this.trading.status();
+    } catch (_) {
+      f.trading = { enabled: false, connected: false };
+    }
+    try {
+      f.guardian = this.riskGuardian ? this.riskGuardian.state() : null;
+    } catch (_) {
+      f.guardian = null;
+    }
+    if (name === "set_trading_switch" && f.trading.enabled) {
+      // turning it OFF: what is open and waiting at Zerodha is named on the card
+      try {
+        const book = this._liveBook();
+        const [positions, orders] = await Promise.all([book.positions(), book.orders()]);
+        f.positions = V.misPositions(positions);
+        f.pending = V.pendingMis(orders);
+      } catch (_) {
+        f.positions = [];
+        f.pending = [];
+        f.unread = true;
+      }
+    }
+    const sym = input && typeof input.symbol === "string" ? input.symbol : "";
+    if (sym) {
+      f.resolved = await this.master.resolve(sym);
+      if (name === "set_price_alert" && f.resolved.entry) f.quote = await this._quote(f.resolved.entry.s);
+    }
+    if (name === "set_trailing_stop" && f.guardian) {
+      const rg = this.riskGuardian;
+      const rs = rg.settings();
+      const symbols = f.resolved && f.resolved.entry ? [f.resolved.entry.s] : (f.guardian.positions || []).map((p) => p.symbol);
+      f.baseMult = {};
+      f.ownMult = {};
+      for (const x of symbols) {
+        const own = (rs.symbols || {})[x] || {};
+        f.ownMult[x] = Number.isFinite(own.mult) ? own.mult : null;
+        let cal = null;
+        try {
+          cal = rg.calibrationOf(x);
+        } catch (_) {
+          cal = null;
+        }
+        f.baseMult[x] = cal && cal.verdict && cal.verdict.accepted && cal.params && Number.isFinite(cal.params.mult) ? cal.params.mult : rs.trail.mult;
+      }
+    }
+    if (name === "set_price_alert") {
+      try {
+        f.alerts = this.market.alerts();
+      } catch (_) {
+        f.alerts = [];
+      }
+      if (!Array.isArray(f.alerts)) f.alerts = (f.alerts && f.alerts.alerts) || [];
+    }
+    if (name === "change_watchlist") {
+      f.watchlist = this.market.watchlist();
+      f.watchlistMax = 40;
+      try {
+        const l = typeof this.market.lists === "function" ? this.market.lists() : null;
+        const act = l && l.lists ? l.lists.find((x) => x.id === l.active) : null;
+        f.watchlistName = act && l.lists.length > 1 ? act.name : "";
+      } catch (_) {
+        f.watchlistName = "";
+      }
+    }
+    if (name === "set_daily_goal") {
+      f.goal = typeof this.trading._discipline === "function" ? this.trading._discipline() : {};
+      f.marketOpen = Boolean(f.clock.exitsOpen);
+      try {
+        const st = f.trading.connected ? await this.trading.disciplineStatus() : null;
+        f.capital = st && Number.isFinite(st.base) && st.base > 0 ? st.base : null;
+      } catch (_) {
+        f.capital = null;
+      }
+    }
+    return f;
+  }
+
+  async _prepareControl(name, input, mode) {
+    let f;
+    try {
+      f = await this._controlFacts(name, input, mode);
+    } catch (err) {
+      return { type: "refusal", code: (err && err.code) || "no_facts", text: `That could not be checked just now (${err && err.message ? err.message : err}). Nothing was prepared.` };
+    }
+    if (f.unread && name === "set_trading_switch") return { type: "refusal", code: "no_account", text: "Your positions could not be read from Zerodha just now, so I cannot say what turning Trading OFF would leave open. Nothing was prepared: try again, or use the switch on Positions." };
+    const res = C.prepareControl(name, input, f);
+    if (res.type === "card") res.card.calls = [{ name, input: clone(input) }];
+    return res;
+  }
+
+  /** The rest of a press on a control card, in the account's queue: checked again on fresh facts, then the desk's own function. */
+  async _confirmControl(card, by) {
+    const chat = this._chats.get(card.chatId);
+    const fail = (text, code) => {
+      card.status = "failed";
+      card.failure = text;
+      this._saveCard(card);
+      if (chat) {
+        this._say(chat, "server", `Not done: ${text}`, { cardId: card.id });
+        this._saveChat(chat);
+      }
+      this._audit("confirm_refused", { cardId: card.id, code, text }, by);
+      this.publish();
+      return { card: this.cardView(card), refused: text };
+    };
+    const call = (card.calls || [])[0];
+    let fresh;
+    try {
+      fresh = call ? await this._prepareControl(call.name, call.input, this.mode()) : { type: "refusal", code: "no_call", text: "The card has nothing to check again." };
+    } catch (err) {
+      card.status = "waiting";
+      throw err;
+    }
+    if (fresh.type !== "card") return fail(fresh.text || "It could not be checked again.", fresh.code || "refused");
+    if (C.essence(fresh.card) !== C.essence(card)) {
+      card.status = "replaced";
+      card.replacedBy = fresh.card.id;
+      Object.assign(fresh.card, { chatId: card.chatId, message: card.message, by: card.by, replaces: card.id, confirm: "full", confirmWhy: [...(fresh.card.confirmWhy || []), "things changed since the first card"] });
+      this._saveCard(card);
+      this._saveCard(fresh.card);
+      if (chat) {
+        this._say(chat, "server", "Things changed since the card was made, so nothing was done. Here is the card again, as it stands now.", { cards: [fresh.card.id] });
+        this._saveChat(chat);
+      }
+      this._audit("confirm_replaced", { cardId: card.id, newCardId: fresh.card.id }, by);
+      this.publish();
+      return { card: this.cardView(card), replaced: this.cardView(fresh.card) };
+    }
+    card.status = "sending";
+    card.confirmedAt = new Date(this.now()).toISOString();
+    card.confirmedBy = by;
+    this._saveCard(card);
+    this._audit("confirm", { cardId: card.id, title: card.title, control: card.control }, by);
+    let said;
+    try {
+      said = await this._doControl(card.control, by);
+    } catch (err) {
+      return fail(err && err.message ? err.message : String(err), (err && err.code) || "failed");
+    }
+    card.status = "done";
+    card.result = said;
+    this._saveCard(card);
+    if (chat) {
+      this._say(chat, "server", said, { cardId: card.id, done: true });
+      this._saveChat(chat);
+    }
+    this._audit("control_done", { cardId: card.id, control: card.control, text: said }, by);
+    this.publish();
+    return { card: this.cardView(card) };
+  }
+
+  /** The one place a control is carried out: each line calls the function the screen's own button calls. → what to say */
+  async _doControl(c, by) {
+    const who = by || "chat";
+    if (c.type === "switch") {
+      this.trading.setSwitch(Boolean(c.on), who);
+      return c.on ? "Trading is ON. An order card you confirm now goes to Zerodha." : "Trading is OFF. No order can leave the site; chat orders are SIMULATED until it is ON again.";
+    }
+    if (c.type === "trailing") {
+      const rg = this.riskGuardian;
+      if (!rg) throw new ChatTradeError("The Risk Guardian is not available.", "guardian_missing", 409);
+      const cur = rg.settings().symbols || {};
+      const symbols = {};
+      for (const [sym, mult] of Object.entries(c.set || {})) {
+        const own = { ...(cur[sym] || {}) };
+        if (mult === null) delete own.mult;
+        else own.mult = mult;
+        symbols[sym] = own; // an empty override is removed by the Guardian's own cleaner
+      }
+      rg.setSettings({ symbols }, who);
+      const names = Object.keys(c.set || {});
+      const mode = rg.settings().mode;
+      return `${names.join(", ")}: the Risk Guardian now trails ${c.tightness === "standard" ? "at its own distance" : c.tightness}${mode === "paper" ? " (it is in PAPER: recorded, nothing rests at Zerodha)" : ""}. It takes effect from its next look.`;
+    }
+    if (c.type === "alert") {
+      await this.market.addAlert({ symbol: c.symbol, price: c.price, dir: c.dir }, who);
+      return `Alert set: you are told when ${c.symbol} is ${c.dir === "above" ? "at or above" : "at or below"} ₹${Number(c.price).toLocaleString("en-IN", { maximumFractionDigits: 2 })}.`;
+    }
+    if (c.type === "watchlist") {
+      const list = this.market.watchlist();
+      const next = c.action === "add" ? (list.includes(c.symbol) ? list : [...list, c.symbol]) : list.filter((x) => x !== c.symbol);
+      this.market.setWatchlist(next);
+      return c.action === "add" ? `${c.symbol} is on your watchlist.` : `${c.symbol} is off your watchlist.`;
+    }
+    if (c.type === "goal") {
+      const next = this.trading.setDiscipline({ targetPct: c.targetPct, stopPct: c.stopPct }, who);
+      return `The day's goal is set: target ${next.targetPct}% and stop ${next.stopPct}% of the morning's margin.`;
+    }
+    throw new ChatTradeError("Not a control this desk knows.", "unknown", 400);
   }
 
   /* ================================================================================================ preparing a card */
 
   async _prepare(name, input, mode) {
+    if (CONTROL_TOOLS.includes(name)) return this._prepareControl(name, input, mode);
     const book = this._book(mode);
     const s = this.settings();
     const clock = this.clock();
@@ -875,6 +1152,10 @@ class ChatTrade {
       throw new ChatTradeError(`This card has expired (a card lasts ${this.settings().cardSeconds} seconds, because prices move). Nothing was sent: ask again.`, "expired", 410);
     }
     if (card.confirm === "full" && ack !== true) throw new ChatTradeError("Tick the box on the card to confirm what it will do.", "unacknowledged", 400);
+    if (card.kind === "control") {
+      card.status = "checking"; // a second press now finds it busy
+      return this._withAccount(() => this._confirmControl(card, by));
+    }
     const mode = this.mode();
     if ((mode !== "live") !== Boolean(card.simulated)) {
       card.status = "stale";
@@ -1206,6 +1487,15 @@ class ChatTrade {
         if (card.status === "checking" && Date.parse(card.expiresAt) < this.now()) {
           card.status = "expired"; // a press cut short by a restart before anything was sent
           this._saveCard(card);
+          continue;
+        }
+        if (card.kind === "control") {
+          // 11 Dec 2026: a control cut short by a restart is not repeated by itself; the card says so
+          if (card.status === "sending") {
+            card.status = "failed";
+            card.failure = "The server restarted while this was being done. Look at how it stands now, and ask again if it is still wanted.";
+            this._saveCard(card);
+          }
           continue;
         }
         const halfSent = card.status === "sending";

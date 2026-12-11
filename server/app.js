@@ -98,6 +98,7 @@ const { Ahead } = require("./ahead");
 const { Evidence } = require("./evidence");
 const { ExpiryCalendar } = require("./expiry");
 const { askDefault, team: aiTeam } = require("./ai/mixture");
+const lingo = require("./ai/lingo"); // 11 Dec 2026: which desk a typed message is for (a signpost; the order itself is read by the model)
 const { LiveHub, watchDocs } = require("./live");
 const { Supervisor } = require("./supervisor");
 const { TrainGuard, guardHeavyDuties } = require("./train-guard");
@@ -2528,12 +2529,35 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     const acc = taAccount(req);
     return ai.tradeai.as({ who: who(req), account: acc.account, person: taPerson(req) }, () => fn(acc));
   };
+  /** 11 Dec 2026: is the order desk's half of this chat waiting for the owner (a question it asked, a card not yet pressed)? */
+  const tradePending = async (req, convId) => {
+    try {
+      if (!convId) return null;
+      const side = await ai.tradeai.tradeSide(convId, who(req));
+      if (!side.chat) return null;
+      const chat = chatTrade.chat(side.chat, req.user.email);
+      const last = chat.messages[chat.messages.length - 1];
+      if (!last || last.role === "owner" || String(last.at) < String(side.lastAt)) return null; // the analyst spoke since
+      const nowMs = opts.now ? opts.now() : Date.now();
+      return { question: Boolean(last.question), card: (last.cards || []).some((c) => c.status === "waiting" && Date.parse(c.expiresAt) > nowMs) };
+    } catch (_) {
+      return null;
+    }
+  };
   app.post("/api/admin/tradeai/ask", requireAdmin, limiter(30, 10 * 60 * 1000), taWrap(async (req) => {
     const b = req.body || {};
     const text = String(b.text || "").trim();
     const attachments = Array.isArray(b.attachments) ? b.attachments.map((x) => String(x).slice(0, 40)).slice(0, 8) : []; // files read by /tradeai/attach
     if (!text && !attachments.length) throw Object.assign(new Error("Ask a question."), { status: 400 });
     const from = Number.isInteger(b.from) ? b.from : null; // edit / retry: go back to this question first
+    // 11 Dec 2026: one chat for everything. A COMMAND typed here (an order, a stop, the Trading switch, an alert…) is not
+    // answered by the analyst: the page is told to take the same words to the order desk's own door (POST …/chattrade/message,
+    // still the only place a turn of it starts), whose card appears in this thread. Only the signed-in superadmin's own typed
+    // words get there; `as: "ask"` keeps a message with the analyst (the order desk handing a question back, or the owner's choice).
+    if (req.user.role === "superadmin" && b.as !== "ask" && text && !attachments.length && from === null) {
+      const d = b.as === "trade" ? { to: "trade", kind: "order", why: "You asked for it as an order." } : lingo.desk(text, { pending: await tradePending(req, b.conv ? String(b.conv) : "") });
+      if (d.to === "trade") return { handoff: "trade", kind: d.kind, why: d.why };
+    }
     const acc = taAccount(req);
     // waitMs: an answer from the desk's own data is ready in well under a second, so it comes back in this same response
     return ai.tradeai.start({ conv: b.conv ? String(b.conv) : null, text, attachments, owner: who(req), isOwner: req.user.role === "superadmin", person: taPerson(req), account: acc.account, own: acc.own, waitMs: 1500, from, temp: b.temp === true, mode: ["auto", "fast", "deep"].includes(b.mode) ? b.mode : null, ...(req.user.role === "superadmin" ? { model: b.model && typeof b.model === "object" ? { provider: String(b.model.provider || "").slice(0, 40), model: String(b.model.model || "").slice(0, 80) } : null, effort: ["auto", "low", "medium", "high"].includes(b.effort) ? b.effort : null } : {}) }); // the model and the thinking level are the owner's to choose: their key, their tokens
@@ -2800,7 +2824,25 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   app.get(`${CT}/chats/:id`, requireSuper, limiter(600, 60 * 1000), ctWrap(async (req) => ({ chat: chatTrade.chat(req.params.id, req.user.email) })));
   app.post(`${CT}/chats`, requireSuper, limiter(30, 60 * 1000), ctWrap(async (req) => ({ chat: chatTrade.newChat(req.user.email) })));
   // the ONLY door through which a chat turn starts: the signed-in owner's own typed words
-  app.post(`${CT}/message`, requireSuper, limiter(30, 60 * 1000), ctWrap(async (req) => chatTrade.message({ chatId: String((req.body || {}).chatId || ""), text: String((req.body || {}).text || "") }, req.user.email)));
+  // 11 Dec 2026: the same door serves the one TradeAI chat. Sent with `conv` (a TradeAI conversation, "" for a new one), the
+  // turn runs in the Chat Trade chat that conversation is linked to, and is told which stocks the conversation was about.
+  app.post(`${CT}/message`, requireSuper, limiter(30, 60 * 1000), ctWrap(async (req) => {
+    const b = req.body || {};
+    const text = String(b.text || "");
+    let side = null;
+    if (typeof b.conv === "string" && text.trim()) {
+      side = await ai.tradeai.tradeSide(b.conv.slice(0, 40), who(req), { text, temp: b.temp === true });
+      try {
+        if (side.chat) chatTrade.chat(side.chat, req.user.email);
+      } catch (_) {
+        side.chat = ""; // the linked chat was cleared with the old records: a new one starts
+      }
+    }
+    const out = await chatTrade.message({ chatId: side ? side.chat : String(b.chatId || ""), text, context: side ? side.context : [] }, req.user.email);
+    if (!side) return out;
+    const trade = await ai.tradeai.tradeLinked(side.conv, who(req), out.chat.id, { preview: (out.reply && out.reply.text) || text });
+    return { ...out, conv: side.conv, title: side.title, trade };
+  }));
   // the ONLY door through which a card is sent: the owner's press
   app.post(`${CT}/cards/:id/confirm`, requireSuper, limiter(30, 60 * 1000), ctWrap(async (req) => chatTrade.confirm(req.params.id, { ack: (req.body || {}).ack === true }, req.user.email)));
   app.post(`${CT}/cards/:id/cancel`, requireSuper, limiter(60, 60 * 1000), ctWrap(async (req) => chatTrade.cancelCard(req.params.id, req.user.email)));

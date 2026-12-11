@@ -37,6 +37,7 @@ const { DeskAgent } = require("./agent");
 const { AttachStore, promptBlock } = require("./attach");
 const { canSee } = require("./providers");
 const { deskVerdict } = require("./verdict");
+const LINGO = require("./lingo"); // 11 Dec 2026: Hindi and Hinglish read for routing; names of companies read as symbols
 
 const MAX_Q = 4000; // characters of a question (it was 1500 before files could be attached)
 
@@ -246,6 +247,43 @@ class TradeAI {
     const messages = (c.messages || []).map((m) => (m.files ? { ...m, files: m.files.map(({ text, ...f }) => f) } : m));
     return { ...c, messages, job: running ? running.id : null };
   }
+  /* ------------------------------------------------ one chat for the analyst and the order desk (11 Dec 2026) */
+  // The owner: "centrally we can do everything". A command typed in this chat is handed to Chat Trade (the order desk), whose
+  // cards are shown in the same thread. The conversation only keeps WHICH Chat Trade chat is its other half; the order desk's
+  // own records, checks and audit log stay where they are (server/chattrade/).
+
+  /**
+   * The order desk's side of a conversation: the conversation (started from these words when there is none yet), the Chat
+   * Trade chat it is linked to, and the stocks its last answers were about (so "buy it" can be understood there).
+   */
+  async tradeSide(convId, owner, { text = "", temp = false } = {}) {
+    const at = new Date(this.ai.now()).toISOString();
+    let c = convId ? await this.chats.get(String(convId), owner) : null;
+    if (convId && !c) throw Object.assign(new Error("That conversation is not there any more."), { code: "not_found", status: 404 });
+    if (!c) {
+      c = { id: crypto.randomBytes(8).toString("hex"), owner, title: String(text || "").replace(/\s+/g, " ").trim().slice(0, 60) || "New chat", createdAt: at, updatedAt: at, pinned: false, messages: [], ...(temp ? { temp: true } : {}) };
+      await this.chats.put(c);
+    }
+    const context = [];
+    for (const m of [...(c.messages || [])].reverse().slice(0, 8)) {
+      for (const sym of (m.reply && m.reply.meta && m.reply.meta.symbols) || []) if (!context.includes(sym)) context.push(sym);
+    }
+    const last = (c.messages || [])[c.messages.length - 1] || null;
+    return { conv: c.id, title: c.title, chat: (c.trade && c.trade.chat) || "", chats: (c.trade && c.trade.chats) || [], context: context.slice(0, 5), lastAt: last ? last.at : "" };
+  }
+
+  /** The Chat Trade chat a conversation's commands went to is kept on it (the last five, newest last). */
+  async tradeLinked(convId, owner, chatId, { preview = "" } = {}) {
+    const c = await this.chats.get(String(convId), owner);
+    if (!c || !chatId) return null;
+    const chats = [...((c.trade && c.trade.chats) || []).filter((x) => x !== chatId), String(chatId)].slice(-5);
+    c.trade = { chat: String(chatId), chats };
+    c.updatedAt = new Date(this.ai.now()).toISOString();
+    if (preview) c.preview = String(preview).replace(/\s+/g, " ").trim().slice(0, 140);
+    await this.chats.put(c);
+    return c.trade;
+  }
+
   async remove(id, owner) {
     for (const j of this.jobs.values()) if (j.conv === id && j.owner === owner) j.cancelled = true;
     await this.chats.remove(id, owner);
@@ -304,6 +342,20 @@ class TradeAI {
         if (list.has(w)) out.push(w);
       }
       if (out.length >= 3) break;
+    }
+    // 11 Dec 2026: a stock named in words ("sbi", "hdfc bank", "tata steel", "रिलायंस") is the same stock as its symbol
+    if (out.length < 3) {
+      try {
+        if (!list) {
+          list = await this._memo("instruments", 30 * 60000, async () => {
+            const ins = await this.ai.market.instruments();
+            return new Set((ins || []).map((x) => x.s || x.symbol).filter(Boolean));
+          });
+        }
+        for (const sym of LINGO.namedSymbols(question, (x) => known.has(x) || list.has(x))) if (!out.includes(sym) && out.length < 3) out.push(sym);
+      } catch (_) {
+        /* the symbols typed as symbols stand */
+      }
     }
     return out;
   }
@@ -980,9 +1032,13 @@ class TradeAI {
     const who = person || this._person();
     const tm = { planMs: 0, readMs: 0, modelMs: 0 }; // where the time of this answer went, shown under it
     onStep("Working out what this needs");
-    const plan = await this.plan(q, { owner, own });
+    // 11 Dec 2026: a question in Hindi or Hinglish is read for ROUTING as a rough line of English (lingo.js), so the desk's own
+    // data answers it at once, exactly as it answers the English one. `q` (the trader's own words) is what a model is given.
+    const rq = LINGO.gloss(q).slice(0, MAX_Q) || q;
+    const lang = LINGO.language(q);
+    const plan = await this.plan(rq, { owner, own });
     tm.planMs = Date.now() - t0;
-    const route = classify(q, { symbols: plan.symbols, mode: mode || this.settings().mode });
+    const route = classify(rq, { symbols: plan.symbols, mode: mode || this.settings().mode });
     // the thinking level: this question's, else the saved one, else by the kind of question
     const saved = this.settings().effort;
     const eff = EFFORTS.includes(effort) && effort !== "auto" ? effort : saved !== "auto" ? saved : null;
@@ -990,8 +1046,8 @@ class TradeAI {
     if (route.tier === "instant" && route.intent === "exit" && (eff === "medium" || eff === "high")) Object.assign(route, { tier: "advice", why: "You asked the model to think about it: the exit coach's reading goes to the model with the tape and the levels." });
 
     // 0. a question about how markets and trading work: the desk's knowledge base answers — no model
-    const kbHits = KB.search(q, { limit: 3 });
-    if (!hasFiles && !plan.symbols.length && kbHits.length && kbHits[0].score >= 8 && isKnowledgeQuestion(q) && route.tier !== "deep" && eff !== "medium" && eff !== "high") {
+    const kbHits = KB.search(rq, { limit: 3 });
+    if (!hasFiles && !plan.symbols.length && kbHits.length && kbHits[0].score >= 8 && isKnowledgeQuestion(rq) && route.tier !== "deep" && eff !== "medium" && eff !== "high") {
       const r = knowledgeAnswer(kbHits);
       if (r) {
         onRoute({ tier: "instant", intent: "knowledge", why: "The desk's knowledge base answers this — no model needed.", model: null });
@@ -1029,7 +1085,7 @@ class TradeAI {
       for (const [k, v] of Object.entries(side.data)) if (data[k] === undefined) data[k] = v;
       for (const u of side.used) if (!used.includes(u)) used.push(u);
       tm.readMs = Date.now() - tr;
-      const r = instantAnswer(route.intent, data, { symbol: s0i, symbols: plan.symbols.slice(0, 3), question: q, person: who, now: this.ai.now() });
+      const r = instantAnswer(route.intent, data, { symbol: s0i, symbols: plan.symbols.slice(0, 3), question: rq, person: who, now: this.ai.now() });
       if (r) return { ...r, related: this.related(q, r, data, plan), meta: { used, symbols: plan.symbols, tools: need, by: [], mergedBy: null, fallback: false, models: [], usage: { input: 0, output: 0 }, engineOnly: true, tier: "instant", intent: route.intent, why: route.why, timing: tm, ms: Date.now() - t0 } };
       // a pure data question (the market, a price, a watchlist scan…) whose data could not be read is told so at once (6 Dec 2026):
       // a model has no live prices of its own, so asking one would only spend tokens to say the same
@@ -1042,16 +1098,16 @@ class TradeAI {
     // The whole dossier is the slowest read the desk has (up to 22 s): it is read when the question asks for research in so many
     // words, in Deep, or at the High thinking level. Any other question about a stock already carries its snapshot, the consensus
     // forecast and the call card — the same figures, in a fraction of the time (6 Dec 2026).
-    if (route.tier !== "deep" && eff !== "high" && plan.tools.includes("research") && !RESEARCH_WORDS.test(q)) plan.tools = plan.tools.filter((t) => t !== "research");
+    if (route.tier !== "deep" && eff !== "high" && plan.tools.includes("research") && !RESEARCH_WORDS.test(rq)) plan.tools = plan.tools.filter((t) => t !== "research");
     const tr = Date.now();
     // free, and nearly always what matters: the exit coach, the tape and the level map of the positions the question is about and
     // the call card of the stocks it names (agent.js) — read BESIDE the question's own data, not after it
     const side = { data: {}, used: [] };
     const sctx = { data: side.data, used: side.used, owner, onStep };
     const named0 = (plan.named || [])[0] || "";
-    const also = [this.agent.seed(plan, side.data, side.used, { owner, onStep, exit: route.intent === "exit" || EXITISH.test(q), shared: false })];
+    const also = [this.agent.seed(plan, side.data, side.used, { owner, onStep, exit: route.intent === "exit" || EXITISH.test(rq), shared: false })];
     // a question about getting into a stock now: its tape and its level map go with it (what the planning step used to ask for)
-    if (named0 && route.tier !== "fast" && ENTRYISH.test(q) && !plan.positions.some((p) => p.symbol === named0)) also.push(this.agent.read("tape", { symbol: named0 }, sctx), this.agent.read("levels", { symbol: named0 }, sctx));
+    if (named0 && route.tier !== "fast" && ENTRYISH.test(rq) && !plan.positions.some((p) => p.symbol === named0)) also.push(this.agent.read("tape", { symbol: named0 }, sctx), this.agent.read("levels", { symbol: named0 }, sctx));
     const [got, seeded] = await Promise.all([this.gather(plan, { owner, own, onStep }), ...also.map((p) => Promise.resolve(p).catch(() => []))]);
     const { data, used } = got;
     for (const [k, v] of Object.entries(side.data)) if (data[k] === undefined) data[k] = v;
@@ -1061,7 +1117,7 @@ class TradeAI {
     tm.readMs = Date.now() - tr;
     // the knowledge base's pages on the question go with the data (free): the model explains from them
     if (kbHits.length && kbHits[0].score >= 6) {
-      data.knowledge = KB.searchText(q, { limit: 3, maxChars: 3000 });
+      data.knowledge = KB.searchText(rq, { limit: 3, maxChars: 3000 });
       used.push("knowledge");
     }
     const level = this._level(route.tier, eff);
@@ -1104,7 +1160,7 @@ class TradeAI {
     let json = JSON.stringify(ordered);
     const cap = Math.min(tier.data, Math.max(MAX_DATA, level.tier.data || 0));
     if (json.length > cap) json = `${json.slice(0, cap)}…(cut)`;
-    const user = `${rules ? `THE DESK'S TRADING RULES (the skills file every AI feature reads, first part):\n${rules}\n\n` : ""}${convo ? `The conversation so far:\n${convo}\n\n` : ""}${filesBlock ? `${filesBlock}\n\n` : ""}${sightNote ? `NOTE: ${sightNote}\n\n` : ""}${images.length && !sightNote ? `The trader attached ${images.length} image${images.length === 1 ? "" : "s"} (below): read ${images.length === 1 ? "it" : "them"} with the data.\n\n` : ""}${who && who.first ? `The trader's first name is ${who.first}: use it once, naturally, in the first line. Positions, funds and orders in the DATA are ${who.first}'s own.\n\n` : ""}DATA (gathered now):\n${json}\n\nThe trader asks: ${q}`;
+    const user = `${rules ? `THE DESK'S TRADING RULES (the skills file every AI feature reads, first part):\n${rules}\n\n` : ""}${convo ? `The conversation so far:\n${convo}\n\n` : ""}${filesBlock ? `${filesBlock}\n\n` : ""}${sightNote ? `NOTE: ${sightNote}\n\n` : ""}${images.length && !sightNote ? `The trader attached ${images.length} image${images.length === 1 ? "" : "s"} (below): read ${images.length === 1 ? "it" : "them"} with the data.\n\n` : ""}${who && who.first ? `The trader's first name is ${who.first}: use it once, naturally, in the first line. Positions, funds and orders in the DATA are ${who.first}'s own.\n\n` : ""}${lang === "hi" ? "LANGUAGE: the trader wrote in Hindi. Write the whole answer (the answer, the actions and the follow-up questions) in simple Hindi in Devanagari; keep stock symbols, numbers and common market words (stop-loss, target, VWAP, RSI) as they are.\n\n" : lang === "hinglish" ? "LANGUAGE: the trader wrote in Hinglish (Hindi in Latin letters, mixed with English). Write the whole answer (the answer, the actions and the follow-up questions) the same way, simple and natural; keep stock symbols and numbers as they are.\n\n" : ""}DATA (gathered now):\n${json}\n\nThe trader asks: ${q}`;
     // what this answer is about, for the shared research: the first stock of the question — or nothing
     const s0 = (plan.named || plan.symbols)[0] || "";
     const lastOf = s0 ? (data[`position_${s0}`] && data[`position_${s0}`].numbers ? data[`position_${s0}`].numbers.last : data[`stock_${s0}`] && data[`stock_${s0}`].quote ? data[`stock_${s0}`].quote.last : null) : null;
@@ -1324,7 +1380,9 @@ class TradeAI {
     const done = this.as({ who: owner, account, person }, () => this.answer(question, { owner: isOwner, own: Boolean(own) && !isOwner, person, history, files, fresh: from !== null || files.length > 0, mode: MODES.includes(mode) ? mode : null, model, effort: EFFORTS.includes(effort) ? effort : null, onStep: (s) => { job.steps.push({ at: Date.now(), text: s }); wake(); }, onRoute: (r) => { job.route = r; wake(); } }))
       .then(async (reply) => {
         if (job.cancelled) return;
-        reply.meta = { ...reply.meta, sec: Math.round((Date.now() - t0) / 100) / 10, steps: job.steps.map((x) => x.text) };
+        // 11 Dec 2026: a question the order desk could act on ("should I buy SBIN?") is marked, so the page can offer, under the
+        // answer, to prepare it as an order card (the superadmin's own press; nothing is prepared by itself)
+        reply.meta = { ...reply.meta, sec: Math.round((Date.now() - t0) / 100) / 10, steps: job.steps.map((x) => x.text), ...(isOwner && LINGO.actionable(question) ? { actionable: true } : {}) };
         job.reply = reply;
         const c2 = await this.chats.get(c.id, owner);
         if (!c2) return; // deleted while it was answering

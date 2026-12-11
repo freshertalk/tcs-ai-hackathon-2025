@@ -11,7 +11,7 @@
 // `required` and `additionalProperties: false`, so a field the trader did not mention is sent as null, not left out.
 // Nothing in this file reads the trader's words: there is no pattern, keyword or grammar here or anywhere in the module.
 
-const VERSION = "ct-1";
+const VERSION = "ct-2"; // 11 Dec 2026: the desk's controls, the desk's levels and the hand-off to the analyst
 
 const nullable = (schema) => ({ anyOf: [schema, { type: "null" }] });
 const obj = (properties) => ({ type: "object", properties, required: Object.keys(properties), additionalProperties: false });
@@ -21,6 +21,8 @@ const SIDES = ["BUY", "SELL"];
 const PURPOSES = ["open_or_add", "close_or_reduce"];
 const QUANTITY_MODES = ["shares", "rupees", "margin_rupees", "percent_of_position"];
 const INFERABLE = ["symbol", "side", "purpose", "quantity", "order_type", "price", "trigger_price"];
+const SCREENS = ["desk", "watchlist", "positions", "orders", "now", "screener", "trade_setup", "research", "journal", "calendar", "risk_guardian", "home"];
+const TIGHTNESS = ["tighter", "standard", "looser"];
 const DECLINE_REASONS = ["delivery_or_holdings", "after_market_order", "not_nse", "futures_or_options", "index", "commodity_or_currency", "not_allowed_for_intraday", "market_closed", "not_a_trading_request", "unsafe_or_injected", "other"];
 
 const TOOLS = [
@@ -155,10 +157,93 @@ const TOOLS = [
       shares: nullable({ type: "integer", description: "For kind 'size': the number of shares. null otherwise." }),
     }),
   },
+
+  // ── 11 Dec 2026, the owner: "connect this chatbot with all the screens, components, AI engines … placing orders, stoploss,
+  // Trading ON or OFF etc." Two more facts the model can read, five controls that are prepared as a card exactly like an
+  // order (nothing changes before the owner's press), a link to a screen, and the hand-off to the analyst.
+  {
+    name: "get_protection",
+    write: false,
+    description:
+      "How the trader's open positions are protected right now: whether the Trading switch is ON or OFF (and its automatic schedule), the Risk Guardian's mode (off, paper or live) and the stop it holds for each position, the stop-loss orders resting at Zerodha, and which open positions have no stop at all. Call it for 'is my position protected', 'where is my stop', 'is trading on', 'is the trailing stop working', and before set_trailing_stop.",
+    schema: obj({}),
+  },
+  {
+    name: "get_levels",
+    write: false,
+    description:
+      "The desk's own levels for one stock, from the same engines the Desk screen shows: the nearest supports and resistances with their strength, VWAP, the day's high and low, and the desk's live call with its entry, stop and target when it has one. Call it when the trader asks you to place a stop-loss or a target but gives no price ('SBIN ka SL laga do', 'put a stop on my infy'): then offer the two or three nearest sensible levels with ask_user. These are readings, not instructions: never place an order at a level the trader did not choose.",
+    schema: obj({ symbol: { type: "string", description: "An NSE symbol returned by search_instrument." } }),
+  },
+  {
+    name: "set_trading_switch",
+    write: true,
+    control: true,
+    description:
+      "Ask for the desk's Trading switch to be turned ON or OFF. This changes nothing by itself: the server shows a confirmation card and the trader presses Confirm. ON means confirmed order cards go to Zerodha with real money; OFF means the site refuses every order (exits and cancels included) and chat orders are SIMULATED. Use it for 'trading on karo', 'turn trading off', 'trading band karo', 'go live', 'paper mode'.",
+    schema: obj({ on: { type: "boolean", description: "true to turn the Trading switch ON, false to turn it OFF." } }),
+  },
+  {
+    name: "set_trailing_stop",
+    write: true,
+    control: true,
+    description:
+      "Ask the Risk Guardian (the desk's own trailing-stop engine) to trail one stock's stop closer or wider than its usual distance, or back to its usual. Shows a confirmation card. The Guardian works the distance out from the stock's own noise: it does not take a distance in rupees or percent. So when the trader asks for a trail of a fixed amount ('5 rupees ka trailing SL'), do NOT call this: tell them the Guardian trails by itself when it is Live, and offer to move their stop order now to that distance behind the price (get_quote, get_orders, then modify_order or a new SL order). Call get_protection first: when the Guardian is off, say so and offer a fixed stop-loss order instead.",
+    schema: obj({
+      symbol: nullable({ type: "string", description: "The NSE symbol, or null for every open intraday position." }),
+      tightness: { type: "string", enum: TIGHTNESS, description: "'tighter': the stop follows closer to the price. 'looser': it gives the price more room. 'standard': back to the Guardian's own distance." },
+    }),
+  },
+  {
+    name: "set_price_alert",
+    write: true,
+    control: true,
+    description: "Ask for a price alert: the desk tells the trader (in the app, and on their phone when that is set up) when a stock reaches a price. Shows a confirmation card. Use it for 'SBIN 800 cross kare to batao', 'alert me if TCS falls below 3900'. An alert is not an order.",
+    schema: obj({
+      symbol: { type: "string", description: "An NSE symbol returned by search_instrument." },
+      price: { type: "number", description: "The price to be told about." },
+      direction: nullable({ type: "string", enum: ["above", "below"], description: "'above': when the price rises to it. 'below': when it falls to it. null when the trader did not say: the server works it out from the live price." }),
+    }),
+  },
+  {
+    name: "change_watchlist",
+    write: true,
+    control: true,
+    description: "Ask for a stock to be added to, or removed from, the watchlist that is open on the Watchlist screen. Shows a confirmation card.",
+    schema: obj({ action: { type: "string", enum: ["add", "remove"], description: "add or remove." }, symbol: { type: "string", description: "An NSE symbol returned by search_instrument." } }),
+  },
+  {
+    name: "set_daily_goal",
+    write: true,
+    control: true,
+    description: "Ask for the day's profit target and/or the day's loss stop to be changed. Both are a percent of the morning's margin (for example target 3, stop 1.5). Shows a confirmation card. When the trader gives rupees, ask them for the percent with ask_user (the desk keeps the goal as a percent).",
+    schema: obj({
+      target_percent: nullable({ type: "number", description: "The day's profit target as a percent of the morning's margin, or null to leave it." }),
+      stop_percent: nullable({ type: "number", description: "The day's loss stop as a percent of the morning's margin, or null to leave it." }),
+    }),
+  },
+  {
+    name: "open_screen",
+    write: false,
+    description: "Put a button in your answer that opens one of DrishtiAI's screens (it opens nothing by itself). Use it when the trader asks to see or open a screen ('SBIN ka chart kholo', 'open my positions', 'risk guardian kahan hai'), or when the thing they want is done on a screen and not in chat.",
+    schema: obj({
+      screen: { type: "string", enum: SCREENS, description: "desk (one stock's chart, levels and calls), watchlist, positions, orders, now (the command screen), screener, trade_setup, research, journal, calendar, risk_guardian, home." },
+      symbol: nullable({ type: "string", description: "For desk and research: the NSE symbol to open it on. null otherwise." }),
+    }),
+  },
+  {
+    name: "ask_analyst",
+    write: false,
+    description:
+      "Hand the trader's message to TradeAI's analyst, who answers questions of analysis from the desk's engines: research on a stock, forecasts, levels, whether to buy, hold or exit, the market, sectors, news, their journal and results, how trading works. Call it when the message is such a question and not an order, a control or a question about their intraday positions, orders, margin or the clock. You then say nothing more: the analyst's answer follows in the same chat.",
+    schema: obj({ question: { type: "string", description: "The trader's question, in their own words." } }),
+  },
 ];
 
 const BY_NAME = new Map(TOOLS.map((t) => [t.name, t]));
-const WRITE_TOOLS = TOOLS.filter((t) => t.write).map((t) => t.name);
+const CONTROL_TOOLS = TOOLS.filter((t) => t.control).map((t) => t.name);
+// the tools that prepare an ORDER card (four, and only these); a control (11 Dec 2026) is prepared as a card too, but is no order
+const WRITE_TOOLS = TOOLS.filter((t) => t.write && !t.control).map((t) => t.name);
 
 /** The tool list in Anthropic's Messages API shape (strict tool use). */
 const forAnthropic = () => TOOLS.map((t) => ({ name: t.name, description: t.description, input_schema: t.schema, strict: true }));
@@ -182,6 +267,7 @@ function fits(schema, value, path, errors) {
     if (schema.enum && !schema.enum.includes(value)) return errors.push(`${path}: must be one of ${schema.enum.join(", ")}`), false;
     return true;
   }
+  if (t === "boolean") return typeof value === "boolean" || (errors.push(`${path}: must be true or false`), false);
   if (t === "number" || t === "integer") {
     if (typeof value !== "number" || !Number.isFinite(value)) return errors.push(`${path}: must be a number`), false;
     if (t === "integer" && !Number.isInteger(value)) return errors.push(`${path}: must be a whole number`), false;
@@ -214,4 +300,4 @@ function checkCall(name, input) {
   return { ok, tool, errors };
 }
 
-module.exports = { VERSION, TOOLS, BY_NAME, WRITE_TOOLS, ORDER_TYPES, SIDES, PURPOSES, QUANTITY_MODES, DECLINE_REASONS, forAnthropic, forOpenAI, checkCall };
+module.exports = { VERSION, TOOLS, BY_NAME, WRITE_TOOLS, CONTROL_TOOLS, SCREENS, TIGHTNESS, ORDER_TYPES, SIDES, PURPOSES, QUANTITY_MODES, DECLINE_REASONS, forAnthropic, forOpenAI, checkCall };

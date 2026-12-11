@@ -25,6 +25,9 @@ import { everyVisible } from "../visible";
 import { useTopics } from "../live";
 import { LiveClock } from "../ux/PageKit";
 import ChatTrade from "../chattrade/ChatTrade";
+// 11 Dec 2026: one chat for the analyst and the order desk — a command typed here gets its card in this thread
+import { DeskTurn, DeskWorking, TradePill, rememberOffer, useTradeSide } from "./TradeSide";
+import { QUICK, TRADE_PROMPTS, deskLine, mergeThread } from "./thread";
 
 /**
  * The market at first sight, in the top bar (27 Nov 2026): NIFTY 50, SENSEX, Bank Nifty and India VIX with their change, and NSE's
@@ -190,6 +193,7 @@ const ENGINES = [
 ];
 // the chips under the composer, Claude's "Code · Strategize · Write · Learn" place: each opens its prompts
 const CHIPS = [
+  { id: "trade", label: "Trade", owner: true, prompts: (s) => TRADE_PROMPTS(s) },
   { id: "forecast", label: "Forecast", prompts: (s) => [`Desk verdict for ${s}`, `Where will ${s} be in the next 15 minutes?`, `Forecast for ${s} next session and this week`, `Opening price forecast for ${s}`, "How will the market open tomorrow?"] },
   { id: "levels", label: "Levels", prompts: (s) => [`Key levels for ${s}`, `Target and stop loss for ${s}`, `Position size for ${s}`, `Intraday plan for ${s}`, `Which levels held best on ${s}?`, "Support and resistance of NIFTY 50"] },
   { id: "positions", label: "Positions", owner: true, prompts: () => ["Show my positions", "When should I exit my positions?", "How am I doing against my daily target?", "Review my trades today — what did I do well and badly?", "How did my trading go this month, and what should I fix?"] },
@@ -392,7 +396,7 @@ function PlusMenu({ onPick, onMention, onPrompt, disabled }) {
 // the ready-made prompts' headings, by where each prompt comes from (server/ai/tradeai.js prompts())
 const READY_HEAD = { frequent: "You ask often", recent: "You asked lately", you: "For you", position: "Your positions", watchlist: "Your watchlists", desk: "From the desk" };
 
-function Composer({ value, onChange, onSend, onStop, busy, disabled, big, inputRef, hint, mode, onMode, choices = null, model = "", onModel, effort = "auto", onEffort, defaultName = "", files = [], onFiles = null, onRemoveFile = null, voice = false, onVoice = null, prompts = null }) {
+function Composer({ value, onChange, onSend, onStop, busy, disabled, big, inputRef, hint, mode, onMode, choices = null, model = "", onModel, effort = "auto", onEffort, defaultName = "", files = [], onFiles = null, onRemoveFile = null, voice = false, onVoice = null, prompts = null, quick = null, pill = null, lang = "en-IN", onLang = null, ph = "" }) {
   const [listening, setListening] = useState(false);
   const [drag, setDrag] = useState(false);
   const picker = useRef(null);
@@ -530,7 +534,7 @@ function Composer({ value, onChange, onSend, onStop, busy, disabled, big, inputR
       return;
     }
     const r = new SR();
-    r.lang = "en-IN";
+    r.lang = lang; // English (India) or Hindi: the owner's choice beside the microphone
     r.interimResults = false;
     r.maxAlternatives = 1;
     r.onresult = (e) => {
@@ -548,6 +552,28 @@ function Composer({ value, onChange, onSend, onStop, busy, disabled, big, inputR
   };
   return (
     <div className={`tai-cw ${big ? "tai-cw--big" : ""}`} ref={boxRef}>
+      {(quick || pill) && (
+        // 11 Dec 2026: the desk's commands a thumb away. A chip only writes the first words in the box; nothing is sent by it.
+        <div className="tai-quick" role="group" aria-label="Quick commands">
+          {pill}
+          {(quick || []).map((k) => (
+            <button
+              key={k.id}
+              type="button"
+              className={`tai-quick__b ${k.tone ? `is-${k.tone}` : ""}`}
+              disabled={busy || disabled}
+              onClick={() => {
+                if (k.send) return onSend(k.text);
+                onChange(k.text);
+                if (inputRef.current) inputRef.current.focus();
+                return null;
+              }}
+            >
+              {k.label}
+            </button>
+          ))}
+        </div>
+      )}
     <form
       className={`tai-comp ${big ? "tai-comp--big" : ""} ${drag ? "is-drag" : ""}`}
       onSubmit={(e) => {
@@ -662,7 +688,7 @@ function Composer({ value, onChange, onSend, onStop, busy, disabled, big, inputR
             if (!busy && canSend) onSend(value);
           }
         }}
-        placeholder={small ? (big ? "Ask TradeAI anything…" : "Reply to TradeAI…") : big ? "Ask about your positions, a stock, the market or your results… (@ for a stock, or attach a file)" : "Reply to TradeAI… (@ for a stock, or attach a file)"}
+        placeholder={small ? (big ? (ph ? "Ask, or tell the desk what to do…" : "Ask TradeAI anything…") : "Reply to TradeAI…") : big ? ph || "Ask about your positions, a stock, the market or your results… (@ for a stock, or attach a file)" : ph ? "Ask, or give the desk a command — English, Hinglish or हिंदी" : "Reply to TradeAI… (@ for a stock, or attach a file)"}
         aria-label="Your question"
         title={hint || undefined}
         disabled={disabled}
@@ -698,6 +724,11 @@ function Composer({ value, onChange, onSend, onStop, busy, disabled, big, inputR
         <span className="tai-comp__spacer" />
         {value.length > 3400 && <span className="tai-comp__count">{value.length}/4000</span>}
         {choices && onModel && onEffort && <ModelMenu choices={choices} model={model} onModel={onModel} effort={effort} onEffort={onEffort} defaultName={defaultName} />}
+        {speech() && !busy && onLang && (
+          <button type="button" className="tai-lang" onClick={() => onLang(lang === "hi-IN" ? "en-IN" : "hi-IN")} aria-label={`The microphone listens for ${lang === "hi-IN" ? "Hindi" : "English"}. Press for ${lang === "hi-IN" ? "English" : "Hindi"}.`} data-tip={lang === "hi-IN" ? "The microphone listens for Hindi. Press for English." : "The microphone listens for English (and Hinglish). Press for Hindi."}>
+            {lang === "hi-IN" ? "हि" : "EN"}
+          </button>
+        )}
         {speech() && !busy && (
           <button type="button" className={`tai-icon tai-mic ${listening ? "is-on" : ""}`} onClick={listen} aria-label={listening ? "Stop listening" : "Speak your question"} aria-pressed={listening} data-tip={listening ? "Listening… press to stop" : "Speak your question"}>
             <IcMic />
@@ -923,7 +954,7 @@ function DeskCard({ desk, onAsk, busy }) {
   );
 }
 
-function Answer({ m, fresh, last, onAsk, onRetry, busy }) {
+function Answer({ m, fresh, last, onAsk, onRetry, busy, onFill = null }) {
   const r = m.reply || { answer: m.text, datapoints: [], actions: [], forecast: null, followups: [], related: [], meta: {} };
   const meta = r.meta || {};
   const text = String(r.answer || "");
@@ -1001,6 +1032,23 @@ function Answer({ m, fresh, last, onAsk, onRetry, busy }) {
               )}
               <span className="tai-bar__note">{meta.engineOnly ? "Desk’s arithmetic" : "A second opinion, not advice"}</span>
             </div>
+            {last && onFill && meta.actionable && (
+              // 11 Dec 2026: nothing is prepared by these: each writes the first words of an instruction in the box, for you to finish
+              <div className="tai-act" role="group" aria-label="Act on it">
+                <span>Act on it:</span>
+                {[
+                  ["Buy", `Buy ${(meta.symbols && meta.symbols[0]) || ""} `, "buy"],
+                  ["Sell / exit", `Exit ${(meta.symbols && meta.symbols[0]) || ""} `, "sell"],
+                  ["Stop-loss", `Put a stop loss on ${(meta.symbols && meta.symbols[0]) || ""} at `, ""],
+                  ["Alert", `Alert me when ${(meta.symbols && meta.symbols[0]) || ""} crosses `, ""],
+                ].map(([label, words, tone]) => (
+                  <button key={label} type="button" className={`tai-quick__b ${tone ? `is-${tone}` : ""}`} disabled={busy} onClick={() => onFill(words.replace(/\s+/g, " "))}>
+                    {label}
+                    {meta.symbols && meta.symbols[0] ? ` ${meta.symbols[0]}` : ""}…
+                  </button>
+                ))}
+              </div>
+            )}
             {last && related.length > 0 && (
               <section className="tai-rel" aria-label="Related questions">
                 <h4>Related</h4>
@@ -1411,6 +1459,15 @@ export default function TradeAI() {
   const [chip, setChip] = useState(null);
   const [kite, setKite] = useState(null);
   const [cards, setCards] = useState(null);
+  // 11 Dec 2026: the order desk's half of the open chat (a superadmin only), and the language the microphone listens for
+  const tside = useTradeSide(conv, isOwner);
+  const [vlang, setVlangState] = useState(() => (store.get("tai.voice.lang", "en-IN") === "hi-IN" ? "hi-IN" : "en-IN"));
+  const vlangRef = useRef(vlang);
+  vlangRef.current = vlang;
+  const setVlang = (v) => {
+    setVlangState(v);
+    store.set("tai.voice.lang", v);
+  };
   useEffect(() => {
     let alive = true;
     const read = () =>
@@ -1592,6 +1649,7 @@ export default function TradeAI() {
     setFresh(null);
     setText("");
     setUrl(null);
+    tside.clear();
     if (narrow()) setSide(false);
     loadSugg();
     setTimeout(() => inputRef.current && inputRef.current.focus(), 0);
@@ -1634,21 +1692,53 @@ export default function TradeAI() {
     setAttached((l) => l.filter((x) => x.key !== key));
   };
 
-  const send = async (raw, from = null) => {
+  /**
+   * 11 Dec 2026: a command. The server said these words are for the order desk, so they go to ITS door (the only place a
+   * turn of it starts); its card, question or refusal appears in this thread. A question it hands back is asked of the analyst.
+   */
+  const sendTrade = async (question, base) => {
+    try {
+      const d = await tside.say(question, base.id, Boolean(base.temp && !base.id));
+      let next = base;
+      if (d && d.conv) {
+        openRef.current = d.conv;
+        setUrl(d.conv);
+        next = { ...base, id: d.conv, ...(d.title && !base.id ? { title: d.title } : {}), ...(d.trade ? { trade: d.trade } : {}) };
+        setConv((c) => (c ? { ...c, id: next.id, title: next.title, ...(d.trade ? { trade: d.trade } : {}) } : c));
+        if (!base.id) loadList();
+      }
+      setAtBottom(true);
+      const back = d && d.reply && d.reply.handoff;
+      if (back) await sendRef.current(back.question || question, null, { as: "ask", base: next });
+      else if (voiceRef.current) listenRef.current();
+    } catch (e) {
+      setErr(e.message);
+      setText(question); // the words are back in the box
+    }
+  };
+  const send = async (raw, from = null, opts = {}) => {
     const files = attachedRef.current.filter((f) => f.status === "ok");
     if (attachedRef.current.some((f) => f.status === "up")) return;
     const question = String(raw || "").trim();
-    if ((!question && !files.length) || job) return;
+    if ((!question && !files.length) || job || (tside.busy && !opts.base)) return;
     setErr("");
     setText("");
     setAttached([]);
     setFresh(null);
     setAtBottom(true);
-    const base = conv || { id: null, title: (question || (files[0] && files[0].name) || "Files").slice(0, 60), messages: [], ...(temp ? { temp: true } : {}) };
+    const base = opts.base || conv || { id: null, title: (question || (files[0] && files[0].name) || "Files").slice(0, 60), messages: [], ...(temp ? { temp: true } : {}) };
     const msgs = from !== null ? base.messages.slice(0, from) : base.messages;
-    setConv({ ...base, messages: [...msgs, { id: `tmp-${Date.now()}`, role: "user", text: question, at: new Date().toISOString(), ...(files.length ? { files: files.map((f) => ({ name: f.name, kind: f.kind, chars: f.chars, truncated: f.truncated, thumb: f.thumb })) } : {}) }] });
+    const tmpId = `tmp-${Date.now()}`;
+    setConv({ ...base, messages: [...msgs, { id: tmpId, role: "user", text: question, at: new Date().toISOString(), ...(files.length ? { files: files.map((f) => ({ name: f.name, kind: f.kind, chars: f.chars, truncated: f.truncated, thumb: f.thumb })) } : {}) }] });
     try {
-      const d = await api("/api/admin/tradeai/ask", { method: "POST", body: { conv: base.id, text: question, from, mode, ...(base.temp && !base.id ? { temp: true } : {}), ...(files.length ? { attachments: files.map((f) => f.id) } : {}), ...(isOwner ? { effort, ...(picked ? { model: { provider: picked.split("|")[0], model: picked.split("|").slice(1).join("|") } } : {}) } : {}) } });
+      const d = await api("/api/admin/tradeai/ask", { method: "POST", body: { conv: base.id, text: question, from, mode, ...(opts.as ? { as: opts.as } : {}), ...(base.temp && !base.id ? { temp: true } : {}), ...(files.length ? { attachments: files.map((f) => f.id) } : {}), ...(isOwner ? { effort, ...(picked ? { model: { provider: picked.split("|")[0], model: picked.split("|").slice(1).join("|") } } : {}) } : {}) } });
+      if (d && d.handoff === "trade") {
+        // a command (an order, a stop, the Trading switch, an alert…): no analyst job was started. The words shown as a
+        // question are taken back, and go to the order desk, which shows them as its own.
+        setConv((c) => (c ? { ...c, messages: c.messages.filter((x) => x.id !== tmpId) } : c));
+        await sendTrade(question, base);
+        return;
+      }
       openRef.current = d.conv;
       setUrl(d.conv);
       // the server's own copy of the question (its id, its time) takes the place of the one shown while it was sent
@@ -1682,7 +1772,7 @@ export default function TradeAI() {
     const SR = speech();
     if (!SR || !voiceRef.current) return;
     const r = new SR();
-    r.lang = "en-IN";
+    r.lang = vlangRef.current; // English (India) or Hindi
     r.interimResults = true; // the words appear as they are heard
     r.maxAlternatives = 1;
     let sent = false;
@@ -1724,6 +1814,8 @@ export default function TradeAI() {
       setVoiceState("idle");
     }
   }, []);
+  const listenRef = useRef(listenOnce);
+  listenRef.current = listenOnce;
   const voiceOff = useCallback(() => {
     voiceRef.current = false;
     setVoice(false);
@@ -1802,12 +1894,13 @@ export default function TradeAI() {
 
   // follow the conversation down while you are at the bottom
   const msgs = (conv && conv.messages) || [];
+  const thread = useMemo(() => mergeThread((conv && conv.messages) || [], tside.msgs), [conv, tside.msgs]);
   useEffect(() => {
     const el = scrollRef.current;
     /* The welcome screen opens at its top (logo and greeting in sight) —
        only a conversation follows its newest line. */
-    if (el && atBottom && (msgs.length || job)) el.scrollTo({ top: el.scrollHeight, behavior: reduced() ? "auto" : "smooth" });
-  }, [msgs.length, job, atBottom]);
+    if (el && atBottom && (thread.length || job)) el.scrollTo({ top: el.scrollHeight, behavior: reduced() ? "auto" : "smooth" });
+  }, [thread.length, job, atBottom, tside.busy]);
   useEffect(() => {
     if (!fresh) return undefined;
     const el = scrollRef.current;
@@ -1858,12 +1951,19 @@ export default function TradeAI() {
     return { groups: out, count, total, more: showAll ? 0 : total - count };
   }, [groups, filter, showAll]);
 
-  const busy = Boolean(job);
+  const busy = Boolean(job) || tside.busy;
   // which place of the app bar is showing (the bar itself is drawn on a phone and a tablet only)
   const tab = side ? "chats" : panel === "library" ? "prompts" : panel === "engines" ? "engines" : panel === "cards" ? "cards" : panel === "trade" ? "trade" : "chat";
   const trading = panel === "trade" && isOwner; // Chat Trade fills the main column in place of the chat
   const lastAi = msgs.map((m) => m.role).lastIndexOf("assistant");
-  const dangling = !busy && msgs.length > 0 && msgs[msgs.length - 1].role === "user" && conv && conv.id;
+  // the thread's last line decides what is "the last answer" and whether a question was left without one
+  const lastItem = thread[thread.length - 1] || null;
+  const lastDesk = thread.map((x) => (x.src === "ct" && x.m.role === "assistant" ? 1 : 0)).lastIndexOf(1);
+  const dangling = !busy && lastItem && lastItem.src === "ta" && lastItem.m.role === "user" && conv && conv.id;
+  const fill = (words) => {
+    setText(words);
+    setTimeout(() => inputRef.current && inputRef.current.focus(), 0);
+  };
   const retryFrom = (i) => {
     // the question before answer i, asked again
     for (let k = i - 1; k >= 0; k -= 1) if (msgs[k].role === "user") return send(msgs[k].text, k);
@@ -1871,10 +1971,10 @@ export default function TradeAI() {
   };
   // a person the owner has given their OWN Zerodha account is answered from it (server/app.js taAccount)
   const trader = Boolean(user && user.trader);
-  const hint = isOwner ? "Reads your positions & P&L (read-only) · never down" : trader ? "Reads your own Zerodha positions, funds and orders (read-only) · never places an order" : "Never down · account data is the owner’s only";
+  const hint = isOwner ? "Reads your positions & P&L · an order or a switch is only prepared as a card, sent on your Confirm" : trader ? "Reads your own Zerodha positions, funds and orders (read-only) · never places an order" : "Never down · account data is the owner’s only";
   const exportChat = () => {
-    if (!conv || !conv.messages.length) return;
-    const md = [`# ${conv.title}`, "", ...conv.messages.map((m) => `## ${m.role === "user" ? "You" : "TradeAI"} · ${new Date(m.at).toLocaleString("en-IN")}\n\n${m.text}\n`)].join("\n");
+    if (!conv || !thread.length) return;
+    const md = [`# ${conv.title}`, "", ...thread.map(({ src, m }) => (src === "ct" ? `## ${m.role === "owner" ? "You (to the order desk)" : "Order desk"} · ${new Date(m.at).toLocaleString("en-IN")}\n\n${m.role === "owner" ? m.text : deskLine(m)}\n` : `## ${m.role === "user" ? "You" : "TradeAI"} · ${new Date(m.at).toLocaleString("en-IN")}\n\n${m.text}\n`))].join("\n");
     const url = URL.createObjectURL(new Blob([md], { type: "text/markdown" }));
     const a = document.createElement("a");
     a.href = url;
@@ -2073,7 +2173,7 @@ export default function TradeAI() {
             <span className="tai-badge" data-tip="Data questions are answered at once from the desk; everything else by the default AI model — brief for light questions, longer thinking for Deep. If it fails, the other saved companies are tried; if every model fails, the desk’s own arithmetic answers.">
               <i /> {badge}
             </span>
-            {conv && conv.messages && conv.messages.length > 0 && (
+            {conv && thread.length > 0 && (
               <button type="button" className="tai-icon" onClick={exportChat} aria-label="Export this chat" data-tip="Download this chat as a Markdown file">
                 <IcExport />
               </button>
@@ -2151,7 +2251,12 @@ export default function TradeAI() {
           </header>
 
           {trading ? (
-            <ChatTrade />
+            <ChatTrade
+              onAnalyst={(question) => {
+                setPanel(null);
+                send(question, null, { as: "ask" });
+              }}
+            />
           ) : (
           <div
             className="tai-scroll"
@@ -2193,9 +2298,9 @@ export default function TradeAI() {
                 <h1>
                   {greeting()}, {firstName(user)}
                 </h1>
-                <p className="tai-welcome__sub">{temp ? "Private chat — not saved in your chats, deleted when you leave it." : "Your trading desk's engines, read from Kite — the AI only where a judgement is needed."}</p>
+                <p className="tai-welcome__sub">{temp ? "Private chat — not saved in your chats, deleted when you leave it." : isOwner ? "Ask anything, or tell the desk what to do — buy, sell, stop-loss, trail, alerts, Trading ON or OFF — in English, Hinglish or हिंदी. Every order is a card you confirm." : "Your trading desk's engines, read from Kite — the AI only where a judgement is needed."}</p>
                 {voice && <VoiceBar state={voiceState} heard={heard} onStop={voiceOff} onSpeak={listenOnce} />}
-                <Composer value={text} onChange={setText} onSend={(v) => send(v)} onStop={stop} busy={busy} big inputRef={inputRef} files={attached} onFiles={addFiles} onRemoveFile={removeFile} hint={hint} mode={mode} onMode={setMode} choices={isOwner && tset ? tset.choices : null} model={picked} onModel={setPicked} effort={effort} onEffort={setEffort} defaultName={tset && tset.lead ? tset.lead.name : ""} voice={voice} onVoice={speech() ? toggleVoice : null} prompts={prompts} />
+                <Composer value={text} onChange={setText} onSend={(v) => send(v)} onStop={stop} busy={busy} big inputRef={inputRef} files={attached} onFiles={addFiles} onRemoveFile={removeFile} hint={hint} mode={mode} onMode={setMode} choices={isOwner && tset ? tset.choices : null} model={picked} onModel={setPicked} effort={effort} onEffort={setEffort} defaultName={tset && tset.lead ? tset.lead.name : ""} voice={voice} onVoice={speech() ? toggleVoice : null} prompts={prompts} quick={isOwner ? QUICK : null} pill={isOwner ? <TradePill status={tside.status} onAsk={(t) => send(t)} /> : null} lang={vlang} onLang={setVlang} ph={isOwner ? "Ask, or tell the desk what to do: “buy 10 SBIN”, “SBIN ka SL 795 laga do”, “ट्रेडिंग बंद करो”… (@ for a stock, or attach a file)" : ""} />
                 <div className="tai-chips" role="group" aria-label="Prompts by topic">
                   {CHIPS.filter((c) => !c.owner || isOwner).map((c) => (
                     <button key={c.id} type="button" className={chip === c.id ? "is-on" : ""} aria-pressed={chip === c.id} aria-expanded={chip === c.id} onClick={() => setChip(chip === c.id ? null : c.id)}>
@@ -2263,18 +2368,21 @@ export default function TradeAI() {
               </div>
             ) : (
               <div className="tai-thread">
-                {msgs.map((m, i) =>
-                  m.role === "user" ? (
-                    <Question key={m.id || i} m={m} busy={busy} onEdit={(t) => send(t, i)} />
+                {thread.map(({ src, m, ti }, n) =>
+                  src === "ct" ? (
+                    <DeskTurn key={`d-${m.id || n}`} m={m} last={n === lastDesk && n === thread.length - 1} now={tside.now} busy={busy} onAsk={(t) => send(t)} onDone={tside.reload} onRemember={(offer) => rememberOffer(offer, tside.reload)} />
+                  ) : m.role === "user" ? (
+                    <Question key={m.id || n} m={m} busy={busy} onEdit={(t) => send(t, ti)} />
                   ) : (
-                    <Answer key={m.id || i} m={m} fresh={fresh === m.id} last={i === lastAi && i === msgs.length - 1} busy={busy} onAsk={(t) => send(t)} onRetry={() => retryFrom(i)} />
+                    <Answer key={m.id || n} m={m} fresh={fresh === m.id} last={ti === lastAi && n === thread.length - 1} busy={busy} onAsk={(t) => send(t)} onRetry={() => retryFrom(ti)} onFill={isOwner ? fill : null} />
                   )
                 )}
                 {job && (!conv.id || job.conv === conv.id) && <Working job={job} />}
+                {tside.busy && !job && <DeskWorking />}
                 {dangling && (
                   <div className="tai-note">
                     <span>No answer is kept for this question{err ? "" : " (it was stopped, or the page was closed while it ran)"}.</span>
-                    <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={() => send(msgs[msgs.length - 1].text, msgs.length - 1)}>
+                    <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={() => send(lastItem.m.text, lastItem.ti)}>
                       <IcRetry /> Retry
                     </button>
                   </div>
@@ -2294,8 +2402,8 @@ export default function TradeAI() {
                 </button>
               )}
               {voice && <VoiceBar state={voiceState} heard={heard} onStop={voiceOff} onSpeak={listenOnce} />}
-              <Composer value={text} onChange={setText} onSend={(v) => send(v)} onStop={stop} busy={busy} inputRef={inputRef} files={attached} onFiles={addFiles} onRemoveFile={removeFile} hint={hint} mode={mode} onMode={setMode} choices={isOwner && tset ? tset.choices : null} model={picked} onModel={setPicked} effort={effort} onEffort={setEffort} defaultName={tset && tset.lead ? tset.lead.name : ""} voice={voice} onVoice={speech() ? toggleVoice : null} prompts={prompts} />
-              <p className="tai-dim">{conv.temp ? "Private chat — not saved, deleted when you leave it. " : ""}TradeAI can be wrong and never places orders — a second opinion, not advice. You decide.</p>
+              <Composer value={text} onChange={setText} onSend={(v) => send(v)} onStop={stop} busy={busy} inputRef={inputRef} files={attached} onFiles={addFiles} onRemoveFile={removeFile} hint={hint} mode={mode} onMode={setMode} choices={isOwner && tset ? tset.choices : null} model={picked} onModel={setPicked} effort={effort} onEffort={setEffort} defaultName={tset && tset.lead ? tset.lead.name : ""} voice={voice} onVoice={speech() ? toggleVoice : null} prompts={prompts} quick={isOwner ? QUICK : null} pill={isOwner ? <TradePill status={tside.status} onAsk={(t) => send(t)} /> : null} lang={vlang} onLang={setVlang} ph={isOwner ? "Ask, or tell the desk what to do: “buy 10 SBIN”, “SBIN ka SL 795 laga do”, “ट्रेडिंग बंद करो”… (@ for a stock, or attach a file)" : ""} />
+              <p className="tai-dim">{conv.temp ? "Private chat — not saved, deleted when you leave it. " : ""}{isOwner ? "TradeAI can be wrong — a second opinion, not advice. An order or a switch is only prepared as a card: nothing is sent or changed before your Confirm." : "TradeAI can be wrong and never places orders — a second opinion, not advice. You decide."}</p>
             </div>
           )}
           {!conv && err && <p className="tai-err tai-err--welcome">{err}</p>}

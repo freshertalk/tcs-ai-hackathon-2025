@@ -19,7 +19,7 @@ export const rs = (n) => (n === null || n === undefined || n === "" || !Number.i
 const PHASE = { closed: "Market closed today", before: "Before the open", open: "Entries open", exits_only: "Exits only", after: "After hours" };
 const FINAL = { sent: "Sent", partly: "Partly sent", done: "Done", failed: "Not sent", cancelled: "Cancelled — nothing was sent", expired: "Expired — nothing was sent", withdrawn: "Withdrawn — nothing was sent", replaced: "Replaced by a new card — nothing was sent", edited: "Edited — see the new card", stale: "The Trading switch changed — nothing was sent", editing: "Being edited…" };
 // the model's decline reasons (server/chattrade/tools.js DECLINE_REASONS) in plain words
-const REASONS = { delivery_or_holdings: "delivery / holdings", after_market_order: "after-market order", not_nse: "not NSE", futures_or_options: "futures & options", index: "an index", commodity_or_currency: "commodity / currency", not_allowed_for_intraday: "not allowed for intraday", market_closed: "market closed", not_a_trading_request: "not a trading instruction", unsafe_or_injected: "it did not come from your own words", other: "outside chat trading" };
+export const REASONS = { delivery_or_holdings: "delivery / holdings", after_market_order: "after-market order", not_nse: "not NSE", futures_or_options: "futures & options", index: "an index", commodity_or_currency: "commodity / currency", not_allowed_for_intraday: "not allowed for intraday", market_closed: "market closed", not_a_trading_request: "not a trading instruction", unsafe_or_injected: "it did not come from your own words", other: "outside chat trading" };
 
 /** Seconds a waiting card has left (0 when it has run out). */
 export function secondsLeft(card, now) {
@@ -279,9 +279,132 @@ export function OrderCard({ card, now, onDone }) {
   );
 }
 
+/* ============================================================================================ a control card (11 Dec 2026) */
+
+// The desk's controls asked for in chat: the Trading switch, the Risk Guardian's trailing distance, a price alert, the
+// watchlist, the day's goal (server/chattrade/controls.js). The same rule as an order card: nothing changes before the press.
+const CONTROL_KIND = { switch: "Trading switch", trailing: "Risk Guardian · trailing stop", alert: "Price alert", watchlist: "Watchlist", goal: "Daily goal" };
+const CONTROL_FINAL = { done: "Done", failed: "Not done", cancelled: "Cancelled — nothing was changed", expired: "Expired — nothing was changed", withdrawn: "Withdrawn — nothing was changed", replaced: "Replaced by a new card — nothing was changed", sending: "Doing it…", checking: "Checking…" };
+
+export function ControlCard({ card, now, onDone }) {
+  const [ack, setAck] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const open = isOpen(card, now);
+  const left = secondsLeft(card, now);
+  const full = card.confirm === "full";
+  const c = card.control || {};
+  const real = c.type === "switch" && c.on === true; // the one control that lets real orders out
+  const call = async (path, body, what) => {
+    setBusy(true);
+    try {
+      const r = await api(`${BASE}/cards/${card.id}/${path}`, { method: "POST", body });
+      if (r && r.refused) snack(r.refused, { tone: "warn", title: "Not done" });
+      else if (r && r.replaced) snack("Things changed since the card was made, so nothing was done. Check the new card.", { tone: "info" });
+      else if (what === "confirm" && r && r.card) snack(r.card.result || `Done — ${card.title}`, { tone: "ok" });
+    } catch (e) {
+      snack((e && e.message) || "It could not be done. Look at how it stands on its own screen.", { tone: "error", title: what === "confirm" ? "Not done" : undefined });
+    } finally {
+      setBusy(false);
+      if (onDone) onDone();
+    }
+  };
+  const status = card.status === "waiting" && !open ? "expired" : card.status;
+  return (
+    <article className={`ct-card ct-card--control ${real ? "is-live" : ""} ${open ? "is-open" : "is-closed"}`} aria-label={`Control card: ${card.title}`}>
+      <header className="ct-card__head">
+        <span className={`ct-mode ${real ? "is-live" : "is-control"}`}>{real ? "REAL MONEY" : "CONTROL"}</span>
+        <span className="ct-card__where">{CONTROL_KIND[c.type] || "The desk"}</span>
+        {open ? (
+          <span className={`ct-left ${left <= 10 ? "is-low" : ""}`} aria-live="off">
+            {left}s
+          </span>
+        ) : null}
+      </header>
+      <h3 className="ct-card__title">{card.title}</h3>
+      {card.lines && card.lines.length > 0 && (
+        <ul className="ct-lines">
+          {card.lines.map((l, i) => (
+            <li key={i}>{l}</li>
+          ))}
+        </ul>
+      )}
+      {card.flags && card.flags.length > 0 && (
+        <ul className="ct-flags">
+          {card.flags.map((f, i) => (
+            <li key={i} className={`is-${f.level}`}>
+              {f.text}
+            </li>
+          ))}
+        </ul>
+      )}
+      {((card.notes && card.notes.length > 0) || (card.defaults && card.defaults.length > 0)) && (
+        <ul className="ct-notes">
+          {(card.defaults || []).map((d, i) => (
+            <li key={`d${i}`}>Not said, so it was worked out: {d}</li>
+          ))}
+          {(card.notes || []).map((n, i) => (
+            <li key={`n${i}`}>{n}</li>
+          ))}
+        </ul>
+      )}
+      {open ? (
+        <div className="ct-do">
+          {full ? (
+            <label className="ct-ack">
+              <input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} />
+              <span>
+                {card.confirmText}
+                {card.confirmWhy && card.confirmWhy.length ? <small> Full check because {card.confirmWhy.join("; ")}.</small> : null}
+              </span>
+            </label>
+          ) : null}
+          <div className="ct-do__btns">
+            <button type="button" className={`adm-btn ${real ? "adm-btn--danger" : ""} ct-confirm`} disabled={busy || (full && !ack)} onClick={() => call("confirm", { ack: full ? ack : false }, "confirm")}>
+              {busy ? "Doing it…" : "Confirm"}
+            </button>
+            <button type="button" className="adm-btn adm-btn--ghost" disabled={busy} onClick={() => call("cancel", undefined, "cancel")}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : null}
+      {!open && status !== "waiting" ? (
+        <p className={`ct-final is-${status}`} role="status">
+          {status === "done" ? card.result || "Done" : CONTROL_FINAL[status] || status}
+          {card.failure ? ` — ${card.failure}` : ""}
+        </p>
+      ) : null}
+      {card.link && card.link.href ? (
+        <a className="adm-btn adm-btn--ghost adm-btn--sm ct-card__link" href={card.link.href}>
+          Open {card.link.label}
+        </a>
+      ) : null}
+    </article>
+  );
+}
+
+/** An order card or a control card, whichever it is. */
+export function ActionCard(props) {
+  return props.card && props.card.kind === "control" ? <ControlCard {...props} /> : <OrderCard {...props} />;
+}
+
+/** The buttons to the desk's screens a turn offered (open_screen): links, nothing more. */
+export function DeskLinks({ links }) {
+  if (!links || !links.length) return null;
+  return (
+    <div className="ct-links" role="group" aria-label="Open a screen">
+      {links.map((l) => (
+        <a key={l.href} className="adm-btn adm-btn--ghost adm-btn--sm" href={l.href}>
+          Open {l.label}
+        </a>
+      ))}
+    </div>
+  );
+}
+
 /* ============================================================================================ messages */
 
-function Message({ m, last, now, onAsk, onRemember, onDone }) {
+function Message({ m, last, now, onAsk, onRemember, onDone, onAnalyst = null }) {
   if (m.role === "owner") {
     return (
       <div className="ct-msg ct-msg--me">
@@ -299,7 +422,7 @@ function Message({ m, last, now, onAsk, onRemember, onDone }) {
           </a>
         ) : null}
         {(m.cards || []).map((c) => (
-          <OrderCard key={c.id} card={c} now={now} onDone={onDone} />
+          <ActionCard key={c.id} card={c} now={now} onDone={onDone} />
         ))}
       </div>
     );
@@ -311,8 +434,21 @@ function Message({ m, last, now, onAsk, onRemember, onDone }) {
       {m.decline && m.decline.text && m.decline.text !== m.text ? <p>{m.decline.text}</p> : null}
       {m.decline ? <p className="ct-decline">Not done here: {REASONS[m.decline.reason] || m.decline.reason}. Nothing was prepared.</p> : null}
       {(m.cards || []).map((c) => (
-        <OrderCard key={c.id} card={c} now={now} onDone={onDone} />
+        <ActionCard key={c.id} card={c} now={now} onDone={onDone} />
       ))}
+      <DeskLinks links={m.links} />
+      {m.handoff ? (
+        <div className="ct-q">
+          <p className="ct-decline">That is a question for TradeAI's analyst, not an order.</p>
+          {onAnalyst ? (
+            <div className="ct-q__opts">
+              <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={() => onAnalyst(m.handoff.question)}>
+                Ask the analyst
+              </button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
       {m.question ? (
         <div className="ct-q">
           {m.question.text && m.question.text !== m.text ? <p>{m.question.text}</p> : null}
@@ -479,7 +615,7 @@ function Learning({ st, onChanged }) {
 
 /* ============================================================================================ the screen */
 
-export default function ChatTrade() {
+export default function ChatTrade({ onAnalyst = null } = {}) {
   const ask = useDialog();
   const [st, setSt] = useState(null);
   const [stErr, setStErr] = useState("");
@@ -741,7 +877,7 @@ export default function ChatTrade() {
                 <p className="ct-dim">Only NSE cash stocks, intraday (MIS). No delivery, F&amp;O, BSE or after-market orders.{live ? "" : " The Trading switch is OFF: every card is SIMULATED in the paper book."}</p>
               </div>
             ) : (
-              msgs.map((m, i) => <Message key={m.id || i} m={m} last={i === lastAi && lastAi > lastOwner} now={now} onAsk={send} onRemember={remember} onDone={reloadAll} />)
+              msgs.map((m, i) => <Message key={m.id || i} m={m} last={i === lastAi && lastAi > lastOwner} now={now} onAsk={send} onRemember={remember} onDone={reloadAll} onAnalyst={onAnalyst} />)
             )}
             {busy ? (
               <p className="ct-dim ct-working" role="status">

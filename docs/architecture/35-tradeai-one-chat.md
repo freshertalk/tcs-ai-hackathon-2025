@@ -1,0 +1,90 @@
+# 35 · TradeAI: one chat for questions and commands (11 Dec 2026)
+
+The owner's request: TradeAI should act on anything typed in everyday English, Hinglish or Hindi — research, buy, sell,
+stop-loss, trailing stop, Trading ON/OFF — from one place, and feel like a first-class chat assistant.
+
+This note says what was built, what was deliberately not built, and what has not been tried on a real model.
+
+## 1 · What changed for the person typing
+
+- **One box.** A question and a command are typed in the same TradeAI box. A command (an order, a stop-loss, the Trading
+  switch, a trailing setting, an alert, the watchlist, the day's goal, "open the chart") is answered in the same thread by
+  the **order desk** with a card. A question is answered by the analyst as before.
+- **Three languages.** "buy 100 SBIN", "100 sbin kharid lo", "एसबीआई के 100 शेयर खरीदो" are the same instruction. Company
+  names in words ("state bank", "टाटा स्टील") become symbols only when today's instrument list has them.
+- **Nothing happens without a press.** Every command ends in a card: an order card (as in Chat Trade) or a new *control
+  card*. Trading OFF → the order is SIMULATED in the paper book and labelled so. Turning Trading ON always needs the tick
+  box and says "real money".
+- **Quick commands** above the box (Buy, Sell, Stop-loss, Trail, Exit, Alert, Protected?) only write the first words in the
+  box; the Trading pill shows LIVE / SIMULATED and, pressed, asks for the switch card.
+- **Act on an answer.** Under an analyst's answer about a stock: Buy / Sell / Stop-loss / Alert buttons that fill the box.
+- **Microphone language**: EN / हि beside the microphone.
+- Chat Trade's own view is unchanged and still there; a question typed there can be handed to the analyst.
+
+## 2 · How a message is routed
+
+1. `POST /api/admin/tradeai/ask` (superadmin, no attachment, not an edit): `server/ai/lingo.js` `desk(text)` is a
+   **signpost only** — does this read like a command or a question? It never reads the order.
+2. A command → the reply is `{ handoff: "trade" }`, no analyst job, no model spend. The page posts the same words to the
+   one Chat Trade door (`POST /api/admin/chattrade/message`, now with `conv`). The model reads the instruction and calls
+   strict tools; `validate.js` / `controls.js` decide; the card is returned.
+3. The two chats are linked on the conversation (`conv.trade = { chat, chats }`); the page merges both message lists by
+   time (`src/admin/tradeai/thread.js`).
+4. If the order desk decides the words were a question after all (`ask_analyst`), the page asks the analyst once with
+   `as: "ask"` (never rerouted).
+
+Invariants kept: exactly one `chatTrade.message(` and one `chatTrade.confirm(` in `app.js`; the four order tools are
+still the only ones that prepare an order; NSE + MIS constants; superadmins only; Trading OFF refuses every real order.
+
+## 3 · New tools of the order desk (`server/chattrade/tools.js`, version `ct-2`)
+
+| Tool | What it does | Ends in |
+|---|---|---|
+| `get_protection` | switch, Guardian mode, each open position's stop | words |
+| `get_levels` | the desk's level map for a stock (for "where should the stop be?") | words / a question |
+| `set_trading_switch` | Trading ON / OFF | control card |
+| `set_trailing_stop` | Risk Guardian: tighter / standard / looser for a stock or all | control card |
+| `set_price_alert` | one-time alert at a price | control card |
+| `change_watchlist` | add / remove a stock | control card |
+| `set_daily_goal` | day's target % / stop % | control card |
+| `open_screen` | a link to the Desk, Positions, Journal… | link |
+| `ask_analyst` | hands a question back to the analyst | hand-off |
+
+A control card is re-checked at the press: if anything changed since it was made, nothing is done and a fresh card is shown.
+
+## 4 · Deliberately not built (the owner's decisions)
+
+- **A fixed-distance trailing stop** ("trail by ₹5 / 1%") that keeps moving a real stop order by itself. That would be a
+  second place that sends orders without a per-order approval; the Risk Guardian is the only such place by the owner's
+  rule. From chat, trailing = the Guardian's distance per stock (tighter/standard/looser), and one-time stop moves by card.
+- **Switching the Risk Guardian to Live from chat.** Live stays behind the owner's own switch and typed words on Positions.
+- **Automatic orders of any kind.** Every order is a card.
+
+## 5 · Cost
+
+- Routing, instant data answers, the cards' checks: no model.
+- Each command message is one model turn of the order desk (the same paid model Chat Trade uses). A typed message is the
+  click that allows it.
+
+## 6 · Checked, and not checked
+
+Checked (offline, mock Zerodha, scripted model):
+- server suite 1,652 / 1,652; client suite 795 / 795;
+- evaluation set grown to 628 cases (51 control, 15 analyst hand-offs, three languages): every target met offline;
+- routing: 538 of 542 order phrasings of the evaluation set go to the order desk (the other four are not orders);
+- the page driven by hand against a fake Zerodha: Trading OFF/ON card, buy in Hinglish and Hindi, stop-loss with the
+  price asked, trailing, alert, protection reading, chart link, saved chat reopened with both halves;
+- both themes at 375 / 768 / 1024 / 1440: lowest text contrast 4.69:1, nothing overflowing.
+
+Not checked:
+- **a real model** — the order desk's understanding of Hinglish/Hindi was tested with scripted answers only; the real-model
+  evaluation (`node chattrade/eval/run.js --model … --yes`, about $0.02 a case) has never been run;
+- **anything Live** — no real order was placed, no real switch was touched;
+- the microphone in Hindi on a real phone.
+
+## 7 · Files
+
+`server/ai/lingo.js`, `server/chattrade/controls.js`, `server/chattrade/{tools,agent,prompt,engine}.js`,
+`server/chattrade/eval/*`, `server/ai/tradeai.js`, `server/app.js`, `server/test/chat-central.test.js`,
+`src/admin/tradeai/{TradeAI.jsx,TradeSide.jsx,thread.js,TradeCentral.test.js,tradeai-chat.css}`,
+`src/admin/chattrade/{ChatTrade.jsx,chattrade.css}`.

@@ -50,7 +50,7 @@ async function runTurn({ client, chat, message, facts, handlers, opts = {} }) {
   const roundMs = opts.roundMs || 30000;
   const totalMs = opts.totalMs || 90000;
   const mark = chat.transcript.length;
-  const out = { text: "", cards: [], question: null, decline: null, offer: null, rounds: 0, calls: [], usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 }, model: client.spec ? client.spec.model : "", ms: 0, refusals: [] };
+  const out = { text: "", cards: [], question: null, decline: null, offer: null, links: [], handoff: null, rounds: 0, calls: [], usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 }, model: client.spec ? client.spec.model : "", ms: 0, refusals: [] };
   chat.transcript.push({ role: "user", text: userBlock(message, facts) });
   let writes = 0;
   try {
@@ -97,6 +97,18 @@ async function runTurn({ client, chat, message, facts, handlers, opts = {} }) {
           } else if (name === "remember") {
             out.offer = { kind: call.input.kind, phrase: call.input.phrase, symbol: call.input.symbol, shares: call.input.shares };
             answer("A 'Remember this?' button is shown. Nothing is saved unless the trader presses it.");
+          } else if (name === "open_screen") {
+            // 11 Dec 2026: a button to one of the desk's screens (it opens nothing by itself)
+            const link = handlers.link ? handlers.link(call.input) : null;
+            if (link) {
+              if (out.links.length < 4 && !out.links.some((l) => l.href === link.href)) out.links.push(link);
+              answer(`A button that opens ${link.label} is shown under your answer. It opens nothing by itself.`);
+            } else answer("That screen is not available here.", true);
+          } else if (name === "ask_analyst") {
+            // 11 Dec 2026: a question of analysis goes to TradeAI's analyst, whose answer follows in the same chat
+            out.handoff = { to: "analyst", question: String(call.input.question || "").slice(0, 1500) };
+            answer("Handed to the analyst: their answer follows in the same chat. Say nothing more.");
+            ends = true;
           } else if (shape.tool.write) {
             writes += 1;
             if (writes > MAX_WRITES) {
@@ -107,7 +119,7 @@ async function runTurn({ client, chat, message, facts, handlers, opts = {} }) {
             if (opts.log) opts.log({ kind: "check", name, input: call.input, result: res.type, code: res.code || "", text: res.text || (res.card ? res.card.title : ""), cardId: res.card ? res.card.id : "" });
             if (res.type === "card") {
               out.cards.push(res.card);
-              answer(`Card ${res.card.id} is shown to the trader: ${res.card.title}.${res.card.simulated ? " SIMULATED (paper mode)." : ""} Nothing is sent until they press Confirm on it.`);
+              answer(res.card.kind === "control" ? `Card ${res.card.id} is shown to the trader: ${res.card.title}. Nothing changes until they press Confirm on it.` : `Card ${res.card.id} is shown to the trader: ${res.card.title}.${res.card.simulated ? " SIMULATED (paper mode)." : ""} Nothing is sent until they press Confirm on it.`);
               ends = true;
             } else if (res.type === "question") {
               out.question = { about: res.about, text: res.text, options: res.options, from: "server" };
@@ -137,7 +149,7 @@ async function runTurn({ client, chat, message, facts, handlers, opts = {} }) {
     chat.transcript.length = mark; // the message never happened, as far as the model will know
     throw err;
   }
-  if (!out.text && !out.cards.length && !out.question && !out.decline) {
+  if (!out.text && !out.cards.length && !out.question && !out.decline && !out.handoff && !out.links.length) {
     out.text = out.refusals.length ? `I could not prepare that: ${out.refusals[out.refusals.length - 1].text}` : out.rounds >= MAX_ROUNDS ? "I could not finish that in time. Nothing was prepared; please say it again, more simply." : "";
   }
   out.ms = Date.now() - started;

@@ -1526,3 +1526,215 @@
     grid-template-columns: repeat(6, minmax(0, 1fr));
   }
 }
+
+/* ───────────── 11 Dec 2026: one chat for the analyst and the order desk ─────────────
+   The desk's quick commands and the Trading pill above the box, the language of the microphone, and a turn of the order
+   desk drawn in the thread. Zerodha's tokens only; every text is --ink / --ink-2 / --accent / --down on --surface or
+   --surface-2 (4.5:1 or better in both themes). Nothing is clipped: the row wraps, long words break. */
+.tai-app .tai-quick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+.adm .tai-app .tai-quick__b {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 3px 11px;
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  text-align: left;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+}
+.adm .tai-app .tai-quick__b:hover:not(:disabled) {
+  background: var(--surface-2);
+  border-color: var(--ink-3);
+  transform: translateY(-1px);
+}
+.adm .tai-app .tai-quick__b:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.adm .tai-app .tai-quick__b.is-buy {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.adm .tai-app .tai-quick__b.is-sell {
+  border-color: var(--down);
+  color: var(--down);
+}
+.adm .tai-app .tai-tpill {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  min-height: 28px;
+  padding: 3px 11px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  background: var(--surface);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.3;
+  cursor: pointer;
+  text-align: left;
+}
+.adm .tai-app .tai-tpill.is-sim {
+  color: var(--accent);
+}
+.adm .tai-app .tai-tpill.is-live {
+  color: var(--down);
+}
+.adm .tai-app .tai-tpill i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.adm .tai-app .tai-tpill.is-live i {
+  animation: tai-live 1.6s ease-in-out infinite;
+}
+.adm .tai-app .tai-tpill b {
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.adm .tai-app .tai-tpill span {
+  color: var(--ink-2);
+  font-weight: 600;
+}
+.adm .tai-app .tai-tpill__lock {
+  padding: 0 6px;
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+}
+@keyframes tai-live {
+  50% {
+    opacity: 0.35;
+  }
+}
+.adm .tai-app .tai-lang {
+  flex: none;
+  min-width: 30px;
+  height: 28px;
+  padding: 0 6px;
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.adm .tai-app .tai-lang:hover {
+  color: var(--ink);
+  border-color: var(--ink-3);
+}
+.tai-app .tai-act {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+/* a turn of the order desk */
+.tai-app .tai-msg--desk .tai-ans {
+  min-width: 0;
+}
+.adm .tai-app .ct.ct--in {
+  flex: none;
+  min-height: 0;
+  display: grid;
+  gap: 10px;
+  width: 100%;
+  max-width: 640px;
+  font-size: 14px;
+}
+.adm .tai-app .tai-desk-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.adm .tai-app .tai-desk-head b {
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--ink-2);
+}
+.adm .tai-app .tai-desk-text {
+  white-space: pre-wrap;
+  line-height: 1.55;
+  color: var(--ink);
+}
+.adm .tai-app .tai-desk-text.is-bad {
+  padding: 8px 12px;
+  border: 1px solid var(--line-2);
+  border-left: 4px solid var(--down);
+  border-radius: 8px;
+}
+.adm .tai-app .tai-msg--desk.is-server .tai-desk-text {
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.adm .tai-app .tai-msg--desk.is-server .tai-desk-text.is-bad {
+  color: var(--ink);
+}
+.tai-app .tai-desk-tag {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--ink-2);
+  text-align: right;
+}
+.tai-app .tai-msg--me.is-sending .tai-q {
+  opacity: 0.75;
+}
+/* a card that waits for the owner's press rises a little, so it is the first thing seen */
+.adm .tai-app .ct.ct--in.has-open .ct-card.is-open {
+  box-shadow: 0 6px 22px color-mix(in srgb, var(--ink) 10%, transparent);
+  animation: tai-card-in 0.28s ease-out both;
+}
+@keyframes tai-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .adm .tai-app .ct.ct--in.has-open .ct-card.is-open,
+  .adm .tai-app .tai-tpill.is-live i {
+    animation: none;
+  }
+  .adm .tai-app .tai-quick__b:hover:not(:disabled) {
+    transform: none;
+  }
+}
+@media (max-width: 639px) {
+  /* a phone: the commands wrap onto a second row (the owner's rule: nothing is cut off at the edge), with thumb-sized chips */
+  .tai-app .tai-quick {
+    gap: 5px;
+  }
+  .adm .tai-app .tai-quick__b,
+  .adm .tai-app .tai-tpill {
+    min-height: 32px;
+    padding: 3px 10px;
+  }
+  .adm .tai-app .tai-lang {
+    height: 34px;
+  }
+}

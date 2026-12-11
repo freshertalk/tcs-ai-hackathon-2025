@@ -607,3 +607,31 @@
     max-width: 92%;
   }
 }
+
+/* ---------------------------------------------------------------- a control card (11 Dec 2026): the Trading switch, the
+   trailing distance, an alert, the watchlist, the day's goal. An order card's frame with its own edge; the one control that
+   lets real orders out (Trading ON) wears the live colour. */
+.adm .ct-card.ct-card--control {
+  border-left-color: var(--ink-3);
+}
+.adm .ct-card.ct-card--control.is-live {
+  border-left-color: var(--down);
+}
+.adm .ct .ct-mode.is-control {
+  color: var(--ink-2);
+}
+.adm .ct-lines {
+  display: grid;
+  gap: 4px;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.adm .ct-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.adm .ct-card__link {
+  justify-self: start;
+}
