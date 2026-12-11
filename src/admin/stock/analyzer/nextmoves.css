@@ -1,0 +1,350 @@
+/* ==========================================================================
+   The Desk's forecast for the next 5 and 15 minutes (NextMoves.jsx, 11 Dec 2026).
+   Desk tokens only, so both themes follow; everything wraps — nothing scrolls sideways or ends in "…".
+   ========================================================================== */
+
+.nm,
+.nm-list {
+  container-type: inline-size;
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+}
+.nm {
+  border-left-width: 3px;
+}
+.nm--up {
+  border-left-color: var(--up);
+}
+.nm--down {
+  border-left-color: var(--down);
+}
+.nm--wait {
+  border-left-width: 1px;
+}
+.nm-dim,
+.nm-foot {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.nm-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  min-width: 0;
+}
+.nm-head h3 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+}
+.nm-who {
+  padding: 2px 10px;
+  border: 1px solid var(--line-2, var(--line));
+  border-radius: 99px;
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+.nm-who.is-learned {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.nm-when {
+  flex: 1 1 220px;
+  min-width: 0;
+  color: var(--ink-2);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.nm-link,
+.nm-more,
+.nm-sym {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.nm-link:hover,
+.nm-more:hover,
+.nm-sym:hover {
+  text-decoration: underline;
+}
+.nm-more {
+  justify-self: start;
+  min-height: 32px;
+}
+
+/* the two tiles */
+.nm-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 10px;
+}
+.nm-tile {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface-2);
+}
+.nm-tile--up {
+  border-color: var(--up-line, var(--line));
+  background: var(--up-bg, var(--surface-2));
+}
+.nm-tile--down {
+  border-color: var(--down-line, var(--line));
+  background: var(--down-bg, var(--surface-2));
+}
+.nm-tile__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 8px;
+}
+.nm-tile__k {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+.nm-tile__top small,
+.nm-tile__band,
+.nm-tile__rec,
+.nm-tile__from {
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.nm-tile__mid {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+.nm-tile__price {
+  color: var(--ink);
+  font-size: 18px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.nm-move {
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+}
+.nm-move--up {
+  color: var(--up);
+}
+.nm-move--down {
+  color: var(--down);
+}
+.nm-lean {
+  color: var(--ink-2);
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.nm-lean--up {
+  color: var(--up);
+}
+.nm-lean--down {
+  color: var(--down);
+}
+.nm-tile__from {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+}
+.nm-chip {
+  padding: 1px 8px;
+  border: 1px solid var(--line-2, var(--line));
+  border-radius: 99px;
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* the band around "now" */
+.nm-band {
+  position: relative;
+  height: 10px;
+  margin: 2px 6px;
+  border-radius: 99px;
+  background: var(--line);
+}
+.nm-band__fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--accent) 35%, transparent);
+}
+.nm-band__now,
+.nm-band__mid {
+  position: absolute;
+  top: -3px;
+  width: 3px;
+  height: 16px;
+  margin-left: -1px;
+  border-radius: 2px;
+  background: var(--ink-2);
+}
+.nm-band__mid {
+  width: 4px;
+  background: var(--accent);
+}
+.nm-band__mid--up {
+  background: var(--up);
+}
+.nm-band__mid--down {
+  background: var(--down);
+}
+
+.nm-notes {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--ink-2);
+  font-size: 12px;
+}
+
+/* how it is made */
+.nm-detail {
+  display: grid;
+  gap: 8px;
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.nm-detail p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.nm-parts h4 {
+  margin: 4px 0;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+.nm-parts table,
+.nm-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.nm-parts :is(th, td),
+.nm-table :is(th, td) {
+  padding: 6px;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink);
+  text-align: right;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.nm-parts thead th,
+.nm-table thead th {
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+.nm-parts :is(th, td):first-child,
+.nm-table :is(th, td):first-child {
+  text-align: left;
+}
+
+/* the followed stocks */
+.nm-list {
+  margin-top: 12px;
+}
+.nm-table td,
+.nm-table tbody th {
+  line-height: 1.4;
+}
+.nm-table td > *,
+.nm-table tbody th > * {
+  display: block;
+}
+.nm-table td small,
+.nm-table tbody th small {
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 400;
+}
+.nm-table td small.nm-lean--up {
+  color: var(--up);
+}
+.nm-table td small.nm-lean--down {
+  color: var(--down);
+}
+.nm-table tr.is-current {
+  background: var(--accent-soft, var(--surface-2));
+}
+.nm-table .nm-why {
+  color: var(--ink-2);
+  font-size: 12px;
+  text-align: left;
+}
+.nm-sym {
+  text-align: left;
+}
+
+/* narrow screens: a card a stock, its forecasts in labelled cells */
+@media (max-width: 767.98px) {
+  .nm-table thead {
+    display: none;
+  }
+  .nm-table,
+  .nm-table tbody,
+  .nm-table tr {
+    display: block;
+  }
+  .nm-table tr {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px 12px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .nm-table :is(th, td) {
+    padding: 0;
+    border: 0;
+    text-align: left;
+  }
+  .nm-table tbody th {
+    grid-column: 1 / -1;
+  }
+  .nm-table td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--ink-2);
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .nm-table td[data-label="Now"] {
+    grid-column: 1 / -1;
+  }
+  .nm-table .nm-why {
+    grid-column: 1 / -1;
+  }
+}

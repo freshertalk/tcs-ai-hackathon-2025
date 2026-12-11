@@ -9,6 +9,7 @@ import "../dialog/dialog.css";
 import "./watchlist/watchlist.css";
 import "./analyzer/conn.css";
 import "./analyzer/dayboard.css";
+import "./analyzer/nextmoves.css";
 import "./analyzer/desk-top.css";
 import "./analyzer/board.css";
 import "./engine/knowledge.css";

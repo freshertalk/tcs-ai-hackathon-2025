@@ -13,6 +13,7 @@ import { api, peek } from "../../api";
 import { Alert, Loading } from "../../ui";
 import ConnectPanel from "./ConnectPanel";
 import DayBoard from "./DayBoard";
+import { FollowedCasts } from "./NextMoves";
 import { SymbolSearch } from "./Watchlist";
 import StockView from "./StockView";
 import ErrorBoundary from "./ErrorBoundary";
@@ -329,6 +330,8 @@ export default function Analyzer() {
               </section>
             )}
           </div>
+          {/* 11 Dec 2026, the owner: the next 5 and 15 minutes for every followed stock (newest per stock; a name opens it) */}
+          {mode === "kite" && <FollowedCasts onPick={pick} current={selected} />}
           {/* what a day trader needs before looking at any one stock (session, market, radar, checklist): across the full
               width under the stock, so it never pushes the chart down */}
           <div id="dk-board" hidden={!board}>

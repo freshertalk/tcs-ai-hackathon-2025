@@ -27,6 +27,7 @@ import AiBrain from "./AiBrain";
 import SessionHistory from "./SessionHistory";
 import HorizonCard, { ForecastChips, useHorizon } from "./HorizonCard";
 import ConsensusCard from "./ConsensusCard";
+import NextMoves from "./NextMoves";
 import AheadCard, { useAhead } from "./AheadCard";
 import EvidenceCard from "./EvidenceCard";
 import DeskReview from "../review/DeskReview";
@@ -352,6 +353,11 @@ export default function StockView({ symbol, quote, status, streaming = false, in
     remeasure();
   }, [remeasure, chartMode, state.loading, wide, Boolean(a && a.stale), Boolean(verdict.state.data)]); // eslint-disable-line react-hooks/exhaustive-deps
   // a link in the first-sight panel opens its analysis tab and brings the tabs into view
+  // 11 Dec 2026: the same forecasts for every followed stock sit lower on the Desk
+  const allCasts = () => {
+    const el = typeof document !== "undefined" ? document.getElementById("dk-casts") : null;
+    if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
   const openTab = (id) => {
     setTab(id);
     if (top.current && top.current.scrollIntoView) top.current.scrollIntoView({ block: "start", behavior: "smooth" });
@@ -500,6 +506,9 @@ export default function StockView({ symbol, quote, status, streaming = false, in
         onVerdict={showVerdict}
         morning={morning}
       />
+
+      {/* 11 Dec 2026, the owner: the best 5- and 15-minute forecast for every stock, right under the first sight */}
+      <NextMoves symbol={symbol} onAll={allCasts} />
 
       {wide && panel}
 

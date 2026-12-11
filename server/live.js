@@ -45,6 +45,7 @@ const ROUTE_TOPICS = [
   ["/api/admin/stock/holidays", ["holidays"]],
   ["/api/admin/loans", ["loans"]],
   ["/api/admin/market/horizon", ["horizon"]],
+  ["/api/admin/market/bestcast", ["bestcast"]],
   ["/api/admin/market/ahead", ["ahead", "horizon"]],
   ["/api/admin/market/evidence", ["evidence"]],
   ["/api/admin/market/now", ["evidence"]],
@@ -269,6 +270,7 @@ class LiveHub {
 const DOC_TOPICS = [
   [/^paper\//, ["paper"]],
   [/^market\/(consensus|vol-model)|^consensus_calls$/, ["consensus"]],
+  [/^market\/bestcast|^bestcast_calls$/, ["bestcast"]], // 11 Dec 2026: the Desk's 5- and 15-minute forecast
   [/^callcard_calls$/, ["callcard"]],
   [/^analysis\/|^analysis_|^journal_fills$|^trading\/journal/, ["analysis", "trading"]],
   [/^picks\/|^research\/|^ai\/shared-research|^setups\/|^learn\//, ["research"]],

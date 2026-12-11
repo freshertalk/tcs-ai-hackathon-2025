@@ -10,6 +10,7 @@ import "./ux/pagekit.css";
 import "./stock/watchlist/watchlist.css";
 import "./stock/analyzer/conn.css";
 import "./stock/analyzer/dayboard.css";
+import "./stock/analyzer/nextmoves.css";
 import "./stock/analyzer/desk-top.css";
 import "./stock/analyzer/board.css";
 import "./stock/engine/knowledge.css";

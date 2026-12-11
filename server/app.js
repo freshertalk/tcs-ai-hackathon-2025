@@ -104,6 +104,7 @@ const { TrainGuard, guardHeavyDuties } = require("./train-guard");
 const { groupsOf, cleanGroup } = require("./market/groups");
 const { MorningAI } = require("./morning-ai");
 const { Consensus } = require("./consensus");
+const { Bestcast } = require("./bestcast"); // 11 Dec 2026: the Desk's combined 5- and 15-minute forecast
 const { TradeSetup } = require("./setup");
 const { MemoryGovernor } = require("./memory");
 const { DeliveryStore } = require("./market/delivery");
@@ -1871,6 +1872,11 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   // beats the forecaster alone. It sweeps the stocks followed live every 5-minute bar. Arithmetic only: no AI, no order.
   const consensus = opts.consensus || new Consensus({ horizon, evidence, ahead, market, docs: store.docs, playbook: ai.playbook, now: opts.now, log: opts.log || console, isTradingDay: (d) => nseCalendar.isTradingDay(d) });
   if (market.ticker && opts.horizonWatch !== false && opts.alertWatch !== false) consensus.start();
+  // The Desk's forecast for the next 5 and 15 minutes (server/bestcast.js, 11 Dec 2026, the owner: "most accurate predictions for
+  // next 5 minutes and 15 minutes for each stock in Desk screen"): every forecast the desk has for the same moment and "no
+  // change", combined by their measured misses, with a band calibrated to hold 70%; checked on every bar; no AI.
+  const bestcast = opts.bestcast || new Bestcast({ horizon, consensus, market, docs: store.docs, playbook: ai.playbook, now: opts.now, log: opts.log || console, isTradingDay: (d) => nseCalendar.isTradingDay(d) });
+  if (market.ticker && opts.horizonWatch !== false && opts.alertWatch !== false) bestcast.start();
   // Delivery (server/market/delivery.js): NSE's public daily file of traded and delivered quantity for every stock — the one
   // daily reading the broker does not give. No login, no AI; under test it touches no network unless a fetch is handed to it.
   const delivery =
@@ -1969,7 +1975,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       },
     });
   const dropMap = (o, k) => () => o && o[k] && typeof o[k].clear === "function" && o[k].clear();
-  memory.register("forecaster views", dropMap(horizon, "_cache")).register("evidence views", dropMap(evidence, "_cache")).register("early-call views", dropMap(ahead, "_cache")).register("consensus views", dropMap(consensus, "_cache")).register("option chains", dropMap(market, "_chainAt")).register("delivery days", dropMap(delivery, "_days")).register("index analyses", dropMap(indices, "cache")).register("stocks of the day tape", dropMap(daypicks, "tape"));
+  memory.register("forecaster views", dropMap(horizon, "_cache")).register("evidence views", dropMap(evidence, "_cache")).register("early-call views", dropMap(ahead, "_cache")).register("consensus views", dropMap(consensus, "_cache")).register("desk forecast views", dropMap(bestcast, "_cache")).register("option chains", dropMap(market, "_chainAt")).register("delivery days", dropMap(delivery, "_days")).register("index analyses", dropMap(indices, "cache")).register("stocks of the day tape", dropMap(daypicks, "tape"));
   if (trainGuard) trainGuard.memory = memory;
   if (!underTest && opts.memoryWatch !== false) memory.start();
   app.get("/api/admin/system/memory", requireSuper, (req, res) => res.json(memory.status()));
@@ -1981,6 +1987,9 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   ai.deskDossier = researchOf;
   const csSym = (req) => String(req.params.symbol || "").trim().toUpperCase().slice(0, 25);
   app.get("/api/admin/market/consensus/:symbol", requireAdmin, limiter(240, 60 * 1000), hWrap(async (req) => consensus.view(csSym(req))));
+  // 11 Dec 2026: the Desk's combined forecast — one stock (the Desk's panel) and the followed stocks (the Desk's table)
+  app.get("/api/admin/market/bestcast", requireAdmin, limiter(240, 60 * 1000), hWrap(async () => bestcast.board()));
+  app.get("/api/admin/market/bestcast/:symbol", requireAdmin, limiter(360, 60 * 1000), hWrap(async (req) => bestcast.view(csSym(req))));
   // "Read now": the delivery files that are missing (a few hundred KB of public data each; no AI, no login)
   app.post("/api/admin/market/delivery/refresh", requireAdmin, limiter(6, 60 * 60 * 1000), hWrap(async () => ({ read: await delivery.refresh({ trigger: "you asked" }), ...delivery.status() })));
   app.get("/api/admin/market/dossier/:symbol", requireAdmin, limiter(60, 60 * 1000), hWrap(async (req) => researchOf(csSym(req))));
@@ -3248,6 +3257,11 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
         const r = consensus.record();
         const f = r["15"] || {};
         return needs(f.checks ? "on" : "learning", f.checks ? `${f.checks} checks at 15 minutes over ${f.days} sessions; ${f.proven ? "the blend leads (it misses less than the forecaster alone)" : "the forecaster's numbers lead while the blend proves itself"}` : "no forecast checked yet: it learns from the first session it sees");
+      }),
+      sys("bestcast", "The Desk's forecast (5 and 15 minutes)", "On every finished 5-minute bar, for the stocks followed live: the forecaster, its live-price update, the consensus and \"no change\" combined by their measured misses into one forecast per stock; each is checked against its target bar and the learned weights lead only once proven (no AI)", () => {
+        const r = bestcast.record();
+        const f = r["15"] || {};
+        return needs(f.checks ? "on" : "learning", f.checks ? `${f.checks} checks at 15 minutes over ${f.sessions} sessions; skill against "no change" ${typeof f.skill === "number" ? `${Math.round(f.skill * 100)}%` : "—"}; ${f.learnedLeads ? "the learned weights lead" : "the prior leads while the learned weights prove themselves"}` : "no forecast checked yet: it learns from the first session it sees");
       }),
       sys("delivery", "Delivery data (NSE)", "Every evening after NSE publishes it: the day's traded and delivered quantity for every stock, from NSE's own public file (no login, no AI); the last 20 sessions are kept for the research and TradeAI", () => {
         const s = delivery.status();
