@@ -23,6 +23,7 @@ import { AccountPanel, PositionsNow } from "./AccountPanels";
 import Fold from "./Fold";
 import BenchPanel from "./BenchPanel";
 import { Cockpit, InPlay } from "./Cockpit";
+import Ideas from "./Ideas";
 
 const terminal = (view, symbol) => {
   const q = [view ? `view=${view}` : "", symbol ? `s=${encodeURIComponent(symbol)}` : ""].filter(Boolean).join("&");
@@ -120,22 +121,36 @@ export default function FirstSight({ own, show, statusLine = null, ns = null, li
       </Fold>
     ),
     status: statusLine ? <React.Fragment key="status">{statusLine}</React.Fragment> : null,
-    aiPicks: (briefing || withPicks) && (
-      <Fold key="ai-picks" id="ai-picks" title={briefing && withPicks ? "AI briefing & picks" : briefing ? "AI briefing" : "Picks"} jump={briefing && withPicks ? "AI & picks" : briefing ? "AI briefing" : "Picks"}>
-        <div className={`fs-duo ${briefing && withPicks ? "" : "is-single"}`}>
-          {briefing && <Briefing onOpen={openDesk} />}
-          {withPicks && <PicksPanel picks={picks} error={desk.daypicksError} live={live.slow || {}} deskOf={deskOf} allHref={`${terminal("research")}&part=day`} />}
-        </div>
-      </Fold>
-    ),
-    morning: briefing && (
-      <Fold key="morning-ai" id="morning-ai" title="7:30 AM AI analysis" jump="7:30 AI">
-        <MorningAiPanel onOpen={openDesk} />
-      </Fold>
-    ),
-    ten: withPicks && (
-      <Fold key="ten" id="ten" title="Ten at 8 AM" jump="Ten at 8">
-        <TenPanel ten={desk.ten} error={desk.tenError} deskOf={deskOf} allHref={`${terminal("research")}&part=ten`} />
+    // 13 Dec 2026: the three sections that each list stocks to look at are one, with a tab each (home/Ideas.jsx)
+    ideas: (briefing || withPicks) && (
+      <Fold key="ideas" id="ideas" title="Ideas for today" jump="Ideas">
+        <Ideas
+          now={now}
+          tabs={[
+            withPicks && {
+              id: "picks",
+              label: "Stocks of the Day",
+              tip: "Today's intraday long and short calls from the NIFTY 500, each recorded and checked.",
+              node: (
+                <div className="fs-duo is-single">
+                  <PicksPanel picks={picks} error={desk.daypicksError} live={live.slow || {}} deskOf={deskOf} allHref={`${terminal("research")}&part=day`} />
+                </div>
+              ),
+            },
+            withPicks && { id: "ten", label: "Ten at 8 AM", tip: "The ten NIFTY 100 stocks published at 8:00 AM for the session.", node: <TenPanel ten={desk.ten} error={desk.tenError} deskOf={deskOf} allHref={`${terminal("research")}&part=ten`} /> },
+            briefing && { id: "morning", label: "7:30 AM AI", tip: "The one AI analysis of the morning, run at 7:30 AM on a trading day.", node: <MorningAiPanel onOpen={openDesk} /> },
+            briefing && {
+              id: "brief",
+              label: "AI briefing",
+              tip: "The market briefing: NVIDIA's free models write it by themselves; a paid model only when you press.",
+              node: (
+                <div className="fs-duo is-single">
+                  <Briefing onOpen={openDesk} />
+                </div>
+              ),
+            },
+          ].filter(Boolean)}
+        />
       </Fold>
     ),
     pair: (market || mine) && (
@@ -158,12 +173,12 @@ export default function FirstSight({ own, show, statusLine = null, ns = null, li
       </Fold>
     ),
     analytics: analytics && (
-      <Fold key="analytics" id="analytics" title="Analytics">
+      <Fold key="analytics" id="analytics" title="Market analytics" jump="Analytics" note="breadth, sectors, movers, build-ups, world cues">
         <Analytics context={context} setup={setup} board={board} boardError={desk.boardError} social={desk.social} deskOf={deskOf} screenerHref={terminal("screener")} setupHref={terminal("setup")} socialHref={adminPath("/social")} />
       </Fold>
     ),
     bench: bench && (
-      <Fold key="bench" id="bench" title="Which engines are proven" jump="Proven">
+      <Fold key="bench" id="bench" title="Which engines are proven" jump="Proven" note="the bench's verdicts on every engine and forecast" startClosed>
         <BenchPanel />
       </Fold>
     ),
@@ -173,7 +188,7 @@ export default function FirstSight({ own, show, statusLine = null, ns = null, li
   // At every other time the order the page has always had, with "Trading now" and "In play" at its head. Nothing is left out
   // either way; the blocks keep their state when the order turns over (they are keyed).
   const ORDER = liveFirst
-    ? ["cockpit", "indices", "inplay", "positions", "pair", "status", "aiPicks", "morning", "ten", "analytics", "bench"]
-    : ["cockpit", "indices", "inplay", "status", "aiPicks", "morning", "ten", "pair", "positions", "analytics", "bench"];
+    ? ["cockpit", "indices", "inplay", "positions", "pair", "status", "ideas", "analytics", "bench"]
+    : ["cockpit", "indices", "inplay", "status", "ideas", "pair", "positions", "analytics", "bench"];
   return <div className={`fs${liveFirst ? " is-live" : ""}`}>{ORDER.map((k) => blocks[k] || null)}</div>;
 }

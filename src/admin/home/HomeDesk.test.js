@@ -91,10 +91,17 @@ test("upfront: index lines, the free AI briefing, today's picks with their plan 
   await settle();
   expect(screen.getByRole("img", { name: /NIFTY 50 through the day/ })).toBeTruthy();
   expect(screen.getByRole("img", { name: /Market tide \+42 of 100: Rising/ })).toBeTruthy();
+  // 13 Dec 2026: the briefing, the picks, the ten and the 7:30 analysis are one section, a tab each — all four are read
+  // at once (the panels stay mounted), and a press shows the one you want
+  const ideas = screen.getByRole("tablist", { name: "Today’s ideas" });
+  expect(within(ideas).getAllByRole("tab").map((t) => t.textContent)).toEqual(["Stocks of the Day", "Ten at 8 AM", "7:30 AM AI", "AI briefing"]);
+  fireEvent.click(within(ideas).getByRole("tab", { name: "AI briefing" }));
   const brief = screen.getByRole("region", { name: "AI market briefing" });
   expect(brief.textContent).toMatch(/A made-up briefing\./);
   expect(brief.textContent).toMatch(/NVIDIA · free-model · free · by itself/);
   expect(within(brief).getByText("Rules for today, checks before entry")).toBeTruthy();
+  fireEvent.click(within(ideas).getByRole("tab", { name: "Stocks of the Day" }));
+  expect(screen.queryByRole("region", { name: "AI market briefing" })).toBeNull();
   const picks = screen.getByRole("region", { name: "Stocks of the Day" });
   const alpha = within(picks).getByRole("listitem", { name: "ALPHA long" });
   expect(alpha.textContent).toMatch(/Entry104\.00Stop102\.00Target107\.00/);

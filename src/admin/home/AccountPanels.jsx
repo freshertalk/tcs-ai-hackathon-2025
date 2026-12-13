@@ -154,7 +154,7 @@ export function AccountPanel({ status, account, error, positionsHref, deskHref }
         <p className="fs-dim">{error ? `Your account could not be read: ${error}` : "Reading your account…"}</p>
       ) : !connected ? (
         <p className="fs-empty">
-          Zerodha is not connected. Log in on the Desk to see your funds, positions and holdings here.{" "}
+          Zerodha is not connected. Log in with the Zerodha bar at the top of this page to see your funds, positions and holdings here.{" "}
           <a href={deskHref} target="_blank" rel="noopener noreferrer">
             Open the Desk
           </a>

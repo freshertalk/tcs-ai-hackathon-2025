@@ -1,0 +1,259 @@
+/* ==========================================================================
+   /vdesk — the compact layer (13 Dec 2026, the owner: "use compact view for this page and make this best for day
+   trading"). Loaded after home-soft.css; every rule starts at .hm.hm--kite.hm--soft.hm--compact (Dashboard.jsx), one class
+   above the soft layer, so it wins whatever order the bundles load in. It re-dresses the same markup:
+     · the greeting is one slim row (logo, name and date, the amounts switch, the terminal)
+     · the Zerodha bar sits under it, and the cards stand closer (8px), with less padding
+     · the workspaces are a row of chips per group (the name; what it holds on hover), not a wall of tiles
+     · "Ideas for today" wears its tabs in its head
+   Colours are the private area's own tokens (the Zerodha palette). Nothing is clipped: rows wrap, long words break.
+   ========================================================================== */
+
+.adm .hm.hm--kite.hm--soft.hm--compact {
+  --hs-gap: 8px;
+  --hs-pad: 12px 14px;
+  padding-bottom: 20px;
+}
+
+/* ------------------------------------------------------------------ the greeting: one slim row */
+.adm .hm.hm--kite.hm--soft.hm--compact .hm-top {
+  grid-template-columns: 40px minmax(0, 1fr) auto auto;
+  grid-template-areas: "art who pv cta";
+  align-items: center;
+  gap: 8px 12px;
+  margin: 8px 0 0;
+  padding: 8px 12px;
+}
+.adm .hm.hm--kite.hm--soft.hm--compact .hm-top .hm-me__art {
+  width: 40px;
+  height: 40px;
+}
+.adm .hm.hm--kite.hm--soft.hm--compact .hm-top__who {
+  gap: 0;
+}
+.adm .hm.hm--kite.hm--soft.hm--compact .hm-top h1 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: 0;
+  overflow-wrap: anywhere;
+}
+.adm .hm.hm--kite.hm--soft.hm--compact .hm-top .hm-hero__k {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.adm .hm.hm--kite.hm--soft.hm--compact .hm-top .hm-hero__k .hm-me__role {
+  display: inline;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+}
+.adm .hm.hm--kite.hm--soft.hm--compact .hm-me__cta {
+  display: flex;
+  grid-template-columns: none;
+  gap: 8px;
+}
+.adm .hm.hm--kite.hm--soft.hm--compact .hm-cta {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 4px 12px 4px 6px;
+}
+.adm .hm.hm--kite.hm--soft.hm--compact .hm-cta__ico {
+  width: 26px;
+  height: 26px;
+}
+.adm .hm.hm--kite.hm--soft.hm--compact .hm-cta__ico svg {
+  width: 15px;
+  height: 15px;
+}
+.adm .hm.hm--kite.hm--soft.hm--compact .hm-cta__txt b {
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------ the cards: closer, with less padding */
+.adm .hm.hm--kite.hm--soft.hm--compact .hm-fold:not(.hm-fold__body .hm-fold):not(.ns .hm-fold) {
+  padding: 2px 12px 10px;
+}
+.adm .hm.hm--kite.hm--soft.hm--compact .hm-fold.is-closed:not(.hm-fold__body .hm-fold):not(.ns .hm-fold) {
+  padding: 1px 12px;
+}
+.adm .hm.hm--kite.hm--soft.hm--compact .ns--main {
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+
+/* ------------------------------------------------------------------ ideas for today: one section, a tab each */
+.adm .idt {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.adm .idt-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+.adm .idt-head h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.adm .idt-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  background: var(--surface-2);
+}
+.adm .idt .idt-tabs button {
+  min-height: 28px;
+  padding: 2px 12px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.adm .idt .idt-tabs button:hover {
+  color: var(--ink);
+}
+.adm .idt .idt-tabs button[aria-selected="true"] {
+  background: var(--surface);
+  color: var(--accent);
+  box-shadow: 0 0 0 1px var(--line-2);
+}
+.adm .idt-panel {
+  min-width: 0;
+}
+.adm .idt-panel[hidden] {
+  display: none;
+}
+
+/* ------------------------------------------------------------------ the workspaces: chips, a row per group */
+.adm .hm.hm--kite.hm--soft.hm--compact .hm-ws {
+  gap: 8px;
+}
+.adm .hm.hm--kite.hm--soft.hm--compact .hm-grp {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr);
+  align-items: start;
+  gap: 6px 12px;
+}
+.adm .hm.hm--kite.hm--soft.hm--compact .hm-grp h3 {
+  margin: 0;
+  padding-top: 8px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+/* beside a row of chips the group's name is enough; its note ("while the market is open") is said on a phone, where the
+   name stands above the chips and has the room */
+.adm .hm.hm--kite.hm--soft.hm--compact .hm-grp h3 small {
+  display: none;
+  font-weight: 400;
+  color: var(--ink-2);
+}
+.adm .hm.hm--kite.hm--soft.hm--compact .hm-grp__tiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.adm .hm.hm--kite.hm--soft.hm--compact .hm-tile {
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 4px 12px 4px 5px;
+  border-radius: 999px;
+}
+.adm .hm.hm--kite.hm--soft.hm--compact .hm-tile__ico {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+}
+.adm .hm.hm--kite.hm--soft.hm--compact .hm-tile__ico svg {
+  width: 14px;
+  height: 14px;
+}
+.adm .hm.hm--kite.hm--soft.hm--compact .hm-tile__txt b {
+  font-size: 13px;
+  white-space: nowrap;
+}
+/* what a workspace holds is said on hover (the tile's title); the chip carries its name */
+.adm .hm.hm--kite.hm--soft.hm--compact .hm-tile__txt small {
+  display: none;
+}
+
+/* ------------------------------------------------------------------ the owner's Personal tiles, and the settings */
+.adm .hm.hm--kite.hm--soft.hm--compact :is(.hm-kundali, .hm-set) {
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+.adm .hm.hm--kite.hm--soft.hm--compact .hm-legal {
+  padding: 10px 14px;
+}
+.adm .hm.hm--kite.hm--soft.hm--compact .hm-legal p {
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+@media (max-width: 639.98px) {
+  .adm .hm.hm--kite.hm--soft.hm--compact {
+    --hs-gap: 6px;
+  }
+  /* a phone: the name on the first line; the amounts switch and the terminal side by side on the second */
+  .adm .hm.hm--kite.hm--soft.hm--compact .hm-top {
+    grid-template-columns: 40px minmax(0, 1fr) auto;
+    grid-template-areas:
+      "art who who"
+      "pv pv cta";
+    padding: 8px 10px;
+  }
+  .adm .hm.hm--kite.hm--soft.hm--compact .hm-me .pv-toggle {
+    justify-self: start;
+  }
+  .adm .hm.hm--kite.hm--soft.hm--compact .hm-me__cta {
+    justify-self: end;
+  }
+  .adm .hm.hm--kite.hm--soft.hm--compact .hm-cta {
+    flex-direction: row;
+    align-items: center;
+    min-height: 40px;
+    text-align: left;
+  }
+  .adm .hm.hm--kite.hm--soft.hm--compact .hm-grp {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .adm .hm.hm--kite.hm--soft.hm--compact .hm-grp h3 {
+    padding-top: 2px;
+  }
+  .adm .hm.hm--kite.hm--soft.hm--compact .hm-grp h3 small {
+    display: inline;
+  }
+  .adm .hm.hm--kite.hm--soft.hm--compact .hm-tile {
+    min-height: 40px;
+  }
+  .adm .idt .idt-tabs button {
+    min-height: 34px;
+  }
+  .adm .idt-tabs {
+    border-radius: 14px;
+  }
+}

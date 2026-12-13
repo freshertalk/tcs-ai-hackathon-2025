@@ -1,0 +1,156 @@
+/* The Zerodha bar at the top of /vdesk (13 Dec 2026): one slim line that says whether Zerodha is connected and carries the
+   button that connects it. Zerodha's tokens only (analyzer.css): text is --ink / --ink-2 on --surface, the state is a dot
+   and its words, never colour alone. The line wraps on a narrow screen; nothing is cut off. */
+.adm .zb {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 8px 12px;
+  border: 1px solid var(--line-2);
+  border-left: 3px solid var(--ink-3);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.adm .zb.is-on {
+  border-left-color: var(--up-bright, var(--up));
+}
+.adm .zb.is-demo {
+  border-left-color: var(--warn);
+}
+.adm .zb.is-off {
+  border-left-color: var(--down);
+}
+.adm .zb-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  min-width: 0;
+}
+.adm .zb-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--ink);
+}
+.adm .zb-dot {
+  flex: none;
+  align-self: center;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--ink-3);
+}
+.adm .zb.is-on .zb-dot {
+  background: var(--up-bright, var(--up));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--up-bright, var(--up)) 24%, transparent);
+}
+.adm .zb.is-demo .zb-dot {
+  background: var(--warn);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 24%, transparent);
+}
+.adm .zb.is-off .zb-dot {
+  background: var(--down);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--down) 20%, transparent);
+}
+.adm .zb-name {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+.adm .zb-head {
+  font-weight: 600;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.adm .zb-sub {
+  font-size: 12px;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.adm .zb-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.adm .zb .zb-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 2px 10px;
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.adm .zb .zb-chip i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ink-3);
+}
+.adm .zb .zb-chip.is-live {
+  border-color: var(--down);
+  color: var(--down);
+}
+.adm .zb .zb-chip.is-live i {
+  background: var(--down);
+}
+.adm .zb .zb-chip:hover {
+  background: var(--surface-2);
+}
+.adm .zb-note {
+  margin: 0;
+}
+/* the accounts dialog: the card inside it is plain (the dialog is the frame and carries the name) */
+.adm .tr-modal > .tr-dialog.zb-dlg {
+  width: min(760px, calc(100vw - 24px));
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+}
+.adm .zb-dlg__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.adm .zb-dlg__head h3 {
+  margin: 0;
+}
+.adm .zb-dlg .hm-card.za {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.adm .zb-dlg .za .cz-head h2 {
+  display: none;
+}
+@media (max-width: 639.98px) {
+  .adm .zb {
+    padding: 8px 10px;
+  }
+  .adm .zb-acts {
+    width: 100%;
+  }
+  .adm .zb .adm-btn,
+  .adm .zb .zb-chip {
+    min-height: 36px;
+  }
+}

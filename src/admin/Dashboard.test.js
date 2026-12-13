@@ -1,5 +1,5 @@
 import React from "react";
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { AuthContext } from "./auth";
 import Dashboard from "./Dashboard";
 
@@ -17,6 +17,7 @@ const page = (role) => (
   </AuthContext.Provider>
 );
 const settle = () => act(async () => Promise.resolve());
+beforeEach(() => window.localStorage.clear());
 
 test("the dashboard opens straight away: no welcome picture, no sound, no private-access card", async () => {
   render(page("admin"));
@@ -47,35 +48,59 @@ test("an admin who is not the owner does not get the account workspaces", async 
   expect(screen.getAllByText("Advisor").some((el) => el.closest("a"))).toBe(true);
 });
 
-test("the Social Media tile opens its page in a new tab", async () => {
+test("13 Dec 2026 · Social Media, TradeAI, Paper trading and the Market Academy are entries of the workspaces list, each in a new tab", async () => {
   render(page("admin"));
   await settle();
-  const a = screen.getByText("Open Social Media").closest("a");
-  expect(a.getAttribute("href")).toBe("/vdesk/social");
-  expect(a.getAttribute("target")).toBe("_blank");
+  const list = document.querySelector('[data-fold="workspaces"]');
+  const entry = (name) => [...list.querySelectorAll("a.hm-tile")].find((a) => a.querySelector("b").textContent === name);
+  expect([entry("Social Media").getAttribute("href"), entry("Social Media").getAttribute("target")]).toEqual(["/vdesk/social", "_blank"]);
+  expect(entry("TradeAI").getAttribute("href")).toBe("/vdesk/tradeai");
+  expect(entry("Paper trading").getAttribute("href")).toBe("/vdesk/stock-report?view=paper");
+  expect(entry("Market Academy").getAttribute("href")).toBe("/vdesk/academy");
+  // what each holds is still said (the chip shows the name; the line is its title)
+  expect(entry("TradeAI").getAttribute("title")).toMatch(/give the desk a command/);
 });
 
-test("the status row, the owner's Today cards and the three tiles are there; an admin who is not the owner has no Today cards", async () => {
+test("13 Dec 2026 · compact: one way in at the top, the Zerodha bar under it, and the duplicate sections are gone", async () => {
   render(page("superadmin"));
   await settle();
-  const row = screen.getByLabelText("Status");
-  expect(row.textContent).toMatch(/NSE session/);
-  expect(row.textContent).toMatch(/Zerodha/);
-  expect(row.textContent).toMatch(/AI credit/);
-  expect(row.textContent).toMatch(/15-min forecast/);
-  expect(screen.getByText("Today at a glance")).toBeTruthy();
-  expect(screen.getByText("Autopilot")).toBeTruthy();
-  expect(screen.getByText("Open TradeAI").closest("a").getAttribute("href")).toBe("/vdesk/tradeai");
-  expect(screen.getByText("Open paper trading").closest("a").getAttribute("href")).toBe("/vdesk/stock-report?view=paper");
-  // the section's heading, and the same name in the side column's list of sections
-  expect(screen.getByRole("heading", { name: "Settings & system" })).toBeTruthy();
+  const top = document.querySelector(".hm.hm--compact > .hm-top");
+  expect([...top.querySelectorAll("a.hm-cta")].map((a) => a.textContent)).toEqual(["Open the terminal"]);
+  // Zerodha, from here: the bar is the next thing under the greeting, above the tabs
+  expect(top.nextElementSibling).toBe(screen.getByRole("region", { name: "Zerodha connection" }));
+  // taken out, each because the page already says it elsewhere
+  expect(screen.queryByLabelText("Status")).toBeNull();
+  expect(screen.queryByText("Today at a glance")).toBeNull();
+  expect(screen.queryByText("Open TradeAI")).toBeNull();
+  expect(screen.queryByText("Open paper trading")).toBeNull();
+  expect(screen.queryByText("Open Social Media")).toBeNull();
+  expect(document.querySelector('[data-fold="zerodha"]')).toBeNull();
+  expect(document.querySelector('[data-fold="today"]')).toBeNull();
+  expect(document.querySelector('[data-fold="tools"]')).toBeNull();
 });
 
-test("an admin who is not the owner sees no Today cards and no owner-only status", async () => {
+test("13 Dec 2026 · what a trading day rarely opens starts folded, and opens on a press: Settings & system, Customize, Learning", async () => {
+  render(page("superadmin"));
+  await settle();
+  for (const id of ["settings", "customize", "learning"]) {
+    const fold = document.querySelector(`[data-fold="${id}"]`);
+    expect([id, fold.classList.contains("is-closed"), fold.querySelector(".hm-fold__body").hidden]).toEqual([id, true, true]);
+  }
+  expect(screen.queryByRole("heading", { name: "Settings & system" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Settings & system: show this section" }));
+  // the section's heading, and the same name in the row of tabs
+  expect(screen.getByRole("heading", { name: "Settings & system" })).toBeTruthy();
+  expect(JSON.parse(window.localStorage.getItem("vpt.home.fold"))).toEqual({ settings: false });
+  // the workspaces stay open: they are the way to everything
+  expect(document.querySelector('[data-fold="workspaces"]').classList.contains("is-closed")).toBe(false);
+});
+
+test("an admin who is not the owner gets no way to log the site's Zerodha in, and no Trading switch", async () => {
   render(page("admin"));
   await settle();
-  expect(screen.queryByText("Today at a glance")).toBeNull();
-  expect(screen.getByLabelText("Status").textContent).not.toMatch(/Trading switch|P&L/);
+  const bar = screen.getByRole("region", { name: "Zerodha connection" });
+  expect(bar.querySelector("a, button")).toBeNull();
+  expect(bar.textContent).not.toMatch(/Trading (ON|OFF)|Log in to Kite/);
 });
 
 test("Personal holds the Kundali tile, in Hindi, and the Expenses tile, each opening in a new tab — for superadmins only", async () => {
@@ -106,10 +131,14 @@ test("the page's sections are tabs under the header, and the owner's Personal th
   render(page("superadmin"));
   await settle();
   const tabs = [...screen.getByRole("navigation", { name: "The sections of this page" }).querySelectorAll("button")].map((b) => b.textContent);
-  expect(tabs).toEqual(expect.arrayContaining(["Overview", "Today", "Workspaces", "Settings & system", "Personal"]));
+  // (13 Dec 2026: "Today" left with its section; "Ideas" is the three sections of picks, now one)
+  // ("Overview" was the status row's tab: it left with the row)
+  expect(tabs).toEqual(expect.arrayContaining(["Ideas", "Account", "Workspaces", "Settings & system", "Personal"]));
+  expect(tabs).not.toContain("Today");
+  expect(tabs).not.toContain("Overview");
   // 11 Dec 2026: "Trading now" (the session and the ways in) leads the live market, so its tab comes first
   expect(tabs[0]).toBe("Now");
-  expect(tabs.indexOf("Overview")).toBeGreaterThan(0);
+  expect(tabs.indexOf("Ideas")).toBeGreaterThan(0);
   expect(tabs[tabs.length - 1]).toBe("Personal");
   const main = document.querySelector(".hm.hm--kite .hm-main");
   // the greeting, the ways in and the tabs are the top of the page; nothing is drawn above them

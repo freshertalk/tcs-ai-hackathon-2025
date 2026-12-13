@@ -17,6 +17,10 @@ function mountMarket(app, deps) {
   const STATE_COOKIE = "vpt_kite";
   const STATE_PATH = "/api/admin/market/kite";
   const page = `${adminBase}/stock-report`;
+  // 13 Dec 2026 (the owner: "connecting with Zerodha account should be from /vdesk itself"): a login started on the home
+  // page comes back to the home page. Only this one word is accepted ("home"); it travels in the signed state cookie, so
+  // nobody can be sent anywhere else by a link.
+  const backTo = (from) => (from === "home" ? adminBase : page);
 
   // one place that turns any failure into a calm JSON answer
   const wrap = (fn) => async (req, res) => {
@@ -63,27 +67,30 @@ function mountMarket(app, deps) {
   const mayLogin = (u) => Boolean(u && (u.role === "superadmin" || u.owner));
   app.get(`${STATE_PATH}/login`, limiter(20, 15 * 60 * 1000), (req, res) => {
     if (!currentUser(req)) return res.redirect(adminBase);
-    if (!mayLogin(currentUser(req))) return res.redirect(`${page}?kite=error&reason=${encodeURIComponent("Only a superadmin can log the site's Zerodha account in.")}`);
+    const from = req.query.from === "home" ? "home" : "";
+    if (!mayLogin(currentUser(req))) return res.redirect(`${backTo(from)}?kite=error&reason=${encodeURIComponent("Only a superadmin can log the site's Zerodha account in.")}`);
     try {
       const state = randomToken(18);
-      res.append("Set-Cookie", cookie(STATE_COOKIE, sign({ state }, sessionKey, 600), { maxAge: 600, path: STATE_PATH, secure: isSecure(req) }));
+      res.append("Set-Cookie", cookie(STATE_COOKIE, sign(from ? { state, from } : { state }, sessionKey, 600), { maxAge: 600, path: STATE_PATH, secure: isSecure(req) }));
       res.redirect(market.loginUrl(state));
     } catch (err) {
-      res.redirect(`${page}?kite=error&reason=${encodeURIComponent(err.message)}`);
+      res.redirect(`${backTo(from)}?kite=error&reason=${encodeURIComponent(err.message)}`);
     }
   });
 
   // Step 2: Zerodha sends the browser back here with a one-time request_token.
   app.get(`${STATE_PATH}/callback`, async (req, res) => {
     const clear = cookie(STATE_COOKIE, "", { maxAge: 0, path: STATE_PATH, secure: isSecure(req) });
+    // where this login began: read from the signed cookie this site set (never from the address Zerodha sends back)
+    const pending = verify(parseCookies(req.headers.cookie)[STATE_COOKIE], sessionKey);
+    const back = backTo(pending && pending.from);
     const fail = (reason) => {
       res.append("Set-Cookie", clear);
-      res.redirect(`${page}?kite=error&reason=${encodeURIComponent(reason)}`);
+      res.redirect(`${back}?kite=error&reason=${encodeURIComponent(reason)}`);
     };
     if (!currentUser(req)) return res.redirect(adminBase);
     if (!mayLogin(currentUser(req))) return fail("Only a superadmin can log the site's Zerodha account in.");
 
-    const pending = verify(parseCookies(req.headers.cookie)[STATE_COOKIE], sessionKey);
     if (!pending || typeof req.query.state !== "string" || !safeEqual(req.query.state, pending.state)) {
       return fail("That login attempt expired or did not start here. Please try again.");
     }
@@ -92,7 +99,7 @@ function mountMarket(app, deps) {
       // a login for ANOTHER Zerodha account than the site's is refused unless the owner made it (switching accounts is theirs)
       await market.completeLogin(req.query.request_token, { allowOtherUser: Boolean(currentUser(req).owner) });
       res.append("Set-Cookie", clear);
-      res.redirect(`${page}?kite=connected`);
+      res.redirect(`${back}?kite=connected`);
     } catch (err) {
       console.error("[market] Kite login failed:", err.message);
       fail(err instanceof KiteError ? `Zerodha said: ${err.message}` : err.message || "The Kite login could not be completed.");

@@ -19,23 +19,31 @@ const readClosed = () => {
   }
 };
 
-/** Is this section folded, and a way to change it (kept across visits, in step across tabs). */
-export function useFold(id) {
-  const [closed, setClosed] = useState(() => Boolean(readClosed()[id]));
+/**
+ * Is this section folded, and a way to change it (kept across visits, in step across tabs).
+ * `startClosed` (13 Dec 2026, the compact /vdesk): a section that is folded until the person opens it. Only a choice that
+ * differs from the section's own start is saved, so an untouched section follows the page's design.
+ */
+export function useFold(id, startClosed = false) {
+  const read = () => {
+    const v = readClosed()[id];
+    return v === undefined ? Boolean(startClosed) : Boolean(v);
+  };
+  const [closed, setClosed] = useState(read);
   useEffect(() => {
-    const sync = () => setClosed(Boolean(readClosed()[id]));
+    const sync = () => setClosed(read());
     window.addEventListener("storage", sync);
     window.addEventListener(EVENT, sync);
     return () => {
       window.removeEventListener("storage", sync);
       window.removeEventListener(EVENT, sync);
     };
-  }, [id]);
+  }, [id, startClosed]); // eslint-disable-line react-hooks/exhaustive-deps
   const set = useCallback(
     (next) => {
       const all = readClosed();
-      if (next) all[id] = true;
-      else delete all[id];
+      if (Boolean(next) === Boolean(startClosed)) delete all[id];
+      else all[id] = Boolean(next);
       try {
         window.localStorage.setItem(KEY, JSON.stringify(all));
       } catch (_) {
@@ -44,7 +52,7 @@ export function useFold(id) {
       setClosed(next);
       window.dispatchEvent(new Event(EVENT));
     },
-    [id]
+    [id, startClosed]
   );
   return [closed, set];
 }
@@ -54,9 +62,10 @@ export function useFold(id) {
  * @param title  its name on the bar (and in the page's jump row, unless `jump` says another)
  * @param jump   the jump row's name; "" keeps this section out of it
  * @param note   one short line the bar shows only while folded (what is inside)
+ * @param startClosed  folded until the person opens it (their choice is then kept, as for every section)
  */
-export default function Fold({ id, title, jump = title, note = "", className = "", children }) {
-  const [closed, setClosed] = useFold(id);
+export default function Fold({ id, title, jump = title, note = "", className = "", startClosed = false, children }) {
+  const [closed, setClosed] = useFold(id, startClosed);
   const uid = useId();
   const body = useRef(null);
   const [empty, setEmpty] = useState(false);

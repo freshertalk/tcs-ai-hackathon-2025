@@ -47,7 +47,7 @@ function Split({ up, down }) {
 export function priceStamp(status, quotes, context) {
   if (!status) return { tone: "off", text: "Reading prices…" };
   if (status.mode === "demo") return { tone: "warn", text: "Demo prices: made up, not the market" };
-  if (status.mode !== "kite") return { tone: "warn", text: "Zerodha is not connected: live prices appear after you log in on the Desk" };
+  if (status.mode !== "kite") return { tone: "warn", text: "Zerodha is not connected: live prices appear after you log in (the Zerodha bar at the top of this page)" };
   const at = istTime(quotes && quotes.at);
   const open = context && context.session ? context.session.open : status.marketHours;
   return open ? { tone: "ok", text: `Live from Zerodha${at ? ` · ${at} IST` : ""}` } : { tone: "off", text: `Market closed: last prices from Zerodha${at ? ` · read ${at} IST` : ""}` };

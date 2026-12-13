@@ -88,7 +88,7 @@ export function Cockpit({ ns, mine = false, status = null, account = null, accou
       {running && <Rail rail={rail} />}
       {mine && !connected && status && (
         <p className="ck-quiet">
-          Your Zerodha account is not connected: today’s P&amp;L, the loss room and your positions appear here once you log in.{" "}
+          Your Zerodha account is not connected: today’s P&amp;L, the loss room and your positions appear here once you log in, with the Zerodha bar at the top of this page.{" "}
           <a href={deskHref} target="_blank" rel="noopener noreferrer">
             Open the Desk
           </a>

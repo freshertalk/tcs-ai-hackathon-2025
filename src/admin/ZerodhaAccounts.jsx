@@ -256,7 +256,8 @@ function Mine({ flash }) {
   );
 }
 
-export default function ZerodhaAccounts() {
+/** @param jump  false when the card is shown in a dialog (the Zerodha bar's, 13 Dec 2026): it is then not a section of the page */
+export default function ZerodhaAccounts({ jump = true } = {}) {
   const { user } = useAuth();
   const [params, setParams] = useSearchParams();
   const owner = Boolean(user && user.role === "superadmin");
@@ -278,7 +279,7 @@ export default function ZerodhaAccounts() {
     </p>
   ) : null;
   return (
-    <section className="hm-card za" aria-labelledby="za-h" data-jump="Zerodha accounts">
+    <section className="hm-card za" aria-labelledby="za-h" {...(jump ? { "data-jump": "Zerodha accounts" } : {})}>
       <div className="cz-head">
         <div>
           <h2 id="za-h" className="hm-h">

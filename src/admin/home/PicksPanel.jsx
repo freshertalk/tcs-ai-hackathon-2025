@@ -88,7 +88,7 @@ export default function PicksPanel({ picks, error, live = {}, deskOf, allHref })
           </ul>
         </>
       ) : (
-        <p className="fs-dim">{picks.connected ? "No stock qualifies yet. The list is read from 9:20 and refreshed every three minutes." : "Stocks of the Day needs the Zerodha connection: log in on the Desk."}</p>
+        <p className="fs-dim">{picks.connected ? "No stock qualifies yet. The list is read from 9:20 and refreshed every three minutes." : "Stocks of the Day needs the Zerodha connection: log in with the Zerodha bar at the top of this page."}</p>
       )}
       {picks && (
         <p className="fs-picks__rec">

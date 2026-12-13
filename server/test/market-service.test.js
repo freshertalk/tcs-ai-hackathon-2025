@@ -1487,3 +1487,29 @@ test("demo mode is refused on the live site (phase 8, F17): made-up prices never
   const off = await s.request("PUT", "/api/admin/market/demo", { cookie: s.admin, body: { on: false } });
   assert.equal(off.status, 200, "switching it off always works");
 });
+
+test("13 Dec 2026 · a Kite login started on the home page comes back to the home page; from anywhere else, to the Desk as before", async (t) => {
+  const s = await boot();
+  t.after(s.close);
+  await s.request("PUT", "/api/admin/market/kite", { cookie: s.admin, body: { apiKey: API_KEY, apiSecret: API_SECRET } });
+  const stateOf = (go) => new URLSearchParams(new URL(go.headers.location).searchParams.get("redirect_params")).get("state");
+
+  // from the home page: a forged state fails back to the home page, and a good one lands there connected
+  let go = await s.request("GET", "/api/admin/market/kite/login?from=home", { cookie: s.admin });
+  assert.match(go.headers.location, /^https:\/\/kite\.zerodha\.com\/connect\/login\?/);
+  let cb = await s.request("GET", "/api/admin/market/kite/callback?request_token=REQTOKEN123&status=success&state=forged", { cookie: `${s.admin}; ${go.jar}` });
+  assert.match(cb.headers.location, /^\/vdesk\?kite=error&reason=/);
+  go = await s.request("GET", "/api/admin/market/kite/login?from=home", { cookie: s.admin });
+  cb = await s.request("GET", `/api/admin/market/kite/callback?request_token=REQTOKEN123&action=login&status=success&state=${stateOf(go)}`, { cookie: `${s.admin}; ${go.jar}` });
+  assert.equal(cb.headers.location, "/vdesk?kite=connected");
+  assert.equal(s.made.market.mode(), "kite");
+
+  // any other word is not a place: the login goes back to the Desk, as it always has
+  go = await s.request("GET", "/api/admin/market/kite/login?from=https://example.com", { cookie: s.admin });
+  cb = await s.request("GET", `/api/admin/market/kite/callback?request_token=REQTOKEN123&action=login&status=success&state=${stateOf(go)}`, { cookie: `${s.admin}; ${go.jar}` });
+  assert.equal(cb.headers.location, "/vdesk/stock-report?kite=connected");
+  // and the address Zerodha sends back cannot choose the place either
+  go = await s.request("GET", "/api/admin/market/kite/login", { cookie: s.admin });
+  cb = await s.request("GET", `/api/admin/market/kite/callback?request_token=REQTOKEN123&action=login&status=success&from=home&state=${stateOf(go)}`, { cookie: `${s.admin}; ${go.jar}` });
+  assert.equal(cb.headers.location, "/vdesk/stock-report?kite=connected");
+});

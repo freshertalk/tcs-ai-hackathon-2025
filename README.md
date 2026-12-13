@@ -2558,3 +2558,29 @@ Until a part is written, its page says so. The curriculum, the four price and op
   are superadmin-only.
 - **Zerodha 403:** a `PermissionException` is not an expired login (`market/kite.js`).
 - The review itself is in `docs/architecture/00-architecture-map.md`.
+
+### /vdesk: compact, Zerodha from the top, duplicates removed (2026-12-13)
+
+The owner: "Redesign /vdesk … delete the not required sections or duplicate sections … connecting with Zerodha account
+should be from here itself on top … use compact view … best for day trading."
+
+- **Zerodha bar** (`src/admin/home/ZerodhaBar.jsx`, `zerodha-bar.css`): directly under the greeting. A superadmin sees the
+  site's connection and, when it is off, **Log in to Kite** (one press each trading morning) or **Connect Zerodha** (saves the
+  Kite Connect key, with the steps). A login started here comes back here: `GET /api/admin/market/kite/login?from=home`
+  remembers "home" in the signed state cookie and the callback returns to `/vdesk?kite=connected|error` (only the word
+  "home" is accepted; anything else returns to the Desk as before). **Details/Setup** opens the Desk's connection dialog
+  (extracted to `stock/analyzer/ConnectDialog.jsx`); **People's accounts** opens the per-person accounts card in a dialog.
+  A member whose own account is switched on gets their own login; anyone else reads whether live prices are on. Zerodha's
+  password and 2FA are typed on Zerodha's page only. The bar reads; it sends no order.
+- **Removed from the page**, each because the page already says it elsewhere: the status row "Market & desk" (the session
+  is in *Trading now*, Zerodha in the bar), "Today at a glance" (paper robot, month, autopilot and trenders have their own
+  pages), the three large tiles TradeAI / Paper / Social Media (now entries of *Workspaces*, with Market Academy), the
+  header's Research and Ask TradeAI buttons, and the bottom "Zerodha accounts" card (now in the bar). Their two Customize
+  switches ("Status row", "Today") went with them; the preference keys stay for compatibility.
+- **Merged**: "AI briefing & picks", "7:30 AM AI analysis" and "Ten at 8 AM" are one section, **Ideas for today**
+  (`home/Ideas.jsx`), with a tab each. All four panels stay mounted and reading; the chosen tab is kept on the device
+  (`vpt.home.ideas`); it starts on the ten before 9:15 and on Stocks of the Day after.
+- **Compact** (`src/admin/home-compact.css`, class `hm--compact`): a one-line greeting with one button, 8px between cards,
+  workspaces as chips per group. `Fold` gained `startClosed`: *Which engines are proven*, *Exit timing*, *Learning*,
+  *Customize* and *Settings & system* are folded until pressed (a jump from the tabs opens them; the choice is kept).
+- Unchanged: the next trading day first under the tabs, the page order by session, Personal last, the disclaimer last.

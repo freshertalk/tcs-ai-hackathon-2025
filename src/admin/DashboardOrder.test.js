@@ -82,7 +82,9 @@ test("in trading hours the live market leads: Trading now, the indices, in play,
   expect(screen.getByText("Morning session")).toBeTruthy();
   // the ways in, for a superadmin: every trading workspace, each in its own tab
   const ways = screen.getByRole("navigation", { name: "Open a trading workspace" });
-  expect([...ways.querySelectorAll("a")].map((a) => a.textContent)).toEqual(["Watchlist", "Desk", "Now", "Positions", "Screener", "Trade setup"]);
+  // (13 Dec 2026: TradeAI joined them when its large tile left the page)
+  expect([...ways.querySelectorAll("a")].map((a) => a.textContent)).toEqual(["Watchlist", "Desk", "Now", "Positions", "Screener", "Trade setup", "TradeAI"]);
+  expect(ways.querySelector("a:last-child").getAttribute("href")).toBe("/vdesk/tradeai");
   expect(ways.querySelector("a").getAttribute("href")).toBe("/vdesk/stock-report?view=watchlist");
   // what is in play is read from the server's own list
   expect(api.mock.calls.some(([u]) => u === "/api/admin/market/watchboard/inplay?limit=6")).toBe(true);
@@ -93,7 +95,9 @@ test("outside trading hours the page keeps its old order: the review first, unde
   const p = place();
   expect([p.live, p.inStrip, p.afterLive]).toEqual([false, true, false]);
   expect(p.order.slice(0, 3)).toEqual(["cockpit", "indices", "in-play"]);
-  expect(p.order.indexOf("fs-pair")).toBeGreaterThan(p.order.indexOf("ai-picks"));
+  // (13 Dec 2026: the three sections of picks are one, "Ideas for today")
+  expect(p.order.indexOf("ideas")).toBeGreaterThan(0);
+  expect(p.order.indexOf("fs-pair")).toBeGreaterThan(p.order.indexOf("ideas"));
 });
 
 test("Page order overrides the clock and is kept on this device", async () => {
@@ -112,13 +116,14 @@ test("Page order overrides the clock and is kept on this device", async () => {
   await settle();
   expect([place().live, place().afterLive]).toEqual([true, true]);
   expect(window.localStorage.getItem("vpt.home.order")).toBeNull();
-});
+  // (this one draws the whole page twice: on a busy machine that passes Jest's 5 s, so it is given room — 13 Dec 2026)
+}, 20000);
 
 test("an admin without an account: no money tile, no Positions way in, and no account is asked for", async () => {
   await open("11:40", "admin");
   expect(document.querySelector(".ck-tiles")).toBeNull();
   const ways = screen.getByRole("navigation", { name: "Open a trading workspace" });
-  expect([...ways.querySelectorAll("a")].map((a) => a.textContent)).toEqual(["Watchlist", "Desk", "Now", "Screener", "Trade setup"]);
+  expect([...ways.querySelectorAll("a")].map((a) => a.textContent)).toEqual(["Watchlist", "Desk", "Now", "Screener", "Trade setup", "TradeAI"]);
   expect(api.mock.calls.some(([u]) => String(u).startsWith("/api/admin/trading/"))).toBe(false);
   // the Journal's review is a superadmin's: it is nowhere on this page
   expect(document.querySelector('[data-fold="days"]')).toBeNull();

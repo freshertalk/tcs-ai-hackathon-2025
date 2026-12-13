@@ -91,8 +91,11 @@ test("the Desk's start is saved and applied to this device at once; “Put every
   expect(mockSave).toHaveBeenLastCalledWith({ desk: { board: false } }, { desk: true });
   fireEvent.click(within(screen.getByRole("group", { name: "Positions dock" })).getByRole("button", { name: "Closed" }));
   expect(mockSave).toHaveBeenLastCalledWith({ desk: { dock: "closed" } }, { desk: true });
-  fireEvent.click(screen.getByRole("checkbox", { name: "Today" }));
-  expect(mockSave).toHaveBeenLastCalledWith({ home: { today: false } });
+  // (13 Dec 2026: "Status row" and "Today" left /vdesk with their sections, so they have no switch any more)
+  expect(screen.queryByRole("checkbox", { name: "Today" })).toBeNull();
+  expect(screen.queryByRole("checkbox", { name: "Status row" })).toBeNull();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Workspaces" }));
+  expect(mockSave).toHaveBeenLastCalledWith({ home: { workspaces: false } });
 
   mockAsk.mockResolvedValueOnce(false);
   fireEvent.click(screen.getByRole("button", { name: "Put everything back" }));
