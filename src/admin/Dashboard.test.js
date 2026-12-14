@@ -161,3 +161,28 @@ test("the foot of /vdesk carries the owner's disclaimer, word for word, for ever
   expect(box.textContent).toContain("it does not execute transactions, provide access to any exchange or trading venue, or hold client funds or assets.");
   expect(box.closest(".hm-fold")).toBeNull();
 });
+
+test("14 Dec 2026 · beside “Namaste” stands the signed-in person's photo — their initial when there is none, or when it will not load", async () => {
+  const withPhoto = (picture) => (
+    <AuthContext.Provider value={{ loading: false, user: { email: "someone@example.com", name: "Test Person", picture, role: "superadmin" }, reload() {} }}>
+      <div className="adm">
+        <Dashboard />
+      </div>
+    </AuthContext.Provider>
+  );
+  const { unmount } = render(withPhoto("https://example.org/photo.jpg"));
+  await settle();
+  const spot = document.querySelector(".hm-top .hm-me__photo");
+  const img = spot.querySelector("img");
+  expect([img.getAttribute("src"), img.getAttribute("alt"), img.getAttribute("referrerpolicy")]).toEqual(["https://example.org/photo.jpg", "", "no-referrer"]);
+  // the logo is no longer in the greeting card (it stays in the page's header)
+  expect(spot.closest(".hm-top").querySelector("svg.hm-me__art, img.hm-me__art")).toBeNull();
+  fireEvent.error(img);
+  expect(spot.querySelector("img")).toBeNull();
+  expect(spot.textContent).toBe("T");
+  unmount();
+
+  render(withPhoto(""));
+  await settle();
+  expect(document.querySelector(".hm-top .hm-me__photo").textContent).toBe("T");
+});

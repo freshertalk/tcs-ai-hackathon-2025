@@ -18,9 +18,11 @@ import "./account-menu.css";
 export const roleLabel = (u) => (!u ? "" : u.owner ? "Owner" : u.role === "superadmin" ? "Superadmin" : "Admin");
 const initialOf = (u) => String((u && (u.name || u.email)) || "·").trim().slice(0, 1).toUpperCase();
 
-/** The photo, or the initial on a soft disc. */
+/** The photo, or the initial on a soft disc (also when the photo will not load: an expired or blocked address). */
 export function Avatar({ user, size = 32 }) {
-  if (user && user.picture) return <img className="acm-av" src={user.picture} alt="" referrerPolicy="no-referrer" width={size} height={size} style={{ width: size, height: size }} />;
+  const pic = (user && user.picture) || "";
+  const [broken, setBroken] = useState("");
+  if (pic && broken !== pic) return <img className="acm-av" src={pic} alt="" referrerPolicy="no-referrer" width={size} height={size} style={{ width: size, height: size }} onError={() => setBroken(pic)} />;
   return (
     <span className="acm-av acm-av--ph" aria-hidden="true" style={{ width: size, height: size, fontSize: Math.round(size * 0.42) }}>
       {initialOf(user)}

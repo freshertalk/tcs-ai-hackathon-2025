@@ -28,6 +28,18 @@
   width: 40px;
   height: 40px;
 }
+/* the signed-in person's photo beside the greeting (14 Dec 2026): a circle, filling the place the logo had, with the same
+   soft gold ring; the initial on its disc when there is no photo */
+.adm .hm.hm--kite.hm--soft.hm--compact .hm-top .hm-me__photo {
+  display: block;
+  overflow: hidden;
+  border-radius: 50%;
+}
+.adm .hm.hm--kite.hm--soft.hm--compact .hm-top .hm-me__photo .acm-av {
+  width: 100% !important;
+  height: 100% !important;
+  font-size: 17px !important;
+}
 .adm .hm.hm--kite.hm--soft.hm--compact .hm-top__who {
   gap: 0;
 }

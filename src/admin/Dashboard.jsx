@@ -37,7 +37,7 @@ import PageJumps from "./stock/terminal/PageJumps";
 import CustomizeCard from "./CustomizeCard";
 import LearningCard from "./LearningCard";
 import { PrivacyToggle } from "./privacy";
-import DrishtiLogo from "./DrishtiLogo";
+import { Avatar } from "./AccountMenu";
 import NextSession, { useNextSession } from "./NextSession";
 import { exchangeNow, useExchangeNow } from "./clock/exchangeClock";
 import FirstSight from "./home/FirstSight";
@@ -267,7 +267,11 @@ export default function Dashboard() {
             role — with the amounts switch and ONE way in (the terminal). Research and TradeAI, which had a button each here,
             are in "Trading now" and in the list of workspaces. */}
         <header className="hm-me hm-top" aria-labelledby="hm-hero-h">
-          <DrishtiLogo className="hm-me__art" size={40} />
+          {/* the photo of whoever is signed in, beside their own "Namaste" (14 Dec 2026, the owner); their initial when there is
+              no photo. The DrishtiAI logo stays in the page's header just above. */}
+          <span className="hm-me__art hm-me__photo">
+            <Avatar user={user} size={40} />
+          </span>
           <div className="hm-top__who">
             <h1 id="hm-hero-h">Namaste, {firstName(user)}</h1>
             <p className="hm-hero__k">
