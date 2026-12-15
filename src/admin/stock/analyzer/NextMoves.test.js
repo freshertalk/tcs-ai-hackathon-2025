@@ -1,6 +1,7 @@
 import React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import NextMoves, { FollowedCasts, leanWords, recordWords } from "./NextMoves";
+import NextMoves, { FollowedCasts, basisWords, leanWords, phaseWords, recordWords } from "./NextMoves";
+import BeforeYouAct, { minsToSquareOff } from "./BeforeYouAct";
 
 const mockApi = jest.fn();
 jest.mock("../../api", () => ({ api: (...a) => mockApi(...a), peek: () => null }));
@@ -93,4 +94,61 @@ test("the words: leans and the record", () => {
   expect(leanWords({ lean: "down", pUp: 0.3, tier: "strong" })).toBe("Fall more likely · 70% · strong");
   expect(recordWords(null)).toMatch(/Not checked yet/);
   expect(recordWords({ checks: 10, sessions: 1, leanCalls: 0, bandChecks: 0, skill: -0.1 })).toBe('10 checks over 1 session · missed 10% more than "no change"');
+});
+
+/* ============================================================================ 15 Dec 2026: the Desk in intraday order */
+
+test("the decision row: the call above the forecasts, the checks beside them, one reading handed in by the page", async () => {
+  mockApi.mockClear();
+  const state = { loading: false, error: "", data: { ...VIEW, horizons: [hz("5", { basis: "live", by: "carried" }), hz("15", { basis: "bar", by: "prior", record: { ...REC, moveKept: 0.4, moveChecks: 300, byPhase: [{ phase: "early", checks: 200, skill: 0.05, bandHeld: 0.7 }, { phase: "middle", checks: 5, skill: null, bandHeld: null }, { phase: "late", checks: 120, skill: -0.02, bandHeld: 0.74 }] } })] } };
+  const { container } = render(<NextMoves symbol="SBIN" state={state} lead={<p>THE LIVE CALL</p>} aside={<div data-testid="aside">CHECKS</div>} />);
+  await flush();
+  expect(mockApi).not.toHaveBeenCalled(); // the page's reading is used: nothing is asked twice
+  expect(container.querySelector(".nm.nm--now")).toBeTruthy();
+  expect(screen.getByText("THE LIVE CALL")).toBeTruthy();
+  expect(container.querySelector(".nm-tiles.nm-tiles--aside").contains(screen.getByTestId("aside"))).toBe(true);
+  expect(screen.getByText("From the price now")).toBeTruthy();
+  expect(screen.getByText(/from ₹100\.40 now/)).toBeTruthy();
+  expect(screen.getByText(/from ₹100\.40, the last bar's close \(no fresh price\)/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "How it is made and its record" }));
+  expect(screen.getByText(/Made early in the bar: 5% less miss than "no change", band held 70% · late in the bar: 2% more miss than "no change", band held 74%\./)).toBeTruthy();
+  expect(screen.getByText(/The outcomes have followed about 40% of a forecast move here, so that much of the move is shown\./)).toBeTruthy();
+  // while the forecast is still being read, the call is already there
+  const wait = render(<NextMoves symbol="SBIN" state={{ loading: true, data: null, error: "" }} lead={<p>CALL FIRST</p>} />);
+  expect(wait.getByText("CALL FIRST")).toBeTruthy();
+  expect(wait.getByText(/Working out the next 5 and 15 minutes/)).toBeTruthy();
+  // the words
+  expect(basisWords([{ learnedLeads: true }])).toBe("Learned weights lead");
+  expect(basisWords([{ by: "prior" }])).toBe("Best proven forecast");
+  expect(basisWords([])).toBe("");
+  expect(phaseWords({ byPhase: [{ phase: "early", checks: 3, skill: 0.1 }] })).toBe("");
+});
+
+test("before you act: the call's plan read against the forecast, with the square-off when it is near", () => {
+  const day = { available: true, plan: { side: "long", entry: 100.9, stop: 100.2, targets: [{ label: "1", price: 101.9 }] } };
+  const cast = { available: true, horizons: [hz("5"), hz("15", { lean: "down", pUp: 0.4, low: 100.1, high: 101.4 })] };
+  const { container, rerender } = render(<BeforeYouAct day={day} cast={cast} price={100.4} />);
+  expect(screen.getByRole("group", { name: "Before you act" })).toBeTruthy();
+  expect(screen.getByText("2 things to look at twice")).toBeTruthy();
+  expect(screen.getByText(/The call is LONG, but the next 15 minutes lean down \(60%\)/)).toBeTruthy();
+  expect(screen.getByText(/The stop \(₹100\.20\) is inside the likely 15-minute range \(₹100\.10 – ₹101\.40\)/)).toBeTruthy();
+  expect(screen.getByText(/Target 1 \(₹101\.90\) is beyond the likely 15-minute range/)).toBeTruthy();
+  expect(container.querySelector(".bya.bya--warn")).toBeTruthy();
+  expect(container.querySelectorAll(".bya__item.is-warn")).toHaveLength(2);
+  // the row stays short: what needs a second look first, three at most, the rest on a press
+  expect(container.querySelectorAll(".bya__item")).toHaveLength(3);
+  expect([...container.querySelectorAll(".bya__item")].slice(0, 2).every((li) => li.className.includes("is-warn"))).toBe(true);
+  expect(screen.queryByText(/The entry \(₹100\.90\) is 0\.50% above the price now/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "1 more check" }));
+  expect(screen.getByText(/The entry \(₹100\.90\) is 0\.50% above the price now/)).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Show fewer" })).toBeTruthy();
+  // nothing in yet: said plainly, no list
+  rerender(<BeforeYouAct day={null} cast={null} price={null} />);
+  expect(screen.getByText("Nothing to check yet")).toBeTruthy();
+  expect(container.querySelector(".bya__list")).toBeNull();
+  // the square-off: minutes left on a weekday, nothing at the weekend
+  const at = (iso) => Date.parse(iso);
+  expect(minsToSquareOff({ min: 15 * 60 + 25 }, at("2026-12-15T15:05:00+05:30"))).toBe(20);
+  expect(minsToSquareOff({ min: 15 * 60 + 25 }, at("2026-12-19T15:05:00+05:30"))).toBeNull();
+  expect(minsToSquareOff(null, at("2026-12-15T15:05:00+05:30"))).toBeNull();
 });

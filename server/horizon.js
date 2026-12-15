@@ -57,6 +57,17 @@ const tick = () => new Promise((r) => setImmediate(r));
 const iso = (ms) => new Date(ms).toISOString();
 
 const SESSION = require("./market/session");
+// a stock's own correction is used only when its mean miss is at least this many standard errors from zero (15 Dec 2026)
+const BIAS_MIN_T = 2;
+/** The mean of `n` misses (sum, sum of squares) against its standard error; `overlap` checks count as one. */
+function BIAS_T(sum, sq, n, overlap = 1) {
+  const eff = n / overlap;
+  if (!(eff >= 8)) return 0;
+  const mean = sum / n;
+  const v = sq / n - mean * mean;
+  if (!(v > 0)) return 0;
+  return mean / Math.sqrt(v / eff);
+}
 const { guardedTick } = require("./heal");
 const { liveCloseSlot } = SESSION;
 
@@ -1611,18 +1622,34 @@ class Horizon {
     for (const r of recs) (by.get(r.symbol) || by.set(r.symbol, []).get(r.symbol)).push(r);
     for (const [s, list] of by) {
       let sum = 0;
+      let sq = 0;
       // σ units: + the price went higher than the model alone said (the forecast shown also carried the bias and the tilt)
-      for (const r of list) sum += (r.actual[3].pct - r.horizons[3].pct) / r.sigma + (r.bias || 0) + (r.tilt || 0) + (r.flowTilt || 0);
+      for (const r of list) {
+        const e = (r.actual[3].pct - r.horizons[3].pct) / r.sigma + (r.bias || 0) + (r.tilt || 0) + (r.flowTilt || 0);
+        sum += e;
+        sq += e * e;
+      }
       const n = list.length;
       // the same for the 5-minute forecasts: what the model alone missed at 5 minutes, shrunk until there are many
       let sum1 = 0;
+      let sq1 = 0;
       let n1 = 0;
       for (const r of list) {
         if (!r.actual[1] || !r.horizons[1]) continue;
-        sum1 += (r.actual[1].pct - r.horizons[1].pct) / r.sigma + (num(r.bias1) ? r.bias1 : r.bias || 0) + (r.tilt || 0) + (r.flowTilt1 || 0);
+        const e = (r.actual[1].pct - r.horizons[1].pct) / r.sigma + (num(r.bias1) ? r.bias1 : r.bias || 0) + (r.tilt || 0) + (r.flowTilt1 || 0);
+        sum1 += e;
+        sq1 += e * e;
         n1 += 1;
       }
-      bias[s] = { n, bias: r4(Math.max(-0.4, Math.min(0.4, (sum / n) * (n / (n + 40))))), n1, b1: n1 ? r4(Math.max(-0.4, Math.min(0.4, (sum1 / n1) * (n1 / (n1 + 40))))) : 0 };
+      const raw = r4(Math.max(-0.4, Math.min(0.4, (sum / n) * (n / (n + 40)))));
+      const raw1 = n1 ? r4(Math.max(-0.4, Math.min(0.4, (sum1 / n1) * (n1 / (n1 + 40))))) : 0;
+      // 15 Dec 2026: a correction is used only when it is told apart from chance. Before, a stock followed for a morning got
+      // a correction from a few dozen checks — mostly that morning's drift — and with it a lean made of noise. The test is the
+      // mean miss against its own standard error (two of them, the usual 95% bar); the 15-minute checks overlap (one every
+      // 5 minutes, each 15 minutes long), so three of them count as one.
+      const t = BIAS_T(sum, sq, n, 3);
+      const t1 = BIAS_T(sum1, sq1, n1, 1);
+      bias[s] = { n, bias: Math.abs(t) >= BIAS_MIN_T ? raw : 0, n1, b1: Math.abs(t1) >= BIAS_MIN_T ? raw1 : 0, raw, raw1, t: r4(t), t1: r4(t1) };
     }
     const tilt = {};
     for (const key of ["news", "aiLive"]) {

@@ -1,0 +1,269 @@
+/* The Desk for intraday use (15 Dec 2026, the owner: "Redesign Desk screen for best intraday uses purposes").
+   One decision row under the price — the live call with its plan, the next 5 and 15 minutes, and "before you act" — then the
+   chart, then the day's figures, and the engines behind the forecast folded away. Zerodha's tokens (analyzer.css); nothing
+   here spills or is cut off at any width. */
+
+/* ---------------------------------------------------------------- the decision row: the call above the forecasts */
+.nm.nm--now {
+  gap: 10px;
+}
+.nm.nm--now > .dg {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+}
+/* three tiles: 5 minutes, 15 minutes, before you act. Wide: side by side. Narrower (tablet, phone): the two forecasts side by
+   side and the checks across the full width under them, so no half of a row stands empty. */
+.nm-tiles.nm-tiles--aside {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
+}
+.nm-tiles.nm-tiles--aside > .bya {
+  grid-column: 1 / -1;
+}
+@container (min-width: 520px) {
+  .nm-tiles.nm-tiles--aside > .bya .bya__list {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+    gap: 5px 16px;
+  }
+}
+@container (min-width: 860px) {
+  .nm-tiles.nm-tiles--aside {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .nm-tiles.nm-tiles--aside > .bya {
+    grid-column: auto;
+  }
+  .nm-tiles.nm-tiles--aside > .bya .bya__list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* a phone: the two forecasts stand side by side (both horizons in one look), the checks under them across the width */
+@container (max-width: 519px) {
+  .nm-tiles.nm-tiles--aside {
+    gap: 8px;
+  }
+  .nm.nm--now .nm-tile {
+    padding: 8px 9px;
+  }
+  .nm.nm--now .nm-tile .nm-chip {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
+/* the record and "how it is made" share one line under the tiles when the row is wide enough */
+.nm.nm--now {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+.nm.nm--now > * {
+  grid-column: 1 / -1;
+}
+@container (min-width: 720px) {
+  .nm.nm--now > .nm-more {
+    grid-column: 1;
+    align-self: center;
+  }
+  .nm.nm--now > .nm-more[aria-expanded="false"] + .nm-foot {
+    grid-column: 2;
+    align-self: center;
+  }
+}
+.nm.nm--now .nm-tile {
+  align-content: start;
+}
+/* no forecast yet (before 9:20, after the close): the call keeps its full row above the one-line reason */
+.nm.nm--now:not(:has(> .nm-tiles)) > .dg {
+  flex: 1 1 100%;
+}
+
+/* ---------------------------------------------------------------- before you act */
+.bya {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface-2);
+}
+.bya--warn {
+  border-color: var(--warn-line, var(--line));
+  background: var(--warn-bg, var(--surface-2));
+}
+.bya--good {
+  border-color: var(--up-line, var(--line));
+}
+.bya__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 8px;
+}
+.bya__k {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+.bya__sum {
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+.bya__sum.is-warn {
+  color: var(--warn-ink, var(--ink));
+}
+.bya__sum.is-good {
+  color: var(--up-ink, var(--up));
+}
+.bya__list {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.bya__item {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  gap: 6px;
+  align-items: start;
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.bya__mark {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+  border: 1px solid var(--line-2, var(--line));
+  border-radius: 50%;
+  color: var(--ink-2);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+}
+.bya__item.is-good .bya__mark {
+  border-color: var(--up-line, var(--up));
+  color: var(--up-ink, var(--up));
+}
+.bya__item.is-warn .bya__mark {
+  border-color: var(--warn-line, var(--warn));
+  color: var(--warn-ink, var(--ink));
+}
+.adm .tm .an button.bya__more {
+  justify-self: start;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.bya__none,
+.bya__foot {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+/* ---------------------------------------------------------------- the engines behind the forecast, folded */
+.dkf {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.dkf__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+}
+.dkf__bar h3 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+}
+.dkf__bar p {
+  flex: 1 1 260px;
+  min-width: 0;
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.adm .tm .an .dkf__bar button.dkf__btn {
+  min-height: 32px;
+  padding: 4px 12px;
+  border: 1px solid var(--line-2, var(--line));
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.adm .tm .an .dkf__bar button.dkf__btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.dkf__body {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.dkf__body[hidden] {
+  display: none;
+}
+
+/* ---------------------------------------------------------------- the cockpit's places, intraday order (1280px and wider) */
+@media (min-width: 1280px) {
+  .adm .tm .an.dk4 .sv--cockpit.sv--now {
+    grid-template-areas:
+      "head head"
+      "notes notes"
+      "now now"
+      "low rail"
+      "glance rail"
+      "review rail"
+      "top rail"
+      "body rail"
+      "fc rail";
+    grid-template-rows: auto auto auto auto auto auto auto auto 1fr;
+  }
+  .adm .tm .an.dk4 .sv--cockpit.sv--now > .nm {
+    grid-area: now;
+    margin-top: 12px;
+  }
+  .adm .tm .an.dk4 .sv--cockpit.sv--now > .dg {
+    grid-area: glance;
+    margin-top: 16px;
+  }
+}
+
+/* one column (phones, small tablets): the stock opened comes first; the table of every followed stock follows it, then the
+   day board (it had stood above the stock since 11 Dec, pushing the price a screen down) */
+@media (max-width: 1000px) {
+  .adm .tm .an.dk4 .an__grid.an__grid--one > .nm-list {
+    order: 2;
+  }
+}

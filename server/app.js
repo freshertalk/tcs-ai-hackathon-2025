@@ -1894,7 +1894,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   if (market.ticker && opts.horizonWatch !== false && opts.alertWatch !== false && opts.setupWatch !== false) setup.start();
   consensus.setup = setup;
   // the Watchlist page (29 Nov 2026): every figure for the open watchlist in one read (server/watchboard.js)
-  const watchboard = new WatchBoard({ market, delivery, docs: store.docs, now: opts.now, casts: () => ({ rows: bestcast.rows() }) });
+  const watchboard = new WatchBoard({ market, delivery, docs: store.docs, now: opts.now, casts: (prices = null) => ({ rows: bestcast.rows({ prices }) }) });
   // the Watchlist's groups: your own lists and NSE's indices, with the order you dragged them into
   const groupWrap = (fn) => async (req, res) => {
     try {
@@ -1997,7 +1997,27 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   const csSym = (req) => String(req.params.symbol || "").trim().toUpperCase().slice(0, 25);
   app.get("/api/admin/market/consensus/:symbol", requireAdmin, limiter(240, 60 * 1000), hWrap(async (req) => consensus.view(csSym(req))));
   // 11 Dec 2026: the Desk's combined forecast — one stock (the Desk's panel) and the followed stocks (the Desk's table)
-  app.get("/api/admin/market/bestcast", requireAdmin, limiter(240, 60 * 1000), hWrap(async () => bestcast.board()));
+  // 15 Dec 2026: the followed stocks' prices now (one shared reading of the quotes, never a failure of the table), so each kept
+  // forecast in the Desk's table is carried onto the price traded now
+  const castPrices = async () => {
+    let timer = null;
+    try {
+      const list = bestcast.watching();
+      if (!list.length || typeof market.quotes !== "function") return null;
+      const late = new Promise((done) => {
+        timer = setTimeout(() => done(null), 2500);
+      });
+      const r = await Promise.race([market.quotes(list), late]);
+      const out = {};
+      for (const [s, q] of Object.entries((r && r.quotes) || {})) if (q && typeof q.last === "number" && q.last > 0 && !q.stale) out[s] = q.last;
+      return out;
+    } catch (_) {
+      return null;
+    } finally {
+      if (timer) clearTimeout(timer); // no timer left behind once the quotes have answered
+    }
+  };
+  app.get("/api/admin/market/bestcast", requireAdmin, limiter(240, 60 * 1000), hWrap(async () => bestcast.board({ prices: await castPrices() })));
   app.get("/api/admin/market/bestcast/:symbol", requireAdmin, limiter(360, 60 * 1000), hWrap(async (req) => bestcast.view(csSym(req))));
   // "Read now": the delivery files that are missing (a few hundred KB of public data each; no AI, no login)
   app.post("/api/admin/market/delivery/refresh", requireAdmin, limiter(6, 60 * 60 * 1000), hWrap(async () => ({ read: await delivery.refresh({ trigger: "you asked" }), ...delivery.status() })));

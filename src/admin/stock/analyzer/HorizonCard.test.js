@@ -286,3 +286,32 @@ test("the board says how the forecaster was tested, each horizon's band and chan
   await waitFor(() => expect(api).toHaveBeenCalledWith("/api/admin/market/nowcast/learn", { method: "POST" }));
   await waitFor(() => expect(api).toHaveBeenCalledWith("/api/admin/market/horizon"));
 });
+
+test("15 Dec 2026: with the Desk's combined forecast at hand, the head's chips show ITS lean from the price now", () => {
+  const { ForecastChips } = require("./HorizonCard");
+  const cast = {
+    available: true,
+    horizons: [
+      { key: "5", at: "2026-12-15T04:35:00.000Z", price: 100.7, pct: 0.3, pUp: 0.63, lean: "up", tier: "clear" },
+      { key: "15", at: "2026-12-15T04:50:00.000Z", price: 100.2, pct: -0.2, pUp: 0.41, lean: "down", tier: "slight" },
+    ],
+  };
+  const opened = jest.fn();
+  const { container, unmount } = render(<ForecastChips state={{ data: view }} cast={cast} onOpen={opened} />);
+  const chips = [...container.querySelectorAll(".sv__fc .fc-chip")];
+  expect(chips.map((c) => c.textContent.replace(/\s+/g, " ").trim())).toEqual(["5m▲ 63%", "15m▼ 59%"]);
+  expect(chips[0].className).toMatch(/is-up/);
+  expect(chips[1].className).toMatch(/is-down/);
+  expect(container.querySelector(".sv__fc").getAttribute("data-tip")).toMatch(/The Desk's forecast from the price now/);
+  fireEvent.click(container.querySelector(".sv__fc"));
+  expect(opened).toHaveBeenCalled();
+  unmount();
+  // no clear lean: the dot and the chance of a rise
+  const flat = render(<ForecastChips state={null} cast={{ available: true, horizons: [{ key: "15", at: "2026-12-15T04:50:00.000Z", price: 100, pct: 0, pUp: 0.51, lean: "none", tier: "none" }] }} />);
+  expect(flat.container.querySelector(".fc-chip").textContent.replace(/\s+/g, " ").trim()).toBe("15m● 51%");
+  flat.unmount();
+  // no combined forecast: the forecaster's own chips, as before
+  const own = render(<ForecastChips state={{ data: view }} cast={{ available: false }} />);
+  expect(own.container.querySelector(".sv__fc")).toBeTruthy();
+  expect(own.container.querySelector(".sv__fc").getAttribute("data-tip")).not.toMatch(/The Desk's forecast from the price now/);
+});

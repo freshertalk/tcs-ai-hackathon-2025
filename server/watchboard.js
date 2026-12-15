@@ -72,6 +72,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const num = (x) => typeof x === "number" && Number.isFinite(x);
 const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
 
+/** { symbol: last traded price } from a map of quotes (for carrying the Desk's kept forecasts onto the price now). */
+function lastOf(quotes) {
+  const out = {};
+  for (const [s, q] of Object.entries(quotes || {})) if (q && typeof q.last === "number" && Number.isFinite(q.last) && q.last > 0) out[s] = q.last;
+  return out;
+}
+
 class WatchBoard {
   constructor({ market, delivery = null, docs = null, now = () => Date.now(), casts = null }) {
     this.market = market;
@@ -386,7 +393,8 @@ class WatchBoard {
     const casts = new Map();
     if (this.casts) {
       try {
-        for (const c of (this.casts() || {}).rows || []) if (c && c.available) casts.set(c.symbol, { asOf: c.asOf, h5: c.h5 || null, h15: c.h15 || null });
+        // 15 Dec 2026: with the prices just read, so each kept forecast is carried onto the price traded now (server/bestcast.js)
+        for (const c of (this.casts(lastOf(quotes)) || {}).rows || []) if (c && c.available) casts.set(c.symbol, { asOf: c.asOf, h5: c.h5 || null, h15: c.h15 || null });
       } catch (_) {
         /* the rows are shown without a forecast */
       }
@@ -466,7 +474,8 @@ class WatchBoard {
     const casts = new Map();
     if (this.casts) {
       try {
-        for (const c of (this.casts() || {}).rows || []) if (c && c.available) casts.set(c.symbol, { asOf: c.asOf, h5: c.h5 || null, h15: c.h15 || null });
+        // 15 Dec 2026: with the prices just read, so each kept forecast is carried onto the price traded now (server/bestcast.js)
+        for (const c of (this.casts(lastOf(quotes)) || {}).rows || []) if (c && c.available) casts.set(c.symbol, { asOf: c.asOf, h5: c.h5 || null, h15: c.h15 || null });
       } catch (_) {
         /* shown without a forecast */
       }

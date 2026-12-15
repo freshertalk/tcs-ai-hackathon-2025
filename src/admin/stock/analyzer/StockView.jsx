@@ -29,7 +29,8 @@ import AiBrain from "./AiBrain";
 import SessionHistory from "./SessionHistory";
 import HorizonCard, { ForecastChips, useHorizon } from "./HorizonCard";
 import ConsensusCard from "./ConsensusCard";
-import NextMoves from "./NextMoves";
+import NextMoves, { useBestcast } from "./NextMoves";
+import BeforeYouAct from "./BeforeYouAct";
 import AheadCard, { useAhead } from "./AheadCard";
 import EvidenceCard from "./EvidenceCard";
 import DeskReview from "../review/DeskReview";
@@ -69,6 +70,14 @@ const storedChart = () => {
 
 // On a wide screen the verdict sits in its own column beside the chart. On
 // anything narrower it becomes the first tab, so nothing is pushed out of reach.
+const BEHIND_KEY = "vpt.desk.behind";
+function storedBehind() {
+  try {
+    return window.localStorage.getItem(BEHIND_KEY) === "open";
+  } catch (_) {
+    return false;
+  }
+}
 const WIDE = "(min-width: 1280px)";
 // the chart is fitted to the screen wherever the positions dock (not the phone's bottom bar) is the bottom edge
 const FIT = "(min-width: 1101px)";
@@ -133,7 +142,7 @@ function useCockpit(enabled) {
     e.ro = null;
     if (typeof ResizeObserver === "undefined" || !e.frame) return;
     e.ro = new ResizeObserver(later);
-    for (const el of [e.head, document.querySelector(".tm-dock"), document.querySelector(".an__desk"), document.querySelector(".mk"), e.frame.querySelector(".dg")]) if (el) e.ro.observe(el);
+    for (const el of [e.head, document.querySelector(".tm-dock"), document.querySelector(".an__desk"), document.querySelector(".mk"), e.frame.querySelector(".dg"), e.frame.querySelector(".nm")]) if (el) e.ro.observe(el);
     later();
   }, [later]);
   const frame = useCallback(
@@ -309,6 +318,13 @@ export default function StockView({ symbol, quote, status, streaming = false, in
   const ahead = useAhead(symbol, true);
   // the morning call (MorningCall.jsx): the evening before to 9:45, then how it did; and the MIS square-off time
   const morning = useMorning(symbol, true);
+  // 15 Dec 2026: the Desk's combined 5- and 15-minute forecast, read once: the head's chips, the decision row and "before you
+  // act" all show this one reading
+  const cast = useBestcast(symbol, true);
+  // the engines behind the forecast (consensus, forecaster, early calls, evidence desk) sit folded under the analysis; the
+  // choice is remembered. They stay mounted while folded, so each keeps reading as before (and opening a stock still tells
+  // the evidence desk).
+  const [behind, setBehind] = useState(storedBehind);
   const fcRef = useRef(null);
   const cockpit = useCockpit(useWide(FIT));
   // every tick is checked against the call's levels the instant it arrives; a break re-reads the call at once
@@ -477,11 +493,25 @@ export default function StockView({ symbol, quote, status, streaming = false, in
 
   return (
     <>
-    <div className="sv sv--desk sv--cockpit" ref={cockpit.frame}>
+    <div className="sv sv--desk sv--cockpit sv--now" ref={cockpit.frame}>
       {/* the head: the stock, its live price, the call, the forecasts and the order buttons — it stays on screen */}
       <div className="sv__head" ref={cockpit.head}>
       <Ticker
-        forecast={<ForecastChips state={horizon} ahead={ahead} onOpen={() => fcRef.current && fcRef.current.scrollIntoView && fcRef.current.scrollIntoView({ block: "center", behavior: "smooth" })} />}
+        forecast={
+          <ForecastChips
+            state={horizon}
+            ahead={ahead}
+            cast={cast.data}
+            onOpen={() => {
+              // the chips are the combined forecast: they lead to it; without one, to the forecaster's own card (unfolded)
+              const frame = cockpit.element();
+              const now = cast.data && cast.data.available && frame ? frame.querySelector(".nm") : null;
+              if (!now) setBehind(true);
+              const el = now || fcRef.current;
+              if (el && el.scrollIntoView) el.scrollIntoView({ block: "center", behavior: "smooth" });
+            }}
+          />
+        }
         symbol={symbol}
         px={px}
         chg={pxChg}
@@ -532,24 +562,16 @@ export default function StockView({ symbol, quote, status, streaming = false, in
         </div>
       )}
 
-      {/* first sight (27 Nov 2026): everything a reading of the stock needs, in plain groups, right under the price */}
-      <DeskGlance
-        a={a}
-        v={vd}
-        intraday={intraday}
-        quote={quote}
-        price={px}
-        prevClose={pc}
-        high={dayHigh}
-        low={dayLow}
-        setupsOn={on}
-        onTab={openTab}
-        onVerdict={showVerdict}
-        morning={morning}
+      {/* 15 Dec 2026, the owner: "Redesign Desk screen for best intraday uses purposes". The decision row comes first, right
+          under the price: the live call with its plan, the next 5 and 15 minutes (from the price now), and the call read
+          against the forecast — "before you act". The chart follows it; the day's figures follow the chart. */}
+      <NextMoves
+        symbol={symbol}
+        onAll={allCasts}
+        state={cast}
+        lead={<DeskGlance a={a} v={vd} intraday={intraday} quote={quote} price={px} prevClose={pc} high={dayHigh} low={dayLow} setupsOn={on} onTab={openTab} onVerdict={showVerdict} morning={morning} parts="call" />}
+        aside={<BeforeYouAct day={dayCall} cast={cast.data} price={px} squareOff={morning && morning.squareOff} />}
       />
-
-      {/* 11 Dec 2026, the owner: the best 5- and 15-minute forecast for every stock, right under the first sight */}
-      <NextMoves symbol={symbol} onAll={allCasts} />
 
       {wide && panel}
 
@@ -621,6 +643,9 @@ export default function StockView({ symbol, quote, status, streaming = false, in
         </section>
       </div>
 
+      {/* the day's figures (the first-sight panel of 27 Nov 2026, without its call strip: that leads the decision row now) */}
+      <DeskGlance a={a} v={vd} intraday={intraday} quote={quote} price={px} prevClose={pc} high={dayHigh} low={dayLow} setupsOn={on} onTab={openTab} onVerdict={showVerdict} morning={morning} parts="figures" />
+
       {/* 28 Nov 2026: the stock in charts, the AI analyst (NVIDIA free by itself, a paid model on a press) and your record on it */}
       <DeskReview symbol={symbol} a={a} price={px} />
 
@@ -671,14 +696,39 @@ export default function StockView({ symbol, quote, status, streaming = false, in
         </div>
       </div>
 
-      <div ref={fcRef} className="sv__fcwrap">
-        {/* the consensus: ONE level forecast for 5 and 15 minutes from the three forecasters and the order book, with who leads */}
-        <ConsensusCard symbol={symbol} />
-        <HorizonCard symbol={symbol} state={horizon} />
-        <AheadCard symbol={symbol} state={ahead} />
-        {/* everything weighed: the techniques, the order book, open interest, the market and the world; opening the stock tells the
-            server, which may ask the AI once about it when its own test says the AI is needed */}
-        <EvidenceCard symbol={symbol} announce />
+      <div ref={fcRef} className="sv__fcwrap dkf">
+        {/* 15 Dec 2026: the four engines each state their own 5- and 15-minute numbers; the decision row above already combines
+            them into one. So they sit folded here, for when you want to see what the one forecast is made of. */}
+        <div className="dkf__bar">
+          <h3>Behind the forecast</h3>
+          <p>The consensus, the 15-minute forecaster, the early calls and the evidence desk, each on its own. The forecast at the top of the Desk already combines them.</p>
+          <button
+            type="button"
+            className="dkf__btn"
+            aria-expanded={behind}
+            aria-controls="dk-behind"
+            onClick={() => {
+              const next = !behind;
+              setBehind(next);
+              try {
+                window.localStorage.setItem(BEHIND_KEY, next ? "open" : "shut");
+              } catch (_) {
+                /* private mode — the choice lasts for this visit */
+              }
+            }}
+          >
+            {behind ? "Hide the four engines" : "Show the four engines"}
+          </button>
+        </div>
+        <div id="dk-behind" className="dkf__body" hidden={!behind}>
+          {/* the consensus: ONE level forecast for 5 and 15 minutes from the three forecasters and the order book, with who leads */}
+          <ConsensusCard symbol={symbol} />
+          <HorizonCard symbol={symbol} state={horizon} />
+          <AheadCard symbol={symbol} state={ahead} />
+          {/* everything weighed: the techniques, the order book, open interest, the market and the world; opening the stock tells the
+              server, which may ask the AI once about it when its own test says the AI is needed */}
+          <EvidenceCard symbol={symbol} announce />
+        </div>
       </div>
     </div>
       {/* the bottom of the Desk, outside the grid so the sticky verdict panel can never slide over it:

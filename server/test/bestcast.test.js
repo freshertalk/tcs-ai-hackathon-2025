@@ -52,18 +52,28 @@ test("the prior is what the desk already trusts: the consensus, moved by the liv
   assert.deepEqual(B.priorOf(c.cands, false), { consensus: 1 });
   assert.deepEqual(B.priorOf(c.cands, true), { consensusUpdated: 1 });
   assert.deepEqual(B.priorOf({ still: c.cands.still, forecaster: c.cands.forecaster }, false), { forecaster: 1 });
-  // a new model: the learned weights do not exist yet, so the prior is used
+  // a new model: the learned weights do not exist yet, so the prior is used —
   const w = B.weightsOf(B.emptyModel(), "5", c.cands, false);
   assert.equal(w.learned, null);
   assert.equal(w.leads, false);
-  assert.deepEqual(w.used, { consensus: 1 });
+  assert.deepEqual(w.prior, { consensus: 1 });
+  // — and since 15 Dec 2026 it is CARRIED onto the price now: at 10:02 the consensus's 100.2 (made from the 10:00 close of 100)
+  // was shown "from" a live price of 100.4, a fall, beside a lean that said "up". What leads is the consensus moved by the
+  // live price, so the forecast, its band and its lean all start from the price traded now.
+  assert.deepEqual(w.used, { consensusUpdated: 1 });
+  assert.equal(w.by, "carried");
   const shown = B.combine(c.cands, w.used, { nowPrice: c.nowPrice });
-  assert.equal(shown.price, 100.2);
-  assert.equal(shown.low, 99.8);
-  assert.equal(shown.high, 100.6);
+  assert.equal(shown.price, 100.55);
+  assert.equal(shown.low, 100.15);
+  assert.equal(shown.high, 100.95);
   assert.equal(shown.lean, "up");
   assert.equal(shown.tier, "clear");
-  assert.ok(shown.pct < 0, "measured from the live price, the consensus's 100.2 is below 'now' (100.4)");
+  assert.ok(shown.pct > 0, "measured from the live price, the forecast is above 'now' (100.4), as its lean says");
+  // the bar-close consensus on its own is still there to be judged; its chance is now the chance of ending above the price NOW
+  const bar = B.combine(c.cands, w.prior, { nowPrice: c.nowPrice });
+  assert.equal(bar.price, 100.2);
+  assert.equal(bar.lean, "down", "100.2 is below the price now, and its lean says so");
+  assert.equal(c.cands.consensus.pUpBar, 0.6, "what it said at the bar's close is kept beside");
 });
 
 test("weights follow the measured misses, shrunk toward the prior; they lead only when proven better than the prior", () => {
@@ -139,9 +149,12 @@ test("the service: one forecast per horizon from the views, kept once per bar, c
   assert.equal(v.available, true);
   assert.deepEqual(v.horizons.map((x) => x.key), ["5", "15"]);
   const h5 = v.horizons[0];
-  assert.equal(h5.price, 100.2, "a new model: the prior (the consensus) leads");
+  assert.equal(h5.price, 100.55, "a new model: the prior (the consensus) leads, carried onto the price now (15 Dec 2026)");
   assert.equal(h5.from, 100.4);
-  assert.deepEqual(h5.weights.map((w) => w.key), ["consensus"]);
+  assert.deepEqual(h5.weights.map((w) => w.key), ["consensusUpdated"]);
+  assert.equal(h5.basis, "live");
+  assert.equal(h5.by, "carried");
+  assert.equal(h5.moveKept, 1);
   assert.equal(h5.learnedLeads, false);
   assert.ok(h5.parts.update && h5.parts.still, "every forecast combined is shown beside it");
   assert.equal(Object.keys(items.bestcast_calls).length, 2, "one kept per horizon");
@@ -152,7 +165,7 @@ test("the service: one forecast per horizon from the views, kept once per bar, c
   // the table: the newest forecast of each followed stock; INFY has none yet and says why
   const b = svc.board();
   assert.equal(b.rows[0].symbol, "SBIN");
-  assert.equal(b.rows[0].h5.price, 100.2);
+  assert.equal(b.rows[0].h5.price, 100.55);
   assert.equal(b.rows[1].available, false);
   assert.match(b.rows[1].reason, /next 5-minute bar/);
   // 10:05:30: the 5-minute forecast is checked against the 10:00–10:05 bar's close (100.5)
@@ -173,4 +186,144 @@ test("the service: one forecast per horizon from the views, kept once per bar, c
   assert.equal(n.available, false);
   assert.equal(n.reason, "The market has closed.");
   await assert.rejects(() => none.view("bad symbol!"), /not a valid symbol/);
+});
+
+/* ============================================================================ 15 Dec 2026: from the price now */
+
+test("what leads is carried onto the price now; the record can overrule the carry; a lean never points against the shown price", () => {
+  // no update from the forecaster (a late bar): the carry is worked out here. 10:02, the bar closed at 100 at 10:00, the
+  // price is 100.4; of the five minutes to 10:05, three are left: 0.6 of the forecaster's move (+0.1) is still ahead.
+  const c = B.candidatesOf({ hv: hvOf({ update: false }), cv: null, key: "5", now: T0 });
+  assert.equal(c.live, true);
+  assert.equal(c.fl, 0.6);
+  assert.ok(Math.abs(c.cands.update.price - 100.46) < 1e-9, `100.4 + 0.6 × 0.1 (${c.cands.update.price})`);
+  assert.ok(Math.abs((c.cands.update.high - c.cands.update.low) / 2 - 0.6 * Math.sqrt(0.6)) < 1e-9, "its band narrows with the square root of the time left");
+  assert.ok(c.cands.update.pUp > 0.5 && c.cands.update.pUp < 0.55, "less time, less drift: the lean shrinks toward 50%");
+  // the forecaster's own chance is now the chance of ending above the price NOW: its 100.1 is below 100.4
+  assert.equal(c.cands.forecaster.pUpBar, 0.55);
+  assert.ok(c.cands.forecaster.pUp < 0.5);
+  const w = B.weightsOf(B.emptyModel(), "5", c.cands, false);
+  assert.deepEqual(w.prior, { forecaster: 1 });
+  assert.deepEqual(w.used, { update: 1 });
+  assert.equal(w.by, "carried");
+  // the record overrules the arithmetic: 80 checks on which the carried forecast missed far more than the bar-close one
+  const model = B.emptyModel();
+  for (let i = 0; i < 80; i += 1) B.learn(model, { key: "5", h: 1, nowPrice: 100, sigmaPct: 0.2, preds: { still: 100, forecaster: 100.02, update: 100.4 }, prior: 100.02, shown: {} }, 100, "2026-12-01");
+  const w2 = B.weightsOf(model, "5", c.cands, false);
+  assert.deepEqual(w2.used, { forecaster: 1 });
+  assert.equal(w2.by, "prior");
+  assert.deepEqual(B.mixable(model.h["5"], c.cands).sort(), ["forecaster", "still", "update"], "and the bar-close forecast is back in the mix");
+  assert.deepEqual(B.mixable(B.emptyModel().h["5"], c.cands).sort(), ["still", "update"], "without that record it steps aside for its twin from the price now");
+  // too few checks to overrule: the carry stands
+  const few = B.emptyModel();
+  for (let i = 0; i < 40; i += 1) B.learn(few, { key: "5", h: 1, nowPrice: 100, sigmaPct: 0.2, preds: { still: 100, forecaster: 100.02, update: 100.4 }, prior: 100.02, shown: {} }, 100, "2026-12-01");
+  assert.equal(B.weightsOf(few, "5", c.cands, false).by, "carried");
+  // a lean against the shown price is not stated
+  const odd = B.combine({ a: { price: 99.9, low: 99.5, high: 100.3, pUp: 0.62 } }, { a: 1 }, { nowPrice: 100 });
+  assert.equal(odd.lean, "none");
+  assert.equal(odd.tier, "none");
+  assert.equal(B.combine({ a: { price: 100.1, low: 99.7, high: 100.5, pUp: 0.62 } }, { a: 1 }, { nowPrice: 100 }).lean, "up");
+  // without a live price there is nothing to carry: the bar's close stands for "now", as before
+  const c0 = B.candidatesOf({ hv: hvOf({ live: null, update: false }), cv: cvOf(), key: "5", now: T0 });
+  assert.equal(c0.live, false);
+  assert.ok(!c0.cands.update && !c0.cands.consensusUpdated);
+  assert.equal(c0.cands.consensus.pUp, 0.6);
+  assert.deepEqual(B.weightsOf(B.emptyModel(), "5", c0.cands, false).used, { consensus: 1 });
+});
+
+test("the size of the move is calibrated on the record: moves the outcomes do not follow shrink toward 'no change'", () => {
+  const model = B.emptyModel();
+  assert.equal(B.betaOf(model.h["5"]), 1, "no record: the move is shown as forecast");
+  // 300 forecast moves of ±0.2 that the outcomes ignore (they go ±0.1 whatever was forecast)
+  for (let i = 0; i < 300; i += 1) B.learn(model, { key: "5", h: 1, nowPrice: 100, sigmaPct: 0.2, preds: { still: 100 }, raw: i % 2 ? 100.2 : 99.8, shown: {} }, i % 4 < 2 ? 100.1 : 99.9, "2026-12-01");
+  const beta = B.betaOf(model.h["5"]);
+  assert.ok(beta < 0.4, `the moves told nothing, so little of a move is kept (${beta})`);
+  assert.equal(B.summaryOf(model, "5").moveKept, beta);
+  const cands = { a: { price: 100.4, low: 100, high: 100.8, pUp: 0.66 } };
+  const full = B.combine(cands, { a: 1 }, { nowPrice: 100 });
+  const kept = B.combine(cands, { a: 1 }, { nowPrice: 100, beta });
+  assert.equal(full.price, 100.4);
+  assert.ok(kept.price < 100.2 && kept.price >= 100, `the shown move shrinks toward the price now (${kept.price})`);
+  assert.ok(kept.pUp < full.pUp && kept.pUp > 0.5, "and the lean with it");
+  assert.equal(B.weightsOf(model, "5", cands, false).beta, beta);
+  // outcomes that follow the forecast moves: all of the move is kept
+  const good = B.emptyModel();
+  for (let i = 0; i < 300; i += 1) B.learn(good, { key: "5", h: 1, nowPrice: 100, sigmaPct: 0.2, preds: { still: 100 }, raw: i % 2 ? 100.2 : 99.8, shown: {} }, i % 2 ? 100.2 : 99.8, "2026-12-01");
+  assert.ok(Math.abs(B.betaOf(good.h["5"]) - 1) < 0.01);
+  // outcomes that run twice as far: a move is never stretched by more than a quarter
+  const far = B.emptyModel();
+  for (let i = 0; i < 300; i += 1) B.learn(far, { key: "5", h: 1, nowPrice: 100, sigmaPct: 0.2, preds: { still: 100 }, raw: i % 2 ? 100.1 : 99.9, shown: {} }, i % 2 ? 100.2 : 99.8, "2026-12-01");
+  assert.equal(B.betaOf(far.h["5"]), 1.25);
+  // a record kept before 15 Dec 2026 has none of the new counters: it gets them and keeps its checks
+  const old = B.emptyModel();
+  delete old.h["5"].mz;
+  delete old.h["5"].ph;
+  delete old.h["5"].scaleBy;
+  delete old.h["5"].comb.lead;
+  old.h["5"].scale = 1.3;
+  old.h["5"].checks = 77;
+  assert.equal(B.betaOf(old.h["5"]), 1);
+  assert.equal(B.scaleOf(old, "5", 2), 1.3, "each third of the bar starts from the scale learned so far");
+  assert.equal(B.summaryOf(old, "5").checks, 77);
+  assert.equal(B.phi(0).toFixed(6), "0.500000");
+  assert.ok(Math.abs(B.probit(B.phi(0.7)) - 0.7) < 1e-4 && Math.abs(B.probit(0.6) - 0.2533) < 1e-3);
+});
+
+test("a stock open on the Desk is checked in each third of the bar; the table carries a kept forecast onto the price now", async () => {
+  const items = {};
+  const docs = {
+    files: {},
+    read(n, d) {
+      return this.files[n] ?? d;
+    },
+    write(n, v) {
+      this.files[n] = JSON.parse(JSON.stringify(v));
+    },
+    items: (c) => Object.values(items[c] || {}),
+    putItems(c, list) {
+      items[c] = items[c] || {};
+      for (const r of list) items[c][r.id] = JSON.parse(JSON.stringify(r));
+    },
+    removeItems() {},
+  };
+  let clock = Date.parse("2026-12-11T10:00:20+05:30");
+  const bars = [];
+  for (let s = 0; s < 14; s += 1) bars.push({ t: Date.parse("2026-12-11T09:15:00+05:30") + s * 300000, o: 100, h: 100.9, l: 99.8, c: 100.6, v: 1000 });
+  const svc = new Bestcast({ horizon: { view: async () => hvOf(), watching: () => ["SBIN"], barsFor: async () => bars }, consensus: { view: async () => cvOf() }, market: { mode: () => "kite" }, docs, now: () => clock, log: { log() {}, error() {} } });
+  const look = async (hhmmss) => {
+    clock = Date.parse(`2026-12-11T${hhmmss}+05:30`);
+    svc._cache.clear();
+    return svc.view("SBIN");
+  };
+  await look("10:00:20");
+  assert.equal(Object.keys(items.bestcast_calls).length, 2, "the first third: one per horizon");
+  await look("10:02:00");
+  await look("10:02:40");
+  assert.equal(Object.keys(items.bestcast_calls).length, 4, "the middle third: one more per horizon, kept once");
+  const v = await look("10:04:00");
+  assert.equal(Object.keys(items.bestcast_calls).length, 6, "the last third: one more");
+  const ids = Object.keys(items.bestcast_calls).filter((id) => id.includes("|5|"));
+  assert.deepEqual(ids.map((id) => id.split("|")[3] || "0").sort(), ["0", "1", "2"]);
+  assert.deepEqual(Object.values(items.bestcast_calls).filter((r) => r.key === "5").map((r) => r.ph).sort(), [0, 1, 2]);
+  assert.ok(Object.values(items.bestcast_calls).every((r) => Number.isFinite(r.lead) && Number.isFinite(r.raw)), "what led and the move as weighed are kept for the check");
+  // the table: as made, and carried onto a price that has moved on to 101
+  const h5 = v.horizons.find((x) => x.key === "5");
+  const plain = svc.rows()[0];
+  assert.equal(plain.h5.from, 100.4);
+  assert.equal(plain.h5.price, h5.price);
+  assert.equal(svc.rows({ prices: { SBIN: 100.4 } })[0].h5.price, h5.price, "a price that has not moved: nothing to carry");
+  const moved = svc.rows({ prices: { SBIN: 101 } })[0];
+  assert.equal(moved.h5.from, 101);
+  assert.ok(Math.abs(moved.h5.price - (101 + (h5.price - 100.4))) < 0.051, `all of the move is still ahead at the moment it was made (${moved.h5.price})`);
+  clock += 3 * 60000; // three of the six minutes to 10:10 have passed: half the move is left
+  const later = svc.rows({ prices: { SBIN: 101 } })[0];
+  assert.ok(Math.abs(later.h5.price - (101 + (h5.price - 100.4) / 2)) < 0.051, `half of the move is left (${later.h5.price})`);
+  assert.ok(later.h5.high - later.h5.low < moved.h5.high - moved.h5.low, "and the band is narrower");
+  assert.equal(svc.board({ prices: { SBIN: 101 } }).rows[0].h5.from, 101);
+  // the checks: every third is in the record
+  clock = Date.parse("2026-12-11T10:21:00+05:30");
+  assert.equal(await svc.score(), 6);
+  const rec = svc.record()["5"];
+  assert.deepEqual(rec.byPhase.map((q) => [q.phase, q.checks]), [["early", 1], ["middle", 1], ["late", 1]]);
+  assert.equal(rec.moveChecks, 3);
 });

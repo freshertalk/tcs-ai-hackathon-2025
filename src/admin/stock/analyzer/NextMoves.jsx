@@ -34,6 +34,8 @@ export function leanWords(h) {
 }
 
 /** The record of one horizon in one line. */
+const sentence = (t) => (/[.!?]$/.test(t) ? t : `${t}.`);
+
 export function recordWords(r) {
   if (!r || !r.checks) return "Not checked yet on this desk: its record starts with the first session it sees.";
   const bits = [`${r.checks.toLocaleString("en-IN")} checks over ${r.sessions} session${r.sessions === 1 ? "" : "s"}`];
@@ -43,7 +45,7 @@ export function recordWords(r) {
   return bits.join(" · ");
 }
 
-function useBestcast(symbol, enabled = true) {
+export function useBestcast(symbol, enabled = true) {
   const url = `/api/admin/market/bestcast/${enc(symbol || "")}`;
   const [s, setS] = useState(() => {
     const seen = enabled && symbol ? peek(url, 30000) : null;
@@ -103,7 +105,10 @@ function Tile({ h }) {
         </span>
       </div>
       <Band h={h} />
-      <span className="nm-tile__band">{isNum(h.low) && isNum(h.high) ? `Likely ${inr(h.low)} – ${inr(h.high)} · from ${inr(h.from)} now` : `From ${inr(h.from)} now`}</span>
+      <span className="nm-tile__band">
+        {isNum(h.low) && isNum(h.high) ? `Likely ${inr(h.low)} – ${inr(h.high)} · ` : ""}
+        {h.basis === "bar" ? `from ${inr(h.from)}, the last bar's close (no fresh price)` : `from ${inr(h.from)} now`}
+      </span>
       <span className={`nm-lean nm-lean--${side}`}>
         <span aria-hidden="true">{side === "up" ? "▲" : side === "down" ? "▼" : "●"}</span> {leanWords(h)}
       </span>
@@ -125,26 +130,57 @@ function Tile({ h }) {
 }
 
 /** The Desk's panel for the open stock. */
-export default function NextMoves({ symbol, onAll }) {
-  const { loading, data, error } = useBestcast(symbol);
+/** In words: what the forecast starts from and who leads it (15 Dec 2026). */
+export function basisWords(hz) {
+  const list = hz || [];
+  if (!list.length) return "";
+  if (list.some((x) => x.learnedLeads)) return "Learned weights lead";
+  if (list.some((x) => x.by === "carried")) return "From the price now";
+  return "Best proven forecast";
+}
+
+/** The record by third of the 5-minute bar, in one line (or "" while there is none). */
+export function phaseWords(r) {
+  const list = ((r && r.byPhase) || []).filter((q) => q.checks >= 20 && isNum(q.skill));
+  if (!list.length) return "";
+  return `Made ${list.map((q) => `${q.phase} in the bar: ${q.skill >= 0 ? `${pc(q.skill)} less` : `${pc(-q.skill)} more`} miss than "no change"${isNum(q.bandHeld) ? `, band held ${pc(q.bandHeld)}` : ""}`).join(" · ")}.`;
+}
+
+/**
+ * The Desk's panel for the open stock.
+ * @param state  the forecast already read by the page (useBestcast), so the head's chips and this panel show one reading
+ * @param lead   shown above the two forecasts (the live call's strip)
+ * @param aside  shown beside the two forecasts (the "before you act" checks)
+ */
+export default function NextMoves({ symbol, onAll, state = null, lead = null, aside = null }) {
+  const own = useBestcast(symbol, !state);
+  const { loading, data, error } = state || own;
   const [open, setOpen] = useState(false);
   if (loading && !data) {
     return (
-      <section className="nm nm--wait" aria-label="Next 5 and 15 minutes">
+      <section className={`nm nm--wait${lead || aside ? " nm--now" : ""}`} aria-label="Next 5 and 15 minutes">
+        {lead}
         <p className="nm-dim">Working out the next 5 and 15 minutes…</p>
       </section>
     );
   }
-  if (!data) return error ? <section className="nm nm--wait" aria-label="Next 5 and 15 minutes"><p className="nm-dim">The 5- and 15-minute forecast could not be read ({error}).</p></section> : null;
+  if (!data)
+    return error || lead ? (
+      <section className={`nm nm--wait${lead || aside ? " nm--now" : ""}`} aria-label="Next 5 and 15 minutes">
+        {lead}
+        {error && <p className="nm-dim">The 5- and 15-minute forecast could not be read ({error}).</p>}
+      </section>
+    ) : null;
   const hz = data.available ? data.horizons || [] : [];
-  const lead = hz.find((x) => x.key === "15") || hz[0];
+  const first = hz.find((x) => x.key === "15") || hz[0];
   return (
-    <section className={`nm${lead ? ` nm--${sideOf(lead)}` : " nm--wait"}`} aria-label="Next 5 and 15 minutes">
+    <section className={`nm${first ? ` nm--${sideOf(first)}` : " nm--wait"}${lead || aside ? " nm--now" : ""}`} aria-label="Next 5 and 15 minutes">
+      {lead}
       <div className="nm-head">
         <h3>Next 5 &amp; 15 minutes</h3>
         {data.available && (
           <span className={`nm-who${hz.some((x) => x.learnedLeads) ? " is-learned" : ""}`} data-tip={data.rule}>
-            {hz.some((x) => x.learnedLeads) ? "Learned weights lead" : "Best proven forecast"}
+            {basisWords(hz)}
           </span>
         )}
         <span className="nm-when">{data.available ? `Updated ${clock(data.asOf)} · moves with the live price` : ""}</span>
@@ -158,10 +194,11 @@ export default function NextMoves({ symbol, onAll }) {
         <p className="nm-dim">{data.reason}</p>
       ) : (
         <>
-          <div className="nm-tiles">
+          <div className={`nm-tiles${aside ? " nm-tiles--aside" : ""}`}>
             {hz.map((h) => (
               <Tile key={h.key} h={h} />
             ))}
+            {aside}
           </div>
           {(data.notes || []).length > 0 && (
             <ul className="nm-notes">
@@ -207,11 +244,22 @@ export default function NextMoves({ symbol, onAll }) {
                     </tbody>
                   </table>
                   <p className="nm-dim">{recordWords(h.record)}</p>
+                  {phaseWords(h.record) && <p className="nm-dim">{phaseWords(h.record)}</p>}
+                  {h.record && isNum(h.record.moveKept) && h.record.moveChecks >= 30 && h.record.moveKept !== 1 && (
+                    <p className="nm-dim">
+                      {h.record.moveKept < 1
+                        ? `The outcomes have followed about ${pc(h.record.moveKept)} of a forecast move here, so that much of the move is shown.`
+                        : `The outcomes have run further than the forecast moves here, so the move shown is stretched by ${pc(h.record.moveKept - 1)}.`}
+                    </p>
+                  )}
                 </div>
               ))}
             </div>
           )}
-          <p className="nm-foot">{recordWords(lead && lead.record)} A forecast is a probability, not a promise.</p>
+          <p className="nm-foot">
+            {first && first.key === "15" ? "15-minute record: " : ""}
+            {sentence(recordWords(first && first.record))} A forecast is a probability, not a promise.
+          </p>
         </>
       )}
     </section>

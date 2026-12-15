@@ -111,3 +111,24 @@ test("the nearest level on each side comes from the swing levels and the year's 
   expect(nearestLevels(analysis.levels, 1800).down.name).toBe("52-week high");
   expect(nearestLevels(null, 100)).toEqual({ up: null, down: null });
 });
+
+test("15 Dec 2026: the Desk in intraday order shows the call's strip above the chart and the day's figures under it", () => {
+  // only the call (it leads the decision row)
+  const call = show({ parts: "call" });
+  expect(call.getByRole("group", { name: "The live call" })).toBeTruthy();
+  expect(call.getByRole("region", { name: "Live call and plan" }).textContent).toMatch(/Stop-loss₹1,465\.80/);
+  expect(call.container.querySelector(".dg-segs")).toBeNull();
+  expect(call.container.querySelectorAll(".dg-group")).toHaveLength(0);
+  call.unmount();
+  // only the figures (they follow the chart): the four groups, no second copy of the call
+  const figs = show({ parts: "figures" });
+  expect(figs.getByRole("group", { name: "The day's figures" })).toBeTruthy();
+  expect(figs.queryByRole("region", { name: "Live call and plan" })).toBeNull();
+  expect(figs.container.querySelectorAll(".dg-group").length).toBeGreaterThanOrEqual(4);
+  figs.unmount();
+  // as before when nothing is said
+  const all = show();
+  expect(all.getByRole("group", { name: "At a glance" })).toBeTruthy();
+  expect(all.getByRole("region", { name: "Live call and plan" })).toBeTruthy();
+  expect(all.container.querySelectorAll(".dg-group").length).toBeGreaterThanOrEqual(4);
+});

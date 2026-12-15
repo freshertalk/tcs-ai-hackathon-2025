@@ -150,7 +150,9 @@ function CallStrip({ day, next, ready, onVerdict }) {
  * @param onVerdict () => show the whole desk verdict
  * @param morning  the morning call (MorningCall.jsx useMorning): it leads from the evening before to 9:45 AM, then says how it did
  */
-export default function DeskGlance({ a, v, intraday, quote, price, prevClose, high, low, setupsOn = [], onTab, onVerdict, morning = null }) {
+export default function DeskGlance({ a, v, intraday, quote, price, prevClose, high, low, setupsOn = [], onTab, onVerdict, morning = null, parts = "all" }) {
+  // `parts` (15 Dec 2026, the Desk in intraday order): "call" = only the live call's strip (it leads the decision row above
+  // the chart), "figures" = only the day's figures (they follow the chart), "all" = both, as before
   const [seg, setSeg] = useState("today");
   const ok = Boolean(v && v.available);
   const day = ok ? v.day : null;
@@ -190,12 +192,25 @@ export default function DeskGlance({ a, v, intraday, quote, price, prevClose, hi
 
   const groups = [["today", "Today"], ["trend", "Trend"], ["momentum", "Momentum"], ["levels", "Levels"]];
 
-  return (
-    <div className="dg" aria-label="At a glance" role="group">
+  const strips = (
+    <>
       {/* before 9:45 the morning call leads (the live call takes no entries before 9:30); its triggers for the session stay under it */}
       {morning && morning.show && <MorningStrip m={morning} day={day} />}
       {!(morning && morning.show && morning.stage === "opening") && <CallStrip day={day} next={ok ? v.intraday : null} ready={ok} onVerdict={onVerdict} />}
       {morning && morning.handover && <MorningRecap m={morning} />}
+    </>
+  );
+  if (parts === "call") {
+    return (
+      <div className="dg dg--call" aria-label="The live call" role="group">
+        {strips}
+      </div>
+    );
+  }
+
+  return (
+    <div className={`dg${parts === "figures" ? " dg--figures" : ""}`} aria-label={parts === "figures" ? "The day's figures" : "At a glance"} role="group">
+      {parts !== "figures" && strips}
 
       <div className="dg-segs" role="group" aria-label="Which figures to show">
         {groups.map(([id, label]) => (

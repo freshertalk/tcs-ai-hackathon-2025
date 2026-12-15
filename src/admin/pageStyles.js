@@ -26,6 +26,7 @@ import "./stock/analyzer/brain.css";
 import "./stock/analyzer/deskhist.css";
 import "./stock/analyzer/horizon.css";
 import "./stock/analyzer/consensus.css";
+import "./stock/analyzer/intraday-now.css";
 import "./stock/analyzer/ahead.css";
 import "./stock/analyzer/evidence.css";
 import "./stock/trade/stock-research.css";

@@ -169,6 +169,13 @@
 .nm-lean--down {
   color: var(--down);
 }
+/* on a tinted tile the figures wear the ink shade of their colour, so they keep 4.5:1 against the tint in both themes */
+.nm-tile:is(.nm-tile--up, .nm-tile--down) :is(.nm-move--up, .nm-lean--up) {
+  color: var(--up-ink, var(--up));
+}
+.nm-tile:is(.nm-tile--up, .nm-tile--down) :is(.nm-move--down, .nm-lean--down) {
+  color: var(--down-ink, var(--down));
+}
 .nm-tile__from {
   display: flex;
   flex-wrap: wrap;

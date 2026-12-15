@@ -340,8 +340,36 @@ function Details({ d }) {
  * The forecast in two small chips for the price bar: which way the 5- and the 15-minute calls lean and how surely, and
  * how many of this stock's last checked 15-minute forecasts were correct. Pressing it goes to the full card.
  */
-export function ForecastChips({ state, onOpen, ahead = null }) {
+export function ForecastChips({ state, onOpen, ahead = null, cast = null }) {
   const d = state && state.data;
+  // 15 Dec 2026: with the Desk's combined forecast at hand (`cast`, server/bestcast.js) the two chips show ITS lean — from the
+  // price now — so the head says what the decision row under it says; the forecaster's own bar-close calls stay on its card
+  const cz = cast && cast.available ? cast.horizons || [] : [];
+  const c5 = cz.find((x) => x.key === "5") || null;
+  const c15 = cz.find((x) => x.key === "15") || null;
+  if (c5 || c15) {
+    const one = (label, h) =>
+      h ? (
+        <span className={`fc-chip is-${h.lean === "up" ? "up" : h.lean === "down" ? "down" : "flat"}`}>
+          <small>{label}</small>
+          <b>
+            {h.lean === "up" ? "▲" : h.lean === "down" ? "▼" : "●"} {pc(h.lean === "down" ? 1 - h.pUp : h.pUp)}
+          </b>
+        </span>
+      ) : null;
+    const lead = c15 || c5;
+    return (
+      <button
+        type="button"
+        className="sv__fc"
+        onClick={onOpen}
+        data-tip={`The Desk's forecast from the price now: about 5 and about 15 minutes ahead (${inr(lead.price)} by ${clock(lead.at)}, ${sgn(lead.pct)}). ▲ a rise is more likely, ▼ a fall, ● no clear lean; the figure is that chance (for ● the chance of a rise). The record is under the forecast.`}
+      >
+        {one("5m", c5)}
+        {one("15m", c15)}
+      </button>
+    );
+  }
   if (!d || !d.available || !d.headline) return null;
   // the early calls (AheadCard.jsx): one more chip, only when something is called for the next 15 minutes
   const ad = ahead && ahead.data && ahead.data.available ? ahead.data : null;

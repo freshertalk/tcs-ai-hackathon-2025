@@ -24,6 +24,25 @@
 // least 2% less than the prior combination on the same forecasts; until then the prior leads and both are scored. Every check
 // is in the stock's usual moves (percent miss ÷ (σ · √bars)), pooled across stocks, so a quiet and a wild stock count alike.
 // Nothing here promises accuracy: the screen shows how often the forecast has really been right.
+//
+// 15 Dec 2026 (the owner: "5 minutes and 15 minutes predictions also not working properly … fix the issue"). The whole chain
+// was walked every 30 seconds through made-up sessions (docs/architecture/36-desk-forecast-from-now.md). Four faults, four fixes:
+//
+//   1. FROM THE PRICE NOW. The forecaster and the consensus speak from the close of the last 5-minute bar, and that was what
+//      led until the learned weights had proved themselves — while the screen measured the forecast from the price NOW. Four
+//      minutes into a bar the "forecast" was mostly a stale price: it missed about 20% MORE than "no change" at 5 minutes and
+//      its band held 63% instead of 70%. Now what leads is the same trusted forecast CARRIED onto the price now: the share of
+//      its move that the time left stands for, from the live price (the Brownian bridge with drift of market/nowcast.js, no
+//      learned number in it). The record overrules the arithmetic: a carried forecast measured to miss clearly more than its
+//      bar-close twin (60 checks each) gives way to it. When the forecaster's own update is not at hand (a late bar), the
+//      same carry is worked out here.
+//   2. ONE LEAN. Every forecast's chance of a rise is now the chance of ending above the price NOW (a bar-close chance is
+//      moved by how far the price has run since the close), and a lean that points against the shown price is not stated.
+//   3. THE SIZE OF THE MOVE is calibrated on the record (Mincer & Zarnowitz 1969: the outcome regressed on the forecast move,
+//      through the origin, pulled toward 1 until there are checks). Forecast moves that the outcomes do not follow shrink
+//      toward "no change"; so after its first hundred checks the shown forecast cannot stay worse than standing still.
+//   4. CHECKED ACROSS THE BAR. A forecast was kept once per bar, about a minute after the close — its best moment. A stock
+//      open on the Desk is now also checked in the middle and at the end of the bar, and the record says how each does.
 
 const CANDS = ["still", "forecaster", "update", "consensus", "consensusUpdated"];
 const NAMES = {
@@ -41,11 +60,46 @@ const PROOF = { checks: 150, sessions: 3, gain: 0.02 };
 const TARGET = 0.7; // the band aims to hold 70% of outcomes
 const ACI_STEP = 0.04;
 const FLOOR = 1e-4;
+// 15 Dec 2026
+const LIVE_OF = { forecaster: "update", consensus: "consensusUpdated" }; // a bar-close forecast and its twin from the price now
+const HARM = { checks: 60, worse: 1.04 }; // the twin gives way only when measured to miss clearly more (2% in root mean square)
+const MZ_N = 100; // how many checks the "moves are right-sized" prior is worth
+const PHASES = ["early", "middle", "late"]; // thirds of the 5-minute bar in which a forecast was made
+const Z70 = 1.04; // a 70% band is ±1.04 standard deviations
 
 const num = (x) => typeof x === "number" && Number.isFinite(x);
 const r4 = (x) => (num(x) ? Math.round(x * 10000) / 10000 : null);
 const round05 = (p) => Math.round(p * 20) / 20;
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+
+/** The normal distribution's cumulative probability (Abramowitz & Stegun 26.2.17, error below 1e-7). */
+function phi(x) {
+  if (!num(x)) return 0.5;
+  const t = 1 / (1 + 0.2316419 * Math.abs(x));
+  const d = 0.3989422804014327 * Math.exp((-x * x) / 2);
+  const p = d * t * (0.31938153 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
+  return x >= 0 ? 1 - p : p;
+}
+/** Its inverse (Acklam's rational approximation, error below 1.2e-9 in relative terms). */
+function probit(p) {
+  if (!num(p)) return 0;
+  const q = clamp(p, 1e-6, 1 - 1e-6);
+  const a = [-39.69683028665376, 220.9460984245205, -275.9285104469687, 138.357751867269, -30.66479806614716, 2.506628277459239];
+  const b = [-54.47609879822406, 161.5858368580409, -155.6989798598866, 66.80131188771972, -13.28068155288572];
+  const c = [-0.007784894002430293, -0.3223964580411365, -2.400758277161838, -2.549732539343734, 4.374664141464968, 2.938163982698783];
+  const d = [0.007784695709041462, 0.3224671290700398, 2.445134137142996, 3.754408661907416];
+  if (q < 0.02425) {
+    const u = Math.sqrt(-2 * Math.log(q));
+    return (((((c[0] * u + c[1]) * u + c[2]) * u + c[3]) * u + c[4]) * u + c[5]) / ((((d[0] * u + d[1]) * u + d[2]) * u + d[3]) * u + 1);
+  }
+  if (q > 1 - 0.02425) {
+    const u = Math.sqrt(-2 * Math.log(1 - q));
+    return -(((((c[0] * u + c[1]) * u + c[2]) * u + c[3]) * u + c[4]) * u + c[5]) / ((((d[0] * u + d[1]) * u + d[2]) * u + d[3]) * u + 1);
+  }
+  const u = q - 0.5;
+  const r = u * u;
+  return ((((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * u) / (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1);
+}
 
 function emptyHorizon() {
   const z = () => Object.fromEntries(CANDS.map((k) => [k, 0]));
@@ -53,7 +107,9 @@ function emptyHorizon() {
     sse: z(), // faded sum of squared misses (usual moves), per forecast
     w: z(), // faded count of checks, per forecast
     raw: z(), // plain counts, per forecast
-    comb: { prior: { sse: 0, w: 0 }, learned: { sse: 0, w: 0 } },
+    comb: { prior: { sse: 0, w: 0 }, learned: { sse: 0, w: 0 }, lead: { sse: 0, w: 0 } }, // `lead`: what leads before the learned weights (15 Dec 2026)
+    mz: { dd: 0, dy: 0, n: 0 }, // the forecast move against the outcome (faded sums): the size of the move, calibrated
+    ph: PHASES.map(() => ({ n: 0, sse: 0, still: 0, band: 0, inside: 0 })), // what the screen showed, by third of the bar
     checks: 0,
     days: [],
     scale: 1, // the band's conformal scale
@@ -66,6 +122,28 @@ function emptyHorizon() {
 }
 function emptyModel() {
   return { version: 1, h: Object.fromEntries(KEYS.map((k) => [k, emptyHorizon()])), updatedAt: null };
+}
+/** A record kept before 15 Dec 2026 gets the new counters (its checks and weights stay). */
+function ensure(hz) {
+  if (!hz) return hz;
+  if (!hz.comb.lead) hz.comb.lead = { sse: 0, w: 0 };
+  if (!hz.mz) hz.mz = { dd: 0, dy: 0, n: 0 };
+  if (!Array.isArray(hz.ph) || hz.ph.length !== PHASES.length) hz.ph = PHASES.map(() => ({ n: 0, sse: 0, still: 0, band: 0, inside: 0 }));
+  // the band's scale per third of the bar (each starts from the scale learned so far)
+  if (!Array.isArray(hz.scaleBy) || hz.scaleBy.length !== PHASES.length) hz.scaleBy = PHASES.map(() => (num(hz.scale) ? hz.scale : 1));
+  return hz;
+}
+
+/**
+ * A bar-close forecast carried onto the price now: the share of its move that the time left stands for (`fl`), from the live
+ * price; its band narrows with the square root of that share, and so does its lean (less time, less drift, less doubt).
+ */
+function carry(base, { anchor, nowPrice, fl }) {
+  if (!base || !num(anchor) || !num(nowPrice) || !num(fl)) return null;
+  const price = nowPrice + (base.price - anchor) * fl;
+  if (!(price > 0)) return null;
+  const half = num(base.low) && num(base.high) && base.high > base.low ? ((base.high - base.low) / 2) * Math.sqrt(fl) : null;
+  return { price, low: half === null ? null : price - half, high: half === null ? null : price + half, pUp: clamp(phi(probit(base.pUp) * Math.sqrt(fl)), 0.01, 0.99), carried: true };
 }
 
 /** Read the candidate forecasts for one target from the views of the forecaster (`hv`) and the consensus (`cv`). */
@@ -85,6 +163,13 @@ function candidatesOf({ hv, cv, key, now }) {
   c.forecaster = take(pick);
   const up = hv.nowcast && hv.nowcast.available && Array.isArray(hv.nowcast.horizons) ? hv.nowcast.horizons.find((x) => x.at === at) : null;
   if (up) c.update = take(up);
+  // 15 Dec 2026: the share of the forecast's time still ahead (1 at the bar's close), for carrying a bar-close forecast onto
+  // the price now when the forecaster's own update is not at hand (a late bar, the first seconds after a close)
+  const atMs = Date.parse(at);
+  const anchorAt = hv.anchor && hv.anchor.at ? Date.parse(hv.anchor.at) : NaN;
+  const fl = num(anchorAt) && atMs > anchorAt && atMs > now ? clamp((atMs - now) / (atMs - anchorAt), 0.05, 1) : 1;
+  const live = Boolean(lp && num(anchor));
+  if (live && !c.update && c.forecaster) c.update = carry(c.forecaster, { anchor, nowPrice, fl });
   const cs = cv && cv.available && Array.isArray(cv.horizons) ? cv.horizons.find((x) => x.at === at) || cv.horizons.find((x) => x.key === key) : null;
   if (cs && cs.at === at) {
     c.consensus = take(cs);
@@ -98,7 +183,19 @@ function candidatesOf({ hv, cv, key, now }) {
   }
   for (const k of Object.keys(c)) if (!c[k]) delete c[k];
   const h = Math.max(1, Math.round(pick.minutes / 5));
-  return { key, at, minutes: pick.minutes, h, nowPrice, anchor, sigmaPct: num(hv.sigmaPct) && hv.sigmaPct > 0 ? hv.sigmaPct : null, cands: c, updateLeads: Boolean(hv.nowcast && hv.nowcast.leads) };
+  const sigmaPct = num(hv.sigmaPct) && hv.sigmaPct > 0 ? hv.sigmaPct : null;
+  // ONE LEAN (15 Dec 2026): a bar-close forecast states the chance of ending above the bar's CLOSE; every chance here is the
+  // chance of ending above the price NOW, so it is moved by how far the price has run since (in the forecast's own spread)
+  if (live && nowPrice !== anchor) {
+    for (const k of Object.keys(LIVE_OF)) {
+      const x = c[k];
+      if (!x) continue;
+      const sd = num(x.low) && num(x.high) && x.high > x.low ? (x.high - x.low) / 2 / Z70 : sigmaPct ? ((nowPrice * sigmaPct) / 100) * Math.sqrt(h) : null;
+      if (!(sd > 0)) continue;
+      c[k] = { ...x, pUpBar: x.pUp, pUp: clamp(phi(probit(x.pUp) + (anchor - nowPrice) / sd), 0.01, 0.99) };
+    }
+  }
+  return { key, at, minutes: pick.minutes, h, nowPrice, anchor, sigmaPct, cands: c, updateLeads: Boolean(hv.nowcast && hv.nowcast.leads), live, fl: r4(fl) };
 }
 
 /** The prior: what the desk already trusts (the consensus, moved by the live update once that has proved itself). */
@@ -112,11 +209,40 @@ function priorOf(cands, updateLeads) {
   return w;
 }
 
+const mseOf = (hz, k) => (hz && hz.w[k] > 0 ? hz.sse[k] / hz.w[k] : null);
+
+/** Has the record shown that a forecast from the price now misses clearly more than its bar-close twin? */
+function twinHarms(hz, base, twin) {
+  if (!hz || !(hz.raw[base] >= HARM.checks) || !(hz.raw[twin] >= HARM.checks)) return false;
+  return mseOf(hz, twin) > HARM.worse * mseOf(hz, base);
+}
+
+/**
+ * What leads before the learned weights do (15 Dec 2026): the prior, CARRIED onto the price now — its twin made from the live
+ * price — unless the record says the twin misses clearly more. `by` says which: "carried" or "prior".
+ */
+function leadOf(hz, cands, updateLeads) {
+  const prior = priorOf(cands, updateLeads);
+  const base = Object.keys(prior)[0];
+  const twin = LIVE_OF[base];
+  if (!twin || !cands[twin] || twinHarms(hz, base, twin)) return { w: prior, by: "prior" };
+  return { w: { [twin]: 1 }, by: "carried" };
+}
+
+/** The forecasts that may be mixed: a bar-close forecast steps aside for its twin from the price now (unless the record says otherwise). */
+function mixable(hz, cands) {
+  return Object.keys(cands).filter((k) => {
+    const twin = LIVE_OF[k];
+    return !(twin && cands[twin] && !twinHarms(hz, k, twin));
+  });
+}
+
 /** Inverse-MSE weights over the forecasts at hand, from the faded record; null while a forecast has too few checks. */
 function learnedOf(hz, cands) {
   const inv = {};
   let sum = 0;
-  for (const k of Object.keys(cands)) {
+  const keys = mixable(hz, cands);
+  for (const k of keys) {
     if (!(hz.w[k] >= 30)) return null; // every forecast at hand needs a record before it is weighed
     const mse = hz.sse[k] / hz.w[k];
     const v = 1 / Math.max(mse, FLOOR);
@@ -124,7 +250,20 @@ function learnedOf(hz, cands) {
     sum += v;
   }
   if (!(sum > 0)) return null;
-  return Object.fromEntries(Object.entries(inv).map(([k, v]) => [k, v / sum]));
+  // a forecast that stepped aside keeps a place in the list, at nothing
+  return Object.fromEntries(Object.keys(cands).map((k) => [k, k in inv ? inv[k] / sum : 0]));
+}
+
+/**
+ * The size of the move, calibrated (Mincer & Zarnowitz 1969): how much of a forecast move the outcomes have really followed
+ * (their regression on the forecast move, through the origin), pulled toward 1 until the record is long. Between 0 (the
+ * forecast moves told nothing: "no change" is shown) and 1.25.
+ */
+function betaOf(hz) {
+  const z = hz && hz.mz;
+  if (!z || !(z.n >= 30) || !(z.dd > 0)) return 1;
+  const lam = z.n / (z.n + MZ_N);
+  return r4(clamp(1 + lam * (z.dy / z.dd - 1), 0, 1.25));
 }
 
 const sessionsOf = (hz) => (hz.days || []).length;
@@ -134,29 +273,35 @@ function provenOf(hz) {
   const p = hz.comb.prior;
   const l = hz.comb.learned;
   if (hz.checks < PROOF.checks || sessionsOf(hz) < PROOF.sessions || !(p.w > 0) || !(l.w > 0)) return false;
-  return l.sse / l.w <= (1 - PROOF.gain) * (p.sse / p.w);
+  // 15 Dec 2026: …and less than what really leads without them (the prior carried onto the price now), once that has a record
+  const d = hz.comb.lead;
+  const bar = d && d.w >= 30 ? Math.min(p.sse / p.w, d.sse / d.w) : p.sse / p.w;
+  return l.sse / l.w <= (1 - PROOF.gain) * bar;
 }
 
 /** The weights of both combinations for these forecasts: the prior, the learned (shrunk toward the prior) and which leads. */
 function weightsOf(model, key, cands, updateLeads) {
-  const hz = model.h[key];
+  const hz = ensure(model.h[key]);
   const prior = priorOf(cands, updateLeads);
+  // 15 Dec 2026: what leads before the learned weights is the prior carried onto the price now; the learned weights are
+  // pulled toward THAT (it is what the desk shows until they have proved themselves)
+  const lead = leadOf(hz, cands, updateLeads);
   const inv = learnedOf(hz, cands);
   let learned = null;
   if (inv) {
     // how far the evidence outweighs the prior: by the plain number of checks (the faded count stops near 500, which would keep
     // the prior's share above a third for ever, however badly it misses)
-    const n = Math.min(...Object.keys(cands).map((k) => hz.raw[k]));
+    const n = Math.min(...mixable(hz, cands).map((k) => hz.raw[k]));
     const lam = n / (n + PRIOR_N);
     learned = {};
-    for (const k of Object.keys(cands)) learned[k] = r4((1 - lam) * (prior[k] || 0) + lam * inv[k]);
+    for (const k of Object.keys(cands)) learned[k] = r4((1 - lam) * (lead.w[k] || 0) + lam * inv[k]);
   }
   const leads = Boolean(learned && provenOf(hz));
-  return { prior, learned, leads, used: leads ? learned : prior };
+  return { prior, lead: lead.w, learned, leads, used: leads ? learned : lead.w, by: leads ? "learned" : lead.by, beta: betaOf(hz) };
 }
 
 /** One combined forecast from weighted forecasts: centre, band (conformally scaled), chance of a rise, lean. */
-function combine(cands, w, { scale = 1, nowPrice, circuit = null } = {}) {
+function combine(cands, w, { scale = 1, nowPrice, circuit = null, beta = 1 } = {}) {
   let price = 0;
   let pUp = 0;
   let tw = 0;
@@ -176,6 +321,11 @@ function combine(cands, w, { scale = 1, nowPrice, circuit = null } = {}) {
   if (!(tw > 0)) return null;
   price /= tw;
   pUp /= tw;
+  // the size of the move, calibrated on the record (betaOf): the move from the price now, and the lean with it (never sharpened)
+  if (num(beta) && beta !== 1 && num(nowPrice) && nowPrice > 0) {
+    price = nowPrice + beta * (price - nowPrice);
+    if (beta < 1) pUp = phi(beta * probit(pUp));
+  }
   // a band from the forecasts that have one (the "no change" forecast has none: the forecaster's band stands in)
   let h = hw > 0 ? half / hw : null;
   if (!num(h)) {
@@ -196,8 +346,11 @@ function combine(cands, w, { scale = 1, nowPrice, circuit = null } = {}) {
   }
   const pct = num(nowPrice) && nowPrice > 0 ? ((price - nowPrice) / nowPrice) * 100 : 0;
   const p = Math.max(pUp, 1 - pUp);
-  const tier = p >= 0.7 ? "strong" : p >= 0.6 ? "clear" : p >= 0.54 ? "slight" : "none";
-  return { price: round05(price), low: num(low) ? round05(low) : null, high: num(high) ? round05(high) : null, pct: r4(pct), pUp: r4(pUp), lean: tier === "none" ? "none" : pUp >= 0.5 ? "up" : "down", tier };
+  let tier = p >= 0.7 ? "strong" : p >= 0.6 ? "clear" : p >= 0.54 ? "slight" : "none";
+  // a lean is never stated against the shown price (a rise "more likely" with the forecast below the price now says nothing)
+  const shownAt = round05(price);
+  if (tier !== "none" && num(nowPrice) && nowPrice > 0 && ((pUp >= 0.5 && shownAt < nowPrice - 0.025) || (pUp < 0.5 && shownAt > nowPrice + 0.025))) tier = "none";
+  return { price: shownAt, low: num(low) ? round05(low) : null, high: num(high) ? round05(high) : null, pct: r4(pct), pUp: r4(pUp), lean: tier === "none" ? "none" : pUp >= 0.5 ? "up" : "down", tier };
 }
 
 const missOf = (pred, actual, nowPrice, sigmaPct, h) => (((pred - actual) / nowPrice) * 100) / (sigmaPct * Math.sqrt(h));
@@ -207,7 +360,7 @@ const missOf = (pred, actual, nowPrice, sigmaPct, h) => (((pred - actual) / nowP
  * learned: price|null, shown: { price, low, high, lean, tier } }; `actual` is the bar's close at the target.
  */
 function learn(model, rec, actual, date) {
-  const hz = model.h[rec.key];
+  const hz = ensure(model.h[rec.key]);
   if (!hz || !num(actual) || actual <= 0 || !num(rec.nowPrice) || !num(rec.sigmaPct) || rec.sigmaPct <= 0) return false;
   const h = rec.h || 1;
   const m = (p) => clamp(missOf(p, actual, rec.nowPrice, rec.sigmaPct, h), -8, 8); // one wild bar does not rule the record
@@ -229,12 +382,30 @@ function learn(model, rec, actual, date) {
     hz.comb.learned.sse = hz.comb.learned.sse * FADE + e * e;
     hz.comb.learned.w = hz.comb.learned.w * FADE + 1;
   }
+  // 15 Dec 2026: what led without the learned weights, the size of the move, and the third of the bar the forecast was made in
+  if (num(rec.lead)) {
+    const e = m(rec.lead);
+    hz.comb.lead.sse = hz.comb.lead.sse * FADE + e * e;
+    hz.comb.lead.w = hz.comb.lead.w * FADE + 1;
+  }
+  if (num(rec.raw)) {
+    const d = m(rec.raw) - m(rec.nowPrice); // the forecast move from the price now, in usual moves
+    const y = -m(rec.nowPrice); // …and the move that came
+    hz.mz.dd = hz.mz.dd * FADE + d * d;
+    hz.mz.dy = hz.mz.dy * FADE + d * y;
+    hz.mz.n += 1;
+  }
   const s = rec.shown || {};
+  const ph = hz.ph[rec.ph === 1 || rec.ph === 2 ? rec.ph : 0];
   if (num(s.price)) {
     const e = m(s.price);
     hz.shown.n += 1;
     hz.shown.sse += e * e;
     hz.shown.abs += Math.abs(e);
+    const e0 = m(rec.nowPrice);
+    ph.n += 1;
+    ph.sse += e * e;
+    ph.still += e0 * e0;
   }
   if (rec.preds && num(rec.preds.still)) {
     const e = m(rec.preds.still);
@@ -246,6 +417,12 @@ function learn(model, rec, actual, date) {
     const inside = actual >= s.low && actual <= s.high;
     hz.band.n += 1;
     if (inside) hz.band.inside += 1;
+    ph.band += 1;
+    if (inside) ph.inside += 1;
+    // …and the same nudge for the third of the bar the forecast was made in (a band can be right on average and still too
+    // narrow just after a close, too wide just before the next)
+    const pi = rec.ph === 1 || rec.ph === 2 ? rec.ph : 0;
+    hz.scaleBy[pi] = clamp(hz.scaleBy[pi] * Math.exp(ACI_STEP * ((inside ? 0 : 1) - (1 - TARGET))), 0.5, 3);
     hz.scale = clamp(hz.scale * Math.exp(ACI_STEP * ((inside ? 0 : 1) - (1 - TARGET))), 0.5, 3);
   }
   // a stated lean, judged on direction against the price at the moment of the call
@@ -264,9 +441,17 @@ function learn(model, rec, actual, date) {
   return true;
 }
 
+/** The band's scale for a forecast made in third `ph` of the bar (0, 1, 2). */
+function scaleOf(model, key, ph = 0) {
+  const hz = ensure(model.h[key]);
+  if (!hz) return 1;
+  const v = hz.scaleBy[ph === 1 || ph === 2 ? ph : 0];
+  return num(v) ? v : hz.scale;
+}
+
 /** The record of one horizon, for the screen. */
 function summaryOf(model, key) {
-  const hz = model.h[key];
+  const hz = ensure(model.h[key]);
   if (!hz) return null;
   const rmse = (sse, n) => (n > 0 ? r4(Math.sqrt(sse / n)) : null);
   const shownMiss = rmse(hz.shown.sse, hz.shown.n);
@@ -288,7 +473,12 @@ function summaryOf(model, key) {
     bandHeld: hz.band.n ? r4(hz.band.inside / hz.band.n) : null,
     bandScale: r4(hz.scale),
     each,
+    // 15 Dec 2026: how much of a forecast move is kept (1 = all of it; 0 = the moves told nothing, "no change" is shown), and
+    // the record by third of the 5-minute bar the forecast was made in
+    moveKept: betaOf(hz),
+    moveChecks: hz.mz.n,
+    byPhase: hz.ph.map((q, i) => ({ phase: PHASES[i], checks: q.n, skill: q.n >= 20 && q.still > 0 ? r4(1 - Math.sqrt(q.sse / q.still)) : null, bandHeld: q.band >= 20 ? r4(q.inside / q.band) : null })),
   };
 }
 
-module.exports = { CANDS, NAMES, KEYS, LEAD, FADE, PRIOR_N, PROOF, TARGET, emptyModel, emptyHorizon, candidatesOf, priorOf, learnedOf, provenOf, weightsOf, combine, learn, summaryOf, missOf };
+module.exports = { CANDS, NAMES, KEYS, LEAD, FADE, PRIOR_N, PROOF, TARGET, LIVE_OF, HARM, MZ_N, PHASES, emptyModel, emptyHorizon, ensure, candidatesOf, priorOf, leadOf, mixable, learnedOf, betaOf, provenOf, weightsOf, combine, carry, scaleOf, learn, summaryOf, missOf, phi, probit };

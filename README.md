@@ -2584,3 +2584,23 @@ should be from here itself on top … use compact view … best for day trading.
   workspaces as chips per group. `Fold` gained `startClosed`: *Which engines are proven*, *Exit timing*, *Learning*,
   *Customize* and *Settings & system* are folded until pressed (a jump from the tabs opens them; the choice is kept).
 - Unchanged: the next trading day first under the tabs, the page order by session, Personal last, the disclaimer last.
+
+### The Desk's forecast from the price now, and the Desk in intraday order (2026-12-15)
+
+The owner's request: the price predictions, and the 5- and 15-minute ones, were not working properly — find the gaps, fix
+them, and redesign the Desk for intraday use. Full account: `docs/architecture/36-desk-forecast-from-now.md`.
+
+- **The main fault.** The forecast shown on the Desk led with a forecast made at the close of the last 5-minute bar while
+  the screen measured it from the price *now*. Walked every 30 seconds through made-up sessions it missed about 20% more
+  than "no change" at 5 minutes and its 70% band held about 63%. It is now the same trusted forecast **carried onto the
+  live price** (the share of the move the time left stands for); the record can overrule the carry.
+- **Also fixed:** one lean (always against the price now, never against the shown price); the size of the move calibrated
+  on the record; a stock open on the Desk checked in each third of the bar, with a band scale for each; the forecaster's
+  per-stock bias applied only when it is statistically there; the Watchlist and followed-stocks tables carried onto the
+  price now.
+- **The Desk** (`StockView.jsx`): head → one decision row (the live call with entry, stop, targets · Next 5 min · Next 15
+  min · **Before you act**, the plan read against the forecast, no AI) → chart → the day's figures → review, AI, tabs →
+  the four engine cards folded under **Behind the forecast** (still mounted and reading). The head's 5M/15M chips show
+  the same combined forecast. On a phone the stock comes before the followed-stocks table.
+- **Honest limits.** A made-up market proves the arithmetic, not that the real market can be forecast; nothing here
+  promises accuracy, and the real record is only on the VPS. The forecaster still follows at most 25 stocks.

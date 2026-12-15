@@ -46,7 +46,7 @@ const tick = () => new Promise((r) => setImmediate(r));
 const pc = (p) => (num(p) ? `${Math.round(p * 100)}%` : "—");
 
 const RULE =
-  "One forecast per stock for about 5 and about 15 minutes ahead, made from every forecast the desk already has for the same moment — the 15-minute forecaster (learned from about a million NIFTY 100 examples), its update with the live price, the consensus blend with its refiner (order book, today's volatility, conformal band) and the consensus moved by the live price — together with the plain baseline \"the price stays where it is\". Each is weighted by how little it has missed lately (inverse mean squared error, older misses fading); the learned weights are pulled toward what the desk already trusts until the evidence is large, and lead only once they have proved better. The chance of a rise is the same weighted pool of their chances; the band is theirs, re-centred and scaled until it holds about 70% of outcomes.";
+  "One forecast per stock for about 5 and about 15 minutes ahead, made from every forecast the desk already has for the same moment — the 15-minute forecaster (learned from about a million NIFTY 100 examples), its update with the live price, the consensus blend with its refiner (order book, today's volatility, conformal band) and the consensus moved by the live price — together with the plain baseline \"the price stays where it is\". Each is weighted by how little it has missed lately (inverse mean squared error, older misses fading); the learned weights are pulled toward what the desk already trusts until the evidence is large, and lead only once they have proved better. The chance of a rise is the same weighted pool of their chances; the band is theirs, re-centred and scaled until it holds about 70% of outcomes. Since 15 Dec 2026 the forecast always starts from the price traded NOW: what leads is carried onto the live price (the share of its move that the time left stands for), every chance of a rise is the chance of ending above the price now, a lean is never stated against the shown price, and the size of the forecast move is calibrated on the record — moves the outcomes did not follow shrink toward \"no change\".";
 const CHECK_RULE = "Every forecast is checked against the close of its target 5-minute bar: the miss in the stock's usual moves, whether the stated lean was right against the price at the moment of the call, and whether the band held. \"Skill\" is how much less it missed than simply saying \"no change\" on the same checks. The learned weights lead only after 150 checks over 3 sessions that show them missing at least 2% less than the prior.";
 
 class BestcastError extends Error {
@@ -153,10 +153,13 @@ class Bestcast {
       const c = B.candidatesOf({ hv, cv, key, now });
       if (!c) continue;
       const w = B.weightsOf(model, key, c.cands, c.updateLeads);
-      const scale = model.h[key].scale;
-      const shown = B.combine(c.cands, w.used, { scale, nowPrice: c.nowPrice, circuit });
+      const scale = B.scaleOf(model, key, Math.min(2, Math.floor((now % BAR) / 100000)));
+      // 15 Dec 2026: `raw` is the combination as weighed; `shown` is the same with the size of its move calibrated on the record
+      const raw = B.combine(c.cands, w.used, { scale, nowPrice: c.nowPrice, circuit });
+      const shown = B.combine(c.cands, w.used, { scale, nowPrice: c.nowPrice, circuit, beta: w.beta });
       if (!shown) continue;
       const prior = B.combine(c.cands, w.prior, { scale, nowPrice: c.nowPrice });
+      const lead = B.combine(c.cands, w.lead, { scale, nowPrice: c.nowPrice });
       const learned = w.learned ? B.combine(c.cands, w.learned, { scale, nowPrice: c.nowPrice }) : null;
       const sum = B.summaryOf(model, key);
       const tierRec = shown.lean !== "none" && sum && sum.byTier[shown.tier] ? sum.byTier[shown.tier] : null;
@@ -173,12 +176,18 @@ class Bestcast {
           .sort((a, b) => b[1] - a[1])
           .map(([k, v]) => ({ key: k, name: B.NAMES[k], weight: r4(v) })),
         learnedLeads: w.leads,
+        // 15 Dec 2026: what the forecast starts from ("live": the price traded now; "bar": the last bar's close, when no fresh
+        // price is at hand), what leads it ("learned" weights, the trusted forecast "carried" onto the price now, or the
+        // "prior" as it stood at the bar's close) and how much of its move the record lets it keep
+        basis: c.live ? "live" : "bar",
+        by: w.by,
+        moveKept: w.beta,
         parts: Object.fromEntries(Object.entries(c.cands).map(([k, x]) => [k, { price: x.price, low: x.low, high: x.high, pUp: r4(x.pUp) }])),
         // how often a lean this strong has been right on this desk (null until there is a record)
         tierRecord: tierRec && tierRec.calls >= 20 ? tierRec : null,
         record: sum,
       });
-      if (keep) this._keep(symbol, now, c, shown, prior, learned);
+      if (keep) this._keep(symbol, now, c, shown, prior, learned, lead, raw);
     }
     if (!horizons.length) return { available: false, reason: "The session is too close to its end for a 5- or 15-minute forecast." };
     this._flush();
@@ -193,9 +202,12 @@ class Bestcast {
     };
   }
 
-  _keep(symbol, now, c, shown, prior, learned) {
+  _keep(symbol, now, c, shown, prior, learned, lead = null, raw = null) {
     const slot = Math.floor(now / BAR);
-    const id = `${symbol}|${c.key}|${slot}`;
+    // 15 Dec 2026: once per THIRD of the bar, not once per bar — a stock watched on the Desk is checked in the middle and at
+    // the end of the bar too (the sweep still makes one forecast per bar, in the first third)
+    const ph = Math.min(2, Math.floor((now % BAR) / 100000));
+    const id = `${symbol}|${c.key}|${slot}${ph ? `|${ph}` : ""}`;
     const recs = this._recs();
     if (recs.has(id)) return;
     const r = {
@@ -211,6 +223,9 @@ class Bestcast {
       preds: Object.fromEntries(Object.entries(c.cands).map(([k, x]) => [k, x.price])),
       prior: prior ? prior.price : null,
       learned: learned ? learned.price : null,
+      lead: lead ? lead.price : null,
+      raw: raw ? raw.price : null,
+      ph,
       shown: { price: shown.price, low: shown.low, high: shown.high, lean: shown.lean, tier: shown.tier, pUp: shown.pUp },
       settled: false,
     };
@@ -299,22 +314,42 @@ class Bestcast {
    * The Desk's table: the newest forecast of each followed stock (made by the sweep or on opening). Asks Zerodha nothing;
    * a stock with no forecast yet says why.
    */
-  board() {
-    return { asOf: iso(this.now()), rows: this.rows(), record: this.record(), rule: RULE, checkRule: CHECK_RULE };
+  board({ prices = null } = {}) {
+    return { asOf: iso(this.now()), rows: this.rows({ prices }), record: this.record(), rule: RULE, checkRule: CHECK_RULE };
   }
 
   /** The latest forecast of every followed stock, without the record (11 Dec 2026: the Watchlist reads these every few seconds). */
-  rows() {
+  rows({ prices = null } = {}) {
     const now = this.now();
     return this.watching().map((s) => {
-      const v = this._latest.get(s);
-      if (!v || !v.available) return { symbol: s, available: false, reason: "No forecast yet: the next comes a minute after the next 5-minute bar closes." };
-      const age = now - Date.parse(v.asOf);
+      const v0 = this._latest.get(s);
+      if (!v0 || !v0.available) return { symbol: s, available: false, reason: "No forecast yet: the next comes a minute after the next 5-minute bar closes." };
+      // 15 Dec 2026: a row's forecast was made up to five minutes ago; with the price traded NOW at hand it is carried onto it
+      // (the share of its move that the time left stands for), so the table never shows a forecast "from" a price that has gone
+      const v = this._carried(v0, prices ? prices[s] : null, now);
+      const age = now - Date.parse(v0.asOf);
       const h5 = v.horizons.find((x) => x.key === "5") || null;
       const h15 = v.horizons.find((x) => x.key === "15") || null;
       const cut = (x) => (x ? { minutesAhead: Math.max(0, Math.round((Date.parse(x.at) - now) / 60000)), at: x.at, price: x.price, low: x.low, high: x.high, pct: x.pct, pUp: x.pUp, lean: x.lean, tier: x.tier, from: x.from, passed: Date.parse(x.at) <= now } : null);
       return { symbol: s, available: true, asOf: v.asOf, ageMin: Math.round(age / 60000), price: v.price, h5: cut(h5), h15: cut(h15) };
     });
+  }
+
+  /** A kept view with each forecast carried onto `price` (the price traded now), or the view itself when there is nothing to carry. */
+  _carried(v, price, now) {
+    if (!num(price) || price <= 0 || !v || !Array.isArray(v.horizons)) return v;
+    const made = Date.parse(v.asOf);
+    const horizons = v.horizons.map((x) => {
+      const at = Date.parse(x.at);
+      if (!num(x.from) || !(x.from > 0) || !(at > now) || !(at > made) || Math.abs(price - x.from) < 0.025) return x;
+      const c = B.carry({ price: x.price, low: x.low, high: x.high, pUp: x.pUp }, { anchor: x.from, nowPrice: price, fl: Math.max(0.05, Math.min(1, (at - now) / (at - made))) });
+      if (!c) return x;
+      const round05 = (p) => Math.round(p * 20) / 20;
+      const p = Math.max(c.pUp, 1 - c.pUp);
+      const tier = p >= 0.7 ? "strong" : p >= 0.6 ? "clear" : p >= 0.54 ? "slight" : "none";
+      return { ...x, from: price, price: round05(c.price), low: c.low === null ? null : round05(c.low), high: c.high === null ? null : round05(c.high), pct: r4(((c.price - price) / price) * 100), pUp: r4(c.pUp), lean: tier === "none" ? "none" : c.pUp >= 0.5 ? "up" : "down", tier, carried: true };
+    });
+    return { ...v, price, horizons };
   }
 
   async tickOnce() {
