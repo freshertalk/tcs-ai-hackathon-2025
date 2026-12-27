@@ -316,22 +316,30 @@ export default function StockView({ symbol, quote, status, streaming = false, in
   const [seed, setSeed] = useState(null);
   const [chartMode, setChartMode] = useState(storedChart); // null = pick for me
   const verdict = useVerdict(symbol, status);
-  // the forecast is read once here: the price bar shows its two calls, the card below shows all of it
-  const horizon = useHorizon(symbol, true);
-  // the early calls (reversal, carry-on, momentum — 5 and 15 minutes ahead): read once here too, for the head's chip and the card
-  const ahead = useAhead(symbol, true);
-  // the morning call (MorningCall.jsx): the evening before to 9:45, then how it did; and the MIS square-off time
-  const morning = useMorning(symbol, true);
+  // the engines behind the forecast (consensus, forecaster, early calls, evidence desk) sit folded under the analysis; the
+  // choice is remembered. 27 Dec 2026: while folded they are not mounted and nothing is read for them — the Desk's combined
+  // forecast already carries their weight, so a folded Desk asks the server about ten times a minute less.
+  const [behind, setBehind] = useState(storedBehind);
   // 15 Dec 2026: the Desk's combined 5- and 15-minute forecast, read once: the head's chips, the decision row and "before you
   // act" all show this one reading
   const cast = useBestcast(symbol, true);
+  // the forecaster and the early calls on their own: read only while their cards are unfolded, or when there is no combined
+  // forecast for the head's chips to show
+  const ownCasts = behind || (!cast.loading && !(cast.data && cast.data.available));
+  const horizon = useHorizon(symbol, ownCasts);
+  const ahead = useAhead(symbol, ownCasts);
+  // the morning call (MorningCall.jsx): the evening before to 9:45, then how it did; and the MIS square-off time
+  const morning = useMorning(symbol, true);
   // the trading core's card for this stock: the grade, the sized plan and the risk gate (server/tradecore.js)
   const core = useTradePlan(symbol, Boolean(status && status.marketHours));
   const nowMs = useExchangeNow(30000);
-  // the engines behind the forecast (consensus, forecaster, early calls, evidence desk) sit folded under the analysis; the
-  // choice is remembered. They stay mounted while folded, so each keeps reading as before (and opening a stock still tells
-  // the evidence desk).
-  const [behind, setBehind] = useState(storedBehind);
+  // opening a stock still tells the evidence desk while its card is folded away (the card itself says so when it is open):
+  // the server may then ask the AI once, by its own test — unless need-based AI already covers an opened stock
+  useEffect(() => {
+    if (behind || !symbol) return;
+    api(`/api/admin/market/evidence/${encodeURIComponent(symbol)}/open`, { method: "POST" }).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [symbol]);
   const fcRef = useRef(null);
   const cockpit = useCockpit(useWide(FIT));
   // every tick is checked against the call's levels the instant it arrives; a break re-reads the call at once
@@ -743,12 +751,16 @@ export default function StockView({ symbol, quote, status, streaming = false, in
         </div>
         <div id="dk-behind" className="dkf__body" hidden={!behind}>
           {/* the consensus: ONE level forecast for 5 and 15 minutes from the three forecasters and the order book, with who leads */}
-          <ConsensusCard symbol={symbol} />
-          <HorizonCard symbol={symbol} state={horizon} />
-          <AheadCard symbol={symbol} state={ahead} />
-          {/* everything weighed: the techniques, the order book, open interest, the market and the world; opening the stock tells the
-              server, which may ask the AI once about it when its own test says the AI is needed */}
-          <EvidenceCard symbol={symbol} announce />
+          {behind && (
+            <>
+              <ConsensusCard symbol={symbol} />
+              <HorizonCard symbol={symbol} state={horizon} />
+              <AheadCard symbol={symbol} state={ahead} />
+              {/* everything weighed: the techniques, the order book, open interest, the market and the world; opening the stock tells the
+                  server, which may ask the AI once about it when its own test says the AI is needed */}
+              <EvidenceCard symbol={symbol} announce />
+            </>
+          )}
         </div>
       </div>
     </div>
