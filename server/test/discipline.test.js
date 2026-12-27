@@ -194,3 +194,17 @@ test("9 Dec 2026: a day without an NSE session (a holiday, a weekend) records no
   assert.match(b.standing.reason, /No NSE session today/);
   assert.equal(b.fresh.length, 0);
 });
+
+test("the day's path: one point every three minutes from the first trade, never rewritten, session hours only", () => {
+  const cfg = cleanDiscipline({});
+  const run = (day, hhmm, net) => assess({ cfg, day, now: at(hhmm), funds: funds(), positions: { net } });
+  let out = run(null, "09:20", []);
+  assert.deepEqual(out.standing.path, [], "nothing traded, no path");
+  out = run(out.day, "09:30", [pos("SBIN", 100, 800, 300)]);
+  out = run(out.day, "09:31", [pos("SBIN", 100, 800, 900)]);
+  out = run(out.day, "09:33", [pos("SBIN", 100, 800, -200)]);
+  assert.deepEqual(out.standing.path, [[570, 300], [573, -200]]);
+  assert.equal(out.standing.peak, 900, "the best is still the true best, between the points too");
+  out = run(out.day, "15:45", [pos("SBIN", 0, 800, -500)]);
+  assert.equal(out.standing.path.length, 2, "nothing is added after the close");
+});

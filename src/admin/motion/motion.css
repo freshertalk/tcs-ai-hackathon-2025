@@ -59,6 +59,15 @@
 .adm .mo-rail__say { margin: 4px 0 0; font-size: 13px; line-height: 1.45; color: var(--ink-2); }
 .adm .mo-rail__say b { font-weight: 600; color: var(--ink); }
 
+/* ---- the way today went (Positions, under the daily goal) */
+.adm .mo-day { margin: 10px 0 0; }
+.adm .mo-day__canvas { display: block; width: 100%; height: 96px; }
+.adm .mo-day figcaption { display: flex; justify-content: space-between; gap: 4px 12px; margin-top: 4px; font-size: 12px; line-height: 1.45; color: var(--ink-3); }
+.adm .mo-day figcaption > span { flex: none; }
+.adm .mo-day figcaption > span:nth-child(2) { flex: 1 1 0; min-width: 0; text-align: center; color: var(--ink-2); }
+.adm .mo-day .is-up { color: var(--up); }
+.adm .mo-day .is-down { color: var(--down); }
+
 /* ---- the group as a skyline (Watchlist) */
 .adm .mo-sky { margin: 10px 0 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
 .adm .mo-sky__head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 8px 12px; }

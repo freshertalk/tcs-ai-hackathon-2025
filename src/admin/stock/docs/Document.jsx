@@ -26,14 +26,16 @@ function marked(text, words, key) {
 
 function Inline({ text, words }) {
   const out = [];
-  const re = /\*\*(.+?)\*\*|`([^`]+)`/g;
+  const re = /\*\*(.+?)\*\*|`([^`]+)`|\*([^\s*](?:[^*]*[^\s*])?)\*(?![\w*])/g;
   const src = String(text);
   let last = 0;
   let m;
   let n = 0;
   while ((m = re.exec(src))) {
+    if (m[3] !== undefined && /\w/.test(src[m.index - 1] || "")) continue; // "2*3" is a sum, not italics
     if (m.index > last) out.push(<React.Fragment key={`t${n++}`}>{marked(src.slice(last, m.index), words, `t${n}`)}</React.Fragment>);
     if (m[1] !== undefined) out.push(<strong key={`b${n++}`}>{marked(m[1], words, `b${n}`)}</strong>);
+    else if (m[3] !== undefined) out.push(<em key={`i${n++}`}>{marked(m[3], words, `i${n}`)}</em>);
     else out.push(<code key={`c${n++}`}>{marked(m[2], words, `c${n}`)}</code>);
     last = m.index + m[0].length;
   }

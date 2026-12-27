@@ -8,7 +8,7 @@
 // Prices come down the tick stream; everything else is re-read the moment the server says it changed (the live channel)
 // and every 20 seconds as a safety net. Nothing here places an order. Read 58% as 58%.
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { api, peek } from "../../api";
 import { everyVisible } from "../../visible";
 import { useLive } from "../../live";
@@ -19,6 +19,10 @@ import { isNum } from "../analyzer/format";
 import { PageBar, PageHead } from "../../ux/PageKit";
 import "../analyzer/evidence.css";
 import "./now.css";
+import { canvasOk } from "../../motion/engine";
+
+// the sectors as towers (28 Dec 2026): a small download of its own, over the figures the page already holds
+const Skyline = lazy(() => import("../../motion/scenes").then((s) => ({ default: s.Skyline })));
 
 // The Journal's anatomy (23 Nov 2026): a head card (the live connection on its right) and the sticky bar with the
 // headline figures. No tabs: this page is everything the desk is watching on one screen, read at a glance.
@@ -237,6 +241,11 @@ export default function NowView({ onOpen }) {
           <span>{d.ai && d.ai.record && d.ai.record.n ? `right ${pc(d.ai.record.right)} of ${d.ai.record.n} checked` : d.ai && d.ai.mode === "off" ? "switched off" : "none checked yet"}</span>
         </div>
       </div>
+      {m.available && m.sectors && m.sectors.length > 0 && canvasOk() && (
+        <Suspense fallback={null}>
+          <Skyline items={m.sectors.map((x) => ({ symbol: x.name, changePct: x.changePct }))} title="Sectors today" what="The sectors in 3D" wide />
+        </Suspense>
+      )}
 
       {held.length > 0 && (
         <div className="nw-card" aria-label="Your open positions">

@@ -87,6 +87,9 @@ function baseOf(funds) {
   return num(e.net) && e.net > 0 ? e.net : null;
 }
 
+const PATH_FROM = 9 * 60 + 15;
+const PATH_TO = 15 * 60 + 30;
+const PATH_EVERY = 3;
 const posKey = (p) => `${p.exchange}:${p.symbol}:${p.product}`;
 const dayPnlOf = (net) => net.reduce((a, p) => a + (num(p.m2m) ? p.m2m : num(p.pnl) ? p.pnl : 0), 0);
 
@@ -130,6 +133,12 @@ function assess({ cfg, day, now, funds, positions, session }) {
   if (pnl > (rec.peak || 0)) rec.peakAt = now; // when the day stood at its best
   rec.peak = Math.max(rec.peak || 0, pnl);
   rec.trough = Math.min(rec.trough || 0, pnl);
+  // 28 Dec 2026: the way the day went, one point every three minutes from the first trade on (about 125 a day). A point is
+  // never rewritten, so the record is saved no more often than that; the page adds the P&L of this second at the end.
+  rec.path = Array.isArray(rec.path) ? rec.path.filter(([m]) => m >= PATH_FROM) : [];
+  const minute = Math.floor((now - Date.parse(`${today}T00:00:00+05:30`)) / 60000);
+  const lastPoint = rec.path[rec.path.length - 1];
+  if (net.length && minute >= PATH_FROM && minute <= PATH_TO && (!lastPoint || minute - lastPoint[0] >= PATH_EVERY)) rec.path = [...rec.path, [minute, r0(pnl)]];
 
   if (!num(base) || base <= 0) {
     return { standing: { enabled: cfg.enabled, available: false, reason: "The available margin is not known yet (Zerodha has not reported funds).", pnl: r0(pnl), open: open.length }, day: rec, fresh: [] };
@@ -256,6 +265,7 @@ function assess({ cfg, day, now, funds, positions, session }) {
       floor: num(floor) ? r0(floor) : null,
       collectFrom: r0(collectFrom),
       peakAt: rec.peakAt || null,
+      path: rec.path,
       protectFrom: r0(protectFrom),
       protecting,
       gaveBackPct: protecting ? gaveBackPct : 0,

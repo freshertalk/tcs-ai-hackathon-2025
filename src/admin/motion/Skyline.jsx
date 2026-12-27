@@ -153,8 +153,9 @@ export function skylineLabel(items, scale) {
  * @param items   [{ symbol, changePct, last }] in the order shown
  * @param hrefOf  (symbol) → the stock's Desk address, or null when a tower is not a link (indices)
  * @param wide    long names: fewer, wider plots
+ * @param title   the heading; `what` says what the towers are, for a screen reader
  */
-export default function Skyline({ items: all = [], hrefOf = null, wide = false }) {
+export default function Skyline({ items: all = [], hrefOf = null, wide = false, title = "Today in 3D", what = "This group in 3D" }) {
   const [open, setOpen] = useState(startOpen);
   const [cols, setCols] = useState(() => colsFor(typeof window !== "undefined" ? Math.min(window.innerWidth || 0, 1400) - 40 : 0, wide));
   const mem = useRef({ items: [], cols: 1, scale: 1, ghost: null, last: "", rev: 0 });
@@ -185,9 +186,9 @@ export default function Skyline({ items: all = [], hrefOf = null, wide = false }
   const up = known.filter((x) => x.changePct > 0).length;
   const down = known.filter((x) => x.changePct < 0).length;
   return (
-    <section className="mo-sky" aria-label="This group in 3D">
+    <section className="mo-sky" aria-label={what}>
       <header className="mo-sky__head">
-        <h4>Today in 3D</h4>
+        <h4>{title}</h4>
         <span className="mo-sky__sum">
           <b className="is-up">{up} up</b> · <b className="is-down">{down} down</b> · tallest tower {scale.toFixed(2)}%{open && items.length < all.length ? ` · the ${items.length} biggest moves of ${all.length}` : ""}
         </span>

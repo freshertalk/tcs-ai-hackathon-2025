@@ -6,7 +6,7 @@
 // them every 15 seconds with no page open and messages Telegram / WhatsApp. Nothing here places an
 // order: the reminders tell the trader what happened and what to do.
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../api";
 import { GearButton } from "../../ui";
 import { everyVisible } from "../../visible";
@@ -15,6 +15,9 @@ import { chargesTip, signedRs } from "./dayCharges";
 import { closeSnack, snack } from "../../ux/snack";
 import { hideAmounts, usePrivacy } from "../../privacy";
 import "./goal.css";
+
+// the way the day went, drawn (28 Dec 2026): its own small download, asked for only when there is a path to draw
+const DayPath = lazy(() => import("../../motion/scenes").then((m) => ({ default: m.DayPath })));
 
 const rs = (x) => `₹${Math.round(Math.abs(Number(x) || 0)).toLocaleString("en-IN")}`;
 const signed = (x) => `${x > 0 ? "+" : x < 0 ? "−" : ""}${rs(x)}`;
@@ -315,6 +318,11 @@ export function DailyGoalCard({ goal: given, onSaved }) {
             </dl>
           </div>
           <GoalBar g={g} />
+          {g.path && g.path.length > 0 && (
+            <Suspense fallback={null}>
+              <DayPath goal={g} />
+            </Suspense>
+          )}
           {g.positions.length > 0 && (
             <ul className="dg__pos">
               {g.positions.map((p) => (

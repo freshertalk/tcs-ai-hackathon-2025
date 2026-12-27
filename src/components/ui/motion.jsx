@@ -112,11 +112,15 @@ function make(Tag) {
     useIsoLayout(() => {
       const el = ref.current;
       if (!el || still) return undefined;
+      const rest = (keep) => {
+        for (const k of Object.keys(styleOf(last.current.from, false))) if (k !== keep) el.style[k] = "";
+      };
+      if (reduced()) rest("opacity"); // less motion asked for: everything stands in its place from the start, and only fades in
       const go = (extra = 0) => {
         const t = last.current.transition;
         run.current = play(el, last.current.from, last.current.to, { ...t, delay: (t.delay || 0) + extra }, (a) => {
           // the element rests in its own style: no animation is left holding it (that would trap what is inside)
-          for (const k of Object.keys(styleOf(last.current.from, false))) el.style[k === "clipPath" ? "clipPath" : k] = "";
+          rest();
           if (a) a.cancel();
         });
       };

@@ -88,6 +88,8 @@ test("less motion asked for: only the opacity changes, and a counter shows its f
       <Counter to={15} suffix="+" />
     </>
   );
+  expect(box.firstChild.style.translate || "").toBe("");
+  expect(box.firstChild.style.opacity).toBe("0");
   await act(async () => watched.forEach(([, hit]) => hit()));
   expect(Object.keys(runs[0].frames[1])).toEqual(["opacity"]);
   expect(box.textContent).toContain("15+");

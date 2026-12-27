@@ -203,4 +203,8 @@
   .pp-head .an-card__head {
     flex-direction: column;
   }
+  /* stacked, the title's basis is a height: 320px of it left a gap (28 Dec 2026) */
+  .pp-head .wk-head__titles {
+    flex-basis: auto;
+  }
 }
