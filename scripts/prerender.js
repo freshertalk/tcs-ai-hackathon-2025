@@ -222,6 +222,9 @@ function main() {
   const { renderToString } = require("react-dom/server");
   const { StaticRouter } = require("react-router-dom");
   const App = require(path.join(SRC, "App.js")).default;
+  // 27 Dec 2026: the public site is its own script in the browser (src/PublicSite.jsx); here it is loaded directly, so the
+  // page is written in full
+  require(path.join(SRC, "loadPublicSite.js")).setPublicSite(require(path.join(SRC, "PublicSite.jsx")).default);
 
   const rawTemplate = fs.readFileSync(templatePath, "utf8");
   const template = stripConflicting(rawTemplate);

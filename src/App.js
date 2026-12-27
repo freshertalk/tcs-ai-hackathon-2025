@@ -1,17 +1,11 @@
 // src/App.js
-import React, { Suspense, useEffect, useLayoutEffect, useState } from "react";
-import { Routes, Route, useLocation, Navigate } from "react-router-dom";
-import { MotionConfig, AnimatePresence, motion } from "framer-motion";
+import React, { Suspense, useEffect, useState } from "react";
+import { useLocation } from "react-router-dom";
 
-import useSmoothScroll from "./hooks/useSmoothScroll";
-import Preloader from "./components/site/Preloader";
-import Cursor from "./components/site/Cursor";
-
-import Home from "./pages/Home";
 import { isAdminPath } from "./admin/paths";
-import { loadAnalytics } from "./analytics/loadAnalytics";
 import { lazyPage } from "./lazyPage";
 import { AdminBoot, BootBoundary } from "./AdminBoot";
+import { loadPublicSite, publicSite } from "./loadPublicSite";
 
 import "./styles/site.css";
 // the page as redrawn on 4 Dec 2026: one layer over site.css, every rule under `.v2` (see Home.jsx)
@@ -20,98 +14,6 @@ import "./styles/redesign.css";
 // The private area is its own bundle: visitors to the public site never
 // download it. (6 Dec 2026) A failed download is tried again by itself; see src/lazyPage.js.
 const AdminApp = lazyPage(() => import("./admin/AdminApp"), { name: "AdminApp" });
-
-const EASE = [0.16, 1, 0.3, 1];
-
-/**
- * Every route change lands at the top of the new page.
- *
- * Three things fight us here, so all three are handled:
- *   1. the browser's own scroll restoration on history navigation,
- *   2. late layout shifts as fonts and images settle,
- *   3. the inertial scroll engine, which needs its target resynced.
- */
-function ScrollTop() {
-  const { pathname } = useLocation();
-
-  useLayoutEffect(() => {
-    if ("scrollRestoration" in window.history) {
-      window.history.scrollRestoration = "manual";
-    }
-
-    const top = () => window.scrollTo(0, 0);
-    top();
-
-    const r1 = requestAnimationFrame(() => {
-      top();
-      // second frame: after the newly mounted page has laid out
-      requestAnimationFrame(top);
-    });
-    const t = setTimeout(top, 120);
-
-    return () => {
-      cancelAnimationFrame(r1);
-      clearTimeout(t);
-    };
-  }, [pathname]);
-
-  return null;
-}
-
-/** The public site: preloader, cursor, smooth scroll, one page. */
-function PublicSite() {
-  const [loading, setLoading] = useState(true);
-  const location = useLocation();
-
-  useSmoothScroll(!loading);
-
-  useEffect(() => {
-    loadAnalytics();
-  }, []);
-
-  useEffect(() => {
-    if (loading) {
-      window.scrollTo(0, 0);
-      document.body.classList.add("is-locked");
-    } else {
-      document.body.classList.remove("is-locked");
-    }
-  }, [loading]);
-
-  return (
-    // reducedMotion="user" collapses every animation to a cross-fade for
-    // visitors who ask their OS for less motion.
-    <MotionConfig reducedMotion="user">
-      <div className="grain" aria-hidden="true" />
-      <Cursor />
-      <ScrollTop />
-
-      {loading && (
-        <Preloader
-          onDone={() => setLoading(false)}
-          word="विनय कुमार तिवारी"
-          sub="Engineer &amp; Author"
-        />
-      )}
-
-      <AnimatePresence mode="wait">
-        <motion.div
-          key={location.pathname}
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.4, ease: EASE }}
-        >
-          <Routes location={location}>
-            <Route path="/" element={<Home />} />
-            {/* /technical and /writings are retired — everything is on / now */}
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </motion.div>
-      </AnimatePresence>
-    </MotionConfig>
-  );
-}
 
 /**
  * An address under /api belongs to the server program. If this page is what came back for
@@ -156,5 +58,25 @@ export default function App() {
       </BootBoundary>
     );
   }
-  return <PublicSite />;
+  return <PublicGate />;
+}
+
+/**
+ * The public site, once its script is here (27 Dec 2026: it is its own script, see src/PublicSite.jsx). src/index.js waits
+ * for it before the first draw on a public address, so this shows it at once; arriving from the private area, it is fetched
+ * here and the page appears when it lands.
+ */
+function PublicGate() {
+  const [Site, setSite] = useState(() => publicSite());
+  useEffect(() => {
+    if (Site) return undefined;
+    let on = true;
+    loadPublicSite()
+      .then((S) => on && setSite(() => S))
+      .catch(() => {});
+    return () => {
+      on = false;
+    };
+  }, [Site]);
+  return Site ? <Site /> : null;
 }
