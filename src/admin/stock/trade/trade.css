@@ -1098,6 +1098,42 @@
 .rg__form .vd-note {
   flex-basis: 100%;
 }
+/* ---- loss shield (27 Dec 2026): the risk guard's own look, plus a state chip and bars that drain */
+.ls-chip {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 8px;
+  border: 1px solid var(--line-2);
+  border-radius: 99px;
+  font-size: var(--t-small);
+  font-weight: 600;
+  color: var(--ink-2);
+  vertical-align: 1px;
+}
+.ls-chip.is-on {
+  border-color: var(--up-line);
+  color: var(--up);
+}
+.ls-chip.is-hold {
+  border-color: var(--down-line);
+  color: var(--down);
+}
+.ls-room .rg-gauge__bar {
+  height: 8px;
+}
+.ls-note {
+  font-size: var(--t-small);
+  color: var(--ink-3);
+}
+.ls-fact.is-warn {
+  border-color: var(--warn);
+}
+.ls-fact.is-danger {
+  border-color: var(--down-line);
+}
+.ls .rg__form .tr-field {
+  width: 220px;
+}
 
 /* ---- journal */
 .jr {

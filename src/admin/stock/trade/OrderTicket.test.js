@@ -53,3 +53,58 @@ test("no tick given: 5 paise as before, and 1 paisa when the stock's own price s
   expect(form().querySelector('input[step="0.01"]')).toBeTruthy();
   expect(offStep()).toEqual([]);
 });
+
+/* ---- the Loss Shield on the ticket (27 Dec 2026) */
+
+const SHIELD_OK = { id: "shield", ok: true, text: "Loss Shield: At your stop it would lose about ₹778 of the ₹5,000 allowed." };
+const SHIELD_NO = { id: "shield", ok: false, text: "Loss Shield: no stop is named, so the loss is measured 2% from the price: about ₹9,000, above your limit for one trade (1% of capital): ₹5,000. Name your stop in the exit plan (a closer stop allows a larger order), or lower the quantity: 308 or fewer would fit." };
+const preview = (shield) => ({ ok: shield.ok, margin: 24920, available: 500000, enough: true, charges: { total: 51 }, checks: [{ id: "switch", ok: true, text: "Trading is ON." }, shield], shield: { ok: shield.ok, code: shield.ok ? "" : "shield_loss", risk: { loss: 778, distance: 5.05, named: shield.ok, allowed: 5000, maxQty: 990 } }, nudges: [] });
+const calls = (re, method) => mockApi.mock.calls.filter(([url, o]) => re.test(url) && o && o.method === method).map(([, o]) => o.body);
+const afterCheck = async () => {
+  await act(async () => {
+    jest.advanceTimersByTime(400);
+  });
+  await flush();
+};
+
+test("the stop named in the exit plan goes with the check and with the order, and the shield's verdict is shown before the press", async () => {
+  jest.useFakeTimers();
+  try {
+    mockApi.mockImplementation((url) => Promise.resolve(/quotes/.test(url) ? { quotes: { SBIN: { last: 809.15 } } } : /preview/.test(url) ? preview(SHIELD_OK) : { orderId: "1" }));
+    open(PLAN);
+    await flush();
+    await afterCheck();
+    expect(calls(/preview/, "POST").pop()).toMatchObject({ symbol: "SBIN", side: "BUY", quantity: 154, stop: 804.05 });
+    expect(screen.getByText(SHIELD_OK.text)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Buy" }));
+    await flush();
+    // still there on the last screen before the order
+    expect(screen.getByText(SHIELD_OK.text)).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Yes, place buy order" }));
+    });
+    const sent = calls(/trading\/orders/, "POST");
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ symbol: "SBIN", quantity: 154, stop: 804.05, confirm: true });
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test("a refusal by the Loss Shield is on the ticket in the server's words, with the size that fits; with no exit plan no stop is sent", async () => {
+  jest.useFakeTimers();
+  try {
+    mockApi.mockImplementation((url) => Promise.resolve(/quotes/.test(url) ? { quotes: { SBIN: { last: 809.15 } } } : preview(SHIELD_NO)));
+    open({ symbol: "SBIN", exchange: "NSE", side: "BUY", product: "MIS", type: "LIMIT", quantity: 556, price: 809.1, tick: 0.05 });
+    await flush();
+    await afterCheck();
+    const body = calls(/preview/, "POST").pop();
+    expect(body).toMatchObject({ symbol: "SBIN", quantity: 556 });
+    expect("stop" in body).toBe(false);
+    const note = screen.getByText(SHIELD_NO.text);
+    expect(note.className).toContain("is-warn");
+    expect(note.textContent).toMatch(/308 or fewer would fit/);
+  } finally {
+    jest.useRealTimers();
+  }
+});

@@ -7,6 +7,7 @@ import { api } from "../../api";
 import { Alert } from "../../ui";
 import { num, when } from "../analyzer/format";
 import { everyVisible } from "../../visible";
+import LossShield from "./LossShield";
 
 const money = (x) => `₹${num(Math.abs(x || 0), 0)}`;
 
@@ -64,6 +65,9 @@ export default function RiskGuard({ trade, version }) {
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value }));
 
   return (
+    <>
+    {/* 27 Dec 2026: the Loss Shield first (it is on by default and acts on real orders); it rides on this panel's read */}
+    <LossShield data={d.shield} onSaved={() => { load(); trade.refresh(); }} say={trade.say} />
     <section className={`an-card rg ${locked ? "is-locked" : c.enabled ? "is-on" : ""}`} aria-label="Risk guard">
       <header className="rg__head">
         <div>
@@ -133,5 +137,6 @@ export default function RiskGuard({ trade, version }) {
       )}
       <Alert>{err}</Alert>
     </section>
+    </>
   );
 }

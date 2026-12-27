@@ -103,6 +103,9 @@ export default function OrderTicket({ prefill, enabled, connected, limits, onClo
   const sized = planOpen ? sizeForRisk(plan.risk, px, plan.stop) : 0;
   const planOut = planOpen && Number(plan.stop) > 0 && pn && !pn.problem ? { stop: Number(plan.stop), target: Number(plan.target) > 0 ? Number(plan.target) : null } : null;
 
+  // 27 Dec 2026: the stop named in the exit plan goes with the check and with the order. It is not an order: the Loss Shield
+  // measures what the trade can lose at it, and the Exit Guard asks to close when the price reaches it.
+  const planStop = planOut ? planOut.stop : null;
   // the pre-trade check, a moment after the ticket stops changing
   const checkBody = useMemo(() => {
     if (problem || !connected) return null;
@@ -110,8 +113,9 @@ export default function OrderTicket({ prefill, enabled, connected, limits, onClo
     if (t.type === "LIMIT" || t.type === "SL") b.price = t.price;
     if (t.type === "SL" || t.type === "SL-M") b.trigger = t.trigger;
     if (t.protection !== "") b.protection = t.protection;
+    if (planStop) b.stop = planStop;
     return b;
-  }, [problem, connected, t]);
+  }, [problem, connected, t, planStop]);
   const ltpNow = useRef(ltp);
   ltpNow.current = ltp;
   useEffect(() => {
@@ -131,6 +135,9 @@ export default function OrderTicket({ prefill, enabled, connected, limits, onClo
     };
   }, [checkBody]);
   const failed = check ? check.checks.filter((c) => !c.ok && c.id !== "switch") : [];
+  // 27 Dec 2026: the Loss Shield's verdict when it ALLOWS the order, in the server's own words: what it could lose at the
+  // stop, of what one trade may lose. (A refusal is among the failed checks above, with the size that fits.)
+  const shielded = check && check.shield && check.shield.ok && check.shield.risk ? check.checks.find((c) => c.id === "shield") : null;
 
   const send = async () => {
     setStep("sending");
@@ -140,6 +147,7 @@ export default function OrderTicket({ prefill, enabled, connected, limits, onClo
       if (!(t.type === "LIMIT" || t.type === "SL")) delete body.price;
       if (!(t.type === "SL" || t.type === "SL-M")) delete body.trigger;
       if (body.protection === "") delete body.protection;
+      if (planStop) body.stop = planStop;
       const r = await api("/api/admin/trading/orders", { method: "POST", body });
       onPlaced(r, t, planOut);
     } catch (e) {
@@ -319,6 +327,7 @@ export default function OrderTicket({ prefill, enabled, connected, limits, onClo
                 </div>
               </dl>
             )}
+            {shielded && <p className="tr-note">{shielded.text}</p>}
             {failed.map((c) => (
               <p key={c.id} className="tr-note is-warn">
                 {c.text}
@@ -348,6 +357,7 @@ export default function OrderTicket({ prefill, enabled, connected, limits, onClo
                 {check.available !== null ? ` · available ${inr(check.available)}` : ""}
               </p>
             )}
+            {shielded && <p className="tr-note">{shielded.text}</p>}
             {failed.map((c) => (
               <p key={c.id} className="tr-note is-warn">
                 {c.text}
