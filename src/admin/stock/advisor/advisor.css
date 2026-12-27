@@ -536,10 +536,18 @@
 .av-rec td.is-down {
   color: var(--down);
 }
-.av-fwd th small,
-.av-rec th small {
+.av-fwd th small {
   display: inline;
   margin-left: 4px;
+}
+.av-rec tbody th {
+  white-space: nowrap;
+}
+.adm .av-rec td:last-child > * {
+  white-space: normal;
+}
+.av-rec th small {
+  display: block;
 }
 .av-analogs {
   display: grid;

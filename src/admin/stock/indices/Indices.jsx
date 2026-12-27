@@ -91,7 +91,8 @@ function ProjectionCard({ v, horizon, isOwner, onAsk, asking }) {
     <section className="an-card ix-proj" aria-label={`${horizon === "month" ? "This month" : "This year"}: projection`}>
       <header className="ix-proj__h">
         <h3>
-          {horizon === "month" ? "This month" : "This year"} · {live && live.label}
+          {horizon === "month" ? "This month" : "This year"}
+          {live && live.label ? ` · ${live.label}` : ""}
         </h3>
         {live && live.available && (
           <>
