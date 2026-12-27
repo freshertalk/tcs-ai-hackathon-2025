@@ -108,3 +108,9 @@ test("not measured yet says so; a member (403) sees nothing", async () => {
   const { container } = render(<BenchPanel />);
   await waitFor(() => expect(container.textContent).toBe(""));
 });
+
+test("27 Dec 2026: the route answers { bench: … }; the panel reads the record inside it", async () => {
+  mockApi.mockResolvedValue({ bench: { available: false, reason: "The bench has not run on this server yet." } });
+  render(<BenchPanel />);
+  expect(await screen.findByText("The bench has not run on this server yet.")).toBeTruthy();
+});

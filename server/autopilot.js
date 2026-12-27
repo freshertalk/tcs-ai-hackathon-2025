@@ -203,7 +203,7 @@ class Autopilot {
     if (!this.trading) return out;
     try {
       const p = await this.trading.positions();
-      out.positions = ((p && p.net) || []).filter((x) => Number(x.quantity) !== 0).map((x) => ({ symbol: x.symbol, side: Number(x.quantity) > 0 ? "long" : "short", qty: Number(x.quantity), avg: x.average_price ?? x.avg, last: x.last_price ?? x.last }));
+      out.positions = ((p && p.net) || []).filter((x) => Number(x.quantity) !== 0).map((x) => ({ symbol: x.symbol, side: Number(x.quantity) > 0 ? "long" : "short", qty: Number(x.quantity), avg: x.average_price ?? x.average ?? x.avg, last: x.last_price ?? x.last })); // positions carry `average` (trading/broker.js)
     } catch (_) {
       /* the gate works with what it has */
     }

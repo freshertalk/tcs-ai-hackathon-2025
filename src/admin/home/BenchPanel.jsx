@@ -53,7 +53,7 @@ export default function BenchPanel() {
   useEffect(() => {
     let live = true;
     api("/api/admin/bench")
-      .then((r) => live && setD(r || {}))
+      .then((r) => live && setD((r && r.bench) || r || {})) // the route answers { bench: {…} } (27 Dec 2026: the panel read the wrapper and always said "not measured")
       .catch((e) => live && setErr(e.status === 403 ? "hidden" : e.message));
     return () => {
       live = false;
