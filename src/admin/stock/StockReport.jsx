@@ -57,9 +57,13 @@ const Advisor = lazyPage(() => import("./advisor/Advisor"), { name: "Advisor" })
 const NowView = lazyPage(() => import("./now/NowView"), { name: "NowView" });
 const TradeSetup = lazyPage(() => import("./setup/TradeSetup"), { name: "TradeSetup" });
 const CalendarView = lazyPage(() => import("./CalendarView"), { name: "CalendarView" });
-/** Fetch every workspace in the background, the most used first (AdminApp calls this once the first screen is up). */
+/**
+ * Fetch the trading workspaces in the background, the most used first (AdminApp calls this once the first screen is up).
+ * 27 Dec 2026: only the trading ones. The Document (178 KB compressed), the AI Engine board and Vinaypedia are reading
+ * pages: they are fetched when opened, so a trading session no longer downloads them.
+ */
 export function preloadWorkspaces() {
-  const order = [Analyzer, WatchlistPage, Account, Journal, Research, Advisor, NowView, TradeSetup, Screener, Indices, CalendarView, TradeAnalysis, Paper, Debrief, Vinaypedia, AiEngine, Document];
+  const order = [Analyzer, WatchlistPage, Account, Journal, Research, Advisor, NowView, TradeSetup, Screener, Indices, CalendarView, Debrief, TradeAnalysis, Paper];
   return order.reduce((p, page) => p.then(() => page.preload()), Promise.resolve());
 }
 

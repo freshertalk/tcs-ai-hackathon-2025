@@ -91,15 +91,13 @@ const OnDemand = ({ children }) => (
     <Suspense fallback={<Loading />}>{children}</Suspense>
   </PageBoundary>
 );
-// The order the pages are fetched in the background once signed in: the trading workspace (and then each of its
-// workspaces) first, then TradeAI, the chart, Social and the settings pages.
+// The order the pages are fetched in the background once signed in: the trading workspace (and then each of its trading
+// workspaces) first, then TradeAI and the chart. 27 Dec 2026: Social, My profile and the AI settings are no longer fetched
+// ahead; like the personal pages they arrive when opened, so trading pages carry nothing for them.
 const BACKGROUND = [
   () => StockReport.preload().then((m) => m && m.preloadWorkspaces && m.preloadWorkspaces()),
   () => TradeAI.preload(),
   () => ChartPage.preload(),
-  () => Social.preload(),
-  () => Account.preload(),
-  () => AiSettings.preload(),
 ];
 // The private area wears the DrishtiAI logo as its icon (public/drishti-logo.svg and its PNG copies). The public
 // site's own link tags are put aside while this area is open and put back when it is left. (A page loaded straight
