@@ -238,6 +238,11 @@ function protect(pos, reading, shield, memIn) {
     reasons.push(`The desk's exit reading says exit now, and the position is down ${rs(loss)} after charges.`);
     for (const t of (Array.isArray(coach.reasons) ? coach.reasons : []).slice(0, 2)) if (t) reasons.push(String(t));
   }
+  // 28 Dec 2026: a sniper's shot that has stopped working, by a rule that proved itself in replay (market/shotrules.js)
+  if (!rule && shield.leave && shield.leave.text) {
+    rule = "shot";
+    reasons.push(String(shield.leave.text));
+  }
   if (!rule) return none(loss);
   // one stray print is not a breach: the same rule must hold on two looks, a second and a half apart
   if (mem.rule !== rule) Object.assign(mem, { rule, holdN: 0, holdSince: reading.now });

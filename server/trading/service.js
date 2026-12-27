@@ -784,6 +784,24 @@ class TradingService {
     return shield.judge({ cfg, st, order: view, reduces: false, open, position: held ? { quantity: held.quantity, average: held.average, last } : null, quote });
   }
 
+  /**
+   * 28 Dec 2026, for the sniper's checklist: would the Loss Shield take this entry, and at what size? It answers for a real order
+   * and for a simulated one alike, and sends nothing. @returns { ok, qty, text, standing } — standing: it refuses every size now
+   */
+  async shieldFit({ symbol, side, quantity, price, stop }) {
+    const order = { exchange: "NSE", symbol, product: "MIS", side, quantity, price, trigger: 0 };
+    const ask = (q) => this._shieldJudge({ ...order, quantity: q }, { stop }, price);
+    let res = await ask(quantity);
+    if (!res) return this._shield().enabled ? { ok: false, qty: quantity, text: "The Loss Shield could not read the account just now.", standing: false } : { ok: true, qty: quantity, text: "The Loss Shield is off.", standing: false };
+    let qty = quantity;
+    if (!res.ok && res.code === "shield_loss" && res.risk && res.risk.maxQty >= 1 && res.risk.maxQty < quantity) {
+      qty = res.risk.maxQty;
+      res = await ask(qty);
+    }
+    const last = res.checks.length ? res.checks[res.checks.length - 1].text : "";
+    return { ok: res.ok, qty, text: res.ok ? last : res.message, standing: !res.ok && ["shield_day", "shield_week", "shield_cool"].includes(res.code) };
+  }
+
   /** Throws when the Loss Shield refuses an order that would add risk. */
   async _shieldGuard(order, input, refPrice, by, except = "") {
     const res = await this._shieldJudge(order, input, refPrice, except);

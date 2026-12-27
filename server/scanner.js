@@ -395,6 +395,8 @@ class Scanner extends EventEmitter {
   }
 
   _afterRead() {
+    // 28 Dec 2026: the sniper (server/sniper.js) looks after each reading; a plain signal, so the page's whole view is not built for it
+    this.emit("read");
     const { picks } = this._ranked();
     this._share(picks.slice(0, 5));
     const why = this._aiNeed(picks);

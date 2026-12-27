@@ -128,6 +128,7 @@ const { Filings } = require("./filings");
 const { DeskNews } = require("./desknews");
 const { tradeNeed } = require("./ai/need");
 const { eventsOn: coreEventsOn } = require("./market/events");
+const { Sniper } = require("./sniper"); // 28 Dec 2026: watched stocks, ready shots, their record
 const nseCalendar = require("./market/nse-holidays");
 const hours = require("./market/hours"); // 8 Dec 2026: the owner's hours (no heavy work 7:45 AM–3:35 PM, downloads from 3:45 PM)
 const { makeDeskReaders } = require("./desk-readers");
@@ -1585,7 +1586,8 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   // Every look the flight deck takes at an open position is also judged here: has a position in profit turned back? Then a
   // PROPOSAL reaches every open private page as a popup. An order is sent only when the owner presses Approve there, and only
   // through the trading service (the switch must be ON). It reads the readings above; it asks no AI model.
-  const exitGuard = opts.exitGuard || new ExitGuard({ trading, flight, market, docs: store.docs, publish: () => live.publish("exitguard", "guard"), lease: tradingLease, shield: (key) => trading.shieldFor(key), now: opts.now, log: opts.log || console });
+  let sniper = null; // made further down, once the trade core and Chat Trade exist (28 Dec 2026)
+  const exitGuard = opts.exitGuard || new ExitGuard({ trading, flight, market, docs: store.docs, publish: () => live.publish("exitguard", "guard"), lease: tradingLease, shield: (key) => ({ ...trading.shieldFor(key), leave: sniper ? sniper.leaveFor(key) : null }), now: opts.now, log: opts.log || console });
   flight.on("pos", (v) => exitGuard.onLook(v));
   flight.on("board", () => exitGuard.onBoard());
   const xWrap = (fn) => async (req, res) => {
@@ -2883,7 +2885,10 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       log: opts.log || console,
     });
   tradeCore.newsOf = (symbol) => deskNews.flagFor(symbol);
-  tradeCore.onTick = () => deskNews.scoreDue();
+  tradeCore.onTick = async () => {
+    if (sniper) await sniper.minute(); // 28 Dec 2026: open shots are looked after and ready ones graded, on this same minute
+    return deskNews.scoreDue();
+  };
   tradeCore.decisionOf = (symbol) => tradeDecider.latest(symbol);
   tradeCore.onNeed = (symbol, card, o) => tradeDecider.consider(symbol, card, o);
   // a stock's or an index's symbol as the exchange writes it: letters, digits, "&", "-", "_" and single spaces, nothing else
@@ -2983,6 +2988,50 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       res.status((err && Number.isInteger(err.status) && err.status) || 502).json({ error: (err && err.code) || "chattrade_failed", message: (err && err.message) || "Chat Trade failed. Check your orders and positions in Kite." });
     }
   };
+  // ── The sniper (28 Dec 2026, docs/architecture/39-sniper-desk.md): it watches the owner's stocks and offers a shot when every
+  // check holds. The one POST below is the owner's press; nothing here sends an order without it.
+  sniper =
+    opts.sniper ||
+    new Sniper({
+      core: tradeCore,
+      scanner,
+      chat: chatTrade,
+      trading,
+      market,
+      docs: store.docs,
+      group: (id) => watchboard._group(id),
+      suggest: () => {
+        const rec = morningTen.list(new Date((opts.now ? opts.now() : Date.now()) + 5.5 * 3600000).toISOString().slice(0, 10));
+        return ((rec && rec.picks) || []).map((p) => p.symbol);
+      },
+      // a ready shot or an unprotected position: kept as a critical alert for every open page, and sent to the phone
+      tell: (a) => {
+        critical.add({ id: a.id, kind: a.kind, level: a.level, symbol: a.symbol, title: a.title, body: a.text, paper: a.paper });
+        if (a.phone) Promise.resolve(notifier.send(`🎯 ${a.title}\n${a.text}\n(${BRAND.name})`, "alerts")).catch(() => {});
+      },
+      publish: () => live.publish("sniper", "state"),
+      now: opts.now,
+      log: opts.log || console,
+      isTradingDay: (d) => nseCalendar.isTradingDay(d),
+    });
+  if (market.ticker && opts.sniperWatch !== false && opts.alertWatch !== false && !underTest) sniper.start();
+  // a filled entry whose stop is not at Zerodha: said on every page and on the phone, whoever sent the entry (chat or sniper)
+  chatTrade.onTrouble = (x) => {
+    critical.add({ id: `no-stop:${x.cardId}`, kind: "no-stop", level: "danger", symbol: x.symbol, paper: x.simulated, title: `${x.symbol} has no stop-loss`, body: x.text });
+    if (!x.simulated) Promise.resolve(notifier.send(`🛑 ${x.symbol} has no stop-loss\n${x.text}\n(${BRAND.name})`, "risk")).catch(() => {});
+  };
+
+  const SN = "/api/admin/market/sniper";
+  app.get(SN, requireSuper, limiter(600, 60 * 1000), ctWrap(async () => sniper.view()));
+  app.put(`${SN}/settings`, requireSuper, limiter(60, 10 * 60 * 1000), ctWrap(async (req) => ({ settings: sniper.setSettings(req.body || {}) })));
+  app.post(`${SN}/:id/:action`, requireSuper, limiter(60, 60 * 1000), ctWrap(async (req) => {
+    const id = String(req.params.id).slice(0, 120);
+    const b = req.body || {};
+    if (req.params.action === "take") return sniper.take(id, b, req.user.email);
+    if (req.params.action === "pass") return sniper.pass(id, String(b.kind || "ready").slice(0, 20));
+    return sniper.act(id, req.params.action, req.user.email);
+  }));
+
   const CT = "/api/admin/chattrade";
   app.get(`${CT}/status`, requireSuper, limiter(600, 60 * 1000), ctWrap(async () => chatTrade.status()));
   app.get(`${CT}/chats`, requireSuper, limiter(300, 60 * 1000), ctWrap(async (req) => ({ chats: chatTrade.chats(req.user.email) })));
@@ -3514,6 +3563,10 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
         const st = tradeCore.status();
         return needs("on", `${st.calls} call${st.calls === 1 ? "" : "s"} kept · ${st.settled} settled · ${st.open} open`);
       }),
+      sys("sniper", "Sniper", "Watches the stocks you pinned and offers a shot only when every check holds at once; each ready shot is kept and graded whether you took it or not. It never sends an order without your press", () => {
+        const st = sniper.status();
+        return st.on ? needs("on", `${st.watching} stock${st.watching === 1 ? "" : "s"} watched · ${st.shots} ready today${st.lastError ? ` · ${st.lastError}` : ""}`) : { state: "off", detail: "switched off on the Watchlist page" };
+      }),
       sys("neednews", "Need-based AI and News & events", "The exchange's filings are read every 5 minutes (free). The paid AI is asked by itself only when the need test says a trade decision or its news needs it: one request per stock every few minutes, never twice for the same facts, a breaker after 8 requests in 10 minutes. It answers take, wait or avoid and never touches an order", () => {
         const n = needGate.status();
         const f = filings.status();
@@ -3651,6 +3704,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       if (!m || m.type !== "order" || !m.data) return;
       const a = alertForOrder(m.data);
       if (a) critical.add(a);
+      sniper.noteOrder(m.data); // what a stop's fill cost against its trigger
     });
   }
   {
@@ -3675,6 +3729,8 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     exitGuard.on("proposal", (v) => {
       if (!v) return;
       critical.add({ id: `xg:${v.id}`, kind: "exit-proposal", level: "warn", symbol: v.symbol, paper: v.mode === "paper", title: `${v.symbol}: the Exit Guard proposes closing`, body: `${(v.events && v.events[0] && v.events[0].text) || "A closing order is proposed."} Open Positions to approve or decline it.` });
+      // 28 Dec 2026: a losing position offered for closing also reaches the phone, for when no page is being looked at
+      if (v.kind === "protect" && v.mode !== "paper") Promise.resolve(notifier.send(`🛡️ ${v.symbol}: close this losing position?\n${(v.reasons || []).slice(0, 2).join(" ")}\nSign in to the desk to approve or decline; nothing is sent without your press. (${BRAND.name})`, "risk")).catch(() => {});
     });
   }
   if (typeof market.fireAlert === "function") {
@@ -4034,6 +4090,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     exitGuard,
     riskGuardian,
     rgCalibrator,
+    sniper,
     chatTrade,
     flight,
     tradingLease,

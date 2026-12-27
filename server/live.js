@@ -53,6 +53,7 @@ const ROUTE_TOPICS = [
   ["/api/admin/market/open-forecast", ["open"]],
   ["/api/admin/market/alerts", ["alerts", "market"]],
   ["/api/admin/market/core", ["core"]],
+  ["/api/admin/market/sniper", ["sniper"]], // 28 Dec 2026: the sniper's board and its popups (server/sniper.js)
   ["/api/admin/market/news", ["news"]], // 27 Dec 2026: News & events on the Desk (an AI read asked for on a press) // the trading core: a call opened as a ticket (tradecore.js)
   ["/api/admin/market", ["market"]],
   ["/api/admin/trading/risk-guardian", ["riskguardian", "trading"]], // the Risk Guardian's mode, settings and kill switch (riskguardian/engine.js)
@@ -288,6 +289,7 @@ const DOC_TOPICS = [
   [/^academy_progress$/, ["academy-me"]],
   [/^robot\/|^robot_/, ["robot"]],
   [/^autopilot\/|^autopilot_/, ["autopilot"]],
+  [/^sniper_shots$|^market\/sniper/, ["sniper"]], // ready shots, their orders and results
   [/^core_calls$/, ["core"]], // the trading core's graded calls and their outcomes
   [/^news\//, ["news"]], // the Desk's AI news reads and their record
   [/^market\/open-|^open_forecasts$/, ["open"]],

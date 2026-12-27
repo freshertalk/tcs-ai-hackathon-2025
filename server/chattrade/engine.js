@@ -10,6 +10,8 @@
 //   · Exchange NSE and product MIS are written by this code. Nothing else can be sent.
 //   · Orders come only from POST /api/admin/chattrade/message (the owner's typed words) and are sent only by
 //     POST …/cards/:id/confirm (the owner's press). No other part of the server can start a turn or confirm a card.
+//     One other door since 28 Dec 2026: the press on a ready shot (POST /api/admin/market/sniper/:id/take → shots.js). It is a
+//     press too, on a popup that shows the whole order, and it goes through the same checks, queue and book.
 //   · A card lives for a minute. On Confirm everything is read and checked again; a material change gives a new card.
 //   · Every leg is sent with the card's own tag and a request reference made from the card and the leg: a double press or a
 //     retried request finds the first answer, and an answer lost on the way is found again in the order book by its tag.
@@ -28,6 +30,7 @@ const { PaperBook } = require("./paper");
 const { VERSION, CONTROL_TOOLS } = require("./tools");
 const C = require("./controls"); // 11 Dec 2026: the desk's controls asked for in chat (the Trading switch, trailing, alerts, the watchlist, the goal)
 const { INTERNAL } = require("../trading/service");
+const shots = require("./shots"); // 28 Dec 2026: the sniper's press (entry + stop), its timed withdrawal, half, trail, close
 
 const STATE = "chattrade/settings.json";
 const CHATS = "ct_chats";
@@ -1719,6 +1722,7 @@ class ChatTrade {
         this._say(chat, "server", text, { cardId, simulated: card.simulated });
         this._saveChat(chat);
       }
+      if (isStop && u.status === "REJECTED") this._trouble(card, leg, `The stop-loss was rejected${target.message ? ` (${target.message})` : ""}. The position has no stop: close it or place one now.`);
       // a filled entry: the Risk Guardian looks at once; a stop given in the same sentence follows the fill
       if (!isStop && leg.action === "place" && OPENING.has(leg.role) && (u.status === "COMPLETE" || (u.status === "CANCELLED" && Number(u.filled) > 0))) {
         if (this.riskGuardian && typeof this.riskGuardian.cue === "function" && !card.simulated) this.riskGuardian.cue();
@@ -1785,6 +1789,7 @@ class ChatTrade {
       leg.stop.error = `the price (${rs(q.last)}) is already beyond the stop (${rs(leg.stop.trigger)})`;
       this._saveCard(card);
       say(`${leg.symbol}: the stop-loss was NOT placed, because ${leg.stop.error}. Decide whether to exit now.`);
+      this._trouble(card, leg, `The stop-loss was not placed: ${leg.stop.error}. Decide now whether to close.`);
       return;
     }
     const stopLeg = { n: leg.n, action: "place", symbol: leg.symbol, side: short ? "BUY" : "SELL", type: "SL-M", quantity: qty, price: null, trigger: leg.stop.trigger, variety: "regular", role: "stop", last: q ? q.last : null };
@@ -1814,15 +1819,44 @@ class ChatTrade {
         leg.stop.status = "UNCERTAIN";
         leg.stop.uncertainSince = new Date(this.now()).toISOString();
         this._audit("stop_uncertain", { cardId: card.id, symbol: leg.symbol, error: err && err.message ? err.message : String(err) }, card.confirmedBy || "");
+        this._trouble(card, leg, "The stop-loss was sent, but its answer was lost. It is being looked for in the order book; check it now.");
         say(`${leg.symbol}: the stop-loss was sent but ${card.simulated ? "the paper book" : "Zerodha"} did NOT confirm it. It is being looked for in the order book; check it before placing another (two stops could open a reverse position).`);
       } else {
         leg.stop.error = err && err.message ? err.message : String(err);
         this._audit("stop_failed", { cardId: card.id, symbol: leg.symbol, error: leg.stop.error }, card.confirmedBy || "");
         say(`${leg.symbol}: the stop-loss could NOT be placed (${leg.stop.error}). The position is unprotected: place a stop or exit.`);
+        this._trouble(card, leg, `The stop-loss could not be placed (${leg.stop.error}). The position has no stop: close it or place one now.`);
       }
     }
     this._saveCard(card);
     this.publish();
+  }
+
+  /** 28 Dec 2026: an open position without its stop is told loudly (app.js: a critical alert and the phone), not only in the chat. */
+  _trouble(card, leg, text) {
+    if (typeof this.onTrouble !== "function") return;
+    try {
+      this.onTrouble({ cardId: card.id, symbol: leg.symbol, simulated: Boolean(card.simulated), text });
+    } catch (_) {
+      /* the telling never breaks the order's own bookkeeping */
+    }
+  }
+
+  /* ---- the sniper's shots (server/chattrade/shots.js): each of these is one press by the owner, except `shotLook` */
+  shot(order, by = "") {
+    return shots.take(this, order, by);
+  }
+  shotLook(cardId, opts) {
+    return shots.look(this, cardId, opts);
+  }
+  shotHalf(cardId, input, by = "") {
+    return shots.half(this, cardId, input, by);
+  }
+  shotTrail(cardId, input, by = "") {
+    return shots.trail(this, cardId, input, by);
+  }
+  shotClose(cardId, input, by = "") {
+    return shots.close(this, cardId, input, by);
   }
 
   /** The owner pressed Cancel on a card. */

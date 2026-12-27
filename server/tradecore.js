@@ -243,7 +243,7 @@ class TradeCore {
       const outside = fired.filter((s) => s.side === side && !coreIds.has(s.id)).map((s) => s.name);
       const su = mine[0] || null;
       const meta = su ? core.find((c) => c.id === su.id) : null;
-      base.setup = su ? { id: su.id, name: su.name, what: meta.what, proof: meta.proof, why: meta.why, entry: su.entry, stop: su.stop, target: su.target, side: su.side, hold: su.hold || null } : null;
+      base.setup = su ? { id: su.id, name: su.name, what: meta.what, proof: meta.proof, why: meta.why, entry: su.entry, stop: su.stop, target: su.target, side: su.side, hold: su.hold || null, quality: num(su.quality) ? su.quality : null } : null;
       base.setupsNote = setupsNote || (outside.length ? `${outside.join(", ")} also fired, but ${outside.length > 1 ? "they are" : "it is"} not in the core.` : "");
       let ctx = null;
       try {

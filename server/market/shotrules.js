@@ -46,6 +46,24 @@ const UNMEASURED = [
 ];
 
 /**
+ * Does this way of managing say "leave", now that a bar has closed? The replay and the live desk (server/sniper.js) both ask
+ * here, so a rule cannot mean one thing in the measurement and another on the screen.
+ * @param c { sg: +1 long | −1 short, now: R at the close, age: bars held, mfe: best R seen, armed: 1R has been seen, close,
+ *            level, right: entered on VWAP's side, vwap, atr, m0, m: the market's move from the open at the entry and now }
+ */
+function says(v, c) {
+  const losing = c.now < 0;
+  if (v.id === "level") return losing && num(c.level) && (c.close - c.level) * c.sg < 0;
+  if (v.id === "vwap") return losing && Boolean(c.right) && num(c.vwap) && num(c.atr) && (c.close - c.vwap) * c.sg <= -0.1 * c.atr;
+  if (v.id === "index") return losing && num(c.m0) && num(c.m) && (c.m - c.m0) * c.sg <= -0.25;
+  if (v.family === "still") return losing && c.age >= v.bars && c.mfe < 0.3;
+  if (v.family === "pain") return c.age <= 6 && c.now <= -v.line;
+  if (v.family === "giveback") return Boolean(c.armed) && c.mfe > 0 && c.now <= c.mfe * (1 - v.pct / 100);
+  if (v.id === "trail-vwap") return Boolean(c.armed) && num(c.vwap) && (c.close - c.vwap) * c.sg < 0;
+  return false;
+}
+
+/**
  * One shot managed one way.
  * @param F, P   bench.frame and setups.prep of the same bars
  * @param s      { i, side, stop, rr, hold }
@@ -126,22 +144,13 @@ function manage(F, P, s, v, { cost = B.roughCost, slipPct = B.RULES.slipPct, not
     if (!v) continue;
     // the bar has closed: what this way of managing says
     const now = rOf(z.c);
-    const losing = now < 0;
     const age = j - j0 + 1;
     const a = P.atr[j];
-    if (id === "level") leave = losing && (long ? z.c < level : z.c > level);
-    else if (id === "vwap") leave = losing && right && num(P.vwap[j]) && num(a) && (z.c - P.vwap[j]) * sg <= -0.1 * a;
-    else if (id === "index") {
-      const m = marketOf ? marketOf(j) : null;
-      leave = losing && num(m0) && num(m) && (m - m0) * sg <= -0.25;
-    } else if (v.family === "still") leave = losing && age >= v.bars && mfe < 0.3;
-    else if (v.family === "pain") leave = age <= 6 && now <= -v.line;
-    else if (v.family === "giveback") leave = armed && mfe > 0 && now <= mfe * (1 - v.pct / 100);
-    else if (armed && id === "trail-atr" && num(a)) {
+    leave = says(v, { sg, now, age, mfe, armed, close: z.c, level, right, vwap: P.vwap[j], atr: a, m0, m: id === "index" && marketOf ? marketOf(j) : null });
+    if (armed && id === "trail-atr" && num(a)) {
       const to = entry + sg * (mfe * risk) - sg * 2 * a;
       stop = long ? Math.max(stop, to) : Math.min(stop, to);
-    } else if (armed && id === "trail-vwap") leave = num(P.vwap[j]) && (z.c - P.vwap[j]) * sg < 0;
-    else if (armed && id === "trail-bars" && j - 2 >= j0) {
+    } else if (armed && id === "trail-bars" && j - 2 >= j0) {
       const three = [F.b[j], F.b[j - 1], F.b[j - 2]];
       const to = long ? Math.min(...three.map((x) => x.l)) : Math.max(...three.map((x) => x.h));
       stop = long ? Math.max(stop, to) : Math.min(stop, to);
@@ -272,4 +281,4 @@ function rulesFor(rec, setup) {
   return { measured: true, from: src.id, early: src.keepEarly.map(byId).filter(Boolean), hold: own && own.ship ? byId(own.ship) : null };
 }
 
-module.exports = { VERSION, VARIANTS, UNMEASURED, SHIP, manage, newAcc, addStock, report, rulesFor, judge };
+module.exports = { VERSION, VARIANTS, UNMEASURED, SHIP, says, manage, newAcc, addStock, report, rulesFor, judge };
