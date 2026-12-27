@@ -347,7 +347,7 @@ function setupSignals(bars) {
   const out = [];
   for (let i = 1; i < P.n - 1; i += 1) {
     if (P.sess[i] < 1) continue; // yesterday's levels are needed
-    for (const s of SU.detect(P, i)) out.push({ i, side: s.side, stop: s.stop, rr: s.rr, hold: s.hold || null, key: `${s.id}:${s.side}`, id: s.id });
+    for (const s of SU.detect(P, i)) out.push({ i, side: s.side, stop: s.stop, rr: s.rr, hold: s.hold || null, key: `${s.id}:${s.side}`, id: s.id, quality: s.quality });
   }
   return { P, signals: out };
 }
@@ -454,7 +454,7 @@ function prepare(bars, proxy = null) {
   const F = frame(bars);
   if (F.n < 200) return { F, n: F.n };
   const X = TE.readings(F.b);
-  const { signals: su } = setupSignals(F.b);
+  const { P, signals: su } = setupSignals(F.b);
   const dp = proxy ? daypickSignals(F.b, proxy) : null;
   const ed = TE.signals(F.b, { X });
   const comp = [];
@@ -464,7 +464,7 @@ function prepare(bars, proxy = null) {
   for (const id of Object.keys(SU.NAMES)) tag(`setup:${id}`, su.filter((s) => s.id === id));
   if (dp) tag("daypicks", dp);
   for (const id of Object.keys(TE.SETUPS)) tag(`edge:${id}`, ed.filter((s) => s.id === id));
-  return { F, X, n: F.n, su, dp, ed, comp };
+  return { F, X, P, n: F.n, su, dp, ed, comp };
 }
 
 function benchStock(accs, symbol, bars, { proxy = null, cost = roughCost, seeds = RULES.seeds, prep = null } = {}) {

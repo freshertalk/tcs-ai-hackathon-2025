@@ -1,0 +1,81 @@
+"use strict";
+// Measures the sniper's odds and exits on the history this computer holds, and writes ONE file to bring back:
+//
+//   node server/measure-shots.js                      → drishtiai-shots.json in the current folder
+//   node server/measure-shots.js --out=/tmp/x.json
+//
+// Read-only: it opens the store (MongoDB when MONGO_URI is set, else server/data), reads the stored 5-minute bars, and changes
+// nothing in it. It sends nothing to Zerodha or anywhere else. The file holds counts and averages for kinds of shot: no
+// position, no order, no name, no key. The running server measures the same thing by itself every night; this command is for
+// a fresh run and for bringing the figures back to the repository. It takes a few minutes for a year of 100 stocks.
+// Not in market hours: it is heavy arithmetic on the computer that also runs the desk (--anyway overrides).
+
+const fs = require("fs");
+const path = require("path");
+const zlib = require("zlib");
+
+/** Only what is needed is read from MongoDB: the desk's other records never enter this process. */
+async function openHistory() {
+  const { unpack } = require("./robot/history");
+  if (process.env.MONGO_URI) {
+    const { MongoClient } = require("mongodb");
+    const client = new MongoClient(process.env.MONGO_URI, { serverSelectionTimeoutMS: 10000, appName: "vinaytiwari-desk-measure" });
+    await client.connect();
+    const db = client.db(process.env.MONGO_DB || "stock-trading");
+    const rows = await db.collection("robot_history").find({}).toArray();
+    const slip = await db.collection("docs").findOne({ _id: "trading/slippage.json" });
+    await client.close();
+    return { rows: new Map(rows.map((r) => [String(r._id), r])), unpack, slip: slip && slip.v, kind: "MongoDB" };
+  }
+  const { FileDocs } = require("./docs");
+  const docs = new FileDocs(path.join(__dirname, "data"));
+  return { rows: new Map((docs.items("robot_history") || []).map((r) => [r.id, r])), unpack, slip: docs.read("trading/slippage.json", null), kind: "files" };
+}
+
+async function main(argv, { open = openHistory, print = console.log, now = Date.now() } = {}) {
+  const outArg = argv.find((a) => a.startsWith("--out="));
+  const out = path.resolve(outArg ? outArg.slice(6) : "drishtiai-shots.json");
+  const { heavyHold } = require("./market/hours");
+  if (!argv.includes("--anyway") && heavyHold(now)) {
+    print("Trading hours: heavy work waits until 3:35 PM (exchange time). Run it again then, or add --anyway.");
+    return 2;
+  }
+  const { measure, sayShots } = require("./shotbench");
+  const h = await open();
+  if (!h.rows.size) {
+    print("No stored 5-minute history on this computer: nothing to measure.");
+    return 1;
+  }
+  print(`Reading ${h.rows.size} stocks from ${h.kind}…`);
+  let last = 0;
+  const rec = await measure({
+    symbols: [...h.rows.keys()].sort(),
+    bars: (s) => h.unpack(h.rows.get(s)),
+    slipPct: h.slip && Number(h.slip.slipPct) > 0 ? Number(h.slip.slipPct) : undefined,
+    now,
+    where: process.platform === "win32" ? "the owner's PC" : "the VPS",
+    step: (t) => {
+      if (Date.now() - last > 10000) {
+        last = Date.now();
+        print(`  ${t}`);
+      }
+    },
+  });
+  for (const line of sayShots(rec)) print(line);
+  fs.writeFileSync(out, JSON.stringify(rec));
+  print(`Written: ${out} (${Math.round(fs.statSync(out).size / 1024)} kB, ${Math.round(zlib.gzipSync(JSON.stringify(rec)).length / 1024)} kB gzipped). Bring this one file back.`);
+  return 0;
+}
+
+if (require.main === module) {
+  require("./env").loadEnv();
+  main(process.argv.slice(2)).then(
+    (code) => process.exit(code),
+    (err) => {
+      console.error(`Could not measure: ${err && err.message ? err.message : err}`);
+      process.exit(1);
+    }
+  );
+}
+
+module.exports = { main };

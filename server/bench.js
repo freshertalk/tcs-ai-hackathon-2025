@@ -17,6 +17,8 @@
 //   TREND  (4 Dec 2026) the trend ahead (market/trendfc.js, "trend-v1"): published trend, momentum, change-point and
 //          market-state methods, fitted and scored walk-forward on the LONG daily history (up to ten years of saved daily
 //          bars per stock, server/longhistory.js), against the usual drift and beside daily-v1 and daily-v2 (`trend`).
+//   SHOTS  (28 Dec 2026) the sniper's odds, their calibration and the replayed exits (server/shotbench.js), kept in a small
+//          record of their own, market/shots.json. Slippage is the desk's own measured figure once it has one.
 //   ALSO   (step 3.2) the forecast bench: every forecasting engine's live calls, kept and checked by the engine itself,
 //          scored again with one set of definitions (market/forecastbench.js), in the same record under `forecasts`.
 
@@ -30,6 +32,7 @@ const RF = require("./market/rangefc");
 const TF = require("./market/trendfc");
 const { sessions: wholeSessions } = require("./robot/history");
 const { costOf } = require("./setuplab");
+const SB = require("./shotbench");
 
 const DOC = "market/bench.json";
 const IST = 5.5 * 3600 * 1000;
@@ -62,6 +65,8 @@ class Bench {
     this.longAt = longAt;
     this.now = now;
     this.log = log;
+    this.where = process.platform === "win32" ? "this PC's own history" : "the server's stored history";
+    this.onShots = null; // (record) → void, after the odds are measured again
     this.job = null; // { at, trigger, pass, total, done, current, error, finishedAt }
   }
 
@@ -155,6 +160,33 @@ class Bench {
     const out = [];
     for (const d of [...keep.keys()].sort()) out.push(...keep.get(d));
     return out;
+  }
+
+  /** The sniper's odds and exits, measured on the same stored bars; a fault here costs only this record. */
+  async _shots(h, uni) {
+    if (!h || !uni.length) return null;
+    try {
+      const slip = this.docs.read("trading/slippage.json", null);
+      const rec = await SB.measure({
+        symbols: uni,
+        bars: (s) => h.bars(s),
+        slipPct: slip && slip.slipPct > 0 ? slip.slipPct : undefined,
+        now: this.now(),
+        where: this.where,
+        step: (t) => {
+          this.job.current = t;
+        },
+        pause,
+      });
+      if (!rec.available) return null;
+      this.docs.write(SB.DOC, rec);
+      for (const line of SB.sayShots(rec).slice(0, 4)) this.log.log(`[bench] ${line}`);
+      if (typeof this.onShots === "function") this.onShots(rec);
+      return rec;
+    } catch (err) {
+      this.log.error(`[bench] the sniper's odds: ${err && err.message ? err.message : err}`);
+      return null;
+    }
   }
 
   async _run(h, uni) {
@@ -281,6 +313,7 @@ class Bench {
       this.log.error(`[bench] daily on the long history: ${err && err.message ? err.message : err}`);
       dailyPick = { used: "year", why: "the long daily history could not be measured on this run" };
     }
+    await this._shots(h, uni);
     this.job.pass = 4;
     this.job.current = "the forecasts";
     await pause();
