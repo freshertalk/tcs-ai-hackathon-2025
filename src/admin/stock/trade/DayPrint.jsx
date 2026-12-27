@@ -20,7 +20,7 @@ export const SHEET_H = 794;
 // put on the part A4 and Letter share (ux/print.js), scaled to 0.89 inside these margins (day-print.css), so the PDF and the
 // printout come out whole at "Actual size" on either paper.
 const SHEET_MARGIN = "10mm 7mm";
-const LOGO = "/drishti-512.png?v=3";
+const LOGO = "/drishti-512.png?v=4";
 const fin = (x) => typeof x === "number" && Number.isFinite(x);
 const ordinal = (n) => {
   const s = ["th", "st", "nd", "rd"];

@@ -2381,7 +2381,7 @@ its measured record, not a promise and not advice.
   when you choose it and press. It may only discuss stocks in its figures.
 - **Phones:** the trading-days calendar folds behind "Show the calendar" (its counts stay), so the market is not three screens down.
 - **Fixed:** "Your watchlist" said "no prices yet" without the live stream (only the indices were quoted); a "−₹0.00".
-- **Logo:** the sunrise eye — five rays, a sun for the iris, a green price path rising out of the eye (`public/drishti-logo.svg`
+- **Logo:** the sun in the eye — seven rays, the sun for the iris and a price path rising inside it, in ruby, gold and saffron (27 Dec 2026) (`public/drishti-logo.svg`
   and its PNG copies, link previews redrawn; `?v=3`). See BRAND.md.
 - **Files:** `src/admin/home/` (`pulse.js`, `HomeCharts.jsx`, `Analytics.jsx`, `PicksPanel.jsx`, `home-desk.css`).
 

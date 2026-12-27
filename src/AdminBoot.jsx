@@ -48,7 +48,7 @@ export function bootHtml() {
   return (
     `<style id="vd-boot-css">${BOOT_CSS}</style>` +
     `<div class="vd-boot" role="status" aria-live="polite"><div class="vd-boot__box">` +
-    `<img class="vd-boot__logo" src="/drishti-logo.svg?v=3" alt="" width="56" height="56" />` +
+    `<img class="vd-boot__logo" src="/drishti-logo.svg?v=4" alt="" width="56" height="56" />` +
     `<p class="vd-boot__name">${NAME}</p>` +
     `<p class="vd-boot__line"><i class="vd-boot__spin" aria-hidden="true"></i>Loading…</p>` +
     `<p class="vd-boot__slow">${SLOW}</p>` +
@@ -75,7 +75,7 @@ export function AdminBoot({ error = null }) {
       {/* the page's own copy of these rules may be missing (the development server): the screen carries them too */}
       <style>{BOOT_CSS}</style>
       <div className="vd-boot__box">
-        <img className="vd-boot__logo" src="/drishti-logo.svg?v=3" alt="" width="56" height="56" />
+        <img className="vd-boot__logo" src="/drishti-logo.svg?v=4" alt="" width="56" height="56" />
         <p className="vd-boot__name">{NAME}</p>
         {error ? (
           <>

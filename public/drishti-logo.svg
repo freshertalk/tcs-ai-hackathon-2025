@@ -1,39 +1,33 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="DrishtiAI">
-  <!-- DrishtiAI: the sunrise eye. An eye (drishti = sight) with five rays of sunrise above it, a sun for its iris, and what it
-       sees breaking out of it: a price path rising, in green. Ruby, gold, saffron and green. One file, used everywhere in the
+  <!-- DrishtiAI: the sun in the eye. An eye (drishti = sight) under seven rays of sunrise; its iris is the sun, and in the
+       sun, where the pupil would be, a price path rising. Ruby, gold and saffron only. One file, used everywhere in the
        trading area (src/admin/DrishtiLogo.jsx). -->
   <defs>
     <linearGradient id="bg" x1="8" y1="2" x2="56" y2="62" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#a62f3c"/>
-      <stop offset="0.52" stop-color="#7a1f2b"/>
-      <stop offset="1" stop-color="#4a0f19"/>
+      <stop offset="0" stop-color="#9c2b39"/>
+      <stop offset="0.5" stop-color="#7a1f2b"/>
+      <stop offset="1" stop-color="#4f111b"/>
     </linearGradient>
-    <linearGradient id="gold" x1="12" y1="8" x2="52" y2="56" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#ffe6a8"/>
-      <stop offset="0.5" stop-color="#f0bc52"/>
-      <stop offset="1" stop-color="#c8902a"/>
+    <linearGradient id="gold" x1="14" y1="10" x2="50" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffe7ad"/>
+      <stop offset="0.5" stop-color="#f0bd55"/>
+      <stop offset="1" stop-color="#c98f2a"/>
     </linearGradient>
-    <radialGradient id="sun" cx="38%" cy="32%" r="78%">
-      <stop offset="0" stop-color="#ffe29a"/>
-      <stop offset="0.55" stop-color="#f2a93a"/>
-      <stop offset="1" stop-color="#c8641c"/>
+    <radialGradient id="sun" cx="40%" cy="34%" r="75%">
+      <stop offset="0" stop-color="#fff0c2"/>
+      <stop offset="0.55" stop-color="#f5b942"/>
+      <stop offset="1" stop-color="#d97f1e"/>
     </radialGradient>
-    <linearGradient id="rise" x1="18" y1="48" x2="50" y2="26" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#1fbf7a"/>
-      <stop offset="1" stop-color="#6ff2ae"/>
-    </linearGradient>
   </defs>
   <rect width="64" height="64" rx="15" fill="url(#bg)"/>
-  <rect x="0.9" y="0.9" width="62.2" height="62.2" rx="14.1" fill="none" stroke="url(#gold)" stroke-width="1.3" stroke-opacity="0.8"/>
-  <!-- the five rays -->
-  <path d="M20.07 22.31L14.63 18.01Q12.64 17.42 12.86 19.48L16.16 25.59ZM27.01 19.33L23.37 13.42Q21.7 12.19 21.21 14.21L22.22 21.07ZM34.55 18.9L33.15 12.1Q32 10.38 30.85 12.1L29.45 18.9ZM41.78 21.07L42.79 14.21Q42.3 12.19 40.63 13.42L36.99 19.33ZM47.84 25.59L51.14 19.48Q51.36 17.42 49.37 18.01L43.93 22.31Z" fill="url(#gold)"/>
+  <rect x="0.9" y="0.9" width="62.2" height="62.2" rx="14.1" fill="none" stroke="url(#gold)" stroke-width="1.3" stroke-opacity="0.85"/>
+  <!-- the seven rays -->
+  <path d="M7.81 32.6L4 28.16Q3.35 26.8 4.82 27.15L9.95 29.96ZM14.91 27.7L11.44 20.68Q11.22 19.19 12.52 19.96L17.72 25.79ZM22.54 24.87L21.51 17.91Q21.73 16.42 22.75 17.53L25.79 23.87ZM30.3 23.65L31.35 14.9Q32 13.53 32.65 14.9L33.7 23.65ZM38.21 23.87L41.25 17.53Q42.27 16.42 42.49 17.91L41.46 24.87ZM46.28 25.79L51.48 19.96Q52.78 19.19 52.56 20.68L49.09 27.7ZM54.05 29.96L59.18 27.15Q60.65 26.8 60 28.16L56.19 32.6Z" fill="url(#gold)"/>
   <!-- the eye and its sun -->
-  <path d="M6 40.5C14.2 25 49.8 25 58 40.5C49.8 56 14.2 56 6 40.5Z" fill="#36080f"/>
-  <circle cx="32" cy="40.5" r="10.6" fill="url(#sun)"/>
-  <path d="M6 40.5C14.2 25 49.8 25 58 40.5C49.8 56 14.2 56 6 40.5Z" fill="none" stroke="url(#gold)" stroke-width="3.3" stroke-linejoin="round"/>
+  <path d="M6 41C15 24 49 24 58 41C49 58 15 58 6 41Z" fill="#3d0a12"/>
+  <circle cx="32" cy="41" r="10.9" fill="url(#sun)"/>
   <!-- what it sees: the price, rising -->
-  <path d="M19.4 47.1 27.4 39.9 32.4 43.3 42.8 33.3" fill="none" stroke="#36080f" stroke-width="7.9" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M38.2 30.1 48.6 27.7 46.2 38.1Z" fill="#36080f" stroke="#36080f" stroke-width="3.2" stroke-linejoin="round"/>
-  <path d="M19.4 47.1 27.4 39.9 32.4 43.3 42.8 33.3" fill="none" stroke="url(#rise)" stroke-width="4.7" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M38.2 30.1 48.6 27.7 46.2 38.1Z" fill="url(#rise)" stroke="url(#rise)" stroke-width="1.4" stroke-linejoin="round"/>
+  <path d="M24.8 46.4 30 41.2 33 43.8 37.6 38.4" fill="none" stroke="#3d0a12" stroke-width="2.9" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M34.9 35.3 40.6 34.4 40 40.3Z" fill="#3d0a12" stroke="#3d0a12" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M6 41C15 24 49 24 58 41C49 58 15 58 6 41Z" fill="none" stroke="url(#gold)" stroke-width="3.2" stroke-linejoin="round"/>
 </svg>

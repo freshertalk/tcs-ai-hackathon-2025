@@ -103,10 +103,10 @@ const BACKGROUND = [
 // site's own link tags are put aside while this area is open and put back when it is left. (A page loaded straight
 // from /vdesk already carries these in its own head: see scripts/prerender.js.)
 const PRIVATE_ICONS = [
-  ["icon", "any", "/drishti-logo.svg?v=3", "image/svg+xml"],
-  ["icon", "192x192", "/drishti-192.png?v=3"],
-  ["icon", "512x512", "/drishti-512.png?v=3"],
-  ["apple-touch-icon", "180x180", "/drishti-apple-touch.png?v=3"],
+  ["icon", "any", "/drishti-logo.svg?v=4", "image/svg+xml"],
+  ["icon", "192x192", "/drishti-192.png?v=4"],
+  ["icon", "512x512", "/drishti-512.png?v=4"],
+  ["apple-touch-icon", "180x180", "/drishti-apple-touch.png?v=4"],
 ];
 function usePrivateFavicon() {
   useEffect(() => {
