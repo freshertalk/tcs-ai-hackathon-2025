@@ -60,6 +60,7 @@ class SpendGuard {
     this._rec = null;
     this.openAllowed = null; // () => boolean: is the AI read on opening a stock switched on? (set by the app, server/evidence.js)
     this.morningAllowed = null; // () => boolean: may the 7:30 AM analysis make its one paid request now? (server/morning-ai.js)
+    this.needAllowed = null; // () => boolean: is the need-based gate holding a request open right now? (ai/need.js NeedGate.open)
     this._asks = new Map(); // key → { key, feature, why, page, first, last, n, run }
     this._snooze = new Map(); // key → until (ms)
     this.onAsk = null; // () => void: a new or changed ask (the app tells every open page)
@@ -185,6 +186,9 @@ class SpendGuard {
     const c = this.context();
     if (c && c.opened && typeof this.openAllowed === "function" && this.openAllowed()) return { ok: true, why: "a stock was opened, and the owner allowed one AI read of it" };
     if (c && c.morning && typeof this.morningAllowed === "function" && this.morningAllowed()) return { ok: true, why: "the owner's 7:30 AM analysis (one paid request a trading day)" };
+    // 27 Dec 2026: need-based AI (ai/need.js). The gate there opens this only while one of its own requests is in flight: its
+    // switch, cool-down, breaker and the owner's optional limit are all checked before it does
+    if (c && c.need && typeof this.needAllowed === "function" && this.needAllowed()) return { ok: true, why: "a trade decision or its news was needed (need-based AI, which the owner can switch off)" };
     if (this._load().auto) return { ok: true, why: "the owner allowed the AI to run on its own" };
     return { ok: false, why: "no click" };
   }

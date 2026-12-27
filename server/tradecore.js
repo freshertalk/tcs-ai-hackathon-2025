@@ -271,7 +271,7 @@ class TradeCore {
    * @param trading the signed-in person's trading service (their Zerodha account), or null: the card is then unsized
    * @param record  keep a graded call for the review (default true)
    */
-  async card(symbol, { trading = null, record = true, source = "desk" } = {}) {
+  async card(symbol, { trading = null, record = true, source = "desk", ai: mayAsk = false } = {}) {
     if (!SYMBOL_RE.test(symbol)) throw new TradeCoreError("That is not a valid symbol.", "invalid");
     const b = await this._base(symbol);
     const now = this.now();
@@ -302,6 +302,8 @@ class TradeCore {
     // reward-to-risk after costs: of the sized trade, or of ₹1 lakh of the stock when there is no size yet
     const ref = plan ? size || T.money(plan, Math.max(1, Math.floor(100000 / plan.entry)), costOf) : null;
     const spreadR = plan && num(b.spreadPct) ? ((b.spreadPct / 100) * plan.entry) / plan.riskPerShare : null;
+    const mv = b.day.movement;
+    const chaseR = plan && num(b.last) ? Math.max(0, (plan.side === "long" ? b.last - plan.entry : plan.entry - b.last) / plan.riskPerShare) : null;
     const grade = T.gradeOf({
       state: b.day.state,
       detail: b.day.detail,
@@ -312,7 +314,7 @@ class TradeCore {
       rangeUsedPct: b.day.movement.rangeUsedPct,
       rr: ref ? ref.rrAfterCosts : null,
       spreadR,
-      chaseR: plan && num(b.last) ? Math.max(0, (plan.side === "long" ? b.last - plan.entry : plan.entry - b.last) / plan.riskPerShare) : null,
+      chaseR,
       min: b.min,
       minsToSquareOff: session ? session.minutesToSquareOff : null,
       forecast: b.forecast,
@@ -331,6 +333,8 @@ class TradeCore {
       state: b.day.state,
       side: plan ? plan.side : b.day.side,
       last: b.last,
+      // the readings behind the checks, as numbers (the need test and the AI's brief read them; nothing of the account is here)
+      facts: { volumePace: mv.volumePace, rangeUsedPct: mv.rangeUsedPct, vsVwapPct: mv.vsVwapPct, changePct: mv.changePct, gapPct: mv.gapPct, rsi5: mv.rsi5, marketLean: b.tide, dailyTrend: b.day.withDaily, rr: ref ? ref.rrAfterCosts : null, spreadR: num(spreadR) ? Math.round(spreadR * 1000) / 1000 : null, chaseR: num(chaseR) ? Math.round(chaseR * 100) / 100 : null },
       setup: b.setup ? { id: b.setup.id, name: b.setup.name, what: b.setup.what, proof: b.setup.proof, why: b.setup.why } : null,
       setupsNote: b.setupsNote,
       plan,
@@ -357,9 +361,10 @@ class TradeCore {
             }
           : null,
     });
-    if (typeof this.onNeed === "function" && plan && grade.grade !== "none") {
+    if (mayAsk && typeof this.onNeed === "function" && plan && grade.grade !== "none") {
       try {
-        this.onNeed(symbol, out, { holds: Boolean(acct && acct.positions.some((p) => p.symbol === symbol)), source });
+        const held = acct ? acct.positions.find((p) => p.symbol === symbol) : null;
+        this.onNeed(symbol, out, { holds: held ? held.side : null, source });
       } catch (err) {
         this._lastError = err && err.message ? err.message : String(err);
       }
@@ -427,6 +432,15 @@ class TradeCore {
     // "paper": taken on paper with this size (Trading OFF, or no account here) — a simulated order with its stop, never a real one
     if (!r.took) this._save({ ...r, took: true, paper: Boolean(paper), qty: Number.isFinite(n) && n > 0 ? Math.min(Math.floor(n), 1e7) : null, tookBy: by, tookAt: new Date(this.now()).toISOString() });
     return this._recs().get(id);
+  }
+
+  /** The AI's answer for a call arrives after the call was recorded: it is kept on the call, so the review can judge the AI. */
+  attachAi(id, decision) {
+    const r = this._recs().get(id);
+    if (!r || r.outcome || !decision || !["take", "wait", "avoid"].includes(decision.action)) return false;
+    this._save({ ...r, ai: decision.action, aiBy: decision.model || "", aiAuto: Boolean(decision.auto), aiAt: decision.at || new Date(this.now()).toISOString() });
+    this._cards.delete(r.symbol); // the card is graded again with the answer on its next read
+    return true;
   }
 
   /* --------------------------------------------------------------------------------------------- review */

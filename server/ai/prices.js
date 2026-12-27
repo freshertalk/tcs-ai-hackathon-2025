@@ -1,0 +1,43 @@
+"use strict";
+// What a model request costs, as an ESTIMATE in US dollars (the currency the AI companies bill in). One table, used by the
+// need-based AI's meter (ai/need.js) and the Chat Trade evaluation tool.
+//
+// The figures are list prices per million tokens as they stood when this was written (the same ones the AI page shows beside
+// each Claude model). A model that is not in the table has no estimate: the meter then shows its tokens and says the price is
+// not on file — it never guesses. Free hosted models cost nothing. Edit the table when a price changes.
+
+const { isFree } = require("./providers");
+
+// $ per million tokens: input, output, cache read
+const PRICES = {
+  "claude-fable-5-2": [8, 40, 0.8],
+  "claude-opus-5-5": [4, 20, 0.2],
+  "claude-sonnet-5-5": [2, 10, 0.1],
+  "claude-haiku-5-5": [0.1, 0.5, 0.01],
+};
+// $ per web search the model runs (the search tool is billed per search, on top of the tokens)
+const SEARCH_USD = { anthropic: 0.01 };
+
+const num = (x) => typeof x === "number" && Number.isFinite(x);
+
+/** @returns [input, output, cacheRead] in $ per million tokens, or null when the price is not on file */
+function priceOf(model) {
+  return PRICES[String(model || "")] || null;
+}
+
+/**
+ * The estimated cost of one request.
+ * @param usage { input, output, cacheRead, searches } (tokens and searches)
+ * @returns { usd, priced } — usd is null when the model's price is not on file (priced: false); 0 for a free model
+ */
+function costOf({ provider = "", model = "", usage = {} } = {}) {
+  if (provider && isFree(provider)) return { usd: 0, priced: true, free: true };
+  const p = priceOf(model);
+  const searches = num(usage.searches) ? usage.searches : 0;
+  const perSearch = SEARCH_USD[provider];
+  if (!p || (searches > 0 && !num(perSearch))) return { usd: null, priced: false, free: false };
+  const usd = ((usage.input || 0) * p[0] + (usage.output || 0) * p[1] + (usage.cacheRead || 0) * p[2]) / 1e6 + searches * (perSearch || 0);
+  return { usd: Math.round(usd * 10000) / 10000, priced: true, free: false };
+}
+
+module.exports = { PRICES, SEARCH_USD, priceOf, costOf };

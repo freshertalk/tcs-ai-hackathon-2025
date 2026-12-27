@@ -38,19 +38,20 @@ async function askOne(ai, candidates, opts) {
   const { system, user, schema, maxTokens = 2500, effort = "low", onStep = () => {}, images = null } = opts;
   const sec = opts.timeoutSec || 60;
   const tried = [];
-  const usage = { input: 0, output: 0 };
+  const usage = { input: 0, output: 0, cacheRead: 0 };
   for (let i = 0; i < candidates.length; i += 1) {
     const a = candidates[i];
     onStep(i === 0 ? `${a.name} is answering` : `Falling back to ${a.name}…`);
     const t0 = Date.now();
     try {
-      const r = await clientFor(ai, a, sec * 1000).ask({ system, user, schema, maxTokens, effort, fresh: Boolean(opts.fresh), ...(images && images.length && canSee(a.provider, a.model) ? { images } : {}), ...(opts.subject ? { subject: { ...opts.subject, by: a.name } } : {}) });
+      const r = await clientFor(ai, a, sec * 1000).ask({ system, user, schema, maxTokens, effort, fresh: Boolean(opts.fresh), ...(opts.cache ? { cache: true } : {}), ...(images && images.length && canSee(a.provider, a.model) ? { images } : {}), ...(opts.subject ? { subject: { ...opts.subject, by: a.name } } : {}) });
       const u = r.usage || {};
       usage.input += u.input_tokens || u.inputTokens || u.prompt_tokens || 0;
       usage.output += u.output_tokens || u.outputTokens || u.completion_tokens || 0;
+      usage.cacheRead += u.cacheReadTokens || u.cache_read_input_tokens || 0;
       if (typeof ai.noteOk === "function") ai.noteOk(a);
       tried.push({ id: a.id, name: a.name, ok: true, ms: Date.now() - t0, ...(r.cached ? { cached: true } : {}) });
-      return { data: r.data, by: [a.name], mergedBy: null, answers: tried, tried, fallback: i > 0, usage };
+      return { data: r.data, by: [a.name], spec: a, mergedBy: null, answers: tried, tried, fallback: i > 0, usage };
     } catch (err) {
       if (typeof ai.noteFailure === "function") ai.noteFailure(a, err);
       tried.push({ id: a.id, name: a.name, ok: false, ms: Date.now() - t0, error: err && err.message ? err.message.slice(0, 160) : "failed" });

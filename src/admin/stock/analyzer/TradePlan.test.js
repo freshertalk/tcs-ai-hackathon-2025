@@ -125,3 +125,31 @@ test("the hook reads the card for the open stock", async () => {
   expect(mockApi).toHaveBeenCalledWith("/api/admin/market/core/M%26M");
   expect(screen.getByText("B")).toBeTruthy();
 });
+
+test("the AI's line: its answer with who gave it and when; 'weighing' while it reads; a quiet link to ask when a model is set up", async () => {
+  mockTrade.current = { enabled: true, connected: true, openTicket: jest.fn() };
+  const { rerender } = render(<TradePlan symbol="SBIN" state={{ data: { ...CARD, aiState: { busy: false, ready: true, on: true } } }} />);
+  const ask = screen.getByRole("button", { name: "Ask the AI about this plan" });
+  mockApi.mockResolvedValue({ decision: { action: "wait" } });
+  fireEvent.click(ask);
+  expect(mockApi).toHaveBeenCalledWith("/api/admin/market/core/SBIN/ai", { method: "POST" });
+  expect(screen.getByRole("status").textContent).toContain("The AI is weighing this plan");
+  await flush();
+  // the answer arrives on the card's next read
+  rerender(<TradePlan symbol="SBIN" state={{ data: { ...CARD, aiState: { busy: false, ready: true, on: true }, ai: { action: "wait", why: "The market has not turned with the trade yet.", model: "Claude Sonnet 5.5", at: "2026-12-28T05:12:00.000Z" } } }} />);
+  const card = screen.getByRole("region", { name: "Trade plan" });
+  expect(card.textContent).toContain("AI: wait. The market has not turned with the trade yet.");
+  expect(card.textContent).toContain("Claude Sonnet 5.5, 10:42 AM. It can only lower the grade.");
+  expect(screen.queryByRole("button", { name: "Ask the AI about this plan" })).toBeNull();
+  // the server is reading by itself (the need test said so)
+  rerender(<TradePlan symbol="SBIN" state={{ data: { ...CARD, aiState: { busy: true, ready: true, on: true } } }} />);
+  expect(screen.getByRole("status").textContent).toContain("stands until it answers");
+  // no model set up: no link; a refusal is said in words
+  rerender(<TradePlan symbol="SBIN" state={{ data: { ...CARD, aiState: { busy: false, ready: false, on: true } } }} />);
+  expect(screen.queryByRole("button", { name: "Ask the AI about this plan" })).toBeNull();
+  rerender(<TradePlan symbol="SBIN" state={{ data: { ...CARD, aiState: { busy: false, ready: true, on: true } } }} />);
+  mockApi.mockRejectedValue(new Error("No AI model answered."));
+  fireEvent.click(screen.getByRole("button", { name: "Ask the AI about this plan" }));
+  await flush();
+  expect(screen.getByRole("region", { name: "Trade plan" }).textContent).toContain("No AI model answered.");
+});

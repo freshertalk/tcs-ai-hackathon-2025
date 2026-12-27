@@ -5,6 +5,7 @@ import Shell from "./Shell";
 import { Alert, Loading } from "./ui";
 import { publishAiStatus, useAiStatus, loadAiStatus } from "./aiStatus";
 import AiSpend from "./AiSpend";
+import AiNeed from "./AiNeed";
 import "./ai.css";
 
 const SETUP_ACTIONS = ["setup", "fbco", "fbmodel", "freeauto"];
@@ -434,6 +435,7 @@ export default function AiSettings() {
 
             <aside className="ais-side">
               <AiSpend />
+              <AiNeed />
               <section className="ais-card" aria-labelledby="ais-search">
                 <h2 id="ais-search">Web search</h2>
                 <p className="ais-note">

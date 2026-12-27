@@ -467,3 +467,15 @@
   background: var(--warn-bg, #fff4e0);
   color: var(--warn-ink, #7a4f00);
 }
+
+/* paid AI on a need basis (27 Dec 2026): the meter's lines */
+.ais-need__list li {
+  overflow-wrap: anywhere;
+}
+.ais-need__cost {
+  display: block;
+  color: var(--ink-2, var(--ink));
+}
+.ais-need__rule {
+  color: var(--ink-2, var(--ink));
+}

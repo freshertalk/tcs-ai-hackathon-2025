@@ -119,6 +119,9 @@ const { Vault } = require("./vault");
 const zlibLib = require("zlib");
 const { Autopilot } = require("./autopilot");
 const { TradeCore } = require("./tradecore");
+const { NeedGate, aiVerdict } = require("./ai/need");
+const { TradeDecider } = require("./ai/tradedecision");
+const tradeCoreMath = require("./market/tradecore");
 const { eventsOn: coreEventsOn } = require("./market/events");
 const nseCalendar = require("./market/nse-holidays");
 const hours = require("./market/hours"); // 8 Dec 2026: the owner's hours (no heavy work 7:45 AM–3:35 PM, downloads from 3:45 PM)
@@ -2051,7 +2054,13 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   );
   app.get("/api/admin/market/evidence/:symbol", requireAdmin, limiter(240, 60 * 1000), hWrap(async (req) => evidence.view(evSym(req))));
   // a stock was opened on the Desk: the AI is asked once about it when (and only when) the evidence desk's own test says it is needed
-  app.post("/api/admin/market/evidence/:symbol/open", requireAdmin, limiter(120, 60 * 1000), hWrap(async (req) => evidence.opened(evSym(req), { isOwner: req.user.role === "superadmin" })));
+  app.post("/api/admin/market/evidence/:symbol/open", requireAdmin, limiter(120, 60 * 1000), hWrap(async (req) => {
+    // 27 Dec 2026: one automatic AI request per opened stock, not two. While need-based AI is on, the trade plan's decision
+    // (ai/tradedecision.js) is that request; the evidence desk's own read stays on its button. Switch need-based AI off and
+    // this read runs by itself again, exactly as before.
+    if (app.locals.needCovers && app.locals.needCovers()) return { asked: false, why: "The trade plan's AI decision covers an opened stock while need-based AI is on (AI page)." };
+    return evidence.opened(evSym(req), { isOwner: req.user.role === "superadmin" });
+  }));
   // "Ask the AI" on the board: a click
   app.post("/api/admin/market/evidence/:symbol/ai", requireAdmin, limiter(30, 15 * 60 * 1000), hWrap(async (req) => evidence.askNow(evSym(req), { isOwner: req.user.role === "superadmin" })));
   app.put("/api/admin/market/evidence/ai", requireSuper, limiter(30, 15 * 60 * 1000), hWrap(async (req) => evidence.setAi(req.body || {}, req.user.email)));
@@ -2818,9 +2827,54 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       return null;
     }
   };
+  // Paid AI on a need basis (server/ai/need.js, 27 Dec 2026): the gate (one off switch, a cool-down per stock, never twice for
+  // the same facts, a breaker, the owner's optional limit, a pause when the AI has not helped) and the meter of every request.
+  // The spend guard lets an automatic request through only inside the "need" context AND while this gate holds one open.
+  const needGate =
+    opts.needGate ||
+    new NeedGate({
+      docs: store.docs,
+      paidOk: () => ai.modelChain().some((m) => !m.free),
+      // has the AI helped? Its "take" calls against its "wait" and "avoid" calls, from the day the owner last pressed Resume
+      verdict: () => {
+        const from = (store.docs.read("ai/need.json", null) || {}).judgedFrom || "";
+        const calls = tradeCore.calls({ days: 200 }).filter((c) => c.ai && c.date >= from);
+        return aiVerdict(tradeCoreMath.review(calls).byAi);
+      },
+      onTrip: (why) => critical.add({ id: `ai-breaker:${Date.now()}`, kind: "notice", level: "warn", title: "Need-based AI stopped itself", body: `${why} Nothing automatic will be asked until you press Resume on the AI page.` }),
+      now: opts.now,
+      log: opts.log || console,
+    });
+  ai.guard.needAllowed = () => needGate.open();
+  app.locals.needCovers = () => needGate.settings().on && tradeDecider.ready();
+  // The trade decision (server/ai/tradedecision.js): take, wait or avoid for the trading core's plan, asked by itself only for
+  // a stock a superadmin has open (or holds) when the need test says so, or on anyone's press. It can only lower a grade.
+  const tradeDecider =
+    opts.tradeDecider ||
+    new TradeDecider({
+      ai,
+      gate: needGate,
+      attach: (id, d) => tradeCore.attachAi(id, d),
+      news: (symbol) => (typeof ai.newsSummary === "function" ? ai.newsSummary(symbol) : null),
+      nameOf: (symbol) => market.nameOf(symbol),
+      now: opts.now,
+      log: opts.log || console,
+    });
+  tradeCore.decisionOf = (symbol) => tradeDecider.latest(symbol);
+  tradeCore.onNeed = (symbol, card, o) => tradeDecider.consider(symbol, card, o);
   const coreSym = (req) => decodeURIComponent(String(req.params.symbol || "")).toUpperCase().trim().slice(0, 30);
+  const withAi = (card, symbol) => ({ ...card, aiState: { busy: tradeDecider.busy(symbol), ready: tradeDecider.ready(), on: needGate.settings().on } });
   app.get("/api/admin/market/core", requireAdmin, coreWrap((req) => tradeCore.board({ days: Math.min(200, Math.max(1, Number(req.query.days) || 30)) })));
-  app.get("/api/admin/market/core/:symbol", requireAdmin, limiter(240, 60 * 1000), coreWrap((req) => tradeCore.card(coreSym(req), { trading: tradingOf(req) })));
+  app.get("/api/admin/market/core/:symbol", requireAdmin, limiter(240, 60 * 1000), coreWrap(async (req) => withAi(await tradeCore.card(coreSym(req), { trading: tradingOf(req), ai: req.user.role === "superadmin" }), coreSym(req))));
+  // a press: the AI's decision on the plan as it stands now (a click, so the spend guard lets it through; it is on the meter)
+  app.post("/api/admin/market/core/:symbol/ai", requireAdmin, limiter(30, 15 * 60 * 1000), coreWrap(async (req) => {
+    const symbol = coreSym(req);
+    const card = await tradeCore.card(symbol, { trading: tradingOf(req) });
+    return { decision: await tradeDecider.ask(symbol, card) };
+  }));
+  app.get("/api/admin/ai/need", requireAdmin, coreWrap(() => needGate.status()));
+  app.put("/api/admin/ai/need", requireSuper, limiter(40, 15 * 60 * 1000), coreWrap((req) => needGate.setSettings(req.body || {}, req.user.email)));
+  app.post("/api/admin/ai/need/resume", requireSuper, limiter(20, 15 * 60 * 1000), coreWrap((req) => needGate.resume(req.user.email)));
   app.post("/api/admin/market/core/calls/:id/opened", requireAdmin, limiter(120, 15 * 60 * 1000), coreWrap((req) => ({ call: tradeCore.opened(decodeURIComponent(String(req.params.id)).slice(0, 120), req.user.email, { paper: Boolean((req.body || {}).paper), qty: (req.body || {}).qty }) })));
   const rgWrap = (fn) => async (req, res) => {
     try {
@@ -3749,10 +3803,10 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   live.watch("open", () => openForecast.fingerprint());
   live.watch("expiry", () => expiryCal.fingerprint());
   live.watch("autopilot", () => autopilot.fingerprint());
-  live.watch("core", () => tradeCore.fingerprint());
+  live.watch("core", () => [tradeCore.fingerprint(), tradeDecider.fingerprint()]);
   live.watch("exitguard", () => exitGuard.fingerprint());
   live.watch("riskguardian", () => riskGuardian.fingerprint());
-  live.watch("ai", () => [ai.guard.status(), ai.status()]);
+  live.watch("ai", () => [ai.guard.status(), ai.status(), needGate.fingerprint()]);
   live.watch("social", () => (market.social && typeof market.social.status === "function" ? market.social.status() : null));
   live.watch("learning", () => learning.fingerprint());
   live.watch("academy", () => academy.fingerprint());
@@ -3924,6 +3978,8 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     prefs,
     autopilot,
     tradeCore,
+    needGate,
+    tradeDecider,
     exitGuard,
     riskGuardian,
     rgCalibrator,

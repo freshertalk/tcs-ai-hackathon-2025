@@ -21,6 +21,7 @@ const rupees = (x) => (isNum(x) ? `₹${Math.round(x).toLocaleString("en-IN")}` 
 const short = (x) => (!isNum(x) ? "—" : x >= 1e7 ? `₹${(x / 1e7).toFixed(2)} Cr` : x >= 1e5 ? `₹${(x / 1e5).toFixed(2)} L` : rupees(x));
 /** "2 h 05 min" / "45 min" */
 export const span = (mins) => (!isNum(mins) || mins < 0 ? "" : mins >= 60 ? `${Math.floor(mins / 60)} h ${String(Math.round(mins % 60)).padStart(2, "0")} min` : `${Math.round(mins)} min`);
+const istClock = (iso) => (iso ? new Date(iso).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" }).toUpperCase() : "");
 const rLine = (x) => (x && x.n ? `${x.n} settled call${x.n === 1 ? "" : "s"}, ${x.avgR > 0 ? "+" : ""}${x.avgR}R each after costs` : "");
 
 /** The card for one stock, kept fresh: every 6 seconds while the market is open, every minute otherwise, and on a change. */
@@ -69,11 +70,24 @@ export default function TradePlan({ symbol, state, extra = [] }) {
   const [all, setAll] = useState(false);
   const [busy, setBusy] = useState(false);
   const [taken, setTaken] = useState("");
+  const [asking, setAsking] = useState(false);
+  const [aiErr, setAiErr] = useState("");
   const d = state && state.data;
   useEffect(() => {
     setAll(false);
     setTaken("");
+    setAsking(false);
+    setAiErr("");
   }, [symbol]);
+  // a press: the AI's take / wait / avoid on the plan as it stands (the card is read again when the answer is in)
+  const askAi = useCallback(() => {
+    if (asking) return;
+    setAsking(true);
+    setAiErr("");
+    api(`/api/admin/market/core/${enc(symbol)}/ai`, { method: "POST" })
+      .catch((err) => setAiErr(err.message || "The AI could not be asked."))
+      .then(() => setAsking(false));
+  }, [asking, symbol]);
 
   const mark = useCallback(
     (paper) => {
@@ -163,11 +177,26 @@ export default function TradePlan({ symbol, state, extra = [] }) {
           {r.text}
         </p>
       ))}
-      {d.ai && (
+      {d.ai ? (
         <p className={`tp__note is-ai is-${d.ai.action}`}>
-          <strong>AI: {d.ai.action}.</strong> {d.ai.why}
+          <strong>AI: {d.ai.action}.</strong> {d.ai.why}{" "}
+          <small className="tp__by">
+            {d.ai.model}
+            {d.ai.at ? `, ${istClock(d.ai.at)}` : ""}. It can only lower the grade.
+          </small>
         </p>
-      )}
+      ) : asking || (d.aiState && d.aiState.busy) ? (
+        <p className="tp__note is-ai" role="status">
+          The AI is weighing this plan. The grade above is the engines' own and stands until it answers.
+        </p>
+      ) : canAct && d.aiState && d.aiState.ready ? (
+        <p className="tp__ask">
+          <button type="button" className="bya__more" onClick={askAi} data-tip="Asks the AI to take, wait or avoid this plan as it stands. It reads the plan and its checks, not your account, and it cannot place an order.">
+            Ask the AI about this plan
+          </button>
+          {aiErr ? <span className="tp__askerr"> {aiErr}</span> : null}
+        </p>
+      ) : null}
 
       {ordered.length > 0 && (
         <ul className="tp__checks">

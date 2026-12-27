@@ -90,7 +90,7 @@ class AiClient {
    * One question, one JSON answer that matches `schema`.
    * @returns { data, usage, model, servedBy }
    */
-  async ask({ system, user, schema, maxTokens = 16000, effort = "high", images }) {
+  async ask({ system, user, schema, maxTokens = 16000, effort = "high", images, cache = false }) {
     const pics = Array.isArray(images) ? images.filter((i) => i && i.data && i.mediaType) : [];
     const fallback = WITH_FALLBACK.has(this.model);
     let message;
@@ -101,7 +101,9 @@ class AiClient {
       message = await this.client.beta.messages.create({
         model: this.model,
         max_tokens: maxTokens,
-        system,
+        // `cache`: the instructions are the same on every request of the feature, so one cache breakpoint after them lets each
+        // later request read them at a tenth of the price (27 Dec 2026, the need-based trade decision and the news read)
+        system: cache ? [{ type: "text", text: String(system || ""), cache_control: { type: "ephemeral" } }] : system,
         messages: [{ role: "user", content: pics.length ? [...pics.map((i) => ({ type: "image", source: { type: "base64", media_type: i.mediaType, data: i.data } })), { type: "text", text: user }] : user }],
         output_config: { effort, format: { type: "json_schema", schema } },
         ...(fallback ? { betas: [FALLBACK_BETA], fallbacks: "default" } : {}),

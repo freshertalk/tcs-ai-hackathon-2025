@@ -429,6 +429,8 @@ function review(calls = [], { names = {} } = {}) {
     bySetup,
     bySide: group((x) => x.side, (k) => (k === "long" ? "Long (buy)" : "Short (sell)")),
     byTime: group((x) => x.bucket, (k) => (BUCKETS.find((q) => q.id === k) || { label: k }).label),
+    // what followed the AI's word, when it was asked: "take", "wait" and "avoid" calls each settled like any other
+    byAi: group((x) => x.ai || null, (k) => `AI said ${k}`),
     record: Object.fromEntries(bySetup.map((s) => [s.id, { n: s.n, hitPct: s.hitPct, avgR: s.avgR, totalR: s.totalR, profitFactor: s.profitFactor, t: s.t }])),
     demoted: bySetup.filter((s) => standingOf(recent[s.id]).proof === "losing").map((s) => s.id),
     recent,
