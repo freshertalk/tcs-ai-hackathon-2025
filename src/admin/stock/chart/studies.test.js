@@ -96,3 +96,13 @@ test("a chart's pivots come from the last session before today, whatever the las
   expect(pivotSource([], false, "2026-12-28")).toBeNull();
   expect(pivotSource(daily.slice(0, 1), false, "2026-12-23")).toBeNull();
 });
+
+test("a daily chart left open over night: the next session's tick starts its own candle and leaves yesterday's alone", () => {
+  const day = Date.UTC(2026, 11, 24) / 1000;
+  const bars = [{ time: day, open: 100, high: 104, low: 99, close: 103, volume: 5 }];
+  const next = applyTick(bars, { price: 96, tickMs: Date.parse("2026-12-28T09:15:02+05:30") }, 86400);
+  expect(next).toHaveLength(2);
+  expect(next[0]).toEqual(bars[0]);
+  expect(next[1]).toMatchObject({ time: Date.UTC(2026, 11, 28) / 1000, open: 96, close: 96 });
+  expect(applyTick(bars, { price: 96, tickMs: Date.parse("2026-12-24T15:29:00+05:30") }, 86400)).toHaveLength(1);
+});

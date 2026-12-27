@@ -146,8 +146,8 @@ export function moneyTiles(account, status) {
       k: "Open positions",
       v: String(n.open || 0),
       tone: "",
-      sub: !n.open ? (n.closed ? `${n.closed} closed today` : "none today") : bare ? `${bare} without a stop-loss order` : part ? `${part} only part covered by a stop` : "each has a stop-loss order",
-      level: n.open && bare ? "danger" : n.open && part ? "warn" : "",
+      sub: !n.open ? (n.closed ? `${n.closed} closed today` : "none today") : n.unread ? "stop orders could not be read" : bare ? `${bare} without a stop-loss order` : part ? `${part} only part covered by a stop` : "each has a stop-loss order",
+      level: n.open && bare ? "danger" : n.open && (part || n.unread) ? "warn" : "",
       tip: "Positions still open, and whether today’s order book holds a stop-loss order for each. Read from your order book; nothing is placed from here.",
     });
   }

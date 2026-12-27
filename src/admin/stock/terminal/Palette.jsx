@@ -38,10 +38,8 @@ export default function Palette({ views, actions, onView, onOpenStock, onClose }
 
   // any NSE stock, from the server's instrument list
   useEffect(() => {
-    if (term.length < 2) {
-      setFound([]);
-      return undefined;
-    }
+    setFound([]); // Enter must never open the match of the word before
+    if (term.length < 2) return undefined;
     let alive = true;
     const id = setTimeout(() => {
       api(`/api/admin/market/search?q=${encodeURIComponent(term)}`)

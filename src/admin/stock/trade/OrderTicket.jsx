@@ -15,7 +15,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api";
 import { inr, isNum, num } from "../analyzer/format";
-import { CASH, describe, newRef, planNumbers, sizeForRisk, ticketProblem } from "./tradeMath";
+import { CASH, describe, lostAnswer, newRef, planNumbers, sizeForRisk, ticketProblem } from "./tradeMath";
 import { useLivePrices } from "../../live/prices";
 
 const TYPES = [
@@ -57,8 +57,11 @@ export default function OrderTicket({ prefill, enabled, connected, limits, onClo
   const set = (k) => (e) => setT((x) => ({ ...x, [k]: e && e.target ? (e.target.type === "checkbox" ? e.target.checked : e.target.value) : e }));
 
   // the latest price, for the value shown and for the server's limit check
+  const priceOf = useRef(t.symbol);
   useEffect(() => {
     if (derivative || !t.symbol) return undefined;
+    if (priceOf.current !== t.symbol) setLtp(null); // another symbol typed: never the old one's price beside the new name
+    priceOf.current = t.symbol;
     let alive = true;
     api(`/api/admin/market/quotes?symbols=${encodeURIComponent(t.symbol)}`)
       .then((d) => {
@@ -79,8 +82,11 @@ export default function OrderTicket({ prefill, enabled, connected, limits, onClo
     if (tickLast !== null) setLtp(tickLast);
   }, [tickLast]);
 
+  // once, when the ticket opens: a re-render of the page behind it must not pull the cursor out of the price being typed
   useEffect(() => {
     if (first.current) first.current.focus();
+  }, []);
+  useEffect(() => {
     const onKey = (e) => e.key === "Escape" && onClose();
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
@@ -94,7 +100,9 @@ export default function OrderTicket({ prefill, enabled, connected, limits, onClo
   const tickStep = isNum(prefill.tick) && prefill.tick > 0 ? prefill.tick : [prefill.price, ltp, given && given.stop, given && given.target].some(offGrid) ? 0.01 : 0.05;
 
   const problem = ticketProblem(t);
-  const px = t.type === "LIMIT" || t.type === "SL" ? Number(t.price) : ltp;
+  // what the order would trade near: its own price, a stop-market order's trigger (never the last price: the risk to the stop
+  // is measured from where it fills), else the last price
+  const px = t.type === "LIMIT" || t.type === "SL" ? Number(t.price) : t.type === "SL-M" ? Number(t.trigger) || null : ltp;
   const value = isNum(px) && Number(t.quantity) > 0 ? px * Number(t.quantity) : null;
   const overLimit = limits && ((value && value > limits.maxValue) || Number(t.quantity) > limits.maxQty);
   const blocked = !enabled ? "Trading is switched OFF. Turn it on in Positions & orders to place orders." : !connected ? "Zerodha is not connected. Log in to Kite on the Trading desk." : "";
@@ -151,6 +159,13 @@ export default function OrderTicket({ prefill, enabled, connected, limits, onClo
       const r = await api("/api/admin/trading/orders", { method: "POST", body });
       onPlaced(r, t, planOut);
     } catch (e) {
+      if (lostAnswer(e)) {
+        // no answer, or an unclear one: the order may be at the exchange. It is not offered for sending again until its
+        // absence from the order book has been checked (28 Dec 2026)
+        setError(e.message);
+        setStep("unknown");
+        return;
+      }
       // a refused order may be corrected and sent again: it gets a new reference
       ref.current = newRef();
       setError(e.message);
@@ -200,7 +215,15 @@ export default function OrderTicket({ prefill, enabled, connected, limits, onClo
           </button>
         </header>
 
-        {step !== "confirm" ? (
+        {step === "unknown" ? (
+          <div className="tr-ticket__body tr-confirm">
+            <p className="tr-confirm__what">Not known whether this order reached Zerodha.</p>
+            <p className="tr-note is-bad" role="alert">
+              {error}
+            </p>
+            <p className="tr-note is-warn">Look for it in the Orders tab, or in Kite, before sending it again: a second press could place it twice.</p>
+          </div>
+        ) : step !== "confirm" ? (
           <div className="tr-ticket__body">
             {prefill.note && <p className="tr-plan__src">{prefill.note}</p>}
             {!prefill.symbol && (
@@ -390,13 +413,25 @@ export default function OrderTicket({ prefill, enabled, connected, limits, onClo
               <button type="submit" className={`tr-btn tr-btn--${t.side === "BUY" ? "buy" : "sell"} tr-btn--lg`} disabled={Boolean(problem || blocked)}>
                 {t.side === "BUY" ? "Buy" : "Sell"}
               </button>
+            ) : step === "unknown" ? (
+              <button
+                type="button"
+                className="adm-btn adm-btn--ghost"
+                onClick={() => {
+                  ref.current = newRef();
+                  setError("");
+                  setStep("edit");
+                }}
+              >
+                I checked: it is not there
+              </button>
             ) : (
               <button type="button" className={`tr-btn tr-btn--${t.side === "BUY" ? "buy" : "sell"} tr-btn--lg`} disabled={step === "sending" || Boolean(blocked)} onClick={send}>
                 {step === "sending" ? "Sending…" : `Yes, place ${t.side === "BUY" ? "buy" : "sell"} order`}
               </button>
             )}
             <button type="button" className="adm-btn adm-btn--ghost" onClick={step === "confirm" ? () => setStep("edit") : onClose} disabled={step === "sending"}>
-              {step === "confirm" ? "Back" : "Cancel"}
+              {step === "confirm" ? "Back" : step === "unknown" ? "Close" : "Cancel"}
             </button>
           </span>
         </footer>

@@ -30,6 +30,8 @@ export function openPnlPct(p, last = p.last) {
  *          stop / target: the one the price would reach first
  */
 export function protection(p, orders = []) {
+  // null: the order book could not be read. That is not "no stop-loss order" (28 Dec 2026)
+  if (orders === null) return { stops: [], targets: [], stopQty: 0, state: "unknown", stop: null, target: null };
   const long = p.quantity > 0;
   const held = Math.abs(p.quantity);
   const mine = orders.filter((o) => LIVE_STATUSES.has(o.status) && o.symbol === p.symbol && o.exchange === p.exchange && o.product === p.product && o.side === (long ? "SELL" : "BUY"));
@@ -93,6 +95,7 @@ export function bookNumbers(positions = [], orders = [], priceOf = (p) => p.last
     noStop: guards.filter((x) => x.g.state === "none").map((x) => x.p.symbol),
     partStop: guards.filter((x) => x.g.state === "partial").map((x) => x.p.symbol),
     covered: guards.filter((x) => x.g.state === "covered").length,
+    unread: orders === null,
     giveBack,
   };
 }
@@ -189,6 +192,7 @@ export function attention({ numbers, room, margin, stats, mis = [], coach = [] }
     if (fin(m.left) && m.left > 0 && m.left <= 30) add(`mis-${m.symbol}`, m.left <= 10 ? "danger" : "warn", `${m.symbol} (MIS) is squared off by Zerodha at ${m.clock}, in ${m.left} min.`);
   }
   if (numbers && numbers.noStop.length) add("no-stop", "danger", `No stop-loss order in today’s order book for ${numbers.noStop.join(", ")}.`);
+  if (numbers && numbers.unread && numbers.open) add("orders-unread", "warn", "Today’s order book could not be read, so whether your positions have a stop-loss order is not known. Check in Kite.");
   if (numbers && numbers.partStop.length) add("part-stop", "warn", `The stop-loss order covers only part of the quantity in ${numbers.partStop.join(", ")}.`);
   if (room && room.locked) add("locked", "danger", `The risk guard has locked today: new trades are refused. ${room.reason}`.trim());
   else if (room && fin(room.lossUsedPct) && room.lossUsedPct >= 75) add("loss", "warn", `${Math.round(room.lossUsedPct)}% of today’s loss limit is used.`);

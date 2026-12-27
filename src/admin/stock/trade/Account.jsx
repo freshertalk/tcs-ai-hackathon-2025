@@ -345,7 +345,7 @@ function ExitAllDialog({ positions, openOrders, onClose, onDone }) {
           <ul className="tr-results">
             {result.results.map((r, i) => (
               <li key={i} className={r.ok ? "is-ok" : "is-bad"}>
-                {r.kind === "cancel" ? "Cancel" : `${r.side || "Exit"} ${r.quantity}`} {r.symbol} {r.product ? `· ${r.product}` : ""} — {r.ok ? `sent (order ${r.orderId})` : r.error}
+                {r.kind === "cancel" ? "Cancel" : `${r.side || "Exit"} ${r.quantity}`} {r.symbol} {r.product ? `· ${r.product}` : ""} — {r.ok ? (r.orderId ? `sent (order ${r.orderId})` : r.note || "already on its way out") : r.error}
               </li>
             ))}
             {result.results.length === 0 && <li>Nothing was open.</li>}
@@ -600,7 +600,7 @@ export default function Account({ compact = false, onOpen }) {
   const tradingOn = Boolean(status && status.enabled);
   const equity = d && d.funds && d.funds.equity ? d.funds.equity : null;
   // the first-sight figures, from what is already on the page
-  const numbers = bookNumbers(positions, orders, priceOf);
+  const numbers = bookNumbers(positions, d && d.orders === null ? null : orders, priceOf);
   const margin = marginUse(equity);
   const room = roomToday({ rules: status && status.risk, lock: status && status.riskLock, dayPnl, orders, positions });
   const stats = orderStats(orders, trades);

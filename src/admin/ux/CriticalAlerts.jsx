@@ -82,7 +82,12 @@ export default function CriticalAlerts() {
     }, 1200);
   }, []);
 
-  const markSeen = useCallback((seq) => {
+  // "Seen" is one high-water mark for every device. Closing a later note must not count an earlier, still open one as seen
+  // (28 Dec 2026): the mark stops just below the lowest popup still on the screen, and moves on when that one is closed.
+  const top = useRef(0);
+  const markSeen = useCallback((upTo) => {
+    top.current = Math.max(top.current, upTo);
+    const seq = shown.current.size ? Math.min(top.current, Math.min(...shown.current) - 1) : top.current;
     if (seq <= seen.current) return;
     seen.current = seq;
     api("/api/admin/alerts/critical/seen", { method: "POST", body: { seq } }).catch(() => {});

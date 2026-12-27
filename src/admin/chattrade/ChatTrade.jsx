@@ -6,6 +6,7 @@
 // The server: /api/admin/chattrade (server/app.js), superadmins only. Live updates: the "chattrade" topic.
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lostAnswer } from "../stock/trade/tradeMath";
 import { api } from "../api";
 import { useDialog } from "../dialog/DialogProvider";
 import { snack } from "../ux/snack";
@@ -35,6 +36,13 @@ export function isOpen(card, now) {
 /** Can the server's Edit change this card (one order or one change, made by place_order / modify_order)? */
 export const editable = (card) => Boolean(card && card.legs && card.legs.length === 1 && ["entry", "exit", "modify"].includes(card.kind));
 
+/** How a pressed card ended, in one word and its colour: only a card whose every leg went is a plain "Sent". */
+export function outcomeOf(card) {
+  if (card.uncertain) return { word: "Not confirmed by Zerodha: do not send it again before looking at your orders", tone: "error" };
+  if (card.status === "failed") return { word: "Not sent", tone: "error" };
+  if (card.status === "partly") return { word: "Partly sent", tone: "warn" };
+  return { word: "Sent", tone: "ok" };
+}
 const errText = (e) => (e && e.message) || "Something went wrong. Check your orders and positions in Kite.";
 
 /* ============================================================================================ the card */
@@ -69,7 +77,7 @@ function LegRow({ leg, simulated }) {
         {leg.iceberg ? <small> · iceberg in {leg.iceberg.legs} parts</small> : null}
         {leg.stop ? (
           <span className="ct-leg__stop">
-            Stop-loss after the fill: SL-M {leg.role === "short" || leg.role === "add_short" ? "BUY" : "SELL"} at trigger {rs(leg.stop.trigger)}
+            {leg.stop.by === "guardian" ? leg.stop.text || "Your stop is not placed: the Risk Guardian is Live and places its own." : `Stop-loss after the fill: SL-M ${leg.role === "short" || leg.role === "add_short" ? "BUY" : "SELL"} at trigger ${rs(leg.stop.trigger)}`}
             {leg.stop.status ? ` · ${leg.stop.status}` : ""}
             {leg.stop.error ? <em className="ct-bad"> · not placed: {leg.stop.error}</em> : null}
           </span>
@@ -133,13 +141,13 @@ function EditForm({ card, onSave, onClose, busy }) {
       {needPrice && (
         <label>
           <span>Limit price</span>
-          <input type="number" inputMode="decimal" min="0" step="0.05" value={price} onChange={(e) => setPrice(e.target.value)} required />
+          <input type="number" inputMode="decimal" min="0" step="0.01" value={price} onChange={(e) => setPrice(e.target.value)} required />
         </label>
       )}
       {needTrigger && (
         <label>
           <span>Trigger</span>
-          <input type="number" inputMode="decimal" min="0" step="0.05" value={trigger} onChange={(e) => setTrigger(e.target.value)} required />
+          <input type="number" inputMode="decimal" min="0" step="0.01" value={trigger} onChange={(e) => setTrigger(e.target.value)} required />
         </label>
       )}
       <div className="ct-edit__do">
@@ -169,10 +177,14 @@ export function OrderCard({ card, now, onDone }) {
       const r = await api(`${BASE}/cards/${card.id}/${path}`, { method: "POST", body });
       if (r && r.refused) snack(r.refused, { tone: "warn", title: what === "confirm" ? "Not sent" : "Not changed" });
       else if (r && r.replaced) snack(what === "edit" ? "A new card replaces this one: check it and confirm." : "Things changed since the card was made, so nothing was sent. Check the new card.", { tone: "info" });
-      else if (what === "confirm" && r && r.card) snack(`${card.simulated ? "SIMULATED: " : ""}${r.repeated ? "Already sent" : "Sent"} — ${card.title}`, { tone: "ok" });
+      else if (what === "confirm" && r && r.card) {
+        const o = outcomeOf(r.card);
+        snack(`${card.simulated ? "SIMULATED: " : ""}${o.tone === "ok" && r.repeated ? "Already sent" : o.word} — ${card.title}${o.tone !== "ok" && r.card.failure ? `. ${r.card.failure}` : ""}`, { tone: o.tone });
+      }
       if (what === "edit" && r && r.replaced) setEditing(false);
     } catch (e) {
-      snack(errText(e), { tone: "error", title: what === "confirm" ? "Not sent" : undefined });
+      const lost = what === "confirm" && lostAnswer(e);
+      snack(lost ? `${errText(e)} It may have reached Zerodha: look at your orders before sending it again.` : errText(e), { tone: "error", title: lost ? "Not known whether it was sent" : what === "confirm" ? "Not sent" : undefined });
     } finally {
       setBusy(false);
       if (onDone) onDone();
@@ -271,7 +283,7 @@ export function OrderCard({ card, now, onDone }) {
       {!open && status !== "waiting" ? (
         <p className={`ct-final is-${status}`} role="status">
           {card.simulated && ["sent", "partly", "done"].includes(status) ? "SIMULATED · " : ""}
-          {status === "sending" || status === "checking" ? "Sending…" : FINAL[status] || status}
+          {status === "sending" || status === "checking" ? "Sending…" : card.uncertain ? outcomeOf(card).word : FINAL[status] || status}
           {card.failure ? ` — ${card.failure}` : ""}
         </p>
       ) : null}

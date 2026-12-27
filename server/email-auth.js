@@ -530,6 +530,18 @@ function mountEmailAuth(app, ctx) {
     });
   });
 
+  // "Email me a link" for the person already signed in: to their own address only, so the public form's picture check is not asked
+  app.post("/api/auth/account/link", requireAdmin, perVisitor(6, 15), (req, res) => {
+    const id = identify(req.user.email);
+    if (!id) return bad(res, 403, "not_allowed", "This address may no longer sign in.");
+    if (!mailer.configured()) return bad(res, 503, "email_off", "Email is not set up yet, so a link cannot be sent. Ask the owner.");
+    if (mayMail(canonicalEmail(id.email))) {
+      audit(req, "link_requested", id.email, {});
+      fire(sendLink(req, id), "sign-in link");
+    }
+    res.json({ ok: true, message: "A link to choose a new password is on its way to your inbox. It works for an hour." });
+  });
+
   app.post("/api/auth/password/change", requireAdmin, perVisitor(10, 15), async (req, res) => {
     const b = req.body || {};
     const id = identify(req.user.email);

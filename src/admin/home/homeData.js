@@ -73,10 +73,11 @@ export function accountNumbers(summary, quotes, now) {
   const positions = (summary.positions && summary.positions.net) || [];
   const holdings = summary.holdings || [];
   const orders = summary.orders || [];
+  const book = summary.orders === null ? null : orders; // null: could not be read, which is not "no orders"
   const trades = summary.trades || [];
   const status = summary.status || {};
   const equity = summary.funds && summary.funds.equity;
-  const numbers = summary.positions ? bookNumbers(positions, orders, priceOf) : null;
+  const numbers = summary.positions ? bookNumbers(positions, book, priceOf) : null;
   const margin = marginUse(equity);
   const stats = summary.orders ? orderStats(orders, trades) : null;
   const room = roomToday({ rules: status.risk, lock: status.riskLock, dayPnl: numbers ? numbers.total : null, orders, positions });
@@ -85,7 +86,7 @@ export function accountNumbers(summary, quotes, now) {
     .filter((p) => p.quantity !== 0)
     .map((p) => {
       const last = priceOf(p);
-      const guard = protection(p, orders);
+      const guard = protection(p, book);
       const off = p.product === "MIS" ? squareOff[p.symbol] || null : null;
       return {
         key: `${p.exchange}:${p.symbol}:${p.product}`,

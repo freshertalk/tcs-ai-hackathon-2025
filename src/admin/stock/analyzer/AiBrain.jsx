@@ -263,13 +263,29 @@ function Steps({ steps }) {
   );
 }
 
+/**
+ * An AI run that has had its time: the live reading after 30 minutes; the next-session one once a close (3:30 PM, Monday to
+ * Friday) has passed since it was made. It is then named with its age, and the desk's own current arithmetic leads.
+ */
+export function runIsOld(r, live, now = Date.now()) {
+  if (!r) return false;
+  const at = Date.parse(r.at);
+  if (!Number.isFinite(at)) return true;
+  if (live) return now - at > 30 * 60000;
+  const IST = 5.5 * 3600000;
+  const DAY = 86400000;
+  let close = Math.floor((at + IST) / DAY) * DAY + 15.5 * 3600000 - IST;
+  while (close <= at || [0, 6].includes(new Date(close + IST).getUTCDay())) close += DAY;
+  return now >= close;
+}
+
 function Pane({ kind, floor, run, symbol }) {
   const det = floor.data && floor.data.available ? floor.data : null;
   const r = (run.job && run.job.result) || run.last;
-  const final = r && r.final ? r.final : null;
-  const base = (run.job && run.job.det) || det;
   const live = kind === "live";
-  const stale = r && live && Date.now() - Date.parse(r.at) > 30 * 60000;
+  const stale = runIsOld(r, live);
+  const final = r && r.final && !stale ? r.final : null;
+  const base = (run.job && run.job.det) || det;
   const shown = final || (det ? { call: det.call, lean: det.lean, score: det.score, agreement: det.agreement, headline: det.headline, gates: det.gates, plans: det.plans, mode: "engine-only", expected: live ? { low: det.window.low, high: det.window.high } : { low: det.range.low, high: det.range.high } } : null);
   const you = det && det.you ? det.you : null;
   if (!det && floor.loading && !run.job) return <p className="ab-dim">Reading the numbers…</p>;
@@ -297,7 +313,7 @@ function Pane({ kind, floor, run, symbol }) {
               <span className={`ab-src ${final && final.mode === "ensemble" ? "is-ai" : ""}`}>
                 {final && final.mode === "ensemble" ? `Engine + ${r.analysts.filter((a) => a.status === "answered").length} AI analysts` : "Desk’s own arithmetic — no AI"}
               </span>
-              {r && <span className={`ab-dim ${stale ? "is-warn" : ""}`}>AI run {ago(r.at)}{stale ? " — a while ago; run again" : ""}</span>}
+              {r && <span className={`ab-dim ${stale ? "is-warn" : ""}`}>AI run {ago(r.at)}{stale ? " — too old to use; run again" : ""}</span>}
             </div>
           </div>
           {shown.gates && shown.gates.length > 0 && (
@@ -530,7 +546,7 @@ export default function AiBrain({ symbol, live, marketHours, only = null, foldab
   const liveOk = liveFloor.data && liveFloor.data.available;
   const chip = (floor, run, kind) => {
     const r = (run.job && run.job.result) || run.last;
-    const f = r && r.final;
+    const f = r && r.final && !runIsOld(r, kind === "live") ? r.final : null;
     const d = floor.data && floor.data.available ? floor.data : null;
     const s = f || d;
     if (!s) return null;

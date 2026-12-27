@@ -176,3 +176,17 @@ test("9 Dec 2026: a popup still open at midnight IST (a tab left open overnight)
   expect(mockClose).toHaveBeenCalledWith("crit-4");
   expect(mockApi).toHaveBeenCalledWith("/api/admin/alerts/critical/seen", { method: "POST", body: { seq: 4 } });
 });
+
+test("closing a later note leaves an earlier stop-loss popup unread: the seen mark stops below what is still open", async () => {
+  mockApi.mockImplementation((url) =>
+    Promise.resolve(url.startsWith("/api/admin/alerts/critical?") ? { on: true, seen: 3, items: [4, 5].map((seq) => ({ seq, at: now(), kind: seq === 4 ? "stop-hit" : "fill", level: seq === 4 ? "danger" : "ok", title: `n${seq}`, body: "b" })) } : { on: {} })
+  );
+  render(<CriticalAlerts />);
+  await flush();
+  const seen = () => mockApi.mock.calls.filter(([u]) => /critical\/seen/.test(u)).map(([, o]) => o.body.seq);
+  const [stop, fill] = mockSnack.mock.calls.map((c) => c[1]);
+  fill.onClose();
+  expect(seen()).toEqual([]);
+  stop.onClose();
+  expect(seen()).toEqual([5]);
+});

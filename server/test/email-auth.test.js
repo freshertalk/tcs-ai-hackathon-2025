@@ -863,3 +863,9 @@ test("28 Dec 2026 (audit R1): an odd body never ends the server: every public fo
     assert.equal((await s.request("GET", "/api/live")).status, 200, "still up");
   }
 });
+
+test("28 Dec 2026: a signed-in person can have a link mailed to their own address, and a stranger cannot ask for one here", async (t) => {
+  const s = await boot({ captcha: null });
+  t.after(s.close);
+  assert.equal((await s.request("POST", "/api/auth/account/link", { body: { email: "someone@else.in" } })).status, 401);
+});

@@ -159,11 +159,11 @@ export function PositionGlance({ numbers: n, dayPnl, charges = null, margin, roo
 
       <Cell
         title="Stop-loss cover"
-        value={n.open ? `${n.covered} of ${n.open}` : "—"}
-        valueClass={n.noStop.length ? "is-down" : n.partStop.length ? "is-warn" : n.open ? "is-up" : ""}
+        value={n.open && !n.unread ? `${n.covered} of ${n.open}` : "—"}
+        valueClass={n.noStop.length ? "is-down" : n.partStop.length || n.unread ? "is-warn" : n.open ? "is-up" : ""}
         tip="How many open positions have a stop-loss order (SL or SL-M) for their full quantity waiting in today’s order book. GTT triggers are not part of the order book, so they are not counted."
       >
-        <span>{!n.open ? "no open position" : n.noStop.length ? `No stop: ${n.noStop.join(", ")}` : n.partStop.length ? `Part only: ${n.partStop.join(", ")}` : "every position has a stop order"}</span>
+        <span>{!n.open ? "no open position" : n.unread ? "the order book could not be read: check in Kite" : n.noStop.length ? `No stop: ${n.noStop.join(", ")}` : n.partStop.length ? `Part only: ${n.partStop.join(", ")}` : "every position has a stop order"}</span>
         {n.open > 0 && n.giveBack > 0 && (
           <span className="pd-pairs">
             <em>If the stops fill</em> <strong className="is-down">−{rupees(n.giveBack)}</strong>
@@ -513,7 +513,7 @@ function PositionPanel({ p, ltp, quote, orders, coach, reading, squareOff, canTr
         <div className="pd-box pd-box--levels">
           <h4>
             Protection
-            <span className={`pd-guard is-${guard.state}`}>{guard.state === "covered" ? "Stop order in place" : guard.state === "partial" ? `Stop covers ${guard.stopQty} of ${Math.abs(p.quantity)}` : "No stop-loss order"}</span>
+            <span className={`pd-guard is-${guard.state}`}>{guard.state === "covered" ? "Stop order in place" : guard.state === "partial" ? `Stop covers ${guard.stopQty} of ${Math.abs(p.quantity)}` : guard.state === "unknown" ? "Order book not read" : "No stop-loss order"}</span>
           </h4>
           <Ladder p={p} ltp={ltp} stop={stop} target={target} />
           <p className="pd-risk">
@@ -523,7 +523,7 @@ function PositionPanel({ p, ltp, quote, orders, coach, reading, squareOff, canTr
                 {guard.state === "partial" ? " (as if for the whole quantity; only part is covered)" : ""}. Slippage and charges come on top.
               </>
             ) : (
-              <>
+              guard.state === "unknown" ? <>Today’s order book could not be read just now, so a stop order may be there without showing here. Check in Kite.</> : <>
                 Nothing in today’s order book closes this position if the price turns. A GTT, if you set one in Kite, is not read here.
                 {advice && advice.stop ? ` At the coach’s stop the P&L would be ${signed(positionPnl(p, advice.stop))}.` : ""}
               </>
@@ -534,7 +534,7 @@ function PositionPanel({ p, ltp, quote, orders, coach, reading, squareOff, canTr
               The exit coach would keep the stop closer, at <b>{num(advice.stop)}</b>: P&amp;L there <b className={cls(positionPnl(p, advice.stop))}>{signed(positionPnl(p, advice.stop))}</b>. Moving it is your choice (Orders tab, Modify).
             </p>
           )}
-          {uncovered > 0 && trade && (
+          {uncovered > 0 && guard.state !== "unknown" && trade && (
             <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm pd-draft" disabled={!canTrade} onClick={draftStop} data-tip={canTrade ? "Open a stop-market order ticket for the uncovered quantity. You set or check the trigger and confirm; nothing is sent by itself." : "Turn trading on to place a stop from here."}>
               Draft a stop order…
             </button>

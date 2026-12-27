@@ -542,17 +542,19 @@ export default function StockResearch({ onOpen = null, watchlist = [] }) {
     setExtra({});
     setCandles(null);
     setEdge(null);
+    let alive = true; // an answer for the stock before this one is dropped
     loadDossier();
     loadExtra();
     api(`/api/admin/market/candles/${encodeURIComponent(symbol)}?interval=day&days=1900`)
-      .then((r) => setCandles((r && r.candles) || []))
-      .catch(() => setCandles([]));
+      .then((r) => alive && setCandles((r && r.candles) || []))
+      .catch(() => alive && setCandles([]));
     api(`/api/admin/market/edge/${encodeURIComponent(symbol)}`)
-      .then(setEdge)
-      .catch(() => setEdge(null));
+      .then((e) => alive && setEdge(e))
+      .catch(() => alive && setEdge(null));
     const a = everyVisible(loadDossier, 30000, { topics: ["market"], gate });
     const b = everyVisible(loadExtra, 60000, { topics: ["research", "expiry"], gate });
     return () => {
+      alive = false;
       a();
       b();
     };

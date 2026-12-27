@@ -769,8 +769,10 @@ export default function WatchlistPage() {
   );
   const drag = useDragSort("row", drop);
 
-  const remove = (x) => save(symbols.filter((y) => y !== x));
-  const add = (x) => !symbols.includes(x) && save([...symbols, x]);
+  // from the newest list there is: an edit still being saved counts (two quick edits used to lose the first)
+  const latest = mine || symbols;
+  const remove = (x) => save(latest.filter((y) => y !== x));
+  const add = (x) => !latest.includes(x) && save([...latest, x]);
   const create = async (name) => {
     const d = await api("/api/admin/market/lists", { method: "POST", body: { action: "add", name } });
     await loadGroups();
@@ -824,7 +826,7 @@ export default function WatchlistPage() {
           <h3 className="wb-title">Watchlist</h3>
           {kite && list.length > 0 && <GroupTabs groups={list} selected={groupId} max={max} onSelect={choose} onArrange={arrange} onCreate={create} />}
           <section className="wb-tools" aria-label="Watchlist tools">
-            {own && <SymbolSearch id="wb-add" onPick={add} taken={symbols} label="Add a stock" placeholder="Add a stock: name or symbol" />}
+            {own && current && <SymbolSearch id="wb-add" onPick={add} taken={symbols} label="Add a stock" placeholder="Add a stock: name or symbol" />}
             {members.length > 10 && (
               <input type="search" className="wb-find" value={find} onChange={(e) => { setFind(e.target.value); setPage(0); }} placeholder="Find in this group" aria-label="Find in this group" />
             )}

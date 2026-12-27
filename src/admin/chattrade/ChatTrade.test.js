@@ -1,6 +1,6 @@
 import React from "react";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import ChatTrade, { editable, isOpen, rs, secondsLeft } from "./ChatTrade";
+import ChatTrade, { OrderCard, outcomeOf, editable, isOpen, rs, secondsLeft } from "./ChatTrade";
 
 let mockCalls = [];
 let mockAnswers = {};
@@ -234,4 +234,18 @@ test("a failed send keeps the words in the box and says why", async () => {
   await flush();
   await waitFor(() => expect(screen.getByLabelText("Your instruction").value).toBe("buy 5 tcs"));
   expect(mockSnacks.some((s) => s.tone === "error")).toBe(true);
+});
+
+describe("28 Dec 2026: what a pressed card says is what happened", () => {
+  test("only a card whose every leg went is a plain Sent", () => {
+    expect(outcomeOf({ status: "sent" }).word).toBe("Sent");
+    expect(outcomeOf({ status: "partly" })).toEqual({ word: "Partly sent", tone: "warn" });
+    expect(outcomeOf({ status: "failed" })).toEqual({ word: "Not sent", tone: "error" });
+    expect(outcomeOf({ status: "failed", uncertain: true }).word).toMatch(/Not confirmed/);
+  });
+  test("a stop the Risk Guardian will place itself is not promised as an order of the chat's", () => {
+    render(<OrderCard card={card({ legs: [leg({ stop: { trigger: 790, by: "guardian", text: "Your stop is NOT placed: the Risk Guardian is Live." } })] })} now={Date.now()} />);
+    expect(screen.getByText(/the Risk Guardian is Live/)).toBeTruthy();
+    expect(screen.queryByText(/Stop-loss after the fill/)).toBeNull();
+  });
 });

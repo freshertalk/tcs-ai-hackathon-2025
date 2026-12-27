@@ -51,6 +51,17 @@ export function totals({ positions = [], holdings = [] }, liveOf = () => null) {
 }
 
 /** A fresh reference for one order: a second click on the same ticket cannot place it twice. */
+/**
+ * After an order was pressed: may it have reached the exchange although no clear answer came back? A refusal (4xx, or one of the
+ * server's own "nothing was sent" codes) is definite; a timeout, a dropped connection, a 5xx or the server's "uncertain" is not.
+ */
+export function lostAnswer(e) {
+  if (!e) return false;
+  if (e.code === "uncertain") return true;
+  if (["busy", "no_price"].includes(e.code)) return false;
+  return !(e.status >= 400 && e.status < 500);
+}
+
 export function newRef() {
   const c = typeof window !== "undefined" ? window.crypto : null;
   if (c && typeof c.randomUUID === "function") return c.randomUUID();

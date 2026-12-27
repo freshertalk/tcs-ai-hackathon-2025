@@ -41,10 +41,8 @@ function Search({ onPick }) {
   useEffect(() => {
     clearTimeout(timer.current);
     const term = q.trim();
-    if (term.length < 2) {
-      setResults([]);
-      return undefined;
-    }
+    setResults([]); // Enter must never open the match of the word before
+    if (term.length < 2) return undefined;
     let alive = true;
     timer.current = setTimeout(() => {
       api(`/api/admin/market/search?q=${encodeURIComponent(term)}`)
@@ -131,6 +129,7 @@ export default function ChartPage() {
     };
   }, [symbol, valid]);
   useEffect(() => {
+    setQuote(null); // never the last stock's price under the new name
     if (!valid) return undefined;
     let alive = true;
     const read = () =>

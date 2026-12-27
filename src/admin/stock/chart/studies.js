@@ -390,13 +390,19 @@ export function technicalSummary(bars) {
 
 /**
  * Fold the latest traded price into the bars: it updates the last bar, or opens a new one
- * when the tick belongs to a later interval. Daily-and-longer bars are only updated.
+ * when the tick belongs to a later interval. A daily chart opens a new bar on a later day; longer bars are
+ * built from the daily ones by the caller.
  * @param tickMs  the tick's time (ms, real UTC); price; cumVolume: the day's volume so far
  */
 export function applyTick(bars, { price, tickMs }, intervalSec) {
   if (!bars.length || !fin(price)) return bars;
   const last = bars[bars.length - 1];
   if (intervalSec >= 86400) {
+    // a chart left open over night: the next session's first tick starts its own candle (28 Dec 2026)
+    if (tickMs && intervalSec === 86400) {
+      const day = Math.floor((Math.floor(tickMs / 1000) + IST_SEC) / 86400) * 86400;
+      if (day > last.time) return [...bars, { time: day, open: price, high: price, low: price, close: price, volume: 0 }];
+    }
     const next = { ...last, close: price, high: Math.max(last.high, price), low: Math.min(last.low, price) };
     return [...bars.slice(0, -1), next];
   }

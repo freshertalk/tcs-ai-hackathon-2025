@@ -114,14 +114,19 @@ export default function ProChart({ symbol, live = false, height = null, standalo
   }, [drawings, symbol]);
 
   /* ---------------------------------------------------------------- data */
+  const asked = useRef(0);
   const load = useCallback(
     async (quiet = false) => {
+      const mine = ++asked.current; // only the newest request may draw
       if (!quiet) setRaw((r) => ({ ...r, loading: true, error: "" }));
       try {
         const d = await api(`/api/admin/market/candles/${encodeURIComponent(symbol)}?interval=${iv.kite}`);
+        if (mine !== asked.current) return;
         setRaw({ loading: false, bars: S.toBars(d.candles), error: "", symbol, kite: iv.kite, stale: d.stale });
       } catch (e) {
-        setRaw((r) => ({ loading: false, bars: r.symbol === symbol ? r.bars : [], error: e.message, symbol }));
+        if (mine !== asked.current) return;
+        // what was drawn stays only when it is this stock at this interval: never old candles under a new label
+        setRaw((r) => ({ loading: false, bars: r.symbol === symbol && r.kite === iv.kite ? r.bars : [], error: e.message, symbol, kite: iv.kite }));
       }
     },
     [symbol, iv.kite]
@@ -131,17 +136,20 @@ export default function ProChart({ symbol, live = false, height = null, standalo
   }, [load]);
   // intraday charts re-read their history every minute, so a missed tick never leaves a gap
   useEffect(() => {
-    if (!intraday) return undefined;
-    return everyVisible(() => load(true), 60000, { topics: ["market"] });
+    // a daily chart re-reads slowly: yesterday's candle is settled, and a chart left open for days fills in what it missed
+    return everyVisible(() => load(true), intraday ? 60000 : 30 * 60000, { topics: intraday ? ["market"] : [] });
   }, [intraday, load]);
 
-  const base = useMemo(() => (iv.group ? S.aggregate(raw.bars, iv.group) : raw.bars), [raw.bars, iv.group]);
+  // weekly and monthly candles are built from the daily ones after the live price is in them, so a new week starts its own
+  const base = raw.bars;
   // the live price, folded into the last bar (throttled by the tick store's own pace)
   const bars = useMemo(() => {
-    if (!tick || typeof tick.last !== "number" || !base.length) return base;
-    const tickMs = tick.time ? Date.parse(`${String(tick.time).replace(" ", "T")}+05:30`) : Date.now();
-    return S.applyTick(base, { price: tick.last, tickMs: Number.isFinite(tickMs) ? tickMs : Date.now() }, iv.sec);
-  }, [base, tick, iv.sec]);
+    const whole = (b) => (iv.group ? S.aggregate(b, iv.group) : b);
+    if (!tick || typeof tick.last !== "number" || !base.length) return whole(base);
+    const said = tick.time ? Date.parse(`${String(tick.time).replace(" ", "T")}+05:30`) : NaN;
+    const tickMs = Number.isFinite(said) ? said : intraday ? Date.now() : null; // a day is never opened on a guess
+    return whole(S.applyTick(base, { price: tick.last, tickMs }, intraday ? iv.sec : 86400));
+  }, [base, tick, iv.sec, iv.group, intraday]);
   const shown = useMemo(() => (type === "heikin" ? S.heikinAshi(bars) : bars), [bars, type]);
 
   // the comparison symbol

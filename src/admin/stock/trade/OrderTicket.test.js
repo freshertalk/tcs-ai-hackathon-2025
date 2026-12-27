@@ -108,3 +108,59 @@ test("a refusal by the Loss Shield is on the ticket in the server's words, with 
     jest.useRealTimers();
   }
 });
+
+/* ---- 28 Dec 2026: the audit's findings on the ticket */
+
+const LTP = (url) => Promise.resolve(/quotes/.test(url) ? { quotes: { SBIN: { last: 809.15 } } } : { ok: true, checks: [], charges: { total: 51 }, margin: 1, available: 5, nudges: [] });
+
+test("a re-render of the page behind the ticket never pulls the cursor out of the field being typed in", async () => {
+  mockApi.mockImplementation(LTP);
+  const el = (n) => <OrderTicket key="1" prefill={PLAN} enabled connected limits={null} onClose={() => n} onPlaced={() => {}} />;
+  const { rerender } = render(el(1));
+  await flush();
+  const price = screen.getByLabelText("Price");
+  price.focus();
+  rerender(el(2)); // a new onClose, as the page passes on every price
+  await flush();
+  expect(document.activeElement).toBe(price);
+});
+
+test("an order whose answer was lost is not offered for sending again until its absence has been checked", async () => {
+  let n = 0;
+  mockApi.mockImplementation((url) => {
+    if (!/trading\/orders/.test(url)) return LTP(url);
+    n += 1;
+    return Promise.reject(Object.assign(new Error("The server took too long to answer."), { status: 504, code: "timeout" }));
+  });
+  open(PLAN);
+  await flush();
+  fireEvent.click(screen.getByRole("button", { name: "Buy" }));
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Yes, place buy order" }));
+  });
+  expect(screen.getByText("Not known whether this order reached Zerodha.")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /^Buy$|place buy order/ })).toBeNull();
+  expect(n).toBe(1);
+  fireEvent.click(screen.getByRole("button", { name: "I checked: it is not there" }));
+  expect(screen.getByRole("button", { name: "Buy" })).toBeTruthy();
+});
+
+test("a refused order goes back to the form at once", async () => {
+  mockApi.mockImplementation((url) => (/trading\/orders/.test(url) ? Promise.reject(Object.assign(new Error("Over your limit."), { status: 422, code: "over_limit" })) : LTP(url)));
+  open(PLAN);
+  await flush();
+  fireEvent.click(screen.getByRole("button", { name: "Buy" }));
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Yes, place buy order" }));
+  });
+  expect(screen.getByRole("button", { name: "Buy" })).toBeTruthy();
+  expect(screen.getByRole("alert").textContent).toBe("Over your limit.");
+});
+
+test("a stop-market entry is sized from its trigger, where it fills, not from the last price", async () => {
+  mockApi.mockImplementation((url) => Promise.resolve(/quotes/.test(url) ? { quotes: { SBIN: { last: 98 } } } : {}));
+  open({ symbol: "SBIN", side: "BUY", type: "SL-M", trigger: 100, quantity: 1, plan: { stop: 95, target: 110, risk: 1000 } });
+  await flush();
+  expect(document.body.textContent).toMatch(/\b200\b/); // 1,000 over 5 a share; measured from 98 it said 333
+  expect(document.body.textContent).not.toMatch(/\b333\b/);
+});

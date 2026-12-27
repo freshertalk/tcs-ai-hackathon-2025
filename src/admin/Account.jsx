@@ -80,7 +80,7 @@ export default function Account() {
   };
   const emailLink = () =>
     run("link", async () => {
-      const d = await api("/api/auth/email/link", { method: "POST", body: { email: a.email } });
+      const d = await api("/api/auth/account/link", { method: "POST", body: {} });
       setMsg({ kind: "ok", text: d.message || "A link is on its way." });
     });
   const revoke = async () => {
