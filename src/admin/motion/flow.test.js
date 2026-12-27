@@ -1,4 +1,4 @@
-import { glide, holdHeight, slideTabs } from "./flow";
+import { glide, holdHeight, slideTabs, reach } from "./flow";
 
 let anims;
 beforeEach(() => {
@@ -58,4 +58,29 @@ test("a part keeps the height of the last visit until its figures are there, the
   expect(el.style.minHeight).toBe("503px");
   jest.advanceTimersByTime(1000);
   expect(el.style.minHeight).toBe("");
+});
+
+test("reach: a far part of a long page is gone to at once, put right when it moves, and left alone once you scroll yourself", () => {
+  jest.useFakeTimers();
+  const el = document.createElement("section");
+  document.body.appendChild(el);
+  let top = 40000;
+  el.getBoundingClientRect = () => ({ top });
+  const calls = [];
+  el.scrollIntoView = (o) => {
+    calls.push(o.behavior);
+    top = 0;
+  };
+  reach(el);
+  expect(calls).toEqual(["auto"]);
+  top = 5000; // the chapters above it were drawn and are taller than guessed
+  jest.advanceTimersByTime(40);
+  expect(top).toBe(0);
+  expect(calls.length).toBe(2);
+  window.dispatchEvent(new Event("wheel"));
+  top = 300;
+  jest.advanceTimersByTime(2000);
+  expect(top).toBe(300);
+  el.remove();
+  jest.useRealTimers();
 });

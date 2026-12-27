@@ -11,7 +11,7 @@ import { PARTS, CHAPTERS } from "./chapters";
 import { downloadDocx } from "./docx";
 import { PageBar, PageHead } from "../../ux/PageKit";
 import { dayWords, printName, printPage, todayIst } from "../../ux/print";
-import { glide } from "../../motion/flow";
+import { glide, reach } from "../../motion/flow";
 import "./document.css";
 
 /* ── inline text: **bold**, `code`, and a highlight for the search words ───────────── */
@@ -252,7 +252,7 @@ export function DocView({ parts, chapters, kicker, title, lead, endNote, onWord,
     if (!id) return;
     const t = setTimeout(() => {
       const el = document.getElementById(id);
-      if (el) el.scrollIntoView();
+      if (el) reach(el);
     }, 60);
     return () => clearTimeout(t);
   }, []);
@@ -262,7 +262,7 @@ export function DocView({ parts, chapters, kicker, title, lead, endNote, onWord,
     setQuery("");
     setTimeout(() => {
       const el = document.getElementById(`doc-${id}`);
-      if (el) el.scrollIntoView({ behavior: glide(), block: "start" });
+      if (el) reach(el);
     }, 30);
   };
 

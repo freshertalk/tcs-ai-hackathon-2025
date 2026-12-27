@@ -4,6 +4,37 @@ import { motionOn } from "./engine";
 /** For scrollIntoView and scrollTo: smooth, unless motion is off in Customize or on the device. */
 export const glide = () => (motionOn() ? "smooth" : "auto");
 
+/**
+ * Goes to a part of a long page and stays on it. What is far away has only a guessed height until it is drawn
+ * (content-visibility), so the target moves while the page travels: a far one is reached at once, and either is put right
+ * for up to a second. A scroll, a touch or a key of your own ends it.
+ */
+export function reach(el) {
+  if (!el || !el.scrollIntoView) return () => {};
+  const far = Math.abs(el.getBoundingClientRect().top) > 1.5 * window.innerHeight;
+  const behavior = far ? "auto" : glide();
+  el.scrollIntoView({ block: "start", behavior });
+  const own = ["wheel", "touchstart", "keydown", "pointerdown"];
+  let left = 60;
+  let timer = 0;
+  const stop = () => {
+    left = 0;
+    clearTimeout(timer);
+    own.forEach((e) => window.removeEventListener(e, stop));
+  };
+  const hold = () => {
+    if (left <= 0 || !el.isConnected) return stop();
+    left -= 1;
+    const want = parseFloat(window.getComputedStyle(el).scrollMarginTop) || 0;
+    if (Math.abs(el.getBoundingClientRect().top - want) > 2) el.scrollIntoView({ block: "start", behavior: "auto" });
+    timer = setTimeout(hold, 16);
+    return undefined;
+  };
+  own.forEach((e) => window.addEventListener(e, stop, { passive: true }));
+  timer = setTimeout(hold, behavior === "smooth" ? 600 : 16);
+  return stop;
+}
+
 const ROWS = ".tm-tabs, .jr-tabs, .ta-tabs, .ex-tabs, .eng-tabs, .shr-tabs, .mb-tabs, .wk-tabs, .sv__tabs";
 const ON = ':scope > [aria-selected="true"], :scope > [aria-pressed="true"], :scope > [aria-current="page"]';
 
