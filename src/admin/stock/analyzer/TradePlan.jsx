@@ -171,6 +171,8 @@ export default function TradePlan({ symbol, state, extra = [] }) {
               ) : null}
             </>
           ) : null}
+          {/* a short-lived set-up is measured over a fixed time: the plan says so, and its record closes it then */}
+          {d.plan && isNum(d.plan.holdMin) ? <Num k="Time limit" v={`${d.plan.holdMin} min`} sub="out by then if neither the stop nor the target came" /> : null}
           {d.clock && isNum(d.clock.minsToSquareOff) ? <Num k="Square-off" v={d.clock.squareOffClock} sub={`${span(d.clock.minsToSquareOff)} left`} /> : null}
         </dl>
       )}

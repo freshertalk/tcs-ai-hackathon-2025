@@ -283,3 +283,79 @@ test("the new set-ups are named, described with their source and their limits, a
   assert.ok(t && t.side === "long" && t.how === "target" && t.grossR > 2.9, JSON.stringify(t));
   assert.ok(SU.summarize(trades).rows.some((r) => r.id === "orb5" && r.name === "5-minute opening range (stock in play)"));
 });
+
+/* ---- 27 Dec 2026: two set-ups from research on Indian data, each with a time limit ---- */
+// ten quiet sessions (the shock needs eight earlier ones at the same minute; the slot needs five)
+const TEN = ["2026-10-30", "2026-11-02", "2026-11-03", "2026-11-04", "2026-11-05", "2026-11-06", "2026-11-09", "2026-11-10", "2026-11-11", "2026-11-12"];
+const flat = (from, to, p = 100.3) => {
+  const out = [];
+  for (let m = from; m < to; m += 5) out.push(bar(m, p, p + 0.1, p - 0.1, p + 0.02, 1000));
+  return out;
+};
+
+test("shock-fade: a bar three times the stock's usual bar at that minute is faded toward its open, for half an hour", () => {
+  // 10:30: a fall of 1.2 in one bar, on a stock whose bars move a few paise
+  const fall = [...quiet(TEN), ...flat(555, 630), bar(630, 100.3, 100.35, 99.0, 99.1, 6000)];
+  const hit = idsAt(fall, 630).find((s) => s.id === "shock-fade");
+  assert.ok(hit, "it fires");
+  assert.equal(hit.side, "long");
+  assert.ok(hit.stop < 99.0 && hit.stop > 98.8, "the stop is just under the bar's low");
+  assert.equal(hit.hold, SU.HOLD);
+  assert.match(hit.why, /a fall of [\d.]+× its usual bar at this time of day/);
+  // the mirror: a rise is faded short
+  const rise = [...quiet(TEN), ...flat(555, 630), bar(630, 100.3, 101.6, 100.25, 101.5, 6000)];
+  const short = idsAt(rise, 630).find((s) => s.id === "shock-fade");
+  assert.equal(short.side, "short");
+  assert.ok(short.stop > 101.6);
+  // an ordinary bar is not a shock, and three times nothing on a dead-quiet stock is not one either
+  assert.ok(!idsAt([...quiet(TEN), ...flat(555, 630), bar(630, 100.3, 100.42, 100.2, 100.36, 1000)], 630).some((s) => s.id === "shock-fade"));
+  // with fewer than eight earlier sessions there is no "usual bar" to compare with: nothing fires
+  assert.ok(!idsAt([...quiet(PRIOR), ...flat(555, 630), bar(630, 100.3, 100.35, 99.0, 99.1, 6000)], 630).some((s) => s.id === "shock-fade"));
+});
+
+test("slot-repeat: the half-hour that rose on the last five sessions is followed for that half-hour only", () => {
+  // five sessions in which 10:15–10:45 rose about 0.4%, everything else flat
+  const days = TEN.slice(-6);
+  const prior = [];
+  for (const d of days) {
+    for (let m = 555; m < 930; m += 5) {
+      const inSlot = m >= 615 && m < 645;
+      const k = inSlot ? (m - 615) / 5 : 0;
+      const o = inSlot ? 100 + k * 0.07 : m >= 645 ? 100.42 : 100;
+      const c = inSlot ? o + 0.07 : o;
+      prior.push({ t: at(d, m), o, h: Math.max(o, c) + 0.05, l: Math.min(o, c) - 0.05, c, v: 1000 });
+    }
+  }
+  const today = flat(555, 615, 100);
+  const hit = idsAt([...prior, ...today], 610).find((s) => s.id === "slot-repeat");
+  assert.ok(hit, "it fires at the bar that ends where the slot begins");
+  assert.equal(hit.side, "long");
+  assert.equal(hit.hold, SU.HOLD);
+  assert.match(hit.why, /rose on 5 of the last 5 sessions/);
+  // one bar earlier is not the slot's edge; and a slot with no habit says nothing
+  assert.ok(!idsAt([...prior, ...today], 605).some((s) => s.id === "slot-repeat"));
+  // a slot that rose on three sessions and fell on two has no habit: nothing fires
+  const mixed = prior.map((b) => {
+    const dayNo = days.indexOf(new Date(b.t + 5.5 * 3600000).toISOString().slice(0, 10));
+    return dayNo % 2 === 1 ? { ...b, o: 200.42 - b.o, c: 200.42 - b.c, h: 200.42 - b.l, l: 200.42 - b.h } : b;
+  });
+  assert.ok(!idsAt([...mixed, ...today], 610).some((s) => s.id === "slot-repeat"));
+  // the backtest gives it the half-hour and no more: neither stop nor target reached → out on time at the sixth bar's close
+  const drift = [];
+  for (let m = 615; m < 700; m += 5) drift.push(bar(m, 100 + (m - 615) * 0.002, 100.06 + (m - 615) * 0.002, 99.95 + (m - 615) * 0.002, 100.01 + (m - 615) * 0.002, 1000));
+  const trades = SU.backtest([...prior, ...today, ...drift]).filter((t) => t.id === "slot-repeat" && t.date === T);
+  assert.equal(trades.length, 1);
+  assert.equal(trades[0].how, "time");
+  assert.ok(Math.abs(trades[0].grossR) <= 0.6, "a half-hour of drift, not a run to the close");
+});
+
+test("the two researched NSE set-ups are named and described with their source and their limits; neither is in the default core", () => {
+  for (const id of ["shock-fade", "slot-repeat"]) {
+    assert.ok(SU.NAMES[id], id);
+    assert.ok(KB.SETUP_NOTES[id] && KB.SETUP_NOTES[id].rules.length > 80 && KB.SETUP_NOTES[id].avoid, id);
+    assert.ok(require("../market/tradecore").WHAT[id], id);
+    assert.ok(!require("../market/tradecore").DEFAULT_CORE.includes(id), `${id} must earn its place from the bench`);
+  }
+  assert.match(KB.SETUP_NOTES["shock-fade"].rules, /Tripathi & Aggarwal, 2015/);
+  assert.match(KB.SETUP_NOTES["slot-repeat"].rules, /Murphy & Thirumalai, 2017/);
+});

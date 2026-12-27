@@ -243,7 +243,7 @@ class TradeCore {
       const outside = fired.filter((s) => s.side === side && !coreIds.has(s.id)).map((s) => s.name);
       const su = mine[0] || null;
       const meta = su ? core.find((c) => c.id === su.id) : null;
-      base.setup = su ? { id: su.id, name: su.name, what: meta.what, proof: meta.proof, why: meta.why, entry: su.entry, stop: su.stop, target: su.target, side: su.side } : null;
+      base.setup = su ? { id: su.id, name: su.name, what: meta.what, proof: meta.proof, why: meta.why, entry: su.entry, stop: su.stop, target: su.target, side: su.side, hold: su.hold || null } : null;
       base.setupsNote = setupsNote || (outside.length ? `${outside.join(", ")} also fired, but ${outside.length > 1 ? "they are" : "it is"} not in the core.` : "");
       let ctx = null;
       try {
@@ -259,6 +259,8 @@ class TradeCore {
         flow = null;
       }
       base.spreadPct = flow && num(flow.spreadPct) ? flow.spreadPct : null;
+      // the book's pressure with the moment it was read: the grade counts it only while it is fresh
+      base.book = flow && flow.available && num(flow.pressure) && num(flow.at) ? { pressure: flow.pressure, at: flow.at } : null;
       // the Desk's 15-minute forecast, as it was last shown (never computed here)
       const bc = this.bestcast && this.bestcast._latest ? this.bestcast._latest.get(symbol) : null;
       const h15 = bc && Array.isArray(bc.horizons) ? bc.horizons.find((h) => h.minutes === 15) : null;
@@ -349,6 +351,8 @@ class TradeCore {
       volumePace: b.day.movement.volumePace,
       rangeUsedPct: b.day.movement.rangeUsedPct,
       rr: ref ? ref.rrAfterCosts : null,
+      costR: ref && ref.riskRs > 0 && num(ref.charges) ? ref.charges / ref.riskRs : null,
+      book: b.book ? { pressure: b.book.pressure, ageSec: Math.max(0, (this.now() - b.book.at) / 1000) } : null,
       spreadR,
       chaseR,
       min: b.min,
@@ -456,6 +460,7 @@ class TradeCore {
       stop: plan.stop,
       target: plan.target,
       riskPerShare: plan.riskPerShare,
+      holdMin: plan.holdMin || null,
       planFrom: plan.source,
       bucket: T.bucketOf(b.min).id,
       ai: ai ? ai.action : null,

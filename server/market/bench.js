@@ -143,6 +143,12 @@ function simulate(F, signals, { symbol = "", engine = "", cost = roughCost, slip
         break;
       }
       mfe = Math.max(mfe, ((long ? z.h : z.l) - entry) * sg / risk);
+      // a short-lived set-up's time limit (market/setups.js `hold`): out at the close of its last bar
+      if (num(s.hold) && s.hold > 0 && j - j0 + 1 >= s.hold) {
+        exit = z.c * (1 - sg * slip);
+        how = "time";
+        break;
+      }
     }
     if (exit === null) exit = F.b[last].c * (1 - sg * slip);
     const outMin = F.min[last];
@@ -341,7 +347,7 @@ function setupSignals(bars) {
   const out = [];
   for (let i = 1; i < P.n - 1; i += 1) {
     if (P.sess[i] < 1) continue; // yesterday's levels are needed
-    for (const s of SU.detect(P, i)) out.push({ i, side: s.side, stop: s.stop, rr: s.rr, key: `${s.id}:${s.side}`, id: s.id });
+    for (const s of SU.detect(P, i)) out.push({ i, side: s.side, stop: s.stop, rr: s.rr, hold: s.hold || null, key: `${s.id}:${s.side}`, id: s.id });
   }
   return { P, signals: out };
 }
@@ -443,7 +449,7 @@ const STACK_RULES = { minTrades: 40, minAvgR: 0.05 };
  * detector alone took about 270 ms a stock-year and ran three times). `comp` is the ensemble's tagged list, slimmed to the
  * fields the simulator reads, so it can be kept for every stock between pass 2 and pass 3 without much memory.
  */
-const slim = (s) => ({ i: s.i, side: s.side, stop: s.stop, target: s.target, rr: s.rr, key: s.key, engine: s.engine, tag: s.tag });
+const slim = (s) => ({ i: s.i, side: s.side, stop: s.stop, target: s.target, rr: s.rr, hold: s.hold || null, key: s.key, engine: s.engine, tag: s.tag });
 function prepare(bars, proxy = null) {
   const F = frame(bars);
   if (F.n < 200) return { F, n: F.n };

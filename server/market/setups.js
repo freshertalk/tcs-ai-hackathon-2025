@@ -23,7 +23,17 @@
 //   cpr-break       India's central pivot range: when yesterday's high, low and close nearly agree the range is narrow
 //                   (a balanced day, often followed by a trending one); the first close beyond both it and the opening
 //                   range, on volume. A trader's rule with no published test: the lab's numbers are its only evidence.
-// The two researched ones let a winner run (target 3R, else the 3:15 PM exit), as their papers did.
+//   shock-fade      a 5-minute bar three times the size this stock's bars usually are AT THAT TIME OF DAY, faded for the
+//                   next half hour — Tripathi & Aggarwal, "Prior Return Effect in Indian Stock Market: An Intra-day
+//                   Analysis" (2015), on NSE stocks: extreme moves reverse within minutes, and falls recover faster than
+//                   rises fade. Long and short are counted apart by the lab, so that asymmetry is measured, not assumed
+//   slot-repeat     the same half-hour that went one way on at least four of the last five sessions, followed for that
+//                   half-hour — Murphy & Thirumalai, "Short-Term Return Predictability and Repetitive Institutional Net
+//                   Order Activity" (Journal of Financial Research, 2017): a stock's return in a half-hour slot tends to
+//                   repeat on later days. The paper ranks stocks against each other; this reads one stock at a time
+// The two momentum ones let a winner run (target 3R, else the 3:15 PM exit), as their papers did. The last two are
+// short-lived by their evidence, so they carry a TIME LIMIT (`hold`, in bars): out at that bar's close when neither
+// the stop nor the target came first — in the backtest and in the live record alike (market/tradecore.js settle).
 //
 // Each signal comes at a bar's close with a side, the entry (that close), a stop behind the structure
 // (kept between a quarter and 1.6 ATR away), a target (1.5R, or the natural one for the fades) and its
@@ -68,7 +78,12 @@ const NAMES = {
   orb5: "5-minute opening range (stock in play)",
   "noise-break": "Out of the noise (intraday momentum)",
   "cpr-break": "Narrow-CPR breakout",
+  "shock-fade": "Extreme-bar fade",
+  "slot-repeat": "Same half-hour, again",
 };
+const SLOT = 30; // minutes in a slot of the day (9:15, 9:45, … 3:15)
+const HOLD = 6; // bars a short-lived set-up is given: one slot
+const slotOf = (m) => 555 + Math.floor((m - 555) / SLOT) * SLOT;
 const EARLY = 560; // 9:20: only the 5-minute opening range is read before 9:30
 
 /**
@@ -108,7 +123,13 @@ function prep(bars) {
     below: new Array(n).fill(0),
     s0: new Array(n).fill(0), // the index of the session's first bar
     noise: new Array(n).fill(null), // the stock's usual distance from its open at this time of day (a fraction)
+    shock: new Array(n).fill(null), // this bar's move in units of this stock's usual bar at this time of day
+    slotMean: new Array(n).fill(null), // at the last bar before a slot: that slot's mean return over the last five sessions
+    slotAgree: new Array(n).fill(0), // …and how many of the five went the mean's way
   };
+  const barSlot = new Map(); // minute of the day → [[session index, bar return], …]
+  const slotRet = new Map(); // slot's first minute → [[session index, the slot's return], …]
+  let slotOpen = null; // { s, start, open } of the slot being filled
   const noiseSlot = new Map(); // minute of the day → [[session index, |close ÷ open − 1|], …]
   let first = 0;
   const sessions = []; // { date, open, high, low, close }
@@ -143,6 +164,32 @@ function prep(bars) {
     if (np.length >= 4) P.noise[i] = np.reduce((a, [, z]) => a + z, 0) / np.length;
     if (cur.open > 0) nl.push([s, Math.abs(x.c / cur.open - 1)]);
     noiseSlot.set(min[i], nl);
+    // this bar's own move against the usual bar at this minute (root mean square of up to 20 earlier sessions, 8 at least)
+    const ret = x.o > 0 ? x.c / x.o - 1 : 0;
+    const bl = barSlot.get(min[i]) || [];
+    const bp = bl.filter(([k]) => k < s).slice(-20);
+    if (bp.length >= 8) {
+      const rms = Math.sqrt(bp.reduce((a, [, z]) => a + z * z, 0) / bp.length);
+      if (rms > 0) P.shock[i] = ret / rms;
+    }
+    bl.push([s, ret]);
+    barSlot.set(min[i], bl);
+    // each half-hour slot's return, kept by session; at the bar that ENDS where a slot begins, what that slot did before
+    const st = slotOf(min[i]);
+    if (!slotOpen || slotOpen.s !== s || slotOpen.start !== st) slotOpen = { s, start: st, open: x.o };
+    if (min[i] === st + SLOT - 5 && slotOpen.open > 0) {
+      const sl = slotRet.get(st) || [];
+      sl.push([s, x.c / slotOpen.open - 1]);
+      slotRet.set(st, sl);
+    }
+    if (min[i] === st + SLOT - 5) {
+      const before = (slotRet.get(st + SLOT) || []).filter(([k]) => k < s).slice(-5);
+      if (before.length === 5) {
+        const mean = before.reduce((a, [, z]) => a + z, 0) / 5;
+        P.slotMean[i] = mean;
+        P.slotAgree[i] = before.filter(([, z]) => (mean > 0 ? z > 0 : z < 0)).length;
+      }
+    }
     const tp = (x.h + x.l + x.c) / 3;
     const v = num(x.v) && x.v > 0 ? x.v : 0;
     pv += tp * (v || 1);
@@ -214,7 +261,7 @@ function detect(P, i) {
   const vol = (k) => num(rv) && rv >= k;
   const trendUp = num(e9) && num(e21) && e9 > e21;
   const trendDn = num(e9) && num(e21) && e9 < e21;
-  const add = (id, side, stop0, why, target0 = null, rrWanted = 1.5) => {
+  const add = (id, side, stop0, why, target0 = null, rrWanted = 1.5, hold = null) => {
     const long = side === "long";
     const entry = x.c;
     let stop = stop0;
@@ -237,8 +284,25 @@ function detect(P, i) {
     const withTrend = long ? trendUp : trendDn;
     const vwapSide = long ? entry >= vw : entry <= vw;
     const quality = clamp(0.35 + (num(rv) ? 0.15 * clamp(rv - 1, 0, 2) : 0) + (withTrend ? 0.15 : 0) + (morning ? 0.15 : 0) + (vwapSide ? 0.1 : 0), 0, 1);
-    out.push({ id, name: NAMES[id], side, entry: r2(entry), stop: r2(stop), target: r2(target), risk: r2(risk), rr: r2(Math.abs(target - entry) / risk), quality: r2(quality), why });
+    out.push({ id, name: NAMES[id], side, entry: r2(entry), stop: r2(stop), target: r2(target), risk: r2(risk), rr: r2(Math.abs(target - entry) / risk), quality: r2(quality), why, ...(hold ? { hold } : {}) });
   };
+
+  // 12. an extreme bar, faded: three times this stock's usual bar at this minute and at least 0.8 of a 5-minute ATR in
+  //     size (a quiet stock's "three times nothing" is not a shock). Back toward the bar's open; out within half an hour.
+  const z = P.shock[i];
+  if (!early && num(z) && Math.abs(z) >= 3 && Math.abs(x.c - x.o) >= 0.8 * a) {
+    const times = `${r2(Math.abs(z))}× its usual bar at this time of day`;
+    if (z < 0) add("shock-fade", "long", x.l - 0.1 * a, `a fall of ${times}: such falls have tended to recover within minutes`, x.o, 1.5, HOLD);
+    else add("shock-fade", "short", x.h + 0.1 * a, `a rise of ${times}: such rises have tended to fade within minutes`, x.o, 1.5, HOLD);
+  }
+  // 13. the half-hour that keeps going the same way: at least four of the last five sessions and 0.12% on average (more
+  //     than the round trip's costs). Entered as the slot begins, held for the slot.
+  const sm = P.slotMean[i];
+  if (!early && num(sm) && Math.abs(sm) >= 0.0012 && P.slotAgree[i] >= 4 && m + 5 <= TO) {
+    const pct = `${r2(Math.abs(sm) * 100)}%`;
+    if (sm > 0) add("slot-repeat", "long", x.c - 0.8 * a, `the next half-hour rose on ${P.slotAgree[i]} of the last 5 sessions (${pct} on average)`, null, 1.5, HOLD);
+    else add("slot-repeat", "short", x.c + 0.8 * a, `the next half-hour fell on ${P.slotAgree[i]} of the last 5 sessions (${pct} on average)`, null, 1.5, HOLD);
+  }
 
   // 10. the 5-minute opening range of a stock in play: the first bar on at least 1.5× its usual volume, broken in that
   //     candle's own direction before 10:30. Stop a tenth of the stock's daily range away (the paper's rule), run to 3R.
@@ -400,6 +464,11 @@ function backtest(bars, { symbol = "", notional = 100000, cost = roughCost } = {
           exit = z.c;
           break;
         }
+        // a short-lived set-up's time limit: out at the close of its last bar
+        if (s.hold && j - j0 + 1 >= s.hold) {
+          exit = z.c;
+          break;
+        }
       }
       if (exit === null) exit = P.b[last].c;
       const qty = Math.max(1, Math.floor(notional / entry));
@@ -450,4 +519,4 @@ function edgeFactor(e) {
   return r2(clamp(e.avgR / 0.25, -1, 1) * (e.n / (e.n + 60)));
 }
 
-module.exports = { prep, detect, backtest, summarize, edgeFactor, roughCost, NAMES, HOURS, FROM, TO, EARLY };
+module.exports = { prep, detect, backtest, summarize, edgeFactor, roughCost, NAMES, HOURS, FROM, TO, EARLY, HOLD };

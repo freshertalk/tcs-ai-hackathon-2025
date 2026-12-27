@@ -35,6 +35,8 @@ const tick = (x, step = TICK) => {
 };
 
 const MAX_CORE = 6;
+const COST_FLOOR = 0.25; // charges as a share of the risk at which a trade is refused as too thin
+const BOOK_FRESH_SEC = 60; // an order-book reading older than this says nothing about now
 /** The default six until the bench has spoken: four that go with the move, one pullback, one counter-trend. */
 const DEFAULT_CORE = ["orb5", "orb", "noise-break", "vwap-pullback", "pd-break", "vwap-fade"];
 const WHAT = {
@@ -50,6 +52,8 @@ const WHAT = {
   "squeeze-break": "A close outside the Bollinger bands after they were at their narrowest, on volume.",
   "trend-pullback": "The first shallow pullback after a 2-ATR move, turning back the trend's way.",
   "cpr-break": "The first close beyond a narrow central pivot range and the opening range, on volume.",
+  "shock-fade": "A 5-minute bar three times this stock's usual bar at that time of day, faded for the next half hour.",
+  "slot-repeat": "The half-hour that went the same way on four of the last five sessions, followed for that half-hour.",
 };
 
 // minutes of the IST day
@@ -162,6 +166,8 @@ function planOf({ day, setup = null, tickSize = TICK } = {}) {
   let target2 = null;
   let source = "live call";
   let entryNote = "";
+  // a short-lived set-up is measured over a fixed time (market/setups.js `hold`, in 5-minute bars): the plan says so
+  const holdMin = setup && setup.side === side && num(setup.hold) && setup.hold > 0 ? setup.hold * 5 : null;
   if (setup && setup.side === side && num(setup.entry) && num(setup.stop) && num(setup.target)) {
     entry = setup.entry;
     stop = setup.stop;
@@ -182,7 +188,7 @@ function planOf({ day, setup = null, tickSize = TICK } = {}) {
   if (!num(target)) target = long ? entry + 2 * risk : entry - 2 * risk;
   const reward = long ? target - entry : entry - target;
   if (!(reward > 0)) return null;
-  return { side, entry: onStep(entry), stop: onStep(stop), target: onStep(target), protectAt: num(target2) ? onStep(target2) : null, tickSize: num(tickSize) && tickSize > 0 ? tickSize : TICK, riskPerShare: r2(risk), riskPct: r2((risk / entry) * 100), rr: r2(reward / risk), source, entryNote };
+  return { side, entry: onStep(entry), stop: onStep(stop), target: onStep(target), protectAt: num(target2) ? onStep(target2) : null, tickSize: num(tickSize) && tickSize > 0 ? tickSize : TICK, riskPerShare: r2(risk), riskPct: r2((risk / entry) * 100), rr: r2(reward / risk), source, entryNote, holdMin };
 }
 
 /**
@@ -225,6 +231,10 @@ function money(plan, qty, cost = null) {
  *   min          minute of the IST day
  *   minsToSquareOff
  *   forecast     { lean: "up"|"down"|"none", proven } — the Desk's 15-minute forecast
+ *   costR        the round trip's charges as a share of what the trade risks (0.1 = a tenth of 1R)
+ *   book         { pressure (−100…+100, + is buying), ageSec } — the order book's pressure as last streamed. Order
+ *                imbalance on NSE has been found to say something about the next five minutes and nothing about the next
+ *                thirty (Tripathi, Dixit & Vipul, Finance Research Letters 2021): a reading older than a minute is left out
  *   event        { level: "block"|"caution", text } — results, an F&O ban, a fresh announcement
  *   quoteAgeSec  seconds since the last price
  *   ai           { action: "take"|"wait"|"avoid", why } — the paid AI's answer, when one was needed and came
@@ -256,6 +266,9 @@ function gradeOf(f = {}) {
     return none(why ? why.text : "The risk gate refuses this trade.");
   }
   if (num(f.rr) && f.rr < 1) return none(`After charges the target pays ${f.rr}× the risk: less than it costs to be wrong.`);
+  // the edge-to-cost floor: a trade whose charges are a quarter of what it risks cannot pay for itself over many tries.
+  // (SEBI's study of FY2023: 71% of individual intraday traders in cash equities lost money, and costs were a large part of it)
+  if (num(f.costR) && f.costR >= COST_FLOOR) return none(`The charges alone are ${Math.round(f.costR * 100)}% of what this trade risks: the stop is too close for the trade to pay for itself.`);
 
   // the set-up
   if (f.setup) add("setup", 20, 1, `${f.setup.name} (${f.setup.proof === "proven" ? "proven" : "not proven yet"})`);
@@ -275,6 +288,11 @@ function gradeOf(f = {}) {
   if (num(f.min)) {
     const b = bucketOf(f.min);
     add("time", 10, b.id === "midday" ? 0.4 : 1, b.id === "midday" ? "The midday lull: breaks fail more often" : `A working part of the day (${b.label})`);
+  }
+  if (f.book && num(f.book.pressure) && num(f.book.ageSec) && f.book.ageSec <= BOOK_FRESH_SEC) {
+    const withIt = long ? f.book.pressure >= 30 : f.book.pressure <= -30;
+    const against = long ? f.book.pressure <= -30 : f.book.pressure >= 30;
+    add("book", 5, withIt ? 1 : against ? 0 : 0.5, withIt ? "The order book is pressing this way now (good for the next few minutes only)" : against ? "The order book is pressing the other way now" : "The order book is balanced");
   }
   if (f.forecast && f.forecast.proven && f.forecast.lean && f.forecast.lean !== "none") {
     const agrees = (f.forecast.lean === "up") === long;
@@ -356,9 +374,11 @@ function settle(call, bars, { done = false, cost = null, notional = 100000 } = {
   let mfe = 0;
   let mae = 0;
   let filled = false;
+  let fillAt = null;
   for (const b of after) {
     const fills = !filled && (long ? b.l <= call.entry : b.h >= call.entry);
     if (!filled && !fills) continue;
+    if (!filled) fillAt = b.t;
     filled = true;
     const hitStop = long ? b.l <= call.stop : b.h >= call.stop;
     const hitTarget = !fills && (long ? b.h >= call.target : b.l <= call.target);
@@ -374,6 +394,13 @@ function settle(call, bars, { done = false, cost = null, notional = 100000 } = {
     if (hitTarget) {
       how = "target";
       price = call.target;
+      at = b.t;
+      break;
+    }
+    // the set-up's own time limit: out at the close of the bar in which it runs out, as its backtest does
+    if (num(call.holdMin) && call.holdMin > 0 && b.t + 60000 >= fillAt + call.holdMin * 60000) {
+      how = "time";
+      price = b.c;
       at = b.t;
       break;
     }
@@ -451,4 +478,4 @@ function review(calls = [], { names = {} } = {}) {
   };
 }
 
-module.exports = { MAX_CORE, DEFAULT_CORE, WHAT, BUCKETS, PROOF, LAST_ENTRY_MIN, bucketOf, stats, standingOf, chooseCore, planOf, money, gradeOf, gateExtras, settle, review, px, rs };
+module.exports = { COST_FLOOR, BOOK_FRESH_SEC, MAX_CORE, DEFAULT_CORE, WHAT, BUCKETS, PROOF, LAST_ENTRY_MIN, bucketOf, stats, standingOf, chooseCore, planOf, money, gradeOf, gateExtras, settle, review, px, rs };

@@ -72,6 +72,9 @@ export default function DeskGuide({ place = "top" }) {
         <b>Remember.</b> A grade is a reading, not a promise: an A can lose and often will. Every graded plan is recorded and scored after charges, taken or not — see{" "}
         <b>Debrief → Trade plans</b> for what has actually paid.
       </div>
+      <div className="dbg__eg">
+        <b>The odds, plainly.</b> SEBI’s own study found that 7 in 10 individual intraday traders in shares lost money in 2022–23, and that charges were a large part of it. So the Desk refuses a trade whose charges are a quarter of what it risks, keeps every plan small against your capital, and says “no trade” often. That is it working.
+      </div>
 
       {place === "top" ? (
         <p className="dkg__act">

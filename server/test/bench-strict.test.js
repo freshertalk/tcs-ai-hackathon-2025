@@ -99,7 +99,7 @@ test("speed: the signals worked out once give exactly the ensemble's list worked
   DP.addToMarket(proxy, DP.analyse(bars));
   const P = B.prepare(bars, proxy);
   const TE = require("../market/traderedge");
-  const old = B.componentSignals(P.F, TE.readings(P.F.b), proxy).map((x) => ({ i: x.i, side: x.side, stop: x.stop, target: x.target, rr: x.rr, key: x.key, engine: x.engine, tag: x.tag }));
+  const old = B.componentSignals(P.F, TE.readings(P.F.b), proxy).map((x) => ({ i: x.i, side: x.side, stop: x.stop, target: x.target, rr: x.rr, hold: x.hold || null, key: x.key, engine: x.engine, tag: x.tag })); // hold: a short-lived set-up's time limit (27 Dec 2026)
   assert.deepEqual(P.comp, old);
   // and the bench's figures are the same with or without the shared work
   const a = B.benchStock({}, "X", bars, { proxy });

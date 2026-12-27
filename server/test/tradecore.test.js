@@ -404,3 +404,41 @@ test("the plan's prices stand on the stock's own price step (Zerodha's tick size
   // a step that is not a number falls back, never NaN
   assert.equal(T.planOf({ day, tickSize: NaN }).entry, 3301.25);
 });
+
+test("a short-lived set-up's time limit: the plan carries it, and the record closes the call when it runs out", () => {
+  const day = { state: "long" };
+  const plan = T.planOf({ day, setup: { side: "long", entry: 500, stop: 495, target: 507.5, hold: 6 } });
+  assert.equal(plan.holdMin, 30);
+  assert.equal(T.planOf({ day, setup: { side: "long", entry: 500, stop: 495, target: 507.5 } }).holdMin, null);
+  const t0 = Date.parse("2026-12-28T10:15:00+05:30");
+  const m = (k, o, h, l, c) => ({ t: t0 + k * 60000, o, h, l, c });
+  const call = { at: t0, side: "long", entry: 500, stop: 495, target: 507.5, riskPerShare: 5, holdMin: 30 };
+  const quiet = Array.from({ length: 40 }, (_, k) => m(k, 500.5, 501, 499.8, 500.6 + k * 0.01));
+  const out = T.settle(call, quiet);
+  assert.equal(out.how, "time");
+  assert.equal(out.at, t0 + 29 * 60000, "the minute bar that ends half an hour after the fill");
+  assert.ok(out.grossR > 0 && out.grossR < 0.3);
+  // the stop and the target still come first
+  assert.equal(T.settle(call, [m(0, 500.5, 501, 499.8, 500.6), m(1, 500.6, 508, 500.4, 507.8)]).how, "target");
+  assert.equal(T.settle(call, [m(0, 500.5, 501, 499.8, 500.6), m(1, 500.6, 500.7, 494.5, 495.2)]).how, "stop");
+  // without a limit the same quiet tape is still open
+  assert.equal(T.settle({ ...call, holdMin: null }, quiet), null);
+});
+
+test("the edge-to-cost floor and the order book's short life (from research on NSE)", () => {
+  const facts = { state: "long", setup: { id: "orb", name: "Opening-range breakout", proof: "proven" }, tide: 40, withDaily: true, volumePace: 1.5, rangeUsedPct: 40, rr: 2, spreadR: 0.03, chaseR: 0.1, min: 615 };
+  const base = T.gradeOf(facts);
+  assert.equal(base.grade, "A");
+  // charges of a quarter of the risk: no trade, said plainly
+  const thin = T.gradeOf({ ...facts, costR: 0.3 });
+  assert.equal(thin.grade, "none");
+  assert.match(thin.headline || thin.reason || JSON.stringify(thin), /charges alone are 30% of what this trade risks/);
+  assert.equal(T.gradeOf({ ...facts, costR: 0.1 }).grade, "A", "ordinary charges change nothing");
+  // a fresh book reading is one small check; a stale one is not counted at all
+  const names = (g) => g.checks.map((c) => c.id);
+  assert.ok(names(T.gradeOf({ ...facts, book: { pressure: 55, ageSec: 5 } })).includes("book"));
+  assert.ok(!names(T.gradeOf({ ...facts, book: { pressure: 55, ageSec: 120 } })).includes("book"));
+  const against = T.gradeOf({ ...facts, book: { pressure: -60, ageSec: 5 } });
+  assert.match(against.checks.find((c) => c.id === "book").text, /pressing the other way/);
+  assert.ok(against.score < T.gradeOf({ ...facts, book: { pressure: 60, ageSec: 5 } }).score);
+});

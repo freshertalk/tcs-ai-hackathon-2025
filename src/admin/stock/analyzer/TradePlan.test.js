@@ -166,3 +166,11 @@ test("the margin: Zerodha's own figure beside the size, with what is available; 
   rerender(<TradePlan symbol="SBIN" state={{ loading: false, data: { ...CARD, margin: { required: 19497.6, available: null, leverage: 5, enough: null } }, error: "" }} />);
   expect(card.textContent).toMatch(/Margin₹19,498by Zerodha’s calculator/);
 });
+
+test("a short-lived set-up's plan shows its time limit; an ordinary plan shows none", () => {
+  const { unmount } = render(<TradePlan symbol="SBIN" state={{ data: { ...CARD, plan: { ...CARD.plan, holdMin: 30 } } }} />);
+  expect(document.body.textContent).toMatch(/Time limit30 minout by then if neither the stop nor the target came/);
+  unmount();
+  render(<TradePlan symbol="SBIN" state={{ data: CARD }} />);
+  expect(document.body.textContent).not.toMatch(/Time limit/);
+});

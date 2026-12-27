@@ -23,6 +23,7 @@ test("first visit: open at the top, nothing at the foot; 'Got it' moves it to th
   // five steps, and the honest line
   expect(top.querySelectorAll("ol > li").length).toBe(5);
   expect(top.textContent).toMatch(/A grade is a reading, not a promise/);
+  expect(top.textContent).toMatch(/7 in 10 individual intraday traders in shares lost money in 2022–23/);
   expect(top.textContent).toMatch(/nothing is sent until you confirm there/);
   fireEvent.click(screen.getByRole("button", { name: "Got it" }));
   expect(top.querySelector("details")).toBeNull();
