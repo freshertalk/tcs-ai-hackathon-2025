@@ -183,10 +183,6 @@
   background: var(--up);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--up) 22%, transparent);
 }
-/* the old foot line and the old search box are not drawn any more (the sidebar's own entries replaced them) */
-.tai-app .tai-side__foot {
-  display: none;
-}
 
 /* --------------------------------------------------------------------------------------------- menus */
 .tai-pop {
@@ -1285,10 +1281,6 @@
    Loaded last in this file, so it wins over the layers above; nothing above is removed.
    ========================================================================================================== */
 /* the "i" under the question box is gone on every screen */
-.tai-app .tai-meta,
-.tai-app .tai-info {
-  display: none;
-}
 .tai-mm__short {
   display: none;
 }

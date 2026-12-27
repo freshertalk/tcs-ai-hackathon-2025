@@ -376,9 +376,6 @@
     padding: 0;
   }
   /* a day with no event does not spend a line on saying so */
-  .adm .rd td.rd-noevent {
-    display: none;
-  }
   .adm .rd-date button {
     min-height: 32px;
   }
@@ -399,10 +396,6 @@
   .adm .rd-pager > span:first-child {
     flex: 1 1 100%;
   }
-}
-
-.adm .rd td > span.rd-vs {
-  display: inline;
 }
 
 /* the reminder beside the table: a quiet block with an accent edge */
@@ -518,9 +511,6 @@
   }
   .adm .rd-table tfoot :is(th, td[data-label="Cost of late exit"]) {
     grid-column: 1 / -1;
-  }
-  .adm .rd-table tfoot td.rd-noevent {
-    display: none;
   }
 }
 

@@ -228,13 +228,6 @@
 .adm .hm.hm--kite.hm--soft .hm-feat__ico {
   border-radius: 9px;
 }
-.adm .hm.hm--kite.hm--soft .hm-feat > a {
-  border-radius: inherit;
-}
-.adm .hm.hm--kite.hm--soft .hm-feat__t {
-  font-size: 1rem;
-  font-weight: 500;
-}
 .adm .hm.hm--kite.hm--soft .hm-find input {
   height: 36px;
   border-radius: 9px;

@@ -243,11 +243,6 @@
 }
 
 /* ------------------------------------------------------------------ figures: large, light, divided by lines (Kite's "Equity") */
-.adm .hm.hm--kite .hm-now {
-  display: grid;
-  gap: 24px;
-  overflow: hidden; /* the first column's line sits just outside */
-}
 .adm .hm.hm--kite .hm-today {
   gap: 24px;
   overflow: hidden;
@@ -284,16 +279,6 @@
   border: 0;
   border-radius: 0;
   background: none;
-}
-.adm .hm.hm--kite .hm-pc > a:hover .hm-pc__k,
-.adm .hm.hm--kite .hm-today li a:hover .hm-row__k {
-  color: var(--accent);
-}
-.adm .hm.hm--kite .hm-pc__k,
-.adm .hm.hm--kite .hm-row__k {
-  color: var(--ink-3);
-  font-size: var(--t-small);
-  font-weight: 400;
 }
 .adm .hm.hm--kite .hm-pc__v,
 .adm .hm.hm--kite .hm-today li a > b {
@@ -367,53 +352,6 @@
 }
 .adm .hm.hm--kite .hm-tile__txt small {
   line-height: 1.5;
-}
-
-/* ------------------------------------------------------------------ the three tools */
-.adm .hm.hm--kite .hm-feats {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
-  gap: 16px;
-}
-.adm .hm.hm--kite .hm-feat {
-  display: grid;
-  border: 1px solid var(--line);
-  border-radius: var(--hk-r);
-  background: var(--surface);
-  box-shadow: none;
-  transition: border-color 0.15s ease;
-}
-.adm .hm.hm--kite .hm-feat:hover {
-  border-color: var(--line-2);
-}
-.adm .hm.hm--kite .hm-feat > a {
-  grid-template-rows: auto 1fr;
-  align-content: start;
-  gap: 18px 14px;
-  padding: 24px;
-  border-top: 0;
-}
-.adm .hm.hm--kite .hm-feat > a:hover {
-  background: color-mix(in srgb, var(--accent) 3%, var(--surface));
-}
-.adm .hm.hm--kite .hm-feat__ico {
-  border-radius: var(--hk-r);
-}
-.adm .hm.hm--kite .hm-feat__body {
-  align-content: start;
-  gap: 8px;
-}
-.adm .hm.hm--kite .hm-feat__t {
-  font-size: 1.125rem;
-  font-weight: 400;
-}
-.adm .hm.hm--kite .hm-feat__d {
-  line-height: 1.65;
-}
-.adm .hm.hm--kite .hm-feat__go {
-  align-self: end;
-  margin: 0;
-  color: var(--accent);
-  font-weight: 600;
 }
 
 /* ------------------------------------------------------------------ learning, accounts, customize: the same air */
@@ -588,9 +526,6 @@
   .adm .hm.hm--kite .hm-pc__v,
   .adm .hm.hm--kite .hm-today li a > b {
     font-size: 1.25rem;
-  }
-  .adm .hm.hm--kite .hm-feat > a {
-    padding: 18px;
   }
   .adm .hm.hm--kite .cz-box {
     padding: 14px;

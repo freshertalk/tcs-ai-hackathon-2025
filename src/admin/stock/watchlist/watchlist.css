@@ -349,55 +349,6 @@
   min-width: 0;
   border-bottom: 1px solid var(--line);
 }
-.adm .wb-tabs {
-  display: flex;
-  flex: 1 1 100%;
-  flex-wrap: wrap;
-  gap: 2px;
-  min-width: 0;
-}
-.adm .wb-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 36px;
-  padding: 6px 12px;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  background: none;
-  color: var(--ink-2);
-  font: inherit;
-  font-size: var(--t-small);
-  white-space: nowrap;
-  cursor: pointer;
-  user-select: none;
-}
-.adm .wb-tab small {
-  color: var(--ink-3);
-  font-size: var(--t-tag);
-}
-.adm .wb-tab.is-own {
-  color: var(--ink);
-  font-weight: 600;
-}
-.adm .wb-tab i {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--kite-orange, #ff5722);
-}
-.adm .wb-tab:hover {
-  background: var(--surface-2);
-}
-.adm .wb-tab[aria-selected="true"] {
-  border-bottom-color: var(--kite-orange, #ff5722);
-  color: var(--accent);
-}
-.adm .wb-tab.is-dragging {
-  background: var(--accent-soft);
-  cursor: grabbing;
-  opacity: 0.85;
-}
 .adm .wb-groups__acts {
   display: flex;
   gap: 8px;
@@ -638,9 +589,6 @@
 .adm .wb-own button.is-danger {
   color: var(--down);
 }
-.adm .wb-arrange {
-  display: none;
-}
 .adm .wb-name {
   display: flex;
   flex-wrap: wrap;
@@ -748,26 +696,6 @@
 }
 
 /* a finger scrolls the strip of tabs; "Move tabs" lets it drag them instead */
-@media (max-width: 759.98px) {
-  .adm .wb-tabs {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: thin;
-  }
-  .adm .wb-tabs.is-arranging {
-    flex-wrap: wrap;
-    overflow: visible;
-  }
-}
-@media (pointer: coarse) {
-  .adm .wb-arrange {
-    display: inline-block;
-  }
-  .adm .wb-tabs.is-arranging .wb-tab {
-    border: 1px dashed var(--line-2);
-    touch-action: none;
-  }
-}
 @media (max-width: 1199.98px) {
   .adm .wb-table tbody tr > th.wb-stock {
     display: flex;

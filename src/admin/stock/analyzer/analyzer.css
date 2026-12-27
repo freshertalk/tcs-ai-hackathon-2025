@@ -3675,22 +3675,6 @@
 }
 
 /* -------------------------------------------------------------- news */
-.ai-news li.is-positive::marker {
-  color: var(--up);
-}
-.ai-news li.is-negative::marker {
-  color: var(--down);
-}
-.ai-news__text {
-  margin-top: 10px !important;
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: var(--surface-2);
-  font-size: var(--t-base);
-  line-height: 1.55;
-  color: var(--ink-2);
-  white-space: pre-wrap;
-}
 .ai-skills .ai-list {
   margin-top: 10px;
 }
