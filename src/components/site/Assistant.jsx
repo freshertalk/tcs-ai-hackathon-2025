@@ -5,14 +5,13 @@
 // Gemini and uses the same local context as the prompt.
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { motion, AnimatePresence } from "framer-motion";
 import { PROFILE, SKILLS, EDUCATION, YEARS } from "../../data/profile";
 import { EXPERIENCE } from "../../data/experience";
 import { PROJECTS } from "../../data/projects";
 import { CERTS } from "../../data/certs";
 import { AWARDS } from "../../data/awards";
 import { AUTHOR } from "../../data/author";
-import { Reveal, MaskLine, EASE } from "../ui/motion";
+import { motion, AnimatePresence, Reveal, MaskLine, EASE } from "../ui/motion";
 
 /* ---------------------------------------------------------------- data */
 const KB = [

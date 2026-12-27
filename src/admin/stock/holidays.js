@@ -12,6 +12,8 @@
 //   early    US early close, 1:00 pm ET
 //   special  an exchange session on a day that is normally closed (Budget Sunday, Muhurat)
 
+import { dateFormat } from "../fastIntl";
+
 /* ------------------------------------------------------------ date helpers */
 const pad = (n) => String(n).padStart(2, "0");
 export const iso = (y, m, d) => `${y}-${pad(m)}-${pad(d)}`;
@@ -33,7 +35,7 @@ export const daysBetween = (a, b) => Math.round((utcMs(b) - utcMs(a)) / 86400000
 
 /** Today's calendar date (YYYY-MM-DD) as it is in the given time zone. */
 export function todayIn(timeZone, now = new Date()) {
-  return new Intl.DateTimeFormat("en-CA", {
+  return dateFormat("en-CA", {
     timeZone,
     year: "numeric",
     month: "2-digit",
@@ -43,7 +45,7 @@ export function todayIn(timeZone, now = new Date()) {
 
 /** "Wed, 11 Nov 2026" — formatted from the date itself, so the viewer's time zone cannot shift it. */
 export function formatDate(s, opts = { weekday: "short", day: "numeric", month: "short", year: "numeric" }) {
-  return new Intl.DateTimeFormat("en-GB", { ...opts, timeZone: "UTC" }).format(new Date(utcMs(s)));
+  return dateFormat("en-GB", { ...opts, timeZone: "UTC" }).format(new Date(utcMs(s)));
 }
 
 /* --------------------------------------------------------------- US rules */

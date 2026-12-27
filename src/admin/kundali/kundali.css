@@ -61,7 +61,7 @@
   color: var(--ink-2);
   font-family: var(--f-hi, serif);
   font-weight: 600;
-  transition: background-color 0.2s ease, color 0.2s ease;
+  transition: background-color var(--mo-2) var(--mo-ease), color var(--mo-2) var(--mo-ease);
 }
 .kd-back:hover {
   background: var(--accent-soft);
@@ -101,7 +101,7 @@
   color: var(--ink);
   font-size: 1rem;
   cursor: pointer;
-  transition: background-color 0.2s ease, border-color 0.2s ease;
+  transition: background-color var(--mo-2) var(--mo-ease), border-color var(--mo-2) var(--mo-ease);
 }
 .kd-icon:hover {
   background: var(--accent-soft);
@@ -135,7 +135,7 @@
   font-size: 0.92rem;
   font-weight: 600;
   white-space: nowrap;
-  transition: background-color 0.2s ease, color 0.2s ease;
+  transition: background-color var(--mo-2) var(--mo-ease), color var(--mo-2) var(--mo-ease);
 }
 .kd-jump a:hover {
   background: var(--accent-soft);
@@ -347,7 +347,6 @@
   height: 100%;
   border-radius: 6px;
   background: linear-gradient(90deg, var(--accent), var(--accent));
-  transition: width 0.6s var(--ease, ease);
 }
 .kd-bar em {
   position: absolute;
@@ -389,7 +388,7 @@
 .kd-md button,
 .kd-ad button {
   cursor: pointer;
-  transition: background-color 0.2s ease, border-color 0.2s ease;
+  transition: background-color var(--mo-2) var(--mo-ease), border-color var(--mo-2) var(--mo-ease);
 }
 .kd-ad button,
 .kd-ad--pd li > span {
@@ -521,7 +520,7 @@
   white-space: nowrap;
 }
 .kd-table tbody tr {
-  transition: background-color 0.2s ease;
+  transition: background-color var(--mo-2) var(--mo-ease);
 }
 .kd-table tbody tr:hover {
   background: color-mix(in srgb, var(--accent) 5%, transparent);

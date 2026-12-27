@@ -48,20 +48,11 @@
 .nw-conn.is-live i {
   background: var(--up);
   box-shadow: 0 0 0 0 var(--up-line);
-  animation: nw-beat 2.4s ease-out infinite;
+  animation: mo-beat 2.4s ease-in-out infinite;
 }
 .nw-conn.is-offline i,
 .nw-conn.is-reconnecting i {
   background: var(--warn);
-}
-@keyframes nw-beat {
-  0% {
-    box-shadow: 0 0 0 0 var(--up-line);
-  }
-  70%,
-  100% {
-    box-shadow: 0 0 0 7px transparent;
-  }
 }
 
 /* ---- the tiles: the market, the board in one number, the checks, the AI ---- */
@@ -507,4 +498,9 @@
 .nw > .wk-head .nw-conn {
   flex-wrap: wrap;
   max-width: 100%;
+}
+@media (prefers-reduced-motion: reduce) {
+  .nw-conn.is-live i {
+    animation: none;
+  }
 }

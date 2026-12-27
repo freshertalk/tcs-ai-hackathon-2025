@@ -13,7 +13,7 @@
   border-radius: 12px;
   background: linear-gradient(var(--surface), var(--surface)), var(--paper, #fff);
   box-shadow: 0 10px 22px -16px rgba(0, 0, 0, 0.65);
-  transition: top 0.22s ease;
+  transition: top var(--mo-3) var(--mo-ease);
 }
 .jr-cmd__row {
   display: flex;

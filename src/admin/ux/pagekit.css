@@ -53,8 +53,8 @@
   border-radius: 12px;
   background: linear-gradient(var(--surface), var(--surface)), var(--paper, #fff);
   box-shadow: 0 10px 22px -16px rgba(0, 0, 0, 0.65);
-  transition: top 0.22s ease;
-  animation: wk-in 0.36s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  transition: top var(--mo-3) var(--mo-ease);
+  animation: wk-in var(--mo-3) var(--mo-ease) both;
 }
 .wk-bar__row {
   display: flex;
@@ -174,7 +174,7 @@ button.wk-bar__label {
   border-radius: 3px 3px 0 0;
   background: var(--accent);
   transform-origin: center;
-  animation: wk-bar 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: wk-bar var(--mo-3) var(--mo-ease);
 }
 .wk-tabs button:focus-visible {
   outline: 2px solid var(--accent);
@@ -191,7 +191,7 @@ button.wk-bar__label {
   display: grid;
   gap: 12px;
   min-width: 0;
-  animation: wk-part-in 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: wk-part-in var(--mo-3) var(--mo-ease);
 }
 .wk-part[hidden] {
   display: none !important;
@@ -370,15 +370,15 @@ button.wk-bar__label {
    children, so they take the kit's own entrance instead: movement only, never a fade from nothing. */
 .adm .tm-page > .wk-bar,
 .adm .adm-main .wk-bar {
-  animation: wk-in 0.36s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation: wk-in var(--mo-3) var(--mo-ease) both;
 }
 .adm .tm-page > .wk-part,
 .adm .adm-main .wk-part {
-  animation: wk-part-in 0.3s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation: wk-part-in var(--mo-3) var(--mo-ease) both;
 }
 .adm .tm-page > .wk-head,
 .adm .adm-main .wk-head {
-  animation: wk-part-in 0.36s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation: wk-part-in var(--mo-3) var(--mo-ease) both;
 }
 @media (prefers-reduced-motion: reduce) {
   .adm .tm-page > :is(.wk-bar, .wk-part, .wk-head),

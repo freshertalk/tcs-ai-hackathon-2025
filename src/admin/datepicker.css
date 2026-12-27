@@ -23,7 +23,7 @@
   font-size: var(--t-base);
   text-align: left;
   cursor: pointer;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  transition: border-color var(--mo-2) var(--mo-ease), box-shadow var(--mo-2) var(--mo-ease);
 }
 .dp-input:hover:not(:disabled) {
   border-color: var(--ink);
@@ -91,7 +91,7 @@
   background: color-mix(in srgb, var(--accent) 6%, var(--surface));
   color: var(--ink);
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18), 0 10px 30px rgba(0, 0, 0, 0.28);
-  animation: dp-in 0.16s ease-out;
+  animation: dp-in var(--mo-2) var(--mo-ease);
   font-size: var(--t-base);
 }
 .dp-card.is-two {
@@ -222,7 +222,7 @@
   font-size: var(--t-mid);
   font-variant-numeric: tabular-nums;
   cursor: pointer;
-  transition: background 0.12s ease;
+  transition: background var(--mo-1) var(--mo-ease);
 }
 .dp-day:hover:not(:disabled):not(.is-sel) {
   background: color-mix(in srgb, var(--ink) 9%, transparent);
@@ -439,7 +439,7 @@
     overflow-y: auto;
     border-radius: 24px 24px 0 0;
     padding-bottom: max(12px, env(safe-area-inset-bottom));
-    animation: dp-up 0.2s ease-out;
+    animation: dp-up var(--mo-2) var(--mo-ease);
   }
   .dp-field--range .dp-input,
   .dp-input {

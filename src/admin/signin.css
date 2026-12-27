@@ -425,7 +425,7 @@
   border-radius: 14px;
   background: var(--paper);
   cursor: pointer;
-  transition: border-color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease;
+  transition: border-color var(--mo-2) var(--mo-ease), background-color var(--mo-2) var(--mo-ease), box-shadow var(--mo-2) var(--mo-ease);
 }
 .adm-rolepick label:hover {
   border-color: var(--accent);

@@ -25,6 +25,7 @@ import Shell from "../Shell";
 import { Alert, GearButton } from "../ui";
 import "./social.css";
 import { PageBar, PageHead } from "../ux/PageKit";
+import { glide } from "../motion/flow";
 
 const FEED_EVERY = 20000;
 const DIGEST_EVERY = 60000;
@@ -688,7 +689,7 @@ export default function Social() {
   const pickSymbol = (s) => {
     setSymbol(s);
     setGroup("all");
-    window.scrollTo({ top: 0, behavior: reduced() ? "auto" : "smooth" });
+    window.scrollTo({ top: 0, behavior: glide() });
   };
 
   return (

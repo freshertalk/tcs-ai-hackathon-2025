@@ -59,7 +59,7 @@
   border: 1px solid var(--line);
   border-radius: 16px;
   background: var(--surface);
-  animation: jc-in 0.35s ease both;
+  animation: jc-in var(--mo-3) var(--mo-ease) both;
 }
 @keyframes jc-in {
   from {
@@ -143,7 +143,7 @@
   background:
     radial-gradient(600px 220px at 0% 0%, color-mix(in srgb, var(--up) 16%, transparent), transparent 70%),
     var(--surface);
-  animation: jc-in 0.35s ease both;
+  animation: jc-in var(--mo-3) var(--mo-ease) both;
 }
 .jc-hero.is-down {
   background:
@@ -221,7 +221,7 @@
   box-shadow:
     0 1px 2px rgba(0, 0, 0, 0.18),
     0 10px 28px -10px rgba(63, 54, 166, 0.65);
-  transition: transform 0.18s ease, box-shadow 0.2s ease;
+  transition: transform var(--mo-2) var(--mo-ease), box-shadow var(--mo-2) var(--mo-ease);
 }
 /* a soft sheen across the top edge */
 .jc-retro-btn::before {
@@ -267,7 +267,7 @@
   height: 32px;
   border-radius: 50%;
   background: rgba(255, 255, 255, 0.14);
-  transition: transform 0.18s ease, background-color 0.18s ease;
+  transition: transform var(--mo-2) var(--mo-ease), background-color var(--mo-2) var(--mo-ease);
 }
 .jc-retro-btn:hover:not(:disabled) {
   transform: translateY(-2px);
@@ -342,7 +342,7 @@
   border: 1px solid var(--line);
   border-top: 4px solid var(--accent);
   background: var(--surface);
-  animation: jc-in 0.35s ease both;
+  animation: jc-in var(--mo-3) var(--mo-ease) both;
 }
 .jc-retro.is-good {
   border-top-color: var(--up);
@@ -418,7 +418,7 @@
   line-height: 1.5;
 }
 .jc-retro__col li {
-  animation: jc-in 0.3s ease both;
+  animation: jc-in var(--mo-3) var(--mo-ease) both;
 }
 .jc-retro__f {
   display: flex;
@@ -560,7 +560,7 @@
   fill: none;
   stroke-width: 12;
   stroke-linecap: round;
-  transition: stroke-dasharray 0.6s ease;
+  transition: stroke-dasharray var(--mo-3) var(--mo-ease);
 }
 .jc-ring__fg.is-up {
   stroke: var(--up);
@@ -631,7 +631,7 @@
 .jc-pie__seg {
   fill: none;
   stroke-width: 22;
-  transition: stroke-width 0.15s ease, opacity 0.15s ease;
+  transition: stroke-width var(--mo-2) var(--mo-ease), opacity var(--mo-2) var(--mo-ease);
   cursor: default;
 }
 .jc-pie__seg.is-hi {
@@ -749,7 +749,6 @@
   width: min(48px, 70%);
   border-radius: 4px 4px 0 0;
   background: var(--c1);
-  transition: height 0.4s ease;
 }
 .jc-col__bar.is-up {
   background: var(--up);

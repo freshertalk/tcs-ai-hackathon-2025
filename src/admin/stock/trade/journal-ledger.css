@@ -183,7 +183,7 @@
   fill: none;
   stroke: var(--c);
   stroke-width: 22;
-  transition: opacity 0.18s ease, stroke-width 0.18s ease;
+  transition: opacity var(--mo-2) var(--mo-ease), stroke-width var(--mo-2) var(--mo-ease);
   animation: jl-draw 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both;
   cursor: pointer;
 }
@@ -235,7 +235,7 @@
   padding: 6px 8px;
   border-radius: var(--r, 3px);
   font-size: var(--t-mid);
-  transition: background 0.15s ease, opacity 0.15s ease;
+  transition: background var(--mo-2) var(--mo-ease), opacity var(--mo-2) var(--mo-ease);
 }
 .jl-legend li.is-on {
   background: var(--surface-2);
@@ -404,7 +404,7 @@
 .jl-cal__grid {
   border-top: 1px solid var(--line);
   border-left: 1px solid var(--line);
-  animation: jl-fade 0.25s ease both;
+  animation: jl-fade var(--mo-3) var(--mo-ease) both;
 }
 .jl-cal__grid.is-next {
   animation-name: jl-from-right;
@@ -447,7 +447,7 @@
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition: background 0.15s ease;
+  transition: background var(--mo-2) var(--mo-ease);
 }
 .jl-cell.is-empty {
   cursor: default;
@@ -536,7 +536,7 @@
   display: flex;
   justify-content: flex-end;
   background: color-mix(in srgb, #05080d 38%, transparent);
-  animation: jl-fade 0.18s ease both;
+  animation: jl-fade var(--mo-2) var(--mo-ease) both;
 }
 .jl-panel {
   display: grid;
@@ -550,7 +550,7 @@
   background: var(--surface);
   color: var(--ink);
   box-shadow: -20px 0 50px -30px rgba(0, 0, 0, 0.55);
-  animation: jl-sheet-in 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation: jl-sheet-in var(--mo-3) var(--mo-ease) both;
   outline: none;
 }
 @keyframes jl-sheet-in {

@@ -28,7 +28,6 @@ import { FigureBand, PageBar, PageHead, SectionHead } from "../../ux/PageKit";
 import { Attention, HoldingGlance, MarginBar, OrderStats, PositionGlance, PositionMonitor, useDayQuotes, useExitCoach } from "./PositionDesk";
 import { attention, bookNumbers, holdingInsights, marginUse, minutesTo, orderAway, orderStats, posKey, roomToday } from "./positionMath";
 import "./trade.css";
-import "./account-page.css";
 import PageAi, { usePageReview } from "../review/PageAi";
 import { PositionsInsights } from "../review/Insights";
 import ExitGuardCard from "../../exitguard/ExitGuardCard";

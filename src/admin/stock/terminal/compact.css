@@ -171,7 +171,7 @@
   line-height: 1.2;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
-  transition: color 0.15s ease, border-color 0.15s ease;
+  transition: color var(--mo-2) var(--mo-ease), border-color var(--mo-2) var(--mo-ease);
 }
 .tm-bnav button span {
   max-width: 100%;
@@ -894,7 +894,7 @@
   font-size: var(--t-small);
   white-space: nowrap;
   cursor: pointer;
-  transition: border-color 0.15s ease, color 0.15s ease;
+  transition: border-color var(--mo-2) var(--mo-ease), color var(--mo-2) var(--mo-ease);
 }
 .sv__odds:hover,
 .sv__odds:focus-visible {

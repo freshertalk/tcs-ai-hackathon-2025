@@ -51,7 +51,7 @@
   border: 1.5px dashed var(--line-2);
   border-radius: 8px;
   background: var(--surface-2, transparent);
-  transition: border-color 140ms ease, background 140ms ease;
+  transition: border-color var(--mo-2) var(--mo-ease), background var(--mo-2) var(--mo-ease);
 }
 .cm-drop p {
   margin: 0;
@@ -193,7 +193,7 @@
   stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
-  transition: transform 160ms ease;
+  transition: transform var(--mo-2) var(--mo-ease);
 }
 .cm-toggle svg.is-up {
   transform: rotate(180deg);

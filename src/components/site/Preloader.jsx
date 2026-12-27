@@ -2,9 +2,8 @@
 // Light editorial preloader: counter in the corner, masked word, curtain lift.
 
 import React, { useEffect, useState } from "react";
-import { motion, AnimatePresence } from "framer-motion";
 import Kulhad from "./Kulhad";
-import { EASE } from "../ui/motion";
+import { motion, AnimatePresence, EASE } from "../ui/motion";
 
 export default function Preloader({
   onDone,
@@ -36,6 +35,7 @@ export default function Preloader({
     <AnimatePresence onExitComplete={onDone}>
       {!leaving && (
         <motion.div
+          key="pre"
           className="pre"
           exit={{ y: "-100%" }}
           transition={{ duration: 1, ease: EASE }}
@@ -79,12 +79,7 @@ export default function Preloader({
 
           <div className="pre__count">{String(count).padStart(3, "0")}</div>
 
-          <motion.div
-            className="pre__bar"
-            initial={{ width: "0%" }}
-            animate={{ width: `${count}%` }}
-            transition={{ ease: "linear", duration: 0.1 }}
-          />
+          <div className="pre__bar" style={{ transform: `scaleX(${count / 100})` }} />
         </motion.div>
       )}
     </AnimatePresence>

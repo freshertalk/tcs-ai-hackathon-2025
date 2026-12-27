@@ -369,7 +369,7 @@
   padding: 6px 10px;
   border-radius: 8px;
   background: var(--surface-2);
-  animation: eng-in 0.3s ease;
+  animation: eng-in var(--mo-3) var(--mo-ease);
 }
 .eng-live__run small,
 .eng-live__recent small {
@@ -382,16 +382,11 @@
   border-radius: 50%;
   background: var(--up);
   box-shadow: 0 0 0 0 color-mix(in srgb, var(--up) 60%, transparent);
-  animation: eng-pulse 1.2s infinite;
+  animation: mo-beat 2.4s ease-in-out infinite;
   align-self: center;
 }
 .eng-live__run li.is-wait .eng-live__dot {
   background: #d9a93a;
-}
-@keyframes eng-pulse {
-  70% {
-    box-shadow: 0 0 0 8px transparent;
-  }
 }
 @keyframes eng-in {
   from {
@@ -422,7 +417,7 @@
   height: 100%;
   border-radius: 99px;
   background: linear-gradient(90deg, var(--accent), #f3d58c);
-  transition: width 0.4s ease;
+  transition: width var(--mo-3) var(--mo-ease);
 }
 .eng-live__tablewrap {
   overflow-x: auto;

@@ -590,7 +590,7 @@
   border-radius: var(--r);
   background: var(--paper);
   cursor: pointer;
-  transition: border-color 0.25s, transform 0.25s var(--ease), box-shadow 0.25s;
+  transition: border-color var(--mo-3), transform var(--mo-3) var(--mo-ease), box-shadow var(--mo-3);
 }
 .wc__card:hover {
   border-color: var(--accent);
@@ -906,7 +906,7 @@
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
   pointer-events: none;
   opacity: 0;
-  transition: opacity 0.12s ease;
+  transition: opacity var(--mo-1) var(--mo-ease);
 }
 .adm-tip.is-on {
   opacity: 1;
@@ -1051,7 +1051,7 @@
 .adm .live-badge.is-ok i {
   background: var(--up);
   box-shadow: 0 0 0 0 color-mix(in srgb, var(--up) 55%, transparent);
-  animation: live-pulse 2.4s ease-out infinite;
+  animation: mo-beat 2.4s ease-in-out infinite;
 }
 .adm .live-badge.is-warn i {
   background: var(--warn);
@@ -1062,14 +1062,6 @@
 .adm .live-badge.is-down {
   border-color: var(--down);
   color: var(--down);
-}
-@keyframes live-pulse {
-  70% {
-    box-shadow: 0 0 0 6px transparent;
-  }
-  100% {
-    box-shadow: 0 0 0 0 transparent;
-  }
 }
 @media (max-width: 760px) {
   .adm .live-badge {

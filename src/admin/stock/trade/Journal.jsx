@@ -27,6 +27,7 @@ import Retrospective from "./Retrospective";
 import GreenDays from "./GreenDays";
 import { fyWords, periodPart, printName, printPage } from "../../ux/print";
 import Trading2 from "./Trading2";
+import { glide } from "../../motion/flow";
 import "./trade.css";
 const IST = 5.5 * 3600 * 1000;
 const day = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
@@ -487,13 +488,13 @@ function TradesJournal() {
 
   const pick = (id) => {
     setSel({ period: id, from: "", to: "" });
-    if (top.current && top.current.scrollIntoView) top.current.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (top.current && top.current.scrollIntoView) top.current.scrollIntoView({ behavior: glide(), block: "start" });
   };
   const pickMonth = (m) => {
     const [y, mm] = m.split("-").map(Number);
     const last = new Date(Date.UTC(y, mm, 0)).getUTCDate();
     setSel({ period: "custom", from: `${m}-01`, to: `${m}-${String(last).padStart(2, "0")}` });
-    if (top.current && top.current.scrollIntoView) top.current.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (top.current && top.current.scrollIntoView) top.current.scrollIntoView({ behavior: glide(), block: "start" });
   };
 
   const measure = async () => {
@@ -617,7 +618,7 @@ function TradesJournal() {
       segment={kind === "intraday" ? "Equity · intraday" : kind === "delivery" ? "Equity · delivery" : "Equity"}
       onOpenDay={(k) => {
         setSel({ period: "custom", from: k, to: k });
-        if (top.current && top.current.scrollIntoView) top.current.scrollIntoView({ behavior: "smooth", block: "start" });
+        if (top.current && top.current.scrollIntoView) top.current.scrollIntoView({ behavior: glide(), block: "start" });
       }}
     />
   ) : null;
@@ -695,7 +696,7 @@ function TradesJournal() {
           load();
           loadPer();
         }}
-        onTop={() => top.current && top.current.scrollIntoView && top.current.scrollIntoView({ behavior: "smooth", block: "start" })}
+        onTop={() => top.current && top.current.scrollIntoView && top.current.scrollIntoView({ behavior: glide(), block: "start" })}
         gaps={per ? per.gaps.length : 0}
       />
 

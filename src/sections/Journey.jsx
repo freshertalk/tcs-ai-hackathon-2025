@@ -3,8 +3,8 @@
 // Content lives in JOURNEY (src/data/profile.js).
 
 import React from "react";
-import { motion } from "framer-motion";
 import {
+  motion,
   Reveal,
   MaskLine,
   Stagger,

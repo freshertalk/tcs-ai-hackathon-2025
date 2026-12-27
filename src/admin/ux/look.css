@@ -52,7 +52,7 @@
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
-  transition: color 0.2s ease;
+  transition: color var(--mo-2) var(--mo-ease);
 }
 .adm :is(.ta-tabs, .ex-tabs, .eng-tabs, .shr-tabs, .mb-tabs) > button + button {
   border-left: 0;
@@ -78,7 +78,7 @@
   border-radius: 3px 3px 0 0;
   background: var(--accent);
   transform-origin: center;
-  animation: lk-bar 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: lk-bar var(--mo-3) var(--mo-ease);
 }
 .adm :is(.ta-tabs, .ex-tabs, .eng-tabs, .shr-tabs, .mb-tabs) > button:focus-visible {
   outline: 2px solid var(--accent);
@@ -105,12 +105,12 @@
   border-radius: 3px 3px 0 0;
   background: var(--accent);
   transform-origin: center;
-  animation: lk-bar 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: lk-bar var(--mo-3) var(--mo-ease);
 }
 /* the Journal's own tabs get the same sliding bar */
 .adm .jr-tabs button[aria-selected="true"]::after {
   transform-origin: center;
-  animation: lk-bar 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: lk-bar var(--mo-3) var(--mo-ease);
 }
 
 /* ------------------------------------------------------------------ 2. chips: periods, kinds, filters */
@@ -147,7 +147,7 @@
   white-space: nowrap;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
-  transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease, transform 0.12s ease;
+  transition: background var(--mo-2) var(--mo-ease), border-color var(--mo-2) var(--mo-ease), color var(--mo-2) var(--mo-ease), transform var(--mo-1) var(--mo-ease);
 }
 .adm :is(.ta-seg, .sr-seg, .ix-seg, .ix-years, .sx-filters, .soc-seg, .snp-sort, .snp-out, .tzc__presets, .tai-modes, .cz-seg, .oc-exp, .mb-view, .vd-log) > button + button {
   border-left: 1px solid var(--line-2);
@@ -179,7 +179,7 @@
 
 /* ------------------------------------------------------------------ 3. the gentle rise when a workspace opens */
 .adm .tm-work :is(.an-card, .sr-card, .ta-card, .hz, .ir-world, .zp-card, .zp-sum) {
-  animation: lk-rise 0.42s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  animation: lk-rise var(--mo-3) var(--mo-ease) backwards;
 }
 .adm .tm-work :is(.an-card, .sr-card, .ta-card, .hz):nth-of-type(2) {
   animation-delay: 0.04s;

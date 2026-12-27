@@ -1,5 +1,7 @@
 // Number and date formatting for the Analyzer. Indian grouping (1,23,456.78), ₹, lakh/crore.
 
+import { dateFormat } from "../../fastIntl";
+
 const isNum = (x) => typeof x === "number" && Number.isFinite(x);
 
 export const num = (x, d = 2) =>
@@ -27,7 +29,7 @@ export const tone = (x) => (!isNum(x) || x === 0 ? "flat" : x > 0 ? "up" : "down
 export function day(iso, opts = { day: "numeric", month: "short", year: "numeric" }) {
   if (!iso) return "—";
   const d = new Date(`${String(iso).slice(0, 10)}T00:00:00Z`);
-  return Number.isNaN(d.getTime()) ? "—" : new Intl.DateTimeFormat("en-GB", { ...opts, timeZone: "UTC" }).format(d);
+  return Number.isNaN(d.getTime()) ? "—" : dateFormat("en-GB", { ...opts, timeZone: "UTC" }).format(d);
 }
 
 export const when = (iso) =>

@@ -238,7 +238,7 @@
   font-weight: 400;
   line-height: 20px;
   pointer-events: none;
-  transition: top 140ms ease, font-size 140ms ease, color 140ms ease;
+  transition: top var(--mo-2) var(--mo-ease), font-size var(--mo-2) var(--mo-ease), color var(--mo-2) var(--mo-ease);
 }
 .adm .gate .sg-field:focus-within label,
 .adm .gate .sg-field:has(input:not(:placeholder-shown)) label,

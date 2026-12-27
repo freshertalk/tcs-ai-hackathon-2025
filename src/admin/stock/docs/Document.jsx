@@ -11,6 +11,7 @@ import { PARTS, CHAPTERS } from "./chapters";
 import { downloadDocx } from "./docx";
 import { PageBar, PageHead } from "../../ux/PageKit";
 import { dayWords, printName, printPage, todayIst } from "../../ux/print";
+import { glide } from "../../motion/flow";
 import "./document.css";
 
 /* ── inline text: **bold**, `code`, and a highlight for the search words ───────────── */
@@ -240,7 +241,7 @@ export function DocView({ parts, chapters, kicker, title, lead, endNote, onWord,
   useEffect(() => {
     if (!tocOpen || typeof window === "undefined" || window.innerWidth >= 1000) return;
     const el = tocRef.current;
-    if (el && el.scrollIntoView) el.scrollIntoView({ block: "start", behavior: "smooth" });
+    if (el && el.scrollIntoView) el.scrollIntoView({ block: "start", behavior: glide() });
   }, [tocOpen]);
 
   // a link such as …#doc-trading opens that chapter
@@ -259,9 +260,35 @@ export function DocView({ parts, chapters, kicker, title, lead, endNote, onWord,
     setQuery("");
     setTimeout(() => {
       const el = document.getElementById(`doc-${id}`);
-      if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+      if (el) el.scrollIntoView({ behavior: glide(), block: "start" });
     }, 30);
   };
+
+  // the text itself is drawn again only when it changes, not each time the contents list marks another chapter while you scroll
+  const text = useMemo(
+    () => (
+      <article className="doc-text">
+        {shown.map(({ c, blocks }) => (
+          <section key={c.id} id={`doc-${c.id}`} className="doc-chapter">
+            <header className="doc-chapter__head">
+              <span className="doc-chapter__no">{c.no}</span>
+              <h2>{c.title}</h2>
+            </header>
+            {c.intro && !words.length && <p className="doc-lead">{c.intro}</p>}
+            {blocks.map((b, i) => (
+              <Block key={i} b={b} words={words} />
+            ))}
+          </section>
+        ))}
+        {!words.length && (
+          <footer className="doc-end">
+            <p>{endNote}</p>
+          </footer>
+        )}
+      </article>
+    ),
+    [shown, words, endNote]
+  );
 
   const wordsTotal = useMemo(() => chapters.reduce((n, c) => n + c.blocks.reduce((m, b) => m + blockText(b).split(/\s+/).length, 0), 0), [chapters]);
 
@@ -374,29 +401,11 @@ export function DocView({ parts, chapters, kicker, title, lead, endNote, onWord,
           ))}
         </nav>
 
-        <article className="doc-text">
-          {shown.map(({ c, blocks }) => (
-            <section key={c.id} id={`doc-${c.id}`} className="doc-chapter">
-              <header className="doc-chapter__head">
-                <span className="doc-chapter__no">{c.no}</span>
-                <h2>{c.title}</h2>
-              </header>
-              {c.intro && !words.length && <p className="doc-lead">{c.intro}</p>}
-              {blocks.map((b, i) => (
-                <Block key={i} b={b} words={words} />
-              ))}
-            </section>
-          ))}
-          {!words.length && (
-            <footer className="doc-end">
-              <p>{endNote}</p>
-            </footer>
-          )}
-        </article>
+        {text}
       </div>
 
       {top && (
-        <button type="button" className="doc-top" aria-label="Back to the top" onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}>
+        <button type="button" className="doc-top" aria-label="Back to the top" onClick={() => window.scrollTo({ top: 0, behavior: glide() })}>
           ↑
         </button>
       )}

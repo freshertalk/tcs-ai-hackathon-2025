@@ -25,7 +25,7 @@ html.tai-lock body {
     radial-gradient(1200px 500px at 70% -10%, color-mix(in srgb, var(--tai-violet) 9%, transparent), transparent 60%),
     radial-gradient(900px 400px at 20% 110%, color-mix(in srgb, var(--tai-gold) 8%, transparent), transparent 60%),
     var(--paper);
-  transition: grid-template-columns 0.25s ease;
+  transition: grid-template-columns var(--mo-3) var(--mo-ease);
 }
 .tai-app.is-side {
   grid-template-columns: 272px minmax(0, 1fr);
@@ -88,7 +88,7 @@ html.tai-lock body {
   display: flex;
   align-items: center;
   border-radius: 9px;
-  transition: background 0.15s ease;
+  transition: background var(--mo-2) var(--mo-ease);
 }
 .tai-item:hover {
   background: var(--surface-2);
@@ -160,7 +160,7 @@ html.tai-lock body {
   border-radius: 10px;
   background: var(--surface);
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.25);
-  animation: tai-pop 0.14s ease;
+  animation: tai-pop var(--mo-2) var(--mo-ease);
 }
 .tai-menu button {
   display: flex;
@@ -267,7 +267,7 @@ html.tai-lock body {
   background: transparent;
   color: var(--ink-2);
   cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease;
+  transition: background var(--mo-2) var(--mo-ease), color var(--mo-2) var(--mo-ease);
 }
 .tai-icon:hover:not(:disabled) {
   background: var(--surface-2);
@@ -305,7 +305,7 @@ html.tai-lock body {
   margin: 0 auto;
   padding: clamp(24px, 9vh, 90px) 18px 40px;
   text-align: center;
-  animation: tai-rise 0.5s ease both;
+  animation: tai-rise var(--mo-3) var(--mo-ease) both;
 }
 .tai-mark {
   position: relative;
@@ -377,7 +377,7 @@ html.tai-lock body {
   list-style: none;
 }
 .tai-sugg__list li {
-  animation: tai-rise 0.35s ease both;
+  animation: tai-rise var(--mo-3) var(--mo-ease) both;
 }
 .tai-sugg__list.is-loading li {
   height: 74px;
@@ -399,7 +399,7 @@ html.tai-lock body {
   color: var(--ink);
   text-align: left;
   cursor: pointer;
-  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.2s ease;
+  transition: transform var(--mo-2) var(--mo-ease), border-color var(--mo-2) var(--mo-ease), box-shadow var(--mo-2) var(--mo-ease);
 }
 .tai-sugg__list button:hover {
   transform: translateY(-2px);
@@ -459,7 +459,7 @@ html.tai-lock body {
   background: var(--surface);
   background-clip: padding-box; /* the gradient ring shows through the border */
   box-shadow: 0 6px 24px rgba(0, 0, 0, 0.12);
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  transition: border-color var(--mo-2) var(--mo-ease), box-shadow var(--mo-2) var(--mo-ease);
 }
 .tai-comp::before {
   /* a soft gradient ring while you type */
@@ -471,7 +471,7 @@ html.tai-lock body {
   background: linear-gradient(120deg, var(--tai-gold), var(--tai-saffron), var(--tai-violet), var(--tai-gold));
   background-size: 300% 100%;
   opacity: 0;
-  transition: opacity 0.25s ease;
+  transition: opacity var(--mo-3) var(--mo-ease);
   animation: tai-flow 6s linear infinite;
 }
 .tai-comp:focus-within {
@@ -530,7 +530,7 @@ html.tai-lock body {
   background: linear-gradient(135deg, var(--tai-saffron), var(--tai-gold));
   color: #1a1005;
   cursor: pointer;
-  transition: transform 0.15s ease, opacity 0.15s ease, box-shadow 0.2s ease;
+  transition: transform var(--mo-2) var(--mo-ease), opacity var(--mo-2) var(--mo-ease), box-shadow var(--mo-2) var(--mo-ease);
 }
 .tai-send:hover:not(:disabled) {
   transform: scale(1.06);
@@ -567,12 +567,12 @@ html.tai-lock body {
   color: var(--ink);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.2);
   cursor: pointer;
-  animation: tai-rise 0.2s ease;
+  animation: tai-rise var(--mo-2) var(--mo-ease);
 }
 
 /* ---------------------------------------------------------------------------- messages */
 .tai-msg {
-  animation: tai-rise 0.32s ease both;
+  animation: tai-rise var(--mo-3) var(--mo-ease) both;
 }
 @keyframes tai-rise {
   from {
@@ -667,7 +667,7 @@ html.tai-lock body {
 .tai-proc summary::after {
   content: "›";
   margin-left: 2px;
-  transition: transform 0.2s ease;
+  transition: transform var(--mo-2) var(--mo-ease);
 }
 .tai-proc[open] summary::after {
   transform: rotate(90deg);
@@ -688,7 +688,7 @@ html.tai-lock body {
   display: grid;
   gap: 6px;
   padding: 2px 12px 10px 28px;
-  animation: tai-rise 0.2s ease;
+  animation: tai-rise var(--mo-2) var(--mo-ease);
 }
 .tai-proc__body ol,
 .tai-proc__body ul {
@@ -716,7 +716,7 @@ html.tai-lock body {
 .tai-extra {
   display: grid;
   gap: 12px;
-  animation: tai-rise 0.35s ease both;
+  animation: tai-rise var(--mo-3) var(--mo-ease) both;
 }
 .tai-dp {
   display: grid;
@@ -730,7 +730,7 @@ html.tai-lock body {
   border: 1px solid var(--line);
   border-radius: 12px;
   background: linear-gradient(180deg, var(--surface), color-mix(in srgb, var(--surface-2) 70%, var(--surface)));
-  animation: tai-rise 0.3s ease both;
+  animation: tai-rise var(--mo-3) var(--mo-ease) both;
 }
 .tai-dp span {
   font-size: var(--t-tag);
@@ -856,7 +856,7 @@ html.tai-lock body {
 }
 .tai-bar--me {
   opacity: 0;
-  transition: opacity 0.15s ease;
+  transition: opacity var(--mo-2) var(--mo-ease);
 }
 .tai-msg--me:hover .tai-bar--me,
 .tai-bar--me:focus-within {
@@ -876,7 +876,7 @@ html.tai-lock body {
 }
 .tai-rel li {
   border-bottom: 1px solid var(--line);
-  animation: tai-rise 0.3s ease both;
+  animation: tai-rise var(--mo-3) var(--mo-ease) both;
 }
 .tai-rel button {
   display: flex;
@@ -890,7 +890,7 @@ html.tai-lock body {
   font-size: var(--t-mid);
   text-align: left;
   cursor: pointer;
-  transition: color 0.15s ease, padding 0.15s ease;
+  transition: color var(--mo-2) var(--mo-ease), padding var(--mo-2) var(--mo-ease);
 }
 .tai-rel button > span:nth-child(2) {
   flex: 1;
@@ -898,7 +898,7 @@ html.tai-lock body {
 .tai-rel button svg {
   opacity: 0;
   transform: translateX(-4px);
-  transition: opacity 0.15s ease, transform 0.15s ease;
+  transition: opacity var(--mo-2) var(--mo-ease), transform var(--mo-2) var(--mo-ease);
 }
 .tai-rel button:hover:not(:disabled) {
   color: var(--tai-gold);
@@ -968,7 +968,7 @@ html.tai-lock body {
   color: var(--ink-2);
 }
 .tai-steps li {
-  animation: tai-rise 0.25s ease both;
+  animation: tai-rise var(--mo-3) var(--mo-ease) both;
 }
 .tai-steps span {
   color: var(--up);
@@ -1123,7 +1123,7 @@ h5.md-h {
   background: color-mix(in srgb, var(--surface-2) 45%, transparent);
 }
 .md-table tbody tr {
-  transition: background 0.12s ease;
+  transition: background var(--mo-1) var(--mo-ease);
 }
 .md-table tbody tr:hover {
   background: color-mix(in srgb, var(--tai-gold) 9%, transparent);
@@ -1160,7 +1160,7 @@ h5.md-h {
     z-index: 30;
     width: min(300px, 86vw);
     transform: translateX(-100%);
-    transition: transform 0.25s ease, visibility 0.25s;
+    transition: transform var(--mo-3) var(--mo-ease), visibility var(--mo-3);
     box-shadow: 12px 0 40px rgba(0, 0, 0, 0.35);
     background: var(--surface);
   }
@@ -1175,7 +1175,7 @@ h5.md-h {
     z-index: 25;
     border: 0;
     background: rgba(0, 0, 0, 0.45);
-    animation: tai-fade 0.2s ease;
+    animation: tai-fade var(--mo-2) var(--mo-ease);
   }
   .tai-main {
     grid-column: 1;
@@ -1440,7 +1440,7 @@ h5.md-h {
   display: block;
   padding: 4px 2px;
   overflow-y: hidden;
-  transition: height 150ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  transition: height var(--mo-2) var(--mo-ease);
   scrollbar-width: thin;
 }
 .tai-comp textarea::placeholder {
@@ -1489,7 +1489,7 @@ h5.md-h {
   border: 1px solid var(--line);
   border-radius: 14px;
   background: var(--surface-2);
-  animation: tai-rise 0.2s ease both;
+  animation: tai-rise var(--mo-2) var(--mo-ease) both;
 }
 .tai-file__thumb {
   flex: none;

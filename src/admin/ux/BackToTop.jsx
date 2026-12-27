@@ -2,6 +2,7 @@
 // and glides back to the top. It watches whichever area scrolls, so it works on /vdesk, the terminal and the long workspaces alike.
 
 import React, { useEffect, useRef, useState } from "react";
+import { glide } from "../motion/flow";
 
 export default function BackToTop() {
   const [show, setShow] = useState(false);
@@ -21,8 +22,7 @@ export default function BackToTop() {
   if (!show) return null;
   const go = () => {
     const el = target.current || document.scrollingElement;
-    const smooth = !window.matchMedia || !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (el && el.scrollTo) el.scrollTo({ top: 0, behavior: smooth ? "smooth" : "auto" });
+    if (el && el.scrollTo) el.scrollTo({ top: 0, behavior: glide() });
     setShow(false);
   };
   return (

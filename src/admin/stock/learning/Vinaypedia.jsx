@@ -14,6 +14,7 @@ import { api } from "../../api";
 import { everyVisible } from "../../visible";
 import { snack } from "../../ux/snack";
 import Skeleton from "../../ux/Skeleton";
+import { glide } from "../../motion/flow";
 import "./vinaypedia.css";
 
 export const KIND_LABEL = { lesson: "Lesson", rule: "Rule I follow", mistake: "Mistake to avoid", idea: "Idea to test" };
@@ -340,7 +341,7 @@ export default function Vinaypedia() {
   const pickArea = (a) => {
     setArea(a);
     setOpen(new Set());
-    if (top.current && top.current.scrollIntoView) top.current.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (top.current && top.current.scrollIntoView) top.current.scrollIntoView({ behavior: glide(), block: "start" });
   };
   const toggle = (id) =>
     setOpen((s) => {

@@ -1,0 +1,127 @@
+/* ============================================================================================================
+   How the private area moves (28 Dec 2026): the one place for its timings. docs/architecture/39-sniper-desk.md.
+
+   · Three lengths and two curves for everything: --mo-1 answers a press, --mo-2 changes a control, --mo-3 brings a page, a
+     card or a dialog. Nothing on a trading page takes longer than --mo-3 (240 ms).
+   · A live figure is never eased. A bar that shows a live amount has no transition: it is where the figure is.
+   · Reading pages reveal their cards AS YOU SCROLL, by the scroll itself (animation-timeline: view()): the browser runs it off
+     the main thread, it goes backwards with you, and there is no timer. Where a browser lacks it, and on every trading page,
+     the short rise in ux/look.css is the whole of it.
+   · Off: Customize → motion off (data-motion="off", prefs.css) and the device's "reduce motion" stop all of it.
+   Loaded last.
+   ============================================================================================================ */
+:root {
+  --mo-1: 120ms;
+  --mo-2: 180ms;
+  --mo-3: 240ms;
+  --mo-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --mo-spring: var(--mo-ease);
+}
+@supports (transition-timing-function: linear(0, 1)) {
+  :root {
+    --mo-spring: linear(0, 0.22 8%, 0.62 20%, 0.86 31%, 0.97 42%, 1.012 54%, 1.012 68%, 1);
+  }
+}
+
+/* ------------------------------------------------------------------ nothing jumps while a page loads
+   the page keeps a screen's height until its content is there, so what stands under it starts below the fold */
+.adm .adm-main,
+.adm .tm .an__grid--one > .an__main {
+  min-height: calc(100dvh - var(--tm-top, 65px));
+}
+
+/* ------------------------------------------------------------------ long pages: what is far away is not drawn yet */
+.adm :is(.doc-chapter, .eng-card, .dh-wrap) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 900px;
+}
+@media print {
+  .adm :is(.doc-chapter, .eng-card, .dh-wrap) {
+    content-visibility: visible;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* a page and its cards arrive together: one short rise, no staircase */
+  .adm .adm-main > *,
+  .adm .tm-page > *,
+  .adm :where(.ta, .jr, .jp2, .sv, .an__main) > :where(.an-card, .ta-card, .ta-kpis, .jp2-tiles, .lab-grid, .jc, .jc-hero),
+  .adm .tm-work :is(.an-card, .sr-card, .ta-card, .hz, .ir-world, .zp-card, .zp-sum) {
+    animation-delay: 0s;
+    animation-duration: var(--mo-3);
+    animation-timing-function: var(--mo-ease);
+  }
+  /* bars of a finished amount fill once, by their scale */
+  .adm :where(.rbt-bar > i, .jr-bd__bar i, .jr-bar i, .kd-bar i, .rd-replay__bar i) {
+    transform-origin: 0 50%;
+    animation: fl-fill var(--mo-3) var(--mo-ease) backwards;
+  }
+  /* what opens in place comes from the edge it belongs to */
+  .adm .sn-open {
+    transition: opacity var(--mo-2) var(--mo-ease), translate var(--mo-2) var(--mo-ease);
+  }
+  @starting-style {
+    .adm .sn-open {
+      opacity: 0.4;
+      translate: 0 -6px;
+    }
+  }
+
+  @supports (animation-timeline: view()) {
+    /* the reading pages: a card comes up to meet you as it enters the screen. Not while something in it is open or in use
+       (a menu must stand over the next card), and never on a page of live prices */
+    .adm :is(.adm-main .hm-fold, .adm-main .an-card, .adm-main .ex-card, .adm-main .ln-card, .tm-page:is([data-view="journal"], [data-view="debrief"], [data-view="analysis"], [data-view="indices"], [data-view="calendar"], [data-view="learning"], [data-view="engine"], [data-view="document"]) :is(.an-card, .ta-card, .eng-card, .doc-chapter)):not(:focus-within, :has([aria-expanded="true"], [role="dialog"], .an-card, .ta-card)) {
+      animation: fl-meet linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry min(100%, 160px);
+    }
+    /* the bar at the top lifts off the page once the page has moved under it */
+    .adm :is(.tm-top, .adm-head)::before {
+      position: absolute;
+      inset: 100% 0 auto;
+      height: 10px;
+      background: linear-gradient(rgba(0, 0, 0, 0.12), transparent);
+      content: "";
+      opacity: 0;
+      pointer-events: none;
+      animation: fl-show linear both;
+      animation-timeline: scroll(root);
+      animation-range: 0 80px;
+    }
+    /* how far you have read */
+    .adm .tm-page[data-view="document"]::before {
+      position: fixed;
+      inset: 0 0 auto;
+      z-index: 60;
+      height: 2px;
+      background: var(--accent);
+      content: "";
+      transform-origin: 0 50%;
+      animation: fl-fill linear both;
+      animation-timeline: scroll(root);
+    }
+  }
+}
+/* every "live" dot breathes by its opacity. A glow by its shadow made the browser paint the page again on every frame: on the
+   Desk that was three quarters of the work of a scroll */
+@keyframes mo-beat {
+  50% {
+    opacity: 0.35;
+  }
+}
+@keyframes fl-fill {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes fl-show {
+  to {
+    opacity: 1;
+  }
+}
+@keyframes fl-meet {
+  from {
+    opacity: 0.25;
+    transform: translateY(28px) scale(0.985);
+  }
+}

@@ -32,7 +32,7 @@
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition: border-color 0.12s, background 0.12s, transform 0.06s;
+  transition: border-color var(--mo-1), background var(--mo-1), transform var(--mo-1);
 }
 .ab-btn:active:not(:disabled) {
   transform: translateY(1px);

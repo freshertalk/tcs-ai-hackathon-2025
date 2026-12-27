@@ -148,7 +148,7 @@
   color: var(--ink-2);
   font-size: var(--t-base);
   cursor: pointer;
-  transition: background 0.2s, color 0.2s, border-color 0.2s;
+  transition: background var(--mo-2), color var(--mo-2), border-color var(--mo-2);
 }
 .sv__tabs button:hover,
 .sv__ranges button:hover,
@@ -237,12 +237,7 @@
 }
 .an__live i.is-on {
   background: var(--up-bright);
-  animation: an-pulse 1.8s infinite;
-}
-@keyframes an-pulse {
-  50% {
-    box-shadow: 0 0 0 5px rgba(47, 163, 107, 0.22);
-  }
+  animation: mo-beat 2.4s ease-in-out infinite;
 }
 .an--demo .sv__sym::after {
   content: "DEMO";
@@ -1362,7 +1357,6 @@
   height: 100%;
   border-radius: 99px;
   background: var(--ink-2);
-  transition: width 0.4s;
 }
 .vd-dl dt,
 .vd-side dt {
@@ -1760,7 +1754,7 @@
   height: 8px;
   border-radius: 50%;
   background: var(--up-bright);
-  animation: an-pulse 1.8s infinite;
+  animation: mo-beat 2.4s ease-in-out infinite;
 }
 .vd-live__head {
   margin-top: 6px !important;
@@ -3101,7 +3095,7 @@
 .ob__dot.is-on,
 .cp__dot.is-on {
   background: var(--up-bright);
-  animation: an-pulse 1.8s infinite;
+  animation: mo-beat 2.4s ease-in-out infinite;
 }
 .ob__spread {
   font-size: var(--t-small);
@@ -3279,7 +3273,6 @@
   top: 0;
   bottom: 0;
   background: var(--ink-3);
-  transition: width 0.25s ease;
 }
 .ob__fill.is-up {
   background: var(--up);
@@ -3647,7 +3640,7 @@
 /* while new numbers load, the old ones stay — dimmed, never blanked */
 .db-stale {
   opacity: 0.55;
-  transition: opacity 0.15s ease;
+  transition: opacity var(--mo-2) var(--mo-ease);
 }
 .db-tiles {
   grid-template-columns: repeat(4, minmax(0, 1fr));

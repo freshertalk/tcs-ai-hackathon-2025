@@ -27,7 +27,7 @@
   flex: none;
   width: 16px;
   height: 16px;
-  transition: transform 0.16s ease;
+  transition: transform var(--mo-2) var(--mo-ease);
 }
 .adm .hm-fold.is-closed .hm-fold__bar svg {
   transform: rotate(-90deg);

@@ -61,7 +61,7 @@
   padding: 8px 14px;
   border-radius: var(--dk-r);
   box-shadow: var(--dk-shadow-hi);
-  transition: box-shadow var(--dk-fast) var(--dk-ease);
+  transition: box-shadow var(--dk-fast) var(--mo-ease);
 }
 .an.dk .sv__ticker .sv__sym {
   letter-spacing: -0.01em;
@@ -95,7 +95,7 @@
 .an.dk .ab-btn {
   padding: 6px 12px;
   border-radius: var(--dk-r-sm);
-  transition: border-color var(--dk-fast), background var(--dk-fast), box-shadow var(--dk-fast), transform 0.06s;
+  transition: border-color var(--dk-fast), background var(--dk-fast), box-shadow var(--dk-fast), transform var(--mo-1);
 }
 .an.dk .ab-btn__t {
   font-size: var(--t-base);
@@ -164,7 +164,7 @@
   outline-offset: 2px;
 }
 .an.dk .ab.is-open > :not(.ab-bar) {
-  animation: dk-in 0.24s var(--dk-ease) backwards;
+  animation: dk-in var(--mo-3) var(--mo-ease) backwards;
 }
 /* the bar sizes itself by its own width, not the window's: it sits in columns of every width */
 @container (max-width: 760px) {
@@ -205,7 +205,7 @@
   font-size: var(--t-mid);
   font-weight: 500;
   white-space: nowrap;
-  transition: background var(--dk-fast) var(--dk-ease), color var(--dk-fast), box-shadow var(--dk-fast);
+  transition: background var(--dk-fast) var(--mo-ease), color var(--dk-fast), box-shadow var(--dk-fast);
 }
 .an.dk .sv__chartbar .sv__ranges button {
   min-height: 28px;
@@ -240,7 +240,7 @@
 /* a section fades in when its tab opens */
 .an.dk .sv__body > [role="tabpanel"] {
   min-width: 0;
-  animation: dk-in 0.22s var(--dk-ease) backwards;
+  animation: dk-in var(--mo-3) var(--mo-ease) backwards;
 }
 .an.dk .sv__body > [role="tabpanel"] > .an-card:first-child {
   margin-top: 0;

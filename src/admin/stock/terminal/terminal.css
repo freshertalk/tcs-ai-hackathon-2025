@@ -622,7 +622,7 @@
   font: inherit;
   font-size: var(--t-mid);
   cursor: pointer;
-  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+  transition: border-color var(--mo-2) var(--mo-ease), color var(--mo-2) var(--mo-ease), background var(--mo-2) var(--mo-ease);
 }
 .tm-cmd:hover,
 .tm-cmd:focus-visible {
@@ -685,7 +685,7 @@
   border-radius: 10px;
   background: var(--paper);
   color: var(--ink-3);
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  transition: border-color var(--mo-2) var(--mo-ease), box-shadow var(--mo-2) var(--mo-ease);
 }
 .tm-pal__field:focus-within {
   border-color: var(--accent);
@@ -1014,22 +1014,22 @@
   }
   /* a workspace arriving */
   .tm-work > * {
-    animation: tm-in 0.22s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+    animation: tm-in var(--mo-3) var(--mo-ease) backwards;
   }
   /* dialogs, the ticket, the palette, menus */
   .tm ~ .tr-modal,
   .tr-modal {
-    animation: tm-veil 0.18s ease both;
+    animation: tm-veil var(--mo-2) var(--mo-ease) both;
   }
   .tr-modal > * {
-    animation: tm-pop 0.2s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+    animation: tm-pop var(--mo-2) var(--mo-ease) both;
   }
   .tm-alerts {
-    animation: tm-pop 0.16s ease both;
+    animation: tm-pop var(--mo-2) var(--mo-ease) both;
     transform-origin: top right;
   }
   .tr-toast {
-    animation: tm-in 0.22s ease both;
+    animation: tm-in var(--mo-3) var(--mo-ease) both;
   }
   /* the things you press answer softly instead of snapping */
   .tm-tabs button,
@@ -1038,7 +1038,7 @@
   .tm .adm-btn,
   .tm .tr-btn,
   .tm-dock__bar {
-    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease;
+    transition: background-color var(--mo-2) var(--mo-ease), border-color var(--mo-2) var(--mo-ease), color var(--mo-2) var(--mo-ease), box-shadow var(--mo-2) var(--mo-ease), opacity var(--mo-2) var(--mo-ease);
   }
   .tm .tr-btn:active:not(:disabled),
   .tm .adm-btn:active:not(:disabled) {
@@ -1047,7 +1047,7 @@
   .tm .an-card,
   .tm .tr-table tbody tr,
   .tm .an-table tbody tr {
-    transition: background-color 0.15s ease, border-color 0.2s ease;
+    transition: background-color var(--mo-2) var(--mo-ease), border-color var(--mo-2) var(--mo-ease);
   }
   .tm .tr-table tbody tr:hover,
   .tm .an-table tbody tr:hover {
@@ -1055,7 +1055,7 @@
   }
   /* tabs inside a stock: the panel under them arrives the same way */
   .tm [role="tabpanel"] {
-    animation: tm-in 0.2s ease backwards;
+    animation: tm-in var(--mo-2) var(--mo-ease) backwards;
   }
 }
 .tm {

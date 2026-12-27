@@ -44,7 +44,7 @@
 .dg-pill--warning {
   border-color: var(--warn-line);
   background: var(--warn-bg);
-  animation: dg-glow 1.6s ease-in-out infinite;
+  animation: dg-glow 1.6s ease-in-out 4;
 }
 .dg-pill--warning b,
 .dg-pill--warning .dg-pill__k {
@@ -56,7 +56,7 @@
 .dg-pill--danger {
   border-color: var(--down-line);
   background: var(--down-bg);
-  animation: dg-glow 1.2s ease-in-out infinite;
+  animation: dg-glow 1.2s ease-in-out 4;
 }
 .dg-pill--danger b,
 .dg-pill--danger .dg-pill__k {

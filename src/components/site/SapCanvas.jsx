@@ -3,7 +3,7 @@
 // section. Pure SVG + CSS, no images, themes off the CSS custom properties.
 
 import React, { useEffect, useState } from "react";
-import { motion } from "framer-motion";
+import { useAway } from "../ui/motion";
 
 const NODES = [
   { id: "cap", label: "CAP", sub: "services", x: 200, y: 92 },
@@ -29,6 +29,7 @@ const TERMINAL = [
 
 export default function SapCanvas() {
   const [line, setLine] = useState(0);
+  const away = useAway();
   const [typed, setTyped] = useState("");
 
   // cycle the terminal line, typing it out one character at a time
@@ -52,7 +53,7 @@ export default function SapCanvas() {
   }, [line]);
 
   return (
-    <div className="sapviz" aria-hidden="true">
+    <div className="sapviz" ref={away} aria-hidden="true">
       <div className="sapviz__bar">
         <span className="sapviz__dots">
           <i />
@@ -127,16 +128,7 @@ export default function SapCanvas() {
 
         {/* satellite chips */}
         {NODES.map((n, i) => (
-          <motion.g
-            key={n.id}
-            animate={{ y: [0, -5, 0] }}
-            transition={{
-              duration: 4.2,
-              repeat: Infinity,
-              delay: i * 0.5,
-              ease: "easeInOut",
-            }}
-          >
+          <g key={n.id} className="sapviz__float" style={{ animationDelay: `${i * 0.5}s` }}>
             <rect
               x={n.x - 52}
               y={n.y - 24}
@@ -151,15 +143,11 @@ export default function SapCanvas() {
             <text x={n.x} y={n.y + 13} className="sapviz__chipS">
               {n.sub}
             </text>
-          </motion.g>
+          </g>
         ))}
 
         {/* the core */}
-        <motion.g
-          animate={{ scale: [1, 1.045, 1] }}
-          transition={{ duration: 3.4, repeat: Infinity, ease: "easeInOut" }}
-          style={{ transformOrigin: "200px 250px" }}
-        >
+        <g className="sapviz__core">
           <rect
             x="152"
             y="202"
@@ -174,7 +162,7 @@ export default function SapCanvas() {
           <text x="200" y="268" className="sapviz__coreT">
             BTP
           </text>
-        </motion.g>
+        </g>
 
         {/* scanning sweep */}
         <rect

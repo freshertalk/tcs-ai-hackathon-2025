@@ -53,12 +53,7 @@
 }
 .conn-btn:not(.is-on):not(.is-demo) .conn__dot {
   background: var(--down);
-  animation: conn-nudge 2.4s ease-in-out infinite;
-}
-@keyframes conn-nudge {
-  50% {
-    box-shadow: 0 0 0 5px color-mix(in srgb, var(--down) 22%, transparent);
-  }
+  animation: mo-beat 2.4s ease-in-out infinite;
 }
 @media (prefers-reduced-motion: reduce) {
   .conn-btn:not(.is-on):not(.is-demo) .conn__dot {

@@ -424,7 +424,7 @@
 .adm .wb-pick__caret {
   color: var(--ink-3);
   font-size: 12px;
-  transition: transform 0.15s ease;
+  transition: transform var(--mo-2) var(--mo-ease);
 }
 .adm .wb-pick__btn[aria-expanded="true"] .wb-pick__caret {
   transform: rotate(180deg);
@@ -821,7 +821,7 @@
   padding: 3px 11px;
   border-radius: 99px;
   white-space: nowrap;
-  transition: background-color 0.15s ease, border-color 0.15s ease;
+  transition: background-color var(--mo-2) var(--mo-ease), border-color var(--mo-2) var(--mo-ease);
 }
 .adm .wb-filters button:hover {
   border-color: var(--accent);

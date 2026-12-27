@@ -4,8 +4,7 @@
 // one tap away while the page stays short.
 
 import React, { useRef, useState } from "react";
-import { motion, AnimatePresence } from "framer-motion";
-import { Reveal, MaskLine, EASE } from "../components/ui/motion";
+import { motion, Reveal, MaskLine, EASE } from "../components/ui/motion";
 import { EXPERIENCE } from "../data/experience";
 import { YEARS } from "../data/profile";
 
@@ -90,7 +89,6 @@ export default function Experience() {
             ))}
           </div>
 
-          <AnimatePresence mode="wait" initial={false}>
             <motion.div
               key={active}
               id="xp-panel"
@@ -99,7 +97,6 @@ export default function Experience() {
               className="xp__panel"
               initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -8 }}
               transition={{ duration: 0.28, ease: EASE }}
             >
               <div className="xp__co-h">
@@ -133,7 +130,6 @@ export default function Experience() {
                 ))}
               </div>
             </motion.div>
-          </AnimatePresence>
         </div>
       </div>
     </section>

@@ -20,7 +20,7 @@
 .tp-btn.is-on {
   background: color-mix(in srgb, #d9a93a 26%, transparent);
   color: #f0c35a;
-  animation: tp-glow 2.4s ease-in-out infinite;
+  animation: tp-glow 2.4s ease-in-out 4;
 }
 .tp-btn:disabled {
   opacity: 0.45;
@@ -486,7 +486,7 @@
   height: 22px;
   border-radius: 99px;
   background: var(--neutral-bar);
-  transition: background-color 0.15s ease;
+  transition: background-color var(--mo-2) var(--mo-ease);
 }
 .mdr-switch__thumb {
   position: absolute;
@@ -497,7 +497,7 @@
   border-radius: 50%;
   background: var(--surface);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
-  transition: transform 0.15s ease;
+  transition: transform var(--mo-2) var(--mo-ease);
 }
 .mdr-switch.is-on .mdr-switch__track {
   background: #8a6100;

@@ -74,7 +74,7 @@ export default function Home() {
 
       <main id="main">
         <Hero />
-        <Marquee items={TICKER} baseVelocity={22} />
+        <Marquee items={TICKER} />
         <About />
         <Journey />
         <Stack />

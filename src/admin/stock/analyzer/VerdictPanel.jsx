@@ -13,6 +13,7 @@ import { Loading } from "../../ui";
 import { clock, compact, day, inr, isNum, num, pct } from "./format";
 import FastRead from "./FastRead";
 import { useExchangeNow } from "../../clock/exchangeClock";
+import { glide } from "../../motion/flow";
 
 const ARROW = { up: "▲", down: "▼", sideways: "◆", mixed: "◆" };
 const MARK = { bullish: "▲", bearish: "▼", neutral: "◆" };
@@ -578,7 +579,7 @@ function RailJumps({ sig }) {
     // in the rail the panel scrolls on its own — at once, no glide: a jump on a trading screen should simply be there;
     // as a tab (narrower screens) the page scrolls
     if (scrolls) root.scrollTop = Math.max(0, el.offsetTop - (ref.current.offsetHeight + 8));
-    else if (el.scrollIntoView) el.scrollIntoView({ block: "start", behavior: "smooth" });
+    else if (el.scrollIntoView) el.scrollIntoView({ block: "start", behavior: glide() });
   };
   return (
     <nav className="vd-jumps" ref={ref} aria-label="Jump to a part of the verdict" hidden={items.length < 3}>

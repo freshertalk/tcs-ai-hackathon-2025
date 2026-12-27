@@ -1179,7 +1179,7 @@
   line-height: 1.4;
   text-decoration: none;
   white-space: nowrap;
-  transition: background 0.15s ease, border-color 0.15s ease;
+  transition: background var(--mo-2) var(--mo-ease), border-color var(--mo-2) var(--mo-ease);
 }
 .adm .hm.hm--kite .ck-launch a:hover {
   border-color: var(--accent);

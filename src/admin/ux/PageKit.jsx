@@ -19,6 +19,7 @@ import { useExchangeNow } from "../clock/exchangeClock";
 import { useLive } from "../live";
 import { countOpen } from "../usage";
 import { PartGateContext, useGateFor } from "./partGate";
+import { holdHeight } from "../motion/flow";
 
 /**
  * NSE's time, ticking, and how long ago the page's data was read — on every workspace's strip (27 Nov 2026, the owner:
@@ -84,10 +85,12 @@ export function PageBar({ label, labelTitle = "View", kpis = [], tabs = null, ta
   const at = updatedAt ? new Date(typeof updatedAt === "number" ? updatedAt : Date.parse(updatedAt)) : null;
   const Label = onLabel ? "button" : "div";
   const ref = useRef(null);
+  const hold = useState(() => holdHeight(`bar.${tabsLabel}.${ariaLabel}`))[0]; // its second line of figures comes with the data
   // the bar's height, for what else stays on screen under it (a sticky side rail adds var(--wk-bar-h))
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el || typeof document === "undefined") return undefined;
+    hold(el);
     const put = () => {
       document.documentElement.style.setProperty("--wk-bar-h", `${Math.ceil(el.offsetHeight || 0) + 10}px`);
       // 4 Dec 2026 (ux/space.css): the row of figures says how tall it is. Where it has wrapped onto more than one line (a
@@ -108,7 +111,7 @@ export function PageBar({ label, labelTitle = "View", kpis = [], tabs = null, ta
       if (ro) ro.disconnect();
       document.documentElement.style.removeProperty("--wk-bar-h");
     };
-  }, []);
+  }, [hold]);
   return (
     <div className="wk-bar" role="region" aria-label={ariaLabel} ref={ref}>
       <div className="wk-bar__row">

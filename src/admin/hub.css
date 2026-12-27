@@ -98,7 +98,7 @@
   font-size: var(--t-base);
   font-weight: 600;
   text-decoration: none;
-  transition: box-shadow 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+  transition: box-shadow var(--mo-2) var(--mo-ease), border-color var(--mo-2) var(--mo-ease), transform var(--mo-2) var(--mo-ease);
 }
 /* Google's own button is white with dark text in both themes; ".adm a { color: inherit }"
    would otherwise hand it the dark theme's light ink */
@@ -234,7 +234,7 @@
   font-size: var(--t-base);
   font-weight: 600;
   cursor: pointer;
-  transition: filter 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+  transition: filter var(--mo-2) var(--mo-ease), box-shadow var(--mo-2) var(--mo-ease), transform var(--mo-2) var(--mo-ease);
 }
 .gate__email svg {
   width: 20px;
@@ -262,7 +262,7 @@
   border-right: 2px solid currentColor;
   border-bottom: 2px solid currentColor;
   transform: rotate(45deg);
-  transition: transform 0.2s ease, margin-top 0.2s ease;
+  transition: transform var(--mo-2) var(--mo-ease), margin-top var(--mo-2) var(--mo-ease);
 }
 .gate__email.is-open {
   background: transparent;

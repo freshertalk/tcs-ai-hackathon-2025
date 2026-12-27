@@ -456,7 +456,7 @@
   white-space: nowrap;
 }
 .ex-table tbody tr {
-  transition: background-color 0.15s ease;
+  transition: background-color var(--mo-2) var(--mo-ease);
 }
 .ex-table tbody tr:hover {
   background: color-mix(in srgb, var(--ink) 4%, transparent);
@@ -892,7 +892,7 @@ i.ex-gl {
   stroke: var(--g, var(--ex-0));
   stroke-width: 28;
   cursor: pointer;
-  transition: opacity 0.2s ease, stroke-width 0.2s ease;
+  transition: opacity var(--mo-2) var(--mo-ease), stroke-width var(--mo-2) var(--mo-ease);
 }
 .ex .ex-donut__arc.is-hover {
   stroke-width: 32;

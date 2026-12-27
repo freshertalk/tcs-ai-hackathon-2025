@@ -22,7 +22,7 @@
   border-radius: 12px;
   background: var(--surface);
   color: var(--ink);
-  animation: ns-in 0.32s ease-out both;
+  animation: ns-in var(--mo-3) var(--mo-ease) both;
 }
 .ns--main {
   display: none;
@@ -159,7 +159,7 @@
 .ns__today.is-ok i {
   background: var(--up);
   box-shadow: 0 0 0 0 color-mix(in srgb, var(--up) 45%, transparent);
-  animation: ns-pulse 1.8s ease-out infinite;
+  animation: mo-beat 2.4s ease-in-out infinite;
 }
 .ns__today.is-warn,
 .ns__today.is-hol {
@@ -371,14 +371,6 @@
   to {
     opacity: 1;
     transform: none;
-  }
-}
-@keyframes ns-pulse {
-  0% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--up) 45%, transparent);
-  }
-  100% {
-    box-shadow: 0 0 0 7px transparent;
   }
 }
 @keyframes ns-shimmer {

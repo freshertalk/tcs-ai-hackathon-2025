@@ -10,6 +10,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { api } from "../../api";
 import { isNum, num } from "../analyzer/format";
 import Skeleton from "../../ux/Skeleton";
+import { glide } from "../../motion/flow";
 import "./pnl-grid.css";
 
 const DAY = 86400000;
@@ -135,7 +136,7 @@ export default function PnlGrid({ kind = "", side = "", setup = "", refreshKey =
   };
   // after a click, bring the day's table into view on a small screen (it sits under the grid)
   useEffect(() => {
-    if (picked && detail.current && detail.current.scrollIntoView && window.innerWidth < 900) detail.current.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    if (picked && detail.current && detail.current.scrollIntoView && window.innerWidth < 900) detail.current.scrollIntoView({ behavior: glide(), block: "nearest" });
   }, [picked]);
 
   const move = (k, step) => {

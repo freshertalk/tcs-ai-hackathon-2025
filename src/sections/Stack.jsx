@@ -1,7 +1,7 @@
 // src/sections/Stack.jsx
 import React from "react";
-import { motion } from "framer-motion";
 import {
+  motion,
   Reveal,
   MaskLine,
   Stagger,

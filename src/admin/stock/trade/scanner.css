@@ -73,7 +73,7 @@
 }
 .sx-state--live i {
   background: var(--up);
-  animation: sx-pulse 1.6s ease-out infinite;
+  animation: mo-beat 2.4s ease-in-out infinite;
 }
 .sx-state--filling {
   border-color: var(--warn-line);
@@ -82,14 +82,6 @@
 }
 .sx-state--filling i {
   background: var(--warn);
-}
-@keyframes sx-pulse {
-  0% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--up) 55%, transparent);
-  }
-  100% {
-    box-shadow: 0 0 0 7px transparent;
-  }
 }
 
 /* the market strip */
@@ -180,7 +172,7 @@
   border-left: 4px solid var(--line-2);
   border-radius: 12px;
   background: var(--surface);
-  transition: box-shadow 0.2s, border-color 0.2s;
+  transition: box-shadow var(--mo-2), border-color var(--mo-2);
 }
 .sx-pick.is-long {
   border-left-color: var(--up);
@@ -189,7 +181,7 @@
   border-left-color: var(--down);
 }
 .sx-pick.is-new {
-  animation: sx-new 1.2s ease-out 2;
+  animation: sx-new 1.2s var(--mo-ease) 2;
 }
 .sx-pick.is-skip {
   opacity: 0.85;
@@ -323,7 +315,6 @@
   display: block;
   height: 100%;
   border-radius: 99px;
-  transition: width 0.4s ease;
 }
 .sx-meter__bar i.is-up {
   background: var(--up);
@@ -574,7 +565,7 @@
   font-variant-numeric: tabular-nums;
   text-align: left;
   cursor: pointer;
-  transition: background 0.15s;
+  transition: background var(--mo-2);
 }
 .sx-row:hover {
   background: color-mix(in srgb, var(--accent-soft) 60%, var(--surface));

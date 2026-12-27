@@ -639,7 +639,7 @@
   background: var(--surface);
   color: var(--ink);
   text-decoration: none;
-  transition: border-color 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease;
+  transition: border-color var(--mo-2) var(--mo-ease), box-shadow var(--mo-2) var(--mo-ease), transform var(--mo-2) var(--mo-ease);
 }
 .hm-learn__group.is-technical .hm-learn__card {
   --lc: var(--up);
@@ -725,7 +725,7 @@
   background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 7%, var(--surface)), var(--surface) 70%);
   color: var(--ink);
   text-decoration: none;
-  transition: border-color 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease;
+  transition: border-color var(--mo-2) var(--mo-ease), box-shadow var(--mo-2) var(--mo-ease), transform var(--mo-2) var(--mo-ease);
 }
 .hm-learn__own:hover {
   border-color: var(--accent);
@@ -1025,7 +1025,7 @@
     color-mix(in srgb, var(--accent) 6%, var(--surface));
   color: var(--ink);
   text-decoration: none;
-  transition: transform 0.25s var(--ease, ease), border-color 0.25s ease, box-shadow 0.25s ease;
+  transition: transform var(--mo-3) var(--mo-ease), border-color var(--mo-3) var(--mo-ease), box-shadow var(--mo-3) var(--mo-ease);
 }
 .hm-kundali:hover {
   transform: translateY(-2px);

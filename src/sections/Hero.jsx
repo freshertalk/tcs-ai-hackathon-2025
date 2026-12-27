@@ -2,9 +2,9 @@
 // Two real grid columns — copy on the left, portrait on the right — so no
 // text ever ends up sitting on top of the photograph.
 
-import React, { useRef } from "react";
-import { motion, useScroll, useTransform } from "framer-motion";
+import React from "react";
 import {
+  motion,
   MaskLine,
   SplitWords,
   Counter,
@@ -25,20 +25,12 @@ const STATS = [
 ];
 
 export default function Hero() {
-  const ref = useRef(null);
-  const { scrollYProgress } = useScroll({
-    target: ref,
-    offset: ["start start", "end start"],
-  });
-  const y = useTransform(scrollYProgress, [0, 1], [0, 130]);
-  const fade = useTransform(scrollYProgress, [0, 0.75], [1, 0]);
-
   return (
-    <section className="hero" id="top" ref={ref}>
-      <motion.div className="hero__wash" style={{ y }} aria-hidden="true" />
+    <section className="hero" id="top">
+      <div className="hero__wash" aria-hidden="true" />
       <div className="hero__grid" aria-hidden="true" />
 
-      <motion.div className="shell hero__inner" style={{ opacity: fade }}>
+      <div className="shell hero__inner">
         <div className="hero__layout">
           {/* ------------------------------------------------- copy column */}
           <div className="hero__col">
@@ -173,7 +165,7 @@ export default function Hero() {
             </Reveal>
           ))}
         </div>
-      </motion.div>
+      </div>
 
       <div className="hero__scroll" aria-hidden="true">
         <span className="hero__rail" />

@@ -239,7 +239,7 @@
 .fb-signal.is-exit-now {
   border-color: var(--down);
   background: var(--down-bg);
-  animation: fb-pulse 1.1s ease-in-out infinite;
+  animation: fb-pulse 1.1s ease-in-out 4;
 }
 .fb-signal.is-exit-now .fb-word {
   color: var(--down-ink);
@@ -263,7 +263,6 @@
   border-radius: 99px;
   background: linear-gradient(90deg, var(--up), var(--warn) 55%, var(--down));
   background-size: 100vw 100%;
-  transition: width 0.25s ease;
 }
 .fb-prices {
   display: grid;
@@ -435,7 +434,6 @@
   display: block;
   height: 100%;
   background: var(--up);
-  transition: width 0.25s ease;
 }
 .fb-why {
   display: grid;

@@ -28,6 +28,7 @@ import "./advisor.css";
 import "./advisor-kite.css"; // the Kite layout (27 Nov 2026): this page only, loaded after advisor.css
 import { useTopics } from "../../live";
 import { PageBar, PageHead, SectionHead } from "../../ux/PageKit";
+import { glide } from "../../motion/flow";
 
 // The Journal's anatomy (23 Nov 2026): a head card (your risk per trade and the filter on its right), the sticky bar
 // with the headline figures, then the page as it was. No tabs: the board, the selected stock and the two records are
@@ -761,7 +762,7 @@ export default function Advisor({ onOpen }) {
     setOpenRow(symbol);
     setTimeout(() => {
       const el = document.querySelector(split ? ".av-pick" : `.av-row.is-open, .av-cd.is-open`);
-      if (el && el.scrollIntoView) el.scrollIntoView({ block: "start", behavior: "smooth" });
+      if (el && el.scrollIntoView) el.scrollIntoView({ block: "start", behavior: glide() });
     }, 60);
   };
   // the bar's figures, from what the page already holds: the board's tally, your risk, the forward record's total

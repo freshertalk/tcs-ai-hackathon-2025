@@ -17,6 +17,7 @@ import { api } from "./api";
 import { onTopics } from "./live";
 import { adminPath } from "./paths";
 import { exchangeNow, istParts, startExchangeClock, useExchangeNow } from "./clock/exchangeClock";
+import { holdHeight } from "./motion/flow";
 
 
 /**
@@ -127,6 +128,7 @@ const STATUS_TONE = { open: "ok", "pre-open": "warn", "before-open": "idle", "cl
  * The strip. `place` is "main" (the top of the page beside the side column, wide screens) or "side" (under the greeting,
  * narrow screens) — the page draws both and CSS shows the one that is on top for the screen.
  */
+const hold = holdHeight("next-session"); // its lines come with the calendar and the account
 export default function NextSession({ ns, place = "main", calendarHref, children = null }) {
   const d = ns && ns.data;
   const now = useNow();
@@ -135,7 +137,7 @@ export default function NextSession({ ns, place = "main", calendarHref, children
   if (!ns || ns.status === "error") return null;
   if (!d) {
     return (
-      <section className={`ns ns--${place} is-loading`} aria-label="Next trading day" aria-busy="true">
+      <section ref={place === "main" ? hold : null} className={`ns ns--${place} is-loading`} aria-label="Next trading day" aria-busy="true">
         <span className="ns__shimmer" />
         <span className="ns__shimmer ns__shimmer--short" />
       </section>
@@ -151,7 +153,7 @@ export default function NextSession({ ns, place = "main", calendarHref, children
   const vTone = verify.status === "match" ? "ok" : verify.status === "differs" ? "warn" : "idle";
   const checked = checkedAt(calendar.lastSuccessAt);
   return (
-    <section className={`ns ns--${place}`} aria-labelledby={id}>
+    <section ref={place === "main" ? hold : null} className={`ns ns--${place}`} aria-labelledby={id}>
       <span className="ns__ico" aria-hidden="true">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
           <path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4" />

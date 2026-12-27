@@ -2,6 +2,8 @@
 // Time-zone maths for the world clock. Pure functions; the browser's Intl database
 // supplies the rules, so daylight saving (US, UK) is always right with no tables here.
 
+import { dateFormat } from "../fastIntl";
+
 /** The six zones on the clock. `abbr(dst)` is the everyday name for the zone right now. */
 export const ZONES = [
   { id: "in", code: "IN", label: "India", city: "Mumbai · New Delhi", tz: "Asia/Kolkata", abbr: () => "IST" },
@@ -17,7 +19,7 @@ function fmt(tz) {
   if (!formatters.has(tz)) {
     formatters.set(
       tz,
-      new Intl.DateTimeFormat("en-US", {
+      dateFormat("en-US", {
         timeZone: tz,
         hourCycle: "h23",
         year: "numeric",
@@ -77,7 +79,7 @@ export function compareTo(zoneTz, refTz, date = new Date()) {
 }
 
 const dateKey = (tz, date) =>
-  new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
+  dateFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
 
 /** Is it the same calendar day there as in the reference zone, or yesterday/tomorrow? */
 export function dayRelation(zoneTz, refTz, date = new Date()) {
@@ -89,7 +91,7 @@ export function dayRelation(zoneTz, refTz, date = new Date()) {
 
 /** Clock face pieces for a zone: hours:minutes, seconds, and a short date. */
 export function clockParts(tz, date = new Date(), hour12 = false) {
-  const time = new Intl.DateTimeFormat("en-GB", {
+  const time = dateFormat("en-GB", {
     timeZone: tz,
     hour: "2-digit",
     minute: "2-digit",
@@ -102,7 +104,7 @@ export function clockParts(tz, date = new Date(), hour12 = false) {
     hm: `${time.hour}:${time.minute}`,
     seconds: time.second,
     meridiem: hour12 ? String(time.dayPeriod || "").toLowerCase() : "",
-    date: new Intl.DateTimeFormat("en-GB", { timeZone: tz, weekday: "short", day: "numeric", month: "short" }).format(date),
+    date: dateFormat("en-GB", { timeZone: tz, weekday: "short", day: "numeric", month: "short" }).format(date),
   };
 }
 
@@ -147,7 +149,7 @@ export function wallTimeToDate(local, tz) {
 /** "YYYY-MM-DDTHH:mm" as the wall clock in `tz` shows it at `date`. */
 export function dateToWallTime(date, tz) {
   const p = Object.fromEntries(
-    new Intl.DateTimeFormat("en-GB", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+    dateFormat("en-GB", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
       .formatToParts(date)
       .map((x) => [x.type, x.value])
   );

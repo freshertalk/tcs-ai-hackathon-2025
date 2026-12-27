@@ -24,6 +24,7 @@ import "./engine.css";
 import { everyVisible } from "../../visible";
 import { PageBar, PageHead } from "../../ux/PageKit";
 import { KnowledgeBase } from "./KnowledgeBase";
+import { glide } from "../../motion/flow";
 
 const PARTS = [
   { id: "ai", title: "How the AI works" },
@@ -292,7 +293,7 @@ function Brains({ data, setData }) {
         {!brains.length && !editing && <p className="eng-dim">No brains yet. The AI follows the trading-skills file and each feature’s own instructions. Add one to teach every feature a rule of yours.</p>}
         <div className="eng-list">
           {brains.map((b, i) => (
-            <BrainCard key={b.id} b={b} i={i} n={brains.length} features={features} onEdit={(x) => { setEditing(x); setResult(null); window.scrollTo({ top: 0, behavior: "smooth" }); }} onChanged={(d) => { setData(d); setErr(""); }} onError={setErr} />
+            <BrainCard key={b.id} b={b} i={i} n={brains.length} features={features} onEdit={(x) => { setEditing(x); setResult(null); window.scrollTo({ top: 0, behavior: glide() }); }} onChanged={(d) => { setData(d); setErr(""); }} onError={setErr} />
           ))}
         </div>
       </section>

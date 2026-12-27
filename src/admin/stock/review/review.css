@@ -120,7 +120,7 @@
   transform-origin: center;
   transform-box: view-box;
   cursor: pointer;
-  transition: stroke-width 0.12s ease;
+  transition: stroke-width var(--mo-1) var(--mo-ease);
 }
 .rv-donut__seg.is-hi,
 .rv-donut__seg:focus {

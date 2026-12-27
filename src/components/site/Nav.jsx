@@ -3,8 +3,7 @@
 // call-to-action pill are all driven by props from the page.
 
 import React, { useEffect, useState } from "react";
-import { motion, AnimatePresence, useScroll, useSpring } from "framer-motion";
-import { EASE } from "../ui/motion";
+import { motion, AnimatePresence, EASE } from "../ui/motion";
 import { scrollToId } from "../../hooks/useSmoothScroll";
 import Picture from "../ui/Picture";
 import { ContactIcons } from "./ContactIcons";
@@ -23,13 +22,6 @@ export default function Nav({
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState("");
   const ctaId = cta?.id;
-
-  const { scrollYProgress } = useScroll();
-  const bar = useSpring(scrollYProgress, {
-    stiffness: 260,
-    damping: 40,
-    mass: 0.3,
-  });
 
   useEffect(() => {
     const onScroll = () => setStuck(window.scrollY > 40);
@@ -84,7 +76,7 @@ export default function Nav({
 
   return (
     <>
-      <motion.div className="progress" style={{ scaleX: bar }} />
+      <div className="progress" aria-hidden="true" />
 
       <header className={`nav ${stuck ? "is-stuck" : ""}`}>
         <div className="nav__row">
@@ -146,8 +138,8 @@ export default function Nav({
       <AnimatePresence>
         {open && (
           <motion.div
+            key="menu"
             className="menu"
-            data-lenis-prevent
             initial={{ clipPath: "inset(0 0 100% 0)" }}
             animate={{ clipPath: "inset(0 0 0% 0)" }}
             exit={{ clipPath: "inset(0 0 100% 0)" }}

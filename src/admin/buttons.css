@@ -37,7 +37,7 @@
   cursor: pointer;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
-  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease, transform 0.1s ease;
+  transition: background-color var(--mo-2) var(--mo-ease), border-color var(--mo-2) var(--mo-ease), color var(--mo-2) var(--mo-ease), box-shadow var(--mo-2) var(--mo-ease), transform var(--mo-1) var(--mo-ease);
 }
 .adm .adm-btn > svg {
   flex: none;
@@ -307,7 +307,7 @@
   background: var(--surface-2, var(--surface));
   color: var(--ink-2);
   cursor: pointer;
-  transition: border-color 0.15s, color 0.15s, background 0.15s;
+  transition: border-color var(--mo-2), color var(--mo-2), background var(--mo-2);
 }
 .adm .adm-gear:hover {
   border-color: var(--accent);

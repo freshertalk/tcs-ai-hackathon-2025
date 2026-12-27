@@ -130,7 +130,7 @@
   height: 26px;
   border-radius: 99px;
   background: var(--neutral-bar);
-  transition: background 0.2s;
+  transition: background var(--mo-2);
 }
 .tr-switch i::after {
   content: "";
@@ -142,7 +142,7 @@
   border-radius: 50%;
   background: #fff;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
-  transition: transform 0.2s;
+  transition: transform var(--mo-2);
 }
 .tr-switch[aria-checked="true"] i {
   background: var(--down);
@@ -349,7 +349,7 @@
   height: 20px;
   border-radius: 50%;
   background: #fff;
-  transition: transform 0.2s;
+  transition: transform var(--mo-2);
 }
 .tr-side[aria-checked="true"] i::after {
   transform: translateX(20px);
@@ -827,7 +827,7 @@
   display: block;
   height: 100%;
   background: var(--accent);
-  transition: width 0.3s;
+  transition: width var(--mo-3);
 }
 .rs-summary {
   display: grid;
@@ -1650,7 +1650,7 @@
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--surface-2);
-  animation: tr-reveal 0.2s ease both;
+  animation: tr-reveal var(--mo-2) var(--mo-ease) both;
 }
 @keyframes tr-reveal {
   from {
@@ -1733,7 +1733,7 @@
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
   font-size: var(--t-mid);
   color: var(--ink-2);
-  animation: tr-reveal 0.25s ease both;
+  animation: tr-reveal var(--mo-3) var(--mo-ease) both;
 }
 .tr-follow p {
   flex: 1 1 280px;
@@ -1952,7 +1952,7 @@
   font: inherit;
   font-size: var(--t-small);
   cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  transition: background var(--mo-2) var(--mo-ease), color var(--mo-2) var(--mo-ease), border-color var(--mo-2) var(--mo-ease);
 }
 .jp-chips > button:hover,
 .jp-sel select:hover {
@@ -2098,7 +2098,7 @@
 .jp-fy__bar rect.is-up,
 .jp-fy__bar rect.is-down {
   opacity: 0.85;
-  transition: opacity 0.15s ease;
+  transition: opacity var(--mo-2) var(--mo-ease);
 }
 .jp-fy__bar.is-hover rect.is-up,
 .jp-fy__bar.is-hover rect.is-down {
@@ -2266,7 +2266,7 @@
   background: color-mix(in srgb, var(--accent) 5%, var(--surface));
   text-align: center;
   cursor: pointer;
-  transition: border-color 0.15s ease, background 0.15s ease, transform 0.15s ease;
+  transition: border-color var(--mo-2) var(--mo-ease), background var(--mo-2) var(--mo-ease), transform var(--mo-2) var(--mo-ease);
 }
 .jp-drop:hover,
 .jp-drop.is-drag {
@@ -2349,7 +2349,7 @@
   height: 100%;
   border-radius: 99px;
   background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 50%, #fff));
-  transition: width 0.25s ease;
+  transition: width var(--mo-3) var(--mo-ease);
 }
 .jp-queue li.is-reading .jp-bar__p i {
   animation: jp-pulse 1s ease-in-out infinite;
@@ -2507,7 +2507,7 @@
   height: 4px;
   border-radius: 2px;
   background: var(--accent);
-  transition: width 0.3s ease;
+  transition: width var(--mo-3) var(--mo-ease);
 }
 .t10-progress small {
   font-size: var(--t-small);

@@ -136,7 +136,7 @@
   border-radius: 2px;
   background: var(--pg-empty);
   cursor: pointer;
-  transition: transform 0.12s ease, box-shadow 0.12s ease;
+  transition: transform var(--mo-1) var(--mo-ease), box-shadow var(--mo-1) var(--mo-ease);
 }
 i.pg__cell {
   cursor: default;
@@ -222,7 +222,7 @@ button.pg__cell:focus-visible {
   line-height: 1.4;
   pointer-events: none;
   transform: translate(-50%, -100%);
-  animation: pg-tip 0.12s ease-out;
+  animation: pg-tip var(--mo-1) var(--mo-ease);
 }
 .pg__tip.is-below {
   transform: translate(-50%, 0);
@@ -295,7 +295,7 @@ button.pg__cell:focus-visible {
   margin-top: 14px;
   padding-top: 14px;
   border-top: 1px solid var(--line);
-  animation: pg-open 0.18s ease-out;
+  animation: pg-open var(--mo-2) var(--mo-ease);
 }
 @keyframes pg-open {
   from {

@@ -2,7 +2,6 @@
 // The clay cup + rising steam. Used in the preloader and the writer section.
 
 import React from "react";
-import { motion } from "framer-motion";
 
 const steamPath = (x) =>
   `M${x} 34 C ${x - 5} 24, ${x + 5} 18, ${x} 8 C ${x - 4} 2, ${x + 3} -2, ${x} -8`;
@@ -44,22 +43,7 @@ export default function Kulhad({
           fill="none"
         >
           {[28, 40, 52].map((x, i) => (
-            <motion.path
-              key={x}
-              d={steamPath(x)}
-              initial={{ pathLength: 0, opacity: 0 }}
-              animate={{
-                pathLength: [0, 1, 1],
-                opacity: [0, 0.85, 0],
-                y: [6, -8, -16],
-              }}
-              transition={{
-                duration: 3.6,
-                repeat: Infinity,
-                delay: i * 0.75,
-                ease: "easeInOut",
-              }}
-            />
+            <path key={x} className="steam" d={steamPath(x)} pathLength="1" style={{ animationDelay: `${i * 0.75}s` }} />
           ))}
         </g>
       )}

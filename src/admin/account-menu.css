@@ -16,7 +16,7 @@
   border-radius: 50%;
   background: transparent;
   cursor: pointer;
-  transition: box-shadow 160ms ease, transform 160ms ease;
+  transition: box-shadow var(--mo-2) var(--mo-ease), transform var(--mo-2) var(--mo-ease);
 }
 .acm__btn:hover,
 .acm.is-open .acm__btn {
@@ -59,7 +59,7 @@
   color: var(--ink);
   box-shadow: 0 22px 50px -20px rgba(0, 0, 0, 0.5), 0 4px 12px -6px rgba(0, 0, 0, 0.22);
   transform-origin: top right;
-  animation: acm-in 220ms cubic-bezier(0.22, 1.2, 0.36, 1) both;
+  animation: acm-in var(--mo-3) var(--mo-ease) both;
 }
 /* a small bridge so the pointer can travel from the photo to the card without it closing */
 .acm__menu::before {
@@ -125,7 +125,7 @@
   text-align: left;
   text-decoration: none;
   cursor: pointer;
-  transition: background 120ms ease;
+  transition: background var(--mo-1) var(--mo-ease);
 }
 .acm__item svg {
   width: 18px;

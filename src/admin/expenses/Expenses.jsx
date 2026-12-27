@@ -33,6 +33,7 @@ import "./expenses.css";
 import "./expenses-kite.css";
 import { PageBar, PageHead } from "../ux/PageKit";
 import { useTopics } from "../live";
+import { glide } from "../motion/flow";
 
 const BLANK = { id: "", date: "", amount: "", category: "grocery", title: "", method: "upi", note: "" };
 const AI = "/api/admin/expenses/review";
@@ -254,7 +255,7 @@ export default function Expenses() {
   useEffect(() => setShown(100), [period, q, group, method, sort]);
 
   const scrollTo = (el) => {
-    if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (el && el.scrollIntoView) el.scrollIntoView({ behavior: glide(), block: "start" });
   };
   const goPart = (id) => {
     setPart(id);

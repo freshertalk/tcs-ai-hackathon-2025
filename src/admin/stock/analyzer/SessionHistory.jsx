@@ -14,7 +14,7 @@ const Cell = ({ v, d = 2 }) => <td className="dh-n">{isNum(v) ? num(v, d) : "—
 const Move = ({ v, f = pct, d }) => <td className={`dh-n is-${tone(v)}`}>{f(v, d)}</td>;
 
 /** One row per session. `forming` marks today's bar while the market is open. */
-function SessionTable({ rows, forming, label }) {
+const SessionTable = React.memo(function SessionTable({ rows, forming, label }) {
   return (
     <div className="dh-scroll" tabIndex={0} role="region" aria-label={label}>
       <table className="dh-table">
@@ -70,10 +70,10 @@ function SessionTable({ rows, forming, label }) {
       </table>
     </div>
   );
-}
+});
 
 /** Months or years: what the stock did over each. */
-function PeriodTable({ rows, by, label }) {
+const PeriodTable = React.memo(function PeriodTable({ rows, by, label }) {
   return (
     <div className="dh-scroll" tabIndex={0} role="region" aria-label={label}>
       <table className="dh-table">
@@ -115,13 +115,15 @@ function PeriodTable({ rows, by, label }) {
       </table>
     </div>
   );
-}
+});
 
 /**
  * The Desk's history, at the bottom of the page: the last 30 sessions of the open stock, and under them every daily bar the
  * desk holds for it (up to ten years), as sessions, months or years. Read-only; the bars are the ones the analysis already uses.
  */
-export default function SessionHistory({ symbol, live = false, marketHours = false }) {
+// redrawn when its own figures change, not with every price of the stock above it
+export default React.memo(SessionHistory);
+function SessionHistory({ symbol, live = false, marketHours = false }) {
   const url = `/api/admin/market/candles/${enc(symbol)}?interval=day`;
   const [state, setState] = useState(() => {
     const seen = peek(url, 10 * 60 * 1000);

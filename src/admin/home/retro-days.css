@@ -218,7 +218,7 @@
   border-width: 4px 0 4px 6px;
   border-style: solid;
   border-color: transparent transparent transparent var(--ink-3);
-  transition: transform 0.15s ease;
+  transition: transform var(--mo-2) var(--mo-ease);
 }
 .adm .rd tr.is-open .rd-date button i {
   transform: rotate(90deg);
@@ -571,7 +571,6 @@
   display: block;
   height: 100%;
   background: var(--accent);
-  transition: width 0.4s ease;
 }
 .adm .rd-replay .rd-warn {
   flex: 1 1 100%;

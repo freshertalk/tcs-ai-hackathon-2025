@@ -51,7 +51,7 @@
   position: relative;
   border-bottom-color: transparent;
   font-weight: 500;
-  transition: color 0.25s var(--ease, ease);
+  transition: color var(--mo-3) var(--mo-ease);
 }
 .adm .tm .tm-tabs button::after {
   content: "";
@@ -64,7 +64,7 @@
   background: var(--accent);
   transform: scaleX(0);
   transform-origin: right;
-  transition: transform 0.4s var(--ease, ease);
+  transition: transform var(--mo-3) var(--mo-ease);
 }
 .adm .tm .tm-tabs button:hover::after,
 .adm .tm .tm-tabs button[aria-selected="true"]::after {
@@ -152,7 +152,7 @@
   color: var(--ink-3);
 }
 .adm :where(.an-table, .tr-table, .ta-table, .ix-table) tbody tr {
-  transition: background-color 0.15s ease;
+  transition: background-color var(--mo-2) var(--mo-ease);
 }
 .adm :where(.an-table, .tr-table, .ta-table, .ix-table) tbody tr:hover {
   background: color-mix(in srgb, var(--accent) 6%, transparent);
@@ -160,7 +160,7 @@
 
 /* ------------------------------------------------------------------ 6. controls */
 .adm :where(input[type="text"], input[type="search"], input[type="number"], input[type="email"], input[type="password"], select, textarea) {
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  transition: border-color var(--mo-2) var(--mo-ease), box-shadow var(--mo-2) var(--mo-ease);
 }
 .adm :where(input[type="text"], input[type="search"], input[type="number"], input[type="email"], input[type="password"], select, textarea):focus {
   border-color: var(--accent);

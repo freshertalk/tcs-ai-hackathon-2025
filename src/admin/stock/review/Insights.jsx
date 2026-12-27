@@ -1,6 +1,7 @@
 // First-sight charts for the Advisor and the Screener (28 Nov 2026, the owner: "Google like analytics, charts, diagrams, pie charts …
 // vibrant appropriate colours"). Worked out from the board each page already holds: nothing more is read.
-import React from "react";
+import React, { useState } from "react";
+import { holdHeight } from "../../motion/flow";
 import { Bars, Donut, Histogram } from "./charts";
 import "./review.css";
 
@@ -269,7 +270,8 @@ const KIND_WORDS = { monthly: "Monthly expiry", weekly: "Weekly expiry", normal:
 const shortDate = (iso) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-IN", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" });
 /** cal: { today, expiries: [{date, kind, exchange, what, daysLeft}], holidays: [{date, name, daysAway}], stats (owner only) } */
 export function CalendarInsights({ cal }) {
-  if (!cal) return null;
+  const keep = useState(() => holdHeight("calendar-insights", 1500))[0];
+  if (!cal) return <div ref={keep} />; // its place is kept while it is read, so the page does not jump
   const ex = cal.expiries || [];
   const weekly = ex.filter((x) => x.kind === "weekly").length;
   const nse = ex.filter((x) => x.exchange === "NSE").length;
@@ -280,7 +282,7 @@ export function CalendarInsights({ cal }) {
   const hol = (cal.holidays || []).filter((h) => h.daysAway <= 30).length;
   const types = st ? ["monthly", "weekly", "normal"].map((k) => ({ k, ...st.byType[k] })).filter((g) => g.trades) : [];
   return (
-    <section className="an-card rv-ins" aria-labelledby="rv-cal-h">
+    <section className="an-card rv-ins" ref={keep} aria-labelledby="rv-cal-h">
       <header className="rv-ins__head">
         <h3 id="rv-cal-h">The coming days at a glance</h3>
         <p className="rv-dim">

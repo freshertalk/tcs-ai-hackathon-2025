@@ -1,7 +1,6 @@
 // src/sections/Projects.jsx
 import React, { useState } from "react";
-import { motion, AnimatePresence } from "framer-motion";
-import { Reveal, MaskLine, Arrow, EASE } from "../components/ui/motion";
+import { motion, AnimatePresence, Reveal, MaskLine, Arrow, EASE } from "../components/ui/motion";
 import { PROJECTS } from "../data/projects";
 
 export default function Projects() {
@@ -57,6 +56,7 @@ export default function Projects() {
                 <AnimatePresence initial={false}>
                   {isOpen && (
                     <motion.div
+                      key="detail"
                       initial={{ height: 0, opacity: 0 }}
                       animate={{ height: "auto", opacity: 1 }}
                       exit={{ height: 0, opacity: 0 }}

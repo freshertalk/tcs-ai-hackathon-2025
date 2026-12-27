@@ -214,7 +214,7 @@
   background: color-mix(in srgb, var(--surface) 88%, transparent);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
   opacity: 0.35;
-  transition: opacity 0.15s;
+  transition: opacity var(--mo-2);
 }
 .kc__plot:hover .kc__zoom,
 .kc__plot:focus-within .kc__zoom,

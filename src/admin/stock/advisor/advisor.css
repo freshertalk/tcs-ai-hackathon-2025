@@ -31,7 +31,7 @@
   background: var(--surface);
   color: var(--ink-2);
   font-size: var(--t-base);
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  transition: border-color var(--mo-2) var(--mo-ease), box-shadow var(--mo-2) var(--mo-ease);
 }
 .av-risk__in:focus-within {
   border-color: var(--accent);
@@ -70,7 +70,7 @@
   font: inherit;
   font-size: var(--t-mid);
   cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease;
+  transition: background var(--mo-2) var(--mo-ease), color var(--mo-2) var(--mo-ease);
 }
 .av-seg button:hover {
   color: var(--ink);
@@ -177,7 +177,6 @@
   inset: 0 auto 0 0;
   border-radius: 2px;
   background: var(--ink-3);
-  transition: width 0.4s ease;
 }
 .av-bar.is-on i {
   background: var(--up);
@@ -240,7 +239,7 @@
   font-weight: 400;
 }
 .av-row {
-  transition: background 0.15s ease;
+  transition: background var(--mo-2) var(--mo-ease);
 }
 .av-row:hover {
   background: var(--surface-2);
@@ -376,7 +375,7 @@
 /* ---- the odds card */
 .av-card--in {
   padding: 4px 14px 14px 26px;
-  animation: av-open 0.22s ease both;
+  animation: av-open var(--mo-3) var(--mo-ease) both;
 }
 @keyframes av-open {
   from {

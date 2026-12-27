@@ -24,15 +24,19 @@ const PARTS = [
 ];
 const PART_IDS = PARTS.map((p) => p.id);
 
+/** NSE's time, ticking by itself: the page around it is not drawn again every second */
+function NseTime() {
+  const now = useExchangeNow(1000);
+  return new Date(now).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+}
+
 export default function CalendarView() {
   const [part, setPart] = usePageTab("calendar", PART_IDS);
   // 28 Nov 2026: the coming 30 days in charts, your results by kind of day, and the AI's plan (NVIDIA free by itself; paid on a press)
   const [review, reloadReview] = usePageReview("calendar");
   const ns = useNextSession();
-  const now = useExchangeNow(1000);
   const d = ns.data;
   const later = d ? (d.upcoming || [])[0] : null;
-  const ist = new Date(now).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
   return (
     <>
       <PageHead
@@ -43,7 +47,7 @@ export default function CalendarView() {
         label={d ? d.next.label : "…"}
         labelTitle="Next trading day"
         kpis={[
-          { label: "NSE time (IST)", value: ist, tip: "NSE's time, kept in step with India's time servers — not this computer's clock." },
+          { label: "NSE time (IST)", value: <NseTime />, tip: "NSE's time, kept in step with India's time servers — not this computer's clock." },
           { label: "Opens", value: d ? `${d.next.openClock}` : null },
           { label: "Next holiday", value: later ? `${later.short} · ${later.name}` : d ? "none listed" : null, more: true },
           { label: "Holiday list", value: d ? (d.verify.status === "match" ? "NSE ✓" : d.verify.status === "differs" ? "NSE (differs)" : "built-in") : null, tone: d && d.verify.status === "differs" ? "warn" : "", more: true, tip: d ? d.verify.text : undefined },

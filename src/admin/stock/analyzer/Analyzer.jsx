@@ -26,7 +26,6 @@ import "./desk.css";
 import "./desk2.css";
 import "./desk3.css";
 import "./desk4.css"; // the Kite desk (27 Nov 2026): loaded last, it settles the layout
-import "./desk-one.css"; // one column since the watchlist got its own page (29 Nov 2026)
 import { everyVisible } from "../../visible";
 
 const SYMBOL_RE = /^[A-Z0-9][A-Z0-9&._ -]{0,24}$/;

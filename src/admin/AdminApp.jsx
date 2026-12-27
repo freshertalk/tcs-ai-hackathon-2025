@@ -9,6 +9,7 @@
 //   superadmin ....... the same, plus Admin users and the Personal pages — the Kundali and Expenses (the owner, and
 //                      anyone the owner has made one)
 
+import "./fastIntl"; // before anything writes a number or a date
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
 import { lazyPage, preloadQuietly } from "../lazyPage";
 import PageBoundary from "./PageBoundary";
@@ -44,6 +45,7 @@ import CriticalAlerts from "./ux/CriticalAlerts";
 import { PrivacyMasker } from "./privacy";
 import ButtonIcons from "./ux/ButtonIcons";
 import BackToTop from "./ux/BackToTop";
+import { slideTabs } from "./motion/flow";
 
 import "./admin.css";
 import "./hub.css";
@@ -67,6 +69,7 @@ import "./ux/soft-popups.css"; // every dialog, menu, help bubble and the AI ask
 import "./ux/soft-buttons.css"; // softer buttons, each with the icon its words call for (ux/ButtonIcons.jsx)
 import "./ux/kite-pages.css"; // every workspace in Kite's layout (27 Nov 2026): open heads, hairlines, room, NSE's live clock
 import "./ux/space.css"; // space management (4 Dec 2026): slimmer bars, one rhythm between sections, wide screens used. Keep it last
+import "./ux/flow.css"; // how everything moves (28 Dec 2026): the timings, and what follows the scroll. After space.css
 
 const GoogleSettings = lazyPage(() => import("./GoogleSettings"), { name: "GoogleSettings" });
 const AnalyticsSettings = lazyPage(() => import("./AnalyticsSettings"), { name: "AnalyticsSettings" });
@@ -267,6 +270,7 @@ export default function AdminApp() {
   // once signed in and the first screen is up: the other pages are fetched quietly, one after another (not on 2G or
   // when the device asks to save data), so opening one later is instant
   const signedIn = Boolean(value.user);
+  useEffect(() => slideTabs(), []); // the line under a chosen tab slides to it (motion/flow.js)
   useEffect(() => (signedIn ? preloadQuietly(BACKGROUND) : undefined), [signedIn]);
 
   return (

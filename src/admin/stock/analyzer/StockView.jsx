@@ -42,6 +42,7 @@ import EvidenceCard from "./EvidenceCard";
 import DeskReview from "../review/DeskReview";
 import { callLabel as oddsLabel } from "../advisor/advisorMath";
 import { everyVisible } from "../../visible";
+import { glide } from "../../motion/flow";
 
 const TABS = [
   { id: "overview", label: "Reading" },
@@ -429,23 +430,23 @@ export default function StockView({ symbol, quote, status, streaming = false, in
   // 11 Dec 2026: the same forecasts for every followed stock sit lower on the Desk
   const allCasts = () => {
     const el = typeof document !== "undefined" ? document.getElementById("dk-casts") : null;
-    if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (el && el.scrollIntoView) el.scrollIntoView({ behavior: glide(), block: "start" });
   };
   const openTab = (id) => {
     setTab(id);
-    if (top.current && top.current.scrollIntoView) top.current.scrollIntoView({ block: "start", behavior: "smooth" });
+    if (top.current && top.current.scrollIntoView) top.current.scrollIntoView({ block: "start", behavior: glide() });
   };
   // the whole verdict: beside the chart on a wide screen, else its own tab
   const showVerdict = () => {
     if (!wide) return openTab("verdict");
     const rail = cockpit.element() && cockpit.element().querySelector(".sv__rail");
-    if (rail && rail.scrollIntoView) rail.scrollIntoView({ block: "start", behavior: "smooth" });
+    if (rail && rail.scrollIntoView) rail.scrollIntoView({ block: "start", behavior: glide() });
     return undefined;
   };
   const sizeThis = (entry, stop) => {
     setSeed({ entry, stop, at: Date.now() });
     setTab("size");
-    if (top.current) top.current.scrollIntoView({ block: "start", behavior: "smooth" });
+    if (top.current) top.current.scrollIntoView({ block: "start", behavior: glide() });
   };
 
   if (state.loading) return <Loading label={`Loading ${symbol}…`} />;
@@ -530,7 +531,7 @@ export default function StockView({ symbol, quote, status, streaming = false, in
               const now = cast.data && cast.data.available && frame ? frame.querySelector(".nm") : null;
               if (!now) setBehind(true);
               const el = now || fcRef.current;
-              if (el && el.scrollIntoView) el.scrollIntoView({ block: "center", behavior: "smooth" });
+              if (el && el.scrollIntoView) el.scrollIntoView({ block: "center", behavior: glide() });
             }}
           />
         }
