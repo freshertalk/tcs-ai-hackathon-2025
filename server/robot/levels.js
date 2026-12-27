@@ -55,7 +55,7 @@ const TARGET_R = 1.5;
 const BREAK_ATR = 0.2;
 const BREAK_WITHIN = 6;
 const MAX_BARS = 24; // two hours of 5-minute bars
-const FIRST = 3; // the opening range is the first three bars; tests start at 9:30
+const FIRST = 570; // the opening range is the bars that began before 9:30; tests start there (by the clock since 28 Dec 2026)
 const LAST_MIN = 14 * 60 + 30; // no test starts after 2:30 PM
 const { exitMinFor } = require("../market/session");
 // a test still open is closed at the last 5-minute bar before the broker's square-off on that day: 3:15 PM under the old
@@ -120,7 +120,9 @@ function walk(bars, from, entry, stop, target, dir) {
 function studySession(bars, prev, { costPct = 0.1, atr5 = null } = {}) {
   const lv = levelsFrom(prev);
   if (!lv || bars.length < 20) return { levels: lv, atr5, trials: [] };
-  const open = bars.slice(0, FIRST);
+  const first = bars.findIndex((b) => minOf(b.t) >= FIRST);
+  if (first < 1) return { levels: lv, atr5, trials: [] }; // no trade before 9:30: no opening range to test
+  const open = bars.slice(0, first);
   const orh = Math.max(...open.map((b) => b.h));
   const orl = Math.min(...open.map((b) => b.l));
   const base = { ...lv, orh, orl };
@@ -136,7 +138,7 @@ function studySession(bars, prev, { costPct = 0.1, atr5 = null } = {}) {
     vol += v;
     vw.push(pv / vol);
   }
-  for (let i = FIRST; i < bars.length - 2; i += 1) {
+  for (let i = first; i < bars.length - 2; i += 1) {
     const b = bars[i];
     if (minOf(b.t) > LAST_MIN) break;
     const prior = bars.slice(Math.max(0, i - 12), i);

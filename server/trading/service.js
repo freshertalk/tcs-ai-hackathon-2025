@@ -719,7 +719,7 @@ class TradingService {
     }
     // an entry sent in the last seconds that neither view shows yet
     const now = this.now();
-    this._entries = this._entries.filter((e) => now - e.at < 10000 && e.id !== except);
+    this._entries = this._entries.filter((e) => Math.abs(now - e.at) < 10000 && /* a clock set back must not hold them for ever */ e.id !== except);
     const fresh = new Map();
     for (const e of this._entries) fresh.set(e.key, (fresh.get(e.key) || 0) + e.risk);
     for (const [key, x] of fresh) if (!by.has(key)) by.set(key, x);

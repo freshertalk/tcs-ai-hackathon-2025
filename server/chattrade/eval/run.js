@@ -123,6 +123,7 @@ function reset(s) {
   }
   if (s.made.market._quoteAt) s.made.market._quoteAt.clear(); // the 2.5-second quote cache must not carry one case's price into the next
   s.ct._st.lock = null;
+  if (s.made.trading) s.made.trading._entries = []; // 28 Dec 2026: each case is an account of its own; the room kept for the last case's orders goes with it
   // 11 Dec 2026: what a control case may have changed is put back
   if (s.made.trading && !s.made.trading.status().enabled) s.made.trading.setSwitch(true, "evaluation");
   if (s.made.market._saveAlerts) s.made.market._saveAlerts([]);

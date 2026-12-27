@@ -140,3 +140,18 @@ test("N14: a stop the price gapped through is settled at the open it would have 
   assert.equal(out.how, "stop");
   assert.equal(out.price, 96);
 });
+
+test("N9: with a bar missing the opening range is still the bars before 9:30, not the first three bars", () => {
+  const all = Array.from({ length: 75 }, (_, i) => ({ t: at("2026-12-24", "09:15") + i * 300000, o: 100, h: 101 + (i === 3 ? 5 : 0), l: 99, c: 100, v: 1000 }));
+  const gap = all.filter((_, i) => i !== 1); // nothing traded from 9:20 to 9:25
+  const orh = (bars) => require("../market/levelmap").formed(bars).find((x) => x.kind === "orh");
+  assert.deepEqual([orh(all).price, orh(all).from], [101, 3]);
+  assert.deepEqual([orh(gap).price, orh(gap).from], [101, 2], "the 9:30 bar's high of 106 is not part of it");
+  assert.equal(orh(all.slice(0, 3)), undefined, "still forming at 9:29");
+});
+
+test("N17: a session whose last bar is 3:10 PM is complete: an F&O stock's trading ends at 3:15 PM", () => {
+  const { lastBarIn } = require("../market/replay");
+  assert.deepEqual(["15:05", "15:10", "15:25"].map((x) => lastBarIn(`2026-12-24T${x}:00+0530`)), [false, true, true]);
+  assert.equal(lastBarIn(undefined), false);
+});

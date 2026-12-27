@@ -37,6 +37,9 @@ export function TradeProvider({ children }) {
   // an entry placed with a planned stop: once it fills, the stop-loss order is OFFERED here —
   // a ticket to confirm, never an order sent by itself
   const [follow, setFollow] = useState(null);
+  // 28 Dec 2026: a market order can fill before Zerodha's answer to it reaches this page. The last word on each order is kept, so
+  // a fill that came first is not waited for a second time.
+  const seen = useRef(new Map());
   const toastTimer = useRef(null);
 
   const say = useCallback((text, kind = "info") => {
@@ -169,6 +172,8 @@ export function TradeProvider({ children }) {
       try {
         const { update: u } = JSON.parse(e.data);
         if (!u) return;
+        if (u.id) seen.current.set(u.id, u.status);
+        if (seen.current.size > 100) seen.current.delete(seen.current.keys().next().value);
         setVersion((v) => v + 1);
         setFollow((f) => (f && u.id && f.orderId === u.id ? (u.status === "COMPLETE" ? { ...f, filled: true } : u.status === "REJECTED" || u.status === "CANCELLED" ? null : f) : f));
         if (["COMPLETE", "REJECTED", "CANCELLED"].includes(u.status)) {
@@ -229,7 +234,8 @@ export function TradeProvider({ children }) {
             setTicket(null);
             setVersion((v) => v + 1);
             say(`Order sent to Zerodha: ${t.side} ${t.quantity} ${t.symbol} (order ${r.orderId}). Check the Orders tab for its status.`, "ok");
-            if (plan && plan.stop) setFollow({ orderId: String(r.orderId || ""), entry: { symbol: t.symbol, exchange: t.exchange, side: t.side, product: t.product, quantity: Number(t.quantity) }, stop: plan.stop, target: plan.target, filled: false });
+            const done = seen.current.get(String(r.orderId || ""));
+            if (plan && plan.stop && !["REJECTED", "CANCELLED"].includes(done)) setFollow({ orderId: String(r.orderId || ""), entry: { symbol: t.symbol, exchange: t.exchange, side: t.side, product: t.product, quantity: Number(t.quantity) }, stop: plan.stop, target: plan.target, filled: done === "COMPLETE" });
           }}
         />
       )}

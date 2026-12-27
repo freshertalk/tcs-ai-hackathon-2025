@@ -41,8 +41,8 @@ const { holm } = require("./bench");
 
 const VERSION = "levels-v2";
 const IST = 5.5 * 3600 * 1000;
-const FIRST = 3; // tests start at 9:30
-const IB = 12; // the first hour ends at 10:15
+const FIRST = 570; // tests start at 9:30 …
+const IB = 615; // … and the first hour ends at 10:15, by the clock (28 Dec 2026: it was the 3rd and 12th bar, late when one is missing)
 const LAST_MIN = 14 * 60 + 30;
 const WITHIN = 24; // two hours of 5-minute bars
 const UNIT = 0.15; // of the average daily range: the move that decides hold or break
@@ -308,18 +308,24 @@ function levelsFor(S, k, date, open = null) {
   return { adr, ref: C, levels: out };
 }
 
-/** The levels a session forms itself: the opening range (after 3 bars) and the initial balance (after 12). */
+/** The levels a session forms itself: the opening range (the bars before 9:30) and the initial balance (before 10:15). */
 function formed(bars) {
   const out = [];
-  if (bars.length > FIRST) {
-    const a = bars.slice(0, FIRST);
-    out.push({ kind: "orh", price: Math.max(...a.map((b) => b.h)), from: FIRST }, { kind: "orl", price: Math.min(...a.map((b) => b.l)), from: FIRST });
+  const until = (min) => {
+    const n = bars.findIndex((b) => minOf(b.t) >= min);
+    return n < 1 ? 0 : n; // how many bars began before that minute; 0 while the span is still forming, or empty
+  };
+  const first = until(FIRST);
+  if (first) {
+    const a = bars.slice(0, first);
+    out.push({ kind: "orh", price: Math.max(...a.map((b) => b.h)), from: first }, { kind: "orl", price: Math.min(...a.map((b) => b.l)), from: first });
   }
-  if (bars.length > IB) {
-    const a = bars.slice(0, IB);
+  const hour = until(IB);
+  if (hour) {
+    const a = bars.slice(0, hour);
     const hi = Math.max(...a.map((b) => b.h));
     const lo = Math.min(...a.map((b) => b.l));
-    out.push({ kind: "ibh", price: hi, from: IB }, { kind: "ibl", price: lo, from: IB }, { kind: "ibxu", price: hi + 0.5 * (hi - lo), from: IB }, { kind: "ibxd", price: lo - 0.5 * (hi - lo), from: IB });
+    out.push({ kind: "ibh", price: hi, from: hour }, { kind: "ibl", price: lo, from: hour }, { kind: "ibxu", price: hi + 0.5 * (hi - lo), from: hour }, { kind: "ibxd", price: lo - 0.5 * (hi - lo), from: hour });
   }
   return out;
 }
@@ -393,14 +399,15 @@ function benchStock(acc, symbol, rawBars, { sessions = null } = {}) {
     const U = UNIT * adr;
     const bars = day.bars;
     const mins = bars.map((b) => minOf(b.t));
+    const first = Math.max(1, mins.findIndex((m) => m >= FIRST)); // the first bar from 9:30 on
     const pair = (key, price, from) => {
       const c = bars[from - 1].c; // the price when the test starts: the mirror is taken about it
       if (price === c) return;
       note(acc, key, day.date, test(bars, mins, price, from, U), test(bars, mins, (c * c) / price, from, U));
     };
-    for (const lv of base.levels) pair(lv.kind, lv.price, FIRST);
+    for (const lv of base.levels) pair(lv.kind, lv.price, first);
     for (const lv of formed(bars)) pair(lv.kind, lv.price, lv.from);
-    for (const z of cluster(base.levels, adr)) pair(`zone:${Math.min(3, z.sources)}`, z.price, FIRST);
+    for (const z of cluster(base.levels, adr)) pair(`zone:${Math.min(3, z.sources)}`, z.price, first);
     acc.dates.add(day.date);
     acc.stocks.add(symbol);
   }

@@ -183,7 +183,7 @@ function* run({ analysis, candles, bars, prior = [], circuit = null, costPct = D
   const day = {
     date,
     bars: bars.length,
-    complete: String(lastBar.t).slice(11, 16) >= "15:25",
+    complete: lastBarIn(lastBar.t),
     open: r2(bars[0].o),
     high: r2(high),
     low: r2(low),
@@ -216,6 +216,9 @@ function* run({ analysis, candles, bars, prior = [], circuit = null, costPct = D
 }
 
 /** The whole replay in one go. Pure arithmetic: the same bars always give the same answer. */
+/** Is this the last 5-minute bar of a session? 3:10 PM for an F&O stock since the closing auction (3 Aug 2026), 3:25 PM for the others. */
+const lastBarIn = (t) => String(t || "").slice(11, 16) >= "15:10";
+
 function replayDay(args) {
   const it = run(args);
   let step = it.next();
@@ -280,4 +283,4 @@ function combine(rows) {
   return { totals, curve };
 }
 
-module.exports = { replayDay, replayDayAsync, combine, DEFAULT_COST_PCT, LABEL };
+module.exports = { lastBarIn, replayDay, replayDayAsync, combine, DEFAULT_COST_PCT, LABEL };

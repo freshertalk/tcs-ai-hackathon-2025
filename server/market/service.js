@@ -28,7 +28,7 @@ const demo = require("./demo");
 const { buildVerdict } = require("./verdict");
 const { buildTape, fastRead, barStart, openingRange } = require("./intraday");
 const { FlowEngine } = require("./flow");
-const { replayDayAsync, combine, DEFAULT_COST_PCT } = require("./replay");
+const { lastBarIn, replayDayAsync, combine, DEFAULT_COST_PCT } = require("./replay");
 const { KiteTicker } = require("./ticker");
 const { Universe } = require("./universe");
 const { IndexList } = require("./indexlist");
@@ -1173,7 +1173,7 @@ class MarketService {
       if (!byDate.has(d)) byDate.set(d, []);
       byDate.get(d).push(b);
     }
-    const finished = (d) => d < today || (!isMarketHours(now) && String((byDate.get(d) || []).slice(-1)[0]?.t || "").slice(11, 16) >= "15:25");
+    const finished = (d) => d < today || (!isMarketHours(now) && lastBarIn((byDate.get(d) || []).slice(-1)[0]?.t));
     const dates = [...byDate.keys()].sort().filter(finished);
     const daily = await this.daily(symbol);
     const index = symbol === INDEX_SYMBOL ? null : await this.index();

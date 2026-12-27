@@ -29,8 +29,8 @@ const TOPICS = [
     tags: ["structure"],
     rules: [
       "Pre-open 9:00–9:15 AM (orders 9:00–9:08, matching to 9:12): it sets the opening price. The normal session runs 9:15 AM – 3:30 PM.",
-      "The day's official closing price is the volume-weighted average of the last 30 minutes (3:00–3:30 PM), not the last trade.",
-      "Intraday (MIS) positions must be closed the same day; the broker squares them off by itself at about 3:15–3:20 PM, at whatever price is there. Be flat before that.",
+      "The day's official closing price is the volume-weighted average of the last 30 minutes (3:00–3:30 PM), not the last trade. For F&O stocks it comes from the closing auction since 3 August 2026; their ordinary trading ends at 3:15 PM.",
+      "Intraday (MIS) positions must be closed the same day; Zerodha squares them off by itself at 3:25 PM since 7 December 2026 (earlier for F&O stocks between 3 August and then), at whatever price is there. Be flat before that.",
       "A short sale in the cash market is intraday only.",
       "Stocks in the F&O segment have no fixed circuit (dynamic price bands that widen in steps); other stocks have fixed bands of 2%, 5%, 10% or 20%. Near a fixed circuit a stock can freeze: never enter within about 1.5% of one, never target beyond it.",
       "MIS margin is usually about 20% of the position (up to 5× leverage), more for volatile stocks. Leverage multiplies losses as fast as gains.",
