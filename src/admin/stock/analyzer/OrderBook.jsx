@@ -131,6 +131,8 @@ export default function OrderBook({ symbol, streaming, marketHours, quote = null
   const streamed = Boolean(tick && tick.depth);
   const depth = streamed ? tick.depth : polled;
   const flow = tick && tick.flow && tick.flow.available ? tick.flow : null;
+  // the whole book's totals come from the same place as the levels shown (no tick at all while the stream is down)
+  const whole = (streamed ? tick : quote) || {};
 
   // pressure, sampled once a second, for the three-minute line
   const hist = useRef({ symbol, at: 0, points: [] });
@@ -189,9 +191,9 @@ export default function OrderBook({ symbol, streaming, marketHours, quote = null
         <span>
           5 best: <b className="is-up">{num(sum(depth.b), 0)}</b> bid · <b className="is-down">{num(sum(depth.a), 0)}</b> offered
         </span>
-        {isNum(tick.buyQty) && isNum(tick.sellQty) && (
+        {isNum(whole.buyQty) && isNum(whole.sellQty) && (
           <span>
-            whole book: <b className="is-up">{compact(tick.buyQty)}</b> · <b className="is-down">{compact(tick.sellQty)}</b>
+            whole book: <b className="is-up">{compact(whole.buyQty)}</b> · <b className="is-down">{compact(whole.sellQty)}</b>
           </span>
         )}
       </p>
