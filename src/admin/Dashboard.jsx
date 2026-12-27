@@ -99,8 +99,8 @@ const ICONS = {
   Now: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2",
 };
 const GROUPS = [
-  { id: "trade", name: "Trade", note: "while the market is open", labels: ["Watchlist", "Desk", "Now", "Positions", "Screener", "Trade setup", "Advisor", "Research", "TradeAI", "Paper trading"] },
-  { id: "analyse", name: "Analyse", note: "before and after", labels: ["Indices", "Trade Analysis", "Calendar", "Journal", "Debrief", "Social Media"] },
+  { id: "trade", name: "Trade", note: "while the market is open", labels: ["Watchlist", "Desk", "Positions", "Now", "Trade setup", "Research", "Screener", "Advisor", "TradeAI", "Paper trading"] },
+  { id: "analyse", name: "Analyse", note: "before and after", labels: ["Journal", "Debrief", "Trade Analysis", "Indices", "Calendar", "Social Media"] },
   { id: "learn", name: "Learn", note: "how it thinks", labels: ["Market Academy", "Vinaypedia", "AI Engine", "Document"] },
 ];
 const WsIcon = ({ label }) => (
@@ -112,7 +112,7 @@ const terminal = (view) => `${adminPath("/stock-report")}${view ? `?view=${view}
 /** Where a directory entry opens: a workspace of the terminal, or a page of its own. */
 const hrefOf = (w) => (w.path ? adminPath(w.path) : terminal(w.view));
 // the workspaces a trading day uses, in the order they are reached for ("Trading now" opens them, 11 Dec 2026)
-const LAUNCH = ["Watchlist", "Desk", "Now", "Positions", "Screener", "Trade setup", "TradeAI"];
+const LAUNCH = ["Watchlist", "Desk", "Positions", "Now", "Trade setup", "Screener", "TradeAI"];
 
 function greeting(date = new Date()) {
   const h = date.getHours();

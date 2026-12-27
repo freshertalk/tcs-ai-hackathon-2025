@@ -4,20 +4,21 @@
 //   traderOk   …except for a person who has their own Zerodha account here: they get this one too (it shows THEIR account)
 
 export const WORKSPACE_LIST = [
+  // the same order as the terminal's row of tabs (stock/StockReport.jsx, by use since 27 Dec 2026)
   { id: "watchlist", label: "Watchlist" },
   { id: "analyzer", label: "Desk" },
   { id: "account", label: "Positions", superOnly: true, traderOk: true },
-  { id: "screener", label: "Screener" },
-  { id: "setup", label: "Trade setup" },
-  { id: "advisor", label: "Advisor" },
-  { id: "research", label: "Research" },
-  { id: "indices", label: "Indices" },
-  { id: "analysis", label: "Trade Analysis", superOnly: true },
-  { id: "journal", label: "Journal", superOnly: true },
-  { id: "calendar", label: "Calendar" },
-  { id: "paper", label: "Paper" },
-  { id: "debrief", label: "Debrief" },
   { id: "now", label: "Now" },
+  { id: "setup", label: "Trade setup" },
+  { id: "research", label: "Research" },
+  { id: "screener", label: "Screener" },
+  { id: "advisor", label: "Advisor" },
+  { id: "journal", label: "Journal", superOnly: true },
+  { id: "debrief", label: "Debrief" },
+  { id: "analysis", label: "Trade Analysis", superOnly: true },
+  { id: "paper", label: "Paper" },
+  { id: "indices", label: "Indices" },
+  { id: "calendar", label: "Calendar" },
   // opened from /vdesk in their own tab (27 Nov 2026), not in the terminal's row of workspaces
   { id: "learning", label: "Vinaypedia", offNav: true },
   { id: "engine", label: "AI Engine", offNav: true },

@@ -34,15 +34,15 @@ test("an old record moves to compact once; a choice made afterwards is kept", ()
   assert.equal(new Prefs({ docs: s.docs }).get("old@example.com").density, "comfortable", "after a restart too");
 });
 
-test("an order saved before the owner's order of 27 Nov 2026 gives way to it once; what is hidden stays hidden", () => {
+test("an order saved before the by-use order of 27 Dec 2026 gives way to it once; what is hidden stays hidden", () => {
   const s = store();
   const p = new Prefs({ docs: s.docs });
   const name = p._name("me@example.com");
-  s.mem[name] = { v: 2, nav: { order: ["research", "analyzer", "now"], hidden: ["paper"] } };
+  s.mem[name] = { v: 3, nav: { order: ["research", "analyzer", "now"], hidden: ["paper"] } };
   const got = p.get("me@example.com");
   assert.deepEqual(got.nav.order, []);
   assert.deepEqual(got.nav.hidden, ["paper"]);
-  assert.equal(s.mem[name].v, 3);
+  assert.equal(s.mem[name].v, 4);
   p.set("me@example.com", { nav: { order: ["screener", "analyzer"] } });
   assert.deepEqual(new Prefs({ docs: s.docs }).get("me@example.com").nav.order, ["screener", "analyzer"], "a new order stands");
 });

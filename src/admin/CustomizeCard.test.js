@@ -48,8 +48,8 @@ test("the look: each choice is saved the moment it is made, and the one that is 
 test("the workspaces: yours to order and to hide — the Desk always stays, and a hidden one cannot be where the terminal opens", () => {
   mockPrefs = { nav: { order: ["research", "analyzer"], hidden: ["paper"] }, start: "advisor" };
   render(<CustomizeCard />);
-  // the owner's order since 27 Nov 2026 for the ones nobody has ranked; Vinaypedia, AI Engine and Document live on /vdesk
-  expect(names().slice(0, 5)).toEqual(["Research", "Watchlist", "Desk", "Positions", "Screener"]);
+  // the by-use order (27 Dec 2026) for the ones nobody has ranked; Vinaypedia, AI Engine and Document live on /vdesk
+  expect(names().slice(0, 6)).toEqual(["Research", "Watchlist", "Desk", "Positions", "Now", "Trade setup"]);
   expect(screen.getByText(/13 of 14 shown/)).toBeTruthy();
   expect(screen.getByRole("checkbox", { name: "Desk" }).disabled).toBe(true);
   expect(screen.getByRole("checkbox", { name: "Paper" }).checked).toBe(false);
@@ -61,7 +61,7 @@ test("the workspaces: yours to order and to hide — the Desk always stays, and 
   expect(mockSave).toHaveBeenLastCalledWith({ nav: { hidden: [] } });
   // the arrows move a workspace one place; the whole order is saved
   fireEvent.click(screen.getByRole("button", { name: "Move Desk up" }));
-  expect(mockSave.mock.calls[mockSave.mock.calls.length - 1][0].nav.order.slice(0, 5)).toEqual(["research", "analyzer", "watchlist", "account", "screener"]);
+  expect(mockSave.mock.calls[mockSave.mock.calls.length - 1][0].nav.order.slice(0, 5)).toEqual(["research", "analyzer", "watchlist", "account", "now"]);
   expect(screen.getByRole("button", { name: "Move Research up" }).disabled).toBe(true); // still the first
   // where the terminal opens: only a workspace that is shown
   const opens = screen.getByRole("combobox", { name: /The workspace the terminal opens on/ });

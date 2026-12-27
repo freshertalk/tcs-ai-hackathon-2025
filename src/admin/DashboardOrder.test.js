@@ -83,7 +83,7 @@ test("in trading hours the live market leads: Trading now, the indices, in play,
   // the ways in, for a superadmin: every trading workspace, each in its own tab
   const ways = screen.getByRole("navigation", { name: "Open a trading workspace" });
   // (13 Dec 2026: TradeAI joined them when its large tile left the page)
-  expect([...ways.querySelectorAll("a")].map((a) => a.textContent)).toEqual(["Watchlist", "Desk", "Now", "Positions", "Screener", "Trade setup", "TradeAI"]);
+  expect([...ways.querySelectorAll("a")].map((a) => a.textContent)).toEqual(["Watchlist", "Desk", "Positions", "Now", "Trade setup", "Screener", "TradeAI"]);
   expect(ways.querySelector("a:last-child").getAttribute("href")).toBe("/vdesk/tradeai");
   expect(ways.querySelector("a").getAttribute("href")).toBe("/vdesk/stock-report?view=watchlist");
   // what is in play is read from the server's own list
@@ -123,7 +123,7 @@ test("an admin without an account: no money tile, no Positions way in, and no ac
   await open("11:40", "admin");
   expect(document.querySelector(".ck-tiles")).toBeNull();
   const ways = screen.getByRole("navigation", { name: "Open a trading workspace" });
-  expect([...ways.querySelectorAll("a")].map((a) => a.textContent)).toEqual(["Watchlist", "Desk", "Now", "Screener", "Trade setup", "TradeAI"]);
+  expect([...ways.querySelectorAll("a")].map((a) => a.textContent)).toEqual(["Watchlist", "Desk", "Now", "Trade setup", "Screener", "TradeAI"]);
   expect(api.mock.calls.some(([u]) => String(u).startsWith("/api/admin/trading/"))).toBe(false);
   // the Journal's review is a superadmin's: it is nowhere on this page
   expect(document.querySelector('[data-fold="days"]')).toBeNull();

@@ -68,22 +68,24 @@ export function preloadWorkspaces() {
 }
 
 const VIEWS = [
-  // the owner's order (27 Nov 2026). "offNav": opened from /vdesk in its own tab, not shown in the row of workspaces
+  // By use (27 Dec 2026, the owner: "best order … based on their usability"): the three a trade passes through (pick → decide →
+  // manage), the live board, the morning's preparation, where ideas are found, the review after the close, practice, and
+  // the two reference pages last. "offNav": opened from /vdesk in its own tab, not shown in the row of workspaces
   { id: "watchlist", label: "Watchlist", tip: "Your NSE stocks, one row each: price, day and 52-week range, delivery, open interest, RSI and the desk’s bullish or bearish view, with a button to the Desk." },
   { id: "analyzer", label: "Desk", tip: "Chart, the live call, order book and co-pilot for one stock, with your positions docked below." },
   // the owner's — and, for a person with their own Zerodha account here (server/accounts.js), THEIR account
   { id: "account", label: "Positions", superOnly: true, traderOk: true, tip: "Positions, holdings, orders, funds, the trading switch and the AI coach." },
-  { id: "screener", label: "Screener", tip: "Any NSE index — NIFTY 50, BANK, NEXT 50, broad and sector indices: top gainers and losers, RSI, VWAP, volume and the 52-week range, live; RSI search over the Nifty 500." },
-  { id: "setup", label: "Trade setup", tip: "The morning's fifteen readings, kept current by the desk itself: NIFTY and BANKNIFTY key levels, their call and put writing, FII/DII flows, PCR, India VIX, every F&O stock's futures build-up (long build-up, short build-up, short covering, long unwinding), high delivery and the F&O ban — with the setup lean and its record. No AI, no refresh." },
-  { id: "advisor", label: "Advisor", tip: "Your watchlist read by measured odds: what followed the days most like today, whether such calls held up when tested forward, and a plan sized for your risk." },
-  { id: "research", label: "Research", tip: "Pre-market and post-market research for your watchlist." },
-  { id: "indices", label: "Indices", tip: "NIFTY 50 and SENSEX year by year and month by month: points and percent, how each calendar month behaves, the patterns traders watch, and projections for this month and year kept beside what happened — the desk's and the AI's, backtested." },
-  { id: "analysis", label: "Trade Analysis", superOnly: true, tip: "The Execution Lab: every intraday trade replayed on 1-minute bars — the share of the move you kept, where you came in, what other exits would have made, and the habits that cost money. (Daily P&L reports are in the Journal's Day book.)" },
-  { id: "journal", label: "Journal", superOnly: true, tip: "Every round trip you made: win rate, profit factor, expectancy, drawdown, P&L calendar, MAE/MFE, tags and an AI review." },
-  { id: "calendar", label: "Calendar", tip: "World clock, every weekly and monthly derivatives expiry on NSE and BSE, and the upcoming exchange holidays." },
-  { id: "paper", label: "Paper", tip: "Paper trading: the desk’s live call followed with play money — in today’s market, on past sessions, and in an auto mode. No real orders; separate from real trading." },
-  { id: "debrief", label: "Debrief", tip: "After the close: if you had followed every live call by fixed rules, what would today have made or lost? A report card for the desk’s signals — no real trades." },
   { id: "now", label: "Now", tip: "The command screen: every followed stock with its price as it ticks and its calls for 5 and 15 minutes, your positions with the evidence for or against them, the market, the checks so far and what every automatic system is doing — all live, on one page." },
+  { id: "setup", label: "Trade setup", tip: "The morning's fifteen readings, kept current by the desk itself: NIFTY and BANKNIFTY key levels, their call and put writing, FII/DII flows, PCR, India VIX, every F&O stock's futures build-up (long build-up, short build-up, short covering, long unwinding), high delivery and the F&O ban — with the setup lean and its record. No AI, no refresh." },
+  { id: "research", label: "Research", tip: "Pre-market and post-market research for your watchlist." },
+  { id: "screener", label: "Screener", tip: "Any NSE index — NIFTY 50, BANK, NEXT 50, broad and sector indices: top gainers and losers, RSI, VWAP, volume and the 52-week range, live; RSI search over the Nifty 500." },
+  { id: "advisor", label: "Advisor", tip: "Your watchlist read by measured odds: what followed the days most like today, whether such calls held up when tested forward, and a plan sized for your risk." },
+  { id: "journal", label: "Journal", superOnly: true, tip: "Every round trip you made: win rate, profit factor, expectancy, drawdown, P&L calendar, MAE/MFE, tags and an AI review." },
+  { id: "debrief", label: "Debrief", tip: "After the close: if you had followed every live call by fixed rules, what would today have made or lost? A report card for the desk’s signals — no real trades." },
+  { id: "analysis", label: "Trade Analysis", superOnly: true, tip: "The Execution Lab: every intraday trade replayed on 1-minute bars — the share of the move you kept, where you came in, what other exits would have made, and the habits that cost money. (Daily P&L reports are in the Journal's Day book.)" },
+  { id: "paper", label: "Paper", tip: "Paper trading: the desk’s live call followed with play money — in today’s market, on past sessions, and in an auto mode. No real orders; separate from real trading." },
+  { id: "indices", label: "Indices", tip: "NIFTY 50 and SENSEX year by year and month by month: points and percent, how each calendar month behaves, the patterns traders watch, and projections for this month and year kept beside what happened — the desk's and the AI's, backtested." },
+  { id: "calendar", label: "Calendar", tip: "World clock, every weekly and monthly derivatives expiry on NSE and BSE, and the upcoming exchange holidays." },
   { id: "learning", offNav: true, label: "Vinaypedia", tip: "Vinay’s own learning: every intraday topic in one place — the desk’s library by area, the newest NSE, SEBI, Zerodha and RBI updates read by the desk itself, lessons the AI writes when you ask, and your own learnings." },
   { id: "engine", offNav: true, label: "AI Engine", tip: "Everything about the AI: every feature, rule and condition — and, for the superadmin, the AI brains (standing instructions every AI feature follows), the real instructions and the skills file. Word download." },
   { id: "document", offNav: true, label: "Document", tip: "The complete guide to this advisor in plain English: every feature, who does what, and every rule — what it does, how and when." },

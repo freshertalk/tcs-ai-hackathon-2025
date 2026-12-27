@@ -40,7 +40,9 @@ const DEFAULTS = Object.freeze({
 const DENSITY_V = 2; // records from before compact became the default have no "v" (see Prefs.get)
 // 27 Nov 2026: the owner set the terminal's order (Desk, Positions, Screener, Trade setup, Advisor, Research, Indices, Trade
 // Analysis, Journal, Calendar, Paper, Debrief); an order saved before it gives way to it once (what is hidden stays hidden)
-const NAV_V = 3;
+// 27 Dec 2026: the owner asked for the order that suits use best (Watchlist, Desk, Positions, Now, Trade setup, Research,
+// Screener, Advisor, Journal, Debrief, Trade Analysis, Paper, Indices, Calendar); a saved order gives way to it once more
+const NAV_V = 4;
 const PREFS_V = NAV_V;
 
 const slugOf = (email) => {
