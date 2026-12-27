@@ -9,6 +9,7 @@ import { everyVisible } from "../../visible";
 import { snack } from "../../ux/snack";
 import { useTrade } from "../trade/TradeContext";
 import { inr, isNum } from "./format";
+import { PlanTracker } from "../../motion/Rail";
 import "./intraday-now.css";
 
 const enc = encodeURIComponent;
@@ -176,6 +177,8 @@ export default function TradePlan({ symbol, state, extra = [] }) {
           {d.clock && isNum(d.clock.minsToSquareOff) ? <Num k="Square-off" v={d.clock.squareOffClock} sub={`${span(d.clock.minsToSquareOff)} left`} /> : null}
         </dl>
       )}
+      {/* 27 Dec 2026: stop – entry – target with the live price on it (it reads the tick itself, so only it moves) */}
+      {plan && <PlanTracker symbol={symbol} plan={plan} last={d.last} />}
 
       {taken && (
         <p className="tp__note is-good" role="status">

@@ -12,6 +12,7 @@
 // Zerodha's quote and candles) and the live quote. Distances are measured from the price as it ticks. No AI, no order.
 import React, { useMemo, useState } from "react";
 import { compact, inr, isNum, num, pct } from "./format";
+import { LevelRail } from "../../motion/Rail";
 
 const first = (...xs) => xs.find(isNum);
 const away = (level, price) => (isNum(level) && isNum(price) && price > 0 ? ((level - price) / price) * 100 : null);
@@ -172,6 +173,9 @@ export default function KeyLevels({ symbol, a, v, quote, price, prevClose, high,
           </button>
         ) : null}
       </header>
+
+      {/* 27 Dec 2026: where the price stands between the nearest level below and above, moving with every tick */}
+      <LevelRail price={price} below={down} above={up} low={low} high={high} vwap={vwap} />
 
       <div className="kl__grid">
         <dl className="kl__gauges" aria-label="Readings">

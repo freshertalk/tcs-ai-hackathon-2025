@@ -13,6 +13,7 @@ import "./analyzer/nextmoves.css";
 import "./analyzer/desk-top.css";
 import "./analyzer/board.css";
 import "./engine/knowledge.css";
+import "../motion/motion.css";
 import "../prefs.css";
 import "../privacy.css";
 import "./trade/goal.css";

@@ -14,6 +14,7 @@ import "./stock/analyzer/nextmoves.css";
 import "./stock/analyzer/desk-top.css";
 import "./stock/analyzer/board.css";
 import "./stock/engine/knowledge.css";
+import "./motion/motion.css";
 import "./stock/trade/goal.css";
 import "./stock/trade/trade.css";
 import "./stock/advisor/advisor.css";

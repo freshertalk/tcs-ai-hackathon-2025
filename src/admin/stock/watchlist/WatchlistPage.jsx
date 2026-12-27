@@ -25,7 +25,7 @@
 // bar, and the counts became the filters themselves (up, down, above VWAP, long or short in play, bullish, bearish, neutral).
 // Nothing is worked out here that the server has not already worked out; no orders, no AI.
 
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, peek } from "../../api";
 import { adminPath } from "../../paths";
 import { everyVisible } from "../../visible";
@@ -44,6 +44,12 @@ import { viewOf } from "./view";
 import { dailyWords, liveWords } from "../analyzer/reading";
 import IndexRow, { INDEX_COLUMNS, indexFigures } from "./IndexRow";
 import "./watchlist.css";
+import { canvasOk } from "../../motion/engine";
+
+// 27 Dec 2026: the group as a 3D skyline. Its own small download, asked for after the table is on screen and only where
+// the browser can draw on a canvas; it reads the rows the table already holds (nothing new is fetched).
+const Skyline = lazy(() => import("../../motion/scenes").then((m) => ({ default: m.Skyline })));
+const deskOf = (symbol) => `${adminPath("/stock-report")}?s=${encodeURIComponent(symbol)}`;
 
 const URL_ = "/api/admin/market/watchboard";
 const GROUPS_URL = "/api/admin/market/watchgroups";
@@ -899,6 +905,11 @@ export default function WatchlistPage() {
           </label>
         </section>
         <Alert>{error}</Alert>
+        {current && shown.length > 0 && canvasOk() && (
+          <Suspense fallback={null}>
+            <Skyline items={shown.map(({ row, f }) => ({ symbol: row.symbol, changePct: f.changePct, last: f.last }))} hrefOf={indices ? null : deskOf} wide={indices} />
+          </Suspense>
+        )}
         {!current ? (
           <p className="wb-empty">{error ? "This group could not be read." : "Reading this group…"}</p>
         ) : rows.length === 0 ? (

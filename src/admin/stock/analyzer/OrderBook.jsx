@@ -6,9 +6,14 @@
 //
 // It redraws on every tick by itself; the rest of the page does not.
 
-import React, { useEffect, useRef } from "react";
+import React, { Suspense, lazy, useEffect, useRef } from "react";
 import { compact, inr, isNum, num } from "./format";
 import { useTick } from "./liveTicks";
+import { canvasOk } from "../../motion/engine";
+
+// 27 Dec 2026: the book in 3D over time. It arrives in its own small download AFTER the panel has drawn its numbers,
+// and only where the browser can draw on a canvas; the ladder above it never waits for it.
+const DepthScene = lazy(() => import("../../motion/scenes").then((m) => ({ default: m.DepthScene })));
 
 const HISTORY = 180; // one pressure sample a second, three minutes
 const signedQty = (x) => (isNum(x) ? `${x > 0 ? "+" : x < 0 ? "−" : ""}${compact(Math.abs(x))}` : "—");
@@ -198,6 +203,11 @@ export default function OrderBook({ symbol, streaming, marketHours, quote = null
         )}
       </p>
       {flow && flow.oneSided && <p className="ob__alert">One side of the book is empty: {flow.oneSided}. This is what a stock locked at its circuit limit looks like.</p>}
+      {canvasOk() && (
+        <Suspense fallback={null}>
+          <DepthScene symbol={symbol} depth={depth} />
+        </Suspense>
+      )}
 
       {flow && (
         <>
