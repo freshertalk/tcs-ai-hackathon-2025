@@ -175,9 +175,9 @@ async function boot() {
   s.ref = () => `xg-test-${Date.now()}-${(refN += 1)}`;
   s.switchOn = () => request("PUT", "/api/admin/trading/switch", { cookie: admin, body: { on: true } });
   /** One reading of one position, as the flight deck would hand it over. */
-  s.look = (symbol, last, { side = "long", qty = 100, avg = 1200, rsi = 55, peak = null, bid, ask, step = 1000, product = "MIS" } = {}) => {
+  s.look = (symbol, last, { side = "long", qty = 100, avg = 1200, rsi = 55, peak = null, bid, ask, step = 1000, product = "MIS", state = "hold", why = [] } = {}) => {
     clock.t += step;
-    s.guard.onLook({ key: `NSE:${symbol}:${product}`, symbol, exchange: "NSE", product, side, qty, avg, entryAt: T0 - 30 * 60000, advice: { state: "hold", word: "Hold", pressure: 20, metrics: { last, bid: bid === undefined ? Math.round((last - 0.05) * 100) / 100 : bid, ask: ask === undefined ? Math.round((last + 0.05) * 100) / 100 : ask, unit: 2.5, rsi1: rsi, peak } } });
+    s.guard.onLook({ key: `NSE:${symbol}:${product}`, symbol, exchange: "NSE", product, side, qty, avg, entryAt: T0 - 30 * 60000, advice: { state, word: state === "exit-now" ? "Exit now" : "Hold", pressure: 20, reasons: { exit: why, hold: [] }, metrics: { last, bid: bid === undefined ? Math.round((last - 0.05) * 100) / 100 : bid, ask: ask === undefined ? Math.round((last + 0.05) * 100) / 100 : ask, unit: 2.5, rsi1: rsi, peak } } });
   };
   /** The owner's long example: 100 SBIN bought at 1,200, up to 1,220, then turning. Ends with the proposal raised. */
   s.turnLong = (symbol = "SBIN") => {
@@ -647,4 +647,199 @@ test("the guard's file has no way to the broker of its own: every order goes thr
   assert.doesNotMatch(src, /"MARKET"|SL-M"\s*,\s*price|\.place\(/, "never a market order, never a fresh order of another kind");
   const calls = [...src.matchAll(/this\.trading\.([a-zA-Z_]+)\(/g)].map((m) => m[1]);
   assert.deepEqual([...new Set(calls)].sort(), ["cancel", "exit", "modify", "note", "orders", "positions", "status"]);
+});
+
+/* ------------------------------------------------------------------ the loss side: the Loss Shield's popups (27 Dec 2026) */
+
+const shieldOn = (s, patch = {}) => s.request("PUT", "/api/admin/trading/shield", { cookie: s.admin, body: { capital: 500000, ...patch } });
+/** The long 100 SBIN at 1,200 falling to `px`: three looks, so the breach has held. */
+const fall = (s, px, opts = {}) => {
+  for (let i = 0; i < 3; i += 1) s.look("SBIN", px, opts);
+  return s.live("SBIN");
+};
+
+test("LOSS SHIELD: a long down past the limit for one trade is offered for closing, and nothing is sent until the press", async (t) => {
+  const s = await boot();
+  t.after(s.close);
+  await s.switchOn();
+  assert.equal((await shieldOn(s)).status, 200);
+  // 1% of 5,00,000 = 5,000. At 1,160 the 100 shares are down 4,000 before charges: inside the limit, nothing is said
+  assert.equal(fall(s, 1160), null);
+  // at 1,149 the best bid is 1,148.95: down 5,105 before charges
+  const p = fall(s, 1149);
+  assert.ok(p, "the proposal is raised");
+  assert.equal(p.kind, "protect");
+  assert.equal(p.protect.rule, "cap");
+  assert.equal(p.protect.cap, 5000);
+  assert.equal(p.action, "SELL");
+  assert.equal(p.qty, 100);
+  assert.equal(p.price.limit, 1148.95, "the best bid");
+  assert.equal(p.price.floor, null, "a losing position has no break-even floor");
+  assert.ok(p.money.net < -5000);
+  assert.ok(p.protect.loss > 5000);
+  assert.match(p.reasons[0], /Your limit for one trade is ₹5,000\.00/);
+  assert.equal(s.kite.writes().length, 0, "a proposal is words on a screen");
+  // the press: ONE sell LIMIT at the best bid, through the trading service
+  const r = await s.approve(p.id, { seen: 1148.95 });
+  assert.equal(r.status, 200);
+  const sent = s.kite.posted();
+  assert.equal(sent.length, 1);
+  assert.deepEqual([sent[0].form.transaction_type, sent[0].form.order_type, sent[0].form.quantity, sent[0].form.price], ["SELL", "LIMIT", "100", "1148.95"]);
+});
+
+test("LOSS SHIELD: a short is bought back at the best offer, and one stray print is not a breach", async (t) => {
+  const s = await boot();
+  t.after(s.close);
+  await s.switchOn();
+  await shieldOn(s);
+  const short = { side: "short" };
+  s.look("INFY", 1252, short); // one print over the limit…
+  s.look("INFY", 1240, short); // …and back: the count starts again
+  s.look("INFY", 1252, short);
+  assert.equal(s.live("INFY"), null);
+  s.look("INFY", 1252, short);
+  s.look("INFY", 1252, short);
+  const p = s.live("INFY");
+  assert.ok(p);
+  assert.equal(p.action, "BUY");
+  assert.equal(p.price.limit, 1252.05, "the best offer");
+  const r = await s.approve(p.id, { seen: 1252.05 });
+  assert.equal(r.status, 200);
+  assert.deepEqual([s.kite.posted()[0].form.transaction_type, s.kite.posted()[0].form.order_type], ["BUY", "LIMIT"]);
+});
+
+test("LOSS SHIELD: the stop named with the entry is remembered, and the price reaching it raises the popup", async (t) => {
+  const s = await boot();
+  t.after(s.close);
+  await s.switchOn();
+  await shieldOn(s);
+  // 10 more SBIN at 1,220 with a stop at 1,205 named on the ticket (the stop itself is not an order)
+  const placed = await s.request("POST", "/api/admin/trading/orders", { cookie: s.admin, body: { exchange: "NSE", symbol: "SBIN", side: "BUY", product: "MIS", type: "LIMIT", price: 1220, quantity: 10, validity: "DAY", confirm: true, clientRef: s.ref(), stop: 1205 } });
+  assert.equal(placed.status, 200, JSON.stringify(placed.json));
+  assert.deepEqual(s.made.trading.shieldFor("NSE:SBIN:MIS").stop, 1205);
+  const pos = { qty: 110, avg: 1201.82 };
+  assert.equal(fall(s, 1206, pos), null, "above the stop: nothing");
+  // at the stop the position is down only a few hundred rupees, far inside the limit for one trade: the stop alone raises it
+  s.look("SBIN", 1199, pos);
+  s.look("SBIN", 1199, pos);
+  s.look("SBIN", 1199, pos);
+  const p = s.live("SBIN");
+  assert.ok(p);
+  assert.equal(p.protect.rule, "stop");
+  assert.equal(p.protect.stop, 1205);
+  assert.match(p.reasons[0], /reached the stop you named with this trade: ₹1,205\.00/);
+  assert.equal(s.kite.posted().length, 1, "only the entry itself has gone to Zerodha");
+});
+
+test("LOSS SHIELD: the desk's own exit reading on a losing position raises the popup; on a small loss it does not", async (t) => {
+  const s = await boot();
+  t.after(s.close);
+  await s.switchOn();
+  await shieldOn(s);
+  const exit = { state: "exit-now", why: ["Sellers have been in control for five minutes."] };
+  assert.equal(fall(s, 1192, exit), null, "down about 800: under a quarter of the limit, the reading alone is not enough");
+  const p = fall(s, 1185, exit);
+  assert.ok(p);
+  assert.equal(p.protect.rule, "coach");
+  assert.match(p.reasons[0], /exit reading says exit now/);
+  assert.equal(p.reasons[1], "Sellers have been in control for five minutes.");
+  // the same loss with the reading at "hold" is left alone
+  const s2 = await boot();
+  t.after(s2.close);
+  await s2.switchOn();
+  await shieldOn(s2);
+  assert.equal(fall(s2, 1185), null);
+});
+
+test("LOSS SHIELD: Not now is respected for the snooze, then it asks again if the limit is still broken", async (t) => {
+  const s = await boot();
+  t.after(s.close);
+  await s.switchOn();
+  await shieldOn(s);
+  const p = fall(s, 1149);
+  const no = await s.request("POST", `/api/admin/trading/exit-guard/${p.id}/not-now`, { cookie: s.admin, body: {} });
+  assert.equal(no.status, 200);
+  assert.match(s.get(p.id).why, /left alone for 3 minutes\. The Loss Shield asks again after that if it is still over the limit, and at once if the loss grows by another ₹2,500\.00\./);
+  assert.equal(fall(s, 1148), null, "inside the snooze: silent");
+  s.clock.t += 3 * 60000;
+  const again = fall(s, 1148);
+  assert.ok(again, "after the snooze the breach still holds: asked again");
+  assert.notEqual(again.id, p.id);
+  // a second Not now doubles the wait: three minutes on it is still silent, six minutes on it asks
+  await s.request("POST", `/api/admin/trading/exit-guard/${again.id}/not-now`, { cookie: s.admin, body: {} });
+  assert.match(s.get(again.id).why, /left alone for 6 minutes\./);
+  s.clock.t += 3 * 60000;
+  assert.equal(fall(s, 1148), null, "three minutes into a six-minute wait: silent");
+  s.clock.t += 3 * 60000;
+  const third = fall(s, 1148);
+  assert.ok(third, "six minutes on: asked again");
+  assert.equal(s.kite.writes().length, 0);
+});
+
+test("LOSS SHIELD: inside a wait, a loss that has grown by half the limit is asked about at once", async (t) => {
+  const s = await boot();
+  t.after(s.close);
+  await s.switchOn();
+  await shieldOn(s);
+  const p = fall(s, 1149);
+  await s.request("POST", `/api/admin/trading/exit-guard/${p.id}/not-now`, { cookie: s.admin, body: {} });
+  assert.equal(fall(s, 1140), null, "a little worse, inside the wait: silent");
+  // from about ₹5,190 down to about ₹7,790 down
+  const grown = fall(s, 1123);
+  assert.ok(grown, "asked at once");
+  assert.match(grown.reasons.join(" "), /The loss has grown from ₹5,[\d.]+ to ₹7,[\d.]+ since you were last asked\./);
+  assert.equal(s.kite.writes().length, 0, "still nothing sent: a popup is words");
+});
+
+test("LOSS SHIELD: a loss that comes back inside the limit withdraws the popup", async (t) => {
+  const s = await boot();
+  t.after(s.close);
+  await s.switchOn();
+  await shieldOn(s);
+  const p = fall(s, 1149);
+  assert.ok(p);
+  s.look("SBIN", 1156);
+  s.look("SBIN", 1157);
+  assert.ok(s.live("SBIN"), "two looks back over the line are not a recovery yet");
+  s.look("SBIN", 1158);
+  assert.equal(s.live("SBIN"), null);
+  assert.match(s.get(p.id).why, /back inside your limit/);
+  const r = await s.approve(p.id);
+  assert.equal(r.status, 409);
+  assert.equal(s.kite.writes().length, 0);
+});
+
+test("LOSS SHIELD: its popups have their own switch, and the trading switch still rules both", async (t) => {
+  const s = await boot();
+  t.after(s.close);
+  await shieldOn(s);
+  assert.equal(fall(s, 1149), null, "trading switch OFF: nothing is proposed");
+  await s.switchOn();
+  // the profit side switched off does not switch protection off
+  await s.request("PUT", "/api/admin/trading/exit-guard/settings", { cookie: s.admin, body: { enabled: false } });
+  const p = fall(s, 1148);
+  assert.ok(p, "the Exit Guard is off, the Loss Shield still protects");
+  await s.request("POST", `/api/admin/trading/exit-guard/${p.id}/not-now`, { cookie: s.admin, body: {} });
+  // the shield's own popup switch
+  assert.equal((await shieldOn(s, { exits: false })).status, 200);
+  s.clock.t += 4 * 60000;
+  assert.equal(fall(s, 1147), null);
+  assert.equal(s.kite.writes().length, 0);
+});
+
+test("LOSS SHIELD: the record counts its exits apart from the profits the Exit Guard booked", async (t) => {
+  const s = await boot();
+  t.after(s.close);
+  await s.switchOn();
+  await shieldOn(s);
+  const p = fall(s, 1149);
+  await s.approve(p.id, { seen: 1148.95 });
+  for (let i = 0; i < 4; i += 1) await s.tick();
+  const rec = (await s.request("GET", "/api/admin/trading/exit-guard/record", { cookie: s.admin })).json;
+  assert.equal(rec.stats.protect.proposed, 1);
+  assert.equal(rec.stats.protect.approved, 1);
+  assert.equal(rec.stats.proposed, 0, "not counted among the profit proposals");
+  assert.equal(rec.stats.booked, 0);
+  assert.ok(rec.stats.protect.closedAt < 0, "the loss it was closed at");
+  assert.equal(rec.proposals[0].kind, "protect");
 });

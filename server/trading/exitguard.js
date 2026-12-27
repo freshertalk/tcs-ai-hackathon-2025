@@ -15,6 +15,12 @@
 //   · give up loudly: cancel what is left (or put a re-used stop-loss back as it was) and say so
 // It never opens a position, never places a market order, never acts on two positions at once, never uses an AI model.
 //
+// 27 Dec 2026, THE LOSS SIDE (the Loss Shield, trading/lossshield.js): the same popup and the same single LIMIT order on the
+// owner's press, for a position that is LOSING: its loss reached the limit for one trade, the price reached the stop named
+// with the entry, the day's loss limit is reached, or the desk's exit reading says "exit now". Such a proposal has
+// kind "protect". It has no break-even floor (the position is already under it): the band the popup states is the bound.
+// Everything else above holds unchanged: nothing is sent without the press.
+//
 // The rules themselves (when it speaks, at what price) are pure arithmetic in exitguard-rules.js; this file is the plumbing:
 // the readings in, the proposals, the approval, the order's life, the record.
 
@@ -96,9 +102,11 @@ class ExitGuard extends EventEmitter {
    * @param docs     the record store
    * @param publish  () => tell the open pages that something changed (the live channel's "exitguard" topic)
    */
-  constructor({ trading, flight = null, market = null, docs, publish = null, lease = null, riskGuardian = null, now = () => Date.now(), log = console }) {
+  constructor({ trading, flight = null, market = null, docs, publish = null, lease = null, riskGuardian = null, shield = null, now = () => Date.now(), log = console }) {
     super();
     Object.assign(this, { trading, flight, market, docs, publish, now, log });
+    // 27 Dec 2026: what the Loss Shield protects a position at (TradingService.shieldFor); absent = no loss-side popups
+    this.shield = typeof shield === "function" ? shield : null;
     // 6 Dec 2026: the trading lease (server/trading/lease.js; absent = held) — asked only by follow-ups picked up after a
     // restart, never by an approval — and the Risk Guardian (set by app.js), told when one of its stops becomes an exit
     this.lease = lease;
@@ -167,9 +175,10 @@ class ExitGuard extends EventEmitter {
   }
 
   /** May the guard speak at all just now? @returns "" or the reason it may not */
-  _closed(now, product = "MIS") {
+  _closed(now, product = "MIS", { protect = false } = {}) {
     const st = this._status();
-    if (!this.settings().enabled) return "The Exit Guard is switched off.";
+    // (the Loss Shield's popups have their own switch: switching the profit side off does not switch protection off)
+    if (!protect && !this.settings().enabled) return "The Exit Guard is switched off.";
     if (!st.enabled) return "Trading is switched OFF: the Exit Guard only works while it is ON.";
     if (!st.connected) return "Zerodha is not connected.";
     if (!nseOpen(now)) return "The market is closed.";
@@ -348,14 +357,27 @@ class ExitGuard extends EventEmitter {
     const d = R.detect(pos, { now, last: m.last, bid: w.quote.bid, ask: w.quote.ask, bars: slot && slot.ctx ? slot.ctx.bars : [], unit: m.unit, rsi: m.rsi1, flow: this._flow(slot), coach: { state: a.state, word: a.word, pressure: a.pressure }, peak: m.peak }, w.mem, st);
     w.mem = d.memory;
     w.last = { at: now, armed: d.armed, best: d.best, bestAt: d.bestAt, run: d.run, pull: d.pull, need: d.need, R: d.R, spike: d.spike, score: d.score, wanted: d.wanted, givebackPct: d.givebackPct, blocked: d.blocked, net: d.exit ? d.exit.net : null, held: d.held };
+    // 27 Dec 2026, the loss side: the Loss Shield's reading of the same look
+    let sh = null;
+    try {
+      sh = this.shield ? this.shield(pos.key) : null;
+    } catch (_) {
+      sh = null;
+    }
+    const g = R.protect(pos, { now, last: m.last, bid: w.quote.bid, ask: w.quote.ask, coach: { state: a.state, reasons: a.reasons && a.reasons.exit } }, sh, w.prot);
+    w.prot = g.memory;
     const p = this._liveFor(pos.key);
     if (p) {
       // (an approval in flight owns the proposal: no reading may withdraw or re-price it under the order being sent)
-      if (p.state === "live" && !this._busy.has(pos.key)) this._refresh(p, w, d, now, slot);
+      if (p.state === "live" && !this._busy.has(pos.key)) {
+        if (p.kind === "protect") this._refreshProtect(p, w, g, now, slot);
+        else this._refresh(p, w, d, now, slot);
+      }
       return;
     }
-    if (!d.fire || this._busy.has(pos.key) || this._closed(now, pos.product)) return;
-    this._propose(w, d, now, slot);
+    if (this._busy.has(pos.key)) return;
+    if (d.fire && !this._closed(now, pos.product) && this._propose(w, d, now, slot)) return;
+    if (g.fire && !this._closed(now, pos.product, { protect: true })) this._propose(w, d, now, slot, { ...g, shield: sh });
   }
 
   /** The positions on the board changed: a position that is gone has nothing left to propose. */
@@ -382,14 +404,17 @@ class ExitGuard extends EventEmitter {
     return { ...px, money: R.money(pos, px.limit) };
   }
 
-  _propose(w, d, now, slot) {
+  /** @param g  27 Dec 2026: the Loss Shield's reading when this is a protective proposal (rules.protect), else null */
+  _propose(w, d, now, slot, g = null) {
     const pos = w.pos;
     const st = this.settings();
-    const floor = R.floorOf(pos);
-    const band = R.bandOf(d.R, w.quote.last);
+    const floor = g ? R.protectFloor(pos) : R.floorOf(pos);
+    const band = g ? R.protectBand(d.R, w.quote.last) : R.bandOf(d.R, w.quote.last);
     const drift = R.driftOf(band, w.quote.last);
     const px = this._priced(pos, w.quote, { floor, band }, slot);
-    if (!px.ok || px.money.net <= 0 || px.money.net < st.minProfit) return null;
+    if (!px.ok) return null;
+    if (!g && (px.money.net <= 0 || px.money.net < st.minProfit)) return null;
+    if (g && px.money.net >= 0) return null; // at the price it would get it is not a loss: nothing to protect
     const best = R.money(pos, d.best);
     this._seq += 1;
     const p = {
@@ -405,14 +430,16 @@ class ExitGuard extends EventEmitter {
       overnight: num(pos.overnight) ? pos.overnight : 0,
       entryAt: pos.entryAt,
       state: "live",
+      kind: g ? "protect" : "profit",
+      protect: g ? { rule: g.rule, loss: r2(-px.money.net), cap: g.shield && num(g.shield.tradeCap) ? g.shield.tradeCap : null, stop: g.rule === "stop" && g.shield ? g.shield.stop : null } : null,
       createdAt: now,
       expiresAt: now + st.approveSecs * 1000,
       endAt: null,
-      mode: d.mode,
+      mode: g ? "protect" : d.mode,
       sensitivity: st.sensitivity,
       trigger: { best: d.best, bestAt: d.bestAt, bestClock: d.bestAt ? R.clock(d.bestAt) : "", run: d.run, pull: d.pull, need: d.need, R: d.R, spike: d.spike, givebackPct: d.givebackPct, score: d.score, wanted: d.wanted, checks: d.checks.map((c) => c.key), last: w.quote.last },
-      reasons: d.reasons,
-      price: { limit: px.limit, touch: px.touch, worst: px.worst, floor, band, drift, last: w.quote.last, bid: w.quote.bid, ask: w.quote.ask, swept: px.swept, at: now, first: px.limit },
+      reasons: g ? g.reasons : d.reasons,
+      price: { limit: px.limit, touch: px.touch, worst: px.worst, floor: g ? null : floor, band, drift, last: w.quote.last, bid: w.quote.bid, ask: w.quote.ask, swept: px.swept, at: now, first: px.limit },
       money: { ...px.money, bestNet: best.net, givenBack: r2(best.net - px.money.net) },
       plan: null,
       approval: null,
@@ -421,11 +448,11 @@ class ExitGuard extends EventEmitter {
       outcome: null,
       why: "",
       alert: "",
-      events: [{ at: now, kind: "proposed", text: `Proposed: ${pos.side === "long" ? "sell" : "buy back"} ${pos.qty} ${pos.symbol} at ${rs(px.limit)} (limit), net about ${rs(px.money.net)}.` }],
+      events: [{ at: now, kind: "proposed", text: g ? `Proposed by the Loss Shield: ${pos.side === "long" ? "sell" : "buy back"} ${pos.qty} ${pos.symbol} at ${rs(px.limit)} (limit), a loss of about ${rs(-px.money.net)} after charges.` : `Proposed: ${pos.side === "long" ? "sell" : "buy back"} ${pos.qty} ${pos.symbol} at ${rs(px.limit)} (limit), net about ${rs(px.money.net)}.` }],
     };
     this.proposals.set(p.id, p);
-    this._note("exit guard", "exit guard: proposed", { id: p.id, symbol: p.symbol, side: p.side, quantity: p.qty, limit: p.price.limit, floor, band }, { ok: true, net: p.money.net, mode: p.mode, reasons: p.reasons.slice(0, 3) });
-    this.log.log(`[exit guard] ${p.symbol} ${p.side} ${p.qty}: proposed ${p.action} at ${p.price.limit} (best ${d.best}, pullback ${d.pull})`);
+    this._note("exit guard", g ? "loss shield: proposed" : "exit guard: proposed", { id: p.id, symbol: p.symbol, side: p.side, quantity: p.qty, limit: p.price.limit, floor: p.price.floor, band }, { ok: true, net: p.money.net, mode: p.mode, reasons: p.reasons.slice(0, 3) });
+    this.log.log(g ? `[exit guard] ${p.symbol} ${p.side} ${p.qty}: the Loss Shield proposed ${p.action} at ${p.price.limit} (${g.rule}, loss ${p.protect.loss})` : `[exit guard] ${p.symbol} ${p.side} ${p.qty}: proposed ${p.action} at ${p.price.limit} (best ${d.best}, pullback ${d.pull})`);
     this._save(p);
     this._changed();
     this._ensureTimer();
@@ -468,16 +495,41 @@ class ExitGuard extends EventEmitter {
     return p;
   }
 
+  /** A live Loss Shield proposal on a new reading: its price and its loss follow the market; a loss back inside the limit withdraws it. */
+  _refreshProtect(p, w, g, now, slot) {
+    const why = this._closed(now, p.product, { protect: true });
+    if (why) return this._end(p, "withdrawn", { why });
+    if (!g.breach) {
+      // three looks running without the reason: one print back over the line is not a recovery
+      w.prot.okN = (w.prot.okN || 0) + 1;
+      if (w.prot.okN >= R.PROTECT.clearLooks) return this._end(p, "withdrawn", { why: "The loss is back inside your limit: the Loss Shield stands down. It asks again if the limit is reached again." });
+    } else w.prot.okN = 0;
+    const px = this._priced(p, w.quote, { floor: R.protectFloor(p), band: p.price.band }, slot);
+    if (!px.ok) {
+      p.price.stale = true; // no bid/offer on this reading: the last price stays, an approval reads a fresh one
+      return null;
+    }
+    Object.assign(p.price, { limit: px.limit, touch: px.touch, worst: px.worst, last: w.quote.last, bid: w.quote.bid, ask: w.quote.ask, swept: px.swept, at: now, stale: false });
+    p.money = { ...px.money, bestNet: p.money.bestNet, givenBack: r2(p.money.bestNet - px.money.net) };
+    p.protect = { ...p.protect, loss: px.money.net < 0 ? r2(-px.money.net) : 0 };
+    p.trigger.last = w.quote.last;
+    return p;
+  }
+
   _end(p, state, extra = {}) {
     if (ENDED.has(p.state)) return p;
     const now = this.now();
     Object.assign(p, extra, { state, endAt: now });
     p.events.push({ at: now, kind: state, text: extra.why || extra.alert || `The proposal is ${WORD[state]}.` });
     const w = this.watch.get(p.key);
-    if (w && w.mem) {
-      const st = this.settings();
-      // how long this position stays quiet afterwards (a new best ends the silence at once: rules.detect)
-      const quiet = state === "dismissed" ? st.snoozeMins * 60000 : state === "expired" ? 60000 : state === "withdrawn" ? 0 : 15000;
+    // how long this position stays quiet afterwards (a new best ends the silence at once: rules.detect)
+    const quiet = state === "dismissed" ? this.settings().snoozeMins * 60000 : state === "expired" ? 60000 : state === "withdrawn" ? 0 : 15000;
+    if (w && p.kind === "protect") {
+      // the loss side keeps its own silence, longer each time it is refused or left unanswered (so one position cannot ring
+      // all day); a breach that still holds is asked about again after it, and at once if the loss has grown (rules.protect)
+      const q = R.protectQuiet(w.prot, state, this.settings().snoozeMins);
+      w.prot = { ...R.newProtect(), ...(w.prot || {}), mutedUntil: q.ms ? now + q.ms : 0, nos: q.nos, unanswered: q.unanswered, lossAtMute: q.ms && p.protect ? p.protect.loss || 0 : 0, holdN: 0, holdSince: 0, okN: 0, rule: "" };
+    } else if (w && w.mem) {
       Object.assign(w.mem, { mutedUntil: quiet ? now + quiet : 0, mutedBest: w.mem.best, holdN: 0, holdSince: 0 });
     }
     this._note((p.approval && p.approval.by) || "exit guard", `exit guard: ${state}`, { id: p.id, symbol: p.symbol }, { ok: !["failed", "rejected", "unknown"].includes(state), why: p.why || "", filled: p.order ? p.order.filled : 0, average: p.order ? p.order.average : null });
@@ -498,7 +550,11 @@ class ExitGuard extends EventEmitter {
     if (!p) throw new ExitGuardError("That exit proposal is no longer there.", "gone", 404);
     if (p.state !== "live") return this._view(p);
     p.approval = { by, at: this.now(), answer: "not-now" };
-    this._end(p, "dismissed", { why: `You chose Not now. ${p.symbol} is left alone for ${this.settings().snoozeMins} minutes, or until it makes a new ${p.side === "long" ? "high" : "low"} and turns again.` });
+    const mins = this.settings().snoozeMins;
+    const w = this.watch.get(p.key);
+    const wait = Math.round(R.protectQuiet(w && w.prot, "dismissed", mins).ms / 60000);
+    const step = R.protectStep(p.protect && p.protect.cap, p.protect ? p.protect.loss : 0);
+    this._end(p, "dismissed", { why: p.kind === "protect" ? `You chose Not now. ${p.symbol} is left alone for ${wait} minutes. The Loss Shield asks again after that if it is still over the limit, and at once if the loss grows by another ${rs(step)}.` : `You chose Not now. ${p.symbol} is left alone for ${mins} minutes, or until it makes a new ${p.side === "long" ? "high" : "low"} and turns again.` });
     return this._view(p);
   }
 
@@ -560,7 +616,8 @@ class ExitGuard extends EventEmitter {
     };
     const st = this._status();
     if (!st.enabled) throw refuse("Trading is switched OFF. Turn the trading switch on first. Nothing was sent.", "trading_off", 423);
-    const closed = this._closed(this.now(), p.product);
+    const prot = p.kind === "protect"; // 27 Dec 2026: a Loss Shield exit closes a LOSING position (no break-even floor)
+    const closed = this._closed(this.now(), p.product, { protect: prot });
     if (closed) throw refuse(`${closed} Nothing was sent.`, "closed", 409);
 
     /* ---- the position as Zerodha has it now */
@@ -590,23 +647,24 @@ class ExitGuard extends EventEmitter {
     /* ---- the price, read now */
     const quote = await this._fresh(p);
     if (!quote) throw refuse("The live price is too old to price this exit safely. Nothing was sent: use Kite if you want to close now.", "stale", 409);
-    const floor = R.floorOf(pos);
+    const floor = prot ? R.protectFloor(pos) : R.floorOf(pos);
     const px = this._priced(pos, quote, { floor, band: p.price.band }, this._slot(p.key));
     if (!px.ok) {
       if (px.reason === "below_floor") throw refuse("Closing now would no longer leave a profit after charges. Nothing was sent.", "not_a_profit", 409, "withdrawn");
       if (px.reason === "wide") throw refuse(`The best ${p.side === "long" ? "bid" : "offer"} (${rs(px.touch)}) is far from the last traded price (${rs(quote.last)}): the spread is too wide for an automatic price. Nothing was sent: use Kite if you want to close now.`, "wide", 409);
       throw refuse("There is no live bid or offer to price this exit against. Nothing was sent.", "no_quote", 409);
     }
-    if (px.money.net <= 0) throw refuse("Closing now would no longer leave a profit after charges. Nothing was sent.", "not_a_profit", 409, "withdrawn");
+    if (!prot && px.money.net <= 0) throw refuse("Closing now would no longer leave a profit after charges. Nothing was sent.", "not_a_profit", 409, "withdrawn");
     // 6 Dec 2026: the owner's own minimum holds at the press too (charges read now: a carried delivery position pays more)
     const minProfit = Number(this.settings().minProfit) || 0;
-    if (px.money.net < minProfit) throw refuse(`Closing now would leave about ${rs(px.money.net)} after charges, under your minimum of ${rs(minProfit)}. Nothing was sent.`, "too_small", 409);
+    if (!prot && px.money.net < minProfit) throw refuse(`Closing now would leave about ${rs(px.money.net)} after charges, under your minimum of ${rs(minProfit)}. Nothing was sent.`, "too_small", 409);
+    if (prot) p.protect = { ...(p.protect || {}), loss: px.money.net < 0 ? r2(-px.money.net) : 0 };
     const seen = num(Number(input.seen)) && Number(input.seen) > 0 ? Number(input.seen) : p.price.touch;
     const moved = r2(s * (seen - px.touch)); // + : against the owner since he looked
     if (moved > p.price.drift + 1e-9) {
       // more than "slightly": he is shown the new figures and asked again — an approval is for the price he saw
       const now = this.now();
-      Object.assign(p.price, { limit: px.limit, touch: px.touch, worst: px.worst, last: quote.last, bid: quote.bid, ask: quote.ask, floor, at: now, stale: false, repricedFrom: seen });
+      Object.assign(p.price, { limit: px.limit, touch: px.touch, worst: px.worst, last: quote.last, bid: quote.bid, ask: quote.ask, floor: prot ? null : floor, at: now, stale: false, repricedFrom: seen });
       p.money = { ...px.money, bestNet: p.money.bestNet, givenBack: r2(p.money.bestNet - px.money.net) };
       p.expiresAt = Math.max(p.expiresAt, now + 30000);
       p.events.push({ at: now, kind: "repriced", text: `The price moved ${rs(moved)} against you while you were deciding (${rs(seen)} → ${rs(px.touch)}): more than the ${rs(p.price.drift)} allowed, so nothing was sent. Approve the new price if you still want it.` });
@@ -630,7 +688,7 @@ class ExitGuard extends EventEmitter {
     const placedAt = this.now();
     p.state = "placing";
     p.approval = { by, at: placedAt, ref, answer: "approve", seen, touch: px.touch };
-    Object.assign(p.price, { limit: px.limit, touch: px.touch, worst: px.worst, floor, last: quote.last, bid: quote.bid, ask: quote.ask, at: placedAt, stale: false });
+    Object.assign(p.price, { limit: px.limit, touch: px.touch, worst: px.worst, floor: prot ? null : floor, last: quote.last, bid: quote.bid, ask: quote.ask, at: placedAt, stale: false });
     p.money = { ...px.money, bestNet: p.money.bestNet, givenBack: r2(p.money.bestNet - px.money.net) };
     // 6 Dec 2026: written down BEFORE Zerodha is asked — with the orders already there, so the one this sends can be told apart
     // afterwards (an answer that never came back, or a restart in this very second)
@@ -1176,14 +1234,24 @@ class ExitGuard extends EventEmitter {
   /** The record: every proposal with its end and its score, newest first, and the counts. */
   record({ limit = 100 } = {}) {
     this._recover();
-    const all = this.docs.items(NAME).sort((a, b) => b.createdAt - a.createdAt);
+    const every = this.docs.items(NAME).sort((a, b) => b.createdAt - a.createdAt);
+    // 27 Dec 2026: the Loss Shield's exits are counted apart (a loss taken on purpose is not "booked profit")
+    const shielded = every.filter((p) => p.kind === "protect");
+    const all = every.filter((p) => p.kind !== "protect");
     const took = all.filter((p) => ["filled", "part"].includes(p.state));
     const passed = all.filter((p) => ["dismissed", "expired"].includes(p.state));
     const scored = (list) => list.filter((p) => p.outcome && p.outcome.verdict && p.outcome.verdict !== "unknown");
     const sum = (list, f) => r2(list.reduce((a, p) => a + (f(p) || 0), 0));
     return {
-      total: all.length,
+      total: every.length,
       stats: {
+        protect: {
+          proposed: shielded.length,
+          approved: shielded.filter((p) => ["filled", "part"].includes(p.state)).length,
+          notNow: shielded.filter((p) => p.state === "dismissed").length,
+          expired: shielded.filter((p) => p.state === "expired").length,
+          closedAt: sum(shielded.filter((p) => ["filled", "part"].includes(p.state)), (p) => (p.result ? p.result.net : 0)),
+        },
         proposed: all.length,
         approved: took.length,
         booked: sum(took, (p) => (p.result ? p.result.net : 0)),
@@ -1194,7 +1262,7 @@ class ExitGuard extends EventEmitter {
         exits: { scored: scored(took).length, right: scored(took).filter((p) => p.outcome.verdict === "exit-better").length, saved: sum(scored(took), (p) => p.outcome.saved) },
         waits: { scored: scored(passed).length, right: scored(passed).filter((p) => p.outcome.verdict === "wait-better").length, cost: sum(scored(passed), (p) => p.outcome.saved) },
       },
-      proposals: all.slice(0, Math.max(1, Math.min(300, Number(limit) || 100))),
+      proposals: every.slice(0, Math.max(1, Math.min(300, Number(limit) || 100))),
     };
   }
 

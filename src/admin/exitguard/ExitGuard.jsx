@@ -18,6 +18,11 @@
 //     so the second half of a double-click cannot approve a price you have not read.
 //   · The figures you need to decide are on the card; the rest of the reasons and the price rules are one press away.
 //
+// 27 Dec 2026, the LOSS SIDE: a proposal of kind "protect" is the Loss Shield's (server/trading/lossshield.js). It is the
+// same card with the same two answers, for a position that is LOSING: it says the loss in place of the profit, why the
+// shield asks (your limit for one trade, your own stop, the day's limit, the desk's exit reading), and it has no
+// break-even floor. Nothing is sent without the press there either.
+//
 // It reads the guard's state when the live channel says "exitguard", every 20 seconds as a safety net, and once a second
 // while a proposal is waiting or an order is at Zerodha.
 
@@ -46,6 +51,10 @@ const FEES = [
   ["dp", "DP charge"],
 ];
 const mmss = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+/** A Loss Shield proposal: closing a losing position. */
+export const isProtect = (p) => Boolean(p && p.kind === "protect");
+const nameOf = (p) => (isProtect(p) ? "Loss Shield" : "Exit Guard");
+const WHY = { stop: "Your stop is reached", cap: "Your limit for one trade is reached", day: "Your loss limit is reached", coach: "The desk reads: exit now" };
 
 /** A fresh reference for one press: the same press sent twice can never become two orders. */
 function newRef() {
@@ -106,12 +115,14 @@ export function ExitCard({ p, left, busy, onApprove, onNotNow, onClose, onFold, 
   const more = reasons.slice(1);
   const titleId = `xg-t-${p.id}`;
   const done = p.result || null;
+  const prot = isProtect(p);
+  const pr = (prot && p.protect) || {};
   return (
-    <section className={`xg-card is-${p.state}${BAD.has(p.state) ? " is-bad" : ""}`} role="group" aria-labelledby={titleId} data-symbol={p.symbol}>
+    <section className={`xg-card is-${p.state}${BAD.has(p.state) ? " is-bad" : ""}${prot ? " xg-card--protect" : ""}`} role="group" aria-labelledby={titleId} data-symbol={p.symbol}>
       <header className="xg-head">
         <span className="xg-dot" aria-hidden="true" />
         <h2 id={titleId} className="xg-title">
-          Exit Guard <span className="xg-sym">{p.symbol}</span>
+          {nameOf(p)} <span className="xg-sym">{p.symbol}</span>
         </h2>
         {live && (
           <span className={`xg-left${left <= 15 ? " is-low" : ""}`} role="timer" aria-label={`${left} seconds left to answer`}>
@@ -139,23 +150,43 @@ export function ExitCard({ p, left, busy, onApprove, onNotNow, onClose, onFold, 
           <p className="xg-call">
             {verb} {p.qty} at <strong>{rs(p.price.limit)}</strong> <span className="xg-kind">limit</span>
           </p>
-          <p className="xg-net xg-money">
-            <span>Net profit</span> <strong className="is-up">{rs(p.money.net)}</strong> <span>after {rs(c.total)} charges</span>
-          </p>
+          {prot ? (
+            <>
+              <p className="xg-why1">{WHY[pr.rule] || "Protect this position"}</p>
+              <p className="xg-net xg-money">
+                <span>Loss if closed now</span> <strong className="is-down">{rs(Math.abs(p.money.net))}</strong> <span>after {rs(c.total)} charges</span>
+              </p>
+            </>
+          ) : (
+            <p className="xg-net xg-money">
+              <span>Net profit</span> <strong className="is-up">{rs(p.money.net)}</strong> <span>after {rs(c.total)} charges</span>
+            </p>
+          )}
           {p.price.repricedFrom ? (
             <p className="xg-flag" role="status">
               The price moved from {rs(p.price.repricedFrom)} to {rs(p.price.touch)} while you were deciding, so nothing was sent. This is the new price.
             </p>
           ) : null}
           {reasons[0] && <p className="xg-lead">{reasons[0]}</p>}
-          <dl className="xg-grid">
-            <Row k={long ? "Best reached (high)" : "Best reached (low)"} v={`${rs(p.trigger.best)}${p.trigger.bestClock ? ` · ${p.trigger.bestClock}` : ""}`} />
-            <Row k="Live price" v={rs(p.price.last)} />
-            <Row k={long ? "Best bid now" : "Best offer now"} v={rs(p.price.touch)} />
-            <Row k={long ? "Lowest it may sell at" : "Highest it may buy at"} v={rs(p.price.worst)} />
-            <Row k="Gross profit" v={rs(p.money.gross)} money />
-            <Row k="Given back from the best" v={`${rs(p.money.givenBack)} (${p.trigger.givebackPct}%)`} money />
-          </dl>
+          {prot ? (
+            <dl className="xg-grid">
+              <Row k="Live price" v={rs(p.price.last)} />
+              <Row k={long ? "Best bid now" : "Best offer now"} v={rs(p.price.touch)} />
+              <Row k={long ? "Lowest it may sell at" : "Highest it may buy at"} v={rs(p.price.worst)} />
+              <Row k="Loss before charges" v={rs(Math.abs(p.money.gross))} tone="down" money />
+              {typeof pr.cap === "number" ? <Row k="Your limit for one trade" v={rs(pr.cap)} money /> : null}
+              {typeof pr.stop === "number" ? <Row k="The stop you named" v={rs(pr.stop)} /> : null}
+            </dl>
+          ) : (
+            <dl className="xg-grid">
+              <Row k={long ? "Best reached (high)" : "Best reached (low)"} v={`${rs(p.trigger.best)}${p.trigger.bestClock ? ` · ${p.trigger.bestClock}` : ""}`} />
+              <Row k="Live price" v={rs(p.price.last)} />
+              <Row k={long ? "Best bid now" : "Best offer now"} v={rs(p.price.touch)} />
+              <Row k={long ? "Lowest it may sell at" : "Highest it may buy at"} v={rs(p.price.worst)} />
+              <Row k="Gross profit" v={rs(p.money.gross)} money />
+              <Row k="Given back from the best" v={`${rs(p.money.givenBack)} (${p.trigger.givebackPct}%)`} money />
+            </dl>
+          )}
           <ul className="xg-fees xg-money" aria-label="Charges">
             {FEES.filter(([k]) => k !== "dp" || c.dp > 0).map(([k, label]) => (
               <li key={k}>
@@ -186,7 +217,15 @@ export function ExitCard({ p, left, busy, onApprove, onNotNow, onClose, onFold, 
               </ul>
             )}
             <p className="xg-rule">
-              If it is not filled at once it may follow the price to <strong>{rs(p.price.worst)}</strong> at most, and never past <strong>{rs(p.price.floor)}</strong> (break-even after charges). A small move before you press (up to {rs(p.price.drift)}) goes at the new best price; more, and you are asked again. The charges are an estimate; the contract note is final.
+              If it is not filled at once it may follow the price to <strong>{rs(p.price.worst)}</strong> at most
+              {prot ? (
+                ". This position is already losing, so there is no break-even floor: that price is the only bound"
+              ) : (
+                <>
+                  , and never past <strong>{rs(p.price.floor)}</strong> (break-even after charges)
+                </>
+              )}
+              . A small move before you press (up to {rs(p.price.drift)}) goes at the new best price; more, and you are asked again. The charges are an estimate; the contract note is final.
             </p>
           </details>
           <div className="xg-acts">
@@ -219,7 +258,7 @@ export function ExitCard({ p, left, busy, onApprove, onNotNow, onClose, onFold, 
           <p className="xg-whyend">{p.why}</p>
           {done && (
             <p className="xg-net xg-money">
-              <span>Net profit on {done.filled}</span> <strong className={done.net >= 0 ? "is-up" : "is-down"}>{rs(done.net)}</strong> <span>after {rs(done.charges.total)} charges</span>
+              <span>{done.net >= 0 ? "Net profit" : "Net loss"} on {done.filled}</span> <strong className={done.net >= 0 ? "is-up" : "is-down"}>{rs(Math.abs(done.net))}</strong> <span>after {rs(done.charges.total)} charges</span>
             </p>
           )}
           {p.alert && <p className="xg-flag is-stop">{p.alert}</p>}
@@ -314,10 +353,10 @@ export default function ExitGuard({ armMs = ARM_MS }) {
       const d = await api(`${URL}/${encodeURIComponent(p.id)}/${what === "approve" ? "approve" : "not-now"}`, { method: "POST", body });
       merge(d);
       if (d.repriced) setRearm((r) => ({ ...r, [p.id]: (r[p.id] || 0) + 1 }));
-      if (d.repriced) snack("The price moved while you were deciding, so nothing was sent. Check the new price and approve again if you still want it.", { tone: "warn", title: `Exit Guard: ${p.symbol}` });
-      else if (what === "approve") snack(`${p.action} ${p.qty} ${p.symbol} LIMIT ${rs(d.order ? d.order.price : p.price.limit)} sent to Zerodha.`, { tone: "ok", title: "Exit Guard" });
+      if (d.repriced) snack("The price moved while you were deciding, so nothing was sent. Check the new price and approve again if you still want it.", { tone: "warn", title: `${nameOf(p)}: ${p.symbol}` });
+      else if (what === "approve") snack(`${p.action} ${p.qty} ${p.symbol} LIMIT ${rs(d.order ? d.order.price : p.price.limit)} sent to Zerodha.`, { tone: "ok", title: nameOf(p) });
     } catch (e) {
-      snack(e.message || "That did not go through. Nothing was sent.", { tone: "error", title: `Exit Guard: ${p.symbol}` });
+      snack(e.message || "That did not go through. Nothing was sent.", { tone: "error", title: `${nameOf(p)}: ${p.symbol}` });
     }
     setBusy((b) => ({ ...b, [p.id]: "" }));
     read();
@@ -336,7 +375,7 @@ export default function ExitGuard({ armMs = ARM_MS }) {
   return (
     <div className="xg-wrap" role="region" aria-label="Exit Guard">
       <p className="xg-sr" role="status" aria-live="assertive">
-        {live.map((p) => `Exit Guard: ${p.symbol}, ${p.side} ${p.qty}. ${p.side === "long" ? "Sell" : "Buy back"} at ${rs(p.price.limit)}, net profit ${rs(p.money.net)}. Approve or Not now.`).join(" ")}
+        {live.map((p) => `${nameOf(p)}: ${p.symbol}, ${p.side} ${p.qty}. ${p.side === "long" ? "Sell" : "Buy back"} at ${rs(p.price.limit)}, ${isProtect(p) ? `a loss of ${rs(Math.abs(p.money.net))}` : `net profit ${rs(p.money.net)}`}. Approve or Not now.`).join(" ")}
       </p>
       {notes.map(card)}
       {live
@@ -344,7 +383,7 @@ export default function ExitGuard({ armMs = ARM_MS }) {
         .map((p) => (
           <button key={p.id} type="button" className="xg-chip" onClick={() => setOpen(p.id)} aria-label={`Open the ${p.symbol} exit proposal: ${leftOf(p)} seconds left`}>
             <span className="xg-dot" aria-hidden="true" />
-            Exit? <strong>{p.symbol}</strong> <span className="xg-chip__net xg-money">net {rs(p.money.net)}</span> <span className="xg-chip__t">{mmss(leftOf(p))}</span>
+            {isProtect(p) ? "Protect?" : "Exit?"} <strong>{p.symbol}</strong> <span className="xg-chip__net xg-money">{isProtect(p) ? `loss ${rs(Math.abs(p.money.net))}` : `net ${rs(p.money.net)}`}</span> <span className="xg-chip__t">{mmss(leftOf(p))}</span>
           </button>
         ))}
       {live.filter((p) => p.id === openId).map(card)}

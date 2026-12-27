@@ -159,6 +159,95 @@ function priceFor(pos, quote, { floor, band, anchor = null, depth = null } = {})
   return { ok: true, limit: r2(limit), touch: r2(touch), anchor: r2(a), worst: s * (worst - floor) < 0 ? floor : worst, swept: swept && Math.abs(limit - touch) > EPS };
 }
 
+/* ------------------------------------------------------------------------- the loss side (27 Dec 2026) */
+// The Loss Shield's popups (trading/lossshield.js). The same proposal and the same single LIMIT order on the owner's press,
+// but for a position that is LOSING: there is no break-even floor to hold, so the band the popup states is the only bound.
+
+const PROTECT = { looks: 2, ms: 1500, evidenceShare: 0.25, evidenceMin: 250, clearLooks: 3, maxSnoozeMs: 30 * 60000, maxUnansweredMs: 15 * 60000, growShare: 0.5 };
+/** In place of the break-even floor for a protective exit: no floor (the band alone holds the order). */
+const protectFloor = (pos) => (pos.side === "short" ? 1e9 : 0.01);
+/** How far a protective exit may follow the price: three quarters of R, at least 4 ticks, at most 0.15% of the price. */
+function protectBand(R, price) {
+  const lo = 4 * TICK;
+  return onTick(clamp(0.75 * (num(R) ? R : 0), lo, Math.max(lo, price * 0.0015)));
+}
+const newProtect = () => ({ rule: "", holdN: 0, holdSince: 0, mutedUntil: 0, okN: 0, nos: 0, unanswered: 0, lossAtMute: 0 });
+
+/**
+ * How long a losing position is left alone after a protective proposal ended, so one position cannot ring all day:
+ * each "Not now" doubles the wait (3, 6, 12 … minutes, at most 30), each unanswered proposal too (1, 2, 4 … at most 15).
+ * A loss that has grown by `protectStep` since then is asked about at once, whatever the wait (rules.protect).
+ * @param mem     the position's protect memory, BEFORE this ending is counted
+ * @param state   how the proposal ended: "dismissed" | "expired" | "withdrawn" | …
+ * @returns { ms, nos, unanswered }
+ */
+function protectQuiet(mem, state, snoozeMins) {
+  const m = { ...newProtect(), ...(mem || {}) };
+  if (state === "dismissed") return { ms: Math.min(PROTECT.maxSnoozeMs, Math.max(1, snoozeMins) * 60000 * 2 ** m.nos), nos: m.nos + 1, unanswered: m.unanswered };
+  if (state === "expired") return { ms: Math.min(PROTECT.maxUnansweredMs, 60000 * 2 ** m.unanswered), nos: m.nos, unanswered: m.unanswered + 1 };
+  return { ms: state === "withdrawn" ? 0 : 15000, nos: m.nos, unanswered: m.unanswered };
+}
+/** The further loss that ends a wait early: half of the limit for one trade, or half of the loss it was left at. */
+const protectStep = (tradeCap, lossAtMute) => r2(PROTECT.growShare * (num(tradeCap) && tradeCap > 0 ? tradeCap : lossAtMute));
+
+/**
+ * Should the owner be asked to close this LOSING position?
+ * @param pos      { side, qty, avg, exchange, product, overnight? }
+ * @param reading  { now, last, bid, ask, coach: { state, reasons? } }
+ * @param shield   TradingService.shieldFor(key): { on, tradeCap, lock, stop, stopSide }
+ * @param memIn    the last answer's `memory`, or null
+ * @returns { fire, breach, rule, loss, reasons, memory }
+ *   rule  "stop"  the price reached the stop named with the entry
+ *         "cap"   the loss after charges reached the limit for one trade
+ *         "day"   the day's (or the week's) loss limit is reached and this position is losing
+ *         "coach" the desk's own exit reading says exit now, and the loss is a real amount
+ *   breach: a rule holds on this look · fire: it has held long enough and the position is not snoozed
+ */
+function protect(pos, reading, shield, memIn) {
+  const mem = { ...newProtect(), ...(memIn || {}) };
+  const none = (loss = 0) => {
+    Object.assign(mem, { rule: "", holdN: 0, holdSince: 0 });
+    return { fire: false, breach: false, rule: "", loss, reasons: [], memory: mem };
+  };
+  if (!shield || !shield.on || !num(pos.avg) || pos.avg <= 0) return none();
+  const long = pos.side !== "short";
+  const s = long ? 1 : -1;
+  const touch = long ? reading.bid : reading.ask;
+  const at = num(touch) && touch > 0 ? touch : reading.last;
+  if (!num(at) || at <= 0) return none();
+  const net = money(pos, at).net;
+  const loss = net < 0 ? r2(-net) : 0;
+  if (!(loss > 0)) return none();
+  const named = num(shield.stop) && shield.stop > 0 && (shield.stopSide === "BUY") === long ? shield.stop : null;
+  const coach = reading.coach || {};
+  let rule = "";
+  const reasons = [];
+  if (named !== null && num(reading.last) && s * (reading.last - named) <= EPS) {
+    rule = "stop";
+    reasons.push(`The price (${rs(reading.last)}) reached the stop you named with this trade: ${rs(named)}.`);
+  } else if (num(shield.tradeCap) && shield.tradeCap > 0 && loss >= shield.tradeCap) {
+    rule = "cap";
+    reasons.push(`This position is down ${rs(loss)} after charges. Your limit for one trade is ${rs(shield.tradeCap)}.`);
+  } else if (shield.lock) {
+    rule = "day";
+    reasons.push(`${shield.lock.reason} This position is losing ${rs(loss)}.`);
+  } else if (coach.state === "exit-now" && loss >= Math.max(PROTECT.evidenceMin, num(shield.tradeCap) ? shield.tradeCap * PROTECT.evidenceShare : 0)) {
+    rule = "coach";
+    reasons.push(`The desk's exit reading says exit now, and the position is down ${rs(loss)} after charges.`);
+    for (const t of (Array.isArray(coach.reasons) ? coach.reasons : []).slice(0, 2)) if (t) reasons.push(String(t));
+  }
+  if (!rule) return none(loss);
+  // one stray print is not a breach: the same rule must hold on two looks, a second and a half apart
+  if (mem.rule !== rule) Object.assign(mem, { rule, holdN: 0, holdSince: reading.now });
+  mem.holdN += 1;
+  const held = mem.holdN >= PROTECT.looks && reading.now - mem.holdSince >= PROTECT.ms;
+  // left alone after "Not now" or no answer — unless the loss has grown materially since: that is asked about at once
+  const muted = mem.mutedUntil > reading.now;
+  const grown = muted && mem.lossAtMute > 0 && loss >= mem.lossAtMute + protectStep(shield.tradeCap, mem.lossAtMute);
+  if (grown) reasons.push(`The loss has grown from ${rs(mem.lossAtMute)} to ${rs(loss)} since you were last asked.`);
+  return { fire: held && (!muted || grown), breach: true, rule, loss, reasons, memory: mem };
+}
+
 /* ------------------------------------------------------------------------------------ the detector */
 
 const newMemory = (pos) => ({ best: pos.avg, bestAt: pos.entryAt || 0, rsiBest: null, rsiAt: 0, tape: [], holdN: 0, holdSince: 0, mutedUntil: 0, mutedBest: null, firedAt: 0 });
@@ -375,4 +464,4 @@ const pendingOf = (o) => (!o ? 0 : Number(o.pending) > 0 ? Number(o.pending) : M
 /** The Risk Guardian's order tags (riskguardian/venue.js isOurs). */
 const RG_TAG_RE = /^RG[0-9A-Z]{7}$/;
 
-module.exports = { pendingOf, RG_TAG_RE, TICK, PROFILES, DEFAULTS, SPIKE, HOLD, cleanSettings, money, floorOf, rangeOf, bandOf, driftOf, priceFor, planFor, detect, newMemory, outcomeOf, onTick, upTick, downTick, rs, clock };
+module.exports = { PROTECT, protect, protectFloor, protectBand, newProtect, protectQuiet, protectStep, pendingOf, RG_TAG_RE, TICK, PROFILES, DEFAULTS, SPIKE, HOLD, cleanSettings, money, floorOf, rangeOf, bandOf, driftOf, priceFor, planFor, detect, newMemory, outcomeOf, onTick, upTick, downTick, rs, clock };

@@ -290,3 +290,119 @@ test("the rules file cannot reach the broker, a clock or the network", () => {
   const src = fs.readFileSync(path.join(__dirname, "..", "trading", "exitguard-rules.js"), "utf8").replace(/\/\/.*$/gm, "").replace(/\/\*[\s\S]*?\*\//g, "");
   assert.doesNotMatch(src, /require\(["']\.\/(service|broker)["']\)|fetch\(|setInterval|setTimeout|Date\.now\(\)|\/orders|KiteBroker/);
 });
+
+/* ------------------------------------------------------------------ the loss side (27 Dec 2026) */
+
+const SHIELD = { on: true, tradeCap: 5000, lock: null, stop: null, stopSide: null };
+const lookAt = (px, patch = {}) => ({ now: T0 + 60000, last: px, bid: px - 0.05, ask: px + 0.05, coach: { state: "hold" }, ...patch });
+/** The same reading three times, a second apart: the answer once it has held. */
+const held = (pos, px, shield, patch = {}) => {
+  let mem = null;
+  let out = null;
+  for (let i = 0; i < 3; i += 1) {
+    out = R.protect(pos, lookAt(px, { ...patch, now: T0 + 60000 + i * 1000 }), shield, mem);
+    mem = out.memory;
+  }
+  return out;
+};
+
+test("protect: nothing without the shield, in profit, or inside the limit", () => {
+  assert.equal(held(LONG, 1100, null).fire, false);
+  assert.equal(held(LONG, 1100, { on: false }).fire, false);
+  assert.equal(held(LONG, 1230, SHIELD).fire, false, "a position in profit is the Exit Guard's own business");
+  const inside = held(LONG, 1160, SHIELD);
+  assert.equal(inside.fire, false);
+  assert.ok(inside.loss > 4000 && inside.loss < 5000, "the loss is still reported");
+});
+
+test("protect: the limit for one trade, measured after charges at the price the exit would get", () => {
+  const g = held(LONG, 1150.5, SHIELD); // the bid is 1,150.45: 4,955 before charges, over 5,000 after them
+  assert.equal(g.fire, true);
+  assert.equal(g.rule, "cap");
+  assert.ok(g.loss >= 5000);
+  const short = held(SHORT, 1249.5, SHIELD);
+  assert.equal(short.rule, "cap");
+});
+
+test("protect: the same rule must hold on two looks a second and a half apart", () => {
+  const a = R.protect(LONG, lookAt(1149), SHIELD, null);
+  assert.deepEqual([a.breach, a.fire], [true, false]);
+  const b = R.protect(LONG, lookAt(1149, { now: T0 + 60500 }), SHIELD, a.memory);
+  assert.equal(b.fire, false, "two looks, but only half a second");
+  const c = R.protect(LONG, lookAt(1149, { now: T0 + 61600 }), SHIELD, b.memory);
+  assert.equal(c.fire, true);
+  // a look back inside the limit starts the count again
+  const d = R.protect(LONG, lookAt(1165, { now: T0 + 62000 }), SHIELD, c.memory);
+  assert.deepEqual([d.breach, d.memory.holdN], [false, 0]);
+});
+
+test("protect: the named stop counts only for the side it was named for, and only once the price is there", () => {
+  const stop = { ...SHIELD, stop: 1190, stopSide: "BUY" };
+  assert.equal(held(LONG, 1191, stop).fire, false);
+  const g = held(LONG, 1190, stop);
+  assert.deepEqual([g.fire, g.rule], [true, "stop"]);
+  assert.equal(held(SHORT, 1205, stop).fire, false, "a stop named for a long says nothing about a short");
+  const shortStop = { ...SHIELD, stop: 1210, stopSide: "SELL" };
+  assert.equal(held(SHORT, 1210, shortStop).rule, "stop");
+});
+
+test("protect: a locked day offers every losing position; the exit reading needs a real loss", () => {
+  const lock = { ...SHIELD, lock: { kind: "day", reason: "Today's loss (₹10,200) reached your limit for one day." } };
+  const g = held(LONG, 1197, lock);
+  assert.deepEqual([g.fire, g.rule], [true, "day"]);
+  assert.match(g.reasons[0], /reached your limit for one day\. This position is losing/);
+  const coach = { coach: { state: "exit-now", reasons: ["Below VWAP and the opening range low.", "Sellers lead.", "A third reason."] } };
+  assert.equal(held(LONG, 1192, SHIELD, coach).fire, false, "about ₹800 down: under a quarter of the limit");
+  const c = held(LONG, 1185, SHIELD, coach);
+  assert.deepEqual([c.fire, c.rule, c.reasons.length], [true, "coach", 3]);
+  // with no limit known, the reading still needs at least ₹250 of loss
+  assert.equal(held(LONG, 1199, { ...SHIELD, tradeCap: null }, coach).fire, false);
+  assert.equal(held(LONG, 1196, { ...SHIELD, tradeCap: null }, coach).fire, true);
+});
+
+test("protect: a snoozed position is not asked about again until the snooze ends", () => {
+  const first = held(LONG, 1149, SHIELD);
+  const muted = R.protect(LONG, lookAt(1148, { now: T0 + 70000 }), SHIELD, { ...first.memory, mutedUntil: T0 + 200000 });
+  assert.deepEqual([muted.breach, muted.fire], [true, false]);
+  const later = R.protect(LONG, lookAt(1148, { now: T0 + 200001 }), SHIELD, muted.memory);
+  assert.equal(later.fire, true);
+});
+
+test("protect: the band is wider than a profit exit's, and there is no floor", () => {
+  assert.equal(R.protectBand(1, 1200), 0.75);
+  assert.equal(R.protectBand(40, 1200), 1.8, "at most 0.15% of the price");
+  assert.equal(R.protectBand(0, 100), 0.2, "at least four ticks");
+  const px = R.priceFor(LONG, { bid: 1148.95, ask: 1149.05 }, { floor: R.protectFloor(LONG), band: 0.75 });
+  assert.deepEqual([px.ok, px.limit], [true, 1148.95]);
+  const sh = R.priceFor(SHORT, { bid: 1251.95, ask: 1252.05 }, { floor: R.protectFloor(SHORT), band: 0.75 });
+  assert.deepEqual([sh.ok, sh.limit], [true, 1252.05]);
+});
+
+test("protect: each Not now doubles the wait (3, 6, 12 … at most 30 minutes); no answer 1, 2, 4 … at most 15", () => {
+  const min = (mem, state) => R.protectQuiet(mem, state, 3).ms / 60000;
+  assert.deepEqual([0, 1, 2, 3, 4, 9].map((nos) => min({ nos }, "dismissed")), [3, 6, 12, 24, 30, 30]);
+  assert.deepEqual([0, 1, 2, 3, 4, 9].map((unanswered) => min({ unanswered }, "expired")), [1, 2, 4, 8, 15, 15]);
+  // each kind of ending counts its own
+  assert.deepEqual(R.protectQuiet({ nos: 1, unanswered: 2 }, "dismissed", 3), { ms: 360000, nos: 2, unanswered: 2 });
+  assert.deepEqual(R.protectQuiet({ nos: 1, unanswered: 2 }, "expired", 3), { ms: 240000, nos: 1, unanswered: 3 });
+  // a proposal withdrawn because the loss came back inside the limit leaves no wait at all
+  assert.deepEqual(R.protectQuiet({ nos: 2 }, "withdrawn", 3), { ms: 0, nos: 2, unanswered: 0 });
+  assert.equal(R.protectQuiet(null, "filled", 3).ms, 15000);
+});
+
+test("protect: inside a wait, a loss that has grown by half the limit for one trade is asked about at once", () => {
+  assert.equal(R.protectStep(5000, 5192), 2500);
+  assert.equal(R.protectStep(null, 800), 400, "no limit for one trade: half of the loss it was left at");
+  const first = held(LONG, 1149, SHIELD);
+  const mem = { ...first.memory, mutedUntil: T0 + 30 * 60000, lossAtMute: first.loss, nos: 1 };
+  // a little worse: still left alone
+  const worse = R.protect(LONG, lookAt(1140, { now: T0 + 70000 }), SHIELD, mem);
+  assert.deepEqual([worse.breach, worse.fire], [true, false]);
+  // another ₹2,500 down (about 25 rupees a share on 100): asked now, and the reason says why
+  const grown = R.protect(LONG, lookAt(1123, { now: T0 + 71000 }), SHIELD, worse.memory);
+  assert.equal(grown.fire, true);
+  assert.match(grown.reasons[grown.reasons.length - 1], /^The loss has grown from ₹[\d,.]+ to ₹[\d,.]+ since you were last asked\.$/);
+  // with nothing recorded at the mute (an older memory) the wait simply holds
+  const old = R.protect(LONG, lookAt(1100, { now: T0 + 72000 }), SHIELD, { ...first.memory, mutedUntil: T0 + 30 * 60000 });
+  assert.equal(old.fire, false);
+});

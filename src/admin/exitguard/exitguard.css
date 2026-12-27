@@ -213,6 +213,17 @@
   color: var(--ink, #444);
   font-size: 12px;
 }
+/* 27 Dec 2026: the Loss Shield's proposal (closing a losing position) wears the loss colour, and says why first */
+.xg-card--protect.is-live {
+  border-top-color: var(--down, #c53f3a);
+}
+.xg-card--protect.is-live .xg-dot {
+  background: var(--down, #c53f3a);
+}
+.xg-why1 {
+  color: var(--ink, #444);
+  font-weight: 600;
+}
 .xg-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
