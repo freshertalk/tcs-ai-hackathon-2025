@@ -2638,3 +2638,25 @@ promises a profit; every figure about the market has to come from the records on
   and wider every Desk section has its own place in the grid (`intraday-now.css`): a new section needs one too.
 - **Workspace tabs by use** (Watchlist, Desk, Positions, Now, Trade setup, Research, Screener, Advisor, Journal,
   Debrief, Trade Analysis, Paper, Indices, Calendar) and **the logo redrawn** (the sun in the eye; ruby, gold, saffron).
+
+### Live motion, 3D and the Loss Shield (2026-12-27)
+
+Report: `docs/architecture/38-live-motion-and-loss-shield.md`. Tested against a simulated Zerodha only; nothing here
+promises a profit, a fill or a price.
+
+- **Loss Shield** (`server/trading/lossshield.js`, `TradingService._shieldGuard`, Positions → Loss Shield): on by
+  default in real trading. It refuses an order that opens or adds to a position when the day is down 2% of capital
+  (until tomorrow), the week 5% (until Monday), after 3 losing trades in a row (30 minutes), when it adds to a losing
+  position, when it enters within 2% of a circuit that could lock it in, or when it could lose more than 1% of capital
+  at its stop (2% from the price when no stop is named). It never refuses an exit and never sends an order. While it
+  is holding, its limits can be tightened but not loosened. `PUT /api/admin/trading/shield`.
+- **A losing position is offered for closing in a popup** (`exitguard-rules.js` "the loss side", proposal kind
+  `protect`): the Exit Guard's popup and its single LIMIT order on Approve, for a position whose named stop is
+  reached, whose loss reached the limit for one trade, on a locked day, or when the exit coach says exit now. Priced
+  from the live order book, no market order, no automatic order. NSE and BSE cash positions only.
+- **Live motion** (`src/admin/motion/`): the order book in 3D over time, the price rail in Key levels, the plan
+  tracker in the trade plan, the Watchlist group as a skyline. A live value is drawn at once and never eased; motion
+  is a fading trail only. No library, no new request or timer; the 3D scenes are one lazy 6 kB chunk; a load governor
+  drops the trails when drawing gets slow; "motion off" and "reduce motion" are honoured.
+- **Order ticket and Chat Trade** send the named stop with the check and the order (it is not an order) so the shield
+  can measure the loss at it.
