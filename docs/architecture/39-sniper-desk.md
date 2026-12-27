@@ -103,7 +103,22 @@ The owner asked for all permutations and combinations. `node server/measure-wide
 
 ## 4c. What the search found
 
-Not run yet.
+Run on the live server on 28 December at 4:30 AM: 100 stocks, 256 sessions (11 December 2025 to 24 December 2026), chosen on the sessions before 2 September 2026.
+
+| | |
+| --- | --- |
+| Combinations tried | 22,680 |
+| With enough trades to judge | 16,668 |
+| Above zero after costs on the older sessions | 2,617 (16%) |
+| Best score (t) | 2.63 |
+| What luck alone reaches among so many | 3.62 usually, 4.49 in 1 of 20 tries |
+| Passed | **none** |
+
+**Plainly: not one combination of these fourteen ideas is shown to make money.** The best looking one, a gap carrying on at 9:30 AM with the market, one trade a day, made +0.40R a trade on 71 trades. Searching pure noise this widely gives a better looking one every time, so it is not a reason to trade it. The newest sessions stay unopened, so they remain a fair test for later.
+
+What can be learned: in their plain form the ideas made between −0.07R and +0.09R before costs, and costs took about 0.1R a trade. Wider stops cut the cost of a trade from 0.4R (section 4a) to 0.1R, which is a real improvement, but there was little underneath to keep. The two best plain ideas, the gap and the leader carrying on, are close to nothing after costs. Trading against the move lost clearly.
+
+These forms go on trial on paper every evening (4d). Until one proves itself there, none of them should be traded with real money.
 
 ## 4d. Set-ups that prove themselves, every evening
 
@@ -139,7 +154,8 @@ Read from the server's own log on 28 December:
 
 | Found | Effect | Repair |
 | --- | --- | --- |
-| Every headline was tested against about 9,000 company names one by one | The whole site froze 9 to 14 seconds every five minutes, market hours included | Names are looked up by the words of the headline: 120 headlines went from 1,936 ms to 78 ms on the same computer |
+| Every headline was tested against about 9,000 company names one by one | Seconds of the processor at every reading of the news | Names are looked up by the words of the headline: 120 headlines went from 1,936 ms to 78 ms on the same computer |
+| Four services check their old calls every five minutes, and each opened a stock's whole year to read one day, for every waiting stock in one piece. The forecaster never set aside a call that could not be checked, so it asked again for ever | The whole site froze 9 to 14 seconds every five minutes, market hours included | A stored day is read once and remembered, with a pause after each stock; a call that can never be checked is set aside |
 | 160,000 rows handed to one call in the forecaster's training | "Maximum call stack size exceeded": the 5 and 15-minute forecast had stopped learning | Added one by one |
 | The Risk Guardian's weekly calibration never paused | Freezes of 48 to 60 seconds, then a restart by the watchdog; it never finished | A pause after every 40 trades |
 | The memory limit (1 GB) was smaller than the evening's work needs | 46 planned restarts in 8 days; several evening jobs never finished | 2 GB, heap 1.5 GB, and the server reads the same number as pm2 |

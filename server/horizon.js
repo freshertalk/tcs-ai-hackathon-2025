@@ -903,8 +903,30 @@ class Horizon {
 
   async barsFor(symbol, date) {
     if (date === istDate(this.now()) && this._connected()) return (await this._todayBars(symbol)).today;
+    return this._storedDay(symbol, date);
+  }
+
+  /**
+   * One stored session of one stock. Opening a stock's year of bars takes some milliseconds, and the checks of four services ask
+   * for the same days again and again (28 Dec 2026: about 9 seconds in one piece, every five minutes, which froze the site): the
+   * day is remembered until the stock's record changes, and the processor is given back after each stock opened.
+   */
+  async _storedDay(symbol, date) {
     const h = this._historyStore();
-    return (h ? sessions(h.bars(symbol)).get(date) : null) || null;
+    if (!h) return null;
+    const rec = typeof h.record === "function" ? h.record(symbol) : null;
+    const tag = rec ? `${rec.to}|${rec.n}|${rec.asOf || rec.at || ""}` : "";
+    const key = `${symbol}|${date}`;
+    const days = this._dayStore || (this._dayStore = new Map());
+    const hit = days.get(key);
+    if (tag && hit && hit.tag === tag) return hit.day && hit.day.slice();
+    const from = Date.parse(`${date}T00:00:00+05:30`);
+    const day = sessions(h.bars(symbol).filter((b) => b.t >= from && b.t < from + 86400000)).get(date) || null;
+    days.delete(key);
+    if (tag) days.set(key, { tag, day });
+    if (days.size > 600) days.delete(days.keys().next().value); // a day is 75 bars: about 5 MB in all
+    await new Promise((r) => setImmediate(r));
+    return day && day.slice();
   }
 
   /** The check's totals over every stock followed: { 1: { n, ok }, 3: { n, ok } } (5 and 15 minutes). */
@@ -1553,11 +1575,7 @@ class Horizon {
       for (const date of dates) {
         try {
           if (date === today && this._connected()) bars = (await this._todayBars(sym)).today;
-          else {
-            const h = this._historyStore();
-            const day = h ? sessions(h.bars(sym)).get(date) : null;
-            bars = day || null;
-          }
+          else bars = await this._storedDay(sym, date);
         } catch (_) {
           bars = null;
         }
@@ -1576,6 +1594,10 @@ class Horizon {
             this._pending = (this._pending || []).concat([r]);
             just.push(r);
             scored += 1;
+          } else if (date < today) {
+            // a finished session without a bar after this call: it can never be checked, and is not asked for again
+            r.void = true;
+            this._pending = (this._pending || []).concat([r]);
           }
         }
       }

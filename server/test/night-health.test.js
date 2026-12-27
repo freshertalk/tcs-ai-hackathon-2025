@@ -24,6 +24,34 @@ test("a headline is read against 9,000 company names in well under a millisecond
   assert.deepEqual(E.symbolsIn("the superalpha sun company", idx), [], "part of a word is not a name");
 });
 
+test("calls that wait for a check no longer open every stock's year every five minutes, and one that can never be checked is set aside", async () => {
+  const { Horizon } = require("../horizon");
+  const s = Object.create(Horizon.prototype);
+  const day = "2026-12-24";
+  const t0 = Date.parse(`${day}T09:15:00+05:30`);
+  const bars = Array.from({ length: 75 }, (_, i) => ({ t: t0 + i * 300000, o: 100, h: 101, l: 99, c: 100, v: 1 }));
+  let opened = 0;
+  const rec = { to: day, n: 75, asOf: day };
+  Object.assign(s, { _historyStore: () => ({ record: () => rec, bars: () => { opened += 1; return bars; } }), _connected: () => false, now: () => Date.parse("2026-12-28T04:30:00+05:30"), log: { log() {} } });
+  assert.equal((await s.barsFor("SBIN", day)).length, 75);
+  (await s.barsFor("SBIN", day)).length = 0; // a caller may do as it likes with its copy
+  assert.equal((await s.barsFor("SBIN", day)).length, 75);
+  assert.equal(await s.barsFor("SBIN", "2026-12-23"), null);
+  assert.equal(await s.barsFor("SBIN", "2026-12-23"), null);
+  assert.equal(opened, 2, "each day once");
+  rec.n = 76;
+  await s.barsFor("SBIN", day);
+  assert.equal(opened, 3, "read again when the record has changed");
+  // a call made on the day's last bar: nothing follows it
+  const late = { id: "x", symbol: "SBIN", date: day, anchorEnd: t0 + 75 * 300000, price: 100, horizons: { 1: { price: 100, low: 99, high: 101, pct: 0 } } };
+  s._recs = () => new Map([["x", late]]);
+  s._usable = () => null;
+  s._prune = () => {};
+  s._flush = () => {};
+  assert.equal(await s.score(), 0);
+  assert.equal(late.void, true);
+});
+
 test("no learner hands a large sample to one push as arguments (a stack overflow at 120,000 rows)", () => {
   const src = fs.readFileSync(path.join(__dirname, "..", "horizon.js"), "utf8");
   assert.ok(!/push\(\.\.\.\w*[sS]ample/.test(src));
