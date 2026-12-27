@@ -2633,5 +2633,8 @@ promises a profit; every figure about the market has to come from the records on
   script, so private pages load about 70 KB less.
 - **A made-up trading day:** `node server/perf/day.js` runs the whole server on a made-up Kite in paper mode
   (`server/test/tradingday.test.js`); no order request leaves it.
+- **Order ticket:** the number fields step by the stock's own price step and the risk field takes any amount, so a
+  ticket opened from the trade plan can always be submitted as it comes (`OrderTicket.test.js`). On screens of 1280 px
+  and wider every Desk section has its own place in the grid (`intraday-now.css`): a new section needs one too.
 - **Workspace tabs by use** (Watchlist, Desk, Positions, Now, Trade setup, Research, Screener, Advisor, Journal,
   Debrief, Trade Analysis, Paper, Indices, Calendar) and **the logo redrawn** (the sun in the eye; ruby, gold, saffron).

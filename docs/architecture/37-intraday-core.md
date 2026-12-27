@@ -13,13 +13,18 @@ worth can only be measured on your server, by the records this work now keeps. N
 |---|---|
 | 1. Map every page, engine and timer | done (section 2) |
 | 2. Measure the starting weight | done (section 3) |
-| 3. The trading core | built and tested (section 4) |
-| 4. Need-based paid AI | in progress |
-| 5. News & events on the Desk | pending |
-| 6. Cut weight, remove what is not needed | pending |
-| 7. Easy to use | pending |
-| 8. Tests and a made-up trading day | pending |
-| 9. README, notes, final message | pending |
+| 3. The trading core | done (section 4) |
+| 4. Need-based paid AI | done (section 5) |
+| 5. News & events on the Desk | done (section 6) |
+| 6. Key levels in one view; the Kite API read whole | done (section 7) |
+| 7. Research on NSE, and what was added from it | done (section 8) |
+| 8. Cut weight, remove what is not needed | done (sections 9 and 10) |
+| 9. Easy to use; tabs by use; the logo | done (section 11) |
+| 10. Tests and a made-up trading day | done (sections 12 to 14) |
+| 11. README, notes | done |
+
+Steps 6, 7 and part of 9 were added by you during the run ("use the whole Kite API … levels upfront in one view",
+"research what is proven on NSE and implement it", "tabs by usability", "a logo in the colours best for me").
 
 ## 2. Inventory
 
@@ -89,8 +94,8 @@ Production build, no source maps. Sizes are gzip.
 | All style sheets | 201.7 KB (1,185 KB raw) |
 | Public site's main script | 157.4 KB |
 | Private area's script and its one style sheet | 165.1 KB + 166.9 KB |
-| Trading workspace's shared script | 177.8 KB |
-| Print and PDF library (loaded with the workspace) | 124.9 KB + 45.2 KB |
+| Largest single script (the Document page's text) | 177.8 KB |
+| Print and PDF library (fetched only on a Print or PDF press) | 124.9 KB + 45.2 KB |
 
 Server, on the Zerodha simulator (`server/perf/run.js`, 30 seconds, 10 tabs; file `perf/intraday-core-before.json`):
 
@@ -126,16 +131,19 @@ One path, in the order a trader works. Files: `server/market/tradecore.js` (arit
 takes a place; one the bench says loses money is never in the core; one whose own newest 20 calls lose 0.1R or more each
 is dropped until it recovers. Until the bench has run on your server, a default six stand in, every one labelled
 "not proven": 5-minute opening range (stock in play), opening-range breakout, out of the noise, VWAP pullback,
-yesterday's high/low break, stretched fade to VWAP. The other six set-ups of the detector stay measured by the bench
-and can earn a place.
+yesterday's high/low break, stretched fade to VWAP. The other eight set-ups of the detector (two of them added from
+research, section 8) stay measured by the bench and can earn a place.
 
 **The grade.** A count of checks that line up behind the call: a named set-up (20), the market's lean (15), volume (15),
 the daily trend (10), room in the day's range (10), reward after charges (10), time of day (10), the spread (5),
-price at the entry (5), the 15-minute forecast (5, only when proven). 75% or more is A, 55% is B, else C.
+price at the entry (5), the order book's pressure (5, only while it is under a minute old), the 15-minute forecast
+(5, only when proven). 75% or more is A, 55% is B, else C.
 - A is kept for a proven set-up. Without one the best grade is B, and the card says why.
 - An event, a stale price, a wide spread, under 45 minutes to the square-off, or an AI "avoid" cap the grade at C.
-- No trade: no confirmation, after 2:45 PM, an announcement window, the risk gate refuses, or the target pays less than
-  the risk after charges.
+- No trade: no confirmation, after 2:45 PM, an announcement window, the risk gate refuses, the target pays less than
+  the risk after charges, or the charges alone are a quarter of what the trade risks.
+- The plan's prices are on the stock's own price step (Zerodha's tick size), and a short-lived set-up's plan carries
+  a time limit that its record honours.
 - The weights are mine and have no record yet. The review therefore measures each grade's own calls and says plainly
   whether a higher grade has paid more than a lower one.
 
@@ -145,7 +153,8 @@ price at the entry (5), the 15-minute forecast (5, only when proven). 75% or mor
 - A call is recorded once (stock, side, set-up, day), whether or not anyone had the stock open.
 - The core cannot place, change or cancel an order. A test checks it.
 
-Tests: `server/test/tradecore.test.js` (11) and `src/admin/stock/analyzer/TradePlan.test.js` (5).
+Tests: `server/test/tradecore.test.js` (15), `src/admin/stock/analyzer/TradePlan.test.js` (7),
+`src/admin/stock/trade/OrderTicket.test.js` (3).
 
 ## 5. Paid AI when needed (built)
 
@@ -281,7 +290,45 @@ The same notes stand beside each rule in `server/market/knowledge.js`.
 
 ## 9. Lightweight: before and after
 
-WEIGHT_TABLE
+Production build, gzip, no source maps, this PC.
+
+| What | Before (`202bb8f`) | After |
+|---|---|---|
+| First script of every page (`main`) | 157.4 KB | **87.8 KB** |
+| First style sheet (`main`) | 16.9 KB | 16.9 KB |
+| All scripts together | 1,432.7 KB | 1,450.8 KB |
+| All style sheets together | 201.7 KB | 201.8 KB |
+| Largest single script (the Document page's text) | 177.8 KB | 179.0 KB |
+| Public site, scripts on first load | 157.4 KB (one file) | 163.8 KB (three files) |
+| Fetched in the background after sign-in | every page | trading pages only (about 227 KB less) |
+| Source maps in the build | 0 | 0 |
+
+The whole build grew by 18.1 KB of script: the trade plan, the record, the AI card, the news panel, the key levels and
+the guide weigh more than what was removed. What a person downloads to open a private page fell by 69.6 KB.
+
+| Count in the source | Before | After | Budget |
+|---|---|---|---|
+| Server interval timers | 57 | 59 | 60 |
+| Server timeouts | 70 | 71 | 73 |
+| Routes | 533 | 542 | 548 |
+| Page pollers | 104 | 108 | 109 |
+| Page interval timers | 34 | 34 | 35 |
+| Style sheets | 121 | 121 | 122 |
+| Style lines | 74,934 | 74,991 | 75,200 |
+
+The counts went up, not down: this run added features. The budgets now stop them drifting further without a reason.
+
+| Server on the simulator (30 s, 10 tabs) | Before | After |
+|---|---|---|
+| Memory after start | 159 MB | 161 MB |
+| Peak memory under load | 183 MB | 179 MB |
+| Processor under load | 9.1% of one core | 7.4% |
+| Event-loop delay p99 | 26.2 ms | 25.1 ms |
+| Tick delay to the pages (p50 / p95) | 110.5 / 113.4 ms | 110.7 / 114.6 ms |
+| Zerodha requests a second, whole run (quote / history / other) | 0.56 / 2.79 / 1.42 | 0.52 / 2.79 / 1.45 |
+
+One run each: differences of this size are noise. The server is no heavier and no lighter than it was; the saving of
+this run is in what the browser downloads. Files: `perf/intraday-core-before.json`, `perf/intraday-core-after.json`.
 
 A check now fails the build when a budget is passed: `scripts/budget.js` with `scripts/budgets.json`
 (`npm run build` ends with it; `npm run budget` checks the source counts alone; `server/test/budget.test.js`).
@@ -324,11 +371,27 @@ downloads, bench runs, warm start and others) were left: several are used from l
 - **Tabs in the order they are used:** Watchlist, Desk, Positions, Now, Trade setup, Research, Screener, Advisor,
   Journal, Debrief, Trade Analysis, Paper, Indices, Calendar. Your own order in Customize still wins; a saved order
   gives way to the new one once.
+- **The logo**, redrawn as you asked, in the colours your notes record as the favourable ones (ruby, gold, saffron):
+  seven gold rays over an eye whose iris is the sun, with a small price path rising inside it. The site itself keeps
+  Zerodha's palette; only the mark changed. A logo cannot make a trade profitable, and nothing here says it can.
 - **A first-visit guide on the Desk** in five steps, open until "Got it", then one line at the foot.
 - **One main action per card:** the trade plan has one button; the news has one; the AI card has one switch.
 - **Never a dead end:** every empty state says what is missing and what to do.
 
-PRESS_TABLE
+Presses for the everyday tasks. "After" was walked in a browser on the made-up trading day. "Before" is counted from
+the code as it stood at `202bb8f`; it was not walked again.
+
+| Task | Before | After |
+|---|---|---|
+| Open a stock | 1 (a watchlist row, or the search box and Enter) | 1, unchanged |
+| Read the call | 0: the call strip, but no grade, no size and no charges | 0: grade, plan, size, risk, charges and margin on the first screen |
+| A simulated order with its stop | 3 presses and 4 typed fields (quantity, price, stop, risk) | **3 presses, nothing typed**: Review buy order, Buy, Yes |
+| See the news | 2 or more: Research, then the stock; or unfold AI Research and run it | 0 for NSE's filings and the headlines; 1 for the AI's read |
+| Check the risk | 3 or more: open the ticket, type the stop, read the sizer | 0: risk in rupees and as a share of capital, and the gate's sentence, on the plan |
+| Review the day | 1: Debrief, with no record of the plans | 2: Debrief, then Trade plans |
+
+The stop is not sent with the entry order: when the entry fills, the terminal offers the stop-loss order to confirm
+(one more press). That is unchanged and on purpose.
 
 Confirmations on real-money actions are unchanged.
 
@@ -342,6 +405,29 @@ on paper and settled (+1.84R, +1.85R, −0.51R, by construction). **No order req
 call was made. A made-up board-meeting filing capped that stock's grade at C.
 
 These figures say the plumbing works. They say nothing about the market.
+
+### What the browser walk-through found
+
+Walking the made-up day in a browser (not only in tests) found four faults. Each is fixed and has a test.
+
+| Fault | Fix |
+|---|---|
+| The order ticket opened from the trade plan could not be submitted: the browser silently refused the form, because the plan's risk (₹779) was off the "Risk ₹" field's step of 100 | the risk field takes any amount; the four price fields step by the stock's own tick (`OrderTicket.test.js`) |
+| The Desk's stock panel crashed when the live stream was down and the last quote stood in for the order book | the whole-book totals come from the same place as the levels shown (`OrderBook.test.js`) |
+| At 1280 px and wider the key levels dropped into the narrow side column, its names broken letter by letter | the guide, the key levels and the news each have a row of their own in the Desk's grid |
+| The AI settings page went down when the need-based AI card got an answer in another shape | the card says the meter could not be read (`AiNeed.test.js`) |
+
+The second and fourth are faults of this run. The first was older and hidden: any plan whose risk was not a round
+hundred hit it. In the browser, on the fixed build: three stocks opened at 10:30 were graded B, C and C; one ticket
+went from the plan to the made-up Kite in three presses (one order, the only one of the session); at the close the
+three plans settled by themselves (+1.59 R, +1.87 R, −0.48 R, by construction of the made-up prices) and
+**Debrief → Trade plans** showed them by grade, set-up, side and time of day.
+
+Both themes at 390, 768, 1024, 1280 and 1440 px: the trade plan, the key levels, the news, the guide, the stock head,
+the side rail with the order book, the plan record and the AI card were checked by a script for text contrast (4.5:1,
+3:1 for large text), for anything cut off, ending in "…", spilling out of its card or squeezed. Nothing failed after
+the fixes above. The script cannot judge a chart drawn on a canvas, and the browser pane it ran in was hidden, where
+the live stream does not connect: the streaming state of the Desk was not seen.
 
 ## 13. Security review of my own changes
 
@@ -358,7 +444,7 @@ These figures say the plumbing works. They say nothing about the market.
 
 ## 14. Measured, and not measured
 
-**Measured on this PC:** the tests (TEST_LINE); the build's weight before and after; the server under the simulator
+**Measured on this PC:** the tests (server 1,708 of 1,708; pages 856 of 856 in 155 files; all passing on the last commit); the build's weight before and after; the server under the simulator
 (memory, processor, event loop, Zerodha requests); a made-up trading day; the changed pages in both themes at four widths.
 
 **Not measured, and only your server can:** whether any set-up, grade, AI answer or news read is worth anything on the
