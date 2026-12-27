@@ -92,6 +92,19 @@ Measured on the VPS: 193,056 shots, 100 stocks, 270 sessions (21 November 2025 t
 
 **Judgement:** do not loosen any limit. These set-ups at these stop distances should not be traded. A second measurement is worth making only with a few ideas fixed beforehand: stops wide enough that costs are at most about 0.1R (1% or more from the price), held to the square-off, few trades a day, gap set-ups first; chosen on the earlier sessions and judged once on the latest.
 
+## 4b. Every combination, tried honestly
+
+The owner asked for all permutations and combinations. `node server/measure-wide.js` (`server/market/wideshots.js`) tries 16,200: ten simple ideas (gap carries on or closes, unusually busy, yesterday's strong close, the morning's leader, an unusual move, the week's trend; most in both directions) × two levels × five times of day × three market filters × longs, shorts or both × one or three trades a day × three wider stops (0.75% to 4%) × three ways out (square-off, twice the risk, trailing). Charges on ₹1 lakh and slippage are taken off every trade.
+
+- **The danger is luck.** Among thousands of combinations some look brilliant and mean nothing. So each day's results get a random sign, a thousand times over, all combinations together; the best combination of each made-up history shows what luck reaches. A real one must beat 97.5% of those.
+- **Two parts.** Chosen on the older 70% of the sessions; at most three finalists are then judged once on the newest 30%. If none passes the first part, the newest sessions are not read.
+- **Tested on made-up markets first:** in 60 random markets without charges 5 reached the last check and none passed it; an edge of 1.2% a day on gap days was found in 20 of 20; an edge that died before the newest sessions was refused; nothing after the deciding time changes what was known.
+- **Result: see section 4c.**
+
+## 4c. What the search found
+
+Not run yet.
+
 ## 5. Early exits, replayed
 
 **Built: yes. Replayed on real history: yes; none is kept.** Change per trade over all set-ups, earlier part and latest part:
@@ -195,6 +208,11 @@ Every page's code was read; 18 findings were High, about 45 Medium, about 20 Low
 - **Dead code** listed but not all removed: 46 JavaScript lines are never referenced; `framer-motion` was removed.
 
 Found during the last checks: the Document's contents did not land on far chapters (`26000d9`); the Chat Trade evaluation carried one case's reserved risk into the next, and a clock set back could hold that room for good (`3ac3181`).
+
+**Found after the measurement (28 December 2026), fixed with tests**
+
+- **A losing set-up came back without its name.** The trade plan dropped a set-up the bench calls losing, but the same trade then came through as an unnamed level break, graded up to B, with a real order ready. It is now refused by name, with no order and no paper button, and followed in the background so that a set-up that recovers can return. Bare level breaks whose newest 20 calls lose are refused the same way.
+- **New Loss Shield limits.** At most 3 new intraday trades a day (the owner's choice), counting closed, open and waiting ones; and no intraday share entry whose charges are 25% or more of what it risks at its named stop (my default, the same floor as the trade plan's). Exits are never refused. Both can be changed or set to 0 on Positions, but not loosened once the day's trades are used up.
 
 ## 8. What was examined, and what was not
 
@@ -366,11 +384,11 @@ After only: Positions shift 0.0275, one late frame (148 ms); Document 0.0055, 4 
 2. **Measure the odds.** The server does it by itself each night. To have it now, on the VPS after 3:35 PM: `cd ~/tcs-ai-hackathon-2025 && node server/measure-shots.js`. It takes a few minutes, changes nothing, and writes `drishtiai-shots.json` (counts and averages only).
 3. **Bring that file back** to the project folder, so the exits and thresholds can be judged on it.
 4. **Pin your stocks** on the Watchlist's Sniper board and read its limits once, above all shots a day and grade.
-5. **Tell the Loss Shield your real trading capital** if the morning margin is not the right base.
+5. Loss Shield capital: read from Zerodha each morning (the owner's choice, 28 December 2026).
 6. **Watch it for some days with Trading OFF** (the shots run on paper) before taking a real one.
 7. Optional: Risk Guardian Live, your switch, if you want stops that move by themselves. Optional: a paid run of the Chat Trade evaluation with a real model.
 
 ## 13. Questions for the owner
 
 1. Any plain admin can reset the paper book and switch its automatic mode (`POST /api/admin/paper/reset`, `PUT /api/admin/paper/auto`). Should that be for superadmins only? Left as it was, because it takes a power from someone.
-2. Three shots a day, grade A: right for you, or stricter?
+2. ~~Three shots a day?~~ Answered on 28 December 2026: 3 intraday trades a day, enforced on all real orders by the Loss Shield.

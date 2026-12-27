@@ -456,3 +456,37 @@ test("28 Dec 2026 (audit R2, R3): another person's card is never sized with the 
   assert.deepEqual([seen.took, seen.qty, seen.paper], [undefined, undefined, undefined]);
   fs.rmSync(s.dir, { recursive: true, force: true });
 });
+
+test("28 Dec 2026: a set-up measured as losing does not come back as an unnamed call with an order ready", async () => {
+  const orb = { id: "orb", name: SU.NAMES.orb, side: "long", entry: 500.2, stop: 497.2, target: 504.7 };
+  const s = stand({ setups: [orb] });
+  s.core.bench = { view: () => ({ rows: [{ id: "setup:orb", verdict: "loses money", avgR: -0.42, n: 900 }] }) };
+  const c = await s.core.card("SBIN", { trading: s.trading });
+  assert.equal(c.grade, "none");
+  assert.equal(c.action, "stand-aside");
+  assert.equal(c.ticket, null, "no order is prepared");
+  assert.match(c.headline, /Opening-range breakout has lost money here.*-0\.42R each after costs/);
+  assert.equal(c.losing.id, "orb");
+  assert.equal(c.plan.stop, 497.2, "its own levels, as they were measured");
+  // it is still followed, so that a set-up that recovers can return; the desk's grades and lists leave it out
+  const rec = s.docs.items(COLLECTION);
+  assert.equal(rec.length, 1);
+  assert.deepEqual([rec[0].setup, rec[0].grade, rec[0].proof], ["orb", "none", "losing"]);
+  assert.equal(s.core.board({}).today.length, 0);
+  const done = { ...rec[0], outcome: { how: "target", r: 1.4 } };
+  const rv = T.review([done], { names: SU.NAMES });
+  assert.equal(rv.settled, 0);
+  assert.equal(rv.byGrade.length, 0);
+  assert.equal(rv.record.orb.n, 1);
+});
+
+test("28 Dec 2026: bare level breaks that have lost lately are refused too; a trusted set-up beside a losing one still counts", async () => {
+  const s = stand();
+  for (let i = 0; i < 20; i += 1) s.core._save({ id: `x${i}`, date: DAY, at: i, symbol: "TCS", side: "long", setup: null, grade: "B", bucket: "open", outcome: { how: "stop", r: -1.1 } });
+  const c = await s.core.card("SBIN", { trading: s.trading });
+  assert.equal(c.grade, "none");
+  assert.match(c.headline, /level break with no set-up behind it has lost money here/i);
+  const two = stand({ setups: [{ id: "gap-go", name: SU.NAMES["gap-go"], side: "long", entry: 500, stop: 497, target: 505 }, { id: "orb", name: SU.NAMES.orb, side: "long", entry: 500.2, stop: 497.2, target: 504.7 }] });
+  two.core.bench = { view: () => ({ rows: [{ id: "setup:gap-go", verdict: "loses money", avgR: -0.2, n: 90 }] }) };
+  assert.equal((await two.core.card("SBIN", { trading: two.trading })).setup.id, "orb");
+});

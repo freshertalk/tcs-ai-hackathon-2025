@@ -310,6 +310,8 @@ export const TRADING = [
           "**The week’s loss limit: 5% of capital**, counted from Monday from your journal’s closed trades plus today. Reached: no new position until Monday.",
           "**After 3 losing trades in a row today: a pause of 30 minutes** from the last one. The trade taken straight after a run of losses is the one most often regretted.",
           "**No adding to a losing position.** If the price is more than 0.1% against your average, a buy that adds to the long (or a sell that adds to the short) is refused.",
+          "**3 new intraday trades a day**, closed, open and still waiting to fill all counted. After that, no new intraday position until tomorrow. Adding to a position you already hold is not a new trade.",
+          "**No trade that works for its charges.** An intraday share order whose charges are 25% or more of what it risks at the stop you named is refused, and the message says how far a stop would have to be. In a year of real history here, charges took about 40% of the risk of every trade with a close stop.",
           "**No entry into a circuit trap.** A short within 2% of the upper circuit, or a long within 2% of the lower one, is refused: at the circuit there may be nobody to trade with, and the position cannot be closed.",
           "**One trade may lose at most 1% of capital** — and never more than what is left of the day’s limit. The loss is measured **at the stop you named** (the Desk’s trade plan sends its stop with the order; in TradeAI, the stop you typed). **With no stop named it is measured 2% from the price.** Too big: the order is refused and the message gives the quantity that fits.",
         ],

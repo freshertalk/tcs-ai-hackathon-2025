@@ -53,6 +53,9 @@ class TradeCoreError extends Error {
   }
 }
 
+/** What kind of trade a card is: its set-up, the losing set-up behind it, or a bare level break. */
+const kindOf = (b) => (b.setup ? b.setup.id : b.losing ? b.losing.id : "level");
+
 class TradeCore {
   /**
    * @param market       MarketService (verdict, context, flowSnapshot, minuteBarsBetween, watchlist)
@@ -179,6 +182,8 @@ class TradeCore {
     if (this._core && now - this._coreAt < 60000) return this._core;
     const rv = T.review(this.calls({ days: KEEP_DAYS }), { names: SU.NAMES });
     this._core = T.chooseCore({ names: SU.NAMES, bench: this._benchRows(), record: rv.record, recent: rv.recent });
+    const level = T.standingOf(rv.recent.level);
+    this._core.level = level.proof === "losing" ? { id: "level", name: "A level break with no set-up behind it", why: level.why } : null;
     this._coreAt = now;
     return this._core;
   }
@@ -244,6 +249,9 @@ class TradeCore {
       const su = mine[0] || null;
       const meta = su ? core.find((c) => c.id === su.id) : null;
       base.setup = su ? { id: su.id, name: su.name, what: meta.what, proof: meta.proof, why: meta.why, entry: su.entry, stop: su.stop, target: su.target, side: su.side, hold: su.hold || null, quality: num(su.quality) ? su.quality : null } : null;
+      // 28 Dec 2026: nothing the desk trusts fired, but a kind it has measured as losing did (or bare level breaks lose)
+      const dead = su || !side ? null : fired.filter((s) => s.side === side).map((s) => ({ s, d: (core.dropped || []).find((x) => x.id === s.id) })).find((x) => x.d) || null;
+      base.losing = dead ? { id: dead.d.id, name: dead.d.name, why: dead.d.why } : su || !side ? null : core.level || null;
       base.setupsNote = setupsNote || (outside.length ? `${outside.join(", ")} also fired, but ${outside.length > 1 ? "they are" : "it is"} not in the core.` : "");
       let ctx = null;
       try {
@@ -273,7 +281,7 @@ class TradeCore {
       } catch (_) {
         step = null;
       }
-      base.plan = T.planOf({ day, setup: base.setup, tickSize: step || undefined });
+      base.plan = T.planOf({ day, setup: base.setup || (dead ? dead.s : null), tickSize: step || undefined });
     }
     if (this._cards.size > 80) this._cards.clear();
     this._cards.set(symbol, { at: now, base });
@@ -347,6 +355,7 @@ class TradeCore {
       state: b.day.state,
       detail: b.day.detail,
       setup: b.setup,
+      losing: b.losing,
       tide: b.tide,
       withDaily: b.day.withDaily === "with" ? true : b.day.withDaily === "against" ? false : undefined,
       volumePace: b.day.movement.volumePace,
@@ -364,10 +373,10 @@ class TradeCore {
       ai,
       gate: g,
     });
-    const id = plan ? `${b.date}|${symbol}|${plan.side}|${b.setup ? b.setup.id : "level"}` : null;
-    if (record && plan && grade.grade !== "none") this._record(id, b, plan, grade, ai, source);
+    const id = plan ? `${b.date}|${symbol}|${plan.side}|${kindOf(b)}` : null;
+    if (record && plan && (grade.grade !== "none" || b.losing)) this._record(id, b, plan, grade, ai, source);
     const kept = id ? this._recs().get(id) : null;
-    const rv = this._reviewLite(b.setup ? b.setup.id : "level", grade.grade);
+    const rv = this._reviewLite(kindOf(b), grade.grade);
     const tradingOn = acct ? acct.tradingOn : null;
     Object.assign(out, {
       ...grade,
@@ -377,6 +386,7 @@ class TradeCore {
       // the readings behind the checks, as numbers (the need test and the AI's brief read them; nothing of the account is here)
       facts: { volumePace: mv.volumePace, rangeUsedPct: mv.rangeUsedPct, vsVwapPct: mv.vsVwapPct, changePct: mv.changePct, gapPct: mv.gapPct, usualPct: num(mv.atr) && num(b.last) && b.last > 0 ? Math.round((mv.atr / b.last) * 10000) / 100 : null, rsi5: mv.rsi5, marketLean: b.tide, dailyTrend: b.day.withDaily, rr: ref ? ref.rrAfterCosts : null, spreadR: num(spreadR) ? Math.round(spreadR * 1000) / 1000 : null, chaseR: num(chaseR) ? Math.round(chaseR * 100) / 100 : null },
       setup: b.setup ? { id: b.setup.id, name: b.setup.name, what: b.setup.what, proof: b.setup.proof, why: b.setup.why } : null,
+      losing: b.losing ? { id: b.losing.id, name: b.losing.name } : null,
       setupsNote: b.setupsNote,
       plan,
       size,
@@ -454,8 +464,8 @@ class TradeCore {
       at: b.at,
       symbol: b.symbol,
       side: plan.side,
-      setup: b.setup ? b.setup.id : null,
-      proof: b.setup ? b.setup.proof : null,
+      setup: kindOf(b) === "level" ? null : kindOf(b),
+      proof: b.setup ? b.setup.proof : b.losing ? "losing" : null,
       grade: grade.grade,
       score: grade.score,
       entry: plan.entry,
@@ -523,7 +533,7 @@ class TradeCore {
     return {
       at: new Date(this.now()).toISOString(),
       today: all
-        .filter((c) => c.date === today)
+        .filter((c) => c.date === today && c.grade !== "none")
         .reverse()
         .map((c) => ({ id: c.id, at: c.at, symbol: c.symbol, side: c.side, setup: name(c), grade: c.grade, entry: c.entry, stop: c.stop, target: c.target, ...(owner ? { took: Boolean(c.took), paper: Boolean(c.paper), qty: c.qty || null } : {}), ai: c.ai, outcome: c.outcome ? { how: c.outcome.how, r: c.outcome.r, price: c.outcome.price, rupees: c.qty && num(c.outcome.r) ? Math.round(c.outcome.r * c.riskPerShare * c.qty) : null } : null })),
       review: this.review({ days }),

@@ -200,3 +200,21 @@ describe("28 Dec 2026: a box left blank", () => {
     expect(screen.getByRole("region", { name: "Loss Shield" }).textContent).toContain("Not saved: enter");
   });
 });
+
+test("28 Dec 2026: the trades of the day are counted against their limit, and both new limits can be set", async () => {
+  const c = { ...config, tradesPerDay: 3, costPct: 25 };
+  const { rerender } = render(<LossShield data={data({ config: c, standing: standing({ trades: { count: 2, limit: 3, full: false } }) })} />);
+  const text = () => screen.getByRole("region", { name: "Loss Shield" }).textContent;
+  expect(text()).toContain("Intraday trades today2 of 3then no more until tomorrow");
+  expect(text()).toContain("No intraday entry whose charges are 25% or more of what it risks at its stop.");
+  rerender(<LossShield data={data({ config: c, standing: standing({ trades: { count: 3, limit: 3, full: true } }) })} />);
+  expect(text()).toContain("no new intraday position until tomorrow");
+  fireEvent.click(screen.getByRole("button", { name: "Limits" }));
+  fireEvent.change(screen.getByLabelText(/New intraday trades allowed in a day/), { target: { value: "2" } });
+  fireEvent.change(screen.getByLabelText(/Refuse an entry when charges are this much of its risk/), { target: { value: "" } });
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Save limits" }));
+  });
+  expect(mockCalls[0].body.tradesPerDay).toBe("2");
+  expect(mockCalls[0].body.costPct).toBe(0);
+});

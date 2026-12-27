@@ -166,7 +166,7 @@ export default function TradePlan({ symbol, state, extra = [] }) {
 
       {plan && (
         <dl className="tp__nums">
-          <Num k={long ? "Buy at" : "Sell at"} v={inr(plan.entry)} sub={d.setup ? d.setup.name : "Level break"} />
+          <Num k={long ? "Buy at" : "Sell at"} v={inr(plan.entry)} sub={d.setup ? d.setup.name : d.losing && d.losing.id !== "level" ? d.losing.name : "Level break"} />
           <Num k="Stop" v={inr(plan.stop)} sub={`${plan.riskPct}% away`} tone="down" />
           <Num k="Target" v={inr(plan.target)} sub={size && isNum(size.rrAfterCosts) ? `${size.rrAfterCosts}× the risk after charges` : `${plan.rr}× the risk`} tone="up" />
           {size ? (
@@ -260,7 +260,7 @@ export default function TradePlan({ symbol, state, extra = [] }) {
       ))}
 
       <small className="tp__foot">
-        {d.record && d.record.setup ? `${d.setup ? d.setup.name : "Level breaks"}: ${rLine(d.record.setup)}. ` : grade !== "none" ? "No settled calls of this kind yet: its record builds as the desk runs. " : ""}
+        {d.record && d.record.setup ? `${d.setup ? d.setup.name : d.losing && d.losing.id !== "level" ? d.losing.name : "Level breaks"}: ${rLine(d.record.setup)}. ` : grade !== "none" ? "No settled calls of this kind yet: its record builds as the desk runs. " : ""}
         {d.setup && d.setup.proof !== "proven" ? "Not proven on your server yet. " : ""}
         A count of evidence, not a promise and not advice.
       </small>

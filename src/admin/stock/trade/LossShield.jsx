@@ -90,6 +90,15 @@ function Rooms({ standing, c, cooling }) {
         tone={cooling ? "is-danger" : c.streak > 0 && s.streak.count === c.streak - 1 ? "is-warn" : ""}
         tip="Counted from today’s closed trades, after charges. The trade taken straight after a run of losses is the one most often taken to win it back."
       />
+      {s.trades ? (
+        <Fact
+          label="Intraday trades today"
+          text={c.tradesPerDay > 0 ? `${s.trades.count} of ${c.tradesPerDay}` : `${s.trades.count}`}
+          note={c.tradesPerDay > 0 ? (s.trades.full ? "no new intraday position until tomorrow" : "then no more until tomorrow") : "no limit set"}
+          tone={s.trades.full ? "is-danger" : c.tradesPerDay > 1 && s.trades.count === c.tradesPerDay - 1 ? "is-warn" : ""}
+          tip="Intraday positions opened today, closed or still open. Every trade pays its charges whether it wins or not. Closing is never refused."
+        />
+      ) : null}
     </div>
   );
 }
@@ -101,7 +110,7 @@ const PCT = [
 ];
 
 // 28 Dec 2026: a box left blank. The server skips a blank, so a cleared limit used to be reported as saved and stayed in force.
-const BLANK_IS_OFF = { dayLossPct: "the day’s limit", weekLossPct: "the week’s limit", tradeLossPct: "the limit for one trade", streak: "the pause after losing trades", circuitPct: "the distance from a circuit limit" };
+const BLANK_IS_OFF = { dayLossPct: "the day’s limit", weekLossPct: "the week’s limit", tradeLossPct: "the limit for one trade", streak: "the pause after losing trades", circuitPct: "the distance from a circuit limit", tradesPerDay: "the trades of a day", costPct: "the share charges may take" };
 const NEEDED = { assumedStopPct: "how far from the price to measure a trade with no stop", coolMin: "how many minutes a pause lasts" }; // these two cannot be 0
 const isBlank = (v) => v === "" || v === null || v === undefined;
 
@@ -173,6 +182,7 @@ export default function LossShield({ data, onSaved, say }) {
           {capital ? `Measured against ${money(capital)} (${c.capital > 0 ? "the capital you set" : "this morning’s available margin"}).` : "Your capital has not been read from Zerodha yet: the limits that are a share of it start once it is."}
           {c.noAddToLoser ? " No adding to a losing position." : ""}
           {c.circuitPct > 0 ? ` No position within ${c.circuitPct}% of a circuit limit that could lock it in.` : ""}
+          {c.costPct > 0 ? ` No intraday entry whose charges are ${c.costPct}% or more of what it risks at its stop.` : ""}
           {c.exits ? " A losing position over a limit is offered for closing in a popup." : " Closing popups are off."}
         </p>
       )}
@@ -223,6 +233,16 @@ export default function LossShield({ data, onSaved, say }) {
             <span>Keep this far from a circuit limit (%)</span>
             <input type="number" min="0" step="0.5" value={form.circuitPct} onChange={set("circuitPct")} />
             {offWord(form.circuitPct)}
+          </label>
+          <label className="tr-field">
+            <span>New intraday trades allowed in a day</span>
+            <input type="number" min="0" step="1" value={form.tradesPerDay} onChange={set("tradesPerDay")} />
+            {offWord(form.tradesPerDay)}
+          </label>
+          <label className="tr-field">
+            <span>Refuse an entry when charges are this much of its risk (%)</span>
+            <input type="number" min="0" step="5" value={form.costPct} onChange={set("costPct")} />
+            {offWord(form.costPct)}
           </label>
           <button type="submit" className="adm-btn adm-btn--solid adm-btn--sm" disabled={busy}>
             Save limits

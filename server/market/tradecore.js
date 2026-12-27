@@ -273,6 +273,9 @@ function gradeOf(f = {}) {
     return none(why ? why.text : "The risk gate refuses this trade.");
   }
   if (num(f.rr) && f.rr < 1) return none(`After charges the target pays ${f.rr}× the risk: less than it costs to be wrong.`);
+  // 28 Dec 2026: this very kind of trade is measured as losing. (Before, only its name was dropped and the same trade came
+  // through as an unnamed level break, graded up to B, with an order ready)
+  if (f.losing) return none(`${f.losing.name} has lost money here: ${f.losing.why} Leave it.`);
   // the edge-to-cost floor: a trade whose charges are a quarter of what it risks cannot pay for itself over many tries.
   // (SEBI's study of FY2023: 71% of individual intraday traders in cash equities lost money, and costs were a large part of it)
   if (num(f.costR) && f.costR >= COST_FLOOR) return none(`The charges alone are ${Math.round(f.costR * 100)}% of what this trade risks: the stop is too close for the trade to pay for itself.`);
@@ -433,10 +436,14 @@ function settle(call, bars, { done = false, cost = null, notional = 100000 } = {
  * @param calls settled and open calls [{ grade, setup, side, bucket, took, outcome: { r, how } }]
  */
 function review(calls = [], { names = {} } = {}) {
-  const settled = calls.filter((c) => c && c.outcome && num(c.outcome.r));
-  const group = (key, label = (k) => k) => {
+  // a call refused because its kind loses is still followed (grade "none"), so that a kind that recovers can return; it counts
+  // for its kind only, never for the desk's grades and totals
+  const every = calls.filter((c) => c && c.outcome && num(c.outcome.r));
+  calls = calls.filter((c) => c && c.grade !== "none");
+  const settled = every.filter((c) => c.grade !== "none");
+  const group = (key, label = (k) => k, from = settled) => {
     const m = new Map();
-    for (const c of settled) {
+    for (const c of from) {
       const k = key(c);
       if (k === null || k === undefined || k === "") continue;
       if (!m.has(k)) m.set(k, []);
@@ -446,11 +453,11 @@ function review(calls = [], { names = {} } = {}) {
   };
   const order = ["A", "B", "C"];
   const byGrade = group((c) => c.grade, (k) => `Grade ${k}`).sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
-  const bySetup = group((c) => c.setup || "level", (k) => (k === "level" ? "Level break, no set-up" : names[k] || k));
+  const bySetup = group((c) => c.setup || "level", (k) => (k === "level" ? "Level break, no set-up" : names[k] || k), every);
   // demotion reads the newest calls only, so a set-up that has stopped working is caught, and one that recovers returns
   const recent = {};
   for (const s of bySetup) {
-    const last = settled.filter((c) => (c.setup || "level") === s.id).slice(-PROOF.demoteAfter).map((c) => c.outcome.r);
+    const last = every.filter((c) => (c.setup || "level") === s.id).slice(-PROOF.demoteAfter).map((c) => c.outcome.r);
     recent[s.id] = stats(last);
   }
   const a = byGrade.find((g) => g.id === "A");

@@ -203,3 +203,37 @@ test("a stop named a tick away does not let any size through: it is measured at 
   // a stop further than that is measured exactly, as before
   assert.equal(S.judge({ cfg: cfg(), st, order: order({ quantity: 100, stop: 990 }) }).risk.distance, 10);
 });
+
+test("28 Dec 2026: only so many new intraday trades a day; waiting entries count, adding and closing do not", () => {
+  const trip = (h, over = {}) => ({ entryAt: NOW - h * 3600000, exitAt: NOW - h * 3600000 + 600000, net: 100, product: "MIS", ...over });
+  const mis = order({ product: "MIS" });
+  const st = standing({ trips: [trip(1), trip(30), trip(1, { product: "CNC" })], openNow: 1 });
+  assert.deepEqual(st.trades, { count: 2, limit: 3, full: false }, "yesterday's trade and delivery are not counted");
+  assert.equal(S.judge({ cfg: cfg(), st, order: mis }).ok, true);
+  const open = { waiting: ["NSE:TCS:MIS"] };
+  const no = S.judge({ cfg: cfg(), st, order: mis, open });
+  assert.equal(no.code, "shield_trades");
+  assert.match(no.message, /3 intraday trades today \(1 still waiting to fill\), and your limit is 3/);
+  assert.equal(S.judge({ cfg: cfg(), st, order: mis, open: { waiting: ["NSE:SBIN:MIS"] } }).ok, true, "its own waiting order is not another trade");
+  const full = standing({ trips: [trip(1), trip(1)], openNow: 1 });
+  assert.equal(full.trades.full, true);
+  assert.equal(S.judge({ cfg: cfg(), st: full, order: mis, position: { quantity: 50, average: 990, last: 1000 } }).ok, true, "adding to a winner is the same trade");
+  assert.equal(S.judge({ cfg: cfg(), st: full, order: mis, position: { quantity: -50, average: 1010, last: 1000 } }).code, "shield_trades", "turning a short into a long is a new one");
+  assert.equal(S.judge({ cfg: cfg(), st: full, order: mis, reduces: true }).ok, true);
+  assert.equal(S.judge({ cfg: cfg(), st: full, order: order({ product: "CNC" }) }).ok, true);
+  assert.equal(S.judge({ cfg: cfg({ tradesPerDay: 0 }), st: full, order: mis }).ok, true, "0 switches it off");
+  assert.equal(S.loosens(cfg(), cfg({ tradesPerDay: 5 })), true);
+  assert.equal(S.loosens(cfg(), cfg({ tradesPerDay: 2, costPct: 10 })), false);
+});
+
+test("28 Dec 2026: an entry whose charges eat its risk is refused, with the stop that would fit", () => {
+  const st = standing();
+  const a = S.judge({ cfg: cfg(), st, order: order({ stop: 998 }), charges: 80 }); // risks ₹200, costs ₹80
+  assert.equal(a.code, "shield_cost");
+  assert.match(a.message, /are 40% of what this trade risks.*more than ₹3\.2 \(0\.32%\) from the price would fit/);
+  assert.equal(S.judge({ cfg: cfg(), st, order: order({ stop: 996.7 }), charges: 80 }).ok, true, "and that stop does fit");
+  assert.equal(S.judge({ cfg: cfg(), st, order: order({ side: "SELL", stop: 1002 }), charges: 80 }).code, "shield_cost");
+  assert.equal(S.judge({ cfg: cfg(), st, order: order(), charges: null }).ok, true, "no stop named: nothing to measure");
+  assert.equal(S.judge({ cfg: cfg({ costPct: 0 }), st, order: order({ stop: 998 }), charges: 80 }).ok, true);
+  assert.equal(S.loosens(cfg(), cfg({ costPct: 40 })), true);
+});

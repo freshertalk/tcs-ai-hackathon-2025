@@ -35,3 +35,4 @@ server/chattrade/eval/results/
 
 # the measurement brought back from the VPS (node server/measure-shots.js)
 drishtiai-shots.json
+drishtiai-wide.json

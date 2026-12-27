@@ -32,7 +32,7 @@ const risk = require("./risk");
 const discipline = require("./discipline");
 const shield = require("./lossshield"); // 27 Dec 2026: hard stops on new risk, on by default
 const { greenDays } = require("./greendays");
-const { TradeJournal, excursion } = require("./journal");
+const { TradeJournal, excursion, chargeParts } = require("./journal");
 const { chargesOf } = require("../riskguardian/limits");
 const { dayCharges } = require("./daycharges"); // 8 Dec 2026: the day's charges & taxes and the net P&L beside the P&L
 
@@ -89,6 +89,12 @@ const round2 = (x) => Math.round(x * 100) / 100;
 const MAY_FILL = new Set([...LIVE, "CANCEL PENDING"]);
 const RG_TAG = /^RG[0-9A-Z]{7}$/; // the Risk Guardian's own orders (riskguardian/venue.js): protective by construction
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** The charges in rupees of an intraday share trade, in and out. */
+function roundTrip(exchange, entry, exit, qty, long) {
+  const p = chargeParts({ exchange, turnoverBuy: (long ? entry : exit) * qty, turnoverSell: (long ? exit : entry) * qty, intraday: true });
+  return p.brokerage + p.stt + p.exchange + p.sebi + p.gst + p.stamp;
+}
 
 class TradingService {
   /**
@@ -585,7 +591,7 @@ class TradingService {
     try {
       // today's fills first, so a trade closed a minute ago counts (the journal is otherwise fed when a page reads it);
       // at most one read of Zerodha's trades in twenty seconds, so an order is not held up by it
-      if (cfg.enabled && (cfg.streak > 0 || cfg.afterCharges) && this.market.kiteAuth() && !(now - (this._shieldFedAt || 0) < 20000)) {
+      if (cfg.enabled && (cfg.streak > 0 || cfg.afterCharges || cfg.tradesPerDay > 0) && this.market.kiteAuth() && !(now - (this._shieldFedAt || 0) < 20000)) {
         this._shieldFedAt = now;
         const trades = await this.trades();
         this._shieldTrades = { day: today, trades };
@@ -607,7 +613,7 @@ class TradingService {
     } catch (_) {
       trips = [];
     }
-    const st = shield.standing({ cfg, capital, dayPnl, weekPnl, trips, now, lock: this._shieldLock() });
+    const st = shield.standing({ cfg, capital, dayPnl, weekPnl, trips, openNow: (net || []).filter((p) => p.product === "MIS" && p.quantity !== 0).length, now, lock: this._shieldLock() });
     if (cfg.enabled && st.breach && !st.lock) st.lock = this._shieldLockNow(st.breach);
     return { ...st, charges, config: cfg, net };
   }
@@ -618,7 +624,7 @@ class TradingService {
     const next = shield.clean(input || {}, cur);
     if (shield.loosens(cur, next)) {
       const st = this._shieldLock() ? null : await this.shieldStatus().catch(() => null);
-      if (this._shieldLock() || (st && st.streak.cooling)) {
+      if (this._shieldLock() || (st && (st.streak.cooling || st.trades.full))) {
         throw new TradingError("The Loss Shield is holding new positions back just now: its limits can be tightened, but not loosened or switched off until that ends.", "shield_locked", 409);
       }
     }
@@ -723,7 +729,9 @@ class TradingService {
     const fresh = new Map();
     for (const e of this._entries) fresh.set(e.key, (fresh.get(e.key) || 0) + e.risk);
     for (const [key, x] of fresh) if (!by.has(key)) by.set(key, x);
-    return { loss: round2([...by.values()].reduce((a, x) => a + x, 0)), none: [...none] };
+    // intraday entries not filled yet: they count towards the trades of the day
+    const waiting = [...by.keys()].filter((k) => !held.has(k) && k.endsWith(":MIS"));
+    return { loss: round2([...by.values()].reduce((a, x) => a + x, 0)), none: [...none], waiting };
   }
 
   _shieldRemember(order, stop, orderId = "") {
@@ -758,7 +766,7 @@ class TradingService {
   async _shieldJudge(order, input, refPrice, except = "") {
     const cfg = this._shield();
     if (!cfg.enabled) return null;
-    const view = { side: order.side, quantity: order.quantity, exchange: order.exchange, symbol: order.symbol, price: order.price || null, stop: num((input || {}).stop) > 0 ? num(input.stop) : null };
+    const view = { side: order.side, quantity: order.quantity, exchange: order.exchange, symbol: order.symbol, product: order.product, price: order.price || null, stop: num((input || {}).stop) > 0 ? num(input.stop) : null };
     // a way out is answered first and at once: a protective stop or an exit never waits for the day's figures
     if ((input && input.reduceOnly === true) || (await this._reduces(order))) return shield.judge({ cfg, st: null, order: view, reduces: true });
     let st;
@@ -770,7 +778,11 @@ class TradingService {
     // a stop order fills from its trigger on: the last price would read a sell-stop's own stop as "on the wrong side"
     if (!view.price && order.trigger > 0) view.price = order.trigger;
     if (!view.price) view.price = await this._pxFor(order, refPrice).catch(() => null);
-    const open = cfg.countOpen && st.day && st.day.limit ? await this._openRisk(cfg, except, st.trade.cap).catch(() => null) : null;
+    const counts = cfg.countOpen && st.day && st.day.limit;
+    const read = counts || cfg.tradesPerDay > 0 ? await this._openRisk(cfg, except, st.trade.cap).catch(() => null) : null;
+    const open = read && (counts ? read : { waiting: read.waiting });
+    // the round trip's charges, out at the named stop: an intraday share order only (28 Dec 2026)
+    const charges = order.product === "MIS" && (order.exchange === "NSE" || order.exchange === "BSE") && view.price > 0 && view.stop > 0 ? roundTrip(order.exchange, view.price, view.stop, order.quantity, order.side === "BUY") : null;
     const held = (st.net || []).find((p) => p.exchange === order.exchange && p.symbol === order.symbol && p.product === order.product && p.quantity !== 0) || null;
     let quote = null;
     if ((order.exchange === "NSE" || order.exchange === "BSE") && this.market && this.market.quotes) {
@@ -781,7 +793,7 @@ class TradingService {
       }
     }
     const last = quote && quote.last > 0 ? quote.last : held && held.last > 0 ? held.last : null;
-    return shield.judge({ cfg, st, order: view, reduces: false, open, position: held ? { quantity: held.quantity, average: held.average, last } : null, quote });
+    return shield.judge({ cfg, st, order: view, reduces: false, open, position: held ? { quantity: held.quantity, average: held.average, last } : null, quote, charges });
   }
 
   /**
@@ -799,7 +811,7 @@ class TradingService {
       res = await ask(qty);
     }
     const last = res.checks.length ? res.checks[res.checks.length - 1].text : "";
-    return { ok: res.ok, qty, text: res.ok ? last : res.message, standing: !res.ok && ["shield_day", "shield_week", "shield_cool"].includes(res.code) };
+    return { ok: res.ok, qty, text: res.ok ? last : res.message, standing: !res.ok && ["shield_day", "shield_week", "shield_cool", "shield_trades"].includes(res.code) };
   }
 
   /** Throws when the Loss Shield refuses an order that would add risk. */

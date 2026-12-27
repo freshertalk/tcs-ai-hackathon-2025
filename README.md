@@ -2663,8 +2663,15 @@ promises a profit, a fill or a price.
 
 ### The sniper desk (2026-12-28)
 
-Report: `docs/architecture/39-sniper-desk.md`. Tested on a made-up day against a simulated Zerodha only; the odds are not
-measured on real history until the VPS has run them. Nothing here promises a profit.
+Report: `docs/architecture/39-sniper-desk.md`. Tested on a made-up day against a simulated Zerodha only. Measured on the VPS's
+real history on 28 December 2026: none of 74 kinds of shot made money after charges, so no real shot is offered (section 4a).
+Nothing here promises a profit.
+
+- **Every combination, tried honestly** (`node server/measure-wide.js`, `server/market/wideshots.js`): 16,200 combinations of
+  ten ideas, times, filters, wider stops and ways out, held against what luck alone reaches, then judged once on the newest
+  sessions. Read-only; about a minute or a few; writes `drishtiai-wide.json` (git-ignored, averages only).
+- **Protection added the same day:** a set-up measured as losing is refused by name in the trade plan, and the Loss Shield
+  refuses a fourth new intraday trade in a day and an entry whose charges are 25% or more of its risk (both adjustable).
 
 - **The sniper** (`server/market/sniper.js` rules, `server/sniper.js` service, `src/admin/sniper/`): the board on the
   Watchlist and a popup when all twelve checks hold on two readings. It sends nothing by itself. One press sends a LIMIT

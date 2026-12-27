@@ -199,3 +199,13 @@ describe("28 Dec 2026: what the card says is what happened", () => {
     expect(screen.getByText(/This plan may be out of date/)).toBeTruthy();
   });
 });
+
+test("28 Dec 2026: a set-up measured as losing is named, and there is no order button and no paper button", () => {
+  mockTrade.current = { enabled: true, connected: true, openTicket: jest.fn() };
+  const headline = "Opening-range breakout has lost money here: The bench says \"loses money\" (900 trades, -0.42R each after costs). Leave it.";
+  render(<TradePlan symbol="SBIN" state={{ data: { ...CARD, grade: "none", action: "stand-aside", headline, setup: null, losing: { id: "orb", name: "Opening-range breakout" }, checks: [], caps: [], ticket: null } }} />);
+  const card = screen.getByRole("region", { name: "Trade plan" });
+  expect(card.textContent).toContain(headline);
+  expect(card.textContent).toContain("Buy at₹812.40Opening-range breakout");
+  expect(screen.queryByRole("button", { name: /order|paper/i })).toBeNull();
+});

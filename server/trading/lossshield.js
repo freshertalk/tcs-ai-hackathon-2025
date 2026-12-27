@@ -24,6 +24,9 @@
 //   countOpen       (28 Dec 2026) the day's room is what is left AFTER what the open positions and waiting entries can still lose
 //                   at their stops; without it, three trades at once could each use the whole of it
 //   afterCharges    (28 Dec 2026) the day's and the week's loss are counted after the charges of the orders already done
+//   tradesPerDay    (28 Dec 2026) this many new intraday (MIS) positions in a day, then no more until tomorrow
+//   costPct         (28 Dec 2026) an intraday share entry whose charges are this share of what it risks at its stop is refused: a
+//                   year of real history showed charges taking 0.4 of the risk of every trade with a close stop
 //   circuitPct      no short this close under the upper circuit, no long this close above the lower one
 //
 // PURE ARITHMETIC: nothing here can reach Zerodha, a record or a clock. The trading service supplies the numbers.
@@ -55,10 +58,12 @@ const DEFAULTS = {
   streak: 3,
   coolMin: 30,
   circuitPct: 2,
+  tradesPerDay: 3,
+  costPct: 25,
   exits: true, // the closing popups during a trade (the Exit Guard sends them; an order goes only on the owner's press)
 };
-const RANGE = { capital: [0, 1e9], dayLossPct: [0, 10], weekLossPct: [0, 25], tradeLossPct: [0, 5], assumedStopPct: [0.25, 10], streak: [0, 10], coolMin: [5, 240], circuitPct: [0, 10] };
-const WHOLE = new Set(["capital", "streak", "coolMin"]);
+const RANGE = { capital: [0, 1e9], dayLossPct: [0, 10], weekLossPct: [0, 25], tradeLossPct: [0, 5], assumedStopPct: [0.25, 10], streak: [0, 10], coolMin: [5, 240], circuitPct: [0, 10], tradesPerDay: [0, 50], costPct: [0, 100] };
+const WHOLE = new Set(["capital", "streak", "coolMin", "tradesPerDay"]);
 
 /** Settings as they may be saved: unknown keys dropped, every figure inside its limits. */
 function clean(input, base = DEFAULTS) {
@@ -83,7 +88,7 @@ function loosens(cur, next) {
   if (cur.countOpen && !next.countOpen) return true;
   if (cur.afterCharges && !next.afterCharges) return true;
   const wider = (a, b) => a > 0 && (b === 0 || b > a); // a limit that grew, or was switched off
-  if (wider(cur.dayLossPct, next.dayLossPct) || wider(cur.weekLossPct, next.weekLossPct) || wider(cur.tradeLossPct, next.tradeLossPct) || wider(cur.streak, next.streak)) return true;
+  if (wider(cur.dayLossPct, next.dayLossPct) || wider(cur.weekLossPct, next.weekLossPct) || wider(cur.tradeLossPct, next.tradeLossPct) || wider(cur.streak, next.streak) || wider(cur.tradesPerDay, next.tradesPerDay) || wider(cur.costPct, next.costPct)) return true;
   if (cur.circuitPct > 0 && next.circuitPct < cur.circuitPct) return true;
   if (next.assumedStopPct < cur.assumedStopPct) return true; // a closer assumed stop lets a larger order through
   if (next.coolMin < cur.coolMin) return true;
@@ -118,10 +123,10 @@ function streakOf(trips, now, cfg = DEFAULTS) {
 
 /**
  * Where the account stands against the shield right now.
- * @param a { cfg, capital, dayPnl, weekPnl (today included; null when unknown), trips (closed, this week), now, lock }
+ * @param a { cfg, capital, dayPnl, weekPnl (today included; null when unknown), trips (closed, this week), openNow (open intraday positions), now, lock }
  * @returns { enabled, capital, day{limit,loss,left}, week{limit,loss,left}, trade{cap}, streak, lock, breach, locked }
  */
-function standing({ cfg, capital, dayPnl = 0, weekPnl = null, trips = [], now, lock = null }) {
+function standing({ cfg, capital, dayPnl = 0, weekPnl = null, trips = [], openNow = 0, now, lock = null }) {
   const cap = num(capital) && capital > 0 ? capital : null;
   const lim = (pct) => (cap && pct > 0 ? r2((cap * pct) / 100) : null);
   const dayLimit = lim(cfg.dayLossPct);
@@ -132,6 +137,8 @@ function standing({ cfg, capital, dayPnl = 0, weekPnl = null, trips = [], now, l
   if (cfg.enabled && dayLimit && dayLoss >= dayLimit) breach = { kind: "day", reason: `Today's loss (${rs(dayLoss)}) reached your limit for one day: ${rs(dayLimit)}, ${cfg.dayLossPct}% of ${rs(cap)}.` };
   else if (cfg.enabled && weekLimit && weekLoss !== null && weekLoss >= weekLimit) breach = { kind: "week", reason: `This week's loss (${rs(weekLoss)}) reached your limit for one week: ${rs(weekLimit)}, ${cfg.weekLossPct}% of ${rs(cap)}.` };
   const live = lockLive(lock, now);
+  const today = istDay(now);
+  const taken = (trips || []).filter((t) => t && num(t.entryAt) && num(t.exitAt) && t.product !== "CNC" && istDay(t.entryAt) === today).length + (num(openNow) ? openNow : 0);
   return {
     enabled: Boolean(cfg.enabled),
     capital: cap,
@@ -139,6 +146,7 @@ function standing({ cfg, capital, dayPnl = 0, weekPnl = null, trips = [], now, l
     week: { limit: weekLimit, loss: weekLoss, left: weekLimit && weekLoss !== null ? r2(Math.max(0, weekLimit - weekLoss)) : null, pnl: num(weekPnl) ? r2(weekPnl) : null },
     trade: { cap: lim(cfg.tradeLossPct) },
     streak: streakOf(trips, now, cfg),
+    trades: { count: taken, limit: cfg.tradesPerDay, full: cfg.tradesPerDay > 0 && taken >= cfg.tradesPerDay },
     lock: live,
     breach,
     locked: Boolean(cfg.enabled && (live || breach)),
@@ -153,11 +161,13 @@ function standing({ cfg, capital, dayPnl = 0, weekPnl = null, trips = [], now, l
  *   reduces: true when it closes or reduces what is held,
  *   position: the open position in this symbol and product, or null: { quantity, average, last },
  *   quote: { last, upperCircuit, lowerCircuit } or null,
- *   open: { loss, none } what the open positions and waiting entries can still lose at their stops, or null,
+ *   open: { loss, none, waiting } what the open positions and waiting entries can still lose at their stops, and the intraday
+ *         entries (exchange:symbol:product) not filled yet, or null,
+ *   charges: rupees for the round trip of an intraday share order out at its named stop, or null (not measured),
  * }
  * @returns { ok, code, message, checks: [{ id, ok, text }], risk: { loss, distance, named, allowed, maxQty } | null }
  */
-function judge({ cfg, st, order, reduces = false, position = null, quote = null, open = null }) {
+function judge({ cfg, st, order, reduces = false, position = null, quote = null, open = null, charges = null }) {
   const checks = [];
   const done = (ok, code = "", message = "", risk = null) => ({ ok, code, message, checks, risk });
   if (!cfg.enabled) return done(true);
@@ -181,6 +191,16 @@ function judge({ cfg, st, order, reduces = false, position = null, quote = null,
   /* 2 · a run of losses */
   if (st.streak.cooling) return no("streak", "shield_cool", `${st.streak.count} losing trades in a row today. No new position until ${clock(st.streak.coolUntil)}, ${cfg.coolMin} minutes after the last one: the trade taken straight after a run of losses is the one most often taken to win it back.`);
 
+  /* 2b · enough trades for one day */
+  const opensNew = !(position && num(position.quantity) && position.quantity !== 0 && (position.quantity > 0) === buy);
+  if (cfg.tradesPerDay > 0 && order.product === "MIS" && opensNew && st.trades) {
+    const key = `${order.exchange}:${order.symbol}:${order.product}`;
+    const waiting = ((open && open.waiting) || []).filter((k) => k !== key).length;
+    const n = st.trades.count + waiting;
+    if (n >= cfg.tradesPerDay) return no("trades", "shield_trades", `${n} intraday trade${n === 1 ? "" : "s"} today${waiting ? ` (${waiting} still waiting to fill)` : ""}, and your limit is ${cfg.tradesPerDay}. No new intraday position until tomorrow: every trade pays its charges whether it wins or not. Closing what you hold is always allowed.`);
+    yes("trades", `Trade ${n + 1} of the ${cfg.tradesPerDay} you allow in a day.`);
+  }
+
   /* 3 · adding to a loser */
   if (cfg.noAddToLoser && position && num(position.quantity) && position.quantity !== 0 && (position.quantity > 0) === buy && num(position.average) && position.average > 0 && num(position.last) && position.last > 0) {
     const against = position.quantity > 0 ? position.average - position.last : position.last - position.average;
@@ -200,6 +220,15 @@ function judge({ cfg, st, order, reduces = false, position = null, quote = null,
 
   /* 5 · what the order can lose at its stop */
   const px = num(order.price) && order.price > 0 ? order.price : quote && num(quote.last) && quote.last > 0 ? quote.last : null;
+  const right = px && num(order.stop) && order.stop > 0 && (buy ? order.stop < px : order.stop > px);
+  if (cfg.costPct > 0 && right && num(charges) && charges > 0 && order.quantity > 0) {
+    const share = (charges / (Math.abs(px - order.stop) * order.quantity)) * 100;
+    if (share >= cfg.costPct) {
+      const need = charges / order.quantity / (cfg.costPct / 100);
+      return no("cost", "shield_cost", `the charges (about ${rs(charges)}) are ${Math.round(share)}% of what this trade risks at its stop of ₹${r2(order.stop)}, above your limit of ${cfg.costPct}%. A trade like that has to win far more often than not only to pay its costs. A stop more than ₹${r2(need)} (${r2((need / px) * 100)}%) from the price would fit; if that is too far for this idea, it is a trade to leave alone.`);
+    }
+    yes("cost", `Its charges are ${Math.round(share)}% of what it risks.`);
+  }
   const held = open && num(open.loss) && open.loss > 0 && num(st.day.left) ? open.loss : 0;
   const room = num(st.day.left) ? Math.max(0, st.day.left - held) : null;
   const caps = [st.trade.cap, room].filter((x) => num(x));
