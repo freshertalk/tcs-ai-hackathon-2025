@@ -2906,7 +2906,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   // before a press spends AI credit: with Zerodha connected, the symbol must be on its instrument list
   const paidSym = async (req) => {
     const s = coreSym(req);
-    if (market.status().connected && !(await market.nameOf(s))) throw Object.assign(new Error(`${s} is not on the exchange's list.`), { status: 404, code: "unknown_symbol" });
+    if (market.mode() === "kite" && !(await market.nameOf(s))) throw Object.assign(new Error(`${s} is not on the exchange's list.`), { status: 404, code: "unknown_symbol" });
     return s;
   };
   const withAi = (card, symbol) => ({ ...card, aiState: { busy: tradeDecider.busy(symbol), ready: tradeDecider.ready(), on: needGate.settings().on } });
