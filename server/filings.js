@@ -1,0 +1,374 @@
+"use strict";
+// Exchange filings (27 Dec 2026): what the companies and the exchange themselves have published, for the Desk's
+// "News & events" panel. Free, no login, no AI:
+//
+//   NSE's own RSS feeds   announcements · corporate actions (ex-dates) · board meetings · financial results
+//   NSE's daily files     bulk deals · block deals
+//
+// Each feed carries only its newest items, so they are read every few minutes (a conditional request: an unchanged feed
+// answers "304, nothing new" and costs almost nothing) and kept here for ten days. A stock's items are found by the symbol
+// in the document's file name or the deal file, else by the company's name looked up in NSE's own list of listed companies
+// (read once a day, outside the owner's no-download hours). A name is matched exactly, never loosely: a filing shown under
+// the wrong company would be worse than one not shown. Only the exchange's subject line, the date and the link are kept:
+// the document stays on the exchange's site. Times are the exchange's own (India time).
+//
+// The feeds are fixed addresses on nsearchives.nseindia.com; nothing typed by a person is ever fetched here.
+
+const { plain, UA } = require("./social/feeds");
+
+const NAME = "market/filings.json";
+const NAMES = "market/filings-names.json";
+const NAMES_URL = "https://nsearchives.nseindia.com/content/equities/EQUITY_L.csv";
+const NAMES_EVERY_MS = 20 * 3600000;
+const BASE = "https://nsearchives.nseindia.com/content";
+const FEEDS = [
+  { id: "announcement", label: "Announcement", url: `${BASE}/RSS/Online_announcements.xml`, page: "https://www.nseindia.com/companies-listing/corporate-filings-announcements" },
+  { id: "action", label: "Corporate action", url: `${BASE}/RSS/Corporate_action.xml`, page: "https://www.nseindia.com/companies-listing/corporate-filings-actions" },
+  { id: "board", label: "Board meeting", url: `${BASE}/RSS/Board_Meetings.xml`, page: "https://www.nseindia.com/companies-listing/corporate-filings-board-meetings" },
+  { id: "result", label: "Financial results", url: `${BASE}/RSS/Financial_Results.xml`, page: "https://www.nseindia.com/companies-listing/corporate-filings-financial-results" },
+];
+const DEALS = [
+  { id: "bulk", label: "Bulk deal", url: `${BASE}/equities/bulk.csv`, page: "https://www.nseindia.com/report-detail/display-bulk-and-block-deals" },
+  { id: "block", label: "Block deal", url: `${BASE}/equities/block.csv`, page: "https://www.nseindia.com/report-detail/display-bulk-and-block-deals" },
+];
+const KEEP_MS = 10 * 86400000;
+const KEEP_ITEMS = 5000;
+const EVERY_MS = 5 * 60000;
+const DEALS_EVERY_MS = 60 * 60000;
+const IST = 5.5 * 3600 * 1000;
+const MONTHS = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
+const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
+
+/** "27-Dec-2026 16:48:47" or "27-DEC-2026" (India time, as NSE writes it) → ms, or null. */
+function nseTime(s) {
+  const m = /(\d{1,2})-([A-Za-z]{3})-(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/.exec(String(s || ""));
+  if (!m || MONTHS[m[2].toLowerCase()] === undefined) return null;
+  const t = Date.UTC(Number(m[3]), MONTHS[m[2].toLowerCase()], Number(m[1]), Number(m[4] || 0), Number(m[5] || 0), Number(m[6] || 0)) - IST;
+  return Number.isFinite(t) ? t : null;
+}
+/** "27-Dec-2026" → "2026-12-27", or "" */
+function nseDay(s) {
+  const t = nseTime(s);
+  return t === null ? "" : istDate(t);
+}
+
+/** A company's name as it is compared: lower case, no "Limited", no punctuation. */
+function normName(s) {
+  return String(s || "")
+    .toLowerCase()
+    .replace(/&amp;/g, "&")
+    .replace(/&/g, " and ")
+    .replace(/\b(limited|ltd|the)\b\.?/g, " ")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+/** Do two company names mean the same company? Only when they are equal once "Limited" and punctuation are set aside. */
+function sameCompany(a, b) {
+  const x = normName(a);
+  return Boolean(x) && x === normName(b);
+}
+/** NSE's list of listed companies (SYMBOL, NAME OF COMPANY, …) → { "name as compared": SYMBOL } */
+function parseNames(csv) {
+  const lines = String(csv || "").split(/\r?\n/);
+  if (!/^symbol\s*,\s*name of company/i.test(lines[0] || "")) return {};
+  const out = {};
+  for (const l of lines.slice(1, 6000)) {
+    const [sym, name] = csvLine(l);
+    const n = normName(name);
+    if (n && /^[A-Z0-9][A-Z0-9&-]{0,19}$/.test(sym || "")) out[n] = sym;
+  }
+  return out;
+}
+
+const tagOf = (block, name) => {
+  const m = new RegExp(`<${name}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${name}>`, "i").exec(block);
+  return m ? m[1] : "";
+};
+const field = (text, key) => {
+  const m = new RegExp(`${key}\\s*:\\s*([^|]*)`, "i").exec(text);
+  return m ? m[1].trim() : "";
+};
+const safeLink = (link, fallback) => {
+  try {
+    const u = new URL(link);
+    return u.protocol === "https:" && /(^|\.)nseindia\.(com|in)$/.test(u.hostname) ? u.toString() : fallback;
+  } catch (_) {
+    return fallback;
+  }
+};
+/** The symbol in a filed document's name: …/corporate/YESBANK_27122026152245_Intimation.pdf → YESBANK */
+function symbolInLink(link) {
+  const m = /\/corporate\/([A-Z][A-Z0-9&-]{1,19})_\d{8,}/.exec(String(link || ""));
+  return m ? m[1] : "";
+}
+
+/** One RSS feed → items. @returns [{ key, kind, company, sym, title, text, link, at (ms), day (the event's own date) }] */
+function parseFeed(feed, xml) {
+  const out = [];
+  const blocks = String(xml || "").match(/<item\b[\s\S]*?<\/item>/gi) || [];
+  for (const b of blocks.slice(0, 200)) {
+    const rawTitle = plain(tagOf(b, "title"), 300);
+    const desc = plain(tagOf(b, "description"), 900);
+    const at = nseTime(tagOf(b, "pubDate"));
+    const rawLink = plain(tagOf(b, "link"), 1000);
+    if (!rawTitle || at === null) continue;
+    let company = rawTitle;
+    let title = "";
+    let text = "";
+    let day = "";
+    if (feed.id === "announcement") {
+      title = field(desc, "SUBJECT") || desc.slice(0, 160);
+      text = desc.replace(/\|\s*SUBJECT:.*$/i, "").trim();
+    } else if (feed.id === "action") {
+      const m = /^(.*?)\s*-\s*Ex-Date:\s*(\S+)/i.exec(rawTitle);
+      if (m) {
+        company = m[1].trim();
+        day = nseDay(m[2]);
+      }
+      title = field(desc, "PURPOSE") || "Corporate action";
+      text = day ? `Ex-date ${m[2]}` : "";
+    } else if (feed.id === "board") {
+      day = nseDay(field(desc, "Meeting Date"));
+      title = desc.split("|")[0].trim() || "Board meeting";
+      text = day ? `Meeting on ${field(desc, "Meeting Date")}` : "";
+    } else {
+      const rel = field(desc, "RELATING TO");
+      const ended = field(desc, "PERIOD ENDED");
+      title = `${rel || "Results"}${ended ? `, period ended ${ended}` : ""}`;
+      text = [field(desc, "AUDITED/UNAUDITED"), field(desc, "CONSOLIDATED/NON-CONSOLIDATED")].filter(Boolean).join(", ");
+    }
+    out.push({ key: `${feed.id}|${company}|${at}|${title}`.slice(0, 300), kind: feed.id, company, sym: symbolInLink(rawLink), title: title.slice(0, 200), text: text.slice(0, 300), link: safeLink(rawLink, feed.page), at, day });
+  }
+  return out;
+}
+
+/** One CSV line, quotes honoured. */
+function csvLine(line) {
+  const out = [];
+  let cur = "";
+  let q = false;
+  for (let i = 0; i < line.length; i += 1) {
+    const c = line[i];
+    if (q) {
+      if (c === '"' && line[i + 1] === '"') {
+        cur += '"';
+        i += 1;
+      } else if (c === '"') q = false;
+      else cur += c;
+    } else if (c === '"') q = true;
+    else if (c === ",") {
+      out.push(cur);
+      cur = "";
+    } else cur += c;
+  }
+  out.push(cur);
+  return out.map((x) => x.trim());
+}
+
+/** The bulk or block deal file → items (one per deal). */
+function parseDeals(feed, csv) {
+  const lines = String(csv || "").split(/\r?\n/).filter((l) => l.trim());
+  if (lines.length < 2 || !/^date\s*,\s*symbol/i.test(lines[0])) return [];
+  const out = [];
+  for (const l of lines.slice(1, 1500)) {
+    const [date, sym, company, client, side, qty, price] = csvLine(l);
+    const at = nseTime(date);
+    const q = Number(String(qty || "").replace(/,/g, ""));
+    const p = Number(String(price || "").replace(/,/g, ""));
+    if (at === null || !/^[A-Z][A-Z0-9&-]{1,19}$/.test(sym || "") || !(q > 0) || !(p > 0)) continue;
+    const buy = /^b/i.test(side || "");
+    out.push({
+      key: `${feed.id}|${sym}|${date}|${client}|${side}|${qty}`.slice(0, 300),
+      kind: feed.id,
+      company: company || sym,
+      sym,
+      title: `${buy ? "Bought" : "Sold"}: ${q.toLocaleString("en-IN")} shares at ₹${p.toLocaleString("en-IN")}`,
+      text: `By ${plain(client, 120)}`,
+      link: feed.page,
+      at: at + 15.5 * 3600000, // the deal file is for that day's session: shown as of its close
+      day: istDate(at),
+      side: buy ? "buy" : "sell",
+      value: Math.round(q * p),
+    });
+  }
+  return out;
+}
+
+class Filings {
+  /** @param hold () => a reason the daily name list may not be downloaded now ("" when it may): the owner's hours */
+  constructor({ docs, fetchImpl = globalThis.fetch, hold = () => "", now = () => Date.now(), log = console }) {
+    this.docs = docs;
+    this.fetch = fetchImpl;
+    this.hold = hold;
+    this.now = now;
+    this.log = log;
+    this._rec = null;
+    this._names = null;
+    this._busy = null;
+    this._timer = null;
+    this._rev = 0;
+  }
+
+  _load() {
+    if (!this._rec) {
+      const r = (this.docs && this.docs.read(NAME, null)) || {};
+      this._rec = { items: Array.isArray(r.items) ? r.items : [], state: r.state && typeof r.state === "object" ? r.state : {}, polledAt: r.polledAt || null };
+    }
+    return this._rec;
+  }
+  _save() {
+    this._rev += 1;
+    if (this.docs) this.docs.write(NAME, this._rec);
+  }
+  fingerprint() {
+    return String(this._rev);
+  }
+
+  _nameList() {
+    if (!this._names) {
+      const r = (this.docs && this.docs.read(NAMES, null)) || {};
+      this._names = { at: r.at || 0, map: r.map && typeof r.map === "object" ? r.map : {} };
+    }
+    return this._names;
+  }
+  /** The symbol of a company named in a feed, from NSE's own list ("" when it is not there). */
+  _symOf(company) {
+    return this._nameList().map[normName(company)] || "";
+  }
+  /** NSE's list of listed companies, once a day and never inside the owner's no-download hours. */
+  async _refreshNames() {
+    const list = this._nameList();
+    const now = this.now();
+    if (now - list.at < NAMES_EVERY_MS) return false;
+    let held = "";
+    try {
+      held = this.hold(now) || "";
+    } catch (_) {
+      held = "";
+    }
+    if (held) return false;
+    const res = await this.fetch(NAMES_URL, { headers: { "User-Agent": UA, Accept: "text/csv, */*" }, signal: AbortSignal.timeout(20000) });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const text = await res.text();
+    if (text.length > 4 * 1024 * 1024) throw new Error("The file is larger than expected.");
+    const map = parseNames(text);
+    if (Object.keys(map).length < 500) throw new Error("The list of companies looks incomplete.");
+    this._names = { at: now, map };
+    if (this.docs) this.docs.write(NAMES, this._names);
+    return true;
+  }
+
+  async _read(feed, st) {
+    const headers = { "User-Agent": UA, Accept: "application/rss+xml, application/xml, text/xml, text/csv, */*" };
+    if (st.etag) headers["If-None-Match"] = st.etag;
+    if (st.lastModified) headers["If-Modified-Since"] = st.lastModified;
+    const res = await this.fetch(feed.url, { headers, signal: AbortSignal.timeout(15000) });
+    const head = (k) => (res.headers && typeof res.headers.get === "function" ? res.headers.get(k) : null);
+    if (res.status === 304) return { text: null };
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const text = await res.text();
+    if (text.length > 4 * 1024 * 1024) throw new Error("The file is larger than expected.");
+    return { text, etag: head("etag"), lastModified: head("last-modified") };
+  }
+
+  /** Read every feed that is due. One run at a time. @returns { added, errors } */
+  poll({ force = false } = {}) {
+    if (!this._busy) this._busy = this._poll(force).finally(() => (this._busy = null));
+    return this._busy;
+  }
+  async _poll(force) {
+    const rec = this._load();
+    const now = this.now();
+    const have = new Set(rec.items.map((i) => i.key));
+    let added = 0;
+    const errors = [];
+    try {
+      // a fresh list may name companies whose filings were kept without a symbol
+      if (await this._refreshNames()) for (const it of rec.items) if (!it.sym) it.sym = this._symOf(it.company);
+    } catch (err) {
+      errors.push(`List of companies: ${String((err && err.message) || err).slice(0, 120)}`);
+    }
+    for (const feed of [...FEEDS, ...DEALS]) {
+      const st = rec.state[feed.id] || (rec.state[feed.id] = {});
+      const every = DEALS.includes(feed) ? DEALS_EVERY_MS : EVERY_MS;
+      if (!force && st.at && now - st.at < every - 5000) continue;
+      st.at = now;
+      try {
+        const r = await this._read(feed, st);
+        st.error = "";
+        if (r.text === null) continue;
+        st.etag = r.etag || undefined;
+        st.lastModified = r.lastModified || undefined;
+        const items = DEALS.includes(feed) ? parseDeals(feed, r.text) : parseFeed(feed, r.text);
+        st.items = items.length;
+        for (const it of items) {
+          if (have.has(it.key)) continue;
+          have.add(it.key);
+          rec.items.push({ ...it, sym: it.sym || this._symOf(it.company), seenAt: now });
+          added += 1;
+        }
+      } catch (err) {
+        st.error = err && err.name === "TimeoutError" ? "No answer within 15 seconds." : String((err && err.message) || err).slice(0, 160);
+        errors.push(`${feed.label}: ${st.error}`);
+      }
+    }
+    const cut = now - KEEP_MS;
+    rec.items = rec.items.filter((i) => i.at >= cut || (i.day && i.day >= istDate(now))).sort((a, b) => b.at - a.at).slice(0, KEEP_ITEMS);
+    rec.polledAt = now;
+    this._save();
+    if (added) this.log.log(`[filings] ${added} new exchange filing${added === 1 ? "" : "s"}`);
+    return { added, errors };
+  }
+
+  /**
+   * What the exchange has for one stock.
+   * @param name the company's name (the instrument list's), for the feeds that carry no symbol
+   * @returns { items: [{ kind, label, title, text, link, at (ISO), day, tier: "official" }], today: [...], flag: { level, text } | null }
+   */
+  forSymbol(symbol, name = "", { days = 7 } = {}) {
+    const rec = this._load();
+    const now = this.now();
+    const sym = String(symbol || "").toUpperCase();
+    const today = istDate(now);
+    const since = now - days * 86400000;
+    const labels = Object.fromEntries([...FEEDS, ...DEALS].map((f) => [f.id, f.label]));
+    const mine = rec.items.filter((i) => (i.sym ? i.sym === sym : sameCompany(i.company, name)) && (i.at >= since || (i.day && i.day >= today)));
+    const items = mine.slice(0, 30).map((i) => ({ kind: i.kind, label: labels[i.kind] || i.kind, title: i.title, text: i.text, link: i.link, at: new Date(i.at).toISOString(), day: i.day || "", tier: "official", source: "NSE", ...(i.side ? { side: i.side, value: i.value } : {}) }));
+    // what makes TODAY different: a board meeting (results above all), an ex-date
+    const board = mine.find((i) => i.kind === "board" && i.day === today);
+    const ex = mine.find((i) => i.kind === "action" && i.day === today);
+    const soon = mine.find((i) => i.kind === "board" && i.day > today && Date.parse(`${i.day}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`) <= 2 * 86400000);
+    let flag = null;
+    if (board) flag = { level: "caution", text: `Board meeting today (${board.title}): the outcome can move the stock sharply at any minute.` };
+    else if (ex) flag = { level: "caution", text: `Ex-date today (${ex.title}): today's price is adjusted for it, so yesterday's levels do not line up.` };
+    else if (soon) flag = { level: "note", text: `Board meeting on ${soon.day.slice(8)}/${soon.day.slice(5, 7)} (${soon.title}).` };
+    return { items, flag };
+  }
+
+  status() {
+    const rec = this._load();
+    return {
+      polledAt: rec.polledAt ? new Date(rec.polledAt).toISOString() : null,
+      items: rec.items.length,
+      feeds: [...FEEDS, ...DEALS].map((f) => ({ id: f.id, label: f.label, at: (rec.state[f.id] || {}).at ? new Date(rec.state[f.id].at).toISOString() : null, error: (rec.state[f.id] || {}).error || "" })),
+    };
+  }
+
+  /** Read the feeds every five minutes between 6 AM and 11 PM India time (filings arrive in the evening and at weekends too). */
+  start() {
+    if (this._timer) return;
+    const run = () => {
+      const h = new Date(this.now() + IST).getUTCHours();
+      if (h >= 6 && h < 23) this.poll().catch(() => {});
+    };
+    this._timer = setInterval(run, EVERY_MS);
+    if (typeof this._timer.unref === "function") this._timer.unref();
+    run();
+  }
+  stop() {
+    if (this._timer) clearInterval(this._timer);
+    this._timer = null;
+  }
+}
+
+module.exports = { Filings, FEEDS, DEALS, parseFeed, parseDeals, parseNames, nseTime, normName, sameCompany, symbolInLink, NAME, NAMES, NAMES_URL };

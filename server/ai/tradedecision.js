@@ -15,6 +15,7 @@
 
 const { askOne } = require("./mixture");
 const { tradeNeed, factsKey } = require("./need");
+const { tag } = require("./engine");
 
 const SYSTEM = `You are the second pair of eyes on an intraday trading desk for NSE (India) cash equities. The desk's own rule-based engines have already produced a trade plan for one stock: a side (long means buy first, short means sell first), a limit entry, a stop, a target, a grade (A, B or C) and the checks behind that grade. You are asked only when those checks disagree with each other, when an event raises the risk, or when the stock is moving unusually.
 
@@ -55,6 +56,7 @@ const SCHEMA = {
     escalate: { type: "boolean" },
   },
 };
+tag(SYSTEM, "tradedecision", "Trade decision (need basis)");
 const KEEP = 80;
 const str = (x, n) => String(x == null ? "" : x).replace(/\s+/g, " ").trim().slice(0, n);
 

@@ -32,6 +32,7 @@ import ConsensusCard from "./ConsensusCard";
 import NextMoves, { useBestcast } from "./NextMoves";
 import BeforeYouAct, { minsToSquareOff } from "./BeforeYouAct";
 import TradePlan, { planShown, useTradePlan } from "./TradePlan";
+import NewsEvents from "./NewsEvents";
 import { tradeChecks } from "./intradayChecks";
 import { useExchangeNow } from "../../clock/exchangeClock";
 import AheadCard, { useAhead } from "./AheadCard";
@@ -659,6 +660,9 @@ export default function StockView({ symbol, quote, status, streaming = false, in
           )}
         </section>
       </div>
+
+      {/* 27 Dec 2026: News & events — the exchange's filings and today's headlines at once, the AI's read on need or on a press */}
+      <NewsEvents symbol={symbol} marketOpen={Boolean(status && status.marketHours)} />
 
       {/* the day's figures (the first-sight panel of 27 Nov 2026, without its call strip: that leads the decision row now) */}
       <DeskGlance a={a} v={vd} intraday={intraday} quote={quote} price={px} prevClose={pc} high={dayHigh} low={dayLow} setupsOn={on} onTab={openTab} onVerdict={showVerdict} morning={morning} parts="figures" />

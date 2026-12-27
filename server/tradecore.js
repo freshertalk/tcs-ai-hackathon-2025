@@ -95,6 +95,8 @@ class TradeCore {
     this._busy = false;
     this._lastError = "";
     this.onNeed = null; // (symbol, card) => void — the need-based AI listens here (ai/need.js decides)
+    this.onTick = null; // async () => void — run once a minute after the core's own work (the news read is graded there)
+    this._last = new Map(); // symbol -> { at, card }: the newest card of each stock (the news need test reads it)
   }
 
   /* ------------------------------------------------------------------------------------------- records */
@@ -334,7 +336,7 @@ class TradeCore {
       side: plan ? plan.side : b.day.side,
       last: b.last,
       // the readings behind the checks, as numbers (the need test and the AI's brief read them; nothing of the account is here)
-      facts: { volumePace: mv.volumePace, rangeUsedPct: mv.rangeUsedPct, vsVwapPct: mv.vsVwapPct, changePct: mv.changePct, gapPct: mv.gapPct, rsi5: mv.rsi5, marketLean: b.tide, dailyTrend: b.day.withDaily, rr: ref ? ref.rrAfterCosts : null, spreadR: num(spreadR) ? Math.round(spreadR * 1000) / 1000 : null, chaseR: num(chaseR) ? Math.round(chaseR * 100) / 100 : null },
+      facts: { volumePace: mv.volumePace, rangeUsedPct: mv.rangeUsedPct, vsVwapPct: mv.vsVwapPct, changePct: mv.changePct, gapPct: mv.gapPct, usualPct: num(mv.atr) && num(b.last) && b.last > 0 ? Math.round((mv.atr / b.last) * 10000) / 100 : null, rsi5: mv.rsi5, marketLean: b.tide, dailyTrend: b.day.withDaily, rr: ref ? ref.rrAfterCosts : null, spreadR: num(spreadR) ? Math.round(spreadR * 1000) / 1000 : null, chaseR: num(chaseR) ? Math.round(chaseR * 100) / 100 : null },
       setup: b.setup ? { id: b.setup.id, name: b.setup.name, what: b.setup.what, proof: b.setup.proof, why: b.setup.why } : null,
       setupsNote: b.setupsNote,
       plan,
@@ -361,6 +363,8 @@ class TradeCore {
             }
           : null,
     });
+    this._last.set(symbol, { at: this.now(), card: out });
+    if (this._last.size > 120) this._last.delete(this._last.keys().next().value);
     if (mayAsk && typeof this.onNeed === "function" && plan && grade.grade !== "none") {
       try {
         const held = acct ? acct.positions.find((p) => p.symbol === symbol) : null;
@@ -432,6 +436,12 @@ class TradeCore {
     // "paper": taken on paper with this size (Trading OFF, or no account here) — a simulated order with its stop, never a real one
     if (!r.took) this._save({ ...r, took: true, paper: Boolean(paper), qty: Number.isFinite(n) && n > 0 ? Math.min(Math.floor(n), 1e7) : null, tookBy: by, tookAt: new Date(this.now()).toISOString() });
     return this._recs().get(id);
+  }
+
+  /** The newest card worked out for a stock, when it is at most `maxAgeMs` old. */
+  lastCard(symbol, maxAgeMs = 120000) {
+    const h = this._last.get(symbol);
+    return h && this.now() - h.at <= maxAgeMs ? h.card : null;
   }
 
   /** The AI's answer for a call arrives after the call was recorded: it is kept on the call, so the review can judge the AI. */
@@ -555,6 +565,7 @@ class TradeCore {
         await this.sweep();
       }
       if (min === 16 * 60) this._prune();
+      if (typeof this.onTick === "function") await this.onTick();
     } catch (err) {
       this._lastError = err && err.message ? err.message : String(err);
       this.log.error(`[tradecore] ${this._lastError}`);

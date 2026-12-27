@@ -169,7 +169,7 @@ class AiClient {
     const errors = [];
     for (const b of blocks) {
       if (b.type === "text") {
-        for (const c of b.citations || []) if (c.type === "web_search_result_location" && c.url) sources.set(c.url, { url: c.url, title: c.title || c.url, cited: true });
+        for (const c of b.citations || []) if (c.type === "web_search_result_location" && c.url) sources.set(c.url, { ...(sources.get(c.url) || {}), url: c.url, title: c.title || c.url, cited: true }); // keeps the page's age when the search result came first
       } else if (b.type === "web_search_tool_result") {
         // a successful search is a list of results; a failed one is a single error object
         if (Array.isArray(b.content)) {

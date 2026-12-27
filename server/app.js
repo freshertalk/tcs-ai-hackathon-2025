@@ -122,6 +122,9 @@ const { TradeCore } = require("./tradecore");
 const { NeedGate, aiVerdict } = require("./ai/need");
 const { TradeDecider } = require("./ai/tradedecision");
 const tradeCoreMath = require("./market/tradecore");
+const { Filings } = require("./filings");
+const { DeskNews } = require("./desknews");
+const { tradeNeed } = require("./ai/need");
 const { eventsOn: coreEventsOn } = require("./market/events");
 const nseCalendar = require("./market/nse-holidays");
 const hours = require("./market/hours"); // 8 Dec 2026: the owner's hours (no heavy work 7:45 AM–3:35 PM, downloads from 3:45 PM)
@@ -2855,11 +2858,41 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       ai,
       gate: needGate,
       attach: (id, d) => tradeCore.attachAi(id, d),
-      news: (symbol) => (typeof ai.newsSummary === "function" ? ai.newsSummary(symbol) : null),
+      news: (symbol) => deskNews.briefFor(symbol),
       nameOf: (symbol) => market.nameOf(symbol),
       now: opts.now,
       log: opts.log || console,
     });
+  // News & events for the stock open on the Desk (server/desknews.js): the exchange's own filings and today's headlines at
+  // once and free (server/filings.js reads NSE's public feeds), the paid AI web search on need or on a press. Its event-risk
+  // flag feeds the trade plan's grade; its lean is checked against the price 30 minutes later.
+  const outsideFetch = (given) => (given !== undefined ? given : underTest || opts.marketFetch ? null : globalThis.fetch);
+  const filings = opts.filings || new Filings({ docs: store.docs, fetchImpl: outsideFetch(opts.filingsFetch), hold: downloadHold, now: opts.now, log: opts.log || console });
+  if (filings.fetch && opts.filingsWatch !== false && opts.alertWatch !== false && !underTest) filings.start();
+  const deskNews =
+    opts.deskNews ||
+    new DeskNews({
+      ai,
+      gate: needGate,
+      filings,
+      social,
+      market,
+      // what the news need test reads: the trading core's newest card for the stock (two minutes old at most)
+      factsOf: (symbol) => {
+        const card = tradeCore.lastCard(symbol);
+        if (!card || !card.available) return null;
+        const f = card.facts || {};
+        return { decisionNeeded: tradeNeed(card).need, changePct: f.changePct, usualPct: f.usualPct, volumePace: f.volumePace, event: card.event };
+      },
+      marketOpen: () => Boolean(market.status().marketHours),
+      background: (fn) => withPriority("background", fn),
+      fetchImpl: outsideFetch(opts.newsFetch),
+      docs: store.docs,
+      now: opts.now,
+      log: opts.log || console,
+    });
+  tradeCore.newsOf = (symbol) => deskNews.flagFor(symbol);
+  tradeCore.onTick = () => deskNews.scoreDue();
   tradeCore.decisionOf = (symbol) => tradeDecider.latest(symbol);
   tradeCore.onNeed = (symbol, card, o) => tradeDecider.consider(symbol, card, o);
   const coreSym = (req) => decodeURIComponent(String(req.params.symbol || "")).toUpperCase().trim().slice(0, 30);
@@ -2872,6 +2905,9 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     const card = await tradeCore.card(symbol, { trading: tradingOf(req) });
     return { decision: await tradeDecider.ask(symbol, card) };
   }));
+  app.get("/api/admin/market/news/:symbol", requireAdmin, limiter(240, 60 * 1000), coreWrap((req) => deskNews.view(coreSym(req), { auto: req.user.role === "superadmin" })));
+  // a press on "Get AI news" (a click for the spend guard; on the meter as not automatic)
+  app.post("/api/admin/market/news/:symbol/ai", requireAdmin, limiter(30, 15 * 60 * 1000), coreWrap(async (req) => ({ ai: await deskNews.ask(coreSym(req)) })));
   app.get("/api/admin/ai/need", requireAdmin, coreWrap(() => needGate.status()));
   app.put("/api/admin/ai/need", requireSuper, limiter(40, 15 * 60 * 1000), coreWrap((req) => needGate.setSettings(req.body || {}, req.user.email)));
   app.post("/api/admin/ai/need/resume", requireSuper, limiter(20, 15 * 60 * 1000), coreWrap((req) => needGate.resume(req.user.email)));
@@ -3475,6 +3511,14 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
         const st = tradeCore.status();
         return needs("on", `${st.calls} call${st.calls === 1 ? "" : "s"} kept · ${st.settled} settled · ${st.open} open`);
       }),
+      sys("neednews", "Need-based AI and News & events", "The exchange's filings are read every 5 minutes (free). The paid AI is asked by itself only when the need test says a trade decision or its news needs it: one request per stock every few minutes, never twice for the same facts, a breaker after 8 requests in 10 minutes. It answers take, wait or avoid and never touches an order", () => {
+        const n = needGate.status();
+        const f = filings.status();
+        const spent = `${n.today.calls} AI request${n.today.calls === 1 ? "" : "s"} today (about $${n.today.usd.toFixed(2)})`;
+        const filed = f.polledAt ? `${f.items} filings kept` : "filings not read yet";
+        if (n.breaker.tripped) return { state: "attention", detail: `stopped by its breaker: ${n.breaker.why} Press Resume on the AI page` };
+        return n.settings.on ? { state: "on", detail: `${spent} · ${filed}` } : { state: "off", detail: `need-based AI is switched off on the AI page · ${filed}` };
+      }),
       sys("exitguard", "Exit Guard", "Every live reading of an open position while the market is open and Trading is ON — it proposes an exit in a popup; an order is sent only when you press Approve", () => {
         const g = exitGuard.state();
         return g.settings.enabled ? (g.active ? needs("on", `${g.watching.length} position${g.watching.length === 1 ? "" : "s"} watched`) : needs("standing-by", g.why)) : { state: "off", detail: "switched off on the Positions page" };
@@ -3804,6 +3848,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   live.watch("expiry", () => expiryCal.fingerprint());
   live.watch("autopilot", () => autopilot.fingerprint());
   live.watch("core", () => [tradeCore.fingerprint(), tradeDecider.fingerprint()]);
+  live.watch("news", () => [deskNews.fingerprint(), filings.fingerprint()]);
   live.watch("exitguard", () => exitGuard.fingerprint());
   live.watch("riskguardian", () => riskGuardian.fingerprint());
   live.watch("ai", () => [ai.guard.status(), ai.status(), needGate.fingerprint()]);
@@ -3980,6 +4025,8 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     tradeCore,
     needGate,
     tradeDecider,
+    filings,
+    deskNews,
     exitGuard,
     riskGuardian,
     rgCalibrator,
