@@ -135,16 +135,6 @@
 }
 
 /* ================================================================ the watchlist, as Kite's market watch */
-.adm .tm .an.dk4 .wl {
-  padding: 0;
-}
-.adm .tm .an.dk4 .wl > :is(.wl__head, .wl__lists, .wl__search, .wl__order, .wl__empty) {
-  margin: 0;
-  padding: 10px 12px 0;
-}
-.adm .tm .an.dk4 .wl > .wl__order {
-  padding-bottom: 2px;
-}
 
 /* ================================================================ the head: the stock, large and calm */
 .adm .tm .an.dk4 .sv__head {
@@ -787,10 +777,6 @@
   }
   .adm .tm .an.dk4 .an__grid > .an__main {
     order: 1;
-    scroll-margin-top: calc(var(--tm-top) + 8px);
-  }
-  .adm .tm .an.dk4 .an__grid .wl {
-    order: 2;
     scroll-margin-top: calc(var(--tm-top) + 8px);
   }
   .adm .tm .an.dk4 .an__grid #dk-board {

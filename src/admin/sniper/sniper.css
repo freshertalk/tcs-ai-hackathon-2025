@@ -1,0 +1,248 @@
+/* The sniper's board (Watchlist) and its popup. The popup wears the Exit Guard's card (exitguard.css); only what differs is here. */
+.sn-wrap {
+  top: calc(56px + env(safe-area-inset-top, 0px));
+  bottom: auto;
+  z-index: 2090; /* just under the Exit Guard: an open position comes first */
+}
+.sn-card {
+  max-height: calc(100dvh - 150px);
+}
+.sn-card--urgent.is-live,
+.sn-card--urgent .xg-dot {
+  border-top-color: var(--down, #c53f3a);
+}
+.sn-sim,
+.sn-more {
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--surface-2, #f5f5f5);
+  color: var(--ink, #444);
+  font-size: 12px;
+}
+.sn-more {
+  margin: 0;
+  border: 1px solid var(--line, #ddd);
+}
+.sn-odds {
+  padding: 6px 8px;
+  border-left: 3px solid var(--up, #2c7f32);
+  background: var(--surface-2, #f5f5f5);
+}
+.sn-odds.is-none {
+  border-left-color: var(--ink-3, #6b6b6b);
+}
+.sn-checks {
+  display: grid;
+  gap: 3px;
+  margin: 0;
+  padding: 4px 0;
+  list-style: none;
+  font-size: 12px;
+}
+.sn-checks li {
+  padding-left: 18px;
+  position: relative;
+  color: var(--ink-2, #555);
+}
+.sn-checks li::before {
+  position: absolute;
+  left: 0;
+  content: "✓";
+  color: var(--up, #2c7f32);
+}
+.sn-checks .is-no::before {
+  content: "○";
+  color: var(--ink-3, #6b6b6b);
+}
+.sn-checks b {
+  color: var(--ink, #444);
+  font-weight: 600;
+}
+
+.sn {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line, #e5e5e5);
+  border-radius: 6px;
+  background: var(--surface, #fff);
+}
+.sn-top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+}
+.sn-top h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+.sn-sum {
+  flex: 1 1 240px;
+  margin: 0;
+  color: var(--ink-2, #555);
+}
+.sn-list,
+.sn-shots {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.sn-row {
+  border-top: 1px solid var(--line, #eee);
+}
+.sn-line {
+  display: grid;
+  grid-template-columns: minmax(96px, 1fr) 150px minmax(0, 3fr) minmax(130px, 1.4fr);
+  gap: 4px 14px;
+  align-items: center;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 4px;
+  border: 0;
+  background: none;
+  color: var(--ink, #444);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.sn-line:hover {
+  background: var(--surface-2, #fafafb);
+}
+.sn-line small {
+  display: block;
+  color: var(--ink-3, #6b6b6b);
+  font-size: 12px;
+}
+.sn-dist {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.sn-dist b {
+  font-weight: 600;
+}
+.sn-miss {
+  color: var(--ink-2, #555);
+}
+.sn-steps {
+  display: grid;
+  grid-template-columns: repeat(3, 18px) 1fr;
+  gap: 4px;
+  align-items: center;
+}
+.sn-steps i {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--line-2, #ddd);
+  overflow: hidden;
+}
+.sn-steps i::after {
+  display: block;
+  height: 100%;
+  background: var(--accent, #0059c1);
+  content: "";
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform var(--mo-dur, 200ms) var(--mo-ease, ease-out);
+}
+.sn-steps .is-on::after {
+  transform: none;
+}
+.is-ready .sn-steps i::after {
+  background: var(--up, #2c7f32);
+}
+.sn-steps em {
+  margin-left: 4px;
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 600;
+}
+.sn-open {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  padding: 0 4px 10px;
+}
+.sn-sugg {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin: 8px 0 0;
+  color: var(--ink-2, #555);
+}
+.sn-sugg button {
+  min-height: 28px;
+  padding: 2px 10px;
+  border: 1px solid var(--line-2, #ddd);
+  border-radius: 6px;
+  background: none;
+  color: var(--ink, #444);
+  font: inherit;
+  cursor: pointer;
+}
+.sn-more-box summary {
+  padding: 8px 0 0;
+  color: var(--ink-2, #555);
+  cursor: pointer;
+}
+.sn-shots li {
+  padding: 4px 0;
+  border-top: 1px solid var(--line, #eee);
+}
+.sn-recs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 8px;
+  margin: 8px 0;
+}
+.sn-rec dt {
+  color: var(--ink-3, #6b6b6b);
+  font-size: 12px;
+}
+.sn-rec dd {
+  margin: 0;
+}
+.sn-note {
+  margin: 4px 0;
+  color: var(--ink-3, #6b6b6b);
+  font-size: 12px;
+}
+.sn-set {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 10px 16px;
+  align-items: end;
+  margin: 10px 0;
+}
+.sn-set label {
+  display: grid;
+  gap: 3px;
+}
+.sn-set .sn-tick {
+  grid-template-columns: auto 1fr;
+  gap: 8px;
+  align-items: center;
+}
+.sn-set .sn-note,
+.sn-set button {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+@media (max-width: 760px) {
+  .sn-line {
+    grid-template-columns: 1fr auto;
+  }
+  .sn-miss {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .sn-dist {
+    grid-column: 1 / -1;
+    text-align: left;
+  }
+  .sn-dist small {
+    display: inline;
+    margin-left: 6px;
+  }
+}

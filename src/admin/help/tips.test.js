@@ -119,8 +119,8 @@ test("a label is looked up by its text, and by where it is when a word has two m
   expect(lookup("Opening range", inside("vd-tiles", "dt"))).toMatch(/first 15 minutes/);
   expect(lookup("Opening range", inside("vd-factors", "b"))).toMatch(/±20 points/);
   // words that only mean something in one place say nothing elsewhere
-  expect(lookup("Open", inside("sv__stats", "dt"))).toMatch(/first traded price/);
-  expect(lookup("Open", inside("somewhere", "dt"))).toBeNull();
+  expect(lookup("Hide", inside("mk", "button"))).toMatch(/market detail/);
+  expect(lookup("Hide", inside("somewhere", "button"))).toBeNull();
   expect(lookup("▲ UP", inside("cp", "span"))).toMatch(/next 10–15 minutes/);
   expect(lookup("UP", inside("other", "span"))).toBeNull();
 });
@@ -300,4 +300,30 @@ test("labels that appear later are found too", async () => {
   const { rerender } = render(<Page />);
   rerender(<Page more />);
   await waitFor(() => expect(screen.getByText("Volume pace").getAttribute("data-tip")).toMatch(/usual by this time/));
+});
+
+test("28 Dec 2026: a title that changes changes the help; help in the markup still wins", () => {
+  window.localStorage.clear();
+  const Two = ({ on }) => (
+    <div className="adm">
+      <button type="button" title={on ? "Trading is on." : "Trading is off."}>
+        Switch
+      </button>
+      <button type="button" data-tip="From the markup." title={on ? "One." : "Two."}>
+        Other
+      </button>
+      <TipLayer />
+    </div>
+  );
+  const { rerender } = render(<Two on={false} />);
+  const at = (name) => {
+    act(() => {
+      fireEvent.pointerOver(screen.getByText(name));
+    });
+    return screen.getByText(name).getAttribute("data-tip");
+  };
+  expect(at("Switch")).toBe("Trading is off.");
+  rerender(<Two on />);
+  expect(at("Switch")).toBe("Trading is on.");
+  expect(at("Other")).toBe("From the markup.");
 });

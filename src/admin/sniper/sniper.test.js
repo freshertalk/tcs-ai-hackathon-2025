@@ -1,0 +1,103 @@
+import React from "react";
+import { createRoot } from "react-dom/client";
+import { act } from "react";
+import SniperHost, { ShotCard } from "./SniperHost";
+import SniperBoard from "./SniperBoard";
+import { refresh } from "./store";
+
+global.IS_REACT_ACT_ENVIRONMENT = true;
+jest.mock("../stock/analyzer/Watchlist", () => ({ SymbolSearch: ({ onPick }) => <button onClick={() => onPick("INFY")}>pick</button> }));
+jest.mock("../stock/analyzer/liveTicks", () => ({ useTick: () => null }));
+
+const now = Date.now();
+const READY = {
+  id: "s1:ready", kind: "ready", shotId: "s1", symbol: "SBIN", side: "long", setup: "Opening range break", why: "A close beyond the range.", grade: "A", at: now, until: now + 90000,
+  mode: "paper", simulated: true, practice: false, order: { quantity: 16, price: 802, stop: 792, target: 816, touch: 800, riskRs: 160, gainRs: 224, charges: 20, margin: null, rr: 1.4 },
+  odds: { words: "Of the last 600 shots like this one, 380 reached the target.", range: "59% to 67%.", why: "" }, checks: [{ id: "a", name: "The market agrees", ok: true, text: "Up 0.4%." }], cancels: "a price past ₹802.", second: null,
+};
+const VIEW = {
+  at: new Date(now).toISOString(), max: 15, mode: "paper", open: true, note: "", demoted: {}, suggested: ["TCS"], asks: [READY],
+  settings: { enabled: true, stocks: ["SBIN"], group: "", maxShots: 3, grade: "A", fromMin: 570, toMin: 885, leftMin: 45, chaseR: 0.25, spreadR: 0.1, room: 0.9, countdownSec: 90, fillSec: 45, practice: true, phone: true, half: true },
+  range: { maxShots: [1, 10], fromMin: [560, 720], toMin: [600, 905], leftMin: [10, 180], chaseR: [0, 0.5], spreadR: [0.02, 0.5], room: [0.5, 1], countdownSec: [20, 300], fillSec: [10, 180] },
+  rows: [
+    { symbol: "TCS", state: "idle", missing: "The market has no direction.", side: "", last: 3900, trigger: null, checks: [], sector: "IT" },
+    { symbol: "SBIN", state: "armed", missing: "No proven long set-up has triggered yet.", side: "long", last: 800, trigger: { name: "yesterday's high", price: 804 }, checks: READY.checks, setup: "", sector: "Banks" },
+  ],
+  today: { taken: 1, max: 3, ready: 2, practice: 0, shots: [{ id: "x", symbol: "INFY", side: "short", setupName: "VWAP pullback", at: now, status: "taken", real: { net: -120.5, r: -0.8 }, outcome: { r: -1 }, endWhy: "Stopped out." }] },
+  measured: null, record: { all: { ready: 2, graded: 1, hits: 0, avgR: -1 }, taken: { ready: 1, graded: 1, hits: 0, avgR: -1 }, left: { ready: 0, graded: 0 }, practice: { ready: 1, graded: 0 } },
+  slippage: { used: 0.05, measured: false, real: { n: 3 }, byStock: [], byTime: [] },
+};
+
+let box;
+let root;
+let calls;
+let answer;
+beforeEach(() => {
+  calls = [];
+  answer = { ok: true, status: 200, json: { ok: true } };
+  global.fetch = jest.fn(async (url, o = {}) => {
+    calls.push([o.method || "GET", String(url), o.body ? JSON.parse(o.body) : null]);
+    const a = (o.method || "GET") === "GET" ? { ok: true, status: 200, json: VIEW } : answer;
+    return { ok: a.ok, status: a.status, headers: { get: () => "application/json" }, json: async () => a.json, text: async () => JSON.stringify(a.json) };
+  });
+  box = document.createElement("div");
+  document.body.appendChild(box);
+  root = createRoot(box);
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  box.remove();
+});
+const draw = async (el) => {
+  await act(async () => root.render(el));
+  await act(async () => refresh());
+};
+const button = (re) => [...box.querySelectorAll("button")].find((b) => re.test(b.textContent));
+const posts = () => calls.filter(([m]) => m !== "GET");
+
+test("a ready shot shows the whole order, says SIMULATED, and one press sends exactly what is shown", async () => {
+  await draw(<SniperHost armMs={0} />);
+  const text = box.textContent;
+  for (const w of ["SBIN", "Buy 16 at ₹802.00 or better", "SIMULATED", "₹792.00", "₹816.00", "₹160.00", "Of the last 600 shots like this one, 380 reached the target.", "Ended by: a price past ₹802."]) expect(text).toContain(w);
+  expect(posts()).toEqual([]);
+  await act(async () => button(/Buy 16 with its stop/).click());
+  expect(posts()).toEqual([["POST", "/api/admin/market/sniper/s1/take", { quantity: 16, price: 802, stop: 792, mode: "paper" }]]);
+});
+
+test("a card that has just appeared cannot be pressed, nor one whose time is over", async () => {
+  await draw(<ShotCard a={READY} left={50} onYes={() => {}} onNo={() => {}} />);
+  expect(button(/Buy 16/).disabled).toBe(true);
+  await act(async () => root.render(<ShotCard key="2" a={READY} left={0} armMs={0} onYes={() => {}} onNo={() => {}} />));
+  expect(button(/Buy 16/).disabled).toBe(true);
+  expect(button(/Let it pass/).disabled).toBe(false);
+});
+
+test("a practice shot never shows odds as if they were measured", async () => {
+  await draw(<ShotCard a={{ ...READY, practice: true, odds: { ...READY.odds, why: "Only 12 shots of this kind." } }} left={9} armMs={0} />);
+  expect(box.textContent).toContain("Odds not measured yet. Only 12 shots of this kind. This one is practice.");
+  expect(box.textContent).not.toContain("380 reached");
+});
+
+test("a proposal on a shot under way carries its own button", async () => {
+  await draw(<ShotCard a={{ id: "s1:half", kind: "half", shotId: "s1", symbol: "SBIN", side: "long", title: "SBIN is one risk ahead", text: "Book half (8 of 16)?", yes: "Book half", act: "half", quantity: 16, nowR: 1.02, simulated: false }} left={0} armMs={0} />);
+  expect(box.textContent).toContain("+1.02R");
+  expect(box.textContent).not.toContain("SIMULATED");
+  expect(button(/^Book half$/).disabled).toBe(false);
+});
+
+test("the board: nearest to a shot first, what is missing, the distance, the record and where the odds come from", async () => {
+  await draw(<SniperBoard />);
+  const rows = [...box.querySelectorAll(".sn-row b")].map((x) => x.textContent);
+  expect(rows[0]).toBe("SBIN");
+  const text = box.textContent;
+  for (const w of ["No proven long set-up has triggered yet.", "0.50% to yesterday's high ₹804.00", "1 of 3 shots used today", "The odds have not been measured on this server yet", "3 of 20 real fills recorded", "−1.00R", "Stopped out."]) expect(text).toContain(w);
+  await act(async () => button(/\+ TCS/).click());
+  expect(posts()[0]).toEqual(["PUT", "/api/admin/market/sniper/settings", { stocks: ["SBIN", "TCS"] }]);
+});
+
+test("the limits are saved from one form", async () => {
+  await draw(<SniperBoard groups={[{ id: "list:1", name: "Mine", kind: "own" }]} />);
+  await act(async () => button(/^Limits$/).click());
+  await act(async () => button(/^Save$/).click());
+  expect(posts()[0][2]).toMatchObject({ maxShots: 3, grade: "A", fromMin: 570, chaseR: 0.25 });
+});

@@ -107,22 +107,19 @@
 }
 /* the tabs inside a page (Positions · Holdings · Orders · Funds, the views of a screen): words with a line under the
    one you are on, as in Kite — not filled pills */
-.adm .sv__tabs button,
-.adm .sr-views button {
+.adm .sv__tabs button {
   border: 0;
   border-bottom: 2px solid transparent;
   border-radius: 0;
   background: transparent;
   color: var(--ink-2);
 }
-.adm .sv__tabs button:hover,
-.adm .sr-views button:hover {
+.adm .sv__tabs button:hover {
   border-color: transparent;
   border-bottom-color: var(--line-2);
   color: var(--ink);
 }
-.adm .sv__tabs button[aria-selected="true"],
-.adm .sr-views button[aria-selected="true"] {
+.adm .sv__tabs button[aria-selected="true"] {
   border-bottom-color: var(--kite-orange, var(--accent-2));
   background: transparent;
   color: var(--accent-2);

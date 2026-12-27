@@ -28,14 +28,6 @@
 
 /* No "…" either: a label is shown whole. */
 /* the Desk's head: the day's reading wraps rather than being cut short */
-.adm .tm .an.dk .sv__head > .sv__stats dd,
-.adm .an.dk .sv__stats dd {
-  max-width: none;
-  overflow: visible;
-  text-overflow: clip;
-  white-space: normal;
-  overflow-wrap: break-word;
-}
 /* the bottom bar on a tablet or a phone: each tab keeps its whole name; with more tabs than fit, the bar slides
    sideways instead of squeezing the names */
 .adm .tm-bnav {
@@ -58,8 +50,3 @@
 }
 
 /* the Desk's key-number labels are capitals at 12px now: they wrap rather than spill out of their cell on a phone */
-.adm .an.dk .sv__stats dt {
-  white-space: normal;
-  overflow-wrap: anywhere;
-  letter-spacing: 0.02em;
-}

@@ -243,23 +243,7 @@
 }
 
 /* ------------------------------------------------------------------ figures: large, light, divided by lines (Kite's "Equity") */
-.adm .hm.hm--kite .hm-today {
-  gap: 24px;
-  overflow: hidden;
-}
-.adm .hm.hm--kite .hm-pulse,
-.adm .hm.hm--kite .hm-today ul {
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr));
-  gap: 28px 0;
-  margin: 0 0 0 -25px;
-}
 /* the status figures stand three to a row (six make two even rows) */
-@media (min-width: 960px) {
-  .adm .hm.hm--kite .hm-pulse {
-    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-  }
-}
-.adm .hm.hm--kite .hm-pc,
 .adm .hm.hm--kite .hm-today li {
   min-width: 0;
   border: 0;
@@ -268,8 +252,6 @@
   background: none;
   box-shadow: none;
 }
-.adm .hm.hm--kite .hm-pc > a,
-.adm .hm.hm--kite .hm-pc > div,
 .adm .hm.hm--kite .hm-today li a {
   display: grid;
   align-content: start;
@@ -280,14 +262,12 @@
   border-radius: 0;
   background: none;
 }
-.adm .hm.hm--kite .hm-pc__v,
 .adm .hm.hm--kite .hm-today li a > b {
   font-size: 1.5rem;
   font-weight: 300;
   line-height: 1.3;
   overflow-wrap: break-word;
 }
-.adm .hm.hm--kite .hm-pc small,
 .adm .hm.hm--kite .hm-today small {
   line-height: 1.5;
 }
@@ -512,29 +492,14 @@
     width: 44px;
     height: 44px;
   }
-  .adm .hm.hm--kite .hm-pulse,
-  .adm .hm.hm--kite .hm-today ul {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 22px 0;
-    margin-left: -15px;
-  }
-  .adm .hm.hm--kite .hm-pc > a,
-  .adm .hm.hm--kite .hm-pc > div,
   .adm .hm.hm--kite .hm-today li a {
     padding: 2px 8px 2px 14px;
   }
-  .adm .hm.hm--kite .hm-pc__v,
   .adm .hm.hm--kite .hm-today li a > b {
     font-size: 1.25rem;
   }
   .adm .hm.hm--kite .cz-box {
     padding: 14px;
-  }
-}
-@media (max-width: 359.98px) {
-  .adm .hm.hm--kite .hm-pulse,
-  .adm .hm.hm--kite .hm-today ul {
-    grid-template-columns: minmax(0, 1fr);
   }
 }
 

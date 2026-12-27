@@ -64,12 +64,12 @@ function newRef() {
 }
 
 /** Three rising notes, twice: a sound of its own, so it is not mistaken for a reminder. Silent where sound is not allowed. */
-function ring() {
+export function ring(notes = [587, 740, 880]) {
   try {
     const C = window.AudioContext || window.webkitAudioContext;
     if (!C) return;
     const ctx = new C();
-    [587, 740, 880, 587, 740, 880].forEach((f, i) => {
+    [...notes, ...notes].forEach((f, i) => {
       const o = ctx.createOscillator();
       const g = ctx.createGain();
       const t = ctx.currentTime + i * 0.16 + (i > 2 ? 0.18 : 0);

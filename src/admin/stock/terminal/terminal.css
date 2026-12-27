@@ -277,16 +277,6 @@
 }
 
 /* ---- the connection strip: one slim line once Zerodha is connected */
-.tm .conn.is-on {
-  padding: 6px 12px;
-  border-radius: 10px;
-}
-.tm .conn.is-on .conn__text {
-  font-size: var(--t-small);
-}
-.tm .conn.is-on .adm-btn--sm {
-  min-height: 28px;
-}
 
 /* ---- the Desk: watchlist | stock | verdict rail, each scrolling on its own */
 .tm .an__desk {
@@ -309,10 +299,6 @@
     position: sticky;
     top: calc(var(--tm-top) + 8px);
     align-self: start;
-  }
-  .tm .wl {
-    margin-top: 0;
-    max-height: calc(100vh - var(--tm-top) - var(--tm-dock) - 18px);
   }
 }
 .tm .sv__ticker {
@@ -1038,7 +1024,6 @@
   .tr-modal > * {
     animation: tm-pop 0.2s cubic-bezier(0.2, 0.7, 0.2, 1) both;
   }
-  .tm-menu,
   .tm-alerts {
     animation: tm-pop 0.16s ease both;
     transform-origin: top right;

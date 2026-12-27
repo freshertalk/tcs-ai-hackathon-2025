@@ -94,7 +94,11 @@ function helped(node) {
     // a browser's own tooltip is slow, small and never shows on touch: show ours instead
     const t = el.getAttribute("title");
     el.removeAttribute("title");
-    if (t && !el.hasAttribute("data-tip")) el.setAttribute("data-tip", t);
+    // a title that has changed since it was taken replaces its own first text; help written in the markup still wins (28 Dec 2026)
+    if (t && (!el.hasAttribute("data-tip") || el.hasAttribute("data-tip-title"))) {
+      el.setAttribute("data-tip", t);
+      el.setAttribute("data-tip-title", "");
+    }
   }
   if (el.hasAttribute("data-tip-auto")) {
     // the label may have changed since it was matched

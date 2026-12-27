@@ -130,7 +130,6 @@
 }
 
 /* page header: title + the two views */
-.sr-views,
 .sv__tabs,
 .sv__ranges,
 .pc__toggles {
@@ -138,7 +137,6 @@
   flex-wrap: wrap;
   gap: 6px;
 }
-.sr-views button,
 .sv__tabs button,
 .sv__ranges button,
 .pc__toggles button {
@@ -152,13 +150,11 @@
   cursor: pointer;
   transition: background 0.2s, color 0.2s, border-color 0.2s;
 }
-.sr-views button:hover,
 .sv__tabs button:hover,
 .sv__ranges button:hover,
 .pc__toggles button:hover {
   border-color: var(--accent);
 }
-.sr-views button[aria-selected="true"],
 .sv__tabs button[aria-selected="true"],
 .sv__ranges button[aria-pressed="true"],
 .pc__toggles button[aria-pressed="true"] {
@@ -170,8 +166,6 @@
 .sv__tabs button:focus-visible,
 .sv__ranges button:focus-visible,
 .pc__toggles button:focus-visible,
-.wl__row:focus-visible,
-.wl__rm:focus-visible,
 .bt__pick:focus-visible,
 .wl__results button:focus-visible {
   outline: 2px solid var(--accent-2);
@@ -179,34 +173,12 @@
 }
 
 /* ------------------------------------------------------------ connection */
-.conn {
-  padding: 12px 16px;
-  border: 1px solid var(--line-2);
-  border-radius: var(--r-lg);
-  background: var(--surface);
-}
-.conn.is-on {
-  border-color: var(--up-line);
-  background: var(--up-bg);
-}
-.conn.is-demo {
-  border-color: var(--warn-line);
-  background: var(--warn-bg);
-}
 .conn__dot {
   flex: none;
   width: 10px;
   height: 10px;
   border-radius: 50%;
   background: var(--ink-3);
-}
-.conn.is-on .conn__dot {
-  background: var(--up-bright);
-  box-shadow: 0 0 0 4px rgba(47, 163, 107, 0.2);
-}
-.conn.is-demo .conn__dot {
-  background: var(--warn);
-  box-shadow: 0 0 0 4px rgba(217, 154, 0, 0.2);
 }
 .conn__text {
   flex: 1 1 320px;
@@ -364,19 +336,6 @@
 }
 
 /* -------------------------------------------------------------- watchlist */
-.wl {
-  position: sticky;
-  top: 12px;
-  padding: 14px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--r-lg);
-}
-@media (max-width: 1000px) {
-  .wl {
-    position: static;
-  }
-}
 .wl__search input {
   width: 100%;
   min-height: 42px;
@@ -418,10 +377,6 @@
   cursor: default;
 }
 .wl__results span {
-  font-size: var(--t-small);
-  color: var(--ink-3);
-}
-.wl small {
   font-size: var(--t-small);
   color: var(--ink-3);
 }
@@ -503,32 +458,6 @@
   margin-top: 2px;
   font-size: var(--t-small);
   color: var(--ink-3);
-}
-.sv__stats {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
-  margin: 14px 0;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--r);
-  overflow: hidden;
-}
-.sv__stats div {
-  padding: 9px 12px;
-  min-width: 0;
-  /* hairlines between cells that still look right when the last row is not full */
-  box-shadow: 1px 0 0 var(--line), 0 1px 0 var(--line);
-}
-.sv__stats dt {
-  font-size: var(--t-small);
-  color: var(--ink-3);
-}
-.sv__stats dd {
-  margin: 2px 0 0;
-  font-size: var(--t-base);
-  font-weight: 400;
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
 }
 .sv__tabs {
   margin-bottom: 14px;
@@ -1349,13 +1278,6 @@
     grid-template-columns: 1fr;
   }
 }
-@media (min-width: 1001px) {
-  .wl {
-    max-height: calc(100vh - 24px);
-    overflow-y: auto;
-    overscroll-behavior: contain;
-  }
-}
 .sv--desk {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -1363,9 +1285,6 @@
 }
 .sv--desk > * {
   min-width: 0;
-}
-.sv--desk .sv__stats {
-  margin-bottom: 0;
 }
 .sv--desk .sv__rail {
   margin-top: 0;
@@ -1445,7 +1364,6 @@
   background: var(--ink-2);
   transition: width 0.4s;
 }
-.vd-calls dt,
 .vd-dl dt,
 .vd-side dt {
   font-size: var(--t-small);
@@ -2338,9 +2256,6 @@
     display: none;
   }
 }
-.sv--desk .sv__stats {
-  margin-top: 0;
-}
 .sv__chartbar {
   display: flex;
   flex-wrap: wrap;
@@ -2527,9 +2442,6 @@
 
 /* phones and narrow windows: the watchlist becomes one swipeable row */
 @media (max-width: 1000px) {
-  .wl {
-    padding: 10px 12px;
-  }
   .an__grid {
     gap: 12px;
   }
@@ -2557,9 +2469,6 @@
 /* dark: keep the gradients readable */
 .adm[data-desk="dark"] .an__desk .wl__results {
   box-shadow: 0 14px 34px rgba(0, 0, 0, 0.6);
-}
-.adm[data-desk="dark"] .conn.is-on {
-  background: var(--up-bg);
 }
 
 /* the swipeable watchlist row must never widen the page: grid tracks may shrink below their content */
@@ -2895,31 +2804,6 @@
 }
 
 /* watchlist: live strength against the index */
-.wl__order {
-  display: flex;
-  gap: 4px;
-  margin-top: 8px;
-}
-.wl__order button {
-  flex: 1 1 0;
-  min-height: 30px;
-  padding: 0 6px;
-  border: 1px solid var(--line-2);
-  border-radius: 8px;
-  background: var(--surface);
-  color: var(--ink-2);
-  font-size: var(--t-small);
-  cursor: pointer;
-}
-.wl__order button[aria-pressed="true"] {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--on-accent);
-}
-.wl__order button:focus-visible {
-  outline: 2px solid var(--accent-2);
-  outline-offset: 2px;
-}
 
 /* ==========================================================================
    Screener, early warnings, live events

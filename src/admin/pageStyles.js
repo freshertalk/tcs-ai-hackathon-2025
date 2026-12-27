@@ -71,7 +71,6 @@ import "./stock/now/now.css";
 import "./stock/setup/setup.css";
 import "./stock/expiry.css";
 import "./stock/calendar-print/print-calendar.css";
-import "./stock/terminal/brandmark.css";
 import "./stock/terminal/terminal.css";
 import "./stock/terminal/compact.css";
 import "./stock/terminal/pages.css";

@@ -45,10 +45,13 @@ import { dailyWords, liveWords } from "../analyzer/reading";
 import IndexRow, { INDEX_COLUMNS, indexFigures } from "./IndexRow";
 import "./watchlist.css";
 import { canvasOk } from "../../motion/engine";
+import { useAuth } from "../../auth";
 
 // 27 Dec 2026: the group as a 3D skyline. Its own small download, asked for after the table is on screen and only where
 // the browser can draw on a canvas; it reads the rows the table already holds (nothing new is fetched).
 const Skyline = lazy(() => import("../../motion/scenes").then((m) => ({ default: m.Skyline })));
+// 28 Dec 2026: the sniper's board, above the table (its own small download)
+const SniperBoard = lazy(() => import("../../sniper/SniperBoard"));
 const deskOf = (symbol) => `${adminPath("/stock-report")}?s=${encodeURIComponent(symbol)}`;
 
 const URL_ = "/api/admin/market/watchboard";
@@ -600,6 +603,8 @@ export function useStickUnder() {
 
 export default function WatchlistPage() {
   const ask = useDialog();
+  const { user } = useAuth();
+  const owner = Boolean(user && user.role === "superadmin");
   useStickUnder(); // 9 Dec 2026: the table's header row stays under the top bar
   const [status, setStatus] = useState(() => peek("/api/admin/market/status"));
   const [groups, setGroups] = useState(null);
@@ -865,6 +870,11 @@ export default function WatchlistPage() {
             {mode === "demo" ? "Demo prices" : mode !== "kite" ? "Zerodha not connected" : streaming ? "Live, tick by tick" : open ? "Reading every 5 seconds" : "Market closed"}
           </span>
         </header>
+        {kite && owner && (
+          <Suspense fallback={null}>
+            <SniperBoard groups={list} />
+          </Suspense>
+        )}
         <section className="wb-sum" aria-label="The watchlist at a glance">
           {/* the day's breadth as one bar: how many are up, how many down */}
           {up + down > 0 && (
@@ -937,6 +947,11 @@ export default function WatchlistPage() {
             </thead>
             <tbody>
               {indexRow && (trade ? <TradeRow key={indexRow.symbol} row={indexRow} nifty={nifty} /> : <Row key={indexRow.symbol} row={indexRow} nifty={nifty} />)}
+              {shown.length === 0 && (
+                <tr>
+                  <td colSpan={columns.length + 1}>No stock of this page passes this filter now.</td>
+                </tr>
+              )}
               {shown.map(({ row }) => {
                 const handle = canDrag ? { dragging: drag.dragging === row.symbol, onPointerDown: (e) => drag.start(row.symbol, ids, e), onKeyDown: (e) => drag.key(row.symbol, ids, e) } : null;
                 return indices ? (

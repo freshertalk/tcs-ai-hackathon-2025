@@ -57,10 +57,6 @@ const ENTRIES = [
   [["Copy"], "Copy this value to the clipboard."],
 
   /* ------------------------------------------------- Stock Report sections */
-  [["Trading desk"], "The live desk: pick a stock and see its live call, charts, order book and every level.", ".sr-views"],
-  [["Screener"], "Find every NSE stock whose RSI is at a value you choose, right now. Any result opens on the desk.", ".sr-views"],
-  [["Day debrief"], "After the session: what the desk’s calls would have done today, stock by stock, with an optional AI review.", ".sr-views"],
-  [["World clock & holidays"], "The time in the main markets, and the trading holidays of NSE, BSE and NASDAQ.", ".sr-views"],
 
   /* ------------------------------------------------------- data connection */
   [["Log in to Kite"], "Opens Zerodha’s own login page. A Kite session ends at about 6 AM the next day, so this is needed once each trading morning."],
@@ -79,17 +75,10 @@ const ENTRIES = [
 
   /* -------------------------------------------------------------- watchlist */
   [["Rescan"], "Work out the one-line reading and the setup flags again for every stock on the watchlist."],
-  [["My order"], "Keep the watchlist in the order you added the stocks.", ".wl__order"],
-  [["Strongest"], "Put the stocks that are trading strongest right now at the top.", ".wl__order"],
-  [["Weakest"], "Put the stocks that are trading weakest right now at the top.", ".wl__order"],
   [["Add to watchlist"], "Keep this stock on your watchlist, so it is tracked and scanned every day."],
 
   /* ------------------------------------------------------- the stock's stats */
-  [["Open"], "Today’s first traded price.", ".sv__stats"],
-  [["High"], "The highest price traded today so far.", ".sv__stats"],
-  [["Low"], "The lowest price traded today so far.", ".sv__stats"],
   [["Prev close"], "Yesterday’s closing price. Today’s change is measured from it."],
-  [["Volume"], "Shares traded today so far.", ".sv__stats"],
   [["Daily reading"], "A score from −100 to +100 for the daily chart: trend, momentum and volume. It describes recent days, not this minute."],
   [["Setups on"], "The rule-based trade setups whose conditions are all met on the latest daily bar."],
   [["Circuit limits"], CIRCUIT],

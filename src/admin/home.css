@@ -75,14 +75,6 @@
 }
 
 /* ------------------------------------------------------------------ the status row */
-.hm-pulse {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(176px, 1fr));
-  gap: 10px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
 
 /* ------------------------------------------------------------------ bands: today, workspaces, the AI tiles */
 .hm-card {
@@ -193,10 +185,8 @@
   background: color-mix(in srgb, var(--g) 8%, var(--surface-2));
 }
 .hm-tile:focus-visible,
-.hm-feat > a:focus-visible,
 .hm-set:focus-visible,
 .hm-btn:focus-visible,
-.hm-pc > a:focus-visible,
 .hm-today a:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
@@ -231,48 +221,6 @@
 }
 
 /* today at a glance */
-.hm-today {
-  display: grid;
-  gap: 8px;
-}
-.hm-today ul {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.hm-today li a {
-  display: grid;
-  gap: 1px;
-  padding: 8px 10px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--surface-2);
-  color: inherit;
-  text-decoration: none;
-}
-.hm-today li a:hover {
-  border-color: var(--hm-gold);
-}
-.hm-today b {
-  font-size: var(--t-lead);
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  color: var(--ink);
-}
-.hm-today b.is-up {
-  color: var(--up);
-}
-.hm-today b.is-down {
-  color: var(--down);
-}
-.hm-today small {
-  color: var(--ink-3);
-  font-size: var(--t-small);
-  line-height: 1.35;
-}
 
 /* ------------------------------------------------------------------ settings and system */
 .hm-sets {
@@ -460,10 +408,6 @@
 @media (max-width: 760px) {
   .hm {
     gap: 12px;
-  }
-  .hm-pulse {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
   }
   .hm-grp__tiles {
     grid-template-columns: minmax(0, 1fr);

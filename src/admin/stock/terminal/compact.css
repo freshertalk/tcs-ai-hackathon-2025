@@ -48,8 +48,7 @@
   padding: 0 9px;
   gap: 5px;
 }
-.tm .tm-icon,
-.tm .tm-user__btn {
+.tm .tm-icon {
   width: 30px;
   height: 30px;
 }
@@ -59,7 +58,6 @@
 /* a bar with less room keeps the facts and drops the words around them:
    first the key hints and the name, then the words inside the pills */
 @media (max-width: 2099px) {
-  .tm .tm-brand__name,
   .tm .tm-tabs kbd {
     display: none;
   }
@@ -374,8 +372,7 @@
 }
 /* a card's description: two lines, the rest on a click */
 .tm .an-card__head p,
-.tm .rg__head p,
-.tm .av-head p {
+.tm .rg__head p {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -388,7 +385,6 @@
 .tm .an-card__head p.is-open,
 .tm .rg__head p.is-open,
 .tm .tr-switchbar__main > p.is-open,
-.tm .av-head p.is-open,
 .tm .an__disc.is-open,
 .tm .tr-foot.is-open,
 .tm .vd__foot.is-open {
@@ -429,19 +425,12 @@
 .tm .sv__tabs {
   margin-bottom: 8px;
 }
-.tm .sv__stats {
-  margin: 8px 0;
-}
 .tm .an__grid {
   gap: var(--gap);
   margin-top: 6px;
 }
 .tm .sv--desk {
   gap: var(--gap);
-}
-.tm .conn.is-on {
-  padding: 4px 10px;
-  border-radius: 8px;
 }
 .tm .mk {
   margin-top: 6px;
@@ -532,13 +521,11 @@
     padding-right: max(8px, env(safe-area-inset-right, 0px));
   }
   .tm .an-card__head p,
-  .tm .rg__head p,
-  .tm .av-head p {
+  .tm .rg__head p {
     -webkit-line-clamp: 1;
   }
   /* strips: tiles that wrap onto as many rows as they need, so every one is in view */
   .tm .tr-tiles,
-  .tm .sv__stats,
   .tm .jr-filters,
   .tm .bh-stats {
     display: flex;
@@ -546,7 +533,6 @@
     gap: 6px;
   }
   .tm .tr-tiles::-webkit-scrollbar,
-  .tm .sv__stats::-webkit-scrollbar,
   .tm .jr-filters::-webkit-scrollbar,
   .tm .bh-stats::-webkit-scrollbar {
     display: none;
@@ -556,33 +542,10 @@
     flex: 1 1 148px;
     min-width: 0;
   }
-  .tm .sv__stats {
-    border: 0;
-    border-radius: 0;
-    background: none;
-  }
-  .tm .sv__stats > div {
-    flex: 1 1 104px;
-    min-width: 0;
-    padding: 6px 10px;
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    background: var(--surface);
-  }
   .tm .jr-filters > * {
     flex: 0 1 auto;
   }
   /* the Desk */
-  .tm .conn.is-on .conn__text {
-    flex: 1 1 0;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .tm .conn.is-on .conn__actions {
-    flex: none;
-  }
   .tm .mk {
     padding: 6px 8px;
   }
@@ -605,35 +568,9 @@
   .tm .an__live {
     display: none;
   }
-  .tm .wl__head,
-  .tm .wl__order {
-    display: flex;
-    flex-wrap: nowrap;
-    gap: 6px;
-  }
-  .tm .wl__order {
-    flex-wrap: wrap;
-  }
-  .tm .wl__order button,
-  .tm .wl__head button {
+  .tm .wl__order button {
     flex: none;
     white-space: nowrap;
-  }
-  .tm .wl {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    grid-template-areas: "head order" "search search" "list list";
-    align-items: center;
-    gap: 6px;
-    padding: 8px 10px;
-  }
-  .tm .wl__order {
-    grid-area: order;
-    margin: 0;
-  }
-  .tm .wl > .wl__search {
-    grid-area: search;
-    margin: 0;
   }
   /* the ticker: name and price on one line, the call and Buy / Sell on the next */
   .tm .sv__ticker {
@@ -797,16 +734,6 @@
 .tm--bnav .an__desk {
   display: none;
 }
-.tm--bnav .conn.is-on .conn__text {
-  flex: 1 1 0;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.tm--bnav .conn.is-on .conn__actions {
-  flex: none;
-}
 /* the verdict's reference blocks and the order book fold under their titles */
 .tm--bnav .vd__grid > .vd-block {
   padding-top: 0;
@@ -895,30 +822,6 @@
     grid-column: 1 / -1;
     margin-top: 0;
     min-width: 0;
-  }
-  .tm .an:has(> .conn.is-on) > .conn.is-on {
-    grid-column: 1;
-    grid-row: 1;
-    align-self: stretch;
-    display: grid;
-    align-content: center;
-  }
-  .tm .an:has(> .conn.is-on) > .an__desk {
-    grid-column: 2;
-    grid-row: 1;
-  }
-  .tm .an:has(> .conn.is-on) > .an__desk .an__live {
-    display: none;
-  }
-  .tm .an .conn.is-on .conn__text {
-    flex: 1 1 0;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .tm .an .conn.is-on .conn__actions {
-    flex: none;
   }
 }
 /* ---- very wide: the verdict rail grows, and its reference blocks sit two abreast */
@@ -1133,19 +1036,6 @@
 }
 
 /* the connection line's buttons never wrap out of sight */
-@media (min-width: 1101px) {
-  .tm .an .conn.is-on .conn__actions {
-    flex-wrap: nowrap;
-  }
-  .tm .an .conn.is-on .conn__actions .adm-btn {
-    white-space: nowrap;
-  }
-  .tm .an:has(> .conn.is-on) > .an__desk .wl__search input {
-    min-height: 34px;
-    height: 34px;
-    font-size: var(--t-mid);
-  }
-}
 
 /* ---- the time zone converter */
 .tzc__row {
@@ -1295,10 +1185,6 @@
 }
 @media (min-width: 1101px) {
   /* the line itself is a grid: its row must be allowed to be narrower than its text */
-  .tm .an .conn.is-on {
-    grid-template-columns: minmax(0, 1fr);
-    min-width: 0;
-  }
 }
 
 /* the converter's Material date and time fields (DatePicker.jsx) */

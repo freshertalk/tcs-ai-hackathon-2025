@@ -24,18 +24,13 @@
 }
 
 /* ---- one family of surfaces: the same radius, hairline and soft lift everywhere */
-.an.dk .wl,
 .an.dk .mk,
-.an.dk .sv__stats,
 .an.dk .ab,
 .an.dk .an-card,
 .an.dk .sv__rail {
   border-color: var(--line);
   border-radius: var(--dk-r);
   box-shadow: var(--dk-shadow);
-}
-.an.dk .conn.is-on {
-  border-radius: var(--dk-r-sm);
 }
 
 /* ---- the stock column: one rhythm between its blocks */
@@ -78,53 +73,7 @@
 }
 
 /* ---- the key numbers: small caps labels, figures in one tidy strip */
-.an.dk .sv__stats dt {
-  font-size: var(--t-tag);
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--ink-3);
-  white-space: nowrap;
-}
-.an.dk .sv__stats dd {
-  margin: 1px 0 0;
-  font-size: var(--t-mid);
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  overflow-wrap: normal;
-}
 /* a wrapping row rather than a grid: every line fills edge to edge, with no empty cells left over */
-@media (min-width: 901px) {
-  .an.dk .sv__stats {
-    display: flex;
-    flex-wrap: wrap;
-    margin: 0;
-  }
-  .an.dk .sv__stats > div {
-    flex: 1 1 90px;
-    padding: 7px 9px;
-  }
-  .an.dk .sv__stats > .is-wide {
-    flex: 2 1 180px;
-  }
-  .an.dk .sv__stats dt {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    letter-spacing: 0.04em;
-  }
-}
-@media (max-width: 900px) {
-  .an.dk .sv__stats > div {
-    min-width: 96px;
-    padding: 5px 10px;
-    border-radius: var(--dk-r-sm);
-  }
-  .an.dk .sv__stats > .is-wide {
-    max-width: 220px;
-  }
-}
 
 /* ---- AI Live / AI Research: one compact bar; the full reading folds away beneath it */
 .an.dk .ab {
@@ -232,8 +181,7 @@
 
 /* ---- section tabs and chart switches: segmented controls on a soft track */
 .an.dk .sv__tabs,
-.an.dk .sv__chartbar .sv__ranges,
-.an.dk .wl__order {
+.an.dk .sv__chartbar .sv__ranges {
   flex-wrap: wrap;
   gap: 2px;
   padding: 3px;
@@ -246,8 +194,7 @@
   scroll-padding-inline: 6px;
 }
 .an.dk .sv__tabs button,
-.an.dk .sv__chartbar .sv__ranges button,
-.an.dk .wl__order button {
+.an.dk .sv__chartbar .sv__ranges button {
   flex: none;
   min-height: 32px;
   padding: 0 12px;
@@ -260,32 +207,25 @@
   white-space: nowrap;
   transition: background var(--dk-fast) var(--dk-ease), color var(--dk-fast), box-shadow var(--dk-fast);
 }
-.an.dk .sv__chartbar .sv__ranges button,
-.an.dk .wl__order button {
+.an.dk .sv__chartbar .sv__ranges button {
   min-height: 28px;
   padding: 0 10px;
   font-size: var(--t-small);
 }
-.an.dk .wl__order button {
-  flex: 1 1 0;
-}
 .an.dk .sv__tabs button:hover:not([aria-selected="true"]),
-.an.dk .sv__chartbar .sv__ranges button:hover:not(:disabled):not([aria-pressed="true"]),
-.an.dk .wl__order button:hover:not([aria-pressed="true"]) {
+.an.dk .sv__chartbar .sv__ranges button:hover:not(:disabled):not([aria-pressed="true"]) {
   background: color-mix(in srgb, var(--surface) 70%, transparent);
   color: var(--ink);
 }
 .an.dk .sv__tabs button[aria-selected="true"],
-.an.dk .sv__chartbar .sv__ranges button[aria-pressed="true"],
-.an.dk .wl__order button[aria-pressed="true"] {
+.an.dk .sv__chartbar .sv__ranges button[aria-pressed="true"] {
   background: var(--surface);
   color: var(--ink);
   font-weight: 600;
   box-shadow: var(--dk-raise);
 }
 .an.dk .sv__tabs button:focus-visible,
-.an.dk .sv__chartbar .sv__ranges button:focus-visible,
-.an.dk .wl__order button:focus-visible {
+.an.dk .sv__chartbar .sv__ranges button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
@@ -307,18 +247,6 @@
 }
 
 /* ---- the watchlist: tighter rows, a clear marker on the open stock */
-.an.dk .wl {
-  padding: 12px;
-}
-.an.dk .wl__order {
-  margin-top: 8px;
-}
-@media (min-width: 1001px) {
-  .an.dk .wl {
-    scrollbar-width: thin;
-    scrollbar-color: var(--line-2) transparent;
-  }
-}
 
 /* ---- the verdict rail beside the stock: a little narrower, so the chart gets the room */
 @media (min-width: 1280px) {
@@ -341,8 +269,7 @@
   .an.dk .sv__tabs button {
     min-height: 38px;
   }
-  .an.dk .sv__chartbar .sv__ranges button,
-  .an.dk .wl__order button {
+  .an.dk .sv__chartbar .sv__ranges button {
     min-height: 34px;
   }
   .an.dk .ab-fold,
@@ -461,9 +388,6 @@
   .an.dk .an__grid {
     grid-template-columns: clamp(256px, 17vw, 300px) minmax(0, 1fr);
   }
-  .an.dk .wl__order button {
-    padding: 0 6px;
-  }
 }
 @media (min-width: 1900px) {
   .an.dk .an__grid {
@@ -478,16 +402,3 @@
 
 /* ---- the watchlist on a phone: the list switcher gets its own line under the head, so the
    three order buttons beside Rescan keep their room */
-@media (max-width: 900px) {
-  .an.dk .wl {
-    grid-template-areas: "head order" "lists lists" "search search" "list list";
-  }
-  .an.dk .wl__order {
-    justify-self: end;
-    max-width: 100%;
-  }
-  .an.dk .wl__order button {
-    flex: 0 0 auto;
-    padding: 0 8px;
-  }
-}

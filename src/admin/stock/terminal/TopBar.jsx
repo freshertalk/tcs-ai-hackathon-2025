@@ -2,8 +2,7 @@
 // open, Zerodha connected, trading switch, the day's P&L) and the few controls that apply
 // everywhere (theme, shortcuts, hover help, sign out).
 
-import "./brandmark.css";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../../api";
 import { adminPath } from "../../paths";
@@ -102,12 +101,22 @@ export function useKite() {
   const stream = useStreamState();
   const trade = useTrade();
   const tradeConnected = trade ? Boolean(trade.connected) : null;
+  const misses = useRef(0);
   useEffect(() => {
     let alive = true;
     const read = () =>
       api("/api/admin/market/status")
-        .then((s) => alive && setK({ mode: s.mode, user: s.kite && s.kite.user, expiresAt: s.kite && s.kite.expiresAt }))
-        .catch(() => alive && setK(null));
+        .then((s) => {
+          if (!alive) return;
+          misses.current = 0;
+          setK({ mode: s.mode, user: s.kite && s.kite.user, expiresAt: s.kite && s.kite.expiresAt });
+        })
+        .catch(() => {
+          // one read that failed on the way is not "Kite offline": only the second in a row is (28 Dec 2026)
+          if (!alive) return;
+          misses.current += 1;
+          if (misses.current > 1) setK(null);
+        });
     read();
     const stop = everyVisible(read, 60000, { topics: ["market", "trading", "health"] });
     return () => {
@@ -197,7 +206,7 @@ export default function TopBar({ views, view, onView, theme, onTheme, onHelp, on
         {views.map((v, i) => (
           <button key={v.id} type="button" role="tab" aria-selected={view === v.id} onClick={() => onView(v.id)} data-tip={i < 9 ? `${v.tip} Shortcut: ${i + 1}.` : v.tip}>
             {v.label}
-            <kbd aria-hidden="true">{i + 1}</kbd>
+            {i < 9 && <kbd aria-hidden="true">{i + 1}</kbd>}
           </button>
         ))}
       </nav>

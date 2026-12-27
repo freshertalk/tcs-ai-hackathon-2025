@@ -146,10 +146,6 @@
 .adm .hm.hm--kite :is(.hm-now, .hm-today, .hm-learn, .cz, .za, .hm-sets, .hm-about) {
   gap: 14px;
 }
-.adm .hm.hm--kite .hm-pulse,
-.adm .hm.hm--kite .hm-today ul {
-  row-gap: 16px;
-}
 
 /* ==========================================================================
    3 · DIRECTORIES OF LINKS: MORE TO A ROW, LESS AROUND EACH

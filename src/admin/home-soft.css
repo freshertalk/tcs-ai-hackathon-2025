@@ -224,8 +224,7 @@
   box-shadow: var(--hs-shadow-up);
   transform: translateY(-1px);
 }
-.adm .hm.hm--kite.hm--soft .hm-tile__ico,
-.adm .hm.hm--kite.hm--soft .hm-feat__ico {
+.adm .hm.hm--kite.hm--soft .hm-tile__ico {
   border-radius: 9px;
 }
 .adm .hm.hm--kite.hm--soft .hm-find input {
@@ -234,7 +233,6 @@
 }
 
 /* figures: a touch smaller and steadier */
-.adm .hm.hm--kite.hm--soft .hm-pc__v,
 .adm .hm.hm--kite.hm--soft .hm-today li a > b {
   font-size: 1.25rem;
   font-weight: 400;

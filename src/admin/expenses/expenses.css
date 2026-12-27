@@ -140,7 +140,6 @@
 }
 .ex-step button:focus-visible,
 .ex-col:focus-visible,
-.ex-split__row:focus-visible,
 .ex-link:focus-visible,
 .ex-table th button:focus-visible {
   outline: 2px solid var(--accent);
@@ -241,8 +240,7 @@
   font-size: var(--t-small);
 }
 .ex-legend li,
-.ex-cat,
-.ex-split__name {
+.ex-cat {
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -545,8 +543,7 @@
 @media print {
   .ex-filters,
   .ex-form,
-  .ex-acts,
-  .ex-head .adm-btn {
+  .ex-acts {
     display: none !important;
   }
 }

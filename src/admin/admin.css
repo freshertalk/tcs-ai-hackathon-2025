@@ -188,8 +188,7 @@
   gap: 10px;
   min-width: 0;
 }
-.adm-user img,
-.adm-user__ph {
+.adm-user img {
   width: 32px;
   height: 32px;
   border-radius: 50%;
@@ -258,7 +257,6 @@
 .adm-center .adm-card {
   margin-top: 0;
 }
-.adm-card--login h1,
 .adm-card--wide h1 {
   font-size: var(--t-large);
 }
@@ -472,21 +470,6 @@
 /* ==========================================================================
    DASHBOARD (redesigned) — greeting, quick-access tiles, management categories
    ========================================================================== */
-.dash {
-  position: relative;
-  isolation: isolate;
-}
-.dash::before {
-  content: "";
-  position: absolute;
-  inset: -70px -50px auto;
-  height: 440px;
-  z-index: -1;
-  pointer-events: none;
-  /* each glow ends well inside the box, so no edge is ever visible */
-  background: radial-gradient(38% 62% at 82% 22%, rgba(30, 75, 122, 0.13), transparent 100%),
-    radial-gradient(32% 55% at 14% 40%, rgba(193, 102, 58, 0.1), transparent 100%);
-}
 
 /* the two big tiles at the top */
 

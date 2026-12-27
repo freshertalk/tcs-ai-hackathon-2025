@@ -80,6 +80,7 @@ const ChartPage = lazyPage(() => import("./stock/chart/ChartPage"), { name: "Cha
 const TradeAI = lazyPage(() => import("./tradeai/TradeAI"), { name: "TradeAI" });
 const Social = lazyPage(() => import("./social/Social"), { name: "Social" });
 // the personal and learning pages load only when opened (phase 7, 4 Dec 2026): the trading pages no longer download them
+const SniperHost = lazy(() => import("./sniper/SniperHost"));
 const Kundali = lazy(() => import("./kundali/Kundali"));
 const Expenses = lazy(() => import("./expenses/Expenses"));
 const LoansPage = lazy(() => import("./loans/LoansPage"));
@@ -246,12 +247,18 @@ export default function AdminApp() {
     const onOut = () => {
       if (Date.now() - last < 10000) return;
       last = Date.now();
-      reload();
-      snack("Your session has ended. Please sign in again.", { tone: "warn", key: "signed-out", ms: 30000 });
+      reload().then(() => setEnded(true));
     };
     window.addEventListener(SIGNED_OUT_EVENT, onOut);
     return () => window.removeEventListener(SIGNED_OUT_EVENT, onOut);
   }, [reload]);
+  // said once the sign-in door is up: said before, the note went down with the page that was closing and nobody saw it (28 Dec 2026)
+  const [ended, setEnded] = useState(false);
+  useEffect(() => {
+    if (!ended) return;
+    setEnded(false);
+    if (!state.user) snack("Your session has ended. Please sign in again.", { tone: "warn", key: "signed-out", ms: 30000 });
+  }, [ended, state.user]);
 
   const value = useMemo(() => ({ ...state, reload }), [state, reload]);
   // which pages are opened, counted on this server (phase 4): a count only, for deciding what to keep, merge or hide
@@ -275,8 +282,15 @@ export default function AdminApp() {
         {/* the Exit Guard (5 Dec 2026): a position in profit has turned — a live popup on every private page proposes closing
             that one position; an order is sent only on its "Approve exit" (exitguard/ExitGuard.jsx) */}
         {value.user && value.user.role === "superadmin" && <ExitGuard />}
+        {/* the sniper (28 Dec 2026): a ready shot, and what to do with one under way; sent only on its press */}
+        {value.user && value.user.role === "superadmin" && (
+          <Suspense fallback={null}>
+            <SniperHost />
+          </Suspense>
+        )}
         {/* the snackbar (short notes at the bottom: saved, copied, offline…) and "back to top" on long pages */}
-        {value.user && <SnackHost />}
+        {/* on the sign-in page too, for "your session has ended"; the key starts it empty there, so no private note crosses over */}
+        <SnackHost key={value.user ? "in" : "out"} />
         {/* critical alerts in every tab, once (6 Dec 2026): stop hits, rejections, exits proposed, loss limits, a missing Kite login */}
         {value.user && value.user.role === "superadmin" && <CriticalAlerts />}
         {value.user && <PrivacyMasker />}
@@ -286,14 +300,14 @@ export default function AdminApp() {
         {value.user && <FreshBuild />}
         <Routes>
           <Route path={ADMIN_BASE} element={<Gate><Dashboard /></Gate>} />
-          <Route path={`${ADMIN_BASE}/google`} element={<Gate><OnDemand><GoogleSettings /></OnDemand></Gate>} />
-          <Route path={`${ADMIN_BASE}/analytics`} element={<Gate><OnDemand><AnalyticsSettings /></OnDemand></Gate>} />
+          <Route path={`${ADMIN_BASE}/google`} element={<Gate superOnly><OnDemand><GoogleSettings /></OnDemand></Gate>} />
+          <Route path={`${ADMIN_BASE}/analytics`} element={<Gate superOnly><OnDemand><AnalyticsSettings /></OnDemand></Gate>} />
           <Route path={`${ADMIN_BASE}/admins`} element={<Gate superOnly><OnDemand><AdminUsers /></OnDemand></Gate>} />
           {/* the page an emailed link opens: public, the person is not signed in yet */}
           <Route path={`${ADMIN_BASE}/reset`} element={<OnDemand><ResetPassword /></OnDemand>} />
           <Route path={`${ADMIN_BASE}/account`} element={<Gate><OnDemand><Account /></OnDemand></Gate>} />
           <Route path={`${ADMIN_BASE}/email`} element={<Gate superOnly><OnDemand><EmailSettings /></OnDemand></Gate>} />
-          <Route path={`${ADMIN_BASE}/ai`} element={<Gate><OnDemand><AiSettings /></OnDemand></Gate>} />
+          <Route path={`${ADMIN_BASE}/ai`} element={<Gate superOnly><OnDemand><AiSettings /></OnDemand></Gate>} />
           <Route path={`${ADMIN_BASE}/stock-report`} element={<Gate><OnDemand><StockReport /></OnDemand></Gate>} />
           <Route path={`${ADMIN_BASE}/chart/:symbol`} element={<Gate><OnDemand><ChartPage /></OnDemand></Gate>} />
           <Route path={`${ADMIN_BASE}/tradeai`} element={<Gate><OnDemand><TradeAI /></OnDemand></Gate>} />

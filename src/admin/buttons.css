@@ -200,7 +200,6 @@
 
 /* chips and segmented choices (periods, kinds, tabs inside a page) */
 .adm .sv__ranges button,
-.adm .sr-views button,
 .adm .sv__tabs button,
 .adm .pc__toggles button,
 .adm .jp-chips > button {
@@ -221,7 +220,6 @@
   -webkit-tap-highlight-color: transparent;
 }
 .adm .sv__ranges button:hover,
-.adm .sr-views button:hover,
 .adm .sv__tabs button:hover,
 .adm .pc__toggles button:hover,
 .adm .jp-chips > button:hover {
@@ -229,7 +227,6 @@
   color: var(--ink);
 }
 .adm .sv__ranges button[aria-pressed="true"],
-.adm .sr-views button[aria-selected="true"],
 .adm .sv__tabs button[aria-selected="true"],
 .adm .pc__toggles button[aria-pressed="true"],
 .adm .jp-chips > button[aria-pressed="true"] {
@@ -279,7 +276,6 @@
     min-width: 40px;
   }
   .adm .sv__ranges button,
-  .adm .sr-views button,
   .adm .sv__tabs button,
   .adm .pc__toggles button,
   .adm .jp-chips > button,

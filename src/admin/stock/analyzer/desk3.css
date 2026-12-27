@@ -211,57 +211,6 @@
   }
 
   /* the day's figures: one line of label–value pairs, no boxes */
-  .tm .an.dk .sv__head > .sv__stats {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 0 18px;
-    margin: 0;
-    padding: 4px 16px 5px;
-    line-height: 1.45;
-    border: 0;
-    border-top: 1px solid var(--line);
-    border-radius: 0 0 14px 14px;
-    background: color-mix(in srgb, var(--surface-2) 60%, transparent);
-    box-shadow: none;
-    overflow: visible;
-  }
-  .tm .an.dk .sv__head > .sv__stats > div {
-    display: inline-flex;
-    flex: 0 0 auto; /* a figure is never squeezed: the line wraps instead */
-    align-items: baseline;
-    gap: 6px;
-    min-width: 0;
-    max-width: 100%;
-    margin: 0;
-    padding: 0;
-    border: 0;
-    background: none;
-    grid-column: auto;
-  }
-  .tm .an.dk .sv__head > .sv__stats dt {
-    margin: 0;
-    color: var(--ink-3);
-    font-size: var(--t-tag);
-    font-weight: 600;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    white-space: nowrap;
-  }
-  .tm .an.dk .sv__head > .sv__stats dd {
-    margin: 0;
-    max-width: 30ch;
-    overflow: hidden;
-    color: var(--ink);
-    font-size: var(--t-small);
-    font-weight: 600;
-    font-variant-numeric: tabular-nums;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .tm .an.dk .sv__head > .sv__stats > .is-wide {
-    flex: 0 1 auto; /* the long ones (the reading, the set-ups) may shorten with an ellipsis; their full text is the tooltip */
-  }
 
   /* ---- the stock column under the head */
   .tm .an.dk .sv--cockpit > .sv__top {
@@ -358,10 +307,6 @@
 @media (min-width: 1700px) {
   .tm .an.dk .sv__head > .sv__ticker {
     padding: 10px 20px;
-  }
-  .tm .an.dk .sv__head > .sv__stats {
-    gap: 2px 28px;
-    padding: 6px 20px 7px;
   }
 }
 

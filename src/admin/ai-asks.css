@@ -52,8 +52,7 @@
   color: var(--ink-2, var(--ink));
   cursor: pointer;
 }
-.aiask__lead,
-.aiask__note {
+.aiask__lead {
   margin: 0;
   color: var(--ink-2, var(--ink));
   font-size: var(--t-small, 13px);

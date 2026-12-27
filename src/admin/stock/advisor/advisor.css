@@ -8,24 +8,6 @@
   display: grid;
   gap: 10px;
 }
-.av-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 10px 24px;
-}
-.av-head h2 {
-  font-size: var(--t-title);
-  font-weight: 600;
-}
-.av-head p {
-  margin-top: 2px;
-  max-width: 86ch;
-  font-size: var(--t-mid);
-  line-height: 1.5;
-  color: var(--ink-3);
-}
 .av-tools {
   display: flex;
   flex-wrap: wrap;
@@ -1034,9 +1016,6 @@
 @media (max-width: 760px) {
   .av-recs {
     grid-template-columns: 1fr;
-  }
-  .av-head {
-    align-items: stretch;
   }
   .av-tools {
     flex-wrap: nowrap;
