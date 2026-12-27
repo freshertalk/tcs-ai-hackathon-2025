@@ -2604,3 +2604,34 @@ them, and redesign the Desk for intraday use. Full account: `docs/architecture/3
   the same combined forecast. On a phone the stock comes before the followed-stocks table.
 - **Honest limits.** A made-up market proves the arithmetic, not that the real market can be forecast; nothing here
   promises accuracy, and the real record is only on the VPS. The forecaster still follows at most 25 stocks.
+
+### The intraday core: one path from a stock to a ticket (2026-12-27)
+
+Report: `docs/architecture/37-intraday-core.md`. Prompt: `docs/prompts/drishtiai-intraday-core.md`. Nothing here
+promises a profit; every figure about the market has to come from the records on the server.
+
+- **Trade plan on the Desk** (`server/market/tradecore.js`, `server/tradecore.js`, `TradePlan.jsx`): one grade
+  (A, B, C or no trade), the plan on the stock's own price step, the size from the risk settings, charges, Zerodha's
+  margin, the risk gate, and one button that opens the order ticket ready-filled. It never places, changes or cancels
+  an order. Every graded plan is followed to its stop, target, time limit or square-off and scored in R after charges,
+  taken or not: **Debrief → Trade plans**.
+- **Paid AI when it is needed** (`server/ai/need.js`, `server/ai/tradedecision.js`, AI page card): a tested need test,
+  a meter of today's requests and their cost, a cool-down per stock, a breaker, one off switch and no fixed daily cap
+  (a limit only if the owner sets one). The AI answers take, wait or avoid; it cannot touch an order.
+- **News & events on the Desk** (`server/filings.js`, `server/desknews.js`, `NewsEvents.jsx`): NSE's own filings for
+  free, and a paid-AI web search on need or on a press, each item with its source, time, link and why it matters.
+- **Key levels in one view** (`KeyLevels.jsx`): RSI (5-minute and daily), VWAP, the usual range, waiting buy/sell and
+  circuit limits, then every level above and below the price, nearest first. No request of its own.
+- **Kite data read the standard way:** open interest in the live stream, the opening range by the clock, one VWAP
+  (Zerodha's average traded price), ATR from completed sessions, chart pivots from the last session before today
+  (`server/test/kitedata.test.js`).
+- **Two set-ups from research on NSE**, measured by the bench and outside the default core until proven: the
+  extreme-bar fade and the repeating half-hour (`server/market/setups.js`), each with a time limit. The grade refuses
+  a trade whose charges are a quarter of its risk, and counts the order book only while it is under a minute old.
+- **Weight budget:** `npm run build` ends with `node scripts/budget.js --build`, which fails when a budget in
+  `scripts/budgets.json` is passed; `npm run budget` checks the source counts alone. The public site is its own
+  script, so private pages load about 70 KB less.
+- **A made-up trading day:** `node server/perf/day.js` runs the whole server on a made-up Kite in paper mode
+  (`server/test/tradingday.test.js`); no order request leaves it.
+- **Workspace tabs by use** (Watchlist, Desk, Positions, Now, Trade setup, Research, Screener, Advisor, Journal,
+  Debrief, Trade Analysis, Paper, Indices, Calendar) and **the logo redrawn** (the sun in the eye; ruby, gold, saffron).
