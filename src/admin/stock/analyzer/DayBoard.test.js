@@ -31,8 +31,11 @@ test("the session says where the day is: open zones, pre-open, closed and the ne
   expect(open).toMatchObject({ phase: "open", title: "Prime window", tone: "up" });
   expect(open.nextLabel).toBe("5 h 30 min to the close");
   expect(open.mark).toBeGreaterThan(0.1);
-  expect(sessionNow(at(15, 22), true).title).toBe("Square-off");
-  expect(sessionNow(at(9, 5), false)).toMatchObject({ phase: "pre", title: "Pre-open" });
+  // 28 Dec 2026: Zerodha squares off at 3:25 PM since 7 December, and the server says "market hours" from 9:00 on a trading day
+  expect(sessionNow(at(15, 22), true).title).toBe("Wind-down");
+  expect(sessionNow(at(15, 26), true).title).toBe("Square-off");
+  expect(sessionNow(at(9, 5), true)).toMatchObject({ phase: "pre", title: "Pre-open" });
+  expect(sessionNow(at(9, 5), false).phase).toBe("closed"); // a holiday has no pre-open
   expect(sessionNow(at(18, 0), false)).toMatchObject({ phase: "closed", nextLabel: "next: tomorrow 9:15" });
   expect(sessionNow(at(18, 0, 5), false).nextLabel).toBe("next: Monday 9:15");
   expect(sessionNow(at(7, 0, 1), false).nextLabel).toBe("next: today 9:15");

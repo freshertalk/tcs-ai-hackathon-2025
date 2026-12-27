@@ -356,7 +356,7 @@ export default function AiSettings() {
                 </label>
               </div>
               <p className="ais-note">
-                {note || (co.listedAt ? `From ${co.name}'s own list, read ${new Date(co.listedAt).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}.` : `${co.models.length} suggested — save the key to read ${co.name}'s current list.`)}
+                {note || (co.listedAt ? `From ${co.name}'s own list, read ${new Date(co.listedAt).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short" })}.` : `${co.models.length} suggested — save the key to read ${co.name}'s current list.`)}
               </p>
 
               <div className="ais-chips" role="list" aria-label="Companies with a saved key">
@@ -375,7 +375,7 @@ export default function AiSettings() {
                   <div className="ais-keyline">
                     <span>
                       Key saved <code>{co.keyHint}</code>
-                      {co.lastTest && <small className={co.lastTest.ok ? "is-ok" : "is-bad"}>{co.lastTest.ok ? " · worked" : " · failed"} {new Date(co.lastTest.at).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}</small>}
+                      {co.lastTest && <small className={co.lastTest.ok ? "is-ok" : "is-bad"}>{co.lastTest.ok ? " · worked" : " · failed"} {new Date(co.lastTest.at).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short" })}</small>}
                     </span>
                     <span className="ais-btns">
                       {!inUse && (

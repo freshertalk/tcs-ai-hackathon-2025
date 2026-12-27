@@ -442,3 +442,17 @@ test("the edge-to-cost floor and the order book's short life (from research on N
   assert.match(against.checks.find((c) => c.id === "book").text, /pressing the other way/);
   assert.ok(against.score < T.gradeOf({ ...facts, book: { pressure: 60, ageSec: 5 } }).score);
 });
+
+test("28 Dec 2026 (audit R2, R3): another person's card is never sized with the owner's capital, and the board keeps the owner's trades out", async () => {
+  const s = stand({ setups: [{ id: "orb", name: SU.NAMES.orb, side: "long", entry: 500.2, stop: 497.2, target: 504.7 }] });
+  const own = await s.core.card("SBIN", { trading: s.trading });
+  assert.equal(own.size.capitalFrom, "settings");
+  const guest = await s.core.card("SBIN", { trading: null, owner: false });
+  assert.equal(guest.size, null);
+  assert.ok(!JSON.stringify(guest).includes(String(own.size.capital)), "the owner's capital is nowhere on it");
+  s.core.opened(own.callId, "owner@x.in", { qty: 12 });
+  assert.equal(s.core.board().today[0].took, true);
+  const seen = s.core.board({ owner: false }).today[0];
+  assert.deepEqual([seen.took, seen.qty, seen.paper], [undefined, undefined, undefined]);
+  fs.rmSync(s.dir, { recursive: true, force: true });
+});

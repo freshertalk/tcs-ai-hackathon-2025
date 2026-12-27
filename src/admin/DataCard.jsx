@@ -15,7 +15,7 @@ import { useDialog } from "./dialog/DialogProvider";
 
 const when = (iso) =>
   iso
-    ? new Date(iso).toLocaleString(undefined, {
+    ? new Date(iso).toLocaleString(undefined, { timeZone: "Asia/Kolkata",
         day: "numeric",
         month: "short",
         hour: "2-digit",
@@ -53,7 +53,7 @@ function Recorder({ rec }) {
             <small>
               {rec.detail}.
               {t
-                ? ` Today: ${t.taken} of ${t.expected} minutes read for ${t.stocks} stocks and ${t.futures} futures${t.last ? `, the last at ${new Date(t.last).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}` : ""}.`
+                ? ` Today: ${t.taken} of ${t.expected} minutes read for ${t.stocks} stocks and ${t.futures} futures${t.last ? `, the last at ${new Date(t.last).toLocaleTimeString(undefined, { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" })}` : ""}.`
                 : ""}{" "}
               Stored: {count(rec.stored.sessions)} session
               {rec.stored.sessions === 1 ? "" : "s"}

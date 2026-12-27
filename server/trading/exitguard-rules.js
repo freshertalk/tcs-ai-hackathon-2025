@@ -68,7 +68,9 @@ function money(pos, price) {
   const sell = (long ? price : pos.avg) * qty;
   // bought and sold the same day is an intraday trade whatever the product; only shares carried overnight pay delivery rates
   const intraday = !(pos.product === "CNC" && Number(pos.overnight) > 0);
-  const p = chargeParts({ exchange: pos.exchange || "NSE", turnoverBuy: buy, turnoverSell: sell, intraday });
+  // brokerage is per executed order: a position built in three orders has paid it three times (28 Dec 2026, finding N4)
+  const orderBrokerage = num(pos.entryBrokerage) ? pos.entryBrokerage + Math.min(20, price * qty * 0.0003) : undefined;
+  const p = chargeParts({ exchange: pos.exchange || "NSE", turnoverBuy: buy, turnoverSell: sell, intraday, orderBrokerage });
   const total = p.brokerage + p.stt + p.exchange + p.sebi + p.gst + p.stamp + p.dp;
   const gross = (long ? price - pos.avg : pos.avg - price) * qty;
   return {

@@ -15,8 +15,8 @@ import { usePartGate } from "../../ux/partGate";
 const TREE_NAME = { r1: "5 min", r2: "10 min", r3: "15 min", r4: "20 min", r6: "30 min", u3: "15-min high", u4: "20-min high", u6: "30-min high", d3: "15-min low", d4: "20-min low", d6: "30-min low" };
 
 const enc = encodeURIComponent;
-const clock = (iso) => (iso ? new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "");
-const clockS = (iso) => (iso ? new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "");
+const clock = (iso) => (iso ? new Date(iso).toLocaleTimeString([], { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" }) : "");
+const clockS = (iso) => (iso ? new Date(iso).toLocaleTimeString([], { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "");
 const day = (iso) => (iso ? new Date(`${String(iso).slice(0, 10)}T00:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short" }) : "—");
 const pc = (x, d = 0) => (isNum(x) ? `${(x * 100).toFixed(d)}%` : "—");
 const sgn = (x, d = 2) => (isNum(x) ? `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(x).toFixed(d)}%` : "—");

@@ -140,7 +140,7 @@ function Learned({ symbol, isOwner }) {
             {busy ? "Studying…" : "Study now"}
           </button>
         )}
-        {d.status && d.status.lastRun && <span className="shr-dim">Last study: {new Date(d.status.lastRun.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</span>}
+        {d.status && d.status.lastRun && <span className="shr-dim">Last study: {new Date(d.status.lastRun.at).toLocaleString(undefined, { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" })}</span>}
       </p>
       {msg && <p className="shr-dim" role="status">{msg}</p>}
       <p className="shr-dim">Counts with their sample size — evidence about how levels have behaved, not a promise about the next test.</p>

@@ -115,7 +115,7 @@ export function CommandBar({ label, s, netAll = null, rt, tab, setTab, counts = 
           <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={onRefresh} disabled={loading} data-tip="Read the journal again (it also refreshes by itself every minute).">
             {loading ? "Reading…" : "↻"}
           </button>
-          {updatedAt && <small className="jr-cmd__at">{new Date(updatedAt).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}</small>}
+          {updatedAt && <small className="jr-cmd__at">{new Date(updatedAt).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" })}</small>}
         </div>
       </div>
       <nav className="jr-tabs" role="tablist" aria-label="Journal sections">

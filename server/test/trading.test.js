@@ -884,7 +884,7 @@ test("loss shield through the routes: on by default, it refuses an entry that co
   assert.equal(pre.ok, false);
   // with the stop named ₹10 away the same 300 shares can lose ₹3,000: allowed, and the check says so
   const named = (await s.request("POST", "/api/admin/trading/preview", { cookie: s.admin, body: buyInfy(s, { stop: 1490 }) })).json;
-  assert.match(named.checks.find((c) => c.id === "shield").text, /^Loss Shield: At your stop it would lose about ₹3,000 of the ₹5,000 allowed\./);
+  assert.match(named.checks.find((c) => c.id === "shield").text, /^Loss Shield: At your stop it would lose about ₹3,000 of the ₹4,208 allowed\./);
   const yes = await s.request("POST", "/api/admin/trading/orders", { cookie: s.admin, body: buyInfy(s, { stop: 1490 }) });
   assert.equal(yes.status, 200, JSON.stringify(yes.json));
   // the refusal is in the audit, in words

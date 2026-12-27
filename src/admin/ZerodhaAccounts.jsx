@@ -18,7 +18,7 @@ import { everyVisible } from "./visible";
 import { useDialog } from "./dialog/DialogProvider";
 import { snack } from "./ux/snack";
 
-const when = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "—");
+const when = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "—");
 const terminal = (view) => `${adminPath("/stock-report")}${view ? `?view=${view}` : ""}`;
 
 function Copy({ text }) {

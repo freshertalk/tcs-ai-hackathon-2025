@@ -116,7 +116,7 @@ export default function LossShield({ data, onSaved, say }) {
     setBusy(true);
     setErr("");
     try {
-      await api("/api/admin/trading/shield", { method: "PUT", body: { ...form, enabled: Boolean(form.enabled), exits: Boolean(form.exits), noAddToLoser: Boolean(form.noAddToLoser) } });
+      await api("/api/admin/trading/shield", { method: "PUT", body: { ...form, enabled: Boolean(form.enabled), exits: Boolean(form.exits), noAddToLoser: Boolean(form.noAddToLoser), countOpen: Boolean(form.countOpen), afterCharges: Boolean(form.afterCharges) } });
       setForm(null);
       if (onSaved) onSaved();
       if (say) say("Loss Shield limits saved.", "ok");
@@ -172,6 +172,12 @@ export default function LossShield({ data, onSaved, say }) {
           </label>
           <label className="tr-check">
             <input type="checkbox" checked={Boolean(form.noAddToLoser)} onChange={set("noAddToLoser")} /> No adding to a losing position
+          </label>
+          <label className="tr-check">
+            <input type="checkbox" checked={Boolean(form.countOpen)} onChange={set("countOpen")} /> Keep room for what open positions can still lose
+          </label>
+          <label className="tr-check">
+            <input type="checkbox" checked={Boolean(form.afterCharges)} onChange={set("afterCharges")} /> Count today’s charges in the day’s loss
           </label>
           <label className="tr-field">
             <span>Capital to measure against (₹)</span>

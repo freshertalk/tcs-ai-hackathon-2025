@@ -66,7 +66,7 @@ export function HistoryCard({ h }) {
       )}
       <p className="ta-dim">
         It reads, learns and updates <b>by itself</b>: a year when a stock is new, the last ten days after every close, never in the half hour before the open. Nothing to press.
-        {h.learned ? ` Last learned ${new Date(h.learned.at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}, from history to ${shortDay(h.learned.to)}.` : ""}
+        {h.learned ? ` Last learned ${new Date(h.learned.at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}, from history to ${shortDay(h.learned.to)}.` : ""}
         {h.error ? ` Last problem: ${h.error}` : ""}
       </p>
     </section>
@@ -219,7 +219,7 @@ export default function DayPicks() {
         <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" disabled={busy} onClick={kick} data-tip="It checks every half minute by itself; this only asks it to look right now.">
           Check now
         </button>
-        <small className="ta-dim">Learned {new Date(d.at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })} · measured frequencies from past sessions, not advice.</small>
+        <small className="ta-dim">Learned {new Date(d.at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })} · measured frequencies from past sessions, not advice.</small>
       </div>
     </>
   );

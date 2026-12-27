@@ -328,7 +328,7 @@ export function DailyGoalCard({ goal: given, onSaved }) {
               <ol>
                 {g.events.map((e) => (
                   <li key={e.id} className={`dg__ev dg__ev--${e.level}`}>
-                    <time>{new Date(e.at).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}</time>
+                    <time>{new Date(e.at).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" })}</time>
                     <span>
                       <b>{e.title}</b> {e.text}
                     </span>

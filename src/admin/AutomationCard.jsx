@@ -11,7 +11,7 @@ const WORD = { on: "On", off: "Off", "needs-zerodha": "Waits for Zerodha", "need
 const TONE = { on: "ok", learning: "ok", "standing-by": "ok", "click-only": "ok", off: "off", "needs-zerodha": "warn", "needs-you": "warn", unknown: "warn" };
 const DUTY = { ok: "Up to date", behind: "Behind", waiting: "Waits for the close", failed: "Last try failed", running: "Running now", blocked: "Needs your Zerodha login" };
 const DTONE = { ok: "ok", behind: "warn", waiting: "warn", failed: "error", running: "ok", blocked: "warn" };
-const when = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "—");
+const when = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "—");
 
 export default function AutomationCard() {
   const { user } = useAuth() || {};

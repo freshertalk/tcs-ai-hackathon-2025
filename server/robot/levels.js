@@ -101,9 +101,10 @@ function walk(bars, from, entry, stop, target, dir) {
     const b = bars[i];
     const hitStop = dir > 0 ? b.l <= stop : b.h >= stop;
     const hitTarget = dir > 0 ? b.h >= target : b.l <= target;
+    // squared off as this bar begins: at its open, before its high and low count (28 Dec 2026, finding N3)
+    if (minOf(b.t) >= exitMinOf(b.t)) return { r: (dir * (b.o - entry)) / Math.abs(entry - stop), why: "time", bar: i };
     if (hitStop) return { r: -1, why: "stop", bar: i };
     if (hitTarget) return { r: TARGET_R, why: "target", bar: i };
-    if (minOf(b.t) >= exitMinOf(b.t)) return { r: (dir * (b.c - entry)) / Math.abs(entry - stop), why: "time", bar: i };
   }
   const b = bars[last];
   return { r: (dir * (b.c - entry)) / Math.abs(entry - stop), why: "time", bar: last };
@@ -386,4 +387,4 @@ function nearestLevel(f, price, atr, within = 0.35) {
   return best;
 }
 
-module.exports = { KINDS, PRE_OPEN, PLAYS, STOP_ATR, TARGET_R, WINDOW, MIN_POOLED, MIN_SESSIONS, levelsFrom, meanRange, studySession, aggregate, buildBook, edge, suggestFor, suggestAll, skillSeries, graduation, nearestLevel, keyOf };
+module.exports = { walk, KINDS, PRE_OPEN, PLAYS, STOP_ATR, TARGET_R, WINDOW, MIN_POOLED, MIN_SESSIONS, levelsFrom, meanRange, studySession, aggregate, buildBook, edge, suggestFor, suggestAll, skillSeries, graduation, nearestLevel, keyOf };

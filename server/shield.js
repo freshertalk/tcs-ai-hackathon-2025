@@ -197,7 +197,8 @@ function createShield(opts = {}) {
 
   // the health check always answers, so pm2's watchdog and the deploy doctor never mistake overload for a crash
   const essential = (path) => path === "/api/live" || path === "/api/auth/status";
-  const longLived = (req) => /\/stream$/.test(req.path || "") || /text\/event-stream/i.test(String(req.headers.accept || ""));
+  // by path, never by a header: anyone can send "Accept: text/event-stream" and would skip the limit (28 Dec 2026, finding R9)
+  const longLived = (req) => /\/stream$/.test(req.path || "") || req.path === "/api/admin/live";
 
   function middleware(req, res, next) {
     const bad = inspect(req, { allowedHosts });

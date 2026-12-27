@@ -106,7 +106,7 @@ export function AutoResearch({ canChange }) {
       </label>
       {s.history[0] && (
         <small>
-          last automatic run: {new Date(s.history[0].at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })} ({s.history[0].phase}-market)
+          last automatic run: {new Date(s.history[0].at).toLocaleString(undefined, { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" })} ({s.history[0].phase}-market)
         </small>
       )}
       {err && <small className="is-bad">{err}</small>}

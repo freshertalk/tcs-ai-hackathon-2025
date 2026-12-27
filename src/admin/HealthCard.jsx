@@ -37,7 +37,7 @@ export default function HealthCard() {
       <header className="hlth__head">
         <div>
           <h3 id="hlth-h">Site health</h3>
-          <p>{h ? `${h.counts.ok} working · ${h.counts.warn} to look at · ${h.counts.error} not working · ${h.counts.off} off — checked ${new Date(h.at).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}` : err}</p>
+          <p>{h ? `${h.counts.ok} working · ${h.counts.warn} to look at · ${h.counts.error} not working · ${h.counts.off} off — checked ${new Date(h.at).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" })}` : err}</p>
         </div>
         <span className="hlth__tools">
           <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={load} disabled={busy}>

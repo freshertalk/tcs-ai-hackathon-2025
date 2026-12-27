@@ -6,6 +6,8 @@
 
 const zlib = require("node:zlib");
 
+const MAX_TOTAL = 150 * 1024 * 1024; // all the parts together (many bombs add up)
+const MAX_PARTS = 4000;
 const MAX_ENTRY = 120 * 1024 * 1024; // an unpacked part larger than this is refused (a zip bomb)
 
 /** ZIP → { name: Buffer } for the parts asked for (or all). */
@@ -23,6 +25,8 @@ function unzip(buf, want = null) {
   const count = buf.readUInt16LE(eocd + 10);
   let p = buf.readUInt32LE(eocd + 16);
   const out = {};
+  let total = 0;
+  if (count > MAX_PARTS) throw new Error("The .xlsx file has too many parts to read.");
   for (let k = 0; k < count; k += 1) {
     if (buf.readUInt32LE(p) !== 0x02014b50) throw new Error("The .xlsx file is damaged.");
     const method = buf.readUInt16LE(p + 10);
@@ -39,8 +43,10 @@ function unzip(buf, want = null) {
     const start = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
     const data = buf.subarray(start, start + csize);
     if (method === 0) out[name] = Buffer.from(data);
-    else if (method === 8) out[name] = zlib.inflateRawSync(data, { maxOutputLength: MAX_ENTRY });
+    else if (method === 8) out[name] = zlib.inflateRawSync(data, { maxOutputLength: Math.max(1, Math.min(MAX_ENTRY, MAX_TOTAL - total)) });
     else throw new Error(`The .xlsx file uses a compression this reader does not know (${method}).`);
+    total += out[name].length;
+    if (total >= MAX_TOTAL) throw new Error("The .xlsx file is too large to read.");
   }
   return out;
 }

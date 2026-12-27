@@ -29,7 +29,12 @@ const YEAR_DAYS = 370; // how far back the first download reaches
 const WINDOW_DAYS = 90; // bars read per request (Zerodha allows 100 days of 5-minute bars)
 const TOPUP_DAYS = 10;
 const MIN_SESSION_BARS = 60; // a whole NSE session has 75 five-minute bars
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// (28 Dec 2026) the pause between two reads never keeps a finished process alive: a test file used to hang on it now and then
+const sleep = (ms) =>
+  new Promise((r) => {
+    const t = setTimeout(r, ms);
+    if (t.unref) t.unref();
+  });
 
 const msOf = (t) => {
   if (num(t)) return t;

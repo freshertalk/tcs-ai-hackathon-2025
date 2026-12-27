@@ -287,7 +287,7 @@ class Scanner extends EventEmitter {
     this.lastSeedAt = now;
     try {
       const to = new Date(now);
-      const from = new Date(now - 7 * 86400000);
+      const from = new Date(now - 17 * 86400000);
       const bars = await this.market._call((k) => k.historical(st.token, "5minute", from, to));
       S.seed(st, bars, this.now());
       if (st !== this.nifty && !st.daily) {

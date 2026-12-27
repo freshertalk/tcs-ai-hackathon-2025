@@ -44,7 +44,7 @@ const MARKETS = {
 };
 
 const stamp = (iso) =>
-  iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "—";
+  iso ? new Date(iso).toLocaleString(undefined, { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" }) : "—";
 const monthOf = (date) => formatDate(date, { month: "long", year: "numeric" });
 
 /** One line saying where the list on screen came from and how fresh it is. */

@@ -83,7 +83,7 @@ function documentXml({ title, subtitle, parts, chapters, appendix = [] }) {
   const body = [];
   body.push(para(title, { style: "Title" }));
   if (subtitle) body.push(para(subtitle, { style: "Subtitle" }));
-  body.push(para(`Downloaded ${new Date().toLocaleString("en-IN", { dateStyle: "long", timeStyle: "short" })}`, { color: "6B7280" }));
+  body.push(para(`Downloaded ${new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "long", timeStyle: "short" })}`, { color: "6B7280" }));
   // contents
   body.push(para("Contents", { style: "Heading1" }));
   (parts || [{ id: "_", title: "" }]).forEach((p) => {

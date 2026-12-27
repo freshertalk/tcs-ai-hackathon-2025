@@ -213,7 +213,7 @@ function Sheet({ meta, children, index, count, measuring = false }) {
       <footer className="dp-ft">
         <span>Best moment = the most a trade was up while held (or the least it was down) from that day's 1-minute prices. A mistake's count is over your whole record.</span>
         <span>
-          {count ? `Sheet ${index + 1} of ${count} · ` : ""}made {new Date().toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" })}
+          {count ? `Sheet ${index + 1} of ${count} · ` : ""}made {new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" })}
         </span>
       </footer>
     </section>

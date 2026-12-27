@@ -27,15 +27,6 @@ const istMin = (ms) => {
 const daysBetween = (a, b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000);
 
 /** NSE's tick by price band (in force since June 2025), used only when Kite's list gave no tick for a stock. */
-function bandTick(price) {
-  const p = Number(price) || 0;
-  if (p < 250) return 0.01;
-  if (p < 1000) return 0.05;
-  if (p < 5000) return 0.1;
-  if (p < 10000) return 0.5;
-  if (p < 20000) return 1;
-  return 5;
-}
 
 const REASONS = {
   not_mis: "Zerodha does not allow intraday (MIS) trading in it today",
@@ -69,6 +60,8 @@ function distance(a, b, cap = 4) {
 
 /** Common company-name words that say nothing about which company is meant. */
 const FILLER = new Set(["LTD", "LIMITED", "INDIA", "THE", "AND", "OF", "CO", "CORP", "CORPORATION", "COMPANY", "INDUSTRIES", "IND"]);
+
+const { bandTick } = require("../market/ticks");
 
 class InstrumentMaster {
   /**

@@ -23,6 +23,7 @@
 //
 // It never places an order and never calls the AI.
 
+const { exitMinFor } = require("./session");
 const TE = require("./traderedge");
 const DF = require("./dailyfc");
 const DF2 = require("./dailyfc2");
@@ -85,7 +86,7 @@ function intraday(raw, bench) {
   const sigs = TE.signals(null, { X }).filter((s) => istDate(bars[s.i].t) === today);
   const last = sigs[sigs.length - 1] || null;
   const atr = snap.atr || 0;
-  const minsLeft = Math.max(0, 15 * 60 + 15 - istMin(bars[bars.length - 1].t));
+  const minsLeft = Math.max(0, exitMinFor(today) - istMin(bars[bars.length - 1].t));
   const spread = atr * Math.sqrt(Math.max(1, minsLeft / 5)) * 0.8; // 5-minute ATR ≈ 1.25 σ, so σ ≈ 0.8 ATR per bar
   const p = snap.price;
   const reasons = [];

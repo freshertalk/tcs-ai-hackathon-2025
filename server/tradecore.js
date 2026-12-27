@@ -309,7 +309,7 @@ class TradeCore {
    * @param trading the signed-in person's trading service (their Zerodha account), or null: the card is then unsized
    * @param record  keep a graded call for the review (default true)
    */
-  async card(symbol, { trading = null, record = true, source = "desk", ai: mayAsk = false } = {}) {
+  async card(symbol, { trading = null, record = true, source = "desk", ai: mayAsk = false, owner = true } = {}) {
     if (!SYMBOL_RE.test(symbol)) throw new TradeCoreError("That is not a valid symbol.", "invalid");
     const b = await this._base(symbol);
     const now = this.now();
@@ -326,7 +326,8 @@ class TradeCore {
 
     const S = this.settings();
     const acct = await this._account(trading);
-    const capitalFrom = S.capital > 0 ? "settings" : acct && num(acct.funds) && acct.funds > 0 ? "account" : null;
+    // the capital in the settings is the owner's own figure: it never sizes, nor shows on, another person's card (finding R2)
+    const capitalFrom = S.capital > 0 && owner ? "settings" : acct && num(acct.funds) && acct.funds > 0 ? "account" : null;
     const capital = capitalFrom === "settings" ? S.capital : capitalFrom === "account" ? Math.floor(acct.funds) : 0;
     const plan = b.plan;
     const ai = this._decision(symbol, plan);
@@ -514,7 +515,7 @@ class TradeCore {
   }
 
   /** The page's view: today's calls, the record, the core six and what was dropped from it. */
-  board({ days = 30 } = {}) {
+  board({ days = 30, owner = true } = {}) {
     const today = istDate(this.now());
     const all = this.calls({ days });
     const core = this.core();
@@ -524,7 +525,7 @@ class TradeCore {
       today: all
         .filter((c) => c.date === today)
         .reverse()
-        .map((c) => ({ id: c.id, at: c.at, symbol: c.symbol, side: c.side, setup: name(c), grade: c.grade, entry: c.entry, stop: c.stop, target: c.target, took: Boolean(c.took), paper: Boolean(c.paper), qty: c.qty || null, ai: c.ai, outcome: c.outcome ? { how: c.outcome.how, r: c.outcome.r, price: c.outcome.price, rupees: c.qty && num(c.outcome.r) ? Math.round(c.outcome.r * c.riskPerShare * c.qty) : null } : null })),
+        .map((c) => ({ id: c.id, at: c.at, symbol: c.symbol, side: c.side, setup: name(c), grade: c.grade, entry: c.entry, stop: c.stop, target: c.target, ...(owner ? { took: Boolean(c.took), paper: Boolean(c.paper), qty: c.qty || null } : {}), ai: c.ai, outcome: c.outcome ? { how: c.outcome.how, r: c.outcome.r, price: c.outcome.price, rupees: c.qty && num(c.outcome.r) ? Math.round(c.outcome.r * c.riskPerShare * c.qty) : null } : null })),
       review: this.review({ days }),
       days,
       core: core.map((c) => ({ id: c.id, name: c.name, what: c.what, proof: c.proof, source: c.source, n: c.n, avgR: c.avgR, why: c.why })),

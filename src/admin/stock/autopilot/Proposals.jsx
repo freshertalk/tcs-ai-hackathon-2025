@@ -7,7 +7,7 @@ import { useTrade } from "../trade/TradeContext";
 import { inr, isNum } from "../analyzer/format";
 
 const enc = encodeURIComponent;
-const clock = (iso) => (iso ? new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "");
+const clock = (iso) => (iso ? new Date(iso).toLocaleTimeString([], { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" }) : "");
 const HOW = { target: "reached target 1", stop: "hit the stop", time: "closed out at the square-off" };
 
 export function outcomeText(p) {

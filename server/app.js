@@ -100,6 +100,7 @@ const { ExpiryCalendar } = require("./expiry");
 const { askDefault, team: aiTeam } = require("./ai/mixture");
 const lingo = require("./ai/lingo"); // 11 Dec 2026: which desk a typed message is for (a signpost; the order itself is read by the model)
 const { LiveHub, watchDocs } = require("./live");
+const { safeRoutes } = require("./safe-routes");
 const { openSse } = require("./sse"); // 28 Dec 2026: a stream that ends itself when its page stops reading
 const { Supervisor } = require("./supervisor");
 const { TrainGuard, guardHeavyDuties } = require("./train-guard");
@@ -609,7 +610,7 @@ function createApp(opts = {}) {
   const isSecure = (req) => req.protocol === "https";
 
   /* --------------------------------------------------------- express */
-  const app = express();
+  const app = safeRoutes(express()); // 28 Dec 2026: an async handler that throws is answered, never the end of the process
   app.disable("x-powered-by");
   // Exchange time (23 Nov 2026): this server's clock corrected by time servers (clock.js). The receive moment of a clock
   // request is stamped HERE, before any other work, so the page's arithmetic can take the server's own handling time out.
@@ -1507,7 +1508,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     autopilot.removeEvent(String(req.params.id || "").slice(0, 40));
     return { ok: true };
   }));
-  app.post("/api/admin/autopilot/proposals/:id/:action", requireSuper, limiter(120, 15 * 60 * 1000), aWrap((req) => ({ proposal: autopilot.decide(decodeURIComponent(String(req.params.id)).slice(0, 120), String(req.params.action), req.user.email) })));
+  app.post("/api/admin/autopilot/proposals/:id/:action", requireSuper, limiter(120, 15 * 60 * 1000), aWrap((req) => ({ proposal: autopilot.decide(String(req.params.id).slice(0, 120), String(req.params.action), req.user.email) })));
   // "Study now": grade the outlook on a year of history again and read the proposals' results
   app.post("/api/admin/autopilot/recalibrate", requireSuper, limiter(8, 10 * 60 * 1000), aWrap(async () => {
     await autopilot.recalibrate();
@@ -2044,7 +2045,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       ),
     }))
   );
-  app.get("/api/admin/market/evidence/:symbol", requireAdmin, limiter(240, 60 * 1000), hWrap(async (req) => evidence.view(evSym(req))));
+  app.get("/api/admin/market/evidence/:symbol", requireAdmin, limiter(240, 60 * 1000), hWrap(async (req) => evidence.forReader(await evidence.view(evSym(req)), req.user.role === "superadmin")));
   // a stock was opened on the Desk: the AI is asked once about it when (and only when) the evidence desk's own test says it is needed
   app.post("/api/admin/market/evidence/:symbol/open", requireAdmin, limiter(120, 60 * 1000), hWrap(async (req) => {
     // 27 Dec 2026: one automatic AI request per opened stock, not two. While need-based AI is on, the trade plan's decision
@@ -2522,7 +2523,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   // else reads no account at all. The account comes from the session and from nothing else.
   const taPerson = (req) => {
     const name = String((req.user && req.user.name) || "").trim();
-    const first = name.includes("@") ? "" : (name.split(/s+/)[0] || "").replace(/[^p{L}p{M}'-]/gu, "").slice(0, 24);
+    const first = name.includes("@") ? "" : (name.split(/\s+/)[0] || "").replace(/[^\p{L}\p{M}'-]/gu, "").slice(0, 24);
     return { name: name.slice(0, 60), first };
   };
   const taAccount = (req) => {
@@ -2888,7 +2889,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   // a stock's or an index's symbol as the exchange writes it: letters, digits, "&", "-", "_" and single spaces, nothing else
   // (what is typed into the address never reaches a search or an AI brief as free text)
   const coreSym = (req) => {
-    const s = decodeURIComponent(String(req.params.symbol || "")).toUpperCase().replace(/\s+/g, " ").trim().slice(0, 30);
+    const s = String(req.params.symbol || "").toUpperCase().replace(/\s+/g, " ").trim().slice(0, 30);
     if (!/^[A-Z0-9][A-Z0-9&_ -]*$/.test(s)) throw Object.assign(new Error("That is not a stock symbol."), { status: 400, code: "bad_symbol" });
     return s;
   };
@@ -2899,12 +2900,12 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     return s;
   };
   const withAi = (card, symbol) => ({ ...card, aiState: { busy: tradeDecider.busy(symbol), ready: tradeDecider.ready(), on: needGate.settings().on } });
-  app.get("/api/admin/market/core", requireAdmin, coreWrap((req) => tradeCore.board({ days: Math.min(200, Math.max(1, Number(req.query.days) || 30)) })));
-  app.get("/api/admin/market/core/:symbol", requireAdmin, limiter(240, 60 * 1000), coreWrap(async (req) => withAi(await tradeCore.card(coreSym(req), { trading: tradingOf(req), ai: req.user.role === "superadmin" }), coreSym(req))));
+  app.get("/api/admin/market/core", requireAdmin, coreWrap((req) => tradeCore.board({ days: Math.min(200, Math.max(1, Number(req.query.days) || 30)), owner: req.user.role === "superadmin" })));
+  app.get("/api/admin/market/core/:symbol", requireAdmin, limiter(240, 60 * 1000), coreWrap(async (req) => withAi(await tradeCore.card(coreSym(req), { trading: tradingOf(req), ai: req.user.role === "superadmin", owner: req.user.role === "superadmin" }), coreSym(req))));
   // a press: the AI's decision on the plan as it stands now (a click, so the spend guard lets it through; it is on the meter)
   app.post("/api/admin/market/core/:symbol/ai", requireAdmin, limiter(30, 15 * 60 * 1000), coreWrap(async (req) => {
     const symbol = await paidSym(req);
-    const card = await tradeCore.card(symbol, { trading: tradingOf(req) });
+    const card = await tradeCore.card(symbol, { trading: tradingOf(req), owner: req.user.role === "superadmin" });
     return { decision: await tradeDecider.ask(symbol, card) };
   }));
   app.get("/api/admin/market/news/:symbol", requireAdmin, limiter(240, 60 * 1000), coreWrap((req) => deskNews.view(coreSym(req), { auto: req.user.role === "superadmin" })));
@@ -2913,7 +2914,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   app.get("/api/admin/ai/need", requireAdmin, coreWrap(() => needGate.status()));
   app.put("/api/admin/ai/need", requireSuper, limiter(40, 15 * 60 * 1000), coreWrap((req) => needGate.setSettings(req.body || {}, req.user.email)));
   app.post("/api/admin/ai/need/resume", requireSuper, limiter(20, 15 * 60 * 1000), coreWrap((req) => needGate.resume(req.user.email)));
-  app.post("/api/admin/market/core/calls/:id/opened", requireAdmin, limiter(120, 15 * 60 * 1000), coreWrap((req) => ({ call: tradeCore.opened(decodeURIComponent(String(req.params.id)).slice(0, 120), req.user.email, { paper: Boolean((req.body || {}).paper), qty: (req.body || {}).qty }) })));
+  app.post("/api/admin/market/core/calls/:id/opened", requireSuper, limiter(120, 15 * 60 * 1000), coreWrap((req) => ({ call: tradeCore.opened(String(req.params.id).slice(0, 120), req.user.email, { paper: Boolean((req.body || {}).paper), qty: (req.body || {}).qty }) })));
   const rgWrap = (fn) => async (req, res) => {
     try {
       res.json(await fn(req));
@@ -3866,7 +3867,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
 
   app.get("/api/admin/health", requireAdmin, limiter(60, 60 * 1000), async (req, res) => {
     try {
-      res.json(await buildHealth({ now: opts.now, docs, dataDir, memory, trainGuard, supervisor, recorder, vault, horizon, openForecast, autopilot, robot, market, ai, trading, analysis, paper, researchAuto, notifier, alertWatch, whatsapp, temple, holidays, nseHolidays, exchangeClock, googleConfigured: () => credentials().source !== "none" }, { secure: isSecure(req), host: req.get("host") || "" }));
+      res.json(await buildHealth({ now: opts.now, docs, dataDir, memory, trainGuard, supervisor, recorder, vault, horizon, openForecast, autopilot, robot, market, ai, trading, analysis, paper, researchAuto, notifier, alertWatch, whatsapp, temple, holidays, nseHolidays, exchangeClock, googleConfigured: () => credentials().source !== "none" }, { secure: isSecure(req), host: req.get("host") || "", owner: req.user.role === "superadmin" }));
     } catch (err) {
       res.status(500).json({ error: "health_failed", message: err.message });
     }

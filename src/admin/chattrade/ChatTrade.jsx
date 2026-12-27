@@ -847,7 +847,7 @@ export default function ChatTrade({ onAnalyst = null } = {}) {
                       }}
                     >
                       <span>{c.title}</span>
-                      <small>{new Date(c.updatedAt).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</small>
+                      <small>{new Date(c.updatedAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</small>
                     </button>
                   </li>
                 ))}

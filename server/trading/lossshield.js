@@ -23,6 +23,7 @@
 //   streak, coolMin after this many losing trades in a row today: no new position for coolMin minutes
 //   countOpen       (28 Dec 2026) the day's room is what is left AFTER what the open positions and waiting entries can still lose
 //                   at their stops; without it, three trades at once could each use the whole of it
+//   afterCharges    (28 Dec 2026) the day's and the week's loss are counted after the charges of the orders already done
 //   circuitPct      no short this close under the upper circuit, no long this close above the lower one
 //
 // PURE ARITHMETIC: nothing here can reach Zerodha, a record or a clock. The trading service supplies the numbers.
@@ -50,6 +51,7 @@ const DEFAULTS = {
   assumedStopPct: 2,
   noAddToLoser: true,
   countOpen: true,
+  afterCharges: true,
   streak: 3,
   coolMin: 30,
   circuitPct: 2,
@@ -69,7 +71,7 @@ function clean(input, base = DEFAULTS) {
     const x = Math.min(RANGE[k][1], Math.max(RANGE[k][0], v));
     out[k] = WHOLE.has(k) ? Math.round(x) : r2(x);
   }
-  for (const k of ["enabled", "noAddToLoser", "countOpen", "exits"]) if (typeof c[k] === "boolean") out[k] = c[k];
+  for (const k of ["enabled", "noAddToLoser", "countOpen", "afterCharges", "exits"]) if (typeof c[k] === "boolean") out[k] = c[k];
   return out;
 }
 
@@ -79,6 +81,7 @@ function loosens(cur, next) {
   if (cur.exits && !next.exits) return true;
   if (cur.noAddToLoser && !next.noAddToLoser) return true;
   if (cur.countOpen && !next.countOpen) return true;
+  if (cur.afterCharges && !next.afterCharges) return true;
   const wider = (a, b) => a > 0 && (b === 0 || b > a); // a limit that grew, or was switched off
   if (wider(cur.dayLossPct, next.dayLossPct) || wider(cur.weekLossPct, next.weekLossPct) || wider(cur.tradeLossPct, next.tradeLossPct) || wider(cur.streak, next.streak)) return true;
   if (cur.circuitPct > 0 && next.circuitPct < cur.circuitPct) return true;

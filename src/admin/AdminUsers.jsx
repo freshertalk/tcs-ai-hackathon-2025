@@ -9,7 +9,7 @@ import "./signin.css";
 
 const when = (iso) =>
   iso
-    ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })
+    ? new Date(iso).toLocaleString(undefined, { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" })
     : "never";
 
 const roleName = (r) => (r.owner ? "Owner · superadmin" : r.role === "superadmin" ? "Superadmin" : "Admin");

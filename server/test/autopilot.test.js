@@ -220,7 +220,7 @@ test("the scenarios: break and opening-range entries with triggers, advice for g
 test("the day's script: every window, this stock's own numbers in it, and the events first", () => {
   const s = sc.scriptFor({ open: { expected: 504, gapPct: 0.8 }, habits: planFor().habits, events: { events: [{ title: "Results", advice: "Be flat." }] } });
   assert.equal(s[0].title, "Before you start");
-  assert.deepEqual(s.slice(1).map((x) => x.from), ["08:45", "09:15", "09:30", "11:30", "13:30", "14:45", "15:20"]);
+  assert.deepEqual(s.slice(1).map((x) => x.from), ["08:45", "09:15", "09:30", "11:30", "13:30", "14:45", "15:25"]);
   assert.match(s.find((x) => x.title === "Pre-open").do, /62% of its gaps/);
   assert.match(s.find((x) => x.title === "Opening range").happens, /83% of days/);
   assert.match(s.find((x) => x.title === "Prime window").happens, /58% of days/);

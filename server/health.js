@@ -23,7 +23,7 @@ const ago = (iso, now) => {
   return `${Math.round(s / 86400)} days ago`;
 };
 
-async function buildHealth(ctx, { secure = false, host = "" } = {}) {
+async function buildHealth(ctx, { secure = false, host = "", owner = true } = {}) {
   const now = ctx.now ? ctx.now() : Date.now();
   const out = [];
   const check = async (id, group, name, fn) => {
@@ -279,7 +279,7 @@ async function buildHealth(ctx, { secure = false, host = "" } = {}) {
   await check("trading", "Trading", "Trading switch and risk guard", () => {
     const st = ctx.trading.status();
     const lock = st.riskLock && st.riskLock.day === istDate(now) ? st.riskLock : null;
-    if (lock) return { status: "warn", detail: `Trading ${st.enabled ? "ON" : "OFF"} · the risk guard locked today: ${lock.reason}` };
+    if (lock) return { status: "warn", detail: `Trading ${st.enabled ? "ON" : "OFF"} · the risk guard locked today${owner ? `: ${lock.reason}` : "."}` };
     return { status: "ok", detail: `Trading ${st.enabled ? "ON" : "OFF"} · risk guard ${st.risk && st.risk.enabled ? "on" : "off"}.` };
   });
   await check("analysis", "Trading", "Trade Analysis (3:45 PM)", () => {

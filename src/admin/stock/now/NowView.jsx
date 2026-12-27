@@ -26,7 +26,7 @@ const INTRO = "Everything the desk is watching, on one page. Prices tick; the ca
 
 const URL = "/api/admin/market/now";
 const TOPICS = ["evidence", "horizon", "ahead", "market", "automation", "trading", "health"];
-const clock = (iso) => (iso ? new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "");
+const clock = (iso) => (iso ? new Date(iso).toLocaleTimeString([], { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" }) : "");
 const pc = (x) => (isNum(x) ? `${Math.round(x * 100)}%` : "—");
 const sgn = (x, d = 2) => (isNum(x) ? `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(x).toFixed(d)}%` : "—");
 const px = (x) => (isNum(x) ? x.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—");

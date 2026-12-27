@@ -348,7 +348,7 @@ export function Retro({ r, onClose, onOpen, list }) {
                 .filter((x) => x.id !== r.id)
                 .map((x) => (
                   <option key={x.id} value={x.id}>
-                    {new Date(x.at).toLocaleDateString("en-IN", { day: "numeric", month: "short" })} · {x.period && x.period.label} · {isNum(x.net) ? rsSigned(x.net) : ""}
+                    {new Date(x.at).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short" })} · {x.period && x.period.label} · {isNum(x.net) ? rsSigned(x.net) : ""}
                   </option>
                 ))}
             </select>

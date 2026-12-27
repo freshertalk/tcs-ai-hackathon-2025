@@ -198,13 +198,8 @@ function stats(list) {
 const reliable = (s) => s && s.trades >= 8 && s.avgR >= 0.05;
 const poor = (s) => s && s.trades >= 8 && s.avgR < 0;
 
-/** The next weekday after a date. Exchange holidays are not known here; the page corrects for them. */
-function nextWeekday(date) {
-  const t = new Date(`${date}T00:00:00Z`);
-  do t.setUTCDate(t.getUTCDate() + 1);
-  while (t.getUTCDay() === 0 || t.getUTCDay() === 6);
-  return t.toISOString().slice(0, 10);
-}
+/** The next trading day after a date, by NSE's own holiday list (28 Dec 2026, finding N7; it skipped weekends only). */
+const nextWeekday = (date) => require("./nse-holidays").nextTradingDay(date);
 
 /** The chart-only lean of the session after daily[k]: the outlook with no research direction or odds. */
 function chartLean(daily, k) {

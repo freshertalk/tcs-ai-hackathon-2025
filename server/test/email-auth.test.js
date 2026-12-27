@@ -847,3 +847,19 @@ test("the ceiling over all sign-in traffic answers 'busy' at almost no cost, and
   const login = await s.request("POST", "/api/auth/email/login", { body: { email: "a@b.org", password: STRONG } });
   assert.equal(login.status, 503, "turned away before any password hashing");
 });
+
+test("28 Dec 2026 (audit R1): an odd body never ends the server: every public form answers, with and without the security gate", async (t) => {
+  for (const gate of [false, null]) {
+    const s = await boot({ captcha: gate });
+    t.after(s.close);
+    const odd = { toString: null, valueOf: null };
+    const ways = ["/api/auth/email/check", "/api/auth/email/login", "/api/auth/email/link", "/api/auth/email/signup", "/api/auth/email/password", "/api/auth/email/code", "/api/auth/email/code/verify"];
+    for (const url of ways) {
+      for (const body of [{ gate: odd }, { email: odd }, { email: "a@b.co", code: odd, password: odd, token: odd, gate: odd }, { gate: [odd], email: [odd] }]) {
+        const r = await s.request("POST", url, { body });
+        assert.ok(r.status >= 400 && r.status < 500, `${url} ${JSON.stringify(body)}: ${r.status}`);
+      }
+    }
+    assert.equal((await s.request("GET", "/api/live")).status, 200, "still up");
+  }
+});

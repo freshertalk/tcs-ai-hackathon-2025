@@ -42,16 +42,13 @@ const { buildMarketForecast } = require("./premarket");
 const OPTION_NAME = { "NIFTY 50": "NIFTY", "NIFTY BANK": "BANKNIFTY", "NIFTY FIN SERVICE": "FINNIFTY", "NIFTY MID SELECT": "MIDCPNIFTY", "NIFTY NEXT 50": "NIFTYNXT50" };
 const SPOT_OF = Object.fromEntries(Object.entries(OPTION_NAME).map(([k, v]) => [v, k]));
 const OI_DOC = "market/oi-snapshots.json";
-/** The trading session today's quotes describe: before 9:15 (and at weekends) it is the previous weekday's. */
+const { isTradingDay, prevTradingDay } = require("./nse-holidays");
+/** The trading session today's quotes describe: before 9:15 (and on a day the exchange is shut) it is the last one's. */
 function sessionDay(ms) {
   const d = new Date(ms + 5.5 * 3600 * 1000);
   const mins = d.getUTCHours() * 60 + d.getUTCMinutes();
-  let back = 0;
-  const dow = d.getUTCDay();
-  if (dow === 6) back = 1;
-  else if (dow === 0) back = 2;
-  else if (mins < 555) back = dow === 1 ? 3 : 1;
-  return new Date(ms + 5.5 * 3600 * 1000 - back * 86400000).toISOString().slice(0, 10);
+  const day = d.toISOString().slice(0, 10);
+  return isTradingDay(day) && mins >= 555 ? day : prevTradingDay(day);
 }
 const { buildContext: buildMarketContext, contextKeys, front: contextFront } = require("./context");
 const { buildProfile } = require("./profile");
@@ -115,12 +112,11 @@ function tickQuote(t) {
   return q;
 }
 
-/** Mon–Fri 09:00–16:00 IST: when prices are moving (holidays are not known here — harmless). */
+/** 09:00–16:00 IST on a trading day by NSE's list (28 Dec 2026, finding N8: a holiday counted as an open market). */
 function isMarketHours(ms) {
   const d = new Date(ms + IST);
-  const dow = d.getUTCDay();
   const mins = d.getUTCHours() * 60 + d.getUTCMinutes();
-  return dow >= 1 && dow <= 5 && mins >= 9 * 60 && mins <= 16 * 60;
+  return mins >= 9 * 60 && mins <= 16 * 60 && isTradingDay(d.toISOString().slice(0, 10));
 }
 
 /**
@@ -129,10 +125,9 @@ function isMarketHours(ms) {
  */
 function sessionPhase(ms) {
   const d = new Date(ms + IST);
-  const dow = d.getUTCDay();
   const mins = d.getUTCHours() * 60 + d.getUTCMinutes();
   const date = istDate(ms);
-  if (dow === 0 || dow === 6) return `${date}|closed`;
+  if (!isTradingDay(date)) return `${date}|closed`;
   if (mins < 9 * 60 + 16) return `${date}|pre`;
   return mins <= 16 * 60 ? `${date}|open` : `${date}|post`;
 }

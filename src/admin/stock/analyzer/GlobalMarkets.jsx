@@ -165,7 +165,7 @@ export default function GlobalMarkets({ fc }) {
           <h4>{f.headline}</h4>
           <p>
             For {f.for} · lean {f.lean.score > 0 ? "+" : ""}
-            {f.lean.score} · {f.lean.agreement}% of the cues agree · read {new Date(f.at).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}
+            {f.lean.score} · {f.lean.agreement}% of the cues agree · read {new Date(f.at).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" })}
           </p>
         </div>
       </div>
@@ -289,7 +289,7 @@ export default function GlobalMarkets({ fc }) {
                 ))}
               </ul>
             )}
-            <p className="ab-dim">Gathered {new Date(f.news.at).toLocaleString("en-IN", { hour: "2-digit", minute: "2-digit", day: "numeric", month: "short" })} — web search can be stale or wrong.</p>
+            <p className="ab-dim">Gathered {new Date(f.news.at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", day: "numeric", month: "short" })} — web search can be stale or wrong.</p>
           </>
         ) : (
           <p className="ab-dim">No world brief today yet. It needs a paid AI key (Anthropic, OpenAI or Gemini) for web search.</p>

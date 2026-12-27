@@ -17,7 +17,7 @@ import { adminPath } from "./paths";
 import "./signin.css";
 import "./account-page.css";
 
-const when = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "never");
+const when = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" }) : "never");
 // how each kind of activity is marked on the timeline: good (green), a warning (red), news (blue), plain
 const TONE = { signin: "ok", password_set: "ok", password_changed: "ok", signin_failed: "bad", unauthorized_attempt: "bad", locked: "bad", password_change_failed: "bad", signout_forced: "bad", link_requested: "info", code_sent: "info", invite_sent: "info" };
 const WHAT = {

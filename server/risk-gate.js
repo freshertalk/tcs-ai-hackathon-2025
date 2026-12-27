@@ -18,6 +18,8 @@ const { sectorOf: defaultSector } = require("./market/sectors");
 
 const num = (x) => typeof x === "number" && Number.isFinite(x);
 const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
+/** Whole shares: 100 × 0.1 of risk in a budget of 10 is 100 shares, not the 99 floating point makes of it (28 Dec 2026). */
+const whole = (x) => Math.floor(x + 1e-9);
 const rs = (x) => `₹${Math.round(x).toLocaleString("en-IN")}`;
 
 const DEFAULTS = { capital: 0, riskPct: 0.5, maxPositionPct: 25, maxSectorPct: 35, maxGrossPct: 150, minRR: 1.5, maxProposals: 6 };
@@ -98,24 +100,24 @@ function gate({ symbol, side, entry, stop, targets = [], sizeFactor = 1, setting
   // size from the risk budget
   const f = Math.min(1, Math.max(0, sizeFactor));
   const budget = (S.capital * S.riskPct) / 100 * f;
-  let qty = Math.floor(budget / risk);
+  let qty = whole(budget / risk);
   const base = qty;
   if (f < 1) cut(`Size ×${r2(f)} (events, regime, lean or the setup's own record): a risk budget of ${rs(budget)} instead of ${rs((S.capital * S.riskPct) / 100)}.`);
   const maxValue = (S.capital * S.maxPositionPct) / 100;
   if (qty * entry > maxValue) {
-    qty = Math.floor(maxValue / entry);
+    qty = whole(maxValue / entry);
     cut(`A position is limited to ${S.maxPositionPct}% of capital (${rs(maxValue)}): ${qty} shares.`);
   }
   // sector concentration
   const sectorRoom = (S.capital * S.maxSectorPct) / 100 - exposure.sectorRs;
   if (sector !== "Other" && qty * entry > sectorRoom) {
-    qty = Math.max(0, Math.floor(sectorRoom / entry));
+    qty = Math.max(0, whole(sectorRoom / entry));
     cut(`${sector} would pass ${S.maxSectorPct}% of capital (${rs(exposure.sectorRs)} already): ${qty} shares fit.`);
   }
   // gross exposure
   const grossRoom = (S.capital * S.maxGrossPct) / 100 - exposure.grossRs;
   if (qty * entry > grossRoom) {
-    qty = Math.max(0, Math.floor(grossRoom / entry));
+    qty = Math.max(0, whole(grossRoom / entry));
     cut(`Total exposure would pass ${S.maxGrossPct}% of capital: ${qty} shares fit.`);
   }
   // stocks that move together are one bet

@@ -33,6 +33,7 @@ const discipline = require("./discipline");
 const shield = require("./lossshield"); // 27 Dec 2026: hard stops on new risk, on by default
 const { greenDays } = require("./greendays");
 const { TradeJournal, excursion } = require("./journal");
+const { chargesOf } = require("../riskguardian/limits");
 const { dayCharges } = require("./daycharges"); // 8 Dec 2026: the day's charges & taxes and the net P&L beside the P&L
 
 const EXCHANGES = ["NSE", "BSE", "NFO", "BFO", "MCX", "CDS", "BCD"];
@@ -568,7 +569,8 @@ class TradingService {
 
   /**
    * Where the account stands against the shield now; locks the day (or the week) on a breach. It reads the positions,
-   * today's trades and the journal. Nothing is sent. The day's figure is the P&L as the header shows it (before charges).
+   * today's trades and the journal. Nothing is sent. The day's figure is the P&L less the charges of the
+   * orders already done today (setting `afterCharges`); `charges` says how much that was.
    */
   async shieldStatus() {
     const cfg = this._shield();
@@ -578,16 +580,23 @@ class TradingService {
     if (!capital && cfg.enabled) capital = await this._shieldCapitalRead().catch(() => null);
     const live = typeof this.livePositions === "function" ? this.livePositions : () => this.positions();
     const { net } = await live();
-    const dayPnl = discipline.dayPnlOf(net);
+    let dayPnl = discipline.dayPnlOf(net);
+    let charges = 0;
     try {
       // today's fills first, so a trade closed a minute ago counts (the journal is otherwise fed when a page reads it);
       // at most one read of Zerodha's trades in twenty seconds, so an order is not held up by it
-      if (cfg.enabled && cfg.streak > 0 && this.market.kiteAuth() && !(now - (this._shieldFedAt || 0) < 20000)) {
+      if (cfg.enabled && (cfg.streak > 0 || cfg.afterCharges) && this.market.kiteAuth() && !(now - (this._shieldFedAt || 0) < 20000)) {
         this._shieldFedAt = now;
-        this.journal.ingestKite(await this.trades());
+        const trades = await this.trades();
+        this._shieldTrades = { day: today, trades };
+        this.journal.ingestKite(trades);
       }
     } catch (_) {
       /* the journal as it stands */
+    }
+    if (cfg.afterCharges && this._shieldTrades && this._shieldTrades.day === today) {
+      charges = chargesOf(this._shieldTrades.trades).total || 0;
+      dayPnl -= charges;
     }
     let trips = [];
     let weekPnl = null;
@@ -600,7 +609,7 @@ class TradingService {
     }
     const st = shield.standing({ cfg, capital, dayPnl, weekPnl, trips, now, lock: this._shieldLock() });
     if (cfg.enabled && st.breach && !st.lock) st.lock = this._shieldLockNow(st.breach);
-    return { ...st, config: cfg, net };
+    return { ...st, charges, config: cfg, net };
   }
 
   /** New limits. While new positions are locked or cooling off they can be tightened, never loosened. */

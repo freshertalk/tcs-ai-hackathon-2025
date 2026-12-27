@@ -16,7 +16,7 @@ const at = (d) => new Date(`${d}T00:00:00`);
 const dayMonth = (d) => at(d).toLocaleDateString(undefined, { day: "2-digit", month: "short" });
 const longDate = (d) => at(d).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 const monthName = (ym) => at(`${ym}-01`).toLocaleDateString(undefined, { month: "long", year: "numeric" });
-const stamp = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
+const stamp = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
 const inDays = (n) => (n === 0 ? "today" : n === 1 ? "tomorrow" : n > 1 ? `in ${n} days` : n === -1 ? "yesterday" : `${-n} days ago`);
 
 /** One exchange's next expiry, as a tile. */

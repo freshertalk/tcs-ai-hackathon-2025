@@ -241,10 +241,37 @@ class ExitGuard extends EventEmitter {
    */
   _overnightOf(pos) {
     if (pos.product !== "CNC") return 0;
+    this._readFacts();
+    const v = this._ovn.map.get(pos.key);
+    return v === undefined ? pos.qty : v;
+  }
+
+  /**
+   * Brokerage the entry side has already paid today, per executed order (₹20 or 0.03%, whichever is lower): what the orders of
+   * this side in this position came to, when they can be read. null: not known, one entry order is assumed.
+   */
+  _entryBrokerageOf(pos) {
+    this._readFacts();
+    const list = this._ovn.entries ? this._ovn.entries.get(`${pos.key}:${pos.side === "short" ? "SELL" : "BUY"}`) : null;
+    if (!list || list.size < 2) return null;
+    return [...list.values()].reduce((a, v) => a + Math.min(20, v * 0.0003), 0);
+  }
+
+  _readFacts() {
     const now = this.now();
     if (!this._ovn.busy && now - this._ovn.at >= OVN_MS) {
       this._ovn.busy = true;
       Promise.resolve()
+        .then(() => (typeof this.trading.trades === "function" ? this.trading.trades().catch(() => []) : []))
+        .then((trades) => {
+          const m = new Map();
+          for (const t of Array.isArray(trades) ? trades : []) {
+            const k = `${t.exchange}:${t.symbol}:${t.product}:${t.side}`;
+            if (!m.has(k)) m.set(k, new Map());
+            m.get(k).set(t.orderId, (m.get(k).get(t.orderId) || 0) + t.quantity * t.price);
+          }
+          this._ovn.entries = m;
+        })
         .then(() => this.trading.positions())
         .then((r) => {
           const map = new Map();
@@ -257,8 +284,6 @@ class ExitGuard extends EventEmitter {
           this._ovn.at = this.now();
         });
     }
-    const v = this._ovn.map.get(pos.key);
-    return v === undefined ? pos.qty : v;
   }
 
   /** How much of THIS side of the position Zerodha shows now: { ok, qty, flipped }. ok false: the positions could not be read. */
@@ -326,6 +351,8 @@ class ExitGuard extends EventEmitter {
     const now = this.now();
     const m = a.metrics;
     const pos = { key: view.key, symbol: view.symbol, exchange: view.exchange, product: view.product, side: view.side, qty: Math.abs(view.qty), avg: view.avg, entryAt: view.entryAt };
+    const paid = this._entryBrokerageOf(pos);
+    if (paid !== null) pos.entryBrokerage = paid;
     pos.overnight = this._overnightOf(pos); // 6 Dec 2026: a carried delivery position is charged as delivery
     let w = this.watch.get(pos.key);
     if (!w || w.pos.side !== pos.side || w.pos.entryAt !== pos.entryAt) {
@@ -428,6 +455,7 @@ class ExitGuard extends EventEmitter {
       qty: pos.qty,
       avg: pos.avg,
       overnight: num(pos.overnight) ? pos.overnight : 0,
+      ...(num(pos.entryBrokerage) ? { entryBrokerage: pos.entryBrokerage } : {}),
       entryAt: pos.entryAt,
       state: "live",
       kind: g ? "protect" : "profit",

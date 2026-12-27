@@ -70,9 +70,13 @@ test("dayCharges: a delivery bought and sold today pays no DP charge; a carried 
   const bought = { exchange: "NSE", symbol: "INFY", product: "CNC", side: "BUY", quantity: 10, price: 1500, orderId: "C1" };
   const sameDay = dayCharges({ trades: [bought], positions: [cnc], day: 0 });
   assert.equal(sameDay.close.dp, 0);
-  assert.equal(sameDay.orders.brokerage, 0); // Zerodha charges no brokerage on delivery
-  assert.equal(sameDay.orders.stt, 15); // STT 0.1% on the delivery buy …
-  assert.equal(sameDay.close.stt, 15); // … and on the sale
+  // 28 Dec 2026 (audit N5): sold the day it was bought it is an intraday trade whatever the product: STT 0.025% on the sale
+  // only and brokerage on both orders, not the delivery rates this test used to expect
+  assert.equal(sameDay.orders.stt + sameDay.close.stt, 3.75);
+  assert.equal(sameDay.brokerage, 9); // 0.03% of 15,000, twice
+  // held overnight instead, the buy pays delivery STT and no brokerage
+  const held = dayCharges({ trades: [bought], positions: [{ ...cnc, quantity: 0 }], day: 0 });
+  assert.deepEqual([held.orders.stt, held.orders.brokerage], [15, 0]);
   // carried from an earlier day: no trade today, the sale is a delivery out of the account
   const carried = dayCharges({ trades: [], positions: [{ ...cnc, dayBuyQty: 0 }], day: 0 });
   assert.ok(carried.close.dp > 15, `DP ${carried.close.dp}`);

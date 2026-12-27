@@ -93,8 +93,12 @@ const store = {
   },
 };
 
+const istParts = (d) => {
+  const t = new Date(d.getTime() + 5.5 * 3600000);
+  return { h: t.getUTCHours(), day: Math.floor(t.getTime() / 86400000) * 86400000 };
+};
 function greeting(d = new Date()) {
-  const h = d.getHours();
+  const h = istParts(d).h;
   return h < 5 ? "Working late" : h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : h < 22 ? "Good evening" : "Good night";
 }
 function firstName(user) {
@@ -103,7 +107,7 @@ function firstName(user) {
 }
 function groupOf(iso, now = new Date()) {
   const d = new Date(iso);
-  const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const day = (x) => istParts(x).day; // the exchange's day, whatever the device's clock is set to
   const diff = Math.round((day(now) - day(d)) / 86400000);
   if (diff <= 0) return "Today";
   if (diff === 1) return "Yesterday";
@@ -794,7 +798,7 @@ function Process({ meta }) {
     meta.tier === "instant"
       ? `⚡ Instant — from the desk’s data (${used.length ? used.join(", ") : "the desk"}), no AI model${sec !== null ? ` · ${sec}s` : ""}`
       : meta.reused
-        ? `♻ Reused — the same question on ${meta.sameData ? "the same data" : "nearly the same data (within 3 minutes)"}, answered ${meta.reusedAt ? new Date(meta.reusedAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }) : "earlier"} — no new AI call (Retry asks again)`
+        ? `♻ Reused — the same question on ${meta.sameData ? "the same data" : "nearly the same data (within 3 minutes)"}, answered ${meta.reusedAt ? new Date(meta.reusedAt).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" }) : "earlier"} — no new AI call (Retry asks again)`
         : meta.engineOnly
         ? "Answered with the desk’s own arithmetic (no AI model answered)"
         : `Read ${used.length ? used.join(", ") : "the desk"} · ${n > 1 ? `${n} models${meta.mergedBy ? ` · merged by ${meta.mergedBy}` : ""}` : `answered by ${(meta.by || [])[0] || "a model"}${meta.tier === "deep" ? " · thinking longer" : ""}`}${meta.fallback ? " · after a fallback" : ""}${meta.effort ? ` · thinking: ${meta.effort}` : ""}${agentSteps.length ? ` · agent: ${agentSteps.length} step${agentSteps.length === 1 ? "" : "s"}${agentRead ? `, read ${agentRead} more` : ""}` : ""}${where}${tokens}`;
@@ -1267,7 +1271,7 @@ function SidePanel({ panel, onClose, isOwner, sym, cards, onReload, onOpen, onUs
                     </span>
                     <span className="tai-cards__px">{inr2(c.price)}</span>
                     <small>{c.title}</small>
-                    <small className="tai-dim">{c.at ? new Date(c.at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : ""}</small>
+                    <small className="tai-dim">{c.at ? new Date(c.at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : ""}</small>
                   </button>
                 </li>
               ))}

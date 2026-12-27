@@ -30,7 +30,7 @@ const PARTS = [
   { id: "brains", title: "Brains and instructions" },
 ];
 const CHAPTERS = [...AI, ...ENGINE].map((c, i) => ({ ...c, no: String(i + 1) }));
-const when = (iso) => (iso ? new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
+const when = (iso) => (iso ? new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
 
 /* ------------------------------------------------------------------------------- brains */
 

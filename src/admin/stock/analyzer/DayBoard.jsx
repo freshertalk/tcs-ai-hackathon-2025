@@ -30,8 +30,8 @@ export const ZONES = [
   { id: "prime", from: 9 * 60 + 30, to: 11 * 60 + 30, title: "Prime window", tone: "up", tip: "Volume is deepest and trends tend to form. The cleanest place for planned entries." },
   { id: "lull", from: 11 * 60 + 30, to: 13 * 60 + 30, title: "Midday lull", tone: "flat", tip: "Volume usually thins and prices chop. Fewer, smaller trades; skip setups that need momentum." },
   { id: "pm", from: 13 * 60 + 30, to: 14 * 60 + 45, title: "Afternoon", tone: "up", tip: "Activity often returns. Trade the plan; a trend that has run all day can still reverse." },
-  { id: "wind", from: 14 * 60 + 45, to: 15 * 60 + 20, title: "Wind-down", tone: "warn", tip: "Close or trail what you hold. Avoid fresh intraday entries that need time to work." },
-  { id: "sq", from: 15 * 60 + 20, to: CLOSE, title: "Square-off", tone: "down", tip: "Brokers start squaring off intraday (MIS) positions about now — check your broker’s time. Do not open new trades." },
+  { id: "wind", from: 14 * 60 + 45, to: 15 * 60 + 25, title: "Wind-down", tone: "warn", tip: "Close or trail what you hold. Avoid fresh intraday entries that need time to work." },
+  { id: "sq", from: 15 * 60 + 25, to: CLOSE, title: "Square-off", tone: "down", tip: "Zerodha squares off intraday (MIS) positions now. Do not open new trades." },
 ];
 
 export function zoneAt(min) {
@@ -52,7 +52,8 @@ export function sessionNow(p, marketHours) {
     const z = zoneAt(p.min);
     if (z) return { phase: "open", zone: z, title: z.title, tip: z.tip, tone: z.tone, nextLabel: `${span(CLOSE - p.min)} to the close`, mark: (p.min - OPEN) / (CLOSE - OPEN) };
   }
-  if (weekday && p.min >= 9 * 60 && p.min < OPEN && !marketHours) {
+  // marketHours is true from 9:00 on a trading day (the server knows the holidays), so a holiday never shows a pre-open
+  if (marketHours && p.min >= 9 * 60 && p.min < OPEN) {
     return { phase: "pre", zone: null, title: "Pre-open", tip: "The exchange collects orders and sets the opening price. Plan the day; trading starts at 9:15.", tone: "flat", nextLabel: `opens in ${span(OPEN - p.min)}`, mark: 0 };
   }
   const todayAhead = weekday && p.min < OPEN;
@@ -92,7 +93,7 @@ function SessionCard({ now, status }) {
         <span>9:15</span>
         <span>11:30</span>
         <span>1:30</span>
-        <span>3:20</span>
+        <span>3:25</span>
       </p>
       <p className="dkb-tip">{s.tip}</p>
       {s.phase === "open" && now.min < 15 * 60 && <p className="dkb-flag">{squareOffWords(now.date)}</p>}

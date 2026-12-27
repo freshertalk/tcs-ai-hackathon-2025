@@ -728,7 +728,7 @@ export function UploadPanel({ onDone }) {
                         {f.result && f.result.segments && f.result.segments.length ? ` · ${f.result.segments.join(", ")}` : ""}
                       </small>
                     </th>
-                    <td>{new Date(f.at).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}</td>
+                    <td>{new Date(f.at).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric" })}</td>
                     <td className="is-num">{f.result ? `${f.result.read.toLocaleString("en-IN")} (${f.result.added.toLocaleString("en-IN")})` : "—"}</td>
                     <td>{f.result && f.result.fromDay ? `${dayLabel(f.result.fromDay)} – ${dayLabel(f.result.toDay)}` : "—"}</td>
                     <td className="jp-files__act">
@@ -790,7 +790,7 @@ export function Sources({ per, ignoredManual, onChanged }) {
           </p>
           <p className="jp-src__st">
             <span className={`jp-dot ${cap && cap.connected ? "is-on" : ""}`} /> {cap ? (cap.connected ? "Zerodha connected" : "Zerodha not connected — today is not being read") : "Capture is off on this server"}
-            {cap && cap.at ? ` · last read ${new Date(cap.at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}${cap.error ? ` — ${cap.error}` : ` (${cap.trades} trade${cap.trades === 1 ? "" : "s"} today)`}` : ""}
+            {cap && cap.at ? ` · last read ${new Date(cap.at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}${cap.error ? ` — ${cap.error}` : ` (${cap.trades} trade${cap.trades === 1 ? "" : "s"} today)`}` : ""}
           </p>
           <p className="vd-note">
             {per.sources.kite.toLocaleString("en-IN")} fills captured from Kite on {per.sources.capturedDays} day{per.sources.capturedDays === 1 ? "" : "s"}.

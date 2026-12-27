@@ -21,9 +21,9 @@ const { liveCall, openingRange } = require("./intraday");
 const { longTermView, toWeekly, weekStart } = require("./longterm");
 
 const num = I.isNum;
-const TICK = 0.05;
+const { bandTick, onBand } = require("./ticks"); // the step of the stock's price band (28 Dec 2026; it was 5 paise for every stock)
 const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
-const tick = (x) => (num(x) ? Math.round(x / TICK) * TICK : null);
+const tick = onBand;
 const pctOf = (a, b) => (num(a) && num(b) && b !== 0 ? r2(((a - b) / b) * 100) : null);
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 /** A price inside a sentence: always two decimals. */
@@ -248,7 +248,7 @@ function buildVerdict({ analysis: a, candles, quote = null, intradayBars = null,
       stop = active.plan.stop;
       basis = `Setup active: ${active.name}. ${active.plan.exitRule}`;
     } else {
-      entry = tick(Math.max(a.price.high, last) + TICK);
+      entry = tick(Math.max(a.price.high, last) + bandTick(last));
       stop = entry - 1.5 * atr;
       const s = a.levels.supports.find((x) => x.price < entry - 0.4 * atr && x.price > entry - 2.5 * atr);
       if (s) stop = s.price - 0.25 * atr;
@@ -302,8 +302,8 @@ function buildVerdict({ analysis: a, candles, quote = null, intradayBars = null,
   const usingOpeningRange = Boolean(pic);
   const refHigh = usingOpeningRange ? pic.orHigh : done.h;
   const refLow = usingOpeningRange ? pic.orLow : done.l;
-  const longEntry = tick(refHigh + TICK);
-  const shortEntry = tick(refLow - TICK);
+  const longEntry = tick(refHigh + bandTick(refHigh));
+  const shortEntry = tick(refLow - bandTick(refLow));
   const half = 0.5 * atr;
 
   const capUp = circuit ? circuit.upper * 0.998 : Infinity;
@@ -336,14 +336,14 @@ function buildVerdict({ analysis: a, candles, quote = null, intradayBars = null,
     // the stop is always at least one tick away, even on a very low-priced share
     long: {
       entry: r2(longEntry),
-      stop: r2(Math.min(tick(longEntry - half), longEntry - TICK)),
+      stop: r2(Math.min(tick(longEntry - half), longEntry - bandTick(longEntry))),
       riskPerShare: r2(half),
       targets: longTargets.map(r2),
       note: longClipped ? "Targets beyond the upper circuit were removed." : "",
     },
     short: {
       entry: r2(shortEntry),
-      stop: r2(Math.max(tick(shortEntry + half), shortEntry + TICK)),
+      stop: r2(Math.max(tick(shortEntry + half), shortEntry + bandTick(shortEntry))),
       riskPerShare: r2(half),
       targets: shortTargets.map(r2),
       note: shortClipped ? "Targets beyond the lower circuit were removed." : "",

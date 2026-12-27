@@ -64,7 +64,10 @@ function dayCharges({ trades, positions, day } = {}) {
   const doneRaw = L.chargesOf(legs);
   const done = heads(doneRaw);
   const exits = closingLegs(positions);
-  const all = exits.length ? heads(L.chargesOf([...legs, ...exits])) : done;
+  const all = exits.length ? heads(L.chargesOf([...legs, ...exits])) : { ...done };
+  // delivery shares bought today and sold today become an intraday trade, whose rates are lower: what the buy has cost is then
+  // counted at the rate it would really pay if everything were closed now (28 Dec 2026)
+  for (const h of HEADS) done[h] = Math.min(done[h] || 0, all[h] || 0);
   const orders = shape(done, { count: doneRaw.orders });
   const diff = {};
   for (const h of HEADS) diff[h] = (all[h] || 0) - (done[h] || 0);

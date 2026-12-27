@@ -126,4 +126,7 @@ function squareOffNote(date) {
   return `Zerodha squares off intraday (MIS) positions at ${a.squareOffClock} in stocks that have a closing auction (every stock in the F&O list${a.closeMin !== b.closeMin ? `, whose continuous trading ends at ${a.closeClock}` : ""}) and at ${b.squareOffClock} in the rest, and charges for each order it has to close itself.`;
 }
 
-module.exports = { REGIMES, OPEN_MIN, regimeFor, sessionFor, squareOffAt, closeAt, liveCloseSlot, exitMinFor, exitHmFor, exitAt, squareOffNote, clockOf, clockAt };
+/** How much of a usual day's volume has traded after this share of the session (0 to 1): heavier early, a gentle curve. */
+const dayShare = (part) => (part > 0 ? Math.pow(Math.min(1, part), 0.8) : 0);
+
+module.exports = { dayShare, REGIMES, OPEN_MIN, regimeFor, sessionFor, squareOffAt, closeAt, liveCloseSlot, exitMinFor, exitHmFor, exitAt, squareOffNote, clockOf, clockAt };

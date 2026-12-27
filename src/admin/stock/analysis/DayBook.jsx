@@ -554,7 +554,7 @@ function DayBody({ d, onSaved }) {
       <section className="ta-card ta-wide">
         <header className="ta-card__h">
           <h3>Why {s.net >= 0 ? "profit" : "loss"} today</h3>
-          {ai && <small>AI analysis · {ai.model} · {new Date(ai.at).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}</small>}
+          {ai && <small>AI analysis · {ai.model} · {new Date(ai.at).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" })}</small>}
         </header>
         {ai ? (
           <>

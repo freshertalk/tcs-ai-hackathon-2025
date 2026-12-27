@@ -12,7 +12,7 @@ import "./consensus.css";
 import Skeleton from "../../ux/Skeleton";
 
 const enc = encodeURIComponent;
-const clock = (iso) => (iso ? new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "");
+const clock = (iso) => (iso ? new Date(iso).toLocaleTimeString([], { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" }) : "");
 const pc = (x, d = 0) => (isNum(x) ? `${(x * 100).toFixed(d)}%` : "—");
 const sgn = (x, d = 2) => (isNum(x) ? `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(x).toFixed(d)}%` : "—");
 const TIER = { strong: "strong", clear: "clear", slight: "slight", none: "no clear lean" };

@@ -43,16 +43,9 @@ const minuteOfDay = (ms) => {
   const d = new Date(ms + IST);
   return d.getUTCHours() * 60 + d.getUTCMinutes();
 };
-const weekday = (date) => {
-  const d = new Date(`${date}T00:00:00Z`).getUTCDay();
-  return d !== 0 && d !== 6;
-};
-function nextWeekday(date) {
-  let t = Date.parse(`${date}T00:00:00Z`) + 86400000;
-  while (!weekday(new Date(t).toISOString().slice(0, 10))) t += 86400000;
-  return new Date(t).toISOString().slice(0, 10);
-}
-/** The session a forecast made now is for: today until the close on a trading day, else the next weekday. */
+// trading days by NSE's own holiday list (28 Dec 2026; weekends only before, so the day before a holiday named the wrong session)
+const { isTradingDay: weekday, nextTradingDay: nextWeekday } = require("./market/nse-holidays");
+/** The session a forecast made now is for: today until the close on a trading day, else the next trading day. */
 function targetOf(nowMs) {
   const today = istDate(nowMs);
   return weekday(today) && minuteOfDay(nowMs) < CLOSE_MIN ? today : nextWeekday(today);

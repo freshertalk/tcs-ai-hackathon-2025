@@ -53,15 +53,8 @@ const minuteOfDay = (ms) => {
   const d = new Date(ms + IST);
   return d.getUTCHours() * 60 + d.getUTCMinutes();
 };
-const isWeekday = (iso) => {
-  const d = new Date(`${iso}T00:00:00Z`).getUTCDay();
-  return d !== 0 && d !== 6;
-};
-const nextWeekday = (iso) => {
-  let t = Date.parse(`${iso}T00:00:00Z`) + 86400000;
-  while (!isWeekday(new Date(t).toISOString().slice(0, 10))) t += 86400000;
-  return new Date(t).toISOString().slice(0, 10);
-};
+// trading days by NSE's own holiday list (28 Dec 2026; it knew weekends only)
+const { isTradingDay: isWeekday, nextTradingDay: nextWeekday } = require("./market/nse-holidays");
 
 class PicksError extends Error {
   constructor(message, code = "invalid", status = 400) {

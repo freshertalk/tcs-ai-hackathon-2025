@@ -73,7 +73,7 @@ const seenYear = () => {
   }
 };
 const SOURCE_WORDS = { nse: "NSE's own published list", table: "the list checked by hand", none: "not published by NSE yet — weekends only" };
-const dateWords = (iso) => (iso ? new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "");
+const dateWords = (iso) => (iso ? new Date(iso).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric" }) : "");
 
 /** A page drawn at its printed size, scaled down to the width the screen has. */
 function Scaled({ children }) {

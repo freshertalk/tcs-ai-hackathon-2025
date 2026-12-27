@@ -35,7 +35,7 @@ const TYPES = {
   settings_changed: "Settings changed",
   test_mail: "Test email",
 };
-const when = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "—");
+const when = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" }) : "—");
 
 export default function EmailSettings() {
   const [s, setS] = useState(null);

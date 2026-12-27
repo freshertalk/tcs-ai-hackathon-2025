@@ -11,14 +11,14 @@
 // it. A call can flip within minutes, and that is the point of a stop-loss.
 
 const I = require("./indicators");
-const { sessionFor, clockOf } = require("./session");
+const { sessionFor, clockOf, dayShare } = require("./session");
 
 const num = I.isNum;
-const TICK = 0.05;
+const { bandTick, onBand } = require("./ticks"); // the step of the stock's price band (28 Dec 2026; it was 5 paise for every stock)
 const IST = 5.5 * 3600 * 1000;
 const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
 const r1 = (x) => (num(x) ? Math.round(x * 10) / 10 : null);
-const tick = (x) => (num(x) ? Math.round(x / TICK) * TICK : null);
+const tick = onBand;
 const fx = (x) => (num(x) ? x.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—");
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 const pct = (a, b) => (num(a) && num(b) && b !== 0 ? ((a - b) / b) * 100 : null);
@@ -151,7 +151,7 @@ function buildTape(bars, { prevClose = null } = {}) {
   if (!Array.isArray(bars) || bars.length === 0) return null;
   const vw = I.vwap(bars);
   const clock = (b) => String(b.t).slice(11, 16);
-  const opening = bars.filter((b) => clock(b) < "09:30");
+  const opening = bars.filter((b) => clock(b) >= "09:15" && clock(b) < "09:30");
   const set = opening.length > 0 && bars.some((b) => clock(b) >= "09:30");
   return {
     date: String(bars[0].t).slice(0, 10),
@@ -295,7 +295,9 @@ function liveCall({ bars, prior = [], quote, atr, done, pivots = {}, circuit = n
   const barVolume = bars.reduce((s, b) => s + (b.v || 0), 0);
   const volume = num(quote.volume) && quote.volume > 0 ? quote.volume : barVolume;
   const elapsed = clamp((session.elapsedPct || 0) / 100, 0.02, 1);
-  const volumePace = num(avgVolume) && avgVolume > 0 ? volume / (avgVolume * elapsed) : null;
+  // the same curve the scanner uses (28 Dec 2026, finding N6): the day's volume comes early, so an even share made every
+  // morning look busier than it was
+  const volumePace = num(avgVolume) && avgVolume > 0 ? volume / (avgVolume * dayShare(elapsed)) : null;
   // are the last three bars busier than the rest of the day?
   let surge = null;
   let surgeDir = 0;
@@ -371,8 +373,8 @@ function liveCall({ bars, prior = [], quote, atr, done, pivots = {}, circuit = n
   const bias = score >= threshold ? "long" : score <= -threshold ? "short" : "none";
 
   /* ---------------------------------------------------------- the triggers */
-  const longTrigger = tick(orHigh + TICK);
-  const shortTrigger = tick(orLow - TICK);
+  const longTrigger = tick(orHigh + bandTick(orHigh));
+  const shortTrigger = tick(orLow - bandTick(orLow));
   const capUp = circuit && num(circuit.upper) ? circuit.upper * 0.998 : Infinity;
   const capDown = circuit && num(circuit.lower) ? circuit.lower * 1.002 : -Infinity;
 
@@ -443,7 +445,7 @@ function liveCall({ bars, prior = [], quote, atr, done, pivots = {}, circuit = n
         state = "wait-long";
         headline = `Wait — long, but only on a pullback toward ₹${fx(back)}`;
         detail = `Buyers are in control (score ${score}), but price is ${((last - stop) / atr).toFixed(1)} ATRs above the level that would prove the idea wrong. Chasing here means a stop too wide for a day trade.`;
-        tradePlan = plan("long", tick(back + TICK), tick(back - 0.3 * atr), "on a pullback");
+        tradePlan = plan("long", tick(back + bandTick(back)), tick(back - 0.3 * atr), "on a pullback");
       } else {
         state = "long";
         headline = "Long — in play";
@@ -470,7 +472,7 @@ function liveCall({ bars, prior = [], quote, atr, done, pivots = {}, circuit = n
         state = "wait-short";
         headline = `Wait — short, but only on a bounce toward ₹${fx(back)}`;
         detail = `Sellers are in control (score ${score}), but price is ${((stop - last) / atr).toFixed(1)} ATRs below the level that would prove the idea wrong. Chasing here means a stop too wide for a day trade.`;
-        tradePlan = plan("short", tick(back - TICK), tick(back + 0.3 * atr), "on a bounce");
+        tradePlan = plan("short", tick(back - bandTick(back)), tick(back + 0.3 * atr), "on a bounce");
       } else {
         state = "short";
         headline = "Short — in play";
@@ -487,8 +489,8 @@ function liveCall({ bars, prior = [], quote, atr, done, pivots = {}, circuit = n
 
   // a stop must always sit on the losing side of the entry, at least one tick away
   if (tradePlan) {
-    if (tradePlan.side === "long" && !(tradePlan.stop < tradePlan.entry)) tradePlan = plan("long", tradePlan.entry, tradePlan.entry - Math.max(TICK, MIN_STOP), tradePlan.entryNote);
-    if (tradePlan.side === "short" && !(tradePlan.stop > tradePlan.entry)) tradePlan = plan("short", tradePlan.entry, tradePlan.entry + Math.max(TICK, MIN_STOP), tradePlan.entryNote);
+    if (tradePlan.side === "long" && !(tradePlan.stop < tradePlan.entry)) tradePlan = plan("long", tradePlan.entry, tradePlan.entry - Math.max(bandTick(tradePlan.entry), MIN_STOP), tradePlan.entryNote);
+    if (tradePlan.side === "short" && !(tradePlan.stop > tradePlan.entry)) tradePlan = plan("short", tradePlan.entry, tradePlan.entry + Math.max(bandTick(tradePlan.entry), MIN_STOP), tradePlan.entryNote);
   }
 
   /* ----------------------------------------- reasons to stand down anyway */

@@ -24,8 +24,8 @@ export function sizePosition({ capital, riskPct, entry, stop }) {
 
   const perShare = e - s;
   const budget = (c * rp) / 100;
-  const byRisk = Math.floor(budget / perShare);
-  const byCash = Math.floor(c / e);
+  const byRisk = Math.floor(budget / perShare + 1e-9);
+  const byCash = Math.floor(c / e + 1e-9);
   const qty = Math.max(0, Math.min(byRisk, byCash));
   return {
     ok: true,

@@ -156,12 +156,8 @@ function buildSamples(bySymbol) {
   return { samples, latest, lastDate };
 }
 
-function nextWeekday(date) {
-  let d = new Date(`${date}T12:00:00Z`);
-  do d = new Date(d.getTime() + 86400000);
-  while (d.getUTCDay() === 0 || d.getUTCDay() === 6);
-  return d.toISOString().slice(0, 10);
-}
+/** The next trading day, by NSE's own holiday list (28 Dec 2026; it skipped weekends only). */
+const nextWeekday = (date) => require("../market/nse-holidays").nextTradingDay(date);
 
 /* ----------------------------------------------------------------------------------- the counts */
 

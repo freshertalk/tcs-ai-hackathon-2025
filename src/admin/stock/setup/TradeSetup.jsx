@@ -31,7 +31,7 @@ const inr = (x) => (typeof x === "number" ? x.toLocaleString("en-IN", { maximumF
 const sgn = (x, d = 2) => (typeof x === "number" ? `${x >= 0 ? "+" : ""}${x.toFixed(d)}` : "—");
 const crore = (x) => (typeof x === "number" ? `${x >= 0 ? "+" : "−"}₹${Math.abs(Math.round(x)).toLocaleString("en-IN")} cr` : "—");
 const lakh = (x) => (typeof x === "number" ? (Math.abs(x) >= 1e5 ? `${(x / 1e5).toFixed(1)} L` : x.toLocaleString("en-IN")) : "—");
-const stamp = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "—");
+const stamp = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "—");
 const tone = (x) => (typeof x === "number" ? (x > 0 ? "is-up" : x < 0 ? "is-down" : "") : "");
 const KINDS = [
   ["long build-up", "Long build-up", "price up, OI up", "is-up"],

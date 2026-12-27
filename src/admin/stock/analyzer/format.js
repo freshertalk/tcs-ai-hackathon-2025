@@ -31,8 +31,8 @@ export function day(iso, opts = { day: "numeric", month: "short", year: "numeric
 }
 
 export const when = (iso) =>
-  iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "—";
+  iso ? new Date(iso).toLocaleString(undefined, { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" }) : "—";
 
-export const clock = (iso) => (iso ? new Date(iso).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "—");
+export const clock = (iso) => (iso ? new Date(iso).toLocaleTimeString(undefined, { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "—");
 
 export { isNum };

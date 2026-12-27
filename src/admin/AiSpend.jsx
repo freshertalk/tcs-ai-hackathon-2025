@@ -9,7 +9,7 @@ import { useAuth } from "./auth";
 import { Alert } from "./ui";
 import { everyVisible } from "./visible";
 
-const when = (iso) => (iso ? new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "");
+const when = (iso) => (iso ? new Date(iso).toLocaleTimeString([], { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" }) : "");
 
 export default function AiSpend() {
   const { user } = useAuth();

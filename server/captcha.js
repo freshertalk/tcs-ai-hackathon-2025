@@ -218,12 +218,12 @@ class Captcha {
    * reason: invalid | expired | used | wrong | work
    */
   solve({ token, answer, nonce }, ip) {
-    const p = verify(String(token || ""), this.key);
+    const p = verify(typeof token === "string" ? token : "", this.key);
     if (!p || p.typ !== "cap" || !p.j) return { ok: false, reason: "expired" };
     if (p.p !== this.ipTag(ip)) return { ok: false, reason: "invalid" };
     if (this.used.has(p.j)) return { ok: false, reason: "used" };
     this.used.set(p.j, this.now() + CHALLENGE_TTL * 1000); // a challenge is spent on its first answer, right or wrong
-    const a = String(answer == null ? "" : answer).replace(/\s+/g, "").toUpperCase().slice(0, 12);
+    const a = (typeof answer === "string" || typeof answer === "number" ? String(answer) : "").replace(/\s+/g, "").toUpperCase().slice(0, 12);
     if (!a || !safeEqual(this._mac(p.j, a), p.a)) return { ok: false, reason: "wrong" };
     if (!powOk(p.s, nonce, p.b)) return { ok: false, reason: "work" };
     const jti = crypto.randomBytes(9).toString("base64url");
@@ -234,7 +234,7 @@ class Captcha {
 
   /** Is this pass good for this visitor? Counts a use. */
   checkGate(gate, ip) {
-    const p = verify(String(gate || ""), this.key);
+    const p = verify(typeof gate === "string" ? gate : "", this.key);
     if (!p || p.typ !== "gate" || !p.j || p.p !== this.ipTag(ip)) return false;
     const n = (this.passes.get(p.j) || 0) + 1;
     if (n > GATE_USES) return false;

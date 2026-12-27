@@ -1045,7 +1045,13 @@ class Evidence {
     const r = this._aiLast(symbol);
     const t = this._live().aiTally;
     const fresh = r && this.now() - Date.parse(r.at) < 45 * 60000 && r.date === istDate(this.now());
-    return { mode: s.mode, ready: Boolean(this.ask && this.aiReady()), busy: this._aiBusy.has(symbol), usedToday: this._aiCount().count, perDay: s.perDay, record: { n: t[0], ok: t[1], right: t[0] ? r4(t[1] / t[0]) : null }, read: fresh ? { at: r.at, lean: r.lean, confidence: r.confidence, why: r.why, watch: r.watch, invalid: r.invalid, risk: r.risk, by: r.by, trigger: r.trigger, price: r.price, settled: Boolean(r.settled && !r.void), ok: r.ok === undefined ? null : r.ok } : null };
+    return { mode: s.mode, ready: Boolean(this.ask && this.aiReady()), busy: this._aiBusy.has(symbol), usedToday: this._aiCount().count, perDay: s.perDay, record: { n: t[0], ok: t[1], right: t[0] ? r4(t[1] / t[0]) : null }, read: fresh ? { at: r.at, lean: r.lean, confidence: r.confidence, why: r.why, watch: r.watch, invalid: r.invalid, risk: r.risk, by: r.by, trigger: r.trigger, ...(r.owner ? { owner: true } : {}), price: r.price, settled: Boolean(r.settled && !r.void), ok: r.ok === undefined ? null : r.ok } : null };
+  }
+
+  /** What a reader may see: an AI read made with the owner's position in it is the owner's alone (28 Dec 2026, finding R4). */
+  forReader(v, isOwner) {
+    if (isOwner || !v || !v.ai || !v.ai.read || !v.ai.read.owner) return v;
+    return { ...v, ai: { ...v.ai, read: null, hidden: "The last AI read used the owner's position, so it is shown to a superadmin only. Ask for your own." } };
   }
 
   /**
@@ -1148,6 +1154,7 @@ class Evidence {
         trigger,
         auto: Boolean(auto),
         settled: false,
+        ...(isOwner ? { owner: true } : {}), // it read the owner's position: shown to a superadmin only
       };
       const live = this._live();
       live.aiReads.unshift(read);

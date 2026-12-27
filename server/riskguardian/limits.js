@@ -70,10 +70,15 @@ function chargesOf(trades) {
   for (const t of trades || []) {
     if (!(t.quantity > 0) || !(t.price > 0)) continue;
     const key = `${t.exchange}:${t.symbol}:${t.product}`;
-    const g = groups.get(key) || { exchange: t.exchange, symbol: t.symbol, product: t.product, buy: 0, sell: 0, orders: new Map() };
+    const g = groups.get(key) || { exchange: t.exchange, symbol: t.symbol, product: t.product, buy: 0, sell: 0, buyQty: 0, sellQty: 0, orders: new Map() };
     const value = t.quantity * t.price * (t.multiplier > 0 ? t.multiplier : 1);
-    if (t.side === "BUY") g.buy += value;
-    else g.sell += value;
+    if (t.side === "BUY") {
+      g.buy += value;
+      g.buyQty += t.quantity;
+    } else {
+      g.sell += value;
+      g.sellQty += t.quantity;
+    }
     const id = t.orderId || `${key}:${t.side}`;
     g.orders.set(id, (g.orders.get(id) || 0) + value);
     groups.set(key, g);
@@ -85,10 +90,22 @@ function chargesOf(trades) {
     const turnover = g.buy + g.sell;
     let p;
     if (kind === "equity") {
-      const intraday = g.product === "MIS";
-      const orderBrokerage = intraday ? M.sum([...g.orders.values()].map((v) => Math.min(20, v * 0.0003))) : 0;
-      p = chargeParts({ exchange: g.exchange, turnoverBuy: g.buy, turnoverSell: g.sell, intraday, orderBrokerage });
-      if (!intraday && g.sell > 0 && g.buy > 0) p.dp = 0; // bought and sold the same day in CNC: no delivery left the account
+      // bought AND sold the same day is an intraday trade whatever the product (28 Dec 2026, finding N5): in CNC the quantity that
+      // matches pays intraday rates, and only the rest pays delivery rates (and the DP charge when shares left the account)
+      const same = g.product === "MIS" ? null : Math.min(g.buyQty, g.sellQty);
+      const orderBrokerage = M.sum([...g.orders.values()].map((v) => Math.min(20, v * 0.0003)));
+      if (same === null) p = chargeParts({ exchange: g.exchange, turnoverBuy: g.buy, turnoverSell: g.sell, intraday: true, orderBrokerage });
+      else {
+        const buyIn = g.buyQty ? (g.buy * same) / g.buyQty : 0;
+        const sellIn = g.sellQty ? (g.sell * same) / g.sellQty : 0;
+        const share = turnover > 0 ? (buyIn + sellIn) / turnover : 0;
+        p = chargeParts({ exchange: g.exchange, turnoverBuy: g.buy - buyIn, turnoverSell: g.sell - sellIn, intraday: false });
+        if (!(g.sellQty > same)) p.dp = 0; // everything sold was bought today: no delivery left the account
+        if (same > 0) {
+          const q = chargeParts({ exchange: g.exchange, turnoverBuy: buyIn, turnoverSell: sellIn, intraday: true, orderBrokerage: orderBrokerage * share });
+          for (const k of Object.keys(p)) p[k] += q[k] || 0;
+        }
+      }
     } else if (kind === "option") {
       const brokerage = 20 * g.orders.size;
       const exchange = turnover * 0.0003503;

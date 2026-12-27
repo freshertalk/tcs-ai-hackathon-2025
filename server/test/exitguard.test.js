@@ -666,7 +666,7 @@ test("the guard's file has no way to the broker of its own: every order goes thr
   assert.doesNotMatch(src, /fetch\(|api\.kite\.trade|KiteBroker|require\(["']\.\/broker["']\)|_client\(|\/orders/);
   assert.doesNotMatch(src, /"MARKET"|SL-M"\s*,\s*price|\.place\(/, "never a market order, never a fresh order of another kind");
   const calls = [...src.matchAll(/this\.trading\.([a-zA-Z_]+)\(/g)].map((m) => m[1]);
-  assert.deepEqual([...new Set(calls)].sort(), ["cancel", "exit", "modify", "note", "orders", "positions", "status"]);
+  assert.deepEqual([...new Set(calls)].sort(), ["cancel", "exit", "modify", "note", "orders", "positions", "status", "trades"]);
 });
 
 /* ------------------------------------------------------------------ the loss side: the Loss Shield's popups (27 Dec 2026) */

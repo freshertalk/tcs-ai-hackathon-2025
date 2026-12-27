@@ -109,7 +109,8 @@ function mountEmailAuth(app, ctx) {
       fn(d.users[id.email], d);
     });
   const bad = (res, status, error, message2, extra) => res.status(status).json({ error, message: message2, ...(extra || {}) });
-  const typed = (v) => String(v == null ? "" : v).trim().slice(0, 254);
+  // only text is an answer: an object in its place (its own toString could throw) counts as nothing typed
+  const typed = (v) => (typeof v === "string" || typeof v === "number" ? String(v) : "").trim().slice(0, 254);
 
   /* ------------------------------------------------ wrong tries and the lock */
   const memFails = new Map(); // for addresses that are not on the list: kept only in memory
@@ -365,8 +366,8 @@ function mountEmailAuth(app, ctx) {
     if (needGate(req, res)) return;
     const b = req.body || {};
     const email = typed(b.email);
-    const name = String(b.name == null ? "" : b.name).replace(/[\u0000-\u001f\u007f<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
-    const note = String(b.note == null ? "" : b.note).replace(/[\u0000-\u001f\u007f<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, 240);
+    const name = typed(b.name).replace(/[\u0000-\u001f\u007f<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
+    const note = typed(b.note).replace(/[\u0000-\u001f\u007f<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, 240);
     if (!name) return bad(res, 400, "invalid", "Please tell us your name.");
     if (!EMAIL_RE.test(email)) return bad(res, 400, "invalid", "Enter a valid email address.");
     if (!mailer.configured()) return bad(res, 503, "email_off", "Email is not set up yet, so sign-up is not open. Ask the owner.");
@@ -410,7 +411,7 @@ function mountEmailAuth(app, ctx) {
   });
 
   function checkLink(token) {
-    const p = verify(String(token || ""), linkKey);
+    const p = verify(typeof token === "string" ? token : "", linkKey);
     if (!p || p.typ !== "pw" || !p.e || !p.j) return null;
     const id = identify(p.e); // taken off the list since? then the link is dead
     const rec = record(id);
@@ -428,7 +429,7 @@ function mountEmailAuth(app, ctx) {
     const hash = await pw.hashPassword(password);
     if (!checkLink(b.token)) return bad(res, 400, "expired", "This link has expired or has already been used. Ask for a new one.");
     // finishing the set-up: a first-time person may say how their name should appear
-    const name = String(b.name == null ? "" : b.name).replace(/[\u0000-\u001f\u007f<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
+    const name = typed(b.name).replace(/[\u0000-\u001f\u007f<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
     touch(t.id, (u) => {
       if (name && !t.rec.passwordHash) u.name = name;
       u.passwordHash = hash;
@@ -483,7 +484,7 @@ function mountEmailAuth(app, ctx) {
     if (needGate(req, res)) return;
     const b = req.body || {};
     const email = typed(b.email);
-    const code = String(b.code == null ? "" : b.code).replace(/\s+/g, "");
+    const code = typed(b.code).replace(/\s+/g, "");
     if (!EMAIL_RE.test(email) || !/^\d{6}$/.test(code)) return bad(res, 400, "invalid", "Enter the email address and the 6-digit code.");
     const canon = canonicalEmail(email);
     const id = identify(email);

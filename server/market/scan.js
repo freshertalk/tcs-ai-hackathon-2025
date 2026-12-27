@@ -35,6 +35,7 @@
 const I = require("./indicators");
 const { dailyFeatures } = require("./picks");
 const SU = require("./setups");
+const { dayShare } = require("./session");
 const KC = require("./situation");
 
 const IST = 5.5 * 3600 * 1000;
@@ -43,7 +44,8 @@ const OPEN_MIN = 555; // 9:15 IST
 const CLOSE_MIN = 930; // 15:30 IST
 const ENTRY_FROM = 570; // 9:30: the first fifteen minutes are the opening range, not an entry
 const ENTRY_TO = 885; // 14:45: no new intraday entry after this
-const MAX_BARS = 600;
+const MAX_BARS = 900; // twelve sessions: "this stock's usual bar at that time of day" needs eight earlier ones (28 Dec 2026, finding N2)
+const READ_BARS = 600; // what the indicators read, as before
 const MIN_BARS = 30;
 const RULES = { minScore: 35, minAgree: 0.65, minAdx: 18, minRelVol: 0.8, minTurnoverCr: 50, maxRsiLong: 78, minRsiShort: 22, maxStretchAtr: 2.5, counterScore: 55, minRoomR: 1, minTargetPct: 0.18, middayExtra: 10 };
 const MIDDAY_FROM = 690; // 11:30: the midday lull, when the knowledge base asks for a stronger reading
@@ -170,7 +172,8 @@ function dailyContext(candles, today) {
  */
 function features(st, ctx = {}) {
   const now = num(ctx.now) ? ctx.now : Date.now();
-  const all = st.forming ? [...st.bars, { t: st.forming.t, o: st.forming.o, h: st.forming.h, l: st.forming.l, c: st.forming.c, v: st.forming.v || 0 }] : st.bars.slice();
+  const kept = st.bars.length > READ_BARS ? st.bars.slice(-READ_BARS) : st.bars;
+  const all = st.forming ? [...kept, { t: st.forming.t, o: st.forming.o, h: st.forming.h, l: st.forming.l, c: st.forming.c, v: st.forming.v || 0 }] : kept.slice();
   if (all.length < MIN_BARS) return { ready: false, reason: all.length ? `${all.length} of ${MIN_BARS} bars in the buffer` : "waiting for the buffer" };
   const today = istDate(now);
   const todays = all.filter((b) => istDate(b.t) === today);
@@ -197,13 +200,13 @@ function features(st, ctx = {}) {
   const m = istMin(now);
   const minsIn = clamp(m - OPEN_MIN, 0, CLOSE_MIN - OPEN_MIN);
   // the opening range: 9:15–9:30, the first three 5-minute bars
-  const orBars = todays.filter((b) => istMin(b.t) < ENTRY_FROM);
+  const orBars = todays.filter((b) => istMin(b.t) >= OPEN_MIN && istMin(b.t) < ENTRY_FROM);
   const orDone = m >= ENTRY_FROM && orBars.length > 0;
   const orh = orDone ? Math.max(...orBars.map((b) => b.h)) : null;
   const orl = orDone ? Math.min(...orBars.map((b) => b.l)) : null;
   // volume so far against the usual by this time (the day's volume is heavier early: a gentle curve)
   const dayVol = num(tk.volume) ? tk.volume : todays.reduce((a, b) => a + (b.v || 0), 0);
-  const frac = minsIn > 0 ? Math.pow(minsIn / (CLOSE_MIN - OPEN_MIN), 0.8) : 0;
+  const frac = dayShare(minsIn / (CLOSE_MIN - OPEN_MIN));
   const relVol = num(d.avgVol) && d.avgVol > 0 && frac > 0 && dayVol > 0 ? dayVol / (d.avgVol * frac) : null;
   const chgPct = pct(last, prevClose);
   const back6 = all.length > 6 ? all[all.length - 7].c : null;
@@ -446,7 +449,7 @@ function liveSetups(st, now) {
   if (st._su && st._su.key === key) return st._su.list;
   let list = [];
   try {
-    const P = SU.prep(st.bars.slice(-400));
+    const P = SU.prep(st.bars);
     list = SU.detect(P, P.n - 1);
   } catch (_) {
     list = [];

@@ -197,7 +197,7 @@ export default function OptionChain({ symbol, data = null }) {
         </table>
       </div>
       <p className="ab-dim oc-foot">
-        Lot {c.lot} · {c.oiChangeSince ? `OI change since ${new Date(c.oiChangeSince).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : "OI change from the next session"} · IV and delta by Black-76 on the futures price · from Zerodha. Shaded cells are in the money.
+        Lot {c.lot} · {c.oiChangeSince ? `OI change since ${new Date(c.oiChangeSince).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : "OI change from the next session"} · IV and delta by Black-76 on the futures price · from Zerodha. Shaded cells are in the money.
       </p>
     </div>
   );

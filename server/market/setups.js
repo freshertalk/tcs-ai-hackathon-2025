@@ -199,7 +199,7 @@ function prep(bars) {
     P.dOpen[i] = cur.open;
     P.dHi[i] = cur.high;
     P.dLo[i] = cur.low;
-    if (min[i] < FROM) {
+    if (min[i] >= 555 && min[i] < FROM) {
       orH = Math.max(orH, x.h);
       orL = Math.min(orL, x.l);
     } else if (orH > -Infinity) {
@@ -450,6 +450,12 @@ function backtest(bars, { symbol = "", notional = 100000, cost = roughCost } = {
       for (let j = j0; j < P.n && P.day[j] === P.day[i]; j += 1) {
         const z = P.b[j];
         last = j;
+        // the time exit comes first, at that bar's open: the broker squares off as it begins, so nothing the bar does later
+        // counts (28 Dec 2026, finding N3; the bench already did this)
+        if (P.min[j] >= exitOf(P.day[i])) {
+          exit = z.o;
+          break;
+        }
         if (long ? z.l <= s.stop : z.h >= s.stop) {
           exit = long ? Math.min(z.o, s.stop) : Math.max(z.o, s.stop);
           how = "stop";
@@ -458,10 +464,6 @@ function backtest(bars, { symbol = "", notional = 100000, cost = roughCost } = {
         if (long ? z.h >= target : z.l <= target) {
           exit = target;
           how = "target";
-          break;
-        }
-        if (P.min[j] >= exitOf(P.day[i])) {
-          exit = z.c;
           break;
         }
         // a short-lived set-up's time limit: out at the close of its last bar

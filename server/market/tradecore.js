@@ -188,7 +188,14 @@ function planOf({ day, setup = null, tickSize = TICK } = {}) {
   if (!num(target)) target = long ? entry + 2 * risk : entry - 2 * risk;
   const reward = long ? target - entry : entry - target;
   if (!(reward > 0)) return null;
-  return { side, entry: onStep(entry), stop: onStep(stop), target: onStep(target), protectAt: num(target2) ? onStep(target2) : null, tickSize: num(tickSize) && tickSize > 0 ? tickSize : TICK, riskPerShare: r2(risk), riskPct: r2((risk / entry) * 100), rr: r2(reward / risk), source, entryNote, holdMin };
+  // the risk of the order as it is sent: between the prices on the stock's step, never less than it (28 Dec 2026, finding N13)
+  const e = onStep(entry);
+  const st = onStep(stop);
+  const tg = onStep(target);
+  const sent = long ? e - st : st - e;
+  const gain = long ? tg - e : e - tg;
+  if (!(sent > 0) || !(gain > 0)) return null;
+  return { side, entry: onStep(entry), stop: onStep(stop), target: onStep(target), protectAt: num(target2) ? onStep(target2) : null, tickSize: num(tickSize) && tickSize > 0 ? tickSize : TICK, riskPerShare: r2(sent), riskPct: r2((sent / e) * 100), rr: r2(gain / sent), source, entryNote, holdMin };
 }
 
 /**
@@ -384,9 +391,10 @@ function settle(call, bars, { done = false, cost = null, notional = 100000 } = {
     const hitTarget = !fills && (long ? b.h >= call.target : b.l <= call.target);
     if (hitStop) {
       how = "stop";
-      price = call.stop;
+      // opened beyond the stop: a stop order fills at the open, not at its own price (28 Dec 2026, finding N14)
+      price = !fills && num(b.o) ? (long ? Math.min(b.o, call.stop) : Math.max(b.o, call.stop)) : call.stop;
       at = b.t;
-      mae = Math.max(mae, 1);
+      mae = Math.max(mae, 1, (long ? call.entry - price : price - call.entry) / call.riskPerShare);
       break;
     }
     mfe = Math.max(mfe, (long ? b.h - call.entry : call.entry - b.l) / call.riskPerShare);

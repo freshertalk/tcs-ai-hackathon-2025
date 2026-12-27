@@ -555,6 +555,36 @@ function periodRange(id, now = Date.now(), { from = "", to = "", firstAt = null 
 /* ------------------------------------------------------------ round trips */
 
 /**
+ * Which fills belong to an intraday (MIS) position of their own. Zerodha keeps MIS and CNC apart: shorting a stock intraday
+ * while holding it for delivery is two positions, never a part-sale of the holding (28 Dec 2026, finding N1). A day's MIS
+ * fills are their own trade when they come back to zero that day, or when it is the last day known (a position still open).
+ * Otherwise the position was converted to delivery during the day, and its fills stay with the delivery ones, as before.
+ */
+function misApart(fills) {
+  const days = new Map(); // "NSE:SBIN|2026-12-28" → { net of MIS, whether anything but MIS traded in the symbol }
+  const last = new Map();
+  const mixed = new Set();
+  for (const f of fills) {
+    const sym = `${f.exchange}:${f.symbol}`;
+    const day = istIso(f.at).slice(0, 10);
+    if (!last.has(sym) || day > last.get(sym)) last.set(sym, day);
+    if (f.product !== "MIS") {
+      mixed.add(sym);
+      continue;
+    }
+    const k = `${sym}|${day}`;
+    days.set(k, (days.get(k) || 0) + (f.side === "BUY" ? f.qty : -f.qty));
+  }
+  return (f) => {
+    if (f.product !== "MIS") return false;
+    const sym = `${f.exchange}:${f.symbol}`;
+    if (!mixed.has(sym)) return false; // MIS alone: one list, as always
+    const day = istIso(f.at).slice(0, 10);
+    return !days.get(`${sym}|${day}`) || day === last.get(sym);
+  };
+}
+
+/**
  * Fills → round trips, flat to flat, per exchange + symbol, in time order.
  * @returns [{ key, symbol, exchange, side, qty, entryAvg, exitAvg, entryAt, exitAt, pnl, open, fills, intraday, product }]
  */
@@ -563,8 +593,9 @@ function roundTrips(fills) {
   // the whole value of every order (Zerodha charges intraday brokerage per executed ORDER: ₹20 or 0.03%, whichever is lower)
   const orderValue = new Map();
   for (const f of fills) if (f && f.orderId) orderValue.set(`${f.side}:${f.orderId}`, (orderValue.get(`${f.side}:${f.orderId}`) || 0) + f.qty * f.price);
+  const apart = misApart(fills);
   for (const f of [...fills].sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1))) {
-    const k = `${f.exchange}:${f.symbol}`;
+    const k = `${f.exchange}:${f.symbol}${apart(f) ? ":MIS" : ""}`;
     if (!by.has(k)) by.set(k, []);
     by.get(k).push(f);
   }
