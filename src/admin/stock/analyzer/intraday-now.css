@@ -241,14 +241,31 @@
     grid-template-areas:
       "head head"
       "notes notes"
+      "guide guide"
       "now now"
+      "levels levels"
       "low rail"
+      "news rail"
       "glance rail"
       "review rail"
       "top rail"
       "body rail"
       "fc rail";
-    grid-template-rows: auto auto auto auto auto auto auto auto 1fr;
+    grid-template-rows: auto auto auto auto auto auto auto auto auto auto auto 1fr;
+  }
+  /* 27 Dec 2026: the guide, the key levels and the news have places of their own. Without one, the grid dropped each
+     into whatever cell was free: the key levels landed in the narrow rail column, its names broken letter by letter. */
+  .adm .tm .an.dk4 .sv--cockpit.sv--now > .dkg {
+    grid-area: guide;
+    margin-top: 12px;
+  }
+  .adm .tm .an.dk4 .sv--cockpit.sv--now > .kl {
+    grid-area: levels;
+    margin-top: 12px;
+  }
+  .adm .tm .an.dk4 .sv--cockpit.sv--now > .nw {
+    grid-area: news;
+    margin-top: 16px;
   }
   .adm .tm .an.dk4 .sv--cockpit.sv--now > .nm {
     grid-area: now;

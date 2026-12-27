@@ -396,6 +396,7 @@ class TradeCore {
               type: "LIMIT",
               quantity: size.qty,
               price: plan.entry,
+              tick: plan.tickSize, // the stock's own price step: the ticket's fields step by it and accept the plan's prices
               plan: { stop: plan.stop, target: plan.target, risk: size.riskRs, source: "core" },
               note: `Trade plan, grade ${grade.grade}${b.setup ? ` · ${b.setup.name}` : ""}: stop ${T.px(plan.stop)}, target ${T.px(plan.target)}, risk ${T.rs(size.riskRs)}.`,
             }

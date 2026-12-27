@@ -86,6 +86,13 @@ export default function OrderTicket({ prefill, enabled, connected, limits, onClo
     return () => document.removeEventListener("keydown", onKey);
   }, [onClose]);
 
+  // The price step of the fields. A browser refuses to submit a number that is off a field's step, silently for anyone
+  // not looking at that field — so the step must be the stock's own: the opener's (Zerodha's tick size, as the trade plan
+  // gives it), else 5 paise, or 1 paisa when the stock's own prices show it trades in paise (27 Dec 2026: a plan's risk of
+  // ₹779 was refused by a "Risk ₹" field that took hundreds only, and a 1-paisa stock's plan would have been refused too)
+  const offGrid = (x) => Number(x) > 0 && Math.abs(Math.round(Number(x) / 0.05) * 0.05 - Number(x)) > 1e-6;
+  const tickStep = isNum(prefill.tick) && prefill.tick > 0 ? prefill.tick : [prefill.price, ltp, given && given.stop, given && given.target].some(offGrid) ? 0.01 : 0.05;
+
   const problem = ticketProblem(t);
   const px = t.type === "LIMIT" || t.type === "SL" ? Number(t.price) : ltp;
   const value = isNum(px) && Number(t.quantity) > 0 ? px * Number(t.quantity) : null;
@@ -209,11 +216,11 @@ export default function OrderTicket({ prefill, enabled, connected, limits, onClo
               </label>
               <label className="tr-field">
                 <span>Price</span>
-                <input type="number" inputMode="decimal" min="0" step="0.05" value={t.type === "MARKET" || t.type === "SL-M" ? "" : t.price} placeholder={t.type === "MARKET" || t.type === "SL-M" ? "Market" : ""} disabled={t.type === "MARKET" || t.type === "SL-M"} onChange={set("price")} />
+                <input type="number" inputMode="decimal" min="0" step={tickStep} value={t.type === "MARKET" || t.type === "SL-M" ? "" : t.price} placeholder={t.type === "MARKET" || t.type === "SL-M" ? "Market" : ""} disabled={t.type === "MARKET" || t.type === "SL-M"} onChange={set("price")} />
               </label>
               <label className="tr-field">
                 <span>Trigger price</span>
-                <input type="number" inputMode="decimal" min="0" step="0.05" value={t.type === "SL" || t.type === "SL-M" ? t.trigger : ""} disabled={!(t.type === "SL" || t.type === "SL-M")} onChange={set("trigger")} />
+                <input type="number" inputMode="decimal" min="0" step={tickStep} value={t.type === "SL" || t.type === "SL-M" ? t.trigger : ""} disabled={!(t.type === "SL" || t.type === "SL-M")} onChange={set("trigger")} />
               </label>
             </div>
             <div className="tr-row" role="radiogroup" aria-label="Order type">
@@ -256,15 +263,15 @@ export default function OrderTicket({ prefill, enabled, connected, limits, onClo
                 <div className="tr-grid">
                   <label className="tr-field">
                     <span>Stop</span>
-                    <input type="number" inputMode="decimal" min="0" step="0.05" value={plan.stop} onChange={(e) => setPlan((p) => ({ ...p, stop: e.target.value }))} />
+                    <input type="number" inputMode="decimal" min="0" step={tickStep} value={plan.stop} onChange={(e) => setPlan((p) => ({ ...p, stop: e.target.value }))} />
                   </label>
                   <label className="tr-field">
                     <span>Target</span>
-                    <input type="number" inputMode="decimal" min="0" step="0.05" value={plan.target} onChange={(e) => setPlan((p) => ({ ...p, target: e.target.value }))} />
+                    <input type="number" inputMode="decimal" min="0" step={tickStep} value={plan.target} onChange={(e) => setPlan((p) => ({ ...p, target: e.target.value }))} />
                   </label>
                   <label className="tr-field">
                     <span>Risk ₹</span>
-                    <input type="number" inputMode="numeric" min="0" step="100" value={plan.risk} onChange={(e) => setPlan((p) => ({ ...p, risk: e.target.value }))} />
+                    <input type="number" inputMode="numeric" min="0" step="any" value={plan.risk} onChange={(e) => setPlan((p) => ({ ...p, risk: e.target.value }))} />
                   </label>
                 </div>
                 <div className="tr-plan__sum">
