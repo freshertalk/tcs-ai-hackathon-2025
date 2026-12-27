@@ -108,9 +108,11 @@ answer is asked about at once, whatever the wait. A loss back inside the limit f
 - NSE and BSE cash positions (intraday long and short, delivery bought today). **Not futures or options.**
 - It works with the Exit Guard's profit side switched off; its own switch is "Offer a losing position for closing in a
   popup" (which, like every limit, cannot be switched off while the shield is holding).
-- The stop named with an entry is remembered for the day. It does not rest at Zerodha: if the page is closed and the
-  phone is away, nothing closes the position. Stops that rest at Zerodha are the Risk Guardian's Live mode, which
-  stays the owner's own switch and was not touched.
+- The stop named with an entry is remembered for the day. It is not an order by itself. The ticket says the terminal
+  offers the stop-loss order after the fill, for the owner to confirm; that offer was not changed or re-tested in
+  this work. Unless a stop-loss order is confirmed, nothing rests at Zerodha: with the page closed and the phone
+  away, nothing closes the position. Stops placed automatically are the Risk Guardian's Live mode, which stays the
+  owner's own switch and was not touched.
 - The day's loss is the P&L as the header shows it, before charges.
 - Exits approved from a Loss Shield popup are counted apart in the Exit Guard's record (`stats.protect`).
 
@@ -155,7 +157,7 @@ It predicts nothing. The depth scene is the same five levels the ladder above it
 | Build budgets | all hold after one was raised: JS 1,465.1 kB of 1,470 gzip, CSS 202.7 of 205, largest JS chunk 181.4 of 182, no source maps |
 | One draw of the depth scene, 24 rows, real browser | median 0.6 ms, slowest 1.1 ms over 39 draws (made-up history) |
 | What the shield adds to an order check | under 1 ms: 357 checks took 272 ms in all, 3.3% of the Chat Trade evaluation they ran in |
-| Browser, made-up day, 375 / 768 / 1024 / 1440 px, both themes | Loss Shield panel, rails, depth scene, skyline, protect popup (375 and 1024): no text under 4.5:1, nothing cut off or spilling |
+| Browser, made-up day, both themes | Loss Shield panel, protect popup, the ticket's shield line and the skyline at 375, 768, 1024 and 1440 px; the rails at 375 and 1024; the depth scene at 1024: no text under 4.5:1, nothing cut off or spilling |
 
 **One budget was raised: all JavaScript, from 1,465 to 1,470 kB gzip.** The final build measured 1,465.1 kB, 0.1 over.
 Report 37 measured 1,450.8 kB; the 14 kB since then is the Loss Shield panel and its popup, the motion kit, the lazy 3D
