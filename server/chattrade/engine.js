@@ -361,6 +361,8 @@ class ChatTrade {
             confirm: true,
             clientRef: ref,
             refPrice: und(leg.last),
+            // 27 Dec 2026: the stop given in the same sentence, for the Loss Shield (it measures the loss at it; not an order)
+            stop: leg.stop && Number(leg.stop.trigger) > 0 ? leg.stop.trigger : undefined,
           },
           by
         ),
@@ -1082,7 +1084,7 @@ class ChatTrade {
       if (mode === "live") {
         let pv;
         try {
-          pv = await this.trading.preview({ [INTERNAL]: true, exchange: V.EXCHANGE, product: V.PRODUCT, symbol: leg.symbol, side: leg.side, type: leg.type, quantity: leg.quantity, price: leg.price === null ? undefined : leg.price, trigger: leg.trigger === null ? undefined : leg.trigger, variety: leg.variety, icebergLegs: leg.iceberg ? leg.iceberg.legs : undefined, refPrice: leg.last || undefined });
+          pv = await this.trading.preview({ [INTERNAL]: true, exchange: V.EXCHANGE, product: V.PRODUCT, symbol: leg.symbol, side: leg.side, type: leg.type, quantity: leg.quantity, price: leg.price === null ? undefined : leg.price, trigger: leg.trigger === null ? undefined : leg.trigger, variety: leg.variety, icebergLegs: leg.iceberg ? leg.iceberg.legs : undefined, refPrice: leg.last || undefined, stop: leg.stop && Number(leg.stop.trigger) > 0 ? leg.stop.trigger : undefined });
         } catch (err) {
           return refuse((err && err.code) || "preview_failed", `The order could not be checked with Zerodha: ${err && err.message ? err.message : err}`);
         }

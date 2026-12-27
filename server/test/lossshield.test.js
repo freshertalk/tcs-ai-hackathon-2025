@@ -1,0 +1,205 @@
+"use strict";
+// The Loss Shield's rules (server/trading/lossshield.js): pure arithmetic, tested with numbers.
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const S = require("../trading/lossshield");
+
+const NOW = Date.parse("2026-12-09T05:30:00Z"); // Wednesday 11:00 AM IST
+const cfg = (patch = {}) => S.clean(patch);
+const standing = (patch = {}) => S.standing({ cfg: patch.cfg || cfg(), capital: 500000, dayPnl: 0, weekPnl: 0, trips: [], now: NOW, ...patch });
+const order = (patch = {}) => ({ side: "BUY", quantity: 100, price: 1000, stop: null, exchange: "NSE", symbol: "SBIN", ...patch });
+
+test("the defaults are on, and saved settings stay inside their limits", () => {
+  assert.deepEqual(S.clean({}), S.DEFAULTS);
+  assert.equal(S.DEFAULTS.enabled, true);
+  const c = S.clean({ dayLossPct: 99, tradeLossPct: -4, streak: 2.6, coolMin: 1, assumedStopPct: 0, capital: "250000.4", nonsense: 1, enabled: "yes" });
+  assert.equal(c.dayLossPct, 10);
+  assert.equal(c.tradeLossPct, 0);
+  assert.equal(c.streak, 3);
+  assert.equal(c.coolMin, 5);
+  assert.equal(c.assumedStopPct, 0.25);
+  assert.equal(c.capital, 250000);
+  assert.equal(c.enabled, true, "only a real boolean changes a switch");
+  assert.equal(c.nonsense, undefined);
+});
+
+test("loosens: a wider limit, a limit switched off, or a switch turned off; tightening is not", () => {
+  const cur = cfg();
+  assert.equal(S.loosens(cur, cfg({ dayLossPct: 1 })), false);
+  assert.equal(S.loosens(cur, cfg({ dayLossPct: 3 })), true);
+  assert.equal(S.loosens(cur, cfg({ dayLossPct: 0 })), true);
+  assert.equal(S.loosens(cur, cfg({ tradeLossPct: 0.5, streak: 2, coolMin: 60, circuitPct: 3, assumedStopPct: 3 })), false);
+  assert.equal(S.loosens(cur, cfg({ enabled: false })), true);
+  assert.equal(S.loosens(cur, cfg({ exits: false })), true);
+  assert.equal(S.loosens(cur, cfg({ noAddToLoser: false })), true);
+  assert.equal(S.loosens(cur, cfg({ assumedStopPct: 1 })), true, "a closer assumed stop lets a larger order through");
+  assert.equal(S.loosens(cur, cfg({ coolMin: 10 })), true);
+  assert.equal(S.loosens(cur, cfg({ circuitPct: 1 })), true);
+  assert.equal(S.loosens(cur, cfg({ capital: 900000 })), true, "a capital that may be larger widens every limit");
+  assert.equal(S.loosens(cfg({ capital: 500000 }), cfg({ capital: 300000 })), false);
+});
+
+test("the week starts on Monday (IST), and a lock lasts for its day or its week", () => {
+  assert.equal(S.weekStart(NOW), "2026-12-07");
+  assert.equal(S.weekStart(Date.parse("2026-12-13T20:00:00Z")), "2026-12-14", "Monday 1:30 AM IST is already the new week");
+  assert.equal(S.lockLive({ kind: "day", day: "2026-12-09" }, NOW).kind, "day");
+  assert.equal(S.lockLive({ kind: "day", day: "2026-12-08" }, NOW), null);
+  assert.equal(S.lockLive({ kind: "week", week: "2026-12-07", day: "2026-12-08" }, NOW).kind, "week");
+  assert.equal(S.lockLive({ kind: "week", week: "2026-11-30", day: "2026-12-04" }, NOW), null);
+});
+
+test("standing: the room left today and this week, and the breach that locks", () => {
+  const s = standing({ dayPnl: -4000, weekPnl: -9000 });
+  assert.equal(s.day.limit, 10000);
+  assert.equal(s.day.loss, 4000);
+  assert.equal(s.day.left, 6000);
+  assert.equal(s.week.limit, 25000);
+  assert.equal(s.week.left, 16000);
+  assert.equal(s.trade.cap, 5000);
+  assert.equal(s.locked, false);
+  const hit = standing({ dayPnl: -10000 });
+  assert.equal(hit.breach.kind, "day");
+  assert.match(hit.breach.reason, /₹10,000.*2% of ₹5,00,000/);
+  assert.equal(hit.locked, true);
+  const week = standing({ dayPnl: -2000, weekPnl: -25500 });
+  assert.equal(week.breach.kind, "week");
+  // a profit never counts as room used, and no capital means no rupee limit (nothing is invented)
+  assert.equal(standing({ dayPnl: 7000 }).day.left, 10000);
+  const blind = standing({ capital: null, dayPnl: -99999 });
+  assert.equal(blind.day.limit, null);
+  assert.equal(blind.locked, false);
+});
+
+test("a run of losses: counted from today's last closed trade backwards, and it pauses new entries", () => {
+  const at = (min, net) => ({ exitAt: NOW - min * 60000, net });
+  const yesterday = { exitAt: NOW - 26 * 3600000, net: -900 };
+  assert.equal(S.streakOf([yesterday, at(50, -100), at(40, 300), at(30, -200), at(20, -150)], NOW, cfg()).count, 2);
+  const three = S.streakOf([at(50, -100), at(30, -200), at(10, -150)], NOW, cfg());
+  assert.equal(three.count, 3);
+  assert.equal(three.cooling, true);
+  assert.equal(three.coolUntil, NOW + 20 * 60000);
+  assert.equal(S.streakOf([at(90, -100), at(70, -200), at(40, -150)], NOW, cfg()).cooling, false, "the pause is over 30 minutes after the last loss");
+  assert.equal(S.streakOf([at(50, -100), at(30, -200), at(10, 50)], NOW, cfg()).count, 0, "a winning trade ends the run");
+  assert.equal(S.streakOf([at(50, -100), at(30, -200), at(10, -150)], NOW, cfg({ streak: 0 })).cooling, false);
+});
+
+test("an order that closes or reduces a position is never refused, whatever the day looks like", () => {
+  const st = standing({ dayPnl: -50000 });
+  const r = S.judge({ cfg: cfg(), st, order: order({ side: "SELL" }), reduces: true });
+  assert.equal(r.ok, true);
+  assert.match(r.checks[0].text, /never blocks a way out/);
+});
+
+test("a locked day refuses a new position until tomorrow; a locked week until Monday", () => {
+  const day = S.judge({ cfg: cfg(), st: standing({ dayPnl: -10000 }), order: order() });
+  assert.equal(day.ok, false);
+  assert.equal(day.code, "shield_day");
+  assert.match(day.message, /^Loss Shield: Today's loss .* until tomorrow\. Closing what you hold is always allowed\./);
+  const week = S.judge({ cfg: cfg(), st: standing({ weekPnl: -26000 }), order: order() });
+  assert.equal(week.code, "shield_week");
+  assert.match(week.message, /until Monday/);
+  // a stored lock holds even after the P&L has recovered
+  const st = standing({ dayPnl: 500, lock: { kind: "day", day: "2026-12-09", reason: "Today's loss (₹10,200) reached your limit for one day." } });
+  assert.equal(S.judge({ cfg: cfg(), st, order: order() }).code, "shield_day");
+});
+
+test("a pause after three losses refuses a new position, with the time it ends", () => {
+  const at = (min, net) => ({ exitAt: NOW - min * 60000, net });
+  const st = standing({ trips: [at(50, -100), at(30, -200), at(10, -150)] });
+  const r = S.judge({ cfg: cfg(), st, order: order({ quantity: 1 }) });
+  assert.equal(r.code, "shield_cool");
+  assert.match(r.message, /3 losing trades in a row today\. No new position until 11:20 AM/);
+});
+
+test("adding to a losing position is refused; adding to one that is not losing is allowed", () => {
+  const losing = { quantity: 100, average: 1000, last: 990 };
+  const r = S.judge({ cfg: cfg(), st: standing(), order: order({ quantity: 10 }), position: losing });
+  assert.equal(r.code, "shield_add");
+  assert.match(r.message, /your long in SBIN is losing \(₹1,000 down/);
+  assert.equal(S.judge({ cfg: cfg(), st: standing(), order: order({ quantity: 10 }), position: { quantity: 100, average: 1000, last: 1004 } }).ok, true);
+  assert.equal(S.judge({ cfg: cfg(), st: standing(), order: order({ quantity: 10 }), position: { quantity: 100, average: 1000, last: 999.5 } }).ok, true, "a hair under the average is not a loser");
+  // a short that is losing (the price is above its average), added to with a SELL
+  assert.equal(S.judge({ cfg: cfg(), st: standing(), order: order({ side: "SELL", quantity: 10 }), position: { quantity: -100, average: 1000, last: 1012 } }).code, "shield_add");
+  assert.equal(S.judge({ cfg: cfg({ noAddToLoser: false }), st: standing(), order: order({ quantity: 10 }), position: losing }).ok, true);
+});
+
+test("a circuit that could lock the position in: no short just under the upper one, no long just above the lower one", () => {
+  const q = { last: 1000, upperCircuit: 1010, lowerCircuit: 900 };
+  const short = S.judge({ cfg: cfg(), st: standing(), order: order({ side: "SELL", quantity: 10 }), quote: q });
+  assert.equal(short.code, "shield_circuit");
+  assert.match(short.message, /1% under its upper circuit/);
+  assert.equal(S.judge({ cfg: cfg(), st: standing(), order: order({ quantity: 10 }), quote: q }).ok, true, "buying under the upper circuit is not a trap");
+  const long = S.judge({ cfg: cfg(), st: standing(), order: order({ quantity: 10 }), quote: { last: 1000, upperCircuit: 1100, lowerCircuit: 985 } });
+  assert.equal(long.code, "shield_circuit");
+  assert.equal(S.judge({ cfg: cfg({ circuitPct: 0 }), st: standing(), order: order({ side: "SELL", quantity: 10 }), quote: q }).ok, true);
+  assert.equal(S.judge({ cfg: cfg(), st: standing(), order: order({ side: "SELL", quantity: 10, exchange: "NFO" }), quote: q }).ok, true, "only cash stocks have these circuits");
+});
+
+test("the loss at the stop: a named stop is measured exactly, and the size that fits is said", () => {
+  // capital 5,00,000 → 5,000 for one trade. 400 shares with a stop 15 away = 6,000: refused, 333 fit
+  const no = S.judge({ cfg: cfg(), st: standing(), order: order({ quantity: 400, stop: 985 }) });
+  assert.equal(no.ok, false);
+  assert.equal(no.code, "shield_loss");
+  assert.equal(no.risk.loss, 6000);
+  assert.equal(no.risk.maxQty, 333);
+  assert.match(no.message, /at your stop of ₹985 this order would lose about ₹6,000, above your limit for one trade \(1% of capital\): ₹5,000\. 333 or fewer would fit\./);
+  const yes = S.judge({ cfg: cfg(), st: standing(), order: order({ quantity: 333, stop: 985 }) });
+  assert.equal(yes.ok, true);
+  assert.equal(yes.risk.named, true);
+  // a short: its stop is above the price
+  assert.equal(S.judge({ cfg: cfg(), st: standing(), order: order({ side: "SELL", quantity: 400, stop: 1015 }) }).code, "shield_loss");
+  // a stop on the wrong side is not a stop: the assumed distance is used
+  assert.equal(S.judge({ cfg: cfg(), st: standing(), order: order({ quantity: 100, stop: 1020 }) }).risk.named, false);
+});
+
+test("the loss at the stop: with no stop named it is measured 2% from the price", () => {
+  // 100 at 1,000 → 2,000 at 2%: allowed. 300 → 6,000: refused, 250 fit
+  assert.equal(S.judge({ cfg: cfg(), st: standing(), order: order() }).ok, true);
+  const no = S.judge({ cfg: cfg(), st: standing(), order: order({ quantity: 300 }) });
+  assert.equal(no.code, "shield_loss");
+  assert.equal(no.risk.maxQty, 250);
+  assert.match(no.message, /no stop is named, so the loss is measured 2% from the price: about ₹6,000.*Name your stop in the exit plan.*250 or fewer would fit/);
+  // a market order: the price is the quote's
+  assert.equal(S.judge({ cfg: cfg(), st: standing(), order: order({ price: null, quantity: 300 }), quote: { last: 1000 } }).code, "shield_loss");
+});
+
+test("one trade may never lose more than what is left of the day's limit", () => {
+  // 8,500 lost of 10,000 → 1,500 left, under the 5,000 for one trade
+  const st = standing({ dayPnl: -8500 });
+  const no = S.judge({ cfg: cfg(), st, order: order({ quantity: 200, stop: 990 }) });
+  assert.equal(no.code, "shield_loss");
+  assert.equal(no.risk.allowed, 1500);
+  assert.equal(no.risk.maxQty, 150);
+  assert.match(no.message, /above what is left of today's limit: ₹1,500/);
+  assert.equal(S.judge({ cfg: cfg(), st, order: order({ quantity: 150, stop: 990 }) }).ok, true);
+});
+
+test("what cannot be measured is said, never guessed: no capital, no price, or the shield off", () => {
+  const blind = S.judge({ cfg: cfg(), st: standing({ capital: null }), order: order({ quantity: 100000 }) });
+  assert.equal(blind.ok, true);
+  assert.match(blind.checks[blind.checks.length - 1].text, /capital could not be read/);
+  const noPrice = S.judge({ cfg: cfg(), st: standing(), order: order({ price: null, quantity: 100000 }) });
+  assert.equal(noPrice.ok, true);
+  assert.match(noPrice.checks[noPrice.checks.length - 1].text, /No price/);
+  const off = S.judge({ cfg: cfg({ enabled: false }), st: standing({ dayPnl: -99999 }), order: order({ quantity: 100000 }) });
+  assert.deepEqual([off.ok, off.checks.length], [true, 0]);
+});
+
+test("a stop named a tick away does not let any size through: it is measured at no less than 0.1% of the price", () => {
+  assert.equal(S.MIN_STOP_PCT, 0.1);
+  const st = standing(); // ₹5,000 for one trade
+  // 5,000 shares at ₹1,000 with a stop 5 paise away would "lose" ₹250 by its own measure; at 0.1% (₹1) it is ₹5,000
+  const five = S.judge({ cfg: cfg(), st, order: order({ quantity: 5000, stop: 999.95 }) });
+  assert.equal(five.ok, true);
+  assert.equal(five.risk.distance, 1);
+  assert.equal(five.risk.loss, 5000);
+  assert.match(five.checks.find((c) => c.id === "loss").text, /^At your stop \(measured 0\.1% away: it is nearer than that\) it would lose about ₹5,000 of the ₹5,000 allowed\./);
+  const six = S.judge({ cfg: cfg(), st, order: order({ quantity: 6000, stop: 999.95 }) });
+  assert.equal(six.ok, false);
+  assert.equal(six.code, "shield_loss");
+  assert.equal(six.risk.maxQty, 5000);
+  assert.match(six.message, /at your stop of ₹999\.95 \(nearer than 0\.1% of the price, so measured 0\.1% away\) this order would lose about ₹6,000/);
+  // a stop further than that is measured exactly, as before
+  assert.equal(S.judge({ cfg: cfg(), st, order: order({ quantity: 100, stop: 990 }) }).risk.distance, 10);
+});

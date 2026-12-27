@@ -747,6 +747,9 @@ test("the daily loss limit: at −2% of capital everything is closed and the day
 
   const p = await boot({ funds: 100000 });
   t.after(p.close);
+  // (27 Dec 2026: the Loss Shield is on by default and would refuse that order itself; it is switched off here, because this
+  // part is about what the GUARDIAN does in Paper)
+  await p.made.trading.setShield({ enabled: false }, "test");
   await p.switchOn();
   p.buy("SBIN", 100);
   await p.tick();
@@ -765,6 +768,8 @@ test("the daily loss limit: at −2% of capital everything is closed and the day
 test("pre-trade: an order whose loss at the adaptive stop would pass the per-trade limit is refused in Live, with the size that would fit", async (t) => {
   const s = await boot({ live: true, funds: 20000 });
   t.after(s.close);
+  // (27 Dec 2026: the Loss Shield would refuse the same order first, by its own measure; switched off to see the Guardian's)
+  await s.made.trading.setShield({ enabled: false }, "test");
   await s.tick();
   // 1% of 20,000 is ₹200 of risk; 400 SBIN at a stop a few rupees away risks far more
   const order = (quantity, ref) => s.made.trading.place({ exchange: "NSE", symbol: "SBIN", side: "BUY", type: "LIMIT", product: "MIS", quantity, price: 800, confirm: true, clientRef: ref }, "owner@test");

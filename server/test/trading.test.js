@@ -608,7 +608,8 @@ test("the pre-trade check gives margin, charges and the desk's verdict, and plac
   await on(s);
   const fine = await ask({ exchange: "NSE", symbol: "INFY", side: "BUY", type: "LIMIT", product: "CNC", quantity: 10, price: 1500 });
   assert.equal(fine.json.ok, true, JSON.stringify(fine.json.checks));
-  assert.deepEqual(fine.json.checks.map((c) => c.id), ["switch", "funds", "limits", "risk"]);
+  // 27 Dec 2026: the Loss Shield's verdict is the fifth check (on by default)
+  assert.deepEqual(fine.json.checks.map((c) => c.id), ["switch", "funds", "limits", "risk", "shield"]);
 
   // more than the account has
   const poor = await ask({ exchange: "NSE", symbol: "INFY", side: "BUY", type: "LIMIT", product: "CNC", quantity: 100, price: 1500 });
@@ -853,4 +854,109 @@ test("every open page is told at once: the switch and the session (status), the 
   await s.request("DELETE", `/api/admin/market/alerts/${made.json.alert.id}`, { cookie: s.admin });
   assert.deepEqual(alerts, ["added", "fired", "removed"]);
   assert.equal(s.kite.writes().length, 0);
+});
+
+/* ------------------------------------------------------------- loss shield (27 Dec 2026) */
+
+const buyInfy = (s, patch = {}) => ({ exchange: "NSE", symbol: "INFY", side: "BUY", type: "LIMIT", product: "MIS", quantity: 300, price: 1500, confirm: true, clientRef: s.ref(), ...patch });
+
+test("loss shield through the routes: on by default, it refuses an entry that could lose too much and says the size that fits", async (t) => {
+  const s = await boot();
+  t.after(s.close);
+  await s.connectKite();
+  await on(s);
+  const first = (await s.request("GET", "/api/admin/trading/risk", { cookie: s.admin })).json;
+  assert.equal(first.shield.config.enabled, true, "in force without being switched on");
+  assert.ok(first.shield.standing.capital > 0, "the morning's margin, read from Zerodha");
+  assert.equal((await s.request("PUT", "/api/admin/trading/shield", { cookie: s.admin, body: { capital: 500000 } })).status, 200);
+  // 300 × ₹1,500 with no stop named: measured 2% away = ₹9,000, over the ₹5,000 for one trade
+  const before = s.kite.log.length;
+  const no = await s.request("POST", "/api/admin/trading/orders", { cookie: s.admin, body: buyInfy(s) });
+  assert.equal(no.status, 423);
+  assert.equal(no.json.error, "shield_loss");
+  assert.match(no.json.message, /^Loss Shield: no stop is named, so the loss is measured 2% from the price: about ₹9,000.*166 or fewer would fit/);
+  assert.equal(s.kite.log.slice(before).filter((l) => l.method !== "GET").length, 0, "nothing reached Zerodha");
+  // the ticket's check says the same before the press, with the size that fits
+  const pre = (await s.request("POST", "/api/admin/trading/preview", { cookie: s.admin, body: buyInfy(s) })).json;
+  const check = pre.checks.find((c) => c.id === "shield");
+  assert.equal(check.ok, false);
+  assert.equal(pre.shield.risk.maxQty, 166);
+  assert.equal(pre.ok, false);
+  // with the stop named ₹10 away the same 300 shares can lose ₹3,000: allowed, and the check says so
+  const named = (await s.request("POST", "/api/admin/trading/preview", { cookie: s.admin, body: buyInfy(s, { stop: 1490 }) })).json;
+  assert.match(named.checks.find((c) => c.id === "shield").text, /^Loss Shield: At your stop it would lose about ₹3,000 of the ₹5,000 allowed\./);
+  const yes = await s.request("POST", "/api/admin/trading/orders", { cookie: s.admin, body: buyInfy(s, { stop: 1490 }) });
+  assert.equal(yes.status, 200, JSON.stringify(yes.json));
+  // the refusal is in the audit, in words
+  const audit = (await s.request("GET", "/api/admin/trading/audit", { cookie: s.admin })).json;
+  assert.ok(JSON.stringify(audit).includes("shield-refused"));
+});
+
+test("loss shield: no adding to a losing position", async (t) => {
+  const s = await boot();
+  t.after(s.close);
+  await s.connectKite();
+  await on(s);
+  // the TCS long (10 at 3,950) is now at 3,900: adding one more is refused
+  s.kite.net[0].last_price = 3900;
+  await s.request("PUT", "/api/admin/trading/shield", { cookie: s.admin, body: { capital: 500000 } });
+  const add = await s.request("POST", "/api/admin/trading/orders", { cookie: s.admin, body: { exchange: "NSE", symbol: "TCS", side: "BUY", type: "LIMIT", product: "MIS", quantity: 1, price: 3900, confirm: true, clientRef: s.ref() } });
+  assert.equal(add.status, 423);
+  assert.equal(add.json.error, "shield_add");
+  assert.match(add.json.message, /your long in TCS is losing/);
+  // selling part of it is a way out: never refused
+  const sell = await s.request("POST", "/api/admin/trading/orders", { cookie: s.admin, body: { exchange: "NSE", symbol: "TCS", side: "SELL", type: "MARKET", product: "MIS", quantity: 2, confirm: true, clientRef: s.ref() } });
+  assert.equal(sell.status, 200, JSON.stringify(sell.json));
+});
+
+test("loss shield: a day down to its limit stops new positions, still lets you out, and cannot be loosened", async (t) => {
+  const s = await boot();
+  t.after(s.close);
+  await s.connectKite();
+  await on(s);
+  // the day is ₹10,950 down: 2% of 5,00,000 is reached
+  s.kite.net[0].m2m = -11000;
+  s.kite.net[1].m2m = 0;
+  await s.request("PUT", "/api/admin/trading/shield", { cookie: s.admin, body: { capital: 500000 } });
+  const st = (await s.request("GET", "/api/admin/trading/risk", { cookie: s.admin })).json;
+  assert.equal(st.shield.lock.kind, "day");
+  assert.equal(st.shield.standing.day.left, 0);
+  const buy = await s.request("POST", "/api/admin/trading/orders", { cookie: s.admin, body: buyInfy(s, { quantity: 1 }) });
+  assert.equal(buy.status, 423);
+  assert.equal(buy.json.error, "shield_day");
+  assert.match(buy.json.message, /until tomorrow\. Closing what you hold is always allowed\./);
+  // selling MORE than is held is not a way out: the extra share would be a new short
+  const over = await s.request("POST", "/api/admin/trading/orders", { cookie: s.admin, body: { exchange: "NSE", symbol: "TCS", side: "SELL", type: "MARKET", product: "MIS", quantity: 11, confirm: true, clientRef: s.ref() } });
+  assert.equal(over.status, 423);
+  assert.equal(over.json.error, "shield_day");
+  // out is never blocked: the exit button, and a sell of part through the ticket
+  const exit = await s.request("POST", "/api/admin/trading/exit", { cookie: s.admin, body: { exchange: "NSE", symbol: "TCS", product: "MIS", quantity: 5, confirm: true, clientRef: s.ref() } });
+  assert.equal(exit.status, 200, JSON.stringify(exit.json));
+  const sell = await s.request("POST", "/api/admin/trading/orders", { cookie: s.admin, body: { exchange: "NSE", symbol: "TCS", side: "SELL", type: "MARKET", product: "MIS", quantity: 2, confirm: true, clientRef: s.ref() } });
+  assert.equal(sell.status, 200, JSON.stringify(sell.json));
+  // while it holds, the limits tighten but do not loosen, and the shield cannot be switched off
+  for (const body of [{ dayLossPct: 5 }, { enabled: false }, { tradeLossPct: 0 }, { exits: false }]) {
+    const r = await s.request("PUT", "/api/admin/trading/shield", { cookie: s.admin, body });
+    assert.equal(r.status, 409, JSON.stringify(body));
+    assert.equal(r.json.error, "shield_locked");
+  }
+  assert.equal((await s.request("PUT", "/api/admin/trading/shield", { cookie: s.admin, body: { dayLossPct: 1, tradeLossPct: 0.5 } })).status, 200);
+  // the lock is stored: it outlives a recovery of the P&L the same day (the rules test shows a recovered P&L against a lock)
+  const later = (await s.request("GET", "/api/admin/trading/risk", { cookie: s.admin })).json;
+  assert.equal(later.shield.lock.kind, "day");
+});
+
+test("loss shield: switched off by the owner it refuses nothing, and only a trader may change it", async (t) => {
+  const s = await boot();
+  t.after(s.close);
+  await s.connectKite();
+  await on(s);
+  assert.equal((await s.request("PUT", "/api/admin/trading/shield", { body: { enabled: false } })).status, 401);
+  const off = await s.request("PUT", "/api/admin/trading/shield", { cookie: s.admin, body: { enabled: false } });
+  assert.equal(off.status, 200);
+  assert.equal(off.json.config.enabled, false);
+  const yes = await s.request("POST", "/api/admin/trading/orders", { cookie: s.admin, body: buyInfy(s) });
+  assert.equal(yes.status, 200, JSON.stringify(yes.json));
+  const pre = (await s.request("POST", "/api/admin/trading/preview", { cookie: s.admin, body: buyInfy(s) })).json;
+  assert.equal(pre.checks.find((c) => c.id === "shield"), undefined);
 });

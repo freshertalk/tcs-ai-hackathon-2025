@@ -1595,7 +1595,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   // Every look the flight deck takes at an open position is also judged here: has a position in profit turned back? Then a
   // PROPOSAL reaches every open private page as a popup. An order is sent only when the owner presses Approve there, and only
   // through the trading service (the switch must be ON). It reads the readings above; it asks no AI model.
-  const exitGuard = opts.exitGuard || new ExitGuard({ trading, flight, market, docs: store.docs, publish: () => live.publish("exitguard", "guard"), lease: tradingLease, now: opts.now, log: opts.log || console });
+  const exitGuard = opts.exitGuard || new ExitGuard({ trading, flight, market, docs: store.docs, publish: () => live.publish("exitguard", "guard"), lease: tradingLease, shield: (key) => trading.shieldFor(key), now: opts.now, log: opts.log || console });
   flight.on("pos", (v) => exitGuard.onLook(v));
   flight.on("board", () => exitGuard.onBoard());
   const xWrap = (fn) => async (req, res) => {
@@ -3668,6 +3668,12 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     trading.onLock = (lock) => {
       critical.add({ id: `lock:${new Date((opts.now ? opts.now() : Date.now()) + 5.5 * 3600000).toISOString().slice(0, 10)}`, kind: "risk-lock", level: "danger", title: "The risk guard locked the day", body: `${(lock && lock.reason) || ""} New trades are refused until tomorrow; exits and cancels still work.` });
       return typeof lockWas === "function" ? lockWas(lock) : null;
+    };
+    // 27 Dec 2026: the Loss Shield's lock, in its own words (a critical alert on every open page, and the owner's phone)
+    trading.onShield = (lock) => {
+      const until = lock && lock.kind === "week" ? "until Monday" : "until tomorrow";
+      critical.add({ id: `shield:${(lock && lock.kind) || "day"}:${new Date((opts.now ? opts.now() : Date.now()) + 5.5 * 3600000).toISOString().slice(0, 10)}`, kind: "risk-lock", level: "danger", title: `The Loss Shield stopped new positions ${until}`, body: `${(lock && lock.reason) || ""} Closing what you hold still works, and each losing position is offered for closing in a popup.` });
+      return notifier.send(`🛡️ Loss Shield: ${(lock && lock.reason) || ""}\nNo new position ${until}; exits and cancels still work. (${BRAND.name})`, "risk");
     };
     const discWas = trading.onDiscipline;
     trading.onDiscipline = (e) => {

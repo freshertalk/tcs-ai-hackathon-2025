@@ -1,0 +1,226 @@
+"use strict";
+// The Loss Shield (27 Dec 2026) — docs/architecture/38-live-motion-and-loss-shield.md.
+//
+// WHY: the desk already had every protection a trading desk uses, but none of them was in force on a real order unless the
+// owner had switched it on: the risk guard ships switched off, the Risk Guardian ships in Paper (it says what it would have
+// refused and lets the order through), and the daily goal only reminds. The owner asked for protection "in actual trade as
+// well", by popup and confirmation, never by an order sent on its own.
+//
+// WHAT IT DOES — two halves, and neither ever sends an order by itself:
+//   · BEFORE A TRADE (this file, asked by TradingService): a NEW position, or an addition to one, is refused when it breaks a
+//     limit below. Anything that closes or reduces a position always goes through.
+//   · DURING A TRADE (exitguard.js, proposals of kind "protect"): when a position's loss reaches a limit, when the price
+//     reaches the stop named with the entry, or when the desk's own exit reading says "exit now" on a losing position, the
+//     owner gets the Exit Guard's popup with the closing order already set. One press sends ONE limit order at the best
+//     price in the order book. Without the press nothing is sent.
+//
+// The limits (0 switches one off; while a day is locked they can be tightened but not loosened):
+//   dayLossPct      today's loss, % of capital  → no new position until tomorrow
+//   weekLossPct     this week's loss, % of capital → no new position until Monday
+//   tradeLossPct    the most one order may lose at its stop, % of capital (and never more than what is left of the day's limit)
+//   assumedStopPct  an entry that names no stop is measured as if its stop were this far from the price
+//   noAddToLoser    no adding to a position that is losing (averaging down)
+//   streak, coolMin after this many losing trades in a row today: no new position for coolMin minutes
+//   circuitPct      no short this close under the upper circuit, no long this close above the lower one
+//
+// PURE ARITHMETIC: nothing here can reach Zerodha, a record or a clock. The trading service supplies the numbers.
+
+const IST = 5.5 * 3600 * 1000;
+const DAY = 24 * 3600 * 1000;
+const num = (x) => typeof x === "number" && Number.isFinite(x);
+const istDay = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
+/** The Monday (IST) of the week `ms` falls in, as YYYY-MM-DD. */
+function weekStart(ms) {
+  const d = new Date(ms + IST);
+  return new Date(ms + IST - ((d.getUTCDay() + 6) % 7) * DAY).toISOString().slice(0, 10);
+}
+const rs = (x) => `₹${Math.round(x).toLocaleString("en-IN")}`;
+const clock = (ms) => new Date(ms).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" }).toUpperCase();
+const r2 = (x) => Math.round(x * 100) / 100;
+
+const MIN_STOP_PCT = 0.1; // the least distance a named stop is measured at, in percent of the price
+const DEFAULTS = {
+  enabled: true,
+  capital: 0, // rupees the limits are measured against; 0 = the morning's available margin (opening balance + collateral)
+  dayLossPct: 2,
+  weekLossPct: 5,
+  tradeLossPct: 1,
+  assumedStopPct: 2,
+  noAddToLoser: true,
+  streak: 3,
+  coolMin: 30,
+  circuitPct: 2,
+  exits: true, // the closing popups during a trade (the Exit Guard sends them; an order goes only on the owner's press)
+};
+const RANGE = { capital: [0, 1e9], dayLossPct: [0, 10], weekLossPct: [0, 25], tradeLossPct: [0, 5], assumedStopPct: [0.25, 10], streak: [0, 10], coolMin: [5, 240], circuitPct: [0, 10] };
+const WHOLE = new Set(["capital", "streak", "coolMin"]);
+
+/** Settings as they may be saved: unknown keys dropped, every figure inside its limits. */
+function clean(input, base = DEFAULTS) {
+  const c = input || {};
+  const out = { ...DEFAULTS, ...base };
+  for (const k of Object.keys(RANGE)) {
+    if (c[k] === "" || c[k] === null || c[k] === undefined) continue;
+    const v = Number(c[k]);
+    if (!Number.isFinite(v)) continue;
+    const x = Math.min(RANGE[k][1], Math.max(RANGE[k][0], v));
+    out[k] = WHOLE.has(k) ? Math.round(x) : r2(x);
+  }
+  for (const k of ["enabled", "noAddToLoser", "exits"]) if (typeof c[k] === "boolean") out[k] = c[k];
+  return out;
+}
+
+/** Would `next` loosen any protection of `cur`? (0 means "off": the loosest of all.) */
+function loosens(cur, next) {
+  if (cur.enabled && !next.enabled) return true;
+  if (cur.exits && !next.exits) return true;
+  if (cur.noAddToLoser && !next.noAddToLoser) return true;
+  const wider = (a, b) => a > 0 && (b === 0 || b > a); // a limit that grew, or was switched off
+  if (wider(cur.dayLossPct, next.dayLossPct) || wider(cur.weekLossPct, next.weekLossPct) || wider(cur.tradeLossPct, next.tradeLossPct) || wider(cur.streak, next.streak)) return true;
+  if (cur.circuitPct > 0 && next.circuitPct < cur.circuitPct) return true;
+  if (next.assumedStopPct < cur.assumedStopPct) return true; // a closer assumed stop lets a larger order through
+  if (next.coolMin < cur.coolMin) return true;
+  // the limits are a share of the capital: only a smaller fixed figure is certainly tighter (the morning's margin is not known here)
+  if (next.capital !== cur.capital && !(cur.capital > 0 && next.capital > 0 && next.capital < cur.capital)) return true;
+  return false;
+}
+
+/** A stored lock that still holds: a day's lock for its IST day, a week's lock until that week ends. */
+function lockLive(lock, now) {
+  if (!lock) return null;
+  if (lock.kind === "week") return lock.week === weekStart(now) ? lock : null;
+  return lock.day === istDay(now) ? lock : null;
+}
+
+const netOf = (t) => (num(t.net) ? t.net : num(t.pnl) ? t.pnl : 0);
+
+/**
+ * The run of losing trades that ends with today's last closed trade.
+ * @param trips  closed round trips (any day; only today's count), each { exitAt, net | pnl }
+ * @returns { count, need, lastAt, coolUntil, cooling }
+ */
+function streakOf(trips, now, cfg = DEFAULTS) {
+  const today = istDay(now);
+  const mine = (trips || []).filter((t) => t && num(t.exitAt) && istDay(t.exitAt) === today).sort((a, b) => a.exitAt - b.exitAt);
+  let count = 0;
+  for (let i = mine.length - 1; i >= 0 && netOf(mine[i]) < 0; i -= 1) count += 1;
+  const lastAt = count ? mine[mine.length - 1].exitAt : null;
+  const coolUntil = cfg.streak > 0 && count >= cfg.streak ? lastAt + cfg.coolMin * 60000 : null;
+  return { count, need: cfg.streak, lastAt, coolUntil, cooling: Boolean(coolUntil && coolUntil > now) };
+}
+
+/**
+ * Where the account stands against the shield right now.
+ * @param a { cfg, capital, dayPnl, weekPnl (today included; null when unknown), trips (closed, this week), now, lock }
+ * @returns { enabled, capital, day{limit,loss,left}, week{limit,loss,left}, trade{cap}, streak, lock, breach, locked }
+ */
+function standing({ cfg, capital, dayPnl = 0, weekPnl = null, trips = [], now, lock = null }) {
+  const cap = num(capital) && capital > 0 ? capital : null;
+  const lim = (pct) => (cap && pct > 0 ? r2((cap * pct) / 100) : null);
+  const dayLimit = lim(cfg.dayLossPct);
+  const weekLimit = lim(cfg.weekLossPct);
+  const dayLoss = r2(Math.max(0, -(num(dayPnl) ? dayPnl : 0)));
+  const weekLoss = num(weekPnl) ? r2(Math.max(0, -weekPnl)) : null;
+  let breach = null;
+  if (cfg.enabled && dayLimit && dayLoss >= dayLimit) breach = { kind: "day", reason: `Today's loss (${rs(dayLoss)}) reached your limit for one day: ${rs(dayLimit)}, ${cfg.dayLossPct}% of ${rs(cap)}.` };
+  else if (cfg.enabled && weekLimit && weekLoss !== null && weekLoss >= weekLimit) breach = { kind: "week", reason: `This week's loss (${rs(weekLoss)}) reached your limit for one week: ${rs(weekLimit)}, ${cfg.weekLossPct}% of ${rs(cap)}.` };
+  const live = lockLive(lock, now);
+  return {
+    enabled: Boolean(cfg.enabled),
+    capital: cap,
+    day: { limit: dayLimit, loss: dayLoss, left: dayLimit ? r2(Math.max(0, dayLimit - dayLoss)) : null, pnl: num(dayPnl) ? r2(dayPnl) : 0 },
+    week: { limit: weekLimit, loss: weekLoss, left: weekLimit && weekLoss !== null ? r2(Math.max(0, weekLimit - weekLoss)) : null, pnl: num(weekPnl) ? r2(weekPnl) : null },
+    trade: { cap: lim(cfg.tradeLossPct) },
+    streak: streakOf(trips, now, cfg),
+    lock: live,
+    breach,
+    locked: Boolean(cfg.enabled && (live || breach)),
+  };
+}
+
+/**
+ * May this order go out? Only an order that ADDS risk is ever refused.
+ * @param a {
+ *   cfg, st: standing(...), now,
+ *   order: { side: "BUY"|"SELL", quantity, price (its own, or the server's reading), stop (named with the entry, or null), exchange, symbol },
+ *   reduces: true when it closes or reduces what is held,
+ *   position: the open position in this symbol and product, or null: { quantity, average, last },
+ *   quote: { last, upperCircuit, lowerCircuit } or null,
+ * }
+ * @returns { ok, code, message, checks: [{ id, ok, text }], risk: { loss, distance, named, allowed, maxQty } | null }
+ */
+function judge({ cfg, st, order, reduces = false, position = null, quote = null }) {
+  const checks = [];
+  const done = (ok, code = "", message = "", risk = null) => ({ ok, code, message, checks, risk });
+  if (!cfg.enabled) return done(true);
+  if (reduces) {
+    checks.push({ id: "reduces", ok: true, text: "It closes or reduces what you hold: the Loss Shield never blocks a way out." });
+    return done(true);
+  }
+  const no = (id, code, text, risk = null) => {
+    checks.push({ id, ok: false, text });
+    return done(false, code, `Loss Shield: ${text}`, risk);
+  };
+  const yes = (id, text) => checks.push({ id, ok: true, text });
+  const buy = order.side === "BUY";
+  const sym = order.symbol || "This stock";
+
+  /* 1 · the day and the week */
+  const b = st.lock || st.breach;
+  if (b) return no(b.kind === "week" ? "week" : "day", b.kind === "week" ? "shield_week" : "shield_day", `${b.reason} No new position ${b.kind === "week" ? "until Monday" : "until tomorrow"}. Closing what you hold is always allowed.`);
+  if (st.day.limit) yes("day", `Today: ${rs(st.day.loss)} lost of your ${rs(st.day.limit)} limit for one day.`);
+
+  /* 2 · a run of losses */
+  if (st.streak.cooling) return no("streak", "shield_cool", `${st.streak.count} losing trades in a row today. No new position until ${clock(st.streak.coolUntil)}, ${cfg.coolMin} minutes after the last one: the trade taken straight after a run of losses is the one most often taken to win it back.`);
+
+  /* 3 · adding to a loser */
+  if (cfg.noAddToLoser && position && num(position.quantity) && position.quantity !== 0 && (position.quantity > 0) === buy && num(position.average) && position.average > 0 && num(position.last) && position.last > 0) {
+    const against = position.quantity > 0 ? position.average - position.last : position.last - position.average;
+    if (against > position.average * 0.001) return no("add", "shield_add", `your ${position.quantity > 0 ? "long" : "short"} in ${sym} is losing (${rs(Math.abs(against * position.quantity))} down at ₹${r2(position.last)}, average ₹${r2(position.average)}). Adding to a losing position is how a small loss becomes a heavy one. Close it, or wait until the price is back at your average.`);
+    yes("add", "The position you are adding to is not losing.");
+  }
+
+  /* 4 · a circuit that could lock the position in */
+  const cash = order.exchange === "NSE" || order.exchange === "BSE";
+  if (cash && cfg.circuitPct > 0 && quote && num(quote.last) && quote.last > 0) {
+    const up = num(quote.upperCircuit) && quote.upperCircuit > 0 ? ((quote.upperCircuit - quote.last) / quote.last) * 100 : null;
+    const down = num(quote.lowerCircuit) && quote.lowerCircuit > 0 ? ((quote.last - quote.lowerCircuit) / quote.last) * 100 : null;
+    if (!buy && up !== null && up < cfg.circuitPct) return no("circuit", "shield_circuit", `${sym} is ${r2(Math.max(0, up))}% under its upper circuit (₹${quote.upperCircuit}). A short there can be locked in: at the circuit nobody sells, so it cannot be bought back, and a short that is not closed goes to the exchange's auction.`);
+    if (buy && down !== null && down < cfg.circuitPct) return no("circuit", "shield_circuit", `${sym} is ${r2(Math.max(0, down))}% above its lower circuit (₹${quote.lowerCircuit}). A long there can be locked in: at the circuit nobody buys, so it cannot be sold.`);
+    if (up !== null || down !== null) yes("circuit", "Not close to a circuit limit that could lock the position in.");
+  }
+
+  /* 5 · what the order can lose at its stop */
+  const px = num(order.price) && order.price > 0 ? order.price : quote && num(quote.last) && quote.last > 0 ? quote.last : null;
+  const caps = [st.trade.cap, st.day.left].filter((x) => num(x));
+  if (!px || !caps.length) {
+    yes("loss", !px ? "No price to measure the loss at the stop against." : st.capital ? "No limit is set for one trade." : "Your capital could not be read from Zerodha yet, so the loss at the stop is not measured.");
+    return done(true);
+  }
+  const allowed = Math.min(...caps);
+  const which = num(st.trade.cap) && st.trade.cap <= allowed ? `your limit for one trade (${cfg.tradeLossPct}% of capital)` : "what is left of today's limit";
+  const named = num(order.stop) && order.stop > 0 && (buy ? order.stop < px : order.stop > px);
+  // a named stop nearer than 0.1% of the price is measured as 0.1%: one that close is inside the spread's own noise and
+  // is easily jumped, and without this floor a stop a tick away would let any size through
+  const floor = px * (MIN_STOP_PCT / 100);
+  const tight = named && Math.abs(px - order.stop) < floor;
+  const distance = named ? Math.max(Math.abs(px - order.stop), floor) : (px * cfg.assumedStopPct) / 100;
+  const loss = r2(distance * order.quantity);
+  const maxQty = Math.max(0, Math.floor((allowed + 1e-6) / distance));
+  const risk = { loss, distance: r2(distance), named, allowed: r2(allowed), maxQty };
+  if (loss > allowed + 0.5) {
+    const fit = maxQty >= 1 ? `${maxQty.toLocaleString("en-IN")} or fewer would fit` : "no size fits just now";
+    return no(
+      "loss",
+      "shield_loss",
+      named
+        ? `at your stop of ₹${r2(order.stop)}${tight ? ` (nearer than ${MIN_STOP_PCT}% of the price, so measured ${MIN_STOP_PCT}% away)` : ""} this order would lose about ${rs(loss)}, above ${which}: ${rs(allowed)}. ${fit.charAt(0).toUpperCase() + fit.slice(1)}.`
+        : `no stop is named, so the loss is measured ${cfg.assumedStopPct}% from the price: about ${rs(loss)}, above ${which}: ${rs(allowed)}. Name your stop in the exit plan (a closer stop allows a larger order), or lower the quantity: ${fit}.`,
+      risk
+    );
+  }
+  yes("loss", named ? `At your stop${tight ? ` (measured ${MIN_STOP_PCT}% away: it is nearer than that)` : ""} it would lose about ${rs(loss)} of the ${rs(allowed)} allowed.` : `No stop named: measured ${cfg.assumedStopPct}% from the price it would lose about ${rs(loss)} of the ${rs(allowed)} allowed.`);
+  return done(true, "", "", risk);
+}
+
+module.exports = { DEFAULTS, RANGE, MIN_STOP_PCT, clean, loosens, lockLive, streakOf, standing, judge, istDay, weekStart };

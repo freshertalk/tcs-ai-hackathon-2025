@@ -81,11 +81,21 @@ function mountTrading(app, { trading, ai, requireSuper, limiter, capture = null,
   /* ---- risk guard */
   app.get("/api/admin/trading/risk", requireTrader, wrap(async (req) => {
     const st = T(req).status();
-    if (!st.connected) return { config: st.risk, lock: st.riskLock, standing: null };
+    // 27 Dec 2026: the Loss Shield rides on the same read (one poll for the Positions screen, not two)
+    if (!st.connected) return { config: st.risk, lock: st.riskLock, standing: null, shield: { config: st.shield, lock: st.shieldLock, standing: null } };
     const s = await T(req).riskStatus();
-    return { config: s.config, lock: s.lock, standing: s };
+    let shield = { config: st.shield, lock: st.shieldLock, standing: null };
+    try {
+      const { net, config, ...standing } = await T(req).shieldStatus();
+      shield = { config, lock: standing.lock, standing };
+    } catch (_) {
+      /* shown as "could not be read" */
+    }
+    return { config: s.config, lock: s.lock, standing: s, shield };
   }));
   app.put("/api/admin/trading/risk", requireTrader, wrap(async (req) => T(req).setRisk(req.body || {}, by(req))));
+  // the Loss Shield's limits: tightened at any time, loosened only while nothing is locked or cooling off
+  app.put("/api/admin/trading/shield", requireTrader, wrap(async (req) => T(req).setShield(req.body || {}, by(req))));
 
   /* ---- the daily goal: target, stop and profit protection (reminders only; it never trades) */
   app.get("/api/admin/trading/discipline", requireTrader, wrap(async (req) => {

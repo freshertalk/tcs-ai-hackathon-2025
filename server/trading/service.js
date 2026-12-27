@@ -30,6 +30,7 @@ const { getCurrent: currentFlags } = require("../flags");
 const { withPriority } = require("../kite-governor"); // 6 Dec 2026: this loop's Zerodha calls go first (the "trade" lane)
 const risk = require("./risk");
 const discipline = require("./discipline");
+const shield = require("./lossshield"); // 27 Dec 2026: hard stops on new risk, on by default
 const { greenDays } = require("./greendays");
 const { TradeJournal, excursion } = require("./journal");
 const { dayCharges } = require("./daycharges"); // 8 Dec 2026: the day's charges & taxes and the net P&L beside the P&L
@@ -157,6 +158,8 @@ class TradingService {
       // the risk guard's rules and today's lock, if any (the live standing needs Zerodha: riskStatus())
       risk: this._risk(),
       riskLock: this._riskLock(),
+      shield: this._shield(), // 27 Dec 2026: the Loss Shield's limits and its lock, if any (the live standing: shieldStatus())
+      shieldLock: this._shieldLock(),
       auto: this.autoSwitch(), // 9 Dec 2026: the 9:15 AM ON / 3:15 PM OFF schedule
     };
   }
@@ -358,6 +361,7 @@ class TradingService {
       });
     }
     if (cfg.applyToGuard && out.standing.available) this._goalToGuard(out.standing);
+    this._shieldWatch(out.standing); // 27 Dec 2026: the same live reading keeps the Loss Shield's day lock (no extra read)
     this._keepDay(out);
     const mine = this._dayRecord(today);
     const lock = this._riskLock();
@@ -488,6 +492,186 @@ class TradingService {
     });
     this._audit(by, "limits", { maxQty: q, maxValue: v }, { ok: true });
     return this.status();
+  }
+
+  /* ------------------------------------------------------------- the loss shield (27 Dec 2026) */
+  // trading/lossshield.js: hard stops on NEW risk, on by default. Here it only ever refuses an order that adds risk; the
+  // closing popups during a trade are the Exit Guard's (proposals of kind "protect"), which reads shieldFor() below.
+
+  _shield() {
+    return shield.clean(this._state().lossShield || {});
+  }
+
+  _shieldLock() {
+    return shield.lockLive(this._state().lossShieldLock, this.now());
+  }
+
+  /** The capital the limits are a share of, without asking Zerodha: the owner's own figure, else the morning's margin as read today. */
+  _shieldCapital() {
+    const cfg = this._shield();
+    if (cfg.capital > 0) return cfg.capital;
+    const today = shield.istDay(this.now());
+    const s = this._state();
+    if (s.disciplineDay && s.disciplineDay.day === today && s.disciplineDay.base > 0) return s.disciplineDay.base;
+    if (s.lossShieldDay && s.lossShieldDay.day === today && s.lossShieldDay.base > 0) return s.lossShieldDay.base;
+    return null;
+  }
+
+  async _shieldCapitalRead() {
+    const have = this._shieldCapital();
+    if (have) return have;
+    const base = discipline.baseOf(await this.funds());
+    if (!(base > 0)) return null;
+    this.store.update((d) => {
+      d.trading = { ...this._state(), lossShieldDay: { day: shield.istDay(this.now()), base } };
+    });
+    return base;
+  }
+
+  _shieldLockNow(breach) {
+    const now = this.now();
+    const lock = { kind: breach.kind, day: shield.istDay(now), week: shield.weekStart(now), reason: breach.reason, at: new Date(now).toISOString() };
+    this.store.update((d) => {
+      d.trading = { ...this._state(), lossShieldLock: lock };
+    });
+    this._audit("loss shield", "shield-lock", { kind: lock.kind }, { ok: true, reason: lock.reason });
+    this.log.log(`[trading] loss shield: ${lock.reason}`);
+    // a message to the owner's phone and a critical alert on every open page, when the app has wired them; never blocks
+    if (typeof this.onShield === "function") Promise.resolve().then(() => this.onShield(lock)).catch(() => {});
+    return lock;
+  }
+
+  /** The daily goal's live reading (the P&L of this second) also keeps the day's lock. */
+  _shieldWatch(s) {
+    try {
+      const cfg = this._shield();
+      if (!cfg.enabled || !(cfg.dayLossPct > 0) || !s || !s.available || !Number.isFinite(s.pnl) || this._shieldLock()) return;
+      const st = shield.standing({ cfg, capital: this._shieldCapital() || s.base, dayPnl: s.pnl, now: this.now() });
+      if (st.breach) this._shieldLockNow(st.breach);
+    } catch (err) {
+      this.log.error("[trading] loss shield: the day's standing could not be judged:", err && err.message ? err.message : err);
+    }
+  }
+
+  /**
+   * Where the account stands against the shield now; locks the day (or the week) on a breach. It reads the positions,
+   * today's trades and the journal. Nothing is sent. The day's figure is the P&L as the header shows it (before charges).
+   */
+  async shieldStatus() {
+    const cfg = this._shield();
+    const now = this.now();
+    const today = shield.istDay(now);
+    let capital = this._shieldCapital();
+    if (!capital && cfg.enabled) capital = await this._shieldCapitalRead().catch(() => null);
+    const live = typeof this.livePositions === "function" ? this.livePositions : () => this.positions();
+    const { net } = await live();
+    const dayPnl = discipline.dayPnlOf(net);
+    try {
+      // today's fills first, so a trade closed a minute ago counts (the journal is otherwise fed when a page reads it);
+      // at most one read of Zerodha's trades in twenty seconds, so an order is not held up by it
+      if (cfg.enabled && cfg.streak > 0 && this.market.kiteAuth() && !(now - (this._shieldFedAt || 0) < 20000)) {
+        this._shieldFedAt = now;
+        this.journal.ingestKite(await this.trades());
+      }
+    } catch (_) {
+      /* the journal as it stands */
+    }
+    let trips = [];
+    let weekPnl = null;
+    try {
+      trips = this.journal.trips({ from: Date.parse(`${shield.weekStart(now)}T00:00:00+05:30`) }).filter((t) => !t.open);
+      const earlier = trips.filter((t) => shield.istDay(t.exitAt) !== today).reduce((a, t) => a + (Number.isFinite(t.net) ? t.net : Number.isFinite(t.pnl) ? t.pnl : 0), 0);
+      weekPnl = dayPnl + earlier;
+    } catch (_) {
+      trips = [];
+    }
+    const st = shield.standing({ cfg, capital, dayPnl, weekPnl, trips, now, lock: this._shieldLock() });
+    if (cfg.enabled && st.breach && !st.lock) st.lock = this._shieldLockNow(st.breach);
+    return { ...st, config: cfg, net };
+  }
+
+  /** New limits. While new positions are locked or cooling off they can be tightened, never loosened. */
+  async setShield(input, by) {
+    const cur = this._shield();
+    const next = shield.clean(input || {}, cur);
+    if (shield.loosens(cur, next)) {
+      const st = this._shieldLock() ? null : await this.shieldStatus().catch(() => null);
+      if (this._shieldLock() || (st && st.streak.cooling)) {
+        throw new TradingError("The Loss Shield is holding new positions back just now: its limits can be tightened, but not loosened or switched off until that ends.", "shield_locked", 409);
+      }
+    }
+    this.store.update((d) => {
+      d.trading = { ...this._state(), lossShield: next };
+    });
+    this._audit(by, "shield-rules", next, { ok: true });
+    return { config: next };
+  }
+
+  /** The stops named with today's entries, by position (exchange:symbol:product). */
+  _shieldStops() {
+    const m = this._state().lossShieldStops;
+    return m && m.day === shield.istDay(this.now()) && m.stops ? m.stops : {};
+  }
+
+  _shieldRemember(order, stop) {
+    const key = `${order.exchange}:${order.symbol}:${order.product}`;
+    const stops = { ...this._shieldStops(), [key]: { stop: round2(stop), side: order.side, at: this.now() } };
+    const keep = Object.entries(stops).sort((a, b) => b[1].at - a[1].at).slice(0, 100);
+    this.store.update((d) => {
+      d.trading = { ...this._state(), lossShieldStops: { day: shield.istDay(this.now()), stops: Object.fromEntries(keep) } };
+    });
+  }
+
+  /**
+   * For the Exit Guard, on every look at a position, without asking Zerodha: what the shield would protect it at.
+   * @returns { on: false } | { on: true, tradeCap, lock, stop, stopSide }
+   */
+  shieldFor(key) {
+    const cfg = this._shield();
+    if (!cfg.enabled || !cfg.exits) return { on: false };
+    const capital = this._shieldCapital();
+    const named = this._shieldStops()[key] || null;
+    return { on: true, tradeCap: capital && cfg.tradeLossPct > 0 ? round2((capital * cfg.tradeLossPct) / 100) : null, lock: this._shieldLock(), stop: named ? named.stop : null, stopSide: named ? named.side : null };
+  }
+
+  /**
+   * The shield's verdict on one order, or null when it is off or the account could not be read just now (an order is never
+   * refused on a failed read: it might be the way out of a position).
+   */
+  async _shieldJudge(order, input, refPrice) {
+    const cfg = this._shield();
+    if (!cfg.enabled) return null;
+    const view = { side: order.side, quantity: order.quantity, exchange: order.exchange, symbol: order.symbol, price: order.price || null, stop: num((input || {}).stop) > 0 ? num(input.stop) : null };
+    // a way out is answered first and at once: a protective stop or an exit never waits for the day's figures
+    if ((input && input.reduceOnly === true) || (await this._reduces(order))) return shield.judge({ cfg, st: null, order: view, reduces: true });
+    let st;
+    try {
+      st = await this.shieldStatus();
+    } catch (_) {
+      return null;
+    }
+    if (!view.price) view.price = await this._pxFor(order, refPrice).catch(() => null);
+    const held = (st.net || []).find((p) => p.exchange === order.exchange && p.symbol === order.symbol && p.product === order.product && p.quantity !== 0) || null;
+    let quote = null;
+    if ((order.exchange === "NSE" || order.exchange === "BSE") && this.market && this.market.quotes) {
+      try {
+        quote = (await this.market.quotes([order.symbol])).quotes[order.symbol] || null;
+      } catch (_) {
+        quote = null;
+      }
+    }
+    const last = quote && quote.last > 0 ? quote.last : held && held.last > 0 ? held.last : null;
+    return shield.judge({ cfg, st, order: view, reduces: false, position: held ? { quantity: held.quantity, average: held.average, last } : null, quote });
+  }
+
+  /** Throws when the Loss Shield refuses an order that would add risk. */
+  async _shieldGuard(order, input, refPrice, by) {
+    const res = await this._shieldJudge(order, input, refPrice);
+    if (res && !res.ok) {
+      this._audit(by, "shield-refused", { symbol: order.symbol, exchange: order.exchange, side: order.side, quantity: order.quantity, product: order.product }, { ok: false, code: res.code, error: res.message });
+      throw new TradingError(res.message, res.code, 423);
+    }
+    return res;
   }
 
   /* ----------------------------------------------------------- audit log */
@@ -1036,6 +1220,17 @@ class TradingService {
       if (!(err instanceof TradingError)) throw err;
       check("risk", false, err.message);
     }
+    try {
+      // 27 Dec 2026: the Loss Shield's verdict, with what the order could lose at its stop and the size that would fit
+      const sh = await this._shieldJudge(order, input || {}, refPrice);
+      if (sh) {
+        const said = sh.checks[sh.checks.length - 1];
+        check("shield", sh.ok, sh.ok ? `Loss Shield: ${said ? said.text : "allowed."}` : sh.message);
+        out.shield = { ok: sh.ok, code: sh.code, risk: sh.risk };
+      }
+    } catch (_) {
+      /* not judged: said by its absence */
+    }
     out.ok = out.checks.every((c) => c.ok);
     out.nudges = await this._nudges(order, out, refPrice).catch(() => []);
     return out;
@@ -1113,6 +1308,8 @@ class TradingService {
     return this._once(input.clientRef, async () => {
       await this._guard(order);
       await this._limits(order, num(input.refPrice) > 0 ? num(input.refPrice) : null);
+      // 27 Dec 2026: the Loss Shield (trading/lossshield.js). Like the checks around it, it can only refuse an order that adds risk.
+      const shielded = await this._shieldGuard(order, input, num(input.refPrice) > 0 ? num(input.refPrice) : null, by);
       // 5 Dec 2026: one more check may be hung here by the server (the Risk Guardian's pre-trade limits). It runs AFTER the
       // desk's own checks and can only refuse an order (by throwing), never change one. Nothing is hung here by default.
       if (typeof this.preTrade === "function") await this.preTrade({ exchange: order.exchange, symbol: order.symbol, side: order.side, product: order.product, quantity: order.quantity, type: order.form.order_type, price: order.price, trigger: order.trigger, refPrice: num(input.refPrice) > 0 ? num(input.refPrice) : null }, by);
@@ -1127,6 +1324,8 @@ class TradingService {
         if (input.reduceOnly === true) await this._mustClose(order);
         const r = await this._send(by, "place", { variety: order.variety, ...order.form }, () => this._client().place(order.variety, order.form));
         if (input.reduceOnly === true && r && r.orderId) this._closer(r.orderId, { key: `${order.exchange}:${order.symbol}:${order.product}`, side: order.side });
+        // the stop named with an entry is remembered for the day: the Exit Guard asks to close when the price reaches it
+        if (shielded && shielded.risk && shielded.risk.named && num(input.stop) > 0) this._shieldRemember(order, num(input.stop));
         return { ...r, variety: order.variety };
       };
       return input.reduceOnly === true ? this._oneAtATime(`${order.exchange}:${order.symbol}:${order.product}`, send) : send();

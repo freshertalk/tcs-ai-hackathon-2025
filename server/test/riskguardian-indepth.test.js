@@ -467,6 +467,9 @@ test("r7 Paper: once the pretend stop is hit (the real position kept) the engine
 test("r8 a locked day: a delivery SELL of shares already in the holdings is let through — it only reduces risk", async (t) => {
   const s = await boot({ live: true, funds: 100000 });
   t.after(s.close);
+  // (27 Dec 2026: the Loss Shield locks the same day and would answer the second order first, with its own code; it is
+  // switched off here to see the GUARDIAN's answer. The shield's own "more than you hold is a new position" is in trading.test.js)
+  await s.made.trading.setShield({ enabled: false }, "test");
   s.holdings([{ ...holding("INFY", 10, 0, 1400), instrument_token: 2, last_price: 1500 }]);
   s.buy("SBIN", 100);
   await s.tick();

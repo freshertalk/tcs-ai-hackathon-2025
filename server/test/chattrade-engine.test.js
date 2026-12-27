@@ -177,6 +177,8 @@ test("not enough margin: refused before any card; the margin calculator down fal
   const s = await boot({ funds: 50000 });
   try {
     await s.switchOn();
+    // (this test is about margin: the Loss Shield is measured against a capital that leaves these sizes alone)
+    await s.request("PUT", "/api/admin/trading/shield", { cookie: s.admin, body: { capital: 5000000 } });
     const err = await refused(s, placeCall({ quantity_value: 400 })); // ₹3,20,000 at 5x = ₹64,000 of ₹50,000
     assert.match(err.content, /margin/i);
     s.sim.marginsDown = true;
@@ -193,6 +195,8 @@ test("Zerodha's own rejections come back into the chat: insufficient funds, MIS 
   const s = await boot({ funds: 100000 });
   try {
     await s.switchOn();
+    // (this test is about Zerodha's own rejections: the Loss Shield is measured against a capital that leaves these sizes alone)
+    await s.request("PUT", "/api/admin/trading/shield", { cookie: s.admin, body: { capital: 5000000 } });
     s.sim.manual({ symbol: "SBIN", side: "BUY", quantity: 500 }); // ₹4,00,000 at 5x: ₹80,000 of the ₹1,00,000 in use
     const c = await cardFor(s, { symbol: "INFY", quantity_value: 100 }); // ₹30,000 more: the account says ₹1,00,000 free
     const ok = await s.confirm(c.id, true);
@@ -678,6 +682,25 @@ test("rupees and margin amounts become whole shares, rounded down, and the card 
     const b = await cardFor(s, { quantity_mode: "margin_rupees", quantity_value: 20000 });
     assert.equal(b.legs[0].quantity, 125);
     assert.match(b.legs[0].how, /5x/);
+  } finally {
+    await s.close();
+  }
+});
+
+/* ------------------------------------------------------------------ the Loss Shield (27 Dec 2026) */
+
+test("the Loss Shield holds for orders typed in the chat: too much at risk is refused before any card; with the stop named it is measured exactly", async () => {
+  const s = await boot(); // ₹5,00,000 of margin: at most ₹5,000 on one trade
+  try {
+    await s.switchOn();
+    // 400 SBIN at ₹800 with no stop: measured 2% away = ₹6,400
+    const err = await refused(s, placeCall({ quantity_value: 400 }));
+    assert.match(err.content, /Loss Shield: no stop is named, so the loss is measured 2% from the price: about ₹6,400.*312 or fewer would fit/);
+    assert.equal(s.placed().length, 0);
+    // the same 400 with a stop ₹5 away can lose ₹2,000: a card is prepared
+    const c = await cardFor(s, { quantity_value: 400, stop_loss_trigger: 795 });
+    assert.equal(c.legs[0].quantity, 400);
+    assert.equal(s.placed().length, 0, "a card is not an order");
   } finally {
     await s.close();
   }
