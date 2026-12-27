@@ -1,0 +1,205 @@
+// The trade plan (27 Dec 2026): the trading core's card for the stock on the Desk — one grade (A, B, C or no trade), the
+// plan sized for your risk budget, the risk gate's answer and ONE main button. The grade, the plan and the gate are worked
+// out on the server (server/tradecore.js); this draws them. The button only opens the order ticket ready-filled (or, with
+// Trading OFF or no Zerodha account here, takes the call on paper): nothing is ever sent without your own press there.
+
+import React, { useCallback, useEffect, useState } from "react";
+import { api, peek } from "../../api";
+import { everyVisible } from "../../visible";
+import { snack } from "../../ux/snack";
+import { useTrade } from "../trade/TradeContext";
+import { inr, isNum } from "./format";
+import "./intraday-now.css";
+
+const enc = encodeURIComponent;
+const FIRST = 4; // checks shown before "more"
+const MARK = { true: "✓", false: "✕", null: "!" };
+const WORD = { true: "In favour", false: "Against", null: "Partly" };
+const GRADE_WORD = { A: "Grade A", B: "Grade B", C: "Grade C", none: "No trade" };
+
+const rupees = (x) => (isNum(x) ? `₹${Math.round(x).toLocaleString("en-IN")}` : "—");
+const short = (x) => (!isNum(x) ? "—" : x >= 1e7 ? `₹${(x / 1e7).toFixed(2)} Cr` : x >= 1e5 ? `₹${(x / 1e5).toFixed(2)} L` : rupees(x));
+/** "2 h 05 min" / "45 min" */
+export const span = (mins) => (!isNum(mins) || mins < 0 ? "" : mins >= 60 ? `${Math.floor(mins / 60)} h ${String(Math.round(mins % 60)).padStart(2, "0")} min` : `${Math.round(mins)} min`);
+const rLine = (x) => (x && x.n ? `${x.n} settled call${x.n === 1 ? "" : "s"}, ${x.avgR > 0 ? "+" : ""}${x.avgR}R each after costs` : "");
+
+/** The card for one stock, kept fresh: every 6 seconds while the market is open, every minute otherwise, and on a change. */
+export function useTradePlan(symbol, marketOpen = true) {
+  const url = symbol ? `/api/admin/market/core/${enc(symbol)}` : "";
+  const [state, setState] = useState(() => ({ loading: true, data: url ? peek(url, 15000) : null, error: "" }));
+  useEffect(() => {
+    if (!url) return undefined;
+    let alive = true;
+    setState({ loading: true, data: peek(url, 15000), error: "" });
+    const read = () =>
+      api(url)
+        .then((d) => alive && setState({ loading: false, data: d, error: "" }))
+        .catch((err) => alive && setState((s) => ({ loading: false, data: s.data, error: err.message || "The trade plan could not be read." })));
+    read();
+    const stop = everyVisible(read, marketOpen ? 6000 : 60000, { topics: ["core"] });
+    return () => {
+      alive = false;
+      stop();
+    };
+  }, [url, marketOpen]);
+  return state;
+}
+
+/** True when the card carries a grade or a reason worth the row (the market is open and the live call is in). */
+export const planShown = (d) => Boolean(d && d.available);
+
+function Num({ k, v, sub, tone }) {
+  return (
+    <div className="tp__num">
+      <dt>{k}</dt>
+      <dd className={tone ? `is-${tone}` : undefined}>
+        {v}
+        {sub ? <small>{sub}</small> : null}
+      </dd>
+    </div>
+  );
+}
+
+/**
+ * @param state  useTradePlan's value (so the Desk reads it once)
+ * @param extra  further checks from the Desk ([{ id, text }], shown as "look twice"): the forecast read against the plan
+ */
+export default function TradePlan({ symbol, state, extra = [] }) {
+  const trade = useTrade();
+  const [all, setAll] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [taken, setTaken] = useState("");
+  const d = state && state.data;
+  useEffect(() => {
+    setAll(false);
+    setTaken("");
+  }, [symbol]);
+
+  const mark = useCallback(
+    (paper) => {
+      if (!d || !d.callId) return Promise.resolve();
+      return api(`/api/admin/market/core/calls/${enc(d.callId)}/opened`, { method: "POST", body: { paper, qty: d.size ? d.size.qty : null } }).catch(() => {});
+    },
+    [d],
+  );
+
+  if (!planShown(d)) return null;
+  const grade = d.grade || "none";
+  const plan = d.plan;
+  const size = d.size;
+  const long = plan ? plan.side === "long" : d.side === "long";
+  const live = Boolean(trade && trade.enabled && trade.connected);
+  const checks = [...(d.checks || []), ...extra.map((c) => ({ id: `x-${c.id}`, ok: null, text: c.text }))];
+  const ordered = [...checks.filter((c) => c.ok === false), ...checks.filter((c) => c.ok === null), ...checks.filter((c) => c.ok === true)];
+  const shown = all ? ordered : ordered.slice(0, FIRST);
+  const more = ordered.length - shown.length;
+  const gateNotes = d.gate ? (d.gate.reasons || []).filter((r) => r.level !== "ok") : [];
+  const canAct = grade !== "none" && d.ticket;
+
+  const review = () => {
+    trade.openTicket(d.ticket);
+    mark(false);
+  };
+  const paper = () => {
+    if (busy) return;
+    setBusy(true);
+    mark(true).then(() => {
+      setBusy(false);
+      setTaken(`Taken on paper: ${d.ticket.side === "BUY" ? "buy" : "sell"} ${size.qty} at ${inr(plan.entry)}, stop ${inr(plan.stop)}. It is followed to its stop, its target or the square-off.`);
+      snack(`${symbol}: taken on paper with its stop at ${inr(plan.stop)}. No order was sent.`, { title: "Paper trade" });
+    });
+  };
+
+  return (
+    <section className={`tp tp--${grade}${plan ? ` tp--${long ? "long" : "short"}` : ""}`} aria-label="Trade plan">
+      <div className="tp__head">
+        <span className="tp__grade" aria-hidden="true">
+          {grade === "none" ? "–" : grade}
+        </span>
+        <div className="tp__title">
+          <strong>
+            Trade plan<span className="adm-sr">: {GRADE_WORD[grade]}</span>
+          </strong>
+          <span className="tp__headline">{d.headline}</span>
+        </div>
+        {canAct && (
+          <div className="tp__act">
+            {live ? (
+              <button type="button" className={`adm-btn adm-btn--primary tp__go tp__go--${long ? "buy" : "sell"}`} onClick={review} data-tip="Opens the order ticket ready-filled with this plan. Nothing is sent until you confirm it there.">
+                Review {long ? "buy" : "sell"} order
+              </button>
+            ) : (
+              <button type="button" className="adm-btn adm-btn--primary tp__go" onClick={paper} disabled={busy || Boolean(taken)} data-tip={trade && !trade.enabled ? "Trading is switched OFF, so this takes the call on paper: no order is sent. It is followed to its stop, target or the square-off." : "No order is sent: the call is taken on paper and followed to its stop, target or the square-off."}>
+                {taken ? "Taken on paper" : "Take on paper"}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
+      {plan && (
+        <dl className="tp__nums">
+          <Num k={long ? "Buy at" : "Sell at"} v={inr(plan.entry)} sub={d.setup ? d.setup.name : "Level break"} />
+          <Num k="Stop" v={inr(plan.stop)} sub={`${plan.riskPct}% away`} tone="down" />
+          <Num k="Target" v={inr(plan.target)} sub={size && isNum(size.rrAfterCosts) ? `${size.rrAfterCosts}× the risk after charges` : `${plan.rr}× the risk`} tone="up" />
+          {size ? (
+            <>
+              <Num k="Size" v={`${size.qty.toLocaleString("en-IN")} shares`} sub={short(size.value)} />
+              <Num k="Risk" v={rupees(size.riskRs)} sub={`${size.riskPct}% of ${short(size.capital)}${size.capitalFrom === "account" ? " (your funds)" : ""}`} />
+              <Num k="At the target" v={rupees(size.atTarget)} sub={`after ${rupees(size.charges)} charges`} />
+            </>
+          ) : null}
+          {d.clock && isNum(d.clock.minsToSquareOff) ? <Num k="Square-off" v={d.clock.squareOffClock} sub={`${span(d.clock.minsToSquareOff)} left`} /> : null}
+        </dl>
+      )}
+
+      {taken && (
+        <p className="tp__note is-good" role="status">
+          {taken}
+        </p>
+      )}
+      {gateNotes.map((r) => (
+        <p key={r.text} className={`tp__note is-${r.level}`}>
+          {r.text}
+        </p>
+      ))}
+      {d.ai && (
+        <p className={`tp__note is-ai is-${d.ai.action}`}>
+          <strong>AI: {d.ai.action}.</strong> {d.ai.why}
+        </p>
+      )}
+
+      {ordered.length > 0 && (
+        <ul className="tp__checks">
+          {shown.map((c) => (
+            <li key={c.id} className={`tp__check is-${c.ok === true ? "good" : c.ok === false ? "bad" : "warn"}`}>
+              <span className="tp__mark" aria-hidden="true">
+                {MARK[String(c.ok)]}
+              </span>
+              <span>
+                <span className="adm-sr">{WORD[String(c.ok)]}: </span>
+                {c.text}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {(more > 0 || all) && ordered.length > FIRST && (
+        <button type="button" className="bya__more" aria-expanded={all} onClick={() => setAll((x) => !x)}>
+          {all ? "Show fewer" : `${more} more check${more === 1 ? "" : "s"}`}
+        </button>
+      )}
+      {(d.caps || []).map((c) => (
+        <p key={c} className="tp__cap">
+          {c}
+        </p>
+      ))}
+
+      <small className="tp__foot">
+        {d.record && d.record.setup ? `${d.setup ? d.setup.name : "Level breaks"}: ${rLine(d.record.setup)}. ` : grade !== "none" ? "No settled calls of this kind yet: its record builds as the desk runs. " : ""}
+        {d.setup && d.setup.proof !== "proven" ? "Not proven on your server yet. " : ""}
+        A count of evidence, not a promise and not advice.
+      </small>
+    </section>
+  );
+}

@@ -1,0 +1,446 @@
+"use strict";
+// The trading core (27 Dec 2026): ONE path from a stock to an order ticket, in the order a disciplined intraday trader
+// works —
+//
+//   UNIVERSE      the stock on the Desk, the followed stocks and the open positions (NSE equities, intraday only)
+//   SET-UP        at most six named set-ups, each with a long and a short form, from the ONE detector the bench measures
+//                 (market/setups.js). Which six is decided by evidence: a set-up that passes the bench takes a place, a
+//                 set-up that loses money is never in the core, and until the bench has spoken a default six stand in,
+//                 each labelled "not proven"
+//   CONFIRMATION  the Desk's live call: a 5-minute close beyond the level (market/intraday.js). No confirmation, no grade
+//   GRADE         A, B, C or no trade — how many of the desk's checks line up behind the call. A is kept for a set-up
+//                 that is PROVEN (the bench after costs, corrected for luck, or this core's own forward record)
+//   PLAN          entry, stop, target, size from the risk budget, R after charges, the charges, time to square-off
+//   RISK GATE     risk-gate.js with the settings that already exist, plus the day's loss room, order room and the clock
+//   YOUR PRESS    the plan opens the order ticket ready-filled. Nothing here can place, change or cancel an order
+//   REVIEW        every graded call is followed on 1-minute bars to its stop, its target or the square-off, in R after
+//                 the real charges, whether or not it was taken: expectancy by set-up, side, grade and time of day.
+//                 A set-up whose own calls lose money demotes itself
+//
+// Pure arithmetic: no clock (the time is passed in), no network, no records, no AI, no order. A grade is a count of
+// evidence, not a promise and not advice; what it has been worth is shown beside it from its own record.
+
+const num = (x) => typeof x === "number" && Number.isFinite(x);
+const r1 = (x) => (num(x) ? Math.round(x * 10) / 10 || 0 : null);
+const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 || 0 : null);
+const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
+const rs = (x) => `₹${num(x) ? Math.round(x).toLocaleString("en-IN") : "—"}`;
+const px = (x) => `₹${num(x) ? x.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—"}`;
+const TICK = 0.05;
+const tick = (x) => (num(x) ? Math.round(Math.round(x / TICK) * TICK * 100) / 100 : null);
+
+const MAX_CORE = 6;
+/** The default six until the bench has spoken: four that go with the move, one pullback, one counter-trend. */
+const DEFAULT_CORE = ["orb5", "orb", "noise-break", "vwap-pullback", "pd-break", "vwap-fade"];
+const WHAT = {
+  orb5: "The first 5-minute bar of a stock with unusual opening volume, broken in its own direction before 10:30.",
+  orb: "A 5-minute close beyond the 9:15–9:30 range, on volume, on VWAP's side.",
+  "noise-break": "At a half-hour mark, the price further from its open than this stock usually is by then, on VWAP's side.",
+  "vwap-pullback": "A dip to VWAP bought, or a rally to it sold, inside a trend.",
+  "pd-break": "A close beyond yesterday's high or low, on volume, on VWAP's side.",
+  "vwap-fade": "Counter-trend: 2.5 ATR from VWAP with RSI stretched and a reversal bar, back toward VWAP.",
+  "vwap-reclaim": "VWAP taken back (or lost) after half an hour on the other side, on volume.",
+  "gap-go": "A gap that holds through the opening range and breaks it before 10:30.",
+  "gap-fade": "A gap of 1% or more that fails before 11:00, back toward yesterday's close.",
+  "squeeze-break": "A close outside the Bollinger bands after they were at their narrowest, on volume.",
+  "trend-pullback": "The first shallow pullback after a 2-ATR move, turning back the trend's way.",
+  "cpr-break": "The first close beyond a narrow central pivot range and the opening range, on volume.",
+};
+
+// minutes of the IST day
+const OPEN = 9 * 60 + 15;
+const BUCKETS = [
+  { id: "open", label: "9:15–10:00", from: OPEN, to: 10 * 60 },
+  { id: "morning", label: "10:00–11:30", from: 10 * 60, to: 11 * 60 + 30 },
+  { id: "midday", label: "11:30–1:30", from: 11 * 60 + 30, to: 13 * 60 + 30 },
+  { id: "afternoon", label: "1:30–2:45", from: 13 * 60 + 30, to: 14 * 60 + 45 },
+  { id: "late", label: "after 2:45", from: 14 * 60 + 45, to: 24 * 60 },
+];
+const bucketOf = (min) => (BUCKETS.find((b) => min >= b.from && min < b.to) || { id: "closed", label: "outside market hours" });
+const LAST_ENTRY_MIN = 14 * 60 + 45;
+
+// What a record must show before it counts as proof, and before it demotes.
+const PROOF = { minCalls: 30, minT: 2, demoteAfter: 20, demoteAvgR: -0.1 };
+
+/* ------------------------------------------------------------------------------------------------ figures */
+/** n, hit rate, average R, total R, profit factor and a t-statistic of a list of R results (after costs). */
+function stats(rsList) {
+  const x = (rsList || []).filter(num);
+  const n = x.length;
+  if (!n) return { n: 0, hitPct: null, avgR: null, totalR: 0, profitFactor: null, t: null };
+  const sum = x.reduce((s, v) => s + v, 0);
+  const mean = sum / n;
+  const wins = x.filter((v) => v > 0);
+  const lossSum = -x.filter((v) => v < 0).reduce((s, v) => s + v, 0);
+  const sd = n > 1 ? Math.sqrt(x.reduce((s, v) => s + (v - mean) ** 2, 0) / (n - 1)) : 0;
+  return {
+    n,
+    hitPct: r1((wins.length / n) * 100),
+    avgR: r2(mean),
+    totalR: r2(sum),
+    profitFactor: lossSum > 0 ? r2(wins.reduce((s, v) => s + v, 0) / lossSum) : null,
+    t: sd > 0 ? r2(mean / (sd / Math.sqrt(n))) : null,
+  };
+}
+
+/** A record's standing: "proven", "losing" (demoted), or "not proven" with the reason in words. */
+function standingOf(st) {
+  if (!st || !st.n) return { proof: "not proven", why: "No settled calls yet." };
+  if (st.n >= PROOF.minCalls && st.avgR > 0 && num(st.t) && st.t >= PROOF.minT) return { proof: "proven", why: `${st.n} of its own calls: ${sg(st.avgR)}R each after costs.` };
+  if (st.n >= PROOF.demoteAfter && st.avgR <= PROOF.demoteAvgR) return { proof: "losing", why: `Its last ${st.n} calls lost ${Math.abs(st.avgR)}R each after costs.` };
+  return { proof: "not proven", why: st.n < PROOF.minCalls ? `${st.n} settled calls so far; ${PROOF.minCalls} are needed before a record counts.` : `${st.n} calls at ${sg(st.avgR)}R each: not clear of chance yet.` };
+}
+const sg = (x) => (num(x) ? `${x > 0 ? "+" : ""}${x}` : "—");
+
+/* ------------------------------------------------------------------------------------------- the core six */
+/**
+ * Which set-ups are the core today.
+ * @param names   { id: name } of every set-up the detector knows (setups.NAMES)
+ * @param bench   the bench's rows ([{ id: "setup:<id>", verdict, avgR, n, strict }]) or [] when it has not run
+ * @param record  this core's own settled calls per set-up, all of them: { id: stats } — what can prove a set-up
+ * @param recent  the same for the newest PROOF.demoteAfter calls only: { id: stats } — what demotes one
+ * @returns [{ id, name, what, proof: "proven"|"not proven", source, n, avgR, why }] — at most six, never a losing one;
+ *          plus `.dropped` [{ id, name, why }]
+ */
+function chooseCore({ names = {}, bench = [], record = {}, recent = {} } = {}) {
+  const row = new Map((bench || []).filter((r) => r && typeof r.id === "string" && r.id.startsWith("setup:")).map((r) => [r.id.slice(6), r]));
+  const dropped = [];
+  const info = (id) => {
+    const b = row.get(id) || null;
+    const own = standingOf(record[id]);
+    const late = standingOf(recent[id]);
+    const benchPass = Boolean(b && b.verdict === "passes the bench" && (!b.strict || b.strict.pass !== false));
+    const benchLoses = Boolean(b && b.verdict === "loses money");
+    let proof = "not proven";
+    let source = "default";
+    let why = b ? `The bench says "${b.verdict}" (${b.n} trades, ${sg(b.avgR)}R each after costs).` : "The bench has not measured it on this server yet.";
+    if (late.proof === "losing") return { id, losing: true, why: late.why };
+    if (own.proof === "losing") return { id, losing: true, why: own.why };
+    if (benchLoses && own.proof !== "proven") return { id, losing: true, why };
+    if (own.proof === "proven") {
+      proof = "proven";
+      source = "record";
+      why = own.why;
+    } else if (benchPass) {
+      proof = "proven";
+      source = "bench";
+    }
+    return { id, name: names[id] || id, what: WHAT[id] || "", proof, source, n: source === "record" ? record[id].n : b ? b.n : 0, avgR: source === "record" ? record[id].avgR : b ? b.avgR : null, why };
+  };
+  const all = Object.keys(names).length ? Object.keys(names) : DEFAULT_CORE;
+  const seen = all.map(info);
+  for (const s of seen) if (s.losing) dropped.push({ id: s.id, name: names[s.id] || s.id, why: s.why });
+  const ok = seen.filter((s) => !s.losing);
+  const proven = ok.filter((s) => s.proof === "proven").sort((a, b) => (b.avgR || 0) - (a.avgR || 0));
+  const rest = DEFAULT_CORE.map((id) => ok.find((s) => s.id === id)).filter((s) => s && s.proof !== "proven");
+  const core = [...proven, ...rest].slice(0, MAX_CORE);
+  core.dropped = dropped;
+  return core;
+}
+
+/* -------------------------------------------------------------------------------------------------- the plan */
+/**
+ * One plan for the call: the set-up's own entry, stop and target when a core set-up has just fired on the call's side
+ * (they are the ones that were measured), else the live call's.
+ * @param day    the live call (market/intraday.js liveCall)
+ * @param setup  a fired set-up ({ id, side, entry, stop, target }) or null
+ * The entry is a LIMIT at the plan's own price: when the price has already run past it the order waits there, it is not chased.
+ */
+function planOf({ day, setup = null } = {}) {
+  const side = day && (day.state === "long" || day.state === "short") ? day.state : null;
+  if (!side) return null;
+  const long = side === "long";
+  let entry = null;
+  let stop = null;
+  let target = null;
+  let target2 = null;
+  let source = "live call";
+  let entryNote = "";
+  if (setup && setup.side === side && num(setup.entry) && num(setup.stop) && num(setup.target)) {
+    entry = setup.entry;
+    stop = setup.stop;
+    target = setup.target;
+    source = "set-up";
+    entryNote = "the close of the bar that made the set-up";
+  } else if (day.plan && num(day.plan.entry) && num(day.plan.stop)) {
+    entry = day.plan.entry;
+    stop = day.plan.stop;
+    entryNote = day.plan.entryNote || "";
+    const ts = (day.plan.targets || []).map((t) => (t && num(t.price) ? t.price : null)).filter(num);
+    // the 2R target leads (a 1R target cannot pay for its costs and its losers); the 1R mark is where to protect
+    target = ts.length > 1 ? ts[1] : ts[0] || null;
+    target2 = ts.length > 1 ? ts[0] : null;
+  }
+  const risk = num(entry) && num(stop) ? (long ? entry - stop : stop - entry) : null;
+  if (!(risk > 0)) return null;
+  if (!num(target)) target = long ? entry + 2 * risk : entry - 2 * risk;
+  const reward = long ? target - entry : entry - target;
+  if (!(reward > 0)) return null;
+  return { side, entry: tick(entry), stop: tick(stop), target: tick(target), protectAt: num(target2) ? tick(target2) : null, riskPerShare: r2(risk), riskPct: r2((risk / entry) * 100), rr: r2(reward / risk), source, entryNote };
+}
+
+/**
+ * The plan in rupees for a size: charges, what the target and the stop are worth after them, and R after costs.
+ * @param cost (entry, exit, qty, long) => rupees for the round trip (server/setuplab.js costOf); a rough 0.1% when none
+ */
+function money(plan, qty, cost = null) {
+  if (!plan || !(qty > 0)) return null;
+  const long = plan.side === "long";
+  const fee = (exit) => (typeof cost === "function" ? cost(plan.entry, exit, qty, long) : 0.001 * plan.entry * qty);
+  const gross = (exit) => (long ? exit - plan.entry : plan.entry - exit) * qty;
+  const atTarget = gross(plan.target) - fee(plan.target);
+  const atStop = gross(plan.stop) - fee(plan.stop);
+  return {
+    qty,
+    value: Math.round(plan.entry * qty),
+    riskRs: Math.round(plan.riskPerShare * qty),
+    charges: r2(fee(plan.target)),
+    atTarget: Math.round(atTarget),
+    atStop: Math.round(atStop),
+    rrAfterCosts: atStop < 0 ? r2(atTarget / -atStop) : null,
+  };
+}
+
+/* ---------------------------------------------------------------------------------------------- the grade */
+/**
+ * The trade-quality grade.
+ *
+ * Facts (all optional except `state`; a check whose fact is missing is left out of the count):
+ *   state        the live call's state ("long" | "short" | "wait-long" | "wait-short" | "wait" | "no-trade")
+ *   detail       the live call's own sentence (shown when there is no confirmation)
+ *   setup        the core set-up that fired on this side ({ id, name, proof }) or null
+ *   tide         the market's lean, −100…+100
+ *   withDaily    the daily trend agrees with the side
+ *   volumePace   volume so far against the usual by this time (1 = usual)
+ *   rangeUsedPct today's range as a share of the usual day range
+ *   rr           reward-to-risk of the plan after costs
+ *   spreadR      the bid-ask spread as a share of the risk per share (0.05 = 5%)
+ *   chaseR       how far the price now is past the entry, in R (0.5 = half the risk already gone by)
+ *   min          minute of the IST day
+ *   minsToSquareOff
+ *   forecast     { lean: "up"|"down"|"none", proven } — the Desk's 15-minute forecast
+ *   event        { level: "block"|"caution", text } — results, an F&O ban, a fresh announcement
+ *   quoteAgeSec  seconds since the last price
+ *   ai           { action: "take"|"wait"|"avoid", why } — the paid AI's answer, when one was needed and came
+ *   gate         the risk gate's result ({ allowed, reasons })
+ * @returns { grade: "A"|"B"|"C"|"none", action: "enter"|"wait"|"stand-aside", score, max, headline, checks: [{ id, ok, text }], caps: [text] }
+ */
+function gradeOf(f = {}) {
+  const side = f.state === "long" || f.state === "short" ? f.state : null;
+  const long = side === "long";
+  const checks = [];
+  const caps = [];
+  let got = 0;
+  let max = 0;
+  const add = (id, weight, share, text) => {
+    max += weight;
+    got += weight * clamp(share, 0, 1);
+    checks.push({ id, ok: share >= 0.99 ? true : share <= 0.01 ? false : null, text });
+  };
+  const none = (headline, action = "stand-aside") => ({ grade: "none", action, score: 0, max: 0, headline, checks, caps });
+
+  if (!side) {
+    const waiting = f.state === "wait-long" || f.state === "wait-short";
+    return none(f.detail || (waiting ? "The level is touched but no 5-minute bar has closed beyond it yet." : "No call on either side now."), waiting || f.state === "wait" ? "wait" : "stand-aside");
+  }
+  if (num(f.min) && f.min >= LAST_ENTRY_MIN) return none("No new intraday entry after 2:45 PM: too little time is left before the square-off.");
+  if (f.event && f.event.level === "block") return none(f.event.text || "An announcement window: no new trade around it.");
+  if (f.gate && f.gate.allowed === false) {
+    const why = (f.gate.reasons || []).find((r) => r.level === "block");
+    return none(why ? why.text : "The risk gate refuses this trade.");
+  }
+  if (num(f.rr) && f.rr < 1) return none(`After charges the target pays ${f.rr}× the risk: less than it costs to be wrong.`);
+
+  // the set-up
+  if (f.setup) add("setup", 20, 1, `${f.setup.name} (${f.setup.proof === "proven" ? "proven" : "not proven yet"})`);
+  else add("setup", 20, 0, "No named set-up behind the call: a level break alone");
+  // the market
+  if (num(f.tide)) {
+    const withIt = long ? f.tide >= 15 : f.tide <= -15;
+    const against = long ? f.tide <= -15 : f.tide >= 15;
+    add("market", 15, withIt ? 1 : against ? 0 : 0.5, withIt ? "The market is on this side" : against ? "The market leans the other way" : "The market is flat");
+  }
+  if (typeof f.withDaily === "boolean") add("daily", 10, f.withDaily ? 1 : 0, f.withDaily ? "With the daily trend" : "Against the daily trend");
+  if (num(f.volumePace)) add("volume", 15, f.volumePace >= 1.2 ? 1 : f.volumePace >= 0.9 ? 0.5 : 0, `Volume ${r1(f.volumePace)}× the usual by this time`);
+  if (num(f.rangeUsedPct)) add("room", 10, f.rangeUsedPct < 70 ? 1 : f.rangeUsedPct < 90 ? 0.5 : 0, f.rangeUsedPct < 70 ? "Room left in the day's usual range" : `${Math.round(f.rangeUsedPct)}% of the usual day range is already used`);
+  if (num(f.rr)) add("reward", 10, f.rr >= 2 ? 1 : f.rr >= 1.5 ? 0.7 : f.rr >= 1.2 ? 0.3 : 0, `Pays ${f.rr}× the risk after charges`);
+  if (num(f.spreadR)) add("spread", 5, f.spreadR <= 0.05 ? 1 : f.spreadR <= 0.1 ? 0.5 : 0, f.spreadR <= 0.1 ? "The spread is small against the risk" : `The spread alone is ${Math.round(f.spreadR * 100)}% of the risk`);
+  if (num(f.chaseR)) add("entry", 5, f.chaseR <= 0.25 ? 1 : f.chaseR <= 0.5 ? 0.5 : 0, f.chaseR <= 0.25 ? "The price is at the entry" : `The price is ${r1(f.chaseR)}R past the entry: the limit waits there, do not chase`);
+  if (num(f.min)) {
+    const b = bucketOf(f.min);
+    add("time", 10, b.id === "midday" ? 0.4 : 1, b.id === "midday" ? "The midday lull: breaks fail more often" : `A working part of the day (${b.label})`);
+  }
+  if (f.forecast && f.forecast.proven && f.forecast.lean && f.forecast.lean !== "none") {
+    const agrees = (f.forecast.lean === "up") === long;
+    add("forecast", 5, agrees ? 1 : 0, agrees ? "The 15-minute forecast agrees" : "The 15-minute forecast points the other way");
+  }
+
+  const score = max > 0 ? Math.round((got / max) * 100) : 0;
+  let grade = score >= 75 ? "A" : score >= 55 ? "B" : "C";
+  const cap = (to, text) => {
+    const order = ["A", "B", "C"];
+    if (order.indexOf(to) > order.indexOf(grade)) grade = to;
+    caps.push(text);
+  };
+  if (max < 45) cap("C", "Too few readings are in to grade higher.");
+  if (!f.setup || f.setup.proof !== "proven") {
+    if (grade === "A") cap("B", f.setup ? "A is kept for a proven set-up; this one is not proven on your server yet." : "A is kept for a proven set-up; no set-up is behind this call.");
+  }
+  if (f.event && f.event.level === "caution") cap("C", f.event.text || "An event is near: smaller, or not at all.");
+  if (num(f.spreadR) && f.spreadR > 0.25) cap("C", "The spread is more than a quarter of the risk.");
+  if (num(f.quoteAgeSec) && f.quoteAgeSec > 20) cap("C", "The price is not live.");
+  if (num(f.minsToSquareOff) && f.minsToSquareOff < 45) cap("C", `${Math.round(f.minsToSquareOff)} minutes to the square-off.`);
+  if (f.ai && f.ai.action === "avoid") cap("C", `The AI says avoid${f.ai.why ? `: ${f.ai.why}` : "."}`);
+  else if (f.ai && f.ai.action === "wait") cap("B", `The AI says wait${f.ai.why ? `: ${f.ai.why}` : "."}`);
+
+  const word = { A: "everything lines up", B: "most checks agree", C: "weak: small size or pass" }[grade];
+  return { grade, action: "enter", score, max, headline: `${long ? "Long" : "Short"}, grade ${grade}: ${word}.`, checks, caps };
+}
+
+/* ------------------------------------------------------------------------------------- the gate's extras */
+/**
+ * What the risk gate (risk-gate.js) does not ask: the clock, the day's order room and loss room.
+ * It can only refuse or reduce. @returns { allowed, qty, reasons }
+ */
+function gateExtras({ gate, plan, standing = null, min = null } = {}) {
+  if (!gate || !plan) return gate;
+  const reasons = [...(gate.reasons || [])].filter((r) => r.level !== "ok");
+  let qty = gate.qty || 0;
+  let allowed = Boolean(gate.allowed);
+  const block = (text) => {
+    reasons.push({ level: "block", text });
+    allowed = false;
+    qty = 0;
+  };
+  if (allowed && num(min) && min >= LAST_ENTRY_MIN) block("No new intraday entry after 2:45 PM.");
+  const room = standing && standing.room ? standing.room : null;
+  if (allowed && room && room.orders === 0) block("The day's order limit of the risk guard is used up.");
+  if (allowed && room && num(room.loss)) {
+    const fits = Math.floor(room.loss / plan.riskPerShare);
+    if (fits < 1) block(`A stop-out here would pass the daily loss limit (${rs(room.loss)} is left).`);
+    else if (fits < qty) {
+      qty = fits;
+      reasons.push({ level: "cut", text: `${rs(room.loss)} is left before the daily loss limit: ${qty} shares keep a stop-out inside it.` });
+    }
+  }
+  if (allowed && !reasons.length) reasons.push({ level: "ok", text: "Inside every limit." });
+  const riskRs = Math.round(qty * plan.riskPerShare);
+  return { ...gate, allowed, qty, riskRs, valueRs: Math.round(qty * plan.entry), reasons };
+}
+
+/* ------------------------------------------------------------------------------------------- settling a call */
+/**
+ * Follow a recorded call on 1-minute bars to its stop, its target or the square-off.
+ * The entry is a limit: the call counts only from the minute the price trades at it; a call whose price never came back
+ * to the entry is "missed" (no trade, no R). A minute that touches both the stop and the target counts as the stop, and the
+ * target is not counted in the minute of the fill. The result is in R after the round trip's charges.
+ * @param call  { side, entry, stop, target, riskPerShare, at (ms) }
+ * @param bars  1-minute bars [{ t (ms), o, h, l, c }] from the call's minute on
+ * @param done  true once the session's square-off has passed (an open call then exits at the last bar's close)
+ * @param cost  (entry, exit, qty, long) => rupees; charges are counted on ₹1 lakh of the stock, as the bench does
+ * @returns null while still open, else { how: "stop"|"target"|"time"|"missed", price, r, grossR, costR, mfeR, maeR, at }
+ */
+function settle(call, bars, { done = false, cost = null, notional = 100000 } = {}) {
+  if (!call || !(call.riskPerShare > 0)) return null;
+  const long = call.side === "long";
+  const after = (bars || []).filter((b) => b && num(b.t) && b.t >= call.at && num(b.h) && num(b.l)).sort((a, z) => a.t - z.t);
+  let how = null;
+  let price = null;
+  let at = null;
+  let mfe = 0;
+  let mae = 0;
+  let filled = false;
+  for (const b of after) {
+    const fills = !filled && (long ? b.l <= call.entry : b.h >= call.entry);
+    if (!filled && !fills) continue;
+    filled = true;
+    const hitStop = long ? b.l <= call.stop : b.h >= call.stop;
+    const hitTarget = !fills && (long ? b.h >= call.target : b.l <= call.target);
+    if (hitStop) {
+      how = "stop";
+      price = call.stop;
+      at = b.t;
+      mae = Math.max(mae, 1);
+      break;
+    }
+    mfe = Math.max(mfe, (long ? b.h - call.entry : call.entry - b.l) / call.riskPerShare);
+    mae = Math.max(mae, (long ? call.entry - b.l : b.h - call.entry) / call.riskPerShare);
+    if (hitTarget) {
+      how = "target";
+      price = call.target;
+      at = b.t;
+      break;
+    }
+  }
+  if (!filled) return done ? { how: "missed", price: null, r: null, grossR: null, costR: null, mfeR: null, maeR: null, at: after.length ? after[after.length - 1].t : call.at } : null;
+  if (!how && done && after.length) {
+    const lastBar = after[after.length - 1];
+    how = "time";
+    price = lastBar.c;
+    at = lastBar.t;
+  }
+  if (!how) return null;
+  const qty = Math.max(1, Math.floor(notional / call.entry));
+  const fee = typeof cost === "function" ? cost(call.entry, price, qty, long) / qty : 0.001 * call.entry;
+  const gross = long ? price - call.entry : call.entry - price;
+  return { how, price: r2(price), r: r2((gross - fee) / call.riskPerShare), grossR: r2(gross / call.riskPerShare), costR: r2(fee / call.riskPerShare), mfeR: r2(mfe), maeR: r2(mae), at };
+}
+
+/* --------------------------------------------------------------------------------------------- the review */
+/**
+ * What the core's own calls have been worth: overall and by grade, set-up, side and time of day, after costs.
+ * @param calls settled and open calls [{ grade, setup, side, bucket, took, outcome: { r, how } }]
+ */
+function review(calls = [], { names = {} } = {}) {
+  const settled = calls.filter((c) => c && c.outcome && num(c.outcome.r));
+  const group = (key, label = (k) => k) => {
+    const m = new Map();
+    for (const c of settled) {
+      const k = key(c);
+      if (k === null || k === undefined || k === "") continue;
+      if (!m.has(k)) m.set(k, []);
+      m.get(k).push(c.outcome.r);
+    }
+    return [...m.entries()].map(([k, v]) => ({ id: k, label: label(k), ...stats(v), ...standingOf(stats(v)) })).sort((a, b) => b.n - a.n);
+  };
+  const order = ["A", "B", "C"];
+  const byGrade = group((c) => c.grade, (k) => `Grade ${k}`).sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+  const bySetup = group((c) => c.setup || "level", (k) => (k === "level" ? "Level break, no set-up" : names[k] || k));
+  // demotion reads the newest calls only, so a set-up that has stopped working is caught, and one that recovers returns
+  const recent = {};
+  for (const s of bySetup) {
+    const last = settled.filter((c) => (c.setup || "level") === s.id).slice(-PROOF.demoteAfter).map((c) => c.outcome.r);
+    recent[s.id] = stats(last);
+  }
+  const a = byGrade.find((g) => g.id === "A");
+  const c = byGrade.find((g) => g.id === "C");
+  const b = byGrade.find((g) => g.id === "B");
+  const lo = c && c.n >= 10 ? c : b && b.n >= 10 ? b : null;
+  const hi = a && a.n >= 10 ? a : b && b.n >= 10 && lo !== b ? b : null;
+  const gradesWork = hi && lo ? (hi.avgR > lo.avgR ? "yes" : "no") : "unknown";
+  return {
+    calls: calls.length,
+    settled: settled.length,
+    missed: calls.filter((c) => c && c.outcome && c.outcome.how === "missed").length,
+    open: calls.filter((c) => c && !c.outcome).length,
+    taken: stats(settled.filter((x) => x.took).map((x) => x.outcome.r)),
+    all: { ...stats(settled.map((x) => x.outcome.r)) },
+    byGrade,
+    bySetup,
+    bySide: group((x) => x.side, (k) => (k === "long" ? "Long (buy)" : "Short (sell)")),
+    byTime: group((x) => x.bucket, (k) => (BUCKETS.find((q) => q.id === k) || { label: k }).label),
+    record: Object.fromEntries(bySetup.map((s) => [s.id, { n: s.n, hitPct: s.hitPct, avgR: s.avgR, totalR: s.totalR, profitFactor: s.profitFactor, t: s.t }])),
+    demoted: bySetup.filter((s) => standingOf(recent[s.id]).proof === "losing").map((s) => s.id),
+    recent,
+    gradesWork,
+    gradesNote:
+      gradesWork === "yes"
+        ? "Higher grades have paid more than lower ones so far."
+        : gradesWork === "no"
+          ? "Higher grades have NOT paid more than lower ones so far: treat the letter with care."
+          : "Too few settled calls to say whether a higher grade pays more.",
+    rule: "Every graded call is followed on 1-minute bars from the minute its entry price trades to its stop, its target or the square-off, in R after Zerodha-style charges on ₹1 lakh, whether or not you took it. A call whose entry never traded is counted as missed, not as a win or a loss. A measured past, not a promise.",
+  };
+}
+
+module.exports = { MAX_CORE, DEFAULT_CORE, WHAT, BUCKETS, PROOF, LAST_ENTRY_MIN, bucketOf, stats, standingOf, chooseCore, planOf, money, gradeOf, gateExtras, settle, review, px, rs };

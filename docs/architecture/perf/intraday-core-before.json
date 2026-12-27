@@ -1,0 +1,573 @@
+{
+  "label": "intraday-core-before",
+  "at": "2026-12-27T12:04:48.630Z",
+  "node": "v22.18.0",
+  "platform": "win32 x64",
+  "config": {
+    "seconds": 30,
+    "tabs": 10,
+    "size": 600,
+    "universeStream": false
+  },
+  "boot": {
+    "createAppMs": 232,
+    "listeningMs": 243,
+    "warmup": {
+      "readyMs": 43,
+      "state": "ready",
+      "partial": false,
+      "steps": [
+        {
+          "id": "kite-session",
+          "ok": true,
+          "ms": 1,
+          "note": "connected as Sim User"
+        },
+        {
+          "id": "instruments",
+          "ok": true,
+          "ms": 17,
+          "note": "733 instruments"
+        },
+        {
+          "id": "account",
+          "ok": true,
+          "ms": 8,
+          "note": "1 open position, 3 orders today"
+        },
+        {
+          "id": "quotes",
+          "ok": true,
+          "ms": 1,
+          "note": "0 of 1 quoted"
+        },
+        {
+          "id": "context",
+          "ok": true,
+          "ms": 11,
+          "note": "8 readings, 0 sectors"
+        }
+      ]
+    },
+    "readyRoute": {
+      "ready": true,
+      "state": "ready",
+      "partial": false
+    },
+    "afterBoot": {
+      "rssMB": 159,
+      "heapMB": 83
+    }
+  },
+  "api": {
+    "/api/auth/status": {
+      "status": 200,
+      "bytes": 268,
+      "firstMs": 4.7,
+      "rest": {
+        "n": 14,
+        "p50": 1.9,
+        "p95": 4.1,
+        "p99": 4.1,
+        "max": 4.1,
+        "mean": 1.9
+      }
+    },
+    "/api/admin/market/status": {
+      "status": 200,
+      "bytes": 372,
+      "firstMs": 1.4,
+      "rest": {
+        "n": 14,
+        "p50": 0.7,
+        "p95": 1.9,
+        "p99": 1.9,
+        "max": 1.9,
+        "mean": 0.9
+      }
+    },
+    "/api/admin/market/watchlist": {
+      "status": 200,
+      "bytes": 16,
+      "firstMs": 0.9,
+      "rest": {
+        "n": 14,
+        "p50": 0.7,
+        "p95": 1.6,
+        "p99": 1.6,
+        "max": 1.6,
+        "mean": 0.8
+      }
+    },
+    "/api/admin/market/quotes": {
+      "status": 200,
+      "bytes": 9080,
+      "firstMs": 2220.1,
+      "rest": {
+        "n": 14,
+        "p50": 2.3,
+        "p95": 3201.7,
+        "p99": 3201.7,
+        "max": 3201.7,
+        "mean": 382.2
+      }
+    },
+    "/api/admin/market/context": {
+      "status": 200,
+      "bytes": 2285,
+      "firstMs": 1.8,
+      "rest": {
+        "n": 14,
+        "p50": 2.1,
+        "p95": 4.3,
+        "p99": 4.3,
+        "max": 4.3,
+        "mean": 2.1
+      }
+    },
+    "/api/admin/trading/status": {
+      "status": 200,
+      "bytes": 1557,
+      "firstMs": 2.9,
+      "rest": {
+        "n": 14,
+        "p50": 1.2,
+        "p95": 2.1,
+        "p99": 2.1,
+        "max": 2.1,
+        "mean": 1.2
+      }
+    },
+    "/api/admin/trading/positions": {
+      "status": 200,
+      "bytes": 1833,
+      "firstMs": 1.8,
+      "rest": {
+        "n": 14,
+        "p50": 1.1,
+        "p95": 2,
+        "p99": 2,
+        "max": 2,
+        "mean": 1.2
+      }
+    },
+    "/api/admin/trading/orders": {
+      "status": 200,
+      "bytes": 1172,
+      "firstMs": 1.4,
+      "rest": {
+        "n": 14,
+        "p50": 1,
+        "p95": 1.6,
+        "p99": 1.6,
+        "max": 1.6,
+        "mean": 1
+      }
+    },
+    "/api/admin/trading/summary": {
+      "status": 200,
+      "bytes": 6397,
+      "firstMs": 3.3,
+      "rest": {
+        "n": 14,
+        "p50": 3,
+        "p95": 5.3,
+        "p99": 5.3,
+        "max": 5.3,
+        "mean": 3
+      }
+    },
+    "/api/admin/trading/journal": {
+      "status": 200,
+      "bytes": 4478,
+      "firstMs": 11.6,
+      "rest": {
+        "n": 14,
+        "p50": 5.4,
+        "p95": 9.4,
+        "p99": 9.4,
+        "max": 9.4,
+        "mean": 6
+      }
+    },
+    "/api/admin/health": {
+      "status": 200,
+      "bytes": 5643,
+      "firstMs": 44.6,
+      "rest": {
+        "n": 14,
+        "p50": 23.1,
+        "p95": 33.7,
+        "p99": 33.7,
+        "max": 33.7,
+        "mean": 22.3
+      }
+    }
+  },
+  "hub": {
+    "tabs": 20,
+    "events": 100,
+    "delivered": 2000,
+    "expected": 2000,
+    "latencyMs": {
+      "n": 2000,
+      "p50": 0.5,
+      "p95": 2.1,
+      "p99": 9,
+      "max": 13.4,
+      "mean": 0.9
+    }
+  },
+  "peak": {
+    "tabs": 10,
+    "streamsOpen": 30,
+    "instrumentsSubscribed": 573,
+    "zerodhaConnections": 1,
+    "tickModes": {
+      "full": 676
+    },
+    "ticksSentByZerodha": 15699,
+    "ticksDeliveredToTabs": 21920,
+    "tickLatencyMs": {
+      "n": 21920,
+      "p50": 110.5,
+      "p95": 113.4,
+      "p99": 123.9,
+      "max": 126.5,
+      "mean": 110.8
+    },
+    "streamsDropped": 0,
+    "cpuPercentOfOneCore": 9.1,
+    "eventLoopDelayMs": {
+      "p50": 15.61,
+      "p99": 26.21,
+      "max": 106.36
+    },
+    "peakRssMB": 183,
+    "peakHeapMB": 108,
+    "kite": {
+      "quote": {
+        "calls": 6,
+        "perSecondAvg": 0.19,
+        "peakInOneSecond": 1,
+        "limit": 1,
+        "overLimit": false
+      },
+      "historical": {
+        "calls": 90,
+        "perSecondAvg": 2.86,
+        "peakInOneSecond": 3,
+        "limit": 3,
+        "overLimit": false
+      },
+      "order": {
+        "calls": 0,
+        "perSecondAvg": 0,
+        "peakInOneSecond": 0,
+        "limit": 10,
+        "overLimit": false
+      },
+      "other": {
+        "calls": 39,
+        "perSecondAvg": 1.24,
+        "peakInOneSecond": 5,
+        "limit": 10,
+        "overLimit": false
+      },
+      "byPath": {
+        "GET /instruments/historical/2049/day": 1,
+        "GET /instruments/historical/4353/day": 3,
+        "GET /quote": 6,
+        "GET /instruments/historical/#/day": 29,
+        "GET /portfolio/positions": 21,
+        "GET /instruments/historical/2305/day": 1,
+        "GET /orders": 16,
+        "GET /trades": 2,
+        "GET /instruments/historical/2561/day": 1,
+        "GET /instruments/historical/2817/day": 1,
+        "GET /instruments/historical/4609/5minute": 1,
+        "GET /instruments/historical/3073/day": 1,
+        "GET /instruments/historical/3329/day": 1,
+        "GET /instruments/historical/4609/day": 4,
+        "GET /instruments/historical/3585/day": 1,
+        "GET /instruments/historical/3841/day": 1,
+        "GET /instruments/historical/4097/day": 1,
+        "GET /instruments/historical/257/minute": 2,
+        "GET /instruments/historical/257/5minute": 2,
+        "GET /instruments/historical/#/5minute": 3,
+        "GET /instruments/historical/513/minute": 2,
+        "GET /instruments/historical/513/5minute": 2,
+        "GET /instruments/historical/4865/5minute": 1,
+        "GET /instruments/historical/4865/day": 4,
+        "GET /instruments/historical/5121/day": 1,
+        "GET /instruments/historical/5377/day": 1,
+        "GET /instruments/historical/769/minute": 2,
+        "GET /instruments/historical/769/5minute": 2,
+        "GET /instruments/historical/5633/day": 1,
+        "GET /instruments/historical/5889/day": 1,
+        "GET /instruments/historical/6145/day": 1,
+        "GET /instruments/historical/6401/day": 1,
+        "GET /instruments/historical/8961/5minute": 1,
+        "GET /instruments/historical/6657/day": 1,
+        "GET /instruments/historical/6913/day": 1,
+        "GET /instruments/historical/8961/day": 4,
+        "GET /instruments/historical/7169/day": 1,
+        "GET /instruments/historical/7425/day": 1,
+        "GET /instruments/historical/7681/day": 1,
+        "GET /instruments/historical/7937/day": 1,
+        "GET /instruments/historical/8193/day": 1,
+        "GET /instruments/historical/8449/day": 1,
+        "GET /instruments/historical/8705/day": 1,
+        "GET /instruments/historical/9217/day": 1,
+        "GET /instruments/historical/9473/day": 1,
+        "GET /instruments/historical/9729/day": 1,
+        "GET /instruments/historical/9985/day": 1
+      }
+    },
+    "warmTier": {
+      "on": false,
+      "state": "off",
+      "note": "",
+      "stocks": 0,
+      "rows": 0,
+      "seq": 0,
+      "clients": 0,
+      "model": "warm-v1"
+    }
+  },
+  "screener": {
+    "nifty500": {
+      "status": 200,
+      "coldMs": 3300,
+      "warmMs": 19,
+      "rows": 496
+    },
+    "nifty50": {
+      "status": 200,
+      "ms": 3186
+    }
+  },
+  "kiteWholeRun": {
+    "quote": {
+      "calls": 33,
+      "perSecondAvg": 0.56,
+      "peakInOneSecond": 1,
+      "limit": 1,
+      "overLimit": false
+    },
+    "historical": {
+      "calls": 165,
+      "perSecondAvg": 2.79,
+      "peakInOneSecond": 3,
+      "limit": 3,
+      "overLimit": false
+    },
+    "order": {
+      "calls": 0,
+      "perSecondAvg": 0,
+      "peakInOneSecond": 0,
+      "limit": 10,
+      "overLimit": false
+    },
+    "other": {
+      "calls": 84,
+      "perSecondAvg": 1.42,
+      "peakInOneSecond": 10,
+      "limit": 10,
+      "overLimit": false
+    },
+    "byPath": {
+      "POST /session/token": 1,
+      "GET /instruments/NSE": 1,
+      "GET /portfolio/positions": 39,
+      "GET /orders": 27,
+      "GET /user/margins": 4,
+      "GET /quote": 33,
+      "GET /instruments/historical/#/5minute": 7,
+      "GET /trades": 9,
+      "GET /instruments/NFO": 1,
+      "GET /instruments/historical/257/minute": 5,
+      "GET /instruments/historical/257/day": 4,
+      "GET /instruments/historical/#/day": 55,
+      "GET /instruments/historical/513/5minute": 7,
+      "GET /instruments/historical/257/5minute": 6,
+      "GET /instruments/historical/513/minute": 5,
+      "GET /instruments/historical/513/day": 4,
+      "GET /instruments/historical/769/minute": 4,
+      "GET /instruments/historical/769/day": 4,
+      "GET /instruments/historical/769/5minute": 4,
+      "GET /portfolio/holdings": 1,
+      "GET /instruments/historical/3841/5minute": 1,
+      "GET /instruments/historical/3841/day": 4,
+      "GET /instruments/historical/4097/5minute": 1,
+      "GET /instruments/historical/4097/day": 4,
+      "GET /instruments/historical/1025/day": 1,
+      "GET /instruments/historical/1281/day": 1,
+      "GET /instruments/historical/4353/5minute": 1,
+      "GET /instruments/historical/1537/day": 1,
+      "POST /charges/orders": 1,
+      "GET /instruments/historical/4353/day": 4,
+      "GET /instruments/historical/1793/day": 1,
+      "GET /instruments/historical/2049/day": 1,
+      "GET /instruments/historical/2305/day": 1,
+      "GET /instruments/historical/2561/day": 1,
+      "GET /instruments/historical/2817/day": 1,
+      "GET /instruments/historical/4609/5minute": 1,
+      "GET /instruments/historical/3073/day": 1,
+      "GET /instruments/historical/3329/day": 1,
+      "GET /instruments/historical/4609/day": 4,
+      "GET /instruments/historical/3585/day": 1,
+      "GET /instruments/historical/4865/5minute": 1,
+      "GET /instruments/historical/4865/day": 4,
+      "GET /instruments/historical/5121/day": 1,
+      "GET /instruments/historical/5377/day": 1,
+      "GET /instruments/historical/5633/day": 1,
+      "GET /instruments/historical/5889/day": 1,
+      "GET /instruments/historical/6145/day": 1,
+      "GET /instruments/historical/6401/day": 1,
+      "GET /instruments/historical/8961/5minute": 1,
+      "GET /instruments/historical/6657/day": 1,
+      "GET /instruments/historical/6913/day": 1,
+      "GET /instruments/historical/8961/day": 4,
+      "GET /instruments/historical/7169/day": 1,
+      "GET /instruments/historical/7425/day": 1,
+      "GET /instruments/historical/7681/day": 1,
+      "GET /instruments/historical/7937/day": 1,
+      "GET /instruments/historical/8193/day": 1,
+      "GET /instruments/historical/8449/day": 1,
+      "GET /instruments/historical/8705/day": 1,
+      "GET /instruments/historical/9217/day": 1,
+      "GET /instruments/historical/9473/day": 1,
+      "GET /instruments/historical/9729/day": 1,
+      "GET /instruments/historical/9985/day": 1
+    }
+  },
+  "serverMetrics": {
+    "cache": {
+      "accountHitPct": 59
+    },
+    "kiteGovernor": {
+      "key": "perf…",
+      "buckets": {
+        "quote": {
+          "limitPerSecond": 1,
+          "lastSecond": 1,
+          "lastMinute": 33,
+          "usePercent": 55,
+          "waiting": {
+            "trade": 0,
+            "interactive": 0,
+            "background": 0
+          },
+          "inFlight": 0,
+          "pausedMs": 0,
+          "sent": 33,
+          "r429": 0,
+          "refused": 0,
+          "failed": 0
+        },
+        "historical": {
+          "limitPerSecond": 3,
+          "lastSecond": 3,
+          "lastMinute": 165,
+          "usePercent": 91.7,
+          "waiting": {
+            "trade": 0,
+            "interactive": 0,
+            "background": 4
+          },
+          "inFlight": 0,
+          "pausedMs": 0,
+          "sent": 165,
+          "r429": 0,
+          "refused": 0,
+          "failed": 0
+        },
+        "other": {
+          "limitPerSecond": 10,
+          "lastSecond": 0,
+          "lastMinute": 83,
+          "usePercent": 13.8,
+          "waiting": {
+            "trade": 0,
+            "interactive": 0,
+            "background": 0
+          },
+          "inFlight": 0,
+          "pausedMs": 0,
+          "sent": 83,
+          "r429": 0,
+          "refused": 0,
+          "failed": 0
+        },
+        "order": {
+          "limitPerSecond": 10,
+          "limitPerMinute": 400,
+          "limitPerDay": 5000,
+          "today": 0,
+          "lastSecond": 0,
+          "lastMinute": 0,
+          "usePercent": 0,
+          "waiting": {
+            "trade": 0,
+            "interactive": 0,
+            "background": 0
+          },
+          "inFlight": 0,
+          "pausedMs": 0,
+          "sent": 0,
+          "r429": 0,
+          "refused": 0,
+          "failed": 0
+        }
+      },
+      "breaker": {
+        "state": "closed",
+        "failuresInARow": 0,
+        "opens": 0,
+        "failFast": 0,
+        "openForMs": 0
+      }
+    },
+    "live": {
+      "clients": 0,
+      "kept": 167,
+      "dropped": 0,
+      "replayed": 0,
+      "resyncs": 0
+    },
+    "ticker": {
+      "state": "live",
+      "planner": true,
+      "wanted": 103,
+      "subscribed": 103,
+      "parked": 0,
+      "cap": 3000,
+      "byMode": {
+        "full": 103,
+        "quote": 0,
+        "ltp": 0
+      },
+      "connections": 1,
+      "maxConnections": 3
+    },
+    "warmTier": {
+      "on": false,
+      "state": "off",
+      "note": "",
+      "stocks": 0,
+      "rows": 0,
+      "seq": 0,
+      "clients": 0,
+      "model": "warm-v1"
+    },
+    "warmup": {
+      "readyMs": 43,
+      "state": "ready"
+    }
+  },
+  "end": {
+    "rssMB": 148,
+    "heapMB": 89
+  }
+}

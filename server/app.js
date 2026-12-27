@@ -118,6 +118,8 @@ const { Prefs, DEFAULTS: PREF_DEFAULTS, OPTIONS: PREF_OPTIONS } = require("./pre
 const { Vault } = require("./vault");
 const zlibLib = require("zlib");
 const { Autopilot } = require("./autopilot");
+const { TradeCore } = require("./tradecore");
+const { eventsOn: coreEventsOn } = require("./market/events");
 const nseCalendar = require("./market/nse-holidays");
 const hours = require("./market/hours"); // 8 Dec 2026: the owner's hours (no heavy work 7:45 AM–3:35 PM, downloads from 3:45 PM)
 const { makeDeskReaders } = require("./desk-readers");
@@ -2770,6 +2772,56 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   // the Exit Guard tells the Risk Guardian when it turns a resting stop into a closing order (and reads which stops are its)
   if (exitGuard && !exitGuard.riskGuardian) exitGuard.riskGuardian = riskGuardian;
   if (opts.riskGuardianWatch !== false && opts.alertWatch !== false && !underTest) riskGuardian.start();
+
+  // The trading core (server/tradecore.js, 27 Dec 2026): ONE path from a stock to an order ticket — the live call as the
+  // confirmation, at most six named set-ups chosen by evidence, one grade (A, B, C or no trade), a plan sized by the risk gate
+  // with the settings that already exist, and a record of every graded call followed to its stop, target or square-off in R
+  // after costs. It reads; the card's button only opens the order ticket. It cannot place, change or cancel an order.
+  const tradeCore =
+    opts.tradeCore ||
+    new TradeCore({
+      market,
+      scanner,
+      bench,
+      bestcast,
+      setup,
+      settings: () => autopilot.settings(),
+      events: async (symbol) => {
+        const today = new Date((opts.now ? opts.now() : Date.now()) + 5.5 * 3600000).toISOString().slice(0, 10);
+        const ev = coreEventsOn(await autopilot.events({ days: 2, symbols: [symbol] }), today, symbol);
+        if (ev.avoidNew) return { avoidNew: true, text: `${ev.top || "An announcement"} today: no new trade around it.` };
+        return ev.sizeFactor < 1 && ev.top ? { text: `${ev.top} today: smaller size, or stand aside.` } : null;
+      },
+      guardian: riskGuardian,
+      exitGuard,
+      docs: store.docs,
+      now: opts.now,
+      log: opts.log || console,
+      isTradingDay: (d) => nseCalendar.isTradingDay(d),
+    });
+  if (market.ticker && opts.tradeCoreWatch !== false && opts.alertWatch !== false && !underTest) tradeCore.start();
+  const coreWrap = (fn) => async (req, res) => {
+    try {
+      res.json(await fn(req));
+    } catch (err) {
+      if (!err.status) console.error("[tradecore]", err && err.message ? err.message : err);
+      res.status(err.status || 500).json({ error: err.code || "tradecore_failed", message: err.message || "The trade plan could not be made." });
+    }
+  };
+  // whose account sizes the card: the owner's is the site's; a person with their own Zerodha account here gets theirs; anyone
+  // else gets the card without a size (the account comes from the session and from nothing else)
+  const tradingOf = (req) => {
+    if (req.user.role === "superadmin") return trading;
+    try {
+      return accounts.tradingFor(req.user.email);
+    } catch (_) {
+      return null;
+    }
+  };
+  const coreSym = (req) => decodeURIComponent(String(req.params.symbol || "")).toUpperCase().trim().slice(0, 30);
+  app.get("/api/admin/market/core", requireAdmin, coreWrap((req) => tradeCore.board({ days: Math.min(200, Math.max(1, Number(req.query.days) || 30)) })));
+  app.get("/api/admin/market/core/:symbol", requireAdmin, limiter(240, 60 * 1000), coreWrap((req) => tradeCore.card(coreSym(req), { trading: tradingOf(req) })));
+  app.post("/api/admin/market/core/calls/:id/opened", requireAdmin, limiter(120, 15 * 60 * 1000), coreWrap((req) => ({ call: tradeCore.opened(decodeURIComponent(String(req.params.id)).slice(0, 120), req.user.email, { paper: Boolean((req.body || {}).paper), qty: (req.body || {}).qty }) })));
   const rgWrap = (fn) => async (req, res) => {
     try {
       res.json(await fn(req));
@@ -3365,6 +3417,10 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
         return needs(st.trained ? "on" : "learning", st.trained ? `learned from ${st.sessions} sessions (to ${st.trainedTo}) · ${st.calls} calls kept` : "learns from the stored NIFTY 100 history in the evening; fixed rules until then");
       }),
       sys("autopilot", "Autopilot", "Playbooks before the open, triggers watched all session, proposals checked against your limits and graded afterwards — it never sends an order", () => (autopilot.settings().on ? needs("on") : { state: "off", detail: "switched off under Research → Autopilot → Limits" })),
+      sys("tradecore", "Trading core", "The trade plan on the Desk: the live call graded A, B or C, sized by the risk gate, with a ready order ticket. Every graded call is kept and followed to its stop, target or the square-off in R after costs; the followed stocks are read every five minutes from 9:30 to 2:45 PM — it never sends an order", () => {
+        const st = tradeCore.status();
+        return needs("on", `${st.calls} call${st.calls === 1 ? "" : "s"} kept · ${st.settled} settled · ${st.open} open`);
+      }),
       sys("exitguard", "Exit Guard", "Every live reading of an open position while the market is open and Trading is ON — it proposes an exit in a popup; an order is sent only when you press Approve", () => {
         const g = exitGuard.state();
         return g.settings.enabled ? (g.active ? needs("on", `${g.watching.length} position${g.watching.length === 1 ? "" : "s"} watched`) : needs("standing-by", g.why)) : { state: "off", detail: "switched off on the Positions page" };
@@ -3693,6 +3749,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   live.watch("open", () => openForecast.fingerprint());
   live.watch("expiry", () => expiryCal.fingerprint());
   live.watch("autopilot", () => autopilot.fingerprint());
+  live.watch("core", () => tradeCore.fingerprint());
   live.watch("exitguard", () => exitGuard.fingerprint());
   live.watch("riskguardian", () => riskGuardian.fingerprint());
   live.watch("ai", () => [ai.guard.status(), ai.status()]);
@@ -3866,6 +3923,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     accounts,
     prefs,
     autopilot,
+    tradeCore,
     exitGuard,
     riskGuardian,
     rgCalibrator,

@@ -267,3 +267,222 @@
     order: 2;
   }
 }
+
+/* ---------------------------------------------------------------- the trade plan (27 Dec 2026): grade, plan, one button */
+.tp {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--line-2, var(--line));
+  border-radius: 6px;
+  background: var(--surface-2);
+}
+.tp--A,
+.tp--B {
+  border-left-color: var(--up);
+}
+.tp--short.tp--A,
+.tp--short.tp--B {
+  border-left-color: var(--down);
+}
+.tp--C {
+  border-left-color: var(--warn);
+}
+.tp__head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+}
+.tp__grade {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--line-2, var(--line));
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1;
+}
+.tp--A .tp__grade,
+.tp--B .tp__grade {
+  border-color: var(--up-line, var(--up));
+  background: var(--up-bg);
+  color: var(--up-ink, var(--ink));
+}
+.tp--short.tp--A .tp__grade,
+.tp--short.tp--B .tp__grade {
+  border-color: var(--down-line, var(--down));
+  background: var(--down-bg);
+  color: var(--down-ink, var(--ink));
+}
+.tp--C .tp__grade {
+  border-color: var(--warn-line, var(--warn));
+  background: var(--warn-bg);
+  color: var(--warn-ink, var(--ink));
+}
+.tp__title {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+.tp__title strong {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+.tp__headline {
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.tp__act {
+  display: flex;
+  justify-content: flex-end;
+  min-width: 0;
+}
+.adm .tm .an .tp__go {
+  min-height: 36px;
+  white-space: normal;
+  text-align: center;
+}
+.tp__nums {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
+  gap: 8px 14px;
+  margin: 0;
+}
+.tp__num {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+.tp__num dt {
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.tp__num dd {
+  display: grid;
+  gap: 1px;
+  margin: 0;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.tp__num dd.is-up {
+  color: var(--up-ink, var(--ink));
+}
+.tp__num dd.is-down {
+  color: var(--down-ink, var(--ink));
+}
+.tp__num dd small {
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.35;
+}
+.tp__note,
+.tp__cap {
+  margin: 0;
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.tp__note {
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--surface);
+}
+.tp__note.is-block,
+.tp__note.is-avoid {
+  border-color: var(--down-line, var(--down));
+  background: var(--down-bg);
+}
+.tp__note.is-cut,
+.tp__note.is-warn,
+.tp__note.is-wait {
+  border-color: var(--warn-line, var(--warn));
+  background: var(--warn-bg);
+}
+.tp__note.is-good,
+.tp__note.is-take {
+  border-color: var(--up-line, var(--up));
+  background: var(--up-bg);
+}
+.tp__cap {
+  color: var(--ink-2);
+}
+.tp__checks {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+  gap: 5px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tp__check {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  gap: 6px;
+  align-items: start;
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.tp__mark {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+  border: 1px solid var(--line-2, var(--line));
+  border-radius: 50%;
+  color: var(--ink-2);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+}
+.tp__check.is-good .tp__mark {
+  border-color: var(--up-line, var(--up));
+  color: var(--up-ink, var(--up));
+}
+.tp__check.is-bad .tp__mark {
+  border-color: var(--down-line, var(--down));
+  color: var(--down-ink, var(--down));
+}
+.tp__check.is-warn .tp__mark {
+  border-color: var(--warn-line, var(--warn));
+  color: var(--warn-ink, var(--ink));
+}
+.tp__foot {
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 1.45;
+}
+/* a phone: the button takes its own row under the grade and the headline, full width, easy to reach */
+@container (max-width: 519px) {
+  .tp__head {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .tp__act {
+    grid-column: 1 / -1;
+  }
+  .adm .tm .an .tp__go {
+    width: 100%;
+    min-height: 44px;
+  }
+  .tp__nums {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

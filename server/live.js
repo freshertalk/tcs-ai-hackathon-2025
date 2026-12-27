@@ -52,6 +52,7 @@ const ROUTE_TOPICS = [
   ["/api/admin/market/expiries", ["expiry"]],
   ["/api/admin/market/open-forecast", ["open"]],
   ["/api/admin/market/alerts", ["alerts", "market"]],
+  ["/api/admin/market/core", ["core"]], // the trading core: a call opened as a ticket (tradecore.js)
   ["/api/admin/market", ["market"]],
   ["/api/admin/trading/risk-guardian", ["riskguardian", "trading"]], // the Risk Guardian's mode, settings and kill switch (riskguardian/engine.js)
   ["/api/admin/trading/exit-guard", ["exitguard", "trading"]], // the Exit Guard's settings and answers (trading/exitguard.js)
@@ -286,6 +287,7 @@ const DOC_TOPICS = [
   [/^academy_progress$/, ["academy-me"]],
   [/^robot\/|^robot_/, ["robot"]],
   [/^autopilot\/|^autopilot_/, ["autopilot"]],
+  [/^core_calls$/, ["core"]], // the trading core's graded calls and their outcomes
   [/^market\/open-|^open_forecasts$/, ["open"]],
   [/^market\/horizon|^horizon_/, ["horizon"]],
   [/^market\/ahead|^ahead_/, ["ahead"]],

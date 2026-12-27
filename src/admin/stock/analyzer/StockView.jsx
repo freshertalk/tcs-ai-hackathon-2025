@@ -30,7 +30,10 @@ import SessionHistory from "./SessionHistory";
 import HorizonCard, { ForecastChips, useHorizon } from "./HorizonCard";
 import ConsensusCard from "./ConsensusCard";
 import NextMoves, { useBestcast } from "./NextMoves";
-import BeforeYouAct from "./BeforeYouAct";
+import BeforeYouAct, { minsToSquareOff } from "./BeforeYouAct";
+import TradePlan, { planShown, useTradePlan } from "./TradePlan";
+import { tradeChecks } from "./intradayChecks";
+import { useExchangeNow } from "../../clock/exchangeClock";
 import AheadCard, { useAhead } from "./AheadCard";
 import EvidenceCard from "./EvidenceCard";
 import DeskReview from "../review/DeskReview";
@@ -321,6 +324,9 @@ export default function StockView({ symbol, quote, status, streaming = false, in
   // 15 Dec 2026: the Desk's combined 5- and 15-minute forecast, read once: the head's chips, the decision row and "before you
   // act" all show this one reading
   const cast = useBestcast(symbol, true);
+  // the trading core's card for this stock: the grade, the sized plan and the risk gate (server/tradecore.js)
+  const core = useTradePlan(symbol, Boolean(status && status.marketHours));
+  const nowMs = useExchangeNow(30000);
   // the engines behind the forecast (consensus, forecaster, early calls, evidence desk) sit folded under the analysis; the
   // choice is remembered. They stay mounted while folded, so each keeps reading as before (and opening a stock still tells
   // the evidence desk).
@@ -464,6 +470,11 @@ export default function StockView({ symbol, quote, status, streaming = false, in
   const tape = vd && vd.tape && vd.tape.bars && vd.tape.bars.length ? vd.tape : null;
   const px = quote && quote.streamed && isNum(quote.last) ? quote.last : vd && vd.available && vd.quoteLive && isNum(vd.last) ? vd.last : last;
   const pc = quote && isNum(quote.prevClose) ? quote.prevClose : a.price.prevClose;
+  // the trade plan takes the place of "before you act" while the market is open; what the forecast says against the plan
+  // (the stop inside the likely range, the lean the other way…) is carried into the plan's own list of checks
+  const hasPlan = planShown(core.data);
+  const castHz = cast.data && cast.data.available ? cast.data.horizons || [] : [];
+  const forecastWarns = hasPlan && core.data.plan ? tradeChecks({ day: dayCall, h5: castHz.find((x) => x.key === "5") || null, h15: castHz.find((x) => x.key === "15") || null, price: px, minsToSquareOff: minsToSquareOff(morning && morning.squareOff, nowMs) }).filter((c) => c.tone === "warn" && c.id !== "mis") : [];
   const pxChg = isNum(pc) && pc > 0 ? px - pc : chg;
   const pxChgPct = isNum(pc) && pc > 0 ? ((px - pc) / pc) * 100 : chgPct;
   const wanted = chartMode || "pro";
@@ -569,8 +580,14 @@ export default function StockView({ symbol, quote, status, streaming = false, in
         symbol={symbol}
         onAll={allCasts}
         state={cast}
-        lead={<DeskGlance a={a} v={vd} intraday={intraday} quote={quote} price={px} prevClose={pc} high={dayHigh} low={dayLow} setupsOn={on} onTab={openTab} onVerdict={showVerdict} morning={morning} parts="call" />}
-        aside={<BeforeYouAct day={dayCall} cast={cast.data} price={px} squareOff={morning && morning.squareOff} />}
+        lead={
+          <>
+            <DeskGlance a={a} v={vd} intraday={intraday} quote={quote} price={px} prevClose={pc} high={dayHigh} low={dayLow} setupsOn={on} onTab={openTab} onVerdict={showVerdict} morning={morning} parts="call" />
+            {/* 27 Dec 2026: the trade plan — one grade, the sized plan, the risk gate and one button — right under the call */}
+            {hasPlan && <TradePlan symbol={symbol} state={core} extra={forecastWarns} />}
+          </>
+        }
+        aside={hasPlan ? null : <BeforeYouAct day={dayCall} cast={cast.data} price={px} squareOff={morning && morning.squareOff} />}
       />
 
       {wide && panel}
