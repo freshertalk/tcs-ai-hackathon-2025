@@ -53,7 +53,7 @@ Verdicts: **keep** · **merge** (into the named place) · **fold** (stays, but b
 | Now | Every followed stock with its calls | keep |
 | Journal, Trade Analysis | The record and the review of real trades | keep (never removed) |
 | Debrief | After the close: the live call replayed | keep; the core's own record is added here |
-| Paper | The live call followed with play money | keep for now; overlaps the core's record (section 6) |
+| Paper | The live call followed with play money | keep for now; overlaps the core's record (section 15) |
 | Indices, Calendar | Background and dates | keep, off the trading path |
 | TradeAI, Social, Chart | Chat, the feed the news panel reuses, the full chart | keep |
 | Vinaypedia, AI Engine, Document | Learning and reference, already off the row | keep |
@@ -69,7 +69,7 @@ Verdicts: **keep** · **merge** (into the named place) · **fold** (stays, but b
 | Live scanner (`scanner.js`) | 1 s loop, NIFTY 100 on the stream | Research, home, the core (set-ups that fired) | keep |
 | Bench (`bench.js`, `market/bench.js`) | nightly duty | "which engines are proven" | keep: it decides which set-ups may be graded A |
 | Risk gate (`risk-gate.js`) | none | autopilot, the core | keep (never weakened); the core adds the clock and the day's room |
-| Autopilot (`autopilot.js`) | 30 s | proposals, the event calendar, the risk settings | keep; its proposals overlap the core's calls (section 6) |
+| Autopilot (`autopilot.js`) | 30 s | proposals, the event calendar, the risk settings | keep; its proposals overlap the core's calls (section 15) |
 | Forecaster, evidence desk, early calls, consensus, combined forecast | 30 s each | the Desk's next 5 and 15 minutes | keep; enters the grade only once its own record proves it |
 | Morning call, opening forecast, Ten at 8, Stocks of the Day, Top 10 | minutes | the morning | keep (pre-market) |
 | Paper robot, market recorder, option recorder, flight recorder | 2 to 10 s | history the learners and the bench read | keep (records) |
