@@ -2885,6 +2885,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
         return { decisionNeeded: tradeNeed(card).need, changePct: f.changePct, usualPct: f.usualPct, volumePace: f.volumePace, event: card.event };
       },
       marketOpen: () => Boolean(market.status().marketHours),
+      onRead: (legacy) => ai.adoptNews(legacy),
       background: (fn) => withPriority("background", fn),
       fetchImpl: outsideFetch(opts.newsFetch),
       docs: store.docs,

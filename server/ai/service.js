@@ -1013,6 +1013,21 @@ class AiService {
     return out;
   }
 
+  /**
+   * A news read made elsewhere (the Desk's News & events panel, server/desknews.js) is kept here too, in this check's shape:
+   * every feature that reads "the news check" (the strategist, AI Research, TradeAI) then finds the newest read and does not
+   * pay for a second search of the same stock within the half hour.
+   */
+  adoptNews(n) {
+    if (!n || !n.symbol || !n.at) return false;
+    const all = this._newsAll();
+    all[n.symbol] = n;
+    const keys = Object.keys(all);
+    if (keys.length > NEWS_KEEP) keys.sort((a, b) => Date.parse(all[a].at) - Date.parse(all[b].at)).slice(0, keys.length - NEWS_KEEP).forEach((k) => delete all[k]);
+    this.docs.write("ai/news.json", all);
+    return true;
+  }
+
   /* --------------------------------------------------------------- brief */
 
   /** Everything the strategist is shown about one stock. Market data only — nothing personal. */

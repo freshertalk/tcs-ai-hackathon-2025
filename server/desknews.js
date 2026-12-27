@@ -219,6 +219,29 @@ function checkRead(d, sources) {
   };
 }
 
+/** The read in the shape of the older "news check" (ai/service.js news()), which the strategist, AI Research and TradeAI read. */
+function legacyOf(read) {
+  const ups = read.items.filter((i) => i.direction === "up").length;
+  const downs = read.items.filter((i) => i.direction === "down").length;
+  return {
+    symbol: read.symbol,
+    name: read.name,
+    at: read.at,
+    model: read.model,
+    move: null,
+    tone: read.nothing ? "none" : ups && downs ? "mixed" : ups ? "positive" : downs ? "negative" : "neutral",
+    headline: read.summary,
+    explainsMove: "unknown",
+    items: read.items.map((i) => ({ date: i.when || i.age || "", what: `${i.headline} (${i.source}, ${i.tierLabel.toLowerCase()})`, read: i.direction === "up" ? "positive" : i.direction === "down" ? "negative" : "neutral" })),
+    upcoming: read.upcoming,
+    caveats: read.caveats,
+    text: [read.summary, ...read.items.map((i) => `- ${i.headline} (${i.source}${i.when ? `, ${i.when}` : ""}). ${i.why}`)].join("\n").slice(0, 5000),
+    sources: read.items.map((i) => ({ url: i.url, title: i.headline, cited: true })),
+    usage: { inputTokens: read.usage.input, outputTokens: read.usage.output, searches: read.usage.searches },
+    from: "News & events",
+  };
+}
+
 class DeskNews {
   /**
    * @param ai         the AiService (search client, model chain, spend guard)
@@ -228,8 +251,9 @@ class DeskNews {
    * @param market     nameOf, quotes, minuteBarsBetween
    * @param factsOf    (symbol) => { decisionNeeded, changePct, usualPct, volumePace, event } from the trading core's last card, or null
    * @param marketOpen () => boolean
+   * @param onRead     (read in the older news check's shape) => void — so the other AI features find this read (ai.adoptNews)
    */
-  constructor({ ai, gate, filings, social = null, market, factsOf = null, marketOpen = () => true, background = (fn) => fn(), fetchImpl = globalThis.fetch, docs, now = () => Date.now(), log = console }) {
+  constructor({ ai, gate, filings, social = null, market, factsOf = null, marketOpen = () => true, onRead = null, background = (fn) => fn(), fetchImpl = globalThis.fetch, docs, now = () => Date.now(), log = console }) {
     this.ai = ai;
     this.gate = gate;
     this.filings = filings;
@@ -237,6 +261,7 @@ class DeskNews {
     this.market = market;
     this.factsOf = factsOf;
     this.marketOpen = marketOpen;
+    this.onRead = onRead;
     this.background = background;
     this.fetch = fetchImpl;
     this.docs = docs;
@@ -268,6 +293,13 @@ class DeskNews {
     if (keys.length > KEEP) keys.sort((a, b) => Date.parse(all[a].at) - Date.parse(all[b].at)).slice(0, keys.length - KEEP).forEach((k) => delete all[k]);
     if (this.docs) this.docs.write(NAME, all);
     this._rev += 1;
+    if (typeof this.onRead === "function") {
+      try {
+        this.onRead(legacyOf(read));
+      } catch (_) {
+        /* the read is kept here whatever happens there */
+      }
+    }
   }
   _ageMin(read) {
     return read ? Math.max(0, Math.round((this.now() - Date.parse(read.at)) / 60000)) : null;
@@ -594,4 +626,4 @@ class DeskNews {
   }
 }
 
-module.exports = { DeskNews, SEARCH_SYSTEM, SHAPE_SYSTEM, SHAPE_SCHEMA, placeOf, tierOfPublisher, leanOf, checkRead, NAME, RECORD };
+module.exports = { DeskNews, legacyOf, SEARCH_SYSTEM, SHAPE_SYSTEM, SHAPE_SCHEMA, placeOf, tierOfPublisher, leanOf, checkRead, NAME, RECORD };

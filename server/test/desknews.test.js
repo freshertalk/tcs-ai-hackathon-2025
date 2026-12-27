@@ -218,8 +218,9 @@ function desk({ free = false, facts = null, search = true, shaped = SHAPED } = {
   const social = { forSymbol: () => ({ items: [{ title: "Acme Steel bags ₹500 crore order", source: "Mint · Markets", at: "2026-12-28T04:10:00.000Z", link: "https://www.livemint.com/a" }] }), settings: () => ({ sources: [{ enabled: true }, { enabled: false }], creds: { x: false } }) };
   const feed = `<rss><channel><item><title>Acme Steel bags Rs 500 crore order - Moneycontrol</title><link>https://news.google.com/rss/articles/abc</link><pubDate>Mon, 28 Dec 2026 04:20:00 GMT</pubDate></item><item><title>Acme Steel shares jump 3% - Some Blog</title><link>https://news.google.com/rss/articles/def</link><pubDate>Mon, 28 Dec 2026 04:40:00 GMT</pubDate></item></channel></rss>`;
   const newsFetch = async () => ({ ok: true, status: 200, headers: { get: () => null }, text: async () => feed });
-  const news = new DeskNews({ ai, gate, filings, social, market, factsOf: () => facts, marketOpen: () => true, fetchImpl: newsFetch, docs, now: () => clock.t, log: quiet });
-  return { news, gate, guard, filings, asked, clock, bars, dir };
+  const adopted = [];
+  const news = new DeskNews({ ai, gate, filings, social, market, factsOf: () => facts, marketOpen: () => true, onRead: (l) => adopted.push(l), fetchImpl: newsFetch, docs, now: () => clock.t, log: quiet });
+  return { news, gate, guard, filings, asked, adopted, clock, bars, dir };
 }
 const settle = async () => {
   for (let i = 0; i < 6; i += 1) await new Promise((r) => setImmediate(r));
@@ -263,6 +264,11 @@ test("a press reads the news: a search, then a shape; items tied to their pages;
   assert.equal(r.usd, Math.round((0.055 + 0.0064) * 10000) / 10000);
   const items = s.gate.status().today.items;
   assert.deepEqual(items.map((i) => [i.kind, i.auto, i.searches]), [["news", false, 0], ["news", false, 3]]);
+  // the other AI features (the strategist, AI Research, TradeAI) find this read as their "news check": no second search
+  assert.equal(s.adopted.length, 1);
+  assert.deepEqual({ tone: s.adopted[0].tone, headline: s.adopted[0].headline, n: s.adopted[0].items.length, searches: s.adopted[0].usage.searches }, { tone: "positive", headline: "An order win this morning; results tomorrow.", n: 2, searches: 3 });
+  assert.equal(s.adopted[0].items[0].what, "Acme won a ₹500 crore order from a state utility (Mint, press)");
+  assert.equal(s.adopted[0].sources[0].url, "https://www.livemint.com/companies/acme");
   // again within the window: the stored read, nothing asked
   s.clock.t += 6 * 60000;
   const again = await s.news.ask("ACMESTEEL");
