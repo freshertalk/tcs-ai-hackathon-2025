@@ -2660,3 +2660,23 @@ promises a profit, a fill or a price.
   drops the trails when drawing gets slow; "motion off" and "reduce motion" are honoured.
 - **Order ticket and Chat Trade** send the named stop with the check and the order (it is not an order) so the shield
   can measure the loss at it.
+
+### The sniper desk (2026-12-28)
+
+Report: `docs/architecture/39-sniper-desk.md`. Tested on a made-up day against a simulated Zerodha only; the odds are not
+measured on real history until the VPS has run them. Nothing here promises a profit.
+
+- **The sniper** (`server/market/sniper.js` rules, `server/sniper.js` service, `src/admin/sniper/`): the board on the
+  Watchlist and a popup when all twelve checks hold on two readings. It sends nothing by itself. One press sends a LIMIT
+  entry; the server sends the stop-loss for what fills (`server/chattrade/shots.js`). It runs on the scanner's loop, with
+  no timer of its own. `GET /api/admin/market/sniper`, `PUT …/settings`, `POST …/:id/:action` (superadmins).
+- **Measured odds and exits** (`server/market/shotodds.js`, `shotrules.js`, `server/shotbench.js`): every shot the stored
+  5-minute history offered, traded with charges and slippage, corrected for the number of kinds tried; run by the bench at
+  night into `market/shots.json`. By hand: `node server/measure-shots.js` (read-only, one file of counts, not in market
+  hours). Until it has run, a shot is practice only and no real order is offered.
+- **Order safety**: an order whose answer was lost is never sent twice, a refused exit gives the position its stop back,
+  Exit All keeps the stop of what it could not close, an enlarged order is checked like a new one, and the Loss Shield
+  keeps room for orders sent a moment ago (`order-safety.test.js`).
+- **Motion** (`src/admin/ux/flow.css`, `src/admin/motion/flow.js`): the browser's own scroll-driven animations inside
+  `@supports`, one set of timings, `content-visibility` on long pages (use `reach(el)` to jump inside them). Nothing in
+  the trading pages waits for an animation; "motion off" and "reduce motion" are honoured.

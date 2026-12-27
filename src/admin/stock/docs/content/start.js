@@ -73,6 +73,8 @@ export const START = [
         ["Option Chain", "For F&O stocks and indices: OI, OI change, IV and delta of every strike, PCR, max pain, the call and put walls, fresh writing, futures build-up, the expected move and a bias — one factor in the decisions."],
         ["Daily Goal", "Today’s target (3% of the morning’s margin) and stop (1.5%), always in the top bar, with live reminders when you give profits back — on screen and on your phone."],
         ["Replay (Debrief)", "Mechanical replay of the day’s calls at 5-minute closes, in R, with costs."],
+        ["Sniper", "Watches the stocks you choose and proposes a shot only when every check holds; one press sends the entry and its stop."],
+        ["Loss Shield", "Refuses a new risk that is too large, and offers a losing position for closing in a popup."],
         ["Risk Guard", "Server-side daily loss limit, profit lock and caps — never blocks an exit."],
         ["Paper Trader", "The same engine with play money, and findings that become text in the skills file."],
         ["Trade Analysis Engine", "Daily practices, process score, “why” and advice from the day’s closed trades."],

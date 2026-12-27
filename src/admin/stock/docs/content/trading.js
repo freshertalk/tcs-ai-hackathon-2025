@@ -348,11 +348,57 @@ export const TRADING = [
       { h: "What it is not" },
       { ul: [
         "**Not automatic.** Nothing is sold or bought without your press. If you want stops that rest at Zerodha and act while you are away, that is the Risk Guardian’s Live mode (its own chapter, your own switch).",
-        "**Not a guarantee.** A limit is not a promise: a market that gaps, or a stock locked at its circuit, can lose more than any limit. The day’s loss is read before charges.",
+        "**Not a guarantee.** A limit is not a promise: a market that gaps, or a stock locked at its circuit, can lose more than any limit. The day’s loss is counted after Zerodha’s estimated charges, on the page as on the server.",
         "**Not a forecast.** It measures what an order could lose and what a position is losing. It says nothing about where the price goes next.",
         "Every refusal, lock, proposal, answer and order is in the audit log; exits approved from a Loss Shield popup are counted apart in the Exit Guard’s record.",
       ] },
       { warn: "The Loss Shield was built and tested against a simulated Zerodha only. It has not yet been through a live session: read its first refusals and popups with care, and tell it your real capital if this morning’s margin is not the figure you want your limits measured against." },
+    ],
+  },
+
+  {
+    id: "sniper",
+    part: "trading",
+    title: "The sniper: wait, one shot, a stop with it, and out early when it is not working",
+    intro: "Most losses of a day come from trades that had one or two reasons and not the rest. The sniper keeps an eye on the stocks you choose, long and short, and stays quiet until every check holds at once. “No shot today” is a normal answer. It never sends an order by itself: it proposes, you press.",
+    blocks: [
+      { p: "**Where:** the board at the top of the Watchlist, and a **Shot ready** popup on every private page (with a message to your phone, a setting). Pin up to 15 stocks with **Watch a stock**, or choose one of your Watchlist groups under **Limits**." },
+      { table: { label: "The four states",
+        head: ["State", "What it means"],
+        rows: [
+          ["Waiting", "Nothing is building on either side."],
+          ["Forming", "The live reading leans one way or a set-up has fired, but the ground is not ready. The line beside it says what is missing."],
+          ["Armed", "The ground is ready: market, sector, news, time and limits. It waits only for the trigger or the price."],
+          ["Ready", "Every check held on two readings in a row. The popup opens with a countdown of 90 seconds."],
+        ],
+      } },
+      { logic: {
+        title: "The twelve checks",
+        who: "The server (server/market/sniper.js), each time the scanner reads new prices. Arithmetic only, no AI.",
+        when: "One missing check is enough to keep it quiet. Each shows its figure in the popup under “All 12 checks, and what ends it”.",
+        steps: [
+          "**Ground:** a price under 15 seconds old; between 9:30 AM and 2:45 PM (from 9:20 AM for opening set-ups) with at least 45 minutes to the square-off; the market and the sector leaning the same way; no results, corporate action, F&O ban or adverse news today; a shot left (three a day, and none in a stock that was stopped out today).",
+          "**Trigger:** a set-up has fired; the trade plan is graded A; the price is no more than 0.25R past the entry (**R** = the distance from entry to stop); no level stands in the way before 90% of the distance to the target; the spread costs at most 0.1R and the book holds your size; the Loss Shield allows the order.",
+          "**Measured odds:** this kind of shot (set-up, side, market backdrop, time of day, quality) has paid on the stored history after charges and slippage, by more than luck explains. The low end of its range must be better than break-even, not only its average.",
+        ],
+        limits: "All these figures are cautious first values, not measured best ones. You can change them under Limits.",
+      } },
+      { h: "Taking it" },
+      { ul: [
+        "**One press covers two orders:** the entry as a LIMIT order at the most the shot may pay, and its stop-loss, sent by the server as soon as the entry fills, for the quantity that filled. It does not depend on this page staying open.",
+        "**Not filled in 45 seconds:** the entry is withdrawn. A part that filled keeps its stop.",
+        "**Odds not measured yet = practice only.** With Trading ON no real order is offered for such a shot; its result is still recorded. With Trading OFF it can be taken on the paper book, marked **SIMULATED**.",
+        "**Let it pass** and the same shot is not offered again for 15 minutes.",
+      ] },
+      { h: "After the entry" },
+      { ul: [
+        "**Book half at 1R** and move the stop to the entry; **move the stop closer**; **the target is reached**: each is a proposal with its own press. For a real position a way of leaving is proposed only if it earned money when it was replayed on the stored history. The board lists every one that was tried, used or not.",
+        "**A losing real position** is offered for closing by the Loss Shield’s popup (the chapter before this one).",
+        "**Automatic stops** that move by themselves are the Risk Guardian’s Live mode only: your switch.",
+      ] },
+      { h: "The record" },
+      { p: "Every ready shot is kept and graded on 1-minute prices, whether you took it or not: **Today’s shots and the record** on the board. **What the odds said, and what then happened** compares the promised share of winners with the real one; “off” marks a row that missed the range chance allows. The odds are measured again every night on the server’s own stored history." },
+      { warn: "Built and tested on a made-up day against a simulated Zerodha. It has not been through a live session, and its odds have not yet been measured on the real history. It raises the bar for a trade; it cannot promise that a trade wins." },
     ],
   },
 
