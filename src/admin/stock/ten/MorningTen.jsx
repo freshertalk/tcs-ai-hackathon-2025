@@ -4,7 +4,7 @@
 // This page shows the list as it was published: for each stock how far it is expected to move, which way it leans (and whether
 // that lean is proven), the trend as it stands, every level, the reasons, and afterwards what the session really did. It reads
 // only: nothing here places an order, and no AI is used.
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api";
 import { useAuth } from "../../auth";
 import { everyVisible } from "../../visible";
@@ -31,13 +31,14 @@ export function useMorningTen() {
       /* no address to read */
     }
   }, [setGroupRaw]);
-  const load = useCallback(
-    () =>
-      api(group ? `${URL}?group=${encodeURIComponent(group)}` : URL)
-        .then((d) => setS({ d: d && d.layer ? d : null, error: "" }))
-        .catch((e) => setS((p) => ({ d: p.d, error: e.message || "Could not be read." }))),
-    [group]
-  );
+  const seq = useRef(0); // only the newest question may answer: a slow reply for the group just left is dropped (28 Dec 2026)
+  const load = useCallback(() => {
+    seq.current += 1;
+    const mine = seq.current;
+    return api(group ? `${URL}?group=${encodeURIComponent(group)}` : URL)
+      .then((d) => mine === seq.current && setS({ d: d && d.layer ? d : null, error: "" }))
+      .catch((e) => mine === seq.current && setS((p) => ({ d: p.d, error: e.message || "Could not be read." })));
+  }, [group]);
   useEffect(() => {
     load();
     return everyVisible(load, 60000, { topics: ["ten"], gate });
@@ -529,7 +530,7 @@ export default function MorningTen({ data, error, reload, onOpen, group = "", se
         {msg && <p className="mt-dim">{msg}</p>}
         {error && <p className="adm-alert adm-alert--info">{error}</p>}
         {l && l.stale && <p className="mt-warn">The stored prices end on {dayWords(l.barsTo)}: Zerodha was not connected after the last session, so this list rests on older prices. Connect in the evening and it is prepared again by itself.</p>}
-        {!l && d.error && <p className="mt-warn">{d.error}</p>}
+        {d.error && <p className="mt-warn">{l ? `The last update failed, so this list may be old. ${d.error}` : d.error}</p>}
       </section>
 
       <Tiles d={d} />

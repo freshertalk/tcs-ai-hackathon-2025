@@ -16,6 +16,8 @@ const OVERRIDE_FIELDS = [
 ];
 
 const text = (v) => (v === undefined || v === null ? "" : String(v));
+/** The boxes of a group left blank (28 Dec 2026): a blank figure used to be dropped and "saved" said all the same. */
+const blanks = (form, fields) => fields.filter((f) => f.k in form && String(form[f.k]).trim() === "").map((f) => f.label);
 const fromForm = (form) => Object.fromEntries(Object.entries(form).filter(([, v]) => v !== ""));
 
 function Num({ f, value, range, onChange, disabled }) {
@@ -87,6 +89,17 @@ export default function GuardianSettings({ g, onSaved }) {
     }
     setBusy(false);
   };
+  // a general figure has no "none": a blank one is named and nothing is saved
+  const saveFigures = (key, form, fields) => {
+    const empty = blanks(form, form.capitalSource === "fixed" ? [...fields, { k: "capitalFixed", label: "Fixed capital" }] : fields);
+    if (empty.length) {
+      const words = `Not saved: enter a figure in ${empty.join(", ")}.`;
+      setErr(words);
+      snack(words, { tone: "error" });
+      return undefined;
+    }
+    return save({ [key]: fromForm(form) }, key);
+  };
   const touch = (group, set) => (k) => (v) => {
     set((x) => ({ ...x, [k]: v }));
     setDirty((d) => ({ ...d, [group]: true }));
@@ -116,7 +129,7 @@ export default function GuardianSettings({ g, onSaved }) {
         </div>
       </Group>
 
-      <Group title="Every trade" note="An order that would break one of these is refused in Live and let through with a warning in Paper. An order that only closes or reduces a position is never refused." onSave={() => save({ limits: fromForm(limits) }, "limits")} busy={busy} dirty={dirty.limits}>
+      <Group title="Every trade" note="An order that would break one of these is refused in Live and let through with a warning in Paper. An order that only closes or reduces a position is never refused." onSave={() => saveFigures("limits", limits, LIMIT_FIELDS)} busy={busy} dirty={dirty.limits}>
         <div className="gdn-form">
           {groupFields("trade").map((f) => (
             <Num key={f.k} f={f} value={text(limits[f.k])} range={g.ranges.limits[f.k]} onChange={tl(f.k)} disabled={busy} />
@@ -136,7 +149,7 @@ export default function GuardianSettings({ g, onSaved }) {
         </div>
       </Group>
 
-      <Group title="The day" note="Day P&L is realised plus unrealised, after brokerage, STT, exchange charges, SEBI fees, GST and stamp duty, counting what closing everything now would cost. The floor only rises." onSave={() => save({ limits: fromForm(limits) }, "limits")} busy={busy} dirty={dirty.limits}>
+      <Group title="The day" note="Day P&L is realised plus unrealised, after brokerage, STT, exchange charges, SEBI fees, GST and stamp duty, counting what closing everything now would cost. The floor only rises." onSave={() => saveFigures("limits", limits, LIMIT_FIELDS)} busy={busy} dirty={dirty.limits}>
         <div className="gdn-form">
           {groupFields("day").map((f) => (
             <Num key={f.k} f={f} value={text(limits[f.k])} range={g.ranges.limits[f.k]} onChange={tl(f.k)} disabled={busy} />
@@ -152,7 +165,7 @@ export default function GuardianSettings({ g, onSaved }) {
         </div>
       </Group>
 
-      <Group title="The week, the month and the capital floor" note="When a longer limit is hit new entries are refused until the period ends. Below the capital floor they stay refused until the owner resets it by hand." onSave={() => save({ limits: fromForm(limits) }, "limits")} busy={busy} dirty={dirty.limits}>
+      <Group title="The week, the month and the capital floor" note="When a longer limit is hit new entries are refused until the period ends. Below the capital floor they stay refused until the owner resets it by hand." onSave={() => saveFigures("limits", limits, LIMIT_FIELDS)} busy={busy} dirty={dirty.limits}>
         <div className="gdn-form">
           {groupFields("long").map((f) => (
             <Num key={f.k} f={f} value={text(limits[f.k])} range={g.ranges.limits[f.k]} onChange={tl(f.k)} disabled={busy} />
@@ -160,7 +173,7 @@ export default function GuardianSettings({ g, onSaved }) {
         </div>
       </Group>
 
-      <Group title="The trail's dials" note="The distance is never a fixed number: it is the stock's own noise band at this moment, times these dials. They apply to every stock that has no accepted calibration and no override of its own." onSave={() => save({ trail: fromForm(trail) }, "trail")} busy={busy} dirty={dirty.trail}>
+      <Group title="The trail's dials" note="The distance is never a fixed number: it is the stock's own noise band at this moment, times these dials. They apply to every stock that has no accepted calibration and no override of its own." onSave={() => saveFigures("trail", trail, TRAIL_FIELDS)} busy={busy} dirty={dirty.trail}>
         <div className="gdn-form">
           {TRAIL_FIELDS.map((f) => (
             <Num key={f.k} f={f} value={text(trail[f.k])} range={g.ranges.trail[f.k]} onChange={tt(f.k)} disabled={busy} />
@@ -257,7 +270,7 @@ export default function GuardianSettings({ g, onSaved }) {
         </div>
       </Group>
 
-      <Group title="The engine's own timings" note={`Zerodha's limits as checked on ${g.health.rulesAsOf}: ${g.health.limits.zerodhaPerSecond} order requests a second, ${g.health.limits.perMinute} a minute, ${g.health.limits.perDay.toLocaleString("en-IN")} a day, ${g.health.limits.modsPerOrder} changes to one order. The engine keeps under all of them with one limiter for every order, and near a limit only exits go out.`} onSave={() => save({ engine: fromForm(engine) }, "engine")} busy={busy} dirty={dirty.engine}>
+      <Group title="The engine's own timings" note={`Zerodha's limits as checked on ${g.health.rulesAsOf}: ${g.health.limits.zerodhaPerSecond} order requests a second, ${g.health.limits.perMinute} a minute, ${g.health.limits.perDay.toLocaleString("en-IN")} a day, ${g.health.limits.modsPerOrder} changes to one order. The engine keeps under all of them with one limiter for every order, and near a limit only exits go out.`} onSave={() => saveFigures("engine", engine, ENGINE_FIELDS)} busy={busy} dirty={dirty.engine}>
         <div className="gdn-form">
           {ENGINE_FIELDS.map((f) => (
             <Num key={f.k} f={f} value={text(engine[f.k])} range={g.ranges.engine[f.k]} onChange={te(f.k)} disabled={busy} />

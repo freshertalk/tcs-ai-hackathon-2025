@@ -215,3 +215,15 @@ test("the routes are the superadmins' only, need the request header, and answer 
     if (made.live && made.live.stop) made.live.stop();
   }
 });
+
+test("28 Dec 2026: a closed loan's unticked month is not overdue, not due and not in the month's figures", () => {
+  const { loans } = make();
+  const id = loans.add(terms({ totalAmount: 30000, emiAmount: 12000, rate: 0, method: "emi" }), "me");
+  // the bank says nothing is owed any more, with the months themselves never ticked
+  loans.setMonth(id, "2026-11", { bankBalance: 0 }, "me");
+  const v = loans.view();
+  const l = only(v);
+  assert.equal(l.summary.closed, true);
+  assert.ok(l.rows.length && l.rows.every((r) => r.state === "closed"), JSON.stringify(l.rows.map((r) => r.state)));
+  assert.deepEqual([l.summary.overdueCount, v.totals.overdueCount, v.totals.month.count, v.totals.month.leftAmount], [0, 0, 0, 0]);
+});

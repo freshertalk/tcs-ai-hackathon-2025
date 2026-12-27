@@ -84,3 +84,14 @@ test("Clear all (8 Dec 2026): one button closes every note at once, the waiting 
   act(() => snack("After the clear."));
   expect(screen.getByText("After the clear.")).toBeTruthy();
 });
+
+test("28 Dec 2026: a note said again gets its full time again", () => {
+  render(<SnackHost />);
+  act(() => snack("Not saved.", { ms: 10000 }));
+  act(() => jest.advanceTimersByTime(8000));
+  act(() => snack("Not saved.", { ms: 10000 }));
+  act(() => jest.advanceTimersByTime(8000));
+  expect(screen.getByText(/Not saved\./)).toBeTruthy();
+  act(() => jest.advanceTimersByTime(3000));
+  expect(screen.queryByText(/Not saved\./)).toBeNull();
+});

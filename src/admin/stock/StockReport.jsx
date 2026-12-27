@@ -284,7 +284,8 @@ function Terminal() {
       { id: "a:theme", label: "Dark or light theme", keywords: "appearance colours", kbd: "T", run: toggleTheme },
       { id: "a:keys", label: "Keyboard shortcuts", keywords: "help keys", kbd: "?", run: () => setHelp(true) },
     ];
-    if (hasTrade) {
+    // a phone or a tablet has no dock to show or hide (its positions are a workspace of the bottom bar)
+    if (hasTrade && !bottomNav) {
       list.push({
         id: "a:dock",
         label: "Show or hide the positions dock",
@@ -295,11 +296,13 @@ function Terminal() {
           toggleDock();
         },
       });
+    }
+    if (hasTrade) {
       // the palette can switch trading OFF at once; switching it ON stays a deliberate act on its own page
       list.push(tradeOn ? { id: "a:off", label: "Turn trading OFF", keywords: "switch stop halt kill", run: () => trade.setSwitch(false) } : { id: "a:switch", label: "Open the trading switch", keywords: "turn trading on", run: () => go("account") });
     }
     return list;
-  }, [hasTrade, tradeOn, trade, toggleTheme, toggleDock, go]);
+  }, [hasTrade, bottomNav, tradeOn, trade, toggleTheme, toggleDock, go]);
 
   // One line until asked for more: a card's description and the long footnotes open on a
   // click or a tap. On a phone or tablet the reference blocks of the verdict and the order

@@ -736,6 +736,7 @@ function Schedule({ loan, data, busy, onPaid, onSave, onEdit, onUpTo, onUpload, 
 
 /* ------------------------------------------------------------------ the foot: when it was last saved */
 function SavedFoot({ data, readAt }) {
+  const h = useHidden(); // the words of a change carry its amounts
   const { last, autoAt, store, byPerson } = data.saved;
   return (
     <footer className="lo-saved" aria-label="Last saved">
@@ -745,7 +746,7 @@ function SavedFoot({ data, readAt }) {
           <dd>
             {last ? (
               <>
-                <b>{when(last.at)}</b> by {last.by} — {last.name}: {last.what}
+                <b>{when(last.at)}</b> by {last.by} — {last.name}: {h(last.what)}
               </>
             ) : (
               "nothing saved yet"
@@ -756,7 +757,7 @@ function SavedFoot({ data, readAt }) {
           <div>
             <dt>Last change by a person</dt>
             <dd>
-              <b>{when(byPerson.at)}</b> by {byPerson.by} — {byPerson.name}: {byPerson.what}
+              <b>{when(byPerson.at)}</b> by {byPerson.by} — {byPerson.name}: {h(byPerson.what)}
             </dd>
           </div>
         )}
@@ -1242,13 +1243,13 @@ export default function Loans() {
           <SectionHead title="History" sub="The last 100 changes, newest first" />
           {data.history.length ? (
             <ol className="lo-history">
-              {data.history.map((h, i) => (
-                <li key={`${h.at}-${h.loanId}-${i}`}>
-                  <time dateTime={h.at}>{when(h.at)}</time>
+              {data.history.map((x, i) => (
+                <li key={`${x.at}-${x.loanId}-${i}`}>
+                  <time dateTime={x.at}>{when(x.at)}</time>
                   <span>
-                    <b>{h.name}</b>: {h.what}
+                    <b>{x.name}</b>: {h(x.what)}
                   </span>
-                  <small>by {h.by}</small>
+                  <small>by {x.by}</small>
                 </li>
               ))}
             </ol>

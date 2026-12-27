@@ -7,7 +7,7 @@
 // 1R target, otherwise out at the square-off — before and after an assumed cost.
 // It is not a record of anything that was traded.
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api";
 import { adminPath } from "../../paths";
 import { Alert, Loading } from "../../ui";
@@ -297,18 +297,23 @@ export default function Debrief({ onOpen = null }) {
   const cols = useCols();
   const [part, setPart] = usePageTab("debrief", PART_IDS);
 
+  const seq = useRef(0);
   const load = useCallback(() => {
-    let alive = true;
+    // only the newest read counts, whoever asked for it (the cost picked, Refresh, a live topic)
+    seq.current += 1;
+    const mine = seq.current;
     // while it reloads, the previous numbers stay on screen (dimmed): no flash, no jump
     setCard((c) => ({ ...c, loading: true, error: "" }));
     api(`/api/admin/market/scorecard?cost=${encodeURIComponent(cost)}`)
-      .then((d) => alive && setCard({ loading: false, data: d, error: "" }))
-      .catch((e) => alive && setCard((c) => ({ loading: false, data: c.data, error: e.message })));
-    return () => {
-      alive = false;
-    };
+      .then((d) => mine === seq.current && setCard({ loading: false, data: d, error: "" }))
+      .catch((e) => mine === seq.current && setCard((c) => ({ loading: false, data: c.data, error: e.message })));
   }, [cost]);
-  useEffect(() => load(), [load]);
+  useEffect(() => {
+    load();
+    return () => {
+      seq.current += 1;
+    };
+  }, [load]);
   // live: a session scored, a debrief written or Zerodha connected — the card follows at once
   useTopics(["analysis", "market", "ai"], () => {
     load();

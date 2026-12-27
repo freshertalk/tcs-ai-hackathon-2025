@@ -5,7 +5,7 @@ import { Alert } from "../ui";
 import { DateField } from "../DatePicker";
 import { SectionHead } from "../ux/PageKit";
 import { cashLoans, dayName, rupees } from "./loanData";
-import { RemarksBox, URL_ } from "./shared";
+import { RemarksBox, URL_, useHidden } from "./shared";
 
 function PaymentForm({ loan, today, payment, onSubmit, onCancel }) {
   const [f, setF] = useState({ date: payment ? payment.date : today, amount: payment ? String(payment.amount) : "", note: payment ? payment.note : "" });
@@ -56,6 +56,7 @@ export default function CashLoans({ data, only = "", send, onPaid, onEdit, onRem
   const loans = only ? cashLoans(data).filter((l) => l.id === only) : cashLoans(data);
   const [open, setOpen] = useState(only);
   const [paying, setPaying] = useState(null); // { loanId, paymentId }
+  const h = useHidden();
   if (!loans.length) return null;
   const t = data.totals.cash;
   const saveRemark = (l, remarks) => send(`${URL_}/${l.id}`, { method: "PUT", body: { name: l.name, openingDate: l.openingDate, totalAmount: l.totalAmount, remarks } }).catch(onError);
@@ -68,7 +69,7 @@ export default function CashLoans({ data, only = "", send, onPaid, onEdit, onRem
     <section className="lo-card lo-cash" aria-label="Money from people">
       <SectionHead
         title="Money from people (cash)"
-        sub={only ? "What you have paid back, one entry at a time" : `${t.open} not paid in full · ${rupees(t.outstanding)} left of ${rupees(t.borrowed)}`}
+        sub={only ? "What you have paid back, one entry at a time" : h(`${t.open} not paid in full · ${rupees(t.outstanding)} left of ${rupees(t.borrowed)}`)}
         actions={
           onAdd ? (
             <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={onAdd}>

@@ -6,6 +6,7 @@ import ConnectPanel from "./ConnectPanel";
 
 jest.mock("../../api", () => ({ api: () => Promise.resolve({ available: false, reason: "no quote yet" }) }));
 jest.mock("../../visible", () => ({ everyVisible: () => () => {} }));
+jest.mock("../../auth", () => ({ useAuth: () => ({ user: { role: "superadmin", owner: true } }) }));
 
 const at = (h, m, dow = 2) => ({ min: h * 60 + m, sec: 0, dow, date: "2026-11-17", text: `${h}:${String(m).padStart(2, "0")}` });
 

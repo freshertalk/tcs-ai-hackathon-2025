@@ -1,0 +1,36 @@
+// The connection shown in the top bar (28 Dec 2026): one read lost on the way is not "Kite offline".
+import React from "react";
+import { act, render, screen } from "@testing-library/react";
+import { useKite } from "./TopBar";
+
+let mockAnswer = null;
+let mockRead = null;
+jest.mock("../../api", () => ({ api: () => (mockAnswer instanceof Error ? Promise.reject(mockAnswer) : Promise.resolve(mockAnswer)) }));
+jest.mock("react-router-dom", () => ({ Link: () => null, useSearchParams: () => [new URLSearchParams(), () => {}], useLocation: () => ({ pathname: "/" }), useNavigate: () => () => {} }));
+jest.mock("../../visible", () => ({ everyVisible: (fn) => { mockRead = fn; return () => {}; } }));
+jest.mock("../analyzer/liveTicks", () => ({ useStreamState: () => ({ state: "live" }) }));
+jest.mock("../trade/TradeContext", () => ({ useTrade: () => null }));
+
+const Probe = () => {
+  const k = useKite();
+  return <p>{k ? k.mode : "offline"}</p>;
+};
+const again = (answer) =>
+  act(async () => {
+    mockAnswer = answer;
+    mockRead();
+  });
+
+test("the last answer stays through one failed read and goes with the second in a row", async () => {
+  mockAnswer = { mode: "kite", kite: { user: "Sample Person" } };
+  render(<Probe />);
+  await act(async () => {});
+  expect(screen.getByText("kite")).toBeTruthy();
+  await again(new Error("lost"));
+  expect(screen.getByText("kite")).toBeTruthy();
+  await again({ mode: "kite", kite: {} });
+  await again(new Error("lost"));
+  expect(screen.getByText("kite")).toBeTruthy();
+  await again(new Error("lost"));
+  expect(screen.getByText("offline")).toBeTruthy();
+});

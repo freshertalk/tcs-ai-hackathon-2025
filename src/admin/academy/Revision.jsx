@@ -16,6 +16,10 @@ export default function Revision({ nav }) {
   const [shown, setShown] = useState(false);
   const [choice, setChoice] = useState(null);
   const [sent, setSent] = useState(() => new Set());
+  // the answered cards leave the list when a new list has arrived, not before: a re-read that failed used to bring them back
+  useEffect(() => {
+    setSent(new Set());
+  }, [d]);
   const queue = d ? d.due.filter((x) => !sent.has(x.key)) : [];
   const item = queue[0] || null;
   const key = item ? item.key : "";
@@ -30,10 +34,7 @@ export default function Revision({ nav }) {
     try {
       await api("/api/admin/academy/me/mark", { method: "POST", body: { key, rating } });
       setSent((s) => new Set([...s, key]));
-      if (queue.length <= 1) {
-        await reload();
-        setSent(new Set());
-      }
+      if (queue.length <= 1) await reload();
     } catch (e) {
       snack(e.message, { tone: "error" });
     }

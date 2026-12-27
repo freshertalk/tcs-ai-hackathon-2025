@@ -528,10 +528,12 @@ export default function RetroDays() {
 
   const load = useCallback(() => {
     const mine = ++seq.current;
+    const key = `${range.from || ""}|${range.to || ""}`;
     const q = new URLSearchParams({ ...(range.from ? { from: range.from } : {}), ...(range.to ? { to: range.to } : {}) });
     api(`/api/admin/analysis/retro${q.toString() ? `?${q}` : ""}`)
-      .then((d) => mine === seq.current && setState({ data: d, error: "", loading: false }))
-      .catch((e) => mine === seq.current && setState((s) => ({ data: s.data, error: (e && e.message) || "Could not be read.", loading: false })));
+      .then((d) => mine === seq.current && setState({ data: d, error: "", loading: false, key }))
+      // a failure keeps the figures only when they are this period's: another period's never stay under this title (28 Dec 2026)
+      .catch((e) => mine === seq.current && setState((s) => ({ data: s.key === key ? s.data : null, error: (e && e.message) || "Could not be read.", loading: false, key })));
   }, [range.from, range.to]);
   useEffect(() => {
     load();
@@ -548,7 +550,9 @@ export default function RetroDays() {
     setSel(next);
     if (next.kind !== "custom") setCustom(false);
     setPage(1);
-    setState((s) => ({ ...s, loading: true }));
+    // the same days again (a second press on the same button) read nothing new, so they are not "reading"
+    const r = rangeOf(next, today);
+    if (r.from !== range.from || r.to !== range.to) setState((s) => ({ ...s, loading: true }));
     try {
       window.localStorage.setItem(KEY, JSON.stringify(next));
     } catch (_) {

@@ -408,3 +408,15 @@ test("8 Dec 2026: no such banner with your own stop resting, with the Trading sw
   await show(state({ mode: "live", positions: [bare] }));
   expect(document.querySelector(".gdn-paper-bare")).toBeNull();
 });
+
+test("28 Dec 2026: a limit left blank is named and nothing is sent; it is never 'saved'", async () => {
+  await show(state());
+  fireEvent.click(screen.getByRole("tab", { name: "Limits" }));
+  mockCalls = [];
+  const loss = screen.getByLabelText(/Daily loss limit/);
+  fireEvent.change(loss, { target: { value: "" } });
+  fireEvent.click(within(loss.closest("fieldset")).getByRole("button", { name: "Save" }));
+  await settle();
+  expect(mockCalls.filter((c) => c.method === "PUT")).toEqual([]);
+  expect(screen.getByRole("alert").textContent).toContain("Not saved: enter a figure in Daily loss limit.");
+});

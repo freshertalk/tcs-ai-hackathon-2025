@@ -29,13 +29,17 @@ function Gauge({ label, used, limit, text, tip, danger }) {
 export default function RiskGuard({ trade, version }) {
   const [d, setD] = useState(null);
   const [form, setForm] = useState(null);
-  const [err, setErr] = useState("");
+  const [err, setErr] = useState(""); // a save that was refused
+  const [readErr, setReadErr] = useState(""); // the last read, gone as soon as one succeeds
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(() => {
     api("/api/admin/trading/risk")
-      .then((x) => setD(x))
-      .catch((e) => setErr(e.message));
+      .then((x) => {
+        setD(x);
+        setReadErr("");
+      })
+      .catch((e) => setReadErr(e.message));
   }, []);
   useEffect(() => {
     load();
@@ -58,7 +62,7 @@ export default function RiskGuard({ trade, version }) {
     setBusy(false);
   };
 
-  if (!d) return err ? <Alert>{err}</Alert> : null;
+  if (!d) return readErr ? <Alert>{readErr}</Alert> : null;
   const c = d.config;
   const s = d.standing;
   const locked = Boolean(d.lock || (s && s.locked));

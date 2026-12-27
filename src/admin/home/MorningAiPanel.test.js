@@ -5,6 +5,7 @@ import MorningAiPanel from "./MorningAiPanel";
 const mockCalls = [];
 let mockAnswer = null;
 let mockRole = "superadmin";
+let mockOwner = true;
 jest.mock("../api", () => ({
   api: (url, options) => {
     mockCalls.push([url, options]);
@@ -12,7 +13,7 @@ jest.mock("../api", () => ({
     return Promise.resolve(mockAnswer);
   },
 }));
-jest.mock("../auth", () => ({ useAuth: () => ({ user: { role: mockRole } }) }));
+jest.mock("../auth", () => ({ useAuth: () => ({ user: { role: mockRole, owner: mockOwner } }) }));
 
 // made-up answers: they check the panel, they say nothing about the market
 const review = (summary) => ({ summary, best: [{ symbol: "ALPHA", why: "a made-up reason" }], avoid: [{ symbol: "BETA", why: "another" }], rules: ["Wait for the first 15 minutes."] });
@@ -29,6 +30,7 @@ beforeEach(() => {
   mockCalls.length = 0;
   mockAnswer = VIEW;
   mockRole = "superadmin";
+  mockOwner = true;
 });
 
 test("both answers with who wrote them (paid first); the stocks open the desk; Zerodha's absence is said", async () => {
@@ -54,6 +56,7 @@ test("the owner sets the switch and may run it again; a member only reads", asyn
   await waitFor(() => expect(mockCalls.some(([u, o]) => u === "/api/admin/morning-ai/run" && o.method === "POST")).toBe(true));
   unmount();
   mockRole = "admin";
+  mockOwner = false;
   render(<MorningAiPanel />);
   expect(await screen.findByText("The paid read.")).toBeTruthy();
   expect(screen.queryByLabelText("Paid request at 7:30 AM")).toBeNull();
@@ -70,4 +73,12 @@ test("before the first run it says when it runs; a failed paid request is shown"
   expect(await screen.findByText("The free read.")).toBeTruthy();
   expect(screen.getByText(/Paid model: No paid company has a key saved/)).toBeTruthy();
   expect(screen.queryByText(/Zerodha was not connected/)).toBeNull();
+});
+
+test("28 Dec 2026: the switch is the owner's: another superadmin is not shown one the server would refuse", async () => {
+  mockRole = "superadmin";
+  mockOwner = false;
+  render(<MorningAiPanel />);
+  expect(await screen.findByText("The paid read.")).toBeTruthy();
+  expect(screen.queryByLabelText("Paid request at 7:30 AM")).toBeNull();
 });

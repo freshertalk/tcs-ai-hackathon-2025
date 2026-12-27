@@ -75,7 +75,13 @@ export default function PicksPanel({ picks, error, live = {}, deskOf, allHref })
         </>
       ) : picks.candidates.length ? (
         <>
-          <p className="fs-dim">Before the open: the stocks to watch. No call is made before 9:30.</p>
+          <p className="fs-dim">
+            {picks.phaseId === "open"
+              ? picks.connected
+                ? "No stock qualifies yet. The stocks to watch meanwhile:"
+                : "Zerodha is not connected, so no list can be made now. The stocks to watch:"
+              : "Before the open: the stocks to watch. No call is made before 9:30."}
+          </p>
           <ul className="fs-picks__watch">
             {picks.candidates.map((c) => (
               <li key={c.symbol}>

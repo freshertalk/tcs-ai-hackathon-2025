@@ -313,7 +313,7 @@ function ManualForm({ date, rec, onSaved, onCancel }) {
   );
 }
 
-function DayPanel({ date, cal, trips, manual, onClose, onChanged }) {
+function DayPanel({ date, cal, trips, manual, outside = false, onClose, onChanged }) {
   const ask = useDialog();
   const [editing, setEditing] = useState(false);
   const box = useRef(null);
@@ -359,7 +359,7 @@ function DayPanel({ date, cal, trips, manual, onClose, onChanged }) {
         <header className="jl-panel__head">
           <div>
             <h3 id="jl-panel-h">{nice}</h3>
-            <span className={`jl-src ${zerodha ? "is-zerodha" : manual ? "is-manual" : ""}`}>{zerodha ? "From Zerodha · read-only" : manual ? `Entered by hand${manual.updatedAt ? " · corrected" : ""}` : future ? "Ahead" : "No trades recorded"}</span>
+            <span className={`jl-src ${zerodha ? "is-zerodha" : manual ? "is-manual" : ""}`}>{zerodha ? "From Zerodha · read-only" : manual ? `Entered by hand${manual.updatedAt ? " · corrected" : ""}` : future ? "Ahead" : outside ? "Outside the period shown" : "No trades recorded"}</span>
           </div>
           <button type="button" className="jl-x" onClick={onClose} aria-label="Close the day">
             <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -438,6 +438,8 @@ function DayPanel({ date, cal, trips, manual, onClose, onChanged }) {
               </p>
             ) : future ? (
               <p className="jl-dim">A day ahead cannot be entered.</p>
+            ) : outside && !manual ? (
+              <p className="jl-dim">This day is outside the period picked above, so its trades were not read. Pick a period that includes it to see them.</p>
             ) : manual ? (
               <div className="jl-panel__acts">
                 <button type="button" className="adm-btn adm-btn--solid adm-btn--sm" onClick={() => setEditing(true)}>
@@ -475,8 +477,9 @@ const addMonths = (ym, n) => {
  * @param calendar  the period's days from Zerodha: [{ key: "YYYY-MM-DD", net, gross, charges, trades }]
  * @param trips     the latest trades (with their charges, one by one)
  * @param manual    days entered by hand
+ * @param fromDay, toDay  the period the days were read for: a day outside it is not "no trades", it was not read (28 Dec 2026)
  */
-export function MonthCalendar({ calendar = [], trips = [], manual = [], toDay = "", onChanged }) {
+export function MonthCalendar({ calendar = [], trips = [], manual = [], fromDay = "", toDay = "", onChanged }) {
   const byDay = useMemo(() => new Map(calendar.map((c) => [c.key, c])), [calendar]);
   const byManual = useMemo(() => new Map(manual.map((m) => [m.date, m])), [manual]);
   const latest = useMemo(() => {
@@ -497,6 +500,9 @@ export function MonthCalendar({ calendar = [], trips = [], manual = [], toDay = 
   for (let d = 1; d <= daysIn; d += 1) cells.push(`${ym}-${String(d).padStart(2, "0")}`);
   while (cells.length % 7) cells.push(null);
   const inMonth = (k) => k && k.startsWith(ym);
+  const outside = (k) => k <= today && Boolean((fromDay && k < fromDay) || (toDay && k > toDay));
+  const past = cells.filter((k) => k && k <= today);
+  const unread = past.filter(outside).length;
   const monthDays = [...byDay.values()].filter((c) => inMonth(c.key));
   const monthManual = [...byManual.values()].filter((c) => inMonth(c.date));
   const mNet = monthDays.reduce((a, c) => a + c.net, 0) + monthManual.reduce((a, c) => a + c.net, 0);
@@ -539,7 +545,7 @@ export function MonthCalendar({ calendar = [], trips = [], manual = [], toDay = 
           const net = c ? c.net : mm ? mm.net : null;
           const dow = i % 7;
           const weekend = dow >= 5;
-          const label = `${Number(k.slice(8))} ${title}: ${net === null ? "no trades" : `${sMoney(net)}${c ? `, ${c.trades} trade${c.trades === 1 ? "" : "s"}` : ""}${mm ? ", entered by hand" : ""}`}`;
+          const label = `${Number(k.slice(8))} ${title}: ${net === null ? (outside(k) ? "outside the period shown" : "no trades") : `${sMoney(net)}${c ? `, ${c.trades} trade${c.trades === 1 ? "" : "s"}` : ""}${mm ? ", entered by hand" : ""}`}`;
           return (
             <button
               key={k}
@@ -561,8 +567,13 @@ export function MonthCalendar({ calendar = [], trips = [], manual = [], toDay = 
           );
         })}
       </div>
+      {unread > 0 && (
+        <p className="jl-dim jl-cal__foot" role="status">
+          {unread === past.length ? "This month is outside the period picked above, so its trades are not shown." : `${unread} day${unread === 1 ? "" : "s"} of this month ${unread === 1 ? "is" : "are"} outside the period picked above, so any trades on ${unread === 1 ? "it" : "them"} are not shown or added up.`} Pick a longer period to see them.
+        </p>
+      )}
       <p className="jl-dim jl-cal__foot">Press a day for its trades and charges. Days with no Zerodha trades can be entered by hand; Zerodha's own days are read-only.</p>
-      {open && <DayPanel date={open} cal={byDay.get(open) || null} manual={byManual.get(open) || null} trips={trips} onClose={() => setOpen("")} onChanged={onChanged} />}
+      {open && <DayPanel date={open} cal={byDay.get(open) || null} manual={byManual.get(open) || null} trips={trips} outside={outside(open)} onClose={() => setOpen("")} onChanged={onChanged} />}
     </section>
   );
 }

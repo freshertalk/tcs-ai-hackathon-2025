@@ -6,6 +6,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { api } from "../../api";
 import { Alert, Loading } from "../../ui";
+import { isExchangeToday } from "../../clock/exchangeClock";
 import { inr, isNum, num, when } from "../analyzer/format";
 import { useDialog } from "../../dialog/DialogProvider";
 import "./paper.css";
@@ -197,6 +198,9 @@ export default function Paper() {
   };
   const t = s.tested;
   const today = s.today.summary;
+  // before the first run of the day the server still holds the last session's trades: they are not called "today" (28 Dec 2026)
+  const isToday = !s.today.date || isExchangeToday(`${s.today.date}T12:00:00+05:30`);
+  const dayWord = isToday ? "Today" : "Last session";
 
   return (
     <div className="pp">
@@ -269,6 +273,7 @@ export default function Paper() {
           </button>
         </div>
         <Alert kind={msg.kind === "ok" ? "ok" : "error"}>{msg.text}</Alert>
+        <Alert>{err ? `The page could not be refreshed, so the figures below may be old. ${err}` : ""}</Alert>
         {s.job && s.job.error && <Alert>{s.job.error}</Alert>}
       </PageHead>
       <PageBar
@@ -276,8 +281,8 @@ export default function Paper() {
         labelTitle="Paper account"
         kpis={[
           { label: "Auto mode", value: s.auto ? "ON" : "OFF", tone: s.auto ? "up" : "", tip: "Paper-trades the live market every five minutes and tests the setup on history after each close, by itself. It never places an order." },
-          { label: "Today · net", value: rs(today.pnl), tone: dir(today.pnl), tip: "Today’s finished paper trades, in paper rupees after the assumed costs." },
-          { label: "Today · trades", value: `${today.trades}${today.open ? ` · ${today.open} open` : ""}` },
+          { label: `${dayWord} · net`, value: rs(today.pnl), tone: dir(today.pnl), tip: `${isToday ? "Today’s" : "The last session’s"} finished paper trades, in paper rupees after the assumed costs.` },
+          { label: `${dayWord} · trades`, value: `${today.trades}${today.open ? ` · ${today.open} open` : ""}` },
           { label: "History net R", value: rText(t.history.netR), tone: dir(t.history.netR), more: true, tip: "Paper trades from past sessions replayed through the same engine, in multiples of the risk taken." },
           { label: "All · won", value: t.all.finished ? `${t.all.winPct}%` : "—", more: true, tip: "Share of every finished paper trade on this setup that ended above zero after costs." },
         ]}
@@ -297,7 +302,7 @@ export default function Paper() {
         <section className="an-card">
           <header className="an-card__head">
             <div>
-              <h3>Today · live market{s.today.date ? ` · ${s.today.date}` : ""}</h3>
+              <h3>{dayWord} · live market{s.today.date ? ` · ${s.today.date}` : ""}</h3>
               <p>Updated every five minutes while auto mode is on and the market is open. Open trades are marked to the latest 5-minute close.</p>
             </div>
           </header>

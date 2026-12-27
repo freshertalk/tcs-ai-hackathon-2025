@@ -291,7 +291,8 @@ function TopPicks({ rows, risk, onOpen, onShow }) {
   const picks = rows.filter((r) => {
     if (!r.available || !r.best || r.best.grade === "C") return false;
     const h = headline(r);
-    return Boolean(h && !(h.kind === "swing" && h.side === "short"));
+    // a call with no plan draws no card (TopPick), so it does not take one of the three places
+    return Boolean(h && !(h.kind === "swing" && h.side === "short") && (h.plan || (h.kind === "swing" && planAt(h.rules, h.side, isNum(r.last) ? r.last : r.close, r.atr))));
   }).slice(0, 3);
   return (
     <section className="av-top" aria-labelledby="av-top-h" data-jump="Best today">

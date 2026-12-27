@@ -188,11 +188,12 @@ export default function TradingDays() {
 
   useEffect(() => {
     let alive = true;
+    const key = `${rng.from}|${rng.to}`; // the range these figures are of
     const load = () => {
       setState((s) => ({ ...s, loading: true }));
       readDays(rng.from, rng.to < today0 ? rng.to : today0)
-        .then((d) => alive && setState({ data: d, error: "", loading: false }))
-        .catch((e) => alive && setState((s) => ({ data: s.data, error: (e && e.message) || "Could not be read.", loading: false })));
+        .then((d) => alive && setState({ data: d, key, error: "", loading: false }))
+        .catch((e) => alive && setState((s) => ({ data: s.key === key ? s.data : null, key, error: (e && e.message) || "Could not be read.", loading: false })));
       api(`/api/admin/market/sessions?from=${rng.from}&to=${rng.to}`)
         .then((x) => alive && setNse(x && x.source === "nifty" ? { first: x.first, last: x.last, set: new Set(x.dates) } : null))
         .catch(() => alive && setNse(null));

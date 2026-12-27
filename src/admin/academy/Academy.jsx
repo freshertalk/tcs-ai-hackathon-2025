@@ -149,7 +149,7 @@ export function AcademyView() {
       ) : test ? (
         <Quiz moduleId={test} nav={nav} />
       ) : term ? (
-        <TermPage slug={term} nav={nav} />
+        <TermPage slug={term} nav={nav} ai={d ? d.ai : null} job={d ? d.job : null} />
       ) : tab === "glossary" ? (
         <Glossary nav={nav} />
       ) : tab === "practice" ? (

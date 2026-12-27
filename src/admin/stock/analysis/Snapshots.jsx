@@ -7,7 +7,7 @@
 //               happened, the one rule to follow, and your own status on it
 // Everything is worked out by the server from your fills and Zerodha's bars — no AI, no typing of figures.
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api";
 import { useTopics } from "../../live";
 import { Alert, Loading } from "../../ui";
@@ -289,18 +289,22 @@ export function Outcomes({ onOpenDay }) {
     const per = OPERIODS.find((x) => x.id === p) || OPERIODS[1];
     return per.days ? `?from=${addDays(todayIst(), -(per.days - 1))}&to=${todayIst()}` : "";
   }, [p]);
+  const seq = useRef(0); // the period on screen: an answer for an earlier one is dropped (28 Dec 2026)
   useEffect(() => {
+    seq.current += 1;
+    const mine = seq.current;
     setSt((x) => ({ ...x, loading: true }));
     api(`/api/admin/analysis/outcomes${range}`)
-      .then((r) => setSt({ loading: false, r, error: "" }))
-      .catch((e) => setSt({ loading: false, r: null, error: e.message }));
+      .then((r) => mine === seq.current && setSt({ loading: false, r, error: "" }))
+      .catch((e) => mine === seq.current && setSt({ loading: false, r: null, error: e.message }));
   }, [range]);
   // 6 Dec 2026: the range takes in today — outcomes the server records during the day show without a reload ("analysis" topic)
-  useTopics(["analysis", "trading"], () =>
+  useTopics(["analysis", "trading"], () => {
+    const mine = seq.current;
     api(`/api/admin/analysis/outcomes${range}`)
-      .then((r) => r && setSt({ loading: false, r, error: "" }))
-      .catch(() => {})
-  );
+      .then((r) => r && mine === seq.current && setSt({ loading: false, r, error: "" }))
+      .catch(() => {});
+  });
   const r = st.r;
   const names = useMemo(() => Object.fromEntries(((r && r.outcomes) || []).map((o) => [o.id, o])), [r]);
   const rows = useMemo(() => {

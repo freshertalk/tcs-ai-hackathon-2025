@@ -202,3 +202,11 @@ test("with no capital set the panel says why nothing is proposed, and a holiday 
   expect(screen.getByText(/Set your trading capital under Limits/)).toBeTruthy();
   expect(screen.getByText(/today is a market holiday \(Diwali — Balipratipada\)/)).toBeTruthy();
 });
+
+test("28 Dec 2026: someone who is not the owner opens on the scorecard, not on an empty page", async () => {
+  mockApi.mockReset();
+  mockApi.mockResolvedValue(board({ proposals: [], settings: { on: true } }));
+  render(panel("admin", null));
+  await settle();
+  expect(document.querySelector(".apx-score")).toBeTruthy();
+});

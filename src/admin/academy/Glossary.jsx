@@ -9,7 +9,8 @@ import useRead from "./useRead";
 
 export const letterOf = (term) => (/^[a-z]/i.test(term) ? term[0].toUpperCase() : "#");
 
-export function TermPage({ slug, nav }) {
+/** @param ai, job  the writer's standing, from the course's own read (a term's answer does not carry it) */
+export function TermPage({ slug, nav, ai = null, job = null }) {
   const { data: d, error, reload } = useRead(`/api/admin/academy/term/${encodeURIComponent(slug)}`);
   const [mine, setMine] = useState({ slug: "", value: null });
   if (!d || d.slug !== slug) return error ? <p className="adm-alert adm-alert--error" role="alert">{error}</p> : <Skeleton label="Opening the term…" lines={4} />;
@@ -32,7 +33,7 @@ export function TermPage({ slug, nav }) {
         </p>
         <div className="acd-reader__act">
           <BookmarkButton refId={`term:${d.slug}`} on={me.bookmarked} onChange={(on) => set({ bookmarked: on })} label={d.term} />
-          {!d.card && <WriteButtons scope={{ type: "unit", id: d.unit }} what="this term's cards" missing={1} total={1} ai={null} job={null} onDone={reload} />}
+          {!d.card && <WriteButtons scope={{ type: "unit", id: d.unit }} what="this term's cards" missing={1} total={1} ai={ai} job={job} onDone={reload} />}
         </div>
         {d.card ? (
           <>

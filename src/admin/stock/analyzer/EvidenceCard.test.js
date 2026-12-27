@@ -240,3 +240,15 @@ test("a position's line: the lean for its next 15 minutes, and whether it is wit
   rerender(<PositionEvidence reading={{ available: false, reason: "The market has closed." }} />);
   expect(container.querySelector(".ev-pos")).toBeNull();
 });
+
+test("28 Dec 2026: the answer to a press ends 'The AI is reading', and a newer read from the board replaces it", async () => {
+  const read = { at: "2026-11-20T05:42:00.000Z", lean: "down", confidence: "medium", why: "Made up.", watch: "", invalid: 1436, risk: "", by: "Sonnet 5.5", trigger: "you asked" };
+  // the server writes its reply while the read is still being finished: `busy` is still true in it
+  api.mockImplementation((url, opts) => Promise.resolve(opts && opts.method === "POST" ? ai({ ...read, lean: "up" }, { busy: true }) : view({ ai: ai(null) })));
+  render(<EvidenceCard symbol="RELIANCE" />);
+  await waitFor(() => expect(screen.getByText("Ask the AI")).toBeTruthy());
+  fireEvent.click(screen.getByText("Ask the AI"));
+  await waitFor(() => expect(document.querySelector(".ev-ai").className).toMatch(/ev-ai--up/));
+  expect(document.querySelector(".ev-ai").textContent).not.toMatch(/is reading/);
+  expect(screen.getByText("Ask the AI").disabled).toBe(false);
+});

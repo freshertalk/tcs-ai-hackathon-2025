@@ -371,7 +371,8 @@ export default function AiSettings() {
               </div>
 
               <div className="ais-key">
-                {co.configured && !showKey && (
+                {/* 28 Dec 2026: also while the key's form is open. A failed test (often only a busy company) used to hide Use, Test and Remove */}
+                {co.configured && (
                   <div className="ais-keyline">
                     <span>
                       Key saved <code>{co.keyHint}</code>
@@ -386,9 +387,11 @@ export default function AiSettings() {
                       <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" disabled={Boolean(busy)} onClick={test}>
                         {busy === "test" ? "Testing…" : "Test"}
                       </button>
-                      <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" disabled={Boolean(busy)} onClick={() => setAskKey(true)}>
-                        Replace
-                      </button>
+                      {!showKey && (
+                        <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" disabled={Boolean(busy)} onClick={() => setAskKey(true)}>
+                          Replace
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="adm-btn adm-btn--danger adm-btn--sm"
@@ -409,7 +412,7 @@ export default function AiSettings() {
                     <button className="adm-btn adm-btn--solid" disabled={Boolean(busy) || !key.trim()}>
                       {busy === "save" ? "Saving…" : busy === "test" ? "Testing…" : "Save & use"}
                     </button>
-                    {co.configured && (
+                    {co.configured && askKey && !(co.lastTest && co.lastTest.ok === false) && (
                       <button type="button" className="adm-btn adm-btn--ghost" onClick={() => setAskKey(false)} disabled={Boolean(busy)}>
                         Cancel
                       </button>

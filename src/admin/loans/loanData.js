@@ -21,6 +21,7 @@ export const rateText = (x) => (num(x) ? `${x.toLocaleString("en-IN", { maximumF
 /** Where an instalment stands, in words. */
 export function stateText(row, today) {
   if (row.paid) return row.paidAt ? `Paid · ticked ${dayName(new Date(Date.parse(row.paidAt) + 5.5 * 3600000).toISOString().slice(0, 10))}` : "Paid";
+  if (row.state === "closed") return "Nothing to pay · loan closed";
   const d = daysFrom(today, row.date);
   if (d === 0) return "Due today";
   if (d < 0) return `Overdue by ${-d} day${d === -1 ? "" : "s"}`;

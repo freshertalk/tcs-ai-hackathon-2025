@@ -101,6 +101,7 @@ export function topPicks(view, n = 3) {
   const record = view.record && view.record.total && view.record.total.n ? view.record.total : null;
   return {
     phase: view.phase.label,
+    phaseId: view.phase.id || "",
     connected: view.connected !== false,
     asOf: list.length ? view.snap.at : null,
     picks: [...pick("long"), ...pick("short")],

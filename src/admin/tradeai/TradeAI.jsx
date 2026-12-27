@@ -1489,6 +1489,10 @@ export default function TradeAI() {
   const scrollRef = useRef(null);
   const openRef = useRef(null);
   const stopRef = useRef(false);
+  // 28 Dec 2026: which chat is in front. `loadSeq`: only the chat asked for last is drawn. `viewRef` moves on when another chat
+  // (or a new one) takes the screen: an answer still on its way for the one left is kept in ITS chat, never drawn over this one.
+  const loadSeq = useRef(0);
+  const viewRef = useRef(0);
   const narrow = () => typeof window !== "undefined" && window.innerWidth < 1024;
 
   // the chat fills the window under the site's header, and the page itself does not scroll
@@ -1557,10 +1561,12 @@ export default function TradeAI() {
   const follow = useCallback(
     async (j0, convId, opts = {}) => {
       let j = j0;
+      const view = viewRef.current;
+      const left = () => view !== viewRef.current;
       setJob(j);
       stopRef.current = false;
       let fails = 0;
-      while (!j.finishedAt && !stopRef.current) {
+      while (!j.finishedAt && !stopRef.current && !left()) {
         // ONE request that waits on the server for the job's next step or its end (6 Dec 2026) — the page used to ask every
         // 350–900 ms, so an answer waited for the next look
         const t0 = Date.now();
@@ -1569,15 +1575,20 @@ export default function TradeAI() {
           fails = 0;
         } catch (e) {
           fails += 1;
+          if (left()) break;
           if (fails > 2) {
             setErr(e.message);
             break;
           }
         }
-        if (!j || !j.id) break;
+        if (!j || !j.id || left()) break;
         setJob(j);
         // a server that answers without waiting (an older one, or a proxy that cut the wait): never spin
         if (!j.finishedAt && Date.now() - t0 < 250) await sleep(400);
+      }
+      if (left()) {
+        loadList(); // the answer is saved in its own chat
+        return;
       }
       if (j && j.error) setErr(j.error);
       const ok = j && j.finishedAt && j.message && j.reply && !j.cancelled && !j.error && !stopRef.current;
@@ -1587,6 +1598,7 @@ export default function TradeAI() {
         setFresh(j.message.id);
       } else {
         const c = await api(`/api/admin/tradeai/convs/${convId}`).catch(() => null);
+        if (left()) return;
         if (c && c.messages && openRef.current === convId) {
           setConv(c);
           const lastMsg = c.messages[c.messages.length - 1];
@@ -1609,12 +1621,17 @@ export default function TradeAI() {
   }, []);
   const openChat = useCallback(
     async (id) => {
+      loadSeq.current += 1;
+      const mine = loadSeq.current;
       leaveTemp(id);
       setErr("");
       setPanel(null); // a chat picked from the list shows the chat, not a panel left open over it
       if (narrow()) setSide(false);
       try {
         const c = await api(`/api/admin/tradeai/convs/${id}`);
+        if (mine !== loadSeq.current) return;
+        viewRef.current += 1;
+        setJob(null); // the last chat's; this one's own is followed below
         openRef.current = c.id;
         setConv(c);
         setFresh(null);
@@ -1622,6 +1639,7 @@ export default function TradeAI() {
         setAtBottom(true);
         if (c.job) follow({ id: c.job, finishedAt: null, steps: [], startedAt: null }, c.id);
       } catch (e) {
+        if (mine !== loadSeq.current) return;
         setErr(e.message);
         setUrl(null);
       }
@@ -1643,6 +1661,8 @@ export default function TradeAI() {
 
   const fresh0 = () => {
     if (job) return;
+    loadSeq.current += 1;
+    viewRef.current += 1;
     leaveTemp();
     setTemp(false);
     setChip(null);
@@ -1701,8 +1721,13 @@ export default function TradeAI() {
    * turn of it starts); its card, question or refusal appears in this thread. A question it hands back is asked of the analyst.
    */
   const sendTrade = async (question, base) => {
+    const view = viewRef.current;
     try {
       const d = await tside.say(question, base.id, Boolean(base.temp && !base.id));
+      if (view !== viewRef.current) {
+        loadList(); // its card waits in the chat it was asked in
+        return;
+      }
       let next = base;
       if (d && d.conv) {
         openRef.current = d.conv;
@@ -1716,6 +1741,10 @@ export default function TradeAI() {
       if (back) await sendRef.current(back.question || question, null, { as: "ask", base: next });
       else if (voiceRef.current) listenRef.current();
     } catch (e) {
+      if (view !== viewRef.current) {
+        snack(`“${question.slice(0, 60)}”: ${e.message}`, { tone: "error", title: "Not answered" });
+        return;
+      }
       setErr(e.message);
       setText(question); // the words are back in the box
     }
@@ -1725,6 +1754,8 @@ export default function TradeAI() {
     if (attachedRef.current.some((f) => f.status === "up")) return;
     const question = String(raw || "").trim();
     if ((!question && !files.length) || job || (tside.busy && !opts.base)) return;
+    loadSeq.current += 1; // a chat still being opened no longer takes the place of the one being written in
+    const view = viewRef.current;
     setErr("");
     setText("");
     setAttached([]);
@@ -1736,6 +1767,13 @@ export default function TradeAI() {
     setConv({ ...base, messages: [...msgs, { id: tmpId, role: "user", text: question, at: new Date().toISOString(), ...(files.length ? { files: files.map((f) => ({ name: f.name, kind: f.kind, chars: f.chars, truncated: f.truncated, thumb: f.thumb })) } : {}) }] });
     try {
       const d = await api("/api/admin/tradeai/ask", { method: "POST", body: { conv: base.id, text: question, from, mode, ...(opts.as ? { as: opts.as } : {}), ...(base.temp && !base.id ? { temp: true } : {}), ...(files.length ? { attachments: files.map((f) => f.id) } : {}), ...(isOwner ? { effort, ...(picked ? { model: { provider: picked.split("|")[0], model: picked.split("|").slice(1).join("|") } } : {}) } : {}) } });
+      if (view !== viewRef.current) {
+        // you opened another chat meanwhile: the answer is written in its own. A command is NOT passed to the order desk from a
+        // chat you have left, and that is said.
+        if (d && d.handoff === "trade") snack(`“${question.slice(0, 60)}” was not passed to the order desk, because you opened another chat. Type it again.`, { tone: "warn", title: "Not sent" });
+        loadList();
+        return;
+      }
       if (d && d.handoff === "trade") {
         // a command (an order, a stop, the Trading switch, an alert…): no analyst job was started. The words shown as a
         // question are taken back, and go to the order desk, which shows them as its own.
@@ -1752,6 +1790,10 @@ export default function TradeAI() {
       // an answer from the desk's own data is already in this response: follow() shows it without another request
       await follow(d.job, d.conv, { local: Boolean(d.asked) });
     } catch (e) {
+      if (view !== viewRef.current) {
+        snack(`“${question.slice(0, 60)}”: ${e.message}`, { tone: "error", title: "Not answered" });
+        return;
+      }
       setErr(e.message);
       setJob(null);
     }
@@ -2224,7 +2266,11 @@ export default function TradeAI() {
                     </label>
                     <label className="tai-set__row">
                       <span>Model answers a day, at most</span>
-                      <input type="number" min="0" max="2000" step="10" defaultValue={tset.paidDailyCap} onBlur={(e) => saveSet({ paidDailyCap: Number(e.target.value) })} />
+                      <input type="number" min="0" max="2000" step="10" defaultValue={tset.paidDailyCap} onBlur={(e) => {
+                          // a box left blank is not a limit of 0, and an unchanged one is not a change (28 Dec 2026)
+                          if (e.target.value.trim() === "") e.target.value = String(tset.paidDailyCap);
+                          else if (Number(e.target.value) !== tset.paidDailyCap) saveSet({ paidDailyCap: Number(e.target.value) });
+                        }} />
                     </label>
                     <p className="tai-dim">
                       Model answers today: {tset.paidToday}.

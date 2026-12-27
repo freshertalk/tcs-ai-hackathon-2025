@@ -161,24 +161,29 @@ export default function MarketBoard({ onOpen }) {
   const [aiN, setAiN] = useState(5);
   const stopAi = useRef(false);
 
-  const load = useCallback(
-    () =>
-      api(`/api/admin/market/screener/board?index=${encodeURIComponent(index)}`)
-        .then((d) => {
-          setB(d);
-          setErr("");
-        })
-        .catch((e) => setErr(e.message)),
-    [index]
-  );
+  const seq = useRef(0); // only the newest request may answer: a slow reply for the index just left is dropped (28 Dec 2026)
+  const load = useCallback(() => {
+    seq.current += 1;
+    const mine = seq.current;
+    return api(`/api/admin/market/screener/board?index=${encodeURIComponent(index)}`)
+      .then((d) => {
+        if (mine !== seq.current) return;
+        setB(d);
+        setErr("");
+      })
+      .catch((e) => mine === seq.current && setErr(e.message));
+  }, [index]);
+  // leaving the page ends the AI's round too: it would go on asking about stocks nobody is looking at
+  useEffect(() => () => {
+    stopAi.current = true;
+  }, []);
   useEffect(() => {
     load();
   }, [load]);
-  // live: every 15 seconds while the page is in front; closed: the last session does not change
-  useEffect(() => {
-    if (!b || !b.live) return undefined;
-    return everyVisible(load, 15000, { topics: ["market"] });
-  }, [b, load]);
+  // live: every 15 seconds while the page is in front; closed: every 5 minutes, only so that a page left open overnight or
+  // before 9:15 notices the new session (it used to stop reading for good)
+  const live = Boolean(b && b.live);
+  useEffect(() => everyVisible(load, live ? 15000 : 300000, { topics: ["market"] }), [live, load]);
 
   const chooseIndex = (id) => {
     setIndex(id);
@@ -334,6 +339,8 @@ export default function MarketBoard({ onOpen }) {
           </small>
         </div>
       </header>
+
+      {err && <Alert>{`The board could not be read just now, so the figures below are from ${when(b.at)}. ${err}`}</Alert>}
 
       {/* 28 Nov 2026: the index in charts, and the AI's review of it (NVIDIA's free models by themselves; a paid model on a press) */}
       <ScreenerInsights rows={rowsAll} breadth={br} indexName={ix ? ix.name : ""} onPick={onOpen} />

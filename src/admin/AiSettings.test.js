@@ -152,3 +152,13 @@ test("a paid fallback with no key is said, with the way to add it", async () => 
   expect(screen.getByText(/The paid fallback has no key yet/)).toBeTruthy();
   expect(screen.getByRole("button", { name: "Add the DeepSeek key" })).toBeTruthy();
 });
+
+test("28 Dec 2026: a failed test does not hide Use, Test and Remove for a key that is saved", async () => {
+  const s = status("claude-sonnet-5-5");
+  mockStatus = { ...s, providers: s.providers.map((p) => (p.id === "anthropic" ? { ...p, lastTest: { ok: false, at: "2026-12-28T04:00:00Z", error: "overloaded" } } : p)) };
+  render(<AiSettings />);
+  await settle();
+  fireEvent.click([...document.querySelectorAll(".ais-chip")].find((x) => /Anthropic/.test(x.textContent)));
+  expect(screen.getByRole("button", { name: "Test" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Remove" })).toBeTruthy();
+});

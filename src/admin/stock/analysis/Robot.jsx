@@ -10,7 +10,7 @@
 //   Level book   the best levels for the next session on the NIFTY 100, with the record each rests on
 // Play money only: it cannot place an order, and nothing here is advice.
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api";
 import { everyVisible } from "../../visible";
 import { istParts } from "../../clock/exchangeClock";
@@ -28,7 +28,18 @@ const KIND = { entry: "In", target: "Target", stop: "Stop", exit: "Out" };
 
 function useLoad(url, deps = [], every = 0) {
   const [st, setSt] = useState({ loading: true, data: null, error: "" });
-  const load = useCallback(() => (url ? api(url).then((data) => setSt({ loading: false, data, error: "" })).catch((e) => setSt((s) => ({ loading: false, data: s.data, error: e.message }))) : Promise.resolve()), [url]);
+  // 28 Dec 2026: an answer for the address (day) just left is dropped, and a failure never leaves another day's figures up
+  const now = useRef(url);
+  now.current = url;
+  const load = useCallback(
+    () =>
+      url
+        ? api(url)
+            .then((data) => now.current === url && setSt({ loading: false, data, error: "", url }))
+            .catch((e) => now.current === url && setSt((s) => ({ loading: false, data: s.url === url ? s.data : null, error: e.message, url })))
+        : Promise.resolve(),
+    [url]
+  );
   useEffect(() => {
     if (!url) {
       setSt({ loading: false, data: null, error: "" });

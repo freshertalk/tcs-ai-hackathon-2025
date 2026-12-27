@@ -1,5 +1,5 @@
 import React from "react";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import ChatTrade, { OrderCard, outcomeOf, editable, isOpen, rs, secondsLeft } from "./ChatTrade";
 
 let mockCalls = [];
@@ -247,5 +247,33 @@ describe("28 Dec 2026: what a pressed card says is what happened", () => {
     render(<OrderCard card={card({ legs: [leg({ stop: { trigger: 790, by: "guardian", text: "Your stop is NOT placed: the Risk Guardian is Live." } })] })} now={Date.now()} />);
     expect(screen.getByText(/the Risk Guardian is Live/)).toBeTruthy();
     expect(screen.queryByText(/Stop-loss after the fill/)).toBeNull();
+  });
+});
+
+describe("28 Dec 2026: another chat opened while an answer is on its way", () => {
+  const late = () => {
+    let go;
+    const wait = new Promise((r) => { go = r; });
+    return [wait, (v) => act(async () => { go(v); await wait; })];
+  };
+  test("a late answer is not drawn over the chat now on screen", async () => {
+    const [answer, arrive] = late();
+    mockAnswers[`GET ${B}/chats`] = { chats: [{ id: "t1", title: "first", updatedAt: new Date().toISOString() }, { id: "t2", title: "second", updatedAt: new Date().toISOString() }] };
+    mockAnswers[`GET ${B}/chats/t1`] = { chat: chatWith([{ id: "m1", role: "owner", text: "words of the first" }]) };
+    mockAnswers[`GET ${B}/chats/t2`] = { chat: { ...chatWith([{ id: "m2", role: "owner", text: "words of the second" }]), id: "t2" } };
+    mockAnswers[`POST ${B}/message`] = () => answer;
+    await boot();
+    expect(await screen.findByText("words of the first")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Your instruction"), { target: { value: "buy 5 tcs" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await flush();
+    if (!screen.queryByText("second")) fireEvent.click(screen.getByRole("button", { name: /Chats|History/ }));
+    fireEvent.click(screen.getByText("second"));
+    await flush();
+    expect(screen.getByText("words of the second")).toBeTruthy();
+    await arrive({ chat: chatWith([{ id: "m1", role: "owner", text: "words of the first" }, reply([], { text: "a late answer" })]) });
+    await flush();
+    expect(screen.getByText("words of the second")).toBeTruthy();
+    expect(screen.queryByText("a late answer")).toBeNull();
   });
 });

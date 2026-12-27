@@ -2,7 +2,7 @@
 // action, volatility and momentum … from NIFTY 500 … keep the record of your calls, verify them, keep learning day by day"). The
 // server (server/daypicks.js) scans, records, checks and learns; this page shows it, live on Zerodha's tick stream, with Google-like
 // charts and the AI review (NVIDIA's free models by themselves, a paid model on a press). It reads only: no order is placed here.
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api";
 import { useAuth } from "../../auth";
 import { everyVisible } from "../../visible";
@@ -23,13 +23,14 @@ export function useDayPicks() {
   const [s, setS] = useState({ d: null, error: "" });
   // 8 Dec 2026: the chosen stock group (NIFTY 50, NIFTY IT …), remembered on this device
   const [group, setGroup] = useGroupChoice("daypicks");
-  const load = useCallback(
-    () =>
-      api(group ? `${URL}?group=${encodeURIComponent(group)}` : URL)
-        .then((d) => setS({ d: d && d.phase ? d : null, error: "" }))
-        .catch((e) => setS((p) => ({ d: p.d, error: e.message || "Could not be read." }))),
-    [group]
-  );
+  const seq = useRef(0); // only the newest question may answer: a slow reply for the group just left is dropped (28 Dec 2026)
+  const load = useCallback(() => {
+    seq.current += 1;
+    const mine = seq.current;
+    return api(group ? `${URL}?group=${encodeURIComponent(group)}` : URL)
+      .then((d) => mine === seq.current && setS({ d: d && d.phase ? d : null, error: "" }))
+      .catch((e) => mine === seq.current && setS((p) => ({ d: p.d, error: e.message || "Could not be read." })));
+  }, [group]);
   useEffect(() => {
     load();
     return everyVisible(load, 30000, { topics: ["daypicks"], gate });
@@ -544,6 +545,8 @@ export default function DayPicks({ data, error, reload, onOpen, group = "", setG
           </div>
         )}
         {msg && <p className="sd-dim">{msg}</p>}
+        {error && <p className="adm-alert adm-alert--info">The list could not be refreshed, so it may be old. {error}</p>}
+        {!job && d.lastError && <p className="adm-alert adm-alert--info">A run failed since the server started; it is tried again by itself. The reason given: {d.lastError}</p>}
         {!d.connected && <p className="adm-alert adm-alert--info">Zerodha is not connected: log in to Kite on the Desk. The record and the last list stay readable.</p>}
         {s && <Breadth market={s.market} />}
       </section>

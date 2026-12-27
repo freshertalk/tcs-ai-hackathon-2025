@@ -147,9 +147,12 @@ export function TempleProvider({ children }) {
     if (curId) store.set(CUR_KEY, curId);
   }, [curId]);
 
+  // read through a ref, so "Play again" (which opens it) plays on that same press and not on the next one (28 Dec 2026)
+  const closedRef = useRef(closed);
+  closedRef.current = closed;
   const tryPlay = useCallback(() => {
     const a = media.current;
-    if (!a || closed || !a.getAttribute("src")) return;
+    if (!a || closedRef.current || !a.getAttribute("src")) return;
     setError("");
     a.volume = Math.min(1, Math.max(0, vol));
     let r;
@@ -175,7 +178,7 @@ export function TempleProvider({ children }) {
         }
       });
     }
-  }, [closed, vol, goState]);
+  }, [vol, goState]);
   const tryPlayRef = useRef(tryPlay);
   tryPlayRef.current = tryPlay;
 
@@ -324,6 +327,7 @@ export function TempleProvider({ children }) {
     userPaused.current = false;
     if (closed) {
       store.set(CLOSED_KEY, null, "session");
+      closedRef.current = false;
       setClosed(false);
     }
     tryPlay();
@@ -340,6 +344,7 @@ export function TempleProvider({ children }) {
       userPaused.current = false;
       if (closed) {
         store.set(CLOSED_KEY, null, "session");
+        closedRef.current = false;
         setClosed(false);
       }
       if (id === curId && media.current && media.current.getAttribute("src")) {

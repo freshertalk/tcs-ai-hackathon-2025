@@ -68,7 +68,8 @@ function Review({ r, onOpen }) {
 
 export default function MorningAiPanel({ onOpen }) {
   const { user } = useAuth() || {};
-  const owner = Boolean(user && user.role === "superadmin");
+  const owner = Boolean(user && user.role === "superadmin"); // may run it again
+  const mayset = Boolean(user && user.owner); // the switch is the site owner's alone (the server refuses other superadmins)
   const [d, setD] = useState(null);
   const [tab, setTab] = useState("");
   const [busy, setBusy] = useState(false);
@@ -137,7 +138,7 @@ export default function MorningAiPanel({ onOpen }) {
             </select>
           </label>
         )}
-        {owner && s.modes && (
+        {mayset && s.modes && (
           <label>
             <span>Each trading morning</span>
             <select value={s.mode} onChange={(e) => setMode(e.target.value)} aria-label="Paid request at 7:30 AM">

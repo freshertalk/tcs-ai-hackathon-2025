@@ -346,17 +346,21 @@ export default function Dashboard() {
             <p>Sign-in, the AI model, who may enter, and the health of every part of the site.</p>
           </div>
           <div className="hm-sets__grid">
-            <Setting
-              to={adminPath("/google")}
-              icon={<IconKey />}
-              title="Google sign-in"
-              text="The credentials behind the sign-in button."
-              tip="Enter or replace the Google credentials that the sign-in button uses."
-              status={s && { on: s.googleSecretSet, label: s.googleSecretSet ? "Connected" : "Not set up" }}
-            />
+            {/* 28 Dec 2026: Google and the AI model are saved by a superadmin only (the server refuses others), so only they see the doors */}
+            {isSuper && (
+              <Setting
+                to={adminPath("/google")}
+                icon={<IconKey />}
+                title="Google sign-in"
+                text="The credentials behind the sign-in button."
+                tip="Enter or replace the Google credentials that the sign-in button uses."
+                status={s && { on: s.googleSecretSet, label: s.googleSecretSet ? "Connected" : "Not set up" }}
+              />
+            )}
             <Setting to={adminPath("/account")} icon={<IconShield />} title="Your account" text="Password, devices and recent activity." tip="Choose or change your password, sign out of every device, and see the recent sign-ins on your account." status={user && { on: Boolean(user.hasPassword), label: user.hasPassword ? "Password set" : "Google only" }} />
             {isSuper && <Setting to={adminPath("/email")} icon={<IconMail />} title="Email & sign-in" text="Mail server, ways to sign in, sign-in trail." tip="Set the mail server (SMTP) that sends sign-in links and codes, choose which ways of signing in are open, and read the trail of recent sign-ins. Superadmin only." status={{ on: Boolean(emailReady), label: emailReady ? "Email ready" : "Not set up" }} />}
             {isSuper && <Setting to={adminPath("/admins")} icon={<IconUsers />} title="Admin users" text="Who may sign in here." tip="Choose which Google accounts may sign in here. Superadmin only." />}
+            {isSuper && (
             <Setting
               to={adminPath("/ai")}
               icon={<IconChart />}
@@ -365,6 +369,7 @@ export default function Dashboard() {
               tip="The default AI model every feature uses (Claude Sonnet 5.5 unless you pick another: Anthropic, OpenAI, Gemini, DeepSeek or Kimi), its key, the fallback, the AI credit protection and the live co-pilot’s limits."
               status={ai && { on: ai.configured, label: ai.configured ? "On" : "Off" }}
             />
+            )}
           </div>
           <SystemRow isSuper={isSuper} />
         </section>

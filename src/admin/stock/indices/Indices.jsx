@@ -1064,6 +1064,8 @@ export default function Indices() {
     setUnitState(u);
     write("vpt.ix.unit", u);
   };
+  const shownTab = useRef(tab);
+  shownTab.current = tab;
   const load = useCallback(
     async (id, { refresh = false } = {}) => {
       setErr("");
@@ -1074,7 +1076,7 @@ export default function Indices() {
           setViews((cur) => ({ ...cur, [id]: v }));
         }
       } catch (e) {
-        setErr(e.message);
+        if (shownTab.current === id) setErr(e.message); // a tab you have left does not put its error over this one
       }
     },
     []

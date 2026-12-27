@@ -85,6 +85,8 @@ function NasdaqSource({ view, hook, year }) {
       {" "}
       The latest check failed (<i>{feed.lastError}</i>); the last good copy is kept.
     </>
+  ) : status === "unreachable" ? (
+    <> The server did not answer just now (<i>{error}</i>); this is the copy read before.</>
   ) : null;
 
   if (view.source === "official") {
@@ -157,6 +159,8 @@ function IndiaSource({ today, view, hook, year }) {
               {" "}
               The latest check failed (<i>{feed.lastError}</i>); the last good copy is kept.
             </>
+          ) : hook && hook.status === "unreachable" ? (
+            <> The server did not answer just now (<i>{hook.error}</i>); this is the copy read before.</>
           ) : null}
         </SourceStrip>
         {view.differences.length > 0 && (

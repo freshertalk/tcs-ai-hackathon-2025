@@ -344,19 +344,23 @@ function PeriodLab() {
     const per = PERIODS.find((x) => x.id === p) || PERIODS[1];
     return { from: addDays(todayIst(), -(per.days - 1)), to: todayIst() };
   }, [p]);
+  const seq = useRef(0); // the period on screen: an answer for an earlier one is dropped (28 Dec 2026)
   useEffect(() => {
+    seq.current += 1;
+    const mine = seq.current;
     setSt((s) => ({ ...s, loading: true }));
     api(`/api/admin/analysis/lab?from=${bounds.from}&to=${bounds.to}`)
-      .then((r) => setSt({ loading: false, r, error: "" }))
-      .catch((e) => setSt({ loading: false, r: null, error: e.message }));
+      .then((r) => mine === seq.current && setSt({ loading: false, r, error: "" }))
+      .catch((e) => mine === seq.current && setSt({ loading: false, r: null, error: e.message }));
   }, [bounds]);
   // 6 Dec 2026: the server replays days by itself (hourly, and after the close) — the period's figures follow quietly when it
   // does ("analysis" topic); a failed re-read keeps what is on screen
-  useTopics(["analysis", "trading"], () =>
+  useTopics(["analysis", "trading"], () => {
+    const mine = seq.current;
     api(`/api/admin/analysis/lab?from=${bounds.from}&to=${bounds.to}`)
-      .then((r) => r && setSt({ loading: false, r, error: "" }))
-      .catch(() => {})
-  );
+      .then((r) => r && mine === seq.current && setSt({ loading: false, r, error: "" }))
+      .catch(() => {});
+  });
   const r = st.r;
   return (
     <>
@@ -484,6 +488,8 @@ export default function TradeAnalysis() {
       .then((lab) => lab && typeof lab.days === "number" && setRecent({ at: Date.now(), lab }))
       .catch(() => {});
   });
+  // the date field's "Clear" gives an empty day: the day on screen stays (it used to read "Opening" for good)
+  const pickDate = (v) => v && setDate(v);
   const pick = (m) => {
     setMode(m);
     keep(MODE_KEY, m);
@@ -545,8 +551,8 @@ export default function TradeAnalysis() {
         tabsLabel="Execution Lab"
       />
       {mode === "live" && <LiveBoard onReplay={() => pick("day")} />}
-      {mode === "day" && (date ? <DayLab key={date} date={date} setDate={setDate} /> : <Loading label="Opening the lab…" />)}
-      {mode === "snap" && (date ? <DaySnapshot key={date} date={date} setDate={setDate} /> : <Loading label="Opening the snapshots…" />)}
+      {mode === "day" && (date ? <DayLab key={date} date={date} setDate={pickDate} /> : <Loading label="Opening the lab…" />)}
+      {mode === "snap" && (date ? <DaySnapshot key={date} date={date} setDate={pickDate} /> : <Loading label="Opening the snapshots…" />)}
       {mode === "outcomes" && <Outcomes onOpenDay={openDay} />}
       {mode === "learn" && <Learnings onOpenDay={openDay} />}
       {mode === "robot" && <Robot />}
@@ -554,7 +560,7 @@ export default function TradeAnalysis() {
         (date ? (
           <>
             <div className="lab-bar">
-              <DateField value={date} max={todayIst()} onChange={setDate} label="Day" />
+              <DateField value={date} max={todayIst()} onChange={pickDate} label="Day" />
             </div>
             <CoachView key={date} date={date} />
           </>

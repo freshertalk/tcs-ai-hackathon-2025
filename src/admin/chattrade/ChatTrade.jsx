@@ -505,7 +505,11 @@ function Settings({ st, onSaved }) {
   const num = (k, label, o = {}) => (
     <label className="ct-set__row" key={k}>
       <span>{label}</span>
-      <input type="number" defaultValue={s[k]} min={o.min} max={o.max} step={o.step || 1} onBlur={(e) => Number(e.target.value) !== s[k] && save({ [k]: Number(e.target.value) })} />
+      <input type="number" defaultValue={s[k]} min={o.min} max={o.max} step={o.step || 1} onBlur={(e) => {
+        // a box left blank is not 0: the saved figure is put back (28 Dec 2026)
+        if (e.target.value.trim() === "") e.target.value = String(s[k]);
+        else if (Number(e.target.value) !== s[k]) save({ [k]: Number(e.target.value) });
+      }} />
     </label>
   );
   const pick = (k, label, list) => (
@@ -663,17 +667,20 @@ export default function ChatTrade({ onAnalyst = null } = {}) {
       .then((d) => setChats(Array.isArray(d && d.chats) ? d.chats : []))
       .catch(() => {});
   }, []);
+  // 28 Dec 2026: the chat meant to be on screen ("" = a new one). A late read or answer for another chat is not drawn over it.
+  const want = useRef("");
   const loadChat = useCallback((id) => {
     if (!id) return Promise.resolve();
+    want.current = id;
     return api(`${BASE}/chats/${id}`)
-      .then((d) => d && d.chat && setChat(d.chat))
+      .then((d) => d && d.chat && want.current === id && setChat(d.chat))
       .catch(() => {});
   }, []);
   // everything the server changes (a card's fill, the end-of-day note, the kill switch) arrives on the "chattrade" topic
   const reloadAll = useCallback(() => {
     loadStatus();
     loadChats();
-    if (chatRef.current && chatRef.current.id) loadChat(chatRef.current.id);
+    if (want.current) loadChat(want.current);
   }, [loadStatus, loadChats, loadChat]);
   useEffect(() => {
     reloadAll();
@@ -710,19 +717,25 @@ export default function ChatTrade({ onAnalyst = null } = {}) {
   const send = async (words) => {
     const t = String(words || "").trim();
     if (!t || busy) return;
+    const from = (chatRef.current && chatRef.current.id) || "";
+    want.current = from; // written in the chat on screen, not in one still being opened
     setBusy(true);
     setText("");
     // the owner's words are on screen at once; the server's copy replaces them
     setChat((c) => ({ ...(c || { id: "", title: t, messages: [] }), messages: [...((c && c.messages) || []), { id: `local${Date.now()}`, role: "owner", text: t, at: new Date().toISOString() }] }));
     try {
-      const d = await api(`${BASE}/message`, { method: "POST", body: { chatId: (chatRef.current && chatRef.current.id) || "", text: t } });
-      if (d && d.chat) setChat(d.chat);
+      const d = await api(`${BASE}/message`, { method: "POST", body: { chatId: from, text: t } });
+      if (d && d.chat && want.current === from) {
+        want.current = d.chat.id;
+        setChat(d.chat);
+      }
       setNow(serverNow());
       loadChats();
     } catch (e) {
       snack(errText(e), { tone: "error", title: "Not answered" });
       setText(t);
-      if (chatRef.current && chatRef.current.id) loadChat(chatRef.current.id);
+      if (want.current !== from) return; // another chat is open now: it stays as it is
+      if (from) loadChat(from);
       else setChat(null);
     } finally {
       setBusy(false);
@@ -730,6 +743,7 @@ export default function ChatTrade({ onAnalyst = null } = {}) {
     }
   };
   const fresh = () => {
+    want.current = "";
     setChat(null);
     setPanel(null);
     setTimeout(() => inputRef.current && inputRef.current.focus(), 0);

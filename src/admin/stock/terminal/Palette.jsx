@@ -76,7 +76,7 @@ export default function Palette({ views, actions, onView, onOpenStock, onClose }
       });
     }
     const base = [
-      ...views.map((v, i) => ({ id: `v:${v.id}`, group: "Go to", label: v.label, keywords: v.tip, kbd: String(i + 1), run: () => onView(v.id) })),
+      ...views.map((v, i) => ({ id: `v:${v.id}`, group: "Go to", label: v.label, keywords: v.tip, kbd: i < 9 ? String(i + 1) : "", run: () => onView(v.id) })),
       ...actions.map((a) => ({ group: "Do", ...a })),
       ...watch.map((s) => ({ id: `s:${s}`, group: "Watchlist", label: s, keywords: "stock open desk", run: () => onOpenStock(s) })),
     ];

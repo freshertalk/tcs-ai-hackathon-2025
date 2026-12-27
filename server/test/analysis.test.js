@@ -412,3 +412,18 @@ test("the Execution Lab: a day replayed from the journal and that day's 1-minute
   assert.deepEqual(await c.svc.labBackfill(), [day]);
   assert.deepEqual(await c.svc.labBackfill(), [], "already replayed");
 });
+
+test("28 Dec 2026: a note saved while the AI is still writing is kept", async () => {
+  const trips = [trip("SBIN", "long", 100, 1000, 1012, "09:45", "10:20")];
+  let finish;
+  const ai = { configured: () => true, dayReview: { write: () => new Promise((r) => { finish = () => r({ at: "x", model: "m", headline: "Written", why: "", worked: [], hurt: [], advice: [], tomorrow: [], caveat: "" }); }) } };
+  const { svc } = boot({ trips, ai });
+  await svc.capture(D, { by: "manual" });
+  const writing = svc.writeAi(D);
+  await new Promise((r) => setImmediate(r));
+  await svc.edit(D, { notes: { text: "Typed while it wrote.", rating: 3 } });
+  finish();
+  const r = await writing;
+  assert.equal(r.ai.headline, "Written");
+  assert.equal(svc.get(D).notes.text, "Typed while it wrote.");
+});

@@ -33,8 +33,12 @@ function Settings({ board, onSaved }) {
     setBusy(true);
     setMsg({ kind: "", text: "" });
     try {
-      await api("/api/admin/autopilot/settings", { method: "PUT", body: { ...f, exclude: String(f.exclude || "").split(/[\s,]+/).filter(Boolean) } });
-      setMsg({ kind: "ok", text: "Saved. Playbooks are made again with the new limits." });
+      const r = await api("/api/admin/autopilot/settings", { method: "PUT", body: { ...f, exclude: String(f.exclude || "").split(/[\s,]+/).filter(Boolean) } });
+      // the limits as the server keeps them: a figure outside its range is brought inside it, and that is what must show
+      const kept = r && r.settings;
+      const moved = kept ? FIELDS.filter(([k]) => Number(f[k]) !== Number(kept[k])).map(([k, label]) => `${label}: ${kept[k]}`) : [];
+      if (kept) setF({ ...kept, exclude: (kept.exclude || []).join(", ") });
+      setMsg({ kind: "ok", text: `Saved. Playbooks are made again with the new limits.${moved.length ? ` Kept inside the allowed range: ${moved.join("; ")}.` : ""}` });
       if (onSaved) onSaved();
     } catch (err) {
       setMsg({ kind: "error", text: err.message });
@@ -318,8 +322,11 @@ export default function AutopilotPanel() {
   const { user } = useAuth();
   const owner = Boolean(user && user.role === "superadmin");
   const b = useAutopilotBoard();
-  const [tab, setTab] = useState("proposals");
+  const [picked, setTab] = useState("proposals");
   const [open, setOpen] = useState(true);
+  // only a superadmin has proposals and limits: anyone else opens on the scorecard, not on an empty panel (28 Dec 2026)
+  const tabs = TABS.filter(([id]) => owner || id === "events" || id === "score");
+  const tab = tabs.some(([id]) => id === picked) ? picked : "score";
   const d = b.data;
   if (!d) return <section className="an-card apx-panel">{b.error ? <Alert>{b.error}</Alert> : <p className="ab-dim">Loading the autopilot…</p>}</section>;
   const fresh = d.proposals.filter((p) => stateOf(p).id === "new");
@@ -350,7 +357,7 @@ export default function AutopilotPanel() {
         <>
           <p className="apx-intro">It prepares a playbook for every stock you follow before the open, watches the triggers all session, and when one fires and the risk gate allows it, makes an <b>order proposal</b>. You press Review and the order ticket opens ready-filled; it never sends an order itself. Every proposal is graded afterwards.</p>
           <div className="sv__ranges apx-tabs" role="group" aria-label="Autopilot sections">
-            {TABS.filter(([id]) => owner || id === "events" || id === "score").map(([id, label]) => (
+            {tabs.map(([id, label]) => (
               <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)}>
                 {label}
                 {id === "proposals" && waiting.length ? ` (${waiting.length})` : ""}

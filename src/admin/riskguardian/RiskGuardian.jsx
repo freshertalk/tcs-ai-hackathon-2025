@@ -139,7 +139,8 @@ function KillDialog({ g, onClose, onDone }) {
             <ul className="tr-results">
               {result.results.map((r, i) => (
                 <li key={i} className={r.ok ? "is-ok" : "is-bad"}>
-                  {r.kind === "cancel" ? "Cancel" : r.kind === "gtt" ? "GTT" : `${r.side || "Exit"} ${r.quantity || ""}`} {r.symbol} {r.ok ? `sent${r.orderId ? ` (order ${r.orderId})` : ""}` : r.error}
+                  {/* a row that waits (its exit is already on the way) sent nothing: its note says so (28 Dec 2026) */}
+                  {r.kind === "cancel" ? "Cancel" : r.kind === "gtt" ? "GTT" : `${r.side || "Exit"} ${r.quantity || ""}`} {r.symbol} {r.ok ? (r.waiting ? r.note || "already on its way out" : `sent${r.orderId ? ` (order ${r.orderId})` : ""}`) : r.error}
                 </li>
               ))}
             </ul>

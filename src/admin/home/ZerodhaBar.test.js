@@ -23,7 +23,7 @@ const LIVE = { mode: "kite", demo: false, kite: { configured: true, connected: t
 
 /** Draw the bar for a role, with made-up answers by address. */
 const show = async ({ role = "superadmin", status = KEYED, trading = { enabled: false }, me = { allowed: false }, search = "", props = {} } = {}) => {
-  mockUser = { role, email: "someone@example.com" };
+  mockUser = { role, email: "someone@example.com", owner: role === "superadmin" };
   mockSearch = search;
   mockApi.mockImplementation((url) => {
     if (url === "/api/admin/market/status") return Promise.resolve(status);

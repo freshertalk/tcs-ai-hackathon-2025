@@ -6,7 +6,7 @@
 // saved or typed by hand: the figures come only from Zerodha's fills; your notes, rating, lessons
 // and mood are yours to write. Nothing on this page can place an order.
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api";
 import { useTopics } from "../../live";
 import { Alert, Loading } from "../../ui";
@@ -67,8 +67,7 @@ function Dashboard({ an, days, onOpen }) {
       <section className="ta-card ta-first">
         <h3>No days saved in this period yet</h3>
         <p>
-          Your first report is saved by itself at <b>3:45 PM IST</b> on the next trading day. To start now, press <b>Save today now</b>, or open any past day below
-          and save it: the journal holds the trades it has seen, and a tradebook CSV from Zerodha Console (imported on the Journal page) brings in the history.
+          Your first report is saved by itself at <b>3:45 PM IST</b> on the next trading day, and a past day with trades in the journal is saved by itself within the hour: the journal holds the trades it has seen, and a tradebook CSV from Zerodha Console (imported on the Journal page) brings in the history.
         </p>
       </section>
     );
@@ -348,7 +347,7 @@ function DaysTable({ days, onOpen }) {
                 <span className="ta-ok" data-tip="Good practices found">✓ {d.good}</span> <span className="ta-x" data-tip="Bad practices found">✗ {d.bad}</span>
               </td>
               <td>
-                <span className="ta-badge" data-tip={d.source === "auto" ? "Saved by itself at 3:45 PM" : "Built from the journal when you pressed Save"}>{d.source === "auto" ? "Auto 3:45" : "On request"}</span>
+                <span className="ta-badge" data-tip={d.source === "auto" ? "Saved by itself at 3:45 PM" : "Built from the journal's trades"}>{d.source === "auto" ? "Auto 3:45" : "On request"}</span>
                 {d.hasAi && <span className="ta-badge is-ai">AI</span>}
               </td>
             </tr>
@@ -743,7 +742,7 @@ function DayBody({ d, onSaved }) {
           <small>{d.trades.length} round trips closed this day{d.market ? ` · Nifty ${d.market.niftyChangePct >= 0 ? "+" : ""}${d.market.niftyChangePct}%` : ""}</small>
         </header>
         {d.trades.length === 0 ? (
-          <p className="ta-dim">The journal holds no closed trades for this day. If you traded it, import that period’s Console tradebook on the Journal, then press Refresh from the journal.</p>
+          <p className="ta-dim">The journal holds no closed trades for this day. If you traded it, import that period’s Console tradebook on the Journal: the day is worked out again by itself.</p>
         ) : (
           <div className="ta-scroll">
             <table className="an-table ta-table">
@@ -826,13 +825,16 @@ export default function DayBook() {
   useEffect(() => {
     loadList();
   }, [loadList]);
+  const anSeq = useRef(0); // only the newest question may answer: a slow reply for the range just left is dropped (28 Dec 2026)
   const loadAn = useCallback(() => {
+    anSeq.current += 1;
+    const mine = anSeq.current;
     const q = new URLSearchParams();
     if (bounds.from) q.set("from", bounds.from);
     if (bounds.to) q.set("to", bounds.to);
     return api(`/api/admin/analysis/analytics?${q}`)
-      .then((d) => setAn({ data: d, error: "" }))
-      .catch((e) => setAn({ data: null, error: e.message }));
+      .then((d) => mine === anSeq.current && setAn({ data: d, error: "" }))
+      .catch((e) => mine === anSeq.current && setAn({ data: null, error: e.message }));
   }, [bounds]);
   useEffect(() => {
     loadAn();

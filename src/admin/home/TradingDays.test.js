@@ -198,3 +198,18 @@ test("print words and amounts: a financial year, this month, k and L, and Hide a
   expect(doc.querySelectorAll(".c.hol")).toHaveLength(2); // the NSE holidays of the year marked
   expect(doc.querySelector(".notes").textContent).toContain("2 Oct 2017 (Gandhi Jayanti)");
 });
+
+test("28 Dec 2026: a range that could not be read does not show the last range's days", async () => {
+  render(
+    <div className="adm">
+      <TradingDays />
+    </div>
+  );
+  await settle();
+  expect(screen.getAllByRole("button", { name: /1,500/ }).length).toBe(1);
+  mockAnswer = new Error("The server did not answer.");
+  fireEvent.click(screen.getByRole("button", { name: /12 months/ }));
+  await settle();
+  expect(screen.getByText(/The server did not answer/)).toBeTruthy();
+  expect(screen.queryAllByRole("button", { name: /1,500/ })).toEqual([]);
+});

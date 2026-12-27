@@ -35,12 +35,20 @@ export function KnowledgeBase() {
       setFound(null);
       return undefined;
     }
+    let alive = true; // an answer for words changed since is not shown
     timer.current = setTimeout(() => {
       api(`/api/admin/knowledge?q=${encodeURIComponent(text)}`)
-        .then((d) => setFound(d.results || []))
-        .catch((e) => setErr(e.message));
+        .then((d) => {
+          if (!alive) return;
+          setFound(d.results || []);
+          setErr("");
+        })
+        .catch((e) => alive && setErr(e.message));
     }, 300);
-    return () => clearTimeout(timer.current);
+    return () => {
+      alive = false;
+      clearTimeout(timer.current);
+    };
   }, [q]);
 
   const toggle = (area) =>

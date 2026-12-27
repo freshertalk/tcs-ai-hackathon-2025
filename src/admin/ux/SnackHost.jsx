@@ -42,6 +42,10 @@ function Snack({ s, onClose, out = false }) {
     setLeaving(true);
     setTimeout(() => onClose(s.id), 180);
   }, [onClose, s.id]);
+  // a renewed note gets its full time again. Before the clock below, which reads it: after it, the old deadline was kept
+  useEffect(() => {
+    left.current = s.ms;
+  }, [s.bump, s.ms]);
   // the clock: it runs only while nobody is reading the note
   useEffect(() => {
     if (!s.ms || hold || leaving) return undefined;
@@ -52,9 +56,6 @@ function Snack({ s, onClose, out = false }) {
       left.current -= Date.now() - start.current;
     };
   }, [s.ms, hold, leaving, close, s.bump]);
-  useEffect(() => {
-    left.current = s.ms;
-  }, [s.bump, s.ms]);
   const down = (e) => {
     drag.current = { x: e.clientX, id: e.pointerId };
     setHold(true);

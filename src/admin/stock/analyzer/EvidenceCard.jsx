@@ -304,7 +304,10 @@ export default function EvidenceCard({ symbol, enabled = true, compact = false, 
         {s.error ? <p className="adm-alert adm-alert--info">{s.error}</p> : <p className="hz-dim">Reading the techniques, the order book, open interest, the market and the world…</p>}
       </section>
     );
-  const ai = aiNow ? { ...d.ai, ...aiNow } : d.ai;
+  // the reply to a press, until the board brings a newer read. Its `busy` is left out: the server writes the reply while the
+  // read is still being finished, so "The AI is reading" would otherwise stay after the answer (28 Dec 2026).
+  const newer = aiNow && d.ai && d.ai.read && (!aiNow.read || Date.parse(d.ai.read.at) > Date.parse(aiNow.read.at));
+  const ai = aiNow && !newer ? { ...d.ai, ...aiNow, busy: Boolean(d.ai && d.ai.busy && !aiNow.read) } : d.ai;
   const head = (
     <header className="hz-head">
       <h3>Evidence · everything weighed</h3>

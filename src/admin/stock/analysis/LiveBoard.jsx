@@ -479,7 +479,11 @@ export default function LiveBoard({ onReplay }) {
     let es = null;
     const load = () =>
       api("/api/admin/flight")
-        .then((d) => on && setB(norm(d)))
+        .then((d) => {
+          if (!on) return;
+          setErr("");
+          setB(norm(d));
+        })
         .catch((e) => on && setErr(e.message));
     load();
     if (typeof window !== "undefined" && typeof window.EventSource === "function") {
@@ -621,6 +625,8 @@ export default function LiveBoard({ onReplay }) {
         <GearButton label="Settings" tip="Settings: how the Live board reads and warns about your open positions." open={showSet} onClick={() => setShowSet((x) => !x)} />
       </div>
       {showSet && <Settings s={b.settings} onSave={save} />}
+      {/* 28 Dec 2026: a failing feed is said out loud. The figures and the word below would otherwise stand still without a sign */}
+      <Alert>{err ? `The board cannot be refreshed: the prices, P&L and advice below are not live. Check your position in Kite. ${err}` : ""}</Alert>
       <Alert>{msg || (b.watch && b.connected ? b.watch.error : "")}</Alert>
 
       {b.positions.length === 0 ? (

@@ -186,3 +186,16 @@ test("14 Dec 2026 · beside “Namaste” stands the signed-in person's photo �
   await settle();
   expect(document.querySelector(".hm-top .hm-me__photo").textContent).toBe("T");
 });
+
+test("28 Dec 2026: the site's Google and AI pages are offered only to those whose pages they are", async () => {
+  const { unmount } = render(page("admin"));
+  await settle();
+  const links = () => [...document.querySelectorAll("a")].map((a) => a.getAttribute("href"));
+  expect(links()).not.toContain("/vdesk/ai");
+  expect(links()).not.toContain("/vdesk/google");
+  unmount();
+  render(page("superadmin"));
+  await settle();
+  expect(links()).toContain("/vdesk/ai");
+  expect(links()).toContain("/vdesk/google");
+});

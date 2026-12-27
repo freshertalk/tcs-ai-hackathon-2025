@@ -285,10 +285,12 @@ function cashViewOf(loan) {
 function viewOf(loan, now) {
   if (isCash(loan)) return cashViewOf(loan);
   const today = istDate(now);
-  const rows = schedule(loan).map((row) => ({ ...row, state: row.paid ? "paid" : row.date < today ? "overdue" : row.date === today ? "due-today" : "due" }));
-  const outstanding = rows.length ? rows[rows.length - 1].outstanding : loan.startBalance;
+  const plain = schedule(loan);
+  const outstanding = plain.length ? plain[plain.length - 1].outstanding : loan.startBalance;
   const closed = outstanding <= 0;
-  const overdue = closed ? [] : rows.filter((x) => x.state === "overdue");
+  // 28 Dec 2026: with nothing owed any more, a month never ticked is "closed", not overdue or due
+  const rows = plain.map((row) => ({ ...row, state: row.paid ? "paid" : closed ? "closed" : row.date < today ? "overdue" : row.date === today ? "due-today" : "due" }));
+  const overdue = rows.filter((x) => x.state === "overdue");
   const upcoming = upcomingOf(loan, rows, outstanding);
   const unpaid = closed ? [] : rows.filter((x) => !x.paid);
   // the next instalment to pay: the oldest unpaid row, else the one after the last row made so far
@@ -379,7 +381,8 @@ function totalsOf(views, now) {
   const cash = views.filter((v) => v.type === "cash");
   const open = bank.filter((v) => !v.summary.closed);
   const sum = (list, f) => r2(list.reduce((a, x) => a + (f(x) || 0), 0));
-  const monthRows = bank.flatMap((v) => v.rows.filter((x) => x.month === ym));
+  // a closed loan has nothing to pay this month: only what was ticked paid in it counts (28 Dec 2026)
+  const monthRows = bank.flatMap((v) => v.rows.filter((x) => x.month === ym && x.state !== "closed"));
   const owed = sum(views, (v) => v.summary.outstanding);
   const bankOwed = sum(bank, (v) => v.summary.outstanding);
   const cashOwed = sum(cash, (v) => v.summary.outstanding);

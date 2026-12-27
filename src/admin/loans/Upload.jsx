@@ -252,7 +252,10 @@ export default function Upload({ data, loanId = "", onClose, onSaved }) {
   const nowMonth = data.today.slice(0, 7);
   const months = use ? [...new Set(s.rows.map((r) => r.date.slice(0, 7)))].filter((m) => m <= nowMonth) : [];
   const paid = (review && review.paid) || { months: [], how: "" };
-  const pick = paidPick !== null ? (paidPick === "statement" && !paid.months.length ? "" : paidPick) : paid.months.length ? "statement" : "";
+  // 28 Dec 2026: only a choice the list below still offers counts: "all up to October", picked and then hidden by turning the
+  // schedule off, is not sent with the save
+  const offered = paidPick === "" || (paidPick === "statement" ? paid.months.length > 0 : months.includes(paidPick));
+  const pick = paidPick !== null && offered ? paidPick : paidPick === null && paid.months.length ? "statement" : "";
   const many = Boolean(review && review.files.length > 1);
 
   const coreValue = (k) => {

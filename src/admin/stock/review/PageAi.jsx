@@ -3,7 +3,7 @@
 // review on NVIDIA's free models by itself, once per page, index and session phase; here the owner can choose any company with a
 // saved key and any of its models and press — that is the only way paid credit is spent. Below it, your record on the page's
 // stocks: where a costly habit keeps repeating, with its count (owner only).
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../api";
 import { everyVisible } from "../../visible";
 import "./review.css";
@@ -42,13 +42,23 @@ const LABELS = {
 export function usePageReview(page, { index = "", symbols = [], endpoint = "" } = {}) {
   const [d, setD] = useState(null);
   const key = `${page}|${index}|${symbols.slice(0, 600).join(",")}`;
+  // 28 Dec 2026: another page or index is another review. The last one is put away at once, and a late answer for it is dropped
+  const seq = useRef(0);
+  const about = `${page}|${index}`;
+  const [shownFor, setShownFor] = useState(about);
+  if (shownFor !== about) {
+    setShownFor(about);
+    setD(null);
+  }
   const load = useCallback(() => {
+    seq.current += 1;
+    const mine = seq.current;
     if (!page) return Promise.resolve(); // nothing to read (e.g. Positions while Zerodha is not connected)
     const q = new URLSearchParams();
     if (index) q.set("index", index);
     if (symbols.length) q.set("symbols", symbols.slice(0, 600).join(","));
     return api(`${endpoint || `/api/admin/review/${page}`}${q.toString() ? `?${q}` : ""}`)
-      .then(setD)
+      .then((x) => mine === seq.current && setD(x))
       .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);

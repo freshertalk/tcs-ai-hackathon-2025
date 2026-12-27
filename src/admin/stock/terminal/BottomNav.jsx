@@ -14,6 +14,11 @@ const P = { fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLineca
 const ICONS = {
   watchlist: <path {...P} d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" />,
   analyzer: <path {...P} d="M3 20h18M4 16l5-6 4 3 7-9" />,
+  now: <path {...P} d="M13 3L5 13.5h6L10 21l8-10.5h-6z" />,
+  setup: <path {...P} d="M4 6l1.5 1.5L8 5M4 12.5L5.5 14 8 11.5M4 19l1.5 1.5L8 18M11.5 6.5H20M11.5 13H20M11.5 19.5H20" />,
+  analysis: <path {...P} d="M3 20h18M7 20V9M7 6V4M12 20v-7M12 10V7M17 20V7M17 4V3" />,
+  paper: <path {...P} d="M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h4" />,
+  indices: <path {...P} d="M4 20V13M9 20V8M14 20v-9M19 20V4" />,
   loans: <path {...P} d="M3 10l9-6 9 6M5 10v8M10 10v8M14 10v8M19 10v8M3 21h18" />,
   advisor: (
     <>

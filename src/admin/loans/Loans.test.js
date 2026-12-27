@@ -291,3 +291,9 @@ test("a saved loan shows its details with where each came from, and they can be 
   expect(set.tables.map((x) => x.name)).toEqual(["Schedule", "Loan details"]);
   expect(set.tables[1].rows.map((r) => [r.what, r.value, r.source])).toEqual([["Processing fee (₹)", "2500", "sanction.pdf"], ["Lock-in", "6 months", "typed by you"]]);
 });
+
+test("28 Dec 2026: Hide amounts covers the words of the last change and of the history; a closed loan's month is not overdue", async () => {
+  const { stateText } = require("./loanData");
+  expect(stateText({ paid: false, state: "closed", date: "2026-10-05" }, "2026-11-27")).toBe("Nothing to pay · loan closed");
+  expect(stateText({ paid: false, state: "overdue", date: "2026-11-25" }, "2026-11-27")).toBe("Overdue by 2 days");
+});

@@ -88,3 +88,24 @@ test("the Desk's stock charts: score by group, setups, nearest levels, momentum 
   expect(screen.getByText("27.0 trending")).toBeTruthy();
   expect(screen.getByText("NSE weekly expiry · Results")).toBeTruthy();
 });
+
+test("28 Dec 2026: another index puts the last review away, and a late answer for it is dropped", async () => {
+  const waits = {};
+  mockApi.mockImplementation((url) => new Promise((r) => { waits[url] = r; }));
+  const { usePageReview } = require("./PageAi");
+  const Probe = ({ index }) => {
+    const [d] = usePageReview("screener", { index });
+    return <p>{d ? d.name : "nothing yet"}</p>;
+  };
+  const { rerender } = render(<Probe index="NIFTY 50" />);
+  rerender(<Probe index="NIFTY BANK" />);
+  const [first, second] = Object.keys(waits);
+  expect(second).toContain("BANK");
+  await require("@testing-library/react").act(async () => {
+    waits[second]({ name: "the bank review" });
+    waits[first]({ name: "the late one" });
+  });
+  expect(screen.getByText("the bank review")).toBeTruthy();
+  rerender(<Probe index="NIFTY IT" />);
+  expect(screen.getByText("nothing yet")).toBeTruthy();
+});

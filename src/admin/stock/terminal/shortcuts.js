@@ -8,7 +8,7 @@ export const SHORTCUTS = [
   { keys: ["S"], action: "sell", text: "Sell the open stock (trading switch on)" },
   { keys: ["D"], action: "dock", text: "Show or hide the positions dock" },
   { keys: ["T"], action: "theme", text: "Dark or light theme" },
-  { keys: ["1", "…", "9"], action: "view", text: "Desk, Research, Advisor, Screener, Positions, Indices, Trade Analysis, Calendar, Journal" },
+  { keys: ["1", "…", "9"], action: "view", text: "The first nine workspaces, in the order of your tabs" },
   { keys: ["?"], action: "help", text: "This list" },
   { keys: ["Esc"], action: "close", text: "Close a dialog or this list" },
 ];

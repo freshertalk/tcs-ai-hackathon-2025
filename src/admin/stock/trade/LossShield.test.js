@@ -156,3 +156,40 @@ test("liveStanding leaves the server's figures alone when there is no live book,
   expect(next.trade).toBe(s.trade);
   expect(next.streak).toBe(s.streak);
 });
+
+describe("28 Dec 2026: a box left blank", () => {
+  const open = (say) => {
+    render(<LossShield data={data()} onSaved={() => {}} say={say} />);
+    fireEvent.click(screen.getByRole("button", { name: "Limits" }));
+  };
+  const press = () =>
+    act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save limits" }));
+    });
+
+  test("switches its limit off: 0 is sent, and the words name what is now off", async () => {
+    const say = jest.fn();
+    open(say);
+    mockAnswer = { config: { ...config, dayLossPct: 0 } };
+    fireEvent.change(screen.getByLabelText(/Stop new trades when the day is down/), { target: { value: "" } });
+    await press();
+    expect(mockCalls[0].body.dayLossPct).toBe(0);
+    expect(say).toHaveBeenCalledWith(expect.stringMatching(/Loss Shield limits saved\. Switched off \(0\): /), "ok");
+  });
+
+  test("nothing changed is never called saved", async () => {
+    const say = jest.fn();
+    open(say);
+    mockAnswer = { config };
+    await press();
+    expect(say).toHaveBeenCalledWith("No limit was changed.", "info");
+  });
+
+  test("a figure with no 'off' is asked for, and nothing is sent", async () => {
+    open(jest.fn());
+    fireEvent.change(screen.getByLabelText(/Pause for \(minutes\)/), { target: { value: "" } });
+    await press();
+    expect(mockCalls).toEqual([]);
+    expect(screen.getByRole("region", { name: "Loss Shield" }).textContent).toContain("Not saved: enter");
+  });
+});

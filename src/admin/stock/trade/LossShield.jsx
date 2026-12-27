@@ -98,6 +98,11 @@ const PCT = [
   ["tradeLossPct", "The most one trade may lose (%)", 0.25],
 ];
 
+// 28 Dec 2026: a box left blank. The server skips a blank, so a cleared limit used to be reported as saved and stayed in force.
+const BLANK_IS_OFF = { dayLossPct: "the day’s limit", weekLossPct: "the week’s limit", tradeLossPct: "the limit for one trade", streak: "the pause after losing trades", circuitPct: "the distance from a circuit limit" };
+const NEEDED = { assumedStopPct: "how far from the price to measure a trade with no stop", coolMin: "how many minutes a pause lasts" }; // these two cannot be 0
+const isBlank = (v) => v === "" || v === null || v === undefined;
+
 export default function LossShield({ data, onSaved, say }) {
   const [form, setForm] = useState(null);
   const [err, setErr] = useState("");
@@ -110,16 +115,25 @@ export default function LossShield({ data, onSaved, say }) {
   const capital = s && isNum(s.capital) ? s.capital : c.capital > 0 ? c.capital : null;
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value }));
   const rupees = (pct) => (capital && Number(pct) > 0 ? `= ${money((capital * Number(pct)) / 100)}` : Number(pct) > 0 ? "" : "off");
+  const offWord = (v) => (Number(v) > 0 ? null : <small className="ls-note">off</small>);
 
   const save = async (e) => {
     e.preventDefault();
+    const missing = Object.keys(NEEDED).find((k) => isBlank(form[k]));
+    if (missing) return setErr(`Not saved: enter ${NEEDED[missing]}. This box cannot be left blank.`);
+    const figures = { capital: isBlank(form.capital) ? 0 : form.capital }; // blank or 0: this morning's margin
+    for (const k of Object.keys(BLANK_IS_OFF)) figures[k] = isBlank(form[k]) ? 0 : form[k];
     setBusy(true);
     setErr("");
     try {
-      await api("/api/admin/trading/shield", { method: "PUT", body: { ...form, enabled: Boolean(form.enabled), exits: Boolean(form.exits), noAddToLoser: Boolean(form.noAddToLoser), countOpen: Boolean(form.countOpen), afterCharges: Boolean(form.afterCharges) } });
+      const r = await api("/api/admin/trading/shield", { method: "PUT", body: { ...form, ...figures, enabled: Boolean(form.enabled), exits: Boolean(form.exits), noAddToLoser: Boolean(form.noAddToLoser), countOpen: Boolean(form.countOpen), afterCharges: Boolean(form.afterCharges) } });
       setForm(null);
       if (onSaved) onSaved();
-      if (say) say("Loss Shield limits saved.", "ok");
+      // what is in force now, from the server's own answer: nothing is called saved when nothing changed
+      const now = r && r.config;
+      const same = Boolean(now) && Object.keys(now).every((k) => now[k] === c[k]);
+      const off = now ? Object.keys(BLANK_IS_OFF).filter((k) => !(now[k] > 0)) : [];
+      if (say) say(same ? "No limit was changed." : `Loss Shield limits saved.${off.length ? ` Switched off (0): ${off.map((k) => BLANK_IS_OFF[k]).join(", ")}.` : ""}`, same ? "info" : "ok");
     } catch (x) {
       setErr(x.message);
     }
@@ -197,6 +211,7 @@ export default function LossShield({ data, onSaved, say }) {
           <label className="tr-field">
             <span>Pause after this many losing trades in a row</span>
             <input type="number" min="0" step="1" value={form.streak} onChange={set("streak")} />
+            {offWord(form.streak)}
           </label>
           <label className="tr-field">
             <span>Pause for (minutes)</span>
@@ -205,11 +220,12 @@ export default function LossShield({ data, onSaved, say }) {
           <label className="tr-field">
             <span>Keep this far from a circuit limit (%)</span>
             <input type="number" min="0" step="0.5" value={form.circuitPct} onChange={set("circuitPct")} />
+            {offWord(form.circuitPct)}
           </label>
           <button type="submit" className="adm-btn adm-btn--solid adm-btn--sm" disabled={busy}>
             Save limits
           </button>
-          <p className="vd-note">0 switches one limit off. While new positions are stopped or paused, limits can be tightened but not loosened. A limit is not a promise: a market that gaps or a stock locked at its circuit can lose more than any limit.</p>
+          <p className="vd-note">0, or a box left blank, switches one limit off. While new positions are stopped or paused, limits can be tightened but not loosened. A limit is not a promise: a market that gaps or a stock locked at its circuit can lose more than any limit.</p>
         </form>
       )}
       <Alert>{err}</Alert>

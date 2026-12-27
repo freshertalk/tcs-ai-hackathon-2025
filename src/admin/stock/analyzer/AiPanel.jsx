@@ -473,7 +473,7 @@ export default function AiPanel({ symbol, onSize }) {
             added only by “Score outcomes &amp; learn”.
           </p>
           {skills === null ? (
-            <Loading />
+            skillMsg.text ? <Alert kind="info">{skillMsg.text}</Alert> : <Loading />
           ) : (
             <>
               <label className="adm-sr" htmlFor="ai-skills">

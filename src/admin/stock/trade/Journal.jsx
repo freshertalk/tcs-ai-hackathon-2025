@@ -430,15 +430,20 @@ function TradesJournal() {
   const [busy, setBusy] = useState("");
   const top = useRef(null);
 
+  // 28 Dec 2026: only the newest request may answer, so a slow reply for the filter just left never replaces the one shown
+  const seq = useRef(0);
   const load = useCallback(() => {
+    seq.current += 1;
+    const mine = seq.current;
     const q = new URLSearchParams({ period: sel.period, ...(sel.period === "custom" ? { from: sel.from, to: sel.to } : {}), ...(kind ? { kind } : {}), ...(side ? { side } : {}), ...(setup ? { setup } : {}) });
     setState((s) => ({ ...s, loading: true, error: "" }));
     api(`/api/admin/trading/journal?${q}`)
       .then((d) => {
+        if (mine !== seq.current) return;
         setState({ loading: false, data: d, error: "" });
         setUpdatedAt(Date.now());
       })
-      .catch((e) => setState((s) => ({ loading: false, data: s.data, error: e.message })));
+      .catch((e) => mine === seq.current && setState((s) => ({ loading: false, data: s.data, error: e.message })));
   }, [sel, kind, side, setup]);
   const loadPer = useCallback(() => {
     api("/api/admin/trading/journal/periods")
@@ -583,9 +588,11 @@ function TradesJournal() {
     else if (sortBy === "long") list = [...list].sort((x, y) => (y.holdMin ?? 0) - (x.holdMin ?? 0));
     return list;
   }, [d, q, result, sortBy]);
-  useEffect(() => setPage(0), [q, result, sortBy, pageSize, d]);
+  // a new question starts at page 1; the minute's re-read of the same one keeps the page (and a note being written on it)
+  useEffect(() => setPage(0), [q, result, sortBy, pageSize, sel, kind, side, setup]);
   const pages = Math.max(1, Math.ceil(shown.length / pageSize));
-  const pageRows = shown.slice(page * pageSize, page * pageSize + pageSize);
+  const at = Math.min(page, pages - 1); // the list may have become shorter
+  const pageRows = shown.slice(at * pageSize, at * pageSize + pageSize);
   const shownNet = shown.reduce((x, t) => x + (t.open ? 0 : t.net || 0), 0);
   const filterText = [kind || "", side || "", setup ? `setup ${setup}` : ""].filter(Boolean).join(" · ") || "all trades";
   const tripsCsv = () =>
@@ -759,6 +766,7 @@ function TradesJournal() {
             calendar={s.calendar}
             trips={d.trips}
             manual={d.manualDays || []}
+            fromDay={period && period.fromDay}
             toDay={period && period.toDay}
             onChanged={() => {
               load();
@@ -784,6 +792,7 @@ function TradesJournal() {
             calendar={[]}
             trips={[]}
             manual={d.manualDays || []}
+            fromDay={period && period.fromDay}
             toDay={period && period.toDay}
             onChanged={() => {
               load();
@@ -1027,13 +1036,13 @@ function TradesJournal() {
           </div>
           {shown.length > 0 && (
             <div className="jr-pager">
-              <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={() => setPage((p) => Math.max(0, p - 1))} disabled={page === 0}>
+              <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={() => setPage(Math.max(0, at - 1))} disabled={at === 0}>
                 ← Newer
               </button>
               <span>
-                Page {page + 1} of {pages}
+                Page {at + 1} of {pages}
               </span>
-              <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={() => setPage((p) => Math.min(pages - 1, p + 1))} disabled={page >= pages - 1}>
+              <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={() => setPage(Math.min(pages - 1, at + 1))} disabled={at >= pages - 1}>
                 Older →
               </button>
               <label>

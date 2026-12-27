@@ -84,8 +84,13 @@ export function PeriodBar({ sel, setSel, fys, views, filters, onViews }) {
     }
   };
   const drop = async (id) => {
-    const d = await api(`/api/admin/trading/journal/views/${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => null);
-    if (d) onViews(d.views);
+    setErr("");
+    try {
+      const d = await api(`/api/admin/trading/journal/views/${encodeURIComponent(id)}`, { method: "DELETE" });
+      onViews(d.views);
+    } catch (e) {
+      setErr(`Not deleted: ${e.message}`);
+    }
   };
   return (
     <div className="jp-bar">
@@ -772,7 +777,12 @@ export function Sources({ per, ignoredManual, onChanged }) {
     setBusy("");
   };
   const snapCsv = async () => {
-    const d = await api("/api/admin/trading/journal/snapshots");
+    setErr("");
+    const d = await api("/api/admin/trading/journal/snapshots").catch((e) => {
+      setErr(`The daily copies could not be read: ${e.message}`);
+      return null;
+    });
+    if (!d) return;
     const head = ["Saved on", ...(d.columns || [])];
     const rows = Object.entries(d.days || {})
       .sort((a, b) => (a[0] < b[0] ? 1 : -1))

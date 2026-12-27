@@ -174,3 +174,28 @@ test("a short-lived set-up's plan shows its time limit; an ordinary plan shows n
   render(<TradePlan symbol="SBIN" state={{ data: CARD }} />);
   expect(document.body.textContent).not.toMatch(/Time limit/);
 });
+
+describe("28 Dec 2026: what the card says is what happened", () => {
+  beforeEach(() => {
+    mockTrade.current = { enabled: false, connected: true, openTicket: jest.fn() };
+  });
+  test("a paper trade that could not be saved is not called taken", async () => {
+    mockApi.mockRejectedValue(new Error("offline"));
+    render(<TradePlan symbol="SBIN" state={{ data: CARD }} />);
+    fireEvent.click(screen.getByRole("button", { name: "Take on paper" }));
+    await flush();
+    expect(screen.getByRole("alert").textContent).toContain("Not taken: the paper trade could not be saved");
+    expect(screen.getByRole("button", { name: "Take on paper" }).disabled).toBe(false);
+    expect(mockSnack).not.toHaveBeenCalled();
+  });
+  test("a new call on the same stock can be taken; a failed read is said over the older plan", async () => {
+    mockApi.mockResolvedValue({ call: {} });
+    const { rerender } = render(<TradePlan symbol="SBIN" state={{ data: CARD }} />);
+    fireEvent.click(screen.getByRole("button", { name: "Take on paper" }));
+    await flush();
+    expect(screen.getByRole("button", { name: "Taken on paper" })).toBeTruthy();
+    rerender(<TradePlan symbol="SBIN" state={{ data: { ...CARD, callId: "2026-12-28|SBIN|long|vwap" }, error: "The server did not answer." }} />);
+    expect(screen.getByRole("button", { name: "Take on paper" }).disabled).toBe(false);
+    expect(screen.getByText(/This plan may be out of date/)).toBeTruthy();
+  });
+});

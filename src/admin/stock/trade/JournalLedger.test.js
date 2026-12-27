@@ -87,3 +87,12 @@ test("a day entered by hand can be corrected or removed; an empty past day can b
   fireEvent.click(within(panel).getByRole("button", { name: "Enter this day by hand" }));
   expect(within(panel).getByRole("button", { name: "Add this day" })).toBeTruthy();
 });
+
+test("28 Dec 2026: a day outside the period picked is not called 'no trades', and no day is entered by hand there", () => {
+  render(<MonthCalendar calendar={calendar} trips={trips} manual={[]} fromDay="2026-11-15" toDay="2026-11-30" onChanged={() => {}} />);
+  expect(screen.getByText(/14 days of this month are outside the period picked above/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("gridcell", { name: "5 November 2026: outside the period shown" }));
+  const panel = screen.getByRole("dialog");
+  expect(within(panel).getByText("Outside the period shown")).toBeTruthy();
+  expect(within(panel).queryByRole("button", { name: /Enter this day/ })).toBeNull();
+});

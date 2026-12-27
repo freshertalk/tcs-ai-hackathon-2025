@@ -189,6 +189,12 @@ class DayAnalysis {
     if (withAi) await this._writeAi(rec);
     else if (by === "auto" && this.settings().withAi) await wantAi(this.ai, { key: "analysis-ai", feature: `Trade Analysis — the AI's write-up of ${date}`, why: "The day was saved after the close; the AI would write its review of the trades.", page: "analysis" }, () => this._writeAi(rec), () => this.writeAi(date));
     const doc = this._doc();
+    // the AI (and the broker) took their time: a note saved meanwhile is newer than the one read at the start (28 Dec 2026)
+    const cur = doc.days[date];
+    if (cur && cur.notes) {
+      rec.notes = cur.notes;
+      rec.editedAt = cur.editedAt || null;
+    }
     doc.days[date] = rec;
     this._save(doc);
     this.log.log(`[analysis] ${date} saved (${by}): ${rec.summary.trades} trades, net ${rec.summary.net}${rec.ai ? ", with AI analysis" : ""}`);
@@ -218,12 +224,16 @@ class DayAnalysis {
 
   /** The AI's write-up for a stored day, on demand. */
   async writeAi(date) {
-    const rec = this.get(date);
+    const rec = { ...this.get(date) };
     await this._writeAi(rec);
+    // only the AI's own fields are written back: notes saved, or the day rebuilt, while it was writing are kept (28 Dec 2026)
     const doc = this._doc();
-    doc.days[date] = rec;
+    const cur = doc.days[date];
+    if (!cur) throw new AnalysisError("The report for that day was deleted while the AI was writing.", "not_found", 404);
+    const out = { ...cur, ai: rec.ai || null, aiError: rec.aiError || "" };
+    doc.days[date] = out;
     this._save(doc);
-    return rec;
+    return out;
   }
 
   /* -------------------------------------------------------------------------- notes */

@@ -579,9 +579,13 @@ export default function Social() {
   const seen = useRef(null);
 
   const loadCfg = useCallback(() => api("/api/admin/social").then(setCfg), []);
+  const feedSeq = useRef(0);
   const loadFeed = useCallback(
-    () =>
-      api(`/api/admin/social/feed?limit=150${onlyMarket ? "&relevant=1" : ""}`).then((d) => {
+    () => {
+      feedSeq.current += 1;
+      const mine = feedSeq.current;
+      return api(`/api/admin/social/feed?limit=150${onlyMarket ? "&relevant=1" : ""}`).then((d) => {
+        if (mine !== feedSeq.current) return; // a newer read (the other filter's, say) is on its way or already shown
         // the items that arrived since the last read slide in, highlighted for a while
         if (seen.current) {
           const add = d.items.filter((x) => !seen.current.has(x.id)).map((x) => x.id);
@@ -594,7 +598,8 @@ export default function Social() {
         setFeed(d);
         // "how long ago" is counted on the server's clock, so a device whose clock is off still reads right
         setNow(Date.parse(d.at) || Date.now());
-      }),
+      });
+    },
     [onlyMarket]
   );
   const loadDigest = useCallback(() => api("/api/admin/social/digest?hours=24").then(setDigest), []);

@@ -199,7 +199,11 @@ export default function Expenses() {
   // live: an expense added, changed or removed anywhere (another tab, another device) shows here at once; the form is left alone
   useTopics(["expenses"], () => {
     api("/api/admin/expenses")
-      .then(setData)
+      .then((d) => {
+        setData(d);
+        setError(""); // a first read that failed no longer hides the ledger that has now arrived
+        setForm((f) => ({ ...f, date: f.date || d.today }));
+      })
       .catch(() => {});
   });
   // the AI's reading of the totals, asked after the ledger itself
@@ -301,7 +305,8 @@ export default function Expenses() {
         setForm({ ...BLANK, date: form.date, category: form.category, method: form.method });
       } else {
         const d = await api("/api/admin/expenses", { method: "POST", body });
-        setData((cur) => ({ ...cur, items: [d.item, ...cur.items] }));
+        // the live re-read may have brought it already: never twice
+        setData((cur) => ({ ...cur, items: [d.item, ...cur.items.filter((x) => x.id !== d.item.id)] }));
         setMsg({ kind: "ok", text: `Added: ${d.item.title}, ${money(d.item.amount)} on ${dayName(d.item.date)}.` });
         // the day, the category and the way of paying stay: the next entry is usually from the same day
         setForm({ ...BLANK, date: form.date, category: form.category, method: form.method });

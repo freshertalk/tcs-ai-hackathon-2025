@@ -70,13 +70,15 @@ export default function TradePlan({ symbol, state, extra = [] }) {
   const trade = useTrade();
   const [all, setAll] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [taken, setTaken] = useState("");
+  const [took, setTook] = useState(null); // { id, text }: the call taken on paper. A new call on the same stock is not taken yet
+  const [paperErr, setPaperErr] = useState("");
   const [asking, setAsking] = useState(false);
   const [aiErr, setAiErr] = useState("");
   const d = state && state.data;
   useEffect(() => {
     setAll(false);
-    setTaken("");
+    setTook(null);
+    setPaperErr("");
     setAsking(false);
     setAiErr("");
   }, [symbol]);
@@ -90,10 +92,14 @@ export default function TradePlan({ symbol, state, extra = [] }) {
       .then(() => setAsking(false));
   }, [asking, symbol]);
 
+  // true when the server has written it down. Paper says "taken" only then (28 Dec 2026): a failed save followed nothing
   const mark = useCallback(
     (paper) => {
-      if (!d || !d.callId) return Promise.resolve();
-      return api(`/api/admin/market/core/calls/${enc(d.callId)}/opened`, { method: "POST", body: { paper, qty: d.size ? d.size.qty : null } }).catch(() => {});
+      if (!d || !d.callId) return Promise.resolve(false);
+      return api(`/api/admin/market/core/calls/${enc(d.callId)}/opened`, { method: "POST", body: { paper, qty: d.size ? d.size.qty : null } }).then(
+        () => true,
+        () => false
+      );
     },
     [d],
   );
@@ -110,6 +116,7 @@ export default function TradePlan({ symbol, state, extra = [] }) {
   const more = ordered.length - shown.length;
   const gateNotes = d.gate ? (d.gate.reasons || []).filter((r) => r.level !== "ok") : [];
   const canAct = grade !== "none" && d.ticket;
+  const taken = took && took.id === d.callId ? took.text : "";
 
   const review = () => {
     trade.openTicket(d.ticket);
@@ -118,9 +125,14 @@ export default function TradePlan({ symbol, state, extra = [] }) {
   const paper = () => {
     if (busy) return;
     setBusy(true);
-    mark(true).then(() => {
+    setPaperErr("");
+    mark(true).then((ok) => {
       setBusy(false);
-      setTaken(`Taken on paper: ${d.ticket.side === "BUY" ? "buy" : "sell"} ${size.qty} at ${inr(plan.entry)}, stop ${inr(plan.stop)}. It is followed to its stop, its target or the square-off.`);
+      if (!ok) {
+        setPaperErr("Not taken: the paper trade could not be saved, so nothing is being followed. Try again.");
+        return;
+      }
+      setTook({ id: d.callId, text: `Taken on paper: ${d.ticket.side === "BUY" ? "buy" : "sell"} ${size.qty} at ${inr(plan.entry)}, stop ${inr(plan.stop)}. It is followed to its stop, its target or the square-off.` });
       snack(`${symbol}: taken on paper with its stop at ${inr(plan.stop)}. No order was sent.`, { title: "Paper trade" });
     });
   };
@@ -180,6 +192,16 @@ export default function TradePlan({ symbol, state, extra = [] }) {
       {/* 27 Dec 2026: stop – entry – target with the live price on it (it reads the tick itself, so only it moves) */}
       {plan && <PlanTracker symbol={symbol} plan={plan} last={d.last} />}
 
+      {state.error && (
+        <p className="tp__note is-warn" role="status">
+          This plan may be out of date: the last read failed. {state.error}
+        </p>
+      )}
+      {paperErr && (
+        <p className="tp__note is-block" role="alert">
+          {paperErr}
+        </p>
+      )}
       {taken && (
         <p className="tp__note is-good" role="status">
           {taken}

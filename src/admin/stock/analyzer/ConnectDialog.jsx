@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api } from "../../api";
+import { useAuth } from "../../auth";
 import { Alert, CopyBox, Field } from "../../ui";
 import { when } from "./format";
 
@@ -24,6 +25,11 @@ import { when } from "./format";
  */
 export default function ConnectDialog({ status, flash = null, onStatus, startSetup = false, onClose, root = null, loginHref = "/api/admin/market/kite/login" }) {
   const k = status.kite;
+  // the same rules as the server's (server/market/routes.js): a button that could only be refused is not drawn (28 Dec 2026)
+  const { user } = useAuth();
+  const mayLogin = Boolean(user && (user.role === "superadmin" || user.owner));
+  const owner = Boolean(user && user.owner);
+  const demoButton = status.mode !== "kite" && (status.demo || status.demoAllowed !== false);
   const [open, setOpen] = useState(Boolean(startSetup)); // the setup steps
   const [apiKey, setApiKey] = useState("");
   const [apiSecret, setApiSecret] = useState("");
@@ -34,7 +40,8 @@ export default function ConnectDialog({ status, flash = null, onStatus, startSet
     setBusy(true);
     setMsg({ kind: "", text: "" });
     try {
-      onStatus(await fn());
+      // the answer leaves out what does not change (the redirect address, the watchlist): kept from the status on screen
+      onStatus({ ...status, ...(await fn()) });
       if (okText) setMsg({ kind: "ok", text: okText });
     } catch (err) {
       setMsg({ kind: "error", text: err.message });
@@ -108,36 +115,39 @@ export default function ConnectDialog({ status, flash = null, onStatus, startSet
               )}
               {status.mode === "none" && !k.configured && (
                 <>
-                  <b>No market data connected yet.</b> Connect your Zerodha Kite Connect key for live NSE data, or look around with demo data first.
+                  <b>No market data connected yet.</b> Connect your Zerodha Kite Connect key for live NSE data{demoButton ? ", or look around with demo data first" : ""}.
                 </>
               )}
             </p>
             <div className="conn__actions">
-              {status.mode !== "kite" && k.configured && (
+              {status.mode !== "kite" && k.configured && mayLogin && (
                 <a className="adm-btn adm-btn--solid adm-btn--sm" href={loginHref}>
                   Log in to Kite
                 </a>
               )}
-              {status.mode !== "kite" && (
+              {demoButton && (
                 <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" disabled={busy} onClick={() => call(() => api("/api/admin/market/demo", { method: "PUT", body: { on: !status.demo } }))}>
                   {status.demo ? "Leave demo" : "Explore with demo data"}
                 </button>
               )}
-              {status.mode === "kite" && (
+              {status.mode === "kite" && owner && (
                 <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" disabled={busy} onClick={() => call(() => api("/api/admin/market/kite/disconnect", { method: "POST" }), "Disconnected.")}>
                   Disconnect
                 </button>
               )}
-              <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" aria-expanded={open} onClick={() => setOpen(!open)}>
-                {open ? "Hide setup" : "Zerodha setup"}
-              </button>
+              {owner && (
+                <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" aria-expanded={open} onClick={() => setOpen(!open)}>
+                  {open ? "Hide setup" : "Zerodha setup"}
+                </button>
+              )}
             </div>
+            {!mayLogin && status.mode !== "kite" && <p className="adm-small">Only a superadmin can log the site’s Zerodha account in, and only the owner can change its key.</p>}
 
       {flash && <Alert kind={flash.kind}>{flash.text}</Alert>}
       {k.lastError && status.mode !== "kite" && <Alert kind="info">{k.lastError}</Alert>}
       <Alert kind={msg.kind === "ok" ? "ok" : "error"}>{msg.text}</Alert>
 
-      {open && (
+      {open && owner && (
         <div className="conn__setup">
           <div>
             <h3>Get a Kite Connect API key</h3>

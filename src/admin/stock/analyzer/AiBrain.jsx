@@ -36,8 +36,10 @@ function useRun(kind, symbol, enabled = true) {
   const [last, setLast] = useState(null);
   const [err, setErr] = useState("");
   const timer = useRef(null);
+  const seq = useRef(0); // goes up with each stock and each press: an answer for an earlier one is dropped
   useEffect(() => {
     let alive = true;
+    seq.current += 1;
     setJob(null);
     setLast(null);
     setErr("");
@@ -47,27 +49,42 @@ function useRun(kind, symbol, enabled = true) {
         .catch(() => {});
     return () => {
       alive = false;
+      seq.current += 1;
       clearTimeout(timer.current);
     };
   }, [kind, symbol, enabled]);
-  const poll = useCallback((id) => {
+  // One failed look does not end the run (28 Dec 2026): it is asked again, four times. After that the button works again, instead
+  // of "reading" for good over a dead button.
+  const poll = useCallback((id, mine, misses = 0) => {
     api(`/api/admin/ai/ensemble/job/${id}`)
       .then((j) => {
+        if (mine !== seq.current) return;
         setJob(j);
-        if (!j.finishedAt) timer.current = setTimeout(() => poll(id), 1200);
+        if (!j.finishedAt) timer.current = setTimeout(() => poll(id, mine), 1200);
         else if (j.result) setLast(j.result);
       })
-      .catch((e) => setErr(e.message));
+      .catch((e) => {
+        if (mine !== seq.current) return;
+        if (misses < 4) {
+          timer.current = setTimeout(() => poll(id, mine, misses + 1), 1200 * (misses + 1));
+          return;
+        }
+        setJob(null);
+        setErr(e.message);
+      });
   }, []);
   const start = useCallback(async () => {
     setErr("");
     clearTimeout(timer.current);
+    seq.current += 1;
+    const mine = seq.current;
     try {
       const j = await api(`/api/admin/ai/ensemble/${kind}/${enc(symbol)}`, { method: "POST" });
+      if (mine !== seq.current) return;
       setJob(j);
-      timer.current = setTimeout(() => poll(j.id), 700);
+      timer.current = setTimeout(() => poll(j.id, mine), 700);
     } catch (e) {
-      setErr(e.message);
+      if (mine === seq.current) setErr(e.message);
     }
   }, [kind, symbol, poll]);
   return { job, last, err, start, running: Boolean(job && !job.finishedAt) };
@@ -401,6 +418,18 @@ function Pane({ kind, floor, run, symbol }) {
   );
 }
 
+/** A number that is saved when it is finished (Enter, or leaving the box), not on every key: typing 120 used to save 1 and 12 first. */
+function NumBox({ value, min, max, onSave }) {
+  const [text, setText] = useState(null); // null: not being edited, so the saved figure shows
+  const done = () => {
+    if (text === null) return;
+    const n = Number(text);
+    if (text.trim() !== "" && Number.isFinite(n) && n !== value) onSave(n);
+    setText(null);
+  };
+  return <input type="number" min={min} max={max} value={text === null ? value : text} onChange={(e) => setText(e.target.value)} onBlur={done} onKeyDown={(e) => e.key === "Enter" && done()} />;
+}
+
 /** The analyst (the default model), its limits, and how each model has done so far. */
 function Settings({ onClose }) {
   const [s, setS] = useState(null);
@@ -436,11 +465,11 @@ function Settings({ onClose }) {
       <div className="ab-set__nums">
         <label>
           <span>AI runs a day, at most</span>
-          <input type="number" min="0" max="500" value={set.paidDailyCap} onChange={(e) => save({ paidDailyCap: Number(e.target.value) })} />
+          <NumBox min="0" max="500" value={set.paidDailyCap} onSave={(n) => save({ paidDailyCap: n })} />
         </label>
         <label>
           <span>Wait for the model (seconds)</span>
-          <input type="number" min="20" max="180" value={set.deadlineSec} onChange={(e) => save({ deadlineSec: Number(e.target.value) })} />
+          <NumBox min="20" max="180" value={set.deadlineSec} onSave={(n) => save({ deadlineSec: n })} />
         </label>
       </div>
       <p className="ab-dim">AI runs today: {s.paidRunsToday}. Each run is billed by the AI company. Nothing runs until you press AI Live or AI Research.</p>

@@ -409,3 +409,23 @@ test("the app bar of a phone and a tablet: Chat, Prompts, Engines, Cards and Cha
   fireEvent.click(bar.querySelectorAll("button")[0]);
   expect(screen.queryByRole("region", { name: "Chat Trade status" })).toBeNull();
 });
+
+test("28 Dec 2026: an answer that comes after you opened another chat is not drawn over it", async () => {
+  render(page());
+  await settle();
+  let answer;
+  mockState.ask = () => new Promise((r) => { answer = r; });
+  const box = screen.getByLabelText("Your question");
+  fireEvent.change(box, { target: { value: "How is INFY?" } });
+  fireEvent.keyDown(box, { key: "Enter" });
+  await settle();
+  expect(typeof answer).toBe("function");
+  fireEvent.click(screen.getByText("SBIN check"));
+  await settle();
+  expect(screen.getByText("+₹240")).toBeTruthy();
+  await act(async () => answer({ conv: "fff456fff456", asked: { id: "q9" }, job: { id: "j9", finishedAt: "2026-12-28T05:00:00Z", steps: [], message: { id: "a9", role: "assistant", text: "late" }, reply: { ...mockReply, answer: "A late answer." } } }));
+  await settle();
+  expect(screen.queryByText("A late answer.")).toBeNull();
+  expect(screen.getByText("+₹240")).toBeTruthy();
+  expect(window.location.search).toBe("?c=abc123abc123");
+});
