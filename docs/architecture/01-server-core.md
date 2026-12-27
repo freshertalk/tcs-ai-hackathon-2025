@@ -408,8 +408,8 @@ long-lived SSE streams exist outside the hub: Social (`app.js:1290`), the flight
 - **`heal.js`**: `deadline(job, ms)` races a job against a timer (the timer is unref'd and cleared); `guardedTick(name, run, {ms})` makes a
   tick one-at-a-time and abandons a run older than `ms` (default 4 min), counting abandonments (`heal.js:15-55`). Used by the flight deck,
   horizon, ahead, evidence, consensus and setup, and for each supervisor duty.
-- **Memory governor** (`memory.js`): every 15 s it reads heap used against V8's heap limit and RSS against `MEMORY_LIMIT_MB` (default 1024;
-  pm2's `max_memory_restart` is `1G`) and takes the larger share. At or above 72% ("tight") every registered cache is dropped (at most once
+- **Memory governor** (`memory.js`): every 15 s it reads heap used against V8's heap limit and RSS against `MEMORY_LIMIT_MB` (default: pm2's own limit since 28 Dec 2026, else 1024;
+  pm2's `max_memory_restart` is `2G`) and takes the larger share. At or above 72% ("tight") every registered cache is dropped (at most once
   every 2 minutes) and `pressure()` becomes true, which makes `TrainGuard.wait` refuse automatic training (`train-guard.js:78`). At or above
   88% ("critical") for two checks in a row: outside market hours it sends itself SIGTERM (a clean restart through the same path as a deploy);
   during the session it only keeps shedding (`memory.js:23-132`). The "session" it uses is a trading day between 9:00 and 15:45 IST

@@ -384,7 +384,7 @@ NGINX
       return 1
     fi
     if pm2 describe "$app" > /dev/null 2>&1; then
-      note "1. pm2 runs $app ................ ${G}yes${N} (restarts it on a crash or above 600 MB)"
+      note "1. pm2 runs $app ................ ${G}yes${N} (restarts it on a crash or above its memory limit)"
     else
       note "1. pm2 runs $app ................ ${R}NO${N} — start it:  stock-deploy --force"
       todo=1

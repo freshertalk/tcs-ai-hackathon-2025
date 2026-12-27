@@ -289,7 +289,7 @@ const DOC_TOPICS = [
   [/^academy_progress$/, ["academy-me"]],
   [/^robot\/|^robot_/, ["robot"]],
   [/^autopilot\/|^autopilot_/, ["autopilot"]],
-  [/^sniper_shots$|^market\/sniper/, ["sniper"]], // ready shots, their orders and results
+  [/^sniper_shots$|^market\/sniper|^market\/setup-factory/, ["sniper"]], // ready shots, their orders and results
   [/^core_calls$/, ["core"]], // the trading core's graded calls and their outcomes
   [/^news\//, ["news"]], // the Desk's AI news reads and their record
   [/^market\/open-|^open_forecasts$/, ["open"]],

@@ -3,6 +3,8 @@ import { createRoot } from "react-dom/client";
 import { act } from "react";
 import SniperHost, { ShotCard } from "./SniperHost";
 import SniperBoard from "./SniperBoard";
+import Setups from "./Setups";
+import { TradeContext as TradeCtx } from "../stock/trade/TradeContext";
 import { refresh } from "./store";
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
@@ -54,6 +56,28 @@ const draw = async (el) => {
 };
 const button = (re) => [...box.querySelectorAll("button")].find((b) => re.test(b.textContent));
 const posts = () => calls.filter(([m]) => m !== "GET");
+
+const PICK = { setup: "p1", name: "The gap carries on at 9:30 AM", stage: "proven", symbol: "TCS", side: "short", entry: 3900, stop: 3950, target: null, at: new Date(now).toISOString() };
+const FACTORY = {
+  running: false, error: "", note: "", proven: 1, trial: 1, history: { stocks: 40, wanted: 100, running: true },
+  search: { available: true, tried: 22680, fair: 900, positive: 12, stocks: 100, sessions: 1240, from: "2021-12-28", to: "2026-12-24", bestT: 2.4, luck95: 3.9, passed: 0 },
+  setups: [{ id: "p1", name: PICK.name, stage: "proven", why: "It made 0.3R a day.", past: { n: 200, R: 0.12 }, now: { days: 40, R: 0.3 } }, { id: "t1", name: "Below VWAP", stage: "trial", why: "", next: 12, past: { n: 90, R: 0.05 }, now: { days: 28, R: -0.02 } }],
+  picks: [PICK, { ...PICK, setup: "t1", stage: "trial", symbol: "INFY", side: "long", target: 1650, name: "Below VWAP" }],
+};
+test("set-ups: one on trial is paper with no button, a proven one opens the ticket and sends nothing", async () => {
+  const opened = [];
+  await act(async () => root.render(<TradeCtx.Provider value={{ openTicket: (t) => opened.push(t) }}><Setups v={FACTORY} /></TradeCtx.Provider>));
+  const rows = [...box.querySelectorAll("li")];
+  expect(rows[1].textContent).toMatch(/INFY ▲ long.*Paper only\./);
+  expect(rows[1].querySelector("button")).toBeNull();
+  expect(box.querySelectorAll("button")).toHaveLength(1);
+  await act(async () => button(/Open the ticket/).click());
+  expect(opened[0]).toMatchObject({ symbol: "TCS", side: "SELL", product: "MIS", price: 3900, plan: { stop: 3950, target: null } });
+  expect(posts()).toHaveLength(0);
+  expect(box.textContent).toMatch(/None passed the test for luck/);
+  await act(async () => root.render(<Setups v={{ ...FACTORY, search: null, setups: [], picks: [], proven: 0, trial: 0 }} />));
+  expect(box.textContent).toMatch(/first search has not run yet/);
+});
 
 test("a ready shot shows the whole order, says SIMULATED, and one press sends exactly what is shown", async () => {
   await draw(<SniperHost armMs={0} />);

@@ -400,6 +400,13 @@ export const TRADING = [
       ] },
       { h: "The record" },
       { p: "Every ready shot is kept and graded on 1-minute prices, whether you took it or not: **Today’s shots and the record** on the board. **What the odds said, and what then happened** compares the promised share of winners with the real one; “off” marks a row that missed the range chance allows. The odds are measured again every night on the server’s own stored history." },
+      { h: "Set-ups that prove themselves" },
+      { p: "Under the sniper’s board. Each evening the server adds the finished session, on paper and after costs, to every set-up on trial. It searches 22,680 combinations of ideas, levels, times, stops and ways out again as more history arrives. By itself it finds, tests, promotes and drops; it never sends an order." },
+      { ul: [
+        "**On trial:** paper only. It is judged after a fixed number of trading days (20, 40 or 80; 40, 80 or 160 for one that had not passed the search), so a lucky week proves nothing.",
+        "**Proven:** it paid after costs, also with worse slippage, by more than luck explains, on days it had never seen. You get an alert when it picks a stock, and a button that opens the order ticket.",
+        "**Dropped or retired:** it lost at a judgement, fell 8R, or stopped paying after it was proven. A dropped one never comes back.",
+      ] },
       { warn: "Built and tested on a made-up day against a simulated Zerodha. It has not been through a live session, and its odds have not yet been measured on the real history. It raises the bar for a trade; it cannot promise that a trade wins." },
     ],
   },

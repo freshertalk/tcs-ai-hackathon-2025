@@ -94,7 +94,7 @@ Measured on the VPS: 193,056 shots, 100 stocks, 270 sessions (21 November 2025 t
 
 ## 4b. Every combination, tried honestly
 
-The owner asked for all permutations and combinations. `node server/measure-wide.js` (`server/market/wideshots.js`) tries 16,200: ten simple ideas (gap carries on or closes, unusually busy, yesterday's strong close, the morning's leader, an unusual move, the week's trend; most in both directions) × two levels × five times of day × three market filters × longs, shorts or both × one or three trades a day × three wider stops (0.75% to 4%) × three ways out (square-off, twice the risk, trailing). Charges on ₹1 lakh and slippage are taken off every trade.
+The owner asked for all permutations and combinations. `node server/measure-wide.js` (`server/market/wideshots.js`) tries 22,680: fourteen simple ideas (gap carries on or closes, unusually busy, yesterday's strong close, the morning's leader, an unusual move, the week's trend, most in both directions; and four about levels: yesterday's high or low broken, broken and lost again, the opening range broken, the highest or lowest of two weeks broken) × two levels × five times of day × three market filters × longs, shorts or both × one or three trades a day × three wider stops (0.75% to 4%) × three ways out (square-off, twice the risk, trailing). Charges on ₹1 lakh and slippage are taken off every trade.
 
 - **The danger is luck.** Among thousands of combinations some look brilliant and mean nothing. So each day's results get a random sign, a thousand times over, all combinations together; the best combination of each made-up history shows what luck reaches. A real one must beat 97.5% of those.
 - **Two parts.** Chosen on the older 70% of the sessions; at most three finalists are then judged once on the newest 30%. If none passes the first part, the newest sessions are not read.
@@ -104,6 +104,45 @@ The owner asked for all permutations and combinations. `node server/measure-wide
 ## 4c. What the search found
 
 Not run yet.
+
+## 4d. Set-ups that prove themselves, every evening
+
+The owner asked for a tool that becomes better day by day, by itself. "By itself" means the research: finding, testing, choosing, promoting and dropping. An order still needs the owner's press, and every other check stays in front of it.
+
+| Part | What it does | Where |
+| --- | --- | --- |
+| Older history | 5-minute bars of the NIFTY 100 back to five years, downloaded once from the owner's Zerodha in quiet hours, about 20 requests a stock, carried on where it stopped. Kept on the cold shelf, out of the backups (it can be downloaded again) | `server/deephistory.js` |
+| Evening search | Every combination of 4b again: the first time, after 20 new sessions, when the stored history has grown by a quarter, or when the search changed. In a process of its own with its own memory | `server/factory-job.js` |
+| Trial | What passed the search goes on trial, then the best of the rest, one an idea, eight places. Every evening the finished session is added on paper, after costs | `server/market/proof.js` |
+| Judgement | Only after 20, 40 or 80 trading days (40, 80 or 160 for one that had not passed), on exactly those days. It must pay after costs, also with worse slippage, and beyond luck. The ones that had not passed share one 5% chance of a false alarm between all of them, however many are tried; one that had passed may use 5% at each look, on top of the search it already survived | `proof.js` |
+| Dropped, retired | It lost at a look, fell 8R from its best point, or never proved itself: dropped, and never tried again. A proven one whose newest 40 trading days lost: retired | `proof.js` |
+| Live | At 9:30, 9:45, 10:15, 11:15 and 1:00 PM the living set-ups read the scanner's bars with the search's own arithmetic. On trial: listed as paper. Proven: an alert and a button that opens the order ticket | `server/setupfactory.js` |
+
+Tests on made-up markets: with a real edge planted, it is found, proves itself on later sessions and is announced once; with none, nothing is ever called proven; 3,000 worthless set-ups followed to their end gave fewer than 2% false proofs; the live picks equal the evening's own for the same day.
+
+**Known limits.** Today's NIFTY 100 is not the list of five years ago, so stocks that fell out are missing and the past looks a little better than it was. Entry is taken at the price of the deciding minute plus slippage. Nothing can be called proven before 20 trading days have passed. Being proven is not a promise: it means luck is an unlikely explanation so far.
+
+## 4e. The opening forecast
+
+Before the open the desk reads GIFT Nifty. It was measured against the close of the nearest NSE Nifty future, and GIFT may already follow the next month's contract, whose premium is about 0.4% larger. Close to expiry that premium was shown as a gap up: on 28 December at 3:48 AM the Desk said +0.48% while GIFT itself was down 0.19%.
+
+- In the last ten minutes of every session GIFT and the Nifty are now noted together. Only what GIFT does after that moment counts as the overnight move, whatever contract it follows.
+- Without that note (the first night, or the desk was not connected at the close), within four days of an expiry both contracts are weighed by how usual such a gap is.
+- The index's cue is corrected by its own record: its average error as before, and now also its size, once 10 mornings are scored.
+- A stock's own pattern may use the Nasdaq's move since the last Indian close, and only for a stock whose newest 60 openings it would have forecast better. It needs the overseas data key.
+
+How much better the openings become is measured by the existing 9:16 AM scoring, on the server. It is not known yet.
+
+## 4f. Why the live server kept stopping its evening work
+
+Read from the server's own log on 28 December:
+
+| Found | Effect | Repair |
+| --- | --- | --- |
+| Every headline was tested against about 9,000 company names one by one | The whole site froze 9 to 14 seconds every five minutes, market hours included | Names are looked up by the words of the headline: 120 headlines went from 1,936 ms to 78 ms on the same computer |
+| 160,000 rows handed to one call in the forecaster's training | "Maximum call stack size exceeded": the 5 and 15-minute forecast had stopped learning | Added one by one |
+| The Risk Guardian's weekly calibration never paused | Freezes of 48 to 60 seconds, then a restart by the watchdog; it never finished | A pause after every 40 trades |
+| The memory limit (1 GB) was smaller than the evening's work needs | 46 planned restarts in 8 days; several evening jobs never finished | 2 GB, heap 1.5 GB, and the server reads the same number as pm2 |
 
 ## 5. Early exits, replayed
 

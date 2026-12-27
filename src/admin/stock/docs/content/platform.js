@@ -301,7 +301,7 @@ export const PLATFORM = [
     blocks: [
       { p: "The card shows what needs a look (or “Everything that is switched on is working”), with **Check now** and **Show all**. It re-checks every minute while the page is open. Each check is independent: a check that fails is reported, never a broken page." },
       { table: { label: "Health checks", head: ["Group", "What is checked"], rows: [
-        ["Platform", "Server uptime and memory (pm2 restarts at 1 GB; 600 MB until 21 Nov 2026), whether the last restart was for memory, and any automatic training paused because the server stopped during it; the database (a record is written and read back); disk space where the data is kept; whether the app sees HTTPS (secure cookies, HSTS); Google sign-in"],
+        ["Platform", "Server uptime and memory (pm2 restarts at 2 GB; 1 GB until 28 Dec 2026), whether the last restart was for memory, and any automatic training paused because the server stopped during it; the database (a record is written and read back); disk space where the data is kept; whether the app sees HTTPS (secure cookies, HSTS); Google sign-in"],
         ["Market data", "The Zerodha connection and its expiry; the live price stream; the screener’s Nifty 500 history; the server’s price-alert watcher; the holiday calendars"],
         ["AI", "The default model and its last key test; the default model & fallbacks (which company answers if the default fails); the AI brains; automatic research"],
         ["Trading", "The trading switch and the risk guard (and a lock today); Trade Analysis auto-save; paper trading auto mode"],

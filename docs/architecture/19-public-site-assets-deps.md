@@ -335,7 +335,7 @@ Other modes:
 
 **pm2 (`deploy/ecosystem.config.cjs`)**: one app `vinaytiwari`, `script: server/index.js`, `instances: 1`, `exec_mode: fork`
 (one process because "the trading guard rails and the live stream live in its memory", `:17`); `autorestart: true`;
-`max_memory_restart: "1G"`; `node_args: --max-old-space-size=800`; `exp_backoff_restart_delay: 200` ms (grows to 15 s);
+`max_memory_restart: "2G"`; `node_args: --max-old-space-size=1536` (1G and 800 until 28 Dec 2026); `exp_backoff_restart_delay: 200` ms (grows to 15 s);
 `min_uptime: "30s"`; `max_restarts: 15`; `wait_ready: true` with `listen_timeout: 20000`; `kill_timeout: 10000`;
 `merge_logs`, log date format `YYYY-MM-DD HH:mm:ss Z`. Environment: `NODE_ENV=production`, `PORT=5100`, `HOST=127.0.0.1`,
 `PUBLIC_ORIGIN=https://vinaytiwari.org`, `TRUST_PROXY=1` (`:41-47`). The comment records the 21 Nov 2026 incident: a 600 MB

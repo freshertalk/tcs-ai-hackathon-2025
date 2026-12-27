@@ -1,5 +1,5 @@
 "use strict";
-// Searches every combination of ten simple ideas, times, filters, wider stops and ways out (server/market/wideshots.js) on the
+// Searches every combination of fourteen simple ideas, times, filters, wider stops and ways out (server/market/wideshots.js) on the
 // history this computer holds, and writes ONE file:
 //
 //   node server/measure-wide.js                      → drishtiai-wide.json in the current folder
@@ -22,7 +22,7 @@ async function main(argv, { open = openHistory, print = console.log, now = Date.
   }
   const { measureWide, sayWide } = require("./market/wideshots");
   const { costOf } = require("./setuplab");
-  const h = await open();
+  const h = await open({ deep: true });
   if (!h.rows.size) {
     print("No stored 5-minute history on this computer: nothing to measure.");
     return 1;

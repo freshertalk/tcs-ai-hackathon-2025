@@ -41,6 +41,9 @@ const { buildMarketForecast } = require("./premarket");
 // option underlyings: the index's name on NSE ↔ its name on the NFO contracts
 const OPTION_NAME = { "NIFTY 50": "NIFTY", "NIFTY BANK": "BANKNIFTY", "NIFTY FIN SERVICE": "FINNIFTY", "NIFTY MID SELECT": "MIDCPNIFTY", "NIFTY NEXT 50": "NIFTYNXT50" };
 const SPOT_OF = Object.fromEntries(Object.entries(OPTION_NAME).map(([k, v]) => [v, k]));
+const ANCHOR_DOC = "market/gift-anchor.json";
+const GIFT_KEY = "NSEIX:GIFT NIFTY";
+const NIFTY_KEY = "NSE:NIFTY 50";
 const OI_DOC = "market/oi-snapshots.json";
 const { isTradingDay, prevTradingDay } = require("./nse-holidays");
 /** The trading session today's quotes describe: before 9:15 (and on a day the exchange is shut) it is the last one's. */
@@ -1377,10 +1380,29 @@ class MarketService {
   }
 
   /**
-   * GIFT Nifty against the close of the NSE near-month Nifty future: { pct, giftLast, futLast, futName }
-   * or null (no Zerodha connection, no GIFT price, or no future found).
+   * GIFT Nifty and the Nifty at the same moment, kept in the last minutes of the session (28 Dec 2026). What GIFT does after that
+   * moment is the overnight move, whichever contract it follows and whatever premium it carries. Called once a minute by the desk.
    */
-  async _giftGap(gift) {
+  async anchorGift() {
+    const now = this.now();
+    const ist = new Date(now + 5.5 * 3600 * 1000);
+    const m = ist.getUTCHours() * 60 + ist.getUTCMinutes();
+    if (this.mode() !== "kite" || m < 920 || m >= 930 || !isMarketHours(now) || !this.store.docs) return false;
+    const raw = await this._call((k) => k.quotes([GIFT_KEY, NIFTY_KEY]));
+    const g = raw[GIFT_KEY];
+    const n = raw[NIFTY_KEY];
+    if (!g || !n || !(g.last > 0) || !(n.last > 0) || Math.abs(g.last / n.last - 1) > 0.03) return false;
+    this.store.docs.write(ANCHOR_DOC, { date: istDate(now), at: new Date(now).toISOString(), gift: g.last, nifty: n.last });
+    return true;
+  }
+
+  /**
+   * GIFT Nifty's move since the NSE close: { pct, vs (against what, in words), … }, or null (no Zerodha connection, no GIFT price).
+   * First choice: the anchor above. Without one, the NSE Nifty future's close; in the last days before a monthly expiry it is not
+   * known whether GIFT still follows the expiring contract or already the next, whose premium is about 0.4% larger, so both
+   * answers are weighed by how usual such a gap is.
+   */
+  async _giftGap(gift, { close = null, closeDate = "" } = {}) {
     if (this.mode() !== "kite" || !gift || !gift.available || !(gift.last > 0)) return null;
     try {
       const now = this.now();
@@ -1389,10 +1411,27 @@ class MarketService {
       const closedToday = ist.getUTCHours() * 60 + ist.getUTCMinutes() > 930;
       const futs = (await this.derivatives()).filter((x) => x.n === "NIFTY" && x.y === "FUT" && (x.e > today || (x.e === today && !closedToday))).sort((a, b) => (a.e < b.e ? -1 : 1));
       if (!futs.length) return null;
-      const key = `NFO:${futs[0].s}`;
-      const q = (await this._call((k) => k.quotes([key])))[key];
-      if (!q || !(q.last > 0)) return null;
-      return { pct: Math.round((gift.last / q.last - 1) * 10000) / 100, giftLast: gift.last, futLast: q.last, futName: futs[0].s, expiry: futs[0].e };
+      const keys = futs.slice(0, 2).map((x) => `NFO:${x.s}`);
+      const q = await this._call((k) => k.quotes(keys));
+      const gapTo = (k) => (q[k] && q[k].last > 0 ? (gift.last / q[k].last - 1) * 100 : null);
+      const near = gapTo(keys[0]);
+      const r = (x) => Math.round(x * 100) / 100;
+      const a = this.store.docs ? this.store.docs.read(ANCHOR_DOC, null) : null;
+      if (a && close > 0 && a.date === closeDate && a.gift > 0 && a.nifty > 0) {
+        const pct = ((a.nifty * (gift.last / a.gift)) / close - 1) * 100;
+        // a contract expired that day: GIFT may have moved to the next one overnight, and the new near future then tells
+        const rolled = near !== null && Math.abs(pct - near) > 0.2 && Date.parse(futs[0].e) - Date.parse(a.date) > 21 * 86400000;
+        if (!rolled) return { pct: r(pct), giftLast: gift.last, futLast: q[keys[0]] ? q[keys[0]].last : null, futName: futs[0].s, expiry: futs[0].e, how: "anchor", vs: `since ${new Date(Date.parse(a.at) + 5.5 * 3600000).toISOString().slice(11, 16)} on ${a.date}, when it stood at ${Number(a.gift).toLocaleString("en-IN")} with the Nifty at ${Number(a.nifty).toLocaleString("en-IN")}, so its premium does not count` };
+      }
+      if (near === null) return null;
+      const base = { giftLast: gift.last, futLast: q[keys[0]].last, futName: futs[0].s, expiry: futs[0].e };
+      const next = keys[1] ? gapTo(keys[1]) : null;
+      if (next !== null && (Date.parse(futs[0].e) - Date.parse(today)) / 86400000 <= 4) {
+        const usual = (x) => Math.exp(-(x * x) / (2 * 0.4 * 0.4)); // the Nifty's opening gaps are about 0.4% wide
+        const w = usual(near) / (usual(near) + usual(next) || 1);
+        return { ...base, pct: r(w * near + (1 - w) * next), how: "expiry", vs: `weighed between the expiring Nifty future (${r(near)}%) and next month's (${r(next)}%): this close to expiry GIFT may follow either` };
+      }
+      return { ...base, pct: r(near), how: "future" };
     } catch (_) {
       return null;
     }
@@ -1602,7 +1641,6 @@ class MarketService {
     // GIFT Nifty's move since the NSE close, measured against the NSE Nifty future's close (both are
     // near-month Nifty futures, so the usual futures premium cancels out). Its own "change" is measured
     // from its last settlement, which reads 0.00% once it has settled — every weekend.
-    const giftGap = phase !== "open" ? await this._giftGap(kite.gift) : null;
     let daily = null;
     try {
       const d = await this.daily(INDEX_SYMBOL);
@@ -1615,6 +1653,8 @@ class MarketService {
       const prev = Number.isFinite(n.changePct) ? n.last / (1 + n.changePct / 100) : n.last;
       nifty = { prevClose: phase === "open" ? prev : n.last, last: n.last, changePct: n.changePct, daily };
     } else if (daily && daily.length) nifty = { prevClose: daily[daily.length - 1].c, last: daily[daily.length - 1].c, changePct: null, daily };
+    const lastBar = daily && daily.length ? daily[daily.length - 1] : null;
+    const giftGap = phase !== "open" ? await this._giftGap(kite.gift, { close: nifty ? nifty.prevClose : null, closeDate: lastBar ? String(lastBar.t).slice(0, 10) : "" }) : null;
     let global = null;
     let history = null;
     let feed = null;

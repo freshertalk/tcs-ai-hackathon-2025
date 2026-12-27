@@ -8,7 +8,7 @@
 //   THE TRAP      among thousands of combinations some look brilliant by luck alone, and those are the ones that lose real money
 //   THE LUCK TEST every day's results get their sign flipped at random, all combinations together, a thousand times. The best
 //                 combination of each such made-up history shows what pure luck reaches. A real one must beat 95% of them
-//   TWO QUESTIONS the ten ideas in their plain form (fixed here, before any result was seen) are judged among themselves, the full
+//   TWO QUESTIONS the fourteen ideas in their plain form (fixed here, before any result was seen) are judged among themselves, the full
 //                 grid among itself; each has half of the 5% allowed for a false alarm
 //   ONE LAST LOOK the newest 30% of the sessions have no result worked out unless something passed on the older 70%; then the best
 //                 few (one an idea) are judged there once
@@ -20,7 +20,7 @@ const { sessions } = require("../robot/history");
 const { exitMinFor } = require("./session");
 const { pOfT, cutOf, rng } = require("./bench");
 
-const VERSION = 1;
+const VERSION = 2; // 2: four level ideas joined the ten, before any result had been seen
 const IST = 5.5 * 3600 * 1000;
 const OPEN = 555; // 9:15 AM
 const LOOK = 14; // sessions behind a "usual"
@@ -86,6 +86,15 @@ const IDEAS = [
     side: (x, z) => (num(x.odd) && x.odd >= z && x.move * x.vw > 0 ? go(-sign(x.move), x.odd) : null) },
   { id: "week-trend", plain: 585, levels: [1.5, 3], name: "The week's trend carries on", text: "has moved a long way over five sessions and is moving the same way today, on VWAP's side",
     side: (x, z) => (num(x.week) && Math.abs(x.week) >= z && x.move * x.week > 0 && x.vw * x.week > 0 ? go(sign(x.week), Math.abs(x.week)) : null) },
+  // the levels (28 Dec 2026, the owner: "best stocks levels"): a level is believed only if trading it has paid
+  { id: "day-level", plain: 585, levels: [1, 2], name: "Yesterday's high or low breaks and holds", text: "opened inside yesterday's range and stands beyond its high (or low) now, on at least its usual volume",
+    side: (x, z) => (num(x.rv) && x.rv >= z && x.o <= x.yHigh && x.o >= x.yLow ? (x.c > x.yHigh ? go(1, x.rv) : x.c < x.yLow ? go(-1, x.rv) : null) : null) },
+  { id: "level-fail", plain: 615, levels: [0.1, 0.3], name: "A break of yesterday's high or low fails", text: "went beyond yesterday's high (or low) today and has come back inside; the way back",
+    side: (x, z) => { const up = x.hi > x.yHigh ? (x.yHigh - x.c) / x.unit : -1; const dn = x.lo < x.yLow ? (x.c - x.yLow) / x.unit : -1; return up >= z && up > dn ? go(-1, up) : dn >= z && dn > up ? go(1, dn) : null; } },
+  { id: "open-range", plain: 585, levels: [1, 2], name: "The opening range breaks", text: "stands beyond the high (or low) of its first 15 minutes, on at least its usual volume",
+    side: (x, z) => (x.ti > 0 && num(x.rv) && x.rv >= z && num(x.orHigh) ? (x.c > x.orHigh ? go(1, x.rv) : x.c < x.orLow ? go(-1, x.rv) : null) : null) },
+  { id: "two-weeks", plain: 615, levels: [1, 2], name: "A two-week high or low breaks", text: "stands beyond the highest (or lowest) price of the last 14 sessions, on at least its usual volume",
+    side: (x, z) => (num(x.rv) && x.rv >= z ? (x.c > x.top ? go(1, x.rv) : x.c < x.floor ? go(-1, x.rv) : null) : null) },
 ];
 const VARIANTS = [];
 for (const s of STOPS) for (const e of EXITS) VARIANTS.push({ stop: s.id, exit: e.id });
@@ -96,31 +105,38 @@ const NV = VARIANTS.length;
 /** The stock's whole sessions, oldest first: the bars by minute, the day's figures, and the day so far at each deciding time. */
 function daysOf(bars) {
   const m = sessions(bars || []);
-  return [...m.keys()].sort().map((date) => {
-    const b = [...m.get(date)].sort((x, z) => x.t - z.t);
-    const at = new Map(b.map((x, i) => [minOf(x.t), i]));
-    const o = at.has(OPEN) ? b[0].o : null;
-    const so = TIMES.map((T) => {
-      const end = at.get(T - 5); // the bar that ENDS at T must be there
-      if (end === undefined) return null;
-      let v = 0;
-      let pv = 0;
-      for (let i = 0; i <= end; i += 1) {
-        v += b[i].v || 0;
-        pv += ((b[i].h + b[i].l + b[i].c) / 3) * (b[i].v || 0);
-      }
-      return { c: b[end].c, v, vwap: v > 0 ? pv / v : null, far: o > 0 ? Math.abs(b[end].c / o - 1) : null };
-    });
-    let h = -Infinity;
-    let l = Infinity;
+  return [...m.keys()].sort().map((date) => dayOf(date, m.get(date)));
+}
+
+/** One session, whole or so far (the live desk): the same figures from the same arithmetic. */
+function dayOf(date, bars) {
+  const b = [...bars].sort((x, z) => x.t - z.t);
+  const at = new Map(b.map((x, i) => [minOf(x.t), i]));
+  const o = at.has(OPEN) ? b[0].o : null;
+  const so = TIMES.map((T) => {
+    const end = at.get(T - 5); // the bar that ENDS at T must be there
+    if (end === undefined) return null;
     let v = 0;
-    for (const x of b) {
-      h = Math.max(h, x.h);
-      l = Math.min(l, x.l);
-      v += x.v || 0;
+    let pv = 0;
+    let hi = -Infinity;
+    let lo = Infinity;
+    for (let i = 0; i <= end; i += 1) {
+      v += b[i].v || 0;
+      hi = Math.max(hi, b[i].h);
+      lo = Math.min(lo, b[i].l);
+      pv += ((b[i].h + b[i].l + b[i].c) / 3) * (b[i].v || 0);
     }
-    return { date, b, at, so, o, h, l, c: b[b.length - 1].c, v };
+    return { c: b[end].c, v, vwap: v > 0 ? pv / v : null, hi, lo, far: o > 0 ? Math.abs(b[end].c / o - 1) : null };
   });
+  let h = -Infinity;
+  let l = Infinity;
+  let v = 0;
+  for (const x of b) {
+    h = Math.max(h, x.h);
+    l = Math.min(l, x.l);
+    v += x.v || 0;
+  }
+  return { date, b, at, so, o, h, l, c: b[b.length - 1].c, v };
 }
 
 /** What was known about day k at TIMES[ti]. Null when the past is too short, a price is missing or the jump is not a gap. */
@@ -143,7 +159,8 @@ function featuresAt(days, k, ti) {
   const wk = y.c / back.c - 1;
   const raw = now.c / d.o - 1;
   return {
-    date: d.date, ti, atr: atr * 100, raw, c: now.c, gap: jump / atr, move: raw / atr, rel: null, mkt: null,
+    date: d.date, ti, atr: atr * 100, raw, c: now.c, o: d.o, hi: now.hi, lo: now.lo, unit: atr * y.c, top: Math.max(...past.map((p) => p.h)), floor: Math.min(...past.map((p) => p.l)),
+    orHigh: d.so[0] ? d.so[0].hi : null, orLow: d.so[0] ? d.so[0].lo : null, gap: jump / atr, move: raw / atr, rel: null, mkt: null,
     rv: usualV > 0 ? now.v / usualV : null, odd: usualFar > 0 ? Math.abs(raw) / usualFar : null, vw: now.vwap ? now.c - now.vwap : 0,
     yVol: usualDay > 0 ? y.v / usualDay : null, yPos: y.h > y.l ? (y.c - y.l) / (y.h - y.l) : 0.5, yHigh: y.h, yLow: y.l,
     week: Math.abs(wk) < 0.35 ? wk / atr : null,
@@ -290,13 +307,38 @@ function picksOf(sel, lists, from, to) {
   return out;
 }
 
+/** Each stock's move against the average stock's by the same minute, for readings of ONE minute of ONE day. */
+function relate(list) {
+  if (list.length < 5) return list;
+  const avg = list.reduce((a, x) => a + x.raw, 0) / list.length;
+  for (const x of list) {
+    x.mkt = avg * 100;
+    x.rel = (x.raw - avg) / (x.atr / 100);
+  }
+  return list;
+}
+
+/** The candidates of one idea at one level among those readings, the strongest first: [{ x, s, score }]. */
+function candidates(idea, level, list) {
+  const out = [];
+  for (const x of list) {
+    const v = idea.side(x, idea.levels[level]);
+    if (v) out.push({ x, s: v.s, score: v.score });
+  }
+  return out.sort((a, z) => z.score - a.score || (a.x.symbol < z.x.symbol ? -1 : 1));
+}
+
 /**
+ * The history made ready once: what was known when, the candidates, and trades worked out only when asked for.
  * @param bars  (symbol) → stored 5-minute bars     @param cost (entry, exit, qty, long) → rupees for the round trip
  * @param pause async () => void, so the computer stays responsive
+ * @param tail  true: also each stock's last sessions in short, which the live desk needs to read today
  */
-async function measureWide({ symbols, bars, cost, slipPct = RULE.slipPct, flips = RULE.flips, now = Date.now(), where = "", step = null, pause = async () => {} }) {
-  // 1 · what was known, stock by stock
-  const seen = [];
+const MOST = Math.max(...PER_DAY);
+async function worldOf({ symbols, bars, cost, slipPct = RULE.slipPct, step = null, pause = async () => {}, tail = false }) {
+  const byTime = new Map(); // "date|ti" → readings
+  const tails = {};
+  const all = new Set();
   let stocks = 0;
   for (const symbol of symbols) {
     const days = daysOf(bars(symbol));
@@ -304,49 +346,33 @@ async function measureWide({ symbols, bars, cost, slipPct = RULE.slipPct, flips 
     for (let k = LOOK; k < days.length; k += 1)
       for (let ti = 0; ti < TIMES.length; ti += 1) {
         const x = featuresAt(days, k, ti);
-        if (x) seen.push(Object.assign(x, { symbol, out: null }));
+        if (!x) continue;
+        const key = `${x.date}|${ti}`;
+        (byTime.get(key) || byTime.set(key, []).get(key)).push(Object.assign(x, { symbol, out: null }));
+        all.add(x.date);
       }
+    if (tail && days.length >= LOOK) tails[symbol] = days.slice(-LOOK - 1).map(shortDay);
     if (step) step(`what was known at each time: ${symbol}`);
     await pause();
   }
-  const dates = [...new Set(seen.map((x) => x.date))].sort();
-  const cut = cutOf(dates, RULE.split);
-  const sels = selections();
-  const tried = sels.length * NV;
-  const base = { kind: "wide", version: VERSION, at: new Date(now).toISOString(), where, stocks, sessions: dates.length, from: dates[0] || null, to: dates[dates.length - 1] || null, cut, slipPct, rule: { ...RULE, flips }, tried, ideas: IDEAS.map(({ id, name, text, levels, plain }) => ({ id, name, text, levels, plain })), passed: [] };
-  if (!cut) return { ...base, available: false, reason: "Too little stored history: nothing to measure.", rows: [] };
+  const dates = [...all].sort();
   const dayNo = new Map(dates.map((d, i) => [d, i]));
-  const nOld = dayNo.get(cut);
-
-  // 2 · the average stock's move by each time, and each stock against it
-  const avg = new Map();
-  for (const x of seen) {
-    x.d = dayNo.get(x.date);
-    const k = x.d * 8 + x.ti;
-    const a = avg.get(k) || avg.set(k, { n: 0, sum: 0 }).get(k);
-    a.n += 1;
-    a.sum += x.raw;
-  }
-  for (const x of seen) {
-    const a = avg.get(x.d * 8 + x.ti);
-    if (a.n < 5) continue;
-    x.mkt = (a.sum / a.n) * 100;
-    x.rel = (x.raw - a.sum / a.n) / (x.atr / 100);
-  }
-
-  // 3 · the candidates of each idea, each day, the strongest first
   const lists = new Map();
-  for (const x of seen)
+  for (const [key, list] of byTime) {
+    const [date, ti] = key.split("|");
+    const d = dayNo.get(date);
+    for (const x of list) x.d = d;
+    relate(list);
     for (const idea of IDEAS)
       for (let level = 0; level < idea.levels.length; level += 1) {
-        const v = idea.side(x, idea.levels[level]);
-        if (!v) continue;
-        const k = `${idea.id}|${level}|${x.ti}|${x.d}`;
-        (lists.get(k) || lists.set(k, []).get(k)).push({ x, s: v.s, score: v.score });
+        // the average stock's move is one number for this minute, so a choice of market or side keeps or drops a whole side:
+        // only the strongest few of each side can ever be taken, and only they are kept in memory
+        const left = { 1: MOST, [-1]: MOST };
+        const c = candidates(idea, level, list).filter((x) => (left[x.s] -= 1) >= 0);
+        if (c.length) lists.set(`${idea.id}|${level}|${ti}|${d}`, c);
       }
-  for (const l of lists.values()) l.sort((a, z) => z.score - a.score || (a.x.symbol < z.x.symbol ? -1 : 1));
-
-  // 4 · traded: only what a selection takes ever has a result worked out. x.out[1|−1] = NV results
+  }
+  // traded: only what a selection takes ever has a result worked out. x.out[1|−1] = NV results
   const run = async (picks) => {
     const by = new Map();
     for (const p of picks) {
@@ -375,8 +401,42 @@ async function measureWide({ symbols, bars, cost, slipPct = RULE.slipPct, flips 
     }
     return out;
   };
+  return { stocks, dates, dayNo, lists, run, tradesOf, slipPct, tails };
+}
+
+/** What a later day needs to know about a past one (featuresAt reads nothing else of it). */
+const shortDay = (d) => ({ date: d.date, h: d.h, l: d.l, c: d.c, v: d.v, so: d.so.map((x) => (x ? { v: x.v, far: x.far } : null)) });
+
+/**
+ * One combination's trades on the sessions AFTER a date: how it did on days that did not exist when it was chosen.
+ * @returns [{ date, n, R (the day's average) , stress (the same with worse slippage) }] oldest first
+ */
+async function forwardOf(world, c, after) {
+  const v = VARIANTS.findIndex((x) => x.stop === c.stop && x.exit === c.exit);
+  const from = world.dates.findIndex((d) => d > after);
+  if (v < 0 || from < 0) return [];
+  const picks = picksOf(c, world.lists, from, world.dates.length);
+  await world.run(picks);
+  const by = new Map();
+  for (const t of world.tradesOf(picks, v)) (by.get(t.d) || by.set(t.d, []).get(t.d)).push(t);
+  return [...by.keys()].sort((a, z) => a - z).map((d) => {
+    const l = by.get(d);
+    return { date: world.dates[d], n: l.length, R: r3(mean(l.map((t) => t.R))), stress: r3(mean(l.map((t) => t.R - (2 * (RULE.stressPct - RULE.slipPct)) / t.riskPct))) };
+  });
+}
+
+/** The whole search. @param world from worldOf, when the caller already has one (else made from symbols, bars, cost). */
+async function measureWide({ symbols, bars, cost, slipPct = RULE.slipPct, flips = RULE.flips, now = Date.now(), where = "", step = null, pause = async () => {}, world = null }) {
+  const w = world || (await worldOf({ symbols, bars, cost, slipPct, step, pause }));
+  const { dates, dayNo, lists, run, tradesOf } = w;
+  const cut = cutOf(dates, RULE.split);
+  const sels = selections();
+  const tried = sels.length * NV;
+  const base = { kind: "wide", version: VERSION, at: new Date(now).toISOString(), where, stocks: w.stocks, sessions: dates.length, from: dates[0] || null, to: dates[dates.length - 1] || null, cut, slipPct: w.slipPct, rule: { ...RULE, flips }, tried, ideas: IDEAS.map(({ id, name, text, levels, plain }) => ({ id, name, text, levels, plain })), passed: [] };
+  if (!cut) return { ...base, available: false, reason: "Too little stored history: nothing to measure.", rows: [] };
+  const nOld = dayNo.get(cut);
   const older = sels.map((sel) => picksOf(sel, lists, 0, nOld));
-  await run(older.flat());
+  await run(older.flat()); // all of them in one pass: each stock's history is opened once, not once for every way of choosing
 
   // 5 · every combination's day results on the older sessions
   const rows = [];
@@ -477,7 +537,7 @@ function sayWide(r) {
     `The best one's t is ${r.bestT}. Luck alone usually reaches ${r.luck.all}, and ${r.luck.all95} in 1 of 20 made-up histories.`,
     "The best combinations:",
     ...r.rows.slice(0, 10).map(line),
-    "The ten ideas in their plain form:",
+    "The ideas in their plain form:",
     ...r.rows.filter((x) => x.plain).map(line),
   ];
   for (const x of r.rows.filter((q) => q.newest)) out.push(`NEWEST SESSIONS, ${x.name}: ${x.newest.n} trades, ${rs(x.newest.avgR)} after costs, t ${x.newest.t}. ${x.pass ? "PASSED." : "Did not hold."}`);
@@ -485,4 +545,4 @@ function sayWide(r) {
   return out;
 }
 
-module.exports = { VERSION, RULE, IDEAS, STOPS, EXITS, TIMES, VARIANTS, LOOK, daysOf, featuresAt, trade, figures, luckOf, selections, picksOf, measureWide, sayWide };
+module.exports = { dayOf, shortDay, relate, candidates, worldOf, forwardOf, nameOf, PER_DAY, VERSION, RULE, IDEAS, STOPS, EXITS, TIMES, VARIANTS, LOOK, daysOf, featuresAt, trade, figures, luckOf, selections, picksOf, measureWide, sayWide };

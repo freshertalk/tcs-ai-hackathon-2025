@@ -35,7 +35,7 @@ DrishtiAI is one Node.js program and one React application.
 
 | Layer | What it is | Main files |
 |---|---|---|
-| Hosting | nginx in front of one Node process kept alive by pm2 (1 GB memory limit), a cron watchdog | `deploy/` |
+| Hosting | nginx in front of one Node process kept alive by pm2 (2 GB memory limit since 28 Dec 2026), a cron watchdog | `deploy/` |
 | Server core | Express, sign-in, roles, record store, live channel, health, backups | `server/app.js`, `docs.js`, `live.js` |
 | Market data | Zerodha Kite (REST and one WebSocket), NSE public files, overseas feed | `server/market/service.js`, `kite.js`, `ticker.js` |
 | Engines | Pure arithmetic: indicators, scores, set-ups, forecasts. No network, no clock | `server/market/*.js` |

@@ -21,7 +21,7 @@
 //
 // It reads the market. It never trades, and it asks no AI model: it uses the AI research that was already run.
 
-const { forecastOpen, walkForward, learnFrom, lessonsOf, emptyLearning } = require("./market/openfc");
+const { forecastOpen, walkForward, learnFrom, lessonsOf, emptyLearning, usBefore, usMove, cueFix } = require("./market/openfc");
 const { buildOutlook } = require("./market/outlook");
 
 const IST = 5.5 * 3600 * 1000;
@@ -104,6 +104,10 @@ class OpenForecast {
     if (!this._learn) this._learn = this.docs.read(LEARN, null) || emptyLearning();
     return this._learn;
   }
+  /** The index's expected gap as this record says it should be read (the morning call uses the same correction). */
+  fixCue(gapPct) {
+    return cueFix(this.learned(), gapPct);
+  }
   _of(symbol) {
     return [...this._recs().values()].filter((r) => r.symbol === symbol).sort((a, b) => (a.date < b.date ? 1 : -1));
   }
@@ -123,6 +127,27 @@ class OpenForecast {
     }
     this._cueAt = { at: now, cue };
     return cue;
+  }
+
+  /**
+   * The Nasdaq's daily closes and what it has done since the last Indian close (28 Dec 2026); null without an overseas key, or while
+   * the US session that follows that close has not begun (before midnight): it is then not known, which is not the same as 0%.
+   */
+  async _us(prevDate, target, now) {
+    const g = this.market.global;
+    if (!g || typeof g.history !== "function" || !g.configured() || target !== istDate(now)) return null;
+    try {
+      const h = await g.history();
+      const closes = h && h.ixic;
+      if (!closes || closes.length < 60) return null;
+      const q = await g.quotes();
+      const live = ((q && q.markets) || []).find((m) => m.id === "ixic" && m.available);
+      const from = usBefore(closes, prevDate);
+      const move = live && num(live.last) && from > 0 && !(q && q.stale) ? (live.last / from - 1) * 100 : usMove(closes, prevDate, target);
+      return num(move) && Math.abs(move) <= 15 ? { closes: closes.filter((x) => x.d < target), move } : null;
+    } catch (_) {
+      return null;
+    }
   }
 
   /** The soft evidence, each −100…+100 or absent. Nothing here costs an AI call. */
@@ -195,7 +220,8 @@ class OpenForecast {
     }
     const cue = await this._cue(now);
     const soft = await this._soft(symbol, candles, { light });
-    const f = forecastOpen({ symbol, daily: candles, nifty, cue, soft, learned: this.learned(), isIndex });
+    const us = isIndex || !candles.length ? null : await this._us(String(candles[candles.length - 1].t).slice(0, 10), target, now);
+    const f = forecastOpen({ symbol, daily: candles, nifty, cue, soft, learned: this.learned(), isIndex, us });
     if (!f.available) return old;
     const at = new Date(now).toISOString();
     const rec = {

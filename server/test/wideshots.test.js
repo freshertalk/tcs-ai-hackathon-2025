@@ -45,7 +45,7 @@ test("pure noise: thousands of combinations are tried, some look good, none is b
   for (const seed of [1, 2, 3]) {
     const r = await run(market({ seed }), { cost: () => 0, slipPct: 0 }); // no charges: luck at its best
     assert.equal(r.available, true);
-    assert.equal(r.tried, 16200);
+    assert.equal(r.tried, 22680);
     assert.ok(r.fair > 1000, `${r.fair} fair`);
     assert.ok(r.rows[0].older.t > 1, "the best of thousands always looks good");
     assert.deepEqual(r.passed, []);

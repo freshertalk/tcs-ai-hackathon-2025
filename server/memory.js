@@ -19,6 +19,7 @@
 // It never touches an order, an account or an AI model.
 
 const v8 = require("node:v8");
+const { memoryLimitMB } = require("./lifecycle");
 
 const TIGHT = 0.72;
 const CRITICAL = 0.88;
@@ -28,13 +29,13 @@ const KEEP = 20;
 
 class MemoryGovernor {
   /**
-   * @param rssLimitMB  pm2's max_memory_restart (default 1024)
+   * @param rssLimitMB  pm2's own max_memory_restart, read from pm2 (28 Dec 2026: one number, not two); 1024 without pm2
    * @param heapLimitMB V8's heap limit (read from V8 when not given)
    * @param inSession   () => boolean: is the market open (no planned restart then)
    * @param restart     (why) => void: stop cleanly so pm2 starts a fresh process (default: SIGTERM to itself)
    * @param read        () => { heapUsed, rss } (tests give a fake)
    */
-  constructor({ rssLimitMB = Number(process.env.MEMORY_LIMIT_MB) || 1024, heapLimitMB = null, inSession = () => false, restart = null, read = () => process.memoryUsage(), now = () => Date.now(), log = console } = {}) {
+  constructor({ rssLimitMB = Number(process.env.MEMORY_LIMIT_MB) || memoryLimitMB() || 1024, heapLimitMB = null, inSession = () => false, restart = null, read = () => process.memoryUsage(), now = () => Date.now(), log = console } = {}) {
     this.rssLimit = rssLimitMB * 1048576;
     this.heapLimit = (heapLimitMB ? heapLimitMB * 1048576 : v8.getHeapStatistics().heap_size_limit) || 800 * 1048576;
     this.inSession = inSession;

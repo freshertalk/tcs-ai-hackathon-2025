@@ -251,7 +251,8 @@ class Morning {
     let v = { gapPct: null, lean: null, source: "none" };
     try {
       const f = typeof this.market.marketForecast === "function" ? await this.market.marketForecast({}) : null;
-      if (f && f.available) v = { gapPct: f.open && num(f.open.gapPct) ? f.open.gapPct : null, lean: f.lean && num(f.lean.score) ? clamp(f.lean.score / 100, -1, 1) : null, source: "GIFT Nifty and overseas markets", label: f.open ? f.open.label || "" : "" };
+      const fix = (x) => (this.openForecast && typeof this.openForecast.fixCue === "function" ? this.openForecast.fixCue(x) : x); // 28 Dec 2026: read as its own record says
+      if (f && f.available) v = { gapPct: f.open && num(f.open.gapPct) ? r2(fix(f.open.gapPct)) : null, lean: f.lean && num(f.lean.score) ? clamp(f.lean.score / 100, -1, 1) : null, source: "GIFT Nifty and overseas markets", label: f.open ? f.open.label || "" : "" };
     } catch (_) {
       /* no cue: the stock's own days still speak */
     }

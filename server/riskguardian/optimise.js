@@ -141,6 +141,21 @@ async function walkForward(bars, o = {}) {
   }
   const entriesIn = (a, b) => frame.days.slice(a, b).flatMap((d) => byDay.get(d.day) || []);
   const run = (entries, model) => entries.map((e) => R.simulate(frame, e, model, o.sim)).filter(Boolean);
+  // every set of dials on the same entries, with a breath after each (28 Dec 2026): a whole window without one stopped the server
+  // for up to 60 seconds, the watchdog took it for dead and restarted it, and the calibration never finished
+  const ranked = async (entries) => {
+    const rows = [];
+    for (const g of grid) {
+      const model = R.adaptive({ ...T.DEFAULT_PARAMS, ...(o.base || {}), ...g });
+      const done = [];
+      for (let i = 0; i < entries.length; i += 40) {
+        done.push(...run(entries.slice(i, i + 40), model));
+        if (o.pause) await o.pause();
+      }
+      rows.push({ g, s: R.summarize(done) });
+    }
+    return rows;
+  };
   const oos = { adaptive: [], adaptiveDefault: [], fixedTuned: [], fixedHalf: [] };
   let pick = null;
   for (let a = train; a < frame.days.length; a += test) {
@@ -149,7 +164,7 @@ async function walkForward(bars, o = {}) {
     frame.profile = P.build(tf, { symbol: out.symbol, minutes, upTo: cut });
     const tr = entriesIn(a - train, a);
     const te = entriesIn(a, Math.min(a + test, frame.days.length));
-    pick = best(grid.map((g) => ({ g, s: R.summarize(run(tr, R.adaptive({ ...T.DEFAULT_PARAMS, ...(o.base || {}), ...g }))) })));
+    pick = best(await ranked(tr));
     const fx = best(fixedPcts.map((g) => ({ g, s: R.summarize(run(tr, R.fixed(g))) })));
     const params = T.cleanParams({ ...T.DEFAULT_PARAMS, ...(o.base || {}), ...(pick ? pick.g : {}) });
     oos.adaptive.push(...run(te, R.adaptive(params)));
@@ -163,7 +178,7 @@ async function walkForward(bars, o = {}) {
   // the dials to use from now on: tuned on the latest window of sessions, with the latest profile
   const n = frame.days.length;
   frame.profile = P.build(tf, { symbol: out.symbol, minutes });
-  const latest = best(grid.map((g) => ({ g, s: R.summarize(run(entriesIn(Math.max(0, n - train), n), R.adaptive({ ...T.DEFAULT_PARAMS, ...(o.base || {}), ...g }))) })));
+  const latest = best(await ranked(entriesIn(Math.max(0, n - train), n)));
   out.profile = frame.profile;
   out.verdict = judge(oos, regimesOf(frame, { vixByDay: o.vixByDay }), rules);
   out.tuned = out.verdict.accepted;

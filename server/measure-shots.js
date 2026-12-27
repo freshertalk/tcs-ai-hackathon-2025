@@ -15,8 +15,13 @@ const path = require("path");
 const zlib = require("zlib");
 
 /** Only what is needed is read from MongoDB: the desk's other records never enter this process. */
-async function openHistory() {
-  const { unpack } = require("./robot/history");
+async function openHistory({ deep = false } = {}) {
+  const { unpack, merge } = require("./robot/history");
+  // the older bars (deephistory.js), read beside the one-year store's and joined when a stock is asked for
+  const joined = (old) => (r) => {
+    const o = old.get(String(r.symbol || r.id || r._id));
+    return o ? merge(unpack(o), unpack(r), { keepDays: 0 }) : unpack(r);
+  };
   if (process.env.MONGO_URI) {
     const { MongoClient } = require("mongodb");
     const client = new MongoClient(process.env.MONGO_URI, { serverSelectionTimeoutMS: 10000, appName: "vinaytiwari-desk-measure" });
@@ -24,12 +29,19 @@ async function openHistory() {
     const db = client.db(process.env.MONGO_DB || "stock-trading");
     const rows = await db.collection("robot_history").find({}).toArray();
     const slip = await db.collection("docs").findOne({ _id: "trading/slippage.json" });
+    const old = new Map();
+    if (deep) for (const r of await db.collection("cold_deep_history").find({}).toArray()) if (r.v && r.v.symbol) old.set(r.v.symbol, r.v);
     await client.close();
-    return { rows: new Map(rows.map((r) => [String(r._id), r])), unpack, slip: slip && slip.v, kind: "MongoDB" };
+    return { rows: new Map(rows.map((r) => [String(r._id), r])), unpack: joined(old), slip: slip && slip.v, kind: "MongoDB" };
   }
   const { FileDocs } = require("./docs");
   const docs = new FileDocs(path.join(__dirname, "data"));
-  return { rows: new Map((docs.items("robot_history") || []).map((r) => [r.id, r])), unpack, slip: docs.read("trading/slippage.json", null), kind: "files" };
+  const old = new Map();
+  if (deep) for (const r of await docs.coldList("deep_history")) {
+    const v = await docs.coldGet("deep_history", r.id);
+    if (v && v.symbol) old.set(v.symbol, v);
+  }
+  return { rows: new Map((docs.items("robot_history") || []).map((r) => [r.id, r])), unpack: joined(old), slip: docs.read("trading/slippage.json", null), kind: "files" };
 }
 
 async function main(argv, { open = openHistory, print = console.log, now = Date.now() } = {}) {

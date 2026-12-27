@@ -72,15 +72,24 @@ function buildIndex(instruments = []) {
     if (n && n.split(" ").length >= 2 && n.length >= 8) names.set(n, sym);
   }
   for (const [a, sym] of Object.entries(ALIASES)) names.set(a, sym);
-  const nameRes = [...names.entries()].map(([n, sym]) => [new RegExp(`(^|[^a-z0-9])${esc(n)}([^a-z0-9]|$)`), sym]);
-  return { symbols, nameRes };
+  // (28 Dec 2026) filed under the name's first word: a headline is held against the few names that start with one of ITS words.
+  // Before, each headline was held against all ~9,000 names, which stopped the server for 10 seconds every five minutes
+  const byWord = new Map();
+  let at = 0;
+  for (const [n, sym] of names) {
+    const w = (n.match(/[a-z0-9]+/) || [""])[0];
+    (byWord.get(w) || byWord.set(w, []).get(w)).push({ re: new RegExp(`(^|[^a-z0-9])${esc(n)}([^a-z0-9]|$)`), sym, at: at++ });
+  }
+  return { symbols, byWord };
 }
 
 function symbolsIn(raw, index, watch = []) {
   const found = new Set();
   const text = String(raw || "");
   const low = text.toLowerCase();
-  for (const [re, sym] of index.nameRes) if (re.test(low)) found.add(sym);
+  const hits = [];
+  for (const w of new Set(low.match(/[a-z0-9]+/g) || [])) for (const x of index.byWord.get(w) || []) if (x.re.test(low)) hits.push(x);
+  for (const x of hits.sort((a, b) => a.at - b.at)) found.add(x.sym); // in the list's own order, as before
   // explicit tickers: $SBIN, #SBIN, NSE:SBIN
   for (const m of text.matchAll(/(?:\$|#|NSE:\s?|BSE:\s?)([A-Z][A-Z0-9&-]{1,19})\b/g)) if (index.symbols.has(m[1])) found.add(m[1]);
   // upper-case words that are NSE symbols (common words only next to "shares"/"stock")
@@ -98,7 +107,7 @@ function symbolsIn(raw, index, watch = []) {
  * One item's reading by rules.
  * @returns { symbols, sectors, event, sentiment (−1…+1), relevance (0…100), terms }
  */
-function enrich(item, { index = { symbols: new Set(), nameRes: [] }, watch = [], sectors: tracked = null, keywords = [] } = {}) {
+function enrich(item, { index = { symbols: new Set(), byWord: new Map() }, watch = [], sectors: tracked = null, keywords = [] } = {}) {
   const raw = `${item.title || ""}. ${item.text || ""}`;
   const t = ` ${raw.toLowerCase()} `;
   const symbols = symbolsIn(raw, index, watch);

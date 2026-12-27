@@ -55,7 +55,7 @@ const GAP_CAP = 8; // a gap beyond ±8% is a corporate action or a one-off: it t
  * @param daily  [{ t, o, h, l, c }] completed sessions, oldest first
  * @param nifty  the index's daily bars, or null
  */
-function sessions(daily, nifty) {
+function sessions(daily, nifty, us = null) {
   const nIdx = new Map((Array.isArray(nifty) ? nifty : []).map((c, i) => [String(c.t).slice(0, 10), i]));
   const rows = [];
   for (let i = 2; i < daily.length; i += 1) {
@@ -74,9 +74,28 @@ function sessions(daily, nifty) {
       prevGap: clamp(pct(prev.o, prev2.c) || 0, -GAP_CAP, GAP_CAP),
       nGap: num(nGap) && Math.abs(nGap) <= GAP_CAP ? nGap : null,
       nPrevRet: j > 1 ? clamp(pct(nifty[j - 1].c, nifty[j - 2].c) || 0, -10, 10) : 0,
+      usRet: usMove(us, String(prev.t).slice(0, 10), String(cur.t).slice(0, 10)),
     });
   }
   return rows;
+}
+
+/** The last US close before a date. @param us [{ d, c }] oldest first */
+function usBefore(us, date) {
+  let lo = 0;
+  let hi = us.length;
+  while (lo < hi) {
+    const m = (lo + hi) >> 1;
+    if (us[m].d < date) lo = m + 1;
+    else hi = m;
+  }
+  return lo ? us[lo - 1].c : null;
+}
+/** What the US did between two Indian sessions, in %: its session on the evening of `prev` counts, one on `prev`'s morning does not. */
+function usMove(us, prev, cur) {
+  if (!Array.isArray(us) || us.length < 60) return null;
+  const v = pct(usBefore(us, cur), usBefore(us, prev));
+  return num(v) && Math.abs(v) <= 15 ? v : null;
 }
 
 /** What is known tonight for tomorrow's open: the same fields as a row, without the gap. */
@@ -139,8 +158,9 @@ function solve(A, b) {
  * A ridge regression of the gap on what was known the evening before plus the index's gap.
  * Features are standardised, so one penalty suits them all and no single noisy feature can run away.
  */
-function fitPattern(rows, { lambda = 6 } = {}) {
-  const use = rows.filter((r) => num(r.nGap)).slice(-250);
+function fitPattern(rows, { lambda = 6, features = FEATURES } = {}) {
+  const FEATURES = features; // eslint-disable-line no-shadow
+  const use = rows.filter((r) => FEATURES.every((f) => num(r[f]))).slice(-250);
   if (use.length < 60) return null;
   const mu = FEATURES.map((f) => mean(use.map((r) => r[f])));
   const sg = FEATURES.map((f, k) => sdOf(use.map((r) => r[f])) || 1);
@@ -153,10 +173,29 @@ function fitPattern(rows, { lambda = 6 } = {}) {
   const w = solve(A, b);
   if (!w) return null;
   const res = X.map((x, n) => y[n] - x.reduce((s, v, k) => s + v * w[k], 0));
-  return { w, mu, sg, intercept: my, sd: Math.max(Math.sqrt(res.reduce((s, x) => s + x * x, 0) / Math.max(1, res.length - p - 1)), 0.12), n: use.length };
+  return { w, mu, sg, intercept: my, sd: Math.max(Math.sqrt(res.reduce((s, x) => s + x * x, 0) / Math.max(1, res.length - p - 1)), 0.12), n: use.length, features };
 }
 
-const applyPattern = (fit, x) => fit.intercept + FEATURES.reduce((s, f, k) => s + ((x[f] - fit.mu[k]) / fit.sg[k]) * fit.w[k], 0);
+const WITH_US = [...FEATURES, "usRet"];
+/**
+ * The pattern with the US move added, only for a stock whose own newest 60 openings it would have forecast better, each version
+ * fitted on the sessions before them (28 Dec 2026: an IT stock follows the Nasdaq beyond what the Nifty's gap already says).
+ */
+function bestPattern(rows, last = 60) {
+  const plain = fitPattern(rows);
+  const have = rows.filter((r) => num(r.nGap) && num(r.usRet));
+  if (!plain || have.length < 60 + last) return plain;
+  const past = have.slice(0, -last);
+  const a = fitPattern(past);
+  const b = fitPattern(past, { features: WITH_US });
+  if (!a || !b) return plain;
+  const miss = (f) => mean(have.slice(-last).map((r) => Math.abs(applyPattern(f, r) - r.gap)));
+  const [without, withUs] = [miss(a), miss(b)];
+  if (!(withUs < without * 0.98)) return plain;
+  return { ...fitPattern(rows, { features: WITH_US }), us: { withoutPct: r4(without), withPct: r4(withUs), sessions: last }, plain };
+}
+
+const applyPattern = (fit, x) => fit.intercept + fit.features.reduce((s, f, k) => s + ((x[f] - fit.mu[k]) / fit.sg[k]) * fit.w[k], 0);
 
 /**
  * The soft evidence as one number between −1 and +1, with what went into it.
@@ -181,7 +220,13 @@ function tiltOf(s = {}) {
 
 /** What has been learned so far, with the starting values for a desk that has learned nothing yet. */
 function emptyLearning() {
-  return { n: 0, weights: { ...PRIOR }, bySymbol: {}, cueBias: 0, cueMae: null, cueN: 0, bandScale: 1, tiltK: TILT_K, stats: null, updatedAt: null };
+  return { n: 0, weights: { ...PRIOR }, bySymbol: {}, cueBias: 0, cueMae: null, cueN: 0, bandScale: 1, tiltK: TILT_K, stats: null, updatedAt: null, cueSlope: 1 };
+}
+
+/** The index cue as its own record says it should be read: its average error taken out, then its usual size corrected. */
+function cueFix(L, raw) {
+  if (!num(raw)) return null;
+  return (raw - ((L && L.cueBias) || 0)) * (L && num(L.cueSlope) ? L.cueSlope : 1);
 }
 
 /**
@@ -191,16 +236,17 @@ function emptyLearning() {
  * @param cue       { gapPct, source, basis } the expected gap of the index this morning (gapPct null: no cue)
  * @param soft      { chart, research, options, news } scores −100…+100, any may be missing
  * @param learned   the learning record (emptyLearning() at first)
+ * @param us        { closes: [{ d, c }], move } the Nasdaq's daily closes, and its move since the last Indian close in % (null: not known yet)
  * @param isIndex   the symbol IS the index: its open is the cue itself
  */
-function forecastOpen({ symbol, daily, nifty = null, cue = null, soft = {}, learned = null, isIndex = false }) {
+function forecastOpen({ symbol, daily, nifty = null, cue = null, soft = {}, learned = null, isIndex = false, us = null }) {
   if (!Array.isArray(daily) || daily.length < 3) return { available: false, reason: "Too little price history for this stock to forecast its open." };
   const L = learned || emptyLearning();
-  const rows = sessions(daily, isIndex ? null : nifty);
+  const rows = sessions(daily, isIndex ? null : nifty, us && num(us.move) ? us.closes : null);
   const x = tonight(daily, isIndex ? null : nifty);
   const ownSd = Math.max(sdOf(rows.slice(-250).map((r) => r.gap)), 0.15) || 0.6;
   const cueRaw = cue && num(cue.gapPct) ? cue.gapPct : null;
-  const cueAdj = num(cueRaw) ? cueRaw - (L.cueBias || 0) : null; // the cue's own measured bias is taken out
+  const cueAdj = cueFix(L, cueRaw); // the cue's own measured bias and size are corrected
   const cueUsed = num(cueAdj) ? cueAdj : 0;
 
   const experts = { flat: 0 };
@@ -211,8 +257,8 @@ function forecastOpen({ symbol, daily, nifty = null, cue = null, soft = {}, lear
   } else {
     fit = fitIndex(rows);
     experts.index = fit.alpha + fit.beta * cueUsed;
-    pat = fitPattern(rows);
-    if (pat) experts.pattern = applyPattern(pat, { ...x, nGap: cueUsed });
+    pat = bestPattern(rows);
+    if (pat) experts.pattern = applyPattern(pat, { ...x, nGap: cueUsed, usRet: us ? us.move : null });
   }
   const tilt = tiltOf(soft);
   const base = num(experts.pattern) ? experts.pattern : experts.index;
@@ -253,7 +299,7 @@ function forecastOpen({ symbol, daily, nifty = null, cue = null, soft = {}, lear
     bias: r4(bias),
     cue: { gapPct: r4(cueRaw), usedPct: r4(cueAdj), source: (cue && cue.source) || "none", basis: (cue && cue.basis) || "" },
     tilt,
-    fit: isIndex ? null : { beta: r2(fit.beta), alpha: r4(fit.alpha), n: fit.n, sd: r4(sdUsed), pattern: Boolean(pat), ownSd: r4(ownSd) },
+    fit: isIndex ? null : { beta: r2(fit.beta), alpha: r4(fit.alpha), n: fit.n, sd: r4(sdUsed), pattern: Boolean(pat), us: (pat && pat.us) || null, ownSd: r4(ownSd) },
     usualMissPct: r2(mine && mine.n >= 8 && num(mine.mae) ? mine.mae : 0.8 * sdUsed),
   };
 }
@@ -311,6 +357,14 @@ function learnFrom(records, { now = Date.now() } = {}) {
     L.cueN = cues.length;
     L.cueBias = r4(clamp(mean(e) * (cues.length / (cues.length + 6)), -0.4, 0.4));
     L.cueMae = r4(mean(e.map(Math.abs)));
+    // …and whether the real gap is usually smaller (or larger) than it says: a cue that overshoots is trusted for less
+    const long = idx.filter((r) => r.cue && num(r.cue.gapPct)).slice(-60);
+    if (long.length >= 10) {
+      const x = long.map((r) => r.cue.gapPct - L.cueBias);
+      const xx = x.reduce((a, v) => a + v * v, 0);
+      const b = xx > 0 ? x.reduce((a, v, i) => a + v * long[i].actual.gapPct, 0) / xx : 1;
+      L.cueSlope = r4(clamp((long.length * b + 15) / (long.length + 15), 0.4, 1.3));
+    }
   }
   if (!stocks.length) return L;
   const recent = stocks.slice(-200);
@@ -408,4 +462,4 @@ function lessonsOf(L) {
   return out;
 }
 
-module.exports = { forecastOpen, walkForward, learnFrom, lessonsOf, emptyLearning, sessions, tonight, fitIndex, fitPattern, tiltOf, onTick, PRIOR, EXPERTS, Z70 };
+module.exports = { cueFix, usMove, usBefore, bestPattern, forecastOpen, walkForward, learnFrom, lessonsOf, emptyLearning, sessions, tonight, fitIndex, fitPattern, tiltOf, onTick, PRIOR, EXPERTS, Z70 };

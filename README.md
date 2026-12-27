@@ -222,7 +222,7 @@ anything; `stock-deploy --force` reinstalls, rebuilds and restarts regardless. I
 | Trouble | What notices | What happens |
 |---|---|---|
 | A crash (an exception nothing caught; a burst of 20+ unhandled promise rejections in a minute) | the process itself (`server/lifecycle.js`) | logged, written to `server/data/last-crash.json`, the database flushed (≤ 1.5 s), the process exits — pm2 starts a clean one at once |
-| The process exits, or grows past 1 GB (600 MB until 2026-11-21; the heap is capped at 800 MB so Node collects garbage first) | pm2 (`deploy/ecosystem.config.cjs`) | restarted; a crash loop backs off (200 ms → 15 s) and after 15 starts that die within 30 s pm2 stops trying |
+| The process exits, or grows past 2 GB (1 GB until 2026-12-28; the heap is capped at 1.5 GB so Node collects garbage first) | pm2 (`deploy/ecosystem.config.cjs`) | restarted; a crash loop backs off (200 ms → 15 s) and after 15 starts that die within 30 s pm2 stops trying |
 | A hang: the process is up but no longer answers | the watchdog (`deploy/watchdog.sh`, every minute) | 3 failed `GET /api/live` in a row → `pm2 restart`; pm2 gave up (errored) → restart; pm2 lost the app → `pm2 resurrect`. Never during a `stock-deploy`, never when the app was stopped on purpose |
 | The machine reboots | systemd (`pm2 startup`) | pm2 starts again with the saved process list (`pm2 save`) |
 
@@ -2667,7 +2667,13 @@ Report: `docs/architecture/39-sniper-desk.md`. Tested on a made-up day against a
 real history on 28 December 2026: none of 74 kinds of shot made money after charges, so no real shot is offered (section 4a).
 Nothing here promises a profit.
 
-- **Every combination, tried honestly** (`node server/measure-wide.js`, `server/market/wideshots.js`): 16,200 combinations of
+- **Set-ups that prove themselves** (`server/setupfactory.js`, `factory-job.js`, `market/proof.js`, `deephistory.js`): every
+  evening, in a process of its own, the finished session is added on paper to each set-up on trial; what pays after costs beyond
+  luck on sessions it had never seen is called proven, what does not is dropped for good. The search runs again as history grows
+  (NIFTY 100 5-minute bars, back to five years). Shown under the sniper on the Watchlist. It never sends an order. Report 39, 4d.
+- **The opening forecast** notes GIFT Nifty and the Nifty together in the last ten minutes of a session, so that a futures
+  premium is no longer read as a gap (`market.anchorGift`). Report 39, 4e.
+- **Every combination, tried honestly** (`node server/measure-wide.js`, `server/market/wideshots.js`): 22,680 combinations of
   ten ideas, times, filters, wider stops and ways out, held against what luck alone reaches, then judged once on the newest
   sessions. Read-only; about a minute or a few; writes `drishtiai-wide.json` (git-ignored, averages only).
 - **Protection added the same day:** a set-up measured as losing is refused by name in the trade plan, and the Loss Shield

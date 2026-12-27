@@ -128,7 +128,7 @@ function buildMarketForecast({ phase = "pre", nifty = null, kite = {}, tide = nu
   const giftRow = rows.get("gift");
   let giftNote = "";
   if (giftRow && giftGap && num(giftGap.pct) && phase !== "open") {
-    rows.set("gift", { ...giftRow, changePct: giftGap.pct, session: `vs the NSE Nifty future's close ${Number(giftGap.futLast).toLocaleString("en-IN")}`, source: "Zerodha" });
+    rows.set("gift", { ...giftRow, changePct: giftGap.pct, session: giftGap.vs ? "since the NSE close, its premium taken out" : `vs the NSE Nifty future's close ${Number(giftGap.futLast).toLocaleString("en-IN")}`, source: "Zerodha" });
   } else if (giftRow && phase !== "open" && giftRow.changePct === 0) {
     const prem = nifty && num(nifty.prevClose) && num(giftRow.last) ? r2((giftRow.last / nifty.prevClose - 1) * 100) : null;
     giftNote = `GIFT Nifty shows 0.00% because it has settled for the day${num(prem) ? `; it stands ${prem > 0 ? "+" : ""}${prem}% above the Nifty's close, which includes the usual futures premium` : ""} — so it is left out of the expected open.`;
@@ -147,7 +147,7 @@ function buildMarketForecast({ phase = "pre", nifty = null, kite = {}, tide = nu
   };
   const s = (x, d = 2) => `${x > 0 ? "+" : ""}${Number(x).toFixed(d)}%`;
   const gift = ch("gift");
-  const giftVs = giftGap && num(giftGap.pct) ? `against the NSE Nifty future's close (${Number(giftGap.futLast).toLocaleString("en-IN")}), so the usual futures premium cancels out` : "from its last settlement";
+  const giftVs = giftGap && num(giftGap.pct) ? giftGap.vs || `against the NSE Nifty future's close (${Number(giftGap.futLast).toLocaleString("en-IN")}), so the usual futures premium cancels out` : "from its last settlement";
   if (!live && num(gift)) add("gift", "GIFT Nifty (trades through the night)", 2.5, gift / 0.6, `GIFT Nifty ${s(gift)} ${giftVs} — the closest thing to the Nifty overnight`);
   const us = avg(["spx", "ixic"]);
   const usState = rows.get("spx") && rows.get("spx").session;

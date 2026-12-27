@@ -426,7 +426,7 @@ class Horizon {
     await tick();
     // The unseen rows are split in two. Every CHOICE (which model, how much of the experts, the calibration, each stock's
     // scale, the width of the band) is made on one half; every NUMBER SHOWN is measured on the other, which chose nothing.
-    if (honest) valRows.push(...valSample.items);
+    if (honest) for (const row of valSample.items) valRows.push(row); // one by one: 160,000 arguments to one push overflow the stack (28 Dec 2026)
     const pick = honest ? valRows.filter((row) => pickDate.has(row.date)) : valRows.filter((_, i) => i % 2 === 0);
     const judge = honest ? valRows.filter((row) => !pickDate.has(row.date)) : valRows.filter((_, i) => i % 2 === 1);
     if (honest && (pick.length < 2000 || judge.length < 2000)) throw new HorizonError("Too few unseen sessions to choose and to measure on.", "short_history", 409);

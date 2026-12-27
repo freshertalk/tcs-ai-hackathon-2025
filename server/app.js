@@ -128,6 +128,8 @@ const { Filings } = require("./filings");
 const { DeskNews } = require("./desknews");
 const { tradeNeed } = require("./ai/need");
 const { eventsOn: coreEventsOn } = require("./market/events");
+const { SetupFactory } = require("./setupfactory"); // 28 Dec 2026: set-ups searched, proved on paper and dropped by themselves
+const { DeepHistory } = require("./deephistory"); // 28 Dec 2026: five years of 5-minute bars, for that search only
 const { Sniper } = require("./sniper"); // 28 Dec 2026: watched stocks, ready shots, their record
 const nseCalendar = require("./market/nse-holidays");
 const hours = require("./market/hours"); // 8 Dec 2026: the owner's hours (no heavy work 7:45 AM–3:35 PM, downloads from 3:45 PM)
@@ -1586,6 +1588,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   // Every look the flight deck takes at an open position is also judged here: has a position in profit turned back? Then a
   // PROPOSAL reaches every open private page as a popup. An order is sent only when the owner presses Approve there, and only
   // through the trading service (the switch must be ON). It reads the readings above; it asks no AI model.
+  let factory = null; // made further down, beside the sniper (28 Dec 2026)
   let sniper = null; // made further down, once the trade core and Chat Trade exist (28 Dec 2026)
   const exitGuard = opts.exitGuard || new ExitGuard({ trading, flight, market, docs: store.docs, publish: () => live.publish("exitguard", "guard"), lease: tradingLease, shield: (key) => ({ ...trading.shieldFor(key), leave: sniper ? sniper.leaveFor(key) : null }), now: opts.now, log: opts.log || console });
   flight.on("pos", (v) => exitGuard.onLook(v));
@@ -2886,6 +2889,8 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     });
   tradeCore.newsOf = (symbol) => deskNews.flagFor(symbol);
   tradeCore.onTick = async () => {
+    if (typeof market.anchorGift === "function") await market.anchorGift().catch(() => {}); // 28 Dec 2026: GIFT and Nifty side by side before the close
+    if (factory) factory.minute(); // 28 Dec 2026: at a deciding time, which stocks the set-ups on trial would trade
     if (sniper) await sniper.minute(); // 28 Dec 2026: open shots are looked after and ready ones graded, on this same minute
     return deskNews.scoreDue();
   };
@@ -3015,6 +3020,27 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       isTradingDay: (d) => nseCalendar.isTradingDay(d),
     });
   if (market.ticker && opts.sniperWatch !== false && opts.alertWatch !== false && !underTest) sniper.start();
+  // ── The set-up factory (28 Dec 2026, the owner: "automatic become best day by day"; report 39, 4d): every evening the set-ups on
+  // trial get the new session on paper; every combination is searched again now and then; only what proves itself is announced.
+  // It has no route of its own (the sniper's board carries its view), and sends no order.
+  const deepHistory = opts.deepHistoryService || new DeepHistory({ docs: store.docs, market, base: () => robot.history, universe: () => robot.universe(), hold: (t) => (ownerHours ? hours.downloadHold(t) : ""), now: opts.now, log: opts.log || console });
+  factory =
+    opts.setupFactory ||
+    new SetupFactory({
+      docs: store.docs,
+      scanner,
+      newest: () => (robot.history ? robot.history.status().fullTo : null),
+      deep: () => deepHistory.status(),
+      before: () => supervisor.lastSession(),
+      isTradingDay: (d) => nseCalendar.isTradingDay(d),
+      tell: (a) => {
+        critical.add({ id: a.id, kind: a.kind, level: a.level, symbol: a.symbol, title: a.title, body: a.text, paper: a.paper });
+        if (a.phone) Promise.resolve(notifier.send(`🏭 ${a.title}\n${a.text}\n(${BRAND.name})`, "alerts")).catch(() => {});
+      },
+      publish: () => live.publish("sniper", "factory"), // read together with the sniper's board
+      now: opts.now,
+      log: opts.log || console,
+    });
   // a filled entry whose stop is not at Zerodha: said on every page and on the phone, whoever sent the entry (chat or sniper)
   chatTrade.onTrouble = (x) => {
     critical.add({ id: `no-stop:${x.cardId}`, kind: "no-stop", level: "danger", symbol: x.symbol, paper: x.simulated, title: `${x.symbol} has no stop-loss`, body: x.text });
@@ -3022,7 +3048,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   };
 
   const SN = "/api/admin/market/sniper";
-  app.get(SN, requireSuper, limiter(600, 60 * 1000), ctWrap(async () => sniper.view()));
+  app.get(SN, requireSuper, limiter(600, 60 * 1000), ctWrap(async () => ({ ...(await sniper.view()), factory: factory.view() })));
   app.put(`${SN}/settings`, requireSuper, limiter(60, 10 * 60 * 1000), ctWrap(async (req) => ({ settings: sniper.setSettings(req.body || {}) })));
   app.post(`${SN}/:id/:action`, requireSuper, limiter(60, 60 * 1000), ctWrap(async (req) => {
     const id = String(req.params.id).slice(0, 120);
@@ -3385,6 +3411,30 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
           run: () => morningTen.publish({ trigger: "the supervisor" }),
         },
         {
+          // added 28 Dec 2026: older 5-minute bars, so that the set-up search can tell an edge from luck
+          id: "deep-history",
+          name: "NIFTY 100 history, five years (5-minute bars)",
+          what: "Downloads the 5-minute bars of every NIFTY 100 stock back to five years, once, for the set-up search: about 20 requests a stock, carried on where it stopped. After that it is extended from the one-year store without asking Zerodha again. Kept in the database, read only by the search. No AI, no order.",
+          quietOnly: true,
+          maxMs: 120 * 60000,
+          due: () => {
+            if (!kiteOn() || deepHistory.running()) return "";
+            const n = deepHistory.needs().length;
+            return n ? `${n} stock${n === 1 ? "" : "s"} without the older bars` : "";
+          },
+          run: () => deepHistory.sync({ trigger: "the supervisor" }),
+        },
+        {
+          // added 28 Dec 2026: the set-ups that must prove themselves
+          id: "setup-factory",
+          name: "Set-up factory: prove, drop, search",
+          what: "Every evening the finished session is added, on paper, to every set-up on trial; one that keeps paying after costs beyond luck is called proven, one that does not is dropped for good. When enough new history is stored, every combination of ideas, levels, times, stops and ways out is searched again, with a test against luck. Runs in a process of its own. No Zerodha request, no AI, no order.",
+          quietOnly: true,
+          maxMs: 70 * 60000,
+          due: () => factory.behind(),
+          run: () => factory.night(),
+        },
+        {
           // added 5 Dec 2026: the Risk Guardian's weekly calibration (stored bars only; no network, no order, no AI)
           id: "rg-calibrate",
           name: "Risk Guardian: weekly calibration",
@@ -3416,8 +3466,8 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   if (ownerHours) for (const x of [learn, setupLab, delivery]) if (x && !x.downloadHold) x.downloadHold = downloadHold;
   // 8 Dec 2026 (additive): downloads say when they only wait for the Zerodha login; learners wait for the downloads they learn from
   if (Array.isArray(supervisor.duties)) {
-    const KITE = new Set(["history", "long-history", "daily-500", "wide-history", "screener-history", "daypicks", "behaviour"]);
-    const WAIT = { "forecaster-learn": ["nifty100"], "forecaster-train": ["nifty100"], "early-calls-learn": ["nifty100"], "early-calls-train": ["nifty100"], "evidence-learn": ["nifty100"], "evidence-train": ["nifty100"], bench: ["nifty100", "daily"], "ten-night": ["wide", "daily"], "ten-groups": ["wide", "daily"], daypicks: ["nifty100"], "morning-learn": ["nifty100"] };
+    const KITE = new Set(["history", "long-history", "daily-500", "wide-history", "deep-history", "screener-history", "daypicks", "behaviour"]);
+    const WAIT = { "forecaster-learn": ["nifty100"], "forecaster-train": ["nifty100"], "early-calls-learn": ["nifty100"], "early-calls-train": ["nifty100"], "evidence-learn": ["nifty100"], "evidence-train": ["nifty100"], bench: ["nifty100", "daily"], "ten-night": ["wide", "daily"], "ten-groups": ["wide", "daily"], daypicks: ["nifty100"], "morning-learn": ["nifty100"], "setup-factory": ["nifty100"] };
     // Stocks of the Day: also behind when its model is older than the last finished session (its own clock retrains only in the
     // evening of a trading day the server was up for); a failed training is now recorded instead of swallowed
     const dp = supervisor.duties.find((d) => d.id === "daypicks");
@@ -3566,6 +3616,10 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       sys("sniper", "Sniper", "Watches the stocks you pinned and offers a shot only when every check holds at once; each ready shot is kept and graded whether you took it or not. It never sends an order without your press", () => {
         const st = sniper.status();
         return st.on ? needs("on", `${st.watching} stock${st.watching === 1 ? "" : "s"} watched · ${st.shots} ready today${st.lastError ? ` · ${st.lastError}` : ""}`) : { state: "off", detail: "switched off on the Watchlist page" };
+      }),
+      sys("factory", "Set-up factory", "Searches every combination of ideas, levels, times, stops and ways out on the stored history, then makes the best ones prove themselves on paper on new sessions; what does not pay is dropped. Only a proven one is announced — it never sends an order", () => {
+        const v = factory.view();
+        return v.error ? { state: "attention", detail: v.error } : needs(v.search ? "on" : "learning", v.search ? `${v.search.tried.toLocaleString("en-IN")} combinations searched · ${v.trial} on trial · ${v.proven} proven` : "the first search runs in the evening");
       }),
       sys("neednews", "Need-based AI and News & events", "The exchange's filings are read every 5 minutes (free). The paid AI is asked by itself only when the need test says a trade decision or its news needs it: one request per stock every few minutes, never twice for the same facts, a breaker after 8 requests in 10 minutes. It answers take, wait or avoid and never touches an order", () => {
         const n = needGate.status();
@@ -4091,6 +4145,8 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     riskGuardian,
     rgCalibrator,
     sniper,
+    factory,
+    deepHistory,
     chatTrade,
     flight,
     tradingLease,

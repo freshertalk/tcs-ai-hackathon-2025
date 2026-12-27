@@ -7,6 +7,7 @@ import { useTick } from "../stock/analyzer/liveTicks";
 import { SymbolSearch } from "../stock/analyzer/Watchlist";
 import { rs } from "../exitguard/ExitGuard";
 import { URL, refresh, useSniper } from "./store";
+import Setups from "./Setups";
 import "./sniper.css";
 
 const STATES = ["idle", "forming", "armed", "ready"];
@@ -237,6 +238,7 @@ export default function SniperBoard({ groups = [] }) {
   const m = v.measured;
   const down = Object.values(v.demoted || {});
   return (
+    <>
     <section className="sn" aria-label="Sniper">
       <header className="sn-top">
         <h3>Sniper</h3>
@@ -297,5 +299,7 @@ export default function SniperBoard({ groups = [] }) {
         {down.length > 0 && <p className="sn-note">Stood down: {down.map((d) => d.why).join(" ")}</p>}
       </details>
     </section>
+    <Setups v={v.factory} />
+    </>
   );
 }
