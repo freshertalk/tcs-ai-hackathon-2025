@@ -18,6 +18,7 @@ import { NetBar, ReplayStrip, RunningTotal } from "./DebriefCharts";
 import "./analyzer.css";
 import "./debrief-page.css";
 import DebriefGuide from "./DebriefGuide";
+import PlanRecord from "./PlanRecord";
 import { useTopics } from "../../live";
 import { PageBar, PageHead, PagePart, SectionHead, usePageTab } from "../../ux/PageKit";
 
@@ -26,6 +27,7 @@ import { PageBar, PageHead, PagePart, SectionHead, usePageTab } from "../../ux/P
 // The AI review is still written only when its button is pressed.
 const PARTS = [
   { id: "day", label: "The day", tip: "The running total after costs, and each stock's replayed calls." },
+  { id: "plans", label: "Trade plans", tip: "Every trade plan the Desk graded today and what followed it, and which grades, set-ups, sides and times of day have paid after charges. No AI." },
   { id: "ai", label: "AI review", tip: "The model's written reading of the day, with lessons you can add. It runs only when you press its button." },
   { id: "about", label: "How to read", tip: "How a call is replayed, and what the debrief cannot tell you." },
 ];
@@ -510,6 +512,11 @@ export default function Debrief({ onOpen = null }) {
           </div>
         </section>
       )}
+      </PagePart>
+
+      {/* 27 Dec 2026: the trading core's own record — the graded trade plans and what followed them */}
+      <PagePart id="plans" tab={part}>
+        <PlanRecord onOpen={onOpen} />
       </PagePart>
 
       <PagePart id="ai" tab={part}>

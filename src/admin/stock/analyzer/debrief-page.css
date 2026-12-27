@@ -10,3 +10,167 @@
 .db .wk-head > .db-filters {
   margin-bottom: 4px;
 }
+
+/* Trade plans, reviewed (PlanRecord.jsx, 27 Dec 2026): the day's graded plans as a list that wraps, and small record
+   tables that fit a phone without scrolling sideways. */
+.pr-list,
+.pr-core {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pr-item {
+  padding: 9px 0 9px 10px;
+  border-bottom: 1px solid var(--line);
+  border-left: 3px solid var(--line);
+}
+.pr-item.is-up {
+  border-left-color: var(--up);
+}
+.pr-item.is-down {
+  border-left-color: var(--down);
+}
+.pr-item:last-child {
+  border-bottom: 0;
+}
+.pr-item p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.pr-item__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  color: var(--ink);
+}
+.pr-item__plan,
+.pr-item__end {
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.pr-item__end {
+  color: var(--ink);
+}
+.pr-grade {
+  display: inline-grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  border: 1px solid var(--line);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.pr-grade.is-A {
+  border-color: var(--up);
+  background: var(--up-bg);
+}
+.pr-grade.is-C {
+  border-color: var(--warn);
+  background: var(--warn-bg);
+}
+.adm .pr button.pr-sym {
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.pr-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: 6px 28px;
+}
+.pr-block h4 {
+  margin: 10px 0 2px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.pr-sub,
+.pr-rule {
+  margin: 0 0 4px;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.pr-rule {
+  margin-top: 10px;
+}
+.pr-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.pr-table th,
+.pr-table td {
+  padding: 6px 4px;
+  border-bottom: 1px solid var(--line);
+  text-align: right;
+  vertical-align: top;
+  color: var(--ink);
+}
+.pr-table thead th {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--ink-2);
+}
+.pr-table th:first-child {
+  text-align: left;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+.pr-table td {
+  white-space: nowrap;
+}
+.pr-table td.is-up {
+  color: var(--up-ink, var(--ink));
+}
+.pr-table td.is-down {
+  color: var(--down-ink, var(--ink));
+}
+.pr-stand {
+  display: block;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.pr-stand.is-up {
+  color: var(--up-ink, var(--ink));
+}
+.pr-stand.is-down {
+  color: var(--down-ink, var(--ink));
+}
+.pr-note {
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--down-bg);
+  color: var(--ink);
+  font-size: 13px;
+}
+.pr-core li {
+  display: grid;
+  gap: 2px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.pr-core li:last-child {
+  border-bottom: 0;
+}
+.pr-core b {
+  font-weight: 600;
+  color: var(--ink);
+}
+.pr-why {
+  font-size: 12px;
+}
