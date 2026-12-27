@@ -147,14 +147,239 @@ price at the entry (5), the 15-minute forecast (5, only when proven). 75% or mor
 
 Tests: `server/test/tradecore.test.js` (11) and `src/admin/stock/analyzer/TradePlan.test.js` (5).
 
-## 5. Paid AI when needed
+## 5. Paid AI when needed (built)
 
-In progress.
+`server/ai/need.js` (the need test and the gate), `server/ai/tradedecision.js` (the decision), `server/ai/prices.js`
+(cost estimates), the card **AI page → Paid AI when it is needed** (`src/admin/AiNeed.jsx`).
 
-## 6. Decisions left to you
+- **The need test is plain, tested code.** A trade decision needs the AI when the engines disagree on a call that would
+  otherwise be taken, an event raises the risk, volume is far above the usual, the grade sits on a border, or the call
+  goes against a position you hold. An A with nothing against it, a weak C, or no call at all never asks. News needs
+  it when a decision is needed and there is no fresh news, or the stock moves unusually with none.
+- **There is no fixed daily cap**, as you asked. What keeps "need basis" from becoming a bill:
+  one off switch; a cool-down per stock and kind (15 minutes unless you change it); never twice for the same facts; a
+  breaker (more than 8 automatic requests in 10 minutes stops everything automatic until you press Resume); an optional
+  limit in dollars or requests a day that only you can set (none by default); and a pause when the AI's answers have
+  not separated winners from losers on the record (judged after 30 settled calls).
+- **The meter** shows every request of today: what it was for, tokens, searches, time and estimated cost. Costs are
+  estimates in US dollars at list prices, not your invoice.
+- **One door.** An automatic request passes the spend guard (`server/ai/spend.js`) only inside the named context
+  "need", and only while the gate has opened it. A press is still a press. Free models are tried first.
+- **The engines' call shows at once; the AI's line arrives after it.** The AI answers take, wait or avoid with one
+  reason. Its output is checked against a schema. It cannot place, change or cancel an order, and nothing reads its
+  answer as an order.
+- Only a superadmin's Desk view can trigger automatic spend. The background sweep never asks the AI. The older "AI read
+  on opening a stock" does not also run by itself while this covers it.
 
-To be completed. So far:
+Not done: no real model was called in this run. The need test, the gate and the meter are tested with a made-up model.
+
+## 6. News & events on the Desk (built)
+
+`server/filings.js`, `server/desknews.js`, `src/admin/stock/analyzer/NewsEvents.jsx`.
+
+- **Free, at once:** NSE's own announcements, board meetings and corporate actions for the stock (official feeds, no
+  login, no AI). A results day or a fresh announcement raises a caution on the trade plan.
+- **Paid AI, on need or on a press ("Get AI news"):** a web search across credible sources. Each item has a headline in
+  its own words, the source, the time in IST, the link, why it matters, direction and strength, whether it is new or
+  priced in, and a confidence. A summary line and an event-risk flag lead. Every item must come from a page the search
+  actually returned; when nothing credible is found the panel says so.
+- **Credibility tiers:** exchange and regulator first, then established newspapers and wires, then company pages, then
+  social posts. X is read only through pages the AI provider's search returns, or through the official X API if you add
+  a key. Nothing is scraped against a site's terms. The panel lists which sources are connected.
+- Fetched text is treated as untrusted data in the prompt. Only a headline, a link and an own-words summary are kept.
+- Reads are kept about 15 minutes in market hours. The time and cost of each read are shown. AI news can only add a
+  caution (it caps the grade at C); it can never lift a grade. Each read is graded later against what the price did.
+- A press for a symbol that is not on Zerodha's instrument list is refused before anything is spent, and free text in
+  the address never reaches a search or a prompt.
+
+## 7. Key levels in one view, and the Kite API read whole (built)
+
+You asked for supports, resistances, pivots, RSI, VWAP and circuit limits upfront in one view, and for the whole Kite
+API to be used.
+
+**The view** (`src/admin/stock/analyzer/KeyLevels.jsx`) sits right under the decision row, before the chart:
+
+- six readings: RSI 5-minute, RSI daily, VWAP with the price's distance from it, the usual day's range (ATR) with how
+  much of it today has used, the share of the order book waiting to buy, and the circuit limits with the distance to each;
+- then every level above the price and below it, nearest first, each with its distance: pivots R1–R3, S1–S3, the pivot
+  and the central pivot range, supports and resistances with their touches, yesterday's high, low and close, today's
+  high and low, VWAP, the opening range, the 20/50/200-day averages, the 52-week high and low, the circuit limits.
+  Six a side show; one press shows all. Levels at the same price share one line.
+
+It makes no request of its own: it is built from what the Desk already holds. The figures after the chart no longer
+repeat the levels.
+
+**The audit.** Every Kite endpoint and field the server uses was listed. What it found and what was done:
+
+| Finding | Done |
+|---|---|
+| Open interest and its day's high and low were skipped in the live stream's full packet | parsed and carried on the quote, with the last trade's size |
+| The opening range was "the first three bars", whatever time they began, and showed while still forming | 9:15–9:30 by the clock; a level only after 9:30 |
+| Two VWAPs could show at once (Zerodha's on the live call, a 5-minute estimate on the ladder) | Zerodha's average traded price everywhere; bars only when it is missing |
+| The usual day's range (ATR) used today's unfinished bar | completed sessions only while today's bar forms |
+| Chart pivots used "the bar before the last": one session too old before the open | the last session before today |
+| The levels tab printed today's high/low/close beside yesterday's pivots | the pivot bar's own figures; the heading says today or next session |
+| The order book panel was empty when the stream dropped | the five levels sent with the last quote stand in |
+| Plan prices were rounded to 5 paise for every stock | the stock's own price step from Zerodha's instrument list |
+
+**Kite endpoints in use:** session, quote (up to 500), quote/ltp, historical candles (day, minute, 5-minute, with open
+interest for futures), instruments (NSE, NFO, BFO), the public margin list, margins, holdings, positions, orders,
+trades, order margins, order charges, orders (regular, AMO, iceberg), GTT, and the WebSocket in full and quote modes
+with order updates.
+
+**Left unused on purpose:** `/quote/ohlc` (the stream covers it with less load), `/margins/basket` (a plan is one
+order), position conversion and cover orders (they change positions; the core never does), holdings auctions and
+mutual funds (not intraday), `/user/profile`, continuous futures history, BSE and commodity instruments. None would
+improve an intraday decision here; each would add requests against Zerodha's limits.
+
+Not checked against real Kite: the audit read the code; the fixes are tested with made-up packets and bars.
+
+## 8. What research on NSE says, and what was added
+
+A review of published evidence on Indian intraday trading (papers' abstracts, SEBI's studies and a few public backtests
+on NSE data; full papers were not read). The honest picture:
+
+- **Most rules do not survive costs on NSE.** Moving-average rules showed gross profits that costs removed (Mitra 2011).
+  RSI lost even before costs on the Sensex (Muruganandan 2020). Public backtests of the opening-range breakout on NIFTY
+  were weak to negative after charges. First-half-hour-predicts-last-half-hour has no peer-reviewed NSE support.
+- **What has support:** the U-shape of volume and volatility through the day; price discovery in the first 15 minutes
+  of continuous trading rather than in the pre-open auction; NIFTY futures leading spot at 5 minutes; order imbalance
+  predicting about five minutes and nothing by thirty (195 NSE stocks, Tripathi, Dixit & Vipul 2021); reversal within
+  minutes after extreme moves (Tripathi & Aggarwal 2015); the same half-hour repeating across days (Murphy & Thirumalai 2017).
+- **The base rate:** SEBI's study of 24 July 2024 found 71% of individual intraday traders in cash equities lost money
+  in 2022–23, and that costs were a large part of it.
+
+That is why nothing here is assumed to work. What was added, each measured by the same bench as everything else:
+
+| Added | From | How it is kept honest |
+|---|---|---|
+| **Extreme-bar fade** (`shock-fade`): a 5-minute bar three times this stock's usual bar at that minute, faded toward its open for half an hour | Tripathi & Aggarwal 2015 | not in the default core; long and short counted apart; a 30-minute time limit |
+| **Same half-hour, again** (`slot-repeat`): the half-hour that went one way on 4 of the last 5 sessions, followed for that half-hour | Murphy & Thirumalai 2017 | not in the default core; a 30-minute time limit; the paper ranks stocks against each other, this reads one, which is weaker |
+| **Time limit** on a plan (`hold`) | both papers are about minutes, not the day | the backtest, the bench and the live record all close the call when it runs out; the plan shows it |
+| **Edge-to-cost floor**: no trade when charges are a quarter of what the trade risks | SEBI's cost findings | a hard "no trade", said in plain words |
+| **Order book counted only while fresh** (under a minute old) | Tripathi, Dixit & Vipul 2021 | one small check in the grade; a stale reading is left out |
+| **The base rate on the Desk guide** | SEBI 2024 | stated once, plainly |
+
+Already in place before this run and consistent with the evidence: the time-of-day buckets, relative volume against
+the same minutes of earlier sessions, the first 15 minutes read as price discovery, the day's order limit and loss limit.
+
+Not added, and why: next-day overreaction (not intraday); FII/DII flows and bulk deals (they follow prices or are
+known too late); a late-day index rule (the public NSE backtests are weak); cross-sectional ranking of the same-slot
+effect (needs every stock's history at once: a job for the VPS bench, not the live path).
+
+Sources (abstract read unless marked "summary only"; no full paper was read):
+- Tripathi & Aggarwal 2015, intraday prior-return effect on NSE (summary only): https://publishingindia.com/archive/ijfm/prior-return-effect-in-indian-stock-market-an-intra-day-analysis
+- Murphy & Thirumalai 2017, repeating half-hour returns: https://eprints.exchange.isb.edu/id/eprint/556/
+- Tripathi, Dixit & Vipul 2021, order imbalance on 195 NSE stocks: https://ideas.repec.org/a/eee/finlet/v41y2021ics1544612320316779.html
+- Sundararajan & Balasubramanian 2023, NIFTY futures lead spot: https://ideas.repec.org/a/eme/ijoemp/ijoem-07-2022-1097.html
+- Agarwalla, Jacob & Pandey 2015, the pre-open auction: https://econpapers.repec.org/RePEc:eee:finana:v:39:y:2015:i:c:p:167-178
+- Mitra 2011, moving-average rules after costs: https://ideas.repec.org/a/taf/quantf/v11y2011i2p287-297.html
+- Muruganandan 2020, RSI and MACD on the Sensex: https://mgmt.cmb.ac.lk/cbj/index.php/testing-the-profitability-of-technical-trading-rules-across-market-cycles-evidence-from-india/
+- SEBI, 24 July 2024, intraday traders in the cash segment: https://www.sebi.gov.in/media-and-notifications/press-releases/jul-2024/sebi-study-finds-that-7-out-of-10-individual-intraday-traders-in-equity-cash-segment-make-losses_84948.html
+
+The same notes stand beside each rule in `server/market/knowledge.js`.
+
+## 9. Lightweight: before and after
+
+WEIGHT_TABLE
+
+A check now fails the build when a budget is passed: `scripts/budget.js` with `scripts/budgets.json`
+(`npm run build` ends with it; `npm run budget` checks the source counts alone; `server/test/budget.test.js`).
+
+What made the difference:
+- The public site moved into its own script, so every private page loads about 70 KB less. The public site itself
+  loads about 6 KB more in three files.
+- After sign-in the background fetch brings only the trading pages. The Document, AI Engine, Vinaypedia, Social, AI
+  settings and My profile pages (about 227 KB together) are fetched when opened.
+- The engines folded under "Behind the forecast" on the Desk are not mounted or polled until opened: about 10 requests
+  a minute fewer per open Desk (worked out from the poll intervals, not measured in a browser).
+- 130 dead style rules (702 lines) removed from 11 style sheets, after a check that no class is used anywhere.
+- One news read instead of two (the old AI news check now shares the Desk panel's read).
+
+Left as it is, measured: the personal pages' styles in the first download (about 35 KB; the style sheets are layered
+and moving them changes the look) and the Mandir card's code (about 36 KB of source, loaded with the private area).
+
+## 10. What was removed, merged or left
+
+Nothing you listed as protected was touched: the Trading switch, Risk Guardian, Exit Guard, the closing rule, order
+validation, the risk gate, the security shield, roles, backups, the journal and records, the live channel and the
+exchange clock. No data was removed. Each removal is its own commit with a restore line.
+
+| Change | Commit | Restore |
+|---|---|---|
+| Folded engines not mounted or polled | `fb3223d` | `git revert fb3223d` |
+| One news read | `b6ae1c5` | `git revert b6ae1c5` |
+| 130 dead style rules | `641ae8e` | `git revert 641ae8e` |
+| Public site its own script | `cb2e1aa` | `git revert cb2e1aa` |
+| Background fetch: trading pages only | `ec8b0e4` | `git revert ec8b0e4` |
+| Workspace tabs in the order they are used | `8f6f2bb` | `git revert 8f6f2bb` |
+| Logo: the sun in the eye | `7c5d07b` | `git revert 7c5d07b` |
+
+Unproven engines were not deleted. They are off the decision path: nothing unproven can lift a grade, and on the Desk
+they are folded and cost nothing until opened. The 42 routes for which the audit found no caller in the pages (vault
+downloads, bench runs, warm start and others) were left: several are used from links, scripts or by hand.
+
+## 11. Easy to use
+
+- **Tabs in the order they are used:** Watchlist, Desk, Positions, Now, Trade setup, Research, Screener, Advisor,
+  Journal, Debrief, Trade Analysis, Paper, Indices, Calendar. Your own order in Customize still wins; a saved order
+  gives way to the new one once.
+- **A first-visit guide on the Desk** in five steps, open until "Got it", then one line at the foot.
+- **One main action per card:** the trade plan has one button; the news has one; the AI card has one switch.
+- **Never a dead end:** every empty state says what is missing and what to do.
+
+PRESS_TABLE
+
+Confirmations on real-money actions are unchanged.
+
+## 12. A made-up trading day, end to end
+
+`server/perf/day.js` runs the whole server on a made-up Kite through one scripted session in paper mode
+(`node server/perf/day.js`; `server/test/tradingday.test.js`). With prices made up to break out, the day went as the
+rules say: no entry before 9:30; "long only above …" inside the opening range; a long and a short graded B from 10:20;
+a C on a flat stock; "chasing" refused at noon; nothing new after 2:45 PM; closed at 3:35 PM. Three plans were taken
+on paper and settled (+1.84R, +1.85R, −0.51R, by construction). **No order request reached the simulator.** No paid AI
+call was made. A made-up board-meeting filing capped that stock's grade at C.
+
+These figures say the plumbing works. They say nothing about the market.
+
+## 13. Security review of my own changes
+
+- Links are rendered only when they begin with `http://` or `https://`, with `rel="noopener noreferrer"`. No HTML from
+  outside is ever inserted into a page.
+- Filings are read only from NSE's hosts over https, from fixed addresses, with a 4 MB cap on each answer.
+- Every new route sits behind the admin check and a rate limit; settings sit behind the superadmin check.
+- A symbol in an address is only a symbol (letters, digits, `&`, `-`, `_`, single spaces). A press that would spend AI
+  credit is refused for a name Zerodha does not list. Tests cover both.
+- Fetched text is marked untrusted in prompts and the AI's output is checked against a schema.
+- No secret is logged. No new outside origin is called from the browser, so the content-security policy is unchanged.
+  The build has no source maps (the budget check enforces zero).
+- The made-up day's server listens on this PC only.
+
+## 14. Measured, and not measured
+
+**Measured on this PC:** the tests (TEST_LINE); the build's weight before and after; the server under the simulator
+(memory, processor, event loop, Zerodha requests); a made-up trading day; the changed pages in both themes at four widths.
+
+**Not measured, and only your server can:** whether any set-up, grade, AI answer or news read is worth anything on the
+real market; the two new set-ups' figures on NSE history; Desk load time and request counts with real Kite at 9:15;
+what the need-based AI costs in a real week; the corrected levels against real Kite data.
+
+## 15. Decisions left to you
+
 - **Autopilot's proposals and the core's calls overlap.** Both watch for a trigger, pass the risk gate and grade
   themselves. I kept both, because the Autopilot's record is on your server and I cannot see it. After about 20 sessions,
   compare the two records and keep the better one.
 - **Paper and Debrief overlap the core's record.** The same reasoning.
+- **Need-based AI is on by default with no cap.** One switch turns it off; a limit exists only if you set one.
+- **The two new set-ups** join the core only if the bench proves them. If the bench shows nothing after a month, remove them.
+- **The link previews** still sit on the terminal's dark blue; the logo on them is the new one.
+
+## 16. Only you can do
+
+1. Deploy: `stock-deploy` on the VPS.
+2. Log in to Zerodha there as usual.
+3. Run the bench on the VPS, so the set-ups (old and new) get their real figures.
+4. Look at **AI page → Paid AI when it is needed** after a few sessions; set a limit there only if you want one.
+5. Add an X or a news API key in the AI settings only if you want those sources.
+6. Risk Guardian stays in Paper until you switch it to Live yourself.
