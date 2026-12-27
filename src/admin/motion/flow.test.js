@@ -72,7 +72,7 @@ test("reach: a far part of a long page is gone to at once, put right when it mov
     top = 0;
   };
   reach(el);
-  expect(calls).toEqual(["auto"]);
+  expect(calls).toEqual(["instant"]);
   top = 5000; // the chapters above it were drawn and are taller than guessed
   jest.advanceTimersByTime(40);
   expect(top).toBe(0);

@@ -90,7 +90,7 @@ export function AcademyView() {
   const go = useCallback(
     (next) => {
       setParams(next);
-      if (typeof window !== "undefined" && window.scrollTo) window.scrollTo(0, 0);
+      if (typeof window !== "undefined" && window.scrollTo) window.scrollTo({ top: 0, behavior: "instant" });
     },
     [setParams]
   );

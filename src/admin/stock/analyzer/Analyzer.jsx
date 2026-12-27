@@ -40,7 +40,7 @@ export default function Analyzer() {
     const next = new URLSearchParams(params);
     next.set("view", "watchlist");
     setParams(next);
-    window.scrollTo(0, 0);
+    window.scrollTo({ top: 0, behavior: "instant" });
   };
   // ?s=SYMBOL keeps the stock across a refresh and makes the page linkable
   const fromUrl = useRef(undefined);

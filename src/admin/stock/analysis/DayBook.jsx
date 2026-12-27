@@ -860,7 +860,7 @@ export default function DayBook() {
   const openDay = (d) => {
     setOpen(d);
     setView("day");
-    window.scrollTo && window.scrollTo({ top: 0 });
+    window.scrollTo && window.scrollTo({ top: 0, behavior: "instant" });
   };
   const setting = async (patch) => {
     try {

@@ -219,7 +219,7 @@ function Terminal() {
       if (id === "analyzer") next.delete("view");
       else next.set("view", id);
       setParams(next, { replace: true });
-      window.scrollTo(0, 0);
+      window.scrollTo({ top: 0, behavior: "instant" });
     },
     [params, setParams]
   );

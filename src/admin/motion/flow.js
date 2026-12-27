@@ -12,7 +12,7 @@ export const glide = () => (motionOn() ? "smooth" : "auto");
 export function reach(el) {
   if (!el || !el.scrollIntoView) return () => {};
   const far = Math.abs(el.getBoundingClientRect().top) > 1.5 * window.innerHeight;
-  const behavior = far ? "auto" : glide();
+  const behavior = far ? "instant" : glide(); // "auto" would follow the page's own smooth setting
   el.scrollIntoView({ block: "start", behavior });
   const own = ["wheel", "touchstart", "keydown", "pointerdown"];
   let left = 60;
@@ -26,7 +26,7 @@ export function reach(el) {
     if (left <= 0 || !el.isConnected) return stop();
     left -= 1;
     const want = parseFloat(window.getComputedStyle(el).scrollMarginTop) || 0;
-    if (Math.abs(el.getBoundingClientRect().top - want) > 2) el.scrollIntoView({ block: "start", behavior: "auto" });
+    if (Math.abs(el.getBoundingClientRect().top - want) > 2) el.scrollIntoView({ block: "start", behavior: "instant" });
     timer = setTimeout(hold, 16);
     return undefined;
   };
