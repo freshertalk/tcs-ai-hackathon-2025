@@ -96,6 +96,14 @@ function getPort() {
 
 function onMessage(m) {
   const msg = m.data || {};
+  if (msg.t === "who") {
+    if (port) port.postMessage({ t: "alive" });
+    return;
+  }
+  if (msg.t === "lost") {
+    for (const x of handles.values()) x.reopen(); // the worker had let this sleeping tab go
+    return;
+  }
   const h = handles.get(msg.id);
   if (!h) return;
   if (msg.t === "event") h.deliver(msg.type, msg.data, msg.lastEventId || "");
@@ -125,14 +133,21 @@ function makeHandle(open, close) {
   let native = null;
   let opened = false;
   let failures = 0;
+  let last = "";
+  let wait = 1000;
+  const remember = (e) => {
+    if (e && e.lastEventId) last = e.lastEventId;
+  };
   const obj = {
     readyState: 0,
     onopen: null,
     onerror: null,
     onmessage: null,
     addEventListener(type, fn) {
-      if (!listeners.has(type)) listeners.set(type, new Set());
+      const first = !listeners.has(type);
+      if (first) listeners.set(type, new Set());
       listeners.get(type).add(fn);
+      if (native && first) native.addEventListener(type, remember);
       if (native) native.addEventListener(type, fn);
     },
     removeEventListener(type, fn) {
@@ -171,17 +186,44 @@ function makeHandle(open, close) {
     },
     fallback() {
       if (native || obj.readyState === 2 || typeof EventSource === "undefined") return;
-      const es = new EventSource(obj._url);
+      // `last`: a connection the browser gave up is replaced, and the new one asks for what was missed
+      const es = new EventSource(last ? `${obj._url}${obj._url.includes("?") ? "&" : "?"}last=${encodeURIComponent(last)}` : obj._url);
       native = es;
       es.onopen = (e) => {
+        wait = 1000;
+        obj.readyState = 1;
         if (failReason === "unreachable") rememberBlocked();
         if (obj.onopen) obj.onopen(e);
       };
-      es.onerror = (e) => obj.onerror && obj.onerror(e);
-      for (const [type, set] of listeners) set.forEach((fn) => es.addEventListener(type, fn));
+      es.onerror = (e) => {
+        if (native !== es || obj.readyState === 2) return;
+        obj.readyState = 0;
+        if (obj.onerror) obj.onerror(e);
+        // 28 Dec 2026: an HTTP error (a 502 while the server restarts) ends an EventSource for good: open another
+        if (es.readyState !== 2) return;
+        native = null;
+        setTimeout(() => h.fallback(), wait);
+        wait = Math.min(wait * 2, 15000);
+      };
+      for (const [type, set] of listeners) {
+        es.addEventListener(type, remember);
+        set.forEach((fn) => es.addEventListener(type, fn));
+      }
     },
   };
   return { obj, h };
+}
+
+/** This tab's own EventSource, opened again when the browser gives it up (28 Dec 2026). */
+function plain(url) {
+  if (typeof EventSource === "undefined") return null;
+  const { obj, h } = makeHandle(
+    () => {},
+    () => {}
+  );
+  obj._url = url;
+  h.fallback();
+  return obj;
 }
 
 /**
@@ -191,7 +233,7 @@ function makeHandle(open, close) {
  */
 export function openStream(url, { types = ["message"], sticky = [] } = {}) {
   const p = getPort();
-  if (!p) return typeof EventSource === "undefined" ? null : new EventSource(url);
+  if (!p) return plain(url);
   const id = (seq += 1);
   const { obj, h } = makeHandle(
     () => port && port.postMessage({ t: "open", id, url, types, sticky }),
@@ -207,7 +249,7 @@ export function openStream(url, { types = ["message"], sticky = [] } = {}) {
 /** The price stream (`/api/admin/market/stream?symbols=…&focus=…&scan=1`): merged with every other tab's symbols in the worker. */
 export function openMarketStream(url) {
   const p = getPort();
-  if (!p) return typeof EventSource === "undefined" ? null : new EventSource(url);
+  if (!p) return plain(url);
   const u = new URL(url, window.location.origin);
   const symbols = String(u.searchParams.get("symbols") || "").split(",").filter(Boolean);
   const want = { symbols, focus: u.searchParams.get("focus") || "", scan: u.searchParams.get("scan") === "1" };

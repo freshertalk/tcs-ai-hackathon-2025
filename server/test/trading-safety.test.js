@@ -123,11 +123,11 @@ test("uncertain: a timeout or a Zerodha 5xx after sending is reported as 'may ha
 
     // a connection that drops without any answer
     s.sim.fail({ method: "POST", path: /^\/orders\//, thrown: true });
-    await assert.rejects(trading.place({ ...order, clientRef: ref() }, "test"), (e) => e.code === "uncertain");
+    await assert.rejects(trading.place({ ...order, quantity: 6, clientRef: ref() }, "test"), (e) => e.code === "uncertain");
 
     // a plain refusal (bad input) is definite: refused, as before
     s.sim.fail({ method: "POST", path: /^\/orders\//, status: 400, message: "Invalid price", type: "InputException" });
-    await assert.rejects(trading.place({ ...order, clientRef: ref() }, "test"), (e) => e.code !== "uncertain" && !e.uncertain);
+    await assert.rejects(trading.place({ ...order, quantity: 7, clientRef: ref() }, "test"), (e) => e.code !== "uncertain" && !e.uncertain);
   } finally {
     await s.close();
   }

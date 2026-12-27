@@ -100,6 +100,7 @@ const { ExpiryCalendar } = require("./expiry");
 const { askDefault, team: aiTeam } = require("./ai/mixture");
 const lingo = require("./ai/lingo"); // 11 Dec 2026: which desk a typed message is for (a signpost; the order itself is read by the model)
 const { LiveHub, watchDocs } = require("./live");
+const { openSse } = require("./sse"); // 28 Dec 2026: a stream that ends itself when its page stops reading
 const { Supervisor } = require("./supervisor");
 const { TrainGuard, guardHeavyDuties } = require("./train-guard");
 const { groupsOf, cleanGroup } = require("./market/groups");
@@ -1395,13 +1396,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   // organised, so the page reads them at once (Server-Sent Events; the page falls back to polling)
   const streams = new Set();
   const push = (event, data) => {
-    for (const res of streams) {
-      try {
-        res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-      } catch (_) {
-        streams.delete(res);
-      }
-    }
+    for (const line of [...streams]) line.send(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
   };
   social.on("items", (items) => push("items", { count: items.length, at: new Date().toISOString() }));
   social.on("organised", (x) => push("organised", x));
@@ -1411,9 +1406,9 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     if (streams.size >= 60) return res.status(429).json({ error: "busy", message: "Too many open live streams." });
     res.set({ "Content-Type": "text/event-stream", "Cache-Control": "no-cache, no-transform", Connection: "keep-alive", "X-Accel-Buffering": "no" });
     res.flushHeaders && res.flushHeaders();
-    res.write(`event: hello\ndata: ${JSON.stringify({ at: new Date().toISOString() })}\n\n`);
-    streams.add(res);
-    req.on("close", () => streams.delete(res));
+    const line = openSse(req, res, { beatMs: 0, onClose: () => streams.delete(line) });
+    line.send(`event: hello\ndata: ${JSON.stringify({ at: new Date().toISOString() })}\n\n`);
+    streams.add(line);
   });
   const socialWatch = opts.socialWatchService || new SocialWatch({ social, now: opts.now, log: opts.log || console });
   // the watcher reads real feeds: never under the test runner, unless a test hands it a fake fetch
@@ -1568,13 +1563,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   // as it happens (Server-Sent Events; at most four a second per position)
   const boards = new Set();
   const fPush = (event, data) => {
-    for (const res of boards) {
-      try {
-        res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-      } catch (_) {
-        boards.delete(res);
-      }
-    }
+    for (const line of [...boards]) line.send(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
   };
   flight.on("pos", (v) => boards.size && fPush("pos", v));
   // the exit coach's step ups (TIGHTEN, BOOK PART, EXIT NOW) reach every open page as a popup, not only the Live board
@@ -1618,11 +1607,11 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     if (boards.size >= 30) return res.status(429).json({ error: "busy", message: "Too many open Live boards." });
     res.set({ "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-transform", Connection: "keep-alive", "X-Accel-Buffering": "no" });
     res.flushHeaders && res.flushHeaders();
-    res.write("retry: 2000\n\n");
-    res.write(`event: board\ndata: ${JSON.stringify(flight.board())}\n\n`);
-    boards.add(res);
+    const line = openSse(req, res, { beatMs: 0, onClose: () => boards.delete(line) });
+    line.send("retry: 2000\n\n");
+    line.send(`event: board\ndata: ${JSON.stringify(flight.board())}\n\n`);
+    boards.add(line);
     flight.sync().catch(() => {}); // a page just opened: read the positions now rather than at the next round
-    req.on("close", () => boards.delete(res));
   });
 
   // research that runs by itself before the open and after the close (server/research-auto.js)
@@ -3783,21 +3772,16 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   app.get("/api/admin/market/warm", requireAdmin, limiter(240, 60 * 1000), (req, res) => res.json(warmTier.snapshot()));
   app.get("/api/admin/market/warm/stream", requireAdmin, (req, res) => {
     res.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-transform", Connection: "keep-alive", "X-Accel-Buffering": "no" });
-    res.write("retry: 3000\n\n");
+    let off = () => {};
+    const line = openSse(req, res, { onClose: () => off() }); // a reader that stopped is ended once: it reconnects and catches up
+    line.send("retry: 3000\n\n");
     const last = Number.parseInt(req.headers["last-event-id"] || req.query.last || "0", 10) || 0;
     const missed = last ? warmTier.since(last) : null;
-    const send = (d) => {
-      if (res.writableLength > 1048576) return res.end(); // a reader that stopped: it reconnects and catches up
-      return res.write(`id: ${d.seq}\nevent: delta\ndata: ${JSON.stringify(d)}\n\n`);
-    };
+    const send = (d) => line.send(`id: ${d.seq}\nevent: delta\ndata: ${JSON.stringify(d)}\n\n`);
     if (missed) missed.forEach(send);
-    else res.write(`event: snapshot\ndata: ${JSON.stringify(warmTier.snapshot())}\n\n`);
-    const off = warmTier.watch(send);
-    const beat = setInterval(() => res.write(": keep-alive\n\n"), 15000);
-    req.on("close", () => {
-      off();
-      clearInterval(beat);
-    });
+    else line.send(`event: snapshot\ndata: ${JSON.stringify(warmTier.snapshot())}\n\n`);
+    off = warmTier.watch(send);
+    if (!line.open) off();
   });
   app.post("/api/admin/warmup/run", requireSuper, limiter(10, 10 * 60 * 1000), (req, res) => {
     warmup.run({ reason: "by hand" }).catch(() => {});

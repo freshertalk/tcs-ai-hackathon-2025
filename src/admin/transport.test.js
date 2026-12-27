@@ -38,7 +38,7 @@ function loadWorker() {
     self.onconnect({ ports: [port] });
     return { send: (m) => port.onmessage({ data: m }), got, events: (id) => got.filter((m) => m.t === "event" && m.id === id) };
   };
-  return { tab, sources: () => sources.filter((s) => !s.closed), all: sources };
+  return { tab, self, sources: () => sources.filter((s) => !s.closed), all: sources };
 }
 
 test("the worker: one stream for many tabs; a late tab gets the latest hello/status at once; a reconnect asks for what was missed", () => {
@@ -129,7 +129,10 @@ test("the tab side: behaves like an EventSource over the worker's port, and fall
   expect(seen).toEqual(["trading", "market"]);
   // and later streams open plainly too
   const es2 = t.openStream("/api/admin/trading/stream", { types: ["order"] });
-  expect(es2).toBe(natives[1]);
+  es2.addEventListener("order", (e) => seen.push(JSON.parse(e.data).id));
+  expect(natives[1].url).toBe("/api/admin/trading/stream");
+  natives[1].ls.order({ data: JSON.stringify({ id: "O9" }) });
+  expect(seen).toEqual(["trading", "market", "O9"]);
   delete window.SharedWorker;
 });
 
@@ -215,4 +218,70 @@ test("once-only keys: a write with a clientRef carries it; reads and writes with
   expect(idempotencyKeyFor("GET", { clientRef: "3f2a9c1e-77aa" })).toBe("");
   expect(idempotencyKeyFor("POST", { quantity: 1 })).toBe("");
   expect(idempotencyKeyFor("PUT", null, "my key with spaces!")).toBe("my-key-with-spaces-");
+});
+
+/* 28 December 2026: what the audit of the live streams found (docs/architecture/39-sniper-desk.md, L6 and L14) */
+
+test("the worker: a price stream the browser gave up after a server error (502) is opened again", () => {
+  const w = loadWorker();
+  const a = w.tab();
+  a.send({ t: "market", id: 1, want: { symbols: ["SBIN"], focus: "SBIN" } });
+  const first = w.sources()[0];
+  first.readyState = 0;
+  first.onerror(); // a dropped connection: the browser itself tries again
+  expect(w.all).toHaveLength(1);
+  first.readyState = 2;
+  first.onerror(); // an HTTP error: it never would
+  expect(w.all).toHaveLength(2);
+  w.all[1].emit("tick", { s: "SBIN", p: 800 });
+  expect(a.events(1).filter((m) => m.type === "tick").map((m) => m.data.p)).toEqual([800]);
+});
+
+test("the worker: a page restored after its goodbye is served again; a tab that fell silent is let go and taken back when it answers", () => {
+  const w = loadWorker();
+  const a = w.tab();
+  a.send({ t: "market", id: 1, want: { symbols: ["SBIN"] } });
+  a.send({ t: "bye" });
+  a.send({ t: "market", id: 1, want: { symbols: ["SBIN"] } });
+  const now = w.sources();
+  now[now.length - 1].emit("tick", { s: "SBIN", p: 801 });
+  expect(a.events(1).filter((m) => m.type === "tick").map((m) => m.data.p)).toEqual([801]);
+  w.self.rollCall(Date.now() + 60000);
+  expect(a.got[a.got.length - 1]).toEqual({ t: "who" });
+  w.self.rollCall(Date.now() + 10 * 60000);
+  expect(w.sources()).toHaveLength(0);
+  a.send({ t: "alive" });
+  expect(a.got[a.got.length - 1]).toEqual({ t: "lost" });
+});
+
+test("the tab side: a plain stream ended by a server error is opened again and asks for what it missed", () => {
+  jest.resetModules();
+  jest.useFakeTimers();
+  delete window.SharedWorker;
+  const natives = [];
+  global.EventSource = window.EventSource = function EventSource(url) {
+    this.url = url;
+    this.ls = {};
+    this.readyState = 0;
+    this.addEventListener = (t, fn) => (this.ls[t] = [...(this.ls[t] || []), fn]);
+    this.close = () => (this.readyState = 2);
+    natives.push(this);
+  };
+  const es = require("./transport").openStream("/api/admin/trading/stream", { types: ["order"] });
+  const seen = [];
+  es.addEventListener("order", (e) => seen.push(e.data));
+  const order = (n, data, id) => n.ls.order.forEach((fn) => fn({ data, lastEventId: id }));
+  order(natives[0], "one", "abcd1234.7");
+  natives[0].readyState = 2;
+  natives[0].onerror({});
+  jest.advanceTimersByTime(1100);
+  expect(natives).toHaveLength(2);
+  expect(natives[1].url).toBe("/api/admin/trading/stream?last=abcd1234.7");
+  order(natives[1], "two", "abcd1234.8");
+  expect(seen).toEqual(["one", "two"]);
+  es.close();
+  natives[1].onerror({});
+  jest.advanceTimersByTime(60000);
+  expect(natives).toHaveLength(2);
+  jest.useRealTimers();
 });

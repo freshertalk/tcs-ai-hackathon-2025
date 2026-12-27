@@ -21,6 +21,8 @@
 //   assumedStopPct  an entry that names no stop is measured as if its stop were this far from the price
 //   noAddToLoser    no adding to a position that is losing (averaging down)
 //   streak, coolMin after this many losing trades in a row today: no new position for coolMin minutes
+//   countOpen       (28 Dec 2026) the day's room is what is left AFTER what the open positions and waiting entries can still lose
+//                   at their stops; without it, three trades at once could each use the whole of it
 //   circuitPct      no short this close under the upper circuit, no long this close above the lower one
 //
 // PURE ARITHMETIC: nothing here can reach Zerodha, a record or a clock. The trading service supplies the numbers.
@@ -47,6 +49,7 @@ const DEFAULTS = {
   tradeLossPct: 1,
   assumedStopPct: 2,
   noAddToLoser: true,
+  countOpen: true,
   streak: 3,
   coolMin: 30,
   circuitPct: 2,
@@ -66,7 +69,7 @@ function clean(input, base = DEFAULTS) {
     const x = Math.min(RANGE[k][1], Math.max(RANGE[k][0], v));
     out[k] = WHOLE.has(k) ? Math.round(x) : r2(x);
   }
-  for (const k of ["enabled", "noAddToLoser", "exits"]) if (typeof c[k] === "boolean") out[k] = c[k];
+  for (const k of ["enabled", "noAddToLoser", "countOpen", "exits"]) if (typeof c[k] === "boolean") out[k] = c[k];
   return out;
 }
 
@@ -75,6 +78,7 @@ function loosens(cur, next) {
   if (cur.enabled && !next.enabled) return true;
   if (cur.exits && !next.exits) return true;
   if (cur.noAddToLoser && !next.noAddToLoser) return true;
+  if (cur.countOpen && !next.countOpen) return true;
   const wider = (a, b) => a > 0 && (b === 0 || b > a); // a limit that grew, or was switched off
   if (wider(cur.dayLossPct, next.dayLossPct) || wider(cur.weekLossPct, next.weekLossPct) || wider(cur.tradeLossPct, next.tradeLossPct) || wider(cur.streak, next.streak)) return true;
   if (cur.circuitPct > 0 && next.circuitPct < cur.circuitPct) return true;
@@ -146,10 +150,11 @@ function standing({ cfg, capital, dayPnl = 0, weekPnl = null, trips = [], now, l
  *   reduces: true when it closes or reduces what is held,
  *   position: the open position in this symbol and product, or null: { quantity, average, last },
  *   quote: { last, upperCircuit, lowerCircuit } or null,
+ *   open: { loss, none } what the open positions and waiting entries can still lose at their stops, or null,
  * }
  * @returns { ok, code, message, checks: [{ id, ok, text }], risk: { loss, distance, named, allowed, maxQty } | null }
  */
-function judge({ cfg, st, order, reduces = false, position = null, quote = null }) {
+function judge({ cfg, st, order, reduces = false, position = null, quote = null, open = null }) {
   const checks = [];
   const done = (ok, code = "", message = "", risk = null) => ({ ok, code, message, checks, risk });
   if (!cfg.enabled) return done(true);
@@ -192,13 +197,17 @@ function judge({ cfg, st, order, reduces = false, position = null, quote = null 
 
   /* 5 · what the order can lose at its stop */
   const px = num(order.price) && order.price > 0 ? order.price : quote && num(quote.last) && quote.last > 0 ? quote.last : null;
-  const caps = [st.trade.cap, st.day.left].filter((x) => num(x));
+  const held = open && num(open.loss) && open.loss > 0 && num(st.day.left) ? open.loss : 0;
+  const room = num(st.day.left) ? Math.max(0, st.day.left - held) : null;
+  const caps = [st.trade.cap, room].filter((x) => num(x));
   if (!px || !caps.length) {
     yes("loss", !px ? "No price to measure the loss at the stop against." : st.capital ? "No limit is set for one trade." : "Your capital could not be read from Zerodha yet, so the loss at the stop is not measured.");
     return done(true);
   }
   const allowed = Math.min(...caps);
-  const which = num(st.trade.cap) && st.trade.cap <= allowed ? `your limit for one trade (${cfg.tradeLossPct}% of capital)` : "what is left of today's limit";
+  const which = num(st.trade.cap) && st.trade.cap <= allowed ? `your limit for one trade (${cfg.tradeLossPct}% of capital)` : held
+      ? `what is left of today's limit once your open positions reach their stops (they can still lose ${rs(held)}${open.none && open.none.length ? `; ${open.none.join(", ")} ${open.none.length === 1 ? "has" : "have"} no stop, so ${cfg.assumedStopPct}% is assumed` : ""})`
+      : "what is left of today's limit";
   const named = num(order.stop) && order.stop > 0 && (buy ? order.stop < px : order.stop > px);
   // a named stop nearer than 0.1% of the price is measured as 0.1%: one that close is inside the spread's own noise and
   // is easily jumped, and without this floor a stop a tick away would let any size through

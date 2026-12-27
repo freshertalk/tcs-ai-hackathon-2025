@@ -376,6 +376,26 @@ test("while you decide: the price moved more than slightly — nothing is sent, 
   assert.equal(s.kite.posted()[0].form.price, "1216.85");
 });
 
+test("28 Dec 2026 (audit L7): after a price moved and came back, Approve at the old price sends the order (it was answered from memory, for ever)", async (t) => {
+  const s = await boot();
+  t.after(s.close);
+  await s.switchOn();
+  const p = s.turnLong();
+  const shown = p.price.touch;
+  // the page's own reference: the proposal and the price it shows, sent as the Idempotency-Key too
+  const press = (q) => {
+    const clientRef = `xg-${q.id}-${Math.round(q.price.touch * 100)}`;
+    return fetch(`http://127.0.0.1:${s.port}/api/admin/trading/exit-guard/${q.id}/approve`, { method: "POST", headers: { cookie: s.admin, "x-requested-with": "vpt", "content-type": "application/json", "Idempotency-Key": `ref-${clientRef}` }, body: JSON.stringify({ clientRef, seen: q.price.touch }) }).then((r) => r.json());
+  };
+  const first = { id: p.id, price: { touch: shown } };
+  s.look("SBIN", 1217.0, { rsi: 68, step: 500 });
+  assert.equal((await press(first)).repriced, true);
+  s.look("SBIN", 1218.4, { rsi: 69, step: 500 });
+  assert.equal(s.live("SBIN").price.touch, shown, "back where it was");
+  assert.equal((await press(first)).state, "working");
+  assert.equal(s.kite.posted().length, 1);
+});
+
 test("a better price while you decide is simply taken", async (t) => {
   const s = await boot();
   t.after(s.close);
@@ -819,6 +839,10 @@ test("LOSS SHIELD: its popups have their own switch, and the trading switch stil
   await s.request("PUT", "/api/admin/trading/exit-guard/settings", { cookie: s.admin, body: { enabled: false } });
   const p = fall(s, 1148);
   assert.ok(p, "the Exit Guard is off, the Loss Shield still protects");
+  // 28 Dec 2026 (audit L17): switching the profit side off while such a popup is open does not take it away
+  await s.request("PUT", "/api/admin/trading/exit-guard/settings", { cookie: s.admin, body: { enabled: true } });
+  await s.request("PUT", "/api/admin/trading/exit-guard/settings", { cookie: s.admin, body: { enabled: false } });
+  assert.equal(s.live("SBIN").id, p.id);
   await s.request("POST", `/api/admin/trading/exit-guard/${p.id}/not-now`, { cookie: s.admin, body: {} });
   // the shield's own popup switch
   assert.equal((await shieldOn(s, { exits: false })).status, 200);

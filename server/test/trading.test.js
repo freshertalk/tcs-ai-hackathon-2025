@@ -874,13 +874,13 @@ test("loss shield through the routes: on by default, it refuses an entry that co
   const no = await s.request("POST", "/api/admin/trading/orders", { cookie: s.admin, body: buyInfy(s) });
   assert.equal(no.status, 423);
   assert.equal(no.json.error, "shield_loss");
-  assert.match(no.json.message, /^Loss Shield: no stop is named, so the loss is measured 2% from the price: about ₹9,000.*166 or fewer would fit/);
+  assert.match(no.json.message, /^Loss Shield: no stop is named, so the loss is measured 2% from the price: about ₹9,000.*140 or fewer would fit/);
   assert.equal(s.kite.log.slice(before).filter((l) => l.method !== "GET").length, 0, "nothing reached Zerodha");
   // the ticket's check says the same before the press, with the size that fits
   const pre = (await s.request("POST", "/api/admin/trading/preview", { cookie: s.admin, body: buyInfy(s) })).json;
   const check = pre.checks.find((c) => c.id === "shield");
   assert.equal(check.ok, false);
-  assert.equal(pre.shield.risk.maxQty, 166);
+  assert.equal(pre.shield.risk.maxQty, 140); // 28 Dec 2026: room is left for what TCS and SBIN, held without a stop, can still lose
   assert.equal(pre.ok, false);
   // with the stop named ₹10 away the same 300 shares can lose ₹3,000: allowed, and the check says so
   const named = (await s.request("POST", "/api/admin/trading/preview", { cookie: s.admin, body: buyInfy(s, { stop: 1490 }) })).json;

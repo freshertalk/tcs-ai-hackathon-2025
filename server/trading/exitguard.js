@@ -143,8 +143,8 @@ class ExitGuard extends EventEmitter {
     this._settings = R.cleanSettings(patch || {}, before);
     this.docs.write(SETTINGS, { settings: this._settings, changedAt: new Date(this.now()).toISOString(), changedBy: by });
     this._note(by, "exit guard: settings", patch, { ok: true, ...this._settings });
-    // switched off: what is waiting for an answer is withdrawn (an order already at Zerodha is still followed to its end)
-    if (!this._settings.enabled) for (const p of this.proposals.values()) if (p.state === "live" && !this._busy.has(p.key)) this._end(p, "withdrawn", { why: "The Exit Guard was switched off." });
+    // switched off: what is waiting (a proposal about a LOSING position is the Loss Shield's and stays, 28 Dec 2026) for an answer is withdrawn (an order already at Zerodha is still followed to its end)
+    if (!this._settings.enabled) for (const p of this.proposals.values()) if (p.state === "live" && p.kind !== "protect" && !this._busy.has(p.key)) this._end(p, "withdrawn", { why: "The Exit Guard was switched off." });
     this._changed();
     return this.settings();
   }

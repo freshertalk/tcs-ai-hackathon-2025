@@ -132,7 +132,7 @@ function unsubscribe(pk, id) {
 }
 
 /* ------------------------------------------------------------------------------------------ one price stream for all tabs */
-const MARKET = { es: null, carried: null, timer: null, status: null, ticks: new Map(), alert: null, scan: null };
+const MARKET = { backoff: 1000, es: null, carried: null, timer: null, status: null, ticks: new Map(), alert: null, scan: null };
 
 function marketWants() {
   const symbols = new Set();
@@ -215,10 +215,20 @@ function marketSync() {
       each((port, id) => post(port, { t: "event", id, type, data: d }));
     });
   }
+  es.addEventListener("open", () => {
+    if (MARKET.es === es) MARKET.backoff = 1000;
+  });
   es.onerror = () => {
     if (MARKET.es !== es) return;
     MARKET.ticks.clear();
     each((port, id) => post(port, { t: "state", id, state: "error" }));
+    // 28 Dec 2026: after an HTTP error (a 502 while the server restarts) the browser gives this connection up for good
+    // (readyState 2) and never tries again: open a new one, after 1 s growing to 15 s
+    if (es.readyState !== 2) return;
+    MARKET.es = null;
+    MARKET.carried = null;
+    if (!MARKET.timer) MARKET.timer = setTimeout(marketSync, MARKET.backoff);
+    MARKET.backoff = Math.min(MARKET.backoff * 2, 15000);
   };
 }
 
@@ -238,6 +248,29 @@ function marketWant(port, st, id, w) {
 }
 
 /* ------------------------------------------------------------------------------------------ tabs */
+function letGo(port, pk, st) {
+  for (const id of st.subs.keys()) unsubscribe(pk, id);
+  const had = st.market.size;
+  st.subs.clear();
+  st.market.clear();
+  ports.delete(port);
+  portKeys.delete(pk);
+  if (had && !MARKET.timer) MARKET.timer = setTimeout(marketSync, 60);
+}
+
+// a tab that crashed says no goodbye: every minute each tab is asked, and one silent for five minutes is let go
+const QUIET_MS = 5 * 60000;
+function rollCall(now) {
+  for (const [pk, port] of [...portKeys]) {
+    const st = ports.get(port);
+    if (!st) continue;
+    if (now - st.seen > QUIET_MS) letGo(port, pk, st);
+    else post(port, { t: "who" });
+  }
+}
+self.rollCall = rollCall;
+if (typeof setInterval === "function") setInterval(() => rollCall(Date.now()), 60000);
+
 self.onconnect = (e) => {
   const port = e.ports[0];
   const pk = String((portSeq += 1));
@@ -247,6 +280,13 @@ self.onconnect = (e) => {
   port.onmessage = (m) => {
     const msg = m.data || {};
     st.seen = Date.now();
+    // 28 Dec 2026: a page that comes back from the browser's back/forward cache, or a tab that slept so long it was let go,
+    // speaks again on the same port: it is taken back, and asked to open its streams anew when it does not do so itself
+    if (!ports.has(port) && msg.t !== "bye") {
+      ports.set(port, st);
+      portKeys.set(pk, port);
+      if (msg.t === "alive") post(port, { t: "lost" });
+    }
     if (msg.t === "open") {
       st.subs.set(msg.id, msg.url);
       subscribe(port, pk, msg.id, msg.url, msg.types || [], msg.sticky || []);
@@ -258,10 +298,7 @@ self.onconnect = (e) => {
       marketWant(port, st, msg.id, msg.want);
     } else if (msg.t === "bye") {
       // the tab is closing (pagehide): let go of everything it held
-      for (const id of st.subs.keys()) unsubscribe(pk, id);
-      ports.delete(port);
-      portKeys.delete(pk);
-      if (st.market.size && !MARKET.timer) MARKET.timer = setTimeout(marketSync, 60);
+      letGo(port, pk, st);
     } else if (msg.t === "ping") {
       post(port, { t: "pong", streams: sources.size, tabs: ports.size, market: Boolean(MARKET.es) });
     }

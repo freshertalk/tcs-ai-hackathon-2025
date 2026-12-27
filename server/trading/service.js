@@ -51,6 +51,11 @@ const LIVE = new Set(["OPEN", "TRIGGER PENDING", "AMO REQ RECEIVED", "OPEN PENDI
 const TAG = "vptdesk";
 const TAG_RE = /^[A-Za-z0-9]{1,20}$/;
 const REF_MS = 2 * 60000;
+/** Zerodha's "2026-12-28 10:15:07" is exchange time, whatever the server's own zone. */
+const istMs = (t) => {
+  const x = String(t || "").replace(" ", "T");
+  return Date.parse(/[+-]\d{2}:?\d{2}$|Z$/.test(x) ? x : `${x}+05:30`);
+};
 const DEFAULTS = { maxQty: 5000, maxValue: 500000, protection: -1 };
 
 // 9 Dec 2026, the owner: "make Trading ON automatically at 9:15 AM on each trading day and make it turn Off by 3:15 PM on each
@@ -107,6 +112,13 @@ class TradingService {
     // 6 Dec 2026, the closing rule: the closing orders sent from here (exits, protective stops), so that once their position is
     // closed another way they are withdrawn before they can fire (sweep()); and how long to wait for Zerodha to show a change
     this._closers = new Map(); // order id → { key, side, at }
+    // 28 Dec 2026 (the order audit): exits whose stop-losses were withdrawn, until the exchange has taken them (order id → …); writes
+    // whose answer never came back; orders this server knows; entries sent a moment ago with what they can lose
+    this._exitBacks = new Map();
+    this._lost = [];
+    this._sentIds = new Set();
+    this._entries = [];
+    this._entryGate = Promise.resolve();
     this._confirmWaits = gapMs === 0 ? [0, 0, 0] : [0, 250, 600, 1200];
     this.sweepAuto = false; // set by startSweeper(): sweep a moment after each fill or cancel Zerodha reports
     this.lease = null; // the trading lease (server/trading/lease.js): only its holder sweeps
@@ -131,6 +143,7 @@ class TradingService {
         this._updates.unshift(u);
         this._updates.length = Math.min(this._updates.length, 50);
         for (const fn of this._listeners) fn(u);
+        if (u.status === "REJECTED" && !(u.filled > 0)) this._shieldRejected(u.id);
         if (u.filled > 0 || u.status === "COMPLETE" || u.status === "CANCELLED" || u.status === "REJECTED") this._sweepSoon();
       });
     }
@@ -613,9 +626,104 @@ class TradingService {
     return m && m.day === shield.istDay(this.now()) && m.stops ? m.stops : {};
   }
 
-  _shieldRemember(order, stop) {
+  _shieldKeep(stops) {
+    this.store.update((d) => {
+      d.trading = { ...this._state(), lossShieldStops: { day: shield.istDay(this.now()), stops } };
+    });
+  }
+
+  /** 28 Dec 2026: a named stop belongs to one trade. Once its position has been seen open and is flat again, it is forgotten. */
+  _shieldSeen(p) {
+    try {
+      const stops = this._shieldStops();
+      const keys = Object.keys(stops);
+      if (!keys.length || !p || !Array.isArray(p.net)) return;
+      const held = new Map(p.net.map((x) => [`${x.exchange}:${x.symbol}:${x.product}`, Number(x.quantity) || 0]));
+      let changed = false;
+      const next = { ...stops };
+      for (const k of keys) {
+        const open = Boolean(held.get(k));
+        if (open && !next[k].seen) {
+          next[k] = { ...next[k], seen: true };
+          changed = true;
+        } else if (!open && next[k].seen) {
+          delete next[k];
+          changed = true;
+        }
+      }
+      if (changed) this._shieldKeep(next);
+    } catch (_) {
+      /* the stops stay as they are */
+    }
+  }
+
+  /** The exchange refused an order that had named a stop: the position's earlier stop counts again, or none. */
+  _shieldRejected(orderId) {
+    const stops = this._shieldStops();
+    const key = Object.keys(stops).find((k) => orderId && stops[k].orderId === String(orderId));
+    if (!key) return;
+    const next = { ...stops };
+    if (stops[key].prev) next[key] = { ...stops[key].prev, orderId: "", seen: true };
+    else delete next[key];
+    this._shieldKeep(next);
+  }
+
+  /**
+   * What is open can still lose at its stops, with the entries still waiting and those sent a moment ago (28 Dec 2026: three
+   * orders sent together used to pass where one of their size was refused). A stop resting at Zerodha counts first, then the
+   * one named with the entry, then the assumed distance. Delivery is left out. @returns { loss, none: [symbols without a stop] }
+   */
+  async _openRisk(cfg, except = "", cap = null) {
+    const [pos, book] = await Promise.all([this.positions().catch(() => null), this.orders().catch(() => [])]);
+    const named = this._shieldStops();
+    const by = new Map();
+    const none = new Set();
+    const add = (key, x) => by.set(key, (by.get(key) || 0) + Math.max(0, x));
+    const live = (book || []).filter((o) => LIVE.has(o.status) && o.product !== "CNC" && this._pendingOf(o) > 0);
+    const held = new Map();
+    for (const p of (pos && pos.net) || []) {
+      if (!p.quantity || p.product === "CNC") continue;
+      const key = `${p.exchange}:${p.symbol}:${p.product}`;
+      held.set(key, p.quantity);
+      const long = p.quantity > 0;
+      const last = p.last > 0 ? p.last : p.average;
+      const rest = live.find((o) => `${o.exchange}:${o.symbol}:${o.product}` === key && this._isStop(o) && o.side === (long ? "SELL" : "BUY") && o.trigger > 0);
+      const mine = named[key] && (named[key].side === "BUY") === long ? named[key].stop : null;
+      const stop = rest ? rest.trigger : mine;
+      const size = Math.abs(p.quantity) * (p.multiplier > 0 ? p.multiplier : 1);
+      if (stop) add(key, (long ? last - stop : stop - last) * size);
+      else {
+        // no stop at all: the assumed distance, but no more than one trade's cap, where the closing popup comes anyway
+        none.add(p.symbol);
+        add(key, Math.min((last * cfg.assumedStopPct * size) / 100, cap > 0 ? cap : Infinity));
+      }
+    }
+    for (const o of live) {
+      const key = `${o.exchange}:${o.symbol}:${o.product}`;
+      const q = held.get(key) || 0;
+      if (String(o.id) === except || this._closers.has(String(o.id)) || (q > 0 && o.side === "SELL") || (q < 0 && o.side === "BUY")) continue;
+      const px = o.price > 0 ? o.price : o.trigger;
+      if (!(px > 0)) continue;
+      const stop = named[key] && named[key].side === o.side ? named[key].stop : null;
+      if (!stop) none.add(o.symbol);
+      add(key, (stop ? Math.abs(px - stop) : (px * cfg.assumedStopPct) / 100) * this._pendingOf(o));
+    }
+    // an entry sent in the last seconds that neither view shows yet
+    const now = this.now();
+    this._entries = this._entries.filter((e) => now - e.at < 10000 && e.id !== except);
+    const fresh = new Map();
+    for (const e of this._entries) fresh.set(e.key, (fresh.get(e.key) || 0) + e.risk);
+    for (const [key, x] of fresh) if (!by.has(key)) by.set(key, x);
+    return { loss: round2([...by.values()].reduce((a, x) => a + x, 0)), none: [...none] };
+  }
+
+  _shieldRemember(order, stop, orderId = "") {
+    // the exchange's "rejected" can arrive before Zerodha's own answer to the order
+    if (orderId && this._updates.some((u) => u.id === String(orderId) && u.status === "REJECTED" && !(u.filled > 0))) return;
     const key = `${order.exchange}:${order.symbol}:${order.product}`;
-    const stops = { ...this._shieldStops(), [key]: { stop: round2(stop), side: order.side, at: this.now() } };
+    const cur = this._shieldStops()[key] || null;
+    // `prev`: an order the exchange then rejects gives the position back the stop it had; `seen`: the position has been seen open
+    const stops = { ...this._shieldStops(), [key]: { stop: round2(stop), side: order.side, at: this.now(), orderId: orderId ? String(orderId) : "", seen: false, prev: cur ? { stop: cur.stop, side: cur.side, at: cur.at } : null } };
     const keep = Object.entries(stops).sort((a, b) => b[1].at - a[1].at).slice(0, 100);
     this.store.update((d) => {
       d.trading = { ...this._state(), lossShieldStops: { day: shield.istDay(this.now()), stops: Object.fromEntries(keep) } };
@@ -638,7 +746,7 @@ class TradingService {
    * The shield's verdict on one order, or null when it is off or the account could not be read just now (an order is never
    * refused on a failed read: it might be the way out of a position).
    */
-  async _shieldJudge(order, input, refPrice) {
+  async _shieldJudge(order, input, refPrice, except = "") {
     const cfg = this._shield();
     if (!cfg.enabled) return null;
     const view = { side: order.side, quantity: order.quantity, exchange: order.exchange, symbol: order.symbol, price: order.price || null, stop: num((input || {}).stop) > 0 ? num(input.stop) : null };
@@ -650,7 +758,10 @@ class TradingService {
     } catch (_) {
       return null;
     }
+    // a stop order fills from its trigger on: the last price would read a sell-stop's own stop as "on the wrong side"
+    if (!view.price && order.trigger > 0) view.price = order.trigger;
     if (!view.price) view.price = await this._pxFor(order, refPrice).catch(() => null);
+    const open = cfg.countOpen && st.day && st.day.limit ? await this._openRisk(cfg, except, st.trade.cap).catch(() => null) : null;
     const held = (st.net || []).find((p) => p.exchange === order.exchange && p.symbol === order.symbol && p.product === order.product && p.quantity !== 0) || null;
     let quote = null;
     if ((order.exchange === "NSE" || order.exchange === "BSE") && this.market && this.market.quotes) {
@@ -661,12 +772,12 @@ class TradingService {
       }
     }
     const last = quote && quote.last > 0 ? quote.last : held && held.last > 0 ? held.last : null;
-    return shield.judge({ cfg, st, order: view, reduces: false, position: held ? { quantity: held.quantity, average: held.average, last } : null, quote });
+    return shield.judge({ cfg, st, order: view, reduces: false, open, position: held ? { quantity: held.quantity, average: held.average, last } : null, quote });
   }
 
   /** Throws when the Loss Shield refuses an order that would add risk. */
-  async _shieldGuard(order, input, refPrice, by) {
-    const res = await this._shieldJudge(order, input, refPrice);
+  async _shieldGuard(order, input, refPrice, by, except = "") {
+    const res = await this._shieldJudge(order, input, refPrice, except);
     if (res && !res.ok) {
       this._audit(by, "shield-refused", { symbol: order.symbol, exchange: order.exchange, side: order.side, quantity: order.quantity, product: order.product }, { ok: false, code: res.code, error: res.message });
       throw new TradingError(res.message, res.code, 423);
@@ -826,7 +937,10 @@ class TradingService {
     return this._read("holdings", (b) => b.holdings());
   }
   positions() {
-    return this._read("positions", (b) => b.positions());
+    return this._read("positions", (b) => b.positions()).then((p) => {
+      this._shieldSeen(p);
+      return p;
+    });
   }
   orders() {
     return this._read("orders", (b) => b.orders());
@@ -1111,7 +1225,7 @@ class TradingService {
   }
 
   /** Runs one write once per clientRef; a repeat within two minutes gets the first answer. */
-  async _once(ref, fn) {
+  async _once(ref, fn, { keepUncertain = false } = {}) {
     if (!REF_RE.test(String(ref || ""))) throw new TradingError("Missing request reference. Reload the page and try again.");
     const now = this.now();
     for (const [k, v] of this._refs) if (now - v.at > REF_MS) this._refs.delete(k);
@@ -1122,14 +1236,40 @@ class TradingService {
     try {
       return await promise;
     } catch (err) {
-      this._refs.delete(ref); // a refused order can be corrected and sent again
+      // a refused order can be corrected and sent again; one whose answer never came back may be at the exchange (28 Dec 2026)
+      if (!(keepUncertain && err && err.uncertain)) this._refs.delete(ref);
       throw err;
     }
+  }
+
+  /**
+   * 28 Dec 2026 (audit L1): an order whose answer never came back, sent again within two minutes. The order book decides: it is
+   * there → refused, with its number; the book cannot be read → refused; not there → it goes. `again: true` sends it anyway.
+   */
+  async _notLost(order, input) {
+    const now = this.now();
+    this._lost = this._lost.filter((x) => now - x.at < REF_MS);
+    if (input.again === true) return;
+    const same = this._lost.find((x) => x.exchange === order.exchange && x.symbol === order.symbol && x.product === order.product && x.side === order.side && x.quantity === order.quantity);
+    if (!same) return;
+    let book;
+    try {
+      book = await this.orders();
+    } catch (_) {
+      throw new TradingError(`Your last ${order.side} ${order.quantity} ${order.symbol} got no answer from Zerodha, and the order book cannot be read just now. Nothing was sent: look in Kite first.`, "uncertain", 409);
+    }
+    const hit = book.find((o) => !this._sentIds.has(String(o.id)) && o.exchange === order.exchange && o.symbol === order.symbol && o.product === order.product && o.side === order.side && o.quantity === order.quantity && !(istMs(o.placedAt) < same.at - 15000));
+    if (!hit) return;
+    throw new TradingError(`Your last ${order.side} ${order.quantity} ${order.symbol} did reach Zerodha: order ${hit.id}, ${hit.status}. Nothing more was sent. To buy or sell the same again, wait two minutes or change the quantity.`, "already_sent", 409);
   }
 
   async _send(by, action, order, fn) {
     try {
       const r = await fn();
+      if (r && r.orderId) {
+        this._sentIds.add(String(r.orderId));
+        if (this._sentIds.size > 2000) this._sentIds.delete(this._sentIds.values().next().value);
+      }
       this._audit(by, action, order, { ok: true, ...r });
       this.log.log(`[trading] ${action} by ${by}: ${[order.transaction_type, order.quantity, order.tradingsymbol || order.id].filter(Boolean).join(" ")} → ${r.orderId || "ok"}`);
       return r;
@@ -1305,7 +1445,14 @@ class TradingService {
     this._requireOn();
     if (!input || input.confirm !== true) throw new TradingError("The order was not confirmed.", "unconfirmed");
     const order = this._form(input);
-    return this._once(input.clientRef, async () => {
+    // 28 Dec 2026: entries are checked and sent one after another across the whole account, so two sent at the same moment cannot
+    // both use the room that is left (audit L8). A way out never waits behind them.
+    const opens = input.reduceOnly !== true && !(await this._reduces(order));
+    const run = async () => {
+      if (input.reduceOnly !== true) {
+        if (!opens) await this._noSecondClose(order);
+        await this._notLost(order, input);
+      }
       await this._guard(order);
       await this._limits(order, num(input.refPrice) > 0 ? num(input.refPrice) : null);
       // 27 Dec 2026: the Loss Shield (trading/lossshield.js). Like the checks around it, it can only refuse an order that adds risk.
@@ -1322,14 +1469,50 @@ class TradingService {
       // finishes before a new stop is weighed). An unreadable position list lets it through, as before.
       const send = async () => {
         if (input.reduceOnly === true) await this._mustClose(order);
-        const r = await this._send(by, "place", { variety: order.variety, ...order.form }, () => this._client().place(order.variety, order.form));
+        this._requireOn(); // the switch may have been turned off while the checks ran (audit L9)
+        const startedAt = this.now();
+        let r;
+        try {
+          r = await this._send(by, "place", { variety: order.variety, ...order.form }, () => this._client().place(order.variety, order.form));
+        } catch (err) {
+          if (err && err.uncertain) this._lost.push({ at: startedAt, exchange: order.exchange, symbol: order.symbol, product: order.product, side: order.side, quantity: order.quantity });
+          throw err;
+        }
         if (input.reduceOnly === true && r && r.orderId) this._closer(r.orderId, { key: `${order.exchange}:${order.symbol}:${order.product}`, side: order.side });
         // the stop named with an entry is remembered for the day: the Exit Guard asks to close when the price reaches it
-        if (shielded && shielded.risk && shielded.risk.named && num(input.stop) > 0) this._shieldRemember(order, num(input.stop));
+        if (shielded && shielded.risk && shielded.risk.named && num(input.stop) > 0) this._shieldRemember(order, num(input.stop), r && r.orderId);
+        if (shielded && shielded.risk) this._entries.push({ at: startedAt, key: `${order.exchange}:${order.symbol}:${order.product}`, id: String((r && r.orderId) || ""), risk: shielded.risk.loss });
         return { ...r, variety: order.variety };
       };
       return input.reduceOnly === true ? this._oneAtATime(`${order.exchange}:${order.symbol}:${order.product}`, send) : send();
-    });
+    };
+    return this._once(input.clientRef, () => (opens ? this._inTurn(run) : run()), { keepUncertain: input.reduceOnly !== true });
+  }
+
+  /** One entry at a time over the whole account: its checks and its sending together. */
+  _inTurn(fn) {
+    const run = this._entryGate.then(fn, fn);
+    this._entryGate = run.then(
+      () => undefined,
+      () => undefined
+    );
+    return run;
+  }
+
+  /** An order that closes, beside one already waiting to close the same shares: once both fill, a position the other way is open. */
+  async _noSecondClose(order) {
+    let pic;
+    try {
+      pic = await this._picture(order);
+    } catch (_) {
+      return; // unreadable: as before
+    }
+    if (!pic.book || !pic.q) return; // delivery holdings: Zerodha itself refuses to sell more than is held
+    const held = Math.abs(pic.adjusted);
+    const working = pic.live.filter((o) => o.side === order.side && !this._isStop(o));
+    const waiting = working.reduce((n, o) => n + this._pendingOf(o), 0);
+    if (!waiting || order.quantity + waiting <= held) return;
+    throw new TradingError(`Not sent: ${waiting} of the ${held} ${order.symbol} held are already being closed by order ${working.map((o) => o.id).join(", ")}. Cancel or change that order first; both together could open a position the other way.`, "exit_waiting", 409);
   }
 
   /** reduceOnly: the order goes only if, with the orders already waiting to close the position, it closes no more than is held. */
@@ -1363,7 +1546,9 @@ class TradingService {
     }
     if (input.quantity !== undefined && input.quantity !== "") {
       const q = num(input.quantity);
-      if (!(Number.isInteger(q) && q >= 1 && q <= this._state().maxQty)) throw new TradingError(`The quantity must be a whole number from 1 to your limit of ${this._state().maxQty}.`);
+      // an order already larger than the limit (a stop for a big position) may keep its size or be made smaller (audit L16)
+      const most = q > this._state().maxQty ? Math.max(this._state().maxQty, Number(((await this.orders().catch(() => [])).find((x) => x.id === String(id)) || {}).quantity) || 0) : this._state().maxQty;
+      if (!(Number.isInteger(q) && q >= 1 && q <= most)) throw new TradingError(`The quantity must be a whole number from 1 to your limit of ${this._state().maxQty}.`);
       form.quantity = String(q);
     }
     if (input.price !== undefined && input.price !== "") {
@@ -1396,11 +1581,14 @@ class TradingService {
     }
     const send = async () => {
       const closing = o0 ? await this._mayChange(o0, form) : null;
+      if (o0 && !closing) await this._guardChange(o0, form, input, by);
+      this._requireOn();
       const r = await this._send(by, "modify", { id, variety, ...form }, () => this._client().modify(variety, id, form));
       if (closing) this._closer(String(id), closing);
       return r;
     };
-    return this._once(input.clientRef, () => (o0 ? this._oneAtATime(`${o0.exchange}:${o0.symbol}:${o0.product}`, send) : send()));
+    const mine = () => (o0 ? this._oneAtATime(`${o0.exchange}:${o0.symbol}:${o0.product}`, send) : send());
+    return this._once(input.clientRef, mine);
   }
 
   /**
@@ -1434,6 +1622,28 @@ class TradingService {
     if (pendNew + others <= held) return { key, side: o.side };
     if (pendNew < pendOld && (resting || !this._isStop(o))) return { key, side: o.side }; // smaller is always safer
     throw new TradingError(`Not changed: order ${o.id} (${o.side} ${pendNew} ${o.symbol}) would close more than is open — ${held ? `${held} ${held === 1 ? "is" : "are"} held${others ? `, ${Math.min(others, held)} of them already covered by other orders waiting to close them` : ""}` : "the position is already closed"} — and could open a position the other way. Cancel it instead.`, "would_open", 409);
+  }
+
+  /**
+   * 28 Dec 2026 (audit L4): a waiting ENTRY made larger, or moved to a price where it may fill, passes the same three checks as a
+   * new order — the risk guard, the Loss Shield, the Risk Guardian. Only making it smaller is free.
+   */
+  async _guardChange(o0, form, input, by) {
+    const pend = this._pendingOf(o0);
+    const quantity = form.quantity !== undefined ? Math.max(0, Number(form.quantity) - (Number(o0.filled) || 0)) : pend;
+    const type = form.order_type || o0.type;
+    const price = type === "LIMIT" || type === "SL" ? Number(form.price !== undefined ? form.price : o0.price) || null : null;
+    const trigger = type === "SL" || type === "SL-M" ? Number(form.trigger_price !== undefined ? form.trigger_price : o0.trigger) || null : null;
+    const moved = type !== o0.type || (form.price !== undefined && Number(form.price) !== Number(o0.price)) || (form.trigger_price !== undefined && Number(form.trigger_price) !== Number(o0.trigger));
+    if (!quantity || (quantity <= pend && !moved)) return;
+    const order = { exchange: o0.exchange, symbol: o0.symbol, product: o0.product, side: o0.side, quantity, price, trigger, form: { order_type: type } };
+    if (await this._reduces(order)) return;
+    await this._guard(order);
+    const kept = this._shieldStops()[`${o0.exchange}:${o0.symbol}:${o0.product}`];
+    const stop = num(input.stop) > 0 ? num(input.stop) : kept && kept.side === o0.side ? kept.stop : undefined;
+    const ref = num(input.refPrice) > 0 ? num(input.refPrice) : null;
+    await this._shieldGuard(order, { ...input, stop }, ref, by, String(o0.id)); // its own room, taken when it was placed, is not counted against it
+    if (typeof this.preTrade === "function") await this.preTrade({ exchange: order.exchange, symbol: order.symbol, side: order.side, product: order.product, quantity, type, price, trigger, refPrice: ref }, by);
   }
 
   /** The value limit for a change to a waiting order. A change that leaves the order no larger is always allowed. */
@@ -1736,6 +1946,46 @@ class TradingService {
     if (err && typeof err.message === "string") err.message += failed.length ? ` The stop-loss ${failed.map((b) => b.id).join(", ")} withdrawn for it could NOT be put back: place it again in Kite now.` : " The stop-loss withdrawn for it was put back as it was.";
   }
 
+  /**
+   * 28 Dec 2026 (audit L3): Zerodha may take an exit and the exchange reject it a moment later (a price outside the circuit, off
+   * the tick). The stop-losses withdrawn for it are remembered with its number until it has filled; sweep() puts them back if the
+   * exchange rejected it, and tells the owner either way.
+   */
+  _backFor(orderId, back) {
+    for (const [id, b] of this._exitBacks) if (this.now() - b.at > 12 * 3600000) this._exitBacks.delete(id);
+    this._exitBacks.set(String(orderId), { ...back, at: this.now() });
+  }
+
+  async _settleBacks(book) {
+    for (const [id, b] of [...this._exitBacks]) {
+      const o = book.find((x) => String(x.id) === id);
+      if (!o || MAY_FILL.has(o.status)) continue;
+      this._exitBacks.delete(id);
+      if (o.status !== "REJECTED" && !(o.status === "CANCELLED" && !(Number(o.filled) > 0))) continue;
+      const { ctx } = b;
+      await this._oneAtATime(ctx.key, async () => {
+        let pic;
+        try {
+          pic = await this._picture(ctx);
+        } catch (_) {
+          pic = null;
+        }
+        if (pic && pic.book && !pic.adjusted) return; // closed another way: nothing is put back
+        const why = o.message || "";
+        const side = b.changed[0].o.side;
+        const covered = pic && pic.book ? this._waitingOn(pic, side) : 0;
+        const cut = b.changed.reduce((n, c) => n + (c.kind === "cancel" ? this._pendingOf(c.o) : 0), 0);
+        const ids = b.changed.map((c) => c.o.id).join(", ");
+        if (o.status === "REJECTED" && pic && pic.book && covered + cut <= Math.abs(pic.adjusted)) {
+          const back = await this._restoreStops(b.by, b.changed, pic.book);
+          const failed = back.filter((x) => !x.ok);
+          return this.notice({ level: "danger", symbol: ctx.symbol, title: `${ctx.symbol}: the exit was rejected`, text: `The exchange rejected order ${id}${why ? ` (${why})` : ""}. The position is still open. ${failed.length ? "Its stop-loss could NOT be put back: place it again now." : "Its stop-loss has been put back."}` });
+        }
+        return this.notice({ level: "danger", symbol: ctx.symbol, title: `${ctx.symbol}: the exit did not happen`, text: `Order ${id} was ${o.status.toLowerCase()} and the position is still open. The stop-loss ${ids} withdrawn for it is not back${covered ? `; ${covered} are covered by another order` : ": place one now"}.` });
+      });
+    }
+  }
+
   /** Close (part of) one open position with an opposite order. */
   async exit(input, by) {
     this._requireOn();
@@ -1763,6 +2013,7 @@ class TradingService {
         if (r && r.orderId) {
           this._exitsSent.set(key, [...(this._exitsSent.get(key) || []), { at: this.now(), orderId: String(r.orderId), quantity: plan.want, held: plan.held }]);
           this._closer(r.orderId, { key, side: plan.side });
+          if (changed.length) this._backFor(r.orderId, { by, ctx, changed });
         }
         return { ...r, variety: order.variety, side: order.side, quantity: plan.want, ...(changed.length ? { stopsWithdrawn: changed.map((c) => c.o.id) } : {}) };
       })
@@ -1776,14 +2027,30 @@ class TradingService {
     return this._once(input.clientRef, async () => {
       const results = [];
       if (input.cancelOpen) {
-        const pending = (await this.orders()).filter((o) => LIVE.has(o.status) && !o.parentId);
+        // a stop-loss that protects an open position is left to that position's own exit below: withdrawn here, it was lost for good
+        // when Zerodha then refused the exit (28 Dec 2026, audit L2)
+        const open = new Map(((await this.positions()).net || []).filter((x) => x.quantity !== 0).map((x) => [`${x.exchange}:${x.symbol}:${x.product}`, x.quantity]));
+        const guards = (o) => {
+          const q = open.get(`${o.exchange}:${o.symbol}:${o.product}`) || 0;
+          return this._isStop(o) && ((q > 0 && o.side === "SELL") || (q < 0 && o.side === "BUY"));
+        };
+        const pending = (await this.orders()).filter((o) => LIVE.has(o.status) && !o.parentId && !guards(o));
+        const asked = new Set();
         for (const o of pending) {
           try {
             const r = await this._send(by, "cancel (exit all)", { id: o.id, variety: o.variety }, () => this._client().cancel(o.variety, o.id));
             results.push({ kind: "cancel", symbol: o.symbol, orderId: r.orderId, ok: true });
+            asked.add(String(o.id));
           } catch (err) {
             results.push({ kind: "cancel", symbol: o.symbol, orderId: o.id, ok: false, error: err.message });
           }
+        }
+        // the exits are planned once the exchange has finished cancelling: an exit still "cancel pending" read as one that was
+        // closing the position, so nothing was sent for it (audit L12)
+        for (const ms of asked.size ? this._confirmWaits : []) {
+          if (ms) await sleep(ms);
+          const left = (await this.orders().catch(() => [])).filter((o) => asked.has(String(o.id)) && MAY_FILL.has(o.status));
+          if (!left.length) break;
         }
       }
       const { net } = await this.positions();
@@ -1822,6 +2089,7 @@ class TradingService {
             if (r && r.orderId) {
               this._exitsSent.set(key, [...(this._exitsSent.get(key) || []), { at: this.now(), orderId: String(r.orderId), quantity: qty, held: Math.abs(p.quantity) }]);
               this._closer(r.orderId, { key, side });
+              if (changed.length) this._backFor(r.orderId, { by, ctx, changed });
             }
             results.push({ kind: "exit", symbol: p.symbol, product: p.product, quantity: qty, side: order.side, orderId: r.orderId, ok: true, ...(plan.working.quantity ? { waiting: plan.working.quantity } : {}), ...(changed.length ? { stopsWithdrawn: changed.map((c) => c.o.id) } : {}) });
           } catch (err) {
@@ -1861,10 +2129,12 @@ class TradingService {
     }
     // the Risk Guardian's resting stops are closing orders by construction (this also covers them after a restart)
     for (const o of book) if (RG_TAG.test(String(o.tag || "")) && MAY_FILL.has(o.status) && !this._closers.has(String(o.id))) this._closer(o.id, { key: `${o.exchange}:${o.symbol}:${o.product}`, side: o.side });
-    for (const [id] of this._closers) {
+    for (const [id, c] of this._closers) {
       const o = book.find((x) => String(x.id) === id);
-      if (!o || !MAY_FILL.has(o.status)) this._closers.delete(id);
+      // one sent while this book was being read is not in it yet: it is kept, not forgotten (28 Dec 2026, audit L10)
+      if (o ? !MAY_FILL.has(o.status) : this.now() - c.at > 10000) this._closers.delete(id);
     }
+    if (this._exitBacks.size) await this._settleBacks(book);
     const keys = new Set([...this._closers.values()].map((c) => c.key));
     for (const key of keys) {
       const [exchange, symbol, product] = key.split(":");
@@ -1914,7 +2184,7 @@ class TradingService {
 
   /** A sweep a moment after a fill or a cancel (debounced), when the sweeper runs. */
   _sweepSoon() {
-    if (!this.sweepAuto || !this._closers.size || this._sweepTimer) return;
+    if (!this.sweepAuto || !(this._closers.size || this._exitBacks.size) || this._sweepTimer) return;
     this._sweepTimer = setTimeout(() => {
       this._sweepTimer = null;
       this.sweep().catch((err) => this.log.warn(`[trading] closing rule sweep: ${err && err.message ? err.message : err}`));
@@ -1930,7 +2200,7 @@ class TradingService {
     this._sweepEvery = setInterval(() => {
       n += 1;
       // every few seconds while closers wait; now and then anyway, to pick up the Risk Guardian's stops after a restart
-      if (this._closers.size || n % 10 === 0) withPriority("trade", () => this.sweep()).catch((err) => this.log.warn(`[trading] closing rule sweep: ${err && err.message ? err.message : err}`));
+      if (this._closers.size || this._exitBacks.size || n % 10 === 0) withPriority("trade", () => this.sweep()).catch((err) => this.log.warn(`[trading] closing rule sweep: ${err && err.message ? err.message : err}`));
     }, everyMs);
     if (this._sweepEvery.unref) this._sweepEvery.unref();
   }

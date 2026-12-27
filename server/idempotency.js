@@ -106,7 +106,9 @@ class Idempotency {
         const status = res.statusCode;
         // only a success is kept: a refusal (4xx) can be corrected and sent again; a 5xx or a cut connection is left to the trading
         // service's own checks (its clientRef, the order book), never answered from here
-        const rec = captured !== null && status >= 200 && status < 300 ? { status, body: captured, hash, at: this.now() } : null;
+        // 28 Dec 2026 (audit L7): "the price moved, nothing was sent" is not an answer to repeat — kept, it swallowed every later press
+        // of Approve at that price
+        const rec = captured !== null && status >= 200 && status < 300 && !(captured && captured.repriced === true) ? { status, body: captured, hash, at: this.now() } : null;
         if (rec) this._keep(full, rec);
         for (const w of slot.waiters) {
           try {
