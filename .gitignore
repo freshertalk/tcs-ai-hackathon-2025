@@ -32,3 +32,6 @@ yarn-error.log*
 
 # Chat Trade evaluation reports (each run writes one; real-model runs are made on the VPS)
 server/chattrade/eval/results/
+
+# the measurement brought back from the VPS (node server/measure-shots.js)
+drishtiai-shots.json

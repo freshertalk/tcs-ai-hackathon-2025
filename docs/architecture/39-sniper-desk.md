@@ -1,6 +1,6 @@
 # 39 · The sniper desk
 
-**Status, 28 December 2026: built and tested against a simulated Zerodha. Not measured on real history, not pushed, not deployed.**
+**Status, 28 December 2026: built and tested against a simulated Zerodha; pushed. Measured on the VPS's real history the same day: no kind of shot makes money (section 4a), so the sniper offers no real order.**
 
 Started 28 December 2026 from `docs/prompts/drishtiai-sniper-desk.md`. Each section says what is built, what is measured and what is not.
 
@@ -62,35 +62,59 @@ What the made-up day found in the sniper itself, all fixed in `5fd13d6`: a break
 
 ## 4. The measured odds
 
-**Built: yes. Measured on real history: no (only the VPS has it).**
+**Built: yes. Measured on real history: yes, 28 December 2026 (section 4a).**
 
 The rules (`shotodds.js`): entry at the next bar's open with slippage; stop first when one bar holds both; charges as on Zerodha; the low end of a 95% range must beat break-even for the plan's reward, risk and costs; the kind of shot (set-up, side, backdrop) must have made money after Holm's correction for the number of kinds tried; at least 60 shots over 20 days. Stocks move together, so counts are cut by the design effect their day-to-day scatter shows.
 
 Checked on made-up data with a known truth: a real 62% edge clears; 560 break-even kinds of shot let at most 3 through; predictions use earlier days only.
 
+## 4a. What the real history said
+
+Measured on the VPS: 193,056 shots, 100 stocks, 270 sessions (21 November 2025 to 24 December 2026), ₹1 lakh a trade, slippage 0.02% a side. "Before charges" still includes slippage.
+
+| | Shots | Hit | Charges | Before charges | After charges |
+| --- | --- | --- | --- | --- | --- |
+| Short | 97,617 | 31.7% | 0.41R | −0.11R | −0.53R |
+| Long | 95,439 | 30.3% | 0.39R | −0.17R | −0.56R |
+| Market and sector with it | 81,140 | 31.0% | 0.38R | −0.13R | −0.51R |
+| Market or sector against it | 83,378 | 31.0% | 0.43R | −0.15R | −0.57R |
+| Strong quality | 125,880 | 31.9% | 0.36R | −0.12R | −0.48R |
+| Usual quality | 67,176 | 29.3% | 0.48R | −0.17R | −0.65R |
+| Gap set-ups | 1,133 | 29.7% | 0.14R | −0.01R | −0.16R |
+| All other set-ups | 191,923 | 31.0% | 0.40R | −0.14R | −0.54R |
+
+- **0 of 74 kinds passed.** Only 4 of the 74 were above zero before charges, and one after (short gap fade on a flat market, 109 shots, +0.09R, t 0.6: within luck).
+- **The stops are too close for the costs.** A stop is held between 0.4 and 1.6 five-minute ATRs, typically about 0.2% from the price. Charges are 0.083% of ₹1 lakh for the round trip, so they take about 0.4R of every trade. A larger order pays less (0.045% at ₹5 lakh), but the trades lose before charges too, so size does not rescue them.
+- **The filters hardly help.** The market and the sector agreeing changes the hit rate by nothing. Strength adds 2.6 points.
+- **The higher the promised odds, the more wrong they were:** said 46.5%, happened 35.7%.
+- **Ways out:** none passed over all set-ups together. "Half at 1R, stop to entry" costs 0.05R a trade. Five set-up and rule pairs passed on their own (trend-pullback and vwap-reclaim with a VWAP trail, vwap-reclaim and pd-break with an ATR trail, noise-break with the target extended): each loses less, and each still loses.
+- **Not covered:** the order book, news and the trade plan's grade have no history. They would have to add more than half an R a trade; nothing here suggests they can.
+
+**Judgement:** do not loosen any limit. These set-ups at these stop distances should not be traded. A second measurement is worth making only with a few ideas fixed beforehand: stops wide enough that costs are at most about 0.1R (1% or more from the price), held to the square-off, few trades a day, gap set-ups first; chosen on the earlier sessions and judged once on the latest.
+
 ## 5. Early exits, replayed
 
-**Built: yes. Replayed on real history: no.** The code runs nightly with the odds; the figures below do not exist until the VPS has run it, so today every rule is "not used".
+**Built: yes. Replayed on real history: yes; none is kept.** Change per trade over all set-ups, earlier part and latest part:
 
 Each rule changes one thing against the plan as sent, reads a bar only once it has closed, and acts at the next bar's open with slippage. Kept only if it helped in the earlier part of the history **and** in the latest part, over at least 100 trades on 30 days, t at least 2.5.
 
 | Rule | Reads | Replay |
 | --- | --- | --- |
-| The level is lost | a close back beyond the far end of the bar that made the shot | waits for the VPS |
-| VWAP crossed back | a close on the wrong side by a tenth of an ATR | waits for the VPS |
-| The market turned | the average move 0.25% against since the entry | waits for the VPS |
-| No follow-through | under 0.3R at best in 20, 30, 45 or 60 minutes, and losing | waits for the VPS |
-| Too far against it, too soon | 0.4R to 0.8R against in the first half hour | waits for the VPS |
+| The level is lost | a close back beyond the far end of the bar that made the shot | −0.007R, −0.009R: dropped |
+| VWAP crossed back | a close on the wrong side by a tenth of an ATR | −0.002R, −0.004R: dropped |
+| The market turned | the average move 0.25% against since the entry | −0.001R, +0.001R: dropped |
+| No follow-through | under 0.3R at best in 20, 30, 45 or 60 minutes, and losing | −0.001R, 0: dropped |
+| Too far against it, too soon | 0.4R to 0.8R against in the first half hour | −0.004R, −0.004R: dropped |
 | Order flow flipped | not in 5-minute history | **not shipped as a reason** |
 | News against the position | no history by the minute | shipped as a warning to look, labelled not measured |
 
 ## 6. Keeping a winner, replayed
 
-**Built: yes. Replayed on real history: no**, as section 5. The best way per set-up is picked on the earlier part and used only if it also beats the plan in the latest part (t at least 2).
+**Built: yes. Replayed on real history: yes; none is kept over all set-ups (section 4a).** The best way per set-up is picked on the earlier part and used only if it also beats the plan in the latest part (t at least 2).
 
 Tried: half at 1R with the stop to the entry; an ATR trail; a VWAP trail; higher lows; the target extended while strong; out 30 minutes before the square-off; giving back at most 25, 40 or 60% (the Exit Guard's idea).
 
-- **The Exit Guard's thresholds were not tuned.** There is no real history here to tune them on; the give-back settings are in the replay for when there is.
+- **The Exit Guard's thresholds were not tuned.** The give-back rule at 25, 40 and 60% made results worse on real history (−0.008R and −0.014R at its best setting), on these set-ups' trades.
 - **Share of each winner kept:** the Journal shows it per trade and the Retrospective per day. No figure is given here: this computer holds none of your trades that I may read.
 
 ## 7. Bugs found
@@ -329,7 +353,7 @@ After only: Positions shift 0.0275, one late frame (148 ms); Document 0.0055, 4 
 
 ## 11. Still unproven
 
-- **Whether the sniper makes money.** No odds, exit or winner rule has been measured on real history. The nightly run on the VPS will say; it may well say that no kind of shot clears the bar, and then no real shot is offered.
+- **Whether anything here makes money.** The set-ups measured so far do not (section 4a). The complete checklist has no history to be measured on.
 - **How often a shot appears.** The checks together are strict; days without one are expected.
 - **Everything against the real Zerodha.** All order tests ran against a simulator.
 - **Slippage.** 0.02% a side is an estimate until 20 real fills are recorded.
