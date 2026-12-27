@@ -26,6 +26,7 @@ import * as S from "./studies";
 import TechSummary from "./TechSummary";
 import "./chart.css";
 import { everyVisible } from "../../visible";
+import { exchangeDay } from "../../clock/exchangeClock";
 
 const PREF = "vpt.chart.prefs";
 // short marker labels, so the patterns stay readable on a busy chart
@@ -344,19 +345,8 @@ export default function ProChart({ symbol, live = false, height = null, standalo
       if (sr.pivotLines) sr.pivotLines.forEach((pl) => sr.main.removePriceLine(pl));
       sr.pivotLines = [];
       if (showPivots && data.length > 2) {
-        let prev;
-        if (intraday) {
-          const byDay = new Map();
-          data.forEach((b) => {
-            const d = Math.floor(b.time / 86400);
-            const x = byDay.get(d);
-            if (!x) byDay.set(d, { high: b.high, low: b.low, close: b.close });
-            else Object.assign(x, { high: Math.max(x.high, b.high), low: Math.min(x.low, b.low), close: b.close });
-          });
-          const list = [...byDay.values()];
-          prev = list.length >= 2 ? list[list.length - 2] : null;
-        } else prev = data[data.length - 2];
-        const pv = S.pivots(prev);
+        // the last session before today's exchange date (not "the bar before the last": a session too old before the open)
+        const pv = S.pivots(S.pivotSource(data, intraday, exchangeDay()));
         if (pv)
           for (const [k, price] of Object.entries(pv)) {
             sr.pivotLines.push(sr.main.createPriceLine({ price, color: k === "p" ? c.accent : k.startsWith("r") ? c.down : c.up, lineStyle: LineStyle.Dotted, lineWidth: 1, axisLabelVisible: true, title: k.toUpperCase() }));

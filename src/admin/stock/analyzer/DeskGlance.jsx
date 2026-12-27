@@ -150,7 +150,9 @@ function CallStrip({ day, next, ready, onVerdict }) {
  * @param onVerdict () => show the whole desk verdict
  * @param morning  the morning call (MorningCall.jsx useMorning): it leads from the evening before to 9:45 AM, then says how it did
  */
-export default function DeskGlance({ a, v, intraday, quote, price, prevClose, high, low, setupsOn = [], onTab, onVerdict, morning = null, parts = "all" }) {
+export default function DeskGlance({ a, v, intraday, quote, price, prevClose, high, low, setupsOn = [], onTab, onVerdict, morning = null, parts = "all", levels = true }) {
+  // `levels` (27 Dec 2026): false where the Desk shows Key levels in one view above the chart (KeyLevels.jsx) — the
+  // figures then do not repeat them
   // `parts` (15 Dec 2026, the Desk in intraday order): "call" = only the live call's strip (it leads the decision row above
   // the chart), "figures" = only the day's figures (they follow the chart), "all" = both, as before
   const [seg, setSeg] = useState("today");
@@ -190,7 +192,7 @@ export default function DeskGlance({ a, v, intraday, quote, price, prevClose, hi
   const lt = ok ? v.longTerm : null;
   const rel = a.relative;
 
-  const groups = [["today", "Today"], ["trend", "Trend"], ["momentum", "Momentum"], ["levels", "Levels"]];
+  const groups = [["today", "Today"], ["trend", "Trend"], ["momentum", "Momentum"], ...(levels ? [["levels", "Levels"]] : [])];
 
   const strips = (
     <>
@@ -272,16 +274,18 @@ export default function DeskGlance({ a, v, intraday, quote, price, prevClose, hi
         <Line k="Expected range" tip="Yesterday’s close, one ATR down and up." v={isNum(expLow) && isNum(expHigh) ? `${num(expLow)} – ${num(expHigh)}` : "—"} />
       </Group>
 
+      {levels && (
       <Group id="levels" title="Key levels" action="All levels" onAction={() => onTab("levels")} actionTip="Open pivots, supports, resistances and averages." seg={seg}>
         <Line k="Resistance" tip={`The nearest level above the price.${near.up ? ` It is a ${near.up.name}.` : ""}`} v={near.up ? inr(near.up.price) : "—"} note={near.up ? pct(near.up.awayPct) : "none above"} />
         <Line k="Support" tip={`The nearest level below the price.${near.down ? ` It is a ${near.down.name}.` : ""}`} v={near.down ? inr(near.down.price) : "—"} note={near.down ? pct(near.down.awayPct) : "none below"} />
-        <Line k="Pivot" tip="The pivot from yesterday’s high, low and close." v={inr(piv.p)} />
+        <Line k="Pivot" tip="The pivot from the last completed session’s high, low and close." v={inr(piv.p)} />
         <Line k="S1 / R1" tip="The first support and resistance around the pivot." v={isNum(piv.s1) && isNum(piv.r1) ? `${num(piv.s1)} / ${num(piv.r1)}` : "—"} />
         <Line k="Opening range" tip={`The high and low of the first 15 minutes today.${isNum(orHigh) && isNum(orLow) ? ` The price is ${price > orHigh ? "above" : price < orLow ? "below" : "inside"} it (green above, red below).` : ""}`} v={isNum(orLow) && isNum(orHigh) ? `${num(orLow)} – ${num(orHigh)}` : "—"} t={isNum(orHigh) && price > orHigh ? "up" : isNum(orLow) && price < orLow ? "down" : ""} />
         <Line k="EMA 20 / 200" tip={`The 20-day and 200-day averages: the short and the long trend lines.${isNum(ma.ema200) ? ` The price is ${price >= ma.ema200 ? "above" : "below"} the 200-day (green above, red below).` : ""}`} v={isNum(ma.ema20) && isNum(ma.ema200) ? `${num(ma.ema20)} / ${num(ma.ema200)}` : "—"} t={isNum(ma.ema200) ? (price >= ma.ema200 ? "up" : "down") : ""} />
         <Range k="52 weeks" tip="The lowest and highest price of the last year, and where the price sits between them." low={w52.low} high={w52.high} at={yearAt} label={yearAt === null ? "" : `The price is ${Math.round(yearAt)}% of the way from the 52-week low to the 52-week high`} />
         <Line k="From 52w high / low" tip="How far the price is below the year’s high and above the year’s low." v={isNum(w52.high) && isNum(w52.low) ? `${pct(away(price, w52.high), 1)} / ${pct(away(price, w52.low), 1)}` : "—"} />
       </Group>
+      )}
     </div>
   );
 }

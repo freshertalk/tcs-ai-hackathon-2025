@@ -198,7 +198,7 @@ function levels(ctx, i, inProgress = false) {
   const round = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, r2(v)]));
   return {
     // pivots are calculated FROM the last completed bar and apply to the session after it
-    pivots: { ...round(pv), basedOn: pivotBar.t },
+    pivots: { ...round(pv), basedOn: pivotBar.t, from: { high: r2(pivotBar.h), low: r2(pivotBar.l), close: r2(pivotBar.c) }, forming: pivotBar !== c },
     lastBar: { date: c.t, open: r2(c.o), high: r2(c.h), low: r2(c.l), close: r2(c.c) },
     week52: {
       high: r2(hi.h),

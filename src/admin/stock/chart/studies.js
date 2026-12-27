@@ -285,6 +285,33 @@ export function pivots(b) {
   return { p, r1: 2 * p - b.low, s1: 2 * p - b.high, r2: p + (b.high - b.low), s2: p - (b.high - b.low), r3: b.high + 2 * (p - b.low), s3: b.low - 2 * (b.high - p) };
 }
 
+/**
+ * The session a chart's pivots are calculated from: the last one BEFORE today's exchange date (27 Dec 2026). The chart
+ * used "the bar before the last", which is a session too old whenever the last bar is not today's — every morning
+ * before the open, and all weekend. Daily bars are sessions already; intraday bars are grouped by their IST date.
+ * @param today  the exchange's date, "YYYY-MM-DD" (clock/exchangeClock.js exchangeDay())
+ */
+export function pivotSource(bars, intraday, today) {
+  if (!Array.isArray(bars) || bars.length === 0) return null;
+  const dateOf = (b) => new Date(b.time * 1000).toISOString().slice(0, 10);
+  let last = null;
+  if (!intraday) {
+    for (let i = bars.length - 1; i >= 0; i -= 1)
+      if (dateOf(bars[i]) < today) {
+        last = bars[i];
+        break;
+      }
+    return last ? { high: last.high, low: last.low, close: last.close, date: dateOf(last) } : null;
+  }
+  for (const b of bars) {
+    const d = dateOf(b);
+    if (d >= today) break;
+    if (!last || last.date !== d) last = { date: d, high: b.high, low: b.low, close: b.close };
+    else Object.assign(last, { high: Math.max(last.high, b.high), low: Math.min(last.low, b.low), close: b.close });
+  }
+  return last;
+}
+
 /* ------------------------------------------------------------ candlestick patterns */
 
 /** The common single- and multi-bar patterns, as chart markers. */

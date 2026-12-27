@@ -21,6 +21,7 @@ import useTape from "./useTape";
 import useCopilot from "./useCopilot";
 import Copilot from "./Copilot";
 import OrderBook from "./OrderBook";
+import KeyLevels from "./KeyLevels";
 import FastRead from "./FastRead";
 import { TradeButtons } from "../trade/TradeContext";
 import Behaviour from "./Behaviour";
@@ -507,7 +508,7 @@ export default function StockView({ symbol, quote, status, streaming = false, in
       onSize={sizeThis}
       chart={!wide && tape ? <IntradayChart tape={tape} call={dayCall} last={px} compactView /> : null}
       copilot={live ? <Copilot symbol={symbol} co={copilot} /> : null}
-      book={live ? <OrderBook symbol={symbol} streaming={streaming} marketHours={Boolean(status.marketHours)} /> : null}
+      book={live ? <OrderBook symbol={symbol} streaming={streaming} marketHours={Boolean(status.marketHours)} quote={quote} /> : null}
     />
   );
   const tabs = wide ? TABS : [{ id: "verdict", label: "Verdict" }, ...TABS];
@@ -602,6 +603,10 @@ export default function StockView({ symbol, quote, status, streaming = false, in
         aside={hasPlan ? null : <BeforeYouAct day={dayCall} cast={cast.data} price={px} squareOff={morning && morning.squareOff} />}
       />
 
+      {/* 27 Dec 2026: the readings (RSI, VWAP, ATR, order book, circuit limits) and every level above and below the price,
+          nearest first, in one view before the chart. The figures after the chart no longer repeat the levels. */}
+      <KeyLevels symbol={symbol} a={a} v={vd} quote={quote} price={px} prevClose={pc} high={dayHigh} low={dayLow} onAll={() => openTab("levels")} />
+
       {wide && panel}
 
       {/* the chart comes next, fitted to what the screen has left, so it is seen with the price and the figures */}
@@ -676,7 +681,7 @@ export default function StockView({ symbol, quote, status, streaming = false, in
       <NewsEvents symbol={symbol} marketOpen={Boolean(status && status.marketHours)} />
 
       {/* the day's figures (the first-sight panel of 27 Nov 2026, without its call strip: that leads the decision row now) */}
-      <DeskGlance a={a} v={vd} intraday={intraday} quote={quote} price={px} prevClose={pc} high={dayHigh} low={dayLow} setupsOn={on} onTab={openTab} onVerdict={showVerdict} morning={morning} parts="figures" />
+      <DeskGlance a={a} v={vd} intraday={intraday} quote={quote} price={px} prevClose={pc} high={dayHigh} low={dayLow} setupsOn={on} onTab={openTab} onVerdict={showVerdict} morning={morning} parts="figures" levels={false} />
 
       {/* 28 Nov 2026: the stock in charts, the AI analyst (NVIDIA free by itself, a paid model on a press) and your record on it */}
       <DeskReview symbol={symbol} a={a} price={px} />

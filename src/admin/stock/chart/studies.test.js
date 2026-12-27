@@ -74,3 +74,25 @@ test("a live tick updates the last bar or opens the next one", () => {
   const daily = applyTick([bar(0, 10, 11, 9, 10)], { price: 8 }, 86400);
   expect(daily[0]).toMatchObject({ low: 8, close: 8 });
 });
+
+test("a chart's pivots come from the last session before today, whatever the last bar is", () => {
+  const { pivotSource, toBars } = require("./studies");
+  const daily = toBars([
+    { t: "2026-12-23", o: 1, h: 110, l: 100, c: 105, v: 1 },
+    { t: "2026-12-24", o: 1, h: 120, l: 108, c: 118, v: 1 },
+    { t: "2026-12-28", o: 1, h: 119, l: 117, c: 118.5, v: 1 },
+  ]);
+  // Monday 28 Dec in the session: the forming bar is today's — Thursday the 24th is the source
+  expect(pivotSource(daily, false, "2026-12-28")).toEqual({ high: 120, low: 108, close: 118, date: "2026-12-24" });
+  // Sunday 27 Dec, the last bar is Thursday's: it IS the last session (the old rule took Wednesday's)
+  expect(pivotSource(daily.slice(0, 2), false, "2026-12-27")).toEqual({ high: 120, low: 108, close: 118, date: "2026-12-24" });
+  const five = toBars([
+    { t: "2026-12-24T09:15:00+0530", o: 1, h: 109, l: 108, c: 108.5, v: 1 },
+    { t: "2026-12-24T15:25:00+0530", o: 1, h: 120, l: 117, c: 118, v: 1 },
+    { t: "2026-12-28T09:15:00+0530", o: 1, h: 119, l: 117, c: 118.5, v: 1 },
+  ]);
+  expect(pivotSource(five, true, "2026-12-28")).toEqual({ date: "2026-12-24", high: 120, low: 108, close: 118 });
+  expect(pivotSource(five.slice(0, 2), true, "2026-12-27")).toEqual({ date: "2026-12-24", high: 120, low: 108, close: 118 });
+  expect(pivotSource([], false, "2026-12-28")).toBeNull();
+  expect(pivotSource(daily.slice(0, 1), false, "2026-12-23")).toBeNull();
+});

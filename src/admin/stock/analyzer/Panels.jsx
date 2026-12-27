@@ -259,7 +259,7 @@ export function Levels({ levels, last, intraday }) {
             <>
               <h4>Typical daily move (ATR 14)</h4>
               <p className="an-atr">
-                <b>{inr(levels.atr.value)}</b> a day, {levels.atr.pctOfPrice}% of price. A normal next session would sit roughly
+                <b>{inr(levels.atr.value)}</b> a day, {levels.atr.pctOfPrice}% of price. {p.forming ? "A normal day today" : "A normal next session"} would sit roughly
                 between <b>{inr(levels.atr.nextDayLow)}</b> and <b>{inr(levels.atr.nextDayHigh)}</b>.
               </p>
             </>
@@ -267,7 +267,7 @@ export function Levels({ levels, last, intraday }) {
         </div>
 
         <div>
-          <h4>Pivot levels for the next session</h4>
+          <h4>{p.forming ? "Pivot levels for today" : "Pivot levels for the next session"}</h4>
           <table className="an-table">
             <tbody>
               <Row k="R3" v={num(p.r3)} note={away(p.r3)} />
@@ -281,7 +281,9 @@ export function Levels({ levels, last, intraday }) {
               <Row k="S3" v={num(p.s3)} note={away(p.s3)} />
             </tbody>
           </table>
-          <p className="adm-small">Calculated from the bar of {day(p.basedOn)} (high {num(levels.lastBar.high)}, low {num(levels.lastBar.low)}, close {num(levels.lastBar.close)}).</p>
+          <p className="adm-small">
+            Calculated from the session of {day(p.basedOn)} (high {num((p.from || levels.lastBar).high)}, low {num((p.from || levels.lastBar).low)}, close {num((p.from || levels.lastBar).close)}).
+          </p>
 
           <h4>Moving averages</h4>
           <table className="an-table">

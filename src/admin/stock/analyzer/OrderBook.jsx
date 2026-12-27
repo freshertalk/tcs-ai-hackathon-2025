@@ -123,9 +123,13 @@ function Lean({ lean }) {
   );
 }
 
-export default function OrderBook({ symbol, streaming, marketHours }) {
+export default function OrderBook({ symbol, streaming, marketHours, quote = null }) {
   const tick = useTick(symbol);
-  const depth = tick && tick.depth ? tick.depth : null;
+  // the stream's book leads; when the stream is down, the book Zerodha sent with the last polled quote stands in
+  // (27 Dec 2026: it was ignored, so a dropped stream left the panel empty while the quote itself carried five levels)
+  const polled = quote && quote.depth && ((quote.depth.b || []).length || (quote.depth.a || []).length) ? quote.depth : null;
+  const streamed = Boolean(tick && tick.depth);
+  const depth = streamed ? tick.depth : polled;
   const flow = tick && tick.flow && tick.flow.available ? tick.flow : null;
 
   // pressure, sampled once a second, for the three-minute line
@@ -145,7 +149,7 @@ export default function OrderBook({ symbol, streaming, marketHours }) {
   const head = (
     <div className="ob__top">
       <h4>
-        <i className={`ob__dot ${depth ? "is-on" : ""}`} aria-hidden="true" /> Order book · live
+        <i className={`ob__dot ${streamed ? "is-on" : ""}`} aria-hidden="true" /> {streamed || !depth ? "Order book · live" : "Order book · from the last quote"}
       </h4>
       {flow && isNum(flow.spread) && (
         <span className="ob__spread" data-tip="The gap between the best bid and the best offer. One tick is ₹0.05. A wide spread makes getting in and out dearer.">
