@@ -2896,19 +2896,31 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   tradeCore.onTick = () => deskNews.scoreDue();
   tradeCore.decisionOf = (symbol) => tradeDecider.latest(symbol);
   tradeCore.onNeed = (symbol, card, o) => tradeDecider.consider(symbol, card, o);
-  const coreSym = (req) => decodeURIComponent(String(req.params.symbol || "")).toUpperCase().trim().slice(0, 30);
+  // a stock's or an index's symbol as the exchange writes it: letters, digits, "&", "-", "_" and single spaces, nothing else
+  // (what is typed into the address never reaches a search or an AI brief as free text)
+  const coreSym = (req) => {
+    const s = decodeURIComponent(String(req.params.symbol || "")).toUpperCase().replace(/\s+/g, " ").trim().slice(0, 30);
+    if (!/^[A-Z0-9][A-Z0-9&_ -]*$/.test(s)) throw Object.assign(new Error("That is not a stock symbol."), { status: 400, code: "bad_symbol" });
+    return s;
+  };
+  // before a press spends AI credit: with Zerodha connected, the symbol must be on its instrument list
+  const paidSym = async (req) => {
+    const s = coreSym(req);
+    if (market.status().connected && !(await market.nameOf(s))) throw Object.assign(new Error(`${s} is not on the exchange's list.`), { status: 404, code: "unknown_symbol" });
+    return s;
+  };
   const withAi = (card, symbol) => ({ ...card, aiState: { busy: tradeDecider.busy(symbol), ready: tradeDecider.ready(), on: needGate.settings().on } });
   app.get("/api/admin/market/core", requireAdmin, coreWrap((req) => tradeCore.board({ days: Math.min(200, Math.max(1, Number(req.query.days) || 30)) })));
   app.get("/api/admin/market/core/:symbol", requireAdmin, limiter(240, 60 * 1000), coreWrap(async (req) => withAi(await tradeCore.card(coreSym(req), { trading: tradingOf(req), ai: req.user.role === "superadmin" }), coreSym(req))));
   // a press: the AI's decision on the plan as it stands now (a click, so the spend guard lets it through; it is on the meter)
   app.post("/api/admin/market/core/:symbol/ai", requireAdmin, limiter(30, 15 * 60 * 1000), coreWrap(async (req) => {
-    const symbol = coreSym(req);
+    const symbol = await paidSym(req);
     const card = await tradeCore.card(symbol, { trading: tradingOf(req) });
     return { decision: await tradeDecider.ask(symbol, card) };
   }));
   app.get("/api/admin/market/news/:symbol", requireAdmin, limiter(240, 60 * 1000), coreWrap((req) => deskNews.view(coreSym(req), { auto: req.user.role === "superadmin" })));
   // a press on "Get AI news" (a click for the spend guard; on the meter as not automatic)
-  app.post("/api/admin/market/news/:symbol/ai", requireAdmin, limiter(30, 15 * 60 * 1000), coreWrap(async (req) => ({ ai: await deskNews.ask(coreSym(req)) })));
+  app.post("/api/admin/market/news/:symbol/ai", requireAdmin, limiter(30, 15 * 60 * 1000), coreWrap(async (req) => ({ ai: await deskNews.ask(await paidSym(req)) })));
   app.get("/api/admin/ai/need", requireAdmin, coreWrap(() => needGate.status()));
   app.put("/api/admin/ai/need", requireSuper, limiter(40, 15 * 60 * 1000), coreWrap((req) => needGate.setSettings(req.body || {}, req.user.email)));
   app.post("/api/admin/ai/need/resume", requireSuper, limiter(20, 15 * 60 * 1000), coreWrap((req) => needGate.resume(req.user.email)));

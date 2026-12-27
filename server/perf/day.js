@@ -86,9 +86,11 @@ const MINS = { minute: 1, "3minute": 3, "5minute": 5, "10minute": 10, "15minute"
 
 /**
  * Boot the server on the made-up day.
+ * @param extra  options for createApp, over the ones set here
+ * @param port   a fixed port to listen on (this computer only); 0 = any free one
  * @returns { made, req, admin, clock, setTime(hm), orders (order requests the simulator received), close(), sim }
  */
-async function bootDay({ extra = {} } = {}) {
+async function bootDay({ extra = {}, port: wanted = 0 } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-day-"));
   process.once("exit", () => {
     try {
@@ -209,7 +211,7 @@ async function bootDay({ extra = {} } = {}) {
     ...extra,
   });
   const server = await new Promise((res) => {
-    const s = made.app.listen(0, "127.0.0.1", () => res(s));
+    const s = made.app.listen(wanted, "127.0.0.1", () => res(s)); // this computer only
   });
   const port = server.address().port;
   const req = (method, url, o) => request(port, method, url, o);
