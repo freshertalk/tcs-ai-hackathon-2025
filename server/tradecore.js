@@ -264,7 +264,14 @@ class TradeCore {
       const h15 = bc && Array.isArray(bc.horizons) ? bc.horizons.find((h) => h.minutes === 15) : null;
       base.forecast = h15 ? { lean: h15.lean || "none", proven: Boolean(h15.record && h15.record.leanCalls >= 100 && h15.record.leanRight >= 0.55) } : null;
       base.event = await this._event(symbol);
-      base.plan = T.planOf({ day, setup: base.setup });
+      // every price of the plan on the stock's own price step (Zerodha's instrument list): an order off the step is refused
+      let step = null;
+      try {
+        step = typeof this.market.tickOf === "function" ? await this.market.tickOf(symbol) : null;
+      } catch (_) {
+        step = null;
+      }
+      base.plan = T.planOf({ day, setup: base.setup, tickSize: step || undefined });
     }
     if (this._cards.size > 80) this._cards.clear();
     this._cards.set(symbol, { at: now, base });

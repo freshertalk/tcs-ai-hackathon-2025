@@ -26,7 +26,7 @@ const { STRATEGIES, byId, buildContext } = require("./strategies");
 const I = require("./indicators");
 const demo = require("./demo");
 const { buildVerdict } = require("./verdict");
-const { buildTape, fastRead, barStart } = require("./intraday");
+const { buildTape, fastRead, barStart, openingRange } = require("./intraday");
 const { FlowEngine } = require("./flow");
 const { replayDayAsync, combine, DEFAULT_COST_PCT } = require("./replay");
 const { KiteTicker } = require("./ticker");
@@ -107,7 +107,9 @@ function tickQuote(t) {
     q.changePct = (q.change / t.prevClose) * 100;
   }
   for (const k of ["open", "high", "low", "avgPrice", "bid", "ask"]) if (isNum(t[k]) && t[k] > 0) q[k] = t[k];
-  for (const k of ["volume", "buyQty", "sellQty", "bidQty", "askQty"]) if (isNum(t[k]) && !t.index) q[k] = t[k];
+  for (const k of ["volume", "buyQty", "sellQty", "bidQty", "askQty", "lastQty"]) if (isNum(t[k]) && !t.index) q[k] = t[k];
+  // a contract's open interest and its day's high and low (zero for a share: left out, so a polled value is not wiped)
+  for (const k of ["oi", "oiHigh", "oiLow"]) if (isNum(t[k]) && t[k] > 0) q[k] = t[k];
   const when = t.lastTradeTime || t.exchangeTime;
   if (when) q.time = istIso(when).slice(0, 19).replace("T", " "); // the same format the REST quote uses
   return q;
@@ -964,6 +966,19 @@ class MarketService {
     if (!bars.length || !isMarketHours(this.now())) return false;
     const start = barStart(bars[bars.length - 1].t);
     return start !== null && start + stepMin * 60000 > this.now();
+  }
+
+  /**
+   * The stock's own price step, from Zerodha's instrument list (null when it is not known). NSE's step is no longer
+   * 5 paise for every stock: it depends on the price band, and an order at a price off the step is refused.
+   */
+  async tickOf(symbol) {
+    try {
+      const z = (await this._instrument(symbol)).z;
+      return isNum(z) && z > 0 ? z : null;
+    } catch (_) {
+      return null;
+    }
   }
 
   /** The company's name for a symbol, from the instrument list ("" when it is not known). */
@@ -2510,7 +2525,7 @@ class MarketService {
     const bars = await this._todayBars(symbol);
     if (bars.length === 0) return { available: false, reason: "No trades yet today." };
     const v = I.vwap(bars);
-    const opening = bars.slice(0, 3); // first 15 minutes
+    const opened = openingRange(bars); // 9:15 to 9:30 by the clock; a level only once that quarter-hour is over
     const last = bars[bars.length - 1];
     const r2 = (x) => Math.round(x * 100) / 100;
     return {
@@ -2520,7 +2535,7 @@ class MarketService {
       last: last.c,
       vwap: r2(v[v.length - 1]),
       aboveVwap: last.c > v[v.length - 1],
-      openingRange: opening.length === 3 ? { high: Math.max(...opening.map((b) => b.h)), low: Math.min(...opening.map((b) => b.l)) } : null,
+      openingRange: opened.set ? { high: opened.high, low: opened.low } : null,
       dayHigh: Math.max(...bars.map((b) => b.h)),
       dayLow: Math.min(...bars.map((b) => b.l)),
       volume: bars.reduce((s, b) => s + b.v, 0),

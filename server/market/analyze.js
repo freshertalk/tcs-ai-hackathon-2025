@@ -188,10 +188,12 @@ function levels(ctx, i, inProgress = false) {
   const yearSlice = ctx.candles.slice(Math.max(0, n - 252));
   const hi = yearSlice.reduce((m, x) => (x.h > m.h ? x : m), yearSlice[0]);
   const lo = yearSlice.reduce((m, x) => (x.l < m.l ? x : m), yearSlice[0]);
-  const a = ctx.atr14[i];
   const sr = I.supportResistance(ctx.candles);
   // while today's bar is still forming, pivots must come from the last COMPLETED session
   const pivotBar = inProgress && i >= 1 ? ctx.candles[i - 1] : c;
+  // …and so must the usual day's range (27 Dec 2026): the forming bar's small early range pulled the ATR down through
+  // the morning, and every stop and target sized from it with it. The expected range stands around the last full close
+  const a = inProgress && i >= 1 && num(ctx.atr14[i - 1]) ? ctx.atr14[i - 1] : ctx.atr14[i];
   const pv = I.pivots(pivotBar);
   const round = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, r2(v)]));
   return {
@@ -209,7 +211,7 @@ function levels(ctx, i, inProgress = false) {
       bars: yearSlice.length,
     },
     atr: num(a)
-      ? { value: r2(a), pctOfPrice: r2((a / c.c) * 100), nextDayLow: r2(c.c - a), nextDayHigh: r2(c.c + a) }
+      ? { value: r2(a), pctOfPrice: r2((a / c.c) * 100), nextDayLow: r2(pivotBar.c - a), nextDayHigh: r2(pivotBar.c + a), basedOn: pivotBar.t }
       : null,
     supports: sr.supports.map((s) => ({ price: r2(s.price), touches: s.touches, awayPct: r2(pct(s.price, c.c)) })),
     resistances: sr.resistances.map((s) => ({ price: r2(s.price), touches: s.touches, awayPct: r2(pct(s.price, c.c)) })),

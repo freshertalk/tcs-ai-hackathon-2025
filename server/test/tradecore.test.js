@@ -392,3 +392,15 @@ test("the clock: the sweep records the followed stocks, calls are settled on 1-m
   assert.deepEqual(s.orders, []);
   fs.rmSync(s.dir, { recursive: true, force: true });
 });
+
+test("the plan's prices stand on the stock's own price step (Zerodha's tick size), 5 paise when it is not known", () => {
+  const day = { state: "long", plan: { entry: 3301.23, stop: 3288.77, targets: [{ price: 3313.69 }, { price: 3326.16 }] } };
+  const five = T.planOf({ day });
+  assert.deepEqual([five.entry, five.stop, five.target, five.tickSize], [3301.25, 3288.75, 3326.15, 0.05]);
+  const ten = T.planOf({ day, tickSize: 0.1 });
+  assert.deepEqual([ten.entry, ten.stop, ten.target, ten.protectAt, ten.tickSize], [3301.2, 3288.8, 3326.2, 3313.7, 0.1]);
+  const paisa = T.planOf({ day: { state: "short", plan: { entry: 101.237, stop: 101.912, targets: [{ price: 100.561 }, { price: 99.884 }] } }, tickSize: 0.01 });
+  assert.deepEqual([paisa.entry, paisa.stop, paisa.target], [101.24, 101.91, 99.88]);
+  // a step that is not a number falls back, never NaN
+  assert.equal(T.planOf({ day, tickSize: NaN }).entry, 3301.25);
+});

@@ -123,6 +123,27 @@ function barStart(t) {
 }
 
 /**
+ * The opening range, by the CLOCK (27 Dec 2026; it was the first three bars by position, whatever time they began): the
+ * high and low of the bars that began from 9:15 to before 9:30 IST. `set` is true only once a bar from 9:30 on exists —
+ * until then the range is still forming and no page may show it as a level. A stock that did not trade before 9:30
+ * has no opening range of its own: its first bars stand in (`standIn`), as before. Bars whose time cannot be read fall
+ * back to the first three by position.
+ */
+function openingRange(bars) {
+  if (!Array.isArray(bars) || bars.length === 0) return { high: null, low: null, set: false, bars: 0, standIn: false };
+  const mins = bars.map((b) => {
+    const s = barStart(b.t);
+    return s === null ? null : Math.floor((((s + IST) % 86400000) + 86400000) % 86400000 / 60000);
+  });
+  const known = mins.every((m) => m !== null);
+  let opening = known ? bars.filter((_, i) => mins[i] >= 555 && mins[i] < 570) : bars.slice(0, 3);
+  const set = known ? mins.some((m) => m >= 570) : bars.length > 3;
+  const standIn = opening.length === 0;
+  if (standIn) opening = bars.slice(0, 3);
+  return { high: Math.max(...opening.map((b) => b.h)), low: Math.min(...opening.map((b) => b.l)), set, bars: opening.length, standIn };
+}
+
+/**
  * One session's bars, shaped for the intraday chart: time, OHLC, volume and running VWAP.
  * Works for 5-minute and 1-minute bars alike: the opening range is every bar before 9:30.
  */
@@ -245,10 +266,10 @@ function liveCall({ bars, prior = [], quote, atr, done, pivots = {}, circuit = n
   const plain = bars.reduce((t, x) => t + (x.h + x.l + x.c) / 3, 0) / bars.length;
   const vwap = num(quote.avgPrice) && quote.avgPrice > 0 ? quote.avgPrice : num(fromBars) && fromBars > 0 ? fromBars : plain;
 
-  const opening = bars.slice(0, 3);
-  const rangeSet = bars.length >= 3 && session.phase !== "opening";
-  const orHigh = Math.max(...opening.map((b) => b.h));
-  const orLow = Math.min(...opening.map((b) => b.l));
+  const opened = openingRange(bars);
+  const rangeSet = opened.set && session.phase !== "opening";
+  const orHigh = opened.high;
+  const orLow = opened.low;
 
   // A breakout counts only once a full 5-minute bar has CLOSED beyond the level.
   // A single tick through it is how most false breakouts begin.
@@ -637,6 +658,7 @@ function liveCall({ bars, prior = [], quote, atr, done, pivots = {}, circuit = n
       m30Pct: r2(pct(last, ref30)),
       orHigh: r2(orHigh),
       orLow: r2(orLow),
+      orSet: rangeSet, // false from 9:15 to 9:30: the range is still forming, not yet a level
       rsi5: r1(rsi5),
       volume,
       volumePace: r2(volumePace),
@@ -649,4 +671,4 @@ function liveCall({ bars, prior = [], quote, atr, done, pivots = {}, circuit = n
   };
 }
 
-module.exports = { liveCall, sessionAt, phaseTable, tradeTime, buildTape, fastRead, barStart, PHASES };
+module.exports = { liveCall, sessionAt, phaseTable, tradeTime, buildTape, fastRead, barStart, openingRange, PHASES };

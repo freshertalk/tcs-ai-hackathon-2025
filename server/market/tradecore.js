@@ -27,7 +27,12 @@ const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 const rs = (x) => `₹${num(x) ? Math.round(x).toLocaleString("en-IN") : "—"}`;
 const px = (x) => `₹${num(x) ? x.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—"}`;
 const TICK = 0.05;
-const tick = (x) => (num(x) ? Math.round(Math.round(x / TICK) * TICK * 100) / 100 : null);
+/** A price put on the stock's own price step (Zerodha's tick size for it; 5 paise when the list does not say). */
+const tick = (x, step = TICK) => {
+  if (!num(x)) return null;
+  const z = num(step) && step > 0 ? step : TICK;
+  return Math.round(Math.round(x / z) * z * 100) / 100;
+};
 
 const MAX_CORE = 6;
 /** The default six until the bench has spoken: four that go with the move, one pullback, one counter-trend. */
@@ -146,7 +151,8 @@ function chooseCore({ names = {}, bench = [], record = {}, recent = {} } = {}) {
  * @param setup  a fired set-up ({ id, side, entry, stop, target }) or null
  * The entry is a LIMIT at the plan's own price: when the price has already run past it the order waits there, it is not chased.
  */
-function planOf({ day, setup = null } = {}) {
+function planOf({ day, setup = null, tickSize = TICK } = {}) {
+  const onStep = (x) => tick(x, tickSize);
   const side = day && (day.state === "long" || day.state === "short") ? day.state : null;
   if (!side) return null;
   const long = side === "long";
@@ -176,7 +182,7 @@ function planOf({ day, setup = null } = {}) {
   if (!num(target)) target = long ? entry + 2 * risk : entry - 2 * risk;
   const reward = long ? target - entry : entry - target;
   if (!(reward > 0)) return null;
-  return { side, entry: tick(entry), stop: tick(stop), target: tick(target), protectAt: num(target2) ? tick(target2) : null, riskPerShare: r2(risk), riskPct: r2((risk / entry) * 100), rr: r2(reward / risk), source, entryNote };
+  return { side, entry: onStep(entry), stop: onStep(stop), target: onStep(target), protectAt: num(target2) ? onStep(target2) : null, tickSize: num(tickSize) && tickSize > 0 ? tickSize : TICK, riskPerShare: r2(risk), riskPct: r2((risk / entry) * 100), rr: r2(reward / risk), source, entryNote };
 }
 
 /**

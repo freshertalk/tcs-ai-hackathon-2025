@@ -17,7 +17,7 @@
 //             same day (MIS); carrying a short needs futures or options.
 
 const I = require("./indicators");
-const { liveCall } = require("./intraday");
+const { liveCall, openingRange } = require("./intraday");
 const { longTermView, toWeekly, weekStart } = require("./longterm");
 
 const num = I.isNum;
@@ -69,13 +69,16 @@ function dailyTrend(a) {
 }
 
 /** Today's 5-minute bars: VWAP, the first-15-minute range, and short moving averages. */
-function intradayPicture(bars, last) {
+function intradayPicture(bars, last, avgPrice = null) {
   if (!Array.isArray(bars) || bars.length < 4) return null;
   const v = I.vwap(bars);
-  const vwap = v[v.length - 1];
-  const opening = bars.slice(0, 3);
-  const orHigh = Math.max(...opening.map((b) => b.h));
-  const orLow = Math.min(...opening.map((b) => b.l));
+  // ONE VWAP on every page (27 Dec 2026): the exchange's own average traded price when the quote carries it — the live
+  // call already used it, while the ladder showed the 5-minute approximation, so two values could stand side by side
+  const vwap = num(avgPrice) && avgPrice > 0 ? avgPrice : v[v.length - 1];
+  // the opening range by the clock, and a level only once it is complete (after 9:30)
+  const opened = openingRange(bars);
+  const orHigh = opened.high;
+  const orLow = opened.low;
   const closes = bars.map((b) => b.c);
   const px = num(last) ? last : closes[closes.length - 1];
   let pts = 0;
@@ -104,6 +107,7 @@ function intradayPicture(bars, last) {
     vwap: r2(vwap),
     orHigh: r2(orHigh),
     orLow: r2(orLow),
+    orSet: opened.set,
     dayHigh: r2(Math.max(...bars.map((b) => b.h))),
     dayLow: r2(Math.min(...bars.map((b) => b.l))),
     bars: bars.length,
@@ -150,7 +154,7 @@ function buildVerdict({ analysis: a, candles, quote = null, intradayBars = null,
   /* ---- 1. the three time frames */
   const weekly = weeklyTrend(candles);
   const daily = dailyTrend(a);
-  const pic = intradayPicture(intradayBars, last);
+  const pic = intradayPicture(intradayBars, last, quote && num(quote.avgPrice) ? quote.avgPrice : null);
   const intraday = pic ? frame("Intraday (5 min)", pic.dir, pic.basis) : frame("Intraday (5 min)", null, "No live intraday bars — the market is closed or data is not connected.");
 
   /* ---- 2. one number, then one word */
@@ -395,8 +399,10 @@ function buildVerdict({ analysis: a, candles, quote = null, intradayBars = null,
   if (num(dayLow)) add("Day low", dayLow, "ref");
   if (pic) {
     add("VWAP", pic.vwap, "ref");
-    add("Opening range high", pic.orHigh, "ref");
-    add("Opening range low", pic.orLow, "ref");
+    if (pic.orSet) {
+      add("Opening range high", pic.orHigh, "ref");
+      add("Opening range low", pic.orLow, "ref");
+    }
   }
   add("20 EMA", ma.ema20, "ma");
   add("50 EMA", ma.ema50, "ma");

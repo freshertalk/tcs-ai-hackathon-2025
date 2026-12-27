@@ -55,6 +55,14 @@ function parsePacket(p) {
   };
   if (p.length >= 64) {
     t.lastTradeTime = p.readInt32BE(44) * 1000;
+    // open interest and its day's high and low (bytes 48–60): real for futures and options, zero for a share. They were
+    // skipped until 27 Dec 2026, so a contract's OI moved only with the 30-second poll while everything else streamed
+    const oi = p.readUInt32BE(48);
+    if (oi > 0) {
+      t.oi = oi;
+      t.oiHigh = p.readUInt32BE(52);
+      t.oiLow = p.readUInt32BE(56);
+    }
     t.exchangeTime = p.readInt32BE(60) * 1000;
   }
   if (p.length >= 184) {
@@ -126,6 +134,9 @@ function encodeTicks(ticks) {
       p.writeInt32BE(t.sellQty || 0, 24);
       [t.open, t.high, t.low, t.prevClose].forEach((v, k) => p.writeInt32BE(i(v), 28 + k * 4));
       p.writeInt32BE(Math.floor((t.lastTradeTime || 0) / 1000), 44);
+      p.writeUInt32BE(t.oi || 0, 48);
+      p.writeUInt32BE(t.oiHigh || 0, 52);
+      p.writeUInt32BE(t.oiLow || 0, 56);
       p.writeInt32BE(Math.floor((t.exchangeTime || 0) / 1000), 60);
       const levels = (rows, from) =>
         rows.slice(0, 5).forEach(([price, qty, count], k) => {
