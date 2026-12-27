@@ -270,6 +270,59 @@ test("the card: a graded, sized plan with a ready ticket; recorded once; nothing
   fs.rmSync(s.dir, { recursive: true, force: true });
 });
 
+test("the card: the margin is Zerodha's own figure, read in the background and never an order; it never holds the card up", async () => {
+  const orb = { id: "orb", name: SU.NAMES.orb, side: "long", entry: 500.2, stop: 497.2, target: 504.7 };
+  const s = stand({ setups: [orb] });
+  const asked = [];
+  let fail = false;
+  s.trading.preview = async (order) => {
+    asked.push(order);
+    if (fail) throw new Error("Zerodha's margin calculator did not answer");
+    return { margin: 24910.5, available: 500000, leverage: 5, enough: true };
+  };
+  const first = await s.core.card("SBIN", { trading: s.trading });
+  assert.equal(first.margin, null, "the first card does not wait for the calculator");
+  await new Promise((r) => setImmediate(r));
+  const rev = s.core.fingerprint();
+  const c = await s.core.card("SBIN", { trading: s.trading });
+  assert.deepEqual(c.margin, { required: 24910.5, available: 500000, leverage: 5, enough: true });
+  // asked once for this size: the plan's own order, as a preview (nothing sent, nothing reserved)
+  assert.equal(asked.length, 1);
+  assert.deepEqual(asked[0], { symbol: "SBIN", exchange: "NSE", side: "BUY", product: "MIS", type: "LIMIT", quantity: c.size.qty, price: c.plan.entry, refPrice: c.plan.entry });
+  for (let i = 0; i < 5; i += 1) await s.core.card("SBIN", { trading: s.trading });
+  assert.equal(asked.length, 1, "kept five minutes");
+  assert.equal(s.core.fingerprint(), rev, "and nothing changes while it is kept");
+  // not enough margin is said, never hidden
+  s.clock.t += 5 * 60000 + 1000;
+  s.trading.preview = async (order) => {
+    asked.push(order);
+    return { margin: 24910.5, available: 9000, leverage: 5, enough: false };
+  };
+  await s.core.card("SBIN", { trading: s.trading });
+  await new Promise((r) => setImmediate(r));
+  const poor = await s.core.card("SBIN", { trading: s.trading });
+  assert.equal(poor.margin.enough, false);
+  assert.equal(poor.margin.available, 9000);
+  // a calculator that does not answer: the last figure stays, it is not asked again for a minute, and the card still comes
+  fail = true;
+  s.trading.preview = async () => {
+    asked.push("failed");
+    throw new Error("down");
+  };
+  s.clock.t += 5 * 60000 + 1000;
+  const n = asked.length;
+  const still = await s.core.card("SBIN", { trading: s.trading });
+  assert.equal(still.available, true);
+  await new Promise((r) => setImmediate(r));
+  await s.core.card("SBIN", { trading: s.trading });
+  assert.equal(asked.length, n + 1, "one try, then a minute's rest");
+  // without an account there is no margin and nothing is asked
+  const none = await s.core.card("SBIN", { trading: null });
+  assert.equal(none.margin, null);
+  assert.deepEqual(s.orders, [], "the core never places, changes or cancels an order");
+  fs.rmSync(s.dir, { recursive: true, force: true });
+});
+
 test("the card: without capital the person's funds size it; without an account there is a plan and no size; a wait is not recorded", async () => {
   const s = stand({ capital: 0 });
   const mine = await s.core.card("SBIN", { trading: s.trading });

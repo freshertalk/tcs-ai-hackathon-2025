@@ -88,6 +88,7 @@ class TradeCore {
     this._rev = 0;
     this._cards = new Map(); // symbol -> { at, base }
     this._accounts = new WeakMap(); // trading service -> { at, facts }
+    this._margins = new Map(); // "symbol|side|qty|price" -> { at, value, pending }: Zerodha's own margin figure for a sized plan
     this._coreAt = 0;
     this._core = null;
     this._settledAt = new Map(); // symbol -> ms of the last bars read
@@ -124,6 +125,32 @@ class TradeCore {
     if (!old.length) return;
     for (const id of old) this._recs().delete(id);
     if (typeof this.docs.removeItems === "function") this.docs.removeItems(COLLECTION, old);
+  }
+
+  /**
+   * What Zerodha would block for the sized plan, and what is available: { required, available, leverage, enough } or null
+   * while it is not known. Nothing is sent or reserved (trading.preview is the order ticket's own pre-trade check).
+   */
+  _margin(trading, ticket) {
+    if (!trading || typeof trading.preview !== "function") return null;
+    const key = `${ticket.symbol}|${ticket.side}|${ticket.quantity}|${ticket.price}`;
+    const now = this.now();
+    const hit = this._margins.get(key);
+    if (hit && now - hit.at < (hit.value ? 5 * 60000 : 60000)) return hit.value; // a failed read is not repeated for a minute
+    this._margins.set(key, { at: now, value: hit ? hit.value : null });
+    if (this._margins.size > 60) this._margins.delete(this._margins.keys().next().value);
+    Promise.resolve()
+      .then(() => withPriority("background", () => trading.preview({ symbol: ticket.symbol, exchange: ticket.exchange, side: ticket.side, product: ticket.product, type: ticket.type, quantity: ticket.quantity, price: ticket.price, refPrice: ticket.price })))
+      .then((p) => {
+        if (!p || !num(p.margin)) return;
+        const available = num(p.available) ? p.available : null;
+        this._margins.set(key, { at: this.now(), value: { required: p.margin, available, leverage: num(p.leverage) ? p.leverage : null, enough: available === null ? null : p.margin <= available } });
+        this._rev += 1; // the Desk reads the card again and shows it
+      })
+      .catch(() => {
+        /* the order ticket still shows it, or says why not */
+      });
+    return hit ? hit.value : null;
   }
 
   /* -------------------------------------------------------------------------------------- the core six */
@@ -363,6 +390,9 @@ class TradeCore {
             }
           : null,
     });
+    // the margin Zerodha would block for this size (its own calculator, the same figure the order ticket shows): read in
+    // the background and kept five minutes, so the card never waits for it; shown from the next reading on
+    out.margin = out.ticket ? this._margin(trading, out.ticket) : null;
     this._last.set(symbol, { at: this.now(), card: out });
     if (this._last.size > 120) this._last.delete(this._last.keys().next().value);
     if (mayAsk && typeof this.onNeed === "function" && plan && grade.grade !== "none") {

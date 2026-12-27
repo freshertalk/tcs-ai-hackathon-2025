@@ -153,3 +153,16 @@ test("the AI's line: its answer with who gave it and when; 'weighing' while it r
   await flush();
   expect(screen.getByRole("region", { name: "Trade plan" }).textContent).toContain("No AI model answered.");
 });
+
+test("the margin: Zerodha's own figure beside the size, with what is available; too little is said, not hidden; absent until known", () => {
+  mockTrade.current = { enabled: true, connected: true, openTicket: jest.fn() };
+  const { rerender } = render(<TradePlan symbol="SBIN" state={{ loading: false, data: CARD, error: "" }} />);
+  const card = screen.getByRole("region", { name: "Trade plan" });
+  expect(card.textContent).not.toMatch(/Margin/); // not read yet: no empty figure
+  rerender(<TradePlan symbol="SBIN" state={{ loading: false, data: { ...CARD, margin: { required: 19497.6, available: 500000, leverage: 5, enough: true } }, error: "" }} />);
+  expect(card.textContent).toMatch(/Margin₹19,498of ₹5\.00 L available/);
+  rerender(<TradePlan symbol="SBIN" state={{ loading: false, data: { ...CARD, margin: { required: 19497.6, available: 9000, leverage: 5, enough: false } }, error: "" }} />);
+  expect(card.textContent).toMatch(/Margin₹19,498only ₹9,000 available/);
+  rerender(<TradePlan symbol="SBIN" state={{ loading: false, data: { ...CARD, margin: { required: 19497.6, available: null, leverage: 5, enough: null } }, error: "" }} />);
+  expect(card.textContent).toMatch(/Margin₹19,498by Zerodha’s calculator/);
+});

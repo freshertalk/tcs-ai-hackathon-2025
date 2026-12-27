@@ -161,6 +161,14 @@ export default function TradePlan({ symbol, state, extra = [] }) {
               <Num k="Size" v={`${size.qty.toLocaleString("en-IN")} shares`} sub={short(size.value)} />
               <Num k="Risk" v={rupees(size.riskRs)} sub={`${size.riskPct}% of ${short(size.capital)}${size.capitalFrom === "account" ? " (your funds)" : ""}`} />
               <Num k="At the target" v={rupees(size.atTarget)} sub={`after ${rupees(size.charges)} charges`} />
+              {d.margin ? (
+                <Num
+                  k="Margin"
+                  v={rupees(d.margin.required)}
+                  sub={d.margin.available === null ? "by Zerodha’s calculator" : d.margin.enough ? `of ${short(d.margin.available)} available` : `only ${short(d.margin.available)} available`}
+                  tone={d.margin.enough === false ? "down" : undefined}
+                />
+              ) : null}
             </>
           ) : null}
           {d.clock && isNum(d.clock.minsToSquareOff) ? <Num k="Square-off" v={d.clock.squareOffClock} sub={`${span(d.clock.minsToSquareOff)} left`} /> : null}

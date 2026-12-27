@@ -642,3 +642,16 @@
     min-height: 44px;
   }
 }
+
+/* The Desk's first-visit guide (DeskGuide.jsx): the Debrief guide's look; only its closing row is new */
+.dkg__act {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 12px 0 0;
+}
+.dkg__act small {
+  color: var(--ink-2);
+  font-size: 12px;
+}

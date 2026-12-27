@@ -32,6 +32,7 @@ import ConsensusCard from "./ConsensusCard";
 import NextMoves, { useBestcast } from "./NextMoves";
 import BeforeYouAct, { minsToSquareOff } from "./BeforeYouAct";
 import TradePlan, { planShown, useTradePlan } from "./TradePlan";
+import DeskGuide from "./DeskGuide";
 import NewsEvents from "./NewsEvents";
 import { tradeChecks } from "./intradayChecks";
 import { useExchangeNow } from "../../clock/exchangeClock";
@@ -585,6 +586,8 @@ export default function StockView({ symbol, quote, status, streaming = false, in
       {/* 15 Dec 2026, the owner: "Redesign Desk screen for best intraday uses purposes". The decision row comes first, right
           under the price: the live call with its plan, the next 5 and 15 minutes (from the price now), and the call read
           against the forecast — "before you act". The chart follows it; the day's figures follow the chart. */}
+      {/* 27 Dec 2026: the Desk in five steps, open above the plan on a first visit only; after "Got it" it lives at the foot */}
+      <DeskGuide place="top" />
       <NextMoves
         symbol={symbol}
         onAll={allCasts}
@@ -767,6 +770,7 @@ export default function StockView({ symbol, quote, status, streaming = false, in
       {/* the bottom of the Desk, outside the grid so the sticky verdict panel can never slide over it:
           the last 30 sessions, and every daily bar held for this stock */}
       <SessionHistory symbol={symbol} live={live} marketHours={Boolean(status.marketHours)} />
+      <DeskGuide place="foot" />
     </>
   );
 }
