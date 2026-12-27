@@ -145,7 +145,7 @@ async function desk(t, { odds = "good", on = false } = {}) {
   const { sniper, scanner, tradeCore, trading } = s.made;
   const told = [];
   sniper.tell = (a) => told.push(a);
-  const bars = Array.from({ length: 60 }, (_, i) => ({ t: T0 - (60 - i) * 300000, o: 799, h: 800.5, l: 798, c: 799 + i / 60, v: 1000 }));
+  const bars = Array.from({ length: 60 }, (_, i) => ({ t: T0 - (60 - i) * 300000, o: 799, h: 800, l: 798, c: 799 + i / 60, v: 1000 }));
   const row = { ready: true, f: { last: 800, dayOpen: 797, vwap: 798, tickAge: 1, chgPct: 0.5, orh: 799.5, orl: 795, pdh: 798, pdl: 780, dayHigh: 800, dayLow: 795, pivots: {}, setups: [{ id: "orb", name: "Opening range break", side: "long", entry: 800, stop: 792, target: 816, quality: 80 }] } };
   const ground = (pct) => {
     scanner.rows.clear();
@@ -359,4 +359,39 @@ test("twenty real fills set the slippage the costs use; simulated ones never do"
   s.sniper.noteOrder({ order_id: "o19", status: "COMPLETE", order_type: "SL-M", trigger_price: 100, average_price: 90, transaction_type: "SELL", tradingsymbol: "SBIN" });
   const x = s.view().slippage;
   assert.deepEqual([x.measured, x.used, x.real.n, x.real.stop.n], [true, 0.05, 20, 20]);
+});
+
+test("today's own high is a level only once it is a quarter of an hour old: a break does not stop itself", () => {
+  const now = at("10:30");
+  const start = at("00:00");
+  const bar = (hm, h, l) => ({ t: at(hm), h, l });
+  const bars = [{ t: start - 3600000, h: 900, l: 700 }, bar("09:15", 803, 797), bar("10:00", 801, 798), bar("10:15", 806, 800), bar("10:25", 808, 804)];
+  assert.deepEqual(S.settledRange(bars, now, start), { high: 803, low: 797 }, "yesterday's bars and the last quarter of an hour are left out");
+  const f = { dayHigh: 808.1, dayLow: 797, pdh: 811 };
+  const way = (own) => S.firstLevel({ side: "long", price: 808, target: 816, levels: S.levelsOf(f, own) });
+  assert.equal(way(undefined).name, "today's high", "the fault: the high the break had just made refused it");
+  assert.equal(way(S.settledRange(bars, now, start)).name, "yesterday's high", "a real level ahead still counts");
+  assert.deepEqual(S.settledRange([bar("10:25", 808, 804)], now, start), { high: null, low: null });
+});
+
+test("a simulated shot stays simulated when Trading is switched ON under it, and a close by something else still gets its result", async (t) => {
+  const s = await desk(t);
+  await s.step(2);
+  const a = s.view().asks[0];
+  assert.equal((await route(s, a.shotId, "take", shown(a))).status, 200);
+  await s.step(2);
+  const mine = () => s.sniper.shots({ days: 1 })[0];
+  assert.equal(mine().live, true);
+  await s.switchOn();
+  s.later(30000);
+  await s.step(3);
+  assert.equal(mine().live, true, "the paper position is still there; the empty real account says nothing about it");
+  const paper = s.made.chatTrade.paper;
+  await paper.flatten("day end");
+  s.later(30000);
+  await s.step(3);
+  const r = mine();
+  assert.equal(r.live, false);
+  assert.match(r.endWhy, /closed elsewhere/);
+  assert.ok(r.real && Number.isFinite(r.real.net) && r.real.exit > 0, JSON.stringify(r.real));
 });

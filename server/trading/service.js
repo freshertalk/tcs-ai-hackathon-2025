@@ -2302,4 +2302,4 @@ class TradingService {
   }
 }
 
-module.exports = { TradingService, TradingError, LIVE, TAG, TAG_RE, INTERNAL };
+module.exports = { TradingService, TradingError, LIVE, TAG, TAG_RE, INTERNAL, istMs };

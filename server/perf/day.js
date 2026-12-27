@@ -32,7 +32,7 @@ function rng(seed) {
  * One stock's session as 375 one-minute bars. `shape` gives the price as a share of the day's usual move at a few
  * times of day (minutes from 9:15); between them the price is drawn straight, with a little noise on top.
  */
-function session(prevClose, shape, { seed = 1, usualPct = 1.4, volume = 4000 } = {}) {
+function session(prevClose, shape, { seed = 1, usualPct = 1.4, volume = 4000, noise = 0.03, wick = 0.01 } = {}) {
   const rand = rng(seed);
   const unit = (prevClose * usualPct) / 100;
   const px = (m) => {
@@ -46,10 +46,10 @@ function session(prevClose, shape, { seed = 1, usualPct = 1.4, volume = 4000 } =
   let c = px(0);
   for (let m = 0; m < 375; m += 1) {
     const o = c;
-    c = r2(px(m + 1) + (rand() - 0.5) * unit * 0.03);
+    c = r2(px(m + 1) + (rand() - 0.5) * unit * noise);
     const busy = shape.find((p) => p[2] && m >= p[0] && m < p[0] + p[2]); // [minute, level, minutes of heavy volume]
     const v = Math.round(volume * (m < 15 ? 3 : busy ? 3.2 : 1) * (0.7 + rand() * 0.6));
-    bars.push({ t: OPEN + m * 60000, o: r2(o), h: r2(Math.max(o, c) + unit * 0.01), l: r2(Math.min(o, c) - unit * 0.01), c, v });
+    bars.push({ t: OPEN + m * 60000, o: r2(o), h: r2(Math.max(o, c) + unit * wick), l: r2(Math.min(o, c) - unit * wick), c, v });
   }
   return bars;
 }
@@ -87,10 +87,12 @@ const MINS = { minute: 1, "3minute": 3, "5minute": 5, "10minute": 10, "15minute"
 /**
  * Boot the server on the made-up day.
  * @param extra  options for createApp, over the ones set here
+ * @param noise  how much each minute jumps about, and `wick` how far it reaches past its ends (shares of the usual day's move)
+ * @param shapes other days for some of the stocks, as SHAPES above
  * @param port   a fixed port to listen on (this computer only); 0 = any free one
  * @returns { made, req, admin, clock, setTime(hm), orders (order requests the simulator received), close(), sim }
  */
-async function bootDay({ extra = {}, port: wanted = 0 } = {}) {
+async function bootDay({ extra = {}, port: wanted = 0, noise, wick, shapes = SHAPES } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-day-"));
   process.once("exit", () => {
     try {
@@ -124,8 +126,8 @@ async function bootDay({ extra = {}, port: wanted = 0 } = {}) {
       c = prev;
     }
     daily.set(it.token, rows);
-    const shape = SHAPES[symbol] || [[0, 0.05], [120, 0.25], [375, 0.3]];
-    today.set(it.token, session(close, shape, { seed: n * 104729, usualPct: index ? 0.7 : 1.4, volume: index ? 0 : 24000 }));
+    const shape = shapes[symbol] || SHAPES[symbol] || [[0, 0.05], [120, 0.25], [375, 0.3]];
+    today.set(it.token, session(close, shape, { seed: n * 104729, usualPct: index ? 0.7 : 1.4, volume: index ? 0 : 24000, noise, wick }));
     return it;
   };
   for (const [s, o] of Object.entries(STOCKS)) add(s, o.close, o);

@@ -78,8 +78,8 @@ export default function RiskGuard({ trade, version }) {
           <h3>Risk guard</h3>
           <p>
             {c.enabled
-              ? "Your own prop-desk limits, enforced by the server. A breach locks the day for new trades; exits, cancels and stop changes always go through."
-              : "Off. Set a daily loss limit and the server locks new trades for the rest of the day once it is reached — the rule a prop desk puts on every trader."}
+              ? "Extra limits of your own, beside the Loss Shield above: a cap on orders and positions, a gain to lock in, or a loss limit in rupees. Whichever limit is reached first stops new trades; exits, cancels and stop changes always go through."
+              : "Off, and it can stay off: the Loss Shield above already limits what a trade, a day and a week may lose. Switch this on for a cap on orders or open positions, or to lock in a day’s gain."}
           </p>
         </div>
         <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={() => setForm(form ? null : { enabled: c.enabled || !c.dailyLoss ? true : c.enabled, dailyLoss: c.dailyLoss || "", profitLock: c.profitLock || "", maxOrders: c.maxOrders || "", maxOpen: c.maxOpen || "" })} data-tip="Set the daily loss limit, an optional profit lock, and caps on orders and open positions.">
@@ -118,8 +118,8 @@ export default function RiskGuard({ trade, version }) {
             <input type="checkbox" checked={Boolean(form.enabled)} onChange={set("enabled")} /> Risk guard on
           </label>
           <label className="tr-field">
-            <span>Daily loss limit (₹)</span>
-            <input type="number" min="0" step="500" value={form.dailyLoss} onChange={set("dailyLoss")} placeholder="e.g. 5000" />
+            <span>Daily loss limit in rupees (optional, beside the Loss Shield’s share of capital)</span>
+            <input type="number" min="0" step="500" value={form.dailyLoss} onChange={set("dailyLoss")} placeholder="off" />
           </label>
           <label className="tr-field">
             <span>Profit lock (₹, optional)</span>
@@ -136,7 +136,7 @@ export default function RiskGuard({ trade, version }) {
           <button type="submit" className="adm-btn adm-btn--solid adm-btn--sm" disabled={busy}>
             Save rules
           </button>
-          <p className="vd-note">Empty or 0 means no limit. While the day is locked, limits can be tightened but not loosened. Set the loss limit a little inside what you can really afford: market orders can fill beyond it.</p>
+          <p className="vd-note">Empty or 0 means no limit. While the day is locked, limits can be tightened but not loosened. With two loss limits set, the smaller one acts first.</p>
         </form>
       )}
       <Alert>{err}</Alert>

@@ -249,7 +249,7 @@ function view(e, card) {
   const s = leg.stop || {};
   const filled = Number(leg.filled) || (leg.status === "COMPLETE" ? leg.quantity : 0);
   const stopState = s.by === "guardian" ? "guardian" : s.status === "COMPLETE" ? "hit" : s.error || s.status === "REJECTED" || s.uncertain || (s.skipped && !["closed", "guardian"].includes(s.skipped)) ? "missing" : s.skipped === "guardian" ? "guardian" : stopRests(leg) ? "resting" : filled ? "sending" : "waiting";
-  const out = (x) => (x ? { quantity: x.quantity, price: x.price, status: x.status, filled: x.filled || 0, average: x.average || 0, done: x.done || "", error: x.error || x.message || "", ...(x.stopTo ? { stopTo: x.stopTo } : {}) } : null);
+  const out = (x) => (x ? { orderId: x.orderId || "", quantity: x.quantity, price: x.price, status: x.status, filled: x.filled || 0, average: x.average || 0, done: x.done || "", error: x.error || x.message || "", ...(x.stopTo ? { stopTo: x.stopTo } : {}) } : null);
   const gone = (Number(s.filled) || 0) + ((leg.half && leg.half.filled) || 0) + ((leg.close && leg.close.filled) || 0);
   return {
     cardId: card.id,
@@ -258,7 +258,7 @@ function view(e, card) {
     side: isLong(leg) ? "long" : "short",
     sentAt: card.sentAt || card.confirmedAt,
     entry: { quantity: leg.quantity, price: leg.price, status: leg.uncertain ? "UNCERTAIN" : leg.ok === false ? "FAILED" : leg.status || "SENDING", filled, average: Number(leg.average) || 0, error: leg.error || leg.message || "", withdrawn: Boolean(leg.withdrawn) },
-    stop: { trigger: s.trigger || null, state: stopState, status: s.status || "", error: s.error || (s.status === "REJECTED" ? s.message || "rejected" : "") || (s.uncertain ? "Zerodha did not confirm it" : "") || (stopState === "missing" ? "not placed" : ""), average: Number(s.average) || 0, filled: Number(s.filled) || 0 },
+    stop: { orderId: s.orderId || "", trigger: s.trigger || null, state: stopState, status: s.status || "", error: s.error || (s.status === "REJECTED" ? s.message || "rejected" : "") || (s.uncertain ? "Zerodha did not confirm it" : "") || (stopState === "missing" ? "not placed" : ""), average: Number(s.average) || 0, filled: Number(s.filled) || 0 },
     half: out(leg.half),
     close: out(leg.close),
     left: Math.max(0, filled - gone),

@@ -101,3 +101,19 @@ test("the limits are saved from one form", async () => {
   await act(async () => button(/^Save$/).click());
   expect(posts()[0][2]).toMatchObject({ maxShots: 3, grade: "A", fromMin: 570, chaseR: 0.25 });
 });
+
+test("measured odds: what was said against what happened, a miss is called off, and why each way out is used or not", async () => {
+  const was = VIEW.measured;
+  VIEW.measured = {
+    at: now, where: "the VPS", days: 240, shots: 9000, kinds: 60, proven: 4, enough: true, reason: "",
+    said: { rows: [{ from: 40, to: 45, n: 1200, said: 42.1, happened: 41.5, lo: 37.2, hi: 46, ok: true }, { from: 60, to: 70, n: 200, said: 63, happened: 48, lo: 40, hi: 56, ok: false }], picked: { n: 120, hitPct: 47.5, avgR: 0.12, perWeek: 3 } },
+    exits: [{ id: "vwap", kind: "early", name: "VWAP crossed back", text: "a close on the wrong side", keep: false, why: "It does not pay in both parts." }],
+  };
+  try {
+    await draw(<SniperBoard />);
+    const text = box.textContent;
+    for (const w of ["42.1%41.5%37–46%1,200", "48% (off)", "would have given 120 shots (3 a week): 47.5% reached the target, +0.12R each after costs", "VWAP crossed back (not used)", "4 of 60 kinds of shot passed"]) expect(text).toContain(w);
+  } finally {
+    VIEW.measured = was;
+  }
+});

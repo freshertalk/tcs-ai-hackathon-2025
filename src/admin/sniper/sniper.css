@@ -190,6 +190,27 @@
   padding: 4px 0;
   border-top: 1px solid var(--line, #eee);
 }
+.sn-h {
+  margin: 12px 0 4px;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+.sn-cal {
+  width: 100%;
+  max-width: 520px;
+  border-collapse: collapse;
+}
+.sn-cal :is(th, td) {
+  padding: 4px 8px 4px 0;
+  border-bottom: 1px solid var(--line, #eee);
+  text-align: left;
+}
+.sn-cal th {
+  color: var(--ink-3, #6b6b6b);
+  font-size: 12px;
+  font-weight: 400;
+}
 .sn-recs {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));

@@ -50,7 +50,9 @@ const Fact = ({ label, text, note, tone = "", tip }) => (
  */
 export function liveStanding(s, book) {
   if (!s || !s.day || !book || !book.available || !isNum(book.day)) return s;
-  const pnl = Math.round(book.day);
+  // 28 Dec 2026: the server counts the day after the charges of the orders already done (when that limit is on); so does this,
+  // or a price tick would give back room the server has already taken away
+  const pnl = Math.round(book.day - (isNum(s.charges) ? s.charges : 0));
   if (pnl === Math.round(s.day.pnl)) return s;
   const dayLoss = Math.max(0, -pnl);
   const day = { ...s.day, pnl, loss: dayLoss, left: isNum(s.day.limit) ? Math.max(0, s.day.limit - dayLoss) : s.day.left };
@@ -68,7 +70,7 @@ function Rooms({ standing, c, cooling }) {
   return (
     <div className="rg__gauges">
       {isNum(s.day.limit) ? (
-        <Room label="Room left today" left={s.day.left} limit={s.day.limit} text={`${money(s.day.left)} of ${money(s.day.limit)}`} tip={`Today’s loss so far is ${money(s.day.loss)} (the P&L as the header shows it, before charges). At ${money(s.day.limit)}, ${c.dayLossPct}% of your capital, new positions stop until tomorrow.`} />
+        <Room label="Room left today" left={s.day.left} limit={s.day.limit} text={`${money(s.day.left)} of ${money(s.day.limit)}`} tip={`Today’s loss so far is ${money(s.day.loss)} (${c.afterCharges ? `the header’s P&L less ${money(s.charges)} of charges on the orders already done` : "the header’s P&L, before charges"}). At ${money(s.day.limit)}, ${c.dayLossPct}% of your capital, new positions stop until tomorrow.`} />
       ) : (
         <Fact label="Room left today" text="—" note={c.dayLossPct > 0 ? "waiting for your capital from Zerodha" : "no limit set for a day"} />
       )}

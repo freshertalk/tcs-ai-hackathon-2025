@@ -16,6 +16,7 @@
 const S = require("./market/sniper");
 const O = require("./market/shotodds");
 const X = require("./market/shotrules");
+const { istMs } = require("./trading/service");
 const T = require("./market/tradecore");
 const SU = require("./market/setups");
 const { sectorOf } = require("./market/sectors");
@@ -40,6 +41,16 @@ const dayStart = (date) => Date.parse(`${date}T00:00:00Z`) - IST;
 const fail = (message, code = "invalid", status = 409) => Object.assign(new Error(message), { code, status });
 const clone = (v) => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
 const roundTo = (x, step) => r2(Math.round(x / step) * step);
+
+/** What the board shows of the measurement: what was said against what happened, and which ways out paid. */
+const saidOf = (rec) => {
+  const w = rec.walk || {};
+  return { rows: (w.calibration || []).map((b) => ({ from: b.from, to: b.to, n: b.n, said: b.said, happened: b.happened, lo: b.lo, hi: b.hi, ok: b.ok })), picked: w.picked && w.picked.n ? { n: w.picked.n, hitPct: w.picked.hitPct, avgR: w.picked.avgR, perWeek: w.picked.perWeek } : null };
+};
+const exitsOf = (rec) => {
+  const all = rec.exits && rec.exits.rows && rec.exits.rows["*"];
+  return all ? [...all.early, ...all.hold].map((x) => ({ id: x.id, kind: x.kind, name: x.name, text: x.text, keep: x.keep, why: x.why })) : [];
+};
 
 class Sniper {
   /**
@@ -112,7 +123,7 @@ class Sniper {
       this._tableAt = at;
       this._table = rec ? O.load({ ...rec, demoted }) : null;
       this._exits = rec && rec.exits ? rec.exits : null;
-      this._measured = rec ? { at: rec.at || null, where: rec.where || "", days: rec.sessions || null, shots: rec.shots || null, stocks: rec.stocks || null, slipPct: rec.slipPct || null } : null;
+      this._measured = rec ? { at: rec.at || null, where: rec.where || "", days: rec.sessions || null, shots: rec.shots || null, stocks: rec.stocks || null, slipPct: rec.slipPct || null, enough: rec.enough !== false, reason: rec.reason || "", said: saidOf(rec), exits: exitsOf(rec) } : null;
     }
     return this._table;
   }
@@ -288,7 +299,7 @@ class Sniper {
       marketPct: ground.market,
       sectorPct,
       sector,
-      levels: S.levelsOf(f),
+      levels: S.levelsOf(f, S.settledRange((this.scanner.states.get(symbol) || {}).bars, now, dayStart(istDate(now)))),
       event: card ? card.event : null,
       min,
       minsLeft: Math.round((sq - now) / 60000),
@@ -313,9 +324,9 @@ class Sniper {
     return { name, price: r2(price), awayPct: r2((Math.abs(price - f.last) / f.last) * 100) };
   }
 
-  _holds(symbol) {
+  _holds(symbol, simulated = this.chat.mode() !== "live") {
     try {
-      if (this.chat.mode() !== "live") {
+      if (simulated) {
         const p = this.chat.paper.s && this.chat.paper.s.day === this._day ? this.chat.paper.s.pos[symbol] : null;
         return Boolean(p && p.qty);
       }
@@ -545,7 +556,7 @@ class Sniper {
     }
     // over: never filled, or nothing of it is left
     const dead = ["CANCELLED", "REJECTED", "FAILED"].includes(v.entry.status) && !(v.entry.filled > 0);
-    const flat = v.entry.filled > 0 && (v.left === 0 || (now - (next.fillAt || now) > 20000 && !this._holds(rec.symbol) && wants && !["OPEN", "PLACED"].includes(v.entry.status)));
+    const flat = v.entry.filled > 0 && (v.left === 0 || (now - (next.fillAt || now) > 20000 && !this._holds(rec.symbol, Boolean(v.simulated)) && wants && !["OPEN", "PLACED"].includes(v.entry.status)));
     if (dead || flat) {
       next.live = false;
       next.stopped = v.stop.state === "hit";
@@ -553,6 +564,8 @@ class Sniper {
       next.endWhy = dead ? (v.entry.withdrawn ? "The entry did not fill in time and was withdrawn." : v.entry.error || "The entry was not filled.") : next.stopped ? "The stop-loss closed it." : v.close && v.close.done === "closed" ? "You closed it." : "The position was closed elsewhere.";
       if (flat && next.fill) {
         const outs = [[v.stop.filled, v.stop.average], v.half ? [v.half.filled, v.half.average] : null, v.close ? [v.close.filled, v.close.average] : null].filter((o) => o && o[0] > 0 && o[1] > 0);
+        const known = outs.reduce((a, o) => a + o[0], 0);
+        if (known < v.entry.filled) outs.push(...(await this._elsewhere(next, v, v.entry.filled - known)));
         const q = outs.reduce((a, o) => a + o[0], 0);
         if (q >= v.entry.filled) {
           const px = outs.reduce((a, o) => a + o[0] * o[1], 0) / q;
@@ -563,6 +576,31 @@ class Sniper {
       }
     } else if (next.fill) this._manage(next, cfg, now);
     if (JSON.stringify(rec) !== JSON.stringify(next)) this._save(next);
+  }
+
+  /**
+   * Closed by something other than the shot's own orders (the end-of-day square-off, Kite, the Risk Guardian, the Exit Guard): the fills
+   * that did it, from the order book, so the shot still gets its result (28 Dec 2026: it was left out of the record).
+   */
+  async _elsewhere(rec, v, need) {
+    let book;
+    try {
+      book = await (v.simulated ? this.chat.paper.orders() : this.trading.orders());
+    } catch (_) {
+      return [];
+    }
+    const own = new Set([v.stop, v.half, v.close].filter(Boolean).map((o) => String(o.orderId || "")).filter(Boolean));
+    const side = rec.side === "long" ? "SELL" : "BUY";
+    const rows = (Array.isArray(book) ? book : [])
+      .filter((o) => o.symbol === rec.symbol && o.side === side && o.product === "MIS" && o.filled > 0 && o.average > 0 && !own.has(String(o.id)) && istMs(o.placedAt) >= rec.takenAt - 1000)
+      .sort((a, b) => istMs(a.placedAt) - istMs(b.placedAt));
+    const out = [];
+    for (const o of rows) {
+      const q = Math.min(o.filled, need);
+      if (q > 0) out.push([q, o.average]);
+      need -= q;
+    }
+    return out;
   }
 
   /** What to propose on an open shot, worked out from the closed 5-minute bars and the price now. Sends nothing. */

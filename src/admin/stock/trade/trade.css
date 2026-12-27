@@ -300,11 +300,13 @@
   padding: 14px 18px;
   color: #fff;
 }
+/* 28 Dec 2026: the same two fills as the Buy and Sell buttons in the light theme (white on them: 6.6 and 4.7 to 1); --buy and
+   --sell are colours for text, too light under white in the dark theme (2.8 and 2.6 to 1) */
 .tr-ticket--buy .tr-ticket__head {
-  background: var(--buy);
+  background: #0059c1;
 }
 .tr-ticket--sell .tr-ticket__head {
-  background: var(--sell);
+  background: #cf4113;
 }
 .tr-ticket__head h3 {
   font-size: var(--t-title);
@@ -313,11 +315,9 @@
 .tr-ticket__head h3 small {
   font-size: var(--t-small);
   font-weight: 400;
-  opacity: 0.85;
 }
 .tr-ticket__head p {
   font-size: var(--t-small);
-  opacity: 0.95;
 }
 .tr-ticket__ex {
   display: inline-flex;
@@ -1601,10 +1601,10 @@
   background: var(--ink-3);
 }
 .bh-chip--buy {
-  background: var(--buy);
+  background: #0059c1;
 }
 .bh-chip--sell {
-  background: var(--sell);
+  background: #cf4113;
 }
 .bh-chip--hold {
   background: var(--up);

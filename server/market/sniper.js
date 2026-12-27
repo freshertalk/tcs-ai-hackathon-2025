@@ -95,13 +95,30 @@ function planAt(plan, price) {
 
 const LEVEL_NAMES = { pdh: "yesterday's high", pdl: "yesterday's low", orh: "the opening range's high", orl: "the opening range's low", dayHigh: "today's high", dayLow: "today's low" };
 /** The levels the price can stall at, from the scanner's readings. */
-function levelsOf(f) {
+function levelsOf(f, own = undefined) {
   if (!f) return [];
   const out = [];
-  for (const [k, name] of Object.entries(LEVEL_NAMES)) if (num(f[k])) out.push({ name, price: f[k] });
+  const of = own ? { ...f, dayHigh: own.high, dayLow: own.low } : f;
+  for (const [k, name] of Object.entries(LEVEL_NAMES)) if (num(of[k])) out.push({ name, price: of[k] });
   const p = f.pivots || {};
   for (const k of ["p", "r1", "r2", "r3", "s1", "s2", "s3"]) if (num(p[k])) out.push({ name: k === "p" ? "the pivot" : k.toUpperCase(), price: p[k] });
   return out;
+}
+
+/**
+ * Today's high and low as LEVELS: made at least a quarter of an hour ago. A break makes the day's high itself, tick by tick; counted
+ * at once, that high stood just ahead of the price of nearly every breakout and refused it (found on the made-up day, 28 Dec 2026).
+ * @param bars today's and earlier 5-minute bars { t (ms), h, l }   @returns { high, low }, null while nothing is that old
+ */
+function settledRange(bars, now, dayStart) {
+  let high = null;
+  let low = null;
+  for (const b of bars || []) {
+    if (!(b.t >= dayStart) || b.t + 5 * 60000 > now - 15 * 60000) continue;
+    if (num(b.h) && (high === null || b.h > high)) high = b.h;
+    if (num(b.l) && (low === null || b.l < low)) low = b.l;
+  }
+  return { high, low };
 }
 
 /** The first level standing between the price and the target, or null. */
@@ -262,4 +279,4 @@ function slipOf({ side, expected, filled }) {
   return Math.round((((filled - expected) * (side === "BUY" ? 1 : -1)) / expected) * 1e5) / 1e3;
 }
 
-module.exports = { DEFAULTS, RANGE, MAX_STOCKS, SYMBOL_RE, DEAD, RANK, clean, priceOf, planAt, levelsOf, firstLevel, check, newMemory, step, answered, missingOf, halfDue, slipOf, bucketOf, bandOf, backdropOf };
+module.exports = { DEFAULTS, RANGE, MAX_STOCKS, SYMBOL_RE, DEAD, RANK, clean, priceOf, planAt, levelsOf, settledRange, firstLevel, check, newMemory, step, answered, missingOf, halfDue, slipOf, bucketOf, bandOf, backdropOf };

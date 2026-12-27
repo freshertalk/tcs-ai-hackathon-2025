@@ -26,6 +26,13 @@ const standing = (over = {}) => ({
   locked: false,
   ...over,
 });
+const LIVE = { available: true, day: -4500 };
+test("a price tick keeps the day after its charges, as the server counts it", () => {
+  const s = standing({ charges: 300, day: { limit: 10000, loss: 4300, left: 5700, pnl: -4300 } });
+  expect(liveStanding(s, LIVE).day).toEqual({ limit: 10000, loss: 4800, left: 5200, pnl: -4800 });
+  expect(liveStanding(s, { ...LIVE, day: -4000 })).toBe(s); // the same moment: nothing moves
+  expect(liveStanding(standing(), LIVE).day.left).toBe(5500); // the setting is off: before charges, as before
+});
 const data = (over = {}) => ({ config, lock: null, standing: standing(), ...over });
 
 beforeEach(() => {

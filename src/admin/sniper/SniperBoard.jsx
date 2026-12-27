@@ -161,6 +161,60 @@ const Record = ({ name, r }) => (
   </div>
 );
 
+/** What the odds said against what then happened, on sessions they had not seen: the test of the sniper's own words. */
+const Said = ({ said }) => (
+  <>
+    <h4 className="sn-h">What the odds said, and what then happened</h4>
+    {said.rows.length ? (
+      <table className="sn-cal">
+        <thead>
+          <tr>
+            <th>Said</th>
+            <th>Happened</th>
+            <th>Range</th>
+            <th>Shots</th>
+          </tr>
+        </thead>
+        <tbody>
+          {said.rows.map((b) => (
+            <tr key={b.from}>
+              <td>{b.said}%</td>
+              <td>
+                <b>{b.happened}%</b>
+                {b.ok ? "" : " (off)"}
+              </td>
+              <td>
+                {Math.round(b.lo)}–{Math.round(b.hi)}%
+              </td>
+              <td>{b.n.toLocaleString("en-IN")}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    ) : (
+      <p className="sn-note">Too few sessions to test the odds on days they had not seen.</p>
+    )}
+    <p className="sn-note">
+      Each shot was judged only from the days before it. “Off” means the odds missed the range chance allows.{" "}
+      {said.picked ? `Waiting for odds that clear the bar would have given ${said.picked.n} shots (${said.picked.perWeek} a week): ${said.picked.hitPct}% reached the target, ${R(said.picked.avgR)} each after costs.` : "No shot would have cleared the bar in that time."}
+    </p>
+  </>
+);
+
+/** Ways out, replayed on the same shots: only the ones that paid in both parts of the history are used. */
+const Exits = ({ list }) => (
+  <>
+    <h4 className="sn-h">Ways out, replayed on the same shots</h4>
+    <ul className="sn-shots">
+      {list.map((x) => (
+        <li key={x.id}>
+          <b>{x.name}</b> ({x.keep ? "used" : "not used"}): {x.text}. {x.why}
+        </li>
+      ))}
+    </ul>
+  </>
+);
+
 export default function SniperBoard({ groups = [] }) {
   const v = useSniper();
   const [set, setSet] = useState(false);
@@ -236,6 +290,9 @@ export default function SniperBoard({ groups = [] }) {
             : "The odds have not been measured on this server yet, so every ready shot is practice. The nightly bench measures them."}{" "}
           Slippage used in the costs: {v.slippage.used}% a side{v.slippage.measured ? `, measured on ${v.slippage.real.n} real fills` : ` (an estimate; ${v.slippage.real.n} of 20 real fills recorded)`}.
         </p>
+        {m && m.enough === false && <p className="sn-note">{m.reason} Read the figures below with that in mind.</p>}
+        {m && m.said && <Said said={m.said} />}
+        {m && m.exits && m.exits.length > 0 && <Exits list={m.exits} />}
         {v.slippage.byStock.length > 0 && <p className="sn-note">By stock: {v.slippage.byStock.map((x) => `${x.key} ${x.avgPct}% (${x.n})`).join(", ")}. By time: {v.slippage.byTime.map((x) => `${x.key} ${x.avgPct}% (${x.n})`).join(", ")}.</p>}
         {down.length > 0 && <p className="sn-note">Stood down: {down.map((d) => d.why).join(" ")}</p>}
       </details>
