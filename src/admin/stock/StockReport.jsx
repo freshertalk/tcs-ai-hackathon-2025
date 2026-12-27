@@ -46,7 +46,8 @@ const Screener = lazyPage(() => import("./analyzer/Screener"), { name: "Screener
 const Paper = lazyPage(() => import("./paper/Paper"), { name: "Paper" });
 const TradeAnalysis = lazyPage(() => import("./analysis/TradeAnalysis"), { name: "TradeAnalysis" });
 const Indices = lazyPage(() => import("./indices/Indices"), { name: "Indices" });
-const Document = lazyPage(() => import("./docs/Document"), { name: "Document" });
+// the trading chapters are named here too, so the bundler gives them a file of their own and both arrive side by side (28 Dec 2026)
+const Document = lazyPage(() => Promise.all([import("./docs/Document"), import("./docs/content/trading")]).then(([page]) => page), { name: "Document" });
 const AiEngine = lazyPage(() => import("./engine/AiEngine"), { name: "AiEngine" });
 const Debrief = lazyPage(() => import("./analyzer/Debrief"), { name: "Debrief" });
 const Vinaypedia = lazyPage(() => import("./learning/Vinaypedia"), { name: "Vinaypedia" });
