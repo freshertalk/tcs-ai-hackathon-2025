@@ -49,6 +49,15 @@ export default function AiNeed() {
   const set = (patch) => send("/api/admin/ai/need", "PUT", patch);
 
   if (!d) return <section className="ais-card" aria-labelledby="ais-need"><h2 id="ais-need">Paid AI when it is needed</h2>{err ? <Alert>{err}</Alert> : <p className="ais-note">Loading…</p>}</section>;
+  // an answer without the meter (an older server, a proxy's page) must not take the whole AI page down with it
+  if (!d.settings || !d.today || !Array.isArray(d.today.items)) {
+    return (
+      <section className="ais-card" aria-labelledby="ais-need">
+        <h2 id="ais-need">Paid AI when it is needed</h2>
+        <p className="ais-note">The meter could not be read from the server just now. Nothing is spent while it cannot be read; reload the page to try again.</p>
+      </section>
+    );
+  }
   const s = d.settings;
   const t = d.today;
   const items = all ? t.items : t.items.slice(0, FIRST);

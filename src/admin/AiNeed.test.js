@@ -75,3 +75,12 @@ test("someone who is not a superadmin sees the meter but no switch", async () =>
   expect(screen.queryByLabelText("Ask the AI by itself when it is needed")).toBeNull();
   expect(screen.getByRole("region", { name: "Paid AI when it is needed" }).textContent).toContain("$0.06 estimated");
 });
+
+test("an answer without the meter says so instead of breaking the AI page", async () => {
+  mockUser.current = { role: "superadmin" };
+  mockApi.mockImplementation(() => Promise.resolve({ configured: true }));
+  render(<AiNeed />);
+  await flush();
+  expect(screen.getByText(/The meter could not be read from the server just now/)).toBeTruthy();
+  expect(screen.queryByRole("checkbox")).toBeNull();
+});
