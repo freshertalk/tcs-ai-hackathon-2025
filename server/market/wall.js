@@ -11,12 +11,15 @@
 //   MEASURED the numbers come from hourly bars of 2024 and 2025; on 2026, kept aside, the range held 99.3%. The same rule from the
 //            open, its number fixed on 2007 to 2019, held 98.8 to 99.2% in every year from 2020 to 2026, March 2020 included
 //   ITS LIMIT  stocks break out TOGETHER: on the worst day of 2026 only 72% stayed inside. 99% is over all days, not on a day of panic
+//   EXPIRY   on the month's F&O expiry every width grows through the day (market/expiryday.js): without it the last hour held 98%
 //   NIGHTLY  the server scores it on its own stored bars; where the last 60 sessions held less than 99%, every width is stretched
 //            until they would have (`stretch`, 1 to 1.6). It is never narrowed
 //
 // Pure: no clock, no network, no record, no order.
 
-const VERSION = "wall-v1";
+const EXP = require("./expiryday");
+
+const VERSION = "wall-v2"; // v2: wider on the afternoon of a monthly expiry
 const MULT = [[555, 2.15], [615, 1.68], [675, 1.49], [735, 1.33], [795, 1.19], [855, 0.96], [915, 0.5], [930, 0.25]];
 // the chance of a touch has its own numbers: the 99% range is stretched for the rare day, and that room must not leak in here. PACE: how
 // far one side usually still goes at each time, as a share of 9:15's. TOUCH: how often it went at least that many scales, %. Hourly bars
@@ -45,6 +48,8 @@ function readAt(table, at) {
   return table[table.length - 1][1];
 }
 const multAt = (min) => readAt(MULT, min);
+/** How much further prices still go at that time of that day: above 1 only on a monthly expiry. */
+const expiryAt = (date, min) => (EXP.isMonthlyExpiry(date) ? readAt(EXP.REACH, min) : 1);
 const rangeOf = (d) => Math.log(d.h / d.l);
 /** The scale before session k (without the market and the gap), and the 20-session average, or null. @param S [{ o, h, l, c }] */
 function baseOf(S, k) {
@@ -81,7 +86,7 @@ function wallNow(S, model, { today, min, price = null } = {}) {
   const m = Math.max(1, wild.get(S[k - 1].date) || 1);
   const stretch = model && num(model.stretch) ? Math.min(1.6, Math.max(1, model.stretch)) : 1;
   const from = live ? (num(price) && price > 0 ? price : last.c) : last.c;
-  const w = live ? multAt(min) * (b.base * m + 0.5 * gapOf(S, k, last.o)) * stretch : EVE * b.base * m * stretch;
+  const w = live ? multAt(min) * expiryAt(today, min) * (b.base * m + 0.5 * gapOf(S, k, last.o)) * stretch : EVE * b.base * m * stretch;
   return {
     version: VERSION,
     available: true,
@@ -90,7 +95,7 @@ function wallNow(S, model, { today, min, price = null } = {}) {
     low: r2(from * Math.exp(-w)),
     high: r2(from * Math.exp(w)),
     pct: r2((Math.exp(w) - 1) * 100),
-    ...(live ? { reach: reachOf(S, k, last.o, min, { wild: m }) } : {}),
+    ...(live ? { reach: reachOf(S, k, last.o, min, { wild: m, date: today }), ...(expiryAt(today, min) > 1 ? { expiry: r2(expiryAt(today, min)) } : {}) } : {}),
     wild: r2(m),
     marketKnown: known,
     stretch: r2(stretch),
@@ -99,10 +104,10 @@ function wallNow(S, model, { today, min, price = null } = {}) {
 }
 
 /** One side's usual reach in logs from `min` until `left` minutes later (the close when not given): what touchPct measures against. */
-function reachOf(S, k, open, min, { wild = 1, left = null } = {}) {
+function reachOf(S, k, open, min, { wild = 1, left = null, date = "" } = {}) {
   const b = baseOf(S, k);
   if (!b || !(min < 930) || (num(left) && left <= 0)) return null;
-  const w = readAt(PACE, min) * (b.base * Math.max(1, wild) + 0.5 * gapOf(S, k, open));
+  const w = readAt(PACE, min) * expiryAt(date, min) * (b.base * Math.max(1, wild) + 0.5 * gapOf(S, k, open));
   return num(left) ? w * Math.sqrt(Math.min(1, left / (930 - Math.max(555, min)))) : w;
 }
 /** The chance, %, that `price` is touched from `last` before then. Measured; no direction assumed. */
@@ -155,7 +160,7 @@ function score(acc) {
     if (!x.length) return;
     const m = Math.max(1, (i && of.get(dates[i - 1])) || 1);
     const need = x.map(([t, base, gap, move]) => {
-      const r = move / (multAt(t) * (base * m + gap));
+      const r = move / (multAt(t) * expiryAt(date, t) * (base * m + gap));
       const c = time.get(t);
       c[0] += 1;
       if (r <= 1) c[1] += 1;

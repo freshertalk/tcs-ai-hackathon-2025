@@ -152,7 +152,7 @@ function deskVerdict(symbol, d, { ask = "forecast" } = {}) {
     const l = range.low || {};
     lines.push("", `**Day's range lines (${range.forSession}, from ${range.fromWhat}):** high ${rs(h.p68)} (68%) · ${rs(h.p90)} (90%); low ${rs(l.p68)} (68%) · ${rs(l.p90)} (90%)${range.proven ? " — the method beat the average range on the bench" : ""}.`);
   }
-  if (wall) lines.push("", `**99% range (${wall.forSession === "today" ? "from now to the close" : "the next session"}, from ${rs(wall.from)}):** ${rs(wall.low)} to ${rs(wall.high)}. How far it can go on all but the rarest days, up or down alike; it is no direction.`);
+  if (wall) lines.push("", `**99% range (${wall.forSession === "today" ? "from now to the close" : "the next session"}, from ${rs(wall.from)}):** ${rs(wall.low)} to ${rs(wall.high)}. How far it can go on all but the rarest days, up or down alike; it is no direction.${wall.expiry ? " Widened for today's monthly expiry, when the afternoon's moves are larger." : ""}`);
 
   const mc = p.morning && p.morning.morning && p.morning.morning.available ? p.morning.morning.call : null;
   if (mc) {

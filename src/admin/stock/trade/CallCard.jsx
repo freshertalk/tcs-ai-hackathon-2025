@@ -271,6 +271,12 @@ function Wall({ w }) {
           <dt>From {px(w.from)}, either way</dt>
           <dd>{w.pct}%</dd>
         </div>
+        {w.expiry > 1 && (
+          <div>
+            <dt>Monthly expiry today</dt>
+            <dd>widened ×{w.expiry}</dd>
+          </div>
+        )}
         <div>
           <dt>Largest usual loss on ₹1 lakh</dt>
           <dd>₹{Math.round(w.pct * 1000).toLocaleString("en-IN")}</dd>

@@ -52,3 +52,18 @@ Single months swing by up to 5 points, once 8, with calm and storm; November and
 
 **What changes for the user:** a target must have a true 8% chance (it used to be about 4%), and "within reach" a true 25% (it used to be about 14%), so far targets are now
 called what they are. The call card's supports and resistances show the chance too. The formula stays only for stocks with fewer than 20 earlier sessions.
+
+## The monthly expiry (added the same day, `market/expiryday.js`)
+
+Hourly bars, 100 stocks, February 2024 to December 2026: 34 monthly expiries against all other days.
+
+| From | Usual reach, 2024–25 | t | 99% range held on 2026's expiries, before | after |
+|---|---|---|---|---|
+| 9:15 AM | ×1.04 | 1.3 | 99.4 | 99.4 |
+| 12:15 PM | ×1.16 | 3.7 | 98.6 | 99.4 |
+| 2:15 PM | ×1.32 | 5.5 | 98.2 | 99.3 |
+| 3:15 PM | ×1.35 | 5.7 | 97.0 | 99.0 |
+
+The factors come from 23 expiries of 2024 and 2025; the 11 of 2026 were kept aside. They widen the 99% range, raise the chance of a touch, and are part of the nightly check.
+Measured on the morning too (no difference) and on 116 weekly expiries (range from 2:15 PM −0.5%, t −0.2: no difference, so nothing is changed). It says how far, not which way.
+The date is the exchange's own from the contract list; the rule (last Tuesday, moved back over holidays) stands in for it and matched all 34 real expiries.

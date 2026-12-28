@@ -7,7 +7,7 @@ WhatsApp, the "day report" messages) and shows them under Settings → Site heal
 ## 8:50 AM on a trading day: ready to trade?
 
 - the Zerodha login; last session's price history complete; the forecaster learned to last session; loss limits set and no halt; no forecast that broke its promise
-- what is special today: an expiry, ex-dates and board meetings among the NIFTY 100, stocks in the F&O ban
+- what is special today: an expiry (on the monthly one: moves from 2:15 PM are about 30% larger, doc 44), ex-dates and board meetings among the NIFTY 100, stocks in the F&O ban
 - if something was missing, one second look between 9:05 and 9:20. A server started later than 9:20 sends nothing.
 
 ## 7 PM: did the forecasts keep their promises?

@@ -239,7 +239,7 @@ function levelMap(pos, bars, opts = {}) {
   const sqAt = opts.squareOffAt || squareOffAt(now, { cas: opts.cas !== false });
   const minutesLeft = Math.max(0, Math.round((sqAt - now) / 60000));
   const min = Math.floor(((now + IST) % 86400000) / 60000);
-  const reach = today.length ? WALL.reachOf(daily, daily.length, today[0].o, min, { left: minutesLeft }) : null;
+  const reach = today.length ? WALL.reachOf(daily, daily.length, today[0].o, min, { left: minutesLeft, date: new Date(now + IST).toISOString().slice(0, 10) }) : null;
   const odds = { last, reach, sigma1, minutesLeft };
   let merged = groups.map((g) => {
     const best = g.items.slice().sort((a, b) => (WEIGHT[b.source] || 1) - (WEIGHT[a.source] || 1))[0];
