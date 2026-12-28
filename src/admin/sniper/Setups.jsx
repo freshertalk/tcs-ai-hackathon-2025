@@ -9,6 +9,44 @@ const R = (x) => (isNum(x) ? `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(x).t
 const STAGE = { proven: "Proven", trial: "On trial (paper)", retired: "Retired", dropped: "Dropped" };
 const n = (x) => Number(x || 0).toLocaleString("en-IN");
 
+const pct = (x) => (isNum(x) ? `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(x).toFixed(2)}%` : "—");
+
+/** The overnight pair (server/market/nightpair.js): one stock bought, one sold short, paper until it has proved itself. */
+export function Pair({ p, trade }) {
+  if (!p) return null;
+  const proven = p.stage === "proven";
+  return (
+    <div className="sn-pair" role="group" aria-label="Overnight pair">
+      <h4>
+        Overnight pair: {STAGE[p.stage]}
+      </h4>
+      <p className="sn-note">Buys the stock that keeps falling overnight and is bought back by day, and sells short the one that does the opposite. In at 9:20 AM, stop {p.stopPct}% on each, out at the square-off. The market’s own direction cancels out.</p>
+      {p.picks.length > 0 && (
+        <ul className="sn-shots">
+          {p.picks.map((x) => (
+            <li key={x.symbol}>
+              <b>{x.symbol}</b> {x.side === "long" ? "▲ buy" : "▼ sell short"} near {rs(x.entry)}, stop {rs(x.stop)}.{" "}
+              {proven && trade ? (
+                <button type="button" className="adm-btn" onClick={() => trade.openTicket({ symbol: x.symbol, exchange: "NSE", side: x.side === "long" ? "BUY" : "SELL", product: "MIS", type: "LIMIT", quantity: 1, price: x.entry, plan: { stop: x.stop, target: null, risk: null, source: "factory" }, note: "One half of the overnight pair. Take both or neither, with the same rupees in each." })}>
+                  Open the ticket
+                </button>
+              ) : (
+                <b>Paper only.</b>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {p.note && <p className="sn-note">{p.note}</p>}
+      <p className="sn-note">
+        {p.past && p.past.days ? `Replayed on ${n(p.past.days)} past days: ${pct(p.past.gross)} a trade before costs, ${pct(p.past.net)} after them, ${p.past.won}% of days won, worst day ${pct(p.past.worst)}. ` : "There is not enough stored history to replay it yet. "}
+        {p.now && p.now.days ? `Since it went on trial: ${pct(p.now.net)} a trade after costs over ${p.now.days} days. ` : "No new day on trial yet. "}
+        {p.why || (p.next ? `Judged after ${p.next} more days with a pair.` : "")}
+      </p>
+    </div>
+  );
+}
+
 export default function Setups({ v }) {
   const trade = useTrade();
   if (!v) return null;
@@ -17,7 +55,7 @@ export default function Setups({ v }) {
     ? "The evening’s work is running."
     : !q
     ? "The first search has not run yet. It runs in the evening by itself."
-    : `${v.proven ? `${v.proven} proven` : "None proven yet"}, ${v.trial} on trial on paper.${v.proven ? "" : " Nothing here is ready for real money."}`;
+    : `${v.proven ? `${v.proven} proven` : "None proven yet"}, ${v.trial} on trial on paper.${v.proven || (v.pair && v.pair.stage === "proven") ? "" : " Nothing here is ready for real money."}`;
   return (
     <section className="sn" aria-label="Set-ups that prove themselves">
       <header className="sn-top">
@@ -47,6 +85,7 @@ export default function Setups({ v }) {
           ))}
         </ul>
       )}
+      <Pair p={v.pair} trade={trade} />
       <details className="sn-more-box">
         <summary>How each one is doing{q ? `, and what ${n(q.tried)} combinations showed` : ""}</summary>
         {v.setups.length > 0 && (

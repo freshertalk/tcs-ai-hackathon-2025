@@ -1,0 +1,57 @@
+# 42. The overnight pair (28 December 2026)
+
+The owner asked for a new intraday strategy, compared with the existing ones. Report 39 had already tried 22,680 combinations of breakouts, gaps,
+levels and trends, and none beat costs. All of them read one stock at a time. This one compares stocks with each other.
+
+## The idea and the rule
+
+Some stocks keep rising between the close and the next open and give it back by day; others do the opposite (Lou, Polk & Skouras 2019, "A Tug of
+War", from memory; not re-read here). One bought and one sold short takes the market's own direction out.
+
+1. Each stock's overnight moves of the last 60 sessions, added up, against the other stocks' (NIFTY 100).
+2. Of those that did it again this morning (a gap on the habit's side, 0.3% or more beyond the middle stock's): buy the weakest, sell short the strongest.
+3. In at 9:20 AM, stop 1.5% on each, out at the square-off. Both or neither. Two of the day's three trades.
+
+## How it was tested
+
+Eight signals with one, three or ten stocks a side were tried on 2008 to 2025, then this rule against three close relatives over four entry and exit
+times on 2024 to 2025. So the design figures flatter it. 2026 was kept closed until the rule was fixed, and then opened once. Prices are Yahoo's.
+All figures are % per side.
+
+| Before costs | Period | Per side | t |
+|---|---|---|---|
+| 9:15 open to 3:15, design | 2024 to 2025 | +0.27% against the average stock | 3.8 |
+| **9:15 open to 3:15, kept aside** | Jan to Sep 2026 | **+0.26%** | 2.8 |
+| 10:15 to 3:15, kept aside | Jan to Sep 2026 | +0.17% | 2.7 |
+| 9:20 to 3:15, kept aside | Oct to Dec 2026 | +0.15% | 1.4 |
+| With the 1.5% stop, from the open | 2026 | +0.23%, 56% of days won, worst day -1.6% | 3.4 |
+
+**After costs the shipped code makes +0.05% a side** on the 59 newest sessions with real 9:20 prices (+0.17% before; t 0.5, 58% of days won).
+Charges are 0.083% at ₹1 lakh a side, 0.059% at ₹2 lakh, 0.106% at ₹50,000 or less, and slippage is counted at 0.04%.
+
+## Against the existing strategies
+
+| | Before costs | After costs |
+|---|---|---|
+| The sniper's set-ups (report 39, 4a) | -0.11R to -0.17R | -0.53R to -0.56R |
+| Best of the 22,680 combinations | no better than luck | none passed |
+| The overnight pair, newest 59 sessions | +0.12R | +0.03R, not yet beyond luck |
+
+## Judgement
+
+The first idea on this desk whose edge before costs held on sessions kept aside. The profit after costs is **not proven**, so it is on trial on
+paper (`proof.js`, as one that had not passed): judged after 40, 80 and 160 days with a pair, dropped if it loses. With an edge this thin it
+may well end as "no more than luck". It never sends an order.
+
+## Weak points
+
+- Most of the gain comes before 12:15, and the part between 9:15 and 9:20 cannot be had.
+- The list is today's NIFTY 100, so stocks that fell out are missing. The early years look much better than the recent ones; do not read them as a promise.
+- A dividend's ex-date looks like a fall overnight.
+- Taking three stocks a side instead of one was weaker on the 2026 sessions (+0.07%, t 1.2), so part of the result may be good fortune.
+
+## Where
+
+`server/market/nightpair.js` (the rule), `server/factory-job.js` (the evening's replay on the server's own Zerodha bars), `server/setupfactory.js`
+(trial and the 9:20 pick, record `market/night-pair.json`), `src/admin/sniper/Setups.jsx`. Tests: `server/test/nightpair.test.js`.
+The first evening gives the replay on the server's own history, the first live pick is the next trading day at 9:20 AM.

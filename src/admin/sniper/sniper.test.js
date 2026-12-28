@@ -79,6 +79,22 @@ test("set-ups: one on trial is paper with no button, a proven one opens the tick
   expect(box.textContent).toMatch(/first search has not run yet/);
 });
 
+test("the overnight pair is paper until proven; a proven one opens a ticket for each half and sends nothing", async () => {
+  const pair = { stage: "trial", why: "", next: 39, since: "2026-12-28", stopPct: 1.5, note: "", past: { days: 190, gross: 0.21, net: 0.09, t: 1.2, won: 56, worst: -1.6 }, now: { days: 1, net: -0.05 }, picks: [{ symbol: "HINDALCO", side: "long", entry: 900, stop: 886.5 }, { symbol: "LTM", side: "short", entry: 4106, stop: 4167.6 }] };
+  const v = { search: null, setups: [], picks: [], proven: 0, trial: 0, pair };
+  const opened = [];
+  const show = (x) => act(async () => root.render(<TradeCtx.Provider value={{ openTicket: (t) => opened.push(t) }}><Setups v={x} /></TradeCtx.Provider>));
+  await show(v);
+  for (const w of ["On trial (paper)", "HINDALCO ▲ buy", "LTM ▼ sell short", "Paper only.", "+0.21% a trade before costs, +0.09% after them", "Judged after 39 more days"]) expect(box.textContent).toContain(w);
+  expect(box.querySelectorAll("button")).toHaveLength(0);
+  await show({ ...v, pair: { ...pair, stage: "proven" } });
+  const both = [...box.querySelectorAll("button")];
+  expect(both).toHaveLength(2);
+  await act(async () => both[1].click());
+  expect(opened[0]).toMatchObject({ symbol: "LTM", side: "SELL", product: "MIS", plan: { stop: 4167.6 } });
+  expect(posts()).toHaveLength(0);
+});
+
 test("a ready shot shows the whole order, says SIMULATED, and one press sends exactly what is shown", async () => {
   await draw(<SniperHost armMs={0} />);
   const text = box.textContent;

@@ -1,0 +1,126 @@
+"use strict";
+// The overnight pair (28 December 2026) — docs/architecture/42-the-overnight-pair.md. One pair of stocks a day, long and short.
+//
+// THE IDEA    some stocks keep rising between the close and the next open and give it back during the day; others keep falling
+//             overnight and are bought back during the day. Published abroad (Lou, Polk & Skouras, "A Tug of War", 2019) and
+//             found in the NIFTY 100 in every period since 2008. Buying one and selling the other takes the market's own
+//             direction out, which is most of the noise in every other set-up of this desk.
+// THE RULE    for each stock: its overnight moves over the last 60 sessions, added up, against the other stocks'. Of those that did
+//             it again this morning (a gap on the habit's side, 0.3% or more beyond the middle stock's), BUY the weakest
+//             overnight, SELL SHORT the strongest. In at 9:20, stop 1.5%, out at the square-off time
+// ITS STATE   the edge is there before costs; costs take most of it. So it is paper until proof.js says otherwise
+//
+// The same functions pick in the evening's replay and at 9:20 live. Pure: no clock, no network, no record, no order.
+
+const { exitMinFor } = require("./session");
+
+const RULE = { version: 1, look: 60, habit: 1, gap: 0.3, stop: 1.5, entryMin: 560, notional: 100000, slipPct: 0.02, stressPct: 0.05, broken: 20, minStocks: 40 };
+const IST = 5.5 * 3600000;
+const num = (x) => typeof x === "number" && Number.isFinite(x);
+const minOf = (t) => Math.round(((t + IST) % 86400000) / 60000);
+const mean = (a) => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : null);
+const r3 = (x) => (num(x) ? Math.round(x * 1000) / 1000 || 0 : null);
+const median = (a) => {
+  const s = [...a].sort((x, z) => x - z);
+  return s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2;
+};
+/** From a close to the next open, %. A jump beyond 20% is a split or a bad print, not a move: null. */
+const nightOf = (close, open) => {
+  if (!(close > 0) || !(open > 0)) return null;
+  const p = Math.log(open / close) * 100;
+  return Math.abs(p) > RULE.broken ? null : p;
+};
+
+/** One leg on one session's 5-minute bars, % of the entry after charges and slippage. @returns { net, stress, gross, how } or null */
+function leg(date, bars, s, cost) {
+  const j0 = bars.findIndex((b) => minOf(b.t) === RULE.entryMin);
+  if (j0 < 0) return null;
+  const out = exitMinFor(date);
+  const entry = bars[j0].o;
+  const stop = entry * (1 - (s * RULE.stop) / 100);
+  let px = null;
+  let how = "time";
+  for (let j = j0; j < bars.length && px === null; j += 1) {
+    const b = bars[j];
+    if (minOf(b.t) >= out) px = b.o;
+    else if (s > 0 ? b.l <= stop : b.h >= stop) {
+      px = s > 0 ? Math.min(b.o, stop) : Math.max(b.o, stop);
+      how = "stop";
+    }
+  }
+  if (px === null) px = bars[bars.length - 1].c;
+  const gross = ((px - entry) * s * 100) / entry;
+  const paid = (cost(entry, px, RULE.notional / entry, s > 0) / RULE.notional) * 100;
+  return { gross, net: gross - paid - 2 * RULE.slipPct, stress: gross - paid - 2 * RULE.stressPct, how };
+}
+
+/** A stock's sessions [{ date, b }] (oldest first) as this rule needs them, each with both possible legs already worked out. */
+function rowsOf(days, cost) {
+  return days
+    .filter((d) => d.b.length && minOf(d.b[0].t) === 555)
+    .map((d) => ({ date: d.date, o: d.b[0].o, c: d.b[d.b.length - 1].c, up: leg(d.date, d.b, 1, cost), down: leg(d.date, d.b, -1, cost) }));
+}
+/** The habit known before session i: the last 60 overnight moves added up, or null without them. */
+function habitBefore(rows, i) {
+  if (i < RULE.look + 1) return null;
+  let sum = 0;
+  for (let k = i - RULE.look; k < i; k += 1) sum += nightOf(rows[k - 1].c, rows[k].o) || 0;
+  return sum;
+}
+
+/** The pair. @param list [{ symbol, habit, gap }] every stock this morning @returns { long, short } each { symbol, habit, z, gap }, or null */
+function pick(list) {
+  const all = list.filter((x) => num(x.habit) && num(x.gap));
+  if (all.length < RULE.minStocks) return null;
+  const m = mean(all.map((x) => x.habit));
+  const sd = Math.sqrt(mean(all.map((x) => (x.habit - m) ** 2)));
+  if (!(sd > 0)) return null;
+  const mid = median(all.map((x) => x.gap));
+  const seen = all.map((x) => ({ ...x, z: (x.habit - m) / sd, rel: x.gap - mid })).filter((x) => Math.abs(x.z) >= RULE.habit && Math.abs(x.rel) >= RULE.gap && Math.sign(x.z) === Math.sign(x.rel));
+  const by = seen.sort((a, z) => a.z - z.z || (a.symbol < z.symbol ? -1 : 1));
+  const long = by[0];
+  const short = by[by.length - 1];
+  return long && long.z < 0 && short.z > 0 ? { long, short } : null;
+}
+
+/** Every session replayed. @param rows { symbol: rowsOf(…) } @returns [{ date, n, R, stress, gross, net, long, short }] oldest first */
+function replay(rows) {
+  const by = new Map();
+  for (const [symbol, list] of Object.entries(rows))
+    for (let i = RULE.look + 1; i < list.length; i += 1) {
+      const x = { symbol, habit: habitBefore(list, i), gap: nightOf(list[i - 1].c, list[i].o), row: list[i] };
+      (by.get(list[i].date) || by.set(list[i].date, []).get(list[i].date)).push(x);
+    }
+  const out = [];
+  for (const date of [...by.keys()].sort()) {
+    const p = pick(by.get(date));
+    if (!p || !p.long.row.up || !p.short.row.down) continue;
+    const legs = [p.long.row.up, p.short.row.down];
+    const of = (k) => mean(legs.map((l) => l[k]));
+    out.push({ date, n: 2, R: r3(of("net") / RULE.stop), stress: r3(of("stress") / RULE.stop), gross: r3(of("gross")), net: r3(of("net")), long: p.long.symbol, short: p.short.symbol });
+  }
+  return out;
+}
+
+/** What tomorrow at 9:20 needs of each stock: its habit and its last close. @param to the last session of the store */
+function tailOf(rows, to) {
+  const out = {};
+  for (const [symbol, list] of Object.entries(rows)) {
+    const last = list[list.length - 1];
+    const habit = last && last.date === to ? habitBefore([...list, { o: last.c }], list.length) : null;
+    if (habit !== null) out[symbol] = { habit: r3(habit), c: last.c };
+  }
+  return out;
+}
+
+/** The figures of a list of replayed sessions. */
+function sum(days) {
+  const n = days.length;
+  if (!n) return { days: 0, gross: null, net: null, t: null, won: null, worst: null };
+  const net = days.map((d) => d.net);
+  const m = mean(net);
+  const sd = n > 1 ? Math.sqrt(net.reduce((a, x) => a + (x - m) ** 2, 0) / (n - 1)) : 0;
+  return { days: n, from: days[0].date, to: days[n - 1].date, gross: r3(mean(days.map((d) => d.gross))), net: r3(m), t: sd > 1e-9 ? r3((m / sd) * Math.sqrt(n)) : null, won: Math.round((net.filter((x) => x > 0).length / n) * 100), worst: r3(Math.min(...net)) };
+}
+
+module.exports = { RULE, nightOf, leg, rowsOf, habitBefore, pick, replay, tailOf, sum };

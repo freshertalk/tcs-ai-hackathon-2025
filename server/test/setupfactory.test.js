@@ -10,7 +10,7 @@ const B = require("../market/bench");
 const W = require("../market/wideshots");
 const P = require("../market/proof");
 const H = require("../robot/history");
-const { SetupFactory, DOC, TAIL } = require("../setupfactory");
+const { SetupFactory, DOC, TAIL, PAIR } = require("../setupfactory");
 const { DeepHistory } = require("../deephistory");
 const { FileDocs } = require("../docs");
 const { work } = require("../factory-job");
@@ -171,6 +171,8 @@ test("the search runs again only for a reason, a failure keeps the record and sa
   const f = new SetupFactory({ docs, newest: () => "2026-12-24", deep: () => deep, before: () => "", log: quiet, job: async () => { throw new Error("the evening search ended early (stopped)"); } });
   const base = { entries: [], tried: 3, scored: "2026-12-24", nights: 4, search: { version: W.VERSION, sessions: 280 } };
   docs.write(DOC, base);
+  assert.match(f.behind(), /overnight pair/, "the pair has its own record");
+  docs.write(PAIR, { to: "2026-12-24" });
   assert.equal(f.behind(), "");
   deep = { sessions: 1200, running: true };
   assert.equal(f.behind(), "", "not while it is still downloading");

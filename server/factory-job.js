@@ -11,6 +11,7 @@
 const fs = require("fs");
 const os = require("os");
 const W = require("./market/wideshots");
+const NP = require("./market/nightpair");
 
 async function work({ entries = [], search = false, flips }, { open, now = Date.now(), step = null }) {
   const { costOf } = require("./setuplab");
@@ -21,8 +22,16 @@ async function work({ entries = [], search = false, flips }, { open, now = Date.
   const world = await W.worldOf({ symbols: [...h.rows.keys()].sort(), bars: (s) => h.unpack(h.rows.get(s)), cost: costOf, slipPct, pause, step, tail: true });
   const fresh = {};
   for (const e of entries) fresh[e.id] = await W.forwardOf(world, e.c, e.since);
+  // the overnight pair (market/nightpair.js): every session replayed, and what tomorrow's 9:20 needs
+  const rows = {};
+  for (const s of h.rows.keys()) {
+    rows[s] = NP.rowsOf(W.daysOf(h.unpack(h.rows.get(s))), costOf);
+    await pause();
+  }
+  const newest = world.dates[world.dates.length - 1] || null;
+  const pair = { days: NP.replay(rows), tail: NP.tailOf(rows, newest) };
   const rec = search ? await W.measureWide({ world, cost: costOf, flips, now, where: "this server", pause, step }) : null;
-  return { at: new Date(now).toISOString(), newest: world.dates[world.dates.length - 1] || null, from: world.dates[0] || null, sessions: world.dates.length, stocks: world.stocks, fresh, search: rec, tails: world.tails };
+  return { at: new Date(now).toISOString(), newest, from: world.dates[0] || null, sessions: world.dates.length, stocks: world.stocks, fresh, search: rec, tails: world.tails, pair };
 }
 
 if (require.main === module) {
