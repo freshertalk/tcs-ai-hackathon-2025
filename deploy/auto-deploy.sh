@@ -29,7 +29,11 @@ main() {
 
   log() { printf '%s [auto-deploy] %s\n' "$(date '+%Y-%m-%d %H:%M:%S %z')" "$1"; }
 
+  # how it stands, for the Deploy button in the app (server/deploy-request.js): a word, then a line of text
+  tell() { [ "$status_only" = 1 ] || printf '%s\n%s\n' "$1" "${2:-}" > "$app_dir/.git/auto-deploy-state" 2> /dev/null || true; }
+
   if ! git fetch --quiet origin "$branch" 2> /dev/null; then
+    tell offline "GitHub could not be reached"
     [ "$status_only" = 1 ] && log "GitHub could not be reached"
     return 0
   fi
@@ -51,21 +55,38 @@ main() {
     return 0
   fi
 
-  current && return 0
-  [ "$times" -ge 2 ] && return 0
+  local title asked="$app_dir/.git/auto-deploy-request" why
+  title="$(git log -1 --format='%h %s' "$want")"
+  if current; then
+    rm -f "$asked"
+    tell current "$title"
+    return 0
+  fi
+  # the button was pressed: a commit given up on is tried again (the note is taken away only when a deploy starts)
+  [ -e "$asked" ] && times=0
+  if [ "$times" -ge 2 ]; then
+    touch "$app_dir/.git/auto-deploy-state" 2> /dev/null || true # keeps the reason that is written there
+    return 0
+  fi
   # a deploy is running (by hand, or the last one of ours). An hour-old lock was left behind: stock-deploy clears it.
   if [ -d "$lock" ] && [ -z "$(find "$lock" -maxdepth 0 -mmin +60 2> /dev/null)" ]; then return 0; fi
 
   printf '%s %s\n' "$want" "$((times + 1))" > "$state_dir/tried"
-  log "deploying $(git log -1 --format='%h %s' "$want")"
-  bash "$app_dir/deploy/stock-deploy.sh" < /dev/null 2>&1 || true
+  rm -f "$asked"
+  tell waiting "$title"
+  log "deploying $title"
+  bash "$app_dir/deploy/stock-deploy.sh" < /dev/null 2>&1 | tee "$state_dir/last.log" || true
+  why="$(sed 's/\x1b\[[0-9;]*m//g' "$state_dir/last.log" 2> /dev/null | grep -A2 'stock-deploy stopped:' | tr -s '\n ' ' ' | cut -c1-240 || true)"
   have="$(cat "$record" 2> /dev/null || true)"
   if current; then
     rm -f "$state_dir/tried"
+    tell current "$title"
     log "done"
   elif [ "$times" -ge 1 ]; then
+    tell failed "$title. $why"
     log "FAILED twice: left alone until a newer commit arrives, or run  stock-deploy  by hand"
   else
+    tell retrying "$title. $why"
     log "FAILED: one more try in 2 minutes"
   fi
 }

@@ -140,6 +140,7 @@ const { JournalCapture } = require("./journal-capture");
 const { WhatsAppService, mountWhatsApp } = require("./whatsapp");
 const { buildHealth } = require("./health");
 const opsReport = require("./ops-report");
+const deployRequest = require("./deploy-request");
 const { chargeParts } = require("./trading/journal");
 const { TradingService } = require("./trading/service");
 const { mountTrading } = require("./trading/routes");
@@ -1992,6 +1993,15 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   if (trainGuard) trainGuard.memory = memory;
   if (!underTest && opts.memoryWatch !== false) memory.start();
   app.get("/api/admin/system/memory", requireSuper, (req, res) => res.json(memory.status()));
+  // deploy from a phone or tablet (server/deploy-request.js): a note for the VPS's own timer; no command is run from here
+  const deployRoot = opts.deployRoot || path.join(__dirname, "..");
+  app.get("/api/admin/system/deploy", requireSuper, (req, res) => res.json(deployRequest.status(deployRoot)));
+  app.post("/api/admin/system/deploy", requireSuper, limiter(10, 60 * 1000), (req, res) => {
+    const r = deployRequest.request(deployRoot);
+    if (!r.ok) return res.status(409).json({ error: r.state, message: r.state === "deploying" ? "A deploy is already running." : "The server's deploy timer is not running. On the VPS, once: stock-deploy --auto-on" });
+    audit(req, "deploy_asked", req.user.email);
+    res.json(r);
+  });
   app.get("/api/admin/market/setup", requireAdmin, limiter(240, 60 * 1000), hWrap(async () => setup.view()));
   // The research dossier (server/dossier.js): everything the desk knows about one stock in one read — for TradeAI's deep research
   const researchOf = (symbol) => dossier(symbol, { market, horizon, evidence, ahead, consensus, delivery, setup, ensemble: ai.ensemble, now: opts.now });

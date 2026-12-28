@@ -7,6 +7,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
+const D = require("../deploy-request");
 
 const DEPLOY = path.join(__dirname, "..", "..", "deploy");
 const skip = process.platform === "win32" ? "bash and cron are the server's" : false;
@@ -106,4 +107,37 @@ test("--auto-on adds one line and keeps the others; --auto-off takes only its ow
   assert.match(cmd("--auto-status").out, /ON/);
   assert.equal(cmd("--auto-off").code, 0);
   assert.equal(fs.readFileSync(tab, "utf8"), "* * * * * bash deploy/watchdog.sh\n");
+});
+
+test("the app's Deploy button: how it stands, why it failed, and a press tries a given-up commit again", { skip }, (t) => {
+  const s = setup(t);
+  assert.equal(D.status(s.vps).state, "timer-off", "the timer has never run");
+  assert.equal(D.request(s.vps).ok, false);
+  s.auto(SUNDAY);
+  assert.equal(D.status(s.vps).state, "current");
+  assert.match(D.status(s.vps).text, /first/);
+  s.push("second");
+  fs.writeFileSync(path.join(s.root, "broken"), "");
+  fs.writeFileSync(path.join(s.vps, "deploy", "stock-deploy.sh"), 'echo run >> "$HOME/runs"\n[ -e "$HOME/broken" ] && { printf "\\033[31mstock-deploy stopped:\\033[0m the build failed\\n" >&2; exit 1; }\ngit rev-parse origin/main > .git/stock-deploy-last\n');
+  s.auto(SUNDAY);
+  assert.equal(D.status(s.vps).state, "retrying");
+  s.auto(SUNDAY);
+  assert.equal(D.status(s.vps).state, "failed");
+  assert.match(D.status(s.vps).text, /second\. stock-deploy stopped: the build failed/);
+  s.auto(SUNDAY); // left alone, the reason kept
+  assert.equal(s.runs(), 3);
+  assert.match(D.status(s.vps).text, /the build failed/);
+  fs.rmSync(path.join(s.root, "broken"));
+  assert.equal(D.request(s.vps).state, "asked");
+  // another deploy holds the lock: the press is kept until it can start
+  const lock = path.join(s.vps, ".git", "stock-deploy.lock");
+  fs.mkdirSync(lock);
+  s.auto(SUNDAY);
+  assert.equal(D.status(s.vps).state, "deploying");
+  assert.equal(D.request(s.vps).ok, false);
+  fs.rmdirSync(lock);
+  assert.match(s.auto(SUNDAY).out, /done/);
+  assert.equal(D.status(s.vps).state, "current");
+  assert.ok(!fs.existsSync(path.join(s.vps, ".git", D.REQUEST)));
+  assert.equal(D.status(s.vps, Date.now() + 10 * 60 * 1000).state, "timer-off");
 });

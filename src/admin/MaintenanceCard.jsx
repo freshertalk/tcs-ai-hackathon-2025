@@ -7,6 +7,7 @@
 //   flight deck     re-read the open positions now (POST flight/sync)
 //   robot rulebook  set the paper robot's rules back to their starting values (POST robot/reset-rules) — asks first
 //   analytics       the public site's analytics settings page (/vdesk/analytics)
+//   deploy          what is live, and "Deploy now" from a phone or tablet (GET/POST system/deploy) — asks first
 // Nothing here places an order or spends AI credit.
 import React, { useCallback, useEffect, useState } from "react";
 import { api } from "./api";
@@ -14,32 +15,52 @@ import { adminPath } from "./paths";
 import { useDialog } from "./dialog/DialogProvider";
 import { everyVisible } from "./visible";
 
+const DEPLOY = {
+  current: "Up to date. The newest version is live",
+  waiting: "A newer version is waiting. It goes live within minutes",
+  asked: "Asked. It starts within 2 minutes",
+  deploying: "Deploying now. This takes a few minutes",
+  retrying: "The last try failed. It is tried once more within 2 minutes",
+  failed: "The deploy failed twice. The site still runs the version before it",
+  offline: "The server could not reach GitHub. It tries again every 2 minutes",
+  "timer-off": "The server's deploy timer is not running. On the VPS, once: stock-deploy --auto-on",
+};
+
 export default function MaintenanceCard() {
   const ask = useDialog();
   const [mem, setMem] = useState(null);
   const [scan, setScan] = useState(null);
+  const [dep, setDep] = useState(null);
   const [busy, setBusy] = useState("");
   const [note, setNote] = useState("");
+  const readDeploy = useCallback(() => {
+    api("/api/admin/system/deploy")
+      .then((d) => d && DEPLOY[d.state] && setDep(d))
+      .catch(() => {}); // the server restarts at the end of a deploy: the last answer stays
+  }, []);
   const load = useCallback(() => {
+    readDeploy();
     api("/api/admin/system/memory")
       .then(setMem)
       .catch(() => setMem(null));
     api("/api/admin/scanner")
       .then((v) => setScan(v && v.settings ? v.settings : null))
       .catch(() => setScan(null));
-  }, []);
+  }, [readDeploy]);
   useEffect(load, [load]);
   // 6 Dec 2026: the memory gauge moves while the card is open (every 30 s, only while the tab is in view); a failed read keeps it
   useEffect(
     () =>
       everyVisible(
-        () =>
+        () => {
+          readDeploy();
           api("/api/admin/system/memory")
             .then((m) => m && setMem(m))
-            .catch(() => {}),
+            .catch(() => {});
+        },
         30000
       ),
-    []
+    [readDeploy]
   );
   const run = async (id, fn, done) => {
     setBusy(id);
@@ -58,6 +79,10 @@ export default function MaintenanceCard() {
     const yes = await ask({ tone: "danger", title: "Reset the paper robot's rulebook?", body: "Its rules go back to their starting values and its active self-corrections are reverted. Its trades and history are kept. The robot trades on paper only.", confirmText: "Reset the rules", cancelText: "Keep them" });
     if (yes) run("robot", () => api("/api/admin/robot/reset-rules", { method: "POST" }), () => "The robot's rulebook is back to its starting values.");
   };
+  const deployNow = async () => {
+    const yes = await ask({ title: "Deploy the newest version now?", body: "What is on GitHub's main goes live within minutes. If the server's own code changed, the site is away for some seconds while it restarts.", confirmText: "Deploy now", cancelText: "Not now" });
+    if (yes) run("deploy", () => api("/api/admin/system/deploy", { method: "POST" }), () => "Asked. The server starts the deploy within 2 minutes.");
+  };
   return (
     <section className="mnt" aria-labelledby="mnt-h">
       <h4 id="mnt-h">Maintenance</h4>
@@ -68,6 +93,14 @@ export default function MaintenanceCard() {
         </p>
       )}
       <ul className="mnt__list">
+        <li>
+          <b>Deploy</b>
+          <span>{dep ? DEPLOY[dep.state] : "not read"}</span>
+          <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" disabled={Boolean(busy) || !dep || ["deploying", "asked", "current", "timer-off"].includes(dep.state)} onClick={deployNow}>
+            Deploy now
+          </button>
+          {dep && dep.text && <small>{dep.text}</small>}
+        </li>
         <li>
           <b>Server memory</b>
           <span>{mem ? `${mem.level || "ok"} · heap ${mem.heapMB ?? "—"} of ${mem.heapLimitMB} MB · process ${mem.rssMB ?? "—"} of ${mem.rssLimitMB} MB` : "not read"}</span>

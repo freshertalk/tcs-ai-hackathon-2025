@@ -222,7 +222,9 @@ GitHub is live within minutes, with no laptop on (`deploy/auto-deploy.sh`, every
 no key to the server is kept anywhere else. It deploys at any hour, market hours included
 (the owner's wish, 28 Dec 2026): a change to the server's own code restarts it for some seconds, the site's files alone restart nothing. A
 deploy that fails is tried once more, then left until a newer commit arrives. `--auto-status` says what it is waiting for,
-`--auto-off` stops it, the log is `~/.pm2/logs/auto-deploy.log`. Because of this, only tested work may be pushed to `main`.
+`--auto-off` stops it, the log is `~/.pm2/logs/auto-deploy.log`. From a phone or tablet: Home → Site health → Maintenance → **Deploy** says
+what is live or why the last deploy failed, and **Deploy now** tries again (superadmins; `server/deploy-request.js`: the site only leaves a note for
+the timer and runs no command itself). Because of this, only tested work may be pushed to `main`.
 
 **The laptop keeps itself up to date** (Windows). Once, in the project's folder:
 `powershell -ExecutionPolicy Bypass -File scripts\laptop-sync.ps1 -Install`. While the laptop is on, every 5 minutes it takes
