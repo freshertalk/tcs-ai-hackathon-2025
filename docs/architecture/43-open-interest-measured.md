@@ -35,3 +35,11 @@ nothing is named with "not counted". Until 60 sessions are measured for the same
 Ten filters (volume, liquidity, gap size, volatility, a second habit) and 32 ways out and sizes were tried on 2024 to 2025. None was clearly
 better than the plain rule; a wider or no stop earns 0.03 to 0.06% more with worst days of -2.5% to -6.7%. The rule stays as it is. Heavy volume
 the day before was the only warning (+0.05%, t 0.6, against +0.20%), but leaving those days out did not raise the average.
+
+## Lessons that waited for no proof
+
+- **Exit rules against your own exits** (`analysis/lab.js`): a rule that could replay only some of the trades was set against your result on all of
+  them, so trades it never touched counted as its gain. Now the same trades. "More than luck" needs 20 trades, 10 days and t 2.5, days counted whole.
+- **Weakest hour**: from 3 trades to 10 trades on 5 days with t -2.
+- **Higher grades pay more** (`market/tradecore.js`): any gap between ten calls each was enough. Now more than twice the joint error.
+- **A stock's own breakouts** (`market/direction.js`): moved its direction score from 5 breakouts. Now only when further from 50% than luck takes them.

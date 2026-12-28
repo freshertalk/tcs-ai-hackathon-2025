@@ -144,8 +144,10 @@ function buildDirection({ sheet, edge = null, profile = null, market = null }) {
     hb.evidence.push(`Its trend by its own 1-year record: ${t || "unknown"}.`);
     const bo = profile.breakouts;
     if (bo && isNum(bo.followThroughPct) && bo.n >= 5) {
-      hb.score += bo.followThroughPct >= 60 ? 15 : bo.followThroughPct <= 40 ? -15 : 0;
-      hb.evidence.push(`Its 20-day breakouts followed through ${bo.followThroughPct}% of the time (${bo.n} breakouts).`);
+      // counted only when it is further from a coin toss than luck takes it (28 Dec 2026): 5 breakouts of 5 up to about 100 of 60
+      const far = Math.abs(bo.followThroughPct - 50) >= 100 / Math.sqrt(bo.n);
+      hb.score += !far ? 0 : bo.followThroughPct >= 60 ? 15 : bo.followThroughPct <= 40 ? -15 : 0;
+      hb.evidence.push(`Its 20-day breakouts followed through ${bo.followThroughPct}% of the time (${bo.n} breakouts${far ? "" : ": too few to count"}).`);
     }
     (profile.facts || []).slice(1, 3).forEach((f) => hb.evidence.push(f));
   } else {

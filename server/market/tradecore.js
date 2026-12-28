@@ -482,7 +482,10 @@ function review(calls = [], { names = {} } = {}) {
   const b = byGrade.find((g) => g.id === "B");
   const lo = c && c.n >= 10 ? c : b && b.n >= 10 ? b : null;
   const hi = a && a.n >= 10 ? a : b && b.n >= 10 && lo !== b ? b : null;
-  const gradesWork = hi && lo ? (hi.avgR > lo.avgR ? "yes" : "no") : "unknown";
+  // said only when the two differ by more than twice their joint error (28 Dec 2026): ten calls each differ by luck alone
+  const errOf = (x) => (num(x.se) ? x.se : x.days > 1 ? 0 : null); // no error is stored for results that were all alike
+  const apart = hi && lo && errOf(hi) !== null && errOf(lo) !== null ? 2 * Math.hypot(errOf(hi), errOf(lo)) : null;
+  const gradesWork = apart === null || Math.abs(hi.avgR - lo.avgR) <= apart ? "unknown" : hi.avgR > lo.avgR ? "yes" : "no";
   return {
     calls: calls.length,
     settled: settled.length,
@@ -505,7 +508,9 @@ function review(calls = [], { names = {} } = {}) {
         ? "Higher grades have paid more than lower ones so far."
         : gradesWork === "no"
           ? "Higher grades have NOT paid more than lower ones so far: treat the letter with care."
-          : "Too few settled calls to say whether a higher grade pays more.",
+          : hi && lo
+            ? `Not proven yet: ${hi.id} averaged ${hi.avgR}R (${hi.n} calls) and ${lo.id} ${lo.avgR}R (${lo.n}), a gap luck alone could make.`
+            : "Too few settled calls to say whether a higher grade pays more.",
     rule: "Every graded call is followed on 1-minute bars from the minute its entry price trades to its stop, its target or the square-off, in R after Zerodha-style charges on ₹1 lakh, whether or not you took it. A call whose entry never traded is counted as missed, not as a win or a loss. A measured past, not a promise.",
   };
 }

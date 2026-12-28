@@ -276,8 +276,7 @@ function labDay({ date, trips = [], bars = {}, limits = null, maxTrades = 6 }) {
     const xs = replayed.filter((t) => t.whatIf[rule.id]);
     return { id: rule.id, name: rule.name, net: sum(xs, (t) => t.whatIf[rule.id].net), trades: xs.length };
   });
-  const actual = rules[0].net;
-  for (const r of rules) r.vsActual = r2(r.net - actual);
+  for (const r of rules) r.vsActual = vsOwn(r, replayed).total;
   const flagRows = Object.entries(FLAGS)
     .map(([id, x]) => {
       const xs = trades.filter((t) => t.flags.includes(id));
@@ -299,11 +298,30 @@ function labDay({ date, trips = [], bars = {}, limits = null, maxTrades = 6 }) {
     trades,
     summary: { trades: trades.length, replayed: replayed.length, gross, charges, net, capture, ranOn: sum(replayed, (t) => t.read.ranOn), avoided: sum(replayed, (t) => t.read.avoided), score, label: score === null ? "—" : score >= 75 ? "Disciplined" : score >= 50 ? "Mixed" : "Leaky", ...exitStats(replayed) },
     rules,
-    best: rules.slice(1).filter((r) => r.trades).sort((a, b) => b.net - a.net)[0] || null,
+    best: rules.slice(1).filter((r) => r.trades).sort((a, b) => b.vsActual - a.vsActual)[0] || null,
     flags: flagRows,
     limits: limits && (num(limits.stop) || num(limits.target)) ? { stop: r2(limits.stop), target: r2(limits.target) } : null,
     notes,
   };
+}
+
+const PROOF = { trades: 20, days: 10, t: 2.5, hourTrades: 10, hourDays: 5, hourT: 2 }; // 28 Dec 2026: before a lesson asks you to change something
+/** Day totals → how far their sum stands from luck, in errors. Trades of one day stand and fall together, so the day is counted. */
+function dayT(xs, f) {
+  const by = new Map();
+  for (const t of xs) by.set(istDate(t.entryAt), (by.get(istDate(t.entryAt)) || 0) + f(t));
+  const v = [...by.values()];
+  const m = v.reduce((a, x) => a + x, 0) / (v.length || 1);
+  const sd = v.length > 1 ? Math.sqrt(v.reduce((a, x) => a + (x - m) ** 2, 0) / (v.length - 1)) : 0;
+  return { days: v.length, t: sd > 1e-9 ? (m / sd) * Math.sqrt(v.length) : v.length > 1 && Math.abs(m) > 1e-9 ? Math.sign(m) * 99 : 0 };
+}
+/** A fixed exit rule against your own exits ON THE SAME TRADES: a rule that could replay fewer trades is not credited with the rest. */
+function vsOwn(rule, replayed) {
+  if (rule.id === "actual") return { total: 0, days: dayT(replayed, (t) => t.net).days, proven: false };
+  const xs = replayed.filter((t) => t.whatIf[rule.id]);
+  const gap = (t) => t.whatIf[rule.id].net - t.net;
+  const d = dayT(xs, gap);
+  return { total: r2(xs.reduce((a, t) => a + gap(t), 0)), days: d.days, proven: xs.length >= PROOF.trades && d.days >= PROOF.days && Math.abs(d.t) >= PROOF.t };
 }
 
 /**
@@ -322,7 +340,12 @@ function labRange(labs) {
     const xs = replayed.filter((t) => t.whatIf[rule.id]);
     return { id: rule.id, name: rule.name, net: sum(xs, (t) => t.whatIf[rule.id].net), trades: xs.length, wins: xs.filter((t) => t.whatIf[rule.id].net > 0).length };
   });
-  for (const r of rules) r.vsActual = r2(r.net - rules[0].net);
+  for (const r of rules) {
+    const v = vsOwn(r, replayed);
+    r.vsActual = v.total;
+    r.proven = v.proven;
+    r.days = v.days;
+  }
   const flags = Object.entries(FLAGS)
     .map(([id, x]) => {
       const xs = trades.filter((t) => t.flags.includes(id));
@@ -348,18 +371,19 @@ function labRange(labs) {
     { id: "short", name: "Shorts", ...ctx((t) => t.side === "short") },
   ].filter((x) => x.trades);
   const scores = days.map((d) => d.summary.score).filter(num);
-  const best = rules.slice(1).filter((r) => r.trades).sort((a, b) => b.net - a.net)[0] || null;
+  const best = rules.slice(1).filter((r) => r.trades).sort((a, b) => b.vsActual - a.vsActual)[0] || null;
   const rs = (x) => `₹${Math.round(Math.abs(x)).toLocaleString("en-IN")}`;
   const lessons = [];
-  if (best && best.vsActual > 0 && best.trades >= 5) lessons.push(`“${best.name}” would have made ${rs(best.vsActual)} more than your own exits on the same ${best.trades} entries.`);
-  else if (best && best.vsActual < 0 && best.trades >= 5) lessons.push(`Your own exits beat every fixed rule tested, by at least ${rs(-best.vsActual)} — your exit timing is a strength.`);
+  if (best && best.vsActual > 0 && best.trades >= 5) lessons.push(`“${best.name}” would have made ${rs(best.vsActual)} more than your own exits on the same ${best.trades} entries${best.proven ? `, over ${best.days} days: more than luck explains.` : `. Too few or too uneven to change your exits for (${best.days} day${best.days === 1 ? "" : "s"}): the best of ${rules.length - 1} rules always looks good.`}`);
+  else if (best && best.vsActual < 0 && best.trades >= 5) lessons.push(`Your own exits beat every fixed rule tested, by at least ${rs(-best.vsActual)}${best.proven ? ": your exit timing is a strength." : ` so far (${best.days} day${best.days === 1 ? "" : "s"}, not yet proof).`}`);
   const worst = flags.filter((x) => x.net < 0 && x.count >= 2)[0];
   if (worst) lessons.push(`${worst.name}: ${worst.count} trades, ${worst.net < 0 ? "−" : ""}${rs(worst.net)} net${worst.wins ? ` (${worst.wins} won)` : ""}. ${worst.text}`);
   const against = context.find((x) => x.id === "againstVwap");
   const withV = context.find((x) => x.id === "withVwap");
   if (against && withV && against.trades >= 3 && against.net < withV.net) lessons.push(`Against VWAP you made ${against.net < 0 ? "−" : ""}${rs(against.net)} on ${against.trades} trades; with VWAP ${withV.net < 0 ? "−" : ""}${rs(withV.net)} on ${withV.trades}.`);
-  const hourBad = byHour.filter((x) => x.trades >= 3).sort((a, b) => a.net - b.net)[0];
-  if (hourBad && hourBad.net < 0) lessons.push(`Your weakest hour is ${hourBad.label}: ${hourBad.trades} trades, −${rs(hourBad.net)} net.`);
+  const hourBad = byHour.filter((x) => x.trades >= PROOF.hourTrades).sort((a, b) => a.net - b.net)[0];
+  const hourT = hourBad ? dayT(trades.filter((t) => istHour(t.entryAt) === hourBad.hour), (t) => t.net) : null;
+  if (hourBad && hourBad.net < 0 && hourT.days >= PROOF.hourDays && hourT.t <= -PROOF.hourT) lessons.push(`Your weakest hour is ${hourBad.label}: ${hourBad.trades} trades, −${rs(hourBad.net)} net.`);
   if (num(capture) && capture < 40 && replayed.length >= 5) lessons.push(`You kept ${capture}% of the best move on average; after your exits the price ran on by ${rs(sum(replayed, (t) => t.read.ranOn))} in all.`);
   return {
     days: days.length,

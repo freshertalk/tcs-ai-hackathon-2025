@@ -101,3 +101,25 @@ test("a period: the best exit rule on your own entries, what each habit cost, by
   assert.ok(r.lessons.length >= 1);
   assert.ok(r.lessons.some((l) => /Revenge trade|would have made|kept/.test(l)));
 });
+
+test("28 Dec 2026: an exit rule is compared on the trades it could replay, and advice waits for proof over days", () => {
+  const day = (i) => `2026-10-${String(i + 1).padStart(2, "0")}`;
+  const mk = (n, gap, other = 0) =>
+    Array.from({ length: n }, (_, i) => {
+      const at = Date.parse(`${day(i)}T10:00:00+05:30`);
+      const t = (k, whatIf) => ({ key: `${i}${k}`, symbol: "SBIN", side: "long", entryAt: at, exitAt: at + 6e5, net: -100, pnl: -80, charges: 20, holdMin: 10, flags: [], intraday: true, read: { mfe: 50, ranOn: 0, avoided: 0 }, whatIf });
+      const trades = [t("a", { close: { net: -100 + gap(i) } }), t("b", { close: { net: -100 + gap(i) } })];
+      if (other) trades.push({ ...t("c", {}), net: other });
+      return { date: day(i), trades, summary: { net: 0, score: 50 } };
+    });
+  const partial = labRange(mk(4, () => 0, -900));
+  assert.equal(partial.rules.find((r) => r.id === "close").vsActual, 0, "the trades it never replayed are not its gain");
+  const few = labRange(mk(4, (i) => 90 + i));
+  assert.match(few.lessons.join(" "), /would have made .* Too few or too uneven/);
+  const uneven = labRange(mk(14, (i) => (i === 3 ? 4000 : -20)));
+  assert.match(uneven.lessons.join(" "), /Too few or too uneven/);
+  const real = labRange(mk(14, (i) => 90 + (i % 3) * 10));
+  assert.match(real.lessons.join(" "), /over 14 days: more than luck explains/);
+  assert.match(real.lessons.join(" "), /weakest hour is 10 AM/);
+  assert.doesNotMatch(few.lessons.join(" "), /weakest hour/, "eight trades name no weakest hour");
+});

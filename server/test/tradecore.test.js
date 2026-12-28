@@ -138,6 +138,9 @@ test("the review: expectancy by grade, set-up, side and time; a losing set-up de
   assert.ok(orb.avgR > 0.5);
   assert.equal(rv.byGrade[0].id, "A");
   assert.equal(rv.gradesWork, "yes");
+  const near = T.review(Array.from({ length: 24 }, (_, i) => mk(i, "orb", i % 2 ? 1 : -1 + (i < 12 ? 0.1 : 0), i < 12 ? "A" : "C")));
+  assert.equal(near.gradesWork, "unknown", "twelve calls each, a hair apart, prove nothing");
+  assert.match(near.gradesNote, /Not proven yet/);
   assert.ok(rv.bySide.find((s) => s.id === "short").avgR < 0);
   assert.ok(rv.byTime.find((s) => s.id === "midday"));
   // the core: the bench has not run; the record proves ORB and drops the fade
