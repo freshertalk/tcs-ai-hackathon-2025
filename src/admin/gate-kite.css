@@ -383,13 +383,9 @@
     background: radial-gradient(80% 60% at 100% 0%, #8f2f42, transparent 70%), linear-gradient(160deg, #6a1a2b, #3d0f1a);
     color: #f3e6dc;
   }
+  /* "Go to the public website", under the card, is the way back here: the corner link belongs to the single-card page */
   .adm .gate.gate--two .gate__top-home {
-    top: 48px;
-    left: calc(20px + clamp(36px, 5vw, 84px));
-    color: #f3e6dc;
-  }
-  .adm .gate.gate--two .gate__top-home:hover {
-    color: #fff;
+    display: none;
   }
   .adm .gate__brandside img {
     border-radius: 18px;
