@@ -78,3 +78,7 @@ average (t -4.7), against +0.16% for the others. Without them 17 days change, by
 Rare, so the total hardly moves, but the reason is mechanical and the days were bad ones. The ex-dates come from NSE's own feed (`filings.exOn`) and
 are kept in the pair's record, so the evening replays what the morning knew. Changed before the first day of the trial was recorded.
 Taking the dividends out of the 60-day habit as well was measured (+0.354%, and lower in 2026): not done.
+
+**Two or three pairs a day** instead of one (the same five years, a side, before costs): smoother, but each further pair earns less and pays the same costs (about 0.12%).
+2025: 0.40, 0.34, 0.32%; 2026: 0.30, 0.20, 0.18%; worst day in 2026 −4.7, −3.3, −2.6% without stops. One pair stays.
+These five years are of today's NIFTY 100 members, which flatters every such figure somewhat.

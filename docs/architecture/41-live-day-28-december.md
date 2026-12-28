@@ -275,3 +275,24 @@ The ranges held more than the 70% they aim at since 1 PM (5 min 74%, 15 min 78%,
   (20 picks, 10 sessions, twice the error), and those that lost, by the same rule (`provenReasons`). The page adds a verdict to each reason.
 - **"The AI has helped"** followed any gap above zero. It needs twice the gap's error (`se` in `tradecore.stats`). The pause when it has not helped
   stays quick, since that only stops spending.
+
+## 20. The close: what the day did and what the desk would have said
+
+Public 5-minute bars to 3:25 PM, 100 stocks. Nifty 25,349 (+0.27%), Bank Nifty 63,347 (+0.59%), India VIX 12.88 (+1.8%, from +4% at midday); 50 up, 50 down. The Nifty's
+whole range was 0.83%. Healthcare +0.65, private banks +0.6, pharma +0.5; auto −0.5, metal −0.4. BAJAJHLDNG +3.3, CUMMINSIND +2.7, DRREDDY +2.0; BOSCHLTD −4.7, TATACONSUM −2.0.
+
+| Forecast ranges, meant to hold 70% | to 11:30 | 11:30 to the close |
+|---|---|---|
+| 5 min | 72.5% | 74.0% |
+| 10 min | 69.7% | 74.9% |
+| 15 min | 68.9% | 76.4% |
+| 30 min | 66.9% | 77.3% |
+
+Right: the ranges in the morning. Too wide: the calm afternoon (nine earlier days held 71% at those hours, so nothing was changed). No direction was
+called at any time, in 28,400 readings, and none was there to be had.
+
+**The overnight pair**, had it been live at 9:20: HINDALCO bought 912.30, out 916.15 (+0.42%); LTM sold 4,106.30, out 4,105.80 (+0.01%); no stop touched (worst −0.66% and
+−0.55%). +0.22% a side before costs, about +0.09% after. One day proves nothing; the trial starts tomorrow.
+
+What the afternoon changed is in 42 (ex-dividend days) and 43 (open interest, lessons that wait for proof, the opening forecast's dividends).
+These figures are from Yahoo and the cloud's own replay; what the server itself recorded was not read from here.
