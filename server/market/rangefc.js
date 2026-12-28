@@ -18,6 +18,10 @@
 //   FORECAST    the up-move (open to high) and the down-move (open to low), each divided by the candidate's volatility, have
 //               an empirical distribution on the EARLIER 70% of sessions; its 50%, 68% and 90% points times today's
 //               volatility are the lines ("the high stays under this line on 68% of sessions")
+//   BEFORE THE OPEN (28 Dec 2026) the lines start at the last close, so the overnight gap belongs in them. They have distances of
+//               their own (`fromClose`), measured from the last close. Until then the open's distances were used, and the 68% and
+//               90% lines held about 64% and 86% (NIFTY 100, 211 held-out sessions). Up and down share one set of distances: the
+//               years they are measured on rose, and that drift is no forecast for tomorrow
 //   SCORE       on the LATEST 30%, never seen by the fit: the pinball loss (Koenker & Bassett 1978), the proper score for a
 //               quantile, each stock-day weighted by its own average range so that no stock dominates; the share of sessions
 //               each line held; and a Diebold & Mariano (1995) test of each candidate's loss against the rule of thumb, with
@@ -160,6 +164,7 @@ function bench(stocks, { split = 0.7 } = {}) {
   const har = fitHar(list, cut);
   // pass 1: every candidate's volatility for every stock-day, and the earlier part's scaled moves
   const pool = Object.fromEntries(IDS.map((id) => [id, { up: [], down: [] }]));
+  const night = Object.fromEntries(IDS.map((id) => [id, []])); // both moves from the last close
   const late = []; // [date, up, down, weight, sig]
   for (const { days: D } of list) {
     const ew = ewmaOf(D);
@@ -175,6 +180,9 @@ function bench(stocks, { split = 0.7 } = {}) {
           if (!(sig[id] > 0)) continue;
           pool[id].up.push(up / sig[id]);
           pool[id].down.push(down / sig[id]);
+          const pc = D[k - 1].c;
+          // nothing of the session is known the evening before: the version that needs its gap has no lines then
+          if (id !== "hargap" && pc > 0) night[id].push(Math.log(d.h / pc) / sig[id], Math.log(pc / d.l) / sig[id]);
         }
       } else late.push([d.date, up, down, sig.adr, sig]);
     }
@@ -185,6 +193,8 @@ function bench(stocks, { split = 0.7 } = {}) {
     const u = pool[id].up.sort((a, z) => a - z);
     const dn = pool[id].down.sort((a, z) => a - z);
     lines[id] = { up: Q.map((q) => r4(ST.quantile(u, q))), down: Q.map((q) => r4(ST.quantile(dn, q))) };
+    const nt = night[id].sort((a, z) => a - z);
+    if (nt.length) lines[id].fromClose = Q.map((q) => r4(ST.quantile(nt, q)));
   }
   if (!lines.adr) return { version: VERSION, available: false, reason: "Too little history before the split to draw the lines.", rows: [], model: null };
   // pass 2: the latest part. Only stock-days every drawn candidate could forecast are scored, so all are judged on the same set
@@ -286,8 +296,10 @@ function forecastNow(rawBars, model, { today = null, sessions = null } = {}) {
   const s = sig[id];
   const line = (mult, dir) => r2(from * Math.exp(dir * mult * s));
   const names = ["half", "p68", "p90"];
-  const high = Object.fromEntries(names.map((n, j) => [n, line(model.lines[id].up[j], 1)]));
-  const low = Object.fromEntries(names.map((n, j) => [n, line(model.lines[id].down[j], -1)]));
+  const L = model.lines[id];
+  const eve = !live && L.fromClose ? L.fromClose : null; // a model measured before 28 Dec 2026 has none
+  const high = Object.fromEntries(names.map((n, j) => [n, line((eve || L.up)[j], 1)]));
+  const low = Object.fromEntries(names.map((n, j) => [n, line((eve || L.down)[j], -1)]));
   const soFar = live ? { high: r2(last.h), low: r2(last.l), highPast: last.h > high.p90 ? "p90" : last.h > high.p68 ? "p68" : null, lowPast: last.l < low.p90 ? "p90" : last.l < low.p68 ? "p68" : null } : null;
   return {
     version: VERSION,

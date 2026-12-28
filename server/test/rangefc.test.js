@@ -140,3 +140,28 @@ test("no model yet, or too little history, says so", () => {
   assert.equal(ok.proven, false);
   assert.match(ok.note, /average daily range/);
 });
+
+test("before the open the lines have distances of their own, measured from the last close with the gap in them (28 Dec 2026)", () => {
+  // steady days, and a jump overnight as large as half a day's range
+  const gap = rng(5);
+  const days = (seed) => {
+    let shift = 1;
+    return RF.seriesOf(LM.sessionsOf(bars5(200, seed))).map((d) => {
+      shift *= Math.exp(0.006 * gauss(gap));
+      return { ...d, o: d.o * shift, h: d.h * shift, l: d.l * shift, c: d.c * shift };
+    });
+  };
+  const rep = RF.bench(Array.from({ length: 16 }, (_, j) => ({ symbol: `S${j}`, days: days(1700 + j) })));
+  const L = rep.model.lines.adr;
+  assert.equal(L.fromClose.length, 3);
+  assert.ok(L.fromClose[1] > L.up[1] * 1.05 && L.fromClose[2] > L.up[2] * 1.05, JSON.stringify(L));
+  assert.equal(rep.model.lines.hargap.fromClose, undefined, "it needs the gap: no lines the evening before");
+  const bars = bars5(40, 2);
+  const at = (model, today) => RF.forecastNow(bars, model, { today });
+  const { fromClose, ...older } = L;
+  const now = { leader: "adr", lines: { adr: L }, har: { har: null, hargap: null } };
+  const then = { ...now, lines: { adr: older } };
+  assert.ok(at(now, "2099-01-01").high.p90 > at(then, "2099-01-01").high.p90, "an older model still draws, with the open's distances");
+  const today = istDate(bars[bars.length - 1].t);
+  assert.deepEqual(at(now, today).high, at(then, today).high, "from the open nothing changes");
+});

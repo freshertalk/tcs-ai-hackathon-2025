@@ -57,10 +57,32 @@ NIFTY 100, 2022 to today, each opening forecast from the sessions before it with
 
 Most of an opening gap stays unknown before the open: about three quarters of the plain miss remains.
 
-## 4. The read-only report
+## 4. The day's high and low
+
+`server/market/rangefc.js` on three years of hourly bars (703 sessions, the newest 211 held out, 20,671 stock-days). The server's own bench uses 5-minute bars.
+
+| Lines | Said | Held (high / low) |
+| --- | --- | --- |
+| Drawn at the open | 68% | 66.7% / 68.2% |
+| | 90% | 89.6% / 90.3% |
+| Drawn the evening before, until now | 68% | 63.0% / 64.2% |
+| | 90% | 85.9% / 85.9% |
+| Drawn the evening before, repaired | 68% | 66.8% / 64.0% |
+| | 90% | 88.5% / 87.6% |
+
+- **At the open they are right** and were left alone. The average daily range stays the leader; the best estimator is 0.9% better, below the 2% asked.
+- **The evening before, the overnight gap was missing:** distances measured from the open were drawn from the last close. They now have their
+  own, measured from the close. The server uses them after its next evening bench. The low is still held a little less often than said.
+
+## 5. The read-only report
 
 A cloud session reaches this server over HTTPS only, never SSH. `stock-deploy --report-key` makes a key for `GET /api/ops/report`
 (`server/ops-report.js`): health, forecast accuracy, evening jobs, error log, cleaned of names, sums and secrets. It opens nothing
 else, only its SHA-256 is stored, and `--report-key-off` withdraws it at once.
 
 The budget of server routes went from 548 to 549 for it.
+
+## 6. The day itself (public 5-minute bars)
+
+**9:33 AM.** Nifty opened flat (0.00%) and stood at −0.37%; Bank Nifty −0.51%; India VIX +6.8% to 13.5. Of 100 stocks 15 were up and 83 down.
+Pharma was the only sector up (+0.2%), metals the weakest (−0.9%). Largest falls: BOSCHLTD −2.9%, ADANIGREEN −2.7%; largest rise: DRREDDY +2.2%.
