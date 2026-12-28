@@ -2879,6 +2879,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   // flag feeds the trade plan's grade; its lean is checked against the price 30 minutes later.
   const outsideFetch = (given) => (given !== undefined ? given : underTest || opts.marketFetch ? null : globalThis.fetch);
   const filings = opts.filings || new Filings({ docs: store.docs, fetchImpl: outsideFetch(opts.filingsFetch), hold: downloadHold, now: opts.now, log: opts.log || console });
+  openForecast.dividendOn = (symbol, date) => filings.dividendOn(symbol, date); // 28 Dec 2026: the opening forecast takes an ex-dividend drop off
   if (filings.fetch && opts.filingsWatch !== false && opts.alertWatch !== false && !underTest) filings.start();
   const deskNews =
     opts.deskNews ||

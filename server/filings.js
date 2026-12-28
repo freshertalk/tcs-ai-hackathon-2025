@@ -142,6 +142,13 @@ function parseFeed(feed, xml) {
   return out;
 }
 
+/** "INTERIM DIVIDEND - RS 7.50 PER SHARE AND SPECIAL DIVIDEND - RE 1 PER SHARE" → 8.5. A face value split's rupees are not a dividend. */
+function dividendIn(title) {
+  let sum = 0;
+  for (const m of String(title || "").matchAll(/DIVIDEND[\s\-–:.]*(?:RS|RE|INR|₹)\.?\s*(\d+(?:\.\d+)?)/gi)) sum += Number(m[1]);
+  return Math.round(sum * 10000) / 10000;
+}
+
 /** One CSV line, quotes honoured. */
 function csvLine(line) {
   const out = [];
@@ -345,6 +352,12 @@ class Filings {
     return { items, flag };
   }
 
+  /** Rupees a share a stock pays its holders on that ex-date, as NSE's own notice says it; 0 without a dividend (or without an amount). */
+  dividendOn(symbol, date) {
+    const titles = new Set(this._load().items.filter((i) => i.kind === "action" && i.day === date && i.sym === symbol).map((i) => i.title.toUpperCase()));
+    return [...titles].reduce((a, t) => a + dividendIn(t), 0);
+  }
+
   /** The symbols whose ex-date (dividend, bonus, split) is that day, "YYYY-MM-DD": their price falls by the payout, not by selling. */
   exOn(date) {
     return [...new Set(this._load().items.filter((i) => i.kind === "action" && i.day === date && i.sym).map((i) => i.sym))].sort();
@@ -376,4 +389,4 @@ class Filings {
   }
 }
 
-module.exports = { Filings, FEEDS, DEALS, parseFeed, parseDeals, parseNames, nseTime, normName, sameCompany, symbolInLink, NAME, NAMES, NAMES_URL };
+module.exports = { Filings, dividendIn, FEEDS, DEALS, parseFeed, parseDeals, parseNames, nseTime, normName, sameCompany, symbolInLink, NAME, NAMES, NAMES_URL };

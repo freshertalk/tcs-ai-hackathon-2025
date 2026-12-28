@@ -179,6 +179,11 @@ export function OpenForecastPane({ symbol, fc }) {
                 ? `the Nifty is expected to open ${pct(c.cue.gapPct)}${isNum(c.cue.usedPct) && c.cue.usedPct !== c.cue.gapPct ? ` (used as ${pct(c.cue.usedPct)}: the cue's own measured bias is taken out)` : ""}. ${c.cue.basis || ""}`
                 : "none yet (Zerodha not connected, or no GIFT Nifty reading): the band is this stock's whole normal spread of opens."}
             </li>
+            {c.dividend && (
+              <li>
+                <b>Ex-dividend:</b> ₹{c.dividend.rs} a share is no longer in the price that morning, so {pct(c.dividend.pct)} is taken off the forecast (85% of the dividend, as measured on 657 such mornings).
+              </li>
+            )}
             {c.fit && (
               <li>
                 <b>This stock:</b> its opens have moved about {c.fit.beta}× the Nifty's opening gap, measured on {c.fit.sessions} sessions{c.fit.pattern ? "; yesterday's return, where it closed in its range and yesterday's own gap are weighed too" : ""}.

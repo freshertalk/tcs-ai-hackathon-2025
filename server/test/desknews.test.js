@@ -9,7 +9,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 
-const { Filings, parseFeed, parseDeals, parseNames, nseTime, normName, sameCompany, symbolInLink, FEEDS, DEALS, NAMES_URL } = require("../filings");
+const { dividendIn, Filings, parseFeed, parseDeals, parseNames, nseTime, normName, sameCompany, symbolInLink, FEEDS, DEALS, NAMES_URL } = require("../filings");
 const { DeskNews, SEARCH_SYSTEM, SHAPE_SYSTEM, SHAPE_SCHEMA, placeOf, tierOfPublisher, leanOf, checkRead } = require("../desknews");
 const { NeedGate } = require("../ai/need");
 const { SpendGuard } = require("../ai/spend");
@@ -92,6 +92,7 @@ test("a stock's filings: found by the symbol or NSE's own name list; a board mee
   assert.match(acme.flag.text, /Board meeting today \(Financial Results\)/);
   assert.ok(!acme.items.some((i) => /Castings/.test(i.title + i.text)), "the other company's filing is not shown here");
   assert.deepEqual([f.exOn("2026-12-28"), f.exOn("2026-12-29")], [["BWTOOLS"], []]);
+  assert.deepEqual([f.dividendOn("BWTOOLS", "2026-12-28"), f.dividendOn("BWTOOLS", "2026-12-29"), f.dividendOn("ACMESTEEL", "2026-12-28")], [8.5, 0, 0]);
   const bw = f.forSymbol("BWTOOLS", "");
   assert.match(bw.flag.text, /Ex-date today \(INTERIM DIVIDEND/);
   assert.ok(bw.items.some((i) => i.kind === "block" && i.side === "sell"));
@@ -123,6 +124,13 @@ test("the daily name list is never downloaded inside the owner's no-download hou
   // the instrument list's name still matches, exactly
   assert.ok(f.forSymbol("BWTOOLS", "BHARAT WIDGETS & TOOLS").items.some((i) => i.kind === "action"));
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("the rupees in a dividend notice, and only those", () => {
+  assert.equal(dividendIn("INTERIM DIVIDEND - RS 7.50 PER SHARE AND SPECIAL DIVIDEND - RE 1 PER SHARE"), 8.5);
+  assert.equal(dividendIn("Annual General Meeting/Dividend - Rs. 12 Per Share"), 12);
+  assert.equal(dividendIn("DIVIDEND/FACE VALUE SPLIT (SUB-DIVISION) - FROM RS 10 PER SHARE TO RS 2 PER SHARE"), 0);
+  assert.equal(dividendIn("BONUS 1:1"), 0);
 });
 
 /* ------------------------------------------------------------------------------------------ the AI read's checks */

@@ -43,3 +43,17 @@ the day before was the only warning (+0.05%, t 0.6, against +0.20%), but leaving
 - **Weakest hour**: from 3 trades to 10 trades on 5 days with t -2.
 - **Higher grades pay more** (`market/tradecore.js`): any gap between ten calls each was enough. Now more than twice the joint error.
 - **A stock's own breakouts** (`market/direction.js`): moved its direction score from 5 breakouts. Now only when further from 50% than luck takes them.
+
+## The opening forecast on an ex-dividend morning
+
+It knew nothing of dividends, so on an ex-date it was wrong by about the payout. 657 ex-dates of the NIFTY 100 since 2022 (Yahoo; the gap against the
+middle stock's): the open falls by 0.84 of the dividend. The miss with 0.85 of it taken off, against without:
+
+| | ex-dates | without | with |
+|---|---|---|---|
+| to 2024 | 370 | 1.05% | 0.47% |
+| 2025 | 144 | 0.84% | 0.40% |
+| 2026 | 143 | 0.76% | 0.46% |
+
+The rupees are read from NSE's corporate action feed (`filings.dividendOn`); a notice without an amount, a split or a bonus changes nothing. The learning puts
+the drop back on both sides, so it is never learned as the stock's habit. On all other mornings the forecast is what it was.

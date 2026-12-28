@@ -238,6 +238,9 @@ function cueFix(L, raw) {
   return (raw - ((L && L.cueBias) || 0)) * (L && num(L.cueSlope) ? L.cueSlope : 1);
 }
 
+const EX_SHARE = 0.85; // of the dividend is taken off at the open: 657 ex-dates of the NIFTY 100, 2022 to 2026, 0.84 measured
+const EX_MAX = 20; // a payout beyond this % of the price is read as a mistake
+
 /**
  * The forecast for one stock.
  * @param daily     completed daily bars, oldest first (the last one is the previous close)
@@ -246,9 +249,10 @@ function cueFix(L, raw) {
  * @param soft      { chart, research, options, news } scores −100…+100, any may be missing
  * @param learned   the learning record (emptyLearning() at first)
  * @param us        { closes: [{ d, c }], move } the Nasdaq's daily closes, and its move since the last Indian close in % (null: not known yet)
+ * @param dividend  rupees a share it goes ex-dividend by that morning (0: none)
  * @param isIndex   the symbol IS the index: its open is the cue itself
  */
-function forecastOpen({ symbol, daily, nifty = null, cue = null, soft = {}, learned = null, isIndex = false, us = null }) {
+function forecastOpen({ symbol, daily, nifty = null, cue = null, soft = {}, learned = null, isIndex = false, us = null, dividend = 0 }) {
   if (!Array.isArray(daily) || daily.length < 3) return { available: false, reason: "Too little price history for this stock to forecast its open." };
   const L = learned || emptyLearning();
   const rows = sessions(daily, isIndex ? null : nifty, us && num(us.move) ? us.closes : null);
@@ -285,7 +289,10 @@ function forecastOpen({ symbol, daily, nifty = null, cue = null, soft = {}, lear
   const blended = Object.keys(w).reduce((s, k) => s + w[k] * experts[k], 0);
   const mine = (L.bySymbol || {})[symbol] || null;
   const bias = mine && num(mine.bias) ? mine.bias : 0; // it has been opening higher (+) or lower (−) than forecast
-  const gapPct = clamp(blended + bias, -GAP_CAP, GAP_CAP);
+  // 28 Dec 2026: on its ex-date a stock opens lower by most of the dividend, whatever the market does
+  const payout = !isIndex && num(dividend) && dividend > 0 ? (dividend / x.prevClose) * 100 : 0;
+  const exPct = payout > 0 && payout <= EX_MAX ? -EX_SHARE * payout : 0;
+  const gapPct = clamp(blended + bias, -GAP_CAP, GAP_CAP) + exPct;
 
   const sd = isIndex ? Math.max(num(L.cueMae) ? L.cueMae * 1.25 : ownSd, 0.12) : pat ? pat.sd : fit.sd;
   // without a cue for the index, its whole normal gap is unknown too: the band is the stock's own spread of opens
@@ -319,6 +326,7 @@ function forecastOpen({ symbol, daily, nifty = null, cue = null, soft = {}, lear
     experts: exp,
     weights: w,
     bias: r4(bias),
+    ...(exPct ? { dividend: { rs: dividend, pct: r4(exPct) } } : {}),
     cue: { gapPct: r4(cueRaw), usedPct: r4(cueAdj), source: (cue && cue.source) || "none", basis: (cue && cue.basis) || "" },
     tilt,
     fit: isIndex ? null : { beta: r2(fit.beta), alpha: r4(fit.alpha), n: fit.n, sd: r4(sdUsed), pattern: Boolean(pat), us: (pat && pat.us) || null, ownSd: r4(ownSd) },
@@ -366,7 +374,9 @@ function walkForward(daily, nifty, { sessions: count = 120 } = {}) {
  */
 function learnFrom(records, { now = Date.now() } = {}) {
   const L = emptyLearning();
-  const scored = records.filter((r) => r && r.actual && num(r.actual.gapPct) && num(r.gapPct)).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  // a dividend's drop is arithmetic, not a habit to learn: it is put back on both sides
+  const put = (r) => (r.dividend && num(r.dividend.pct) ? { ...r, gapPct: r.gapPct - r.dividend.pct, actual: { ...r.actual, gapPct: r.actual.gapPct - r.dividend.pct } } : r);
+  const scored = records.filter((r) => r && r.actual && num(r.actual.gapPct) && num(r.gapPct)).map(put).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   const stocks = scored.filter((r) => !r.isIndex);
   const idx = scored.filter((r) => r.isIndex);
   L.updatedAt = new Date(now).toISOString();

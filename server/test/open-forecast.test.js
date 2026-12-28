@@ -516,3 +516,21 @@ test("the band holds what it says when a few mornings are huge, allows for the c
   const old = Array.from({ length: 40 }, (_, i) => scoredRec("ABC", `2026-06-${String((i % 28) + 1).padStart(2, "0")}`, 0, 0.6, { band: { halfRaw: 0.3, halfPct: 0.3 } }));
   assert.equal(fc.learnFrom(old).bandScale, 1);
 });
+
+test("an ex-dividend morning: the drop is in the forecast and never learned as a habit", () => {
+  const { nifty, stock } = history({ beta: 1.2 });
+  const cue = { gapPct: 0.2, source: "market forecast" };
+  const plain = fc.forecastOpen({ symbol: "ABC", daily: stock, nifty, cue });
+  const prev = plain.prevClose;
+  const ex = fc.forecastOpen({ symbol: "ABC", daily: stock, nifty, cue, dividend: prev * 0.02 });
+  assert.ok(Math.abs(ex.gapPct - (plain.gapPct - 1.7)) < 0.001, `${ex.gapPct} ${plain.gapPct}`);
+  assert.ok(ex.predicted < plain.predicted && ex.band.high < plain.band.high);
+  assert.equal(plain.dividend, undefined);
+  assert.equal(fc.forecastOpen({ symbol: "ABC", daily: stock, nifty, cue, dividend: prev * 0.5 }).gapPct, plain.gapPct, "half its price is a misread notice");
+  assert.equal(fc.forecastOpen({ symbol: "NIFTY 50", daily: nifty, cue, isIndex: true, dividend: 100 }).dividend, undefined);
+  const recs = (div) => Array.from({ length: 12 }, (_, i) => ({ symbol: "ABC", date: `2026-10-${String(i + 1).padStart(2, "0")}`, bias: 0, experts: { flat: 0, index: 0.1 }, gapPct: 0.1 + div, ...(div ? { dividend: { rs: 5, pct: div } } : {}), actual: { gapPct: 0.3 + div }, band: { halfRaw: 0.5, halfPct: 0.5 }, tilt: { score: 0 }, fit: { ownSd: 0.6 } }));
+  const at = { now: Date.parse("2026-11-01T00:00:00Z") };
+  const [a, b] = [fc.learnFrom(recs(0), at), fc.learnFrom(recs(-1.7), at)];
+  assert.ok(Math.abs(a.bySymbol.ABC.bias - b.bySymbol.ABC.bias) < 0.001);
+  assert.deepEqual(a.weights, b.weights);
+});

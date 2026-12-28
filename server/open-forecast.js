@@ -73,6 +73,7 @@ class OpenForecast {
     this.ai = ai;
     this.playbook = playbook;
     this.world = world;
+    this.dividendOn = null; // (symbol, date) → rupees a share (server/filings.js), set by app.js
     this.now = now;
     this.log = log;
     this.timer = null;
@@ -221,7 +222,7 @@ class OpenForecast {
     const cue = await this._cue(now);
     const soft = await this._soft(symbol, candles, { light });
     const us = isIndex || !candles.length ? null : await this._us(String(candles[candles.length - 1].t).slice(0, 10), target, now);
-    const f = forecastOpen({ symbol, daily: candles, nifty, cue, soft, learned: this.learned(), isIndex, us });
+    const f = forecastOpen({ symbol, daily: candles, nifty, cue, soft, learned: this.learned(), isIndex, us, dividend: isIndex ? 0 : this._dividend(symbol, target) });
     if (!f.available) return old;
     const at = new Date(now).toISOString();
     const rec = {
@@ -243,6 +244,7 @@ class OpenForecast {
       experts: f.experts,
       weights: f.weights,
       bias: f.bias,
+      ...(f.dividend ? { dividend: f.dividend } : {}),
       cue: f.cue,
       tilt: f.tilt,
       fit: f.fit,
@@ -253,11 +255,20 @@ class OpenForecast {
     return rec;
   }
 
+  _dividend(symbol, date) {
+    try {
+      return this.dividendOn ? this.dividendOn(symbol, date) || 0 : 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+
   /* --------------------------------------------------------------------------- scoring */
   _settle(rec, open, source, now) {
     const gap = (open / rec.prevClose - 1) * 100;
     const errs = {};
-    for (const [k, v] of Object.entries(rec.experts || {})) if (num(v)) errs[k] = Math.round(Math.abs(v - gap) * 10000) / 10000;
+    const ex = rec.dividend && num(rec.dividend.pct) ? rec.dividend.pct : 0; // the experts know nothing of a dividend
+    for (const [k, v] of Object.entries(rec.experts || {})) if (num(v)) errs[k] = Math.round(Math.abs(v + ex - gap) * 10000) / 10000;
     const done = {
       ...rec,
       actual: { open, gapPct: Math.round(gap * 10000) / 10000, at: new Date(now).toISOString(), source },
@@ -367,6 +378,7 @@ class OpenForecast {
       usualMissPct: r.usualMissPct,
       experts: Object.fromEntries(Object.entries(r.experts || {}).map(([k, v]) => [k, { gapPct: r2(v), price: num(v) ? Math.round(r.prevClose * (1 + v / 100) * 20) / 20 : null, weight: r.weights && num(r.weights[k]) ? Math.round(r.weights[k] * 100) : 0, missPct: r.expertMiss && num(r.expertMiss[k]) ? r2(r.expertMiss[k]) : null }])),
       bias: r2(r.bias),
+      dividend: r.dividend ? { rs: r.dividend.rs, pct: r2(r.dividend.pct) } : null,
       cue: r.cue ? { gapPct: r2(r.cue.gapPct), usedPct: r2(r.cue.usedPct), source: r.cue.source, basis: r.cue.basis } : null,
       tilt: r.tilt,
       fit: r.fit ? { beta: r.fit.beta, sessions: r.fit.n, pattern: r.fit.pattern } : null,
