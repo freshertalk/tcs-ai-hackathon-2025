@@ -147,6 +147,17 @@ test("random sessions: no rule is reported as having held up", () => {
   }
 });
 
+test("28 Dec 2026: a record is good enough to plan on only after 20 trades and a profit clear of its own error", () => {
+  const { stats, reliable } = require("../market/intraplan");
+  const of = (wins, losses) => stats([...Array(wins).fill({ r: 1.5, how: "target" }), ...Array(losses).fill({ r: -1, how: "stop" })]);
+  assert.equal(of(4, 4).avgR, 0.25);
+  assert.equal(reliable(of(4, 4)), false, "four wins in eight is a coin: the old rule took it as having held up");
+  assert.equal(of(7, 1).verdict, "positive, not proven", "eight trades never hold up a method");
+  assert.equal(reliable(of(17, 23)), false, "+0.06R over 40 trades is within its own error");
+  assert.equal(reliable(of(24, 16)), true, "+0.5R over 40 trades");
+  assert.equal(of(24, 16).verdict, "held up");
+});
+
 test("a stock that barely moves is AVOID: costs would eat the risk", () => {
   const { daily, bars } = world({ dayFn: quiet });
   const p = buildIntradayPlan({ daily, bars5: bars.slice(-80 * 75) });

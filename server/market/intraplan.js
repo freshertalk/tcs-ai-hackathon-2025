@@ -192,10 +192,16 @@ function stats(list) {
   const gain = rs.filter((r) => r > 0).reduce((s, r) => s + r, 0);
   const loss = -rs.filter((r) => r < 0).reduce((s, r) => s + r, 0);
   const how = (h) => Math.round((list.filter((x) => x.how === h).length / n) * 100);
-  const verdict = n < 8 ? "too few to judge" : avg > 0 && num(t) && t >= 2 ? "held up" : avg > 0 ? "positive, not proven" : "did not pay";
+  const verdict = n < 8 ? "too few to judge" : avg > 0 && n >= RELIABLE.trades && num(t) && t >= 2 ? "held up" : avg > 0 ? "positive, not proven" : "did not pay";
   return { trades: n, wins, losses: n - wins, winRate: Math.round((wins / n) * 100), avgR: r2(avg), totalR: r2(rs.reduce((s, r) => s + r, 0)), profitFactor: loss > 0 ? r2(gain / loss) : null, t: r2(t), targetPct: how("target"), stopPct: how("stop"), timePct: how("time"), verdict };
 }
-const reliable = (s) => s && s.trades >= 8 && s.avgR >= 0.05;
+/**
+ * A record good enough to plan a trade on. 28 Dec 2026: 20 trades, and a profit at least one and a half times its own error. It
+ * was 8 trades at +0.05R, which a method that loses 0.1R a trade passed 15 to 31 times in 100 ("it has held up here"); now 3 at
+ * most, and the plan says wait instead. `poor` stays quick: it only ever stops a trade.
+ */
+const RELIABLE = { trades: 20, avgR: 0.05, t: 1.5 };
+const reliable = (s) => Boolean(s && s.trades >= RELIABLE.trades && s.avgR >= RELIABLE.avgR && num(s.t) && s.t >= RELIABLE.t);
 const poor = (s) => s && s.trades >= 8 && s.avgR < 0;
 
 /** The next trading day after a date, by NSE's own holiday list (28 Dec 2026, finding N7; it skipped weekends only). */
@@ -692,4 +698,4 @@ function buildIntradayPlan({ daily, forming = false, bars5 = [], outlook = null,
   };
 }
 
-module.exports = { buildIntradayPlan, plansFor, play, orbPlan, nextWeekday };
+module.exports = { buildIntradayPlan, plansFor, play, orbPlan, nextWeekday, stats, reliable };

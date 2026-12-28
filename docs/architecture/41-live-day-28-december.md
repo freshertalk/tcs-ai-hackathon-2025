@@ -219,3 +219,9 @@ also prove it. Demotion is unchanged and quick: 20 calls at −0.1R (`PROOF`, `s
 
 The Desk's 15-minute lean added to a grade once 55% of 100 calls were right. It now needs 10 sessions, and to be above half by twice its error by
 whole sessions (`leanProvenOf` in `market/bestcast.js`). The count by session starts today.
+
+## 14. The Intraday Plan waits unless a method really held up
+
+The plan for one stock could say "trade the break, it has held up here" after 8 trades averaging +0.05R. A method that loses 0.1R a trade passes
+that 15 to 31% of the time. It now needs 20 trades and a profit of one and a half times its own error (0 to 3%), else the plan says WAIT.
+"Held up" as a verdict needs 20 trades too. A losing record still stops a plan after 8 trades (`RELIABLE` in `market/intraplan.js`).
