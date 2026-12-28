@@ -113,3 +113,28 @@ test("wired into the app: every check, note and promise can really be read", asy
   assert.deepEqual([by.day.length, by.day[1].held], [10, 50]);
   assert.deepEqual(by.wall, [], "a bench too young to judge gives no days");
 });
+
+test("with the real supervisor: both looks are made on time, also while a long download is running", async () => {
+  const { Supervisor } = require("../supervisor");
+  const docs = new FileDocs(fs.mkdtempSync(path.join(os.tmpdir(), "vpt-dc-")));
+  let now = Date.parse("2026-12-29T08:20:00+05:30");
+  const told = [];
+  let release;
+  let downloads = 0;
+  const c = new DailyCheck({ docs, now: () => now, log: quiet, lastSession: () => "2026-12-28", tell: (x) => told.push(x), checks: () => [{ id: "z", name: "Zerodha", read: () => ({ ok: told.length > 0, text: "x" }) }] });
+  const s = new Supervisor({ docs, now: () => now, log: quiet, isTradingDay: () => true, graceMs: 0, duties: [
+    { id: "long", name: "Long download", what: "", due: () => (downloads < 1 ? "behind" : ""), run: () => { downloads += 1; return new Promise((r) => { release = r; }); } },
+    { id: "other", name: "Other", what: "", due: () => (downloads === 1 ? "behind" : ""), run: async () => { downloads += 100; } },
+    { id: "m", name: "Morning", what: "", light: true, due: () => c.morningDue(), run: async () => c.morning() },
+  ] });
+  const long = s.tick();
+  await new Promise((r) => setImmediate(r));
+  for (let m = 1; m <= 65; m += 1) { now += 60000; await s.tick(); }
+  assert.equal(told.length, 2, "8:50 and 9:05");
+  assert.match(told[1], /Now ready/);
+  assert.equal(downloads, 1, "no second heavy duty beside the first");
+  assert.equal(s.running.id, "long", "the light duty leaves the heavy one's mark alone");
+  release();
+  await long;
+  assert.equal(s.running, null);
+});

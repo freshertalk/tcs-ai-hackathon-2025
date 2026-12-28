@@ -26,6 +26,7 @@ A range that says 70% must hold about 70 times in 100. `market/promises.js` coun
 - **too wide**: held far more than promised. **learning**: fewer than 8 sessions.
 - It says so; it does not switch a forecast off. The ranges already widen themselves every evening from the same misses.
 
+Both are `light` duties of the supervisor: they run even while a long download is running, which would otherwise hold them back past 9:20.
 A missed evening is made up for at the next quiet hour. The verdicts of the last 250 sessions are kept in `automation/daily-check.json`.
 
 This checks **ranges**, not direction. A direction call is still right only a little more often than a coin toss, and no automation changes that.

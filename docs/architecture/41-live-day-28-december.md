@@ -296,3 +296,12 @@ called at any time, in 28,400 readings, and none was there to be had.
 
 What the afternoon changed is in 42 (ex-dividend days) and 43 (open interest, lessons that wait for proof, the opening forecast's dividends).
 These figures are from Yahoo and the cloud's own replay; what the server itself recorded was not read from here.
+
+## 21. Looked at after the close and not built (28 December, evening)
+
+**Joining a big first hour.** Stocks more than 2% up or down by 10:15 AM went on by 0.14% to 3:15 PM in 2024–25 and 0.18% in 2026, before costs of about 0.09% (hourly bars,
+today's NIFTY 100). Split by side neither clears its costs with confidence: long +0.05% (t 0.6) and +0.12% (t 0.9), short +0.07% (t 0.8) and +0.23% (t 2.3). A 1% stop makes
+all four worse. No set-up was added.
+
+**More special days for the 99% range.** By weekday, after a big gap, heavy volume, a wide or a quiet day, a long break, at the year's high or low (274,000 stock-days since
+2015, from the open): in 2026 it held 98.9 to 99.8% in each. Only the monthly expiry needed a correction (44).

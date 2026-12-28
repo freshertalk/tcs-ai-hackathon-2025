@@ -13,6 +13,7 @@ const { deadline } = require("./heal");
 //            compete with the live desk for Zerodha's request limits. A duty that fails, or that runs without clearing its
 //            own reason (nothing more can be done right now), is tried again later with growing pauses (30 min … 24 h),
 //            never in a tight loop.
+//   LIGHT    (28 Dec 2026) A duty marked `light` takes a moment and only reads: it runs even while a heavy one is running.
 //   RECORD   what ran, when, why and how it ended is kept (automation/supervisor.json) and shown on /vdesk → Automation.
 //
 // It only calls the services' own methods: it cannot place an order, and it asks no AI model (the AI stays click-only).
@@ -146,7 +147,7 @@ class Supervisor {
 
   /** Ask every duty whether it is behind; run the first that is and may run now. @returns the id started, or null */
   async tick() {
-    if (this.running) return null;
+    const busy = Boolean(this.running); // then only a light duty may run: a long download never holds the morning check back
     if (this.graceMs && this.now() - this.startedAt < this.graceMs) return null; // just started: let the start-up settle
     const now = this.now();
     const s = this._state();
@@ -161,6 +162,7 @@ class Supervisor {
         }
         continue;
       }
+      if (busy && !d.light) continue;
       if (d.quietOnly && !quiet) continue;
       // 8 Dec 2026: a learner waits while the download it learns from is still running (it used to learn a half-filled evening)
       if (this._waitFor(d)) continue;
@@ -174,7 +176,7 @@ class Supervisor {
 
   async _run(d, reason, rec) {
     const started = this.now();
-    this.running = { id: d.id, since: new Date(started).toISOString(), reason };
+    if (!d.light) this.running = { id: d.id, since: new Date(started).toISOString(), reason };
     rec.runs += 1;
     rec.lastRunAt = new Date(started).toISOString();
     rec.lastReason = reason;
@@ -211,7 +213,7 @@ class Supervisor {
     this._event({ id: d.id, name: d.name, kind: error ? "failed" : still ? "partial" : "done", reason, error, ms: rec.lastMs });
     } finally {
       // whatever happened above, the supervisor is free for the next duty
-      this.running = null;
+      if (!d.light) this.running = null;
       try {
         this._save();
       } catch (err) {
