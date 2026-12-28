@@ -412,12 +412,11 @@
     gap: 0;
   }
   .rv .nav__contacts .cicon {
-    width: 40px;
-    height: 40px;
+    width: 36px;
   }
   /* beside the login: call and WhatsApp. LinkedIn and e-mail are in the menu, with the rest of the contacts */
-  .rv .nav__contacts li:has(.cicon--linkedin),
-  .rv .nav__contacts li:has(.cicon--email) {
+  .rv .nav__end:has(.nav__login) li:has(.cicon--linkedin),
+  .rv .nav__end:has(.nav__login) li:has(.cicon--email) {
     display: none;
   }
   .rv .nav__login {
@@ -435,7 +434,7 @@
     font-size: 0.92rem;
   }
   .rv .nav__contacts .cicon {
-    width: 36px;
+    width: 32px;
   }
 }
 @media (max-width: 339px) {

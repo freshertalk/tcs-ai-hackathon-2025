@@ -56,7 +56,8 @@ export default function Home() {
         kicker="Engineer & Author"
         contact={{ email: PROFILE.email, phone: PROFILE.phone }}
         contacts={NAV_CONTACTS}
-        loginHref="/vdesk"
+        // 28 Dec 2026, the owner: no Login here, for privacy; the private area is opened by its own address.
+        // loginHref="/vdesk"
         wideAt={1200}
       />
 

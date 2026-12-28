@@ -82,13 +82,13 @@ fancy colors or odd designs", no lamps or sunset pictures). All of it is in `src
 |---|---|---|
 | Warm white, stone | `#fbf9f6`, `#fffefd`, `#f4f0eb` | the page, cards, every second band |
 | Charcoal | `#2b1f21`, second `#5d5052` | text: warm, never pure black |
-| Maroon | `#7a2032`, hover `#611727`, tint `#f8eeee` | the one accent: main button, Login, links, dates, the selected item |
+| Maroon | `#7a2032`, hover `#611727`, tint `#f8eeee` | the one accent: main button, links, dates, the selected item |
 | Gold | `#c39a5e` | thin marks only (a line, a dot, a ring), never text |
 | Dark maroon-brown | `#34191f`, footer `#2a1419` | the contact band and footer only |
 
 - White cards with 18px corners and one family of soft shadows; one easing (`--soft`) for every hover.
-- The navbar ends in **Login** (a person and a lock), a plain link to `/vdesk`; on a phone it is the icon alone, beside call and
-  WhatsApp, and it is in the menu with its word.
+- The page says nothing of the private area: a Login in the navbar was tried on 28 December 2026 and taken out the same day at the
+  owner's word, for privacy (`loginHref` in `src/pages/Home.jsx`, commented out).
 - One typeface for English and Hindi, Anek Devanagari; the writer's long Hindi text in Tiro Devanagari Hindi.
 - The only picture is his own photograph (`vinay-portrait`), shown plain and still: no 3D, no motion on it (the owner's wish, 28 December 2026).
 - The base tokens in `src/styles/site.css` stay as they were, because the private area builds on them.
