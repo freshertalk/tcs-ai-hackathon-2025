@@ -124,7 +124,7 @@ test("settling: the stop wins a minute that touches both; an open call exits at 
 });
 
 test("the review: expectancy by grade, set-up, side and time; a losing set-up demotes itself and is dropped from the core", () => {
-  const mk = (i, setup, r, grade = "B", side = "long", bucket = "open") => ({ id: `c${i}`, date: DAY, at: i, symbol: "X", side, setup, grade, bucket, outcome: { how: r > 0 ? "target" : "stop", r } });
+  const mk = (i, setup, r, grade = "B", side = "long", bucket = "open", date = `2026-10-${String((i % 20) + 1).padStart(2, "0")}`) => ({ id: `c${i}`, date, at: i, symbol: "X", side, setup, grade, bucket, outcome: { how: r > 0 ? "target" : "stop", r } });
   const calls = [];
   for (let i = 0; i < 24; i += 1) calls.push(mk(i, "vwap-fade", -1.05, "C", "short", "midday"));
   for (let i = 24; i < 64; i += 1) calls.push(mk(i, "orb", i % 5 === 0 ? -1.05 : 0.9 + (i % 3) * 0.3, "A", "long", "open"));
@@ -147,6 +147,14 @@ test("the review: expectancy by grade, set-up, side and time; a losing set-up de
   assert.equal(core[0].proof, "proven");
   assert.ok(!core.some((c) => c.id === "vwap-fade"));
   assert.ok(core.dropped.some((d) => d.id === "vwap-fade"));
+  // 28 Dec 2026: the same forty results on one day are one day, not a proof; and it says what is missing
+  const oneDay = T.review(calls.map((c) => ({ ...c, date: DAY })), { names: SU.NAMES }).bySetup.find((s) => s.id === "orb");
+  assert.equal(oneDay.proof, "not proven");
+  assert.match(oneDay.why, /over 1 session so far; 20 sessions are needed/);
+  // twenty sessions, but good and bad days in turn: the calls look sure one by one, the sessions do not
+  const swing = Array.from({ length: 120 }, (_, i) => mk(i, "orb", Math.floor(i / 6) % 2 ? 1.5 : -0.95, "A", "long", "open", `2026-10-${String(Math.floor(i / 6) + 1).padStart(2, "0")}`));
+  assert.ok(T.stats(swing.map((c) => c.outcome.r)).t > 2, "the old rule was satisfied");
+  assert.equal(T.review(swing, { names: SU.NAMES }).bySetup[0].proof, "not proven");
 });
 
 test("the core six: a set-up that passes the bench takes a place, one that loses money is never in it, the rest are not proven", () => {

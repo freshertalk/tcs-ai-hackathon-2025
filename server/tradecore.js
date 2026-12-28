@@ -272,7 +272,7 @@ class TradeCore {
       // the Desk's 15-minute forecast, as it was last shown (never computed here)
       const bc = this.bestcast && this.bestcast._latest ? this.bestcast._latest.get(symbol) : null;
       const h15 = bc && Array.isArray(bc.horizons) ? bc.horizons.find((h) => h.minutes === 15) : null;
-      base.forecast = h15 ? { lean: h15.lean || "none", proven: Boolean(h15.record && h15.record.leanCalls >= 100 && h15.record.leanRight >= 0.55) } : null;
+      base.forecast = h15 ? { lean: h15.lean || "none", proven: Boolean(h15.record && h15.record.leanProven) } : null;
       base.event = await this._event(symbol);
       // every price of the plan on the stock's own price step (Zerodha's instrument list): an order off the step is refused
       let step = null;

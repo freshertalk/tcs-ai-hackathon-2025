@@ -69,35 +69,50 @@ const bucketOf = (min) => (BUCKETS.find((b) => min >= b.from && min < b.to) || {
 const LAST_ENTRY_MIN = 14 * 60 + 45;
 
 // What a record must show before it counts as proof, and before it demotes.
-const PROOF = { minCalls: 30, minT: 2, demoteAfter: 20, demoteAvgR: -0.1 };
+// 28 Dec 2026: 30 calls at t 2, judged call by call and looked at after every call, let a set-up that LOSES 0.05R a call through as
+// "proven" in 38 seasons of 100 (the calls of one day share that day's market). By whole sessions, 20 of them and three times
+// the error, it is 0.6 in 100. Demotion stays quick: it only ever protects the money.
+const PROOF = { minCalls: 30, minDays: 20, minT: 3, demoteAfter: 20, demoteAvgR: -0.1 };
 
 /* ------------------------------------------------------------------------------------------------ figures */
-/** n, hit rate, average R, total R, profit factor and a t-statistic of a list of R results (after costs). */
-function stats(rsList) {
-  const x = (rsList || []).filter(num);
+/**
+ * n, hit rate, average R, total R, profit factor and a t-statistic of a list of R results (after costs).
+ * @param dates the session of each result, in the same order: `days` and `t` are then counted by whole sessions; without it
+ *              days is null and t is counted result by result (good for a look, never for a proof)
+ */
+function stats(rsList, dates = null) {
+  const pairs = (rsList || []).map((r, i) => [r, dates ? dates[i] : null]).filter((p) => num(p[0]));
+  const x = pairs.map((p) => p[0]);
   const n = x.length;
-  if (!n) return { n: 0, hitPct: null, avgR: null, totalR: 0, profitFactor: null, t: null };
+  if (!n) return { n: 0, days: dates ? 0 : null, hitPct: null, avgR: null, totalR: 0, profitFactor: null, t: null };
   const sum = x.reduce((s, v) => s + v, 0);
   const mean = sum / n;
   const wins = x.filter((v) => v > 0);
   const lossSum = -x.filter((v) => v < 0).reduce((s, v) => s + v, 0);
-  const sd = n > 1 ? Math.sqrt(x.reduce((s, v) => s + (v - mean) ** 2, 0) / (n - 1)) : 0;
+  const byDay = new Map(); // session → the sum of its distances from the mean
+  for (let i = 0; i < n; i += 1) {
+    const k = dates ? String(pairs[i][1]) : i;
+    byDay.set(k, (byDay.get(k) || 0) + (x[i] - mean));
+  }
+  const g = byDay.size;
+  const error = g > 1 ? Math.sqrt(([...byDay.values()].reduce((s, v) => s + v * v, 0) * g) / (g - 1)) / n : 0;
   return {
     n,
+    days: dates ? g : null,
     hitPct: r1((wins.length / n) * 100),
     avgR: r2(mean),
     totalR: r2(sum),
     profitFactor: lossSum > 0 ? r2(wins.reduce((s, v) => s + v, 0) / lossSum) : null,
-    t: sd > 0 ? r2(mean / (sd / Math.sqrt(n))) : null,
+    t: error > 1e-9 ? r2(mean / error) : null,
   };
 }
 
 /** A record's standing: "proven", "losing" (demoted), or "not proven" with the reason in words. */
 function standingOf(st) {
   if (!st || !st.n) return { proof: "not proven", why: "No settled calls yet." };
-  if (st.n >= PROOF.minCalls && st.avgR > 0 && num(st.t) && st.t >= PROOF.minT) return { proof: "proven", why: `${st.n} of its own calls: ${sg(st.avgR)}R each after costs.` };
+  if (st.n >= PROOF.minCalls && num(st.days) && st.days >= PROOF.minDays && st.avgR > 0 && num(st.t) && st.t >= PROOF.minT) return { proof: "proven", why: `${st.n} of its own calls over ${st.days} sessions: ${sg(st.avgR)}R each after costs.` };
   if (st.n >= PROOF.demoteAfter && st.avgR <= PROOF.demoteAvgR) return { proof: "losing", why: `Its last ${st.n} calls lost ${Math.abs(st.avgR)}R each after costs.` };
-  return { proof: "not proven", why: st.n < PROOF.minCalls ? `${st.n} settled calls so far; ${PROOF.minCalls} are needed before a record counts.` : `${st.n} calls at ${sg(st.avgR)}R each: not clear of chance yet.` };
+  return { proof: "not proven", why: st.n < PROOF.minCalls ? `${st.n} settled calls so far; ${PROOF.minCalls} are needed before a record counts.` : num(st.days) && st.days < PROOF.minDays ? `${st.n} calls over ${st.days} ${st.days === 1 ? "session" : "sessions"} so far; ${PROOF.minDays} sessions are needed before a record counts.` : `${st.n} calls at ${sg(st.avgR)}R each: not clear of chance yet.` };
 }
 const sg = (x) => (num(x) ? `${x > 0 ? "+" : ""}${x}` : "—");
 
@@ -441,15 +456,16 @@ function review(calls = [], { names = {} } = {}) {
   const every = calls.filter((c) => c && c.outcome && num(c.outcome.r));
   calls = calls.filter((c) => c && c.grade !== "none");
   const settled = every.filter((c) => c.grade !== "none");
+  const statsOf = (list) => stats(list.map((c) => c.outcome.r), list.map((c) => c.date || ""));
   const group = (key, label = (k) => k, from = settled) => {
     const m = new Map();
     for (const c of from) {
       const k = key(c);
       if (k === null || k === undefined || k === "") continue;
       if (!m.has(k)) m.set(k, []);
-      m.get(k).push(c.outcome.r);
+      m.get(k).push(c);
     }
-    return [...m.entries()].map(([k, v]) => ({ id: k, label: label(k), ...stats(v), ...standingOf(stats(v)) })).sort((a, b) => b.n - a.n);
+    return [...m.entries()].map(([k, v]) => ({ id: k, label: label(k), ...statsOf(v), ...standingOf(statsOf(v)) })).sort((a, b) => b.n - a.n);
   };
   const order = ["A", "B", "C"];
   const byGrade = group((c) => c.grade, (k) => `Grade ${k}`).sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
@@ -457,8 +473,8 @@ function review(calls = [], { names = {} } = {}) {
   // demotion reads the newest calls only, so a set-up that has stopped working is caught, and one that recovers returns
   const recent = {};
   for (const s of bySetup) {
-    const last = every.filter((c) => (c.setup || "level") === s.id).slice(-PROOF.demoteAfter).map((c) => c.outcome.r);
-    recent[s.id] = stats(last);
+    const last = every.filter((c) => (c.setup || "level") === s.id).slice(-PROOF.demoteAfter);
+    recent[s.id] = statsOf(last);
   }
   const a = byGrade.find((g) => g.id === "A");
   const c = byGrade.find((g) => g.id === "C");
@@ -479,7 +495,7 @@ function review(calls = [], { names = {} } = {}) {
     byTime: group((x) => x.bucket, (k) => (BUCKETS.find((q) => q.id === k) || { label: k }).label),
     // what followed the AI's word, when it was asked: "take", "wait" and "avoid" calls each settled like any other
     byAi: group((x) => x.ai || null, (k) => `AI said ${k}`),
-    record: Object.fromEntries(bySetup.map((s) => [s.id, { n: s.n, hitPct: s.hitPct, avgR: s.avgR, totalR: s.totalR, profitFactor: s.profitFactor, t: s.t }])),
+    record: Object.fromEntries(bySetup.map((s) => [s.id, { n: s.n, days: s.days, hitPct: s.hitPct, avgR: s.avgR, totalR: s.totalR, profitFactor: s.profitFactor, t: s.t }])),
     demoted: bySetup.filter((s) => standingOf(recent[s.id]).proof === "losing").map((s) => s.id),
     recent,
     gradesWork,

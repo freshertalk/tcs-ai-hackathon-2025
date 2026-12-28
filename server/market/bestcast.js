@@ -119,6 +119,7 @@ function emptyHorizon() {
     step: ACI_STEP,
     band: { n: 0, inside: 0 },
     lean: { n: 0, right: 0 }, // stated leans judged on direction
+    leanDays: {}, // 28 Dec 2026: the same by session, { date: [n, right] }, the last 60
     leanBy: { slight: [0, 0], clear: [0, 0], strong: [0, 0] },
     still: { n: 0, sse: 0 }, // "no change", the yardstick
     shown: { n: 0, sse: 0, abs: 0 },
@@ -132,6 +133,7 @@ function ensure(hz) {
   if (!hz) return hz;
   if (!hz.comb.lead) hz.comb.lead = { sse: 0, w: 0 };
   if (!hz.mz) hz.mz = { dd: 0, dy: 0, n: 0 };
+  if (!hz.leanDays) hz.leanDays = {};
   if (!Array.isArray(hz.ph) || hz.ph.length !== PHASES.length) hz.ph = PHASES.map(() => ({ n: 0, sse: 0, still: 0, band: 0, inside: 0 }));
   // the band's scale per third of the bar (each starts from the scale learned so far)
   if (!Array.isArray(hz.scaleBy) || hz.scaleBy.length !== PHASES.length) hz.scaleBy = PHASES.map(() => (num(hz.scale) ? hz.scale : 1));
@@ -273,6 +275,19 @@ function betaOf(hz) {
 }
 
 const sessionsOf = (hz) => (hz.days || []).length;
+
+/**
+ * Is the stated lean right more often than a coin, beyond luck? (28 Dec 2026) The stocks move together, so the calls of one session
+ * are one piece of evidence: 100 calls over 10 sessions, 55% right, and above half by more than twice the error by whole sessions.
+ */
+function leanProvenOf(hz) {
+  const days = Object.values(hz.leanDays || {});
+  const n = days.reduce((a, d) => a + d[0], 0);
+  if (n < 100 || days.length < 10) return false;
+  const p = days.reduce((a, d) => a + d[1], 0) / n;
+  const error = Math.sqrt(days.reduce((a, d) => a + (d[1] - p * d[0]) ** 2, 0)) / n;
+  return p >= 0.55 && p - 0.5 > 2 * error;
+}
 
 /** Do the learned weights lead? (enough checks, sessions, and they miss clearly less than the prior on the same forecasts) */
 function provenOf(hz) {
@@ -436,6 +451,13 @@ function learn(model, rec, actual, date) {
   if ((s.lean === "up" || s.lean === "down") && actual !== rec.nowPrice) {
     const right = s.lean === "up" ? actual > rec.nowPrice : actual < rec.nowPrice;
     hz.lean.n += 1;
+    if (date) {
+      const day = hz.leanDays[date] || (hz.leanDays[date] = [0, 0]);
+      day[0] += 1;
+      if (right) day[1] += 1;
+      const kept = Object.keys(hz.leanDays).sort();
+      while (kept.length > 60) delete hz.leanDays[kept.shift()];
+    }
     if (right) hz.lean.right += 1;
     if (hz.leanBy[s.tier]) {
       hz.leanBy[s.tier][0] += 1;
@@ -475,6 +497,7 @@ function summaryOf(model, key) {
     skill: num(shownMiss) && num(stillMiss) && stillMiss > 0 ? r4(1 - shownMiss / stillMiss) : null,
     leanCalls: hz.lean.n,
     leanRight: hz.lean.n ? r4(hz.lean.right / hz.lean.n) : null,
+    leanProven: leanProvenOf(hz),
     byTier: Object.fromEntries(Object.entries(hz.leanBy).map(([t, [n, right]]) => [t, { calls: n, right: n ? r4(right / n) : null }])),
     bandChecks: hz.band.n,
     bandHeld: hz.band.n ? r4(hz.band.inside / hz.band.n) : null,
@@ -488,4 +511,4 @@ function summaryOf(model, key) {
   };
 }
 
-module.exports = { CANDS, NAMES, KEYS, LEAD, FADE, PRIOR_N, PROOF, TARGET, LIVE_OF, HARM, MZ_N, PHASES, emptyModel, emptyHorizon, ensure, candidatesOf, priorOf, leadOf, mixable, learnedOf, betaOf, provenOf, weightsOf, combine, carry, scaleOf, learn, summaryOf, missOf, phi, probit };
+module.exports = { CANDS, NAMES, KEYS, LEAD, FADE, PRIOR_N, PROOF, TARGET, LIVE_OF, HARM, MZ_N, PHASES, emptyModel, emptyHorizon, ensure, candidatesOf, priorOf, leadOf, mixable, learnedOf, betaOf, provenOf, leanProvenOf, weightsOf, combine, carry, scaleOf, learn, summaryOf, missOf, phi, probit };

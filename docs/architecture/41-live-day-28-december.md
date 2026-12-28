@@ -208,3 +208,14 @@ And in the daily goal (`trading/discipline.js`):
 - **The weight of each reason** moves by the same rule: 30 calls, 10 sessions, and a difference beyond twice its own error.
 - **The card** said only how many calls of that strength made money. It now also says what they earned or lost on average after costs, and says to skip
   a pick from a band that lost. That figure was in a hover tip, which a tablet cannot show. "Past year" was the newest quarter: it says "Past sessions".
+
+## 13. Trade Core: grade A only for a set-up proven over 20 sessions
+
+Grade A is kept for a proven set-up. A set-up could prove itself by its own record: 30 calls at t 2, counted call by call and looked at after
+every call. Simulated over 120 sessions with calls that share their day's market, a set-up that **loses** 0.05R a call became "proven" 38% of the
+time; with 14 set-ups that is near certain for some. By whole sessions, 20 of them, and a lead of three times its own error, it is 0.6%.
+The price: a set-up that truly earns 0.2R proves itself this way in 28% of such periods instead of 93%. It still trades as grade B, and the bench can
+also prove it. Demotion is unchanged and quick: 20 calls at −0.1R (`PROOF`, `stats`, `standingOf` in `market/tradecore.js`).
+
+The Desk's 15-minute lean added to a grade once 55% of 100 calls were right. It now needs 10 sessions, and to be above half by twice its error by
+whole sessions (`leanProvenOf` in `market/bestcast.js`). The count by session starts today.

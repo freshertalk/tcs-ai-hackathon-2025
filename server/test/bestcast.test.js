@@ -342,3 +342,12 @@ test("a stock open on the Desk is checked in each third of the bar; the table ca
   assert.deepEqual(rec.byPhase.map((q) => [q.phase, q.checks]), [["early", 1], ["middle", 1], ["late", 1]]);
   assert.equal(rec.moveChecks, 3);
 });
+
+test("28 Dec 2026: a stated lean counts in a trade's grade only when it is right beyond luck over ten sessions or more", () => {
+  const hz = (days) => ({ leanDays: Object.fromEntries(days.map((d, i) => [`2026-12-${String(i + 1).padStart(2, "0")}`, d])) });
+  assert.equal(B.leanProvenOf(hz([[100, 60]])), false, "one session is one piece of evidence");
+  assert.equal(B.leanProvenOf(hz(Array.from({ length: 12 }, () => [20, 12]))), true, "60% of 240, every session");
+  assert.equal(B.leanProvenOf(hz(Array.from({ length: 12 }, (_, i) => (i % 2 ? [20, 20] : [20, 4])))), false, "60% too, but all right one day and wrong the next");
+  assert.equal(B.leanProvenOf(hz(Array.from({ length: 12 }, () => [20, 10]))), false);
+  assert.equal(B.leanProvenOf({}), false);
+});
