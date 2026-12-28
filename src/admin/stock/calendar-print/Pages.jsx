@@ -126,7 +126,7 @@ function Foot({ quote, data, page }) {
         <cite>— {quote.by}</cite>
       </blockquote>
       <p>
-        <span>Market 9:15 AM – 3:30 PM IST · F&amp;O stocks stop at 3:15 PM in the closing auction · NSE's holiday list{data.holidaysKnown ? "" : " (not known for this year: weekends only)"}</span>
+        <span>Market 9:15 AM – 3:30 PM IST · closing auction of F&amp;O stocks from 3:31 PM · NSE's holiday list{data.holidaysKnown ? "" : " (not known for this year: weekends only)"}</span>
         <span>
           DrishtiAI · {page} · made {new Date().toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric" })}
         </span>

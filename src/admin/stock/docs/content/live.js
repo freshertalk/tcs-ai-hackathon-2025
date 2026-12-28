@@ -19,7 +19,7 @@ export const LIVE = [
         ["Midday lull", "11:30–1:30", "Yes, but a stronger reading is needed (45 instead of 35)", "Thin, choppy trading"],
         ["Afternoon", "1:30–2:45", "Yes", ""],
         ["Last hour", "2:45 to the square-off", "No", "No fresh entries in the last hour"],
-        ["Square-off", "from 3:12 (F&O stocks) or 3:25", "No", "Zerodha closes open intraday (MIS) positions at 3:12 PM in a stock with a closing auction (every stock with futures and options: it stops trading at 3:15 PM) and at 3:25 PM in any other — be flat before that"],
+        ["Square-off", "from 3:25", "No", "Zerodha closes open intraday (MIS) positions at 3:25 PM in every stock (since 7 December 2026) and charges for each order — be flat before that"],
       ] } },
       { p: "Exchange holidays are not known to the engine: on a holiday there are simply no bars and the call says “no trades today yet — a market holiday, a suspended stock, or the feed is not available”." },
       { h: "When the call switches itself off" },

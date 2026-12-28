@@ -38,7 +38,7 @@ How this desk trades NSE cash equities. The strategist follows these rules in ev
 ## Day trading on NSE
 - The first 15 minutes set the opening range. No entries before 9:30 AM.
 - 9:30–11:30 AM and 1:30–2:45 PM carry the cleanest moves. 11:30 AM–1:30 PM is thin: demand stronger evidence.
-- No fresh entries after 2:45 PM. Be flat before the broker's auto square-off (3:12 PM in a stock with a closing auction — every stock with futures and options; 3:25 PM in any other).
+- No fresh entries after 2:45 PM. Be flat before the broker's auto square-off (3:25 PM in every stock).
 - VWAP is the day's fair price: longs above it, shorts below it. A long below VWAP or a short above it needs a very good reason.
 - A short in the cash market is intraday-only (MIS). It must be bought back the same day.
 - Respect circuit limits. Never plan a target beyond a circuit, and never enter within about 1.5% of one.
@@ -73,6 +73,8 @@ _None yet. Lessons appear here after plans have been scored against real prices.
 `;
 
 const NAME = "ai/trading-skills.md";
+// the desk's own line in a kept file, from before NSE's rules of 7 December 2026 (28 Dec 2026); the owner's words are never touched
+const OLD_SQUARE_OFF = "(3:12 PM in a stock with a closing auction — every stock with futures and options; 3:25 PM in any other)";
 
 class Playbook {
   /** @param docs  the record store (server/docs.js); the file is "ai/trading-skills.md" */
@@ -82,7 +84,7 @@ class Playbook {
 
   read() {
     const text = this.docs.read(NAME, "");
-    return typeof text === "string" && text.trim() ? text : SEED;
+    return typeof text === "string" && text.trim() ? text.replace(OLD_SQUARE_OFF, "(3:25 PM in every stock)") : SEED;
   }
 
   write(text) {

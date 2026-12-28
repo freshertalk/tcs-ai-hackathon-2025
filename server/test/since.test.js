@@ -33,3 +33,14 @@ test("the Journal's best and worst, the AI's levels and a day pick are not judge
   const gap = outcome([bar(1, 90, 91, 89, 90)], { side: 1, entry: 100, stop: 95, target: 105, at: T + 40000 }, { len: 60000 });
   assert.equal(gap.exit, 90, "filled where it opened, not at the stop it jumped");
 });
+
+test("28 Dec 2026: no AI prompt gives the square-off time of before 7 December; a kept skills file is read with today's", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const { Playbook, SEED } = require("../ai/playbook");
+  const dir = path.join(__dirname, "..", "ai");
+  for (const f of fs.readdirSync(dir).filter((x) => x.endsWith(".js") && x !== "playbook.js")) assert.ok(!/3:12 PM/.test(fs.readFileSync(path.join(dir, f), "utf8")), f);
+  assert.match(SEED, /\(3:25 PM in every stock\)/);
+  const kept = "- Mine: out by 3:12 PM.\n- Be flat before the broker's auto square-off (3:12 PM in a stock with a closing auction — every stock with futures and options; 3:25 PM in any other).\n";
+  assert.equal(new Playbook({ docs: { read: () => kept } }).read(), "- Mine: out by 3:12 PM.\n- Be flat before the broker's auto square-off (3:25 PM in every stock).\n");
+});

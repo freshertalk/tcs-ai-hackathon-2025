@@ -162,7 +162,7 @@ const CHECKS = [
       if (!f.live || !num(f.minsIn) || f.horizon !== "intraday") return null;
       if (f.minsIn < 15) return { stance: "caution", side: "both", text: "The first 15 minutes: the opening range is still forming, spreads are wide and moves reverse — the textbook waits for 9:30." };
       if (f.minsIn >= MIDDAY_FROM && f.minsIn < MIDDAY_TO) return { stance: "caution", side: "both", text: "The midday lull (11:30 AM – 1:30 PM): volume thins and price chops — breakouts fail more often, so the textbook asks for a stronger reading or waits for the 1:30 PM pick-up." };
-      if (f.minsIn >= LAST_ENTRY) return { stance: "caution", side: "both", text: "After 2:45 PM: too little time for a target before brokers square off intraday positions (about 3:15–3:20 PM) — the textbook starts nothing new and manages what is open." };
+      if (f.minsIn >= LAST_ENTRY) return { stance: "caution", side: "both", text: "After 2:45 PM: too little time for a target before brokers square off intraday positions (3:25 PM) — the textbook starts nothing new and manages what is open." };
       return null;
     },
   },

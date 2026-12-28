@@ -233,3 +233,10 @@ that 15 to 31% of the time. It now needs 20 trades and a profit of one and a hal
 - **Paper-test findings** wrote "keep taking them at full planned size" into the skills file every AI answer follows, on 30 trades at t 2 over ten
   slices, however few the days. "Works" now needs 20 sessions and t 3, by whole sessions. "Loses" needs t −2 over 5 sessions, so a warning may come
   sooner than praise. The section is written again after the next paper test.
+
+## 16. One square-off time: 3:25 PM
+
+NSE's rules of 7 December 2026 were in the session table (`market/session.js`), so every countdown and simulation was right. Seven AI prompts, the
+trading-skills file, a Desk note, the printed calendar and four manual pages still gave the times of before: 3:12 PM in F&O stocks, or "about
+3:15 to 3:20". The AI planned 13 minutes short in those stocks. All say 3:25 PM now. In a kept skills file only the desk's own line is read with
+the new time; the owner's own words stay. The Autopilot's grading fills a jumped stop at the open, like the rest.

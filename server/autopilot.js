@@ -17,6 +17,7 @@
 //
 // It reads the market and the account. It cannot place, change or cancel an order.
 
+const { stopFill } = require("./market/since");
 const { regimeOf, scriptFor, buildScenarios, evaluate, openingRange } = require("./market/scenarios");
 const { sessionFor, squareOffAt } = require("./market/session");
 const { autoEvents, cleanCustom, fromCustom, eventsOn, upcoming, expiriesFrom } = require("./market/events");
@@ -441,7 +442,7 @@ class Autopilot {
         const hitT = long ? b.h >= r.targets[0] : b.l <= r.targets[0];
         if (hitStop) {
           how = "stop"; // a minute that touches both counts as a loss
-          px = r.stop;
+          px = stopFill(b, r.stop, long); // at the open when the price jumped past it (28 Dec 2026)
           break;
         }
         if (hitT) {
