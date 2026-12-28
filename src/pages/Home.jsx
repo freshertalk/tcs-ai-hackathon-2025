@@ -28,11 +28,11 @@ const LINKS = [
   // headline are part of the introduction; "About" is the #about block under it.
   { id: "top", label: "Home" },
   { id: "about", label: "About" },
-  { id: "stack", label: "Stack" },
-  { id: "work", label: "Experience" },
+  { id: "stack", label: "Expertise" },
   { id: "projects", label: "Projects" },
-  { id: "writer", label: "Writing" },
+  { id: "work", label: "Experience" },
   { id: "credentials", label: "Credentials" },
+  { id: "writer", label: "Writing" },
   // 5 Dec 2026, the owner: "Ask AI" left the navbar (the Ask AI section itself stays on the page, working as before), and
   // "Contact" is an ordinary link like the others instead of a filled pill
   { id: "contact", label: "Contact" },
@@ -53,7 +53,7 @@ export default function Home() {
       </a>
       <Nav
         links={LINKS}
-        kicker="Engineer & Author"
+        kicker="SAP BTP Solution Architect"
         contact={{ email: PROFILE.email, phone: PROFILE.phone }}
         contacts={NAV_CONTACTS}
         // 28 Dec 2026, the owner: no Login here, for privacy; the private area is opened by its own address.
@@ -64,18 +64,22 @@ export default function Home() {
       <main id="main">
         <Hero />
         <About />
-        <Journey />
         <Stack />
-        <Experience />
         <Projects />
-        <Writer />
+        <Experience />
+        <Journey />
         <Credentials />
-        <Faq />
-        <Assistant />
+        <Writer />
+        <div className="band band--stone">
+          <div className="shell help">
+            <Faq />
+            <Assistant />
+          </div>
+        </div>
         <Contact />
       </main>
 
-      <Footer />
+      <Footer links={LINKS} />
       <ScrollTop />
     </div>
   );

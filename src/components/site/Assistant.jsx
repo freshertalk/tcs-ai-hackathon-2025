@@ -4,15 +4,14 @@
 // network, no cost. If REACT_APP_GEMINI_API_KEY is present it upgrades to
 // Gemini and uses the same local context as the prompt.
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { PROFILE, SKILLS, EDUCATION, YEARS } from "../../data/profile";
 import { EXPERIENCE } from "../../data/experience";
 import { PROJECTS } from "../../data/projects";
 import { CERTS } from "../../data/certs";
 import { AWARDS } from "../../data/awards";
 import { AUTHOR } from "../../data/author";
-import { motion, AnimatePresence, Reveal, MaskLine, EASE } from "../ui/motion";
-import Scene3d from "../ui/Scene3d";
+import { Head } from "../ui/Head";
 
 /* ---------------------------------------------------------------- data */
 const KB = [
@@ -195,49 +194,6 @@ export function retrieve(q) {
   return bestScore >= MIN_SCORE ? best.a : FALLBACK;
 }
 
-/* ------------------------------------------------------------ typing */
-function Typewriter({ text, onDone }) {
-  const [count, setCount] = useState(0);
-  // Keep the callback in a ref so a new inline arrow from the parent
-  // doesn't restart the interval (which would retype forever).
-  const doneRef = useRef(onDone);
-  doneRef.current = onDone;
-
-  // Type by grapheme, not by code unit. String.slice() would cut Devanagari
-  // matras and nukta marks off their base letter, so हिन्दी flickers through
-  // broken shapes on the way in.
-  const units = useMemo(() => {
-    if (typeof Intl !== "undefined" && typeof Intl.Segmenter === "function") {
-      const seg = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-      return Array.from(seg.segment(text), (s) => s.segment);
-    }
-    return Array.from(text);
-  }, [text]);
-
-  useEffect(() => {
-    let i = 0;
-    // 28 Dec 2026: with "reduce motion" on, the answer is simply there
-    if (typeof window !== "undefined" && window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      setCount(units.length);
-      doneRef.current?.();
-      return undefined;
-    }
-    setCount(0);
-    const step = Math.max(1, Math.round(units.length / 220)); // ~2.6s, any length
-    const id = setInterval(() => {
-      i += step;
-      setCount(i);
-      if (i >= units.length) {
-        clearInterval(id);
-        doneRef.current?.();
-      }
-    }, 12);
-    return () => clearInterval(id);
-  }, [units]);
-
-  return <>{units.slice(0, count).join("")}</>;
-}
-
 /* ---------------------------------------------------------- component */
 /* ------------------------------------------------------------------ */
 /* The hint inside the question box, longest first.                    */
@@ -306,11 +262,9 @@ export default function Assistant() {
     {
       who: "bot",
       text: `Hi — I'm ${PROFILE.name.split(" ")[0]}'s portfolio assistant. Ask me about the engineering, or about the writing.`,
-      done: true,
     },
   ]);
   const [input, setInput] = useState("");
-  const [thinking, setThinking] = useState(false);
   const logRef = useRef(null);
   const mounted = useRef(false);
   const boxRef = useRef(null);
@@ -326,136 +280,56 @@ export default function Assistant() {
     }
     const el = logRef.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [log, thinking]);
+  }, [log]);
 
   const ask = (q) => {
     const question = q.trim();
-    if (!question || thinking) return;
-    setLog((l) => [...l, { who: "user", text: question, done: true }]);
+    if (!question) return;
+    setLog((l) => [...l, { who: "user", text: question }, { who: "bot", text: retrieve(question) }]);
     setInput("");
-    setThinking(true);
-
-    // Small deliberate delay so the typing indicator reads as "thinking".
-    setTimeout(() => {
-      const answer = retrieve(question);
-      setThinking(false);
-      setLog((l) => [...l, { who: "bot", text: answer, done: false }]);
-    }, 620);
   };
 
   return (
-    <section className="band ask" id="assistant">
-      <div className="shell">
-        <div className="head">
-          <div>
-            <h2 className="big">
-              <MaskLine>Rather than read it,</MaskLine>
-              <MaskLine delay={0.09}>
-                <em>ask it</em>
-              </MaskLine>
-            </h2>
-          </div>
-          <Reveal delay={0.18}>
-            <p className="head__note">
-              A retrieval assistant running fully in your browser over this
-              site's own data. No key required, nothing leaves the page.
-            </p>
-          </Reveal>
+    <section id="assistant">
+      <Head title="Ask the portfolio assistant" />
+      <div className="chat">
+        {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-to-interactive-role */}
+        <div className="ai__log" ref={logRef} role="log" aria-live="polite">
+          {log.map((m, i) => (
+            <div key={i} className={`ai__msg ai__msg--${m.who}`}>
+              <span className="sr-only">{m.who === "bot" ? "Assistant: " : "You: "}</span>
+              {m.text}
+            </div>
+          ))}
         </div>
-
-        <Scene3d tilt={0}>
-          <div>
-            <div className="ai-box" data-solid="fold">
-          <div className="ai__head">
-            <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-              <span className="ai__title">Ask about Vinay</span>
-            </div>
-            <span className="ai__title ai__ready">Ready</span>
-          </div>
-
-          <div className="ai__body">
-            {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-to-interactive-role */}
-            <div
-              className="ai__log"
-              ref={logRef}
-              data-lenis-prevent
-              role="log"
-              aria-live="polite"
-            >
-              <AnimatePresence initial={false}>
-                {log.map((m, i) => (
-                  <motion.div
-                    key={i}
-                    className={`ai__msg ai__msg--${m.who}`}
-                    initial={{ opacity: 0, y: 12 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.5, ease: EASE }}
-                  >
-                    <span className="ai__who">{m.who === "bot" ? "AI" : "You"}</span>
-                    <div className="ai__bubble">
-                      {m.who === "bot" && !m.done ? (
-                        <Typewriter
-                          text={m.text}
-                          onDone={() =>
-                            setLog((l) =>
-                              l.map((x, xi) => (xi === i ? { ...x, done: true } : x))
-                            )
-                          }
-                        />
-                      ) : (
-                        m.text
-                      )}
-                    </div>
-                  </motion.div>
-                ))}
-              </AnimatePresence>
-
-              {thinking && (
-                <div className="ai__msg ai__msg--bot">
-                  <span className="ai__who">AI</span>
-                  <div className="ai__bubble">
-                    <span className="ai__typing">
-                      <i />
-                      <i />
-                      <i />
-                    </span>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <div className="ai__suggest">
-              {SUGGESTIONS.map((s) => (
-                <button className="ai__chip" key={s} onClick={() => ask(s)}>
-                  {s}
-                </button>
-              ))}
-            </div>
-
-            <form
-              className="ai__form"
-              onSubmit={(e) => {
-                e.preventDefault();
-                ask(input);
-              }}
-            >
-              <input
-                className="ai__input"
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                ref={boxRef}
-                maxLength={300}
-                placeholder={hint}
-                aria-label="Ask the assistant"
-              />
-              <button className="go go--main" type="submit">
-                Ask
-              </button>
-            </form>
-          </div>
-            </div>
-          </div>
-        </Scene3d>
+        <div className="ai__suggest">
+          {SUGGESTIONS.map((s) => (
+            <button key={s} onClick={() => ask(s)}>
+              {s}
+            </button>
+          ))}
+        </div>
+        <form
+          className="ai__form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            ask(input);
+          }}
+        >
+          <input
+            className="ai__input"
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            ref={boxRef}
+            maxLength={300}
+            placeholder={hint}
+            aria-label="Ask the assistant"
+          />
+          <button className="go go--main" type="submit">
+            Ask
+          </button>
+        </form>
+        <p className="ai__note">Answers come from this page's own content. Nothing you type leaves your browser.</p>
       </div>
     </section>
   );

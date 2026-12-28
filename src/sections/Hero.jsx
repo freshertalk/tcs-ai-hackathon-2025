@@ -1,65 +1,54 @@
 // src/sections/Hero.jsx
-// The name and the offer on the left, Vinay's photograph on the right as a small name card: the plain picture, with no motion on it
-// (his wish, 28 Dec 2026). On a phone the words come first and the card follows them.
+// Who he is and what he does, with his photograph beside it: the plain picture, never animated (his wish, 28 Dec 2026).
+// On a phone the words come first and the photograph follows as a small profile row.
 import React from "react";
-import { MaskLine, Arrow, Reveal } from "../components/ui/motion";
 import Picture from "../components/ui/Picture";
+import { Arrow } from "../components/ui/Head";
 import { scrollToId } from "../hooks/useSmoothScroll";
 import { PROFILE } from "../data/profile";
 
 const to = (id) => (e) => {
   e.preventDefault();
-  scrollToId(id, 62);
+  scrollToId(id, 72);
 };
 
 export default function Hero() {
   return (
-    <section className="intro" id="top">
-      <div className="shell intro__row">
-        <div className="intro__words">
-          <p className="intro__open">Open to architecture roles</p>
-          <h1 className="intro__name">
-            <MaskLine>Vinay Kumar</MaskLine>
-            <MaskLine delay={0.1}>Tiwari</MaskLine>
-          </h1>
-          <Reveal y={14} delay={0.15}>
-            <p className="intro__role">SAP BTP Solution Architect and Hindi author</p>
-          </Reveal>
-          <Reveal y={14} delay={0.2}>
-            <p className="intro__blurb">
-              Raised in Ghazipur, trained in Pune, seasoned in Bengaluru, working from Noida. By day I architect cloud-native SAP systems where
-              every mistake is caught; by night I write Hindi fiction about the ones where nothing can be put right.
-            </p>
-          </Reveal>
-          <Reveal y={14} delay={0.25} className="intro__go">
-            <a className="go go--main" href="#work" onClick={to("work")}>
-              My work
+    <section className="hero" id="top">
+      <div className="shell hero__row">
+        <div className="hero__words">
+          <h1>Vinay Kumar Tiwari</h1>
+          <p className="hero__role">SAP BTP Solution Architect and Hindi author</p>
+          <p className="hero__text">
+            Solution architecture and technical delivery on SAP Business Technology Platform for enterprise clients: design reviews, estimates,
+            release plans and mentoring, from first workshop to production.
+          </p>
+          <div className="hero__go">
+            <a className="go go--main" href="#projects" onClick={to("projects")}>
+              View projects
               <Arrow />
             </a>
-            <a className="go go--line" href="#writer" onClick={to("writer")}>
-              The writer
+            <a className="go go--line" href="#contact" onClick={to("contact")}>
+              Contact
             </a>
-          </Reveal>
-        </div>
-        {/* the photograph as a name card: smaller, never the first thing on a phone (the owner, 28 Dec 2026) */}
-        <figure className="intro__card">
-          <div className="intro__frame">
-            <Picture
-              className="intro__him"
-              name="vinay-portrait"
-              smallName="vinay-portrait-sm"
-              sizes="(max-width: 699px) 300px, 380px"
-              alt="Vinay Kumar Tiwari — SAP BTP Solution Architect and Hindi author"
-              width="1000"
-              height="1250"
-              loading="eager"
-              fetchPriority="high"
-            />
           </div>
-          <figcaption className="intro__now">
+        </div>
+        <figure className="hero__card">
+          <Picture
+            className="hero__him"
+            name="vinay-portrait"
+            smallName="vinay-portrait-sm"
+            sizes="(max-width: 899px) 130px, 360px"
+            alt="Vinay Kumar Tiwari — SAP BTP Solution Architect and Hindi author"
+            width="1000"
+            height="1250"
+            loading="eager"
+            fetchPriority="high"
+          />
+          <figcaption>
             <b>{PROFILE.designation}</b>
             <span>{PROFILE.company}</span>
-            <span className="intro__where">{PROFILE.location}</span>
+            <span>{PROFILE.location}</span>
           </figcaption>
         </figure>
       </div>

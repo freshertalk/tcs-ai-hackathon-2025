@@ -8,7 +8,6 @@
 //   • never at the very top of the page
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { motion, AnimatePresence, EASE } from "../ui/motion";
 
 const SHOW_AFTER = 420; // px from top before it can appear at all
 const UP_THRESHOLD = 8; // px of upward travel that counts as intent
@@ -61,30 +60,18 @@ export default function ScrollTop() {
     setVisible(false);
   }, []);
 
+  if (!visible) return null;
   return (
-    <AnimatePresence>
-      {visible && (
-        <motion.button
-          key="totop"
-          className="totop"
-          onClick={toTop}
-          aria-label="Back to top"
-          initial={{ opacity: 0, y: 14, scale: 0.86 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={{ opacity: 0, y: 10, scale: 0.9 }}
-          transition={{ duration: 0.45, ease: EASE }}
-        >
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-            <path
-              d="M8 13V3M8 3L3.5 7.5M8 3l4.5 4.5"
-              stroke="currentColor"
-              strokeWidth="1.6"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
-        </motion.button>
-      )}
-    </AnimatePresence>
+    <button className="totop" onClick={toTop} aria-label="Back to top">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <path
+          d="M8 13V3M8 3L3.5 7.5M8 3l4.5 4.5"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    </button>
   );
 }

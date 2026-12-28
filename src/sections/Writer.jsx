@@ -3,8 +3,7 @@
 // Copy comes from src/data/author.js.
 
 import React from "react";
-import { Reveal, MaskLine, Arrow } from "../components/ui/motion";
-import Scene3d from "../components/ui/Scene3d";
+import { Head, Arrow } from "../components/ui/Head";
 import { AUTHOR } from "../data/author";
 
 const ICON = {
@@ -46,67 +45,40 @@ export default function Writer() {
   ];
 
   return (
-    <section className="band band--stone" id="writer">
+    <section className="band" id="writer">
       <div className="shell">
-        <div className="head">
-          <h2 className="big big--hi" lang="hi">
-            <MaskLine>{AUTHOR.heading}</MaskLine>
-          </h2>
-          <Reveal delay={0.12}>
-            <p>{AUTHOR.gloss}</p>
-          </Reveal>
-        </div>
-
-        <Scene3d tilt={3}>
-          <div>
-            <a className="novel" data-solid="fold" data-dark href={novel.href} target="_blank" rel="noreferrer">
-              <span className="novel__body">
-                <span className="novel__k">{novel.note.replace(" · ", ", ")}</span>
-                <span className="novel__t" lang="hi">
-                  {novel.title}
-                </span>
-                <span className="novel__h">
-                  {novel.hrefLabel}
-                  <Arrow size={14} />
-                </span>
-              </span>
-            </a>
-          </div>
-        </Scene3d>
-
-        <div className="writer__grid">
-          {/* -------------------------------------------- the bio, in Hindi */}
+        <Head title={AUTHOR.heading} lang="hi">
+          {AUTHOR.gloss}
+        </Head>
+        <div className="author">
           <div className="writer__text" lang="hi">
-            {AUTHOR.lines.map((l, i) => (
-              <Reveal key={l} delay={i * 0.05} y={22}>
-                <p className={i === 0 ? "writer__p writer__p--lead" : "writer__p"}>
-                  {l}
-                </p>
-              </Reveal>
+            {AUTHOR.lines.map((l) => (
+              <p key={l}>{l}</p>
             ))}
           </div>
-
-          {/* ----------------------------------------------------- the side */}
-          <aside className="writer__side">
-            <Reveal y={24}>
-              <blockquote className="writer__motto">
-                <p lang="hi">“{AUTHOR.motto}”</p>
-                <cite>{AUTHOR.mottoGloss}</cite>
-              </blockquote>
-            </Reveal>
-
-            <Scene3d as="ul" className="writer__links" tilt={6}>
+          <aside>
+            <a className="novel" href={novel.href} target="_blank" rel="noreferrer">
+              <span>{novel.note.replace(" · ", ", ")}</span>
+              <b lang="hi">{novel.title}</b>
+              <span className="more">
+                {novel.hrefLabel}
+                <Arrow />
+              </span>
+            </a>
+            <blockquote>
+              <p lang="hi">“{AUTHOR.motto}”</p>
+              <cite>{AUTHOR.mottoGloss}</cite>
+            </blockquote>
+            <ul className="writer__links">
               {links.map(({ Icon, label, href, ext }) => (
                 <li key={label}>
-                  <a data-solid="fold" href={href} {...(ext ? { target: "_blank", rel: "noreferrer" } : {})}>
-                    <span className="writer__ico">
-                      <Icon />
-                    </span>
+                  <a href={href} {...(ext ? { target: "_blank", rel: "noreferrer" } : {})}>
+                    <Icon />
                     {label}
                   </a>
                 </li>
               ))}
-            </Scene3d>
+            </ul>
           </aside>
         </div>
       </div>

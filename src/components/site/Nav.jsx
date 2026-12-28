@@ -3,7 +3,6 @@
 // call-to-action pill are all driven by props from the page.
 
 import React, { useEffect, useState } from "react";
-import { motion, AnimatePresence, EASE } from "../ui/motion";
 import { scrollToId } from "../../hooks/useSmoothScroll";
 import Picture from "../ui/Picture";
 import { ContactIcons, IconLogin } from "./ContactIcons";
@@ -73,7 +72,8 @@ export default function Nav({
     e.preventDefault();
     const wasOpen = open;
     setOpen(false);
-    setTimeout(() => scrollToId(id, 62), wasOpen ? 420 : 0);
+    // the open menu holds the page still: let it close first
+    setTimeout(() => scrollToId(id, id === "top" ? 0 : 72), wasOpen ? 60 : 0);
   };
 
   return (
@@ -142,43 +142,15 @@ export default function Nav({
         </div>
       </header>
 
-      <AnimatePresence>
         {open && (
-          <motion.div
-            key="menu"
-            id="site-menu"
-            className="sheet"
-            initial={{ clipPath: "inset(0 0 100% 0)" }}
-            animate={{ clipPath: "inset(0 0 0% 0)" }}
-            exit={{ clipPath: "inset(0 0 100% 0)" }}
-            transition={{ duration: 0.7, ease: EASE }}
-          >
-            {links.map((l, i) => (
-              <span className="reveal-mask" key={l.id}>
-                <motion.a
-                  href={`#${l.id}`}
-                  onClick={go(l.id)}
-                  className="menu__item reveal-line"
-                  initial={{ y: "110%" }}
-                  animate={{ y: "0%" }}
-                  exit={{ y: "110%" }}
-                  transition={{ duration: 0.65, ease: EASE, delay: 0.1 + i * 0.055 }}
-                >
-                  <span className="menu__idx">
-                    {String(i + 1).padStart(2, "0")}
-                  </span>
-                  {l.label}
-                </motion.a>
-              </span>
+          <div id="site-menu" className="sheet">
+            {links.map((l) => (
+              <a key={l.id} href={`#${l.id}`} onClick={go(l.id)} className="menu__item">
+                {l.label}
+              </a>
             ))}
 
-            <motion.div
-              className="menu__foot"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ delay: 0.4 }}
-            >
+            <div className="menu__foot">
               {cta && (
                 <a
                   className="go go--ruby"
@@ -200,10 +172,9 @@ export default function Nav({
               )}
               {!contacts?.length && contact.phone && <a href={`tel:${String(contact.phone).replace(/[^+\d]/g, "")}`}>{contact.phone}</a>}
               {contacts && contacts.length > 0 && <ContactIcons items={contacts} className="menu__contacts" withLabels />}
-            </motion.div>
-          </motion.div>
+            </div>
+          </div>
         )}
-      </AnimatePresence>
     </>
   );
 }

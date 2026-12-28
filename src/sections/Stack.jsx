@@ -1,7 +1,7 @@
 // src/sections/Stack.jsx
+// What he works with, in four columns. Content lives in SKILLS and SKILL_GROUPS (src/data/profile.js).
 import React from "react";
-import { Reveal, MaskLine } from "../components/ui/motion";
-import Scene3d from "../components/ui/Scene3d";
+import { Head } from "../components/ui/Head";
 import { SKILLS, SKILL_GROUPS } from "../data/profile";
 
 const ICON = {
@@ -13,43 +13,26 @@ const ICON = {
 
 export default function Stack() {
   return (
-    <section className="band" id="stack">
+    <section className="band band--stone" id="stack">
       <div className="shell">
-        <div className="head">
-          <h2 className="big">
-            <MaskLine>The stack behind</MaskLine>
-            <MaskLine delay={0.08}>
-              <em>the delivery</em>
-            </MaskLine>
-          </h2>
-          <Reveal delay={0.12}>
-            <p>
-              Four columns, one job: get enterprise software into production without breaking the core. Everything here is something I have
-              shipped, not something I have read about.
-            </p>
-          </Reveal>
-        </div>
-
-        <Scene3d className="tiles" tilt={7}>
+        <Head title="Expertise">
+          Taking enterprise software into production without breaking the core. Everything listed here has been used on delivered work.
+        </Head>
+        <div className="skills">
           {SKILL_GROUPS.map((g) => (
-            <div key={g.key}>
-              <div className={`tile tile--${g.key}`} data-solid="door">
-                <span className="tile__ico">
-                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    {ICON[g.key]}
-                  </svg>
-                </span>
-                <h3>{g.title}</h3>
-                <span className="tile__note">{g.note}</span>
-                <ul>
-                  {SKILLS[g.key].map((s) => (
-                    <li key={s}>{s}</li>
-                  ))}
-                </ul>
-              </div>
+            <div className="skills__one" key={g.key}>
+              <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                {ICON[g.key]}
+              </svg>
+              <h3>{g.title}</h3>
+              <ul>
+                {SKILLS[g.key].map((s) => (
+                  <li key={s}>{s}</li>
+                ))}
+              </ul>
             </div>
           ))}
-        </Scene3d>
+        </div>
       </div>
     </section>
   );

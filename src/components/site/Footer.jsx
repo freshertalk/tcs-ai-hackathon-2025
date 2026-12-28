@@ -2,47 +2,58 @@
 import React from "react";
 import { scrollToId } from "../../hooks/useSmoothScroll";
 import { PROFILE } from "../../data/profile";
+import { AUTHOR } from "../../data/author";
 
-export default function Footer({ note }) {
-  const year = new Date().getFullYear();
+const OUT = [
+  ["LinkedIn", PROFILE.linkedin],
+  ["Instagram", PROFILE.instagram],
+  ["Hindi Readers Club", AUTHOR.novel.href],
+];
+
+export default function Footer({ links = [] }) {
+  const go = (id) => (e) => {
+    e.preventDefault();
+    scrollToId(id, id === "top" ? 0 : 72);
+  };
   return (
-    <div className="pagefoot__band"><div className="shell">
-      <footer className="pagefoot">
-        <span>© {year} Vinay Kumar Tiwari</span>
-        {note && <span className="foot__hi">{note}</span>}
-        <span className="foot__links">
-          <a
-            className="tlink"
-            href="#top"
-            onClick={(e) => {
-              e.preventDefault();
-              scrollToId("top", 0);
-            }}
-          >
-            Top
-          </a>
-          <a
-            className="tlink"
-            href={PROFILE.linkedin}
-            target="_blank"
-            rel="noreferrer"
-          >
-            LinkedIn
-          </a>
-          <a
-            className="tlink"
-            href={PROFILE.instagram}
-            target="_blank"
-            rel="noreferrer"
-          >
-            Instagram
-          </a>
+    <footer className="base">
+      <div className="shell">
+        <div className="foot__cols">
+          <div>
+            <b>Vinay Kumar Tiwari</b>
+            <p>SAP BTP Solution Architect and Hindi author</p>
+          </div>
+          <nav aria-label="Sections">
+            <b>On this page</b>
+            <ul className="foot__two">
+              {links.map((l) => (
+                <li key={l.id}>
+                  <a href={`#${l.id}`} onClick={go(l.id)}>
+                    {l.label}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </nav>
+          <div>
+            <b>Elsewhere</b>
+            <ul>
+              {OUT.map(([label, href]) => (
+                <li key={label}>
+                  <a href={href} target="_blank" rel="noreferrer">
+                    {label}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+        <div className="foot__end">
+          <span>© {new Date().getFullYear()} Vinay Kumar Tiwari</span>
           {/* plain <a>, not <Link>: a static file must not be routed by React */}
-          <a className="tlink" href="/sitemap.xml">
-            Sitemap
-          </a>
-        </span>
-      </footer>
-    </div></div>
+          <a href="/sitemap.xml">Sitemap</a>
+        </div>
+      </div>
+    </footer>
   );
 }

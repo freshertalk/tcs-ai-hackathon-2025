@@ -83,10 +83,10 @@ const SKILLS = {
 
 // Column config consumed by the Engineering section.
 const SKILL_GROUPS = [
-  { key: "sap", title: "SAP platform", note: "Where I live" },
-  { key: "ai", title: "AI-assisted delivery", note: "How I ship faster" },
-  { key: "engineering", title: "Engineering", note: "Under the hood" },
-  { key: "architecture", title: "Architecture & practice", note: "How I think" },
+  { key: "sap", title: "SAP platform" },
+  { key: "ai", title: "AI-assisted delivery" },
+  { key: "engineering", title: "Engineering" },
+  { key: "architecture", title: "Architecture & practice" },
 ];
 
 const EDUCATION = [

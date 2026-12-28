@@ -4,8 +4,7 @@
 // one tap away while the page stays short.
 
 import React, { useRef, useState } from "react";
-import { motion, Reveal, MaskLine, EASE } from "../components/ui/motion";
-import Scene3d from "../components/ui/Scene3d";
+import { Head } from "../components/ui/Head";
 import { EXPERIENCE } from "../data/experience";
 import { YEARS } from "../data/profile";
 
@@ -46,26 +45,9 @@ export default function Experience() {
   return (
     <section className="band band--stone" id="work">
       <div className="shell">
-        <div className="head">
-          <div>
-            <h2 className="big">
-              <MaskLine>
-                <span className="xp__years">{YEARS}+</span>{" "}
-                years,
-              </MaskLine>
-              <MaskLine delay={0.08}>
-                <em>five companies</em>
-              </MaskLine>
-            </h2>
-          </div>
-          <Reveal delay={0.16}>
-            <p className="head__note">
-              From enterprise Java and microservices to SAP BTP solution
-              architecture — understand the domain first, then write the
-              smallest system that survives it.
-            </p>
-          </Reveal>
-        </div>
+        <Head title="Professional experience">
+          {`${YEARS}+ years across five companies, from enterprise Java and microservices to SAP BTP solution architecture.`}
+        </Head>
 
         {/* employers and the selected one's work: side by side on a wide screen */}
         <div className="xp__body">
@@ -93,49 +75,34 @@ export default function Experience() {
             ))}
           </div>
 
-            <motion.div
-              key={active}
-              id="xp-panel"
-              role="tabpanel"
-              aria-labelledby={`xp-tab-${active}`}
-              className="xp__panel"
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.28, ease: EASE }}
-            >
-              <div className="xp__co-h">
-                <h3 className="xp__co-n">{co.company}</h3>
-                <span className="xp__co-p">{commas(co.period)}</span>
-              </div>
-              <div className="xp__co-r">{co.role}</div>
-              <p className="xp__co-b">{co.blurb}</p>
-
-              <Scene3d className="xp__items" tilt={3}>
-                {co.items.map((it) => (
-                  <div key={it.title}>
-                    <div className="xp__item" data-solid="fold">
-                      <h4 className="xp__item-t">{it.title}</h4>
-                      <div className="xp__item-c">{it.client}</div>
-                      <div className="xp__item-time">{commas(it.time)}</div>
-                      <ul className="xp__pts">
-                        {it.points.map((p) => (
-                          <li className="xp__pt" key={p}>
-                            <span>{p}</span>
-                          </li>
-                        ))}
-                      </ul>
-                      <div className="xp__tags">
-                        {it.tags.map((t) => (
-                          <span className="xp__tag" key={t}>
-                            {t}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </Scene3d>
-            </motion.div>
+          <div key={active} id="xp-panel" role="tabpanel" aria-labelledby={`xp-tab-${active}`} className="xp__panel">
+            <div className="xp__top">
+              <h3>{co.role}</h3>
+              <p className="xp__co">
+                {co.company}, {commas(co.period)}
+              </p>
+              <p>{co.blurb}</p>
+            </div>
+            {co.items.map((it) => (
+              <article className="xp__item" key={it.title}>
+                <div>
+                  <h4>{it.title}</h4>
+                  <p>{it.client}</p>
+                  <p>{commas(it.time)}</p>
+                </div>
+                <div>
+                  <ul>
+                    {it.points.map((p) => (
+                      <li key={p}>{p}</li>
+                    ))}
+                  </ul>
+                  <p className="xp__tags">
+                    <b>Technologies:</b> {it.tags.join(", ")}
+                  </p>
+                </div>
+              </article>
+            ))}
+          </div>
         </div>
       </div>
     </section>

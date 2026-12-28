@@ -83,13 +83,13 @@ fancy colors or odd designs", no lamps or sunset pictures). All of it is in `src
 | White, light grey | `#ffffff`, `#f5f5f5` | the page and cards; every second band (28 Dec 2026: plain white, not cream, the owner's wish) |
 | Charcoal | `#1d1d1f`, second `#5e5e5e` | text: never pure black |
 | Maroon | `#7a2032`, hover `#611727`, tint `#f8eeee` | the one accent: main button, links, dates, the selected item |
-| Gold | `#c39a5e` | thin marks only (a line, a dot, a ring), never text |
-| Dark maroon-brown | `#34191f`, footer `#2a1419` | the contact band and footer only |
+| Dark maroon-brown | `#2a1419` | the footer only |
 
-- White cards with 18px corners and one family of soft shadows; one easing (`--soft`) for every hover.
+- The corporate edition (28 December 2026, the owner: "too much animations", "enterprise grade, professional portfolio"): square corners,
+  hairlines instead of shadows, one grid. Nothing moves on scrolling or under the mouse; only a colour changes.
 - The page says nothing of the private area: a Login in the navbar was tried on 28 December 2026 and taken out the same day at the
   owner's word, for privacy (`loginHref` in `src/pages/Home.jsx`, commented out).
-- One typeface for English and Hindi, Anek Devanagari; the writer's long Hindi text in Tiro Devanagari Hindi.
+- Open Sans for English, Anek Devanagari for Hindi beside it; the writer's long Hindi text in Tiro Devanagari Hindi.
 - The only picture is his own photograph (`vinay-portrait`), shown plain and still: no 3D, no motion on it (the owner's wish, 28 December 2026).
 - The base tokens in `src/styles/site.css` stay as they were, because the private area builds on them.
 
@@ -173,5 +173,3 @@ Loaded after every other sheet of the private area (`ux/ux.css`). Fonts and colo
 - **Checked**: every private page at 390 and 1440 px, dark and light, by a script measuring overflow, text size, target size and
   contrast (alpha-aware): no failures left (native desktop checkboxes excepted).
 
-The cards on the public page move in real 3D (28 Dec 2026, the owner's wish): `src/components/ui/Scene3d.jsx`
-and the "3D" part of `page.css`; the same evening the other sections joined them. His photograph and the long Hindi text stay still, always.

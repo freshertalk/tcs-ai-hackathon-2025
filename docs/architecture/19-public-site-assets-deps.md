@@ -1,5 +1,7 @@
 # 19 — Public personal site, static assets, dependencies, build and deployment
 
+> 28 Dec 2026, last: the corporate edition. No scroll or 3D effects; `components/ui/motion.jsx` and `Scene3d.jsx` are gone, `components/ui/Head.jsx` holds the section heading and the arrow.
+>
 > **28 December 2026, the public page was redesigned.** Gone: `Preloader`, `Cursor`, `Marquee`, `SapCanvas`, `Kulhad`, `redesign.css`, the
 > scroll progress bar. New: `src/styles/page.css` (all of the page's look). The 3D portrait of that morning (`src/three/`,
 > `Live3D.jsx`, three.js) was taken out the same day at the owner's wish: the photograph is plain and still. Rows below that name the
