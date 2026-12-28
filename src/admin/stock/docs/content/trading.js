@@ -612,8 +612,8 @@ export const TRADING = [
         who: "The paper service, after every **history** run.",
         when: "All finished paper trades of the current setup (history plus ledger) are split ten fixed ways: every call; long; short; with the daily trend; against it; entered 9:30–11:00, 11:00–1:00 and 1:00–2:45 (before 11:00 counts in the first); long-with-trend; short-with-trend.",
         steps: [
-          "A slice is a **finding** only with at least **30 trades and |t| ≥ 2**, where t = average net R ÷ (standard deviation ÷ √trades).",
-          "Verdicts: “too few” (under 30), “works” (|t| ≥ 2, average above 0), “loses” (|t| ≥ 2, average below 0), “unclear”. The bar is high on purpose because many slices are examined and some always look good by luck.",
+          "A slice is a **finding** only with at least **30 trades** and an average net R far from zero for its error. The error is counted by whole sessions, because the trades of one day share that day’s market: t = average ÷ that error.",
+          "Verdicts: “too few” (under 30), “works” (20 sessions and t ≥ 3), “loses” (5 sessions and t ≤ −2: a warning may come sooner than praise), “unclear”. The bar is high on purpose because many slices are examined and some always look good by luck.",
           "The section **“Paper-test findings (written automatically)”** in the trading-skills file is **rewritten as a whole** (never appended): an intro with the setup id, trade count, assumed cost and the bar, and one bullet per finding — “keep taking them at full planned size” for works, “skip them or take them at half size until a new paper test says otherwise” for loses — or “Nothing measured strongly enough yet … No rule is changed by this test.” An old finding the data no longer supports disappears.",
         ],
         limits: "The skills file is read by every AI request, so findings change the AI’s wording; **nothing is traded because of it.** Live-only days do not rewrite findings. Paper results exclude slippage, partial fills and emotion — real trading usually does worse.",

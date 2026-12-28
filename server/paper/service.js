@@ -73,7 +73,7 @@ function sizeTrade(t, { capital, riskPct, costPct }) {
 /** One line of totals for a list of paper trades. */
 function summarize(trades) {
   const done = trades.filter((t) => t.why !== "open" && num(t.netR));
-  const s = stats(done.map((t) => t.netR));
+  const s = stats(done.map((t) => t.netR), done.map((t) => t.date || ""));
   let run = 0;
   let peak = 0;
   let dip = 0;

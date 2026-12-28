@@ -13,6 +13,7 @@
 // trade plan already has, under its own need test and spend guard, and nothing waits for the answer.
 // It has no timer: it looks when the scanner has read new prices (`scanner` "read"), and once a minute with the trade core.
 
+const { barsSince } = require("./market/since");
 const S = require("./market/sniper");
 const O = require("./market/shotodds");
 const X = require("./market/shotrules");
@@ -624,7 +625,8 @@ class Sniper {
     const bar = st.bars[st.bars.length - 1];
     if (!bar || rec.barAt === bar.t) return;
     rec.barAt = bar.t;
-    const since = st.bars.filter((b) => b.t + 300000 > rec.fillAt && istDate(b.t) === this._day);
+    // the bar of the fill also holds what came before it: only its close is the shot's own (28 Dec 2026)
+    const since = barsSince(st.bars, rec.fillAt, { len: 300000 }).filter((b) => istDate(b.t) === this._day);
     const age = since.length;
     if (!age) return;
     const mfe = Math.max(0, ...since.map((b) => ((sg > 0 ? b.h : b.l) - rec.fill) * sg)) / risk;

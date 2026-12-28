@@ -410,7 +410,7 @@ export default function Paper() {
             <h3>What the paper trades show</h3>
             <p>
               Every finished paper trade on this setup, split a few fixed ways. A slice counts as a finding only with {s.findings ? s.findings.minTrades : 30}+ trades and a result far enough from
-              zero (|t| ≥ {s.findings ? s.findings.minT : 2}) that luck is an unlikely explanation. Findings are written into the <b>trading-skills file</b> — the file every AI answer
+              zero that luck is an unlikely explanation. Trades of one day count as one piece of evidence: “works” needs 20 sessions and t 3, “loses” only t {s.findings ? s.findings.minT : 2}. Findings are written into the <b>trading-skills file</b> — the file every AI answer
               follows — and rewritten after each test, so the desk learns from what was measured.
             </p>
           </div>

@@ -4,24 +4,34 @@
 // The trades are split a few fixed ways (long or short, with or against the daily trend, the
 // time of the entry). A slice becomes a finding only when it has at least MIN_TRADES trades and
 // its average result after costs is far enough from zero for chance to be an unlikely
-// explanation (|t| ≥ MIN_T). The bar is high on purpose: the same desk looks at many slices,
+// explanation (|t| ≥ MIN_T). 28 Dec 2026: the trades of one day share its market, so the error is counted by whole sessions; and
+// "works", which says to keep the full size, needs WORKS: 20 sessions and t 3. "Loses" only ever says to trade less. The bar is high on purpose: the same desk looks at many slices,
 // and a few will always look good by luck. Fewer, sturdier findings are worth more than many.
 
 const MIN_TRADES = 30;
 const MIN_T = 2;
+const WORKS = { days: 20, t: 3 };
 
 const num = (x) => typeof x === "number" && Number.isFinite(x);
 const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
 
-/** n, average, spread and t of a list of results in R. */
-function stats(rs) {
+/** n, average, spread and t of a list of results in R. `dates`: the session of each, so that t is counted by whole sessions. */
+function stats(rs, dates = null) {
   const n = rs.length;
   if (!n) return { n: 0, avg: null, sd: null, t: null, winPct: null, sum: 0 };
   const sum = rs.reduce((s, x) => s + x, 0);
   const avg = sum / n;
   const sd = n > 1 ? Math.sqrt(rs.reduce((s, x) => s + (x - avg) ** 2, 0) / (n - 1)) : 0;
-  const t = n > 1 && sd > 0 ? avg / (sd / Math.sqrt(n)) : null;
-  return { n, avg: r2(avg), sd: r2(sd), t: num(t) ? r2(t) : null, winPct: Math.round((rs.filter((x) => x > 0).length / n) * 100), sum: r2(sum) };
+  let t = n > 1 && sd > 0 ? avg / (sd / Math.sqrt(n)) : null;
+  let days = null;
+  if (dates) {
+    const by = new Map();
+    rs.forEach((x, i) => by.set(dates[i], (by.get(dates[i]) || 0) + (x - avg)));
+    days = by.size;
+    const error = days > 1 ? Math.sqrt(([...by.values()].reduce((s, v) => s + v * v, 0) * days) / (days - 1)) / n : 0;
+    t = error > 1e-9 ? avg / error : null;
+  }
+  return { n, ...(dates ? { days } : {}), avg: r2(avg), sd: r2(sd), t: num(t) ? r2(t) : null, winPct: Math.round((rs.filter((x) => x > 0).length / n) * 100), sum: r2(sum) };
 }
 
 /** The entry window a trade belongs to (IST clock "HH:MM"). */
@@ -52,9 +62,11 @@ const SLICES = [
 function findingsOf(trades) {
   const done = trades.filter((t) => num(t.netR) && t.why !== "open");
   const slices = SLICES.map((s) => {
-    const st = stats(done.filter(s.test).map((t) => t.netR));
-    const strong = st.n >= MIN_TRADES && num(st.t) && Math.abs(st.t) >= MIN_T;
-    return { id: s.id, label: s.label, ...st, verdict: st.n < MIN_TRADES ? "too few" : strong ? (st.avg > 0 ? "works" : "loses") : "unclear" };
+    const mine = done.filter(s.test);
+    const st = stats(mine.map((t) => t.netR), mine.map((t) => t.date || ""));
+    const loses = num(st.t) && st.days >= 5 && st.t <= -MIN_T;
+    const works = num(st.t) && st.days >= WORKS.days && st.t >= WORKS.t;
+    return { id: s.id, label: s.label, ...st, verdict: st.n < MIN_TRADES ? "too few" : works ? "works" : loses ? "loses" : "unclear" };
   });
   const findings = slices
     .filter((s) => s.verdict === "works" || s.verdict === "loses")
@@ -63,10 +75,10 @@ function findingsOf(trades) {
       kind: s.verdict,
       text:
         s.verdict === "works"
-          ? `${s.label} averaged ${s.avg > 0 ? "+" : ""}${s.avg}R after costs over ${s.n} paper trades (t ${s.t}, ${s.winPct}% won) — this is where the setup has earned; keep taking them at full planned size.`
-          : `${s.label} averaged ${s.avg}R after costs over ${s.n} paper trades (t ${s.t}, ${s.winPct}% won) — they have lost money; skip them or take them at half size until a new paper test says otherwise.`,
+          ? `${s.label} averaged ${s.avg > 0 ? "+" : ""}${s.avg}R after costs over ${s.n} paper trades of ${s.days} sessions (t ${s.t}, ${s.winPct}% won) — this is where the setup has earned; keep taking them at full planned size.`
+          : `${s.label} averaged ${s.avg}R after costs over ${s.n} paper trades of ${s.days} sessions (t ${s.t}, ${s.winPct}% won) — they have lost money; skip them or take them at half size until a new paper test says otherwise.`,
     }));
-  return { total: done.length, minTrades: MIN_TRADES, minT: MIN_T, slices, findings };
+  return { total: done.length, minTrades: MIN_TRADES, minT: MIN_T, works: WORKS, slices, findings };
 }
 
-module.exports = { findingsOf, stats, windowOf, MIN_TRADES, MIN_T };
+module.exports = { findingsOf, stats, windowOf, MIN_TRADES, MIN_T, WORKS };

@@ -74,9 +74,9 @@ test("sizing is play money from the paper capital and the risk per trade; totals
 });
 
 test("a finding needs 30+ trades and a clear edge; noise and small samples say nothing", () => {
-  const good = Array.from({ length: 40 }, (_, i) => trade("long", "10:00", i % 5 === 0 ? -1 : 0.6));
+  const good = Array.from({ length: 60 }, (_, i) => trade("long", "10:00", i % 5 === 0 ? -1 : 0.6, { date: `d${Math.floor(i / 3)}` }));
   const few = Array.from({ length: 12 }, () => trade("short", "13:30", 1, { withDaily: false }));
-  const noise = Array.from({ length: 60 }, (_, i) => trade("long", "12:00", i % 2 ? 1 : -1, { withDaily: false }));
+  const noise = Array.from({ length: 60 }, (_, i) => trade("long", "12:00", i % 2 ? 1 : -1, { withDaily: false, date: `d${i % 25}` }));
   const f = findingsOf([...good, ...few, ...noise]);
   const slice = (id) => f.slices.find((s) => s.id === id);
   assert.equal(slice("w1").verdict, "works", JSON.stringify(slice("w1")));
@@ -84,6 +84,11 @@ test("a finding needs 30+ trades and a clear edge; noise and small samples say n
   assert.equal(slice("w2").verdict, "unclear", "a coin flip is not a finding");
   assert.ok(f.findings.some((x) => x.id === "w1" && /averaged \+0\.28R/.test(x.text)));
   assert.ok(!f.findings.some((x) => x.id === "short" || x.id === "w2"));
+  // 28 Dec 2026: the same sixty trades taken on two days say nothing about the next one; a loss is told sooner than a gain
+  const twoDays = findingsOf(good.map((t, i) => ({ ...t, date: `d${i % 2}` })));
+  assert.equal(twoDays.slices.find((s) => s.id === "w1").verdict, "unclear");
+  const bad = findingsOf(good.map((t, i) => ({ ...t, netR: -t.netR, date: `d${Math.floor(i / 6)}` })));
+  assert.equal(bad.slices.find((s) => s.id === "w1").verdict, "loses");
   assert.deepEqual(stats([]), { n: 0, avg: null, sd: null, t: null, winPct: null, sum: 0 });
 });
 

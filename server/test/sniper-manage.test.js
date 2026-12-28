@@ -1,0 +1,37 @@
+"use strict";
+// 28 Dec 2026: an open shot is judged only on prices after its fill. No order, network or clock.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { Sniper } = require("../sniper");
+
+const T0 = Date.parse("2026-12-28T10:00:00+05:30");
+const FIVE = 300000;
+const flat = (n) => Array.from({ length: n }, (_, i) => ({ t: T0 - (n - i) * FIVE, o: 100, h: 100.3, l: 99.7, c: 100, v: 1000 }));
+
+function look(bars, fillAt, now) {
+  const rows = new Map([["X", { ready: true, f: { last: bars[bars.length - 1].c } }]]);
+  const self = { scanner: { rows, states: new Map([["X", { bars }]]) }, _nowR: new Map(), table() {}, _exits: null, _day: "2026-12-28", _ground: () => ({ market: 0 }) };
+  const X = require("../market/shotrules");
+  const seen = [];
+  const says = X.says;
+  const rulesFor = X.rulesFor;
+  X.rulesFor = () => ({ measured: true, early: [{ id: "x", name: "X", kind: "early", text: "" }], hold: null });
+  X.says = (v, c) => (seen.push(c), false);
+  try {
+    Sniper.prototype._manage.call(self, { id: "1", symbol: "X", side: "long", fill: 100, stop: 99, target: 103, fillAt, setup: "orb", simulated: true, view: { left: 10 } }, { half: false }, now);
+  } finally {
+    X.says = says;
+    X.rulesFor = rulesFor;
+  }
+  return seen[0];
+}
+
+test("a spike to +2R in the fill's own bar, before the fill, does not arm the shot; the same spike a bar later does", () => {
+  const spike = { t: T0, o: 100, h: 102, l: 99.8, c: 100.1, v: 5000 };
+  const c = look([...flat(30), spike], T0 + 240000, T0 + FIVE + 1000);
+  assert.equal(c.armed, false);
+  assert.ok(Math.abs(c.mfe - 0.1) < 1e-9, `only the bar's close: ${c.mfe}`);
+  assert.equal(c.age, 1);
+  const later = look([...flat(30), { ...spike, h: 100.2 }, { ...spike, t: T0 + FIVE }], T0 + 240000, T0 + 2 * FIVE + 1000);
+  assert.equal(later.armed, true);
+});

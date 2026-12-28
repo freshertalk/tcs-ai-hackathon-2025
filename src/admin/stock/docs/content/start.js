@@ -245,7 +245,7 @@ export const START = [
       { ul: [
         "A backtest is single-stock, one position at a time, with one cost percentage, no profit target, no dividends and no taxes. Seven rules tried on one stock means the best row is partly luck.",
         "Measured odds are frequencies of one stock’s own past with assumed costs and no slippage; a proven record can stop working; pooled results are somewhat flattering because stocks move together.",
-        "Paper results exclude slippage, partial fills and emotion; real trading usually does worse. Findings need at least 30 trades and |t| ≥ 2 and only change the text of the skills file.",
+        "Paper results exclude slippage, partial fills and emotion; real trading usually does worse. Findings need at least 30 trades (“works” also 20 sessions and t ≥ 3, “loses” t ≤ −2) and only change the text of the skills file.",
         "The Debrief is not a record of trades taken; it differs from what the live desk showed.",
       ] },
       { h: "Trading and accounts" },

@@ -225,3 +225,11 @@ whole sessions (`leanProvenOf` in `market/bestcast.js`). The count by session st
 The plan for one stock could say "trade the break, it has held up here" after 8 trades averaging +0.05R. A method that loses 0.1R a trade passes
 that 15 to 31% of the time. It now needs 20 trades and a profit of one and a half times its own error (0 to 3%), else the plan says WAIT.
 "Held up" as a verdict needs 20 trades too. A losing record still stops a plan after 8 trades (`RELIABLE` in `market/intraplan.js`).
+
+## 15. The Sniper's open shots, and what the paper trades may say
+
+- **An open shot** was read on the five-minute bar that held its fill, also on the part before the fill. A spike just before it counted as "1R
+  reached", which arms the trailing stop and the leave rules. Only that bar's close counts now (`_manage` in `sniper.js`).
+- **Paper-test findings** wrote "keep taking them at full planned size" into the skills file every AI answer follows, on 30 trades at t 2 over ten
+  slices, however few the days. "Works" now needs 20 sessions and t 3, by whole sessions. "Loses" needs t −2 over 5 sessions, so a warning may come
+  sooner than praise. The section is written again after the next paper test.
