@@ -19,7 +19,7 @@ export default function Hero() {
         <div className="hero__words">
           <h1>Vinay Kumar Tiwari</h1>
           <p className="hero__role">SAP BTP Solution Architect and Hindi author</p>
-          <p className="hero__text">
+          <p className="hero__text flow">
             Solution architecture and technical delivery on SAP Business Technology Platform for enterprise clients: design reviews, estimates,
             release plans and mentoring, from first workshop to production.
           </p>

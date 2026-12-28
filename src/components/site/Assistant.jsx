@@ -12,6 +12,7 @@ import { CERTS } from "../../data/certs";
 import { AWARDS } from "../../data/awards";
 import { AUTHOR } from "../../data/author";
 import { Head } from "../ui/Head";
+import { whole } from "../ui/whole";
 
 /* ---------------------------------------------------------------- data */
 const KB = [
@@ -62,7 +63,7 @@ const KB = [
   },
   {
     k: ["contact", "email", "reach", "hire", "phone", "linkedin", "available", "mobile", "number", "location", "based"],
-    a: `Email ${PROFILE.email}, phone ${PROFILE.phone}, LinkedIn ${PROFILE.linkedin}, ${PROFILE.website}. Based in ${PROFILE.location}.`,
+    a: `Email ${PROFILE.email}, phone ${PROFILE.phone}, LinkedIn ${PROFILE.linkedin.replace("https://www.", "")}, ${PROFILE.website}. Based in ${PROFILE.location}.`,
   },
   {
     k: ["ai", "genai", "gen ai", "llm", "prompt", "gemini", "copilot", "claude", "joule", "agentic", "machine learning"],
@@ -298,7 +299,7 @@ export default function Assistant() {
           {log.map((m, i) => (
             <div key={i} className={`ai__msg ai__msg--${m.who}`}>
               <span className="sr-only">{m.who === "bot" ? "Assistant: " : "You: "}</span>
-              {m.text}
+              {whole(m.text)}
             </div>
           ))}
         </div>

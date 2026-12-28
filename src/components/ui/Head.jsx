@@ -1,12 +1,13 @@
 // src/components/ui/Head.jsx
 // The heading every section of the public page shares, and the arrow its links carry.
 import React from "react";
+import { whole } from "./whole";
 
 export function Head({ title, lang, children }) {
   return (
     <div className="head">
       <h2 lang={lang}>{title}</h2>
-      {children && <p>{children}</p>}
+      {children && <p>{whole(children)}</p>}
     </div>
   );
 }

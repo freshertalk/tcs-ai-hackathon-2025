@@ -90,6 +90,8 @@ fancy colors or odd designs", no lamps or sunset pictures). All of it is in `src
 - The page says nothing of the private area: a Login in the navbar was tried on 28 December 2026 and taken out the same day at the
   owner's word, for privacy (`loginHref` in `src/pages/Home.jsx`, commented out).
 - Open Sans for English, Anek Devanagari for Hindi beside it; the writer's long Hindi text in Tiro Devanagari Hindi.
+- Running text is justified (English from 600px wide, Hindi everywhere); no word is ever split across lines, not even at a hyphen or a
+  slash: `src/components/ui/whole.js` (the owner's wish, 28 December 2026).
 - The only picture is his own photograph (`vinay-portrait`), shown plain and still: no 3D, no motion on it (the owner's wish, 28 December 2026).
 - The base tokens in `src/styles/site.css` stay as they were, because the private area builds on them.
 

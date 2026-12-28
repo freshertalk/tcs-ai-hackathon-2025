@@ -1,6 +1,7 @@
 // src/sections/Stack.jsx
 // What he works with, in four columns. Content lives in SKILLS and SKILL_GROUPS (src/data/profile.js).
 import React from "react";
+import { whole } from "../components/ui/whole";
 import { Head } from "../components/ui/Head";
 import { SKILLS, SKILL_GROUPS } from "../data/profile";
 
@@ -24,10 +25,10 @@ export default function Stack() {
               <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 {ICON[g.key]}
               </svg>
-              <h3>{g.title}</h3>
+              <h3>{whole(g.title)}</h3>
               <ul>
                 {SKILLS[g.key].map((s) => (
-                  <li key={s}>{s}</li>
+                  <li key={s}>{whole(s)}</li>
                 ))}
               </ul>
             </div>

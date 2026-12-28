@@ -4,6 +4,7 @@
 // one tap away while the page stays short.
 
 import React, { useRef, useState } from "react";
+import { whole } from "../components/ui/whole";
 import { Head } from "../components/ui/Head";
 import { EXPERIENCE } from "../data/experience";
 import { YEARS } from "../data/profile";
@@ -77,27 +78,27 @@ export default function Experience() {
 
           <div key={active} id="xp-panel" role="tabpanel" aria-labelledby={`xp-tab-${active}`} className="xp__panel">
             <div className="xp__top">
-              <h3>{co.role}</h3>
+              <h3>{whole(co.role)}</h3>
               <p className="xp__co">
                 {co.company}, {commas(co.period)}
               </p>
-              <p>{co.blurb}</p>
+              <p className="flow">{whole(co.blurb)}</p>
             </div>
             {co.items.map((it) => (
               <article className="xp__item" key={it.title}>
                 <div>
-                  <h4>{it.title}</h4>
-                  <p>{it.client}</p>
-                  <p>{commas(it.time)}</p>
+                  <h4>{whole(it.title)}</h4>
+                  <p>{whole(it.client)}</p>
+                  <p>{whole(commas(it.time))}</p>
                 </div>
                 <div>
                   <ul>
                     {it.points.map((p) => (
-                      <li key={p}>{p}</li>
+                      <li key={p}>{whole(p)}</li>
                     ))}
                   </ul>
                   <p className="xp__tags">
-                    <b>Technologies:</b> {it.tags.join(", ")}
+                    <b>Technologies:</b> {whole(it.tags.join(", "))}
                   </p>
                 </div>
               </article>

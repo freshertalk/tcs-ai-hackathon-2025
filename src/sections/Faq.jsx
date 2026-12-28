@@ -5,6 +5,7 @@
 // stay in the prerendered HTML.
 
 import React from "react";
+import { whole } from "../components/ui/whole";
 import { Head } from "../components/ui/Head";
 import { FAQ } from "../data/seo";
 
@@ -16,10 +17,12 @@ export default function Faq() {
         {FAQ.map((f, i) => (
           <details key={f.q} open={i === 0}>
             <summary lang={f.lang}>
-              <span>{f.q}</span>
+              <span>{whole(f.q)}</span>
               <i aria-hidden="true" />
             </summary>
-            <p lang={f.lang}>{f.a}</p>
+            <p className="flow" lang={f.lang}>
+              {whole(f.a)}
+            </p>
           </details>
         ))}
       </div>

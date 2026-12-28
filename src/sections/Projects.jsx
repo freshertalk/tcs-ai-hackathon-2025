@@ -2,6 +2,7 @@
 // The projects as case cards: six at first, the rest behind one button. All of them are in the page from the start, so a search
 // engine reads the whole list.
 import React, { useState } from "react";
+import { whole } from "../components/ui/whole";
 import { Head, Arrow } from "../components/ui/Head";
 import { PROJECTS } from "../data/projects";
 
@@ -20,9 +21,9 @@ export default function Projects() {
                 <span>{p.badge}</span>
                 <span>{p.year}</span>
               </p>
-              <h3>{p.name}</h3>
-              <p className="cases__d">{p.desc}.</p>
-              <p className="cases__t">{p.tags.join(", ")}</p>
+              <h3>{whole(p.name)}</h3>
+              <p className="cases__d">{whole(`${p.desc}.`)}</p>
+              <p className="cases__t">{whole(p.tags.join(", "))}</p>
               {p.href && (
                 <a className="more" href={p.href} target="_blank" rel="noreferrer">
                   {p.href.replace("https://", "")}

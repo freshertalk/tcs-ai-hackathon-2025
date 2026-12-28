@@ -1,6 +1,7 @@
 // src/sections/About.jsx
 // The figures, then the professional summary with the facts beside it.
 import React from "react";
+import { whole } from "../components/ui/whole";
 import { Head } from "../components/ui/Head";
 import { PROFILE, EDUCATION, LANGUAGES, YEARS } from "../data/profile";
 
@@ -16,7 +17,7 @@ const FACTS = [
   ["Company", PROFILE.company],
   ["Location", PROFILE.location],
   ["Education", EDUCATION.map((e) => e.degree.split("—")[0].trim()).join(", ")],
-  ["Languages", `${LANGUAGES.map((l) => l.name).join(", ")}, भोजपुरी`],
+  ["Languages", LANGUAGES.map((l) => l.name).join(", ")],
 ];
 
 export default function About() {
@@ -37,15 +38,15 @@ export default function About() {
         <div className="shell">
           <Head title="About" />
           <div className="about">
-            <div className="about__text">
-              <p className="about__lead">{PROFILE.summary}.</p>
-              <p>{PROFILE.longSummary}</p>
+            <div className="about__text flow">
+              <p className="about__lead">{whole(`${PROFILE.summary}.`)}</p>
+              <p>{whole(PROFILE.longSummary)}</p>
             </div>
             <dl className="table">
               {FACTS.map(([k, v]) => (
                 <div key={k}>
                   <dt>{k}</dt>
-                  <dd>{v}</dd>
+                  <dd>{whole(v)}</dd>
                 </div>
               ))}
             </dl>

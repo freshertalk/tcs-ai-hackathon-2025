@@ -41,6 +41,33 @@ body:has(> #root .rv) {
 .rv section[id] {
   text-align: left;
 }
+/* no word is ever split: no hyphenation, and .w keeps "AI-assisted" on one line (ui/whole.js) */
+.rv,
+.rv section[id] {
+  hyphens: none;
+  -webkit-hyphens: none;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+.rv .w,
+.rv .cicon small,
+.rv .table a,
+.rv .author a {
+  white-space: nowrap;
+}
+/* running text, both edges straight. Hindi everywhere; English where the line is long enough not to open gaps */
+.rv .flow[lang="hi"],
+.rv .flow [lang="hi"] {
+  text-align: justify;
+  text-justify: inter-word;
+}
+@media (min-width: 600px) {
+  .rv .flow,
+  .rv .head p {
+    text-align: justify;
+    text-justify: inter-word;
+  }
+}
 .rv [hidden] {
   display: none;
 }
@@ -174,7 +201,6 @@ body:has(> #root .rv) {
 }
 .rv .table dd {
   font-weight: 600;
-  overflow-wrap: anywhere;
 }
 
 @media (max-width: 480px) {
@@ -478,7 +504,7 @@ body:has(> #root .rv) {
   font-size: 1.125rem;
 }
 .rv .skills ul {
-  columns: 2;
+  columns: 2 125px;
   column-gap: 20px;
 }
 .rv .skills li {
@@ -773,7 +799,6 @@ body:has(> #root .rv) {
   gap: 14px;
   min-height: 48px;
   border-top: 1px solid var(--rule);
-  overflow-wrap: anywhere;
 }
 .rv .writer__links a:hover {
   color: var(--maroon);
@@ -864,13 +889,19 @@ body:has(> #root .rv) {
   max-width: 92%;
   padding: 11px 15px;
   background: var(--stone);
-  overflow-wrap: anywhere;
   white-space: pre-line;
 }
 .rv .ai__msg--user {
+  overflow-wrap: anywhere; /* a visitor may type one endless string */
   justify-self: end;
   background: var(--maroon);
   color: var(--white);
+}
+@media (max-width: 360px) {
+  .rv .ai__msg {
+    max-width: 100%;
+    padding-inline: 10px;
+  }
 }
 .rv .ai__suggest {
   display: flex;

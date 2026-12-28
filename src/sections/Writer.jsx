@@ -3,6 +3,7 @@
 // Copy comes from src/data/author.js.
 
 import React from "react";
+import { whole } from "../components/ui/whole";
 import { Head, Arrow } from "../components/ui/Head";
 import { AUTHOR } from "../data/author";
 
@@ -51,9 +52,9 @@ export default function Writer() {
           {AUTHOR.gloss}
         </Head>
         <div className="author">
-          <div className="writer__text" lang="hi">
+          <div className="writer__text flow" lang="hi">
             {AUTHOR.lines.map((l) => (
-              <p key={l}>{l}</p>
+              <p key={l}>{whole(l)}</p>
             ))}
           </div>
           <aside>
