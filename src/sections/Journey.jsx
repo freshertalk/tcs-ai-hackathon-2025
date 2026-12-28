@@ -3,6 +3,7 @@
 // Content lives in JOURNEY (src/data/profile.js).
 import React from "react";
 import { Reveal, MaskLine } from "../components/ui/motion";
+import Scene3d from "../components/ui/Scene3d";
 import { JOURNEY } from "../data/profile";
 
 const city = (place) => place.split(", ")[0];
@@ -23,19 +24,21 @@ export default function Journey() {
             </p>
           </Reveal>
         </div>
-        <ol className="stops">
+        <Scene3d as="ol" className="stops">
           {JOURNEY.map((j) => (
             <li key={j.when}>
-              <span className="stops__when">{j.when}</span>
-              <h3>
-                {city(j.place)}
-                <span className="sr-only">, </span>
-                <small>{state(j.place)}</small>
-              </h3>
-              <p>{j.what}</p>
+              <div className="stops__card" data-solid>
+                <span className="stops__when">{j.when}</span>
+                <h3>
+                  {city(j.place)}
+                  <span className="sr-only">, </span>
+                  <small>{state(j.place)}</small>
+                </h3>
+                <p>{j.what}</p>
+              </div>
             </li>
           ))}
-        </ol>
+        </Scene3d>
       </div>
     </section>
   );

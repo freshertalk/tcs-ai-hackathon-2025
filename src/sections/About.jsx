@@ -2,6 +2,7 @@
 // The figures, then the two halves of the person: the day's work and the night's.
 import React from "react";
 import { Reveal, MaskLine, Counter } from "../components/ui/motion";
+import Scene3d from "../components/ui/Scene3d";
 import { PROFILE, EDUCATION, LANGUAGES, YEARS } from "../data/profile";
 import { AUTHOR } from "../data/author";
 
@@ -23,16 +24,18 @@ export default function About() {
   return (
     <>
       <section className="figures" aria-label="In figures">
-        <div className="shell figures__row">
+        <Scene3d className="shell figures__row">
           {STATS.map((s) => (
             <div className="figures__one" key={s.label}>
-              <b>
-                <Counter to={s.to} suffix={s.suffix} />
-              </b>
-              <span>{s.label}</span>
+              <div className="figures__block" data-solid>
+                <b>
+                  <Counter to={s.to} suffix={s.suffix} />
+                </b>
+                <span>{s.label}</span>
+              </div>
             </div>
           ))}
-        </div>
+        </Scene3d>
       </section>
 
       <section className="band about" id="about">
