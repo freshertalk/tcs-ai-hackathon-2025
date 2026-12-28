@@ -13,7 +13,7 @@
 #   stock-deploy --nginx-cloudflare  print nginx's lines for when the site is behind Cloudflare (the
 #                                visitor's real address; needed before the switch, or the limits hit everyone)
 #   stock-deploy --keepalive  check the three restart layers (pm2, reboot, watchdog); print what is missing
-#   stock-deploy --auto-on   deploy by itself whenever main changes on GitHub (never Mon–Fri 8:30–15:45 IST)
+#   stock-deploy --auto-on   deploy by itself whenever main changes on GitHub, at any hour
 #   stock-deploy --auto-off  stop doing that · stock-deploy --auto-status  what it is waiting for
 #   stock-deploy --report-key  a key for the read-only report (server/ops-report.js), shown once · --report-key-off
 #   stock-deploy --help     this text
@@ -440,7 +440,7 @@ NGINX
       if [ "$mode" = "auto-on" ]; then
         rm -f "${XDG_STATE_HOME:-$HOME/.local/state}/stock-auto-deploy/tried" # switching it on is also "try again"
         say "${G}Automatic deploys are ON${N}"
-        note "Whatever reaches $branch on GitHub is deployed within minutes, never Monday to Friday 8:30–15:45 IST."
+        note "Whatever reaches $branch on GitHub is deployed within minutes, at any hour."
         note "Log: ~/.pm2/logs/auto-deploy.log · switch off: stock-deploy --auto-off"
         bash "$app_dir/deploy/auto-deploy.sh" --status | sed 's/^/    /'
       else

@@ -7,8 +7,9 @@
 #
 # The server asks GitHub; GitHub never gets a key to this server.
 #   - nothing new ............... silent
-#   - Monday–Friday 8:30–15:45 IST  waits: a restart must never fall inside market hours, with positions open
-#   - a new commit .............. runs stock-deploy (same steps, same lock, same safety as by hand)
+#   - a new commit .............. runs stock-deploy (same steps, same lock, same safety as by hand), at any hour. Until
+#     28 Dec 2026 it waited Mon–Fri 8:30–15:45 IST; the owner asked for every finished change to go live at once.
+#     A change to the server's own code restarts it for some seconds; the site's files alone restart nothing.
 #   - it failed ................. tried once more, then left alone until a newer commit arrives
 # A failed build leaves the running site as it was. stock-deploy typed by hand works at any hour, as before.
 
@@ -28,15 +29,6 @@ main() {
 
   log() { printf '%s [auto-deploy] %s\n' "$(date '+%Y-%m-%d %H:%M:%S %z')" "$1"; }
 
-  # IST is UTC + 5:30 exactly: worked out here, so it is right whatever time zone this server is set to.
-  # Exchange holidays are not looked up: on one, an update simply waits until 15:45.
-  local now ist day minute
-  now="${AUTO_DEPLOY_NOW:-$(date +%s)}"
-  ist=$((now + 19800))
-  day=$(((ist / 86400 + 4) % 7)) # 0 = Sunday
-  minute=$((ist % 86400 / 60))
-  market() { [ "$day" -ge 1 ] && [ "$day" -le 5 ] && [ "$minute" -ge 510 ] && [ "$minute" -lt 945 ]; }
-
   if ! git fetch --quiet origin "$branch" 2> /dev/null; then
     [ "$status_only" = 1 ] && log "GitHub could not be reached"
     return 0
@@ -55,13 +47,11 @@ main() {
   if [ "$status_only" = 1 ]; then
     if current; then log "up to date: $(git log -1 --format='%h %s' "$want")"
     elif [ "$times" -ge 2 ]; then log "FAILED twice, waiting for a newer commit: $(git log -1 --format='%h %s' "$want")"
-    elif market; then log "waiting for 15:45 IST: $(git log -1 --format='%h %s' "$want")"
     else log "will be deployed within 2 minutes: $(git log -1 --format='%h %s' "$want")"; fi
     return 0
   fi
 
   current && return 0
-  market && return 0
   [ "$times" -ge 2 ] && return 0
   # a deploy is running (by hand, or the last one of ours). An hour-old lock was left behind: stock-deploy clears it.
   if [ -d "$lock" ] && [ -z "$(find "$lock" -maxdepth 0 -mmin +60 2> /dev/null)" ]; then return 0; fi

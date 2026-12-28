@@ -1,6 +1,6 @@
 "use strict";
 // deploy/auto-deploy.sh and stock-deploy --auto-on/--auto-off, run for real against a throwaway git remote, with a stand-in
-// for the deploy itself and for crontab. What matters most: never during market hours, never the same failure for ever.
+// for the deploy itself and for crontab. What matters most: every push once, never the same failure for ever.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -57,17 +57,12 @@ test("a push is deployed once, then it is silent", { skip }, (t) => {
   assert.equal(s.runs(), 2);
 });
 
-test("never Monday to Friday 8:30 to 15:45 IST; the same minutes at the weekend are free", { skip }, (t) => {
+test("market hours do not hold a push back", { skip }, (t) => {
   const s = setup(t);
-  for (const at of ["2026-12-28T08:30", "2026-12-28T09:15", "2026-12-30T12:00", "2027-01-01T15:44"]) {
-    assert.equal(s.auto(ist(at)).out, "", at);
-    assert.match(s.auto(ist(at), "--status").out, /waiting for 15:45/, at);
-  }
-  assert.equal(s.runs(), 0);
-  for (const at of ["2026-12-28T08:29", "2027-01-01T15:45", "2027-01-02T10:00", "2027-01-03T10:00", "2026-12-29T00:10"]) {
-    assert.match(s.auto(ist(at), "--status").out, /within 2 minutes/, at);
-  }
-  assert.match(s.auto(ist("2027-01-01T15:45")).out, /done/);
+  const at = ist("2026-12-28T11:30"); // a Monday
+  assert.match(s.auto(at, "--status").out, /within 2 minutes/);
+  assert.match(s.auto(at).out, /done/);
+  assert.equal(s.runs(), 1);
 });
 
 test("a failing commit is tried twice, not for ever; a newer one is tried again", { skip }, (t) => {

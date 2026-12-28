@@ -219,7 +219,8 @@ anything; `stock-deploy --force` reinstalls, rebuilds and restarts regardless. I
 
 **Deploys by itself (28 Dec 2026).** `stock-deploy --auto-on`, once on the VPS, and from then on whatever reaches `main` on
 GitHub is live within minutes, with no laptop on (`deploy/auto-deploy.sh`, every 2 minutes by cron). The server asks GitHub, so
-no key to the server is kept anywhere else. It never deploys Monday to Friday 8:30–15:45 IST: the update waits until 15:45. A
+no key to the server is kept anywhere else. It deploys at any hour, market hours included
+(the owner's wish, 28 Dec 2026): a change to the server's own code restarts it for some seconds, the site's files alone restart nothing. A
 deploy that fails is tried once more, then left until a newer commit arrives. `--auto-status` says what it is waiting for,
 `--auto-off` stops it, the log is `~/.pm2/logs/auto-deploy.log`. Because of this, only tested work may be pushed to `main`.
 
