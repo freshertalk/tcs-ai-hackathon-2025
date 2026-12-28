@@ -13,6 +13,8 @@
 #   stock-deploy --nginx-cloudflare  print nginx's lines for when the site is behind Cloudflare (the
 #                                visitor's real address; needed before the switch, or the limits hit everyone)
 #   stock-deploy --keepalive  check the three restart layers (pm2, reboot, watchdog); print what is missing
+#   stock-deploy --auto-on   deploy by itself whenever main changes on GitHub (never Mon–Fri 8:30–15:45 IST)
+#   stock-deploy --auto-off  stop doing that · stock-deploy --auto-status  what it is waiting for
 #   stock-deploy --help     this text
 #
 # What it does, in order, stopping at the first thing that fails:
@@ -60,8 +62,11 @@ main() {
     --nginx-apply) mode="nginx-apply" ;;
     --nginx-cloudflare) mode="cloudflare" ;;
     --keepalive) mode="keepalive" ;;
+    --auto-on) mode="auto-on" ;;
+    --auto-off) mode="auto-off" ;;
+    --auto-status) mode="auto-status" ;;
     -h | --help)
-      sed -n '2,28p' "$self" | sed 's/^# \{0,1\}//'
+      sed -n '2,30p' "$self" | sed 's/^# \{0,1\}//'
       return 0
       ;;
     *) die "unknown option '$1'. Try: stock-deploy --help" ;;
@@ -414,6 +419,38 @@ NGINX
     if [ "$todo" = 0 ]; then printf '\n%s    All three layers are in place.%s\n' "$G" "$N"; fi
     return "$todo"
   fi
+
+  # ---- stock-deploy --auto-on / --auto-off / --auto-status: deploy/auto-deploy.sh, every 2 minutes by cron.
+  # Only its own line in the crontab is ever touched; the watchdog's and any other stay as they are.
+  case "$mode" in
+    auto-on | auto-off)
+      command -v crontab > /dev/null || die "cron is not installed on this server (sudo apt install cron)."
+      local jobs pm2dir
+      jobs="$(crontab -l 2> /dev/null | grep -v 'deploy/auto-deploy\.sh' || true)"
+      if [ "$mode" = "auto-on" ]; then
+        command -v pm2 > /dev/null || die "pm2 is not on the PATH here, so the timer could not restart the app."
+        pm2dir="$(dirname "$(command -v pm2)")"
+        mkdir -p "$HOME/.pm2/logs"
+        jobs="${jobs:+$jobs$'\n'}*/2 * * * * PATH=$pm2dir:$(dirname "$(command -v node)"):/usr/local/bin:/usr/bin:/bin bash $app_dir/deploy/auto-deploy.sh >> $HOME/.pm2/logs/auto-deploy.log 2>&1"
+      fi
+      printf '%s\n' "$jobs" | crontab - || die "the timer could not be saved (crontab)."
+      if [ "$mode" = "auto-on" ]; then
+        rm -f "${XDG_STATE_HOME:-$HOME/.local/state}/stock-auto-deploy/tried" # switching it on is also "try again"
+        say "${G}Automatic deploys are ON${N}"
+        note "Whatever reaches $branch on GitHub is deployed within minutes, never Monday to Friday 8:30–15:45 IST."
+        note "Log: ~/.pm2/logs/auto-deploy.log · switch off: stock-deploy --auto-off"
+        bash "$app_dir/deploy/auto-deploy.sh" --status | sed 's/^/    /'
+      else
+        say "Automatic deploys are OFF. Deploy by hand with:  stock-deploy"
+      fi
+      return 0
+      ;;
+    auto-status)
+      if crontab -l 2> /dev/null | grep -q 'deploy/auto-deploy\.sh'; then note "Automatic deploys: ${G}ON${N}"; else note "Automatic deploys: ${R}OFF${N} (switch on: stock-deploy --auto-on)"; fi
+      bash "$app_dir/deploy/auto-deploy.sh" --status | sed 's/^/    /'
+      return 0
+      ;;
+  esac
 
   # What to do when the public address does not reach the app. It looks at how far the nginx
   # side has got and prints only the lines still needed, ready to copy — no editor required.

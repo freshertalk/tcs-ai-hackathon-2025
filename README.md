@@ -217,6 +217,18 @@ anything; `stock-deploy --force` reinstalls, rebuilds and restarts regardless. I
 `server/.env`, the database or `server/data`. By hand, the same thing is
 `git pull && npm ci && npm run server:install && npm run build && pm2 restart vinaytiwari`.
 
+**Deploys by itself (28 Dec 2026).** `stock-deploy --auto-on`, once on the VPS, and from then on whatever reaches `main` on
+GitHub is live within minutes, with no laptop on (`deploy/auto-deploy.sh`, every 2 minutes by cron). The server asks GitHub, so
+no key to the server is kept anywhere else. It never deploys Monday to Friday 8:30–15:45 IST: the update waits until 15:45. A
+deploy that fails is tried once more, then left until a newer commit arrives. `--auto-status` says what it is waiting for,
+`--auto-off` stops it, the log is `~/.pm2/logs/auto-deploy.log`. Because of this, only tested work may be pushed to `main`.
+
+**The laptop keeps itself up to date** (Windows). Once, in the project's folder:
+`powershell -ExecutionPolicy Bypass -File scripts\laptop-sync.ps1 -Install`. While the laptop is on, every 5 minutes it takes
+what is new on `main` (fast-forward only). Changes not yet committed, or commits not yet pushed, are never touched: the sync
+waits and says so in `.git\laptop-sync.log`. `-Uninstall` removes it. When a package file changed, run `npm ci` and
+`npm run server:install` before starting the site there (the log says so).
+
 **Staying up — what restarts what.** Three layers, each catching what the one before cannot:
 
 | Trouble | What notices | What happens |
