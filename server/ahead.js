@@ -203,7 +203,7 @@ class Ahead {
               const y = it.y[id];
               if (!y) continue;
               seenHeld[id] += 1;
-              if (seenHeld[id] % STRIDE[id] === 0 && held[id].length < HELD_MAX) held[id].push({ z: Float32Array.from(it.z), y: Uint8Array.from(y) });
+              if (seenHeld[id] % STRIDE[id] === 0 && held[id].length < HELD_MAX) held[id].push({ date, z: Float32Array.from(it.z), y: Uint8Array.from(y) });
             }
           }
         }
@@ -220,12 +220,16 @@ class Ahead {
       const Wtrain = A.fit(train[set.id]);
       if (!Wtrain) throw new AheadError("Not enough examples to fit the early calls.", "short_history", 409);
       const base0 = train[set.id].base();
-      const choose = held[set.id].filter((_, i) => i % 2 === 0);
-      const judge = held[set.id].filter((_, i) => i % 2 === 1);
-      // the calibration is set on one half of the unseen rows; the numbers shown come from the other half, which chose nothing
+      // the calibration is set on every other unseen session; the numbers shown come from the rest, which chose nothing. Whole sessions
+      // (28 Dec 2026): rows split one by one put neighbouring bars of the same stock on both sides, and the judge had half seen the answer
+      const unseen = dates.filter((d) => d > cut);
+      const isJudge = new Set(unseen.filter((_, i) => i % 2 === 1));
+      const choose = held[set.id].filter((it) => !isJudge.has(it.date));
+      const judge = held[set.id].filter((it) => isJudge.has(it.date));
       const cal = A.calAdd(A.emptyCal(T), Wtrain, choose, pick);
       const curves = Wtrain.map((_, k) => A.calCurve(cal.n[k], cal.hit[k], base0[k]));
-      const ev = A.evAdd(A.emptyEv(T), { W: Wtrain, base: base0, curves }, judge, pick);
+      const ev = A.emptyEv(T);
+      for (const d of isJudge) A.evClose(A.evAdd(ev, { W: Wtrain, base: base0, curves }, judge.filter((it) => it.date === d), pick));
       shown.push(...A.summarise(set, ev));
       // for use from now on: fitted on everything, calibrated on every unseen row
       A.calAdd(cal, Wtrain, judge, pick);
@@ -360,7 +364,9 @@ class Ahead {
     const m = this._usable();
     // after the forecaster: it trains first, and learns the day first
     const clear = ready && !fp.train && !fp.learn;
-    return { busy, train: !m && clear && Boolean(to), learn: Boolean(m && clear && to && to > m.lastDate), to: to || null, lastDate: m ? m.lastDate : null };
+    // a record that counted bars as proof (before 28 Dec 2026) keeps serving and is measured again once, by a new training
+    const old = Boolean(m && A.SETS.some((s) => m.sets[s.id].ev && !m.sets[s.id].ev.qb));
+    return { busy, train: (!m || old) && clear && Boolean(to), learn: Boolean(m && clear && to && to > m.lastDate), to: to || null, lastDate: m ? m.lastDate : null };
   }
 
   /* --------------------------------------------------------------------------- the calls for now */
@@ -395,7 +401,7 @@ class Ahead {
         const off = this._offset(symbol, name);
         const p = Math.max(0.01, Math.min(0.99, p0 + off));
         const proven = Boolean(s.ev && A.provenOf(s.ev, k));
-        calls[name] = { p: r4(p), usual: r4(s.base[k]), tier: proven ? A.tierOf(p, s.base[k]) : "usual", proven, off: r4(off), k, set: set.id };
+        calls[name] = { p: r4(p), usual: r4(s.base[k]), tier: proven ? A.tierOf(p, s.base[k]) : "usual", proven, sided: set.id === "run" ? A.sidedOf(s.ev, k) : null, off: r4(off), k, set: set.id };
       });
     }
     return { m, it, calls, fc: r.fc, now: this.now(), left };
@@ -415,7 +421,7 @@ class Ahead {
     const minutes = Math.max(1, Math.round((at - c.now) / 60000));
     const get = (kind) => {
       const x = calls[`${kind}${h}`];
-      return x ? { p: x.p, usual: x.usual, tier: x.tier, proven: x.proven } : null;
+      return x ? { p: x.p, usual: x.usual, tier: x.tier, proven: x.proven, ...(x.sided === null ? {} : { sided: x.sided }) } : null;
     };
     const turn = get("turn");
     const go = get("go");
@@ -429,12 +435,17 @@ class Ahead {
     let read;
     let tone = "none";
     if (it.run) {
-      if (warn(turn)) {
+      // 28 Dec 2026: a side is named only where the record shows the warned side coming more often than its opposite
+      const named = (x) => warn(x) && x.sided !== false;
+      if (named(turn)) {
         read = `The ${dirWord}-move is at risk of turning within ${minutes} minutes: ${pc(turn.p)} against a usual ${pc(turn.usual)}.`;
         tone = "warn";
-      } else if (warn(go)) {
+      } else if (named(go)) {
         read = `The ${dirWord}-move is more likely than usual to carry on for ${minutes} minutes: ${pc(go.p)} against a usual ${pc(go.usual)}.`;
         tone = dirWord;
+      } else if (warn(turn) || warn(go)) {
+        read = `A sharp move is more likely than usual within ${minutes} minutes, but the record does not say which way: a turn ${pc(turn.p)}, carrying on ${pc(go.p)}.`;
+        tone = "alert";
       } else if (turn && turn.tier === "low") {
         read = `The ${dirWord}-move looks intact: a turn within ${minutes} minutes is less likely than usual (${pc(turn.p)} against ${pc(turn.usual)}).`;
         tone = dirWord;

@@ -12,6 +12,7 @@ import { api } from "../../api";
 import { useAuth } from "../../auth";
 import OrderTicket from "./OrderTicket";
 import SoftToast from "../../SoftToast";
+import { GOAL_KEY, noticeKey, orderKey, snack } from "../../ux/snack";
 import { chime, useDailyGoal } from "./DailyGoal";
 import { stopTicket } from "./tradeMath";
 import { bookStore, pulseOf } from "./liveBook";
@@ -104,8 +105,8 @@ export function TradeProvider({ children }) {
   }, [allowed, connectedNow, version, takeBook]);
 
   // the daily goal (target, stop, profit protection): pushed by the server as it is worked out (every
-  // 5 s in market hours), with a slow read as the fallback; a new reminder is also a toast
-  const { goal, reload: reloadGoal, push: pushGoal } = useDailyGoal(allowed && connectedNow, (e) => say(`${e.title} — ${e.text}`, e.level === "danger" ? "error" : e.level === "success" ? "ok" : "warn"));
+  // 5 s in market hours), with a slow read as the fallback; a new reminder is one popup with the daily goal's own (one key)
+  const { goal, reload: reloadGoal, push: pushGoal } = useDailyGoal(allowed && connectedNow, (e) => snack(e.text || e.title, { title: e.title, key: GOAL_KEY, tone: e.level === "danger" ? "error" : e.level === "success" ? "ok" : "warn" }));
 
   // order updates, straight from Zerodha's stream
   useEffect(() => {
@@ -147,7 +148,8 @@ export function TradeProvider({ children }) {
         if (!n) return;
         // 9 Dec 2026: a tab that slept overnight is sent what it missed; an earlier day's notes are not shown (today's only)
         if (n.at && !isExchangeToday(n.at)) return;
-        say(`${n.title}${n.text ? ` — ${n.text}` : ""}`, n.level === "danger" ? "error" : n.level === "warn" ? "warn" : n.level === "ok" ? "ok" : "info");
+        // one popup with the critical alert that keeps it (28 Dec 2026)
+        snack(n.text || n.title, { title: n.text ? n.title : "", key: noticeKey(n.title), tone: n.level === "danger" ? "error" : n.level === "warn" ? "warn" : n.level === "ok" ? "ok" : "info" });
         let muted = false;
         try {
           muted = JSON.parse(window.localStorage.getItem("vpt.goal.mute") || "false");
@@ -177,15 +179,17 @@ export function TradeProvider({ children }) {
         setVersion((v) => v + 1);
         setFollow((f) => (f && u.id && f.orderId === u.id ? (u.status === "COMPLETE" ? { ...f, filled: true } : u.status === "REJECTED" || u.status === "CANCELLED" ? null : f) : f));
         if (["COMPLETE", "REJECTED", "CANCELLED"].includes(u.status)) {
+          // "sent", "filled" and the critical alert of one order are one popup: the newest words take its place
           const what = `${u.side} ${u.quantity} ${u.symbol}`;
-          say(u.status === "COMPLETE" ? `Filled: ${what}${u.average ? ` at ₹${u.average}` : ""}` : u.status === "REJECTED" ? `Rejected: ${what}${u.message ? ` — ${u.message}` : ""}` : `Cancelled: ${what}`, u.status === "COMPLETE" ? "ok" : u.status === "REJECTED" ? "error" : "info");
+          const title = u.status === "COMPLETE" ? "Filled" : u.status === "REJECTED" ? "Rejected" : "Cancelled";
+          snack(`${what}${u.status === "COMPLETE" && u.average ? ` at ₹${u.average}` : u.status === "REJECTED" && u.message ? ` — ${u.message}` : ""}`, { title, key: orderKey(u.id), tone: u.status === "COMPLETE" ? "ok" : u.status === "REJECTED" ? "error" : "info" });
         }
       } catch (_) {
         /* a malformed update is skipped; the next poll catches up */
       }
     });
     return () => es.close();
-  }, [allowed, say, takeBook, pushGoal]);
+  }, [allowed, takeBook, pushGoal]);
 
   const setSwitch = useCallback(
     async (on) => {
@@ -233,8 +237,9 @@ export function TradeProvider({ children }) {
           onPlaced={(r, t, plan) => {
             setTicket(null);
             setVersion((v) => v + 1);
-            say(`Order sent to Zerodha: ${t.side} ${t.quantity} ${t.symbol} (order ${r.orderId}). Check the Orders tab for its status.`, "ok");
             const done = seen.current.get(String(r.orderId || ""));
+            // its fill or rejection may already be on the screen: "sent" must not write over it
+            if (!["COMPLETE", "REJECTED", "CANCELLED"].includes(done)) snack(`${t.side} ${t.quantity} ${t.symbol} (order ${r.orderId}). Check the Orders tab for its status.`, { title: "Order sent to Zerodha", key: orderKey(r.orderId), tone: "ok" });
             if (plan && plan.stop && !["REJECTED", "CANCELLED"].includes(done)) setFollow({ orderId: String(r.orderId || ""), entry: { symbol: t.symbol, exchange: t.exchange, side: t.side, product: t.product, quantity: Number(t.quantity) }, stop: plan.stop, target: plan.target, filled: done === "COMPLETE" });
           }}
         />

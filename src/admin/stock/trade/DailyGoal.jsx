@@ -102,7 +102,7 @@ export function useDailyGoal(enabled, onEvent, every = 60000) {
       seen.current.add(e.id);
       if (!read(MUTE_KEY, false)) chime(e.level);
       try {
-        if (typeof Notification !== "undefined" && Notification.permission === "granted" && document.visibilityState === "hidden") new Notification(e.title, { body: e.text, tag: e.kind });
+        if (typeof Notification !== "undefined" && Notification.permission === "granted" && document.visibilityState === "hidden") new Notification(e.title, { body: e.text, tag: "drishti-daily-goal" }); // the same tag as the critical alert: one, not two
       } catch (_) {
         /* no desktop notifications here */
       }
@@ -229,10 +229,12 @@ export function GoalBanner({ goal, onOpen }) {
     setSnooze(next);
     write(SNOOZE_KEY, next);
   }, [visible, key, head, body, t, repeatMs, privacy]);
-  // the alert no longer holds (the day recovered, the position closed): its popup goes too
+  // the alert no longer holds (the day recovered, the position closed): its popup goes too — but not merely because this page
+  // has not read the goal yet (28 Dec 2026)
+  const known = Boolean(goal && goal.available);
   useEffect(() => {
-    if (!show) closeSnack("daily-goal");
-  }, [show]);
+    if (known && !show) closeSnack("daily-goal", { tell: true });
+  }, [show, known]);
   return null;
 }
 

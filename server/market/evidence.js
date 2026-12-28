@@ -952,11 +952,12 @@ function evAdd(ev, full, alone, z, y, yv) {
   ev.bs += bs;
   ev.bs0 += bs0;
   cur.d += bs0 - bs;
-  if (a.side) {
+  const tie = yv === 0; // the price ended exactly where it was: neither right nor wrong (28 Dec 2026)
+  if (a.side && !tie) {
     cur.tiers[a.tier][0] += 1;
     if (sgn(yv) === a.side) cur.tiers[a.tier][1] += 1;
   }
-  if (b.side) {
+  if (b.side && !tie) {
     cur.alone[b.tier][0] += 1;
     if (sgn(yv) === b.side) cur.alone[b.tier][1] += 1;
   }

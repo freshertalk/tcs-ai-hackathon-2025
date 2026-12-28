@@ -11,6 +11,11 @@
 //   · 9 Dec 2026 (the owner: "make sure it must display today's notification only"): only alerts of TODAY's exchange date (IST)
 //     are popped up, on every read; an earlier day's are counted as seen, and a popup still open when the date changes (a tab
 //     left open overnight) is closed.
+//   · 28 Dec 2026 (the owner: "remove unnecessary pop-ups, remaining ones must be accurate"): ONE popup per event — an order, a
+//     price alert, a coach's note or the daily goal keeps one key (keyOf), so the plain note of the trading stream and this one
+//     never stand side by side. A ready shot and a proposed exit have their own live card on every page (sniper/, exitguard/),
+//     which knows when they end: here they are only a desktop notification. Advice grows old (LIFE): it leaves by itself and is
+//     not popped up late. Every popup says when it happened.
 // It also keeps the server's switches where the shared connection can read them (transport.js).
 // It shows; it never trades.
 
@@ -18,6 +23,7 @@ import { useCallback, useEffect, useRef } from "react";
 import { api } from "../api";
 import { onTopics, useTopics } from "../live";
 import { snack, closeSnack } from "./snack";
+import { CARDED, LIFE_FRESH_MS, keyOf, lifeOf, timeOf } from "./alertRules";
 import { rememberFlags } from "../transport";
 import { chime } from "../stock/trade/DailyGoal";
 import { exchangeDay, isExchangeToday } from "../clock/exchangeClock";
@@ -56,6 +62,7 @@ export default function CriticalAlerts() {
   const last = useRef(0); // the newest number this tab has read
   const seen = useRef(0); // the person's "seen up to" number (server)
   const shown = useRef(new Set()); // popups open in this tab
+  const keyFor = useRef(new Map()); // seq → its popup's key
   const dayOf = useRef(new Map()); // seq → the exchange date of each open popup
   const pending = useRef(0);
   const baseTitle = useRef("");
@@ -94,31 +101,46 @@ export default function CriticalAlerts() {
     api("/api/admin/alerts/critical/seen", { method: "POST", body: { seq } }).catch(() => {});
   }, []);
 
+  const drop = useCallback((seq) => {
+    if (!shown.current.delete(seq)) return false;
+    dayOf.current.delete(seq);
+    keyFor.current.delete(seq);
+    pending.current = Math.max(0, pending.current - 1);
+    return true;
+  }, []);
+
   const show = useCallback(
     (a) => {
       if (shown.current.has(a.seq)) return;
+      const key = keyOf(a);
+      const carded = CARDED.has(a.kind); // it has its own live card: no second popup
+      if (!carded) {
+        // newer words on the same subject take the older popup's place
+        for (const [seq, k] of [...keyFor.current]) if (k === key) drop(seq);
       shown.current.add(a.seq);
+      keyFor.current.set(a.seq, key);
       dayOf.current.set(a.seq, exchangeDay(Date.parse(a.at)));
       pending.current += 1;
-      snack(a.body || a.title, {
+      const life = lifeOf(a);
+      snack(`${a.body || a.title}${timeOf(a.at)}`, {
         title: `${a.paper ? "Paper · " : ""}${a.title}`,
         tone: tone(a.level),
-        key: `crit-${a.seq}`,
-        ms: a.level === "danger" || a.level === "warn" ? 0 : 30000,
+        key,
+        top: true,
+        ms: a.level === "danger" ? 0 : a.level === "warn" ? (Number.isFinite(life) ? life : 0) : 30000,
         onClose: () => {
-          shown.current.delete(a.seq);
-          dayOf.current.delete(a.seq);
-          pending.current = Math.max(0, pending.current - 1);
+          if (!drop(a.seq)) return;
           setTitle();
           markSeen(a.seq);
         },
       });
+      }
       if (a.notify) {
         once(`n${a.seq}`, () => {
           // the desktop notification: only while this tab is hidden (a visible tab already shows the popup)
           if (hidden() && typeof window.Notification === "function" && window.Notification.permission === "granted") {
             try {
-              const n = new window.Notification(a.title, { body: a.body || "", tag: `drishti-crit-${a.seq}`, requireInteraction: a.level === "danger" });
+              const n = new window.Notification(a.title, { body: a.body || "", tag: `drishti-${key}`, requireInteraction: a.level === "danger" });
               n.onclick = () => {
                 window.focus();
                 n.close();
@@ -133,7 +155,7 @@ export default function CriticalAlerts() {
       }
       setTitle();
     },
-    [markSeen, setTitle]
+    [markSeen, setTitle, drop]
   );
 
   /** Close the popups of an earlier exchange date (a tab left open overnight) and count them as seen. */
@@ -142,15 +164,14 @@ export default function CriticalAlerts() {
     for (const seq of [...shown.current]) {
       const d = dayOf.current.get(seq);
       if (d && d !== today) {
-        shown.current.delete(seq);
-        dayOf.current.delete(seq);
-        pending.current = Math.max(0, pending.current - 1);
-        closeSnack(`crit-${seq}`);
+        const key = keyFor.current.get(seq);
+        drop(seq);
+        closeSnack(key);
         markSeen(seq);
       }
     }
     setTitle();
-  }, [markSeen, setTitle]);
+  }, [markSeen, setTitle, drop]);
 
   const read = useCallback(async () => {
     let d;
@@ -177,6 +198,13 @@ export default function CriticalAlerts() {
         markSeen(a.seq);
         continue;
       }
+      // a ready shot or a proposed exit from a while ago: its card says how it stands now
+      if (CARDED.has(a.kind) && now - Date.parse(a.at) > LIFE_FRESH_MS) continue;
+      // advice of a moment that has passed is not popped up late
+      if (now - Date.parse(a.at) > lifeOf(a)) {
+        markSeen(a.seq);
+        continue;
+      }
       show(a);
     }
     first.current = false;
@@ -184,13 +212,13 @@ export default function CriticalAlerts() {
     // seen in another tab (or device): close the popups here too
     for (const seq of [...shown.current]) {
       if (seq <= seen.current) {
-        shown.current.delete(seq);
-        pending.current = Math.max(0, pending.current - 1);
-        closeSnack(`crit-${seq}`);
+        const key = keyFor.current.get(seq);
+        drop(seq);
+        closeSnack(key);
       }
     }
     setTitle();
-  }, [markSeen, setTitle, show, closeOld]);
+  }, [markSeen, setTitle, show, closeOld, drop]);
 
   // the server's switches, for the shared connection (read at start and whenever they change)
   const readFlags = useCallback(() => {

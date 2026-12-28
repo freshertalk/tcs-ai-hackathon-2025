@@ -11,7 +11,7 @@ import { api } from "../../api";
 import { useHubEvent, useLiveTicks } from "../analyzer/liveTicks";
 import { beep, notify } from "../analyzer/useVerdict";
 import { alertText, due } from "./alerts";
-import SoftToast from "../../SoftToast";
+import { priceKey, snack } from "../../ux/snack";
 import { everyVisible } from "../../visible";
 
 const Ctx = createContext(null);
@@ -20,9 +20,7 @@ export const useAlerts = () => useContext(Ctx);
 
 export function AlertsProvider({ children }) {
   const [alerts, setAlerts] = useState([]);
-  const [note, setNote] = useState(null);
   const firing = useRef(new Set());
-  const noteTimer = useRef(null);
 
   // alerts the server fired while this page was not looking (server/alert-watch.js): announced once
   const seenFired = useRef(null);
@@ -55,7 +53,6 @@ export function AlertsProvider({ children }) {
   useEffect(() => {
     if (alertEvent) reload();
   }, [alertEvent, reload]);
-  useEffect(() => () => clearTimeout(noteTimer.current), []);
 
   const waiting = useMemo(() => alerts.filter((a) => !a.firedAt), [alerts]);
   const symbolKey = [...new Set(waiting.map((a) => a.symbol))].sort().join(",");
@@ -63,16 +60,15 @@ export function AlertsProvider({ children }) {
   const live = useLiveTicks(symbols, symbols.length > 0);
   const streaming = live.state === "live";
 
-  const say = useCallback((text) => {
-    setNote({ text, at: Date.now() });
-    clearTimeout(noteTimer.current);
-    noteTimer.current = setTimeout(() => setNote(null), 15000);
+  // one popup and one desktop notification per alert: the critical alert of the same price uses the same key (28 Dec 2026)
+  const say = useCallback((a, text) => {
+    beep();
+    notify(`Price alert: ${a.symbol}`, text, `drishti-${priceKey(a.id)}`);
+    snack(text, { title: `Price alert: ${a.symbol}`, tone: "warn", key: priceKey(a.id) });
   }, []);
   announce.current = (a) => {
-    beep();
     const text = `${alertText(a)} — reached ₹${a.firedPrice}${a.note ? ` · ${a.note}` : ""} (seen by the server)`;
-    notify(`Price alert: ${a.symbol}`, text);
-    say(text);
+    say(a, text);
   };
 
   const check = useCallback(
@@ -85,10 +81,8 @@ export function AlertsProvider({ children }) {
           .then((d) => {
             setAlerts(d.alerts || []);
             if (!d.first) return; // another tab or device already told you
-            beep();
             const text = `${alertText(a)} — now ₹${at}${a.note ? ` · ${a.note}` : ""}`;
-            notify(`Price alert: ${a.symbol}`, text);
-            say(text);
+            say(a, text);
           })
           .catch(() => firing.current.delete(a.id)); // tried again on the next price
       }
@@ -135,13 +129,6 @@ export function AlertsProvider({ children }) {
   return (
     <Ctx.Provider value={value}>
       {children}
-      <SoftToast show={Boolean(note)} kind="warn" role="alert" className="tm-alert-note" stamp={note ? note.at : null} onClose={() => setNote(null)}>
-        <p>
-          <b>Price alert</b>
-          <br />
-          {note ? note.text : ""}
-        </p>
-      </SoftToast>
     </Ctx.Provider>
   );
 }

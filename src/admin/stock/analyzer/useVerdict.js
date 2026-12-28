@@ -45,12 +45,30 @@ export function beep() {
   }
 }
 
-export function notify(title, body) {
+/** A desktop notification, only while this tab is out of sight (in view, the page itself says it). One per `tag`. */
+export function notify(title, body, tag = "vpt-desk") {
   try {
-    if (typeof Notification !== "undefined" && Notification.permission === "granted") new Notification(title, { body, tag: "vpt-desk" });
+    if (typeof document !== "undefined" && document.visibilityState !== "hidden") return;
+    if (typeof Notification !== "undefined" && Notification.permission === "granted") new Notification(title, { body, tag });
   } catch (_) {
     /* notifications blocked — fine */
   }
+}
+
+/** How long a new call must stand before it is worth a sound (28 Dec 2026: a call that flips back in seconds is not one). */
+export const CALL_HOLD_MS = 10000;
+const inPlay = (s) => s === "long" || s === "short";
+/**
+ * Is this change of the live call worth an alert? Only a trade coming into play or ending, once it has stood for CALL_HOLD_MS.
+ * @param m    what was kept from the last reading ({ told, state, since }) or null
+ * @returns { told, state, since, alert }
+ */
+export function callAlert(m, state, now) {
+  if (!m) return { told: state, state, since: now, alert: false };
+  const since = m.state === state ? m.since : now;
+  if (state === m.told) return { told: m.told, state, since, alert: false };
+  if (now - since < CALL_HOLD_MS) return { told: m.told, state, since, alert: false };
+  return { told: state, state, since, alert: inPlay(state) || inPlay(m.told) };
 }
 
 export default function useVerdict(symbol, status) {
@@ -58,6 +76,7 @@ export default function useVerdict(symbol, status) {
   const [log, setLog] = useState([]);
   const [alerts, setAlerts] = useState(stored);
   const prev = useRef(null);
+  const told = useRef(null);
   const inFlight = useRef(false);
   const alertsOn = useRef(alerts);
   alertsOn.current = alerts;
@@ -82,10 +101,11 @@ export default function useVerdict(symbol, status) {
           prev.current = { state: day.state, label: callLabel(day) };
           if (was && was.state !== day.state) {
             setLog((l) => [{ at: d.at, from: was.label, to: callLabel(day), state: day.state, side: day.side, headline: day.headline, price: day.movement.last }, ...l].slice(0, 25));
-            if (alertsOn.current) {
-              beep();
-              notify(`${symbol}: ${callLabel(day)}`, `${day.headline} — at ₹${day.movement.last}`);
-            }
+          }
+          told.current = callAlert(told.current, day.state, Date.now());
+          if (told.current.alert && alertsOn.current) {
+            beep();
+            notify(`${symbol}: ${callLabel(day)}`, `${day.headline} — at ₹${day.movement.last}`);
           }
         })
         .catch((e) => alive && setState((s) => (quiet && s.data ? { ...s, refreshError: e.message } : { loading: false, error: e.message })))

@@ -95,3 +95,24 @@ test("28 Dec 2026: a note said again gets its full time again", () => {
   act(() => jest.advanceTimersByTime(3000));
   expect(screen.queryByText(/Not saved\./)).toBeNull();
 });
+
+test("28 Dec 2026: a critical alert is not written over by the plainer note of the same event; closing by key can tell its owner; a plain “Saved.” leaves early", () => {
+  jest.useFakeTimers();
+  render(<SnackHost />);
+  const words = () => [...document.querySelectorAll(".ux-snack__text")].map((x) => x.textContent);
+  const onClose = jest.fn();
+  act(() => snack("SELL 5 TCS (order 77)", { title: "Order sent", key: "order:77", tone: "ok" }));
+  act(() => snack("SELL 5 TCS filled, stop order", { title: "Stop-loss hit", key: "order:77", tone: "error", ms: 0, top: true, onClose }));
+  act(() => snack("SELL 5 TCS", { title: "Filled", key: "order:77", tone: "ok" }));
+  expect(words()).toEqual(["SELL 5 TCS filled, stop order"]);
+  act(() => closeSnack("order:77", { tell: true }));
+  act(() => jest.advanceTimersByTime(10));
+  expect(words()).toEqual([]);
+  expect(onClose).toHaveBeenCalledTimes(1);
+  act(() => snack("Saved.", { tone: "ok" }));
+  act(() => snack("BUY 5 TCS", { tone: "ok", title: "Filled" }));
+  act(() => jest.advanceTimersByTime(6500));
+  act(() => jest.advanceTimersByTime(500));
+  expect(words()).toEqual(["BUY 5 TCS"]);
+  jest.useRealTimers();
+});

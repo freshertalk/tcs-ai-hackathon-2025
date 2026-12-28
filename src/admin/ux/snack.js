@@ -5,6 +5,8 @@
 //     tone    the colour and the icon; "error" is announced at once to screen readers, the others politely
 //     action  one button (Undo, Retry, Open…); pressing it closes the note
 //     ms      how long it stays (default 30 s, errors too; 0 = until closed; the × closes it any time); hovering or focusing it pauses the clock
+//             (28 Dec 2026: a plain "Saved." — tone ok, no title, no button — leaves after 6 s)
+//     top     true: this note is the fullest word on its key; a plainer note with the same key does not replace it
 //     key     a note with the same key replaces the one on screen instead of stacking (e.g. "network")
 //
 // Added on 24 Nov 2026, when every floating note on the private pages became this one soft popup (the daily goal's alert, a
@@ -22,8 +24,14 @@ export function snack(text, opts = {}) {
   window.dispatchEvent(new CustomEvent(SNACK_EVENT, { detail: { text: typeof text === "object" ? text : String(text), ...opts } }));
 }
 
-/** Close the note with this key (e.g. the "offline" note once the connection is back). */
-export function closeSnack(key) {
+/** The popup's key for one order, so "sent", "filled" and "stop-loss hit" are one popup that changes its words. */
+export const orderKey = (id) => `order:${id}`;
+export const priceKey = (id) => `price:${id}`;
+export const noticeKey = (title) => `note:${String(title || "").replace(/^Paper · /, "").slice(0, 120)}`;
+export const GOAL_KEY = "daily-goal";
+
+/** Close the note with this key (e.g. the "offline" note once the connection is back). `tell`: its onClose is called too. */
+export function closeSnack(key, { tell = false } = {}) {
   if (typeof window === "undefined" || !key) return;
-  window.dispatchEvent(new CustomEvent(SNACK_CLOSE, { detail: { key } }));
+  window.dispatchEvent(new CustomEvent(SNACK_CLOSE, { detail: { key, tell } }));
 }

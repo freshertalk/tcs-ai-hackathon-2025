@@ -11,7 +11,7 @@ const mockClose = jest.fn();
 let mockTopic = null;
 jest.mock("../api", () => ({ api: (...a) => mockApi(...a) }));
 jest.mock("../live", () => ({ onTopics: (t, fn) => ((mockTopic = fn), () => {}), useTopics: () => {} }));
-jest.mock("./snack", () => ({ snack: (...a) => mockSnack(...a), closeSnack: (...a) => mockClose(...a) }));
+jest.mock("./snack", () => ({ ...jest.requireActual("./snack"), snack: (...a) => mockSnack(...a), closeSnack: (...a) => mockClose(...a) }));
 jest.mock("../transport", () => ({ rememberFlags: () => {} }));
 jest.mock("../stock/trade/DailyGoal", () => ({ chime: () => {} }));
 
@@ -158,7 +158,7 @@ test("9 Dec 2026: only today's alerts (IST) pop up, even within 12 hours; yester
 
 test("9 Dec 2026: a popup still open at midnight IST (a tab left open overnight) is closed and counted as seen", async () => {
   jest.setSystemTime(new Date("2026-12-08T23:58:00+05:30"));
-  let items = [{ seq: 4, at: "2026-12-08T15:20:00+05:30", kind: "notice", level: "warn", title: "You have given back 99% of today's best", notify: false }];
+  let items = [{ seq: 4, at: "2026-12-08T15:20:00+05:30", kind: "stop-hit", level: "danger", title: "TCS: stop-loss hit", notify: false }];
   mockApi.mockImplementation((url) => {
     if (url.startsWith("/api/admin/alerts/critical?")) return Promise.resolve({ on: true, seen: 0, items });
     return Promise.resolve({ ok: true, on: {} });
@@ -213,4 +213,42 @@ test("the question about desktop alerts leaves by itself, comes at most once a d
   jest.setSystemTime(Date.now() + 24 * 3600 * 1000);
   await visit();
   expect(asked()).toHaveLength(2);
+});
+
+test("28 Dec 2026: one popup per event; a ready shot or a proposed exit has its own card; old advice is not popped up late", async () => {
+  const ago = (min) => new Date(Date.now() - min * 60000).toISOString();
+  jest.setSystemTime(new Date("2026-12-28T07:30:00Z")); // 1:00 PM IST
+  setHidden(true);
+  mockApi.mockImplementation((url) =>
+    Promise.resolve(
+      url.startsWith("/api/admin/alerts/critical?")
+        ? {
+            on: true,
+            seen: 0,
+            items: [
+              { seq: 1, id: "n1", at: ago(40), kind: "notice", level: "warn", title: "SBIN: TIGHTEN", body: "Old advice." },
+              { seq: 2, id: "order:77:COMPLETE", at: ago(1), kind: "stop-hit", level: "danger", title: "TCS: stop-loss hit", body: "SELL 5 TCS filled." },
+              { seq: 3, id: "g1", at: ago(12), kind: "goal", level: "warn", title: "Giving back", body: "First." },
+              { seq: 4, id: "g2", at: ago(2), kind: "goal", level: "warn", title: "Giving back", body: "Second." },
+              { seq: 5, id: "xg:1", at: ago(30), kind: "exit-proposal", level: "warn", title: "INFY: old proposal", notify: true },
+              { seq: 6, id: "sniper:1", at: ago(0), kind: "sniper", level: "warn", title: "LT: a long shot is ready", notify: true },
+              { seq: 7, id: "price:ab12:2026", at: ago(1), kind: "price-alert", level: "warn", title: "ITC: price alert", body: "ITC is at 400." },
+            ],
+          }
+        : { on: {} }
+    )
+  );
+  render(<CriticalAlerts />);
+  await flush();
+  // no late advice, no second popup beside a card; one key per order, per price alert, and one for the daily goal
+  expect(mockSnack.mock.calls.map((c) => c[1].key)).toEqual(["order:77", "daily-goal", "daily-goal", "price:ab12"]);
+  expect(mockSnack.mock.calls.every((c) => c[1].top)).toBe(true);
+  expect(mockSnack.mock.calls[0][1].ms).toBe(0); // a stop hit stays until it is closed
+  expect(mockSnack.mock.calls[1][1].ms).toBe(15 * 60000); // advice does not
+  expect(mockSnack.mock.calls[0][0]).toMatch(/12:59/); // when it happened
+  // the shot that is ready now still rings a hidden tab; the half-hour-old proposal does not
+  expect(notes.map((n) => n.title)).toEqual(["LT: a long shot is ready"]);
+  // three subjects are open, not four
+  act(() => jest.advanceTimersByTime(1300));
+  expect(document.title).toBe("(3) ⚠ DrishtiAI");
 });

@@ -937,7 +937,7 @@ class Evidence {
         try {
           const a = this.ahead ? await this.ahead.view(s) : null;
           const h = a && a.available ? a.horizons.find((x) => x.key === "15") || a.horizons[0] : null;
-          if (h) early = { tone: h.tone, read: h.read, reversal: h.reversal ? h.reversal.tier : null, momentum: h.momentum ? h.momentum.state : null };
+          if (h) early = { tone: h.tone, read: h.read, reversal: h.reversal && h.reversal.sided !== false ? h.reversal.tier : null, momentum: h.momentum ? h.momentum.state : null };
         } catch (_) {
           early = null;
         }
@@ -1070,7 +1070,7 @@ class Evidence {
     try {
       const a = this.ahead ? await this.ahead.view(symbol) : null;
       const h = a && a.available ? a.horizons.find((x) => x.key === "15") : null;
-      if (h && h.reversal && (h.reversal.tier === "raised" || h.reversal.tier === "likely")) reasons.push("a reversal is warned within 15 minutes");
+      if (h && h.reversal && h.reversal.sided !== false && (h.reversal.tier === "raised" || h.reversal.tier === "likely")) reasons.push("a reversal is warned within 15 minutes");
     } catch (_) {
       /* the early calls are optional here */
     }

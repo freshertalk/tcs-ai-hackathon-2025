@@ -140,3 +140,43 @@ live prices are not in public data):
 - A price that ends exactly where it was no longer counts as a wrong lean in the Desk's record.
 - Looked at and left alone: the size-of-move setting (no measurable difference), and the refiner's band (it misses more than the forecaster's
   on these days, and its own proof rule keeps it from leading while that is so).
+
+## 9. Early calls: proof by whole sessions, and which way
+
+Two faults in how the early calls (`server/ahead.js`, `server/market/ahead.js`) judged themselves:
+
+- **Neighbouring bars were counted as separate proof.** Rows for calibrating and rows for judging alternated within one day, and a hundred stocks
+  moving together on one day counted as a hundred proofs. Now whole unseen sessions alternate, and a call is proven only when it beats the usual
+  rate over at least 5 sessions by more than two standard errors between sessions.
+- **A warned turn was read as a direction.** A busy hour makes a turn and a carry-on both likelier. A side is now named only when the warned
+  outcome came more often than its opposite, session after session; otherwise the words are "a sharp move is more likely, but the record does not
+  say which way", and that warning no longer counts as a reversal elsewhere on the Desk.
+
+Measured on 60 stored sessions (7 judged, none of them used to fit or calibrate):
+
+| Call | Usual | Came when warned | Proven | Names the side |
+| --- | --- | --- | --- | --- |
+| Turn, 5 min | 28.1% | 38.3% | yes | no |
+| Turn, 10 min | 27.3% | 37.8% | yes | no |
+| Turn, 15 min | 26.7% | 39.3% | yes | **yes** |
+| Turn, 20 min | 26.6% | 41.0% | yes | **yes** |
+| Carry on, 5 min | 26.2% | 35.2% | yes | no |
+| Carry on, 10 min | 26.0% | 31.7% | yes | no |
+| Carry on, 15 min | 26.1% | 33.1% | **no** (was yes) | no |
+| Carry on, 20 min | 25.7% | 31.9% | **no** (was yes) | no |
+
+Seven sessions is a small sample; each evening's session is added. A model kept from before serves until the server retrains it, outside market
+hours. The evidence desk already judged by whole sessions; there, a price that ends exactly where it was no longer counts as a wrong lean.
+
+## 10. Pop-ups: one per event, true while shown
+
+- An order, a price alert, a coach's note and the daily goal each keep one key (`src/admin/ux/alertRules.js`, `ux/snack.js`). Before, the same event
+  could stand two or three times: the trading stream's note, the critical alert and the goal's own popup.
+- A ready shot and a proposed exit show only on their live cards, which know when they end. Their critical alert stayed after they had expired; it is
+  now only a desktop notification for a tab out of sight, within 2 minutes.
+- Advice leaves by itself and is not shown late: notes and daily-goal warnings after 15 minutes (a danger note after 60), price alerts after 60. Facts
+  (a stop hit, a rejection, a lock, a loss limit, no stop-loss) stay until closed. Every critical popup says when it happened.
+- "Order sent" is not written over a fill or a rejection that arrived first.
+- The live call's sound comes only for a trade coming into play or ending, once it has stood 10 seconds. Desktop notifications come only while the tab
+  is out of sight.
+- A plain "Saved." leaves after 6 seconds; bookmarks and read marks show on their own button only.

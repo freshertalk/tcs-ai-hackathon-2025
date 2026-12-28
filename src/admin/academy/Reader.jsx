@@ -209,7 +209,6 @@ export default function Reader({ id, nav }) {
     try {
       await api("/api/admin/academy/me/read", { method: "POST", body: { chapter: d.id, read: !me.read } });
       set({ read: !me.read });
-      snack(!me.read ? "Chapter marked as read." : "Marked as not read.", { tone: "ok", key: "acd-read", ms: 3000 });
     } catch (e) {
       snack(e.message, { tone: "error" });
     }

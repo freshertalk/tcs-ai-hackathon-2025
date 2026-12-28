@@ -338,6 +338,7 @@ clamps), then set one standard over all of them by their existing class names:
 
 **Soft popups (2026-11-24; `src/admin/ux/SnackHost.jsx`, `ux/ux.css` section 5, `ux/soft-popups.css`,
 `stock/trade/DailyGoal.jsx`, `SoftToast.jsx`).**
+- *28 Dec 2026: one popup per event, and only while it is true* — the rules are in `docs/architecture/41`, section 10.
 - *One popup for every floating note*: the snack stack sits at the bottom centre, 12 px above the terminal's Positions
   bar (40 px, or the open dock's height) or the phone/tablet bottom bar, so the page's top stays clear.
   - Each note is a soft card tinted with its tone (green done, blue news, amber caution, red problem), with its icon

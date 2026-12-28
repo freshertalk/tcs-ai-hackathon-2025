@@ -69,11 +69,14 @@ function Line({ label, call, tone, tip, word }) {
   if (!call) return null;
   const quietCall = call.tier === "usual";
   // only a warning (raised or likely) wears the colour; "low" and "usual" stay plain
-  const t = call.tier === "raised" || call.tier === "likely" ? tone : "flat";
+  // … and a turn or a carry-on whose warnings have not come more often than their opposite does not name a side (28 Dec 2026)
+  const said = call.tier === "raised" || call.tier === "likely";
+  const eitherWay = said && call.sided === false;
+  const t = said && !eitherWay ? tone : "flat";
   return (
-    <div className={`ah-line ah-line--${t}`} data-tip={`${tip}${call.proven ? "" : " This call has not yet beaten “always the usual rate” on sessions it had not seen, so it is not used: read it as the usual rate."}`}>
+    <div className={`ah-line ah-line--${t}`} data-tip={`${tip}${call.proven ? "" : " This call has not yet beaten “always the usual rate” on sessions it had not seen, so it is not used: read it as the usual rate."}${eitherWay ? " When this is raised its opposite has come just as often: read it as “a sharp move is likelier”, not which way." : ""}`}>
       <span className="ah-line__k">{label}</span>
-      <span className={`ah-tier ah-tier--${quietCall ? "usual" : call.tier}`}>{word || TIER[call.tier]}</span>
+      <span className={`ah-tier ah-tier--${quietCall || eitherWay ? "usual" : call.tier}`}>{word || (eitherWay ? "either way" : TIER[call.tier])}</span>
       <span className="ah-line__v">
         <b>{pc(call.p)}</b>
         <small>usual {pc(call.usual)}</small>

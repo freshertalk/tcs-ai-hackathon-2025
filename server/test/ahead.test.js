@@ -204,13 +204,51 @@ test("the sums add; the calibration is the measured frequency, never falls as th
   const curves = W.map((_, k) => A.calCurve(cal.n[k], cal.hit[k], base[k]));
   const ev = A.evAdd(A.emptyEv(2), { W, base, curves }, unseen, (it) => it.y);
   // "proven" needs many unseen rows AND a smaller miss than the usual rate: the planted outcome earns it, the coin never does
-  const many = { ...ev, n: ev.n.map((v) => v * 4), se: ev.se.map((v) => v * 4), se0: ev.se0.map((v) => v * 4) };
+  const many = A.emptyEv(2);
+  for (let d = 0; d < 32; d += 1) A.evClose(A.evAdd(many, { W, base, curves }, unseen.slice((d % 8) * 500, (d % 8) * 500 + 500), (it) => it.y));
   assert.equal(A.provenOf(ev, 0), false, "4,000 rows are too few to call anything proven");
   assert.equal(A.provenOf(many, 0), true);
   assert.equal(A.provenOf(many, 1), false);
   assert.ok(ev.saidN[0] > 100 && ev.saidY[0] / ev.saidN[0] > base[0] + 0.1, "after a warning it happened clearly more often than usual");
   assert.ok(1 - ev.se[0] / ev.se0[0] > 0.02, "the planted outcome is forecast better than its usual rate");
   assert.ok(Math.abs(1 - ev.se[1] / ev.se0[1]) < 0.02, "the coin is not");
+});
+
+test("proof counts whole sessions: one good day proves nothing, and a side is named only when it beats its opposite", () => {
+  // a turn and a carry-on, both scored by one input: high in every other row, low in the rest
+  const w = new Array(A.D).fill(0);
+  w[0] = 1;
+  const model = { W: [w, w], base: [0.35, 0.35], curves: null };
+  const row1 = (on) => Array.from({ length: A.D }, (_, a) => (a === 0 && on ? 1 : 0));
+  const fill = (ev, sessions, yOf) => {
+    for (let d = 0; d < sessions; d += 1) {
+      const items = Array.from({ length: 2500 }, (_, i) => ({ z: row1(i % 2), y: yOf(d, i) }));
+      A.evAdd(ev, model, items, (it) => it.y);
+      A.evClose(ev);
+    }
+    return ev;
+  };
+  // a turn follows the high score in every session (about 60 times in 100), a carry-on never does
+  const good = (d, i) => [i % 2 && i % 20 < 12 - 2 * (d % 2) ? 1 : 0, 0];
+  const many = fill(A.emptyEv(2), 8, good);
+  assert.equal(many.days[0], 8);
+  assert.equal(many.n[0], 20000, "every bar is counted once");
+  assert.equal(A.provenOf(many, 0), true);
+  const few = fill(A.emptyEv(2), 4, good);
+  assert.equal(A.provenOf(few, 0), false, "four sessions are not enough, however many bars they hold");
+  // the same total gain, all of it from one session: luck is not told from skill
+  const one = fill(A.emptyEv(2), 8, (d, i) => (d === 0 ? [i % 2, 0] : [i % 20 < 7 ? 1 : 0, 0]));
+  assert.equal(A.provenOf(one, 0), false);
+  // warned turns that come no more often than carry-ons name no side
+  assert.equal(A.sidedOf(many, 0), true);
+  const both = fill(A.emptyEv(2), 8, (d, i) => { const y = good(d, i)[0]; return [y, y]; });
+  assert.equal(A.sidedOf(both, 0), false);
+  // records join without losing the spread; one kept before 28 Dec 2026 has none to give
+  const joined = A.evMerge(fill(A.emptyEv(2), 4, good), fill(A.emptyEv(2), 4, good));
+  assert.equal(joined.days[0], 8);
+  const old = A.emptyEv(2);
+  delete old.sq;
+  assert.equal(A.sidedOf(old, 0), null);
 });
 
 test("why: the inputs that pushed a call, in words, facing the move", () => {
@@ -373,6 +411,16 @@ test("the service learns through the forecaster, calls 5 and 15 minutes ahead, k
   assert.equal(docs.items(DAYS).length, 1);
   assert.ok(board.trained && board.learning.targets.length === 8 && board.learning.targets.every((t) => t.h === 1 || t.h === 3));
   assert.ok(board.trend && board.trend[3], "the forecaster's own check of the trend call is beside it");
+
+  // a model kept before its proof counted sessions still serves, and is trained again once by itself
+  {
+    const m0 = JSON.parse(JSON.stringify(ahead.model()));
+    for (const k of ["all", "run"]) for (const f of ["qb", "cur", "days", "sn", "sd", "sq", "scur"]) delete m0.sets[k].ev[f];
+    docs.write("market/ahead-model.json", m0);
+    const before = new Ahead({ horizon, docs, now: () => clock.ms, log: quiet });
+    assert.equal((await before.view("T00")).available, true);
+    assert.equal(before.pending().train, true);
+  }
 
   // a model made for other inputs is not used: it is trained again by itself
   docs.write("market/ahead-model.json", { ...ahead.model(), forecaster: H.MODEL_VERSION + 1 });

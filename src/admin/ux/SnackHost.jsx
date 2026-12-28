@@ -20,6 +20,9 @@ import { SNACK_CLOSE, SNACK_EVENT, closeSnack, snack } from "./snack";
 /** How long a popup stays unless it is closed by hand (24 Nov 2026, the owner: 30 seconds, or close it with the ×). */
 export const SNACK_MS = 30000;
 
+/** A plain "Saved." for something you just pressed: seen at a glance, then gone (28 Dec 2026). */
+export const DONE_MS = 6000;
+
 const MAX = 3;
 const ICON = {
   ok: <path d="m7.5 12.5 3 3 6-6.5" />,
@@ -133,11 +136,12 @@ export default function SnackHost() {
     const onSnack = (e) => {
       const d = e.detail || {};
       const tone = ["ok", "info", "warn", "error"].includes(d.tone) ? d.tone : "info";
-      const ms = d.ms === 0 ? 0 : Number.isFinite(d.ms) ? d.ms : SNACK_MS;
-      const extra = { title: d.title || "", actions: Array.isArray(d.actions) ? d.actions : null, onClose: typeof d.onClose === "function" ? d.onClose : null };
+      const ms = d.ms === 0 ? 0 : Number.isFinite(d.ms) ? d.ms : tone === "ok" && !d.title && !d.action && !(d.actions && d.actions.length) ? DONE_MS : SNACK_MS;
+      const extra = { title: d.title || "", actions: Array.isArray(d.actions) ? d.actions : null, onClose: typeof d.onClose === "function" ? d.onClose : null, top: Boolean(d.top) };
       setList((cur) => {
         // the same words again (or the same key): the note on screen is renewed instead of a second one stacking
         const i = cur.findIndex((x) => (d.key && x.key === d.key) || (!d.key && x.text === d.text));
+        if (i >= 0 && cur[i].top && !d.top) return cur; // the critical alert already says it, in full
         if (i >= 0) {
           const next = [...cur];
           next[i] = { ...next[i], ...extra, text: d.text, tone, ms, action: d.action || null, count: next[i].text === d.text && !d.key ? next[i].count + 1 : 1, bump: (next[i].bump || 0) + 1 };
@@ -148,7 +152,16 @@ export default function SnackHost() {
     };
     const onClose = (e) => {
       const k = e.detail && e.detail.key;
-      if (k) setList((cur) => cur.filter((x) => x.key !== k));
+      if (!k) return;
+      setList((cur) => {
+        if (e.detail.tell)
+          for (const gone of cur)
+            if (gone.key === k && gone.onClose && !gone.told) {
+              gone.told = true;
+              setTimeout(() => gone.onClose(), 0);
+            }
+        return cur.filter((x) => x.key !== k);
+      });
     };
     // the connection: going offline is said until it is back
     const off = () => snack("You are offline. Prices and calls will catch up when the connection returns.", { tone: "warn", key: "network", ms: 0 });

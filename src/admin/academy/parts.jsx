@@ -128,7 +128,6 @@ export function BookmarkButton({ refId, on, onChange, label = "this" }) {
     try {
       await api("/api/admin/academy/me/bookmark", { method: "POST", body: { ref: refId, on: !on } });
       onChange(!on);
-      snack(!on ? "Bookmarked." : "Bookmark removed.", { tone: "ok", key: "acd-bm", ms: 3000 });
     } catch (e) {
       snack(e.message, { tone: "error" });
     } finally {

@@ -48,6 +48,8 @@ const NB = 25; // calibration bins over the raw score, 0 … 1
 const CAL_PRIOR = 25; // a bin is pulled to the usual rate until it holds many more examples than this
 const MIN_CAL = 1500;
 const MIN_PROOF = 5000; // unseen examples before a call may be called proven
+const MIN_SIDED = 300; // warned calls before their side may be called measured
+const MIN_DAYS = 5; // …from this many sessions at least
 const MIN_SKILL = 0.004; // …and it must miss at least 0.4% less (Brier) than "always say the usual rate"
 const DECAY_DAY = H.DECAY_DAY;
 
@@ -324,7 +326,11 @@ function tierOf(p, base) {
 
 /* ============================================================================ the evidence: unseen rows, scored */
 
-const emptyEv = (T) => ({ n: new Array(T).fill(0), y: new Array(T).fill(0), se: new Array(T).fill(0), se0: new Array(T).fill(0), saidN: new Array(T).fill(0), saidY: new Array(T).fill(0), lowN: new Array(T).fill(0), lowY: new Array(T).fill(0) });
+// The stocks of one session move together, so a hundred of them are not a hundred proofs. 28 Dec 2026: a session's gain is summed first
+// (`cur`) and the spread is taken between sessions (`qb`, `days`), as the forecaster and the evidence desk do.
+// `sn`, `sd`, `sq`: does a warned outcome come more often than its OPPOSITE (a turn against a carry-on)? A busy hour lifts both, and then the
+// warning says "a sharp move", not which way (sidedOf).
+const emptyEv = (T) => ({ sn: new Array(T).fill(0), sd: new Array(T).fill(0), sq: new Array(T).fill(0), scur: new Array(T).fill(0), qb: new Array(T).fill(0), cur: new Array(T).fill(0), days: [0], n: new Array(T).fill(0), y: new Array(T).fill(0), se: new Array(T).fill(0), se0: new Array(T).fill(0), saidN: new Array(T).fill(0), saidY: new Array(T).fill(0), lowN: new Array(T).fill(0), lowY: new Array(T).fill(0) });
 
 /**
  * Score unseen rows with the model as it stood. For each outcome: how often it happened, the squared miss of the
@@ -344,10 +350,15 @@ function evAdd(ev, model, items, pick) {
       ev.y[k] += yk;
       ev.se[k] += (p - yk) ** 2;
       ev.se0[k] += (base[k] - yk) ** 2;
+      if (ev.cur) ev.cur[k] += (base[k] - yk) ** 2 - (p - yk) ** 2;
       const tier = tierOf(p, base[k]);
       if (tier === "likely" || tier === "raised") {
         ev.saidN[k] += 1;
         ev.saidY[k] += yk;
+        if (ev.scur) {
+          ev.sn[k] += 1;
+          ev.scur[k] += yk - (y[k ^ 1] ? 1 : 0);
+        }
       } else if (tier === "low") {
         ev.lowN[k] += 1;
         ev.lowY[k] += yk;
@@ -357,19 +368,49 @@ function evAdd(ev, model, items, pick) {
   return ev;
 }
 
+/** The session is over: its own result joins the spread between sessions. A record kept before 28 Dec 2026 has none (`qb` absent). */
+function evClose(ev) {
+  if (!ev.cur || !ev.cur.some((v) => v !== 0)) return ev;
+  for (let k = 0; k < ev.cur.length; k += 1) {
+    ev.qb[k] += ev.cur[k] ** 2;
+    ev.cur[k] = 0;
+    ev.sd[k] += ev.scur[k];
+    ev.sq[k] += ev.scur[k] ** 2;
+    ev.scur[k] = 0;
+  }
+  ev.days[0] += 1;
+  return ev;
+}
+
 function evScale(ev, f) {
-  for (const key of Object.keys(ev)) for (let k = 0; k < ev[key].length; k += 1) ev[key][k] *= f;
+  evClose(ev);
+  for (const key of Object.keys(ev)) for (let k = 0; k < ev[key].length; k += 1) ev[key][k] *= key === "qb" || key === "sq" ? f * f : key === "days" ? 1 : f;
   return ev;
 }
 
 function evMerge(a, b) {
-  for (const key of Object.keys(a)) for (let k = 0; k < a[key].length; k += 1) a[key][k] += b[key][k] || 0;
+  evClose(a);
+  evClose(b);
+  for (const key of Object.keys(a)) for (let k = 0; k < a[key].length; k += 1) a[key][k] += (b[key] && b[key][k]) || 0;
   return a;
 }
 
-/** Proven: enough unseen examples, and a smaller miss than "always the usual rate". */
+/** Proven: enough unseen examples, a smaller miss than "always the usual rate", and that session after session (two standard errors). */
 function provenOf(ev, k) {
-  return ev.n[k] >= MIN_PROOF && ev.se0[k] > 0 && 1 - ev.se[k] / ev.se0[k] >= MIN_SKILL;
+  if (!(ev.n[k] >= MIN_PROOF && ev.se0[k] > 0 && 1 - ev.se[k] / ev.se0[k] >= MIN_SKILL)) return false;
+  if (!ev.qb) return true; // an older record, until the early calls have retrained themselves
+  evClose(ev);
+  return ev.days[0] >= MIN_DAYS && ev.qb[k] > 0 && (ev.se0[k] - ev.se[k]) / Math.sqrt(ev.qb[k]) > 2;
+}
+
+/**
+ * Does a warned turn (or carry-on) really name the side? Only when it came clearly more often than its opposite, session after session.
+ * null: a record kept before this was counted.
+ */
+function sidedOf(ev, k) {
+  if (!ev || !ev.sq) return null;
+  evClose(ev);
+  return ev.sn[k] >= MIN_SIDED && ev.days[0] >= MIN_DAYS && ev.sq[k] > 0 && ev.sd[k] / Math.sqrt(ev.sq[k]) > 2;
 }
 
 /** The evidence in words-ready numbers, one entry per outcome of a family. */
@@ -391,6 +432,7 @@ function summarise(set, ev) {
       low: Math.round(ev.lowN[k]),
       lowRate: ev.lowN[k] >= 1 ? r4(ev.lowY[k] / ev.lowN[k]) : null,
       proven: provenOf(ev, k),
+      sided: set.id === "run" ? sidedOf(ev, k) : null,
     };
   });
 }
@@ -481,6 +523,6 @@ module.exports = {
   targetsOf, setOf, dirOf, hasRun, inputsOf, aheadRows,
   Sums, fit, rawOf, binOf,
   emptyCal, calAdd, calScale, calCurve, probOf, tierOf,
-  emptyEv, evAdd, evScale, evMerge, provenOf, summarise,
+  emptyEv, evAdd, evClose, evScale, evMerge, provenOf, sidedOf, summarise,
   whyOf, settle,
 };
