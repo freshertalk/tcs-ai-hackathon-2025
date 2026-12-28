@@ -16,6 +16,7 @@ export default function Hero() {
     <section className="intro" id="top">
       <div className="shell intro__row">
         <div className="intro__words">
+          <p className="intro__open">Open to architecture roles</p>
           <h1 className="intro__name">
             <MaskLine>Vinay Kumar</MaskLine>
             <MaskLine delay={0.1}>Tiwari</MaskLine>
@@ -40,9 +41,8 @@ export default function Hero() {
           </Reveal>
           <Reveal y={14} delay={0.3}>
             <p className="intro__now">
-              {PROFILE.designation}, {PROFILE.company}
-              <br />
-              Open to architecture roles
+              <b>{PROFILE.designation}</b>
+              <span>{PROFILE.company}</span>
             </p>
           </Reveal>
         </div>

@@ -33,6 +33,16 @@ export const IconMail = () => (
   </Svg>
 );
 
+/** Login: a person, and the lock that opens for them. */
+export const IconLogin = () => (
+  <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    <circle cx="10" cy="7.6" r="3.9" />
+    <path d="M3 20.200c0-3.700 3-6.200 7-6.200.7 0 1.400.1 2 .2" />
+    <path d="M16.200 16.200v-1.500a1.900 1.900 0 0 1 3.800 0v1.500" />
+    <rect x="14.600" y="16.200" width="7" height="5" rx="1.300" fill="currentColor" stroke="none" />
+  </svg>
+);
+
 /** The navbar's four, with the values the owner gave. */
 export const NAV_CONTACTS = [
   { id: "linkedin", label: "LinkedIn", value: "linkedin.com/in/vinay-tiwari-sap", href: PROFILE.linkedin, Icon: IconLinkedIn, ext: true },

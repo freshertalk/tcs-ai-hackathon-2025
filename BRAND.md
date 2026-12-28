@@ -80,14 +80,24 @@ fancy colors or odd designs", no lamps or sunset pictures). All of it is in `src
 
 | Colour | Value | Where |
 |---|---|---|
-| Warm white, stone | `#faf8f5`, `#fffefc`, `#f2eee8` | the page, cards, every second band |
+| Warm white, stone | `#fbf9f6`, `#fffefd`, `#f4f0eb` | the page, cards, every second band |
 | Charcoal | `#2b1f21`, second `#5d5052` | text: warm, never pure black |
-| Maroon | `#6e1d2c` | the one accent: main button, links, dates, the selected item |
-| Dark maroon-brown | `#2f1c1f` | the contact band and footer only |
+| Maroon | `#7a2032`, hover `#611727`, tint `#f8eeee` | the one accent: main button, Login, links, dates, the selected item |
+| Gold | `#c39a5e` | thin marks only (a line, a dot, a ring), never text |
+| Dark maroon-brown | `#34191f`, footer `#2a1419` | the contact band and footer only |
 
+- White cards with 18px corners and one family of soft shadows; one easing (`--soft`) for every hover.
+- The navbar ends in **Login** (a person and a lock), a plain link to `/vdesk`; on a phone it is the icon alone, beside call and
+  WhatsApp, and it is in the menu with its word.
 - One typeface for English and Hindi, Anek Devanagari; the writer's long Hindi text in Tiro Devanagari Hindi.
 - The only picture is his own photograph (`vinay-portrait`), shown plain and still: no 3D, no motion on it (the owner's wish, 28 December 2026).
 - The base tokens in `src/styles/site.css` stay as they were, because the private area builds on them.
+
+**The door, the home and the pages under its header wear the same maroon** (28 December 2026, the owner: "Redesign … /vdesk …
+best color combination"): `src/admin/ux/house.css`, loaded last. Light: page `#faf7f3`, cards white, accent `#7a2032`. Dark: page
+`#171213`, cards `#201a1b`, accent the logo's gold `#e0b070`, because a light maroon would read as a loss. The trading terminal,
+the chart and TradeAI are left in Zerodha's colours below on purpose: there red means a fall and Sell, and maroon beside it
+would blur that. An accent chosen under Customize still wins.
 
 **The private area (/me and every page under it) wears Zerodha's theme** (the owner's choice, 21 November 2026:
 "same color, same text, same theme"). On 20 November he had tried the Kundali family there and gone back to navy the

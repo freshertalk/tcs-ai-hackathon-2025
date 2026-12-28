@@ -6,7 +6,7 @@ import React, { useEffect, useState } from "react";
 import { motion, AnimatePresence, EASE } from "../ui/motion";
 import { scrollToId } from "../../hooks/useSmoothScroll";
 import Picture from "../ui/Picture";
-import { ContactIcons } from "./ContactIcons";
+import { ContactIcons, IconLogin } from "./ContactIcons";
 
 export default function Nav({
   links = [],
@@ -15,6 +15,8 @@ export default function Nav({
   contact = {},
   // the icons beside the menu (5 Dec 2026): LinkedIn, call, WhatsApp, e-mail — see ContactIcons.jsx
   contacts = null,
+  // the way into the private area (28 Dec 2026): a plain address, because /vdesk is a separate application
+  loginHref = "",
   // the width from which the links show in the bar and the full-screen menu closes (site.css: 981px)
   wideAt = 981,
 }) {
@@ -120,6 +122,12 @@ export default function Nav({
 
           <div className="nav__end">
             {contacts && contacts.length > 0 && <ContactIcons items={contacts} className="nav__contacts" />}
+            {loginHref && (
+              <a className="nav__login" href={loginHref} rel="nofollow" aria-label="Login to the private area" title="Login to the private area">
+                <IconLogin />
+                <span>Login</span>
+              </a>
+            )}
             <button
               className={`nav__burger ${open ? "is-open" : ""}`}
               onClick={() => setOpen((v) => !v)}
@@ -176,6 +184,12 @@ export default function Nav({
                   onClick={go(cta.id)}
                 >
                   {cta.label}
+                </a>
+              )}
+              {loginHref && (
+                <a className="go go--main menu__login" href={loginHref} rel="nofollow">
+                  <IconLogin />
+                  Login
                 </a>
               )}
               {/* with the icon row (which names the same e-mail and number) the plain two are not repeated */}

@@ -70,6 +70,7 @@ import "./ux/soft-buttons.css"; // softer buttons, each with the icon its words 
 import "./ux/kite-pages.css"; // every workspace in Kite's layout (27 Nov 2026): open heads, hairlines, room, NSE's live clock
 import "./ux/space.css"; // space management (4 Dec 2026): slimmer bars, one rhythm between sections, wide screens used. Keep it last
 import "./ux/flow.css"; // how everything moves (28 Dec 2026): the timings, and what follows the scroll. After space.css
+import "./ux/house.css"; // the door, the home and the pages under its header in the house colours (28 Dec 2026). Last
 
 const GoogleSettings = lazyPage(() => import("./GoogleSettings"), { name: "GoogleSettings" });
 const AnalyticsSettings = lazyPage(() => import("./AnalyticsSettings"), { name: "AnalyticsSettings" });

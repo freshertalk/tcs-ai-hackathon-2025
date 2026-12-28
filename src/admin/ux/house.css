@@ -1,0 +1,233 @@
+/* ============================================================================================================
+   The house colours, on the door, the home page of /vdesk and every page under its header (28 Dec 2026, the owner: "redesign … smoother softer
+   experience with best color combination"). The public site, the sign-in and the home now read as one product: a warm
+   canvas, white cards with soft corners, the logo's maroon for what can be pressed and its gold for a mark.
+
+   · Not in TradeAI (its Buy and Sell) nor in the trading terminal, which has a bar of its own (.tm-top): they keep the Zerodha palette on
+     purpose: there red means a fall, and a maroon button beside a red figure would blur that.
+   · In the dark theme the pressed colour is the logo's gold, for the same reason: a light maroon is a light red.
+   · Someone who chose another accent under Customize keeps it: the accent below is only for the built-in one.
+   · Text is 4.5:1 or better in both themes. Loaded last, after ux/flow.css.
+   ============================================================================================================ */
+.adm:has(.gate, .adm-head, .kd):not(:has(.tai-app), #x) {
+  --paper: #faf7f3;
+  --paper-2: #faf7f3;
+  --surface: #ffffff;
+  --surface-2: #faf6f2;
+  --ink: #33272a;
+  --ink-2: #55484a;
+  --ink-3: #6b5e60;
+  --line: #ece5dd;
+  --line-2: #ded4ca;
+  --accent-2: #7c4d12;
+  --house-gold: #c39a5e;
+  --house-sh: 0 1px 2px rgba(64, 32, 34, 0.04), 0 10px 28px -16px rgba(64, 32, 34, 0.16);
+  --house-up: 0 2px 4px rgba(64, 32, 34, 0.05), 0 20px 40px -18px rgba(64, 32, 34, 0.26);
+  background: var(--paper);
+}
+.adm:has(.gate, .adm-head, .kd):not(:has(.tai-app), #x)[data-desk="dark"] {
+  --paper: #171213;
+  --paper-2: #171213;
+  --surface: #201a1b;
+  --surface-2: #2a2223;
+  --ink: #e8dfdb;
+  --ink-2: #c4b7b2;
+  --ink-3: #a99b95;
+  --line: #342a2b;
+  --line-2: #493b3c;
+  --accent-2: #e2a56c;
+  --house-sh: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --house-up: 0 14px 30px -12px rgba(0, 0, 0, 0.6);
+}
+.adm:has(.gate, .adm-head, .kd):not(:has(.tai-app), #x):is(:not([data-accent]), [data-accent="blue"]) {
+  --accent: #7a2032;
+  --accent-soft: #f8eeee;
+  --on-accent: #ffffff;
+}
+.adm:has(.gate, .adm-head, .kd):not(:has(.tai-app), #x):is(:not([data-accent]), [data-accent="blue"])[data-desk="dark"] {
+  --accent: #e0b070;
+  --accent-soft: rgba(224, 176, 112, 0.13);
+  --on-accent: #241810;
+}
+
+/* ================================================================== the home page */
+.adm .hm.hm--kite.hm--soft.hm--compact.hm--house {
+  --hs-r: 18px;
+  --hs-r-sm: 12px;
+  --hs-gap: 14px;
+  --hs-shadow: var(--house-sh);
+  --hs-shadow-up: var(--house-up);
+  padding-bottom: 32px;
+}
+/* who you are: the page's one tinted card */
+.adm .hm.hm--kite.hm--soft.hm--compact.hm--house .hm-top {
+  gap: 10px 16px;
+  grid-template-columns: 54px minmax(0, 1fr) auto auto;
+  margin-top: 16px;
+  padding: 18px 22px;
+  background: linear-gradient(100deg, var(--accent-soft), var(--surface) 58%);
+}
+.adm .hm.hm--kite.hm--soft.hm--compact.hm--house .hm-top .hm-me__art {
+  width: 54px;
+  height: 54px;
+  box-shadow: 0 0 0 3px var(--surface), 0 0 0 4.5px var(--house-gold);
+}
+.adm .hm.hm--kite.hm--soft.hm--compact.hm--house .hm-top h1 {
+  font-size: 1.5rem;
+  letter-spacing: -0.015em;
+}
+.adm .hm.hm--kite.hm--soft.hm--compact.hm--house .hm-top .hm-hero__k {
+  font-size: var(--t-small);
+}
+.adm .hm.hm--kite.hm--soft.hm--compact.hm--house .hm-cta {
+  min-height: 44px;
+  padding: 6px 18px 6px 8px;
+  border-radius: 12px;
+}
+.adm .hm.hm--house .hm-top .acm-av,
+.adm .adm-head .acm-av {
+  background: linear-gradient(140deg, #8f2c3f, #561423);
+  color: #fff;
+}
+.adm .hm.hm--house .zb {
+  margin-top: 14px;
+  padding: 12px 18px;
+  border-top-color: var(--line);
+  border-right-color: var(--line);
+  border-bottom-color: var(--line);
+  border-left-width: 4px;
+  border-radius: 14px;
+  box-shadow: var(--house-sh);
+}
+.adm .hm.hm--kite.hm--soft.hm--house > .pj {
+  margin-top: 14px;
+  padding: 5px;
+  border-radius: 14px;
+}
+.adm .hm.hm--kite.hm--soft.hm--house > .pj button {
+  min-height: 34px;
+  border-radius: 10px;
+}
+.adm .hm.hm--kite.hm--soft.hm--house > .pj button.is-on {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+/* the cards */
+.adm .hm.hm--kite.hm--soft.hm--compact.hm--house .hm-fold:not(.hm-fold__body .hm-fold):not(.ns .hm-fold) {
+  position: relative;
+  padding: 16px 22px 20px;
+}
+.adm .hm.hm--kite.hm--soft.hm--compact.hm--house .hm-fold.is-closed:not(.hm-fold__body .hm-fold):not(.ns .hm-fold) {
+  padding: 6px 20px;
+}
+.adm .hm.hm--kite.hm--soft.hm--compact.hm--house .ns--main {
+  padding: 18px 22px;
+  border-left-color: var(--house-gold);
+}
+.adm .hm.hm--house .ns__ico {
+  width: 44px;
+  height: 44px;
+  border-radius: 13px;
+}
+.adm .hm.hm--kite.hm--house :is(.hm-fold__body, .hm-ws__head, .hm-sets__head, .hm-learn__head, .cz-head) > :is(section, header, div) > header h2,
+.adm .hm.hm--kite.hm--soft.hm--house .hm-h,
+.adm .hm.hm--house .idt-head h2,
+.adm .hm.hm--house .td__title {
+  font-size: 1.0625rem;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+}
+.adm .hm.hm--kite.hm--house :is(.fs-an__card, .fs-idx > ul, .fs-box .fs-box) {
+  border-radius: 14px;
+}
+/* two cards side by side end on one line, whatever each holds */
+.adm .hm.hm--kite.hm--house .fs-pair:not(.is-single) {
+  gap: var(--hs-gap);
+  align-items: stretch;
+}
+.adm .hm.hm--kite.hm--house .idt-panel > :is(section, div) {
+  border-radius: 14px;
+}
+.adm .hm.hm--kite.hm--house .fs-an__grid {
+  grid-auto-flow: dense;
+}
+.adm .hm.hm--house .td__months {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 212px), 1fr));
+  gap: 18px clamp(22px, 3.4vw, 52px);
+}
+.adm .hm.hm--house .td__day {
+  aspect-ratio: auto;
+  height: 32px;
+  border-radius: 8px;
+}
+.adm .hm.hm--house .td :is(.td__ranges button, .td__custom, .td__print, .td__go, .td__fy select) {
+  min-height: 34px;
+  border-radius: 9px;
+}
+.adm .hm.hm--house .td__print {
+  width: 36px;
+}
+.adm .hm.hm--house .hm-kundali:not([lang]) .hm-kundali__text {
+  font-family: var(--f-ui);
+}
+.adm .hm.hm--house .hm-kundali:not([lang]) .hm-kundali__text :is(b, small) {
+  font-family: inherit;
+}
+.adm .hm.hm--kite.hm--soft.hm--house .hm-legal p {
+  max-width: none;
+}
+/* wide screens: "Hide" shares the line of the section's own heading instead of taking one for itself */
+@media (min-width: 900px) {
+  .adm .hm.hm--kite.hm--soft.hm--house .hm-fold:not(.is-closed):not([data-fold="indices"]) {
+    position: relative;
+  }
+  .adm .hm.hm--kite.hm--soft.hm--house .hm-fold:not(.is-closed):not([data-fold="indices"]) > .hm-fold__bar {
+    position: absolute;
+    z-index: 2;
+    top: 20px;
+    right: 22px;
+    width: auto;
+  }
+  .adm .hm.hm--kite.hm--soft.hm--house .ns .hm-fold:not(.is-closed) > .hm-fold__bar {
+    top: 19px;
+    right: 0;
+  }
+  .adm .hm.hm--house .hm-fold__body > :is(.fs-box, .idt, .fs-an, .hm-ws, .hm-learn, .cz, .hm-sets, .td) > :first-child {
+    padding-right: 76px;
+  }
+}
+@media (max-width: 899.98px) {
+  .adm .hm.hm--kite.hm--soft.hm--compact.hm--house .hm-top {
+    grid-template-columns: 48px minmax(0, 1fr) auto;
+    grid-template-areas:
+      "art who who"
+      "pv pv cta";
+  }
+  .adm .hm.hm--kite.hm--soft.hm--compact.hm--house .hm-top .hm-me__art {
+    width: 48px;
+    height: 48px;
+  }
+}
+@media (max-width: 639.98px) {
+  .adm .hm.hm--kite.hm--soft.hm--compact.hm--house {
+    --hs-r: 16px;
+    --hs-gap: 10px;
+  }
+  .adm .hm.hm--kite.hm--soft.hm--compact.hm--house .hm-top {
+    margin-top: 12px;
+    padding: 14px;
+  }
+  .adm .hm.hm--house .zb {
+    margin-top: 10px;
+    padding: 12px 14px;
+  }
+  .adm .hm.hm--kite.hm--soft.hm--compact.hm--house .hm-fold:not(.hm-fold__body .hm-fold):not(.ns .hm-fold) {
+    padding: 8px 14px 14px;
+  }
+  .adm .hm.hm--kite.hm--soft.hm--compact.hm--house .hm-fold.is-closed:not(.hm-fold__body .hm-fold):not(.ns .hm-fold) {
+    padding: 4px 14px;
+  }
+  .adm .hm.hm--kite.hm--soft.hm--compact.hm--house .ns--main {
+    padding: 14px;
+  }
+}

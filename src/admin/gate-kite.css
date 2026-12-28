@@ -4,12 +4,13 @@
    a flat orange button, fields whose labels float into the border, quiet grey links, and the small print under the card.
    It is DrishtiAI's own door — its logo and name, never Zerodha's — and says so at the foot, because a page laid out like a
    broker's sign-in must never be mistaken for one. Used by Login.jsx and ResetPassword.jsx (loaded after hub.css and signin.css).
-   The orange is deep enough for white words at 4.5:1 in both themes.
+   28 Dec 2026, in the house colours (ux/house.css): the logo's maroon in place of the orange, soft corners, a warm page, and on
+   a wide screen a maroon panel with the product's name beside the card. White words on the maroon are 9:1.
    ========================================================================== */
 .adm .gate {
-  --gate-orange: #c93d0e;
-  --gate-orange-hover: #ae330a;
-  --gate-radius: 4px;
+  --gate-main: #7a2032;
+  --gate-main-hover: #611727;
+  --gate-radius: 12px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -18,7 +19,7 @@
   min-height: 100vh;
   min-height: 100dvh;
   padding: 56px 16px 28px;
-  background: color-mix(in srgb, var(--ink) 2.5%, var(--paper));
+  background: radial-gradient(60% 60% at 100% 0%, var(--accent-soft), transparent 70%), var(--paper);
 }
 
 /* the way home: a quiet link in the page's corner */
@@ -43,9 +44,9 @@
   padding: 40px 40px 34px;
   overflow: visible;
   border: 1px solid var(--line);
-  border-radius: var(--gate-radius);
+  border-radius: 24px;
   background: var(--surface);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04), 0 10px 30px -18px rgba(0, 0, 0, 0.16);
+  box-shadow: 0 2px 4px rgba(64, 32, 34, 0.04), 0 30px 60px -30px rgba(64, 32, 34, 0.3);
 }
 .adm .gate .gate__panel::before {
   display: none;
@@ -74,8 +75,9 @@
   gap: 2px;
   margin: 0;
   color: var(--ink);
-  font-size: 1.375rem;
-  font-weight: 400;
+  font-size: 1.5rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
   line-height: 1.3;
 }
 .adm .gate h1 small {
@@ -146,8 +148,8 @@
 }
 .adm .gate .gate__email,
 .adm .gate .sg-btn {
-  border: 1px solid var(--gate-orange);
-  background: var(--gate-orange);
+  border: 1px solid var(--gate-main);
+  background: var(--gate-main);
   color: #fff;
 }
 .adm .gate a.sg-btn {
@@ -155,12 +157,12 @@
 }
 .adm .gate .gate__email:hover,
 .adm .gate .sg-btn:hover:not(:disabled) {
-  border-color: var(--gate-orange-hover);
-  background: var(--gate-orange-hover);
+  border-color: var(--gate-main-hover);
+  background: var(--gate-main-hover);
   filter: none;
   box-shadow: none;
 }
-/* once the email form is open the button above it steps back, so the form's own button is the one orange thing */
+/* once the email form is open the button above it steps back, so the form's own button is the one filled thing */
 .adm .gate .gate__email.is-open {
   border-color: var(--line-2);
   background: var(--surface);
@@ -214,7 +216,7 @@
   font-weight: 400;
 }
 .adm .gate .sg-tabs button.is-on {
-  border-bottom-color: var(--gate-orange);
+  border-bottom-color: var(--gate-main);
   color: var(--ink);
   font-weight: 600;
 }
@@ -349,6 +351,93 @@
 .adm .gate .gate__brand span i {
   display: inline-block;
   font-style: normal;
+}
+
+/* the product's side of a wide screen */
+.adm .gate__brandside {
+  display: none;
+}
+@media (min-width: 1000px) and (min-height: 640px) {
+  .adm .gate.gate--two {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr);
+    grid-template-rows: 1fr auto auto 1fr;
+    justify-items: center;
+    padding: 20px;
+  }
+  .adm .gate.gate--two > .gate__panel {
+    grid-area: 2 / 2;
+  }
+  .adm .gate.gate--two > .gate__below {
+    grid-area: 3 / 2;
+  }
+  .adm .gate__brandside {
+    grid-area: 1 / 1 / -1 / 2;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-self: stretch;
+    justify-self: stretch;
+    padding: clamp(36px, 5vw, 84px);
+    border-radius: 28px;
+    background: radial-gradient(80% 60% at 100% 0%, #8f2f42, transparent 70%), linear-gradient(160deg, #6a1a2b, #3d0f1a);
+    color: #f3e6dc;
+  }
+  .adm .gate.gate--two .gate__top-home {
+    top: 48px;
+    left: calc(20px + clamp(36px, 5vw, 84px));
+    color: #f3e6dc;
+  }
+  .adm .gate.gate--two .gate__top-home:hover {
+    color: #fff;
+  }
+  .adm .gate__brandside img {
+    border-radius: 18px;
+  }
+  .adm .gate__brandside :is(p, ul) {
+    margin: 0;
+    padding: 0;
+  }
+  .adm .gate__brandside .gate__bs-name {
+    margin-top: 22px;
+    color: #fff;
+    font-size: clamp(2.2rem, 3.4vw, 3.1rem);
+    font-weight: 700;
+    line-height: 1.1;
+    letter-spacing: -0.03em;
+  }
+  .adm .gate__bs-name b {
+    color: #f0c987;
+  }
+  .adm .gate__brandside .gate__bs-line {
+    max-width: 24ch;
+    margin-top: 12px;
+    font-size: clamp(1.15rem, 1.5vw, 1.4rem);
+    line-height: 1.4;
+  }
+  .adm .gate__brandside ul {
+    display: grid;
+    gap: 14px;
+    margin-top: 34px;
+    padding-top: 26px;
+    border-top: 1px solid rgba(243, 230, 220, 0.2);
+    list-style: none;
+    font-size: 0.9375rem;
+    line-height: 1.45;
+  }
+  .adm .gate__brandside li {
+    display: flex;
+    gap: 12px;
+  }
+  .adm .gate__brandside li::before {
+    content: "";
+    flex: none;
+    width: 7px;
+    height: 7px;
+    margin-top: 0.5em;
+    border-radius: 50%;
+    background: #f0c987;
+  }
 }
 
 @media (max-width: 480px) {

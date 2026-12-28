@@ -262,7 +262,7 @@ export default function Dashboard() {
 
   return (
     <Shell wide shubh>
-      <div className="hm hm--kite hm--soft hm--compact">
+      <div className="hm hm--kite hm--soft hm--compact hm--house">
         {/* 13 Dec 2026 (the owner: "use compact view for this page"): the greeting is one slim card — the date, the name, the
             role — with the amounts switch and ONE way in (the terminal). Research and TradeAI, which had a button each here,
             are in "Trading now" and in the list of workspaces. */}

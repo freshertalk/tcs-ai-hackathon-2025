@@ -42,7 +42,7 @@ export default function Home() {
   useEffect(() => {
     document
       .querySelector('meta[name="theme-color"]')
-      ?.setAttribute("content", "#faf8f5");
+      ?.setAttribute("content", "#fbf9f6");
   }, []);
 
   return (
@@ -56,6 +56,7 @@ export default function Home() {
         kicker="Engineer & Author"
         contact={{ email: PROFILE.email, phone: PROFILE.phone }}
         contacts={NAV_CONTACTS}
+        loginHref="/vdesk"
         wideAt={1200}
       />
 

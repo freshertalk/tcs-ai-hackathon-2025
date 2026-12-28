@@ -249,7 +249,20 @@ export default function Login() {
   );
 
   return (
-    <main className="gate">
+    <main className="gate gate--two">
+      {/* wide screens: whose product this is, beside the card. The page's own words stay in the card, so this is a picture. */}
+      <div className="gate__brandside" aria-hidden="true">
+        <DrishtiLogo size={72} />
+        <p className="gate__bs-name">
+          Drishti<b>AI</b>
+        </p>
+        <p className="gate__bs-line">See the market clearly, before the bell and after it.</p>
+        <ul>
+          <li>Research, forecasts and the day’s plan in one place</li>
+          <li>Every forecast is scored against what happened</li>
+          <li>Private: open to approved accounts only</li>
+        </ul>
+      </div>
       <section className="gate__panel" aria-labelledby="gate-title">
         <a className="gate__top-home" href="/">
           <span aria-hidden="true">←</span> Home
