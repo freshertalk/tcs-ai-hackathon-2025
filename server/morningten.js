@@ -122,7 +122,7 @@ function reasonsOf(x) {
   else if (num(f.closeAt) && f.closeAt <= 0.15) out.push("Closed near the session's low.");
   if (num(f.gapPct) && Math.abs(f.gapPct) >= 1) out.push(`Opened the last session with a gap of ${signed(f.gapPct)}.`);
   if (num(f.movePct) && Math.abs(f.movePct) >= 2) out.push(`Moved ${signed(f.movePct)} in the last session; ${signed(f.weekPct)} over the week.`);
-  if (x.oi && x.oi.label && x.oi.label !== "little change" && x.oi.label !== "near expiry") out.push(`Futures open interest ${signed(x.oi.oiPct, 1)} with the price ${signed(x.oi.pricePct)}: ${x.oi.label} (${x.oi.note}).`);
+  if (x.oi && x.oi.label && x.oi.label !== "little change" && x.oi.label !== "near expiry") out.push(`Futures open interest ${signed(x.oi.oiPct, 1)} with the price ${signed(x.oi.pricePct)}: ${x.oi.label} (${x.oi.note}).${x.oi.worth ? ` ${x.oi.worth}` : ""}`);
   if (x.delivery && num(x.delivery.vsAvg) && x.delivery.vsAvg >= 1.3) out.push(`Delivery was ${times(x.delivery.vsAvg)} its average (${x.delivery.pct}% of the volume was taken for delivery).`);
   if (x.trend && x.trend.state) out.push(`The trend as it stands: ${x.trend.state} (${x.trend.agree} of ${x.trend.of} readings), for ${x.trend.age} session${x.trend.age === 1 ? "" : "s"}.`);
   if (x.shapeUsed) out.push("The shape of the last session (its last hour, the close against the average price) is counted.");
@@ -146,6 +146,7 @@ class MorningTen {
     this.groups = groups;
     this.pickId = pickId;
     this.docs = docs;
+    this.oiWorth = null; // (label) → what it has been worth the next day (server/oistudy.js), set by app.js
     this.market = market;
     this.daily = daily;
     this.wide = wide;
@@ -354,7 +355,7 @@ class MorningTen {
         const oiPct = b.oi > 0 ? ((a.oi - b.oi) / b.oi) * 100 : null;
         const pricePct = b.c > 0 ? ((a.c - b.c) / b.c) * 100 : null;
         const bu = buildUp({ pricePct, oiPct, near });
-        out.set(symbol, { future: f.future, expiry: f.expiry, oi: a.oi, oiPct: r1(oiPct), oiWeekPct: w.oi > 0 ? r1(((a.oi - w.oi) / w.oi) * 100) : null, pricePct: r2(pricePct), ...(bu || {}) });
+        out.set(symbol, { future: f.future, expiry: f.expiry, oi: a.oi, oiPct: r1(oiPct), oiWeekPct: w.oi > 0 ? r1(((a.oi - w.oi) / w.oi) * 100) : null, pricePct: r2(pricePct), ...(bu || {}), ...(bu && bu.side && this.oiWorth ? { worth: (this.oiWorth(bu.label) || {}).text || "" } : {}) });
       } catch (_) {
         /* one contract that cannot be read costs nothing */
       }

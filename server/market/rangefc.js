@@ -15,6 +15,10 @@
 //     har       HAR-RV (Corsi 2009) in logs: yesterday's, the week's and the month's realized variance from 5-minute returns
 //               (Andersen & Bollerslev 1998), one fit pooled over every stock
 //     hargap    the same plus the size of today's opening gap (known at the open)
+//     harm      HAR plus how wild the WHOLE MARKET was yesterday and over the week (28 Dec 2026): a stock's own past says little
+//               about a storm that began yesterday everywhere. On 2024 to 2026 daily ranges it cut the squared miss by 1.5 to 1.8%,
+//               in each year; India VIX and the stock's own volume were tried too and added next to nothing beyond it
+//     hargapm   the same with today's opening gap
 //   FORECAST    the up-move (open to high) and the down-move (open to low), each divided by the candidate's volatility, have
 //               an empirical distribution on the EARLIER 70% of sessions; its 50%, 68% and 90% points times today's
 //               volatility are the lines ("the high stays under this line on 68% of sessions")
@@ -53,9 +57,13 @@ const CANDS = {
   ewma: "EWMA of realized variance",
   har: "HAR-RV (day, week, month)",
   hargap: "HAR-RV plus the opening gap",
+  harm: "HAR-RV plus the market's volatility",
+  hargapm: "HAR-RV plus the opening gap and the market's volatility",
 };
 const IDS = Object.keys(CANDS);
 const FLOOR = 1e-10;
+const GAPPED = { hargap: "har", hargapm: "harm" }; // needs today's open → what stands in the evening before
+const MARKET_MIN = 20; // stocks a date needs before their average is called the market
 
 const num = (x) => typeof x === "number" && Number.isFinite(x);
 const r1 = (x) => (num(x) ? Math.round(x * 10) / 10 : null);
@@ -98,6 +106,30 @@ function gapX(D, k, open) {
   return Math.log(1 + Math.abs(Math.log(open / D[k - 1].c)) / Math.sqrt(s22 / 22));
 }
 
+/** How wild the market was: date → the average ln(realized variance) over the stocks. @param stocks [{ days }] */
+function marketOf(stocks) {
+  const by = new Map();
+  for (const { days } of stocks)
+    for (const d of days) {
+      if (!(d.rv > FLOOR) || d.n < 30) continue;
+      const a = by.get(d.date) || by.set(d.date, [0, 0]).get(d.date);
+      a[0] += Math.log(d.rv);
+      a[1] += 1;
+    }
+  return new Map([...by].filter(([, a]) => a[1] >= MARKET_MIN).map(([date, a]) => [date, a[0] / a[1]]));
+}
+/** The market's inputs for session k: [yesterday, the last five sessions], or null when a date is missing. */
+function marketX(D, k, market) {
+  if (!market || k < 5) return null;
+  let s = 0;
+  for (let j = k - 5; j < k; j += 1) {
+    const m = market.get(D[j].date);
+    if (!num(m)) return null;
+    s += m;
+  }
+  return [market.get(D[k - 1].date), s / 5];
+}
+
 /** The EWMA of realized variance going into each session (index k: from sessions before k). */
 function ewmaOf(D) {
   const out = new Array(D.length + 1).fill(null);
@@ -114,9 +146,9 @@ function ewmaOf(D) {
 
 /**
  * Every candidate's volatility for session k (a standard deviation of log returns per session), from sessions before k.
- * @param har { har: [b…], hargap: [b…] } or null   @param open the session's open (for the gap), or null
+ * @param har { har: [b…], hargap, harm, hargapm } or null   @param open the session's open (for the gap), or null   @param market marketOf(…)
  */
-function sigmasAt(D, k, ew, har = null, open = null) {
+function sigmasAt(D, k, ew, har = null, open = null, market = null) {
   if (k < WARM || k > D.length) return null;
   const past = D.slice(Math.max(0, k - 21), k);
   let adr = 0;
@@ -124,20 +156,25 @@ function sigmasAt(D, k, ew, har = null, open = null) {
   adr /= 20;
   if (!(adr > 0)) return null;
   const root = (v) => (num(v) && v > 0 ? Math.sqrt(v) : null);
-  const out = { adr, park: root(ST.parkinson(past, 20)), gk: root(ST.garmanKlass(past, 20)), yz: root(ST.yangZhang(past, 20)), ewma: root(ew[k]), har: null, hargap: null };
+  const out = { adr, park: root(ST.parkinson(past, 20)), gk: root(ST.garmanKlass(past, 20)), yz: root(ST.yangZhang(past, 20)), ewma: root(ew[k]), har: null, hargap: null, harm: null, hargapm: null };
   if (har) {
     const x = harX(D, k);
     if (x && har.har) out.har = Math.sqrt(Math.exp(dot(har.har, x)));
-    const g = x && har.hargap ? gapX(D, k, open) : null;
+    const g = x ? gapX(D, k, open) : null;
     if (g !== null && har.hargap) out.hargap = Math.sqrt(Math.exp(dot(har.hargap, [...x, g])));
+    const m = x ? marketX(D, k, market) : null;
+    if (m && har.harm) out.harm = Math.sqrt(Math.exp(dot(har.harm, [...x, ...m])));
+    if (m && g !== null && har.hargapm) out.hargapm = Math.sqrt(Math.exp(dot(har.hargapm, [...x, g, ...m])));
   }
   return out;
 }
 
 /** The pooled HAR fits on sessions before the cut. */
-function fitHar(stocks, cut) {
+function fitHar(stocks, cut, market = null) {
   const a = [];
   const b = [];
+  const c = [];
+  const e = [];
   for (const { days: D } of stocks) {
     for (let k = WARM; k < D.length; k += 1) {
       if (D[k].date >= cut || !(D[k].rv > FLOOR)) continue;
@@ -147,9 +184,13 @@ function fitHar(stocks, cut) {
       a.push([x, y]);
       const g = gapX(D, k, D[k].o);
       if (g !== null) b.push([[...x, g], y]);
+      const m = marketX(D, k, market);
+      if (m) c.push([[...x, ...m], y]);
+      if (m && g !== null) e.push([[...x, g, ...m], y]);
     }
   }
-  return { har: a.length >= 200 ? ST.solve(a, 1e-6, 1) : null, hargap: b.length >= 200 ? ST.solve(b, 1e-6, 1) : null, rows: a.length };
+  const fit = (rows) => (rows.length >= 200 ? ST.solve(rows, 1e-6, 1) : null);
+  return { har: fit(a), hargap: fit(b), harm: fit(c), hargapm: fit(e), rows: a.length };
 }
 
 /**
@@ -161,7 +202,8 @@ function bench(stocks, { split = 0.7 } = {}) {
   const dates = [...new Set(list.flatMap((s) => s.days.slice(WARM).map((d) => d.date)))].sort();
   if (dates.length < 60) return { version: VERSION, available: false, reason: `Too few sessions: ${dates.length} (needs 60).`, rows: [], model: null };
   const cut = dates[Math.floor(dates.length * split)];
-  const har = fitHar(list, cut);
+  const market = marketOf(list);
+  const har = fitHar(list, cut, market);
   // pass 1: every candidate's volatility for every stock-day, and the earlier part's scaled moves
   const pool = Object.fromEntries(IDS.map((id) => [id, { up: [], down: [] }]));
   const night = Object.fromEntries(IDS.map((id) => [id, []])); // both moves from the last close
@@ -171,7 +213,7 @@ function bench(stocks, { split = 0.7 } = {}) {
     for (let k = WARM; k < D.length; k += 1) {
       const d = D[k];
       if (!(d.o > 0) || !(d.h >= d.o) || !(d.l <= d.o) || d.n < 30) continue;
-      const sig = sigmasAt(D, k, ew, har, d.o);
+      const sig = sigmasAt(D, k, ew, har, d.o, market);
       if (!sig) continue;
       const up = Math.log(d.h / d.o);
       const down = Math.log(d.o / d.l);
@@ -182,7 +224,7 @@ function bench(stocks, { split = 0.7 } = {}) {
           pool[id].down.push(down / sig[id]);
           const pc = D[k - 1].c;
           // nothing of the session is known the evening before: the version that needs its gap has no lines then
-          if (id !== "hargap" && pc > 0) night[id].push(Math.log(d.h / pc) / sig[id], Math.log(pc / d.l) / sig[id]);
+          if (!GAPPED[id] && pc > 0) night[id].push(Math.log(d.h / pc) / sig[id], Math.log(pc / d.l) / sig[id]);
         }
       } else late.push([d.date, up, down, sig.adr, sig]);
     }
@@ -268,7 +310,7 @@ function bench(stocks, { split = 0.7 } = {}) {
     rules: { quantiles: Q, pass: PASS, score: "Pinball loss of the 50%, 68% and 90% lines for the day's high and low, each stock-day weighted by its 20-session average range; candidates are set against the average-range rule with dates as the observations." },
     rows,
     leader: leader ? leader.key : "adr",
-    model: { version: VERSION, cut, to: dates[dates.length - 1], leader: leader ? leader.key : "adr", q: Q, lines, har: { har: har.har ? har.har.map((x) => r4(x)) : null, hargap: har.hargap ? har.hargap.map((x) => r4(x)) : null } },
+    model: { version: VERSION, cut, to: dates[dates.length - 1], leader: leader ? leader.key : "adr", q: Q, lines, har: Object.fromEntries(Object.keys(har).filter((k) => k !== "rows").map((k) => [k, har[k] ? har[k].map(r4) : null])), market: [...market].sort((a, z) => (a[0] < z[0] ? -1 : 1)).slice(-12).map(([d, m]) => [d, r4(m)]) },
   };
 }
 
@@ -286,11 +328,14 @@ function forecastNow(rawBars, model, { today = null, sessions = null } = {}) {
   const live = today ? last.date === today : last.n < 75;
   const k = live ? D.length - 1 : D.length;
   const open = live ? last.o : null;
-  const sig = sigmasAt(D, k, ewmaOf(D), model.har, open);
+  const sig = sigmasAt(D, k, ewmaOf(D), model.har, open, new Map(model.market || []));
   if (!sig) return { version: VERSION, available: false, reason: "Too little price history for a range forecast yet." };
   // the leader where it can be worked out (the gap version needs the open), otherwise the rule of thumb
   let id = model.leader || "adr";
-  if (id === "hargap" && !(sig.hargap > 0)) id = model.lines.har && sig.har > 0 ? "har" : "adr";
+  if (GAPPED[id] && !(sig[id] > 0) && open === null) id = GAPPED[id];
+  // the market's last sessions are not known yet (the bench has not run since): the same estimator without them
+  if (/^har(gap)?m$/.test(id) && !(sig[id] > 0)) id = id.slice(0, -1);
+  if (id === "hargap" && !(sig.hargap > 0)) id = "har";
   if (!model.lines[id] || !(sig[id] > 0)) id = "adr";
   const from = live ? last.o : last.c;
   const s = sig[id];
@@ -318,4 +363,4 @@ function forecastNow(rawBars, model, { today = null, sessions = null } = {}) {
   };
 }
 
-module.exports = { VERSION, Q, CANDS, BEATS, WORSE, PASS, seriesOf, harX, gapX, ewmaOf, sigmasAt, fitHar, bench, forecastNow };
+module.exports = { VERSION, Q, CANDS, BEATS, WORSE, PASS, seriesOf, harX, gapX, marketOf, marketX, ewmaOf, sigmasAt, fitHar, bench, forecastNow };

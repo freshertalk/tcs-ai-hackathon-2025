@@ -1586,11 +1586,17 @@ class MarketService {
   }
 
   /** One contract's daily candles WITH open interest (futures), the last `days` calendar days. Read-only. */
-  async futureDaily(token, { days = 10 } = {}) {
+  async futureDaily(token, { days = 10, continuous = false } = {}) {
     if (this.mode() !== "kite") return [];
     const to = new Date(this.now());
     const from = new Date(this.now() - days * 86400000);
-    return this._call((k) => k.historical(token, "day", from, to, { oi: true }));
+    return this._call((k) => k.historical(token, "day", from, to, { oi: true, ...(continuous ? { continuous: true } : {}) }));
+  }
+  /** One live contract's 5-minute candles WITH open interest, the last `days` calendar days. Read-only. */
+  async futureMinutes(token, { days = 30 } = {}) {
+    if (this.mode() !== "kite") return [];
+    const rows = await this._call((k) => k.historical(token, "5minute", new Date(this.now() - days * 86400000), new Date(this.now()), { oi: true }));
+    return rows.map((b) => ({ ...b, t: String(b.t).replace(" ", "T").replace(/([+-]\d{2})(\d{2})$/, "$1:$2") }));
   }
 
   /**

@@ -370,7 +370,10 @@ function rules(r, side, live = null) {
     if (b && b.kind) {
       const sign = { "long build-up": 1, "short covering": 0.5, "long unwinding": -0.5, "short build-up": -1 }[b.kind] || 0;
       const oi = num(b.oiChangePct) ? ` (OI ${sgn(b.oiChangePct, 1)}%)` : "";
-      if (sign * s > 0) add("openInterest", Math.abs(sign) === 1 ? 8 : 4, `Futures ${b.kind}${oi}.`);
+      // measured on the stocks' own futures (server/oistudy.js, 28 Dec 2026): a label that has meant nothing gets no points
+      const w = b.measured;
+      if (w && (w.verdict === "luck" || w.verdict === "opposite")) against.push({ id: "openInterest", pts: 0, text: `Futures ${b.kind}${oi}, not counted. ${w.text}` });
+      else if (sign * s > 0) add("openInterest", Math.abs(sign) === 1 ? 8 : 4, `Futures ${b.kind}${oi}.`);
       else if (sign * s < 0) add("openInterest", -6, `Futures show ${b.kind}${oi}, against this side.`);
     }
     if (num(live.buyShare)) {

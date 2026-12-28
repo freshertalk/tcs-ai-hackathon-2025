@@ -117,6 +117,7 @@ class DayPicks {
     this.historySymbols = historySymbols;
     this.universeFn = universe;
     this.setup = setup;
+    this.oiWorth = null; // (label) → what it has been worth for the rest of the day (server/oistudy.js), set by app.js
     this.consensus = consensus;
     this.guard = guard;
     this.playbook = playbook;
@@ -407,7 +408,7 @@ class DayPicks {
     const buy = q && q.buyQty;
     const sell = q && q.sellQty;
     return {
-      build: tags ? tags.live || null : null,
+      build: tags && tags.live ? { ...tags.live, ...(this.oiWorth && Math.abs(tags.live.oiChangePct || 0) >= 2 ? { measured: this.oiWorth(tags.live.kind) } : {}) } : null,
       prevBuild: tags ? tags.prev || null : null,
       banned: Boolean(tags && tags.banned),
       highDelivery: tags ? tags.highDelivery || null : null,

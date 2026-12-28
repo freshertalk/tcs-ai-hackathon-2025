@@ -287,7 +287,7 @@ class KiteClient {
   async historical(token, interval, from, to, opts = {}) {
     if (!(this.governor && governed())) return this._historical(token, interval, from, to, opts);
     const minute = (d) => Math.floor(d.getTime() / 60000);
-    const key = `${token}|${interval}|${minute(from)}|${minute(to)}|${opts.oi ? 1 : 0}`;
+    const key = `${token}|${interval}|${minute(from)}|${minute(to)}|${opts.oi ? 1 : 0}${opts.continuous ? "c" : ""}`;
     if (!this._candlesOnWay) this._candlesOnWay = new Map();
     let job = this._candlesOnWay.get(key);
     if (!job) {
@@ -304,9 +304,10 @@ class KiteClient {
    * Historical candles. `interval`: "day", "5minute", …
    * Daily bars are keyed by date ("YYYY-MM-DD"); intraday bars keep the full timestamp.
    */
-  async _historical(token, interval, from, to, { oi = false } = {}) {
+  async _historical(token, interval, from, to, { oi = false, continuous = false } = {}) {
     const q = new URLSearchParams({ from: stamp(from), to: stamp(to) });
     if (oi) q.set("oi", "1"); // futures and options: each candle's open interest (the 7th column)
+    if (continuous) q.set("continuous", "1"); // futures, daily only: the expired front months joined before this contract
     const data = await parse(await this._get("historical", `/instruments/historical/${encodeURIComponent(token)}/${interval}?${q}`, { timeout: 25000 }));
     const rows = (data && data.candles) || [];
     return rows

@@ -70,11 +70,14 @@ test("realized variance is the sum of squared 5-minute returns; a session's vola
   assert.ok(near(D[10].rv, rv, 1e-15));
   assert.equal(D[10].date, s.date);
   const k = 30;
-  const har = { har: [-1, 0.5, 0.3, 0.1], hargap: [-1, 0.5, 0.3, 0.1, 0.4] };
-  const before = RF.sigmasAt(D, k, RF.ewmaOf(D), har, D[k].o);
+  const har = { har: [-1, 0.5, 0.3, 0.1], hargap: [-1, 0.5, 0.3, 0.1, 0.4], harm: [-1, 0.5, 0.3, 0.1, 0.2, 0.1], hargapm: [-1, 0.5, 0.3, 0.1, 0.4, 0.2, 0.1] };
+  const mkt = new Map(D.map((d, j) => [d.date, -9 + (j % 5) / 10]));
+  const before = RF.sigmasAt(D, k, RF.ewmaOf(D), har, D[k].o, mkt);
   assert.ok(Object.values(before).every((x) => x > 0));
   const changed = D.map((d, j) => (j >= k ? { ...d, h: d.h * 2, l: d.l / 2, c: d.c * 1.5, rv: d.rv * 50 } : d));
-  assert.deepEqual(RF.sigmasAt(changed, k, RF.ewmaOf(changed), har, changed[k].o), before);
+  assert.deepEqual(RF.sigmasAt(changed, k, RF.ewmaOf(changed), har, changed[k].o, new Map([...mkt].map(([d, m]) => [d, d >= D[k].date ? 5 : m]))), before, "the market's own later days are not read either");
+  const blind = RF.sigmasAt(D, k, RF.ewmaOf(D), har, D[k].o);
+  assert.deepEqual([blind.harm, blind.hargapm, blind.hargap], [null, null, before.hargap], "without the market's days only its own estimators fall away");
   assert.equal(RF.sigmasAt(D, 21, RF.ewmaOf(D)), null); // needs 22 earlier sessions
   // before the open there is no gap to read
   assert.equal(RF.sigmasAt(D, k, RF.ewmaOf(D), har, null).hargap, null);

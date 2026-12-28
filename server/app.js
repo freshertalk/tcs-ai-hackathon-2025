@@ -128,6 +128,7 @@ const { Filings } = require("./filings");
 const { DeskNews } = require("./desknews");
 const { tradeNeed } = require("./ai/need");
 const { eventsOn: coreEventsOn } = require("./market/events");
+const { OiStudy } = require("./oistudy"); // 28 Dec 2026: what the futures' open interest labels have been worth
 const { SetupFactory } = require("./setupfactory"); // 28 Dec 2026: set-ups searched, proved on paper and dropped by themselves
 const { DeepHistory } = require("./deephistory"); // 28 Dec 2026: five years of 5-minute bars, for that search only
 const { Sniper } = require("./sniper"); // 28 Dec 2026: watched stocks, ready shots, their record
@@ -2701,6 +2702,10 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       now: opts.now,
       log: opts.log || console,
     });
+  // what "long build-up" and its three siblings have been worth, measured on every stock future's own history (28 Dec 2026)
+  const oiStudy = opts.oiStudy || new OiStudy({ market, docs: store.docs, now: opts.now, log: opts.log || console });
+  daypicks.oiWorth = (kind) => oiStudy.worth(kind, "today");
+  morningTen.oiWorth = (kind) => oiStudy.worth(kind, "next");
   // its own clock publishes at 8:00 AM whatever the supervisor is busy with; the supervisor's duty below is the catch-up
   if (opts.tenWatch !== false && opts.alertWatch !== false && !underTest) morningTen.start();
   live.watch("ten", () => morningTen.fingerprint());
@@ -3436,6 +3441,15 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
           run: () => deepHistory.sync({ trigger: "the supervisor" }),
         },
         {
+          id: "oi-study",
+          name: "Open interest: what its labels are worth",
+          what: "Once a week, outside market hours: every stock future's daily candles with open interest (up to five years the first time) and its live contract's 5-minute candles. Measures whether long build-up, short build-up, short covering and long unwinding led anywhere. A label that did not gets no points in Stocks of the Day. About 400 read-only requests, no AI, no order.",
+          quietOnly: true,
+          maxMs: 30 * 60000,
+          due: () => oiStudy.due(),
+          run: () => oiStudy.run(),
+        },
+        {
           // added 28 Dec 2026: the set-ups that must prove themselves
           id: "setup-factory",
           name: "Set-up factory: prove, drop, search",
@@ -3627,6 +3641,12 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       sys("sniper", "Sniper", "Watches the stocks you pinned and offers a shot only when every check holds at once; each ready shot is kept and graded whether you took it or not. It never sends an order without your press", () => {
         const st = sniper.status();
         return st.on ? needs("on", `${st.watching} stock${st.watching === 1 ? "" : "s"} watched · ${st.shots} ready today${st.lastError ? ` · ${st.lastError}` : ""}`) : { state: "off", detail: "switched off on the Watchlist page" };
+      }),
+      sys("oistudy", "Open interest study", "Once a week it measures what the four open interest labels were followed by, the next day and in the rest of the day, against the other stocks. Labels that meant nothing are not counted", () => {
+        const v = oiStudy.view();
+        const say = (x) => Object.entries(x.kinds).map(([k, z]) => `${k}: ${{ works: "a real lean", luck: "no more than chance", opposite: "the opposite", unknown: "not enough days" }[z.verdict]}`).join(", ");
+        if (v.error) return { state: "attention", detail: v.error };
+        return v.at ? needs("on", `Next day (${v.next.days} days): ${say(v.next)}. Same day (${v.today.days} sessions): ${say(v.today)}`) : needs("learning", "the first reading comes after market hours");
       }),
       sys("factory", "Set-up factory", "Searches every combination of ideas, levels, times, stops and ways out on the stored history, then makes the best ones prove themselves on paper on new sessions; what does not pay is dropped. Only a proven one is announced — it never sends an order", () => {
         const v = factory.view();

@@ -74,6 +74,10 @@ test("daily statistics, readings, a scored side with reasons, a plan and the lev
   assert.equal(best.side, 1);
   assert.ok(best.score >= D.MIN_CALL && best.margin >= D.MIN_MARGIN, `${best.score} ${best.margin}`);
   assert.ok(best.reasons.some((x) => x.id === "openInterest") && best.reasons.some((x) => x.id === "volume"));
+  // 28 Dec 2026: an open interest label that was measured and meant nothing is named and gets no points
+  const luck = D.bestSide(r, { build: { kind: "long build-up", oiChangePct: 6, measured: { verdict: "luck", text: "No more than chance." } }, buyShare: 0.66 });
+  assert.ok(luck.score < best.score && !luck.reasons.some((x) => x.id === "openInterest"));
+  assert.match(luck.against.find((x) => x.id === "openInterest").text, /not counted\. No more than chance/);
   const levels = D.levelsFor(r);
   assert.ok(levels.below.length && levels.below.every((x) => x.price < r.price));
   const plan = D.planFor(r, best.side, levels);
