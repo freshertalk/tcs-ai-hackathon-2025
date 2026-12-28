@@ -32,7 +32,7 @@ const risk = require("./risk");
 const discipline = require("./discipline");
 const shield = require("./lossshield"); // 27 Dec 2026: hard stops on new risk, on by default
 const { greenDays } = require("./greendays");
-const { TradeJournal, excursion, chargeParts } = require("./journal");
+const { TradeJournal, excursion, EXC_V, chargeParts } = require("./journal");
 const { chargesOf } = require("../riskguardian/limits");
 const { dayCharges } = require("./daycharges"); // 8 Dec 2026: the day's charges & taxes and the net P&L beside the P&L
 
@@ -1113,7 +1113,7 @@ class TradingService {
    */
   async excursions({ limit = 25 } = {}) {
     const since = this.now() - 58 * 86400000;
-    const candidates = this.journal.trips({}).filter((t) => !t.open && !t.exc && t.exchange === "NSE" && t.entryAt >= since);
+    const candidates = this.journal.trips({}).filter((t) => !t.open && (!t.exc || (!t.exc.none && t.exc.v !== EXC_V)) && t.exchange === "NSE" && t.entryAt >= since);
     const todo = candidates.slice(-Math.max(1, Math.min(60, limit)));
     let done = 0;
     const failed = [];

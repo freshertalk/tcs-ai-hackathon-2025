@@ -23,6 +23,7 @@
 
 const crypto = require("node:crypto");
 const { readXlsx } = require("./xlsx");
+const { barsSince } = require("../market/since");
 const retro = require("./retro");
 const eras = require("./eras");
 const R = require("./returns");
@@ -851,12 +852,14 @@ function stats(trips) {
 
 /* ------------------------------------------------------- excursions */
 
+/** 2 (28 Dec 2026): without what the entry's minute did before the entry and the exit's minute after the exit. */
+const EXC_V = 2;
 /**
  * MAE / MFE: how far a trip went against you and in your favour while it was open, from
  * 1-minute bars ({ t: ms, h, l }). Rupees on the trip's largest size, and percent of entry.
  */
 function excursion(trip, bars) {
-  const inside = bars.filter((b) => b.t >= trip.entryAt - 60000 && b.t <= (trip.exitAt || Infinity));
+  const inside = barsSince(bars, trip.entryAt, trip.exitAt ? { to: trip.exitAt, exit: trip.exitAvg } : {});
   if (!inside.length) return null;
   const hi = Math.max(...inside.map((b) => b.h));
   const lo = Math.min(...inside.map((b) => b.l));
@@ -872,6 +875,7 @@ function excursion(trip, bars) {
     maePct: r2((Math.min(0, adv) / trip.entryAvg) * 100),
     captured: mfe > 0 ? r2((trip.pnl / mfe) * 100) : null, // share of the best move that was kept
     bars: inside.length,
+    v: EXC_V,
   };
 }
 
@@ -1852,4 +1856,4 @@ class TradeJournal {
   }
 }
 
-module.exports = { RATES_FROM, TradeJournal, detectKind, applyChargeFix, deliveryLike, plausibleCharges, roundTrips, charges, chargeParts, stats, summarize, byMonth, excursion, fromConsoleCsv, fromRows, readTradebook, parseWhen, exchangeOf, fromKite, parseTime, csvRows, periodRange, fyOf, fyLabel, istDay, MISTAKES, NAME, FILLS, MAX_FILLS };
+module.exports = { RATES_FROM, TradeJournal, detectKind, applyChargeFix, deliveryLike, plausibleCharges, roundTrips, charges, chargeParts, stats, summarize, byMonth, excursion, EXC_V, fromConsoleCsv, fromRows, readTradebook, parseWhen, exchangeOf, fromKite, parseTime, csvRows, periodRange, fyOf, fyLabel, istDay, MISTAKES, NAME, FILLS, MAX_FILLS };

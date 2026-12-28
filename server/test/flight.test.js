@@ -112,7 +112,7 @@ test("the lab gives the best moment to have left, with its time — the least lo
   assert.equal(l.bestExit.kind, "least-loss", "a short into a rising day never paid");
   assert.equal(l.bestExit.clock, "09:40");
   assert.ok(l.bestExit.pnl <= 0 && l.bestExit.pnl > -20, "the least loss was right at the entry");
-  assert.equal(l.worst.clock, "10:10");
+  assert.equal(l.worst.clock, "10:09", "you left as 10:10 began: that minute was not yours (28 Dec 2026)");
   // the day: hindsight's ceiling, the share taken, and the coach on the same entries
   assert.ok(lab.summary.bestPossible > 255);
   assert.ok(num(lab.summary.efficiency));

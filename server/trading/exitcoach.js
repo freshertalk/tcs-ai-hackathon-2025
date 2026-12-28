@@ -27,6 +27,7 @@
 // evidence — never a promise, and never an instruction that is carried out by itself.
 
 const { squareOffAt, clockAt } = require("../market/session");
+const { breakEvenPct } = require("./exitguard-rules");
 
 const IST = 5.5 * 3600 * 1000;
 const TICK = 0.05;
@@ -89,7 +90,7 @@ function newMemory(pos) {
  * @param tick  { last, bid, ask, vwap } — the latest price (bid / ask when the book is streamed)
  * @param opts  { now, memory, flow, levels: [{ label, price }], pulse: { score, lean, window: { low, high } },
  *                tide: { score }, forecast: { score, word, firm }, news: { sentiment, high, title, at },
- *                goal: { state }, liveCall: { side, active }, costPct = 0.06, bar: { h, l } (a replay's bar) }
+ *                goal: { state }, liveCall: { side, active }, costPct (default: this order's own charges), bar: { h, l } (a replay's bar) }
  * @returns { state, word, pressure, headline, exit, stop, target, reasons: { exit, hold }, parts, metrics, memory }
  */
 function coach(pos, bars, tick, opts = {}) {
@@ -106,8 +107,11 @@ function coach(pos, bars, tick, opts = {}) {
   /* ---- the position: best and worst so far (rebuilt from the bars after a restart) */
   if (!mem.seeded) {
     for (const b of since) {
-      const best = s > 0 ? b.h : b.l;
-      const worst = s > 0 ? b.l : b.h;
+      // the minute of the entry: its high and low may have come BEFORE the entry, and were counted as a gain given back (a false
+      // EXIT NOW seconds after buying a dip, found 28 Dec 2026). Only its close is certainly after it
+      const whole = b.t >= pos.entryAt;
+      const best = whole ? (s > 0 ? b.h : b.l) : b.c;
+      const worst = whole ? (s > 0 ? b.l : b.h) : b.c;
       if (s * (best - mem.peak) > 0) Object.assign(mem, { peak: best, peakAt: b.t });
       if (s * (worst - mem.trough) < 0) Object.assign(mem, { trough: worst, troughAt: b.t });
     }
@@ -133,7 +137,7 @@ function coach(pos, bars, tick, opts = {}) {
   const unit = clamp(avgRange * 2.5, e * 0.0025, e * 0.008);
 
   /* ---- the coach's own stop: first stop → break-even → trailing */
-  const costPct = num(opts.costPct) ? opts.costPct : 0.06;
+  const costPct = num(opts.costPct) ? opts.costPct : breakEvenPct(pos); // 28 Dec 2026: was a flat 0.06%, below the real charges of an order under about ₹2.5 lakh
   let stop = e - s * Math.max(unit * 1.6, e * 0.005);
   let stopKind = "first stop";
   if (peakPct >= 0.4) {

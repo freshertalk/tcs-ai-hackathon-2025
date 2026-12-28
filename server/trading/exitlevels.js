@@ -30,6 +30,7 @@
 
 const { bollinger } = require("../market/tape");
 const { squareOffAt, clockAt } = require("../market/session");
+const { barsSince } = require("../market/since");
 
 const IST = 5.5 * 3600 * 1000;
 const TICK = 0.05;
@@ -266,14 +267,14 @@ function levelMap(pos, bars, opts = {}) {
  * @param answer { targets: [{ anchor, price, why }], stop: { anchor, price, why }, reversal: { anchor, sign } }
  * @param map    what `levelMap` returned — the same map the model was shown
  * @param pos    { side, avg }
- * @param opts   { last (now), coachStop, unit (the stock's own step, ₹), costPct = 0.06 }
+ * @param opts   { last (now), coachStop, unit (the stock's own step, ₹), costPct = 0.11 }
  * @returns { targets, stop, reversal, rejected: [{ what, price, why }], checks: { asked, passed, corrected } }
  */
 function verify(answer, map, pos, opts = {}) {
   const s = pos.side === "short" ? -1 : 1;
   const last = num(opts.last) ? opts.last : map.last;
   const unit = num(opts.unit) && opts.unit > 0 ? opts.unit : last * 0.004;
-  const costPct = num(opts.costPct) ? opts.costPct : 0.06;
+  const costPct = num(opts.costPct) ? opts.costPct : 0.11;
   const byId = new Map(map.anchors.map((a) => [a.id, a]));
   const rejected = [];
   let asked = 0;
@@ -413,7 +414,7 @@ function track(set, pos, { last, high, low, now }) {
  */
 function settle(set, pos, bars) {
   const copy = { targets: (set.targets || []).map((t) => ({ ...t })), stop: set.stop ? { ...set.stop } : null };
-  for (const b of bars.filter((x) => x.t >= set.at - 60000).sort((a, b2) => a.t - b2.t)) track(copy, pos, { last: b.c, high: b.h, low: b.l, now: b.t + 60000 });
+  for (const b of barsSince(bars, set.at)) track(copy, pos, { last: b.c, high: b.h, low: b.l, now: b.t + 60000 });
   const word = (t) => (!t ? null : t.status === "reached" ? "reached" : t.status === "after-stop" || (copy.stop && copy.stop.status === "hit") ? "stopped" : "neither");
   const t1 = copy.targets[0] || null;
   const t2 = copy.targets[1] || null;

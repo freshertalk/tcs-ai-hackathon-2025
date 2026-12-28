@@ -33,6 +33,7 @@
 
 const { EventEmitter } = require("node:events");
 const { coach, newMemory, RANK } = require("./trading/exitcoach");
+const { breakEvenPct } = require("./trading/exitguard-rules");
 const { levelMap, verify, track, settle, record, fiveMinute } = require("./trading/exitlevels");
 const { nseOpen } = require("./alert-watch");
 const { squareOffAt } = require("./market/session");
@@ -450,7 +451,7 @@ class FlightDeck extends EventEmitter {
     } catch (_) {
       goal = null;
     }
-    const pos = { symbol: slot.symbol, side: slot.side, qty: slot.qty, avg: slot.avg, entryAt: slot.entryAt, product: slot.product };
+    const pos = { symbol: slot.symbol, side: slot.side, qty: slot.qty, avg: slot.avg, entryAt: slot.entryAt, product: slot.product, exchange: slot.exchange };
     // a target the AI chose (and the desk checked) is a level like any other on the ladder
     const set = slot.levels && !slot.levels.failed ? slot.levels : null;
     const aiLevels = set ? set.targets.filter((t) => t.status === "open").map((t) => ({ label: `the AI's target ${t.n} (${t.label})`, price: t.level })) : [];
@@ -712,7 +713,7 @@ class FlightDeck extends EventEmitter {
       // the price has moved while the model was thinking: the check is made against the price now
       const a = slot.advice;
       const lastNow = slot.tick && num(slot.tick.last) ? slot.tick.last : a.metrics.last;
-      const v = verify(r, map, pos, { last: lastNow, coachStop: a.stop, unit: a.metrics.unit });
+      const v = verify(r, map, pos, { last: lastNow, coachStop: a.stop, unit: a.metrics.unit, costPct: breakEvenPct({ ...pos, exchange: slot.exchange, product: slot.product }) });
       const at = this.now();
       const set = { id: `${slot.id}-L${at}`, at, clock: clock(at), by: r.by, auto, why, last: r2(lastNow), confidence: r.confidence, outlook: r.outlook, summary: r.summary, targets: v.targets, stop: v.stop, reversal: v.reversal, rejected: v.rejected, checks: v.checks, failed: !v.targets.length, outcome: null };
       if (!this.slots.has(slot.key)) return set; // it was closed while the AI was thinking

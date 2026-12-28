@@ -22,9 +22,9 @@ test("a kept EXIT NOW says why it rose and when; it never borrows a reason to st
   const hit = coach(POS, bars, { last: 100 }, { now: at("10:06", 40), memory });
   assert.equal(hit.word, "EXIT NOW");
   assert.equal(hit.hard, true);
-  assert.match(hit.headline, /The break-even at ₹100\.05 is hit\./);
+  assert.match(hit.headline, /The break-even at ₹100\.15 is hit\./);
   memory = hit.memory;
-  assert.equal(memory.why, "The break-even at ₹100.05 is hit.");
+  assert.equal(memory.why, "The break-even at ₹100.15 is hit.");
 
   // twenty seconds later the price is back near its best: the word is kept, and says why
   const back = coach(POS, bars, { last: 100.5 }, { now: at("10:07", 0), memory });
@@ -32,7 +32,7 @@ test("a kept EXIT NOW says why it rose and when; it never borrows a reason to st
   assert.equal(back.reasons.exit.length, 0);
   assert.ok(back.reasons.hold.some((r) => /Holding near its best/.test(r)), "the reasons to stay are still listed as reasons to stay");
   assert.doesNotMatch(back.headline, /Holding near its best/);
-  assert.match(back.headline, /^EXIT NOW — about ₹100\.50\. Since 10:06: The break-even at ₹100\.05 was hit\. The word eases after a calm three minutes\.$/);
+  assert.match(back.headline, /^EXIT NOW — about ₹100\.50\. Since 10:06: The break-even at ₹100\.15 was hit\. The word eases after a calm three minutes\.$/);
 
   // three calm minutes on, it steps down by itself, exactly as before
   const later = coach(POS, bars, { last: 100.5 }, { now: at("10:10", 0), memory: back.memory });
@@ -48,4 +48,23 @@ test("a word with reasons of its own still leads with them, and a fresh reason r
   assert.equal(again.word, "EXIT NOW");
   assert.match(again.headline, /is hit\./);
   assert.doesNotMatch(again.headline, /^EXIT NOW — about ₹[\d.]+\. Since/);
+});
+
+test("28 Dec 2026: what the entry minute did BEFORE the entry is not a gain given back; the break-even stop covers this order's charges", () => {
+  const T = Date.parse("2026-12-28T05:00:00Z");
+  const bars = [];
+  for (let i = 20; i > 0; i -= 1) bars.push({ t: T - i * 60000, o: 1000, h: 1001, l: 999, c: 1000, v: 1000 });
+  bars.push({ t: T, o: 1000, h: 1009, l: 999, c: 1003, v: 5000 }); // it ran to 1,009 first, and came back
+  const at = (side, avg, last, more = [], qty = 50) => coach({ symbol: "X", side, qty, avg, entryAt: T + 45000, product: "MIS" }, [...bars, ...more], { last, bid: last, ask: last }, { now: T + 70000 + more.length * 60000 });
+  const long = at("long", 1003, 1003.1);
+  assert.notEqual(long.state, "exit-now", long.headline);
+  assert.equal(long.metrics.peak.price, 1003.1);
+  assert.notEqual(at("short", 1003, 1002.9).state, "exit-now");
+  // the next minute is wholly after the entry: its high counts, and the stop is at break-even AFTER charges
+  const up = at("long", 1003, 1006, [{ t: T + 60000, o: 1003, h: 1008, l: 1003, c: 1006, v: 1000 }]);
+  assert.equal(up.metrics.peak.price, 1008);
+  const { money } = require("../trading/exitguard-rules");
+  const pos = { side: "long", qty: 50, avg: 1003, exchange: "NSE", product: "MIS" };
+  assert.ok(money(pos, up.stop).net > 0, `leaving at ${up.stop} is not a loss after charges`);
+  assert.ok(money(pos, 1003.6).net < 0, "the old flat 0.06% was");
 });

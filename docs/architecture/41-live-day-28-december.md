@@ -180,3 +180,21 @@ hours. The evidence desk already judged by whole sessions; there, a price that e
 - The live call's sound comes only for a trade coming into play or ending, once it has stood 10 seconds. Desktop notifications come only while the tab
   is out of sight.
 - A plain "Saved." leaves after 6 seconds; bookmarks and read marks show on their own button only.
+
+## 11. False "EXIT NOW", and trades judged on minutes they did not live through
+
+A one-minute bar holds the high and low of the whole minute, also what came before an entry and after an exit. Six places counted that as the trade's own.
+
+- **The exit coach could say EXIT NOW seconds after buying.** Example: the minute runs to ₹1,009 and falls back, you buy at ₹1,003 in its last
+  seconds, and the coach read ₹6 a share as "gained and given back". Now only the close of the entry's minute counts (`trading/exitcoach.js`).
+- **"Break-even" was not.** The coach's break-even stop was a flat 0.06% beyond the entry. The real charges of an intraday round trip are about
+  0.11% on ₹50,000, 0.085% on ₹1 lakh and 0.055% on ₹3 lakh. It is now worked out from the order itself.
+- **The same minute** also entered the Journal's best and worst, the Lab's replays, the AI targets' record and the day picks' results (which teach
+  the picks). All use `market/since.js` now; the Journal measures its trades of the last 58 days again when asked.
+- A stop the price jumped past was recorded as filled at the stop in the Lab and the day picks. It is recorded at the open.
+
+And in the daily goal (`trading/discipline.js`):
+
+- After part of a position was booked, the price that keeps half its best gain was counted from the average, so it could name a price far above
+  the market. It is counted from the P&L and price of now.
+- Coming back from a target already reached said "Close to the target". It now says "Slipping back from the target", at once.

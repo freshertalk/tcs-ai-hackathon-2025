@@ -24,6 +24,7 @@
 
 const { replay: coachReplay } = require("../trading/exitcoach");
 const { squareOffAt } = require("../market/session");
+const { barsSince, stopFill } = require("../market/since");
 
 const IST = 5.5 * 3600 * 1000;
 const num = (x) => typeof x === "number" && Number.isFinite(x);
@@ -81,7 +82,7 @@ function simulate(rule, trade, bars, date) {
   const s = trade.side === "long" ? 1 : -1;
   const e = trade.entryAvg;
   const q = trade.qty;
-  const after = bars.filter((b) => b.t >= trade.entryAt - 60000 && b.t <= SQUARE(date));
+  const after = barsSince(bars, trade.entryAt, { to: SQUARE(date) });
   if (!after.length) return null;
   const done = (exit, how, at) => ({ exit: r2(exit), how, at, pnl: r2(s * (exit - e) * q) });
   if (rule.id === "close") {
@@ -94,7 +95,7 @@ function simulate(rule, trade, bars, date) {
   for (const b of after) {
     if (rule.id === "trail") stop = best * (1 - (s * rule.trailPct) / 100);
     const hitStop = stop !== null && (s > 0 ? b.l <= stop : b.h >= stop);
-    if (hitStop) return done(stop, rule.id === "trail" ? "trail" : Math.abs(stop - e) < 1e-9 ? "break-even" : "stop", b.t);
+    if (hitStop) return done(stopFill(b, stop, s > 0), rule.id === "trail" ? "trail" : Math.abs(stop - e) < 1e-9 ? "break-even" : "stop", b.t);
     if (target !== null && (s > 0 ? b.h >= target : b.l <= target)) return done(target, "target", b.t);
     best = s > 0 ? Math.max(best, b.h) : Math.min(best, b.l);
     if (rule.bePct && (s * (best - e)) / e >= rule.bePct / 100) stop = e;
@@ -108,7 +109,7 @@ function readTrade(trade, bars, date) {
   const s = trade.side === "long" ? 1 : -1;
   const q = trade.qty;
   const e = trade.entryAvg;
-  const inside = bars.filter((b) => b.t >= trade.entryAt - 60000 && b.t <= trade.exitAt);
+  const inside = barsSince(bars, trade.entryAt, { to: trade.exitAt, exit: trade.exitAvg });
   const pre = bars.filter((b) => b.t >= OPEN(date) && b.t <= trade.entryAt);
   const later = bars.filter((b) => b.t > trade.exitAt && b.t <= SQUARE(date));
   const out = { bars: inside.length };
@@ -156,12 +157,11 @@ function readTrade(trade, bars, date) {
     }
     return top ? { ...top, kind: top.pnl > 0 ? "profit" : "least-loss" } : null;
   };
-  const held = bars.filter((b) => b.t >= trade.entryAt && b.t <= trade.exitAt);
   const toClose = bars.filter((b) => b.t >= trade.entryAt && b.t <= SQUARE(date));
-  out.bestExit = best(held.length ? held : inside);
+  out.bestExit = best(inside);
   out.bestExitDay = best(toClose);
   let worst = null;
-  for (const b of held.length ? held : inside) {
+  for (const b of inside) {
     const px = s > 0 ? b.l : b.h;
     const v = s * (px - e) * q;
     if (!worst || v < worst.pnl) worst = { at: b.t, clock: istClock(b.t), price: r2(px), pnl: r2(v) };

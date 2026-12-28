@@ -97,6 +97,13 @@ function floorOf(pos) {
   return null;
 }
 
+/** How far the price must move for the round trip to pay its own charges, in percent of the entry (0.11 on a small order, less on a large one). */
+function breakEvenPct(pos) {
+  if (!num(pos.avg) || pos.avg <= 0) return 0.11;
+  const f = floorOf(pos);
+  return num(f) ? Math.abs(f / pos.avg - 1) * 100 : 0.11;
+}
+
 /* --------------------------------------------------------------------------------- the stock's own noise */
 
 /** R: the average high-to-low of the last ten finished one-minute bars. Without bars: the coach's trail unit, else 0.1% of the price. */
@@ -471,4 +478,4 @@ const pendingOf = (o) => (!o ? 0 : Number(o.pending) > 0 ? Number(o.pending) : M
 /** The Risk Guardian's order tags (riskguardian/venue.js isOurs). */
 const RG_TAG_RE = /^RG[0-9A-Z]{7}$/;
 
-module.exports = { PROTECT, protect, protectFloor, protectBand, newProtect, protectQuiet, protectStep, pendingOf, RG_TAG_RE, TICK, PROFILES, DEFAULTS, SPIKE, HOLD, cleanSettings, money, floorOf, rangeOf, bandOf, driftOf, priceFor, planFor, detect, newMemory, outcomeOf, onTick, upTick, downTick, rs, clock };
+module.exports = { PROTECT, protect, protectFloor, protectBand, newProtect, protectQuiet, protectStep, pendingOf, RG_TAG_RE, TICK, PROFILES, DEFAULTS, SPIKE, HOLD, cleanSettings, money, floorOf, breakEvenPct, rangeOf, bandOf, driftOf, priceFor, planFor, detect, newMemory, outcomeOf, onTick, upTick, downTick, rs, clock };

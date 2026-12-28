@@ -22,6 +22,7 @@
 // Pure: no clock, no network, no records, no AI, no order. A ranking of evidence with its measured record — not a promise.
 
 const I = require("./indicators");
+const { barsSince, stopFill } = require("./since");
 
 const IST = 5.5 * 3600 * 1000;
 const BAR = 5 * 60000;
@@ -480,7 +481,7 @@ function planFor(r, side, levels = levelsFor(r)) {
 function outcome(bars, { side, entry, stop, target, at }, { len = BAR, costPct = COST_PCT, done = true } = {}) {
   const s = side;
   const risk = Math.abs(entry - stop) || entry * 0.005;
-  const after = bars.filter((b) => b.t + len > at).sort((a, b) => a.t - b.t);
+  const after = barsSince(bars, at, { len });
   const priceAfter = (mins) => {
     const want = at + mins * 60000;
     const b = after.find((x) => x.t + len >= want);
@@ -498,7 +499,7 @@ function outcome(bars, { side, entry, stop, target, at }, { len = BAR, costPct =
     mae = Math.min(mae, ((worst - entry) * s) / risk);
     if ((worst - stop) * s <= 0) {
       result = "stop";
-      exit = stop;
+      exit = stopFill(b, stop, s > 0);
       end = b.t + len;
       break;
     }

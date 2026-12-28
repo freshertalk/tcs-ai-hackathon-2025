@@ -182,9 +182,16 @@ function assess({ cfg, day, now, funds, positions, session }) {
   } else if (pnl >= 0.8 * target) {
     state = "near-target";
     level = "warning";
-    title = "Close to the target";
-    text = `Today is ${signed(pnl)} — ${Math.round((pnl / target) * 100)}% of the ${rs(target)} target.`;
-    action = "Trail the stops on what is open; book at the target. Do not add new trades now.";
+    if (rec.peak >= target) {
+      // 28 Dec 2026: the target WAS reached and the day is coming back from it — not "close to it", still climbing
+      title = "Slipping back from the target";
+      text = `Today reached ${signed(rec.peak)}, past the ${rs(target)} target, and is now ${signed(pnl)}.`;
+      action = open.length ? "Your plan was to stop at the target: book what is open now." : "Your plan was to stop at the target: no more trades today.";
+    } else {
+      title = "Close to the target";
+      text = `Today is ${signed(pnl)} — ${Math.round((pnl / target) * 100)}% of the ${rs(target)} target.`;
+      action = "Trail the stops on what is open; book at the target. Do not add new trades now.";
+    }
   } else if (protecting) {
     state = "protect";
     level = "info";
@@ -208,7 +215,11 @@ function assess({ cfg, day, now, funds, positions, session }) {
     const minGain = Math.max(cfg.posMinGain, 0.1 * target);
     if (peak >= minGain && gain <= peak * (1 - cfg.posGivebackPct / 100)) {
       const qty = Math.abs(p.quantity) * (p.multiplier || 1);
-      const keepPx = qty > 0 && num(p.average) ? (p.quantity > 0 ? p.average + (0.5 * peak) / qty : p.average - (0.5 * peak) / qty) : null;
+      // the price at which this position's P&L is half its best, counted from the P&L and price of NOW: what was already
+      // booked today is in the P&L, so counting from the average named a price far beyond the market (28 Dec 2026)
+      const from = num(p.last) && p.last > 0 && num(p.pnl) ? [p.last, gain] : num(p.average) ? [p.average, 0] : null;
+      const keepPx = qty > 0 && from ? from[0] + ((0.5 * peak - from[1]) / qty) * (p.quantity > 0 ? 1 : -1) : null;
+      const past = gain < 0.5 * peak;
       posAlerts.push({
         key: k,
         symbol: p.symbol,
@@ -216,7 +227,7 @@ function assess({ cfg, day, now, funds, positions, session }) {
         peak: r0(peak),
         now: r0(gain),
         keepPrice: num(keepPx) ? Math.round(keepPx * 20) / 20 : null,
-        text: `${p.symbol}: was ${signed(peak)}, now ${signed(gain)}.${num(keepPx) ? ` A stop at ₹${(Math.round(keepPx * 20) / 20).toFixed(2)} keeps half the best gain${gain < 0.5 * peak ? " — it is already below that: book it" : ""}.` : ""}`,
+        text: `${p.symbol}: was ${signed(peak)}, now ${signed(gain)}.${num(keepPx) ? (past ? ` Half the best gain was at ₹${(Math.round(keepPx * 20) / 20).toFixed(2)}, and the price is already past it${gain > 0 ? ": book what is left" : ": the gain is gone, close it at your stop"}.` : ` A stop at ₹${(Math.round(keepPx * 20) / 20).toFixed(2)} keeps half the best gain.`) : ""}`,
       });
     }
   }
@@ -241,13 +252,15 @@ function assess({ cfg, day, now, funds, positions, session }) {
     if (["stop-hit", "red-after-green", "giveback"].includes(state)) raise(state, { kind: state, level, title, text: `${text} ${action}` });
     // reaching the target or getting close are told once; they repeat only while positions stay open
     if (state === "target-hit" || state === "near-target") {
-      if (!rec.last[state] || open.length) raise(state, { kind: state, level, title, text: `${text} ${action}` });
+      // coming back from the target is news of its own, even when "close to it" was already said on the way up
+      const key = state === "near-target" && rec.peak >= target ? "target-slip" : state;
+      if (!rec.last[key] || open.length) raise(key, { kind: state, level, title, text: `${text} ${action}` });
     }
     if (collecting) raise("collect", { kind: "collect", level: "success", title: "Collect your profit", text: `Today is ${signed(pnl)} with ${open.length} position${open.length === 1 ? "" : "s"} still open. It is yours only after you exit.` });
     for (const a of posAlerts) raise(`pos:${a.key}`, { kind: "position-giveback", level: "warning", title: `${a.symbol} is giving back its gain`, text: a.text, symbol: a.symbol });
     // a condition that cleared may raise again later as if new
     const holding = new Set([state, ...(collecting ? ["collect"] : []), ...posAlerts.map((a) => `pos:${a.key}`)]);
-    for (const k of Object.keys(rec.last)) if (!holding.has(k) && k !== "target-hit" && k !== "stop-hit") delete rec.last[k];
+    for (const k of Object.keys(rec.last)) if (!holding.has(k) && k !== "target-hit" && k !== "target-slip" && k !== "stop-hit") delete rec.last[k];
   }
   rec.events = rec.events.slice(0, 30);
 

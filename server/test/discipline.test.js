@@ -208,3 +208,28 @@ test("the day's path: one point every three minutes from the first trade, never 
   out = run(out.day, "15:45", [pos("SBIN", 0, 800, -500)]);
   assert.equal(out.standing.path.length, 2, "nothing is added after the close");
 });
+
+test("28 Dec 2026: coming back from the target is said as that, once, not as “close to the target”", () => {
+  const steps = day([
+    ["10:00", [pos("SBIN", 100, 800, 2500)]], // on the way up: close to it
+    ["10:20", [pos("SBIN", 100, 800, 3300)]], // reached (3% of ₹1,00,000)
+    ["10:21", [pos("SBIN", 100, 800, 2600)]], // and slipping
+    ["10:22", [pos("SBIN", 100, 800, 2550)]],
+  ]);
+  assert.equal(steps[0].standing.title, "Close to the target");
+  assert.equal(steps[2].standing.title, "Slipping back from the target");
+  assert.match(steps[2].standing.action, /book what is open now/);
+  assert.equal(steps[2].fresh.length, 1, "told at once, though “close to it” was told on the way up");
+  assert.equal(steps[3].fresh.length, 0, "and not every minute");
+});
+
+test("28 Dec 2026: the price that keeps half counts what was already booked today", () => {
+  // 200 bought at 100 and at 110 up ₹2,000; 100 of them booked there (₹1,000 in hand), the rest now at 99
+  const one = (q, last, pnl) => ({ ...pos("X", q, 100, pnl), last });
+  const a = day([
+    ["10:00", [one(200, 110, 2000)]],
+    ["10:30", [one(100, 99, 900)]],
+  ])[1].standing.positions[0];
+  assert.equal(a.keepPrice, 100, "₹1,000 booked and nothing on the rest is half of ₹2,000; it said 110, far above the market");
+  assert.match(a.text, /already past it: book what is left/);
+});
