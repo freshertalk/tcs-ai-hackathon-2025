@@ -154,7 +154,7 @@ test("on its own history the model beats 'it opens at the previous close' once t
 
 /* ------------------------------------------------------------- learning from the record */
 
-const scoredRec = (symbol, date, gapPct, actual, extra = {}) => ({ symbol, date, gapPct, bias: 0, experts: { flat: 0, index: gapPct, pattern: gapPct }, band: { halfRaw: 0.3, halfPct: 0.3 }, tilt: { score: 0, parts: [] }, fit: { ownSd: 0.5 }, cue: { gapPct: 0.2 }, actual: { gapPct: actual }, ...extra });
+const scoredRec = (symbol, date, gapPct, actual, extra = {}) => ({ symbol, date, gapPct, bias: 0, experts: { flat: 0, index: gapPct, pattern: gapPct }, band: { halfRaw: 0.3, halfPct: 0.3, v: 2 }, tilt: { score: 0, parts: [] }, fit: { ownSd: 0.5 }, cue: { gapPct: 0.2 }, actual: { gapPct: actual }, ...extra });
 
 test("learning: the expert that has been closest gets the weight, and a thin record stays near the start", () => {
   const recs = [];
@@ -477,4 +477,42 @@ test("the intraday plan's expected open follows the learned forecast when there 
   assert.match(hinted.open.basis, /opening-price forecast/);
   assert.ok(hinted.open.expected > plain.open.expected);
   assert.ok(Math.abs((hinted.open.high / hinted.open.expected - 1) * 100 - 0.33) < 0.03);
+});
+
+test("the band holds what it says when a few mornings are huge, allows for the cue's error, and old records do not rescale it (28 Dec 2026)", () => {
+  let seed = 11;
+  const u = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+  const n = () => Math.sqrt(-2 * Math.log(u() + 1e-12)) * Math.cos(2 * Math.PI * u());
+  const nifty = [];
+  const stock = [];
+  let date = "2024-01-01";
+  let a = 100;
+  let b = 100;
+  for (let i = 0; i < 700; i += 1) {
+    const g = 0.3 * n();
+    const ao = a * (1 + g / 100);
+    const bo = b * (1 + (g + 0.2 * n() * (u() < 0.08 ? 10 : 1)) / 100); // one morning in twelve is ten times wilder
+    a = ao * (1 + (0.5 * n()) / 100);
+    b = bo * (1 + n() / 100);
+    nifty.push({ t: date, o: ao, h: Math.max(ao, a) * 1.002, l: Math.min(ao, a) * 0.998, c: a });
+    stock.push({ t: date, o: bo, h: Math.max(bo, b) * 1.003, l: Math.min(bo, b) * 0.997, c: b });
+    date = dayAfter(date);
+  }
+  const learned = { ...fc.emptyLearning(), cueMae: 0, cueN: 30 }; // the cue is exact here
+  let held = 0;
+  let c = 0;
+  for (let k = 300; k < 700; k += 1) {
+    const cue = { gapPct: (nifty[k].o / nifty[k - 1].c - 1) * 100, source: "test" };
+    const f = fc.forecastOpen({ symbol: "ABC", daily: stock.slice(k - 270, k), nifty: nifty.slice(k - 270, k), cue, learned });
+    held += Math.abs((stock[k].o / stock[k - 1].c - 1) * 100 - f.gapPct) <= f.band.halfPct ? 1 : 0;
+    c += 1;
+    if (k === 300) {
+      const shaky = fc.forecastOpen({ symbol: "ABC", daily: stock.slice(30, 300), nifty: nifty.slice(30, 300), cue, learned: { ...learned, cueMae: 0.4 } });
+      assert.ok(shaky.band.halfPct > f.band.halfPct * 1.2, "a cue that misses more makes a wider band");
+      assert.ok(shaky.usualMissPct > f.usualMissPct);
+    }
+  }
+  assert.ok(held / c > 0.62 && held / c < 0.8, `held ${held / c}`);
+  const old = Array.from({ length: 40 }, (_, i) => scoredRec("ABC", `2026-06-${String((i % 28) + 1).padStart(2, "0")}`, 0, 0.6, { band: { halfRaw: 0.3, halfPct: 0.3 } }));
+  assert.equal(fc.learnFrom(old).bandScale, 1);
 });

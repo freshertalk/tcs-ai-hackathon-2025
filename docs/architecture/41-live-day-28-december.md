@@ -37,7 +37,27 @@ Tried and not added: the market's last bar and the stock's own move beyond it as
 
 These four periods are short and overlap; the server trains on a year and may find a little more. Its own figures are the ones to read.
 
-## 3. The read-only report
+## 3. The opening forecast, on 116,000 real openings
+
+NIFTY 100, 2022 to today, each opening forecast from the sessions before it with the desk's own functions. Looked at first on 2022 to
+2024, then once on 2025 and 2026. The real overnight cue is not in public data: the index's real gap was used, once exact and once with a made-up error of 0.2%.
+
+| 2025 and 2026 | Index gap known | Cue off by about 0.2% |
+| --- | --- | --- |
+| Miss of "opens at yesterday's close" | 0.53% | 0.53% |
+| Miss of the desk's blend | 0.41% | 0.45% |
+| Its best single part | 0.41% | 0.46% |
+| The old "70%" band held | 82.9% | 79.5% |
+
+- **The price it states is left as it was:** the blend is as good as or better than each of its parts.
+- **The band was too wide.** It assumed bell-shaped misses; a few huge mornings stretched it. Now it is the size 70% of the stock's own
+  misses stayed within, widened by the cue's usual error (0.2% until the record has 8 mornings of its own). The finished function on 2,599 openings of
+  2025 and 2026: holds 70.3% with a cue and 72.6% without, and is about a quarter narrower.
+- The learned band scale starts again: records made with the old band would have shrunk the new one twice.
+
+Most of an opening gap stays unknown before the open: about three quarters of the plain miss remains.
+
+## 4. The read-only report
 
 A cloud session reaches this server over HTTPS only, never SSH. `stock-deploy --report-key` makes a key for `GET /api/ops/report`
 (`server/ops-report.js`): health, forecast accuracy, evening jobs, error log, cleaned of names, sums and secrets. It opens nothing

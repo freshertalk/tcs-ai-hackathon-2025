@@ -48,6 +48,12 @@ const quantile = (xs, q) => {
   const lo = Math.floor(i);
   return s[lo] + (s[Math.min(s.length - 1, lo + 1)] - s[lo]) * (i - lo);
 };
+/* The band (28 Dec 2026). It was 1.04 standard deviations, right for bell-shaped misses; opening gaps are not: a few huge mornings
+   stretch the deviation. On 116,000 real openings (NIFTY 100, 2022 to 2026) the "70%" band held 80 to 83%. Now it is the size that 70%
+   of the stock's own past misses stayed within, widened by the usual error of the index cue, which those misses do not contain. */
+const BAND_V = 2; // the learned band scale is counted only on records made with the same kind of band
+const CUE_SD = 0.2; // the index cue's usual error in %, until the record has measured its own
+const spread = (res) => ({ q70: Math.max(quantile(res.map(Math.abs), 0.7), 0.1), mad: mean(res.map(Math.abs)) });
 const GAP_CAP = 8; // a gap beyond ±8% is a corporate action or a one-off: it teaches nothing about a normal morning
 
 /**
@@ -116,7 +122,10 @@ function tonight(daily, nifty) {
 /** gap = alpha + beta × index gap, on the sessions that have an index gap. Shrunk toward beta 1, alpha 0 when thin. */
 function fitIndex(rows) {
   const use = rows.filter((r) => num(r.nGap)).slice(-250);
-  if (use.length < 30) return { alpha: 0, beta: 1, sd: Math.max(sdOf(rows.slice(-250).map((r) => r.gap)), 0.3) || 0.6, n: use.length, measured: false };
+  if (use.length < 30) {
+    const sd = Math.max(sdOf(rows.slice(-250).map((r) => r.gap)), 0.3) || 0.6;
+    return { alpha: 0, beta: 1, sd, q70: Z70 * sd, mad: 0.8 * sd, n: use.length, measured: false };
+  }
   const xs = use.map((r) => r.nGap);
   const ys = use.map((r) => r.gap);
   const mx = mean(xs);
@@ -126,7 +135,7 @@ function fitIndex(rows) {
   beta = clamp((use.length * beta + 20) / (use.length + 20), 0, 3);
   const alpha = clamp((my - beta * mx) * (use.length / (use.length + 60)), -0.3, 0.3);
   const res = ys.map((y, i) => y - (alpha + beta * xs[i]));
-  return { alpha, beta, sd: Math.max(Math.sqrt(res.reduce((s, x) => s + x * x, 0) / Math.max(1, res.length - 2)), 0.12), n: use.length, measured: true };
+  return { alpha, beta, sd: Math.max(Math.sqrt(res.reduce((s, x) => s + x * x, 0) / Math.max(1, res.length - 2)), 0.12), ...spread(res), n: use.length, measured: true };
 }
 
 const FEATURES = ["nGap", "prevRet", "closeLoc", "prevGap", "nPrevRet"];
@@ -173,7 +182,7 @@ function fitPattern(rows, { lambda = 6, features = FEATURES } = {}) {
   const w = solve(A, b);
   if (!w) return null;
   const res = X.map((x, n) => y[n] - x.reduce((s, v, k) => s + v * w[k], 0));
-  return { w, mu, sg, intercept: my, sd: Math.max(Math.sqrt(res.reduce((s, x) => s + x * x, 0) / Math.max(1, res.length - p - 1)), 0.12), n: use.length, features };
+  return { w, mu, sg, intercept: my, sd: Math.max(Math.sqrt(res.reduce((s, x) => s + x * x, 0) / Math.max(1, res.length - p - 1)), 0.12), ...spread(res), n: use.length, features };
 }
 
 const WITH_US = [...FEATURES, "usRet"];
@@ -281,7 +290,20 @@ function forecastOpen({ symbol, daily, nifty = null, cue = null, soft = {}, lear
   const sd = isIndex ? Math.max(num(L.cueMae) ? L.cueMae * 1.25 : ownSd, 0.12) : pat ? pat.sd : fit.sd;
   // without a cue for the index, its whole normal gap is unknown too: the band is the stock's own spread of opens
   const sdUsed = num(cueAdj) ? sd : Math.max(sd, ownSd);
-  const halfRaw = Z70 * sdUsed;
+  let halfRaw = Z70 * sdUsed;
+  let usual = 0.8 * sdUsed;
+  if (!isIndex) {
+    const own = pat || fit;
+    const cueSd = num(L.cueMae) && L.cueN >= 8 ? L.cueMae * 1.25 : CUE_SD;
+    if (num(cueAdj)) {
+      halfRaw = Math.sqrt(own.q70 ** 2 + (Z70 * fit.beta * cueSd) ** 2);
+      usual = Math.sqrt(own.mad ** 2 + (0.8 * fit.beta * cueSd) ** 2);
+    } else if (rows.length >= 30) {
+      const all = spread(rows.slice(-250).map((r) => r.gap)); // nothing is known of the index: the stock's whole usual gap
+      halfRaw = Math.max(own.q70, all.q70);
+      usual = Math.max(own.mad, all.mad);
+    }
+  }
   const half = halfRaw * clamp(num(L.bandScale) ? L.bandScale : 1, 0.5, 3);
   const prev = x.prevClose;
   const price = (g) => onTick(prev * (1 + g / 100));
@@ -293,14 +315,14 @@ function forecastOpen({ symbol, daily, nifty = null, cue = null, soft = {}, lear
     prevDate: x.prevDate,
     gapPct: r4(gapPct),
     predicted: price(gapPct),
-    band: { low: price(gapPct - half), high: price(gapPct + half), halfPct: r4(half), halfRaw: r4(halfRaw) },
+    band: { low: price(gapPct - half), high: price(gapPct + half), halfPct: r4(half), halfRaw: r4(halfRaw), v: BAND_V },
     experts: exp,
     weights: w,
     bias: r4(bias),
     cue: { gapPct: r4(cueRaw), usedPct: r4(cueAdj), source: (cue && cue.source) || "none", basis: (cue && cue.basis) || "" },
     tilt,
     fit: isIndex ? null : { beta: r2(fit.beta), alpha: r4(fit.alpha), n: fit.n, sd: r4(sdUsed), pattern: Boolean(pat), us: (pat && pat.us) || null, ownSd: r4(ownSd) },
-    usualMissPct: r2(mine && mine.n >= 8 && num(mine.mae) ? mine.mae : 0.8 * sdUsed),
+    usualMissPct: r2(mine && mine.n >= 8 && num(mine.mae) ? mine.mae : usual),
   };
 }
 
@@ -323,10 +345,10 @@ function walkForward(daily, nifty, { sessions: count = 120 } = {}) {
     const ix = fitIndex(past);
     const r = rows[k];
     const pred = pat ? 0.55 * applyPattern(pat, r) + 0.45 * (ix.alpha + ix.beta * r.nGap) : ix.alpha + ix.beta * r.nGap;
-    const sd = pat ? pat.sd : ix.sd;
+    const half = (pat || ix).q70; // the index's real gap is given here, so no cue error is added
     errs.push(Math.abs(pred - r.gap));
     flat.push(Math.abs(r.gap));
-    if (Math.abs(pred - r.gap) <= Z70 * sd) inside += 1;
+    if (Math.abs(pred - r.gap) <= half) inside += 1;
     if (Math.abs(pred) >= 0.1 && Math.abs(r.gap) >= 0.05) {
       dirN += 1;
       if (Math.sign(pred) === Math.sign(r.gap)) dirHit += 1;
@@ -407,7 +429,7 @@ function learnFrom(records, { now = Date.now() } = {}) {
   }
 
   // the band: scaled so that about 70% of opens fall inside
-  const ratios = recent.filter((r) => r.band && num(r.band.halfRaw) && r.band.halfRaw > 0).map((r) => Math.abs(r.gapPct - r.actual.gapPct) / r.band.halfRaw);
+  const ratios = recent.filter((r) => r.band && r.band.v === BAND_V && num(r.band.halfRaw) && r.band.halfRaw > 0).map((r) => Math.abs(r.gapPct - r.actual.gapPct) / r.band.halfRaw);
   if (ratios.length >= 15) {
     const q = quantile(ratios, 0.7);
     L.bandScale = r4(clamp((ratios.length * q + 20) / (ratios.length + 20), 0.6, 2.5));
