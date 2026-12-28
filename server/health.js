@@ -210,6 +210,21 @@ async function buildHealth(ctx, { secure = false, host = "", owner = true } = {}
       return { status: failed.length ? "warn" : "ok", detail: `${behind.length} behind — ${behind.map((d) => `${d.name}: ${d.reason}${d.state === "waiting" ? " (waits for the market to close)" : d.lastError ? ` (last try failed: ${d.lastError})` : ""}`).join("; ")}.`, hint: failed.length ? "/vdesk → Automation shows each try." : undefined };
     });
   }
+  if (ctx.dailyCheck) {
+    const d = ctx.dailyCheck.view();
+    await check("daily-morning", "Daily check", "Ready to trade? (8:50 AM)", () => {
+      const m = d.morning;
+      if (!m) return { status: "ok", detail: "The first check comes on the next trading day at 8:50 AM." };
+      const bad = m.checks.filter((c) => !c.ok);
+      return { status: m.date === istDate(now) && bad.length ? "warn" : "ok", detail: `${m.date}: ${bad.length ? bad.map((c) => `${c.name}: ${c.text}`).join("; ") : "everything was ready"}.${m.notes.length ? ` ${m.notes.join(". ")}.` : ""}`, hint: bad.length ? bad.map((c) => c.fix).filter(Boolean).join(". ") || undefined : undefined };
+    });
+    await check("daily-evening", "Daily check", "Did the forecasts keep their promises? (7 PM)", () => {
+      const e = d.evening;
+      if (!e) return { status: "ok", detail: "The first check comes at 7 PM after the next session." };
+      const bad = e.rows.filter((r) => r.verdict === "broken");
+      return { status: bad.length ? "warn" : "ok", detail: `To ${e.date}. ${e.rows.map((r) => `${r.name}: ${r.text}`).join(" ")}`, hint: bad.length ? `Do not lean on ${bad.map((r) => r.name).join(", ")} until it recovers.` : undefined };
+    });
+  }
   if (ctx.recorder) {
     await check("recorder", "Automation brains", "Market recorder", () => {
       const st = ctx.recorder.status();

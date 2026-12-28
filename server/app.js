@@ -128,6 +128,8 @@ const { Filings } = require("./filings");
 const { DeskNews } = require("./desknews");
 const { tradeNeed } = require("./ai/need");
 const { eventsOn: coreEventsOn } = require("./market/events");
+const { DailyCheck } = require("./dailycheck"); // 28 Dec 2026: "ready to trade?" at 8:50 AM, "did the forecasts keep their promises?" at 7 PM
+const { byDay } = require("./market/promises");
 const { OiStudy } = require("./oistudy"); // 28 Dec 2026: what the futures' open interest labels have been worth
 const { SetupFactory } = require("./setupfactory"); // 28 Dec 2026: set-ups searched, proved on paper and dropped by themselves
 const { DeepHistory } = require("./deephistory"); // 28 Dec 2026: five years of 5-minute bars, for that search only
@@ -3452,6 +3454,21 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
           run: () => oiStudy.run(),
         },
         {
+          id: "daily-check-morning",
+          name: "Daily check: ready to trade?",
+          what: "On a trading day at 8:50 AM (and again from 9:05 when something was missing): the Zerodha login, last session's data, the learning, the loss limits and the forecasts that broke their promise, with today's expiry, ex-dates, board meetings and F&O bans. Sent to your phone. It reads only.",
+          due: () => dailyCheck.morningDue(),
+          run: async () => dailyCheck.morning(),
+        },
+        {
+          id: "daily-check-evening",
+          name: "Daily check: did the forecasts keep their promises?",
+          what: "At 7 PM after every session: each range that promises to hold 68, 70 or 99 times in 100 is counted over the last 20 scored sessions. One that broke its promise is named on your phone and in Site health. It reads only.",
+          quietOnly: true,
+          due: () => dailyCheck.eveningDue(),
+          run: async () => dailyCheck.evening(),
+        },
+        {
           // added 28 Dec 2026: the set-ups that must prove themselves
           id: "setup-factory",
           name: "Set-up factory: prove, drop, search",
@@ -3488,6 +3505,84 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
         },
       ],
     });
+  const dailyCheck = opts.dailyCheck || new DailyCheck({
+    docs: store.docs,
+    now: opts.now,
+    log: opts.log || console,
+    lastSession: () => supervisor.lastSession(),
+    isTradingDay: (d) => nseCalendar.isTradingDay(d),
+    tell: (text) => notifier.send(`${text}\n(${BRAND.name})`, "dayReport"),
+    checks: () => {
+      const last = supervisor.lastSession();
+      return [
+        { id: "zerodha", name: "Zerodha", read: () => ({ ok: kiteOn(), text: kiteOn() ? "logged in" : "not logged in today", fix: "Log in on the Desk: every live price waits for it" }) },
+        {
+          id: "data",
+          name: "Price history",
+          read: () => {
+            const to = robot.history ? robot.history.status().fullTo : null;
+            return { ok: Boolean(to && to >= last), text: to ? `complete to ${to}` : "nothing stored yet", fix: `The session of ${last} is missing: it is fetched after today's close, and until then the forecasts work from older days` };
+          },
+        },
+        {
+          id: "learned",
+          name: "Forecaster",
+          read: () => {
+            const l = horizon._learning(horizon._usable());
+            return { ok: Boolean(l.trained && l.lastDate >= last), text: l.trained ? `learned to ${l.lastDate}` : "no usable model", fix: "It catches up by itself outside market hours; trust its lean less today" };
+          },
+        },
+        {
+          id: "limits",
+          name: "Loss limits",
+          read: () => {
+            const g = riskGuardian ? riskGuardian.settings() : null;
+            const l = g && g.limits;
+            if (g && g.halt) return { ok: false, text: "new trades are halted by the Risk Guardian", fix: "See Risk Guardian for the reason" };
+            return { ok: Boolean(l && l.dailyLossPct > 0 && l.riskPerTradePct > 0), text: l ? `${l.riskPerTradePct}% a trade, ${l.dailyLossPct}% a day, ${l.weeklyLossPct}% a week` : "not set", fix: "Set them in Risk Guardian before the first trade" };
+          },
+        },
+        {
+          id: "promises",
+          name: "Forecasts",
+          read: () => {
+            const bad = ((dailyCheck.view().evening || {}).rows || []).filter((r) => r.verdict === "broken");
+            return { ok: !bad.length, text: bad.length ? `${bad.map((r) => r.name).join(", ")} held less than promised lately` : "none broke its promise", fix: "Do not lean on it today" };
+          },
+        },
+      ];
+    },
+    notes: () => {
+      const today = new Date((opts.now ? opts.now() : Date.now()) + 5.5 * 3600000).toISOString().slice(0, 10);
+      const mine = new Set(robot.universe());
+      const some = (list) => `${list.slice(0, 8).join(", ")}${list.length > 8 ? ` and ${list.length - 8} more` : ""}`;
+      const of = (kind) => filings.onDay(kind, today).filter((x) => mine.has(x));
+      return [
+        () => {
+          const e = (expiryCal.view().exchanges || []).filter((x) => x.next && x.next.date === today);
+          return e.length ? `Expiry today (${e.map((x) => `${x.id} ${x.next.kind}`).join(", ")}): sharper moves in the last hour` : "";
+        },
+        () => (of("action").length ? `Ex-date today: ${some(of("action"))}. They open lower by the payout, which is no fall` : ""),
+        () => (of("board").length ? `Board meeting today: ${some(of("board"))}. News can move them at any minute` : ""),
+        () => {
+          const b = setup.state && setup.state.ban;
+          return b && b.date === today && (b.symbols || []).length ? `F&O ban today: ${some(b.symbols)}` : "";
+        },
+      ];
+    },
+    promises: () => {
+      const hdays = store.docs.items("horizon_days");
+      const cover = (h) => hdays.map((d) => ({ date: d.date, n: d.rows || 1, held: (((d.asShown || d.horizons || []).find((x) => x.h === h) || {}).coverage ?? NaN) * 100 }));
+      const w = bench.view();
+      return [
+        { id: "f15", name: "15-minute range", promise: 70, days: cover(3) },
+        { id: "f30", name: "30-minute range", promise: 70, days: cover(6) },
+        { id: "open", name: "Opening price range", promise: 70, days: byDay(store.docs.items("open_forecasts").filter((r) => r.actual && !r.void).map((r) => ({ date: r.date, ok: r.inBand }))) },
+        { id: "day", name: "Next session's range", promise: 68, days: byDay(store.docs.items("callcard_calls").filter((r) => r.h === 1 && !r.trend && r.actual).map((r) => ({ date: r.actual.date, ok: r.actual.in68 }))) },
+        { id: "wall", name: "99% range", promise: 99, days: (w && w.wall && w.wall.recent) || [] },
+      ];
+    },
+  });
   // 8 Dec 2026: the owner's hours on the modules that download on their own clocks (minute bars after the close, the set-up
   // lab's 5-minute history, NSE's delivery files): from 3:45 PM on a trading day, never in market hours
   if (ownerHours) for (const x of [learn, setupLab, delivery]) if (x && !x.downloadHold) x.downloadHold = downloadHold;
@@ -4033,7 +4128,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   live.watch("health", () => [market.mode(), trading.status().enabled, trading.status().riskLock, alertWatch ? alertWatch.status() : null, ai.configured(), horizon.fingerprint()]);
   if (opts.liveWatch !== false) live.start();
 
-  const healthParts = () => ({ now: opts.now, docs, dataDir, memory, trainGuard, supervisor, recorder, vault, horizon, openForecast, autopilot, robot, market, ai, trading, analysis, paper, researchAuto, notifier, alertWatch, whatsapp, temple, holidays, nseHolidays, exchangeClock, googleConfigured: () => credentials().source !== "none" });
+  const healthParts = () => ({ now: opts.now, dailyCheck, docs, dataDir, memory, trainGuard, supervisor, recorder, vault, horizon, openForecast, autopilot, robot, market, ai, trading, analysis, paper, researchAuto, notifier, alertWatch, whatsapp, temple, holidays, nseHolidays, exchangeClock, googleConfigured: () => credentials().source !== "none" });
   app.get("/api/admin/health", requireAdmin, limiter(60, 60 * 1000), async (req, res) => {
     try {
       res.json(await buildHealth(healthParts(), { secure: isSecure(req), host: req.get("host") || "", owner: req.user.role === "superadmin" }));
@@ -4189,6 +4284,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     loanIntake,
     live,
     supervisor,
+    dailyCheck,
     recorder,
     optionRecorder,
     vault,

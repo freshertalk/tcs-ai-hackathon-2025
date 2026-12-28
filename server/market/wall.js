@@ -173,7 +173,7 @@ function score(acc) {
   const stretch = Math.min(1.6, Math.max(1, all[Math.min(all.length - 1, Math.ceil(0.99 * all.length) - 1)]));
   const worst = [...days].sort((a, z) => a.held - z.held)[0];
   const held = { pct: share(days), days: days.length, latelyPct: share(late), lately: late.length, worstDay: worst.date, worstPct: r2(worst.held * 100), byTime: [...time].filter(([, c]) => c[0]).map(([t, c]) => [t, r2((c[1] / c[0]) * 100)]) };
-  return { version: VERSION, available: true, from: days[0].date, to: days[days.length - 1].date, ...held, stretch: r2(stretch), model: { wild: wild.slice(-12), stretch: r4(stretch), held: { pct: held.pct, days: held.days, latelyPct: held.latelyPct, lately: held.lately, worstPct: held.worstPct, worstDay: held.worstDay } } };
+  return { version: VERSION, available: true, from: days[0].date, to: days[days.length - 1].date, ...held, recent: days.slice(-40).map((d) => ({ date: d.date, held: r2(d.held * 100), n: d.need.length })), stretch: r2(stretch), model: { wild: wild.slice(-12), stretch: r4(stretch), held: { pct: held.pct, days: held.days, latelyPct: held.latelyPct, lately: held.lately, worstPct: held.worstPct, worstDay: held.worstDay } } };
 }
 
 module.exports = { VERSION, MULT, EVE, CHECKS, TOUCH, multAt, baseOf, reachOf, touchPct, wallNow, tally, score };
