@@ -7,9 +7,10 @@
 //
 // Every figure is the Journal's own (GET /api/admin/trading/journal/days: trades on the day they were closed, as in
 // Zerodha's P&L). Reads only; superadmins only (the server refuses everyone else).
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { everyVisible } from "../visible";
+import { holdHeight } from "../motion/flow";
 import { indiaHolidays } from "../stock/holidays";
 import { DateRangeField } from "../DatePicker";
 import { privacyOn } from "../privacy";
@@ -183,6 +184,14 @@ export default function TradingDays() {
   const [tip, setTip] = useState(null);
   const shownAt = useRef(0);
   const box = useRef(null);
+  const [hold] = useState(() => holdHeight("trading-days", 2500, 366)); // the months come with the days: their place is kept
+  const setBox = useCallback(
+    (el) => {
+      box.current = el;
+      hold(el);
+    },
+    [hold]
+  );
   const today0 = istToday();
   const rng = rangeOf(sel, today0);
 
@@ -281,7 +290,7 @@ export default function TradingDays() {
   };
 
   return (
-    <div className="td" ref={box} onMouseLeave={() => setTip(null)}>
+    <div className="td" ref={setBox} onMouseLeave={() => setTip(null)}>
       <div className="td__head">
         <div className="td__titles">
           <h3 className="td__title">Trading days</h3>

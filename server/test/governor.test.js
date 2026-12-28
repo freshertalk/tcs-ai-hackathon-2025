@@ -5,7 +5,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 
-const { KiteGovernor, withPriority, currentPriority, bucketFor } = require("../kite-governor");
+const { KiteGovernor, withPriority, shared, governorFor, currentPriority, bucketFor } = require("../kite-governor");
 const { KiteClient } = require("../market/kite");
 const { KiteBroker } = require("../trading/broker");
 const { Flags, setCurrent, getCurrent } = require("../flags");
@@ -128,4 +128,115 @@ test("switch off: both clients go back to their own throttles, the governor sees
   } finally {
     setCurrent(prev);
   }
+});
+
+/* 28 Dec 2026: opening a stock on the Desk asked for its prices one by one, a second apart, and behind background jobs */
+
+const withFlags = async (fn) => {
+  const prev = getCurrent();
+  setCurrent(new Flags({ docs: null, env: {} }));
+  try {
+    await fn();
+  } finally {
+    setCurrent(prev);
+  }
+};
+const slow = { quote: { perSecond: 1, inFlight: 1 }, historical: { perSecond: 1, inFlight: 1 }, other: small.other, order: small.order };
+const keysOf = (url) => new URL(url).searchParams.getAll("i");
+const quoteFetch = (seen, refuse = () => false) => async (url) => {
+  const keys = keysOf(url);
+  seen.push(keys);
+  if (refuse(keys)) return resp(400);
+  return resp(200, Object.fromEntries(keys.map((k, i) => [k, { last_price: 100 + i, ohlc: {} }])));
+};
+
+test("prices that wait for the same turn go in one request, and each caller gets only its own", () =>
+  withFlags(async () => {
+    const seen = [];
+    const client = new KiteClient({ apiKey: "m", accessToken: "t", fetchImpl: quoteFetch(seen), governor: new KiteGovernor({ limits: slow, metrics: new Metrics() }) });
+    const t0 = Date.now();
+    const out = await Promise.all(["A", "B", "C", "D", "B"].map((s) => client.quotes([`NSE:${s}`])));
+    assert.ok(Date.now() - t0 < 2000, "five callers no longer take five seconds");
+    assert.equal(seen.length, 2, "the first left at once; the four that waited went together");
+    assert.deepEqual(seen[1], ["NSE:B", "NSE:C", "NSE:D"], "an instrument is asked once");
+    assert.deepEqual(out.map((o) => Object.keys(o)), [["NSE:A"], ["NSE:B"], ["NSE:C"], ["NSE:D"], ["NSE:B"]]);
+    assert.notEqual(out[1]["NSE:B"], out[4]["NSE:B"], "nobody shares an object somebody else may change");
+  }));
+
+test("a long background list never rides with the protection logic's price, and no request passes 500 instruments", () =>
+  withFlags(async () => {
+    const seen = [];
+    const client = new KiteClient({ apiKey: "m2", accessToken: "t", fetchImpl: quoteFetch(seen), governor: new KiteGovernor({ limits: slow, metrics: new Metrics() }) });
+    const list = (p, n) => Array.from({ length: n }, (_, i) => `NSE:${p}${i}`);
+    await Promise.all([client.quotes(["NSE:FIRST"]), client.quotes(list("X", 450)), client.quotes(list("Y", 80)), withPriority("trade", () => client.quotes(["NSE:GUARD"]))]);
+    assert.equal(seen[1][0], "NSE:GUARD", "protection goes first");
+    assert.equal(seen[1].length, 81, "with the short list, not the long one");
+    assert.equal(seen[2].length, 450);
+    assert.ok(seen.every((k) => k.length <= 500));
+  }));
+
+test("a request Zerodha refuses because of one caller's instrument does not fail the others", () =>
+  withFlags(async () => {
+    const seen = [];
+    const fast = { ...slow, quote: { perSecond: 4, inFlight: 1 } };
+    const client = new KiteClient({ apiKey: "m3", accessToken: "t", fetchImpl: quoteFetch(seen, (k) => k.includes("NSE:BAD")), governor: new KiteGovernor({ limits: fast, metrics: new Metrics() }) });
+    const [first, bad, good] = await Promise.allSettled([client.quotes(["NSE:A"]), client.quotes(["NSE:BAD"]), client.quotes(["NSE:GOOD"])]);
+    assert.equal(first.status, "fulfilled");
+    assert.equal(bad.status, "rejected");
+    assert.equal(good.status, "fulfilled");
+    assert.ok(good.value["NSE:GOOD"]);
+  }));
+
+test("a price already on its way in another request is not reported as skipped when its own place in the queue is given up", () =>
+  withFlags(async () => {
+    const seen = [];
+    const jobs = [];
+    const governor = { run: (bucket, send) => new Promise((resolve, reject) => jobs.push({ send, resolve, reject })) };
+    const client = new KiteClient({ apiKey: "m9", accessToken: "t", fetchImpl: quoteFetch(seen), governor });
+    const both = [client.quotes(["NSE:A"]), client.quotes(["NSE:B"])];
+    const answer = await jobs[0].send(); // the first request carries both
+    jobs[1].reject(new Error("busy"));
+    await new Promise((r) => setImmediate(r));
+    jobs[0].resolve(answer);
+    assert.deepEqual((await Promise.all(both)).map((o) => Object.keys(o)), [["NSE:A"], ["NSE:B"]]);
+    assert.equal(seen.length, 1);
+  }));
+
+test("the same candles are fetched once, and a page that wants them lifts the request over other background work", () =>
+  withFlags(async () => {
+    const seen = [];
+    const fetchImpl = async (url) => {
+      seen.push(new URL(url).pathname.split("/")[3]);
+      return resp(200, { candles: [["2026-12-07T09:15:00+0530", 1, 2, 1, 2, 5]] });
+    };
+    const client = new KiteClient({ apiKey: "h", accessToken: "t", fetchImpl, governor: governorFor("h-test", { limits: { ...slow, historical: { perSecond: 2, inFlight: 1 } }, metrics: new Metrics() }) });
+    const from = new Date(1765000000000);
+    const to = new Date(1765080000000);
+    const ask = (token) => client.historical(token, "5minute", from, to);
+    const jobs = [ask(1), ask(2), ask(3), ask(4)]; // all in the background lane
+    const page = await withPriority("interactive", () => ask(4));
+    assert.deepEqual(seen, ["1", "4"], "the page's candles came before the background's second and third");
+    const rows = await Promise.all(jobs);
+    assert.equal(seen.length, 4, "asked five times, fetched four");
+    page[0].c = 99;
+    assert.equal(rows[3][0].c, 2, "each caller has its own copy");
+  }));
+
+test("shared work: a caller in a better lane lifts what the work asks from then on; one in a worse lane changes nothing", async () => {
+  const lanes = [];
+  let go;
+  const gate = new Promise((r) => (go = r));
+  const work = shared(async () => {
+    lanes.push(currentPriority());
+    await gate;
+    await shared(async () => lanes.push(currentPriority())).promise; // nested work follows
+    return 7;
+  });
+  work.join();
+  assert.equal(await Promise.race([work.promise, sleep(5)]), undefined);
+  withPriority("interactive", () => work.join());
+  go();
+  assert.equal(await work.promise, 7);
+  assert.deepEqual(lanes, ["background", "interactive"]);
+  assert.equal(currentPriority(), "background");
 });

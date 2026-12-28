@@ -100,7 +100,7 @@
 }
 
 /* ------------------------------------------------------------------ 3. cards: one family */
-.adm :where(.an-card, .adm-card, .ta-card, .eng-card, .ais-card, .soc-card, .sr-card, .apx-card, .av-card, .cx-card, .dkb-card, .hm-card, .hm-pc, .hm-feat, .hm-set, .hm-sys__tile, .mk, .wl, .ab, .hz, .sv__stats, .sv__ticker, .jp2-tile, .ip-tile) {
+.adm :where(.an-card, .adm-card, .ta-card, .eng-card, .ais-card, .soc-card, .sr-card, .apx-card, .av-card, .cx-card, .dkb-card, .hm-card, .hm-set, .hm-sys__tile, .mk, .wl, .ab, .hz, .sv__ticker, .jp2-tile, .ip-tile) {
   border-color: var(--line);
   background-image: linear-gradient(180deg, color-mix(in srgb, var(--ink) 3%, transparent), transparent 140px);
   box-shadow:
@@ -110,12 +110,12 @@
 .adm :where(.an-card, .adm-card, .ta-card, .eng-card, .ais-card, .soc-card, .sr-card, .apx-card, .av-card, .cx-card) {
   border-radius: 16px;
 }
-.adm :where(a, button):where(.hm-tile, .hm-set, .hm-pc > a, .jp2-tile):hover {
+.adm :where(a, button):where(.hm-tile, .hm-set, .jp2-tile):hover {
   box-shadow: 0 14px 30px -18px rgba(0, 0, 0, 0.6);
 }
 
 /* ------------------------------------------------------------------ 4. type */
-.adm :where(.an-card__head, .ta-card__h, .eng-card__h, .ix-card__h, .sr-card__head, .tr-card__head) :where(h2, h3) {
+.adm :where(.an-card__head, .ta-card__h, .eng-card__h, .ix-card__h, .sr-card__head) :where(h2, h3) {
   font-family: var(--f-tech, inherit);
   font-size: var(--t-title);
   font-weight: 600;
@@ -139,7 +139,7 @@
   font-family: var(--f-tech, inherit);
   letter-spacing: -0.02em;
 }
-.adm :where(dt, .hm-pc__k, .hm-row__k, .hm-sys__k, .hz-box small) {
+.adm :where(dt, .hm-sys__k, .hz-box small) {
   letter-spacing: 0.01em;
 }
 

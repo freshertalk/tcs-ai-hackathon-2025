@@ -4,3 +4,5 @@
 export { default as DepthScene } from "./DepthScene";
 export { default as Skyline } from "./Skyline";
 export { default as DayPath } from "./DayPath";
+// 28 Dec 2026: a table of figures as a city you can turn (Journal, Indices, Expenses, Loans, the option chain)
+export { default as City } from "./City";

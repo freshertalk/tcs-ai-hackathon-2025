@@ -190,3 +190,27 @@ test("closing a later note leaves an earlier stop-loss popup unread: the seen ma
   stop.onClose();
   expect(seen()).toEqual([5]);
 });
+
+test("the question about desktop alerts leaves by itself, comes at most once a day, and never again once it is answered", async () => {
+  mockApi.mockResolvedValue({ on: true, seen: 0, items: [] });
+  window.localStorage.clear();
+  window.Notification.permission = "default";
+  const asked = () => mockSnack.mock.calls.filter((c) => c[1] && c[1].key === "crit-ask");
+  const visit = async () => {
+    const page = render(<CriticalAlerts />);
+    await flush();
+    page.unmount();
+  };
+  await visit();
+  expect(asked()).toHaveLength(1);
+  expect(asked()[0][1].ms).toBeGreaterThan(0);
+  await visit(); // the next page of the same day
+  expect(asked()).toHaveLength(1);
+  jest.setSystemTime(Date.now() + 24 * 3600 * 1000);
+  await visit(); // the next day
+  expect(asked()).toHaveLength(2);
+  asked()[1][1].actions.find((a) => a.label === "Not now").onClick();
+  jest.setSystemTime(Date.now() + 24 * 3600 * 1000);
+  await visit();
+  expect(asked()).toHaveLength(2);
+});

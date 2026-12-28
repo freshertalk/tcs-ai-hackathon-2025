@@ -186,8 +186,7 @@
 }
 .hm-tile:focus-visible,
 .hm-set:focus-visible,
-.hm-btn:focus-visible,
-.hm-today a:focus-visible {
+.hm-btn:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
@@ -1042,7 +1041,7 @@
   width: 44px;
   height: 44px;
   border-radius: 50%;
-  background: color-mix(in srgb, var(--hm-gold) 16%, var(--surface));
+  background: color-mix(in srgb, var(--hm-gold) 8%, var(--surface));
   color: var(--accent);
   font-family: var(--f-hi, "Martel", serif);
   font-size: 1.2rem;

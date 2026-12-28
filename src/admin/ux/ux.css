@@ -580,12 +580,6 @@ html:has(.adm) {
 .adm:has(.doc-top) .ux-top {
   display: none;
 }
-/* the terminal's search box: " or command" only where the bar has room for it (tablets show "Search", never a cut word) */
-@media (max-width: 1023px) {
-  .adm .tm-cmd__text .tm-x {
-    display: none !important;
-  }
-}
 
 /* ------------------------------------------------------------------ 11. live values (live/prices.jsx) */
 /* a price that just moved: a short tint behind it, green up, red down — never a colour change of the text itself */

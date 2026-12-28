@@ -11,6 +11,7 @@ import { api } from "../../api";
 import { isNum, num } from "../analyzer/format";
 import Skeleton from "../../ux/Skeleton";
 import { glide } from "../../motion/flow";
+import City3D from "../../motion/City3D";
 import "./pnl-grid.css";
 
 const DAY = 86400000;
@@ -76,6 +77,28 @@ export function scaleOf(values) {
   return abs[Math.min(abs.length - 1, Math.floor(abs.length * 0.95))] || abs[abs.length - 1];
 }
 
+/**
+ * The same days as a table of weeks (across) and weekdays (Monday nearest), for the 3D picture. A weekend session gets its own
+ * row only when there was one. Pure, for the tests.
+ */
+export function weekTable(blocks, valueOf) {
+  const days = blocks.flatMap((b) => b.cells.map((c) => c.key));
+  if (!days.length) return { rows: [], cols: [], cells: [] };
+  const first = addDays(days[0], -((dow(days[0]) + 6) % 7));
+  const have = days.map((k) => ({ k, x: valueOf(k), row: (dow(k) + 6) % 7, col: Math.floor((utc(k) - utc(first)) / DAY / 7) }));
+  const deep = Math.max(4, ...have.filter((d) => d.x).map((d) => d.row));
+  const cols = Array.from({ length: have[have.length - 1].col + 1 }, (_, i) => {
+    const k = addDays(first, i * 7);
+    const m = Number(k.slice(5, 7));
+    return { key: k, label: i === 0 || Number(addDays(k, -7).slice(5, 7)) !== m ? MONTH[m - 1].slice(0, 3) : "" };
+  });
+  return {
+    rows: Array.from({ length: deep + 1 }, (_, i) => ({ key: i, label: WEEKDAY[(i + 1) % 7] })),
+    cols,
+    cells: have.filter((d) => d.x).map((d) => ({ r: d.row, c: d.col, key: d.k, ...d.x })),
+  };
+}
+
 /** The grid: `ranges` = [{ id, label, fromDay?, toDay? }] (the first is the default: the last 12 months). */
 export default function PnlGrid({ kind = "", side = "", setup = "", refreshKey = 0, ranges = [], onOpenDay = null, segment = "Equity" }) {
   const [range, setRange] = useState("12m");
@@ -115,6 +138,15 @@ export default function PnlGrid({ kind = "", side = "", setup = "", refreshKey =
   const scale = useMemo(() => scaleOf([...byDay.values(), ...byManual.values()].map((x) => x[measure])), [byDay, byManual, measure]);
   const traded = useMemo(() => [...new Set([...byDay.keys(), ...byManual.keys()])].sort(), [byDay, byManual]);
   const totalCols = blocks.reduce((a, b) => a + b.cols, 0);
+
+  const city = useMemo(
+    () =>
+      weekTable(blocks, (k) => {
+        const x = byDay.get(k) || byManual.get(k);
+        return x && isNum(x[measure]) ? { v: x[measure], name: `${longDay(k)}${byDay.has(k) ? "" : " (entered by hand)"}`, words: rupees(x[measure]) } : null;
+      }),
+    [blocks, byDay, byManual, measure]
+  );
 
   // a picked day that left the range (another filter, another year) is let go
   useEffect(() => {
@@ -318,6 +350,18 @@ export default function PnlGrid({ kind = "", side = "", setup = "", refreshKey =
             )}
           </div>
         </div>
+      )}
+
+      {d && (
+        <City3D
+          id="days"
+          title="Your days in 3D"
+          {...city}
+          label={`Your trading days as towers, week by week: ${city.cells.filter((x) => x.v > 0).length} in profit, ${city.cells.filter((x) => x.v < 0).length} in loss. Every day's figure is in the grid above.`}
+          hint={`Height is the size of the day's ${measure === "net" ? "net" : "realised"} result; green is a profit, red a loss.`}
+          onOpen={(x) => setPicked(x.key)}
+          openLabel="Its trades"
+        />
       )}
 
       {d && !picked && t && (

@@ -154,9 +154,10 @@ export function skylineLabel(items, scale) {
  * @param hrefOf  (symbol) → the stock's Desk address, or null when a tower is not a link (indices)
  * @param wide    long names: fewer, wider plots
  * @param title   the heading; `what` says what the towers are, for a screen reader
+ * @param bare    always open, without its own heading (it stands in a card that has one)
  */
-export default function Skyline({ items: all = [], hrefOf = null, wide = false, title = "Today in 3D", what = "This group in 3D" }) {
-  const [open, setOpen] = useState(startOpen);
+export default function Skyline({ items: all = [], hrefOf = null, wide = false, title = "Today in 3D", what = "This group in 3D", bare = false }) {
+  const [open, setOpen] = useState(() => bare || startOpen());
   const [cols, setCols] = useState(() => colsFor(typeof window !== "undefined" ? Math.min(window.innerWidth || 0, 1400) - 40 : 0, wide));
   const mem = useRef({ items: [], cols: 1, scale: 1, ghost: null, last: "", rev: 0 });
   const m = mem.current;
@@ -187,6 +188,7 @@ export default function Skyline({ items: all = [], hrefOf = null, wide = false, 
   const down = known.filter((x) => x.changePct < 0).length;
   return (
     <section className="mo-sky" aria-label={what}>
+      {!bare && (
       <header className="mo-sky__head">
         <h4>{title}</h4>
         <span className="mo-sky__sum">
@@ -196,6 +198,7 @@ export default function Skyline({ items: all = [], hrefOf = null, wide = false, 
           {open ? "Hide" : "Show"}
         </button>
       </header>
+      )}
       {open ? (
         <div className="mo-sky__city" style={{ "--mo-cols": cols, "--mo-row": `${ROW_H}px` }}>
           {/* a new layout of streets is a new canvas: it measures itself afresh, also where the browser has no ResizeObserver */}

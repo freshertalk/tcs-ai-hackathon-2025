@@ -23,6 +23,7 @@ import { chime } from "../stock/trade/DailyGoal";
 import { exchangeDay, isExchangeToday } from "../clock/exchangeClock";
 
 const ASKED = "drishti.notify.asked";
+const SHOWN = "drishti.notify.shown"; // the day the question was last put
 const SOUND = "drishti.crit.sound";
 const CATCH_UP_MS = 12 * 3600 * 1000;
 const tone = (lvl) => (lvl === "danger" ? "error" : lvl === "warn" ? "warn" : lvl === "ok" ? "ok" : "info");
@@ -212,16 +213,19 @@ export default function CriticalAlerts() {
     document.addEventListener("visibilitychange", onShow);
     document.addEventListener("resume", onResume);
     window.addEventListener("pageshow", onResume);
-    // desktop alerts are asked for once, by a button (browsers allow the question only on a press)
-    if (typeof window.Notification === "function" && window.Notification.permission === "default" && !store(ASKED)) {
-      snack("Stop-loss hits, exits, rejected orders and loss limits can reach you as a desktop notification while this tab is in the background.", {
+    // desktop alerts are asked for by a button (browsers allow the question only on a press): once a day until it is answered,
+    // and the question leaves by itself, so it never sits over page after page
+    const day = exchangeDay();
+    if (typeof window.Notification === "function" && window.Notification.permission === "default" && !store(ASKED) && store(SHOWN) !== day) {
+      store(SHOWN, day);
+      snack("Stop-loss hits, exits, rejected orders and loss limits can reach you while this tab is in the background.", {
         title: "Critical alerts",
         tone: "info",
         key: "crit-ask",
-        ms: 0,
+        ms: 20000,
         actions: [
           {
-            label: "Turn on desktop alerts",
+            label: "Turn on alerts",
             primary: true,
             onClick: () => {
               store(ASKED, "1");

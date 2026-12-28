@@ -11,6 +11,7 @@ import { useAiStatus } from "../../aiStatus";
 import { useLiveTicks, useTick } from "./liveTicks";
 import { clock, isNum, num, pct, signed, when } from "./format";
 import { everyVisible } from "../../visible";
+import { holdHeight } from "../../motion/flow";
 import { MoveBar, SectorRing, TideMeter } from "./DeskTopVisuals";
 
 const MOOD = { risk_on: "Risk-on", risk_off: "Risk-off", mixed: "Mixed" };
@@ -184,6 +185,7 @@ export default function MarketStrip({ status }) {
   const [ctx, setCtx] = useState(null);
   const [error, setError] = useState("");
   const [open, setOpen] = useState(false);
+  const [hold] = useState(() => holdHeight("market-strip", 2500, [145, 40]));
 
   useEffect(() => {
     let alive = true;
@@ -211,7 +213,8 @@ export default function MarketStrip({ status }) {
   // without the Indian market context (no Nifty quote yet, early in the morning), the world's reading still shows
   if (!ctx || !ctx.available) {
     const why = ctx ? ctx.reason : error;
-    if (!(fc.data && fc.data.available)) return why ? <p className="adm-small mk__err">Market context: {why}</p> : null;
+    // its place is kept while it is read, so the stock under it does not jump
+    if (!(fc.data && fc.data.available)) return why ? <p className="adm-small mk__err">Market context: {why}</p> : <div ref={hold} />;
     return (
       <section className="mk" aria-label="Market context">
         <div className="mk__row">
@@ -233,7 +236,7 @@ export default function MarketStrip({ status }) {
   const t = ctx.tide;
   const shown = ctx.items.filter((x) => x.available);
   return (
-    <section className="mk" aria-label="Market context">
+    <section className="mk" ref={hold} aria-label="Market context">
       <div className="mk__row">
         <p className={`mk__tide is-${t.score >= 30 ? "up" : t.score <= -30 ? "down" : "flat"}`} title={t.summary}>
           <small>{t.live ? "Market tide" : "Tide at the close"}</small>

@@ -34,9 +34,35 @@ const als = new AsyncLocalStorage();
 function withPriority(priority, fn, extra = {}) {
   return als.run({ priority: PRIORITIES.includes(priority) ? priority : "background", display: extra.display === true }, fn);
 }
+/** The best lane of a store and of everything that started it (see shared()). */
+function laneOf(store) {
+  let best = "background";
+  for (let s = store; s; s = s.up) if (PRIORITIES.indexOf(s.priority) < PRIORITIES.indexOf(best)) best = s.priority;
+  return best;
+}
 function currentPriority() {
-  const s = als.getStore();
-  return (s && s.priority) || "background";
+  return laneOf(als.getStore());
+}
+/**
+ * One piece of work that several callers may wait for (28 Dec 2026). A page used to wait at the BACKGROUND's speed whenever it
+ * asked for something a background job had already begun. `join()` lifts the work, and what it has waiting at Zerodha, to the
+ * lane of whoever joins it. Every caller gets the same promise.
+ */
+function shared(fn) {
+  const up = als.getStore();
+  const store = { priority: laneOf(up), display: Boolean(up && up.display), up };
+  const promise = als.run(store, fn);
+  return {
+    promise,
+    join() {
+      const lane = currentPriority();
+      if (PRIORITIES.indexOf(lane) < PRIORITIES.indexOf(laneOf(store))) {
+        store.priority = lane;
+        for (const g of registry.values()) g.lift(store, lane);
+      }
+      return promise;
+    },
+  };
 }
 function currentDisplay() {
   const s = als.getStore();
@@ -88,8 +114,10 @@ class KiteGovernor {
   /**
    * Run `fn` — which makes ONE request to Zerodha and resolves with the fetch Response — inside the bucket's budget.
    * @param write  an order or other change: never retried here, never stopped by the breaker
+   * @param drop   () → true when the job is no longer needed (another request already carries its answer): it leaves the queue
+   *               without using any budget and resolves to undefined
    */
-  run(bucket, fn, { priority, write = false } = {}) {
+  run(bucket, fn, { priority, write = false, drop = null } = {}) {
     const b = this.buckets[bucket] || this.buckets.other;
     let lane = priority || currentPriority();
     if (b.name === "order") lane = "trade";
@@ -107,9 +135,32 @@ class KiteGovernor {
       return Promise.reject(new GovernorError("Zerodha is answering slowly and too many requests are waiting; this one is skipped (it is asked again on the next round).", "busy", 503));
     }
     return new Promise((resolve, reject) => {
-      b.queues[lane].push({ fn, resolve, reject, at: this.now(), lane, write, tries: 0 });
+      b.queues[lane].push({ fn, resolve, reject, at: this.now(), lane, write, tries: 0, drop, store: priority ? null : als.getStore() });
       this._pump(b);
     });
+  }
+
+  /** Move what this piece of work has waiting into a better lane (behind what already waits there). */
+  lift(store, lane) {
+    const within = (s) => {
+      for (let x = s; x; x = x.up) if (x === store) return true;
+      return false;
+    };
+    for (const b of Object.values(this.buckets)) {
+      let moved = false;
+      for (const from of PRIORITIES.slice(PRIORITIES.indexOf(lane) + 1)) {
+        const stay = [];
+        for (const job of b.queues[from]) {
+          if (job.store && within(job.store)) {
+            job.lane = lane;
+            b.queues[lane].push(job);
+            moved = true;
+          } else stay.push(job);
+        }
+        b.queues[from] = stay;
+      }
+      if (moved) this._pump(b);
+    }
   }
 
   _peek(b) {
@@ -137,6 +188,11 @@ class KiteGovernor {
     for (;;) {
       const job = this._peek(b);
       if (!job) return;
+      if (job.drop && job.drop()) {
+        this._shift(b);
+        job.resolve(undefined);
+        continue;
+      }
       if (b.inFlight >= b.lim.inFlight) return; // a finishing call pumps again
       const t = this.now();
       if (t - job.at > this.maxWaitMs && job.lane !== "trade") {
@@ -304,4 +360,4 @@ function bucketFor(method, p) {
   return "other";
 }
 
-module.exports = { KiteGovernor, GovernorError, governorFor, governors, withPriority, currentPriority, currentDisplay, bucketFor, LIMITS, PRIORITIES };
+module.exports = { KiteGovernor, GovernorError, governorFor, governors, withPriority, shared, currentPriority, currentDisplay, bucketFor, LIMITS, PRIORITIES };

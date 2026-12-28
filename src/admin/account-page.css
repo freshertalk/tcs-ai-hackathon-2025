@@ -156,7 +156,7 @@
   font-weight: 700;
 }
 .acp-method.is-on .acp-method__dot {
-  background: color-mix(in srgb, var(--up) 16%, var(--surface));
+  background: color-mix(in srgb, var(--up) 8%, var(--surface));
   color: var(--up);
 }
 .acp-method__txt {

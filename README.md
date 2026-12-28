@@ -2639,6 +2639,17 @@ promises a profit; every figure about the market has to come from the records on
 - **Workspace tabs by use** (Watchlist, Desk, Positions, Now, Trade setup, Research, Screener, Advisor, Journal,
   Debrief, Trade Analysis, Paper, Indices, Calendar) and **the logo redrawn** (the sun in the eye; ruby, gold, saffron).
 
+### Every page checked, 3D where it helps (2026-12-28)
+
+Report: [docs/architecture/40-every-page-and-3d.md](docs/architecture/40-every-page-and-3d.md).
+
+- **Tables as towers you can turn** (`src/admin/motion/City.jsx`, `City3D.jsx`): the Journal's days, the indices month by
+  month, spending by group, principal and interest by year, open interest by strike. Drag, the two buttons or the arrow
+  keys; the exact figure is always text. The Screener and the home page's sectors use the skyline.
+- **Opening a stock asks Zerodha less**: prices waiting for the same turn go in one request, the same candles are fetched
+  once, and a page that joins a background read lifts it to the page's place in the queue (`server/kite-governor.js`
+  `shared`, `server/market/kite.js`).
+
 ### Live motion, 3D and the Loss Shield (2026-12-27)
 
 Report: `docs/architecture/38-live-motion-and-loss-shield.md`. Tested against a simulated Zerodha only; nothing here

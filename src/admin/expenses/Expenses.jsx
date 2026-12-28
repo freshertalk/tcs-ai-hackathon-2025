@@ -34,6 +34,8 @@ import "./expenses-kite.css";
 import { PageBar, PageHead } from "../ux/PageKit";
 import { useTopics } from "../live";
 import { glide } from "../motion/flow";
+import { canvasOk } from "../motion/engine";
+import City3D from "../motion/City3D";
 
 const BLANK = { id: "", date: "", amount: "", category: "grocery", title: "", method: "upi", note: "" };
 const AI = "/api/admin/expenses/review";
@@ -230,6 +232,16 @@ export default function Expenses() {
     const prevRows = range.prev && before ? stack(before, bucketsFor(range.prev).buckets, cats) : null;
     return { unit: b.unit, rows, prev: prevRows ? alignPrev(rows, prevRows) : null };
   }, [range, slice, before, cats]);
+  // the groups that cost the most stand furthest back, so nothing small hides behind them
+  const city = useMemo(() => {
+    const rows = [...split].reverse().filter((g) => !group || g.id === group);
+    const tone = new Map(groups.map((g, i) => [g.id, g.id === "other" ? "--ex-0" : `--ex-${i + 1}`]));
+    return {
+      rows: rows.map((g) => ({ key: g.id, label: g.label })),
+      cols: trend.rows.map((b) => ({ key: b.key, label: b.label })),
+      cells: rows.flatMap((g, r) => trend.rows.map((b, c) => ({ r, c, v: b.parts[g.id] || 0, bucket: b, name: `${g.label}, ${b.long}`, words: money(b.parts[g.id] || 0), color: tone.get(g.id) })).filter((x) => x.v > 0)),
+    };
+  }, [split, group, groups, trend]);
   const catsTop = useMemo(() => byCategory(slice, cats), [slice, cats]);
   // the Stock Market card: each cost as a share of what the trading desk cost, not of all spending
   const stockRows = useMemo(() => {
@@ -526,7 +538,7 @@ export default function Expenses() {
                 <h2 id="ex-trend-h">Spending over time</h2>
                 <p>
                   {range.label} · {unitWord} by {unitWord}
-                  {groupName ? ` · ${groupName}` : ""}. Press a {view === "line" ? "point" : "bar"} to open that {unitWord}.
+                  {groupName ? ` · ${groupName}` : ""}. {view === "city" ? "Drag to turn it." : `Press a ${view === "line" ? "point" : "bar"} to open that ${unitWord}.`}
                 </p>
               </div>
               <div className="ex-tabs" role="tablist" aria-label="How to show it">
@@ -536,11 +548,18 @@ export default function Expenses() {
                 <button type="button" role="tab" aria-selected={view === "bars"} onClick={() => setView("bars")}>
                   By group
                 </button>
+                {canvasOk() && (
+                  <button type="button" role="tab" aria-selected={view === "city"} onClick={() => setView("city")}>
+                    In 3D
+                  </button>
+                )}
               </div>
             </header>
             {spent > 0 || (compare && trend.prev && trend.prev.some((v) => v > 0)) ? (
               view === "line" ? (
                 <TrendLine rows={trend.rows} prev={compare ? trend.prev : null} prevLabel={range.prev ? range.prev.label : "Previous period"} onPick={pickBar} upTo={today} />
+              ) : view === "city" ? (
+                <City3D bare height={280} {...city} label={`Spending by group and ${trend.unit}, as towers. Every figure is in the chart by group and in the table of entries.`} hint={`One row a group, one tower a ${trend.unit}; height is what was spent.`} onOpen={(x) => pickBar(x.bucket)} openLabel={`Open the ${trend.unit}`} />
               ) : (
                 <StackBars rows={trend.rows} unit={trend.unit} groups={groups} onPick={pickBar} />
               )

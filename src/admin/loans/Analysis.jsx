@@ -4,6 +4,7 @@ import React, { useMemo, useState } from "react";
 import { Alert } from "../ui";
 import { adminPath } from "../paths";
 import { SectionHead } from "../ux/PageKit";
+import City3D from "../motion/City3D";
 import { bankLoans, byYear, prepayRank, rupees, rateText, shortMonth, simulate } from "./loanData";
 import { SplitBar, URL_, useHidden, when } from "./shared";
 
@@ -76,11 +77,23 @@ function Where({ data }) {
 
 function Years({ data }) {
   const years = useMemo(() => byYear(data.loans), [data]);
+  const city = useMemo(
+    () => ({
+      rows: [{ key: "i", label: "Interest" }, { key: "p", label: "Principal" }],
+      cols: years.map((y) => ({ key: y.fy, label: y.fy })),
+      cells: years.flatMap((y, c) => [
+        { r: 0, c, v: y.interest, name: `Interest, FY ${y.fy}`, words: rupees(y.interest), color: "warn" },
+        { r: 1, c, v: y.principal, name: `Principal, FY ${y.fy}`, words: rupees(y.principal), color: "accent" },
+      ]),
+    }),
+    [years]
+  );
   if (!years.length) return null;
   const nowFy = byYear([{ type: "bank", summary: { split: true }, rows: [{ month: data.today.slice(0, 7) }], upcoming: [] }])[0].fy;
   return (
     <section className="lo-card">
       <SectionHead title="By financial year (April to March)" sub="All instalments of the year, past and to come, and the part you have ticked paid" />
+      <City3D id="loan-years" title="Principal and interest in 3D" {...city} label="Each year's interest in front and principal behind it. Every figure is in the table below." hint="Interest stands in front (orange), principal behind it (blue). The orange is what the loans cost you." />
       <div className="lo-scroll">
         <table className="lo-plain">
           <caption className="adm-sr">Principal and interest by financial year</caption>

@@ -382,7 +382,7 @@
   font-weight: 600;
 }
 .tm-dock__sw.is-on {
-  background: var(--down);
+  background: #c53f3a; /* white on it reads at 5:1 in both themes */
   color: #fff;
 }
 .tm-dock__bar:focus-visible {

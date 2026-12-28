@@ -162,7 +162,6 @@
   border-color: var(--accent);
   color: var(--on-accent);
 }
-.sr-views button:focus-visible,
 .sv__tabs button:focus-visible,
 .sv__ranges button:focus-visible,
 .pc__toggles button:focus-visible,

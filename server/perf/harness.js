@@ -165,7 +165,9 @@ function request(port, method, url, { cookie, body, headers: extra } = {}) {
       h["content-length"] = Buffer.byteLength(payload);
     }
     const t0 = abs();
-    const r = http.request({ host: "127.0.0.1", port, method, path: url, headers: h }, (res) => {
+    // a connection of its own each time: a kept one is closed by the server after five idle seconds, and a day played without a
+    // pause (sniper-day) does not see that before it sends the next request on it
+    const r = http.request({ host: "127.0.0.1", port, method, path: url, headers: h, agent: false }, (res) => {
       let text = "";
       res.on("data", (c) => (text += c));
       res.on("end", () => {

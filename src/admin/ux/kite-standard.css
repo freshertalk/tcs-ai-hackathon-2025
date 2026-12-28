@@ -22,7 +22,7 @@
    ============================================================================================================ */
 
 /* ------------------------------------------------------------------ 1. section titles: 15 px semibold */
-.adm .tm-page :is(.an-card__head h3, .an-card > h2, .an-card > header h2, .an-card > h3, .jr-h, .wk-sec__t, .pg__title h3, .vp-sec__head h3, .vp-area h3, .sr-card__head h2, .ta-card > h3, .ta-card__head h3, .jp-head h3, .zp-card h3, .nw-bar h3, .nw-card h3, .rg__head h3, .jl-cal__nav h3) {
+.adm .tm-page :is(.an-card__head h3, .an-card > h2, .an-card > header h2, .an-card > h3, .jr-h, .wk-sec__t, .pg__title h3, .vp-sec__head h3, .vp-area h3, .sr-card__head h2, .ta-card > h3, .jp-head h3, .zp-card h3, .nw-bar h3, .nw-card h3, .rg__head h3, .jl-cal__nav h3) {
   font-size: 0.9375rem;
   font-weight: 600;
   line-height: 1.3;
@@ -36,14 +36,8 @@
 }
 
 /* ------------------------------------------------------------------ 2. a workspace's title: 18 px regular */
-.adm .tm-page :is(.wk-head__titles :is(h1, h2, h3), .nw-head h2, .vp-head h2, .av-head h2, .ta-head h2, .kb-head h2, .jr-head .an-card__head h3, .doc-hero h1) {
-  font-size: var(--t-page, 1.125rem);
-  font-weight: 400;
-  line-height: 1.25;
-  letter-spacing: 0;
-}
 /* the words beside or under a title: quiet 12–13 px */
-.adm .tm-page :is(.wk-head__titles p, .nw-head p, .vp-head p, .ta-head p) {
+.adm .tm-page :is(.wk-head__titles p, .vp-head p, .ta-head p) {
   font-size: var(--t-mid);
   line-height: 1.5;
   color: var(--ink-3);
@@ -75,7 +69,7 @@
   letter-spacing: 0.02em;
 }
 /* the small capitals Kite uses over a figure (MARGIN AVAILABLE, OPEN POSITIONS) */
-.adm .tm-page :is(.jr-cmd dt, .wk-cmd dt, .nw-bar dt) {
+.adm .tm-page :is(.jr-cmd dt, .nw-bar dt) {
   font-size: var(--t-tag);
   letter-spacing: 0.04em;
 }
@@ -98,10 +92,10 @@
 }
 
 /* ------------------------------------------------------------------ 6. compact by default (prefs: density) */
-.adm:not([data-density="comfortable"]) .tm-page :is(.an-card, .ta-card, .zp-card, .wk-card) {
+.adm:not([data-density="comfortable"]) .tm-page :is(.an-card, .ta-card, .zp-card) {
   padding: 10px 12px;
 }
-.adm:not([data-density="comfortable"]) .tm-page :is(.an-card, .ta-card, .zp-card, .wk-card) + :is(.an-card, .ta-card, .zp-card, .wk-card) {
+.adm:not([data-density="comfortable"]) .tm-page :is(.an-card, .ta-card, .zp-card) + :is(.an-card, .ta-card, .zp-card) {
   margin-top: 8px;
 }
 .adm:not([data-density="comfortable"]) .tm-page .an-card__head {
@@ -157,7 +151,7 @@
 .adm .tm {
   --dk-r: 6px;
 }
-.adm .tm :is(.an-card, .ta-card, .zp-card, .wk-card, .sr-card, .eng-card, .av-card, .apx-card) {
+.adm .tm :is(.an-card, .ta-card, .zp-card, .sr-card, .eng-card, .av-card, .apx-card) {
   border-radius: 6px;
 }
 

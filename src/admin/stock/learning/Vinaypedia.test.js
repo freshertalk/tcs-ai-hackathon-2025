@@ -127,7 +127,7 @@ test("add my learning: the form files it under the open area, sends it, and clos
   render(<Vinaypedia />);
   await screen.findByRole("heading", { name: /Vinaypedia/, level: 2 });
   fireEvent.click(within(screen.getByRole("navigation", { name: "Areas" })).getByRole("button", { name: /^Options and derivatives/ }));
-  fireEvent.click(screen.getByRole("button", { name: "+ Add my learning" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add my learning" }));
   const dlg = screen.getByRole("dialog", { name: "Add my learning" });
   expect(within(dlg).getByRole("combobox").value).toBe("Options and derivatives");
   fireEvent.change(within(dlg).getByRole("textbox", { name: "Title" }), { target: { value: "Recheck size after a lot change" } });

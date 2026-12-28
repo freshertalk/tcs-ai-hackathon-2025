@@ -60,6 +60,22 @@ test("a part keeps the height of the last visit until its figures are there, the
   expect(el.style.minHeight).toBe("");
 });
 
+test("on the very first visit a part keeps the height it is given, by the width of the screen", () => {
+  const el = document.getElementById("part");
+  window.innerWidth = 390;
+  holdHeight("first", 1000, [1100, 560])(el);
+  expect(el.style.minHeight).toBe("1100px");
+  jest.advanceTimersByTime(1000);
+  expect(el.style.minHeight).toBe("");
+  window.innerWidth = 1024;
+  holdHeight("three", 1000, [800, 1100, 630])(el);
+  expect(el.style.minHeight).toBe("1100px");
+  window.innerWidth = 1440;
+  holdHeight("three", 1000, [800, 1100, 630])(el);
+  expect(el.style.minHeight).toBe("630px");
+  window.innerWidth = 1024;
+});
+
 test("reach: a far part of a long page is gone to at once, put right when it moves, and left alone once you scroll yourself", () => {
   jest.useFakeTimers();
   const el = document.createElement("section");

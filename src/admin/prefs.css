@@ -83,7 +83,7 @@
 .adm[data-density="compact"] .hm {
   gap: 10px;
 }
-.adm[data-density="compact"] .hm :where(.hm-card, .hm-box) {
+.adm[data-density="compact"] .hm :where(.hm-card) {
   padding: 10px 12px;
 }
 

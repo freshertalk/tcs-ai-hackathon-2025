@@ -2,11 +2,16 @@
 // sectors, leaders and laggards, unusual volume, futures build-ups, the option walls, world cues and the news mood. Every figure is
 // the server's own; a chart without data says why. Reads only.
 
-import React from "react";
+import React, { Suspense, lazy } from "react";
+import { canvasOk } from "../motion/engine";
 import { Bars, Donut, Histogram } from "../stock/review/charts";
 import "../stock/review/review.css";
 import { num, percent, price, tone } from "./homeData";
 import { boardBreadth, buildParts, movers, newsMix, sectorMap, sectorRows, worldRows } from "./pulse";
+
+// the sectors as towers, on a screen wide enough for all of them with their names (a phone keeps the bars)
+const Skyline = lazy(() => import("../motion/scenes").then((m) => ({ default: m.Skyline })));
+const roomy = () => canvasOk() && typeof window.matchMedia === "function" && window.matchMedia("(min-width: 1024px)").matches;
 
 function Card({ title, note, wide, children, href, link }) {
   return (
@@ -97,6 +102,7 @@ export default function Analytics({ context, setup, board, boardError, social, d
   const breadth = boardBreadth(board);
   const mv = movers(board);
   const sectors = sectorRows(context);
+  const tall = roomy();
   const heat = sectorMap(board);
   const builds = buildParts(setup);
   const news = newsMix(social);
@@ -125,8 +131,12 @@ export default function Analytics({ context, setup, board, boardError, social, d
         <Card title="Momentum spread (RSI)" note={breadth && breadth.rsi ? "how many stocks sit in each RSI band" : ""}>
           {breadth && breadth.rsi ? <Histogram label="NIFTY 500 by RSI" buckets={breadth.rsi} /> : <Missing>{breadth ? "RSI needs the screener's daily history (Screener → Update)." : noBoard}</Missing>}
         </Card>
-        <Card title="Sectors today" note="NSE sector indices">
-          {sectors.length ? <Bars signed rows={sectors.map((s) => ({ key: s.name, label: s.name, value: s.changePct, words: percent(s.changePct) }))} /> : <Missing>Sector indices appear with the Zerodha connection.</Missing>}
+        <Card title="Sectors today" note="NSE sector indices" wide={tall}>
+          {sectors.length && tall ? (
+            <Suspense fallback={<div style={{ height: 300 }} />}>
+              <Skyline bare items={sectors.map((s) => ({ symbol: s.name, changePct: s.changePct }))} what="The sectors in 3D" wide />
+            </Suspense>
+          ) : sectors.length ? <Bars signed rows={sectors.map((s) => ({ key: s.name, label: s.name, value: s.changePct, words: percent(s.changePct) }))} /> : <Missing>Sector indices appear with the Zerodha connection.</Missing>}
         </Card>
         <Card title="Sector heatmap" wide note={heat.length ? "NIFTY 500 stocks by sector group · equal-weighted average move · press a tile for its biggest mover" : ""}>
           {heat.length ? <SectorHeat groups={heat} onPick={open} /> : <Missing>{breadth ? "The board's rows carry no sector yet (the server tags them since 4 Dec 2026)." : noBoard}</Missing>}

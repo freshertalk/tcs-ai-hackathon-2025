@@ -128,9 +128,13 @@ const STATUS_TONE = { open: "ok", "pre-open": "warn", "before-open": "idle", "cl
  * The strip. `place` is "main" (the top of the page beside the side column, wide screens) or "side" (under the greeting,
  * narrow screens) — the page draws both and CSS shows the one that is on top for the screen.
  */
-const hold = holdHeight("next-session"); // its lines come with the calendar and the account
+// its lines come with the calendar and the account; with your trading days under them (outside the session) it is far taller, so
+// the two heights are kept apart
+const strip = holdHeight("next-session");
+const withDays = holdHeight("next-session.days", 2500, [800, 1100, 630]);
 export default function NextSession({ ns, place = "main", calendarHref, children = null }) {
   const d = ns && ns.data;
+  const hold = children ? withDays : strip;
   const now = useNow();
   const id = `ns-h-${place}`;
   const cal = calendarHref || `${adminPath("/stock-report")}?view=calendar`;

@@ -108,18 +108,10 @@
 .tm--bnav .tm-pnl {
   display: inline-flex;
 }
-@media (min-width: 600px) {
-  .tm--bnav .tm-cmd__text .tm-x {
-    display: inline;
-  }
-}
 @media (max-width: 599px) {
   /* a phone: the market clock and the connection live under "More" */
   .tm--bnav .tm-pill--clock,
   .tm--bnav .tm-pill--kite {
-    display: none;
-  }
-  .tm--bnav .tm-cmd__text .tm-x {
     display: none;
   }
 }
@@ -567,10 +559,6 @@
   }
   .tm .an__live {
     display: none;
-  }
-  .tm .wl__order button {
-    flex: none;
-    white-space: nowrap;
   }
   /* the ticker: name and price on one line, the call and Buy / Sell on the next */
   .tm .sv__ticker {

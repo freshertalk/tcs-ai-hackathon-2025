@@ -20,6 +20,7 @@ const { EventEmitter } = require("events");
 const path = require("path");
 
 const { KiteClient, KiteError, loginUrl, exchangeToken } = require("./kite");
+const { shared } = require("../kite-governor");
 const { analyze, summarize, withToday } = require("./analyze");
 const { runBacktest } = require("./backtest");
 const { STRATEGIES, byId, buildContext } = require("./strategies");
@@ -584,12 +585,13 @@ class MarketService {
   }
 
   async _download(token, fromMs, toMs) {
-    const out = [];
+    // the parts are asked together (28 Dec 2026): Zerodha's three a second is kept by the queue, not by waiting for each in turn
+    const parts = [];
     for (let a = fromMs; a < toMs; a += CHUNK_DAYS * DAY) {
       const b = Math.min(a + CHUNK_DAYS * DAY, toMs);
-      const part = await this._call((k) => k.historical(token, "day", new Date(a), new Date(b)));
-      out.push(...part);
+      parts.push(this._call((k) => k.historical(token, "day", new Date(a), new Date(b))));
     }
+    const out = (await Promise.all(parts)).flat();
     // de-duplicate by date, keep order
     const byDate = new Map(out.map((c) => [c.t, c]));
     return [...byDate.values()].sort((x, y) => (x.t < y.t ? -1 : 1));
@@ -617,10 +619,10 @@ class MarketService {
   daily(symbol) {
     if (!this._dailyBusy) this._dailyBusy = new Map();
     const hit = this._dailyBusy.get(symbol);
-    if (hit) return hit;
-    const p = this._daily(symbol).finally(() => this._dailyBusy.delete(symbol));
-    this._dailyBusy.set(symbol, p);
-    return p;
+    if (hit) return hit.join(); // a page that joins a background read lifts it to the page's place in Zerodha's queue
+    const job = shared(() => this._daily(symbol).finally(() => this._dailyBusy.delete(symbol)));
+    this._dailyBusy.set(symbol, job);
+    return job.promise;
   }
 
   async _daily(symbol) {
@@ -775,20 +777,20 @@ class MarketService {
       const ask = [];
       for (const s of need) {
         const f = this._quoteFlight.get(s);
-        if (f) waitOn.add(f);
+        if (f) waitOn.add(f.join());
         else ask.push(s);
       }
       if (ask.length) {
-        const job = this._call((k) => k.quotes(ask.map(quoteKey)))
+        const job = shared(() => this._call((k) => k.quotes(ask.map(quoteKey)))
           .then((raw) => {
             // a symbol Kite did not answer for is remembered too, so it is not asked again at once
             for (const s of ask) this._quoteAt.set(s, { at: now, q: raw[quoteKey(s)] || null });
           })
           .finally(() => {
             for (const s of ask) if (this._quoteFlight.get(s) === job) this._quoteFlight.delete(s);
-          });
+          }));
         for (const s of ask) this._quoteFlight.set(s, job);
-        waitOn.add(job);
+        waitOn.add(job.promise);
       }
       await Promise.all(waitOn);
     }
@@ -1081,8 +1083,8 @@ class MarketService {
     const hit = this._candleAt.get(key);
     if (hit && now - hit.at < (isMarketHours(now) ? 15000 : 600000)) return hit.out;
     if (!this._candleBusy) this._candleBusy = new Map();
-    if (this._candleBusy.has(key)) return this._candleBusy.get(key);
-    const job = (async () => {
+    if (this._candleBusy.has(key)) return this._candleBusy.get(key).join();
+    const job = shared(() => (async () => {
       const it = await this._instrument(symbol);
       const parts = [];
       for (let end = now, left = want; left > 0; left -= spec.chunk) {
@@ -1097,9 +1099,9 @@ class MarketService {
       if (this._candleAt.size > 120) this._candleAt.clear();
       this._candleAt.set(key, { at: now, out });
       return out;
-    })().finally(() => this._candleBusy.delete(key));
+    })().finally(() => this._candleBusy.delete(key)));
     this._candleBusy.set(key, job);
-    return job;
+    return job.promise;
   }
 
   /* ------------------------------------------------------------- day replay */
@@ -1770,7 +1772,15 @@ class MarketService {
   /* --------------------------------------------------------- market context */
 
   /** The market around every stock: Nifty's tide, India VIX, sectors, GIFT Nifty, the rupee, crude, gold. */
-  async context() {
+  context() {
+    // pages asking at the same moment share one reading (28 Dec 2026: before, each took its own turn at Zerodha)
+    if (this._ctxBusy) return this._ctxBusy.join();
+    const job = shared(() => this._context().finally(() => (this._ctxBusy = null)));
+    this._ctxBusy = job;
+    return job.promise;
+  }
+
+  async _context() {
     const mode = this.mode();
     if (mode !== "kite") return { available: false, reason: mode === "demo" ? "Demo mode has no market feed." : "Zerodha is not connected.", items: [], sectors: [], notes: [] };
     const now = this.now();
@@ -1984,6 +1994,12 @@ class MarketService {
    * bars weakens the reading and is stated, it never breaks it.
    */
   async verdict(symbol) {
+    // what the reading needs further down is asked for now, beside the daily bars instead of after them (28 Dec 2026)
+    if (this.mode() === "kite") {
+      this.quotes([symbol, INDEX_SYMBOL]).catch(() => {});
+      this.index().catch(() => {});
+      if (isMarketHours(this.now())) for (const ask of [this._recentBars(symbol), this.context(), this._minuteBars(symbol)]) ask.catch(() => {});
+    }
     // 11 Dec 2026: the same daily bars as the Desk's analysis and the Watchlist (today's bar at the live price)
     const d = await this.dailyScored(symbol);
     const mode = this.mode();
@@ -2218,10 +2234,10 @@ class MarketService {
   edge(symbol, { refresh = false } = {}) {
     if (!this._edgeBusy) this._edgeBusy = new Map();
     const hit = this._edgeBusy.get(symbol);
-    if (hit) return hit;
-    const p = this._edge(symbol, refresh).finally(() => this._edgeBusy.delete(symbol));
-    this._edgeBusy.set(symbol, p);
-    return p;
+    if (hit) return hit.join();
+    const job = shared(() => this._edge(symbol, refresh).finally(() => this._edgeBusy.delete(symbol)));
+    this._edgeBusy.set(symbol, job);
+    return job.promise;
   }
 
   async _edge(symbol, refresh) {

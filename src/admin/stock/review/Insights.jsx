@@ -270,7 +270,7 @@ const KIND_WORDS = { monthly: "Monthly expiry", weekly: "Weekly expiry", normal:
 const shortDate = (iso) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-IN", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" });
 /** cal: { today, expiries: [{date, kind, exchange, what, daysLeft}], holidays: [{date, name, daysAway}], stats (owner only) } */
 export function CalendarInsights({ cal }) {
-  const keep = useState(() => holdHeight("calendar-insights", 1500))[0];
+  const keep = useState(() => holdHeight("calendar-insights", 1500, [1140, 560]))[0];
   if (!cal) return <div ref={keep} />; // its place is kept while it is read, so the page does not jump
   const ex = cal.expiries || [];
   const weekly = ex.filter((x) => x.kind === "weekly").length;

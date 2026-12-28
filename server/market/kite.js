@@ -13,7 +13,7 @@
 
 const crypto = require("crypto");
 // 6 Dec 2026: one shared budget per API key with priority lanes (kite-governor.js), behind the "kiteGovernor" switch
-const { governorFor } = require("../kite-governor");
+const { governorFor, currentPriority, shared, PRIORITIES } = require("../kite-governor");
 const { getCurrent: currentFlags } = require("../flags");
 const governed = () => currentFlags().on("kiteGovernor");
 
@@ -151,6 +151,8 @@ const stamp = (d) => {
   return `${ist.slice(0, 10)} ${ist.slice(11, 19)}`;
 };
 
+const quotePath = (keys) => `/quote?${keys.map((k) => `i=${encodeURIComponent(k)}`).join("&")}`;
+
 class KiteClient {
   constructor({ apiKey, accessToken, fetchImpl = globalThis.fetch, gaps = { quote: 1050, historical: 350, other: 110 }, governor }) {
     this.apiKey = apiKey;
@@ -183,10 +185,12 @@ class KiteClient {
    */
   async quotes(keys) {
     if (!keys.length) return {};
-    const q = keys.slice(0, 500).map((k) => `i=${encodeURIComponent(k)}`).join("&");
-    const data = await parse(await this._get("quote", `/quote?${q}`));
+    const want = keys.slice(0, 500);
+    const data = this.governor && governed() ? await this._quoteTogether(want) : await parse(await this._get("quote", quotePath(want)));
     const out = {};
-    for (const [key, v] of Object.entries(data || {})) {
+    for (const key of data ? new Set(want) : []) {
+      const v = data[key];
+      if (!v) continue;
       const prev = v.ohlc ? v.ohlc.close : null;
       const last = v.last_price;
       out[key] = {
@@ -218,10 +222,89 @@ class KiteClient {
   }
 
   /**
+   * One request for everyone who is waiting (28 Dec 2026). Zerodha answers ONE quote request a second, for up to 500 instruments;
+   * opening a stock asked for a handful of prices one by one and waited a second for each. Now, when a turn comes, the request
+   * carries every price that is waiting at that moment. A request led by the protection logic or an order ("trade") takes at most
+   * 100 others with it, so its answer is not made slower by a long list. Nothing is answered from memory: the request leaves
+   * after everybody in it has asked. @returns the raw answer, by key (it may hold other callers' keys too)
+   */
+  _quoteTogether(keys) {
+    if (!this._quoteWait) this._quoteWait = [];
+    const waiting = this._quoteWait;
+    const me = { keys, lane: currentPriority(), sent: false };
+    const answer = new Promise((resolve, reject) => Object.assign(me, { resolve, reject }));
+    waiting.push(me);
+    let batch = null;
+    const leave = () => {
+      const i = waiting.indexOf(me);
+      if (i >= 0) waiting.splice(i, 1);
+    };
+    const send = () => {
+      if (!batch) {
+        const room = me.lane === "trade" ? keys.length + 100 : 500;
+        const all = new Set(keys);
+        batch = [me];
+        for (const x of [...waiting].sort((a, b) => PRIORITIES.indexOf(a.lane) - PRIORITIES.indexOf(b.lane))) {
+          if (x === me) continue;
+          const more = x.keys.filter((k) => !all.has(k));
+          if (all.size + more.length > room) continue;
+          more.forEach((k) => all.add(k));
+          batch.push(x);
+        }
+        for (const x of batch) {
+          x.sent = true;
+          waiting.splice(waiting.indexOf(x), 1);
+        }
+        batch.all = [...all];
+      }
+      return this.fetch(`${API}${quotePath(batch.all)}`, { headers: this._headers(), signal: AbortSignal.timeout(15000) });
+    };
+    this.governor
+      .run("quote", send, { drop: () => me.sent })
+      .then((res) => (res === undefined ? undefined : parse(res)))
+      .then(
+        (data) => {
+          if (batch) batch.forEach((x) => x.resolve(data || {}));
+        },
+        (err) => {
+          if (!batch && me.sent) return; // another request already carries this answer: it settles there
+          leave();
+          // a refusal of the request itself may be about somebody else's instrument: the others ask again on their own
+          const alone = batch && batch.length > 1 && err instanceof KiteError && err.status === 400;
+          for (const x of batch || [me]) {
+            if (alone) this._get("quote", quotePath(x.keys)).then(parse).then((d) => x.resolve(d || {}), x.reject);
+            else x.reject(err);
+          }
+        }
+      );
+    return answer;
+  }
+
+  /**
+   * Historical candles, asked once: callers who want the same candles while they are on the way share the answer (each gets its
+   * own copy), and a caller in a better lane lifts the request to it.
+   */
+  async historical(token, interval, from, to, opts = {}) {
+    if (!(this.governor && governed())) return this._historical(token, interval, from, to, opts);
+    const minute = (d) => Math.floor(d.getTime() / 60000);
+    const key = `${token}|${interval}|${minute(from)}|${minute(to)}|${opts.oi ? 1 : 0}`;
+    if (!this._candlesOnWay) this._candlesOnWay = new Map();
+    let job = this._candlesOnWay.get(key);
+    if (!job) {
+      job = shared(() => this._historical(token, interval, from, to, opts).finally(() => this._candlesOnWay.delete(key)));
+      this._candlesOnWay.set(key, job);
+      const rows = await job.promise;
+      return job.joined ? rows.map((b) => ({ ...b })) : rows;
+    }
+    job.joined = true;
+    return (await job.join()).map((b) => ({ ...b }));
+  }
+
+  /**
    * Historical candles. `interval`: "day", "5minute", …
    * Daily bars are keyed by date ("YYYY-MM-DD"); intraday bars keep the full timestamp.
    */
-  async historical(token, interval, from, to, { oi = false } = {}) {
+  async _historical(token, interval, from, to, { oi = false } = {}) {
     const q = new URLSearchParams({ from: stamp(from), to: stamp(to) });
     if (oi) q.set("oi", "1"); // futures and options: each candle's open interest (the 7th column)
     const data = await parse(await this._get("historical", `/instruments/historical/${encodeURIComponent(token)}/${interval}?${q}`, { timeout: 25000 }));

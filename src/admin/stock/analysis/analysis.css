@@ -20,7 +20,7 @@
   color: var(--down);
 }
 .ta .is-warn {
-  color: var(--warn, #d29922);
+  color: var(--warn-ink);
 }
 .ta-card {
   display: grid;

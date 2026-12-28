@@ -143,7 +143,7 @@
   }
 }
 /* the groups of figures inside a section sat 24–28px apart */
-.adm .hm.hm--kite :is(.hm-now, .hm-today, .hm-learn, .cz, .za, .hm-sets, .hm-about) {
+.adm .hm.hm--kite :is(.hm-learn, .cz, .za, .hm-sets, .hm-about) {
   gap: 14px;
 }
 

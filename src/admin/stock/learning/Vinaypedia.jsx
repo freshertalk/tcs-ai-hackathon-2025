@@ -400,7 +400,7 @@ export default function Vinaypedia() {
         </div>
         <div className="vp-head__act">
           <button type="button" className="adm-btn" onClick={() => setForm({ area: area || "My own" })}>
-            + Add my learning
+            Add my learning
           </button>
           <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={check} disabled={Boolean(busy)} data-tip="Read NSE, SEBI, Zerodha and RBI's feeds now (they are read by themselves every six hours). No AI.">
             {busy === "refresh" ? "Checking…" : "Check sources"}

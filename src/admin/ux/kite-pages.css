@@ -22,7 +22,7 @@
 }
 
 /* ---------------------------------------------------------------- panels: a hairline and a small corner */
-.adm .tm-page:is([data-view="account"], [data-view="screener"], [data-view="setup"], [data-view="research"], [data-view="indices"], [data-view="analysis"], [data-view="journal"], [data-view="calendar"], [data-view="paper"], [data-view="debrief"], [data-view="loans"], [data-view="now"], [data-view="learning"], [data-view="engine"], [data-view="document"]) :is(.an-card, .ta-card, .zp-card, .wk-card, .sr-card, .eng-card, .apx-card, .rs-card, .ix-card, .jr-card, .pp-card, .db-card, .st-card, .tzc, .exp-card) {
+.adm .tm-page:is([data-view="account"], [data-view="screener"], [data-view="setup"], [data-view="research"], [data-view="indices"], [data-view="analysis"], [data-view="journal"], [data-view="calendar"], [data-view="paper"], [data-view="debrief"], [data-view="loans"], [data-view="now"], [data-view="learning"], [data-view="engine"], [data-view="document"]) :is(.an-card, .ta-card, .zp-card, .sr-card, .eng-card, .apx-card, .ix-card, .tzc) {
   border-color: var(--line);
   border-radius: var(--kp-r);
   background-image: none;

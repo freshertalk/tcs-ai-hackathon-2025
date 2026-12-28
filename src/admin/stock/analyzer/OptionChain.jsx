@@ -11,6 +11,7 @@ import { formatDate } from "../holidays";
 import { inr, isNum, num, pct } from "./format";
 import "./optionchain.css";
 import { everyVisible } from "../../visible";
+import City3D from "../../motion/City3D";
 
 const enc = encodeURIComponent;
 const big = (x) => (isNum(x) ? (Math.abs(x) >= 1e7 ? `${num(x / 1e7, 2)} Cr` : Math.abs(x) >= 1e5 ? `${num(x / 1e5, 2)} L` : Math.round(x).toLocaleString("en-IN")) : "—");
@@ -69,6 +70,13 @@ export default function OptionChain({ symbol, data = null }) {
   if (!c) return <p className="adm-alert adm-alert--info">{own.error || "The option chain is not available."}</p>;
   if (!c.available) return <p className="adm-alert adm-alert--info">{c.reason}</p>;
   const tone = biasTone(c.bias.score);
+  // the same open interest as towers: puts in front, calls behind; the walls stand out at once
+  const oi = (q, r, i, k, side, color) => (q && isNum(q.oi) ? [{ r, c: i, v: q.oi, name: `${num(k, k % 1 ? 1 : 0)} ${side}${c.rows[i].atm ? " (at the price)" : ""}`, words: `${big(q.oi)} open interest`, color }] : []);
+  const city = {
+    rows: [{ key: "pe", label: "Puts" }, { key: "ce", label: "Calls" }],
+    cols: c.rows.map((r) => ({ key: r.strike, label: num(r.strike, r.strike % 1 ? 1 : 0) })),
+    cells: c.rows.flatMap((r, i) => [...oi(r.pe, 0, i, r.strike, "put", "up"), ...oi(r.ce, 1, i, r.strike, "call", "down")]),
+  };
   const maxOi = Math.max(1, ...c.rows.map((r) => Math.max((r.ce && r.ce.oi) || 0, (r.pe && r.pe.oi) || 0)));
   return (
     <div className="oc">
@@ -154,6 +162,8 @@ export default function OptionChain({ symbol, data = null }) {
           </ul>
         )}
       </div>
+
+      <City3D id="oi" title="Open interest in 3D" height={210} {...city} label="Open interest by strike: puts in front, calls behind. Every figure is in the table below." hint="Puts in front (green), calls behind (red). A tall put tower is a support others see, a tall call tower a resistance." />
 
       <div className="oc-tablewrap">
         <table className="oc-table">

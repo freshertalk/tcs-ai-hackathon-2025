@@ -6,7 +6,7 @@
 // is closed. Prices, VWAP and volume come from Zerodha's quotes; RSI and the 52-week range from
 // the screener's stored daily history with the live price as the newest bar.
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import PageAi, { usePageReview } from "../review/PageAi";
 import { ScreenerInsights } from "../review/Insights";
 import { api } from "../../api";
@@ -16,6 +16,10 @@ import "./board.css";
 import { everyVisible } from "../../visible";
 import { useLiveTicks } from "./liveTicks";
 import SensexNow from "../SensexNow";
+import { adminPath } from "../../paths";
+import { canvasOk } from "../../motion/engine";
+
+const Skyline = lazy(() => import("../../motion/scenes").then((m) => ({ default: m.Skyline })));
 
 const TABS = [
   { id: "gainers", label: "Top gainers", tip: "Up the most today, by % change.", test: (r) => r.changePct > 0, sort: ["changePct", -1] },
@@ -343,6 +347,11 @@ export default function MarketBoard({ onOpen }) {
       {err && <Alert>{`The board could not be read just now, so the figures below are from ${when(b.at)}. ${err}`}</Alert>}
 
       {/* 28 Nov 2026: the index in charts, and the AI's review of it (NVIDIA's free models by themselves; a paid model on a press) */}
+      {canvasOk() && rowsAll.length > 1 && (
+        <Suspense fallback={null}>
+          <Skyline items={rowsAll} hrefOf={(s) => `${adminPath("/stock-report")}?s=${encodeURIComponent(s)}`} title={`${ix ? ix.name : "The board"} in 3D`} what="The board in 3D" />
+        </Suspense>
+      )}
       <ScreenerInsights rows={rowsAll} breadth={br} indexName={ix ? ix.name : ""} onPick={onOpen} />
       <PageAi page="screener" title={`AI review · ${ix ? ix.name : "the index"}`} index={ix ? ix.id : index} data={review} onDone={reloadReview} onOpen={onOpen} />
       <div className="mb-tabs" role="tablist" aria-label="Board">

@@ -11,6 +11,7 @@ import { useAuth } from "../../auth";
 import { Alert, Loading } from "../../ui";
 import { Fan, MonthBars, PairBars, SeasonalPath, YearBars, dayLabel, lvl, pct, pts } from "./IndexCharts";
 import { PageBar, PageHead, PagePart, usePageTab } from "../../ux/PageKit";
+import City3D from "../../motion/City3D";
 import "./indices.css";
 
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -362,6 +363,14 @@ function Backtest({ v, isOwner, onSettings }) {
 /* ----------------------------------------------------------- the table of years × months */
 function Heat({ v, unit }) {
   const ms = v.monthStats;
+  const city = useMemo(() => {
+    const years = v.heat.slice(0, 20); // the newest first: the nearest row
+    return {
+      rows: years.map((r) => ({ key: r.y, label: String(r.y) })),
+      cols: MON.map((m) => ({ key: m, label: m })),
+      cells: years.flatMap((r, i) => r.cells.map((c, k) => (c && num(c.pct) ? { r: i, c: k, v: c.pct, name: `${MON[k]} ${r.y}${c.partial ? " (so far)" : ""}`, words: `${pct(c.pct)} · ${pts(c.chg)} points` } : null)).filter(Boolean)),
+    };
+  }, [v.heat]);
   const cell = (c, cap) => {
     if (!c) return <td className="ix-h__none">—</td>;
     const x = unit === "pts" ? c.chg : c.pct;
@@ -377,6 +386,7 @@ function Heat({ v, unit }) {
         <h3>Every year, every month</h3>
         <span className="ix-dim">{unit === "pts" ? "points from the previous month's close" : "percent from the previous month's close"} · darker = a bigger move · dashed = in progress</span>
       </header>
+      <City3D id="index-months" title={`${v.index.name}, month by month in 3D`} height={300} {...city} label={`${v.index.name}: each month as a tower, ${city.rows.length} years deep. Every figure is in the table below.`} hint="Height is the size of the month's move; green up, red down. The nearest row is the newest year." />
       <div className="ix-scroll">
         <table className="ix-table ix-h">
           <caption className="ix-sr">Monthly and yearly moves of {v.index.name}</caption>

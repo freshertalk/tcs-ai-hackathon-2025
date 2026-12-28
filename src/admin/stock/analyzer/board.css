@@ -150,10 +150,9 @@
   z-index: 3;
 }
 .mb-sym small {
-  overflow: hidden;
   color: var(--ink-3);
   font-weight: 400;
-  text-overflow: ellipsis;
+  white-space: normal;
 }
 .mb-table tr.is-link {
   cursor: pointer;
@@ -233,7 +232,7 @@
 }
 .mb-ixrow td,
 .mb-ixrow th {
-  background: color-mix(in srgb, var(--accent) 12%, var(--surface)) !important;
+  background: color-mix(in srgb, var(--accent) 5%, var(--surface)) !important;
   font-weight: 600;
 }
 .mb-chip {
@@ -244,10 +243,10 @@
   text-align: right;
 }
 .mb-chip.is-up {
-  background: color-mix(in srgb, var(--up) 16%, transparent);
+  background: color-mix(in srgb, var(--up) 6%, transparent);
 }
 .mb-chip.is-down {
-  background: color-mix(in srgb, var(--down) 16%, transparent);
+  background: color-mix(in srgb, var(--down) 6%, transparent);
 }
 .mb-ai-bar {
   display: flex;

@@ -214,12 +214,12 @@
 }
 
 /* ------------------------------------------------------------------ tiles inside a card: soft corners, a gentle lift */
-.adm .hm.hm--kite.hm--soft :is(.hm-tile, .hm-feat, .hm-set, .hm-kundali, .hm-learn__card, .hm-learn__own, .cz-box, .hm-sys__tile) {
+.adm .hm.hm--kite.hm--soft :is(.hm-tile, .hm-set, .hm-kundali, .hm-learn__card, .hm-learn__own, .cz-box, .hm-sys__tile) {
   border-color: var(--hs-edge);
   border-radius: var(--hs-r-sm);
   transition: border-color var(--mo-2) var(--mo-ease), box-shadow var(--mo-2) var(--mo-ease), transform var(--mo-2) var(--mo-ease), background-color var(--mo-2) var(--mo-ease);
 }
-.adm .hm.hm--kite.hm--soft :is(a.hm-tile, .hm-feat, a.hm-set, a.hm-kundali, a.hm-learn__card):hover {
+.adm .hm.hm--kite.hm--soft :is(a.hm-tile, a.hm-set, a.hm-kundali, a.hm-learn__card):hover {
   border-color: color-mix(in srgb, var(--accent) 45%, var(--hs-edge));
   box-shadow: var(--hs-shadow-up);
   transform: translateY(-1px);
@@ -233,10 +233,6 @@
 }
 
 /* figures: a touch smaller and steadier */
-.adm .hm.hm--kite.hm--soft .hm-today li a > b {
-  font-size: 1.25rem;
-  font-weight: 400;
-}
 
 /* ------------------------------------------------------------------ the disclaimer, last on the page */
 .adm .hm.hm--kite.hm--soft .hm-legal {
@@ -335,7 +331,7 @@
     animation: none;
     transition: none;
   }
-  .adm .hm.hm--kite.hm--soft :is(.hm-cta, a.hm-tile, .hm-feat, a.hm-set, a.hm-kundali, a.hm-learn__card):hover {
+  .adm .hm.hm--kite.hm--soft :is(.hm-cta, a.hm-tile, a.hm-set, a.hm-kundali, a.hm-learn__card):hover {
     transform: none;
   }
 }

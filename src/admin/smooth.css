@@ -241,10 +241,10 @@
   .adm :where(.tm-menu, .tm-alerts, .tm-palette, .tr-modal > *, .dlg, [role="dialog"], [role="menu"], [role="listbox"]):not(.dg-banner) {
     animation: sm-pop var(--mo-3) var(--mo-ease) backwards;
   }
-  .adm :where(.tr-modal, .dlg__veil) {
+  .adm :where(.tr-modal) {
     animation: sm-fade var(--mo-3) var(--mo-ease) backwards;
   }
-  .adm :where(.tr-modal, .dlg__veil) {
+  .adm :where(.tr-modal) {
     -webkit-backdrop-filter: blur(6px);
     backdrop-filter: blur(6px);
   }

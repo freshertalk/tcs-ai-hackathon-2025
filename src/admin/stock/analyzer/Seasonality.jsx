@@ -8,11 +8,11 @@ import "./board.css";
 const sgn = (x) => (x > 0 ? "+" : x < 0 ? "−" : "");
 const fmt = (x, d = 1) => (x === null || x === undefined ? "—" : `${sgn(x)}${Math.abs(x).toFixed(d)}%`);
 
-/** Background for a return: green up, red down, stronger with size; the number is always printed too. */
+/** Background for a return: green up, red down, stronger with size; never so strong that the number on it is hard to read. */
 function shade(x, max) {
   if (x === null || x === undefined) return undefined;
   const a = Math.min(1, Math.abs(x) / max);
-  return { background: `color-mix(in srgb, ${x >= 0 ? "var(--up)" : "var(--down)"} ${Math.round(12 + a * 58)}%, transparent)` };
+  return { background: `color-mix(in srgb, ${x >= 0 ? "var(--up)" : "var(--down)"} ${Math.round(6 + a * 24)}%, transparent)` };
 }
 
 export default function Seasonality({ symbol }) {
@@ -100,7 +100,7 @@ export default function Seasonality({ symbol }) {
           <li key={w.name} style={shade(w.avg, 0.4)}>
             <span>{w.name}</span>
             <b>{fmt(w.avg, 2)}</b>
-            <small>up {w.up}% of {w.n}</small>
+            <small style={{ color: "inherit" }}>up {w.up}% of {w.n}</small>
           </li>
         ))}
       </ul>
