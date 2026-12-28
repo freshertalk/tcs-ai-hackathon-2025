@@ -12,7 +12,7 @@ const os = require("node:os");
 const path = require("node:path");
 
 const { createApp } = require("../app");
-const { createShield, hardenServer, inspect, allowedHostsFrom, PUBLIC_CSP } = require("../shield");
+const { createShield, hardenServer, inspect, allowedHostsFrom, PUBLIC_CSP, PRIVATE_CSP, API_CSP } = require("../shield");
 
 const req = (method, url, host = "vinaytiwari.org") => ({ method, url, headers: { host } });
 
@@ -169,7 +169,19 @@ test("through the app: CR/LF refused, foreign hosts refused, public pages carry 
 
   const api = await get(port, "/api/auth/status", site);
   assert.equal(api.status, 200);
-  assert.equal(api.headers["content-security-policy"], "frame-ancestors 'none'; object-src 'none'; base-uri 'self'", "the API keeps its own policy");
+  assert.equal(api.headers["content-security-policy"], API_CSP, "the API's answers run nothing");
+  assert.equal(api.headers["cross-origin-resource-policy"], "same-origin");
+  // shield v2 (28 Dec 2026): the private area's page runs only this site's own scripts and talks only to this site
+  const desk = await get(port, "/vdesk", site);
+  assert.equal(desk.headers["content-security-policy"], PRIVATE_CSP);
+  assert.match(PRIVATE_CSP, /script-src 'self';/);
+  assert.match(PRIVATE_CSP, /connect-src 'self';/);
+  assert.match(PRIVATE_CSP, /form-action 'self'/);
+  assert.doesNotMatch(PRIVATE_CSP.split("; ").find((x) => x.startsWith("script-src")), /unsafe|https:|\*/);
+  // the same control characters encoded twice, and Unicode's line breaks
+  assert.equal((await get(port, "/?a=%250d%250aSet-Cookie:x", site)).status, 400);
+  assert.equal((await get(port, "/x%e2%80%a8y", site)).status, 400);
+  assert.equal((await get(port, "/x%C2%85y", site)).status, 400);
 
   const crlf = await get(port, "/api/auth/status%0d%0aSet-Cookie:%20pwned=1", site);
   assert.equal(crlf.status, 400);
@@ -228,7 +240,7 @@ test("the deploy recognises its own rules: the shield and speed marks match the 
   assert.ok(speed.test("# speed v1\n"));
   assert.ok(!speed.test("    # see speed v1 below\n"));
   // all three checks use the marks: the two "is this file old?" checks and --nginx-apply's own sanity check
-  assert.equal((sh.match(/grep -qE "\$SHIELD_MARK"/g) || []).length, 2);
+  assert.equal((sh.match(/grep -qE "\$SHIELD_MARK"/g) || []).length, 3); // (28 Dec 2026: a third — nginx_unguarded())
   // (7 Dec 2026: a third — nginx_stale_map() reads the speed mark before looking at the keep-time map)
   assert.equal((sh.match(/grep -qE "\$SPEED_MARK"/g) || []).length, 3);
   assert.ok(!/grep -qF '# (shield|speed) v1'/.test(sh), "no check looks for the spelling the rules never print");
@@ -246,4 +258,28 @@ test("fresh v1 (7 Dec 2026): nginx makes browsers ask again for pages and fixed-
   assert.doesNotMatch(map[1], /vdesk|\/api/);
   // --nginx-apply refuses a printed map without the fresh lines
   assert.match(sh, /grep -qF '# fresh v1' "\$tmp\/speed"/);
+});
+
+test("guard v2 (28 Dec 2026): nginx refuses scanner addresses and twice-encoded breaks, sign-in has its own limit, the deploy updates older rules", () => {
+  const sh = fs.readFileSync(path.join(__dirname, "..", "..", "deploy", "stock-deploy.sh"), "utf8");
+  for (const line of ["# guard v2", "location ^~ /api/auth/ {", "limit_req zone=__APP___auth burst=30 nodelay;", "zone=__APP___auth:10m rate=3r/s;", "nginx_unguarded()", "elif nginx_unguarded; then", "try_files $uri =404;", "%25(0[0-9a-f]|1[0-9a-f]|7f)"]) {
+    assert.ok(sh.includes(line), `stock-deploy.sh: ${line}`);
+  }
+  // the scanner list never names an address the site really serves
+  const m = sh.match(/location ~\* \^\/\(\?:([^)]*(?:\([^)]*\)[^)]*)*)\) \{/);
+  assert.ok(m, "the scanner rule is there");
+  const rule = new RegExp(`^/(?:${m[1].replace(/\\\\/g, "\\")})`, "i");
+  for (const ok of ["/", "/vdesk", "/api/auth/status", "/static/js/main.js", "/robots.txt", "/sitemap.xml", "/manifest.json", "/img/a.webp", "/logo/x.svg", "/.well-known/security.txt", "/live-worker.js"]) assert.equal(rule.test(ok), false, ok);
+  for (const bad of ["/wp-login.php", "/wp-admin/", "/package.json", "/package-lock.json", "/server/app.js", "/node_modules/x", "/phpmyadmin/", "/backup.zip"]) assert.equal(rule.test(bad), true, bad);
+});
+
+test("28 Dec 2026: limits count an IPv6 visitor by its /64; a feed address cannot hide a private IPv4 address in IPv6", () => {
+  const { addressKey } = require("../shield");
+  assert.equal(addressKey("203.0.113.7"), "203.0.113.7");
+  assert.equal(addressKey("2001:db8:1:2:aaaa::1"), addressKey("2001:db8:1:2:bbbb:1:2:3"));
+  assert.notEqual(addressKey("2001:db8:1:2::1"), addressKey("2001:db8:1:3::1"));
+  assert.equal(addressKey(undefined), "?");
+  const { privateAddress } = require("../social/feeds");
+  for (const a of ["::ffff:7f00:1", "::ffff:a9fe:a9fe", "::ffff:127.0.0.1", "64:ff9b::7f00:1", "2002:7f00:1::", "10.0.0.1", "::1"]) assert.equal(privateAddress(a), true, a);
+  for (const a of ["8.8.8.8", "2606:4700::1111", "::ffff:808:808"]) assert.equal(privateAddress(a), false, a);
 });

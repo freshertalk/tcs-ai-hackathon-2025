@@ -1262,6 +1262,7 @@
   padding: clamp(18px, 2.2vw, 28px);
 }
 .rv .ai__log {
+  grid-template-columns: minmax(0, 1fr);
   display: grid;
   align-content: start;
   gap: 12px;
@@ -1284,6 +1285,7 @@
   clip-path: inset(50%);
 }
 .rv .ai__bubble {
+  overflow-wrap: anywhere;
   max-width: min(100%, 60ch);
   padding: 11px 15px 9px;
   border-radius: 14px;

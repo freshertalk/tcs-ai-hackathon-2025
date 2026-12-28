@@ -127,11 +127,18 @@ function make(Tag) {
     }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
     const leaving = Boolean(presence && presence.leaving);
+    const out = useRef(null);
     useIsoLayout(() => {
-      if (!leaving) return;
+      if (!leaving) {
+        // 28 Dec 2026: it came back before it had finished leaving (the menu button tapped twice quickly). The leaving
+        // animation holds its last frame, so it is cancelled here — otherwise the menu stayed open but invisible.
+        if (out.current) out.current.cancel();
+        out.current = null;
+        return;
+      }
       const { exit: gone, to: here, transition: t } = last.current;
       const done = presence.done;
-      if (gone && ref.current) play(ref.current, here, gone, { ...t, delay: 0 }, () => done && done());
+      if (gone && ref.current) out.current = play(ref.current, here, gone, { ...t, delay: 0 }, () => done && done());
       else if (done) done();
     }, [leaving]); // eslint-disable-line react-hooks/exhaustive-deps
 

@@ -140,3 +140,36 @@ Then send me the output and I will give you the exact lines to add.
 All optional, in `server/.env` (see `server/.env.example`): `ALLOWED_HOSTS`, `SHIELD_LAG_MS`, `SHIELD_HARD_LAG_MS`,
 `SHIELD_MAX_INFLIGHT`, `SHIELD_PER_ADDRESS`, `SHIELD_MAX_CONNECTIONS`, `RATE_ANON_PER_MIN`, `RATE_USER_PER_MIN`.
 `SHIELD=off` switches the app's guard off, but only use it to rule the guard out while looking for a fault.
+
+## Review of 28 December 2026
+
+A full review of the public page, the private area and the server. No way in was found. What was tightened:
+
+| Area | Before | Now |
+| --- | --- | --- |
+| Private pages (`/vdesk`) | Only framing was refused | A full content policy: only this site's own scripts run, nothing inline, pages talk only to this site, forms post only here |
+| API answers | Same loose policy | Nothing in an answer can run, load or submit, and no other site may load it |
+| CR/LF | Raw and encoded once were refused | Also encoded twice (`%250d%250a`) and Unicode's own line breaks |
+| Scanner addresses (`/wp-login.php`, `/package.json`, `/server/…`) | nginx answered with the home page | "Not found" at once (guard v2 in nginx's rules) |
+| Sign-in flood | Shared the API's limit | Its own limit in nginx: 3 a second per visitor |
+| Signing out | Cleared the cookie in that browser only | That session is ended on the server; a copied cookie is useless |
+| Lock-out by a stranger | Many wrong passwords locked the emailed code too | The emailed code keeps working for the real person |
+| Changed password | An older reset link still worked | Older reset links, invites and codes stop working |
+| IPv6 visitors | Each address counted alone | Counted by network (/64), so limits cannot be dodged |
+| News sources | A private address written in IPv6 form passed the check | Refused; a feed larger than 4 MB is cut off |
+| Sign-in trail | Wrong picture answers could push real records out | At most three lines per visitor per ten minutes |
+| Libraries | Known faults in the database driver, `ws`, `jspdf`, `react-router`, `dompurify`, `uuid` | Updated to the fixed versions |
+
+nginx's part (scanner addresses, sign-in's own limit) arrives with the next deploy if the deploy may use `sudo`;
+otherwise run once on the server: `stock-deploy --nginx-apply`.
+
+### Phishing
+
+The site cannot stop someone copying its look on another address, but these make a copy useless or easy to spot:
+
+- The site is HTTPS only, cannot be framed by another site, and its forms post only to itself.
+- Sign-in links in mail are always built from the site's own saved address, never from the request.
+- For mail sent in the site's name, the domain's DNS needs three records (set where the domain is registered):
+  SPF (`v=spf1 include:<your mail provider> -all`), DKIM (the key your mail provider gives), and DMARC
+  (`_dmarc` TXT: `v=DMARC1; p=quarantine; rua=mailto:<your address>`; move to `p=reject` after two quiet weeks).
+- Turn on two-step verification on the Google account used to sign in, on Hostinger, and on the domain registrar.

@@ -215,6 +215,12 @@ function Typewriter({ text, onDone }) {
 
   useEffect(() => {
     let i = 0;
+    // 28 Dec 2026: with "reduce motion" on, the answer is simply there
+    if (typeof window !== "undefined" && window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setCount(units.length);
+      doneRef.current?.();
+      return undefined;
+    }
     setCount(0);
     const step = Math.max(1, Math.round(units.length / 220)); // ~2.6s, any length
     const id = setInterval(() => {
@@ -435,6 +441,7 @@ export default function Assistant() {
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 ref={boxRef}
+                maxLength={300}
                 placeholder={hint}
                 aria-label="Ask the assistant"
               />

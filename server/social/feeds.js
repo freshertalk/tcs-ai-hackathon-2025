@@ -117,9 +117,16 @@ function feedUrl(type, value) {
  * IPv6 unique-local)? A feed address typed in the settings must never make the server read itself or its network (SSRF).
  */
 function privateAddress(ip) {
-  const a = String(ip || "").toLowerCase();
+  let a = String(ip || "").toLowerCase().replace(/^\[|\]$/g, "");
   if (a === "::1" || a === "::" || a.startsWith("fe80:") || a.startsWith("fc") || a.startsWith("fd")) return true;
-  const v4 = a.startsWith("::ffff:") ? a.slice(7) : a;
+  // 28 Dec 2026: an IPv4 address written inside an IPv6 one arrives in hex (::ffff:7f00:1 is 127.0.0.1) and slipped past
+  // the check below; so did the other ways of wrapping one (64:ff9b::, 2002:). They are unwrapped, or refused outright.
+  const hex = /^(?:::ffff:|64:ff9b::)([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(a);
+  if (hex) {
+    const [hi, lo] = [parseInt(hex[1], 16), parseInt(hex[2], 16)];
+    a = `${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`;
+  } else if (a.startsWith("2002:") || a.startsWith("64:ff9b:") || a.startsWith("ff") || a.startsWith("2001:db8:")) return true;
+  const v4 = a.startsWith("::ffff:") ? a.slice(7) : a.startsWith("64:ff9b::") ? a.slice(9) : a;
   const m = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(v4);
   if (!m) return false;
   const [x, y] = [Number(m[1]), Number(m[2])];
@@ -131,6 +138,28 @@ async function assertPublic(url) {
   const { lookup } = require("node:dns").promises;
   const found = await lookup(host, { all: true });
   if (!found.length || found.some((r) => privateAddress(r.address))) throw new Error("That address is on the server's own network.");
+}
+
+/** A feed's text, at most 4 MB (28 Dec 2026): a source that sends an endless answer is cut off, not held in memory. */
+const MAX_FEED_BYTES = 4 * 1024 * 1024;
+async function bodyText(res) {
+  const declared = Number(res.headers && typeof res.headers.get === "function" ? res.headers.get("content-length") : 0);
+  if (declared > MAX_FEED_BYTES) throw new Error("The feed is too large.");
+  if (!res.body || typeof res.body.getReader !== "function") return res.text();
+  const reader = res.body.getReader();
+  const parts = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > MAX_FEED_BYTES) {
+      await reader.cancel().catch(() => {});
+      throw new Error("The feed is too large.");
+    }
+    parts.push(Buffer.from(value));
+  }
+  return Buffer.concat(parts).toString("utf8");
 }
 
 async function getText(fetchImpl, url, headers = {}) {
@@ -149,7 +178,7 @@ async function getText(fetchImpl, url, headers = {}) {
   }
   const head = (k) => (res.headers && typeof res.headers.get === "function" ? res.headers.get(k) : null);
   if (res.status === 304) return { ok: true, status: 304, text: "", etag: head("etag"), lastModified: head("last-modified") };
-  const text = await res.text();
+  const text = await bodyText(res);
   return { ok: res.ok, status: res.status, text, etag: head("etag"), lastModified: head("last-modified") };
 }
 

@@ -39,6 +39,7 @@ const pw = require("./passwords");
 const { MailError } = require("./mailer");
 const { randomToken, sign, verify, safeEqual } = require("./crypto");
 const { Captcha } = require("./captcha");
+const { addressKey } = require("./shield");
 
 const LINK_TTL = 60 * 60; // seconds
 const INVITE_TTL = 3 * 24 * 60 * 60;
@@ -115,7 +116,7 @@ function mountEmailAuth(app, ctx) {
   /* ------------------------------------------------ wrong tries and the lock */
   const memFails = new Map(); // for addresses that are not on the list: kept only in memory
   const visitorFails = new Map(); // `${address}|${visitor}` → { n, first, until } (memory; a restart forgets, the address lock stays)
-  const visitorOf = (req) => String((req && (req.ip || (req.socket && req.socket.remoteAddress))) || "?").slice(0, 64);
+  const visitorOf = (req) => addressKey((req && (req.ip || (req.socket && req.socket.remoteAddress))) || "?").slice(0, 64);
   const failsOf = (canon, id) => (id ? (record(id) || {}).fails || null : memFails.get(canon) || null);
   const left = (f) => (f && f.until > now() ? f.until - now() : 0);
   /** How long this address is locked: for one visitor (`who`), or — without `who` — for anyone (the admin page's "locked"). */
@@ -164,7 +165,7 @@ function mountEmailAuth(app, ctx) {
 
   /* ------------------------------------------------ unlisted addresses: refused, counted, shut out */
   const strikes = new Map(); // visitor address -> { n, first, until }
-  const visitor = (req) => String((req && req.ip) || "unknown");
+  const visitor = (req) => (req && req.ip ? addressKey(req.ip) : "unknown");
   /** Is this visitor shut out for too many refusals? Answers at once, with the same warning, and says for how long. */
   const shutOut = (req, res) => {
     const f = strikes.get(visitor(req));
@@ -290,13 +291,22 @@ function mountEmailAuth(app, ctx) {
     if (!cap) return res.json({ off: true });
     res.json(challengeFor(req));
   });
+  const captchaNoted = new Map();
   app.post("/api/auth/gate", perVisitor(30, 10), (req, res) => {
     res.set("Cache-Control", "no-store");
     if (!cap) return res.json({ ok: true, off: true });
     const b = req.body || {};
     const r = cap.solve({ token: b.token, answer: b.answer, nonce: b.nonce }, visitor(req));
     if (r.ok) return res.json({ ok: true, gate: r.gate, expiresIn: r.expiresIn });
-    audit(req, "captcha_failed", "", { why: r.reason });
+    // 28 Dec 2026: at most three lines in the trail per visitor per ten minutes — a stranger sending wrong answers by the
+    // hundred could otherwise push every real sign-in record out of the trail (it keeps the last few hundred)
+    const who = visitor(req);
+    const seen = captchaNoted.get(who);
+    const note = seen && seen.at > Date.now() - 600000 ? seen : { at: Date.now(), n: 0 };
+    note.n += 1;
+    captchaNoted.set(who, note);
+    if (captchaNoted.size > 2000) captchaNoted.delete(captchaNoted.keys().next().value);
+    if (note.n <= 3) audit(req, "captcha_failed", "", { why: r.reason });
     return bad(res, 400, `captcha_${r.reason}`, WHY[r.reason] || WHY.invalid, { challenge: challengeFor(req) });
   });
 
@@ -490,7 +500,9 @@ function mountEmailAuth(app, ctx) {
     const id = identify(email);
     if (!id) return deny(req, res, canon, "code");
     if (!methods().code) return bad(res, 403, "disabled", "Signing in with an emailed code is turned off.");
-    if (lockLeft(canon, id, visitorOf(req))) return lockedReply(res, canon, id, req, "code");
+    // 28 Dec 2026: only this visitor's own lock counts here. The address-wide lock (many wrong passwords from anywhere)
+    // let a stranger keep the owner out of the emailed code as well; the code has its own cap of tries.
+    if (left(visitorFails.get(`${canon}|${visitorOf(req)}`))) return lockedReply(res, canon, id, req, "code");
     const rec = record(id);
     const c = rec && rec.code;
     const live = Boolean(c && c.exp > now() && c.tries < CODE_TRIES);
@@ -566,6 +578,9 @@ function mountEmailAuth(app, ctx) {
       x.passwordAt = new Date(now()).toISOString();
       x.emailVerifiedAt = x.emailVerifiedAt || x.passwordAt;
       x.sessionVer = (x.sessionVer || 0) + 1;
+      // 28 Dec 2026: a reset or invite link mailed earlier, and an emailed code, stop working with the old password
+      x.linkJti = "";
+      x.code = null;
     });
     audit(req, "password_changed", id.email, {});
     fire(noticePasswordChanged(id), "password notice");

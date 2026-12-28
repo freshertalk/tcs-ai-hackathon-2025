@@ -26,6 +26,11 @@ const METHODS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIO
 // eslint-disable-next-line no-control-regex -- matching control characters is the point
 const CONTROL_RAW = /[\u0000-\u001f\u007f]/;
 const CONTROL_ENCODED = /%(?:0[0-9a-f]|1[0-9a-f]|7f)/i;
+// shield v2 (28 Dec 2026): the same characters encoded twice (%250d%250a: harmless here, but whatever decodes the address
+// a second time would meet a line break), and Unicode's own line breaks (NEL, LS, PS), which some log readers and
+// scripts treat as a new line
+const CONTROL_TWICE = /%25(?:0[0-9a-f]|1[0-9a-f]|7f)/i;
+const UNICODE_BREAKS = /%c2%85|%e2%80%a[89]|[\u0085\u2028\u2029]/i;
 const MAX_URL = 16384;
 
 /**
@@ -58,6 +63,51 @@ const PUBLIC_HEADERS = {
   "X-Permitted-Cross-Domain-Policies": "none",
   "Origin-Agent-Cluster": "?1",
 };
+
+/**
+ * The private area's pages (shield v2, 28 Dec 2026). Until now they only refused framing; a script that got onto a page
+ * (through a news item, an AI answer, a file name) could have run. Now: scripts only from this site's own files, nothing
+ * inline, nothing fetched from or sent to another site, forms only to this site. Styles may be inline (React sets them)
+ * and from Google Fonts; pictures from anywhere over HTTPS (Google account photos, news thumbnails); documents are shown
+ * from the page's own memory (blob:).
+ */
+const PRIVATE_CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com data:",
+  "img-src 'self' data: blob: https:",
+  "connect-src 'self'",
+  "media-src 'self' blob: data:",
+  "manifest-src 'self'",
+  "worker-src 'self' blob:",
+  "frame-src 'self' blob:",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join("; ");
+
+/**
+ * The API's answers are data, never pages: if a browser is ever made to show one as a page (a stored file, an error text),
+ * nothing in it runs, loads or submits.
+ */
+const API_CSP = ["default-src 'none'", "img-src 'self' data:", "style-src 'unsafe-inline'", "frame-ancestors 'none'", "base-uri 'none'", "form-action 'none'"].join("; ");
+
+/**
+ * The key a visitor's limits are counted under (28 Dec 2026). An IPv4 address is one visitor. An IPv6 visitor owns a
+ * whole /64 (billions of addresses), so counting each address alone let one machine dodge every limit: its first four
+ * groups are the key.
+ */
+function addressKey(ip) {
+  const a = String(ip || "?").toLowerCase();
+  if (!a.includes(":") || a.startsWith("::ffff:")) return a;
+  let [head, tail = ""] = a.split("::");
+  const h = head ? head.split(":") : [];
+  const t = tail ? tail.split(":") : [];
+  const groups = a.includes("::") ? [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill("0"), ...t] : h;
+  return `${groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, "")).join(":")}::/64`;
+}
 
 /** Host names that are this machine or its local network (health checks, the deploy doctor, development). */
 function isLocalName(h) {
@@ -102,7 +152,7 @@ function inspect(req, { allowedHosts = [] } = {}) {
   if (!METHODS.has(method)) return [405, "method"];
   const url = String(req.url || "");
   if (url.length > MAX_URL) return [414, "too_long"];
-  if (CONTROL_RAW.test(url) || CONTROL_ENCODED.test(url)) return [400, "control_characters"];
+  if (CONTROL_RAW.test(url) || CONTROL_ENCODED.test(url) || CONTROL_TWICE.test(url) || UNICODE_BREAKS.test(url)) return [400, "control_characters"];
   const q = url.indexOf("?");
   const rawPath = q === -1 ? url : url.slice(0, q);
   let path;
@@ -224,7 +274,7 @@ function createShield(opts = {}) {
       stats.shed += 1;
       return refuse(req, res, 503, "busy", 5);
     }
-    const key = user ? null : req.ip || (req.socket && req.socket.remoteAddress) || "?";
+    const key = user ? null : addressKey(req.ip || (req.socket && req.socket.remoteAddress));
     if (key) {
       const n = open.get(key) || 0;
       if (n >= perAddress) {
@@ -298,4 +348,4 @@ function hardenServer(server, opts = {}) {
   return server;
 }
 
-module.exports = { createShield, hardenServer, inspect, allowedHostsFrom, isLocalName, PUBLIC_CSP, PUBLIC_HEADERS, METHODS };
+module.exports = { createShield, hardenServer, inspect, addressKey, allowedHostsFrom, isLocalName, PUBLIC_CSP, PRIVATE_CSP, API_CSP, PUBLIC_HEADERS, METHODS };

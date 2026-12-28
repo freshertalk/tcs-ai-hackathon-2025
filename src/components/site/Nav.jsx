@@ -133,6 +133,7 @@ export default function Nav({
               onClick={() => setOpen((v) => !v)}
               aria-label={open ? "Close menu" : "Open menu"}
               aria-expanded={open}
+              aria-controls="site-menu"
             >
               <span />
               <span />
@@ -145,6 +146,7 @@ export default function Nav({
         {open && (
           <motion.div
             key="menu"
+            id="site-menu"
             className="sheet"
             initial={{ clipPath: "inset(0 0 100% 0)" }}
             animate={{ clipPath: "inset(0 0 0% 0)" }}
@@ -196,7 +198,7 @@ export default function Nav({
               {!contacts?.length && contact.email && (
                 <a href={`mailto:${contact.email}`}>{contact.email}</a>
               )}
-              {!contacts?.length && contact.phone && <a href={`tel:${contact.phone}`}>{contact.phone}</a>}
+              {!contacts?.length && contact.phone && <a href={`tel:${String(contact.phone).replace(/[^+\d]/g, "")}`}>{contact.phone}</a>}
               {contacts && contacts.length > 0 && <ContactIcons items={contacts} className="menu__contacts" withLabels />}
             </motion.div>
           </motion.div>

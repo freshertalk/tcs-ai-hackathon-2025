@@ -25,7 +25,13 @@ function ScrollTop() {
       window.history.scrollRestoration = "manual";
     }
 
-    const top = () => window.scrollTo(0, 0);
+    // 28 Dec 2026: an address that names a section (…/#contact) opens at that section, not at the top
+    const named = String(window.location.hash || "").slice(1);
+    const top = () => {
+      const el = /^[\w-]+$/.test(named) ? document.getElementById(named) : null;
+      if (el) window.scrollTo(0, Math.max(0, el.getBoundingClientRect().top + window.scrollY - 62));
+      else window.scrollTo(0, 0);
+    };
     top();
 
     const r1 = requestAnimationFrame(() => {

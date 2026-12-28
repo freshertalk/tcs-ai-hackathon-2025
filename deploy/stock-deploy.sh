@@ -185,6 +185,25 @@ location ~ /\.(?!well-known/) {
 location ~* \.(?:env|git|svn|sql|sqlite|db|bak|old|orig|swp|tmp|ini|log|sh|conf|cfg|ya?ml|toml|lock|pem|key|crt|p12|map)$ {
     return 404;
 }
+# guard v2 (28 Dec 2026)
+# The same control characters encoded twice (%250d%250a), and Unicode's own line breaks (NEL, LS, PS).
+if ($request_uri ~* "%25(0[0-9a-f]|1[0-9a-f]|7f)|%c2%85|%e2%80%a[89]") {
+    return 400;
+}
+# What scanners ask for. This site has no PHP, ASP, JSP or CGI, no WordPress and no source folders: such an
+# address is answered "not found" at once, never with the home page (so a scanner learns nothing, and the
+# refusals are counted against its address).
+location ~* \.(?:php\d?|phtml|aspx?|ashx|jspx?|cgi|cfm|action)(?:/|$) {
+    return 404;
+}
+location ~* ^/(?:wp-|wordpress|xmlrpc|phpmyadmin|pma/|mysql|cgi-bin|vendor/|node_modules/|server/|src/|deploy/|scripts/|docs/|actuator|solr|owa/|autodiscover|telescope|_profiler|config/|backup|package(?:-lock)?\.json) {
+    return 404;
+}
+# A script, style or picture of the build that does not exist is "not found", never the home page in its place.
+location ^~ /static/ {
+    try_files $uri =404;
+}
+# end of guard v2
 # Every address: at most 30 requests a second per visitor (a page and its pictures load in a burst),
 # and at most 100 open at once. /api and /vdesk below have their own, wider limits.
 limit_req zone=__APP___site burst=120 nodelay;
@@ -237,6 +256,23 @@ location ^~ /api/ {
     # (over HTTP/2 every open stream counts as a connection here)
     limit_req zone=__APP___api burst=400 nodelay;
     limit_conn __APP___conn 200;
+}
+# guard v2: sign-in has a small budget of its own (3 a second per visitor): guessing passwords or codes through
+# many requests is cut off here, before the app's own counts
+location ^~ /api/auth/ {
+    proxy_pass http://127.0.0.1:__PORT__;
+    proxy_connect_timeout 5s;
+    proxy_hide_header Strict-Transport-Security;
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header Connection "";
+    proxy_read_timeout 60s;
+    client_max_body_size 64k;
+    limit_req zone=__APP___auth burst=30 nodelay;
+    limit_conn __APP___conn 40;
 }
 # the private area's page file is served only at its own address, never by its file name
 location = /admin.html {
@@ -294,6 +330,12 @@ NGINX
     local rules="$ngx/snippets/${app}-app.conf" speed="$ngx/conf.d/${app}-speed.conf"
     [ -s "$rules" ] && grep -qE "$SPEED_MARK" "$rules" 2> /dev/null && [ -s "$speed" ] && ! grep -qF '# fresh v1' "$speed" 2> /dev/null
   }
+  # 28 Dec 2026: and a rules file written before "guard v2" (scanner addresses refused, twice-encoded control characters,
+  # sign-in's own budget)
+  nginx_unguarded() {
+    local rules="${STOCK_DEPLOY_NGINX_DIR:-/etc/nginx}/snippets/${app}-app.conf"
+    [ -s "$rules" ] && grep -qE "$SHIELD_MARK" "$rules" 2> /dev/null && ! grep -qF '# guard v2' "$rules" 2> /dev/null
+  }
   # ...and the normal deploy brings it up to date by itself, through --nginx-apply (which tests, reloads, checks, and puts
   # every file back if any step fails).
   nginx_refresh() {
@@ -303,6 +345,8 @@ NGINX
       say "nginx's rules predate the shield (timeouts, CR/LF rules, security headers): updating them"
     elif nginx_slow; then
       say "nginx sends the site's scripts uncompressed (slow on phones): updating its rules"
+    elif nginx_unguarded; then
+      say "nginx's rules predate guard v2 (scanner addresses, sign-in's own limit): updating them"
     elif nginx_stale_map; then
       say "browsers may keep old copies of the site's pages: updating nginx's keep-time map"
     else
@@ -321,6 +365,7 @@ NGINX
 limit_req_zone $binary_remote_addr zone=__APP___api:10m rate=40r/s;
 limit_req_zone $binary_remote_addr zone=__APP___pages:10m rate=5r/s;
 limit_req_zone $binary_remote_addr zone=__APP___site:10m rate=30r/s;
+limit_req_zone $binary_remote_addr zone=__APP___auth:10m rate=3r/s;
 limit_conn_zone $binary_remote_addr zone=__APP___conn:10m;
 limit_req_status 429;
 limit_conn_status 429;
@@ -579,7 +624,7 @@ NGINX
     nginx_limits > "$tmp/limits"
     nginx_speed > "$tmp/speed"
     grep -qF 'location ^~ /api/' "$tmp/rules" && grep -qF "zone=${app}_api" "$tmp/rules" && grep -qF "zone=${app}_api:" "$tmp/limits" &&
-      grep -qE "$SHIELD_MARK" "$tmp/rules" && grep -qE "$SPEED_MARK" "$tmp/rules" && grep -qF "\$${var}_static_cache" "$tmp/rules" && grep -qF "map \$uri \$${var}_static_cache" "$tmp/speed" && grep -qF '# fresh v1' "$tmp/speed" ||
+      grep -qE "$SHIELD_MARK" "$tmp/rules" && grep -qF '# guard v2' "$tmp/rules" && grep -qF "zone=${app}_auth:" "$tmp/limits" && grep -qE "$SPEED_MARK" "$tmp/rules" && grep -qF "\$${var}_static_cache" "$tmp/rules" && grep -qF "map \$uri \$${var}_static_cache" "$tmp/speed" && grep -qF '# fresh v1' "$tmp/speed" ||
       die "the rules this script prints look wrong, so nothing was changed. Please report this."
     # 6 Dec 2026: ready-compressed copies (.gz) need nginx's gzip_static module; without it that one line is left out
     # (the files are then compressed as they are sent)

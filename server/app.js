@@ -155,7 +155,7 @@ const { ChatTrade, ChatTradeError } = require("./chattrade/engine");
 const { Feeds: GuardianFeeds } = require("./riskguardian/feeds");
 const { Calibrator: GuardianCalibrator } = require("./riskguardian/calibrate");
 // the front guard (5 Dec 2026): CR/LF and other control characters, path tricks, foreign host names, methods, overload shedding
-const { createShield, PUBLIC_HEADERS } = require("./shield");
+const { createShield, addressKey, PUBLIC_HEADERS, PRIVATE_CSP, API_CSP } = require("./shield");
 // 6 Dec 2026 (real-time rebuild, docs/architecture/31-realtime-rebuild.md): switches, metrics, the Zerodha budget
 const { Flags, setCurrent: setCurrentFlags } = require("./flags");
 const { metrics } = require("./metrics");
@@ -224,7 +224,7 @@ function limiter(max, windowMs) {
   const hits = new Map();
   return (req, res, next) => {
     const now = Date.now();
-    const key = req.ip || "?";
+    const key = addressKey(req.ip);
     const list = (hits.get(key) || []).filter((t) => now - t < windowMs);
     if (list.length >= max) {
       res.status(429).json({ error: "rate_limited", message: "Too many attempts. Try again later." });
@@ -544,10 +544,27 @@ function createApp(opts = {}) {
   }
   const roleOf = (email) => (identify(email) || {}).role || null;
 
+  // Signing out ends that session for good (28 Dec 2026): until now it only cleared the cookie in that browser, and a copy
+  // of the cookie taken earlier went on working for up to a week. Each signed-out cookie's fingerprint is kept until the
+  // cookie would have expired anyway (in the store, so a restart does not bring it back).
+  const fingerprint = (raw) => require("crypto").createHash("sha256").update(String(raw)).digest("hex").slice(0, 32);
+  const signedOut = new Map((Array.isArray(store.data.signedOut) ? store.data.signedOut : []).map((x) => [x.h, x.until]));
+  function endSession(raw) {
+    if (!raw) return;
+    const t = Date.now();
+    signedOut.set(fingerprint(raw), t + SESSION_TTL * 1000);
+    for (const [h, until] of signedOut) if (until <= t || signedOut.size > 2000) signedOut.delete(h);
+    store.update((d) => {
+      d.signedOut = [...signedOut].map(([h, until]) => ({ h, until }));
+    });
+  }
+
   function currentUser(req) {
     const raw = parseCookies(req.headers.cookie)[SESSION_COOKIE];
     const p = verify(raw, sessionKey);
-    if (!p || !p.email) return null;
+    // (a cookie signed for another purpose — the Zerodha hand-over carries "state" — is never a session)
+    if (!p || !p.email || p.state) return null;
+    if (signedOut.size && signedOut.has(fingerprint(raw))) return null;
     const id = identify(p.email); // looked up every time: removing an admin takes effect at once
     if (!id) return null;
     // "sign out everywhere" and a changed password raise this number; older cookies stop working
@@ -675,7 +692,7 @@ function createApp(opts = {}) {
   app.use("/api", (req, res, next) => {
     if (opts.rateLimit === false) return next();
     const user = parseCookies(req.headers.cookie)[SESSION_COOKIE] ? currentUser(req) : null;
-    const wait = user ? userBudget(`u:${user.email}`) : anonBudget(`a:${req.ip || "?"}`);
+    const wait = user ? userBudget(`u:${user.email}`) : anonBudget(`a:${addressKey(req.ip)}`);
     if (!wait) return next();
     res.set("Retry-After", String(wait));
     res.status(429).json({ error: "rate_limited", message: "Too many requests. Please wait a moment." });
@@ -691,8 +708,11 @@ function createApp(opts = {}) {
         Expires: "0",
         "X-Robots-Tag": "noindex, nofollow, noarchive, nosnippet, noimageindex",
         "X-Frame-Options": "DENY",
-        // the modern form of the same rule, plus no plugins and no foreign <base> (scripts are left to the existing rules)
-        "Content-Security-Policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'self'",
+        // shield v2 (28 Dec 2026): a full policy. The pages run only this site's own scripts; the API's answers run nothing.
+        "Content-Security-Policy": req.path.startsWith("/api/") ? API_CSP : PRIVATE_CSP,
+        // no other site may load these answers into its own pages, and each page gets a process of its own
+        "Cross-Origin-Resource-Policy": "same-origin",
+        "Origin-Agent-Cluster": "?1",
       });
     } else {
       // the public site (5 Dec 2026): scripts and styles only from here (and Google's fonts and analytics), never framed —
@@ -934,6 +954,7 @@ function createApp(opts = {}) {
   app.post("/api/auth/logout", (req, res) => {
     const u = currentUser(req);
     if (u) audit(req, "signout", u.email, {});
+    if (u) endSession(parseCookies(req.headers.cookie)[SESSION_COOKIE]);
     res.append("Set-Cookie", cookie(SESSION_COOKIE, "", { maxAge: 0, secure: isSecure(req) }));
     res.json({ ok: true });
   });

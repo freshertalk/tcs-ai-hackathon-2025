@@ -516,6 +516,9 @@ test("signing out is recorded, 'don't keep me signed in' gives a session cookie,
   assert.match([].concat(long.headers["set-cookie"]).find((c) => c.startsWith("vpt_session=")), /Max-Age=604800/);
 
   await s.request("POST", "/api/auth/logout", { cookie: long.jar });
+  // 28 Dec 2026: the signed-out cookie itself stops working (a copy taken earlier is useless); other devices stay in
+  assert.equal((await s.request("GET", "/api/auth/status", { cookie: long.jar })).json.user, null, "a signed-out cookie is dead");
+  assert.equal((await s.request("GET", "/api/auth/status", { cookie: keep.jar })).json.user.email, "short@corp.org", "the other device stays signed in");
   await s.request("DELETE", "/api/admin/admins/short%40corp.org", { cookie: s.boss });
   assert.equal((await s.request("GET", "/api/auth/status", { cookie: keep.jar })).json.user, null);
   assert.equal((await s.login("short@corp.org", STRONG)).status, 403, "they are no longer on the list, so they are refused");

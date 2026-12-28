@@ -34,7 +34,7 @@ export default function Contact() {
           <Reveal y={18}>
             <div className="reach__k">Phone</div>
             <div className="reach__v">
-              <a href={`tel:${PROFILE.phone}`}>{PROFILE.phone}</a>
+              <a href={`tel:${String(PROFILE.phone).replace(/[^+\d]/g, "")}`}>{PROFILE.phone}</a>
             </div>
           </Reveal>
           <Reveal y={18} delay={0.06}>
