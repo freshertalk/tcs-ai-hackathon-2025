@@ -80,8 +80,8 @@ fancy colors or odd designs", no lamps or sunset pictures). All of it is in `src
 
 | Colour | Value | Where |
 |---|---|---|
-| Warm white, stone | `#fbf9f6`, `#fffefd`, `#f4f0eb` | the page, cards, every second band |
-| Charcoal | `#2b1f21`, second `#5d5052` | text: warm, never pure black |
+| White, light grey | `#ffffff`, `#f5f5f5` | the page and cards; every second band (28 Dec 2026: plain white, not cream, the owner's wish) |
+| Charcoal | `#1d1d1f`, second `#5e5e5e` | text: never pure black |
 | Maroon | `#7a2032`, hover `#611727`, tint `#f8eeee` | the one accent: main button, links, dates, the selected item |
 | Gold | `#c39a5e` | thin marks only (a line, a dot, a ring), never text |
 | Dark maroon-brown | `#34191f`, footer `#2a1419` | the contact band and footer only |

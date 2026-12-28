@@ -42,7 +42,7 @@ export default function Home() {
   useEffect(() => {
     document
       .querySelector('meta[name="theme-color"]')
-      ?.setAttribute("content", "#fbf9f6");
+      ?.setAttribute("content", "#ffffff");
   }, []);
 
   return (

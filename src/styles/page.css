@@ -1,7 +1,9 @@
 /* =========================================================================
    vinaytiwari.org — the public page (28 Dec 2026)
    -------------------------------------------------------------------------
-   Sober and corporate, as the owner asked: warm white, stone and charcoal,
+   28 Dec 2026, later: the owner asked for a plain white page ("like apple.com"),
+   not cream: white, a light neutral grey for every other section, near-black text.
+   Sober and corporate, as the owner asked: white, grey and charcoal,
    with one deep maroon for what can be pressed and what matters. No blue,
    no pure black, no pictures but his own photograph.
 
@@ -17,24 +19,24 @@
    Text is 4.5:1 or better on whatever it sits on.
    ========================================================================= */
 .rv {
-  --white: #fffefd;
-  --stone: #f4f0eb;
-  --stone-2: #ebe4dc;
-  --char: #2b1f21;
-  --char-2: #5d5052;
+  --white: #ffffff;
+  --stone: #f5f5f5;
+  --stone-2: #e9e9e9;
+  --char: #1d1d1f;
+  --char-2: #5e5e5e;
   --maroon: #7a2032;
   --maroon-2: #611727;
   --blush: #f8eeee;
   --gold: #c39a5e;
 
-  --paper: #fbf9f6;
+  --paper: #ffffff;
   --ink: var(--char);
   --ink-2: var(--char-2);
-  --rule: #e8e1d9;
+  --rule: #e6e6e6;
   --r: 18px;
   --r-s: 10px;
-  --sh: 0 1px 2px rgba(64, 32, 34, 0.04), 0 10px 28px -14px rgba(64, 32, 34, 0.14);
-  --sh-up: 0 2px 4px rgba(64, 32, 34, 0.05), 0 22px 44px -18px rgba(64, 32, 34, 0.24);
+  --sh: 0 1px 2px rgba(0, 0, 0, 0.04), 0 10px 28px -14px rgba(0, 0, 0, 0.12);
+  --sh-up: 0 2px 4px rgba(0, 0, 0, 0.05), 0 22px 44px -18px rgba(0, 0, 0, 0.2);
   --soft: 0.32s cubic-bezier(0.22, 0.8, 0.24, 1);
   --em: var(--maroon);
   --accent: var(--maroon);
@@ -159,7 +161,7 @@
   background: var(--stone-2);
 }
 .rv .go--line {
-  border-color: #d3c7bc;
+  border-color: #d4d4d4;
   background: var(--white);
   color: var(--ink);
 }
@@ -169,12 +171,12 @@
   color: var(--em);
 }
 .rv .closing .go--line {
-  border-color: rgba(251, 247, 241, 0.42);
+  border-color: rgba(255, 255, 255, 0.42);
   background: transparent;
 }
 .rv .closing .go--line:hover {
   border-color: var(--em);
-  background: rgba(251, 247, 241, 0.08);
+  background: rgba(255, 255, 255, 0.08);
 }
 
 /* -------------------------------------------------------------- navigation */
@@ -182,14 +184,14 @@
   position: fixed;
   inset: 0 0 auto;
   z-index: 100;
-  background: rgba(251, 249, 246, 0.8);
+  background: rgba(255, 255, 255, 0.82);
   -webkit-backdrop-filter: saturate(1.5) blur(16px);
   backdrop-filter: saturate(1.5) blur(16px);
   color: var(--char);
   transition: box-shadow var(--soft);
 }
 .rv .topbar.is-stuck {
-  box-shadow: 0 1px 0 var(--rule), 0 12px 30px -22px rgba(64, 32, 34, 0.4);
+  box-shadow: 0 1px 0 var(--rule), 0 12px 30px -22px rgba(0, 0, 0, 0.3);
 }
 .rv .nav__row {
   display: flex;
@@ -464,10 +466,7 @@
 /* ------------------------------------------------------------ introduction */
 .rv .intro {
   padding-top: var(--nav-h);
-  background:
-  radial-gradient(60% 70% at 88% 0%, #f6e9e6 0%, transparent 70%),
-  radial-gradient(40% 44% at 0% 52%, #f8f1e6 0%, transparent 72%),
-  var(--paper);
+  background: var(--paper);
 }
 .rv .intro__row {
   display: grid;
@@ -542,14 +541,14 @@
   inset: 22px -12px -12px 22px;
   border: 1px solid rgba(195, 154, 94, 0.55);
   border-radius: 26px;
-  background: linear-gradient(150deg, #f3e3e1, #ead6d5);
+  background: var(--stone);
 }
 .rv .intro__frame {
   position: relative;
   aspect-ratio: 1 / 1.1;
   overflow: hidden;
   border-radius: 16px;
-  background: #d5cbc0;
+  background: var(--stone-2);
 }
 .rv .intro__him {
   display: block;
@@ -735,7 +734,7 @@
 .rv .stops li {
   position: relative;
   padding: 0 0 28px 30px;
-  border-left: 2px solid #dccfc4;
+  border-left: 2px solid #d4d4d4;
 }
 .rv .stops li:last-child {
   padding-bottom: 0;
@@ -787,10 +786,10 @@
   .rv .stops li {
     padding: 26px clamp(16px, 2vw, 32px) 0 0;
     border-left: 0;
-    border-top: 2px solid #dccfc4;
+    border-top: 2px solid #d4d4d4;
   }
   .rv .stops li:last-child {
-    border-color: #dccfc4;
+    border-color: #d4d4d4;
     padding-right: 0;
   }
   .rv .stops li::before {
@@ -813,7 +812,7 @@
   transition: box-shadow var(--soft), border-color var(--soft);
 }
 .rv .tile:hover {
-  border-color: #dccfc4;
+  border-color: #d4d4d4;
   box-shadow: var(--sh-up);
 }
 .rv .tile h3 {
@@ -925,7 +924,7 @@
   transition: box-shadow var(--soft), border-color var(--soft);
 }
 .rv .xp__item:hover {
-  border-color: #dccfc4;
+  border-color: #d4d4d4;
   box-shadow: var(--sh-up);
 }
 .rv .xp__item-t {
@@ -1025,7 +1024,7 @@
 }
 .rv .pj__row:hover,
 .rv .pj__row[aria-expanded="true"] {
-  background: #fdf9f7;
+  background: #fafafa;
 }
 .rv .pj__row:focus-visible {
   outline-offset: -3px;
@@ -1381,7 +1380,7 @@
 .rv .ai__chip {
   min-height: 40px;
   padding: 7px 16px 4px;
-  border: 1px solid #d3c7bc;
+  border: 1px solid #d4d4d4;
   border-radius: 999px;
   line-height: 1.25;
   text-align: left;
@@ -1402,14 +1401,14 @@
   min-width: 0;
   min-height: 48px;
   padding: 3px 15px 0;
-  border: 1px solid #8d7f80;
+  border: 1px solid #868686;
   border-radius: 12px;
   background: var(--white);
   color: var(--char);
   font: inherit;
 }
 .rv .ai__input::placeholder {
-  color: #6b5d5f;
+  color: #5e5e5e;
 }
 @media (min-width: 1000px) {
   .rv .faq > .shell,
@@ -1429,10 +1428,10 @@
 /* ---------------------------------------------------------------- contact */
 .rv .closing {
   --paper: #34191f;
-  --ink: #fbf7f1;
-  --ink-2: #d9ccc4;
+  --ink: #ffffff;
+  --ink-2: #ddd5d8;
   --em: #e3c3a4;
-  --rule: rgba(251, 247, 241, 0.2);
+  --rule: rgba(255, 255, 255, 0.2);
 }
 .rv .band.closing {
   background: radial-gradient(70% 90% at 100% 0%, #5b2230 0%, transparent 70%), var(--paper);
@@ -1473,9 +1472,9 @@
 }
 .rv .reach > * {
   padding: 18px 20px 14px;
-  border: 1px solid rgba(251, 247, 241, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 14px;
-  background: rgba(251, 247, 241, 0.05);
+  background: rgba(255, 255, 255, 0.05);
 }
 .rv .reach__k {
   color: var(--ink-2);
@@ -1490,7 +1489,7 @@
 }
 .rv .pagefoot__band {
   background: #2a1419;
-  color: #d9ccc4;
+  color: #ddd5d8;
 }
 .rv .pagefoot {
   display: flex;
@@ -1521,4 +1520,195 @@
   background: var(--white);
   box-shadow: var(--sh);
   color: var(--maroon);
+}
+
+/* =========================================================================
+   The lower sections, reworked (28 Dec 2026, the owner: "rework lower sections").
+   The path is five cards in a row, the stack four compact columns, the
+   companies a tab bar that shows all four on a phone, the projects carry
+   their year as a badge, and the papers are ticked lists.
+   ========================================================================= */
+/* ---- about: the four facts as one strip, like the figures above */
+.rv .facts {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0;
+  padding: 0;
+  border: 1px solid var(--rule);
+  border-radius: var(--r);
+  background: var(--white);
+  box-shadow: var(--sh);
+  overflow: hidden;
+}
+.rv .facts > div {
+  margin: -1px 0 0 -1px;
+  padding: 16px clamp(16px, 2vw, 28px) 13px;
+  border-top: 1px solid var(--rule);
+  border-left: 1px solid var(--rule);
+}
+.rv .facts dt {
+  font-size: 0.9rem;
+}
+@media (min-width: 900px) {
+  .rv .facts {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+/* ---- the path: each stop a card, joined by a short gold link */
+.rv .stops {
+  gap: 14px;
+}
+.rv .stops li,
+.rv .stops li:last-child {
+  padding: 20px 20px 18px;
+  border: 1px solid var(--rule);
+  border-top: 3px solid var(--gold);
+  border-radius: var(--r);
+  background: var(--white);
+  box-shadow: var(--sh);
+}
+.rv .stops li:last-child {
+  border-top-color: var(--maroon);
+}
+.rv .stops li::before {
+  content: none;
+}
+.rv .stops li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  left: 34px;
+  bottom: -15px;
+  width: 2px;
+  height: 14px;
+  background: var(--gold);
+}
+.rv .stops__when {
+  display: inline-block;
+  padding: 5px 11px 2px;
+  border-radius: 999px;
+  background: var(--blush);
+  font-size: 0.9rem;
+}
+.rv .stops h3 {
+  margin-top: 10px;
+}
+.rv .stops p {
+  font-size: 0.97rem;
+}
+@media (min-width: 1000px) {
+  .rv .stops li,
+  .rv .stops li:last-child {
+    padding: 20px 18px 18px;
+  }
+  .rv .stops li:not(:last-child)::after {
+    left: auto;
+    right: -15px;
+    top: 38px;
+    bottom: auto;
+    width: 14px;
+    height: 2px;
+  }
+}
+
+/* ---- the stack: icon beside the title, four columns on a wide screen */
+.rv .tile {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 14px;
+  align-content: start;
+  padding: clamp(20px, 1.8vw, 26px);
+}
+.rv .tile__ico {
+  grid-row: 1 / span 2;
+  margin-bottom: 0;
+}
+.rv .tile h3 {
+  align-self: end;
+  font-size: 1.22rem;
+}
+.rv .tile__note {
+  font-size: 0.94rem;
+}
+.rv .tile ul {
+  grid-column: 1 / -1;
+  gap: 7px;
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--rule);
+}
+.rv .tile li {
+  padding: 6px 12px 3px;
+  font-size: 0.94rem;
+}
+@media (min-width: 1180px) {
+  .rv .tiles {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+/* ---- experience: all four companies visible on a phone, as one bar */
+@media (max-width: 999px) {
+  .rv .xp__tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+    margin: 0 0 22px;
+    padding: 6px;
+    overflow: visible;
+    border: 1px solid var(--rule);
+    border-radius: var(--r);
+    background: var(--white);
+    box-shadow: var(--sh);
+  }
+  .rv .xp__tab {
+    padding: 11px 14px 8px;
+  }
+}
+.rv .xp__item {
+  border-top: 3px solid var(--gold);
+}
+
+/* ---- projects: the year as a badge */
+.rv .pj__yr {
+  justify-self: start;
+  padding: 5px 10px 2px;
+  border-radius: 8px;
+  background: var(--blush);
+  color: var(--maroon);
+  font-size: 0.9rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.rv .pj__row {
+  grid-template-columns: 3.6rem minmax(0, 1fr) 36px;
+}
+@media (min-width: 900px) {
+  .rv .pj__row {
+    grid-template-columns: 5rem minmax(0, 1.1fr) minmax(0, 1fr) 36px;
+  }
+}
+
+/* ---- the papers: ticked lists */
+.rv .cred__h {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.rv .cred__li {
+  position: relative;
+  padding-left: 30px;
+}
+.rv .cred__li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 13px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath d='M5 9.4l2.6 2.6L13 6.6' fill='none' stroke='%237a2032' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+      center / 18px no-repeat,
+    var(--blush);
 }
