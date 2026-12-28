@@ -51,26 +51,26 @@ export default function Writer() {
         <Head title={AUTHOR.heading} lang="hi">
           {AUTHOR.gloss}
         </Head>
+        <a className="novel" data-rise="" href={novel.href} target="_blank" rel="noreferrer">
+          <span>{novel.note.replace(" · ", ", ")}</span>
+          <b lang="hi">{novel.title}</b>
+          <span className="more">
+            {novel.hrefLabel}
+            <Arrow />
+          </span>
+        </a>
         <div className="author">
-          <div className="writer__text flow" lang="hi">
+          <div className="author__text flow" lang="hi" data-rise="">
             {AUTHOR.lines.map((l) => (
               <p key={l}>{whole(l)}</p>
             ))}
           </div>
-          <aside>
-            <a className="novel" href={novel.href} target="_blank" rel="noreferrer">
-              <span>{novel.note.replace(" · ", ", ")}</span>
-              <b lang="hi">{novel.title}</b>
-              <span className="more">
-                {novel.hrefLabel}
-                <Arrow />
-              </span>
-            </a>
+          <aside data-rise="">
             <blockquote>
               <p lang="hi">“{AUTHOR.motto}”</p>
               <cite>{AUTHOR.mottoGloss}</cite>
             </blockquote>
-            <ul className="writer__links">
+            <ul className="author__links">
               {links.map(({ Icon, label, href, ext }) => (
                 <li key={label}>
                   <a href={href} {...(ext ? { target: "_blank", rel: "noreferrer" } : {})}>

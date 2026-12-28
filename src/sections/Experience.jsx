@@ -51,7 +51,7 @@ export default function Experience() {
         </Head>
 
         {/* employers and the selected one's work: side by side on a wide screen */}
-        <div className="xp__body">
+        <div className="xp__body" data-rise="">
           <div
             className="xp__tabs"
             role="tablist"

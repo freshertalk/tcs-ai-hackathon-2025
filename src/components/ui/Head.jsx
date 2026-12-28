@@ -5,7 +5,7 @@ import { whole } from "./whole";
 
 export function Head({ title, lang, children }) {
   return (
-    <div className="head">
+    <div className="head" data-rise="">
       <h2 lang={lang}>{title}</h2>
       {children && <p>{whole(children)}</p>}
     </div>

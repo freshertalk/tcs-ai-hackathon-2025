@@ -13,7 +13,7 @@ export default function Faq() {
   return (
     <section id="faq">
       <Head title="Frequently asked questions" />
-      <div className="faq">
+      <div className="faq" data-rise="">
         {FAQ.map((f, i) => (
           <details key={f.q} open={i === 0}>
             <summary lang={f.lang}>

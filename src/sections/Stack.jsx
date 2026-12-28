@@ -21,14 +21,16 @@ export default function Stack() {
         </Head>
         <div className="skills">
           {SKILL_GROUPS.map((g) => (
-            <div className="skills__one" key={g.key}>
-              <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <div className="tile" key={g.key} data-rise="">
+              <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 {ICON[g.key]}
               </svg>
               <h3>{whole(g.title)}</h3>
               <ul>
                 {SKILLS[g.key].map((s) => (
-                  <li key={s}>{whole(s)}</li>
+                  <li key={s}>
+                    <span className="w">{s}</span>
+                  </li>
                 ))}
               </ul>
             </div>

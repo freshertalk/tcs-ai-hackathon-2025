@@ -73,7 +73,7 @@ export default function Nav({
     const wasOpen = open;
     setOpen(false);
     // the open menu holds the page still: let it close first
-    setTimeout(() => scrollToId(id, id === "top" ? 0 : 72), wasOpen ? 60 : 0);
+    setTimeout(() => scrollToId(id, id === "top" ? 0 : 52), wasOpen ? 60 : 0);
   };
 
   return (

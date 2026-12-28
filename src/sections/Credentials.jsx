@@ -20,7 +20,7 @@ export default function Credentials() {
         <Head title="Credentials" />
         <div className="cred">
           {LISTS.map(([title, rows]) => (
-            <div key={title}>
+            <div className="tile" key={title} data-rise="">
               <h3>{title}</h3>
               <ul>
                 {rows.map(([name, more]) => (

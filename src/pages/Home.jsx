@@ -1,7 +1,7 @@
 // src/pages/Home.jsx
 // The whole site is this one page: the person first, then the engineering,
 // then the writing, then how to reach him.
-import React, { useEffect } from "react";
+import React, { useEffect, useRef } from "react";
 
 import Nav from "../components/site/Nav";
 import Footer from "../components/site/Footer";
@@ -21,6 +21,7 @@ import Credentials from "../sections/Credentials";
 import Faq from "../sections/Faq";
 import Contact from "../sections/Contact";
 
+import useRise from "../hooks/useRise";
 import { PROFILE } from "../data/profile";
 
 const LINKS = [
@@ -39,6 +40,8 @@ const LINKS = [
 ];
 
 export default function Home() {
+  const page = useRef(null);
+  useRise(page);
   useEffect(() => {
     document
       .querySelector('meta[name="theme-color"]')
@@ -46,7 +49,7 @@ export default function Home() {
   }, []);
 
   return (
-    <div data-theme="tech" className="rv">
+    <div data-theme="tech" className="rv" ref={page}>
       <Seo page="home" />
       <a className="skip" href="#main">
         Skip to content
@@ -79,7 +82,7 @@ export default function Home() {
         <Contact />
       </main>
 
-      <Footer links={LINKS} />
+      <Footer />
       <ScrollTop />
     </div>
   );

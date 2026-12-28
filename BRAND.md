@@ -83,13 +83,14 @@ fancy colors or odd designs", no lamps or sunset pictures). All of it is in `src
 | White, light grey | `#ffffff`, `#f5f5f5` | the page and cards; every second band (28 Dec 2026: plain white, not cream, the owner's wish) |
 | Charcoal | `#1d1d1f`, second `#5e5e5e` | text: never pure black |
 | Maroon | `#7a2032`, hover `#611727`, tint `#f8eeee` | the one accent: main button, links, dates, the selected item |
-| Dark maroon-brown | `#2a1419` | the footer only |
+| Pale maroon | `#f7ecee` | every third project card, hover |
 
-- The corporate edition (28 December 2026, the owner: "too much animations", "enterprise grade, professional portfolio"): square corners,
-  hairlines instead of shadows, one grid. Nothing moves on scrolling or under the mouse; only a colour changes.
+- The large-type edition (28 December 2026, the owner: the calm of a product page, professional, "keep existing color", nothing copied):
+  very large Inter headlines, 28px tiles, much white space, projects on a shelf that moves sideways. One movement only: a block fades up
+  the first time it is reached (`src/hooks/useRise.js`), never the photograph. Layout, words and drawings are this page's own.
 - The page says nothing of the private area: a Login in the navbar was tried on 28 December 2026 and taken out the same day at the
   owner's word, for privacy (`loginHref` in `src/pages/Home.jsx`, commented out).
-- Open Sans for English, Anek Devanagari for Hindi beside it; the writer's long Hindi text in Tiro Devanagari Hindi.
+- Inter (open licence) for English, Anek Devanagari for Hindi beside it; the writer's long Hindi text in Tiro Devanagari Hindi.
 - Running text is justified (English from 600px wide, Hindi everywhere); no word is ever split across lines, not even at a hyphen or a
   slash: `src/components/ui/whole.js` (the owner's wish, 28 December 2026).
 - The only picture is his own photograph (`vinay-portrait`), shown plain and still: no 3D, no motion on it (the owner's wish, 28 December 2026).

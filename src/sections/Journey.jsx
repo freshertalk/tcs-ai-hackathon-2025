@@ -13,7 +13,7 @@ export default function Journey() {
     <section className="band" id="journey">
       <div className="shell">
         <Head title="Education and career path">From Ghazipur to Noida, by way of Indore, Pune and Bengaluru.</Head>
-        <ol className="route">
+        <ol className="route" data-rise="">
           {JOURNEY.map((j) => (
             <li key={j.when}>
               <span className="route__when">{j.when}</span>

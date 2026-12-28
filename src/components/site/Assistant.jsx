@@ -293,7 +293,7 @@ export default function Assistant() {
   return (
     <section id="assistant">
       <Head title="Ask the portfolio assistant" />
-      <div className="chat">
+      <div className="chat" data-rise="">
         {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-to-interactive-role */}
         <div className="ai__log" ref={logRef} role="log" aria-live="polite">
           {log.map((m, i) => (
