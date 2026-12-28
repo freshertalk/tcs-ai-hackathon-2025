@@ -71,7 +71,8 @@ const MODEL_VERSION = 4; // the stored sums are tied to the list of inputs: a mo
 // tested rows are a fair sample of all of them, and each horizon gets its own band width and its own calibration of the stated
 // chance. A model of an older recipe keeps serving while the new one is trained (it is retrained once, by itself).
 // 3 (28 Dec 2026): as 2, but only as much of a move is stated as the unseen sessions support (MIN_SLOPE).
-const RECIPE = 3;
+// 4 (28 Dec 2026): as 3, and the band has its own width for each part of the day (bandT below).
+const RECIPE = 4;
 const PIT_EVERY = 5; // a point-in-time profile is rebuilt every five sessions (the cost of one per session buys nothing)
 const TEMPS = [0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.4, 1.6, 1.8, 2];
 const T = TARGETS.length;
@@ -675,6 +676,8 @@ const emptyEval = () => ({
   bin: HORIZONS.map(() => BINS.slice(0, -1).map(() => [0, 0])), // [calls, right] by stated probability
   res: Array.from({ length: T }, () => Array.from({ length: BUCKETS }, () => [0, 0])), // [n, sum of squares] by regime
   zs: Array.from({ length: T }, () => []), // |residual| / sd, for the band width (sampled)
+  zp: HORIZONS.map(() => PARTS.map(() => [])), // the same by part of the day
+  held: HORIZONS.map(() => PARTS.map(() => [0, 0])), // [n, inside the band] by part of the day
   pp: new Float64Array(T),
   pa: new Float64Array(T),
 });
@@ -687,6 +690,37 @@ const emptyEval = () => ({
    gave the smallest squared error on rows NEITHER model had seen. Alpha 0 — the pooled model alone — stays unless an
    expert earns its place, and the evidence is re-counted every evening, so the choice can change as the market does. */
 const SEGMENTS = ["open", "mid", "close"];
+
+/* ---- the band's width by time of day (recipe 4, 28 Dec 2026) ----
+   One width served the whole session. Over nine mornings a model had not seen, the band said to hold 70% of the time held
+   47% of the 5-minute forecasts made at 9:20 and 57% of those made at 9:25–9:30: a stock's misses are far larger after the
+   opening than at midday. So each part of the day has a factor per horizon on the spread: the width that held 70% of that
+   part's unseen rows, over the width that held 70% of them all. The stated chance uses the same spread. A part's rows come
+   from few sessions, so the factor is drawn a quarter of the way back to 1; and every evening moves it a little. */
+const PARTS = [1, 3, 6, 12, 36, 63, SESSION_BARS]; // the bar after which each part ends: 9:20, 9:30, 9:45, 10:15, 12:15, 2:30, the close
+const partOf = (slot) => Math.max(0, PARTS.findIndex((end) => slot < end));
+/** The factor on the spread of horizon k at this bar: 1 without a table, or for a model of an older recipe. */
+const partScale = (bandT, k, slot) => (Array.isArray(bandT) && bandT[k] && num(bandT[k][partOf(slot)]) ? bandT[k][partOf(slot)] : 1);
+/** The factors, [horizon][part], from an evaluation's |miss| ÷ spread by part (ev.zp). */
+function bandTOf(ev, z70) {
+  return HORIZONS.map((_, k) =>
+    PARTS.map((__, g) => {
+      const z = ev.zp[k][g];
+      if (z.length < 300 || !(z70[k] > 0)) return 1;
+      const s = [...z].sort((a, b) => a - b);
+      return r4(Math.max(0.6, Math.min(2.2, (s[Math.floor(s.length * 0.7)] / z70[k]) ** 0.75)));
+    })
+  );
+}
+/** The evening's gentle step: a part that held fewer than the day as a whole is widened, one that held more is narrowed. */
+function bandTStep(bandT, ev) {
+  return bandT.map((row, k) =>
+    row.map((f, g) => {
+      const [n, held] = ev.held[k][g];
+      return n >= 50 && ev.n[k] ? r4(Math.max(0.6, Math.min(2.2, f * Math.exp(0.4 * (ev.cover[k] / ev.n[k] - held / n))))) : f;
+    })
+  );
+}
 const ALPHAS = [0, 0.25, 0.5, 0.75, 1];
 const SEG_MIN_ROWS = 6000;
 /* How much of the fitted move is stated. It is what the unseen sessions support, down to almost nothing: until 28 December 2026 at
@@ -760,8 +794,8 @@ function chooseAlpha(acc) {
  * Score a model on rows: direction, miss against "no move", the band, the stated-probability table and the residuals
  * by regime. `resSd` (T×BUCKETS) is needed for probabilities and bands; without it only residuals are gathered.
  */
-function scoreRows(ev, W, rows, { resSd = null, z70 = null, slope = null, bandScale = 1, keepZ = true, every = 1, segs = null, scales = null, bandK = null, temp = null, liveP = false } = {}) {
-  // `bandK` (recipe 2): one band width per horizon in place of the one `bandScale`. `liveP`: the stated chance exactly as the
+function scoreRows(ev, W, rows, { resSd = null, z70 = null, slope = null, bandScale = 1, keepZ = true, every = 1, segs = null, scales = null, bandK = null, bandT = null, temp = null, liveP = false } = {}) {
+  // `bandT` (recipe 4): the factor by time of day. `bandK` (recipe 2): one band width per horizon in place of the one `bandScale`. `liveP`: the stated chance exactly as the
   // live forecast states it — Φ(temperature × move ÷ (spread × band width)) — so the table of stated chances is the screen's own.
   let c = 0;
   for (const row of rows) {
@@ -789,9 +823,15 @@ function scoreRows(ev, W, rows, { resSd = null, z70 = null, slope = null, bandSc
         if (resSd) {
           const sd = resSd[k][row.bucket];
           const z = sd > 0 ? Math.abs(e) / sd : 0;
+          const g = partOf(row.s);
           if (keepZ && ev.zs[k].length < 40000) ev.zs[k].push(Math.round(z * 100) / 100);
-          const bs = bandK && num(bandK[k]) ? bandK[k] : bandScale;
-          if (z70 && z <= z70[k] * bs) ev.cover[k] += 1;
+          if (keepZ && ev.zp[k][g].length < 20000) ev.zp[k][g].push(Math.round(z * 100) / 100);
+          const bs = (bandK && num(bandK[k]) ? bandK[k] : bandScale) * partScale(bandT, k, row.s);
+          ev.held[k][g][0] += 1;
+          if (z70 && z <= z70[k] * bs) {
+            ev.cover[k] += 1;
+            ev.held[k][g][1] += 1;
+          }
           const pUp = liveP ? phi(((temp && num(temp[k]) ? temp[k] : 1) * p[k]) / (sd * bs)) : phi(p[k] / sd);
           const side = Math.max(pUp, 1 - pUp);
           const right = (pUp >= 0.5) === (y > 0) ? 1 : 0;
@@ -837,7 +877,7 @@ function z70Of(ev) {
    (a temperature below 1 makes the calls humbler; above 1, bolder). 1 stays unless another is clearly better, and the
    evidence is added to every evening, fading slowly. */
 /** Add to the evidence: each temperature's log loss per return horizon on `rows`, with the spread the live forecast uses. */
-function tempEvidence(acc, W, rows, { resSd, bandK = null, bandScale = 1, slope = null, segs = null, scales = null } = {}) {
+function tempEvidence(acc, W, rows, { resSd, bandK = null, bandT = null, bandScale = 1, slope = null, segs = null, scales = null } = {}) {
   const a = acc || { n: 0, ll: HORIZONS.map(() => TEMPS.map(() => 0)) };
   if (!resSd) return a;
   for (const row of rows) {
@@ -846,7 +886,7 @@ function tempEvidence(acc, W, rows, { resSd, bandK = null, bandScale = 1, slope 
     for (let k = 0; k < HORIZONS.length; k += 1) {
       const y = row.y[k];
       if (!num(y) || y === 0) continue;
-      const bs = bandK && num(bandK[k]) ? bandK[k] : bandScale;
+      const bs = (bandK && num(bandK[k]) ? bandK[k] : bandScale) * partScale(bandT, k, row.s);
       const sd = resSd[k][row.bucket] * bs;
       if (!(sd > 0)) continue;
       const ratio = p[k] / sd;
@@ -915,7 +955,7 @@ function forecastFrom(rawBars, ctx, model, { bias = 0, tilt = 0, tilts = null, l
     const h = HORIZONS[k];
     if (h > left) continue;
     // recipe 2: each horizon's own band width (bandK) and its own calibration of the stated chance (temp); without them, as before
-    const sd = model.resSd[k][row.bucket] * (Array.isArray(model.bandK) && num(model.bandK[k]) ? model.bandK[k] : scale);
+    const sd = model.resSd[k][row.bucket] * (Array.isArray(model.bandK) && num(model.bandK[k]) ? model.bandK[k] : scale) * partScale(model.bandT, k, row.s);
     const temp = Array.isArray(model.temp) && num(model.temp[k]) ? model.temp[k] : 1;
     // `tilts`: a correction of its own for each horizon (the recorded order book and open interest, when they have earned one)
     const mu = clip(p[k] + biasAt(k) + tilt + (tilts && num(tilts[k]) ? tilts[k] : 0), 2.5); // beyond 2.5σ the inputs are outside anything it has learned from
@@ -1066,6 +1106,6 @@ module.exports = {
   Stats, fit, solve, dot,
   emptyEval, predictRow, scoreRows, resSdOf, z70Of, summariseEval,
   RECIPE, PIT_EVERY, TEMPS, profileAt, tempEvidence, chooseTemp,
-  SEGMENTS, ALPHAS, SEG_MIN_ROWS, segOf, segFor, alphaEvidence, chooseAlpha,
+  PARTS, partOf, partScale, bandTOf, bandTStep, SEGMENTS, ALPHAS, SEG_MIN_ROWS, segOf, segFor, alphaEvidence, chooseAlpha,
   BASE_D, V2_D, MODEL_VERSION, CANDIDATES, fitCandidates, arenaEvidence, chooseChampion, SCALE_K, stockScaleOf, MIN_GAIN, MIN_SLOPE, slopeOf,
   forecastFrom, headline, callOf, settle, verdictOf, };

@@ -155,6 +155,7 @@ test("training with the honest recipe: split by session, a fair sample, per-hori
   assert.ok(Math.abs(out2.validation.chooseSessions - out2.validation.measureSessions) <= 1, "the unseen sessions alternate between the halves");
   assert.ok(out2.validation.choose > 1000 && out2.validation.measure > 1000);
   assert.deepEqual(m2.bandK, [1, 1, 1, 1, 1]);
+  assert.ok(m2.bandT.length === 5 && m2.bandT.every((r) => r.length === H.PARTS.length && r.every((v) => v >= 0.6 && v <= 2.2)), "a width for each part of the day");
   assert.ok(Array.isArray(m2.temp) && m2.temp.length === 5 && m2.temp.every((x) => H.TEMPS.includes(x)));
   const h3 = out2.validation.horizons.find((x) => x.h === 3);
   assert.ok(h3.dirAcc > 0.55, `direction on sessions that chose nothing ${h3.dirAcc}`);
@@ -363,4 +364,47 @@ test("with nothing to predict the forecast states almost no move, and never miss
   const out = await svc.train({ trigger: "test" });
   for (const x of out.validation.horizons) assert.ok(x.skill > -0.002, `${x.minutes} min: ${x.skill}`);
   assert.ok(Math.min(...svc.model().slope.slice(0, 5)) < 0.3, "the old floor is gone");
+});
+
+test("the band has its own width for each part of the day: learned from unseen rows, used live, stepped each evening", async () => {
+  // misses twice as large in the first bar: the factor there is above 1, elsewhere 1 or a little under
+  const ev = H.emptyEval();
+  const z70 = H.TARGETS.map(() => 1.04);
+  for (let i = 0; i < 1000; i += 1) {
+    const z = Math.abs(((i % 100) + 0.5) / 100) * 1.5; // its 70th percentile is about 1.05
+    for (let k = 0; k < H.HORIZONS.length; k += 1) {
+      ev.zp[k][0].push(z * 2);
+      ev.zp[k][4].push(z);
+    }
+  }
+  const t = H.bandTOf(ev, z70);
+  assert.ok(t[0][0] > 1.5 && t[0][0] < 1.9, `about double, drawn back to 1 (${t[0][0]})`);
+  assert.ok(Math.abs(t[0][4] - 1) < 0.05);
+  assert.equal(t[0][6], 1, "a part with too few rows keeps 1");
+  assert.deepEqual([0, 1, 2, 3, 12, 74].map(H.partOf), [0, 1, 1, 2, 4, 6]);
+  assert.equal(H.partScale(undefined, 0, 0), 1, "a model of an older recipe is read as before");
+
+  // live: wider at 9:20, the forecast itself unmoved, the chance humbler
+  const dates = weekdays("2026-01-05", 6);
+  const days = world(dates, 1, { seed: 3 }).stocks[0].days;
+  const prof = H.buildProfile(days.slice(0, 5));
+  const ctx = { sigma: prof.sigma, day: prof.day, beta: 1, vol: prof.vol, prevClose: H.cleanBars(days[4][1]).pop().c, prevDayRet: 0, trend: 0, mkt: null };
+  const W = H.TARGETS.map(() => [0.3, ...new Array(H.D - 1).fill(0)]);
+  const base = { W, resSd: H.TARGETS.map(() => [1, 1, 1]), z70, slope: null, bandScale: 1 };
+  const first = days[5][1].slice(0, 1);
+  const a = H.forecastFrom(first, ctx, base).horizons[3];
+  const b = H.forecastFrom(first, ctx, { ...base, bandT: t }).horizons[3];
+  assert.ok(b.high - b.low > 1.4 * (a.high - a.low));
+  assert.equal(b.price, a.price);
+  assert.ok(b.pUp > 0.5 && b.pUp < a.pUp);
+
+  // the evening: a part that held too few is widened, one that held too many narrowed, a thin one left
+  const day = H.emptyEval();
+  day.n[0] = 1000;
+  day.cover[0] = 700;
+  day.held[0][0] = [100, 40];
+  day.held[0][4] = [500, 400];
+  day.held[0][5] = [20, 2];
+  const n = H.bandTStep(H.HORIZONS.map(() => H.PARTS.map(() => 1)), day);
+  assert.ok(n[0][0] > 1.1 && n[0][4] < 1 && n[0][5] === 1);
 });

@@ -13,6 +13,7 @@
 
 const N = require("./market/nowcast");
 const T = require("./market/tapeflow");
+const H = require("./market/horizon");
 
 const MODEL = "market/nowcast-model.json";
 const MIN_TAKEN = 60; // a session with fewer minutes read than this is passed over
@@ -134,11 +135,11 @@ class Nowcast {
       hm = null;
     }
     if (!hm || !Array.isArray(hm.resSd)) return () => null;
-    return (k, bucket) => {
+    return (k, bucket, slot) => {
       const row = hm.resSd[k];
       if (!row || !num(row[bucket])) return null;
       const S = Array.isArray(hm.bandK) && num(hm.bandK[k]) ? hm.bandK[k] : num(hm.bandScale) ? hm.bandScale : 1;
-      return { sd: row[bucket] * S, z: hm.z70 && num(hm.z70[k]) ? hm.z70[k] : 1.04 };
+      return { sd: row[bucket] * S * H.partScale(hm.bandT, k, slot), z: hm.z70 && num(hm.z70[k]) ? hm.z70[k] : 1.04 };
     };
   }
 
@@ -175,7 +176,7 @@ class Nowcast {
               const o = (p - row.price) / row.price / row.sigma;
               if (!num(o) || Math.abs(o) > 12) continue;
               for (let k = 0; k < row.y.length && k < 5; k += 1) {
-                const band = sdOf(k, row.bucket);
+                const band = sdOf(k, row.bucket, row.s);
                 N.observe(sess, k, minute + offset, { o, mu: row.p[k], y: row.y[k], sd: band ? band.sd : null, z: band ? band.z : null });
               }
             }

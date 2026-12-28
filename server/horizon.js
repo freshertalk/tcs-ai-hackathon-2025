@@ -469,10 +469,11 @@ class Horizon {
     // 5b. recipe 2: each horizon's own band width (starts at 1: z70 is already each horizon's own) and its calibration of the
     //     stated chance (a temperature, chosen on the choosing half)
     const bandK = honest ? H.HORIZONS.map(() => 1) : null;
-    const tempEv = honest ? H.tempEvidence(null, Wtrain, pick, { resSd, bandK, slope, segs: segsTrain, scales }) : null;
+    const bandT = recipe >= 4 ? H.bandTOf(ev, z70) : null; // recipe 4: the width by time of day
+    const tempEv = honest ? H.tempEvidence(null, Wtrain, pick, { resSd, bandK, bandT, slope, segs: segsTrain, scales }) : null;
     const temp = honest ? H.chooseTemp(tempEv) : null;
     // 6. the numbers shown: the model as it will be used, and the original model alone, both on the half that chose nothing
-    const used = H.scoreRows(H.emptyEval(), Wtrain, judge, { resSd, z70, slope, keepZ: false, segs: segsTrain, scales, ...(honest ? { bandK, temp, liveP: true } : {}) });
+    const used = H.scoreRows(H.emptyEval(), Wtrain, judge, { resSd, z70, slope, keepZ: false, segs: segsTrain, scales, ...(honest ? { bandK, bandT, temp, liveP: true } : {}) });
     const pooledOnly = H.summariseEval(H.scoreRows(H.emptyEval(), Ws[0], judge, { keepZ: false }));
     // 7. the decision trees: what the model as used still misses, learned nonlinearly; per target, used only where they cut the
     //    miss on the choosing half AND the half that chose nothing confirms it (market/boost.js)
@@ -510,6 +511,7 @@ class Horizon {
       slope: Array.from(slope, (v) => Math.round(v * 1000) / 1000),
       bandScale: 1,
       recipe,
+      ...(bandT ? { bandT } : {}),
       ...(honest ? { bandK, temp, tempEv: { n: tempEv.n, ll: tempEv.ll.map((r) => r.map((v) => r2(v))) } } : {}),
       profiles,
       seg,
@@ -660,8 +662,8 @@ class Horizon {
           H.scoreRows(one, W, rows, { resSd: m.resSd, z70: m.z70, slope: m.slope, bandScale: m.bandScale, keepZ: false, segs, scales });
           H.scoreRows(evs.get(date), W, rows, { resSd: m.resSd, z70: m.z70, slope: m.slope, bandScale: m.bandScale, keepZ: false, segs, scales });
           if (perK) {
-            H.scoreRows(evsK.get(date), W, rows, { resSd: m.resSd, z70: m.z70, slope: m.slope, bandK: m.bandK, temp: m.temp, liveP: true, keepZ: false, segs, scales });
-            tempEv = H.tempEvidence(tempEv, W, rows, { resSd: m.resSd, bandK: m.bandK, slope: m.slope, segs, scales });
+            H.scoreRows(evsK.get(date), W, rows, { resSd: m.resSd, z70: m.z70, slope: m.slope, bandK: m.bandK, bandT: m.bandT, temp: m.temp, liveP: true, keepZ: false, segs, scales });
+            tempEv = H.tempEvidence(tempEv, W, rows, { resSd: m.resSd, bandK: m.bandK, bandT: m.bandT, slope: m.slope, segs, scales });
           }
           if (hasTrees) guard = B.guardAdd(guard, m.boost, rows, (row) => H.predictRow(W, row.x, m.slope, H.segFor(segs, row.s), scales && row.sym ? scales[row.sym] || 1 : 1));
           H.alphaEvidence(evidence, W, segNow ? segNow.W : null, rows);
@@ -710,6 +712,7 @@ class Horizon {
     let slope = m.slope;
     let bandScale = m.bandScale || 1;
     let bandK = perK ? m.bandK.slice() : null;
+    let bandT = perK && Array.isArray(m.bandT) ? m.bandT : null;
     const dayRecords = [];
     for (const date of dates) {
       const ev = evs.get(date);
@@ -722,6 +725,7 @@ class Horizon {
       // follows the 15-minute one's)
       const evk = perK ? evsK.get(date) : null;
       if (perK) bandK = bandK.map((bk, kk) => (evk.n[kk] ? Math.max(0.6, Math.min(2, bk * Math.exp(1.2 * (0.7 - evk.cover[kk] / evk.n[kk])))) : bk));
+      if (bandT) bandT = H.bandTStep(bandT, evk);
       resSd = resSd.map((row, k) =>
         row.map((sd, b) => {
           const [n, ss] = ev.res[k][b];
@@ -746,6 +750,7 @@ class Horizon {
     m.slope = Array.from(slope, (v) => Math.round(v * 1000) / 1000);
     m.bandScale = r4(bandScale);
     if (perK) m.bandK = bandK.map(r4);
+    if (bandT) m.bandT = bandT;
     if (tempEv) {
       m.tempEv = { n: tempEv.n, ll: tempEv.ll.map((r) => r.map((v) => r2(v))) };
       m.temp = H.chooseTemp(tempEv);

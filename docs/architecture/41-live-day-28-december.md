@@ -90,3 +90,35 @@ Pharma was the only sector up (+0.2%), metals the weakest (−0.9%). Largest fal
 **11:28 AM.** The morning's fall was bought back: Nifty +0.29% (it stood at −0.37% at 9:33), Bank Nifty +0.25%, India VIX back to 13.0. Of the
 100 stocks 50 were up and 50 down, against 15 and 83 at 9:33. Healthcare and pharma led (+1.0%, +0.9%), metals were weakest (−0.5%). Largest rise:
 DRREDDY +2.6% (it had opened 1.2% down); largest fall: BOSCHLTD −4.1%. Breadth in the first quarter of an hour did not carry the day so far.
+
+## 7. The 5 and 15-minute forecasts, scored on this morning
+
+100 stocks, 9:20 to 11:35, replayed through the server's own forecast code (`Horizon._compute`) on public 5-minute bars, each forecast seeing
+only finished bars. It is a replay, not the server's own record: that one also carries each stock's learned correction and the order book.
+
+| | Forecasts | Direction right | Miss, against "no change" | 70% band held |
+| --- | --- | --- | --- | --- |
+| 5 minutes | 2,700 | 48.5% | 0.119% / 0.119% | 69.5% |
+| 15 minutes | 2,500 | 46.5% | 0.217% / 0.217% | 66.0% |
+
+- **Direction was a coin toss, and the forecaster said so:** not one forecast leaned 55% or more to a side, so it called no trade.
+- **The weak spot was 9:50 to 10:15,** when the market turned up together: the 15-minute band held 44%.
+- **The band was wrong by time of day.** On the nine sessions before, with a model trained only on the days before each, the band held 47% at
+  9:20 and 74% in the afternoon. One width served the whole day.
+
+**Changed:** the band has a width for each part of the day (`bandT`, recipe 4, `server/market/horizon.js`), learned from unseen sessions and
+moved a little each evening. The stated chance uses the same spread. Forecast prices do not change. The same nine whole days, 64,800 to 66,600
+forecasts each:
+
+| Made at | 5 min, held before → now | 15 min, held before → now |
+| --- | --- | --- |
+| 9:20 | 46.6% → 66.9% | 48.8% → 66.1% |
+| 9:25–9:30 | 56.6% → 66.2% | 57.2% → 66.9% |
+| 9:35–9:45 | 64.6% → 64.6% | 63.3% → 67.6% |
+| 9:50–10:15 | 62.0% → 67.9% | 66.2% → 70.7% |
+| 10:20–12:15 | 68.3% → 70.1% | 69.1% → 70.6% |
+| 12:20–2:30 | 73.8% → 70.7% | 74.6% → 71.0% |
+| 2:35–close | 73.7% → 70.2% | 75.0% → 72.7% |
+
+Width and misses together (the interval score) improved 0.6–0.7%, on 9 of 9 days at 5 minutes and 8 of 9 at 15. The server starts using it after it
+retrains by itself, which it does outside market hours.
