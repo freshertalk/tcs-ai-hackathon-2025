@@ -345,6 +345,11 @@ class Filings {
     return { items, flag };
   }
 
+  /** The symbols whose ex-date (dividend, bonus, split) is that day, "YYYY-MM-DD": their price falls by the payout, not by selling. */
+  exOn(date) {
+    return [...new Set(this._load().items.filter((i) => i.kind === "action" && i.day === date && i.sym).map((i) => i.sym))].sort();
+  }
+
   status() {
     const rec = this._load();
     return {

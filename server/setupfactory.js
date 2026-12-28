@@ -66,10 +66,11 @@ class SetupFactory {
   /**
    * @param newest  () → the newest session the one-year store holds in full, or null
    * @param deep    () → the older history's status { sessions, … } or null     @param scanner the live scanner (its states' bars)
+   * @param exOn    (date) → the symbols on their ex-date that day (server/filings.js)
    * @param before  (date) → the last session before a date                     @param tell a critical alert (as the sniper's)
    */
-  constructor({ docs, scanner = null, newest, deep = () => null, before, isTradingDay = () => true, tell = () => {}, publish = () => {}, job = runJob, now = () => Date.now(), log = console }) {
-    Object.assign(this, { docs, scanner, newest, deep, before, isTradingDay, tell, publish, job, now, log });
+  constructor({ docs, scanner = null, newest, deep = () => null, before, isTradingDay = () => true, exOn = () => [], tell = () => {}, publish = () => {}, job = runJob, now = () => Date.now(), log = console }) {
+    Object.assign(this, { docs, scanner, newest, deep, before, isTradingDay, exOn, tell, publish, job, now, log });
     this._run = null;
     this.lastError = "";
   }
@@ -119,7 +120,7 @@ class SetupFactory {
     const search = force === null ? Boolean(this.searchDue(s)) : Boolean(force);
     const alive = (s.entries || []).filter((e) => e.stage === "trial" || e.stage === "proven");
     try {
-      const r = await this.job({ entries: alive.map(({ id, c, since }) => ({ id, c, since })), search });
+      const r = await this.job({ entries: alive.map(({ id, c, since }) => ({ id, c, since })), search, ex: this._exDates(this.newest()) });
       if (!r || r.empty || !r.newest) throw new Error("there is no stored 5-minute history yet");
       const at = new Date(this.now()).toISOString();
       const old = this.state(); // the live half may have written while the job ran
@@ -151,6 +152,22 @@ class SetupFactory {
     }
   }
 
+  /** { date: [symbols on their ex-date] }, with that day's added from the exchange's own list. Kept, so that the evening replays what the morning knew. */
+  _exDates(date) {
+    const s = this.docs.read(PAIR, null) || {};
+    const ex = { ...(s.ex || {}) };
+    let list = [];
+    try {
+      list = date ? this.exOn(date) || [] : [];
+    } catch (_) {
+      /* the filings could not be read: what is on record stands */
+    }
+    if (!list.length || ex[date]) return ex;
+    ex[date] = list;
+    this.docs.write(PAIR, { ...s, ex: Object.fromEntries(Object.entries(ex).sort((a, z) => (a[0] < z[0] ? 1 : -1)).slice(0, 400)) });
+    return ex;
+  }
+
   /** The overnight pair's evening: the past is what the rule had when it went on trial, the trial is what came after. */
   _pairNight({ newest, pair }) {
     const old = this.docs.read(PAIR, null) || {};
@@ -168,6 +185,7 @@ class SetupFactory {
   /** At 9:20: today's overnight pair, on paper until it is proven. Asked again until 9:24 when bars are still missing. */
   _pairMinute(now, today, min) {
     if (min < NP.RULE.entryMin || min >= NP.RULE.entryMin + 5 || !this.scanner || !this.scanner.states || !this.isTradingDay(today)) return;
+    const out = this.docs.read(PAIR, null) ? this._exDates(today)[today] || [] : [];
     const s = this.docs.read(PAIR, null);
     if (!s || !(s.stage === "trial" || s.stage === "proven") || (s.live && s.live.date === today && s.live.done)) return;
     const put = (live) => {
@@ -185,7 +203,7 @@ class SetupFactory {
       if (min === NP.RULE.entryMin + 4) put({ note: "Too few stocks had their first bar by 9:24, so there is no pair today." });
       return;
     }
-    const p = NP.pick(seen);
+    const p = NP.pick(seen.filter((x) => !out.includes(x.symbol)));
     if (!p) return put({ note: "No pair today: no stock on one of the two sides did it again this morning." });
     const at = new Date(now).toISOString();
     const legOf = (x, side) => ({ symbol: x.symbol, side, entry: tick(x.last), stop: tick(x.last * (1 + ((side === "long" ? -1 : 1) * NP.RULE.stop) / 100)), habit: x.habit, gap: Math.round(x.gap * 100) / 100, at });

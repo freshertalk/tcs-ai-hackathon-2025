@@ -8,13 +8,15 @@
 // THE RULE    for each stock: its overnight moves over the last 60 sessions, added up, against the other stocks'. Of those that did
 //             it again this morning (a gap on the habit's side, 0.3% or more beyond the middle stock's), BUY the weakest
 //             overnight, SELL SHORT the strongest. In at 9:20, stop 1.5%, out at the square-off time
+// LEFT OUT    a stock on its ex-dividend day: it opens lower by the dividend, which is no overnight fall (12 such buys in five
+//             years lost 0.85% on average)
 // ITS STATE   the edge is there before costs; costs take most of it. So it is paper until proof.js says otherwise
 //
 // The same functions pick in the evening's replay and at 9:20 live. Pure: no clock, no network, no record, no order.
 
 const { exitMinFor } = require("./session");
 
-const RULE = { version: 1, look: 60, habit: 1, gap: 0.3, stop: 1.5, entryMin: 560, notional: 100000, slipPct: 0.02, stressPct: 0.05, broken: 20, minStocks: 40 };
+const RULE = { version: 2, look: 60, habit: 1, gap: 0.3, stop: 1.5, entryMin: 560, notional: 100000, slipPct: 0.02, stressPct: 0.05, broken: 20, minStocks: 40 };
 const IST = 5.5 * 3600000;
 const num = (x) => typeof x === "number" && Number.isFinite(x);
 const minOf = (t) => Math.round(((t + IST) % 86400000) / 60000);
@@ -83,11 +85,12 @@ function pick(list) {
   return long && long.z < 0 && short.z > 0 ? { long, short } : null;
 }
 
-/** Every session replayed. @param rows { symbol: rowsOf(…) } @returns [{ date, n, R, stress, gross, net, long, short }] oldest first */
-function replay(rows) {
+/** Every session replayed. @param rows { symbol: rowsOf(…) } @param ex { date: [symbols on their ex-date] } @returns [{ date, n, R, stress, gross, net, long, short }] oldest first */
+function replay(rows, ex = {}) {
   const by = new Map();
   for (const [symbol, list] of Object.entries(rows))
     for (let i = RULE.look + 1; i < list.length; i += 1) {
+      if (ex[list[i].date] && ex[list[i].date].includes(symbol)) continue;
       const x = { symbol, habit: habitBefore(list, i), gap: nightOf(list[i - 1].c, list[i].o), row: list[i] };
       (by.get(list[i].date) || by.set(list[i].date, []).get(list[i].date)).push(x);
     }

@@ -13,7 +13,7 @@ const os = require("os");
 const W = require("./market/wideshots");
 const NP = require("./market/nightpair");
 
-async function work({ entries = [], search = false, flips }, { open, now = Date.now(), step = null }) {
+async function work({ entries = [], search = false, flips, ex }, { open, now = Date.now(), step = null }) {
   const { costOf } = require("./setuplab");
   const h = await open({ deep: true });
   if (!h.rows.size) return { empty: true };
@@ -29,7 +29,7 @@ async function work({ entries = [], search = false, flips }, { open, now = Date.
     await pause();
   }
   const newest = world.dates[world.dates.length - 1] || null;
-  const pair = { days: NP.replay(rows), tail: NP.tailOf(rows, newest) };
+  const pair = { days: NP.replay(rows, ex), tail: NP.tailOf(rows, newest) };
   const rec = search ? await W.measureWide({ world, cost: costOf, flips, now, where: "this server", pause, step }) : null;
   return { at: new Date(now).toISOString(), newest, from: world.dates[0] || null, sessions: world.dates.length, stocks: world.stocks, fresh, search: rec, tails: world.tails, pair };
 }

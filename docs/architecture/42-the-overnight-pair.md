@@ -69,3 +69,12 @@ may well end as "no more than luck". It never sends an order.
 `server/market/nightpair.js` (the rule), `server/factory-job.js` (the evening's replay on the server's own Zerodha bars), `server/setupfactory.js`
 (trial and the 9:20 pick, record `market/night-pair.json`), `src/admin/sniper/Setups.jsx`. Tests: `server/test/nightpair.test.js`.
 The first evening gives the replay on the server's own history, the first live pick is the next trading day at 9:20 AM.
+
+## Version 2, the same day: ex-dividend days left out
+
+A stock on its ex-date opens lower by the dividend (1.08% at the median): no overnight fall, but the rule read it as one and bought it.
+Five years of daily bars with dividends (Yahoo, NIFTY 100, open to close, before costs): 12 of 1,074 buys were on the stock's own ex-date and lost 0.85% on
+average (t -4.7), against +0.16% for the others. Without them 17 days change, by +0.83% a side (t 3.3), and the whole goes from +0.334% to +0.348%.
+Rare, so the total hardly moves, but the reason is mechanical and the days were bad ones. The ex-dates come from NSE's own feed (`filings.exOn`) and
+are kept in the pair's record, so the evening replays what the morning knew. Changed before the first day of the trial was recorded.
+Taking the dividends out of the 60-day habit as well was measured (+0.354%, and lower in 2026): not done.

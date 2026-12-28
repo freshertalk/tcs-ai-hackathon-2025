@@ -91,6 +91,7 @@ test("a stock's filings: found by the symbol or NSE's own name list; a board mee
   assert.equal(acme.flag.level, "caution");
   assert.match(acme.flag.text, /Board meeting today \(Financial Results\)/);
   assert.ok(!acme.items.some((i) => /Castings/.test(i.title + i.text)), "the other company's filing is not shown here");
+  assert.deepEqual([f.exOn("2026-12-28"), f.exOn("2026-12-29")], [["BWTOOLS"], []]);
   const bw = f.forSymbol("BWTOOLS", "");
   assert.match(bw.flag.text, /Ex-date today \(INTERIM DIVIDEND/);
   assert.ok(bw.items.some((i) => i.kind === "block" && i.side === "sell"));

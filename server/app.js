@@ -3049,6 +3049,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       deep: () => deepHistory.status(),
       before: () => supervisor.lastSession(),
       isTradingDay: (d) => nseCalendar.isTradingDay(d),
+      exOn: (d) => filings.exOn(d), // 28 Dec 2026: an ex-dividend opening is no overnight fall
       tell: (a) => {
         critical.add({ id: a.id, kind: a.kind, level: a.level, symbol: a.symbol, title: a.title, body: a.text, paper: a.paper });
         if (a.phone) Promise.resolve(notifier.send(`🏭 ${a.title}\n${a.text}\n(${BRAND.name})`, "alerts")).catch(() => {});

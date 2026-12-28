@@ -113,3 +113,33 @@ test("its life: the past is not its trial; 9:20 live picks what the evening repl
     assert.equal(told.filter((x) => /has proved itself/.test(x.title)).length, wanted ? 1 : 0);
   }
 });
+
+test("a stock on its ex-date is left out, live and in the evening alike, even when the filings no longer hold the date", async () => {
+  const data = market({ days: 110, edge: 0.008 });
+  const all = W.daysOf(data.S00).map((d) => d.date);
+  const today = all[101];
+  const run = async (exOn) => {
+    const docs = new FileDocs(fs.mkdtempSync(path.join(os.tmpdir(), "vpt-pair-")));
+    let day = all[100];
+    let now = at(day, 1000);
+    const states = new Map();
+    const f = new SetupFactory({ docs, scanner: { states }, newest: () => day, before: (d) => all[all.indexOf(d) - 1], exOn: (d) => exOn(d, now), log: quiet, now: () => now, job: (input) => work({ ...input, search: false }, { open: opener(upTo(data, day)), now }) });
+    await f.night();
+    for (const [s, l] of Object.entries(data)) states.set(s, { bars: l.filter((b) => b.t < at(today, 560)), tick: null });
+    now = at(today, 560) + 15000;
+    f.minute();
+    const live = f.view().pair.picks.map((p) => p.symbol);
+    day = today;
+    now = at(today, 1000);
+    await f.night();
+    const d = docs.read(PAIR, null).days.find((x) => x.date === today);
+    return { live, evening: d ? [d.long, d.short] : [] };
+  };
+  const plain = await run(() => []);
+  assert.equal(plain.live.length, 2);
+  const ex = await run((d, now) => (d === today && now < at(today, 600) ? [plain.live[0]] : []));
+  assert.ok(!ex.live.includes(plain.live[0]));
+  assert.deepEqual(ex.evening, ex.live);
+  const broken = await run(() => { throw new Error("no feed"); });
+  assert.deepEqual(broken.live, plain.live, "filings that cannot be read stop nothing");
+});
