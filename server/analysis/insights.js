@@ -4,10 +4,14 @@
 // from the Retrospective's days and trades; the page draws them and the AI is given them, so it never has to calculate.
 //
 // "Continue" and "avoid" are plain rules on the record: a group of trades (a time of entry, a side, a holding time, a weekday,
-// a stock) with at least MIN trades whose net is clearly positive or negative. They describe what has happened, not what will.
+// a stock) whose net is clear of luck, counted by whole days. They describe what has happened, not what will. Until 28 Dec 2026
+// three trades were enough ("Continue: Tuesday trades"); a warning still needs less than praise, because it only saves money.
 // Pure arithmetic: no AI, no network, no orders.
 
-const MIN = 3;
+const { stats } = require("../market/tradecore");
+
+const KEEP = { trades: 20, days: 10, t: 2 };
+const AVOID = { trades: 10, days: 5, t: -1.5 };
 const num = (x) => typeof x === "number" && Number.isFinite(x);
 const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
 const pct = (a, b) => (b ? Math.round((a / b) * 100) : null);
@@ -38,7 +42,8 @@ function group(trades, key, order = null) {
   }
   const rows = [...m.entries()].map(([k, list]) => {
     const wins = list.filter((t) => t.booked > 0).length;
-    return { key: k, trades: list.length, wins, winRate: pct(wins, list.length), net: r2(total(list, (t) => t.booked)), avg: r2(total(list, (t) => t.booked) / list.length), left: r2(total(list, (t) => t.left)) };
+    const st = stats(list.map((t) => t.booked), list.map((t) => t.date));
+    return { days: st.days, t: st.t, key: k, trades: list.length, wins, winRate: pct(wins, list.length), net: r2(total(list, (t) => t.booked)), avg: r2(total(list, (t) => t.booked) / list.length), left: r2(total(list, (t) => t.left)) };
   });
   return order ? rows.sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key)) : rows.sort((a, b) => b.net - a.net);
 }
@@ -102,9 +107,9 @@ function insights(days = []) {
     }, ["1 a day", "2–3 a day", "4 or more a day"]),
   };
   const WORDS = { entry: (k) => `Entries ${k}`, side: (k) => `${k} trades`, hold: (k) => `Trades held ${k}`, weekday: (k) => `${k} trades`, symbol: (k) => `Trading ${k}`, perDay: (k) => `Days with ${k.replace(" a day", " trade(s)")}` };
-  const found = Object.entries(groups).flatMap(([g, rows]) => rows.filter((r) => r.trades >= MIN && r.net !== 0).map((r) => ({ group: g, what: WORDS[g](r.key), trades: r.trades, winRate: r.winRate, net: r.net })));
-  const keep = found.filter((r) => r.net > 0 && r.winRate >= 50).sort((a, b) => b.net - a.net).slice(0, 5);
-  const avoid = found.filter((r) => r.net < 0 && r.winRate < 50).sort((a, b) => a.net - b.net).slice(0, 5);
+  const found = Object.entries(groups).flatMap(([g, rows]) => rows.map((r) => ({ days: r.days, t: r.t, group: g, what: WORDS[g](r.key), trades: r.trades, winRate: r.winRate, net: r.net })));
+  const keep = found.filter((r) => r.net > 0 && r.trades >= KEEP.trades && r.days >= KEEP.days && num(r.t) && r.t >= KEEP.t).sort((a, b) => b.net - a.net).slice(0, 5);
+  const avoid = found.filter((r) => r.net < 0 && r.trades >= AVOID.trades && r.days >= AVOID.days && num(r.t) && r.t <= AVOID.t).sort((a, b) => a.net - b.net).slice(0, 5);
   const notes = [];
   if (kpis.avgWin !== null && kpis.avgLoss !== null && -kpis.avgLoss > kpis.avgWin) notes.push("Your average loss is bigger than your average win: cut losses sooner or let a winner pay for more than one loser.");
   if (kpis.holdWin !== null && kpis.holdLoss !== null && kpis.holdLoss > kpis.holdWin * 1.3) notes.push(`You hold losers longer (${kpis.holdLoss} min) than winners (${kpis.holdWin} min).`);
@@ -112,7 +117,7 @@ function insights(days = []) {
   if (left > 0 && left > Math.abs(cum)) notes.push("What you left on the table is more than your whole net result: decide the exit before you enter.");
   const turned = trades.filter((t) => t.outcome === "winner-to-loser").length;
   if (turned) notes.push(`${turned} trade${turned === 1 ? "" : "s"} went from profit to loss: move the stop to your entry once a trade has paid.`);
-  return { kpis, equity, groups: { ...groups, symbol: [...groups.symbol.slice(0, 5), ...groups.symbol.slice(5).slice(-5)] }, keep, avoid, notes, minTrades: MIN };
+  return { kpis, equity, groups: { ...groups, symbol: [...groups.symbol.slice(0, 5), ...groups.symbol.slice(5).slice(-5)] }, keep, avoid, notes, minTrades: AVOID.trades, need: { keep: KEEP, avoid: AVOID } };
 }
 
-module.exports = { insights, MIN };
+module.exports = { insights, KEEP, AVOID };

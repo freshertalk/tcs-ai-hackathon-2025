@@ -240,3 +240,10 @@ NSE's rules of 7 December 2026 were in the session table (`market/session.js`), 
 trading-skills file, a Desk note, the printed calendar and four manual pages still gave the times of before: 3:12 PM in F&O stocks, or "about
 3:15 to 3:20". The AI planned 13 minutes short in those stocks. All say 3:25 PM now. In a kept skills file only the desk's own line is read with
 the new time; the owner's own words stay. The Autopilot's grading fills a jumped stop at the open, like the rest.
+
+## 17. Levels and habits: no advice from a handful
+
+- **"This level has held N%"** switched to a stock's own record after 8 tests, where luck alone moves the share by 17 points. It now needs 30;
+  until then the record of all stocks is shown, named as such (`OWN_TESTS` in `trading/levellearn.js`).
+- **"What to continue"** on your own trades needed three trades. It needs 20 over 10 days and a profit of twice its own error; **"what to avoid"**
+  10 over 5 days, because a warning only saves money (`analysis/insights.js`). The page says so.

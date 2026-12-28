@@ -111,7 +111,7 @@ const Advice = ({ title, rows, good }) => (
           <li key={r.what}>
             <b>{r.what}</b>
             <span>
-              <em className={tone(r.net)}>{signed(r.net)}</em> over {r.trades} trades · {pc(r.winRate)} won
+              <em className={tone(r.net)}>{signed(r.net)}</em> over {r.trades} trades{r.days ? ` on ${r.days} days` : ""} · {pc(r.winRate)} won
             </span>
           </li>
         ))}
@@ -319,7 +319,7 @@ export default function ExitInsights({ from, to, only = "", label }) {
         <Bars title="Stocks: best and worst" rows={x.groups.symbol} />
         {d.outcomes && d.outcomes.length > 0 && <Bars title="How the trades ended" rows={d.outcomes.map((o) => ({ key: o.name, net: o.net, trades: o.count, winRate: null }))} />}
       </div>
-      <p className="xi-dim">“Continue” and “avoid” need at least {x.minTrades} trades in a group. They describe what has happened, not what will.</p>
+      <p className="xi-dim">{x.need ? `“Continue” needs ${x.need.keep.trades} trades over ${x.need.keep.days} days in a group, “avoid” ${x.need.avoid.trades} over ${x.need.avoid.days}, and a result clear of luck.` : `“Continue” and “avoid” need at least ${x.minTrades} trades in a group.`} They describe what has happened, not what will.</p>
       <Coach ai={d.ai} body={{ from, to, ...(only ? { only } : {}) }} onDone={load} />
     </div>
   );

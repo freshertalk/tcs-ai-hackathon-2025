@@ -12,10 +12,20 @@ test("win rate, profit factor, streaks and drawdown from the trader's own days",
   const k = out.kpis;
   assert.deepEqual([k.days, k.trades, k.net, k.winRate, k.dayWinRate, k.profitFactor, k.bestStreak, k.worstStreak, k.drawdown], [3, 6, -300, 50, 33, 0.83, 1, 2, 1800]);
   assert.deepEqual(out.equity.map((e) => e.total), [1500, 300, -300]);
-  assert.ok(out.keep.some((x) => x.what === "Entries 9:15–9:45" && x.net === 1500));
-  assert.ok(out.avoid.some((x) => x.what === "Short trades" && x.net === -1800));
+  assert.deepEqual([out.keep, out.avoid], [[], []], "three trades say nothing yet"); // 28 Dec 2026
   assert.ok(out.notes.some((n) => /profit to loss/.test(n)));
   assert.ok(out.notes.some((n) => /hold losers longer/.test(n)));
+});
+
+test("28 Dec 2026: advice comes only from enough trades and days, clear of luck; a warning sooner than praise", () => {
+  const dated = (n, make) => Array.from({ length: n }, (_, i) => day(`2026-11-${String(i + 1).padStart(2, "0")}`, make(i)));
+  const late = { side: "short", entryClock: "14:00", holdMin: 90, symbol: "INFY" };
+  const out = insights(dated(12, (i) => [t(500 + (i % 3) * 100), t(i % 4 ? 400 : -200), ...(i < 6 ? [t(-400 - i * 20, late), t(-300, late)] : [])]));
+  const morning = out.keep.find((x) => x.what === "Entries 9:15–9:45");
+  assert.ok(morning && morning.trades === 24 && morning.days === 12);
+  assert.ok(out.avoid.some((x) => x.what === "Short trades" && x.trades === 12 && x.days === 6));
+  const lucky = insights([...dated(11, () => [t(-50), t(60)]), day("2026-11-20", [t(9000)])]);
+  assert.equal(lucky.keep.some((x) => x.what === "Long trades"), false, "one lucky day is not a habit to continue");
 });
 
 test("no trades: figures are empty, nothing is invented", () => {

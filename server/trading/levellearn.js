@@ -31,6 +31,7 @@ const { roundStep } = require("./exitlevels");
 const IST = 5.5 * 3600 * 1000;
 const TICK = 0.05;
 const HORIZON = 30; // minutes a test is given to resolve
+const OWN_TESTS = 30; // a stock's own record counts from here; it was 8, where luck alone moves the share by 17 points (28 Dec 2026)
 const num = (x) => typeof x === "number" && Number.isFinite(x);
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 const clock = (ms) => new Date(ms + IST).toISOString().slice(11, 16);
@@ -267,7 +268,7 @@ function rate(counts, prefix) {
 /**
  * How often a level of these kinds has held.
  * @param summary  what `summarize` returned
- * @param symbol   the stock (its own record is used once it has eight resolved tests)
+ * @param symbol   the stock (its own record is used once it has OWN_TESTS resolved tests)
  * @param sources  the level's kinds, as the level map names them
  * @param ctx      { at (ms) } — also the record for that part of the day, when there is one
  * @returns { source, name, pct, n, scope: "this stock" | "all stocks", hour: { name, pct, n } | null } or null
@@ -279,7 +280,7 @@ function holdOf(summary, symbol, sources, ctx = {}) {
     if (!NAME[src]) continue;
     const own = rate(summary.bySymbol && summary.bySymbol[symbol], `s|${src}`);
     const all = rate(summary.all, `s|${src}`);
-    const c = own.n >= 8 ? { ...own, scope: "this stock" } : all.n >= 20 ? { ...all, scope: "all stocks" } : null;
+    const c = own.n >= OWN_TESTS ? { ...own, scope: "this stock" } : all.n >= 20 ? { ...all, scope: "all stocks" } : null;
     if (!c) continue;
     if (!best || (c.scope === "this stock" && best.scope !== "this stock") || (c.scope === best.scope && c.n > best.n)) best = { source: src, name: NAME[src], pct: c.pct, n: c.n, scope: c.scope };
   }
@@ -300,10 +301,19 @@ function table(summary, symbol = null) {
     const all = rate(summary.all, `s|${src}`);
     const own = symbol ? rate(summary.bySymbol && summary.bySymbol[symbol], `s|${src}`) : null;
     const hours = BUCKETS.map((b) => ({ id: b[0], name: b[2], ...rate(summary.all, `t|${src}|${b[0]}`) })).filter((h) => h.n >= 10);
-    return { source: src, name: NAME[src], held: all.held, broke: all.broke, n: all.n, pct: all.pct, own: own && own.n >= 8 ? { n: own.n, pct: own.pct } : null, hours };
+    return { source: src, name: NAME[src], held: all.held, broke: all.broke, n: all.n, pct: all.pct, own: own && own.n >= OWN_TESTS ? { n: own.n, pct: own.pct } : null, hours };
   })
     .filter((r) => r.n > 0)
     .sort((a, b) => b.n - a.n);
+}
+
+/**
+ * Do two shares differ by more than luck? Three times the error of their difference: the best and the worst of several hours are
+ * compared, and tests of one day go together. 28 Dec 2026: 6 points on 30 tests was a finding, and luck alone moves that by 13.
+ */
+function apart(x, y) {
+  const p = (x.pct * x.n + y.pct * y.n) / (x.n + y.n) / 100;
+  return Math.abs(x.pct - y.pct) / 100 > 3 * Math.sqrt(p * (1 - p) * (1 / x.n + 1 / y.n));
 }
 
 /**
@@ -320,13 +330,13 @@ function lessons(summary, extra = {}) {
   const gaps = [];
   for (const r of rows) {
     const hs = r.hours.filter((h) => h.n >= 12).sort((a, b) => b.pct - a.pct);
-    if (hs.length >= 2 && hs[0].pct - hs[hs.length - 1].pct >= 15) gaps.push({ d: hs[0].pct - hs[hs.length - 1].pct, text: `${r.name} holds more often ${hs[0].name} (${hs[0].pct}% of ${hs[0].n}) than ${hs[hs.length - 1].name} (${hs[hs.length - 1].pct}% of ${hs[hs.length - 1].n}).` });
+    if (hs.length >= 2 && hs[0].pct - hs[hs.length - 1].pct >= 15 && apart(hs[0], hs[hs.length - 1])) gaps.push({ d: hs[0].pct - hs[hs.length - 1].pct, text: `${r.name} holds more often ${hs[0].name} (${hs[0].pct}% of ${hs[0].n}) than ${hs[hs.length - 1].name} (${hs[hs.length - 1].pct}% of ${hs[hs.length - 1].n}).` });
   }
   gaps.sort((a, b) => b.d - a.d).slice(0, 3).forEach((g) => out.push(g.text));
   const pair = (prefix, a, b, min, text) => {
     const x = rate(summary.all, `${prefix}|${a}`);
     const y = rate(summary.all, `${prefix}|${b}`);
-    if (x.n >= min && y.n >= min && Math.abs(x.pct - y.pct) >= 6) out.push(text(x, y));
+    if (x.n >= min && y.n >= min && Math.abs(x.pct - y.pct) >= 6 && apart(x, y)) out.push(text(x, y));
   };
   pair("v", "high", "low", 30, (x, y) => `A level tested on high volume (1.5× the usual five minutes) held ${x.pct}% of ${x.n} times; on low volume ${y.pct}% of ${y.n}.`);
   pair("x", "stretched", "normal", 25, (x, y) => `With RSI stretched into the level (70 or more into resistance, 30 or less into support) it held ${x.pct}% of ${x.n} times, against ${y.pct}% of ${y.n} otherwise.`);
@@ -336,4 +346,4 @@ function lessons(summary, extra = {}) {
   return out;
 }
 
-module.exports = { studyDay, summarize, rate, holdOf, table, lessons, NAME, SOURCES, BUCKETS, bucketOf };
+module.exports = { studyDay, summarize, rate, holdOf, table, lessons, apart, NAME, SOURCES, BUCKETS, bucketOf };

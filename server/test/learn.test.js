@@ -100,14 +100,17 @@ test("the days added up: how often each kind of level held, for the stock and fo
   assert.deepEqual([sum.days, sum.from, sum.to, sum.symbols], [10, "2026-11-01", "2026-11-10", 2]);
   assert.deepEqual(rate(sum.all, "s|prev-high"), { held: 20, broke: 20, n: 40, pct: 50 });
   const h = holdOf(sum, "SBIN", ["prev-high", "wall", "ladder"], { at: at(D, "09:50") });
-  assert.deepEqual([h.source, h.pct, h.n, h.scope], ["prev-high", 50, 20, "this stock"]);
+  assert.deepEqual([h.source, h.pct, h.n, h.scope], ["prev-high", 50, 40, "all stocks"], "twenty tests of its own are too few (28 Dec 2026)");
+  const more = summarize([...days, ...days.map((d) => ({ ...d, date: d.date.replace("-11-", "-10-") }))]);
+  assert.deepEqual([holdOf(more, "SBIN", ["prev-high"]).n, holdOf(more, "SBIN", ["prev-high"]).scope], [40, "this stock"]);
   assert.deepEqual(h.hour, { name: "the first 45 minutes", pct: 100, n: 20 });
   assert.equal(holdOf(sum, "TCS", ["prev-high"]).scope, "all stocks", "a stock without its own record reads the desk's");
   assert.equal(holdOf(sum, "SBIN", ["wall", "ladder", "entry"]), null, "a kind of level the learner does not study has no record");
   assert.equal(holdOf(summarize([days[0]]), "SBIN", ["prev-high"]), null, "too few tests: no record is quoted");
   const rows = table(sum, "SBIN");
   assert.ok(rows[0].n >= rows[1].n, "the most tested first");
-  assert.deepEqual(rows.find((r) => r.source === "prev-high").own, { n: 20, pct: 50 });
+  assert.deepEqual(rows.find((r) => r.source === "prev-high").own, null);
+  assert.deepEqual(table(more, "SBIN").find((r) => r.source === "prev-high").own, { n: 40, pct: 50 });
   const text = lessons(sum, { aiLevels: "The AI's exit levels on this desk: 7 of 12." });
   assert.match(text[0], /^Measured by the desk on 10 trading days \(2026-11-01 to 2026-11-10\), 2 stocks, \d+ tests of a level\./);
   assert.ok(text.some((l) => /^The previous day's high held on 50% of 40 tests\.$/.test(l)));
@@ -158,7 +161,7 @@ test("after the close the desk studies the day by itself, catches up on the days
   assert.match(written[0].body, /- The AI's exit levels on this desk: First target reached before the stop on 7 of 12 sets/);
   // what it learned is there for the level map and for TradeAI
   const h = w.holdOf("SBIN", ["prev-high"], { at: at(D, "09:50") });
-  assert.deepEqual([h.pct, h.n, h.scope], [50, 8, "this stock"]);
+  assert.equal(h, null, "eight tests of its own and sixteen in all are too few to quote");
   const v = w.view("SBIN");
   assert.deepEqual([v.available, v.days, v.symbol], [true, 4, "SBIN"]);
   assert.ok(v.levels.length >= 4 && v.findings.length >= 3);
@@ -328,4 +331,11 @@ test("the Live board tells the AI each level's record and what the other feature
   assert.match(f.summary, /^Long from ₹102\.00: target 1 ₹\d+\.\d\d .* Take profit at the next level\.$/);
   assert.match(f.detail.checked, /^2 of 2 choices passed the desk's check$/);
   assert.equal(d.board().positions[0].levels.targets[0].held.pct, 64);
+});
+
+test("28 Dec 2026: two shares are called different only beyond luck", () => {
+  const { apart } = require("../trading/levellearn");
+  assert.equal(apart({ pct: 57, n: 30 }, { pct: 50, n: 30 }), false);
+  assert.equal(apart({ pct: 60, n: 100 }, { pct: 50, n: 100 }), false);
+  assert.equal(apart({ pct: 60, n: 1000 }, { pct: 50, n: 1000 }), true);
 });
