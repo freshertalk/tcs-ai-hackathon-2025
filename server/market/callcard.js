@@ -240,6 +240,8 @@ function compose({ symbol, bars, days = null, bench = null, now = Date.now() }) 
     range = RF.forecastNow(null, bench && bench.range ? bench.range.model : null, { today, sessions });
     // the 99% range from the price now (28 Dec 2026)
     wall = WALL.wallNow(sessions, bench && bench.wall ? bench.wall.model : null, { today, min: Math.floor(((now + 5.5 * 3600000) % 86400000) / 60000), price: ok[ok.length - 1].c });
+    // how likely each level is to be touched before the close, from the same measured table
+    if (levels && wall && wall.reach) for (const z of [...(levels.resistances || []), ...(levels.supports || [])]) z.touchPct = WALL.touchPct(wall.from, z.price, wall.reach);
   } catch (_) {
     range = null;
   }

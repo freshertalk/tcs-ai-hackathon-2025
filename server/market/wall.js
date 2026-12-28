@@ -18,6 +18,11 @@
 
 const VERSION = "wall-v1";
 const MULT = [[555, 2.15], [615, 1.68], [675, 1.49], [735, 1.33], [795, 1.19], [855, 0.96], [915, 0.5], [930, 0.25]];
+// the chance of a touch has its own numbers: the 99% range is stretched for the rare day, and that room must not leak in here. PACE: how
+// far one side usually still goes at each time, as a share of 9:15's. TOUCH: how often it went at least that many scales, %. Hourly bars
+// of 2024 and 2025, 100 stocks; 2026 was kept aside
+const PACE = [[555, 1], [615, 0.734], [675, 0.625], [735, 0.533], [795, 0.448], [855, 0.35], [915, 0.176], [930, 0.088]];
+const TOUCH = [[0, 100], [0.05, 90.2], [0.1, 82.3], [0.2, 66.9], [0.3, 53.3], [0.4, 41.8], [0.5, 32.4], [0.6, 25], [0.7, 19.2], [0.85, 12.9], [1, 8.6], [1.25, 4.5], [1.5, 2.5], [2, 0.9], [2.7, 0.3]];
 const EVE = 2.59; // from the last close to the end of the next session, the night included
 const CHECKS = [570, 615, 675, 735, 795, 855, 900];
 const NEED = 20;
@@ -29,15 +34,17 @@ const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
 const r4 = (x) => (num(x) ? Math.round(x * 10000) / 10000 : null);
 const minOf = (t) => Math.floor(((t + IST) % 86400000) / 60000);
 
-function multAt(min) {
-  if (min <= MULT[0][0]) return MULT[0][1];
-  for (let i = 1; i < MULT.length; i += 1) {
-    const [a, x] = MULT[i - 1];
-    const [b, y] = MULT[i];
-    if (min <= b) return x + ((y - x) * (min - a)) / (b - a);
+/** A table [[x, y]] read at a point, straight between its rows and flat beyond them. */
+function readAt(table, at) {
+  if (at <= table[0][0]) return table[0][1];
+  for (let i = 1; i < table.length; i += 1) {
+    const [a, x] = table[i - 1];
+    const [b, y] = table[i];
+    if (at <= b) return x + ((y - x) * (at - a)) / (b - a);
   }
-  return MULT[MULT.length - 1][1];
+  return table[table.length - 1][1];
 }
+const multAt = (min) => readAt(MULT, min);
 const rangeOf = (d) => Math.log(d.h / d.l);
 /** The scale before session k (without the market and the gap), and the 20-session average, or null. @param S [{ o, h, l, c }] */
 function baseOf(S, k) {
@@ -74,7 +81,7 @@ function wallNow(S, model, { today, min, price = null } = {}) {
   const m = Math.max(1, wild.get(S[k - 1].date) || 1);
   const stretch = model && num(model.stretch) ? Math.min(1.6, Math.max(1, model.stretch)) : 1;
   const from = live ? (num(price) && price > 0 ? price : last.c) : last.c;
-  const w = (live ? multAt(min) * (b.base * m + 0.5 * gapOf(S, k, last.o)) : EVE * b.base * m) * stretch;
+  const w = live ? multAt(min) * (b.base * m + 0.5 * gapOf(S, k, last.o)) * stretch : EVE * b.base * m * stretch;
   return {
     version: VERSION,
     available: true,
@@ -83,11 +90,25 @@ function wallNow(S, model, { today, min, price = null } = {}) {
     low: r2(from * Math.exp(-w)),
     high: r2(from * Math.exp(w)),
     pct: r2((Math.exp(w) - 1) * 100),
+    ...(live ? { reach: reachOf(S, k, last.o, min, { wild: m }) } : {}),
     wild: r2(m),
     marketKnown: known,
     stretch: r2(stretch),
     held: (model && model.held) || null,
   };
+}
+
+/** One side's usual reach in logs from `min` until `left` minutes later (the close when not given): what touchPct measures against. */
+function reachOf(S, k, open, min, { wild = 1, left = null } = {}) {
+  const b = baseOf(S, k);
+  if (!b || !(min < 930) || (num(left) && left <= 0)) return null;
+  const w = readAt(PACE, min) * (b.base * Math.max(1, wild) + 0.5 * gapOf(S, k, open));
+  return num(left) ? w * Math.sqrt(Math.min(1, left / (930 - Math.max(555, min)))) : w;
+}
+/** The chance, %, that `price` is touched from `last` before then. Measured; no direction assumed. */
+function touchPct(last, price, reach) {
+  if (!(last > 0) || !(price > 0) || !(reach > 0)) return null;
+  return Math.round(readAt(TOUCH, Math.abs(Math.log(price / last)) / reach));
 }
 
 /** One stock's part of the nightly check: what each moment's further move was, in scales. Kept small: numbers only. */
@@ -155,4 +176,4 @@ function score(acc) {
   return { version: VERSION, available: true, from: days[0].date, to: days[days.length - 1].date, ...held, stretch: r2(stretch), model: { wild: wild.slice(-12), stretch: r4(stretch), held: { pct: held.pct, days: held.days, latelyPct: held.latelyPct, lately: held.lately, worstPct: held.worstPct, worstDay: held.worstDay } } };
 }
 
-module.exports = { VERSION, MULT, EVE, CHECKS, multAt, baseOf, wallNow, tally, score };
+module.exports = { VERSION, MULT, EVE, CHECKS, TOUCH, multAt, baseOf, reachOf, touchPct, wallNow, tally, score };

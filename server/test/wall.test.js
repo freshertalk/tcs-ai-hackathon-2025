@@ -66,3 +66,36 @@ test("from now to the close: narrower as the day runs out, around the price now,
   assert.ok(storm.pct > w[1].pct * 1.3 && storm.wild === 1.5);
   assert.equal(W.wallNow(S.slice(0, 15), null, { today: "2030-01-01", min: 600 }).available, false);
 });
+
+test("the chance of a touch: measured, falling with distance and time, and right on a market it never saw", () => {
+  assert.equal(W.touchPct(100, 100, 0.04), 100);
+  assert.equal(W.touchPct(100, 100, 0), null);
+  let was = 101;
+  for (const [, p] of W.TOUCH) assert.ok(p < was && ((was = p), true), "never rises with distance");
+  // real-looking bars: said and seen, for a level half a percent away
+  const S = LM.sessionsOf(stock(12, 60, () => 0.1));
+  const k = 40;
+  const w = W.reachOf(S, k, S[k].o, 600);
+  assert.ok(W.reachOf(S, k, S[k].o, 600, { left: 60 }) < w && W.reachOf(S, k, S[k].o, 600, { left: 0 }) === null);
+  const now = W.wallNow(S.slice(0, k + 1), null, { today: S[k].date, min: 600 });
+  assert.ok(W.touchPct(now.from, now.high, now.reach) <= 1, "the 99% line itself is almost never touched");
+  assert.equal(W.reachOf(S.slice(0, 10), 10, 100, 600), null);
+});
+
+test("the desk's exit levels use the measured chance once there are 20 earlier sessions", () => {
+  const { levelMap, touchOdds } = require("../trading/exitlevels");
+  const S = LM.sessionsOf(stock(7, 40, () => 0.2));
+  const d = S[S.length - 1];
+  const now = at(d.date, 600);
+  const bars = d.bars.filter((b) => b.t < now);
+  const last = bars[bars.length - 1].c;
+  const daily = S.slice(0, -1).map((x) => ({ t: x.date, o: x.o, h: x.h, l: x.l, c: x.c }));
+  const far = Math.round(last * 1.01);
+  const get = (days) => levelMap({ side: "long", avg: last, entryAt: now }, bars, { now, last, daily: days, ladder: [{ label: "Mark", price: far }] });
+  const m = get(daily);
+  const a = m.anchors.find((x) => /Mark/.test(x.label));
+  assert.equal(a.touchPct, W.touchPct(last, a.price, m.reach));
+  assert.ok(m.reach > 0 && get(daily.slice(-5)).reach === null);
+  const old = get(daily.slice(-5)).anchors.find((x) => /Mark/.test(x.label));
+  assert.equal(old.touchPct, touchOdds(Math.abs(old.price - last), require("../trading/exitlevels").sigmaOf(bars, last), m.minutesLeft));
+});

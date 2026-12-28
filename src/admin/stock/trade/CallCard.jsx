@@ -302,7 +302,8 @@ function LevelList({ title, zones, cls, measured }) {
           return (
             <li key={`${z.price}-${z.names[0]}`}>
               <div>
-                <strong>{px(z.price)}</strong> <span className="rx-dim">{fin(z.awayPct) ? `${z.awayPct > 0 ? "+" : ""}${z.awayPct.toFixed(2)}% away` : ""}</span>
+                <strong>{px(z.price)}</strong> <span className="rx-dim">{fin(z.awayPct) ? `${z.awayPct > 0 ? "+" : ""}${z.awayPct.toFixed(2)}% away` : ""}
+                {fin(z.touchPct) ? ` · ${z.touchPct}% chance of a touch by the close` : ""}</span>
               </div>
               <div className="rx-cc__lvnames">
                 {z.names.slice(0, 3).join(" · ")}

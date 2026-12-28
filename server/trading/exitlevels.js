@@ -14,8 +14,8 @@
 //            the best price since it. Where the level learner has a record for that kind of level
 //            (how often it held when tested), the level carries it.
 //            Levels that sit together are merged into one stronger level. Each gets an id
-//            (A1, A2 … above the price, B1, B2 … below it) and the no-trend odds of a touch before
-//            the square-off, from today's one-minute moves.
+//            (A1, A2 … above the price, B1, B2 … below it) and the measured chance of a touch
+//            before the square-off (market/wall.js).
 //   CHOOSE   the model picks levels BY ID from that map (server/ai/exitadvisor.js).
 //   CHECK    `verify` takes the answer apart: an id that is not on the map is thrown out; the price
 //            shown is the desk's, whatever the model wrote; a target has to lie beyond the price in
@@ -31,6 +31,7 @@
 const { bollinger } = require("../market/tape");
 const { squareOffAt, clockAt } = require("../market/session");
 const { barsSince } = require("../market/since");
+const WALL = require("../market/wall");
 
 const IST = 5.5 * 3600 * 1000;
 const TICK = 0.05;
@@ -67,13 +68,21 @@ function phi(z) {
 
 /**
  * The odds, in percent, that a price which moves `sigma1` rupees a minute with no trend touches a
- * level `dist` rupees away within `minutes` (the reflection principle). An arithmetic yardstick for
- * "is it within reach today", not a forecast.
+ * level `dist` rupees away within `minutes` (the reflection principle).
+ * 28 Dec 2026: measured on 41 sessions of 100 stocks it says far too much (70% at 9:45 AM where 44% were touched): a price turns
+ * back more than a coin toss does, and the morning's pace does not last. `oddsOf` uses the measured table (market/wall.js); this
+ * formula stands only where a stock has fewer than 20 earlier sessions.
  */
 function touchOdds(dist, sigma1, minutes) {
   if (!num(dist) || !num(sigma1) || !num(minutes) || sigma1 <= 0 || minutes <= 0) return null;
   if (dist <= 0) return 100;
   return Math.round(Math.max(0, Math.min(1, 2 * (1 - phi(dist / (sigma1 * Math.sqrt(minutes)))))) * 100);
+}
+
+/** The chance of a touch before the square-off, %. @param m { last, reach, sigma1, minutesLeft } */
+function oddsOf(m, price) {
+  if (!(m.minutesLeft > 0)) return null;
+  return num(m.reach) ? WALL.touchPct(m.last, price, m.reach) : touchOdds(Math.abs(price - m.last), m.sigma1, m.minutesLeft);
 }
 
 /** A round-number step for a price: the "nice" number nearest to half a percent of it. */
@@ -229,6 +238,9 @@ function levelMap(pos, bars, opts = {}) {
   // the broker's square-off for this stock on this day (market/session.js); a closing-auction stock unless told otherwise
   const sqAt = opts.squareOffAt || squareOffAt(now, { cas: opts.cas !== false });
   const minutesLeft = Math.max(0, Math.round((sqAt - now) / 60000));
+  const min = Math.floor(((now + IST) % 86400000) / 60000);
+  const reach = today.length ? WALL.reachOf(daily, daily.length, today[0].o, min, { left: minutesLeft }) : null;
+  const odds = { last, reach, sigma1, minutesLeft };
   let merged = groups.map((g) => {
     const best = g.items.slice().sort((a, b) => (WEIGHT[b.source] || 1) - (WEIGHT[a.source] || 1))[0];
     const sources = [...new Set(g.items.map((i) => i.source))];
@@ -249,7 +261,7 @@ function levelMap(pos, bars, opts = {}) {
       side: price > last ? "above" : "below",
       awayPct: r2(((price - last) / last) * 100),
       touches: touchesOf(price),
-      touchPct: touchOdds(Math.abs(price - last), sigma1, minutesLeft),
+      touchPct: oddsOf(odds, price),
       // what levels of this kind have done before, counted by the level learner (trading/levellearn.js)
       held: typeof opts.learned === "function" ? opts.learned(sources) || null : null,
     };
@@ -259,7 +271,7 @@ function levelMap(pos, bars, opts = {}) {
   const below = merged.filter((a) => a.side === "below").sort((a, b) => b.price - a.price).slice(0, PER_SIDE);
   above.forEach((a, i) => (a.id = `A${i + 1}`));
   below.forEach((a, i) => (a.id = `B${i + 1}`));
-  return { at: now, last: r2(last), sigma1: num(sigma1) ? Math.round(sigma1 * 1000) / 1000 : null, minutesLeft, anchors: [...above.slice().reverse(), ...below] };
+  return { at: now, last: r2(last), sigma1: num(sigma1) ? Math.round(sigma1 * 1000) / 1000 : null, reach, minutesLeft, anchors: [...above.slice().reverse(), ...below] };
 }
 
 /**
@@ -317,7 +329,7 @@ function verify(answer, map, pos, opts = {}) {
     Object.assign(stop, {
       why: str(answer && answer.stop && answer.stop.why, 240),
       awayPct: r2(((stop.price - last) / last) * 100),
-      touchPct: touchOdds(Math.abs(last - stop.price), map.sigma1, map.minutesLeft),
+      touchPct: oddsOf(map, stop.price),
       tight: Math.abs(last - stop.price) < unit * 0.35,
       status: "open",
       hitAt: null,
@@ -342,7 +354,7 @@ function verify(answer, map, pos, opts = {}) {
       continue;
     }
     if (num(a.touchPct) && a.touchPct < 8) {
-      rejected.push({ what: "target", price: a.price, why: `${a.label} ₹${a.price.toFixed(2)} is out of reach before ${clockAt(map.at + map.minutesLeft * 60000)} on today's movement (about ${a.touchPct}% odds of a touch with no trend).` });
+      rejected.push({ what: "target", price: a.price, why: `${a.label} ₹${a.price.toFixed(2)} is out of reach before ${clockAt(map.at + map.minutesLeft * 60000)} (about ${a.touchPct}% chance of a touch).` });
       continue;
     }
     const front = Math.max(TICK, Math.min(unit * 0.1, a.price * 0.0004)); // a limit a touch before the level gets filled when the level holds

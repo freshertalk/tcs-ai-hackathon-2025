@@ -174,7 +174,7 @@ function ExitLevels({ p, onResearch, busy, aiReady, record }) {
               <th scope="col" className="is-num">
                 Away
               </th>
-              <th scope="col" data-tip="The odds of a touch before the square-off with no trend assumed, from today's one-minute moves. A yardstick for reach, not a forecast.">
+              <th scope="col" data-tip="How often a price this far away was touched before the square-off, measured on two years of prices for this time of day and this stock's usual range. It assumes no direction.">
                 Reach
               </th>
             </tr>
@@ -220,7 +220,7 @@ function ExitLevels({ p, onResearch, busy, aiReady, record }) {
                   <td className="is-num">{pc(r.awayPct)}</td>
                   <td>
                     {typeof r.touchPct === "number" ? (
-                      <span className="fb-odds" role="img" aria-label={`${r.touchPct}% odds of a touch before the square-off, no trend assumed`}>
+                      <span className="fb-odds" role="img" aria-label={`${r.touchPct}% chance of a touch before the square-off, no direction assumed`}>
                         <i style={{ width: `${r.touchPct}%` }} />
                         <em>{r.touchPct}%</em>
                       </span>

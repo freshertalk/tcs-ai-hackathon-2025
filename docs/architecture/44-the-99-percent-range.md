@@ -32,3 +32,23 @@ still belongs in every trade.
 
 The nightly bench scores it on the server's own bars (`bench.wall`). If the last 60 sessions held less than 99%, every width is stretched until they
 would have (at most 1.6 times). It is never narrowed.
+
+## The chance of a touch, corrected
+
+The exit levels showed "the odds of a touch before the square-off" from a textbook formula (a coin-toss walk with today's one-minute pace). Against real prices, 41
+sessions of 100 stocks, levels 0.2 to 2% away, it said far too much:
+
+| Asked at | formula said | was | now says |
+|---|---|---|---|
+| 9:45 AM | 70% | 47% | 52% |
+| 11:15 AM | 53% | 39% | 42% |
+| 1:15 PM | 38% | 27% | 32% |
+| 2:45 PM | 19% | 14% | 18% |
+
+Prices turn back more than a coin toss, and the morning's pace does not last. On real 1-minute bars, as the live desk uses, the formula was as wrong (71 for 44%).
+Now the chance is read from what happened: hourly bars of 2024 and 2025 give how far one side still goes at each hour, in the stock's own scale (`PACE`), and how often it
+goes a given distance (`TOUCH`). On 2026, kept aside, it is within a point at every hour to 2:15 PM (from 3:15 PM it reads up to 14 points high for near levels).
+Single months swing by up to 5 points, once 8, with calm and storm; November and December 2026 were calm, which is the gap left in the table. The mean squared error fell from 0.169 to 0.147.
+
+**What changes for the user:** a target must have a true 8% chance (it used to be about 4%), and "within reach" a true 25% (it used to be about 14%), so far targets are now
+called what they are. The call card's supports and resistances show the chance too. The formula stays only for stocks with fewer than 20 earlier sessions.

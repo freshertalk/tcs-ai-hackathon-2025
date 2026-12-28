@@ -311,7 +311,7 @@ test("the Live board's exit levels: the desk's level map, and the AI's research 
   expect(screen.getByText("Previous day's high + Round number")).toBeTruthy(); // a level from the desk's map
   expect(screen.getAllByText("VWAP").length).toBe(2); // the gauge, and the level on the map
   expect(screen.getByText("NOW")).toBeTruthy();
-  expect(screen.getByRole("img", { name: /46% odds of a touch before the square-off, no trend assumed/ })).toBeTruthy();
+  expect(screen.getByRole("img", { name: /46% chance of a touch before the square-off, no direction assumed/ })).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Research levels (AI)" }));
   await settle();
   expect(mockCalls).toContain("/api/admin/flight/levels");
