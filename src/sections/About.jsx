@@ -27,7 +27,7 @@ export default function About() {
         <Scene3d className="shell figures__row">
           {STATS.map((s) => (
             <div className="figures__one" key={s.label}>
-              <div className="figures__block" data-solid>
+              <div className="figures__block" data-solid="roll">
                 <b>
                   <Counter to={s.to} suffix={s.suffix} />
                 </b>
@@ -57,31 +57,39 @@ export default function About() {
             </Reveal>
           </div>
 
-          <Reveal className="twain" amount={0.15}>
+          <Scene3d className="twain" tilt={4}>
             <div className="twain__half">
-              <h3>By day</h3>
-              <p>
-                Architect cloud-native SAP applications and run the delivery around them — design reviews, estimates, release plans,
-                mentoring.
-              </p>
-            </div>
-            <div className="twain__half">
-              <h3>By night</h3>
-              <p lang="hi">हिन्दी में लिखते हैं — उन लोगों के बारे में, जिनसे ज़िंदगी में कहीं कुछ छूट गया।</p>
-            </div>
-            <p className="twain__motto" lang="hi">
-              {AUTHOR.motto}
-            </p>
-          </Reveal>
-
-          <dl className="facts">
-            {FACTS.map(([k, v]) => (
-              <div key={k}>
-                <dt>{k}</dt>
-                <dd>{v}</dd>
+              <div className="twain__in" data-solid="door">
+                <h3>By day</h3>
+                <p>
+                  Architect cloud-native SAP applications and run the delivery around them — design reviews, estimates, release plans,
+                  mentoring.
+                </p>
               </div>
+            </div>
+            <div className="twain__half">
+              <div className="twain__in" data-solid="door">
+                <h3>By night</h3>
+                <p lang="hi">हिन्दी में लिखते हैं — उन लोगों के बारे में, जिनसे ज़िंदगी में कहीं कुछ छूट गया।</p>
+              </div>
+            </div>
+            <p className="twain__last" lang="hi">
+              <span className="twain__motto" data-solid="fold" data-dark>
+                {AUTHOR.motto}
+              </span>
+            </p>
+          </Scene3d>
+
+          <Scene3d as="ul" className="facts">
+            {FACTS.map(([k, v]) => (
+              <li key={k}>
+                <div className="facts__block" data-solid="roll">
+                  <span>{k}</span>
+                  <b>{v}</b>
+                </div>
+              </li>
             ))}
-          </dl>
+          </Scene3d>
         </div>
       </section>
     </>

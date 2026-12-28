@@ -27,7 +27,7 @@ export default function Journey() {
         <Scene3d as="ol" className="stops">
           {JOURNEY.map((j) => (
             <li key={j.when}>
-              <div className="stops__card" data-solid>
+              <div className="stops__card" data-solid="door">
                 <span className="stops__when">{j.when}</span>
                 <h3>
                   {city(j.place)}

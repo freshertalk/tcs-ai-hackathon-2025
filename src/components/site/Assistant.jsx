@@ -12,6 +12,7 @@ import { CERTS } from "../../data/certs";
 import { AWARDS } from "../../data/awards";
 import { AUTHOR } from "../../data/author";
 import { motion, AnimatePresence, Reveal, MaskLine, EASE } from "../ui/motion";
+import Scene3d from "../ui/Scene3d";
 
 /* ---------------------------------------------------------------- data */
 const KB = [
@@ -362,7 +363,9 @@ export default function Assistant() {
           </Reveal>
         </div>
 
-        <Reveal className="ai-box" y={40}>
+        <Scene3d tilt={0}>
+          <div>
+            <div className="ai-box" data-solid="fold">
           <div className="ai__head">
             <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
               <span className="ai__title">Ask about Vinay</span>
@@ -450,7 +453,9 @@ export default function Assistant() {
               </button>
             </form>
           </div>
-        </Reveal>
+            </div>
+          </div>
+        </Scene3d>
       </div>
     </section>
   );

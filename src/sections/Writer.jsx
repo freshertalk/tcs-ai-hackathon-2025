@@ -4,6 +4,7 @@
 
 import React from "react";
 import { Reveal, MaskLine, Arrow } from "../components/ui/motion";
+import Scene3d from "../components/ui/Scene3d";
 import { AUTHOR } from "../data/author";
 
 const ICON = {
@@ -56,18 +57,22 @@ export default function Writer() {
           </Reveal>
         </div>
 
-        <a className="novel" href={novel.href} target="_blank" rel="noreferrer">
-          <span className="novel__body">
-            <span className="novel__k">{novel.note.replace(" · ", ", ")}</span>
-            <span className="novel__t" lang="hi">
-              {novel.title}
-            </span>
-            <span className="novel__h">
-              {novel.hrefLabel}
-              <Arrow size={14} />
-            </span>
-          </span>
-        </a>
+        <Scene3d tilt={3}>
+          <div>
+            <a className="novel" data-solid="fold" data-dark href={novel.href} target="_blank" rel="noreferrer">
+              <span className="novel__body">
+                <span className="novel__k">{novel.note.replace(" · ", ", ")}</span>
+                <span className="novel__t" lang="hi">
+                  {novel.title}
+                </span>
+                <span className="novel__h">
+                  {novel.hrefLabel}
+                  <Arrow size={14} />
+                </span>
+              </span>
+            </a>
+          </div>
+        </Scene3d>
 
         <div className="writer__grid">
           {/* -------------------------------------------- the bio, in Hindi */}
@@ -90,20 +95,18 @@ export default function Writer() {
               </blockquote>
             </Reveal>
 
-            <Reveal y={24} delay={0.14}>
-              <ul className="writer__links">
-                {links.map(({ Icon, label, href, ext }) => (
-                  <li key={label}>
-                    <a href={href} {...(ext ? { target: "_blank", rel: "noreferrer" } : {})}>
-                      <span className="writer__ico">
-                        <Icon />
-                      </span>
-                      {label}
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            </Reveal>
+            <Scene3d as="ul" className="writer__links" tilt={6}>
+              {links.map(({ Icon, label, href, ext }) => (
+                <li key={label}>
+                  <a data-solid="fold" href={href} {...(ext ? { target: "_blank", rel: "noreferrer" } : {})}>
+                    <span className="writer__ico">
+                      <Icon />
+                    </span>
+                    {label}
+                  </a>
+                </li>
+              ))}
+            </Scene3d>
           </aside>
         </div>
       </div>

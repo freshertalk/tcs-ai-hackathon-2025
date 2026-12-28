@@ -5,6 +5,7 @@
 
 import React, { useRef, useState } from "react";
 import { motion, Reveal, MaskLine, EASE } from "../components/ui/motion";
+import Scene3d from "../components/ui/Scene3d";
 import { EXPERIENCE } from "../data/experience";
 import { YEARS } from "../data/profile";
 
@@ -109,29 +110,31 @@ export default function Experience() {
               <div className="xp__co-r">{co.role}</div>
               <p className="xp__co-b">{co.blurb}</p>
 
-              <div className="xp__items">
+              <Scene3d className="xp__items" tilt={3}>
                 {co.items.map((it) => (
-                  <div className="xp__item" key={it.title}>
-                    <h4 className="xp__item-t">{it.title}</h4>
-                    <div className="xp__item-c">{it.client}</div>
-                    <div className="xp__item-time">{commas(it.time)}</div>
-                    <ul className="xp__pts">
-                      {it.points.map((p) => (
-                        <li className="xp__pt" key={p}>
-                          <span>{p}</span>
-                        </li>
-                      ))}
-                    </ul>
-                    <div className="xp__tags">
-                      {it.tags.map((t) => (
-                        <span className="xp__tag" key={t}>
-                          {t}
-                        </span>
-                      ))}
+                  <div key={it.title}>
+                    <div className="xp__item" data-solid="fold">
+                      <h4 className="xp__item-t">{it.title}</h4>
+                      <div className="xp__item-c">{it.client}</div>
+                      <div className="xp__item-time">{commas(it.time)}</div>
+                      <ul className="xp__pts">
+                        {it.points.map((p) => (
+                          <li className="xp__pt" key={p}>
+                            <span>{p}</span>
+                          </li>
+                        ))}
+                      </ul>
+                      <div className="xp__tags">
+                        {it.tags.map((t) => (
+                          <span className="xp__tag" key={t}>
+                            {t}
+                          </span>
+                        ))}
+                      </div>
                     </div>
                   </div>
                 ))}
-              </div>
+              </Scene3d>
             </motion.div>
         </div>
       </div>

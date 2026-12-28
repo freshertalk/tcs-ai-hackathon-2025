@@ -1,6 +1,7 @@
 // src/sections/Projects.jsx
 import React, { useState } from "react";
 import { motion, AnimatePresence, Reveal, MaskLine, Arrow, EASE } from "../components/ui/motion";
+import Scene3d from "../components/ui/Scene3d";
 import { PROJECTS } from "../data/projects";
 
 export default function Projects() {
@@ -26,16 +27,17 @@ export default function Projects() {
           </Reveal>
         </div>
 
-        <div className="pj__list">
+        <Scene3d className="pj__list by-item" tilt={2.5}>
           {PROJECTS.map((p, i) => {
             const isOpen = open === i;
             return (
-              <Reveal key={`${p.name}-${i}`} y={20} amount={0.3}>
+              <div key={`${p.name}-${i}`}>
                 <button
                   className="pj__row"
+                  data-solid="fold"
                   onClick={() => setOpen(isOpen ? null : i)}
                   aria-expanded={isOpen}
-                                 >
+                >
                   <span className="pj__yr">{p.year}</span>
                   <span>
                     <span className="pj__n" style={{ display: "block" }}>
@@ -83,10 +85,10 @@ export default function Projects() {
                     </motion.div>
                   )}
                 </AnimatePresence>
-              </Reveal>
+              </div>
             );
           })}
-        </div>
+        </Scene3d>
       </div>
     </section>
   );

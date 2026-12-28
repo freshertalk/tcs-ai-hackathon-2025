@@ -173,5 +173,5 @@ Loaded after every other sheet of the private area (`ux/ux.css`). Fonts and colo
 - **Checked**: every private page at 390 and 1440 px, dark and light, by a script measuring overflow, text size, target size and
   contrast (alpha-aware): no failures left (native desktop checkboxes excepted).
 
-The figures and the path from Ghazipur to Noida move in real 3D (28 Dec 2026, the owner's wish): `src/components/ui/Scene3d.jsx`
-and the "3D" part of `page.css`. His photograph stays still, always.
+The cards on the public page move in real 3D (28 Dec 2026, the owner's wish): `src/components/ui/Scene3d.jsx`
+and the "3D" part of `page.css`; the same evening the other sections joined them. His photograph and the long Hindi text stay still, always.

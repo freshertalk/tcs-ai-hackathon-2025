@@ -682,7 +682,9 @@
   overflow: hidden;
   background: var(--white);
 }
-.rv .twain__half {
+.rv .twain__in {
+  height: 100%;
+  border-radius: calc(var(--r) - 1px);
   padding: clamp(22px, 2.8vw, 40px);
 }
 .rv .twain__half + .twain__half {
@@ -699,6 +701,8 @@
   color: var(--ink-2);
 }
 .rv .twain__motto {
+  display: block;
+  border-radius: 0 0 calc(var(--r) - 1px) calc(var(--r) - 1px);
   padding: 19px clamp(22px, 2.8vw, 40px) 14px;
   background: linear-gradient(100deg, var(--maroon-2), var(--maroon));
   color: var(--white);
@@ -713,7 +717,7 @@
     border-top: 0;
     border-left: 1px solid var(--rule);
   }
-  .rv .twain__motto {
+  .rv .twain__last {
     grid-column: 1 / -1;
   }
 }
@@ -725,11 +729,12 @@
   padding-top: clamp(22px, 2.4vw, 32px);
   border-top: 1px solid var(--rule);
 }
-.rv .facts dt {
+.rv .facts span {
+  display: block;
   color: var(--ink-2);
 }
-.rv .facts dd {
-  margin: 0;
+.rv .facts b {
+  display: block;
   font-weight: 600;
   line-height: 1.4;
 }
@@ -1017,6 +1022,7 @@
   box-shadow: var(--sh);
 }
 .rv .pj__list > :first-child .pj__row {
+  border-radius: calc(var(--r) - 1px) calc(var(--r) - 1px) 0 0;
   border-top-color: transparent;
 }
 .rv .pj__row {
@@ -1211,6 +1217,7 @@
   gap: 16px;
 }
 .rv .cred__col {
+  height: 100%;
   padding: clamp(20px, 2.2vw, 32px);
   border: 1px solid var(--rule);
   border-radius: var(--r);
@@ -1480,7 +1487,8 @@
     grid-template-columns: 1fr 1fr 1.42fr 1fr 1fr;
   }
 }
-.rv .reach > * {
+.rv .reach__one {
+  height: 100%;
   padding: 18px 20px 14px;
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 14px;
@@ -1549,18 +1557,27 @@
   box-shadow: var(--sh);
   overflow: hidden;
 }
-.rv .facts > div {
-  margin: -1px 0 0 -1px;
+.rv .facts__block {
+  height: 100%;
   padding: 16px clamp(16px, 2vw, 28px) 13px;
-  border-top: 1px solid var(--rule);
+  border-radius: calc(var(--r) - 1px);
+}
+.rv .facts > :nth-child(even) {
   border-left: 1px solid var(--rule);
 }
-.rv .facts dt {
+.rv .facts > :nth-child(n + 3) {
+  border-top: 1px solid var(--rule);
+}
+.rv .facts span {
   font-size: 0.9rem;
 }
 @media (min-width: 900px) {
   .rv .facts {
     grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .rv .facts > :nth-child(n + 2) {
+    border-top: 0;
+    border-left: 1px solid var(--rule);
   }
 }
 
@@ -1678,6 +1695,10 @@
     padding: 11px 14px 8px;
   }
 }
+.rv .tile,
+.rv .xp__item {
+  height: 100%;
+}
 .rv .xp__item {
   border-top: 3px solid var(--gold);
 }
@@ -1728,12 +1749,18 @@
 }
 
 /* =========================================================================
-   3D (28 Dec 2026, the owner: the figures and the path "must be in 3D").
-   Scene3d.jsx sets is-3d on the list and is-in on an item that is on screen;
-   without them (no script, reduced motion) none of this applies.
+   3D (28 Dec 2026, the owner: the figures and the path "must be in 3D", then
+   "the same 3D animations to the remaining sections").
+   Scene3d.jsx sets is-3d on a list and is-in on an item that is on screen;
+   without them (no script, reduced motion) none of this applies. An item's
+   data-solid names its movement:
+     roll  a solid block, a maroon side up, turning over to its text
+     door  swings open on its left edge (one after another, left to right)
+     fold  drops into place from its top edge
+   His photograph and the long Hindi text never move.
    ========================================================================= */
-.rv .figures,
-.rv #journey {
+.rv .band,
+.rv .figures {
   overflow-x: clip;
 }
 /* a turning block reaches a little past its place: it passes in front of the section below */
@@ -1742,10 +1769,32 @@
   z-index: 1;
 }
 .rv .is-3d {
-  perspective: 1100px;
+  overflow: visible;
+  perspective: 1500px;
 }
 .rv .is-3d > * {
   transform-style: preserve-3d;
+}
+/* items one below another are each seen straight on, not from the middle of a tall list */
+.rv .is-3d.by-item {
+  perspective: none;
+}
+.rv .is-3d.by-item > * {
+  perspective: 1100px;
+  transform-style: flat;
+}
+@media (max-width: 999px) {
+  .rv .is-3d {
+    perspective: none;
+  }
+  .rv .is-3d > * {
+    perspective: 1100px;
+    transform-style: flat;
+  }
+}
+.rv .is-3d > :has(> .is-held) {
+  position: relative;
+  z-index: 2;
 }
 .rv .is-3d [data-solid] {
   position: relative;
@@ -1756,34 +1805,35 @@
     translate 0.6s cubic-bezier(0.2, 0.8, 0.2, 1),
     box-shadow 0.6s ease;
 }
-/* under the mouse: it comes forward, tilts, and a soft light follows the pointer */
+
+/* ---- under the mouse: it comes forward, tilts, and a soft light follows the pointer */
 .rv .is-3d [data-solid].is-held {
-  z-index: 2;
-  translate: 0 0 34px;
-  background: radial-gradient(circle at var(--gx, 50%) var(--gy, 50%), #fff 0%, #fff 30%, #f3ebec 120%);
+  translate: 0 0 30px;
   box-shadow: var(--sh-up);
   transition-duration: 0.18s, 0.4s, 0.4s;
+}
+.rv .is-3d .is-held:not([data-dark]) {
+  background: radial-gradient(circle at var(--gx, 50%) var(--gy, 50%), #fff 0%, #fff 30%, #f3ebec 120%);
+}
+.rv .closing .is-3d .is-held {
+  background: rgba(255, 255, 255, 0.1);
+  box-shadow: 0 0 0 1px rgba(227, 195, 164, 0.5), 0 24px 40px -20px rgba(0, 0, 0, 0.6);
 }
 .rv .is-3d [data-solid] > * {
   transition: translate 0.5s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-.rv .is-3d .is-held > b,
-.rv .is-3d .is-held > .stops__when {
-  translate: 0 0 46px;
+.rv .is-3d .is-held > * {
+  translate: 0 0 18px;
 }
-.rv .is-3d .is-held > h3 {
-  translate: 0 0 34px;
-}
-.rv .is-3d .is-held > span:not(.stops__when),
-.rv .is-3d .is-held > p {
-  translate: 0 0 20px;
+.rv .is-3d .is-held > :is(b, h3, h4, .stops__when, .tile__ico, .pj__yr) {
+  translate: 0 0 38px;
 }
 
-/* ---- the figures: solid blocks, a maroon side up, that roll over to the number */
-.rv .is-3d .figures__block {
-  background: var(--white);
+/* ---- roll */
+.rv .is-3d [data-solid="roll"] {
+  background-color: var(--white);
 }
-.rv .is-3d .figures__block::before {
+.rv .is-3d [data-solid="roll"]::before {
   content: "";
   position: absolute;
   inset: auto 0 100%;
@@ -1792,15 +1842,18 @@
   box-shadow: inset 0 -2px 0 var(--gold);
   transform: rotateX(90deg);
   transform-origin: 50% 100%;
+}
+.rv .is-3d > :not(.is-in) [data-solid="roll"] {
+  transform-origin: 50% 50% calc(var(--d, 60px) * -1);
+  transform: rotateX(-90deg);
+  transition: none;
+}
+.rv .is-3d > .is-in [data-solid="roll"] {
+  animation: roll3d 1.25s cubic-bezier(0.3, 0.9, 0.25, 1) calc(0.2s + var(--i, 0) * 0.15s) backwards;
+}
+.rv .is-3d > .is-in [data-solid="roll"]::before {
   visibility: hidden;
-}
-.rv .is-3d .is-in .figures__block {
-  animation: roll3d 1.25s cubic-bezier(0.3, 0.9, 0.25, 1) backwards;
-  animation-delay: calc(0.25s + var(--i, 0) * 0.16s);
-}
-.rv .is-3d .is-in .figures__block::before {
-  animation: side3d 1.25s linear backwards;
-  animation-delay: calc(0.25s + var(--i, 0) * 0.16s);
+  animation: side3d 1.25s linear calc(0.2s + var(--i, 0) * 0.15s) backwards;
 }
 @keyframes roll3d {
   from {
@@ -1826,14 +1879,14 @@
   }
 }
 
-/* ---- the path: each card swings open like a page, then a light goes from Ghazipur to Noida */
-.rv .stops.is-3d li:not(.is-in) .stops__card {
+/* ---- fold, and door (which folds too where cards stand one below another) */
+.rv .is-3d > :not(.is-in) :is([data-solid="door"], [data-solid="fold"]) {
   opacity: 0;
 }
-.rv .stops.is-3d .is-in .stops__card {
-  animation: page3d 1.2s cubic-bezier(0.2, 0.85, 0.25, 1) backwards;
+.rv .is-3d > .is-in :is([data-solid="door"], [data-solid="fold"]) {
+  animation: fold3d 1.2s cubic-bezier(0.2, 0.85, 0.25, 1) calc(var(--i, 0) * 0.14s) backwards;
 }
-@keyframes page3d {
+@keyframes fold3d {
   from {
     opacity: 0;
     transform-origin: 50% 0;
@@ -1847,6 +1900,32 @@
     transform: none;
   }
 }
+@media (min-width: 1000px) {
+  .rv .is-3d > .is-in [data-solid="door"] {
+    animation: door3d 1.3s cubic-bezier(0.2, 0.85, 0.25, 1) calc(var(--i, 0) * 0.17s) backwards;
+  }
+  /* day and night: a pair of doors, closing on each other */
+  .rv .twain__half + .twain__half .twain__in {
+    --turn: -1;
+    --hinge: 100%;
+  }
+}
+@keyframes door3d {
+  from {
+    opacity: 0;
+    transform-origin: var(--hinge, 0) 50%;
+    transform: translateZ(-220px) rotateY(calc(var(--turn, 1) * 82deg));
+  }
+  40% {
+    opacity: 1;
+  }
+  to {
+    transform-origin: var(--hinge, 0) 50%;
+    transform: none;
+  }
+}
+
+/* ---- the path: then a light goes from Ghazipur to Noida */
 .rv .stops.is-3d li::after {
   scale: 1 0;
   transform-origin: 50% 0;
@@ -1856,10 +1935,7 @@
   scale: 1 1;
 }
 @media (min-width: 1000px) {
-  .rv .stops.is-3d {
-    perspective: 1500px;
-  }
-  .rv .stops.is-3d .is-in .stops__card {
+  .rv .stops.is-3d > .is-in .stops__card {
     animation:
       door3d 1.3s cubic-bezier(0.2, 0.85, 0.25, 1) calc(var(--i, 0) * 0.17s) backwards,
       step3d 0.9s ease-in-out calc(1.5s + var(--i, 0) * 0.42s);
@@ -1874,23 +1950,15 @@
     transition-delay: calc(1.8s + var(--i, 0) * 0.42s);
   }
 }
-@keyframes door3d {
-  from {
-    opacity: 0;
-    transform-origin: 0 50%;
-    transform: translateZ(-220px) rotateY(82deg);
-  }
-  40% {
-    opacity: 1;
-  }
-  to {
-    transform-origin: 0 50%;
-    transform: none;
-  }
-}
 @keyframes step3d {
   50% {
     translate: 0 -8px 60px;
     box-shadow: 0 0 0 1px var(--gold), 0 30px 50px -22px rgba(122, 32, 50, 0.45);
+  }
+}
+@media print {
+  .rv .is-3d [data-solid] {
+    opacity: 1 !important;
+    transform: none !important;
   }
 }

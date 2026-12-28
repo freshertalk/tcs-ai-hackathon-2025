@@ -1,6 +1,7 @@
 // src/sections/Credentials.jsx
 import React from "react";
 import { Reveal, MaskLine } from "../components/ui/motion";
+import Scene3d from "../components/ui/Scene3d";
 import { CERTS } from "../data/certs";
 import { AWARDS } from "../data/awards";
 import { EDUCATION } from "../data/profile";
@@ -23,8 +24,9 @@ export default function Credentials() {
           </Reveal>
         </div>
 
-        <div className="cred">
-          <Reveal className="cred__col" y={26}>
+        <Scene3d className="cred" tilt={5}>
+          <div>
+            <div className="cred__col" data-solid="door">
             <h3 className="cred__h">Certifications</h3>
             <div>
               {CERTS.map((c) => (
@@ -33,9 +35,11 @@ export default function Credentials() {
                 </div>
               ))}
             </div>
-          </Reveal>
+          </div>
+          </div>
 
-          <Reveal className="cred__col" y={26} delay={0.08}>
+          <div>
+            <div className="cred__col" data-solid="door">
             <h3 className="cred__h">Recognition</h3>
             <div>
               {AWARDS.map((a) => (
@@ -44,9 +48,11 @@ export default function Credentials() {
                 </div>
               ))}
             </div>
-          </Reveal>
+          </div>
+          </div>
 
-          <Reveal className="cred__col" y={26} delay={0.16}>
+          <div>
+            <div className="cred__col" data-solid="door">
             <h3 className="cred__h">Education</h3>
             <div>
               {EDUCATION.map((e) => (
@@ -62,8 +68,9 @@ export default function Credentials() {
                 </div>
               ))}
             </div>
-          </Reveal>
-        </div>
+          </div>
+          </div>
+        </Scene3d>
       </div>
     </section>
   );

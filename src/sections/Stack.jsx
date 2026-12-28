@@ -1,6 +1,7 @@
 // src/sections/Stack.jsx
 import React from "react";
-import { motion, Reveal, MaskLine, Stagger, riseItem } from "../components/ui/motion";
+import { Reveal, MaskLine } from "../components/ui/motion";
+import Scene3d from "../components/ui/Scene3d";
 import { SKILLS, SKILL_GROUPS } from "../data/profile";
 
 const ICON = {
@@ -29,24 +30,26 @@ export default function Stack() {
           </Reveal>
         </div>
 
-        <Stagger className="tiles" stagger={0.08} amount={0.1}>
+        <Scene3d className="tiles" tilt={7}>
           {SKILL_GROUPS.map((g) => (
-            <motion.div className={`tile tile--${g.key}`} key={g.key} variants={riseItem}>
-              <span className="tile__ico">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  {ICON[g.key]}
-                </svg>
-              </span>
-              <h3>{g.title}</h3>
-              <span className="tile__note">{g.note}</span>
-              <ul>
-                {SKILLS[g.key].map((s) => (
-                  <li key={s}>{s}</li>
-                ))}
-              </ul>
-            </motion.div>
+            <div key={g.key}>
+              <div className={`tile tile--${g.key}`} data-solid="door">
+                <span className="tile__ico">
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    {ICON[g.key]}
+                  </svg>
+                </span>
+                <h3>{g.title}</h3>
+                <span className="tile__note">{g.note}</span>
+                <ul>
+                  {SKILLS[g.key].map((s) => (
+                    <li key={s}>{s}</li>
+                  ))}
+                </ul>
+              </div>
+            </div>
           ))}
-        </Stagger>
+        </Scene3d>
       </div>
     </section>
   );

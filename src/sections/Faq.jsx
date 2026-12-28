@@ -6,6 +6,7 @@
 
 import React from "react";
 import { Reveal, MaskLine } from "../components/ui/motion";
+import Scene3d from "../components/ui/Scene3d";
 import { FAQ } from "../data/seo";
 
 export default function Faq() {
@@ -29,10 +30,10 @@ export default function Faq() {
           </Reveal>
         </div>
 
-        <Reveal y={24} amount={0.1}>
-          <div className="faq__list">
-            {FAQ.map((f, i) => (
-              <details className="faq__item" key={f.q} open={i === 0}>
+        <Scene3d className="faq__list by-item" tilt={2.5}>
+          {FAQ.map((f, i) => (
+            <div key={f.q}>
+              <details className="faq__item" data-solid="fold" open={i === 0}>
                 <summary className="faq__q" lang={f.lang}>
                   <span>{f.q}</span>
                   <i aria-hidden="true" />
@@ -41,9 +42,9 @@ export default function Faq() {
                   {f.a}
                 </p>
               </details>
-            ))}
-          </div>
-        </Reveal>
+            </div>
+          ))}
+        </Scene3d>
       </div>
     </section>
   );

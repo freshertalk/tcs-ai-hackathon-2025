@@ -1,6 +1,7 @@
 // src/sections/Contact.jsx
 import React from "react";
 import { Reveal, MaskLine, Arrow } from "../components/ui/motion";
+import Scene3d from "../components/ui/Scene3d";
 import { PROFILE } from "../data/profile";
 import { AUTHOR } from "../data/author";
 
@@ -30,40 +31,50 @@ export default function Contact() {
           </a>
         </Reveal>
 
-        <div className="reach">
-          <Reveal y={18}>
+        <Scene3d className="reach">
+          <div>
+            <div className="reach__one" data-solid="door" data-dark>
             <div className="reach__k">Phone</div>
             <div className="reach__v">
               <a href={`tel:${String(PROFILE.phone).replace(/[^+\d]/g, "")}`}>{PROFILE.phone}</a>
             </div>
-          </Reveal>
-          <Reveal y={18} delay={0.06}>
+          </div>
+          </div>
+          <div>
+            <div className="reach__one" data-solid="door" data-dark>
             <div className="reach__k">LinkedIn</div>
             <div className="reach__v">
               <a href={PROFILE.linkedin} target="_blank" rel="noreferrer">
                 /in/vinay-tiwari-sap
               </a>
             </div>
-          </Reveal>
-          <Reveal y={18} delay={0.12}>
+          </div>
+          </div>
+          <div>
+            <div className="reach__one" data-solid="door" data-dark>
             <div className="reach__k">Author enquiries</div>
             <div className="reach__v">
               <a href={`mailto:${AUTHOR.connect.email}`}>{AUTHOR.connect.email}</a>
             </div>
-          </Reveal>
-          <Reveal y={18} delay={0.18}>
+          </div>
+          </div>
+          <div>
+            <div className="reach__one" data-solid="door" data-dark>
             <div className="reach__k">Instagram</div>
             <div className="reach__v">
               <a href={AUTHOR.connect.instagram} target="_blank" rel="noreferrer">
                 {AUTHOR.connect.instagramLabel}
               </a>
             </div>
-          </Reveal>
-          <Reveal y={18} delay={0.24}>
+          </div>
+          </div>
+          <div>
+            <div className="reach__one" data-solid="door" data-dark>
             <div className="reach__k">Based in</div>
             <div className="reach__v">{PROFILE.location}</div>
-          </Reveal>
-        </div>
+          </div>
+          </div>
+        </Scene3d>
       </div>
     </section>
   );
