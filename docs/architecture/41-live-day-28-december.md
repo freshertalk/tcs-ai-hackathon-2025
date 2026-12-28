@@ -247,3 +247,19 @@ the new time; the owner's own words stay. The Autopilot's grading fills a jumped
   until then the record of all stocks is shown, named as such (`OWN_TESTS` in `trading/levellearn.js`).
 - **"What to continue"** on your own trades needed three trades. It needs 20 over 10 days and a profit of twice its own error; **"what to avoid"**
   10 over 5 days, because a warning only saves money (`analysis/insights.js`). The page says so.
+
+## 18. The market at 1:48 PM, and the forecast ranges so far
+
+Nifty 25,312 (+0.13%), Bank Nifty 63,182 (+0.33%), India VIX 13.18 (+4.1%); 45 of 100 stocks up, 55 down. Strongest: healthcare +0.7, pharma +0.6;
+weakest: auto −0.6, metal −0.5, FMCG −0.4. Top: DRREDDY and CUMMINSIND +1.7. Bottom: BOSCHLTD −4.7, TATACONSUM −2.3, TMCV −2.1.
+
+The forecaster, trained up to the session before and scored on today's bars to 1:45 PM (100 stocks). The ranges are meant to hold 70%:
+
+| ahead | to 11:30 | 11:30 to 1:45 |
+|---|---|---|
+| 5 min | 72.5% | 70.9% |
+| 10 min | 69.7% | 72.0% |
+| 15 min | 68.9% | 74.0% |
+| 30 min | 66.9% | 74.3% |
+
+It called no direction in any of these, and its miss equals that of "no change": the ranges are useful, the direction is not there to be had.
