@@ -111,8 +111,24 @@ test("the list: the clear ones best first, at most three from one sector — and
   assert.equal(r.edgePct, 2.5, "against the same side mix in the whole universe");
   const rec = P.record([{ result: r }, { result: { ...r, rows: r.rows.map((x) => ({ ...x, movePct: -1, hit: false })), edgePct: -0.5, n: 2 } }]);
   assert.deepEqual([rec.sessions, rec.picks, rec.hitRate, rec.avgPct, rec.beatUniverse], [2, 4, 50, 0.75, 1]);
-  assert.deepEqual(rec.byReason.find((x) => x.tag === "trend"), { tag: "trend", n: 4, hitRate: 50, avgPct: 0.75 });
+  assert.deepEqual(rec.byReason.find((x) => x.tag === "trend"), { tag: "trend", n: 4, days: 2, t: 0.43, hitRate: 50, avgPct: 0.75 });
+  const same = P.record([{ session: "2026-11-13", result: r }, { session: "2026-11-13", result: { ...r, edgePct: -4 } }]);
+  assert.deepEqual([same.sessions, same.beatUniverse, same.avgEdgePct], [1, 0, -0.75], "last evening's list and the pre-open one are one session");
   assert.equal(rec.longs.n, 2);
+});
+
+test("28 Dec 2026: a reason has paid or lost only beyond luck; the most common one is not the one that paid", () => {
+  const rows = (tag, day, moves) => moves.map((m) => ({ symbol: "A", side: "long", movePct: m, hit: m > 0, tags: [tag] }));
+  const lists = Array.from({ length: 12 }, (_, i) => {
+    const w = i % 2 ? 0.2 : -0.2;
+    const all = [...rows("rs", i, [1 + w, 0.8]), ...rows("gap", i, [-1 + w, -0.8]), ...rows("trend", i, [w * 5, w * 5, w * 5])];
+    return { session: `2026-11-${String(i + 1).padStart(2, "0")}`, result: { n: all.length, edgePct: 0.1, rows: all } };
+  });
+  const r = P.record(lists);
+  assert.equal(r.byReason[0].tag, "trend");
+  const p = P.provenReasons(r.byReason);
+  assert.deepEqual([p.paid.map((x) => x.tag), p.lost.map((x) => x.tag)], [["rs"], ["gap"]]);
+  assert.deepEqual(P.provenReasons(P.record(lists.slice(0, 5)).byReason), { paid: [], lost: [] });
 });
 
 /* ---------------------------------------------------------------------------- the service */
@@ -232,7 +248,7 @@ test("before the open, and scoring: the pre-market list and last evening's list 
   assert.ok(r.n >= 4);
   assert.ok(r.rows.every((x) => typeof x.movePct === "number"));
   const v = svc.view();
-  assert.equal(v.record.sessions, 2);
+  assert.equal(v.record.sessions, 1);
   assert.equal(v.record.recent.length, 2);
   assert.equal(playbook.sections.length, 0, "not before ten sessions");
   // ten sessions on record: the findings go into the skills file

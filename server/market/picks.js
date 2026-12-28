@@ -34,6 +34,7 @@ const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 const pct = (a, b) => (num(a) && num(b) && b !== 0 ? ((a - b) / b) * 100 : null);
 const sgn = (x) => (num(x) ? `${x > 0 ? "+" : ""}${x.toFixed(2)}%` : "—");
 const KC = require("./situation");
+const { stats } = require("./tradecore");
 const MAX_PER_SECTOR = 3;
 const MIN_MARGIN = 8; // points between the two sides for a stock to have a side at all
 
@@ -386,26 +387,45 @@ function scoreList(picks, day, universe = []) {
   };
 }
 
+/**
+ * The reasons whose picks have paid, or lost, beyond luck: 20 picks over 10 sessions and twice the average's own error.
+ * 28 Dec 2026: eight picks were enough for the skills file, and the AI was given the most common reasons as "reasons that paid".
+ */
+function provenReasons(byReason = []) {
+  const enough = byReason.filter((x) => x.n >= 20 && x.days >= 10 && num(x.t)).sort((a, b) => b.avgPct - a.avgPct);
+  return { paid: enough.filter((x) => x.t >= 2), lost: enough.filter((x) => x.t <= -2).reverse() };
+}
+
 /** The record over many scored lists: overall, and by reason, so the desk learns which reasons paid. */
 function record(lists) {
   const all = lists.flatMap((l) => (l.result ? l.result.rows : []));
   const n = all.length;
   const by = new Map();
-  for (const r of all) for (const t of new Set(r.tags || [])) {
-    const x = by.get(t) || { tag: t, n: 0, hits: 0, sum: 0 };
+  const dated = lists.flatMap((l, i) => (l.result ? l.result.rows.map((r) => [r, l.session || `list ${i}`]) : []));
+  for (const [r, day] of dated) for (const t of new Set(r.tags || [])) {
+    const x = by.get(t) || { tag: t, n: 0, hits: 0, sum: 0, moves: [], days: [] };
+    x.moves.push(r.movePct);
+    x.days.push(day);
     x.n += 1;
     x.hits += r.hit ? 1 : 0;
     x.sum += r.movePct;
     by.set(t, x);
   }
-  const sessions = lists.filter((l) => l.result && l.result.n);
+  // a session has up to two lists (last evening's and the pre-open one): it is one session, its edge the average of its lists
+  const perDay = new Map();
+  lists.forEach((l, i) => {
+    if (!l.result || !l.result.n) return;
+    const k = l.session || `list ${i}`;
+    perDay.set(k, [...(perDay.get(k) || []), l.result.edgePct || 0]);
+  });
+  const sessions = [...perDay.values()].map((e) => e.reduce((a, x) => a + x, 0) / e.length);
   return {
     sessions: sessions.length,
     picks: n,
     hitRate: n ? Math.round((all.filter((r) => r.hit).length / n) * 100) : null,
     avgPct: n ? r2(all.reduce((a, r) => a + r.movePct, 0) / n) : null,
-    avgEdgePct: sessions.length ? r2(sessions.reduce((a, l) => a + (l.result.edgePct || 0), 0) / sessions.length) : null,
-    beatUniverse: sessions.filter((l) => num(l.result.edgePct) && l.result.edgePct > 0).length,
+    avgEdgePct: sessions.length ? r2(sessions.reduce((a, e) => a + e, 0) / sessions.length) : null,
+    beatUniverse: sessions.filter((e) => e > 0).length,
     longs: (() => {
       const xs = all.filter((r) => r.side === "long");
       return { n: xs.length, hitRate: xs.length ? Math.round((xs.filter((r) => r.hit).length / xs.length) * 100) : null, avgPct: xs.length ? r2(xs.reduce((a, r) => a + r.movePct, 0) / xs.length) : null };
@@ -414,7 +434,10 @@ function record(lists) {
       const xs = all.filter((r) => r.side === "short");
       return { n: xs.length, hitRate: xs.length ? Math.round((xs.filter((r) => r.hit).length / xs.length) * 100) : null, avgPct: xs.length ? r2(xs.reduce((a, r) => a + r.movePct, 0) / xs.length) : null };
     })(),
-    byReason: [...by.values()].filter((x) => x.n >= 3).map((x) => ({ tag: x.tag, n: x.n, hitRate: Math.round((x.hits / x.n) * 100), avgPct: r2(x.sum / x.n) })).sort((a, b) => b.n - a.n),
+    byReason: [...by.values()].filter((x) => x.n >= 3).map((x) => {
+      const st = stats(x.moves, x.days);
+      return { tag: x.tag, n: x.n, days: st.days, t: st.t, hitRate: Math.round((x.hits / x.n) * 100), avgPct: r2(x.sum / x.n) };
+    }).sort((a, b) => b.n - a.n),
   };
 }
 
@@ -449,4 +472,4 @@ const TAG_NAME = {
   kb: "The knowledge base's checks",
 };
 
-module.exports = { dailyFeatures, liveFeatures, score, deepen, rank, scoreList, record, TAG_NAME, MIN_MARGIN, MAX_PER_SECTOR, ema, rsi };
+module.exports = { dailyFeatures, liveFeatures, score, deepen, rank, scoreList, record, provenReasons, TAG_NAME, MIN_MARGIN, MAX_PER_SECTOR, ema, rsi };

@@ -471,7 +471,7 @@ class TopPicks {
         session: snap.session,
         timeIST: snap.clock,
         market: snap.context,
-        deskRecord: rec.sessions >= 3 ? { sessions: rec.sessions, hitRatePct: rec.hitRate, avgMovePct: rec.avgPct, avgEdgeVsUniversePct: rec.avgEdgePct, longs: rec.longs, shorts: rec.shorts, reasonsThatPaid: rec.byReason.slice(0, 8) } : null,
+        deskRecord: rec.sessions >= 3 ? { sessions: rec.sessions, hitRatePct: rec.hitRate, avgMovePct: rec.avgPct, avgEdgeVsUniversePct: rec.avgEdgePct, longs: rec.longs, shorts: rec.shorts, reasonsThatPaid: P.provenReasons(rec.byReason).paid.slice(0, 5), reasonsThatLost: P.provenReasons(rec.byReason).lost.slice(0, 5) } : null,
         candidates: cands.map((x) => ({ symbol: x.symbol, deskRank: x.rank, side: x.side, score: x.score, sector: x.sector, last: x.last, changePct: x.changePct, plan: x.plan, reasons: x.reasons.slice(0, 6), against: x.against, data: x.data, knowledge: x.knowledge && x.knowledge.notes ? x.knowledge.notes.map((n) => `[${n.stance}${n.side === "both" ? "" : ` ${n.side}`}] ${n.text} (${n.title})`) : null })),
       };
       const r = await this.ai.picksAi.review(input);
@@ -660,11 +660,12 @@ class TopPicks {
     if (r.sessions < 10 || !this.ai || !this.ai.playbook) return;
     const lines = [`Scored on ${r.sessions} sessions (${r.picks} picks), each pick from the open to the close in its direction: ${r.hitRate}% moved its way, ${r.avgPct}% on average; against the whole universe ${r.avgEdgePct > 0 ? "+" : ""}${r.avgEdgePct}% a session (beat it in ${r.beatUniverse} of ${r.sessions}).`];
     if (r.longs.n) lines.push(`Longs: ${r.longs.hitRate}% of ${r.longs.n} moved their way (${r.longs.avgPct}% on average). Shorts: ${r.shorts.n ? `${r.shorts.hitRate}% of ${r.shorts.n} (${r.shorts.avgPct}%)` : "none yet"}.`);
-    const good = r.byReason.filter((x) => x.n >= 8).sort((a, b) => b.avgPct - a.avgPct);
-    if (good.length >= 2) {
+    // 28 Dec 2026: eight picks were enough, and some reason is always first. Now 20 picks over 10 sessions, beyond luck.
+    const { paid: good, lost: bad } = P.provenReasons(r.byReason);
+    if (good.length || bad.length) {
       const best = good.slice(0, 3).map((x) => `${P.TAG_NAME[x.tag] || x.tag} (${x.hitRate}% of ${x.n}, ${x.avgPct}%)`);
-      const worst = good.slice(-2).map((x) => `${P.TAG_NAME[x.tag] || x.tag} (${x.hitRate}% of ${x.n}, ${x.avgPct}%)`);
-      lines.push(`Reasons behind the best picks: ${best.join("; ")}. Behind the weakest: ${worst.join("; ")}.`);
+      const worst = bad.slice(0, 2).map((x) => `${P.TAG_NAME[x.tag] || x.tag} (${x.hitRate}% of ${x.n}, ${x.avgPct}%)`);
+      lines.push([best.length ? `Reasons that have paid beyond luck: ${best.join("; ")}.` : "", worst.length ? `Reasons that have lost beyond luck: ${worst.join("; ")}.` : ""].filter(Boolean).join(" "));
     }
     lines.push("Counts from the desk's own lists, not promises.");
     try {

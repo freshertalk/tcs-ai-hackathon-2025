@@ -84,7 +84,8 @@ function factsKey(card) {
 
 /**
  * Has the AI helped? From the review's calls grouped by what the AI said (take / wait / avoid).
- * It helps when the calls it said "take" to have paid more than the ones it said "wait" or "avoid" to.
+ * It helps when the calls it said "take" to have paid more than the ones it said "wait" or "avoid" to, by more than twice the
+ * error of that difference (28 Dec 2026: any gap above zero was "The AI has helped"). "No" stays quick: it only stops spending.
  * @returns { helps: "yes"|"no"|"unknown", n, note }
  */
 function aiVerdict(byAi = []) {
@@ -96,6 +97,9 @@ function aiVerdict(byAi = []) {
   if (n < JUDGE_MIN || take.n < 8 || otherN < 8) return { helps: "unknown", n, note: `${n} settled call${n === 1 ? "" : "s"} carry an AI answer; ${JUDGE_MIN} are needed (at least 8 "take" and 8 "wait" or "avoid") before the AI is judged.` };
   const otherAvg = other.reduce((s, g) => s + g.avgR * g.n, 0) / otherN;
   const gap = Math.round((take.avgR - otherAvg) * 100) / 100;
+  const errs = [take, ...other].map((g) => g.se);
+  const error = errs.every((x) => typeof x === "number") ? Math.sqrt(take.se ** 2 + other.reduce((s, g) => s + ((g.n / otherN) * g.se) ** 2, 0)) : null;
+  if (gap > 0 && (error === null || gap <= 2 * error)) return { helps: "unknown", n, gap, note: `Calls the AI said "take" to are ahead by ${gap}R each over ${n} settled calls, but a gap that size can still be luck.` };
   return gap > 0
     ? { helps: "yes", n, gap, note: `Calls the AI said "take" to made ${gap}R more each than the ones it said "wait" or "avoid" to (${n} settled calls).` }
     : { helps: "no", n, gap, note: `Calls the AI said "take" to did no better than the ones it said "wait" or "avoid" to (${n} settled calls, ${gap}R).` };

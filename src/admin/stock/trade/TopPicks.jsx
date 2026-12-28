@@ -196,7 +196,7 @@ function Record({ r, names }) {
       </div>
       {paid.length > 0 && (
         <details>
-          <summary>Which reasons paid ({paid.length})</summary>
+          <summary>Results by reason ({paid.length})</summary>
           <table className="t10-mini">
             <thead>
               <tr>
@@ -210,6 +210,7 @@ function Record({ r, names }) {
                 <th scope="col" className="is-num">
                   Average
                 </th>
+                <th scope="col">Verdict</th>
               </tr>
             </thead>
             <tbody>
@@ -219,6 +220,7 @@ function Record({ r, names }) {
                   <td className="is-num">{x.n}</td>
                   <td className="is-num">{x.hitRate}%</td>
                   <td className={`is-num ${tone(x.avgPct)}`}>{pct(x.avgPct)}</td>
+                  <td>{x.n >= 20 && x.days >= 10 && Math.abs(x.t || 0) >= 2 ? (x.t > 0 ? "has paid" : "has lost") : "could be luck"}</td>
                 </tr>
               ))}
             </tbody>

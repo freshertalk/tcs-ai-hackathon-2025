@@ -263,3 +263,15 @@ The forecaster, trained up to the session before and scored on today's bars to 1
 | 30 min | 66.9% | 74.3% |
 
 It called no direction in any of these, and its miss equals that of "no change": the ranges are useful, the direction is not there to be had.
+
+## 19. The market at 2:10 PM; the Top 10's record and the AI's own
+
+Nifty 25,305 (+0.10%), Bank Nifty 63,186 (+0.33%), VIX 13.10 (+3.5%); 46 up, 54 down. DRREDDY +1.9, ADANIPORTS +1.6; BOSCHLTD −4.8, TATACONSUM −2.1.
+The ranges held more than the 70% they aim at since 1 PM (5 min 74%, 15 min 78%, 30 min 79%). Over the nine earlier sessions the same hours
+(12:20 to 2:30) held 70.6 to 71.8%, so it is a calm afternoon, not a fault; nothing was changed.
+
+- **Top 10 record:** last evening's list and the pre-open list of one day were counted as two sessions. They are one, and its edge is their average.
+- **"Reasons that paid"**, given to the AI that reviews the list, were the eight most common reasons, paid or not. Now only those beyond luck
+  (20 picks, 10 sessions, twice the error), and those that lost, by the same rule (`provenReasons`). The page adds a verdict to each reason.
+- **"The AI has helped"** followed any gap above zero. It needs twice the gap's error (`se` in `tradecore.stats`). The pause when it has not helped
+  stays quick, since that only stops spending.

@@ -104,6 +104,7 @@ function stats(rsList, dates = null) {
     totalR: r2(sum),
     profitFactor: lossSum > 0 ? r2(wins.reduce((s, v) => s + v, 0) / lossSum) : null,
     t: error > 1e-9 ? r2(mean / error) : null,
+    se: error > 1e-9 ? Math.round(error * 10000) / 10000 : null, // the average's own error, days counted whole
   };
 }
 

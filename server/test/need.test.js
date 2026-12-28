@@ -69,7 +69,10 @@ test("the news need: with a decision pending and no fresh news, or an unusual mo
 
 test("the AI is judged on the record: it helps only when its 'take' calls have paid more than its 'wait' and 'avoid' calls", () => {
   assert.equal(aiVerdict([{ id: "take", n: 5, avgR: 1 }]).helps, "unknown");
-  assert.equal(aiVerdict([{ id: "take", n: 20, avgR: 0.3 }, { id: "avoid", n: 12, avgR: -0.2 }]).helps, "yes");
+  assert.equal(aiVerdict([{ id: "take", n: 20, avgR: 0.3, se: 0.1 }, { id: "avoid", n: 12, avgR: -0.2, se: 0.1 }]).helps, "yes");
+  const lucky = aiVerdict([{ id: "take", n: 20, avgR: 0.3, se: 0.25 }, { id: "avoid", n: 12, avgR: -0.2, se: 0.3 }]);
+  assert.equal(lucky.helps, "unknown");
+  assert.match(lucky.note, /can still be luck/);
   const no = aiVerdict([{ id: "take", n: 20, avgR: -0.1 }, { id: "avoid", n: 8, avgR: 0.2 }, { id: "wait", n: 6, avgR: 0.1 }]);
   assert.equal(no.helps, "no");
   assert.match(no.note, /did no better/);
