@@ -1976,7 +1976,11 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       res.status(err.status || 500).json({ error: err.code || "morning_failed", message: err.message || "The morning call failed." });
     }
   };
-  app.get("/api/admin/market/morning/:symbol", requireAdmin, limiter(240, 60 * 1000), mWrap(async (req) => morning.view(String(req.params.symbol || "").trim().toUpperCase().slice(0, 25))));
+  app.get("/api/admin/market/morning/:symbol", requireAdmin, limiter(240, 60 * 1000), mWrap(async (req) => {
+    const v = await morning.view(String(req.params.symbol || "").trim().toUpperCase().slice(0, 25));
+    const ready = v && v.show && req.user.role === "superadmin" ? dailyCheck.today() : null; // "ready to trade?", the owner's own login and limits
+    return ready ? { ...v, ready } : v;
+  }));
   app.post("/api/admin/market/morning/learn", requireSuper, mWrap(async () => morning.train({ trigger: "you asked" })));
   // The memory governor (server/memory.js): drops these caches when memory is tight, holds heavy jobs back, and outside market
   // hours restarts the server cleanly before pm2's hard limit would kill it mid-work. Every cache here refills from its source.
@@ -3572,7 +3576,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       return [
         () => {
           const e = (expiryCal.view().exchanges || []).filter((x) => x.next && x.next.date === today);
-          return e.length ? `Expiry today (${e.map((x) => `${x.id} ${x.next.kind}`).join(", ")})${isMonthlyExpiry(today) ? `. ${EXPIRY_NOTE}` : ""}` : "";
+          return isMonthlyExpiry(today) ? EXPIRY_NOTE : e.length ? `Expiry today (${e.map((x) => `${x.id} ${x.next.kind}`).join(", ")})` : "";
         },
         () => (of("action").length ? `Ex-date today: ${some(of("action"))}. They open lower by the payout, which is no fall` : ""),
         () => (of("board").length ? `Board meeting today: ${some(of("board"))}. News can move them at any minute` : ""),

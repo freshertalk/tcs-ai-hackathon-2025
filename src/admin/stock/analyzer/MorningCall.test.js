@@ -99,3 +99,13 @@ test("on the Desk, before 9:45 the morning call leads the first-sight panel; dur
   rerender(<DeskGlance a={a} v={null} intraday={null} quote={null} price={1460} prevClose={1457} high={1461} low={1455} onTab={() => {}} onVerdict={() => {}} morning={{ ...morning, stage: "opening", call: { ...call, stage: "opening" } }} />);
   expect(screen.queryByRole("region", { name: "The next triggers" })).toBeNull();
 });
+
+test("the daily check: one line on the strip, with what is missing and what is special today; nothing without it", () => {
+  const at = "2026-12-29T03:20:00.000Z";
+  const { container, rerender } = render(<MorningStrip m={{ ...morning, ready: { at, ready: false, missing: ["Zerodha: not logged in today"], notes: ["Ex-date today: TCS"] } }} />);
+  expect(container.textContent).toMatch(/Not ready yet \(checked 8:50.am\): Zerodha: not logged in today\. Ex-date today: TCS\./i);
+  rerender(<MorningStrip m={{ ...morning, available: false, call: null, ready: { at, ready: true, missing: [], notes: [] } }} />);
+  expect(container.textContent).toMatch(/Ready to trade \(checked/);
+  rerender(<MorningStrip m={morning} />);
+  expect(container.textContent).not.toMatch(/checked 8/);
+});

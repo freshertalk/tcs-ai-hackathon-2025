@@ -123,6 +123,17 @@ function Record({ m, onLearn, learning, learnMsg, isOwner }) {
 }
 const skill = (s) => (isNum(s) ? (s > 0 ? `${Math.round(s * 100)}% closer than the usual range` : "no better than the usual range") : "—");
 
+/** The daily check's morning answer (server/dailycheck.js): ready to trade, or what is missing, and what is special today. */
+export function ReadyLine({ r }) {
+  if (!r) return null;
+  const at = new Date(r.at).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" });
+  return (
+    <p className="mc-recap" role="status">
+      <b>{r.ready ? "Ready to trade" : "Not ready yet"}</b> (checked {at}){r.missing.length > 0 ? `: ${r.missing.join("; ")}` : ""}. {r.notes.map((n) => (/[.!?]$/.test(n) ? n : `${n}.`)).join(" ")}
+    </p>
+  );
+}
+
 /** One line, from 9:45 to the close: how the latest morning call did. */
 export function MorningRecap({ m }) {
   if (!m || !m.today || !m.today.length) return null;
@@ -167,6 +178,7 @@ export default function MorningStrip({ m, day = null }) {
           <span className="mc-badge">{STAGE[m.stage] || "Morning call"}</span>
           <span>Morning call — {m.reason || "not available right now."}</span>
         </p>
+        <ReadyLine r={m.ready} />
         {m.squareOff && <MisChip sq={m.squareOff} />}
       </section>
     );
@@ -198,6 +210,7 @@ export default function MorningStrip({ m, day = null }) {
           {open ? "Less" : "Why · record"}
         </button>
       </p>
+      <ReadyLine r={m.ready} />
       <dl className="mc-figs">
         <Fig {...openFig} />
         {isNum(c.open.indicative) && c.stage === "preopen" && <Fig k="Indicative now" v={inr(c.open.indicative)} tip="The pre-open auction's indicative price while it collects orders (9:00 – 9:08). It settles at 9:08." />}

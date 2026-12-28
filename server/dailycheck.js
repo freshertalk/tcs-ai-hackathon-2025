@@ -29,6 +29,12 @@ class DailyCheck {
   view() {
     return this.docs.read(DOC, null) || { morning: null, evening: null, past: [] };
   }
+  /** This morning's report in short, for the Desk: { ready, missing: [text], notes }, or null before it is made. */
+  today() {
+    const m = this.view().morning;
+    if (!m || m.date !== istDate(this.now())) return null;
+    return { at: m.at, ready: m.ready, missing: m.checks.filter((c) => !c.ok).map((c) => `${c.name}: ${c.text}`), notes: m.notes };
+  }
   /** Why the morning report should be made now, or "". */
   morningDue() {
     const t = this.now();

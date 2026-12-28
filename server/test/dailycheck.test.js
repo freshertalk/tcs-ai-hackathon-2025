@@ -45,6 +45,7 @@ test("the morning report: at 8:50, once; again from 9:05 only when something was
   assert.ok(go("08:50"));
   c.morning();
   assert.match(told[0], /Not ready yet: 1 to look at\n• Zerodha: not logged in\. Log in\n📌 Expiry today$/);
+  assert.deepEqual({ ...c.today(), at: 0 }, { at: 0, ready: false, missing: ["Zerodha: not logged in"], notes: ["Expiry today"] });
   assert.equal(go("09:00"), "");
   login = true;
   assert.ok(go("09:06"));
@@ -52,6 +53,9 @@ test("the morning report: at 8:50, once; again from 9:05 only when something was
   assert.equal(told[1], "✅ Now ready to trade");
   assert.equal(go("09:10"), "");
   const late = new DailyCheck({ docs: new FileDocs(fs.mkdtempSync(path.join(os.tmpdir(), "vpt-dc-"))), now: () => now, lastSession: () => "2026-12-28", log: quiet });
+  assert.equal(late.today(), null);
+  now += 86400000;
+  assert.equal(c.today(), null, "yesterday's answer is not today's");
   now = Date.parse("2026-12-29T09:20:00+05:30");
   assert.equal(late.morningDue(), "");
 });

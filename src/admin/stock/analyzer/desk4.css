@@ -1023,6 +1023,9 @@
   font-size: var(--t-small);
   line-height: 1.5;
 }
+.adm .tm .an.dk4 .mc > .mc-recap {
+  padding-inline: 0;
+}
 .adm .tm .an.dk4 .mc-recap b {
   color: var(--ink);
   font-weight: 600;

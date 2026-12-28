@@ -305,7 +305,7 @@ export const PLATFORM = [
         ["Market data", "The Zerodha connection and its expiry; the live price stream; the screener’s Nifty 500 history; the server’s price-alert watcher; the holiday calendars"],
         ["AI", "The default model and its last key test; the default model & fallbacks (which company answers if the default fails); the AI brains; automatic research"],
         ["Trading", "The trading switch and the risk guard (and a lock today); Trade Analysis auto-save; paper trading auto mode"],
-        ["Daily check", "Since 28 Dec 2026. At 8:50 AM on a trading day: is everything ready to trade (Zerodha login, price history, learning, loss limits), and what is special today (expiry, ex-dates, board meetings, F&O ban). At 7 PM: did each forecast range hold as often as it promises, over the last 20 sessions. Both also go to your phone when Telegram or WhatsApp is set up, with the day report switched on"],
+        ["Daily check", "Since 28 Dec 2026. At 8:50 AM on a trading day: is everything ready to trade (Zerodha login, price history, learning, loss limits), and what is special today (expiry, ex-dates, board meetings, F&O ban). At 7 PM: did each forecast range hold as often as it promises, over the last 20 sessions. The morning answer is also one line on the Desk’s morning strip until 9:45. Both go to your phone when Telegram or WhatsApp is set up, with the day report switched on"],
         ["Messages", "Telegram; WhatsApp Trading (on/off, last message, last command)"],
         ["Mandir", "The Mandir audio (the uploaded list and Auto, a link, or only a YouTube link)"],
       ] } },
