@@ -1,14 +1,10 @@
 // src/sections/Hero.jsx
-// The name and the offer on the left, Vinay on the right. The photograph is there from the first paint; where 3D can run,
-// src/three/figure.js takes its place in the same pose and adds depth.
+// The name and the offer on the left, Vinay's photograph on the right: the plain picture, with no motion on it (his wish, 28 Dec 2026).
 import React from "react";
 import { MaskLine, Arrow, Reveal } from "../components/ui/motion";
-import Live3D from "../components/site/Live3D";
+import Picture from "../components/ui/Picture";
 import { scrollToId } from "../hooks/useSmoothScroll";
 import { PROFILE } from "../data/profile";
-
-const base = process.env.PUBLIC_URL || "";
-const begin = (engine, canvas, onReady) => engine.mountFigure(canvas, { cutout: `${base}/vinay-cutout.webp`, depth: `${base}/vinay-depth.webp`, onReady });
 
 const to = (id) => (e) => {
   e.preventDefault();
@@ -51,17 +47,17 @@ export default function Hero() {
           </Reveal>
         </div>
         <div className="intro__frame">
-          <img
+          <Picture
             className="intro__him"
-            src={`${base}/vinay-cutout.webp`}
-            srcSet={`${base}/vinay-cutout-sm.webp 560w, ${base}/vinay-cutout.webp 1000w`}
+            name="vinay-portrait"
+            smallName="vinay-portrait-sm"
             sizes="(max-width: 699px) 100vw, 46vw"
             alt="Vinay Kumar Tiwari — SAP BTP Solution Architect and Hindi author"
             width="1000"
             height="1250"
+            loading="eager"
             fetchPriority="high"
           />
-          <Live3D className="intro__live" box=".intro__frame" start={begin} early />
         </div>
       </div>
     </section>

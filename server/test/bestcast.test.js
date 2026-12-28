@@ -109,12 +109,27 @@ test("the band's scale moves until it holds about 70%; a stated lean is judged a
   const base = { key: "15", h: 3, nowPrice: 100, sigmaPct: 0.2, preds: { still: 100 }, prior: 100, learned: null };
   for (let i = 0; i < 300; i += 1) B.learn(model, { ...base, shown: { price: 100, low: 99.9, high: 100.1, lean: "up", tier: "clear" } }, i % 2 ? 100.5 : 100.05, "2026-12-01");
   const hz = model.h["15"];
-  assert.ok(hz.scale > 1.5, `a band that holds only half the outcomes widens (${hz.scale})`);
+  assert.ok(hz.scale > 1.3, `a band that holds only half the outcomes widens (${hz.scale})`);
   assert.equal(hz.lean.n, 300);
   assert.equal(hz.lean.right, 300, "both outcomes are above 100: the 'up' lean was right");
   const s = B.summaryOf(model, "15");
   assert.equal(s.bandHeld, 0.5);
   assert.equal(s.byTier.clear.calls, 300);
+});
+
+test("thirty stocks that miss together do not throw the band about; a price that ends where it began judges no lean (28 Dec 2026)", () => {
+  const model = B.emptyModel();
+  const base = { key: "15", h: 3, nowPrice: 100, sigmaPct: 0.2, preds: { still: 100 }, prior: 100, learned: null, shown: { price: 100, low: 99.9, high: 100.1, lean: "up", tier: "slight" } };
+  for (let i = 0; i < 90; i += 1) B.learn(model, base, 101, "2026-12-28"); // three bars of one market-wide jump
+  assert.ok(B.scaleOf(model, "15", 0) > 1.1 && B.scaleOf(model, "15", 0) < 1.4, `${B.scaleOf(model, "15", 0)}`);
+  const before = B.summaryOf(model, "15").leanCalls;
+  B.learn(model, base, 100, "2026-12-28");
+  assert.equal(B.summaryOf(model, "15").leanCalls, before);
+  // a record kept with the old, nervous step starts its scale again, once
+  Object.assign(model.h["15"], { step: undefined, scale: 2.4, scaleBy: [2.4, 0.6, 1.9] });
+  assert.equal(B.scaleOf(model, "15", 1), 1);
+  model.h["15"].scaleBy[1] = 1.2;
+  assert.equal(B.scaleOf(model, "15", 1), 1.2);
 });
 
 test("the service: one forecast per horizon from the views, kept once per bar, checked against its target bar, shown in the table", async () => {

@@ -418,37 +418,20 @@
   color: var(--ink-2);
   line-height: 1.5;
 }
-/* the photograph is wider than its frame, so its own edges stay outside when he turns (OVER and TOP in three/figure.js) */
 .rv .intro__frame {
   position: relative;
   order: -1;
   aspect-ratio: 1 / 1.08;
   overflow: hidden;
   border-radius: 10px;
-  background: linear-gradient(160deg, #ece6de, #d5cbc0);
+  background: #d5cbc0;
 }
 .rv .intro__him {
-  position: absolute;
-  top: 7%;
-  left: -8%;
-  width: 116%;
-  max-width: none;
-  height: auto;
-  transition: opacity 0.5s 0.3s;
-}
-.rv .intro__live {
-  position: absolute;
-  inset: 0;
+  display: block;
   width: 100%;
   height: 100%;
-  opacity: 0;
-  transition: opacity 0.5s;
-}
-.rv .intro__frame.is-live .intro__live {
-  opacity: 1;
-}
-.rv .intro__frame.is-live .intro__him {
-  opacity: 0;
+  object-fit: cover;
+  object-position: 50% 22%;
 }
 @media (min-width: 700px) {
   .rv .intro__row {

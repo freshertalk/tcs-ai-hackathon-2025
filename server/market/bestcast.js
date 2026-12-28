@@ -58,7 +58,10 @@ const FADE = 0.998; // each new check: older misses keep 99.8% of their weight (
 const PRIOR_N = 300; // how many checks the prior is worth when learned weights are mixed with it
 const PROOF = { checks: 150, sessions: 3, gain: 0.02 };
 const TARGET = 0.7; // the band aims to hold 70% of outcomes
-const ACI_STEP = 0.04;
+// 28 Dec 2026: 0.04 → 0.005. Thirty stocks are checked at the same moment and miss together, so at 0.04 one market-wide swing moved the band
+// by a third and the next quiet bars moved it back: over ten real days the 15-minute band ran between 0.57 and 2.07 times its proper width,
+// and its interval score was 6.5% worse than with this step. Both hold 70%.
+const ACI_STEP = 0.005;
 const FLOOR = 1e-4;
 // 15 Dec 2026
 const LIVE_OF = { forecaster: "update", consensus: "consensusUpdated" }; // a bar-close forecast and its twin from the price now
@@ -113,6 +116,7 @@ function emptyHorizon() {
     checks: 0,
     days: [],
     scale: 1, // the band's conformal scale
+    step: ACI_STEP,
     band: { n: 0, inside: 0 },
     lean: { n: 0, right: 0 }, // stated leans judged on direction
     leanBy: { slight: [0, 0], clear: [0, 0], strong: [0, 0] },
@@ -131,6 +135,8 @@ function ensure(hz) {
   if (!Array.isArray(hz.ph) || hz.ph.length !== PHASES.length) hz.ph = PHASES.map(() => ({ n: 0, sse: 0, still: 0, band: 0, inside: 0 }));
   // the band's scale per third of the bar (each starts from the scale learned so far)
   if (!Array.isArray(hz.scaleBy) || hz.scaleBy.length !== PHASES.length) hz.scaleBy = PHASES.map(() => (num(hz.scale) ? hz.scale : 1));
+  // a scale thrown about by the old step starts again from the forecasts' own bands
+  if (hz.step !== ACI_STEP) Object.assign(hz, { step: ACI_STEP, scale: 1, scaleBy: PHASES.map(() => 1) });
   return hz;
 }
 
@@ -426,7 +432,8 @@ function learn(model, rec, actual, date) {
     hz.scale = clamp(hz.scale * Math.exp(ACI_STEP * ((inside ? 0 : 1) - (1 - TARGET))), 0.5, 3);
   }
   // a stated lean, judged on direction against the price at the moment of the call
-  if (s.lean === "up" || s.lean === "down") {
+  // (28 Dec 2026: a price that ends exactly where it was is no direction: neither right nor wrong)
+  if ((s.lean === "up" || s.lean === "down") && actual !== rec.nowPrice) {
     const right = s.lean === "up" ? actual > rec.nowPrice : actual < rec.nowPrice;
     hz.lean.n += 1;
     if (right) hz.lean.right += 1;

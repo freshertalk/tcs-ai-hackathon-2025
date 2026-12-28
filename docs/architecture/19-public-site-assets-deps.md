@@ -1,9 +1,8 @@
 # 19 — Public personal site, static assets, dependencies, build and deployment
 
 > **28 December 2026, the public page was redesigned.** Gone: `Preloader`, `Cursor`, `Marquee`, `SapCanvas`, `Kulhad`, `redesign.css`, the
-> scroll progress bar. New: `src/styles/page.css` (all of the page's look), `src/three/` (the portrait in 3D, a script of its own of about
-> 130 kB that the private area never downloads; `jsAllKb` went from 1470 to 1610 for it) and `src/components/site/Live3D.jsx` (loads it after the
-> page has drawn). `public/vinay-cutout*.webp` and `vinay-depth.webp` were made from `vinay-portrait.jpg`. Rows below that name the
+> scroll progress bar. New: `src/styles/page.css` (all of the page's look). The 3D portrait of that morning (`src/three/`,
+> `Live3D.jsx`, three.js) was taken out the same day at the owner's wish: the photograph is plain and still. Rows below that name the
 > removed files describe the page before that day.
 
 Reader 19, Phase 1. Scope: the public personal site (`src/pages`, `src/sections`, `src/components`, `src/hooks`,

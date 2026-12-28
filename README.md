@@ -38,7 +38,7 @@ src/
 │  ├─ ui/motion.jsx           Reveal · MaskLine · SplitWords · Magnetic ·
 │  │                          Counter · Parallax · Tilt
 │  ├─ seo/Seo.jsx             title, meta, JSON-LD for the page
-│  └─ site/                   Nav · Footer · Live3D (the 3D portrait) ·
+│  └─ site/                   Nav · Footer ·
 │                             Assistant (in-browser retrieval) · …
 └─ data/                      profile · author · experience · projects ·
                               certs · awards · seo   ← edit content here

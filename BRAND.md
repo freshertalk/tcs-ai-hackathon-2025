@@ -86,8 +86,7 @@ fancy colors or odd designs", no lamps or sunset pictures). All of it is in `src
 | Dark maroon-brown | `#2f1c1f` | the contact band and footer only |
 
 - One typeface for English and Hindi, Anek Devanagari; the writer's long Hindi text in Tiro Devanagari Hindi.
-- The only picture is his own photograph. In the introduction it is a 3D relief (`src/three`, three.js) before three drawn layers of a
-  system; it turns slightly toward the pointer. The plain photograph shows first, and stays with reduced motion, data saving or no WebGL.
+- The only picture is his own photograph (`vinay-portrait`), shown plain and still: no 3D, no motion on it (the owner's wish, 28 December 2026).
 - The base tokens in `src/styles/site.css` stay as they were, because the private area builds on them.
 
 **The private area (/me and every page under it) wears Zerodha's theme** (the owner's choice, 21 November 2026:

@@ -122,3 +122,21 @@ forecasts each:
 
 Width and misses together (the interval score) improved 0.6–0.7%, on 9 of 9 days at 5 minutes and 8 of 9 at 15. The server starts using it after it
 retrains by itself, which it does outside market hours.
+
+## 8. The Desk's own tuning was thrown about by one market move
+
+The Desk's 5 and 15-minute forecast (`server/market/bestcast.js`) nudges the width of its band after every check so that it holds 70%. Thirty
+stocks are checked at the same moment and miss together, so one market-wide swing counted as thirty separate lessons.
+
+Replayed over ten real days (14 to 28 December, 90 stocks in three groups of 30, the forecaster's forecasts only; the server's consensus and
+live prices are not in public data):
+
+| Step per check | 15 min: width, times its proper size (middle 90%) | 15 min: interval score | 5 min: interval score | Held |
+| --- | --- | --- | --- | --- |
+| 0.04 (before) | 0.57–2.07 | 0.774 | 0.441 | 70% |
+| **0.005 (now)** | 0.85–1.14 | **0.724** (6.5% better) | **0.436** (1.2% better) | 70% |
+
+- A width learned with the old step starts again from the forecasts' own bands, once.
+- A price that ends exactly where it was no longer counts as a wrong lean in the Desk's record.
+- Looked at and left alone: the size-of-move setting (no measurable difference), and the refiner's band (it misses more than the forecaster's
+  on these days, and its own proof rule keeps it from leading while that is so).
