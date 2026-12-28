@@ -65,5 +65,7 @@ Hourly bars, 100 stocks, February 2024 to December 2026: 34 monthly expiries aga
 | 3:15 PM | ×1.35 | 5.7 | 97.0 | 99.0 |
 
 The factors come from 23 expiries of 2024 and 2025; the 11 of 2026 were kept aside. They widen the 99% range, raise the chance of a touch, and are part of the nightly check.
+The indices from 2:15 PM: NIFTY ×1.52 (t 3.4), BANK NIFTY ×1.27 (t 2.6); on weekly expiries ×1.10 (t 1.5) and ×0.95. The trade plan and the autopilot carry a warning on the monthly expiry (`noteAt`); it changes no size.
+The overnight pair was checked on 184 monthly expiries since 2010: +0.56% before costs against +0.43% on other days (t 1.1), and slightly less since 2019. Not proven either way, so its rule is unchanged.
 Measured on the morning too (no difference) and on 116 weekly expiries (range from 2:15 PM −0.5%, t −0.2: no difference, so nothing is changed). It says how far, not which way.
 The date is the exchange's own from the contract list; the rule (last Tuesday, moved back over holidays) stands in for it and matched all 34 real expiries.

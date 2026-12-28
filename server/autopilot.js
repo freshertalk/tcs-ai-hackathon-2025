@@ -23,6 +23,7 @@ const { sessionFor, squareOffAt } = require("./market/session");
 const { autoEvents, cleanCustom, fromCustom, eventsOn, upcoming, expiriesFrom } = require("./market/events");
 const { calibrate, sentenceFor } = require("./market/calibrate");
 const { gate, cleanSettings, correlation, DEFAULTS } = require("./risk-gate");
+const { noteAt: expiryNote } = require("./market/expiryday");
 const nse = require("./market/nse-holidays");
 const { sectorOf } = require("./market/sectors");
 const { randomToken } = require("./crypto");
@@ -284,7 +285,7 @@ class Autopilot {
       if (entry && entry.plan) {
         const acct = await this._account();
         const corr = await this._corrFor(symbol, acct.positions.map((p) => p.symbol));
-        sizing = { scenario: entry.id, label: entry.label, ...gate({ symbol, side: entry.side, entry: entry.plan.entry, stop: entry.plan.stop, targets: entry.plan.targets, sizeFactor: entry.sizeFactor, settings: this.settings(), positions: acct.positions, standing: acct.standing, events: prep.events, proposalsToday: this.proposals({ days: 0 }).filter((p) => p.status === "new").length, corr }) };
+        sizing = { scenario: entry.id, label: entry.label, ...gate({ symbol, side: entry.side, entry: entry.plan.entry, stop: entry.plan.stop, targets: entry.plan.targets, sizeFactor: entry.sizeFactor, settings: this.settings(), positions: acct.positions, standing: acct.standing, events: prep.events, note: expiryNote(this.now()), proposalsToday: this.proposals({ days: 0 }).filter((p) => p.status === "new").length, corr }) };
       }
     }
     return {
@@ -377,7 +378,7 @@ class Autopilot {
     const acct = await this._account();
     const corr = await this._corrFor(symbol, acct.positions.map((p) => p.symbol));
     const today = this.proposals({ days: 0 });
-    let g = gate({ symbol, side: sc.side, entry: plan.entry, stop: plan.stop, targets: plan.targets, sizeFactor: sc.sizeFactor, settings: this.settings(), positions: acct.positions, standing: acct.standing, events: prep.events, proposalsToday: today.filter((p) => p.status === "new").length, corr });
+    let g = gate({ symbol, side: sc.side, entry: plan.entry, stop: plan.stop, targets: plan.targets, sizeFactor: sc.sizeFactor, settings: this.settings(), positions: acct.positions, standing: acct.standing, events: prep.events, note: expiryNote(this.now()), proposalsToday: today.filter((p) => p.status === "new").length, corr });
     if (g.allowed && learn && learn.paused) g = { ...g, allowed: false, qty: 0, reasons: [{ level: "block", text: `Paused: this setup's last ${learn.n} proposals averaged ${learn.avgR}R after costs.` }, ...g.reasons] };
     if (g.allowed && sc.sizeFactor <= 0) g = { ...g, allowed: false, qty: 0, reasons: [{ level: "block", text: (sc.sizeNotes || []).join("; ") || "Its size is zero today." }, ...g.reasons] };
     const rec = {

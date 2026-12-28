@@ -67,10 +67,10 @@ function correlation(closesA, closesB, n = 60) {
  * Would this trade be allowed, and how big?
  * @param a { symbol, side: "long"|"short", entry, stop, targets: [t1, t2], sizeFactor (0..1),
  *            settings, positions: [{ symbol, side, qty, avg, last }], standing (the risk guard's), events: { avoidNew },
- *            proposalsToday, corr: (symbol, otherSymbol) => number|null, sectorOf }
+ *            note: a plain warning about the day, or ""; proposalsToday, corr: (symbol, otherSymbol) => number|null, sectorOf }
  * @returns { allowed, qty, riskRs, riskOfCapitalPct, valueRs, capitalPct, rr, sizeFactor, reasons: [{ level: "block"|"cut"|"warn"|"ok", text }], exposure }
  */
-function gate({ symbol, side, entry, stop, targets = [], sizeFactor = 1, settings = DEFAULTS, positions = [], standing = null, events = null, proposalsToday = 0, corr = () => null, sectorOf = defaultSector }) {
+function gate({ symbol, side, entry, stop, targets = [], sizeFactor = 1, settings = DEFAULTS, positions = [], standing = null, events = null, proposalsToday = 0, corr = () => null, sectorOf = defaultSector, note = "" }) {
   const S = { ...DEFAULTS, ...settings };
   const reasons = [];
   const block = (text) => reasons.push({ level: "block", text });
@@ -135,6 +135,7 @@ function gate({ symbol, side, entry, stop, targets = [], sizeFactor = 1, setting
     }
   }
   if (standing && standing.room && num(standing.room.loss) && standing.dayPnl < 0) warn(`The account is down ${rs(-standing.dayPnl)} today; ${rs(standing.room.loss)} is left before the daily loss limit.`);
+  if (note) warn(note); // the monthly expiry (market/expiryday.js)
   if (qty < 1) {
     block(base < 1 ? `One share risks ${rs(risk)}, more than the whole budget for this trade (${rs(budget)}).` : "After the limits above, not even one share fits.");
     return { allowed: false, qty: 0, riskRs: 0, riskOfCapitalPct: 0, valueRs: 0, capitalPct: 0, rr, sizeFactor: r2(f), reasons, exposure };

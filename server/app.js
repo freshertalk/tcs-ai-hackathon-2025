@@ -130,7 +130,7 @@ const { tradeNeed } = require("./ai/need");
 const { eventsOn: coreEventsOn } = require("./market/events");
 const { DailyCheck } = require("./dailycheck"); // 28 Dec 2026: "ready to trade?" at 8:50 AM, "did the forecasts keep their promises?" at 7 PM
 const { byDay } = require("./market/promises");
-const { isMonthlyExpiry, learn: learnExpiries } = require("./market/expiryday");
+const { isMonthlyExpiry, NOTE: EXPIRY_NOTE, learn: learnExpiries } = require("./market/expiryday");
 const { OiStudy } = require("./oistudy"); // 28 Dec 2026: what the futures' open interest labels have been worth
 const { SetupFactory } = require("./setupfactory"); // 28 Dec 2026: set-ups searched, proved on paper and dropped by themselves
 const { DeepHistory } = require("./deephistory"); // 28 Dec 2026: five years of 5-minute bars, for that search only
@@ -3572,7 +3572,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       return [
         () => {
           const e = (expiryCal.view().exchanges || []).filter((x) => x.next && x.next.date === today);
-          return e.length ? `Expiry today (${e.map((x) => `${x.id} ${x.next.kind}`).join(", ")})${isMonthlyExpiry(today) ? ": from 2:15 PM moves have been about 30% larger than usual. Trade smaller or be out before then" : ""}` : "";
+          return e.length ? `Expiry today (${e.map((x) => `${x.id} ${x.next.kind}`).join(", ")})${isMonthlyExpiry(today) ? `. ${EXPIRY_NOTE}` : ""}` : "";
         },
         () => (of("action").length ? `Ex-date today: ${some(of("action"))}. They open lower by the payout, which is no fall` : ""),
         () => (of("board").length ? `Board meeting today: ${some(of("board"))}. News can move them at any minute` : ""),

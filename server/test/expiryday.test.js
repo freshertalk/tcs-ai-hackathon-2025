@@ -26,3 +26,16 @@ test("the range and the reach: the same in the morning, wider in the afternoon o
   assert.ok(Math.abs(at("2026-12-29", 855).reach / at("2026-12-30", 855).reach - 1.32) < 0.001);
   assert.equal(at("2026-12-29", 940).high, at("2026-12-30", 940).high);
 });
+
+test("the warning: on the day, until the close, and in the risk gate without changing the size", () => {
+  const { gate } = require("../risk-gate");
+  const at = (x) => E.noteAt(Date.parse(`${x}:00+05:30`));
+  assert.match(at("2026-12-29T09:20"), /2:15 PM.*30%.*50%/);
+  assert.equal(at("2026-12-29T15:31"), "");
+  assert.equal(at("2026-12-30T09:20"), "");
+  const a = { symbol: "TCS", side: "long", entry: 100, stop: 99, targets: [103], settings: { capital: 100000 } };
+  const plain = gate(a);
+  const day = gate({ ...a, note: E.NOTE });
+  assert.ok(plain.allowed && day.allowed && plain.qty === day.qty);
+  assert.ok(day.reasons.some((r) => r.level === "warn" && r.text === E.NOTE) && !plain.reasons.some((r) => r.level === "warn"));
+});

@@ -2,7 +2,8 @@
 // Is this day the month's F&O expiry, and how much further do prices still go on it? (28 December 2026) — docs/architecture/44
 //
 // Measured on hourly bars, 100 stocks. On the MONTHLY expiry the morning is like any other, but from midday the moves grow:
-// x1.3 from 2:15 PM, on 23 expiries of 2024 and 2025 (t = 5.5) and x1.25 on 11 of 2026, kept aside. WEEKLY expiries: no difference.
+// x1.3 from 2:15 PM, on 23 expiries of 2024 and 2025 (t = 5.5) and x1.25 on 11 of 2026, kept aside. The NIFTY itself: x1.5 from 2:15 PM
+// (t = 3.4), the BANK NIFTY x1.27. WEEKLY expiries: no difference for the stocks, at most x1.1 for the NIFTY, not proven.
 
 const { isTradingDay } = require("./nse-holidays");
 
@@ -33,4 +34,12 @@ function learn(dates) {
   for (const d of dates || []) if (/^\d{4}-\d{2}-\d{2}$/.test(d || "")) listed.set(d.slice(0, 7), d);
 }
 
-module.exports = { REACH, byRule, isMonthlyExpiry, learn };
+/** What a trader needs to know on the monthly expiry, from the open to the close; "" on every other day. */
+const NOTE = "Monthly expiry today: from 2:15 PM stocks have moved about 30% more than usual, the NIFTY about 50% more. Trade smaller, or be out before then.";
+const IST = 5.5 * 3600000;
+const noteAt = (now) => {
+  const min = Math.floor(((now + IST) % 86400000) / 60000);
+  return min < 930 && isMonthlyExpiry(new Date(now + IST).toISOString().slice(0, 10)) ? NOTE : "";
+};
+
+module.exports = { NOTE, noteAt, REACH, byRule, isMonthlyExpiry, learn };

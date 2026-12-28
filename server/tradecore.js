@@ -16,6 +16,7 @@
 const T = require("./market/tradecore");
 const SU = require("./market/setups");
 const { gate, DEFAULTS: GATE_DEFAULTS } = require("./risk-gate");
+const { noteAt: expiryNote } = require("./market/expiryday");
 const { sessionFor, squareOffAt } = require("./market/session");
 const { withPriority } = require("./kite-governor");
 const { chargeParts } = require("./trading/journal");
@@ -342,7 +343,7 @@ class TradeCore {
     let g = null;
     let size = null;
     if (plan && capital > 0) {
-      const first = gate({ symbol, side: plan.side, entry: plan.entry, stop: plan.stop, targets: [plan.target], settings: { ...S, capital }, positions: acct ? acct.positions : [], standing: acct ? acct.standing : null, events: b.event && b.event.level === "block" ? { avoidNew: true } : null });
+      const first = gate({ symbol, side: plan.side, entry: plan.entry, stop: plan.stop, targets: [plan.target], settings: { ...S, capital }, positions: acct ? acct.positions : [], standing: acct ? acct.standing : null, events: b.event && b.event.level === "block" ? { avoidNew: true } : null, note: expiryNote(this.now()) });
       g = T.gateExtras({ gate: first, plan, standing: acct ? acct.standing : null, min: b.min });
       if (g.allowed && g.qty > 0) size = { ...T.money(plan, g.qty, costOf), capital, capitalFrom, riskPct: S.riskPct };
     }
