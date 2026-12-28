@@ -98,6 +98,24 @@
   max-width: 48ch;
   color: var(--ink-2);
 }
+/* each section carries its number: a small maroon figure and a short gold rule */
+.rv main {
+  counter-reset: part;
+}
+.rv .head {
+  counter-increment: part;
+}
+.rv .head::before {
+  content: counter(part, decimal-leading-zero);
+  grid-column: 1 / -1;
+  padding-left: 0;
+  color: var(--maroon);
+  font-size: 0.86rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  line-height: 1;
+  background: linear-gradient(var(--gold), var(--gold)) no-repeat 2.4em 42% / 48px 1.5px;
+}
 @media (min-width: 900px) {
   .rv .head {
     grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
@@ -453,8 +471,8 @@
 }
 .rv .intro__row {
   display: grid;
-  gap: 28px;
-  padding-block: 12px 44px;
+  gap: 34px;
+  padding-block: 26px 48px;
 }
 .rv .intro__open {
   display: inline-flex;
@@ -505,49 +523,78 @@
   gap: 10px;
   margin-top: 24px;
 }
-.rv .intro__now {
-  display: grid;
-  gap: 2px;
-  margin-top: clamp(26px, 3vw, 40px);
-  padding-left: 16px;
-  border-left: 3px solid var(--gold);
-  color: var(--ink-2);
-  line-height: 1.45;
+.rv .intro__card {
+  position: relative;
+  justify-self: center;
+  width: min(100% - 24px, 300px);
+  margin: 6px 12px 0 0;
+  padding: 10px 10px 0;
+  border: 1px solid var(--rule);
+  border-radius: 24px;
+  background: var(--white);
+  box-shadow: var(--sh-up);
 }
-.rv .intro__now b {
-  color: var(--ink);
-  font-weight: 600;
+/* a still panel behind the card: the house maroon, with a thin gold edge */
+.rv .intro__card::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 22px -12px -12px 22px;
+  border: 1px solid rgba(195, 154, 94, 0.55);
+  border-radius: 26px;
+  background: linear-gradient(150deg, #f3e3e1, #ead6d5);
 }
 .rv .intro__frame {
   position: relative;
-  order: -1;
-  aspect-ratio: 1 / 1.08;
+  aspect-ratio: 1 / 1.1;
   overflow: hidden;
-  border-radius: 28px;
+  border-radius: 16px;
   background: #d5cbc0;
-  box-shadow: 0 34px 70px -34px rgba(64, 32, 34, 0.46);
 }
 .rv .intro__him {
   display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: 50% 22%;
+  object-position: 50% 20%;
+}
+.rv .intro__now {
+  display: grid;
+  gap: 1px;
+  padding: 14px 8px 13px 12px;
+  color: var(--ink-2);
+  font-size: 0.95rem;
+  line-height: 1.4;
+}
+.rv .intro__now b {
+  color: var(--ink);
+  font-size: 1.02rem;
+  font-weight: 600;
+}
+.rv .intro__where {
+  margin-top: 8px;
+  padding-top: 9px;
+  border-top: 1px solid var(--rule);
+  font-size: 0.88rem;
+}
+.rv .intro__row {
+  isolation: isolate;
 }
 @media (min-width: 700px) {
   .rv .intro__row {
-    grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
-    gap: clamp(36px, 5vw, 84px);
+    grid-template-columns: minmax(0, 1fr) minmax(260px, 0.52fr);
+    gap: clamp(36px, 6vw, 96px);
     align-items: center;
-    padding-block: 20px clamp(44px, 5vw, 72px);
+    padding-block: clamp(28px, 4vw, 56px) clamp(52px, 6vw, 84px);
   }
-  .rv .intro__frame {
-    order: 0;
-    aspect-ratio: auto;
-    height: clamp(440px, min(calc(100svh - var(--nav-h) - 150px), 58vw), 660px);
+  .rv .intro__card {
+    justify-self: end;
+    width: min(100%, 380px);
+    margin: 0 12px 0 0;
+    padding: 12px 12px 0;
   }
   .rv .intro__name {
-    font-size: clamp(2.8rem, 5.9vw, 5.3rem);
+    font-size: clamp(2.8rem, 5.6vw, 5rem);
   }
 }
 
@@ -558,22 +605,29 @@
 .rv .figures__row {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
-  padding-block: 4px 0;
-}
-.rv .figures__one {
-  padding: clamp(18px, 2vw, 28px) clamp(18px, 2.2vw, 32px) clamp(14px, 1.6vw, 22px);
+  padding: 0;
   border: 1px solid var(--rule);
   border-radius: var(--r);
   background: var(--white);
   box-shadow: var(--sh);
+  overflow: hidden;
+}
+.rv .figures .shell {
+  width: min(100% - 2 * var(--gutter), var(--maxw) - 2 * var(--gutter));
+  margin-inline: auto;
+}
+.rv .figures__one {
+  padding: clamp(18px, 2vw, 28px) clamp(18px, 2.4vw, 34px) clamp(14px, 1.6vw, 22px);
+  border-top: 1px solid var(--rule);
+  border-left: 1px solid var(--rule);
+  margin: -1px 0 0 -1px;
   line-height: 1.35;
 }
 .rv .figures__one b {
   display: block;
   margin-bottom: 4px;
   color: var(--maroon);
-  font-size: clamp(2rem, 3.1vw, 2.8rem);
+  font-size: clamp(1.9rem, 2.9vw, 2.6rem);
   font-weight: 600;
   line-height: 1;
   letter-spacing: -0.02em;
