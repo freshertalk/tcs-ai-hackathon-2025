@@ -214,18 +214,21 @@ function buildProfile(symbol, bars, { days = 252 } = {}) {
   const bd = brk(false);
   const trendNow = stateAt(c, e50a, last);
   const curPhase = phases[phases.length - 1];
+  // 28 Dec 2026: a share of a few cases is said with what it is worth (twice its error around a coin toss), to the reader and to the AI
+  const chance = (p, n) => (Math.abs(p - 50) < 100 / Math.sqrt(n) ? " On so few cases that is no more than chance." : "");
+  const acMin = Math.max(0.08, 2 / Math.sqrt(rets.length));
   const facts = [];
   facts.push(`Trend now: ${trendNow} for about ${curPhase ? curPhase.days : 0} sessions; over the year it spent ${shareOf("uptrend")}% of days in an uptrend and ${shareOf("downtrend")}% in a downtrend.`);
   facts.push(`Swings: ${structure}.`);
   if (Number.isFinite(atrNow) && Number.isFinite(atrAvg)) facts.push(`Daily range (ATR) is ${r2(atrNow)}% of price against a 1-year normal of ${r2(atrAvg)}% — volatility is ${atrNow > atrAvg * 1.25 ? "above" : atrNow < atrAvg * 0.8 ? "below" : "near"} its usual.`);
   if (g.up.n >= 8) facts.push(`Gaps up of 0.75%+ (${g.up.n}) filled the same day ${g.up.fillRatePct}% of the time.`);
   if (g.down.n >= 8) facts.push(`Gaps down of 0.75%+ (${g.down.n}) filled the same day ${g.down.fillRatePct}% of the time.`);
-  if (aU.n >= 6) facts.push(`After a big up day (${aU.n} of them, ≥ ${r2(big)}%), the next day averaged ${aU.next1AvgPct}% and was up ${aU.next1UpPct}% of the time.`);
-  if (aD.n >= 6) facts.push(`After a big down day (${aD.n}), the next day averaged ${aD.next1AvgPct}% and was up ${aD.next1UpPct}% of the time.`);
-  if (bo.n >= 5) facts.push(`20-day breakouts (${bo.n}) were higher 5 days later ${bo.followThroughPct}% of the time (average ${bo.avg5dPct}%).`);
-  if (bd.n >= 5) facts.push(`20-day breakdowns (${bd.n}) were lower 5 days later ${bd.followThroughPct}% of the time (average ${bd.avg5dPct}%).`);
+  if (aU.n >= 6) facts.push(`After a big up day (${aU.n} of them, ≥ ${r2(big)}%), the next day averaged ${aU.next1AvgPct}% and was up ${aU.next1UpPct}% of the time.${chance(aU.next1UpPct, aU.n)}`);
+  if (aD.n >= 6) facts.push(`After a big down day (${aD.n}), the next day averaged ${aD.next1AvgPct}% and was up ${aD.next1UpPct}% of the time.${chance(aD.next1UpPct, aD.n)}`);
+  if (bo.n >= 5) facts.push(`20-day breakouts (${bo.n}) were higher 5 days later ${bo.followThroughPct}% of the time (average ${bo.avg5dPct}%).${chance(bo.followThroughPct, bo.n)}`);
+  if (bd.n >= 5) facts.push(`20-day breakdowns (${bd.n}) were lower 5 days later ${bd.followThroughPct}% of the time (average ${bd.avg5dPct}%).${chance(bd.followThroughPct, bd.n)}`);
   if (tests.length >= 4) facts.push(`In uptrends it tested its 50-day average ${tests.length} times and closed back above within 3 days ${r2((held.length / tests.length) * 100)}% of the time.`);
-  if (Number.isFinite(ac)) facts.push(`Day-to-day moves tend to ${ac > 0.08 ? "continue" : ac < -0.08 ? "reverse" : "neither continue nor reverse"} (lag-1 correlation ${r2(ac)}).`);
+  if (Number.isFinite(ac)) facts.push(`Day-to-day moves tend to ${ac > acMin ? "continue" : ac < -acMin ? "reverse" : "neither continue nor reverse"} (lag-1 correlation ${r2(ac)}).`);
   if (upV.length && dnV.length) facts.push(`Volume on up days is ${r2(mean(upV) / mean(dnV))}× volume on down days${mean(upV) > mean(dnV) * 1.1 ? " — buying days are heavier" : mean(dnV) > mean(upV) * 1.1 ? " — selling days are heavier" : ""}.`);
 
   return {

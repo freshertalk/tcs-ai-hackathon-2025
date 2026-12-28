@@ -55,6 +55,21 @@ test("gaps are counted and their same-day fills measured", () => {
   assert.ok(p.facts.some((f) => /Gaps up .* filled the same day 100%/.test(f)));
 });
 
+test("28 Dec 2026: a habit seen a few times is said to be chance; one that never fails is not", () => {
+  const { rng } = require("../market/bench");
+  const next = rng(5);
+  let p = 100;
+  const noise = buildProfile("RND", series(400, () => (p *= 1 + (next() + next() + next() - 1.5) * 0.03)));
+  const said = noise.facts.filter((f) => /next day averaged|days later/.test(f));
+  assert.ok(said.length >= 1);
+  assert.ok(said.filter((f) => /no more than chance/.test(f)).length >= said.length - 1, said.join(" "));
+  // a jump every 20th day, always followed by a rise
+  let q = 100;
+  const sure = buildProfile("SURE", series(400, (k) => (q *= k % 20 === 0 ? 1.08 : k % 20 === 1 ? 1.01 : 0.995)));
+  const f = sure.facts.find((x) => /After a big up day/.test(x));
+  assert.match(f, /up 100% of the time\.$/);
+});
+
 test("the profile is stored in the database once a day, with a growing daily history", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-beh-"));
   const docs = new FileDocs(dir);

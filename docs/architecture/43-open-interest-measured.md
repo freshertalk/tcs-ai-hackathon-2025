@@ -57,3 +57,7 @@ middle stock's): the open falls by 0.84 of the dividend. The miss with 0.85 of i
 
 The rupees are read from NSE's corporate action feed (`filings.dividendOn`); a notice without an amount, a split or a bonus changes nothing. The learning puts
 the drop back on both sides, so it is never learned as the stock's habit. On all other mornings the forecast is what it was.
+
+**A stock's habits in words** (`market/profile.js`; shown on the page and read by the AI): "after a big up day it was up 67% of the time" was said from six
+cases, a breakout's record from five. Each now adds "no more than chance" when the share is within twice its error of a coin toss, and "moves tend to
+continue / reverse" needs a correlation beyond twice its own error (about 0.13 over a year, before 0.08).
