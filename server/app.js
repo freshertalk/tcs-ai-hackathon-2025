@@ -139,6 +139,7 @@ const { TopPicks, PicksError } = require("./picks");
 const { JournalCapture } = require("./journal-capture");
 const { WhatsAppService, mountWhatsApp } = require("./whatsapp");
 const { buildHealth } = require("./health");
+const opsReport = require("./ops-report");
 const { chargeParts } = require("./trading/journal");
 const { TradingService } = require("./trading/service");
 const { mountTrading } = require("./trading/routes");
@@ -3903,6 +3904,31 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     const p = warmup.probe();
     res.status(p.ready ? 200 : 503).json(p);
   });
+  // the read-only report for the owner's assistant (server/ops-report.js): its own key, one GET, nothing private in it
+  app.get("/api/ops/report", limiter(30, 60 * 1000), async (req, res) => {
+    const ok = opsReport.checkKey(dataDir, req.get("authorization"));
+    if (ok === "none") return res.status(404).json({ error: "not_found" });
+    if (ok !== "yes") return res.status(401).json({ error: "unauthenticated" });
+    res.set("Cache-Control", "no-store");
+    res.json(
+      await opsReport.buildReport(
+        {
+          health: () => buildHealth(healthParts(), { secure: isSecure(req), host: req.get("host") || "", owner: false }),
+          process: () => metrics.snapshot(),
+          forecaster: () => horizon.board(),
+          bestForecast: () => bestcast.status(),
+          liveUpdate: () => nowcast.status(),
+          opening: () => openForecast.board().learning,
+          setups: () => (factory ? factory.view() : null),
+          deepHistory: () => deepHistory.status(),
+          longHistory: () => longHistory.status(),
+          jobs: () => supervisor.status(),
+          errors: () => opsReport.errorsOf(process.env.pm_err_log_path),
+        },
+        opts.now ? opts.now() : Date.now()
+      )
+    );
+  });
   // Site health → Real-time: every number the rebuild is judged by (superadmins)
   app.get("/api/admin/metrics", requireSuper, limiter(240, 60 * 1000), (req, res) => {
     const mem = process.memoryUsage();
@@ -3975,9 +4001,10 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   live.watch("health", () => [market.mode(), trading.status().enabled, trading.status().riskLock, alertWatch ? alertWatch.status() : null, ai.configured(), horizon.fingerprint()]);
   if (opts.liveWatch !== false) live.start();
 
+  const healthParts = () => ({ now: opts.now, docs, dataDir, memory, trainGuard, supervisor, recorder, vault, horizon, openForecast, autopilot, robot, market, ai, trading, analysis, paper, researchAuto, notifier, alertWatch, whatsapp, temple, holidays, nseHolidays, exchangeClock, googleConfigured: () => credentials().source !== "none" });
   app.get("/api/admin/health", requireAdmin, limiter(60, 60 * 1000), async (req, res) => {
     try {
-      res.json(await buildHealth({ now: opts.now, docs, dataDir, memory, trainGuard, supervisor, recorder, vault, horizon, openForecast, autopilot, robot, market, ai, trading, analysis, paper, researchAuto, notifier, alertWatch, whatsapp, temple, holidays, nseHolidays, exchangeClock, googleConfigured: () => credentials().source !== "none" }, { secure: isSecure(req), host: req.get("host") || "", owner: req.user.role === "superadmin" }));
+      res.json(await buildHealth(healthParts(), { secure: isSecure(req), host: req.get("host") || "", owner: req.user.role === "superadmin" }));
     } catch (err) {
       res.status(500).json({ error: "health_failed", message: err.message });
     }

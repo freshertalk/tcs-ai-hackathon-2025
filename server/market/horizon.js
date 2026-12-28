@@ -70,7 +70,8 @@ const MODEL_VERSION = 4; // the stored sums are tied to the list of inputs: a mo
 // profile built from the sessions BEFORE it only (as the live forecast is), the unseen rows are split by alternate SESSIONS, the
 // tested rows are a fair sample of all of them, and each horizon gets its own band width and its own calibration of the stated
 // chance. A model of an older recipe keeps serving while the new one is trained (it is retrained once, by itself).
-const RECIPE = 2;
+// 3 (28 Dec 2026): as 2, but only as much of a move is stated as the unseen sessions support (MIN_SLOPE).
+const RECIPE = 3;
 const PIT_EVERY = 5; // a point-in-time profile is rebuilt every five sessions (the cost of one per session buys nothing)
 const TEMPS = [0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.4, 1.6, 1.8, 2];
 const T = TARGETS.length;
@@ -665,6 +666,7 @@ const BINS = [0.5, 0.55, 0.6, 0.7, 0.8, 1.01];
 const emptyEval = () => ({
   n: new Float64Array(HORIZONS.length),
   hit: new Float64Array(HORIZONS.length),
+  moved: new Float64Array(HORIZONS.length), // rows whose price moved at all: the only ones with a direction to be right about
   se: new Float64Array(HORIZONS.length),
   se0: new Float64Array(HORIZONS.length),
   ae: new Float64Array(HORIZONS.length), // absolute miss, in percent
@@ -687,6 +689,12 @@ const emptyEval = () => ({
 const SEGMENTS = ["open", "mid", "close"];
 const ALPHAS = [0, 0.25, 0.5, 0.75, 1];
 const SEG_MIN_ROWS = 6000;
+/* How much of the fitted move is stated. It is what the unseen sessions support, down to almost nothing: until 28 December 2026 at
+   least 30% was always kept, so a horizon with no skill still stated a move and missed by more than "no change" did (NIFTY 100,
+   four periods ending October to December 2026: worse at 10 to 30 minutes in all four). Not zero: the evening's learning
+   multiplies it, and could never bring it back. */
+const MIN_SLOPE = 0.02;
+const slopeOf = (x) => Math.max(MIN_SLOPE, Math.min(1.5, x));
 const MIN_GAIN = 0.002; // an expert must cut the squared error by at least 0.2% to be used at all
 /** Which part of the day a 5-minute slot belongs to: 0 the first hour, 2 from 2:00 PM, 1 between. */
 const segOf = (slot) => (slot < 12 ? 0 : slot >= 57 ? 2 : 1);
@@ -774,7 +782,10 @@ function scoreRows(ev, W, rows, { resSd = null, z70 = null, slope = null, bandSc
         ev.se0[k] += y * y;
         ev.ae[k] += Math.abs(e) * row.sigma * 100;
         ev.ae0[k] += Math.abs(y) * row.sigma * 100;
-        if (y !== 0) ev.hit[k] += Math.sign(p[k]) === Math.sign(y) ? 1 : 0;
+        if (y !== 0) {
+          ev.moved[k] += 1;
+          ev.hit[k] += Math.sign(p[k]) === Math.sign(y) ? 1 : 0;
+        }
         if (resSd) {
           const sd = resSd[k][row.bucket];
           const z = sd > 0 ? Math.abs(e) / sd : 0;
@@ -867,7 +878,8 @@ function summariseEval(ev) {
     h,
     minutes: h * 5,
     n: ev.n[k],
-    dirAcc: ev.n[k] ? r4(ev.hit[k] / ev.n[k]) : null,
+    // of the times the price moved (28 Dec 2026: a price that ended where it began used to count as a wrong direction)
+    dirAcc: ev.moved[k] ? r4(ev.hit[k] / ev.moved[k]) : null,
     skill: ev.se0[k] ? r4(1 - ev.se[k] / ev.se0[k]) : null, // share of the variance explained (out of sample)
     missPct: ev.n[k] ? r4(ev.ae[k] / ev.n[k]) : null,
     naivePct: ev.n[k] ? r4(ev.ae0[k] / ev.n[k]) : null,
@@ -1055,5 +1067,5 @@ module.exports = {
   emptyEval, predictRow, scoreRows, resSdOf, z70Of, summariseEval,
   RECIPE, PIT_EVERY, TEMPS, profileAt, tempEvidence, chooseTemp,
   SEGMENTS, ALPHAS, SEG_MIN_ROWS, segOf, segFor, alphaEvidence, chooseAlpha,
-  BASE_D, V2_D, MODEL_VERSION, CANDIDATES, fitCandidates, arenaEvidence, chooseChampion, SCALE_K, stockScaleOf, MIN_GAIN,
+  BASE_D, V2_D, MODEL_VERSION, CANDIDATES, fitCandidates, arenaEvidence, chooseChampion, SCALE_K, stockScaleOf, MIN_GAIN, MIN_SLOPE, slopeOf,
   forecastFrom, headline, callOf, settle, verdictOf, };

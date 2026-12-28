@@ -148,7 +148,7 @@ test("training with the honest recipe: split by session, a fair sample, per-hori
   const svc2 = mkSvc();
   const out2 = await svc2.train({ trigger: "test" });
   const m2 = svc2.model();
-  assert.equal(m2.recipe, 2);
+  assert.equal(m2.recipe, H.RECIPE);
   assert.equal(out2.validation.split, "by session");
   assert.equal(out2.validation.scales, "point in time");
   assert.ok(out2.validation.chooseSessions > 0 && out2.validation.measureSessions > 0);
@@ -343,4 +343,24 @@ test("the live-price update on the Desk: shown beside the bar's forecast until p
   const b = await band.svc.view(band.symbol);
   assert.ok(b.notes.some((n) => /At its upper price band/.test(n)));
   assert.ok(b.nowcast.horizons.every((x) => x.high <= b.livePrice.price + 1e-9));
+});
+
+test("a price that ended where it began is no direction: it is neither right nor wrong (28 Dec 2026)", () => {
+  const W = Array.from({ length: H.T }, () => { const w = new Float64Array(H.D); w[0] = 1; return w; }); // always says up
+  const row = (y) => ({ x: Object.assign(new Float64Array(H.D), { 0: 1 }), y: new Float64Array(H.T).fill(y), s: 20, bucket: 1, sigma: 0.001 });
+  const h = H.summariseEval(H.scoreRows(H.emptyEval(), W, [row(1), row(1), row(-1), row(0), row(0)]))[2];
+  assert.equal(h.n, 5);
+  assert.equal(h.dirAcc, 0.6667);
+  assert.equal(H.summariseEval(H.scoreRows(H.emptyEval(), W, [row(0)]))[2].dirAcc, null);
+});
+
+test("with nothing to predict the forecast states almost no move, and never misses by more than 'no change' does (28 Dec 2026)", async () => {
+  assert.equal(H.slopeOf(-4), H.MIN_SLOPE);
+  assert.equal(H.slopeOf(0.4), 0.4);
+  assert.equal(H.slopeOf(9), 1.5);
+  const w = world(weekdays("2026-01-05", 60), 24, { phi: 0, seed: 5 });
+  const svc = new Horizon({ market: { mode: () => "off" }, docs: mkdocs(), history: () => fakeHistory(w.stocks), universe: () => w.stocks.map((s) => s.symbol), now: () => Date.parse("2026-06-01T12:00:00Z"), log: quiet });
+  const out = await svc.train({ trigger: "test" });
+  for (const x of out.validation.horizons) assert.ok(x.skill > -0.002, `${x.minutes} min: ${x.skill}`);
+  assert.ok(Math.min(...svc.model().slope.slice(0, 5)) < 0.3, "the old floor is gone");
 });

@@ -15,6 +15,7 @@
 #   stock-deploy --keepalive  check the three restart layers (pm2, reboot, watchdog); print what is missing
 #   stock-deploy --auto-on   deploy by itself whenever main changes on GitHub (never Mon–Fri 8:30–15:45 IST)
 #   stock-deploy --auto-off  stop doing that · stock-deploy --auto-status  what it is waiting for
+#   stock-deploy --report-key  a key for the read-only report (server/ops-report.js), shown once · --report-key-off
 #   stock-deploy --help     this text
 #
 # What it does, in order, stopping at the first thing that fails:
@@ -64,9 +65,11 @@ main() {
     --keepalive) mode="keepalive" ;;
     --auto-on) mode="auto-on" ;;
     --auto-off) mode="auto-off" ;;
+    --report-key) mode="report-key" ;;
+    --report-key-off) mode="report-key-off" ;;
     --auto-status) mode="auto-status" ;;
     -h | --help)
-      sed -n '2,30p' "$self" | sed 's/^# \{0,1\}//'
+      sed -n '2,31p' "$self" | sed 's/^# \{0,1\}//'
       return 0
       ;;
     *) die "unknown option '$1'. Try: stock-deploy --help" ;;
@@ -443,6 +446,19 @@ NGINX
       else
         say "Automatic deploys are OFF. Deploy by hand with:  stock-deploy"
       fi
+      return 0
+      ;;
+    report-key)
+      local key
+      key="$(node server/ops-report.js new)" || die "the key could not be made."
+      say "The read-only report's key (shown this once; a key made earlier no longer works)"
+      note "$key"
+      note "Paste it only into the secure card Claude shows. It reads health and forecast accuracy; it cannot trade or change anything."
+      return 0
+      ;;
+    report-key-off)
+      node server/ops-report.js off
+      say "The read-only report is OFF"
       return 0
       ;;
     auto-status)

@@ -444,7 +444,7 @@ class Horizon {
     const segsTrain = { W: WsegTrain, alpha };
     // 3. how bold the calls should be (one factor per target)
     const raw = H.scoreRows(H.emptyEval(), Wtrain, pick, { keepZ: false, segs: segsTrain });
-    const slope = raw.pp.map((pp, k) => (pp > 0 ? Math.max(0.3, Math.min(1.5, raw.pa[k] / pp)) : 1));
+    const slope = raw.pp.map((pp, k) => (pp > 0 ? H.slopeOf(raw.pa[k] / pp) : 1));
     // 4. each stock's own scale, and whether using the scales makes the forecasts miss less
     const recs = {};
     for (const row of pick) {
@@ -680,6 +680,7 @@ class Horizon {
           for (const row of rows) segStats[H.segOf(row.s)].add(row.x, row.y, H.DECAY_DAY ** H.daysBetween(date, newest));
           const k3 = H.HORIZONS.indexOf(3);
           const st = stockStat[s] || { n: 0, hit: 0, miss: 0, naive: 0 };
+          st.moved = (st.moved ?? st.n) + one.moved[k3]; // before 28 Dec 2026 only n was kept
           st.n += one.n[k3];
           st.hit += one.hit[k3];
           st.miss += one.ae[k3];
@@ -728,7 +729,7 @@ class Horizon {
         })
       );
       // ev was measured WITH the present factor: a ratio of 1 means "as bold as it should be", so the factor moves by the ratio
-      slope = slope.map((sl, k) => (ev.pp[k] > 0 ? Math.max(0.3, Math.min(1.5, sl * (0.9 + 0.1 * Math.max(0, Math.min(2, ev.pa[k] / ev.pp[k]))))) : sl));
+      slope = slope.map((sl, k) => (ev.pp[k] > 0 ? H.slopeOf(sl * (0.9 + 0.1 * Math.max(0, Math.min(2, ev.pa[k] / ev.pp[k])))) : sl));
       dayRecords.push({ id: date, date, at: iso(this.now()), stocks: stocks.length, rows: counts.get(date), bandScale: r4(bandScale), horizons: H.summariseEval(ev), ...(perK ? { bandK: bandK.map(r4), asShown: H.summariseEval(evk).map((x) => ({ h: x.h, coverage: x.coverage, bins: x.bins })) } : {}) });
     }
     this.docs.putItems(DAYS, dayRecords);
@@ -1308,7 +1309,7 @@ class Horizon {
       trained: Boolean(m),
       live: this._liveStats(),
       own: this._liveStats(symbol),
-      stock: st && st.n ? { n: st.n, dirAcc: r4(st.hit / st.n), missPct: r4(st.miss / st.n), naivePct: r4(st.naive / st.n) } : null,
+      stock: st && st.n ? { n: st.n, dirAcc: st.moved === 0 ? null : r4(st.hit / (st.moved ?? st.n)), missPct: r4(st.miss / st.n), naivePct: r4(st.naive / st.n) } : null,
       history: mine.slice(0, 10).map((r) => this._row(r)),
       checks: this._checks(symbol, mine),
       learning: this._learning(m),
@@ -1423,7 +1424,7 @@ class Horizon {
     const days = this.docs.items(DAYS).sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 10);
     const accs = days.map((d) => (d.horizons.find((x) => x.h === 3) || {}).dirAcc).filter(num);
     if (accs.length) lines.push(`The last ${accs.length} evening${accs.length === 1 ? "" : "s"} (every NIFTY 100 stock, each day forecast before it was learned): direction right ${pct(accs.reduce((a, b) => a + b, 0) / accs.length)} on average, best day ${pct(Math.max(...accs))}, worst ${pct(Math.min(...accs))}.`);
-    const ss = Object.entries(m.stockStat || {}).filter(([, s]) => s.n >= 300).map(([sym, s]) => ({ sym, acc: s.hit / s.n }));
+    const ss = Object.entries(m.stockStat || {}).filter(([, s]) => s.n >= 300).map(([sym, s]) => ({ sym, acc: s.hit / (s.moved ?? s.n) }));
     if (ss.length >= 8) {
       ss.sort((a, b) => b.acc - a.acc);
       lines.push(`It has read these stocks best so far: ${ss.slice(0, 4).map((x) => `${x.sym} ${pct(x.acc)}`).join(", ")}; and these worst: ${ss.slice(-4).map((x) => `${x.sym} ${pct(x.acc)}`).join(", ")}.`);
