@@ -159,7 +159,9 @@ class DayPicks {
   }
 
   model() {
-    return this.docs.read(MODEL, null);
+    const m = this.docs.read(MODEL, null);
+    // a model judged by an older, looser rule helps nothing until it has been learned and judged again (after the close)
+    return m && m.proven && m.proof !== D.PROOF ? { ...m, proven: false } : m;
   }
   _learning() {
     return this.docs.read(LEARN, null) || { factors: {}, days: [] };
@@ -706,17 +708,24 @@ class DayPicks {
     return this.calls().filter((c) => c.date >= edge && c.outcome && num(c.outcome.netR));
   }
 
-  /** Each reason's weight follows how the calls carrying it really did (once 30 have). */
+  /**
+   * Each reason's weight follows how the calls carrying it really did: once 30 have, over 10 sessions or more, and only when the
+   * difference is beyond twice its own error by whole sessions (28 Dec 2026: one good day of many like calls moved a weight).
+   */
   _learnFactors() {
     const list = this._settled();
     if (list.length < 40) return this._learning().factors;
     const avg = list.reduce((a, c) => a + c.outcome.netR, 0) / list.length;
     const by = {};
-    for (const c of list) for (const t of new Set(c.tags || [])) (by[t] || (by[t] = [])).push(c.outcome.netR);
+    for (const c of list) for (const t of new Set(c.tags || [])) (by[t] || (by[t] = [])).push(c);
     const factors = {};
     for (const [t, xs] of Object.entries(by)) {
       if (xs.length < 30) continue;
-      const m = xs.reduce((a, x) => a + x, 0) / xs.length;
+      const m = xs.reduce((a, c) => a + c.outcome.netR, 0) / xs.length;
+      const days = new Map();
+      for (const c of xs) days.set(c.date, (days.get(c.date) || 0) + (c.outcome.netR - m));
+      const error = Math.sqrt([...days.values()].reduce((a, x) => a + x * x, 0)) / xs.length;
+      if (days.size < 10 || Math.abs(m - avg) <= 2 * error) continue;
       factors[t] = r2(Math.max(0.6, Math.min(1.4, 1 + (m - avg) * 0.8)));
     }
     const doc = this._learning();
@@ -822,6 +831,7 @@ class DayPicks {
         liveCalls: live.length,
         model: wide.model,
         proven: wide.evaluation.proven,
+        proof: D.PROOF,
         evaluation: wide.evaluation,
         bands: D.byBand(wide.test),
         all: D.stats(wide.test),
@@ -843,6 +853,7 @@ class DayPicks {
       liveCalls: live.length,
       model: final,
       proven: evaluation.proven,
+      proof: D.PROOF,
       evaluation,
       bands: D.byBand(test),
       all: D.stats(test),

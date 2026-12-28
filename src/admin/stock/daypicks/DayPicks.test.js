@@ -57,7 +57,7 @@ test("first sight: breadth, counts, the record; each pick with its live price, p
   expect(within(card).getByText(/Strong level before the target/)).toBeTruthy();
   expect(within(card).getByText(/Past calls on ALPHA: 3, 2 won/)).toBeTruthy();
   expect(within(card).getByText(/Called 10:05 · open \+1.75R/)).toBeTruthy(); // (512 − 505) ÷ 4
-  expect(within(card).getByText(/Past year:/)).toBeTruthy(); // the model is not proven, so the measured past is shown
+  expect(within(card).getByText(/Past sessions:/)).toBeTruthy(); // the model is not proven, so the measured past is shown
   // the verified calls
   expect(screen.getByText(/Target hit · \+1.40R/)).toBeTruthy();
   expect(screen.getByText("✗ wrong")).toBeTruthy();
@@ -75,4 +75,10 @@ test("before the open: the candidates to watch, and no AI review when there is n
   expect(screen.getByText("No list for this session yet")).toBeTruthy();
   expect(screen.getByText("Not trained")).toBeTruthy();
   expect(screen.queryByText("AI review")).toBeNull();
+});
+
+test("28 Dec 2026: a pick from a strength band that lost money after costs says so on the card, not only in a tip", () => {
+  const list = DATA.snap.list.map((x) => ({ ...x, band: { ...x.band, past: { n: 300, winPct: 44, avgR: -0.06, up15Pct: 50 } } }));
+  const { container } = render(<DayPicks data={{ ...DATA, snap: { ...DATA.snap, list } }} error="" reload={() => {}} />);
+  expect(container.querySelector(".sd-score__past").textContent).toMatch(/44% of calls this strong made money, −0\.06R a call after costs: they lost on average, so skip it/);
 });

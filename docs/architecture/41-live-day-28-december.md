@@ -198,3 +198,13 @@ And in the daily goal (`trading/discipline.js`):
 - After part of a position was booked, the price that keeps half its best gain was counted from the average, so it could name a price far above
   the market. It is counted from the P&L and price of now.
 - Coming back from a target already reached said "Close to the target". It now says "Slipping back from the target", at once.
+
+## 12. Stocks of the Day: "proven" means more than luck
+
+- **The learned model** helped rank the list once its picks beat the rules by 0.03R on 100 unseen picks. Picks of one day share that day's market, so
+  100 picks can be a handful of days. A model of random numbers passed that test 8–10% of the time, and the model is learned again every evening.
+  It now needs 30 unseen sessions and a lead beyond twice its own error by whole sessions: random numbers pass 1–3% of the time
+  (`leadOf` in `market/daypicks.js`). A stored model judged by the older rule counts as not proven until the next learning.
+- **The weight of each reason** moves by the same rule: 30 calls, 10 sessions, and a difference beyond twice its own error.
+- **The card** said only how many calls of that strength made money. It now also says what they earned or lost on average after costs, and says to skip
+  a pick from a band that lost. That figure was in a hover tip, which a tablet cannot show. "Past year" was the newest quarter: it says "Past sessions".

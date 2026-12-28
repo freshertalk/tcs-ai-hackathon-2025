@@ -124,7 +124,7 @@ function PickCard({ x, live, onOpen }) {
         </div>
       </header>
 
-      <div className="sd-score" data-tip={past ? `Calls this strong in the past year's replay: ${past.winPct}% made money after costs (${rWords(past.avgR)} a call, ${past.n} cases); the price was their way 15 minutes later ${past.up15Pct}% of the time.` : "The rules' score, 0 to 100."}>
+      <div className="sd-score" data-tip={past ? `Calls this strong on the newest quarter of the stored sessions: ${past.winPct}% made money after costs (${rWords(past.avgR)} a call, ${past.n} cases); the price was their way 15 minutes later ${past.up15Pct}% of the time.` : "The rules' score, 0 to 100."}>
         <span>
           Strength <b>{x.score}</b> <small>{x.band ? x.band.label : ""}</small>
         </span>
@@ -132,15 +132,21 @@ function PickCard({ x, live, onOpen }) {
           <i style={{ width: `${x.score}%` }} />
         </span>
         <span className="sd-score__past">
-          {x.chanceProven ? (
+          {x.chanceProven && (
             <>
-              Model: <b>{x.chance}%</b> chance of profit
+              Model: <b>{x.chance}%</b> chance of profit.{" "}
             </>
-          ) : past ? (
+          )}
+          {past ? (
             <>
-              Past year: <b>{past.winPct}%</b> of calls this strong made money
+              Past sessions: <b>{past.winPct}%</b> of calls this strong made money
+              {isNum(past.avgR) && (
+                <>
+                  , <b className={tone(past.avgR)}>{rWords(past.avgR)}</b> a call after costs{past.avgR < 0 ? ": they lost on average, so skip it unless you have your own reason" : ""}
+                </>
+              )}
             </>
-          ) : (
+          ) : x.chanceProven ? null : (
             "Record still building"
           )}
         </span>
@@ -456,7 +462,7 @@ function Learning({ d }) {
               </tbody>
             </table>
           </div>
-          <p>{m.proven ? "The model beat the rules on sessions it never saw, so it now helps rank the list." : "The model has not yet beaten the plain rules on unseen sessions, so the rules rank the list; it is trained again after every close."}</p>
+          <p>{m.proven ? "The model beat the rules on sessions it never saw, by more than luck explains, so it now helps rank the list." : "The model has not beaten the plain rules on unseen sessions by more than luck explains, so the rules rank the list; it is trained again after every close."}</p>
         </>
       ) : (
         <p>The model trains by itself once the NIFTY 100's 5-minute history is stored (Paper trading downloads it; Zerodha must be connected).</p>

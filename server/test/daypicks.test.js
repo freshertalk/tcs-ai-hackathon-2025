@@ -409,3 +409,36 @@ test("8 Dec 2026: the morning's daily statistics come from the stored daily bars
   const none = new DayPicks({ market: { mode: () => "off" }, docs: new FileDocs(fs.mkdtempSync(path.join(os.tmpdir(), "vpt-dp-"))), universe: () => f.uni, now: f.now, log: { log() {}, error() {} } });
   await assert.rejects(none.prepare(), { code: "not_connected" });
 });
+
+test("28 Dec 2026: the model leads only when its lead is beyond luck over whole sessions; reasons are re-weighed by the same rule", () => {
+  const d = D.FEATURES.length;
+  const model = { coef: Array.from({ length: d }, (_, j) => (j ? 0 : 1)), b0: 0, mean: Array(d).fill(0), sd: Array(d).fill(1) };
+  // each day four picks: the model ranks by x[0], the rules by score; `edge(day)` is what the model's three earn over the rules' three
+  const make = (n, edge) => {
+    const out = [];
+    for (let day = 0; day < n; day += 1)
+      for (let slot = 0; slot < 4; slot += 1)
+        for (let k = 0; k < 6; k += 1) out.push({ date: `d${String(day).padStart(3, "0")}`, slot, side: 1, x: Array.from({ length: d }, (_, j) => (j ? 0 : k)), score: 80 - k, netR: k >= 3 ? edge(day) : 0, win: 1, ret5: 1, ret15: 1, result: "time" });
+    return out;
+  };
+  const steady = D.evaluate(model, make(40, (day) => 0.1 + (day % 2 ? 0.05 : -0.05)));
+  assert.equal(steady.proven, true);
+  assert.equal(steady.lead.days, 40);
+  const oneDay = D.evaluate(model, make(40, (day) => (day === 7 ? 4 : 0)));
+  assert.ok(oneDay.topModel.n >= 100 && oneDay.topModel.avgR > oneDay.topRules.avgR + 0.03, "the old rule took one lucky day as proof");
+  assert.equal(oneDay.proven, false);
+  assert.equal(D.evaluate(model, make(20, () => 0.1)).proven, false, "twenty sessions are too few");
+
+  const docs = new FileDocs(fs.mkdtempSync(path.join(os.tmpdir(), "vpt-dp-")));
+  const dp = new DayPicks({ market: { mode: () => "kite" }, docs, history: () => null, historySymbols: () => [], now: () => at("2026-12-28", "16:00"), log: { log() {}, error() {} } });
+  docs.write("daypicks/model.json", { model, proven: true });
+  assert.equal(dp.model().proven, false, "judged by the older rule: not proven until learned again");
+  docs.write("daypicks/model.json", { model, proven: true, proof: D.PROOF });
+  assert.equal(dp.model().proven, true);
+  const call = (date, tags, netR) => ({ date, tags, outcome: { netR } });
+  const days = weekdays(20, "2026-12-28");
+  dp._settled = () => days.flatMap((date, i) => [call(date, ["steady"], 0.5 + (i % 2) * 0.1), call(date, ["steady"], 0.5), call(date, ["plain"], 0), call(date, ["plain"], -0.1)]).concat(Array.from({ length: 30 }, () => call(days[0], ["lucky"], 1.5)));
+  const f = dp._learnFactors();
+  assert.equal("lucky" in f, false, "thirty calls of one day are one day");
+  assert.ok(f.plain < 1);
+});

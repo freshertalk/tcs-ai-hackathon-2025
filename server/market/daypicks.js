@@ -700,10 +700,18 @@ function evaluate(model, test, { top = 3 } = {}) {
   }
   const byModel = [];
   const byRules = [];
-  for (const g of groups.values()) {
+  const byDay = new Map(); // date → the sums of the two lists that day
+  for (const [k, g] of groups) {
     const callable = g.filter((s) => s.score >= MIN_CALL - 10);
-    byModel.push(...[...callable].sort((a, b) => predict(model, b.x) - predict(model, a.x)).slice(0, top));
-    byRules.push(...[...callable].sort((a, b) => b.score - a.score).slice(0, top));
+    const mine = [...callable].sort((a, b) => predict(model, b.x) - predict(model, a.x)).slice(0, top);
+    const theirs = [...callable].sort((a, b) => b.score - a.score).slice(0, top);
+    byModel.push(...mine);
+    byRules.push(...theirs);
+    const date = k.split("|")[0];
+    const day = byDay.get(date) || byDay.set(date, { m: 0, r: 0, n: 0 }).get(date);
+    for (const s of mine) day.m += s.netR || 0;
+    for (const s of theirs) day.r += s.netR || 0;
+    day.n += mine.length;
   }
   // calibration: what the model said against what happened
   const cal = [0.3, 0.4, 0.45, 0.5, 0.55, 0.6, 0.7].map((lo, i, all) => {
@@ -716,10 +724,29 @@ function evaluate(model, test, { top = 3 } = {}) {
   });
   const m = stats(byModel);
   const r = stats(byRules);
-  return { topModel: m, topRules: r, all: stats(test), calibration: cal, proven: Boolean(m.n >= 100 && r.n && m.avgR > r.avgR + 0.03 && m.avgR > 0) };
+  const lead = leadOf(byDay);
+  return { topModel: m, topRules: r, all: stats(test), calibration: cal, lead, proven: Boolean(m.n >= 100 && r.n && m.avgR > r.avgR + 0.03 && m.avgR > 0 && lead.sure) };
 }
 
+/**
+ * The model's lead over the rules, by whole sessions (28 Dec 2026). The picks of one day share that day's market, so they are one
+ * piece of evidence, not thirty: judged pick by pick, a model of random numbers passed as proven about one time in ten.
+ * @returns { days, perPick, error, sure } — sure: 30 sessions or more, and a lead beyond twice its own error
+ */
+function leadOf(byDay) {
+  const xs = [...byDay.values()].filter((d) => d.n > 0).map((d) => (d.m - d.r) / d.n);
+  const days = xs.length;
+  if (days < 2) return { days, perPick: null, error: null, sure: false };
+  const mean = xs.reduce((a, x) => a + x, 0) / days;
+  const error = Math.sqrt(xs.reduce((a, x) => a + (x - mean) ** 2, 0) / (days - 1) / days);
+  return { days, perPick: r3(mean), error: r3(error), sure: days >= LEAD_DAYS && mean > 2 * error };
+}
+const LEAD_DAYS = 30;
+
+const PROOF = 2; // the rule a stored model was judged by; an older one is not taken as proven until it is learned again
+
 module.exports = {
+  PROOF,
   ELIGIBLE,
   MIN_CALL,
   MIN_MARGIN,
