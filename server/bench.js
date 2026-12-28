@@ -29,6 +29,7 @@ const DF2 = require("./market/dailyfc2");
 const DP = require("./market/daypicks");
 const LM = require("./market/levelmap");
 const RF = require("./market/rangefc");
+const WALL = require("./market/wall"); // 28 Dec 2026: the 99% range, checked nightly
 const TF = require("./market/trendfc");
 const { sessions: wholeSessions } = require("./robot/history");
 const { costOf } = require("./setuplab");
@@ -208,6 +209,7 @@ class Bench {
     const daily = []; // next day / week / month (dailyfc): one bar per session for each stock
     const levAcc = LM.newAcc(); // the level map: every kind of level beside its mirror price
     const ranges = []; // the day's high and low: one row per session for each stock, with its realized variance
+    const wallAcc = new Map();
     let stocks = 0;
     for (const symbol of uni) {
       this.job.current = symbol;
@@ -222,6 +224,7 @@ class Bench {
         const ses = LM.sessionsOf(bars);
         LM.benchStock(levAcc, symbol, null, { sessions: ses });
         ranges.push({ symbol, days: RF.seriesOf(ses) });
+        WALL.tally(wallAcc, ses);
         stocks += 1;
       }
       this.job.done += 1;
@@ -254,6 +257,8 @@ class Bench {
     const levels = LM.report(levAcc);
     await pause();
     const range = RF.bench(ranges);
+    await pause();
+    const wall = WALL.score(wallAcc);
     // the trend ahead: fitted and scored on the saved long daily bars (read from disk; nothing is asked of Zerodha here)
     this.job.current = "the trend ahead";
     await pause();
@@ -318,7 +323,7 @@ class Bench {
     this.job.current = "the forecasts";
     await pause();
     const forecasts = FB.report(FB.collect((name) => (typeof this.docs.items === "function" ? this.docs.items(name) : [])));
-    const rec = { at: new Date(this.now()).toISOString(), trigger: this.job.trigger, universe: "NIFTY 100 (today's members: stocks that left the index are not in the history)", stocks, ...rep, daily: dailyOut, daily2: daily2Out, ...(dailyOut !== dailyRep || daily2Out !== daily2Rep ? { dailyYear: dailyRep, daily2Year: daily2Rep } : {}), dailyPick, levels, range, trend, ...(trendAll ? { trendAll } : {}), trendPick, forecasts };
+    const rec = { at: new Date(this.now()).toISOString(), trigger: this.job.trigger, universe: "NIFTY 100 (today's members: stocks that left the index are not in the history)", stocks, ...rep, daily: dailyOut, daily2: daily2Out, ...(dailyOut !== dailyRep || daily2Out !== daily2Rep ? { dailyYear: dailyRep, daily2Year: daily2Rep } : {}), dailyPick, levels, range, wall, trend, ...(trendAll ? { trendAll } : {}), trendPick, forecasts };
     this.docs.write(DOC, rec);
     this.log.log(`[bench] ${rep.rows.length} trading engines over ${rep.sessions} sessions of ${stocks} stocks; ${forecasts.rows.length} forecasts over ${forecasts.sessions} sessions`);
     return rec;

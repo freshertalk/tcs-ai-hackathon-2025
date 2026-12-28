@@ -29,6 +29,7 @@ const DF = require("./dailyfc");
 const DF2 = require("./dailyfc2");
 const LM = require("./levelmap");
 const RF = require("./rangefc");
+const WALL = require("./wall");
 const TF = require("./trendfc");
 
 const num = (x) => typeof x === "number" && Number.isFinite(x);
@@ -228,6 +229,7 @@ function compose({ symbol, bars, days = null, bench = null, now = Date.now() }) 
   const today = istDate(now);
   let levels = null;
   let range = null;
+  let wall = null;
   try {
     const sessions = LM.sessionsOf(ok);
     try {
@@ -236,6 +238,8 @@ function compose({ symbol, bars, days = null, bench = null, now = Date.now() }) 
       levels = null;
     }
     range = RF.forecastNow(null, bench && bench.range ? bench.range.model : null, { today, sessions });
+    // the 99% range from the price now (28 Dec 2026)
+    wall = WALL.wallNow(sessions, bench && bench.wall ? bench.wall.model : null, { today, min: Math.floor(((now + 5.5 * 3600000) % 86400000) / 60000), price: ok[ok.length - 1].c });
   } catch (_) {
     range = null;
   }
@@ -250,6 +254,7 @@ function compose({ symbol, bars, days = null, bench = null, now = Date.now() }) 
     trend,
     levels,
     range,
+    wall,
     note: "Measured past, not a promise. Not financial advice. Nothing here places an order.",
   };
 }

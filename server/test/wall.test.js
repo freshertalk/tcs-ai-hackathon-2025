@@ -1,0 +1,68 @@
+"use strict";
+// The 99% range (market/wall.js): it holds on made-up markets it never saw, only widens itself, and never looks ahead.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const W = require("../market/wall");
+const B = require("../market/bench");
+const LM = require("../market/levelmap");
+
+const at = (d, m) => Date.parse(`${d}T00:00:00+05:30`) + m * 60000;
+const dates = (n) => {
+  const out = [];
+  for (let t = Date.parse("2026-03-02T00:00:00Z"); out.length < n; t += 86400000) if (![0, 6].includes(new Date(t).getUTCDay())) out.push(new Date(t).toISOString().slice(0, 10));
+  return out;
+};
+/** One stock's 5-minute bars; vol(i) is the day's volatility in % per bar. */
+function stock(seed, n, vol) {
+  const next = B.rng(seed);
+  const z = () => next() + next() + next() + next() + next() + next() - 3;
+  let p = 500;
+  return dates(n).flatMap((d, i) => {
+    p *= 1 + z() * 0.004;
+    return Array.from({ length: 75 }, (_, k) => {
+      const o = p;
+      p *= 1 + (z() * vol(i)) / 100;
+      return { t: at(d, 555 + 5 * k), o, h: Math.max(o, p) * 1.0002, l: Math.min(o, p) * 0.9998, c: p, v: 1 };
+    });
+  });
+}
+const check = (vol, { n = 90, stocks = 25 } = {}) => {
+  const acc = new Map();
+  for (let s = 0; s < stocks; s += 1) W.tally(acc, LM.sessionsOf(stock(s + 1, n, vol)));
+  return W.score(acc);
+};
+
+test("it holds at least 99% in an ordinary market, and is never narrowed for having room", () => {
+  const r = check(() => 0.2);
+  assert.equal(r.available, true);
+  assert.ok(r.pct >= 99, `${r.pct}`);
+  assert.equal(r.stretch, 1);
+  assert.equal(r.byTime.length, W.CHECKS.length);
+});
+
+test("a market that keeps breaking out stretches it, within bounds; the worst day is told", () => {
+  const r = check((i) => (i % 6 === 5 ? 1.1 : 0.2));
+  assert.ok(r.latelyPct < 99 && r.stretch > 1 && r.stretch <= 1.6, JSON.stringify(r));
+  assert.ok(r.worstPct < r.pct);
+  const S = LM.sessionsOf(stock(4, 60, () => 0.2));
+  const now = { today: "2030-01-01", min: 600 };
+  assert.ok(W.wallNow(S, r.model, now).pct > W.wallNow(S, null, now).pct);
+});
+
+test("from now to the close: narrower as the day runs out, around the price now, blind to the day's later bars", () => {
+  const bars = stock(9, 40, () => 0.2);
+  const S = LM.sessionsOf(bars);
+  const last = S[S.length - 1];
+  const cut = (m) => LM.sessionsOf(bars.filter((b) => b.t < at(last.date, m)));
+  const w = [560, 660, 780, 900].map((min) => W.wallNow(cut(min), null, { today: last.date, min }));
+  for (let i = 1; i < w.length; i += 1) assert.ok(w[i].pct < w[i - 1].pct);
+  assert.ok(w.every((x) => x.forSession === "today" && x.low < x.from && x.from < x.high));
+  const wide = W.wallNow(S, null, { today: last.date, min: 660, price: w[1].from });
+  assert.equal(wide.pct, w[1].pct, "the running day's own range is not used");
+  const eve = W.wallNow(S, null, { today: last.date, min: 940 });
+  assert.equal(eve.forSession, "the next session");
+  assert.equal(eve.from, Math.round(last.c * 100) / 100);
+  const storm = W.wallNow(cut(660), { wild: [[S[S.length - 2].date, 1.5]] }, { today: last.date, min: 660 });
+  assert.ok(storm.pct > w[1].pct * 1.3 && storm.wild === 1.5);
+  assert.equal(W.wallNow(S.slice(0, 15), null, { today: "2030-01-01", min: 600 }).available, false);
+});

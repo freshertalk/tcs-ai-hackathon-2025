@@ -12,6 +12,7 @@ const CARD = {
     { id: "day", h: 1, name: "Next session", layer: "daily-v1", direction: "up", probability: 0.58, range68: { low: 98.5, high: 102.5 }, range90: { low: 97, high: 104 }, entry: { low: 99.2, high: 100 }, stop: 97, targets: [{ price: 102.5, rr: 1.1 }, { price: 104, rr: 1.6 }], tradeable: true, reasons: ["A close below 97 says the idea was wrong."], proven: true, verdict: "beats the random walk", why: "measured" },
   ],
   range: { version: "range-v1", available: true, forSession: "today", from: 100, fromWhat: "today's open", method: "Average daily range (20 sessions)", methodId: "adr", proven: false, high: { half: 100.6, p68: 100.9, p90: 101.7 }, low: { half: 99.4, p68: 99.1, p90: 98.3 }, soFar: { high: 101.1, low: 99.8, highPast: "p68", lowPast: null }, note: "Lines from the average daily range." },
+  wall: { version: "wall-v1", available: true, forSession: "today", from: 100, low: 96.1, high: 104.06, pct: 4.06, wild: 1.3, stretch: 1, held: { pct: 99.1, days: 240, latelyPct: 99, lately: 60, worstPct: 71.5, worstDay: "2026-03-09" } },
   levels: {
     version: "levels-v2",
     available: true,
@@ -60,4 +61,14 @@ test("shows the day's likely high and low and the nearest levels; a hold rate on
   expect(screen.getAllByText("not proven").length).toBe(2); // one horizon, one level
   expect(screen.getByText("breaks more than chance")).toBeTruthy();
   expect(screen.getByText("Hold rates are from the bench.")).toBeTruthy();
+});
+
+test("the 99% range: both ends, what it means in rupees, and its worst day, with no direction claimed", async () => {
+  render(<CallCard symbol="ALPHA" />);
+  expect(await screen.findByText("104.06")).toBeTruthy();
+  expect(screen.getByText("96.10")).toBeTruthy();
+  expect(screen.getByText("₹4,060")).toBeTruthy();
+  expect(screen.getByText("no direction")).toBeTruthy();
+  expect(screen.getByText(/held 99.1% of the time over 240 sessions.*only 71.5% of stocks stayed inside/)).toBeTruthy();
+  expect(screen.getByText(/wilder than usual/)).toBeTruthy();
 });

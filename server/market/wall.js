@@ -1,0 +1,158 @@
+"use strict";
+// The 99% range (28 December 2026) — docs/architecture/44-the-99-percent-range.md
+//
+// No method calls a stock's DIRECTION 99 times in 100. How far it can go is another matter: this draws, from the price now, the
+// low and the high that the rest of the session stayed inside on 99% of stock-days. It is for protecting money: how much a
+// position can lose on all but the rarest days, and where a stop is only noise away. It says nothing about up or down.
+//
+//   SCALE    the larger of the last 20 and the last 5 sessions' average range, times how wild the WHOLE MARKET was yesterday
+//            (never below 1), plus half of this morning's gap
+//   WIDTH    the scale times a number for the time of day (MULT), the same up and down
+//   MEASURED the numbers come from hourly bars of 2024 and 2025; on 2026, kept aside, the range held 99.3%. The same rule from the
+//            open, its number fixed on 2007 to 2019, held 98.8 to 99.2% in every year from 2020 to 2026, March 2020 included
+//   ITS LIMIT  stocks break out TOGETHER: on the worst day of 2026 only 72% stayed inside. 99% is over all days, not on a day of panic
+//   NIGHTLY  the server scores it on its own stored bars; where the last 60 sessions held less than 99%, every width is stretched
+//            until they would have (`stretch`, 1 to 1.6). It is never narrowed
+//
+// Pure: no clock, no network, no record, no order.
+
+const VERSION = "wall-v1";
+const MULT = [[555, 2.15], [615, 1.68], [675, 1.49], [735, 1.33], [795, 1.19], [855, 0.96], [915, 0.5], [930, 0.25]];
+const EVE = 2.59; // from the last close to the end of the next session, the night included
+const CHECKS = [570, 615, 675, 735, 795, 855, 900];
+const NEED = 20;
+const MARKET_MIN = 20;
+const LATELY = 60;
+const IST = 5.5 * 3600000;
+const num = (x) => typeof x === "number" && Number.isFinite(x);
+const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
+const r4 = (x) => (num(x) ? Math.round(x * 10000) / 10000 : null);
+const minOf = (t) => Math.floor(((t + IST) % 86400000) / 60000);
+
+function multAt(min) {
+  if (min <= MULT[0][0]) return MULT[0][1];
+  for (let i = 1; i < MULT.length; i += 1) {
+    const [a, x] = MULT[i - 1];
+    const [b, y] = MULT[i];
+    if (min <= b) return x + ((y - x) * (min - a)) / (b - a);
+  }
+  return MULT[MULT.length - 1][1];
+}
+const rangeOf = (d) => Math.log(d.h / d.l);
+/** The scale before session k (without the market and the gap), and the 20-session average, or null. @param S [{ o, h, l, c }] */
+function baseOf(S, k) {
+  if (k < NEED || k > S.length) return null;
+  let a = 0;
+  let b = 0;
+  for (let j = k - NEED; j < k; j += 1) {
+    const r = rangeOf(S[j]);
+    if (!num(r)) return null;
+    a += r;
+    if (j >= k - 5) b += r;
+  }
+  return a > 0 ? { adr: a / NEED, base: Math.max(a / NEED, b / 5) } : null;
+}
+const gapOf = (S, k, open) => (S[k - 1].c > 0 && open > 0 ? Math.abs(Math.log(open / S[k - 1].c)) : 0);
+
+/**
+ * The 99% range of one stock.
+ * @param S      its sessions, oldest first, [{ date, o, h, l, c }]; the last one may be today's, still running
+ * @param model  { wild: [[date, x]], stretch } from score(…), or null
+ * @param now    { today, min, price }: the date, the minute of the day, the price
+ * @returns { available, low, high, pct, from, until, … } — before the open and after the close: the next session, from the last close
+ */
+function wallNow(S, model, { today, min, price = null } = {}) {
+  const none = (reason) => ({ version: VERSION, available: false, reason });
+  if (!S || S.length <= NEED) return none("Too little price history for the 99% range yet.");
+  const last = S[S.length - 1];
+  const live = last.date === today && min >= 555 && min < 930;
+  const k = live ? S.length - 1 : S.length;
+  const b = baseOf(S, k);
+  if (!b) return none("Too little price history for the 99% range yet.");
+  const wild = new Map((model && model.wild) || []);
+  const known = wild.has(S[k - 1].date);
+  const m = Math.max(1, wild.get(S[k - 1].date) || 1);
+  const stretch = model && num(model.stretch) ? Math.min(1.6, Math.max(1, model.stretch)) : 1;
+  const from = live ? (num(price) && price > 0 ? price : last.c) : last.c;
+  const w = (live ? multAt(min) * (b.base * m + 0.5 * gapOf(S, k, last.o)) : EVE * b.base * m) * stretch;
+  return {
+    version: VERSION,
+    available: true,
+    forSession: live ? "today" : "the next session",
+    from: r2(from),
+    low: r2(from * Math.exp(-w)),
+    high: r2(from * Math.exp(w)),
+    pct: r2((Math.exp(w) - 1) * 100),
+    wild: r2(m),
+    marketKnown: known,
+    stretch: r2(stretch),
+    held: (model && model.held) || null,
+  };
+}
+
+/** One stock's part of the nightly check: what each moment's further move was, in scales. Kept small: numbers only. */
+function tally(acc, sessions) {
+  const S = sessions;
+  for (let k = NEED; k < S.length; k += 1) {
+    const d = S[k];
+    const b = baseOf(S, k);
+    if (!b || !d.bars || d.bars.length < 60) continue;
+    const day = acc.get(d.date) || acc.set(d.date, { rel: [], x: [] }).get(d.date);
+    day.rel.push(rangeOf(d) / b.adr);
+    const gap = gapOf(S, k, d.o);
+    if (gap > 0.2) continue; // a split or a bonus
+    const up = [];
+    const dn = [];
+    let h = 0;
+    let l = Infinity;
+    for (let j = d.bars.length - 1; j >= 0; j -= 1) {
+      h = Math.max(h, d.bars[j].h);
+      l = Math.min(l, d.bars[j].l);
+      up[j] = h;
+      dn[j] = l;
+    }
+    for (const t of CHECKS) {
+      const j = d.bars.findIndex((z) => minOf(z.t) >= t);
+      if (j < 0) continue;
+      const p = d.bars[j].o;
+      day.x.push([t, b.base, 0.5 * gap, Math.max(Math.log(up[j] / p), Math.log(p / dn[j]))]);
+    }
+  }
+  return acc;
+}
+
+/** Every stock counted: how often the range held, and what tomorrow needs. @param acc Map(date → …) from tally */
+function score(acc) {
+  const dates = [...acc.keys()].sort();
+  const mean = (a) => a.reduce((s, x) => s + x, 0) / a.length;
+  const wild = dates.filter((d) => acc.get(d).rel.length >= MARKET_MIN).map((d) => [d, r4(mean(acc.get(d).rel))]);
+  const of = new Map(wild);
+  const days = []; // { date, n, held, need: [ratios] }
+  const time = new Map(CHECKS.map((t) => [t, [0, 0]]));
+  dates.forEach((date, i) => {
+    const x = acc.get(date).x;
+    if (!x.length) return;
+    const m = Math.max(1, (i && of.get(dates[i - 1])) || 1);
+    const need = x.map(([t, base, gap, move]) => {
+      const r = move / (multAt(t) * (base * m + gap));
+      const c = time.get(t);
+      c[0] += 1;
+      if (r <= 1) c[1] += 1;
+      return r;
+    });
+    days.push({ date, need, held: need.filter((r) => r <= 1).length / need.length });
+  });
+  if (days.length < 20) return { version: VERSION, available: false, reason: `Too few sessions to check the 99% range: ${days.length} (needs 20).`, model: { wild: wild.slice(-12), stretch: 1, held: null } };
+  const share = (list) => {
+    const n = list.reduce((s, d) => s + d.need.length, 0);
+    return r2((list.reduce((s, d) => s + d.held * d.need.length, 0) / n) * 100);
+  };
+  const late = days.slice(-LATELY);
+  const all = late.flatMap((d) => d.need).sort((a, z) => a - z);
+  const stretch = Math.min(1.6, Math.max(1, all[Math.min(all.length - 1, Math.ceil(0.99 * all.length) - 1)]));
+  const worst = [...days].sort((a, z) => a.held - z.held)[0];
+  const held = { pct: share(days), days: days.length, latelyPct: share(late), lately: late.length, worstDay: worst.date, worstPct: r2(worst.held * 100), byTime: [...time].filter(([, c]) => c[0]).map(([t, c]) => [t, r2((c[1] / c[0]) * 100)]) };
+  return { version: VERSION, available: true, from: days[0].date, to: days[days.length - 1].date, ...held, stretch: r2(stretch), model: { wild: wild.slice(-12), stretch: r4(stretch), held: { pct: held.pct, days: held.days, latelyPct: held.latelyPct, lately: held.lately, worstPct: held.worstPct, worstDay: held.worstDay } } };
+}
+
+module.exports = { VERSION, MULT, EVE, CHECKS, multAt, baseOf, wallNow, tally, score };

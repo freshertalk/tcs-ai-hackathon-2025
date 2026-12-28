@@ -1,0 +1,34 @@
+# 44. The 99% range (28 December 2026)
+
+The owner's target: "improve accuracy by 99%". A stock's direction cannot be called 99 times in 100 by anyone; on this desk's own measurements the short forecasts are
+near a coin toss. **How far** a price can go can be bounded at 99%. That is what this layer does (`market/wall.js`, on the call card, in the verdict, and
+for TradeAI): from the price now, the low and the high the rest of the session stays inside on 99% of stock-days. For limiting a loss, never a direction.
+
+## The rule
+
+Scale = the larger of the last 20 and the last 5 sessions' average range × the whole market's wildness yesterday (its range against its usual, at
+least 1) + half of this morning's gap. Width = scale × a number for the time of day, equal up and down, both sides counted together.
+
+## What it held
+
+| Test | Held |
+|---|---|
+| From the open, number fixed on 2007 to 2019, 410,000 stock-days (NIFTY 100, daily) | 2020 98.9, 2021 99.1, 2022 99.2, 2023 98.8, 2024 98.8, 2025 99.2, 2026 99.2% |
+| From the last close, the night included, fixed the same way with a margin (2.59) | 99.0 to 99.3% in each of 2020 to 2026 |
+| From now to the close, numbers from 2024 and 2025, on 2026 (hourly bars, seven times of day) | 99.0 to 99.5% by hour, 99.3% overall |
+| The finished code on 5-minute bars, 28 October to 28 December 2026 | 99.4%; by hour 99.0 to 99.7% |
+
+The afternoon numbers (from 1:15 PM) were raised one step after 2026 showed 98.7 to 98.9% there, so for those hours 2026 is no longer unseen; the 5-minute row is a different
+clock but overlaps the same months. The usual average range alone, without the market and the gap, held 98.4% in 2008 and 98.6% in 2020.
+
+Typical width at the middle stock: ±6.2% at the open, ±4.3% at 11:15, ±3.5% at 1:15 PM, ±1.5% at 3:15 PM.
+
+## Its limit, said on the page
+
+Stocks break out together. On the worst day of 2026 only 72% stayed inside, on the worst of twenty years 36%. The 99% is over all days, not on a day of panic. So a stop
+still belongs in every trade.
+
+## Kept honest by itself
+
+The nightly bench scores it on the server's own bars (`bench.wall`). If the last 60 sessions held less than 99%, every width is stretched until they
+would have (at most 1.6 times). It is never narrowed.

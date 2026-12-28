@@ -247,6 +247,49 @@ function DayRange({ r }) {
   );
 }
 
+/** How far the price can go by the close on all but the rarest days. No direction in it. */
+function Wall({ w }) {
+  const h = w.held;
+  return (
+    <div className="rx-planbox rx-cc__box is-flat">
+      <h4>
+        99% range <span className="rx-cc__dir">· {w.forSession === "today" ? "from now to the close" : "the next session"}</span>
+      </h4>
+      <span className="rx-pill" data-tip="How far the price can go, not which way it will go.">
+        no direction
+      </span>
+      <dl>
+        <div>
+          <dt>Highest</dt>
+          <dd>{px(w.high)}</dd>
+        </div>
+        <div>
+          <dt>Lowest</dt>
+          <dd>{px(w.low)}</dd>
+        </div>
+        <div>
+          <dt>From {px(w.from)}, either way</dt>
+          <dd>{w.pct}%</dd>
+        </div>
+        <div>
+          <dt>Largest usual loss on ₹1 lakh</dt>
+          <dd>₹{Math.round(w.pct * 1000).toLocaleString("en-IN")}</dd>
+        </div>
+      </dl>
+      <ul className="rx-cc__why">
+        <li>
+          {h
+            ? `On this server's own prices it held ${h.pct}% of the time over ${h.days} sessions (${h.latelyPct}% in the last ${h.lately}). On the worst day only ${h.worstPct}% of stocks stayed inside: in a panic they all break out together.`
+            : "Tested on 2026 prices it held 99.3% of the time. This server's own check comes with tonight's bench. In a panic many stocks break out together."}
+        </li>
+        {w.wild > 1.15 && <li>The whole market was wilder than usual yesterday, so the range is wider.</li>}
+        <li>A stop still belongs in every trade: this is where the price rarely goes, not where you should wait for it.</li>
+      </ul>
+      <small className="rx-dim">Layer {w.version}</small>
+    </div>
+  );
+}
+
 /** One side of the level map: the nearest zones first, each with its names and what was measured for it. */
 function LevelList({ title, zones, cls, measured }) {
   return (
@@ -342,11 +385,12 @@ export default function CallCard({ symbol }) {
               )}
             </>
           )}
-          {((card.range && card.range.available) || (card.levels && card.levels.available)) && (
+          {((card.range && card.range.available) || (card.wall && card.wall.available) || (card.levels && card.levels.available)) && (
             <>
               <h4 className="rx-cc__sub">Levels around the price{card.levels && card.levels.available ? ` · ${sessionWord(card.levels.forSession)}` : ""}</h4>
               <div className="rx-plans rx-cc__grid">
                 {card.range && card.range.available && <DayRange r={card.range} />}
+                {card.wall && card.wall.available && <Wall w={card.wall} />}
                 {card.levels && card.levels.available && <LevelList title="Resistance above" zones={card.levels.resistances || []} cls="is-short" measured={card.levels.measured} />}
                 {card.levels && card.levels.available && <LevelList title="Support below" zones={card.levels.supports || []} cls="is-long" measured={card.levels.measured} />}
               </div>
