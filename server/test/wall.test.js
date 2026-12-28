@@ -38,6 +38,7 @@ test("it holds at least 99% in an ordinary market, and is never narrowed for hav
   assert.ok(r.pct >= 99, `${r.pct}`);
   assert.equal(r.stretch, 1);
   assert.equal(r.byTime.length, W.CHECKS.length);
+  assert.ok(r.recent.length === 40 && r.recent.every((d) => d.date && d.n > 0 && d.held >= 0 && d.held <= 100), "one figure a day, for the daily check");
 });
 
 test("a market that keeps breaking out stretches it, within bounds; the worst day is told", () => {

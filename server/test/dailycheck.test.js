@@ -6,6 +6,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const B = require("../market/bench");
+const W = require("../market/wall");
 const { judge, byDay } = require("../market/promises");
 const { DailyCheck } = require("../dailycheck");
 const { buildHealth } = require("../health");
@@ -102,4 +103,13 @@ test("wired into the app: every check, note and promise can really be read", asy
   c.docs.putItems("horizon_days", days(12, () => 0).map((d, i) => ({ id: d.date, date: d.date, rows: 900, horizons: [{ h: 3, coverage: 0.7 + (i % 3) / 100 }, { h: 6, coverage: 0.5 + (i % 3) / 100 }] })));
   const v = c.promises().slice(0, 2).map(judge).map((r) => r.verdict);
   assert.deepEqual(v, ["kept", "broken"]);
+  // and the other three as the opening forecast, the call card and the nightly bench write theirs
+  const two = days(10, () => 0).flatMap((d, i) => [0, 1].map((k) => ({ d: d.date, k, ok: k === 0 || i % 2 === 0 })));
+  c.docs.putItems("open_forecasts", [...two.map((x) => ({ id: `${x.d}|${x.k}`, date: x.d, actual: { open: 1 }, inBand: x.ok })), { id: "w", date: "2026-12-01", inBand: false }, { id: "v", date: "2026-12-02", actual: { open: 1 }, inBand: false, void: true }]);
+  c.docs.putItems("callcard_calls", [...two.map((x) => ({ id: `${x.d}|${x.k}`, h: 1, date: "2026-10-01", actual: { date: x.d, in68: x.ok } })), { id: "m", h: 21, actual: { date: "2026-11-01", in68: false } }, { id: "t", h: 1, trend: true, actual: { date: "2026-11-01", in68: false } }]);
+  c.docs.write(require("../bench").DOC || "bench/latest.json", { at: "x", wall: W.score(W.tally(new Map(), [])) });
+  const by = Object.fromEntries(c.promises().map((p) => [p.id, p.days]));
+  assert.deepEqual([by.open.length, by.open[0].held, by.open[1].held], [10, 100, 50]);
+  assert.deepEqual([by.day.length, by.day[1].held], [10, 50]);
+  assert.deepEqual(by.wall, [], "a bench too young to judge gives no days");
 });
