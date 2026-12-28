@@ -7,19 +7,16 @@ import { EDUCATION } from "../data/profile";
 
 export default function Credentials() {
   return (
-    <section className="section" id="credentials">
+    <section className="band" id="credentials">
       <div className="shell">
-        <div className="sec-head">
+        <div className="head">
           <div>
-            <Reveal>
-              <span className="eyebrow">Credentials</span>
-            </Reveal>
-            <h2 className="h-display title-lg">
+            <h2 className="big">
               <MaskLine>Paper trail</MaskLine>
             </h2>
           </div>
           <Reveal delay={0.14}>
-            <p className="sec-head__note">
+            <p className="head__note">
               Certifications, recognition and education — the verifiable half
               of the story.
             </p>
@@ -28,11 +25,10 @@ export default function Credentials() {
 
         <div className="cred">
           <Reveal className="cred__col" y={26}>
-            <h3 className="stack__t">Certifications</h3>
-            <div style={{ marginTop: 16 }}>
+            <h3 className="cred__h">Certifications</h3>
+            <div>
               {CERTS.map((c) => (
                 <div className="cred__li" key={c}>
-                  <i />
                   <span>{c}</span>
                 </div>
               ))}
@@ -40,11 +36,10 @@ export default function Credentials() {
           </Reveal>
 
           <Reveal className="cred__col" y={26} delay={0.08}>
-            <h3 className="stack__t">Recognition</h3>
-            <div style={{ marginTop: 16 }}>
+            <h3 className="cred__h">Recognition</h3>
+            <div>
               {AWARDS.map((a) => (
                 <div className="cred__li" key={a}>
-                  <i />
                   <span>{a}</span>
                 </div>
               ))}
@@ -52,17 +47,16 @@ export default function Credentials() {
           </Reveal>
 
           <Reveal className="cred__col" y={26} delay={0.16}>
-            <h3 className="stack__t">Education</h3>
-            <div style={{ marginTop: 16 }}>
+            <h3 className="cred__h">Education</h3>
+            <div>
               {EDUCATION.map((e) => (
                 <div className="cred__li" key={e.degree}>
-                  <i />
                   <span>
                     {e.degree}
                     <br />
-                    <span style={{ color: "var(--ink-3)", fontSize: "0.84rem" }}>
+                    <span className="cred__more">
                       {e.institute}
-                      {e.city ? ` · ${e.city}` : ""} · {e.year} · {e.score}
+                      {e.city ? `, ${e.city}` : ""}, {e.year}, {e.score}
                     </span>
                   </span>
                 </div>

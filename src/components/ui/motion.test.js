@@ -100,3 +100,18 @@ test("a headline reads as one sentence to a screen reader", async () => {
   expect(box.querySelector('[aria-label="Three small words"]')).not.toBeNull();
   expect(box.querySelectorAll(".word")).toHaveLength(3);
 });
+
+test("a child that stood still when its presence first drew stays visible when it is drawn again", async () => {
+  const say = (n) => (
+    <AnimatePresence initial={false}>
+      <motion.div key="a" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>
+        Hello {n}
+      </motion.div>
+    </AnimatePresence>
+  );
+  await draw(say(1));
+  expect(box.firstChild.style.opacity).not.toBe("0");
+  await draw(say(2));
+  expect(box.textContent).toBe("Hello 2");
+  expect(box.firstChild.style.opacity).not.toBe("0");
+});

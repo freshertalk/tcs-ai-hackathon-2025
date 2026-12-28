@@ -6,8 +6,8 @@ import { PROFILE } from "../../data/profile";
 export default function Footer({ note }) {
   const year = new Date().getFullYear();
   return (
-    <div className="shell">
-      <footer className="foot">
+    <div className="pagefoot__band"><div className="shell">
+      <footer className="pagefoot">
         <span>© {year} Vinay Kumar Tiwari</span>
         {note && <span className="foot__hi">{note}</span>}
         <span className="foot__links">
@@ -43,6 +43,6 @@ export default function Footer({ note }) {
           </a>
         </span>
       </footer>
-    </div>
+    </div></div>
   );
 }

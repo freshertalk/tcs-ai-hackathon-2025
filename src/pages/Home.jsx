@@ -7,7 +7,6 @@ import Nav from "../components/site/Nav";
 import Footer from "../components/site/Footer";
 import ScrollTop from "../components/site/ScrollTop";
 import Seo from "../components/seo/Seo";
-import Marquee from "../components/site/Marquee";
 import Assistant from "../components/site/Assistant";
 import { NAV_CONTACTS } from "../components/site/ContactIcons";
 
@@ -39,27 +38,15 @@ const LINKS = [
   { id: "contact", label: "Contact" },
 ];
 
-const TICKER = [
-  { text: "SAP BTP", hl: true },
-  { text: "CAPM" },
-  { text: "Fiori / UI5" },
-  { text: "HANA Cloud" },
-  { text: "Clean Core" },
-  { text: "Agentic AI", hl: true },
-  { text: "ग़ाज़ीपुर → पुणे → बेंगलुरु → नोएडा" },
-  { text: "हिन्दी लेखक", hl: true },
-];
-
 export default function Home() {
   useEffect(() => {
     document
       .querySelector('meta[name="theme-color"]')
-      ?.setAttribute("content", "#f8f4ec");
+      ?.setAttribute("content", "#faf8f5");
   }, []);
 
-  // `v2` switches on src/styles/redesign.css (4 Dec 2026); without the class the page is the earlier one
   return (
-    <div data-theme="tech" className="v2">
+    <div data-theme="tech" className="rv">
       <Seo page="home" />
       <a className="skip" href="#main">
         Skip to content
@@ -74,7 +61,6 @@ export default function Home() {
 
       <main id="main">
         <Hero />
-        <Marquee items={TICKER} />
         <About />
         <Journey />
         <Stack />

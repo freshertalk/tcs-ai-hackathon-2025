@@ -48,18 +48,6 @@ function seen(el, amount, fn) {
   };
 }
 
-/** For an endless animation: `ref` it, and it stands still while it is off the screen. */
-export function useAway() {
-  const ref = useRef(null);
-  useEffect(() => {
-    if (!ref.current || typeof IntersectionObserver === "undefined") return undefined;
-    const io = new IntersectionObserver(([e]) => e.target.toggleAttribute("data-away", !e.isIntersecting));
-    io.observe(ref.current);
-    return () => io.disconnect();
-  }, []);
-  return ref;
-}
-
 /* ------------------------------------------------------------------ */
 /* motion.div, motion.a …: initial → animate, and exit in a presence   */
 /* ------------------------------------------------------------------ */
@@ -104,7 +92,9 @@ function make(Tag) {
     const group = useContext(Group);
     const from = variants ? variants.hidden : initial;
     const { transition: own, ...to } = (variants ? variants.show : whileInView || animate) || {};
-    const still = from === false || !from || Boolean(presence && presence.quiet);
+    // decided once, when it appears: asked again on a later draw, a child that stood still from the start was given its hidden
+    // starting style and vanished (the assistant's greeting, 28 Dec 2026)
+    const [still] = useState(() => from === false || !from || Boolean(presence && presence.quiet));
     const run = useRef(null);
     const last = useRef({ from, to, exit, transition: own || transition, viewport });
     last.current = { from, to, exit, transition: own || transition, viewport };

@@ -1,55 +1,37 @@
 // src/sections/Stack.jsx
 import React from "react";
-import {
-  motion,
-  Reveal,
-  MaskLine,
-  Stagger,
-  riseItem,
-} from "../components/ui/motion";
+import { motion, Reveal, MaskLine, Stagger, riseItem } from "../components/ui/motion";
 import { SKILLS, SKILL_GROUPS } from "../data/profile";
 
 export default function Stack() {
   return (
-    <section className="section" id="stack">
+    <section className="band" id="stack">
       <div className="shell">
-        <div className="sec-head">
-          <div>
-            <Reveal>
-              <span className="eyebrow">Capability</span>
-            </Reveal>
-            <h2 className="h-display title-lg">
-              <MaskLine>The stack behind</MaskLine>
-              <MaskLine delay={0.08}>
-                <span className="ital">the delivery</span>
-              </MaskLine>
-            </h2>
-          </div>
-          <Reveal delay={0.16}>
-            <p className="sec-head__note">
-              Four columns, one job: get enterprise software into production
-              without breaking the core. Everything here is something I have
+        <div className="head">
+          <h2 className="big">
+            <MaskLine>The stack behind</MaskLine>
+            <MaskLine delay={0.08}>
+              <em>the delivery</em>
+            </MaskLine>
+          </h2>
+          <Reveal delay={0.12}>
+            <p>
+              Four columns, one job: get enterprise software into production without breaking the core. Everything here is something I have
               shipped, not something I have read about.
             </p>
           </Reveal>
         </div>
 
-        <Stagger className="stack__grid" stagger={0.1}>
-          {SKILL_GROUPS.map((g, gi) => (
-            <motion.div className="stack__col" key={g.key} variants={riseItem}>
-              <div className="stack__h">
-                <h3 className="stack__t">{g.title}</h3>
-                <span className="stack__n">
-                  {String(gi + 1).padStart(2, "0")} · {g.note}
-                </span>
-              </div>
-              <div className="chips">
+        <Stagger className="tiles" stagger={0.08} amount={0.1}>
+          {SKILL_GROUPS.map((g) => (
+            <motion.div className={`tile tile--${g.key}`} key={g.key} variants={riseItem}>
+              <h3>{g.title}</h3>
+              <span className="tile__note">{g.note}</span>
+              <ul>
                 {SKILLS[g.key].map((s) => (
-                  <span className="chip" key={s}>
-                    {s}
-                  </span>
+                  <li key={s}>{s}</li>
                 ))}
-              </div>
+              </ul>
             </motion.div>
           ))}
         </Stagger>

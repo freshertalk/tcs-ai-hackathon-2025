@@ -1,11 +1,9 @@
 // src/sections/Writer.jsx
-// The other half of the person. A warm, paper-coloured band (the "write"
-// theme) so the page turns from engineering to writing without a page change.
+// The other half of the person: the novel, then the bio in Hindi.
 // Copy comes from src/data/author.js.
 
 import React from "react";
-import { Reveal, MaskLine, Magnetic, Arrow } from "../components/ui/motion";
-import Kulhad from "../components/site/Kulhad";
+import { Reveal, MaskLine, Arrow } from "../components/ui/motion";
 import { AUTHOR } from "../data/author";
 
 const ICON = {
@@ -47,21 +45,29 @@ export default function Writer() {
   ];
 
   return (
-    <section className="section writer" id="writer" data-theme="write">
+    <section className="band band--stone" id="writer">
       <div className="shell">
-        <div className="sec-head">
-          <div>
-            <Reveal>
-              <span className="eyebrow is-hi">{AUTHOR.kicker}</span>
-            </Reveal>
-            <h2 className="h-display h-hi title-lg" lang="hi">
-              <MaskLine>{AUTHOR.heading}</MaskLine>
-            </h2>
-          </div>
-          <Reveal delay={0.16}>
-            <p className="sec-head__note">{AUTHOR.gloss}</p>
+        <div className="head">
+          <h2 className="big big--hi" lang="hi">
+            <MaskLine>{AUTHOR.heading}</MaskLine>
+          </h2>
+          <Reveal delay={0.12}>
+            <p>{AUTHOR.gloss}</p>
           </Reveal>
         </div>
+
+        <a className="novel" href={novel.href} target="_blank" rel="noreferrer">
+          <span className="novel__body">
+            <span className="novel__k">{novel.note.replace(" · ", ", ")}</span>
+            <span className="novel__t" lang="hi">
+              {novel.title}
+            </span>
+            <span className="novel__h">
+              {novel.hrefLabel}
+              <Arrow size={14} />
+            </span>
+          </span>
+        </a>
 
         <div className="writer__grid">
           {/* -------------------------------------------- the bio, in Hindi */}
@@ -84,45 +90,16 @@ export default function Writer() {
               </blockquote>
             </Reveal>
 
-            <Reveal y={24} delay={0.08}>
-              <a
-                className="writer__novel"
-                href={novel.href}
-                target="_blank"
-                rel="noreferrer"
-                data-cursor="पढ़िए"
-              >
-                <span className="writer__cup" aria-hidden="true">
-                  <Kulhad size={46} steamOpacity={0.4} />
-                </span>
-                <span className="writer__novelBody">
-                  <span className="writer__novelK">{novel.note}</span>
-                  <span className="writer__novelT" lang="hi">
-                    {novel.title}
-                  </span>
-                  <span className="writer__novelH">
-                    {novel.hrefLabel}
-                    <Arrow size={12} />
-                  </span>
-                </span>
-              </a>
-            </Reveal>
-
             <Reveal y={24} delay={0.14}>
               <ul className="writer__links">
                 {links.map(({ Icon, label, href, ext }) => (
                   <li key={label}>
-                    <Magnetic strength={0.12}>
-                      <a
-                        href={href}
-                        {...(ext ? { target: "_blank", rel: "noreferrer" } : {})}
-                      >
-                        <span className="writer__ico">
-                          <Icon />
-                        </span>
-                        {label}
-                      </a>
-                    </Magnetic>
+                    <a href={href} {...(ext ? { target: "_blank", rel: "noreferrer" } : {})}>
+                      <span className="writer__ico">
+                        <Icon />
+                      </span>
+                      {label}
+                    </a>
                   </li>
                 ))}
               </ul>

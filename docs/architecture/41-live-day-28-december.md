@@ -86,3 +86,7 @@ The budget of server routes went from 548 to 549 for it.
 
 **9:33 AM.** Nifty opened flat (0.00%) and stood at −0.37%; Bank Nifty −0.51%; India VIX +6.8% to 13.5. Of 100 stocks 15 were up and 83 down.
 Pharma was the only sector up (+0.2%), metals the weakest (−0.9%). Largest falls: BOSCHLTD −2.9%, ADANIGREEN −2.7%; largest rise: DRREDDY +2.2%.
+
+**11:28 AM.** The morning's fall was bought back: Nifty +0.29% (it stood at −0.37% at 9:33), Bank Nifty +0.25%, India VIX back to 13.0. Of the
+100 stocks 50 were up and 50 down, against 15 and 83 at 9:33. Healthcare and pharma led (+1.0%, +0.9%), metals were weakest (−0.5%). Largest rise:
+DRREDDY +2.6% (it had opened 1.2% down); largest fall: BOSCHLTD −4.1%. Breadth in the first quarter of an hour did not carry the day so far.

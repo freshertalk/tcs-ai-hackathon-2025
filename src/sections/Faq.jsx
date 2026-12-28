@@ -10,22 +10,19 @@ import { FAQ } from "../data/seo";
 
 export default function Faq() {
   return (
-    <section className="section faq" id="faq">
+    <section className="band band--stone faq" id="faq">
       <div className="shell">
-        <div className="sec-head">
+        <div className="head">
           <div>
-            <Reveal>
-              <span className="eyebrow">In short</span>
-            </Reveal>
-            <h2 className="h-display title-lg">
+            <h2 className="big">
               <MaskLine>Questions people ask</MaskLine>
               <MaskLine delay={0.08}>
-                <span className="ital">about Vinay</span>
+                <em>about Vinay</em>
               </MaskLine>
             </h2>
           </div>
           <Reveal delay={0.16}>
-            <p className="sec-head__note">
+            <p className="head__note">
               The short version of who he is, what he does and where to find
               his work.
             </p>

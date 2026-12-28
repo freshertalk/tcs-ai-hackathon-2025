@@ -8,8 +8,8 @@ import { AdminBoot, BootBoundary } from "./AdminBoot";
 import { loadPublicSite, publicSite } from "./loadPublicSite";
 
 import "./styles/site.css";
-// the page as redrawn on 4 Dec 2026: one layer over site.css, every rule under `.v2` (see Home.jsx)
-import "./styles/redesign.css";
+// the public page (28 Dec 2026): every rule under `.rv`, the class on the page's root (see Home.jsx)
+import "./styles/page.css";
 
 // The private area is its own bundle: visitors to the public site never
 // download it. (6 Dec 2026) A failed download is tried again by itself; see src/lazyPage.js.

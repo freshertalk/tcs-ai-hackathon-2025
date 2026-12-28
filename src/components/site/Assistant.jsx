@@ -37,11 +37,11 @@ const KB = [
   },
   {
     k: ["cert", "certification", "certified", "sap certified", "credential"],
-    a: `Certifications: ${CERTS.join(" · ")}.`,
+    a: `Certifications: ${CERTS.join(", ")}.`,
   },
   {
     k: ["award", "recognition", "gem", "achievement", "bluepoints"],
-    a: `Recognition: ${AWARDS.join(" · ")}.`,
+    a: `Recognition: ${AWARDS.join(", ")}.`,
   },
   {
     k: ["education", "degree", "college", "study", "b.e", "engineering degree", "rgpv", "cdac", "c-dac"],
@@ -62,7 +62,7 @@ const KB = [
   },
   {
     k: ["contact", "email", "reach", "hire", "phone", "linkedin", "available", "mobile", "number", "location", "based"],
-    a: `Email ${PROFILE.email} · Phone ${PROFILE.phone} · LinkedIn ${PROFILE.linkedin} · ${PROFILE.website}. Based in ${PROFILE.location}.`,
+    a: `Email ${PROFILE.email}, phone ${PROFILE.phone}, LinkedIn ${PROFILE.linkedin}, ${PROFILE.website}. Based in ${PROFILE.location}.`,
   },
   {
     k: ["ai", "genai", "gen ai", "llm", "prompt", "gemini", "copilot", "claude", "joule", "agentic", "machine learning"],
@@ -337,39 +337,31 @@ export default function Assistant() {
   };
 
   return (
-    <section className="section" id="assistant">
+    <section className="band ask" id="assistant">
       <div className="shell">
-        <div className="sec-head">
+        <div className="head">
           <div>
-            <Reveal>
-              <span className="eyebrow">Interactive</span>
-            </Reveal>
-            <h2 className="h-display title-lg" style={{ marginTop: 18 }}>
+            <h2 className="big">
               <MaskLine>Rather than read it,</MaskLine>
               <MaskLine delay={0.09}>
-                <span className="ital">ask it</span>
+                <em>ask it</em>
               </MaskLine>
             </h2>
           </div>
           <Reveal delay={0.18}>
-            <p className="sec-head__note">
+            <p className="head__note">
               A retrieval assistant running fully in your browser over this
               site's own data. No key required, nothing leaves the page.
             </p>
           </Reveal>
         </div>
 
-        <Reveal className="ai" y={40}>
+        <Reveal className="ai-box" y={40}>
           <div className="ai__head">
             <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-              <span className="ai__dots">
-                <i />
-                <i />
-                <i />
-              </span>
-              <span className="ai__title">portfolio-assistant · local</span>
+              <span className="ai__title">Ask about Vinay</span>
             </div>
-            <span className="ai__title ai__ready">● ready</span>
+            <span className="ai__title ai__ready">Ready</span>
           </div>
 
           <div className="ai__body">
@@ -446,7 +438,7 @@ export default function Assistant() {
                 placeholder={hint}
                 aria-label="Ask the assistant"
               />
-              <button className="btn btn--solid" type="submit">
+              <button className="go go--main" type="submit">
                 Ask
               </button>
             </form>

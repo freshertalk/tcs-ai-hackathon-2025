@@ -19,6 +19,9 @@ const span = (period) => {
   return m ? `${m[1]} — ${m[2] === "Present" ? "Now" : m[2]}` : period;
 };
 
+// the data keeps its middle dots (search engines read them); this typeface sets commas better
+const commas = (s) => s.replace(/ · /g, ", ");
+
 export default function Experience() {
   const [active, setActive] = useState(0);
   const tabs = useRef([]);
@@ -40,22 +43,22 @@ export default function Experience() {
   };
 
   return (
-    <section className="section section--alt" id="work">
+    <section className="band band--stone" id="work">
       <div className="shell">
-        <div className="sec-head">
+        <div className="head">
           <div>
-            <Reveal>
-              <span className="eyebrow">Experience</span>
-            </Reveal>
-            <h2 className="h-display title-lg">
+            <h2 className="big">
               <MaskLine>
                 <span className="xp__years">{YEARS}+</span>{" "}
-                years, <span className="ital">five companies</span>
+                years,
+              </MaskLine>
+              <MaskLine delay={0.08}>
+                <em>five companies</em>
               </MaskLine>
             </h2>
           </div>
           <Reveal delay={0.16}>
-            <p className="sec-head__note">
+            <p className="head__note">
               From enterprise Java and microservices to SAP BTP solution
               architecture — understand the domain first, then write the
               smallest system that survives it.
@@ -101,7 +104,7 @@ export default function Experience() {
             >
               <div className="xp__co-h">
                 <h3 className="xp__co-n">{co.company}</h3>
-                <span className="xp__co-p">{co.period}</span>
+                <span className="xp__co-p">{commas(co.period)}</span>
               </div>
               <div className="xp__co-r">{co.role}</div>
               <p className="xp__co-b">{co.blurb}</p>
@@ -111,7 +114,7 @@ export default function Experience() {
                   <div className="xp__item" key={it.title}>
                     <h4 className="xp__item-t">{it.title}</h4>
                     <div className="xp__item-c">{it.client}</div>
-                    <div className="xp__item-time">{it.time}</div>
+                    <div className="xp__item-time">{commas(it.time)}</div>
                     <ul className="xp__pts">
                       {it.points.map((p) => (
                         <li className="xp__pt" key={p}>

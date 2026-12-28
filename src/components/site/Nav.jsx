@@ -76,11 +76,9 @@ export default function Nav({
 
   return (
     <>
-      <div className="progress" aria-hidden="true" />
-
-      <header className={`nav ${stuck ? "is-stuck" : ""}`}>
+      <header className={`topbar ${stuck ? "is-stuck" : ""}`}>
         <div className="nav__row">
-          <a href="#top" className="nav__brand" data-cursor="Top" onClick={go("top")}>
+          <a href="#top" className="nav__brand" onClick={go("top")}>
             <span className="nav__mark">
               <Picture
                 name="vinay-avatar-sm"
@@ -139,7 +137,7 @@ export default function Nav({
         {open && (
           <motion.div
             key="menu"
-            className="menu"
+            className="sheet"
             initial={{ clipPath: "inset(0 0 100% 0)" }}
             animate={{ clipPath: "inset(0 0 0% 0)" }}
             exit={{ clipPath: "inset(0 0 100% 0)" }}
@@ -173,7 +171,7 @@ export default function Nav({
             >
               {cta && (
                 <a
-                  className="btn btn--solid"
+                  className="go go--ruby"
                   href={`#${cta.id}`}
                   onClick={go(cta.id)}
                 >

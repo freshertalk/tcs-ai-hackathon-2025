@@ -7,22 +7,19 @@ export default function Projects() {
   const [open, setOpen] = useState(null);
 
   return (
-    <section className="section" id="projects">
+    <section className="band" id="projects">
       <div className="shell">
-        <div className="sec-head">
+        <div className="head">
           <div>
-            <Reveal>
-              <span className="eyebrow">Selected work</span>
-            </Reveal>
-            <h2 className="h-display title-lg">
+            <h2 className="big">
               <MaskLine>Things that went</MaskLine>
               <MaskLine delay={0.08}>
-                <span className="ital">to production</span>
+                <em>to production</em>
               </MaskLine>
             </h2>
           </div>
           <Reveal delay={0.16}>
-            <p className="sec-head__note">
+            <p className="head__note">
               Tap any row for the detail. Clients are named where they can be
               named — described where they cannot.
             </p>
@@ -38,8 +35,7 @@ export default function Projects() {
                   className="pj__row"
                   onClick={() => setOpen(isOpen ? null : i)}
                   aria-expanded={isOpen}
-                  data-cursor={isOpen ? "Close" : "Open"}
-                >
+                                 >
                   <span className="pj__yr">{p.year}</span>
                   <span>
                     <span className="pj__n" style={{ display: "block" }}>

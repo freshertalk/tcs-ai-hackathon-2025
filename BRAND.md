@@ -75,14 +75,20 @@ The public homepage (`src/styles/site.css`) was brought to the same standard: `-
 rule (favour the colours of the lord of the ascendant and of the lords of the 1st, 5th and 9th houses). The chart and
 the reasoning are on his private Kundali page (`/me/kundali`, superadmins only) — they are not in this repository.
 
-| Colour | Value | Where (`src/styles/site.css`) |
+Since 28 December 2026 the page is kept sober, at the owner's word ("corporate enterprises grade UI UX with sober colour. Not too
+fancy colors or odd designs", no lamps or sunset pictures). All of it is in `src/styles/page.css`:
+
+| Colour | Value | Where |
 |---|---|---|
-| Sandal ivory | `#f8f4ec` (surfaces `#fffdf9`, `#f2eadb`) | `--paper` of the page (`[data-theme="tech"]`) |
-| Ink | `#21150f` | text: a deep warm brown, never pure black |
-| Ruby maroon | `#7a1f2b` | `--accent`: buttons, links, emphasis |
-| Copper | `#96460f` | `--accent-2` |
-| Gold | `#c8962e` | `--gold`: rules and glows only, never small text |
-| Deeper sandalwood + saffron copper | `#f3e7d2`, `#8a3c08` | the writer's band (`[data-theme="write"]`) |
+| Warm white, stone | `#faf8f5`, `#fffefc`, `#f2eee8` | the page, cards, every second band |
+| Charcoal | `#2b1f21`, second `#5d5052` | text: warm, never pure black |
+| Maroon | `#6e1d2c` | the one accent: main button, links, dates, the selected item |
+| Dark maroon-brown | `#2f1c1f` | the contact band and footer only |
+
+- One typeface for English and Hindi, Anek Devanagari; the writer's long Hindi text in Tiro Devanagari Hindi.
+- The only picture is his own photograph. In the introduction it is a 3D relief (`src/three`, three.js) before three drawn layers of a
+  system; it turns slightly toward the pointer. The plain photograph shows first, and stays with reduced motion, data saving or no WebGL.
+- The base tokens in `src/styles/site.css` stay as they were, because the private area builds on them.
 
 **The private area (/me and every page under it) wears Zerodha's theme** (the owner's choice, 21 November 2026:
 "same color, same text, same theme"). On 20 November he had tried the Kundali family there and gone back to navy the

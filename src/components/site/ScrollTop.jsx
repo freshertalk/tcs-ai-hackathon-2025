@@ -69,7 +69,6 @@ export default function ScrollTop() {
           className="totop"
           onClick={toTop}
           aria-label="Back to top"
-          data-cursor="Top"
           initial={{ opacity: 0, y: 14, scale: 0.86 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: 10, scale: 0.9 }}

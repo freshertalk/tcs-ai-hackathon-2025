@@ -1,14 +1,11 @@
-// The public site: preloader, cursor, smooth scroll, one page.
+// The public site: one page.
 //
 // 27 Dec 2026: this is its own script (it was part of the first one). The private area never ran any of it, but every
 // /vdesk page still downloaded it — the motion library and the whole public page, about 70 KB compressed (157 → 88 KB). Now the first
 // script holds only what both share, and src/loadPublicSite.js fetches this one for the public page alone. The public site's
 // stylesheets stay where they were (src/App.js), so the page looks the same from the first paint.
-import React, { useEffect, useLayoutEffect, useState } from "react";
+import React, { useEffect, useLayoutEffect } from "react";
 import { Routes, Route, useLocation, Navigate } from "react-router-dom";
-
-import Preloader from "./components/site/Preloader";
-import Cursor from "./components/site/Cursor";
 
 import Home from "./pages/Home";
 import { loadAnalytics } from "./analytics/loadAnalytics";
@@ -47,37 +44,15 @@ function ScrollTop() {
   return null;
 }
 
-/** The public site: preloader, cursor, smooth scroll, one page. */
+/** The public site: one page. (28 Dec 2026: no loading screen in front of it any more; the page itself is the first thing seen.) */
 export default function PublicSite() {
-  const [loading, setLoading] = useState(true);
-
   useEffect(() => {
     loadAnalytics();
   }, []);
 
-  useEffect(() => {
-    if (loading) {
-      window.scrollTo(0, 0);
-      document.body.classList.add("is-locked");
-    } else {
-      document.body.classList.remove("is-locked");
-    }
-  }, [loading]);
-
   return (
     <>
-      <div className="grain" aria-hidden="true" />
-      <Cursor />
       <ScrollTop />
-
-      {loading && (
-        <Preloader
-          onDone={() => setLoading(false)}
-          word="विनय कुमार तिवारी"
-          sub="Engineer &amp; Author"
-        />
-      )}
-
       <Routes>
         <Route path="/" element={<Home />} />
         {/* /technical and /writings are retired — everything is on / now */}
