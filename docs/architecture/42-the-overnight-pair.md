@@ -37,6 +37,20 @@ Charges are 0.083% at ₹1 lakh a side, 0.059% at ₹2 lakh, 0.106% at ₹50,000
 | Best of the 22,680 combinations | no better than luck | none passed |
 | The overnight pair, newest 59 sessions | +0.12R | +0.03R, not yet beyond luck |
 
+The same 59 sessions (28 September to 24 December), the same prices, charges at ₹1 lakh and slippage for all, % of the order:
+
+| | Trades | Before costs | After costs |
+|---|---|---|---|
+| **The overnight pair** | 118 | **+0.173%** | **+0.051%** |
+| Gap fade, long (the best existing one) | 108 | +0.116% | -0.007% |
+| Narrow pivot range break, short | 269 | +0.078% | -0.045% |
+| Opening range break, long | 1,979 | +0.017% | -0.106% |
+| VWAP pullback, long | 2,656 | -0.005% | -0.128% |
+| Every existing set-up together | 40,085 | +0.011% | -0.112% |
+
+None of the 27 existing set-ups and sides was above zero after costs. On 28 December to 2:38 PM their 644 signals made -0.03% before costs;
+the pair would have been HINDALCO bought and LTM sold short, both about flat at 2:10 PM.
+
 ## Judgement
 
 The first idea on this desk whose edge before costs held on sessions kept aside. The profit after costs is **not proven**, so it is on trial on
