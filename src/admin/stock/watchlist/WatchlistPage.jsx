@@ -462,6 +462,11 @@ function TradeRow({ row, nifty, onRemove, drag = null }) {
               <i className="is-down">Short</i> below {figure(trig.short)}
             </small>
           </span>
+        ) : lv && lv.shut ? (
+          <span className="wb-none" data-tip="The Desk starts no new intraday trade at this time of day: before 9:30 AM the opening range is still forming, and after 2:45 PM there is too little time before the square-off.">
+            <span>No new trade</span>
+            <small>{lv.shut}</small>
+          </span>
         ) : (
           <span className="wb-none" data-tip="No live intraday call now (the market is closed, the stock has not traded today, or the call is still being read).">
             —

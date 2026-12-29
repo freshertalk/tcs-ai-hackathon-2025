@@ -30,6 +30,11 @@ const tradingAt = (ms) => {
   const min = d.getUTCHours() * 60 + d.getUTCMinutes();
   return min >= 555 && min < 930 && isTradingDay(d.toISOString().slice(0, 10));
 };
+/** A trading day, before the 9:15 AM open: the session ahead is today's. */
+const opensToday = (ms) => {
+  const d = new Date(ms + 5.5 * 3600000);
+  return d.getUTCHours() * 60 + d.getUTCMinutes() < 555 && isTradingDay(d.toISOString().slice(0, 10));
+};
 const { bandTick, onBand } = require("./ticks"); // the step of the stock's price band (28 Dec 2026; it was 5 paise for every stock)
 const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
 const tick = onBand;
@@ -434,7 +439,7 @@ function buildVerdict({ analysis: a, candles, quote = null, intradayBars = null,
   }
   const longTerm = longTermView(candles, a, last);
   // the same facts as one clear picture: a sentence, both sides' plans and how often each level is reached (docs 48)
-  const { ladder, ...picture } = pictureOf({ day, next: intradayPlan, frames: [weekly, daily, intraday], ladder: rungs, last, table: raceTable, trust, trading: num(nowMs) && tradingAt(nowMs) });
+  const { ladder, ...picture } = pictureOf({ day, next: intradayPlan, frames: [weekly, daily, intraday], ladder: rungs, last, table: raceTable, trust, trading: num(nowMs) && tradingAt(nowMs), opensToday: num(nowMs) && opensToday(nowMs) });
 
   const summary =
     direction === "bullish"

@@ -32,7 +32,17 @@ test("in play, run past, too late, before 9:30 and after the close: each says wh
   assert.equal(pictureOf({ day: dayOf(), next, last: 809 }).buy.state, "past", "past the trigger without the call: not a buy");
   const wait = pictureOf({ day: dayOf({ state: "wait-long", plan: { side: "long", entry: 800, stop: 796, entryNote: "on a pullback" } }), next, last: 803 });
   assert.match(wait.say, /Wait: buy at ₹800\.00 on a pullback, reached about \d+ times in 100/);
-  assert.match(pictureOf({ day: dayOf({ session: { entries: false } }), next, last: 803 }).say, /No new intraday trade at this time/);
+  // after 2:45 PM: no entry is offered, so no entry price is drawn; the likely range and the levels stay
+  const late = pictureOf({ day: dayOf({ session: { entries: false, phase: "late", squareOffClock: "3:25 PM" } }), next, last: 803, ladder: [{ label: "R1", price: 808, kind: "pivot" }] });
+  assert.match(late.say, /No new intraday trade now: after 2:45 PM .* squares off at 3:25 PM\. If you hold a position, keep to its stop\./);
+  assert.ok(late.buy === null && late.sell === null && late.likely && late.ladder[0].chance >= 0);
+  const sq = pictureOf({ day: dayOf({ session: { entries: false, phase: "squareoff", squareOffClock: "3:12 PM" } }), next, last: 803 });
+  assert.match(sq.say, /closing intraday positions from 3:12 PM\. Be flat\./);
+  assert.ok(sq.buy === null && sq.sell === null);
+  // the morning of a trading day: the session ahead is today's
+  const ahead = { ...next, forSession: "the next session" };
+  assert.match(pictureOf({ day: { available: false, session: { phase: "preopen" } }, next: ahead, last: 803, opensToday: true }).say, /^The market opens at 9:15 AM\. For today: a buy above ₹805\.65 or a sell below ₹801\.50, on a 5-minute close, and no entry before 9:30 AM\.$/);
+  assert.match(pictureOf({ day: { available: false, session: { phase: "closed" } }, next: ahead, last: 803 }).say, /^Market closed\. For the next session/);
   assert.match(pictureOf({ day: dayOf({ session: { entries: false }, triggers: { rangeSet: false } }), next, last: 803 }).say, /opening range is set at 9:30 AM/);
   const shut = pictureOf({ day: { available: false }, next, last: 803, ladder: [{ label: "R1", price: 808, kind: "pivot" }] });
   assert.ok(shut.buy === null && shut.sell === null && shut.likely === null && shut.ladder[0].chance === undefined);

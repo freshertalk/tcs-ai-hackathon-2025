@@ -44,6 +44,21 @@ test("a board not read for a minute loses its live calls and forecasts, not its 
   expect(withoutCalls(null)).toBeNull();
 });
 
+test("before 9:30 AM and after 2:45 PM a row offers no entry price: it says no new trade, and why", async () => {
+  window.localStorage.clear();
+  mockApi.mockImplementation((url) => {
+    if (url === "/api/admin/market/status") return Promise.resolve({ mode: "kite", marketHours: true });
+    if (url === "/api/admin/market/watchgroups") return Promise.resolve(GROUPS);
+    if (url.startsWith("/api/admin/market/watchboard")) return Promise.resolve({ ...BOARD, rows: BOARD.rows.map((r) => ({ ...r, live: { available: true, state: "no-trade", side: "none", headline: "No fresh entries — last hour", score: 81, shut: "after 2:45 PM" } })) });
+    return Promise.resolve({ watchlist: [] });
+  });
+  render(<WatchlistPage />);
+  for (let i = 0; i < 4; i += 1) await act(async () => Promise.resolve());
+  const text = document.body.textContent;
+  expect(text).toContain("No new tradeafter 2:45 PM");
+  expect(text).not.toMatch(/Long above|Short below/);
+});
+
 test("one row a stock with its figures, filters, a Desk link to a new tab and removal", async () => {
   window.localStorage.clear();
   render(<WatchlistPage />);
