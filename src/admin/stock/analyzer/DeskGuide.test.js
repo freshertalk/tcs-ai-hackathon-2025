@@ -47,3 +47,11 @@ test("a later visit: only the folded line at the foot", () => {
   expect(container.querySelector("details").open).toBe(false);
   expect(screen.getByText("How to use the Desk")).toBeTruthy();
 });
+
+test("on a phone the answer comes first: the guide is one folded line, even on the first visit", () => {
+  const was = window.matchMedia;
+  window.matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} });
+  const { container } = render(<DeskGuide place="top" />);
+  expect(container.querySelector("details").open).toBe(false);
+  window.matchMedia = was;
+});

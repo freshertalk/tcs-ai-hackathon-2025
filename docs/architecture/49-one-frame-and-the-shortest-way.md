@@ -26,3 +26,10 @@ All 29 pages were photographed on the made-up day (`server/perf/day.js`) at 1440
 | Find a workspace | Fourteen names in a row | The same, in four groups: trade, prepare, review, reference |
 
 The ticket is the same one, with the same checks, and nothing is sent until it is confirmed. B and S are greyed out while the trading switch is OFF.
+
+## 3. The Desk on a phone
+
+- The price, **Buy** and **Sell** are docked above the bottom bar, so they stay in reach however far down the page is read.
+- The how-to guide is one folded line there, even on a first visit: the answer comes first (it stood 1,700 px tall in front of it).
+- A label in the 5-minute chart's legend shared the class `kp` with the full-screen chart page once both stylesheets were loaded, and stood a whole screen tall and black. It is `kplan` now.
+- The tall dark stretch in a full-page screenshot, before the last cards, is the session history: `content-visibility: auto` draws it only when it is on screen.

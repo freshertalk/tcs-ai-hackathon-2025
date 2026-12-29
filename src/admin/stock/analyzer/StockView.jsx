@@ -302,7 +302,12 @@ function Ticker({ symbol, meta, px: polledPx, chg: polledChg, chgPct: polledPct,
         <small>{sub}</small>
       </div>
       {/* only drawn for the account owner; greyed out while the trading switch is off */}
+      {/* on a phone this row is docked above the bottom bar (house.css), so the price, Buy and Sell stay in reach */}
       <div className="sv__trade">
+        <span className="sv__dock" aria-hidden="true">
+          {symbol}
+          <b className={`is-${tone(chg)}`}>{inr(px)}</b>
+        </span>
         <TradeButtons symbol={symbol} exchange="NSE" />
       </div>
     </header>

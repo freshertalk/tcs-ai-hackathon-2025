@@ -16,9 +16,13 @@ const seen = () => {
   }
 };
 
+/** On a phone the answer comes first: the guide is one line there, opened by a tap (29 Dec 2026). */
+const small = () => typeof window.matchMedia === "function" && Boolean((window.matchMedia("(max-width: 760px)") || {}).matches);
+
 /** @param place "top" (shown until "Got it") or "foot" (the folded line, once it has been seen) */
 export default function DeskGuide({ place = "top" }) {
   const [done, setDone] = useState(seen);
+  const [phone] = useState(small);
   useEffect(() => {
     const sync = () => setDone(seen());
     window.addEventListener(EVENT, sync);
@@ -36,7 +40,7 @@ export default function DeskGuide({ place = "top" }) {
   if (place === "top" ? done : !done) return null;
 
   return (
-    <details className="an-card dbg dkg" open={place === "top"} aria-label="How to use the Desk">
+    <details className="an-card dbg dkg" open={place === "top" && !phone} aria-label="How to use the Desk">
       <summary>
         <b>How to use the Desk</b>
         <span>A 1-minute guide</span>

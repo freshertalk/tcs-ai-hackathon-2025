@@ -252,7 +252,7 @@ export default function IntradayChart({ tape, call, last, compactView = false, f
         <li className="kv">VWAP</li>
         <li className="ko">Opening range (first 15 min)</li>
         <li className="kz">No fresh entries (before 9:30, after 2:45)</li>
-        {call && call.available && call.plan && <li className="kp">Entry, stop and targets from the live call</li>}
+        {call && call.available && call.plan && <li className="kplan">Entry, stop and targets from the live call</li>}
         {step === 1 && fast && fast.available && (Number.isFinite(fast.swingHigh) || Number.isFinite(fast.swingLow)) && <li className="kw">Last 1-minute swing high and low</li>}
         {g.hidden > 0 && <li className="km">{g.hidden} level{g.hidden > 1 ? "s" : ""} too far away to draw</li>}
       </ul>
