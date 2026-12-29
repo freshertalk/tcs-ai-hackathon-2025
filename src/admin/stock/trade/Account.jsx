@@ -459,6 +459,8 @@ export default function Account({ compact = false, onOpen }) {
   const trades = useMemo(() => (d && d.trades) || [], [d]);
   // the order book as last read, or null when the last look at it failed (Zerodha, or your own connection)
   const bookUnread = Boolean(d && (d.orders === null || state.error));
+  // logged in, and Zerodha gave nothing for a part of the account on the last read: the tile does not say "Connected" (29 Dec 2026)
+  const zerodhaQuiet = Boolean(d && ["positions", "orders", "holdings", "trades"].some((k) => d[k] === null));
   // a part Zerodha did not answer for is null: that is "not read", never "none"
   const unread = (part, none) => (d && d[part] === null ? "Could not be read just now. Check in Kite; it is tried again every 10 seconds." : none);
   const openOrders = orders.filter((o) => LIVE_STATUSES.has(o.status));
@@ -557,7 +559,7 @@ export default function Account({ compact = false, onOpen }) {
             text="Your Zerodha account on this site: positions with live P&L, holdings, orders and trades, funds and margins. Buy, sell, exit, change or cancel from here only while the trading switch is ON; while it is OFF those buttons are greyed out and the server refuses them."
           />
           <PageBar
-            label={status ? (status.connected ? "Connected" : "Not connected") : "—"}
+            label={status ? (status.connected ? (zerodhaQuiet ? "Not answering" : "Connected") : "Not connected") : "—"}
             labelTitle="Zerodha"
             kpis={[
               { label: "Total P&L", value: d ? signedMoney(dayPnl) : null, tone: d ? tone(dayPnl) : "", tip: "Today’s profit or loss on all positions, open and closed (the day’s M2M, by Zerodha’s own formula) — the same figure as the top bar and the dock." },

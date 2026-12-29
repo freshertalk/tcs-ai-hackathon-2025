@@ -44,6 +44,8 @@ test("with nothing open the day's tiles lead", async () => {
 test("an order book Zerodha did not give is said to be unread: never \"No stop-loss order\", never a stop to draft, never \"No open orders\"", async () => {
   const { text } = await draw([sbin], { orders: null, holdings: null });
   expect(text).toContain("Order book not read");
+  expect(text).toContain("Not answering"); // the Zerodha tile: logged in, and it gave no order book
+  expect(text).not.toMatch(/Zerodha\s*Connected/);
   expect(text).not.toContain("No stop-loss order");
   expect(text).not.toContain("Draft a stop order");
   expect(text).not.toMatch(/no stop order|no target order/);
