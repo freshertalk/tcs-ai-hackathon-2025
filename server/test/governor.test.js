@@ -86,6 +86,7 @@ test("circuit breaker: after failures in a row, page and background reads fail a
   const boom = () => Promise.reject(Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNRESET" } }));
   for (let i = 0; i < 3; i += 1) await assert.rejects(g.run("other", boom, { priority: "background" }));
   assert.equal(g.snapshot().breaker.state, "open");
+  assert.equal(g.silent(), true, "said as: Zerodha is not answering");
   let sent = 0;
   const ok = () => Promise.resolve((sent += 1, resp(200)));
   await assert.rejects(g.run("other", ok, { priority: "interactive" }), (e) => e.code === "circuit_open" && e.status === 503);
@@ -94,6 +95,7 @@ test("circuit breaker: after failures in a row, page and background reads fail a
   assert.equal((await g.run("other", ok, { priority: "trade" })).status, 200, "a protection read still goes");
   // that success closed the breaker again (a working answer is proof enough)
   assert.equal(g.snapshot().breaker.state, "closed");
+  assert.equal(g.silent(), false);
   for (let i = 0; i < 3; i += 1) await assert.rejects(g.run("other", boom, { priority: "background" }));
   assert.equal((await g.run("order", ok, { write: true })).status, 200, "an order always goes");
   await sleep(320);

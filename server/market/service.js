@@ -20,7 +20,7 @@ const { EventEmitter } = require("events");
 const path = require("path");
 
 const { KiteClient, KiteError, loginUrl, exchangeToken } = require("./kite");
-const { shared } = require("../kite-governor");
+const { shared, governors } = require("../kite-governor");
 const { analyze, summarize, withToday } = require("./analyze");
 const { runBacktest } = require("./backtest");
 const { STRATEGIES, byId, buildContext } = require("./strategies");
@@ -235,7 +235,19 @@ class MarketService {
       loginAt: connected ? s.kiteLoginAt : null,
       expiresAt: connected ? new Date(expiresAt).toISOString() : null,
       lastError: s.kiteLastError || "",
+      // 29 Dec 2026: logged in, but the last several requests in a row got no answer (the top bar's light stayed green through an outage)
+      answering: !(connected && this._silent(s.kiteApiKey)),
     };
+  }
+
+  /** True while Zerodha has stopped answering this key's requests (kite-governor.js). Never makes a governor: none, no claim. */
+  _silent(apiKey) {
+    try {
+      const g = governors().find((x) => x.key === String(apiKey || ""));
+      return Boolean(g && g.silent());
+    } catch (_) {
+      return false;
+    }
   }
 
   mode() {

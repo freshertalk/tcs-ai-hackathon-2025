@@ -289,6 +289,11 @@ class KiteGovernor {
     return false;
   }
 
+  /** Zerodha has failed several times in a row and has not answered since (the breaker is open, or trying again). */
+  silent() {
+    return this.breaker.state !== "closed";
+  }
+
   _ok() {
     const br = this.breaker;
     br.fails = 0;

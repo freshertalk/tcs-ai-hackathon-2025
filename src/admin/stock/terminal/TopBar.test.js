@@ -13,7 +13,7 @@ jest.mock("../trade/TradeContext", () => ({ useTrade: () => null }));
 
 const Probe = () => {
   const k = useKite();
-  return <p>{k ? k.mode : "offline"}</p>;
+  return <p>{k ? `${k.mode}${k.answering === false ? " quiet" : ""}` : "offline"}</p>;
 };
 const again = (answer) =>
   act(async () => {
@@ -33,4 +33,13 @@ test("the last answer stays through one failed read and goes with the second in 
   expect(screen.getByText("kite")).toBeTruthy();
   await again(new Error("lost"));
   expect(screen.getByText("offline")).toBeTruthy();
+});
+
+test("logged in but not answering is told apart from connected", async () => {
+  mockAnswer = { mode: "kite", kite: { user: "Sample Person", answering: false } };
+  render(<Probe />);
+  await act(async () => {});
+  expect(screen.getByText("kite quiet")).toBeTruthy();
+  await again({ mode: "kite", kite: { answering: true } });
+  expect(screen.getByText("kite")).toBeTruthy();
 });

@@ -109,7 +109,7 @@ export function useKite() {
         .then((s) => {
           if (!alive) return;
           misses.current = 0;
-          setK({ mode: s.mode, user: s.kite && s.kite.user, expiresAt: s.kite && s.kite.expiresAt });
+          setK({ mode: s.mode, user: s.kite && s.kite.user, expiresAt: s.kite && s.kite.expiresAt, answering: !(s.kite && s.kite.answering === false) });
         })
         .catch(() => {
           // one read that failed on the way is not "Kite offline": only the second in a row is (28 Dec 2026)
@@ -196,6 +196,8 @@ export default function TopBar({ views, view, onView, theme, onTheme, onHelp, on
   const book = useLiveBook();
   const pulse = trade ? pulseOf(book) || trade.pulse : null;
   const connected = Boolean(kite && kite.mode === "kite");
+  // 29 Dec 2026: logged in, but Zerodha has not answered the last several requests: amber, not green
+  const quiet = connected && kite.answering === false;
   return (
     <header className="tm-top">
       <Link to={adminPath()} className="tm-brand" data-tip="Back to the dashboard.">
@@ -237,14 +239,14 @@ export default function TopBar({ views, view, onView, theme, onTheme, onHelp, on
         </span>
         <button
           type="button"
-          className={`tm-pill tm-pill--btn tm-pill--kite ${connected ? "tm-pill--ok" : kite && kite.mode === "demo" ? "tm-pill--warn" : "tm-pill--off"}`}
+          className={`tm-pill tm-pill--btn tm-pill--kite ${quiet ? "tm-pill--warn" : connected ? "tm-pill--ok" : kite && kite.mode === "demo" ? "tm-pill--warn" : "tm-pill--off"}`}
           onClick={() => onView("analyzer")}
-          data-tip={connected ? `Zerodha is connected${kite.expiresAt ? ` until ${new Date(kite.expiresAt).toLocaleString(undefined, { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" })}` : ""}. Live prices and the account come from it.` : "Zerodha is not connected. Open the Desk to log in to Kite (once each trading morning)."}
+          data-tip={quiet ? "Zerodha is logged in but has not answered the last several requests. Prices and calls on screen may be old; it is tried again by itself. If you must act now, use Kite." : connected ? `Zerodha is connected${kite.expiresAt ? ` until ${new Date(kite.expiresAt).toLocaleString(undefined, { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" })}` : ""}. Live prices and the account come from it.` : "Zerodha is not connected. Open the Desk to log in to Kite (once each trading morning)."}
         >
           <i aria-hidden="true" />
           {connected ? (
             <>
-              Kite<span className="tm-x">{kite.user ? ` · ${kite.user}` : ""}</span>
+              Kite<span className="tm-x">{quiet ? " not answering" : kite.user ? ` · ${kite.user}` : ""}</span>
             </>
           ) : kite && kite.mode === "demo" ? (
             <>
