@@ -30,6 +30,23 @@ are read behind the page, at most every two minutes and only for the stock you h
 - **Does a level hold the price?** After the first touch, how often did the price turn back a quarter of the usual reach before going as far beyond? 46 to 50 times in 100 for every kind of level,
   and 49 for prices drawn at random. So no kind of level held better than chance. The Desk says so under the ladder: a level is a place to decide at, not a wall.
 
+- **Do readings that agree say where the price goes?** The same six readings, rebuilt on those bars at six times of day (29,276 moments): with all six on one side the price ended the day that way 52.2
+  times in 100 (give or take 4) and had moved 0.03%; with five, 53.6 and 0.10%; with four, 53.1 and 0.07%. A trade costs about 0.12%. So the card says that agreement is context, not a signal.
+
+- **What is the live call itself worth?** Replayed bar by bar on the same 100 stocks (19,001 calls, in at the next bar's opening price, no slippage counted):
+
+| | Target 1 first | By chance | Target 2 first | By chance | Net a trade, target 2 |
+| --- | --- | --- | --- | --- | --- |
+| All calls | 34.2 in 100 | 29.6 | 13.5 | 10.7 | -0.04% |
+| Older 60% of the sessions | 35.6 | 29.2 | 14.6 | 10.6 | -0.01% |
+| Newer 40% | 32.1 | 30.1 | 11.8 | 10.9 | -0.07% |
+
+  A little better than chance and not enough for the costs. The card says so.
+- **Can a filter or another way out make it pay?** Four ways out and 28 filters (first call of the day, hour, volume, market, daily trend, stop size, range used) were tried. None paid in both parts
+  beyond luck. The nearest: 1.5 times the usual volume with the market on its side, +0.08% then +0.04% on 1,005 calls (t about 1). Volume and the market already count in the grade.
+- **A trap found on the way.** Calls against the market first looked two to three times worse. The stand-in for "the market" used calls made a few minutes later. With all 100 stocks as they
+  stood at that minute it was mostly gone, so no rule was built on it.
+
 ## 3. The chance corrects itself (`server/market/wall.js` `fitTouch`)
 
 Every evening the server's check of its own bars also finds which reach would have fitted the newest 20 sessions best (0.75 to 1.25 of the usual), and the next day's chances use it.

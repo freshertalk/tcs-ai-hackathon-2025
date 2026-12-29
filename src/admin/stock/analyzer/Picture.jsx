@@ -58,6 +58,11 @@ export default function Picture({ picture: p, score = null, onVerdict }) {
           ))}
         </div>
       )}
+      {sides.length > 0 && (
+        <p className="pc__foot" data-tip="19,001 calls of 100 NIFTY stocks over 60 sessions to December 2026, entered at the next 5-minute bar. docs/architecture/48.">
+          How far to trust it: replayed on 60 sessions, the live call reached target 1 before the stop 34 times in 100, against 30 by chance. That did not cover the costs. Readings that all agree were right 52 times in 100.
+        </p>
+      )}
       <p className="pc__foot">
         {p.likely ? (
           <span data-tip="From this stock's usual movement at this time of day and how lively today is. Checked against 60 sessions of 100 stocks.">

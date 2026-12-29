@@ -13,7 +13,7 @@ test("the side in play comes first; each price has its odds; nothing is blank", 
   const { container } = render(<Picture picture={picture} score={-94} onVerdict={open} />);
   const text = container.textContent;
   expect(text.indexOf("▼ Sell")).toBeLessThan(text.indexOf("▲ Buy"));
-  ["The sell is in play.", "reached 19 in 100 from here", "15 in 100 get here before the stop", "₹798.93 to ₹819.42", "Call score -94"].forEach((w) => expect(text).toContain(w));
+  ["The sell is in play.", "reached 19 in 100 from here", "15 in 100 get here before the stop", "₹798.93 to ₹819.42", "Call score -94", "34 times in 100, against 30 by chance", "did not cover the costs"].forEach((w) => expect(text).toContain(w));
   expect(text).not.toMatch(/undefined|null|NaN/);
   fireEvent.click(screen.getByRole("button", { name: "Full verdict" }));
   expect(open).toHaveBeenCalled();
