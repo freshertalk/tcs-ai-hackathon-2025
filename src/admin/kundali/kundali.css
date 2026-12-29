@@ -1464,9 +1464,15 @@
   padding: 0;
   list-style: none;
 }
-.kd-areas li > * {
+.kd-areas li {
   display: grid;
-  grid-template-columns: minmax(0, 11.5em) minmax(60px, 1fr) 2em 5.6em;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: center;
+}
+.kd-areas__go {
+  display: grid;
+  grid-template-columns: minmax(0, 11.5em) minmax(60px, 1fr);
   gap: 10px;
   align-items: center;
   width: 100%;
@@ -1479,11 +1485,32 @@
   line-height: 1.5;
   text-align: left;
 }
-.kd-areas li > button {
+button.kd-areas__go {
   cursor: pointer;
 }
-.kd-areas li > button:hover {
+button.kd-areas__go:hover {
   background: color-mix(in srgb, var(--accent) 7%, transparent);
+}
+/* the figure is a press of its own: it says how the figure was made and what it means */
+.kd-areas__n {
+  display: inline-grid;
+  grid-template-columns: 1.9em 5.4em;
+  gap: 6px;
+  align-items: baseline;
+  padding: 2px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  line-height: 1.5;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--mo-2) var(--mo-ease), background-color var(--mo-2) var(--mo-ease);
+}
+.kd-areas__n:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
 }
 .kd-areas small {
   color: var(--ink-3);
@@ -1861,11 +1888,15 @@
   .kd-form__go .adm-btn {
     flex: 1;
   }
-  .kd-areas li > * {
-    grid-template-columns: minmax(0, 1fr) 72px 1.8em;
+  .kd-areas__go {
+    grid-template-columns: minmax(0, 1fr) 72px;
     padding-inline: 0;
   }
-  .kd-areas__w,
+  .kd-areas__n {
+    grid-template-columns: 1.8em;
+    padding-inline: 8px;
+  }
+  .kd-areas__n small,
   .kd-areas__k small {
     display: none;
   }
@@ -2030,4 +2061,285 @@
   margin-left: 8px;
   vertical-align: 0.12em;
   font-weight: 500;
+}
+
+/* ---- anything that explains itself when pressed (data-about), the sheet it opens, and the same text shown in place */
+.kd [data-about] {
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.kd [data-about]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.kd-card[data-about],
+.kd-tile[data-about],
+.kd-now__p[data-about] {
+  transition: border-color var(--mo-2) var(--mo-ease), box-shadow var(--mo-2) var(--mo-ease), transform var(--mo-2) var(--mo-ease);
+}
+.kd-card[data-about]:hover,
+.kd-tile[data-about]:hover,
+.kd-now__p[data-about]:hover {
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--line));
+  box-shadow: 0 16px 30px -24px color-mix(in srgb, var(--accent) 70%, transparent);
+}
+.kd-card[data-about] {
+  position: relative;
+  padding-bottom: 30px;
+}
+.kd-card[data-about]::after {
+  content: "अर्थ, प्रभाव और उपाय ›";
+  position: absolute;
+  right: 14px;
+  bottom: 7px;
+  color: var(--accent);
+  font-family: var(--f-hi, serif);
+  font-size: 0.74rem;
+  line-height: 1.4;
+  opacity: 0.85;
+}
+.kd-table tr[data-about]:hover > *,
+.kd-dl > div[data-about]:hover,
+.kd-facts li[data-about]:hover,
+.kd-bala li[data-about]:hover {
+  background: var(--accent-soft);
+}
+.kd-dl > div[data-about],
+.kd-facts li[data-about],
+.kd-bala li[data-about] {
+  border-radius: 8px;
+  transition: background-color var(--mo-2) var(--mo-ease);
+}
+.kd-chart__cell {
+  fill: transparent;
+  stroke: none;
+  outline: none;
+  transition: fill var(--mo-2) var(--mo-ease);
+}
+.kd-chart g[data-about] {
+  outline: none;
+}
+.kd-chart g[data-about]:hover .kd-chart__cell,
+.kd-chart g[data-about]:focus-visible .kd-chart__cell {
+  fill: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.kd-block__say[data-about]:hover .kd-block__n,
+.kd-block__say[data-about]:focus-visible .kd-block__n {
+  fill: var(--accent);
+}
+.kd-fig__what {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.8rem;
+}
+.kd-ad--pd button {
+  grid-template-columns: 5.6em 1fr;
+}
+.kd-ad--pd button:disabled {
+  cursor: default;
+}
+.kd-hint {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  margin: 0 0 10px;
+  color: var(--ink-3);
+  font-size: 0.84rem;
+  line-height: 1.6;
+}
+.kd-hint span {
+  color: var(--accent);
+}
+.kd-mean {
+  margin-top: 12px;
+}
+.kd-mean__lead {
+  color: var(--ink-3);
+  font-size: var(--t-mid);
+}
+.kd-mean__head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  align-items: baseline;
+}
+.kd-mean__head h3 {
+  margin: 0;
+}
+.kd-mean__head small {
+  color: var(--ink-3);
+  font-size: var(--t-mid);
+}
+.kd-mean__b {
+  margin-top: 12px;
+  break-inside: avoid;
+}
+.kd-mean__b h4 {
+  margin: 0 0 3px;
+  color: var(--accent);
+  font-family: var(--f-hi, serif);
+  font-size: 0.92rem;
+  font-weight: 700;
+  line-height: 1.5;
+}
+.kd-mean__b p {
+  margin: 0 0 5px;
+  text-align: left;
+}
+.kd-mean__b ul {
+  margin: 2px 0 0;
+  padding-left: 1.15em;
+  list-style: disc;
+}
+.kd-mean__b li::marker {
+  color: var(--accent);
+}
+.kd-mean__b li {
+  margin-bottom: 2px;
+}
+.kd-mean__rows {
+  margin-top: 4px;
+}
+@media (min-width: 1000px) {
+  .kd-mean {
+    column-count: 2;
+    column-gap: 30px;
+  }
+  .kd-mean__lead,
+  .kd-mean__head {
+    column-span: all;
+  }
+}
+.kd-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  justify-content: flex-end;
+}
+.kd-sheet__veil {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, #05070c 52%, transparent);
+  animation: kd-veil 0.18s ease-out;
+}
+.kd-sheet__box {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(580px, 100%);
+  height: 100%;
+  border-left: 1px solid var(--line);
+  background: var(--paper);
+  box-shadow: -30px 0 70px -40px #000;
+  animation: kd-slide 0.24s var(--mo-ease, ease-out);
+}
+.kd-sheet__head {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 14px 20px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+.kd-sheet__head h2 {
+  margin: 0;
+  font-size: 1.2rem;
+  line-height: 1.5;
+}
+.kd-sheet__k {
+  color: var(--accent);
+  font-size: 0.76rem;
+}
+.kd-sheet__sub {
+  color: var(--ink-2);
+  font-size: 0.88rem;
+}
+.kd-sheet__x {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--paper);
+  color: var(--ink-2);
+  font-size: 0.95rem;
+  cursor: pointer;
+}
+.kd-sheet__x:hover,
+.kd-sheet__x:focus-visible {
+  border-color: var(--accent);
+  color: var(--ink);
+  outline: none;
+}
+.kd-sheet__body {
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px 20px 28px;
+  font-size: 0.95rem;
+}
+.kd-sheet__foot {
+  margin-top: 18px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+@keyframes kd-veil {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes kd-slide {
+  from {
+    transform: translateX(40px);
+    opacity: 0;
+  }
+}
+@keyframes kd-rise {
+  from {
+    transform: translateY(40px);
+    opacity: 0;
+  }
+}
+@media (max-width: 720px) {
+  .kd-sheet {
+    align-items: flex-end;
+  }
+  .kd-sheet__box {
+    width: 100%;
+    height: min(88vh, 100%);
+    border-left: 0;
+    border-top: 1px solid var(--line);
+    border-radius: 18px 18px 0 0;
+    overflow: hidden;
+    animation-name: kd-rise;
+  }
+  .kd-sheet__head,
+  .kd-sheet__body {
+    padding-inline: 16px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .kd-sheet__veil,
+  .kd-sheet__box {
+    animation: none;
+  }
+}
+@media print {
+  .kd-sheet,
+  .kd-hint,
+  .kd-fig__what,
+  .kd-src .adm-btn {
+    display: none !important;
+  }
+  .kd-card[data-about] {
+    padding-bottom: 10px;
+  }
+  .kd-card[data-about]::after {
+    content: none;
+  }
+  .kd-mean {
+    column-count: 1;
+  }
 }

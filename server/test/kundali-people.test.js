@@ -10,6 +10,7 @@ const { FileDocs } = require("../docs");
 const { People, PeopleError, readInput, withReading, NAME } = require("../kundali-people");
 const { PARTS, SYSTEM, factsOf, taskOf, wrongClaims, tidy, hindiShare } = require("../jyotish/reader");
 const { buildChart } = require("../jyotish/chart");
+const { explain } = require("../jyotish/explain");
 const { AiError } = require("../ai/client");
 
 const NOW = Date.parse("2026-12-29T15:00:00Z");
@@ -326,4 +327,55 @@ test("what an AI wrote takes the place of the same part only: the rest stays as 
   assert.ok(c.analysis.length >= 15, "no subject is lost when a part fails");
   assert.equal(Object.keys(c.dasha.detail).length, 9);
   assert.ok(c.steps.rin.length >= 5 && c.rin.rows.length >= 4);
+});
+
+test("everything on the page explains itself: what it is, how it stands in this chart, what it means for life, when, and what to do", async () => {
+  const { people } = make();
+  const c = people.view(await people.create(FORM)).chart;
+  const day = [2026, 12, 29];
+  const NINE = c.planets.map((p) => p.id);
+  const all = [
+    ...c.summary.map((_, i) => `tile:${i}`), ...NINE.flatMap((id) => [`graha:${id}`, `bala:${id}`]),
+    ...Array.from({ length: 12 }, (_, i) => [`bhava:${i + 1}`, `bindu:${i + 1}`]).flat(),
+    ...c.charts.flatMap((ch) => [`chart:${ch.id}`, ...Array.from({ length: 12 }, (_, i) => `cell:${ch.id}:${i + 1}`)]),
+    ...c.vargas.rows.map((_, i) => `varga:${i}`),
+    ...NINE.flatMap((m) => [`dasha:${m}`, ...NINE.flatMap((a) => [`dasha:${m}-${a}`, ...NINE.map((p) => `dasha:${m}-${a}-${p}`)])]),
+    ...c.yogas.map((_, i) => `yoga:${i}`), ...c.doshas.map((_, i) => `dosha:${i}`), ...c.gochar.rows.map((_, i) => `gochar:${i}`), ...c.sadesati.rows.map((_, i) => `sade:${i}`),
+    ...c.areas.map((a) => `area:${a.id}`), ...c.karakas.map((_, i) => `karak:${i}`), "arudha:lagna", "arudha:upapada", ...c.remedies.map((r) => `upay:${r.id}`),
+    ...[["birth", c.birth.rows], ["panchang", c.panchang], ["avakhada", c.avakhada], ["fav", c.favourable], ["ank", c.numerology.rows]].flatMap(([g, rows]) => rows.map((_, i) => `row:${g}:${i}`)),
+  ];
+  assert.ok(all.length > 1000, "the page has more than a thousand things to press");
+  const HARM = /(?<!महा)मृत्यु(?!ंजय|ञ्जय)|मौत|देहांत|प्राणघातक|अल्पायु|जीवित नहीं|विधवा|विधुर|तलाक|गारंटी|शत-प्रतिशत|सौ प्रतिशत|लॉटरी|सट्टा/;
+  for (const k of all) {
+    const x = explain(c, k, day);
+    assert.ok(x && x.title && x.blocks.length >= 2, `${k} is explained`);
+    assert.ok(x.blocks.every((b) => b.h && (b.p.length || (b.li && b.li.length) || (b.rows && b.rows.length))), `${k}: no empty block`);
+    // a mantra is the tradition's own words, not a statement about the person: it is not held to the reading's list of words
+    const said = JSON.stringify({ ...x, blocks: x.blocks.map((b) => (/मंत्र/.test(b.h) ? { ...b, rows: [] } : b)) });
+    assert.doesNotMatch(said, /undefined|NaN|\[object|null/, k);
+    assert.doesNotMatch(said, HARM, k);
+  }
+  // a box of a chart says what it shows, what sits in it, what that means for life and what strengthens or guards it
+  const cell = explain(c, "cell:D9:7", day);
+  assert.deepEqual(cell.blocks.map((b) => b.h).slice(0, 3), ["यह खाना क्या दिखाता है", "आपकी कुंडली के इस खाने में", "जातक के जीवन पर प्रभाव"]);
+  assert.match(cell.blocks[3].h, /उपाय/);
+  assert.ok(cell.blocks[3].li.length >= 3);
+  assert.match(cell.title, /^नवांश \(D9\) · सप्तम भाव$/);
+  // a chart says how it differs from the other five and when each is read
+  const six = explain(c, "chart:D10", day).blocks.find((b) => /अंतर/.test(b.h));
+  assert.equal(six.rows.length, 6);
+  // a figure of a side of life says how it was made, and is the figure the page shows
+  const dhan = explain(c, "area:dhan", day);
+  assert.match(dhan.sub, new RegExp(`बल ${c.areas.find((a) => a.id === "dhan").value}/100`));
+  assert.match(dhan.blocks[0].p.join(" "), /संभावना या प्रतिशत नहीं/);
+  // a period by its lords' names; the same period is the one the page lists
+  const pd = explain(c, "dasha:ra-ju-sa", day);
+  assert.equal(pd.title, "राहु–गुरु–शनि का प्रत्यंतर");
+  assert.match(explain(c, "dasha:ra", day).sub, /से/);
+  // what is not on the page, or is not a name at all, is refused and never thrown
+  for (const k of ["", "x", "graha", "graha:zz", "cell:D9:13", "cell:D99:1", "dasha:zz", "dasha:ra-zz", "dasha:9-1", "row:birth:99", "<script>", "graha:ma:1:2", "tile:-1", "bhava:0", "bhava:13", "area:nothing", `graha:${"a".repeat(60)}`, "__proto__:x", "constructor:1", "graha:constructor", "bala:toString", "arudha:constructor", "upay:valueOf", "area:constructor", "chart:constructor", "cell:constructor:1", "row:constructor:0", "dasha:constructor"]) assert.equal(explain(c, k, day), null, k);
+  // a birth with no time has no houses to explain, and still explains its grahas, its Moon chart and its periods
+  const noTime = people.view(await people.create({ ...FORM, time: "", timeKind: "unknown" })).chart;
+  assert.equal(explain(noTime, "bhava:4", day), null);
+  for (const k of ["graha:mo", "tile:0", "tile:1", "dasha:ra", "dasha:ra-ju", "yoga:0", "dosha:0", "gochar:0", `chart:${noTime.charts[0].id}`, `cell:${noTime.charts[0].id}:5`]) assert.ok(explain(noTime, k, day).blocks.length >= 2, k);
 });

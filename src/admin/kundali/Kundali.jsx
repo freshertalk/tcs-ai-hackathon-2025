@@ -23,6 +23,7 @@ import Papers from "./Papers";
 import ReadingBar from "./ReadingBar";
 import { Dhan, Grah, Jaanch, Janm, Phal, Saar, Samay, Upay, Yog, lifeOf, moneyOf } from "./Tabs";
 import { Section } from "./parts";
+import { MeaningCtx, Sheet, aboutOf } from "./Explain";
 import { hindiDate, todayYmd } from "./jyotish";
 import "./kundali.css";
 
@@ -289,6 +290,18 @@ export default function Kundali() {
     };
   }, []);
 
+  // anything on the page that can explain itself (data-about) opens the sheet; one handler for the whole page
+  const [meaning, setMeaning] = useState("");
+  const shut = useCallback(() => setMeaning(""), []);
+  const explain = (e) => {
+    const k = aboutOf(e);
+    if (k) setMeaning(k);
+  };
+  const whose = useMemo(
+    () => ({ id: person ? person.id : "", stamp: person ? `${person.reading.at || ""}|${(person.reading.parts || []).map((p) => p.state[0]).join("")}` : "" }),
+    [person]
+  );
+
   const showForm = Boolean(view && view.options && (form || (!c && !error)));
   const papers = view && !person && <Papers view={view} onView={(r) => setView((o) => ({ ...o, ...r, mine: Boolean(r.chart) }))} hasChart={Boolean(view.chart)} />;
   const ready = Boolean(view && view.ai && view.ai.provider);
@@ -425,7 +438,8 @@ export default function Kundali() {
         )}
       </header>
 
-      <main className="kd-wrap kd-main" ref={top}>
+      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- one listener for every element that explains itself; each is a button by role and reachable by key */}
+      <main className="kd-wrap kd-main" ref={top} onClick={explain} onKeyDown={explain}>
         {error && (
           <p className="kd-status kd-status--error" role="alert">
             {error}
@@ -455,7 +469,12 @@ export default function Kundali() {
         )}
 
         {c && !showForm && (
-          <>
+          <MeaningCtx.Provider value={whose}>
+            {c.made && (
+              <p className="kd-hint">
+                <span aria-hidden="true">◈</span> किसी भी कार्ड, पंक्ति, ग्रह, दशा या कुंडली के खाने को दबाएँ: उसका पूरा अर्थ, जीवन पर प्रभाव और उपाय खुलेंगे।
+              </p>
+            )}
             {panel(
               "saar",
               <Saar acts={acts} c={c} sky={view.sky} onOpen={(id) => goTab(moneyOf(c).some((a) => a.id === id) ? "dhan" : "phal", `kd-a-${id}`)}>
@@ -477,7 +496,8 @@ export default function Kundali() {
                   {papers}
                 </Section>
               )}
-          </>
+            <Sheet about={meaning} onClose={shut} />
+          </MeaningCtx.Provider>
         )}
       </main>
       <footer className="kd-wrap kd-foot">निजी पृष्ठ · केवल सुपरएडमिन · खोज में नहीं आता</footer>

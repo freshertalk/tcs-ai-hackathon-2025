@@ -276,3 +276,64 @@ test("printed in the light colours with every tab opened up; the person's own th
   expect(area.getAttribute("data-desk")).toBe("dark");
   expect(container.querySelectorAll(".kd details:not([open])").length).toBe(shut);
 });
+
+test("anything pressed explains itself in a sheet, closed by Escape; a chosen dasha row is explained in place; a fold stays a fold", async () => {
+  at(`/vdesk/kundali?id=${ID}`);
+  const asked = [];
+  mockApi.mockImplementation((url) => {
+    const m = /\/explain\?id=([^&]*)&about=(.*)$/.exec(url);
+    if (!m) return Promise.resolve(page(person));
+    expect(m[1]).toBe(ID);
+    const k = decodeURIComponent(m[2]);
+    asked.push(k);
+    return Promise.resolve({ title: `अर्थ ${k}`, sub: "उपशीर्षक", blocks: [{ h: "यह क्या है", p: ["पहला अनुच्छेद।"] }, { h: "उपाय", p: [], li: ["एक", "दो"], rows: [["क", "ख"]] }] });
+  });
+  const { container } = render(<Kundali />);
+  await waitFor(() => expect(container.querySelector(".kd-hero")).toBeTruthy());
+  // before anything is chosen, what runs today is explained under the dasha lists
+  await waitFor(() => expect(container.querySelector("#kd-t-samay .kd-mean h3")).toBeTruthy());
+  expect(asked[0]).toMatch(/^dasha:[a-z]{2}-[a-z]{2}$/);
+  const opens = async (el, k, how = "click") => {
+    if (how === "click") fireEvent.click(el);
+    else fireEvent.keyDown(el, { key: "Enter" });
+    await waitFor(() => expect(screen.getByRole("dialog").textContent).toMatch(`अर्थ ${k}`));
+    expect(within(screen.getByRole("dialog")).getAllByRole("listitem").length).toBe(2);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  };
+  await opens(container.querySelector(".kd-tile"), "tile:0");
+  await opens(container.querySelector(".kd-areas__n"), `area:${person.chart.areas[0].id}`);
+  await opens(container.querySelectorAll("#kd-t-kundali .kd-fig")[1].querySelectorAll(".kd-chart g[data-about]")[6], "cell:D9:7");
+  await opens(container.querySelectorAll("#kd-t-kundali .kd-fig")[3].querySelector(".kd-fig__what"), "chart:D10");
+  await opens(container.querySelector("#kd-t-grah tbody tr"), `graha:${person.chart.planets[0].id}`);
+  await opens(container.querySelectorAll("#kd-t-grah .kd-house")[4], "bhava:5", "key");
+  await opens(container.querySelector("#kd-t-yog .kd-yoga"), "yoga:0");
+  await opens(container.querySelector("#kd-t-yog .kd-dosh"), "dosha:0");
+  await opens(container.querySelector("#kd-t-samay .kd-gochar"), "gochar:0");
+  await opens(container.querySelector("#kd-t-upay .kd-upay"), `upay:${person.chart.remedies[0].id}`);
+  // every house of every chart can be pressed, and is reachable by key
+  expect(container.querySelectorAll("#kd-t-kundali .kd-chart g[data-about][role=button][tabindex='0']").length).toBe(72);
+  // the same answer is not asked for twice
+  const before = asked.length;
+  await opens(container.querySelector(".kd-tile"), "tile:0");
+  expect(asked.length).toBe(before);
+  // a fold inside a card opens the fold, and a link or a button inside one does its own thing
+  fireEvent.click(container.querySelector("#kd-t-yog .kd-yoga summary"));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  // the dasha: a mahadasha, an antardasha and a pratyantar chosen are each explained under the lists
+  const samay = container.querySelector("#kd-t-samay");
+  fireEvent.click(samay.querySelectorAll(".kd-md button")[6]);
+  await waitFor(() => expect(samay.querySelector(".kd-mean h3").textContent).toMatch(/^अर्थ dasha:[a-z]{2}$/));
+  fireEvent.click(samay.querySelectorAll(".kd-ad:not(.kd-ad--pd) button")[2]);
+  await waitFor(() => expect(samay.querySelector(".kd-mean h3").textContent).toMatch(/^अर्थ dasha:[a-z]{2}-[a-z]{2}$/));
+  fireEvent.click(samay.querySelectorAll(".kd-ad--pd button")[4]);
+  await waitFor(() => expect(samay.querySelector(".kd-mean h3").textContent).toMatch(/^अर्थ dasha:[a-z]{2}-[a-z]{2}-[a-z]{2}$/));
+  expect(samay.querySelector(".kd-ad--pd li.is-open")).toBeTruthy();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  // an answer that does not come says so and the page stands
+  mockApi.mockImplementation((url) => (/explain/.test(url) ? Promise.reject(new Error("इसका विस्तृत अर्थ इस कुंडली के लिए उपलब्ध नहीं है।")) : Promise.resolve(page(person))));
+  fireEvent.click(container.querySelectorAll(".kd-tile")[2]);
+  await waitFor(() => expect(screen.getByRole("dialog").textContent).toMatch(/उपलब्ध नहीं/));
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "बंद करें" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+});

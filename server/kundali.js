@@ -22,6 +22,8 @@ const path = require("path");
 const crypto = require("crypto");
 const { People, PeopleError } = require("./kundali-people");
 const { positions } = require("./jyotish/astro");
+const { explain } = require("./jyotish/explain");
+const { istDate } = require("./jyotish/chart");
 
 const NAME = "kundali/record.json";
 const MAX_CHART = 600 * 1024; // the chart and its reading, as JSON
@@ -110,6 +112,22 @@ class Kundali {
     const at = this.now();
     const sky = { at: new Date(at).toISOString(), lon: Object.fromEntries(Object.entries(positions(at)).map(([k, x]) => [k, Math.round(x.lon * 100) / 100])) };
     return { ...v, mine: Boolean(v.chart), people: p.list(), ai: p.choices(), options: p.options(), sky, ...(id ? { chart: null, person: p.view(id) } : {}) };
+  }
+
+  /**
+   * What one thing on the page means, in full (jyotish/explain.js): a graha, a house, a box of a chart, a dasha, a yoga, a figure.
+   * For a made Kundali (`id`) or the owner's own. Written by rule from the chart, so it costs nothing and is there at once.
+   */
+  explain(id, about) {
+    const chart = id ? this.people.view(id).chart : this.view().chart;
+    let out = null;
+    try {
+      out = chart ? explain(chart, about, istDate(this.now())) : null;
+    } catch (err) {
+      console.error("[kundali] explain", String(about).slice(0, 40), err && err.message);
+    }
+    if (!out) throw new KundaliError("इसका विस्तृत अर्थ इस कुंडली के लिए उपलब्ध नहीं है।", "no_meaning", 404);
+    return out;
   }
 
   /* ------------------------------------------------------------------ the chart */
@@ -277,6 +295,8 @@ function mountKundali(app, { kundali, requireSuper, limiter, audit = () => {} })
 
   /* Kundalis made from a birth's details (kundali-people.js) */
   const people = kundali.people;
+  // pressed on any card, row or box of the page: read-only and by rule, so the limit is only against a runaway script
+  app.get("/api/admin/kundali/explain", requireSuper, limiter(900, 5 * 60 * 1000), wrap(async (req) => kundali.explain(String(req.query.id || "").slice(0, 32), String(req.query.about || "").slice(0, 48))));
   app.get("/api/admin/kundali/places", requireSuper, limiter(240, 5 * 60 * 1000), wrap(async (req) => ({ places: await people.places(String(req.query.q || "")) })));
   // make one, or with an id make it again from corrected details; `read` starts the reading in the same press
   app.post(

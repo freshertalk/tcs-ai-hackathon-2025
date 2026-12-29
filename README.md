@@ -90,6 +90,10 @@ antardasha, the year ahead, the yogas, doshas, remedies and the debt (`jyotish/r
 chart (`gyan*.js` hold the rules' words, `lens.js` the questions a rule asks of a chart). What an AI writes takes the place of the
 same part only. A company that rejects its key, has no credit, or refuses the model hands the reading to the next company with a
 saved key (the free ones first), and the page says which wrote it.
+Everything on the page explains itself when pressed (`data-about` on the element, one handler on the page, `Explain.jsx`):
+`GET /api/admin/kundali/explain?id=&about=` answers from `jyotish/explain.js`, by rule from the chart: what the thing is, how it
+stands in this chart, what it means for life, when it acts, and what strengthens or guards it. A graha, a house, a box of any of
+the six charts, every mahadasha, antardasha and pratyantar, a yoga, a dosha, a transit, a figure of a side of life, a row of facts.
 
 **Expenses (2026-11-20; `server/expenses.js`, `src/admin/expenses/`).** The owner's expense tracker, under Personal on
 /me, superadmins only (one shared ledger). An entry is a day, an amount, one of 52 categories in 8 groups, a few words,

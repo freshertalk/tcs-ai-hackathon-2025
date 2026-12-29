@@ -15,7 +15,7 @@ const T = require("./tables");
 const D = require("./dasha");
 const { GRAHA, BHAVA, RASHI, KENDRA, TRIKONA, DUSTHANA } = require("./gyan");
 const { IN_BHAVA, LORD_HINT } = require("./gyan-bhav");
-const { NAK, YOGA, DOSHA, GOCHAR } = require("./gyan-more");
+const { NAK, YOGA, DOSHA, DOSHA_KEY, GOCHAR } = require("./gyan-more");
 const { lens, standing, strength, joinAnd, dateWords, monthYear, houseFrom, ord, sign, SHORT, P } = require("./lens");
 const { rinOf } = require("./rin");
 
@@ -59,9 +59,11 @@ function karakLine(L, id, what) {
 const inVarga = (id, s) => (!T.EXALT[id] ? "" : T.EXALT[id][0] === s ? " (उच्च: भीतरी बल उत्तम)" : T.OWN[id].includes(s) ? " (स्वराशि: भीतरी बल अच्छा)" : houseFrom(s, T.EXALT[id][0]) === 7 ? " (नीच: भीतरी बल कम, उपाय उपयोगी)" : "");
 const LEVEL = ["विशेष ध्यान माँगता है", "मिश्रित फल देता है", "संतोषजनक है", "बली है"];
 /** The sum of it for a set of houses. */
-function verdict(L, hs, what) {
+function verdict(L, hs, what, area) {
   const all = hs.map((h) => L.houseScore(h));
-  const avg = all.reduce((a, b) => a + b.score, 0) / all.length;
+  const shown = area && (L.chart.areas || []).find((a) => a.id === area);
+  // the figure the page shows for this side of life, where it shows one: a reading may not give another for the same thing
+  const avg = shown ? shown.value : all.reduce((a, b) => a + b.score, 0) / all.length;
   const lv = avg >= 66 ? 3 : avg >= 50 ? 2 : avg >= 36 ? 1 : 0;
   const by = all.map((x, i) => ({ h: hs[i], score: x.score })).sort((p, q) => (lv >= 2 ? q.score - p.score : p.score - q.score))[0];
   const b = BHAVA[by.h - 1];
@@ -160,8 +162,7 @@ function ahead(L, years = 12) {
   for (const m of L.run.list) for (const a of D.antardashas(m)) if (D.stamp(a.to) > now && D.stamp(a.from) < end && D.stamp(a.to) > D.stamp(L.chart.birth.ymd)) out.push({ m, a, score: periodScore(L, [m.lord, a.lord]), now: D.stamp(a.from) <= now });
   return out;
 }
-const spanOf = (x) => `${P[x.m.lord]}–${P[x.a.lord]} (${monthYear(D.stamp(x.a.from) < D.stamp(L0.today) ? L0.today : x.a.from)} – ${monthYear(x.a.to)})`;
-let L0 = null; // the lens of the reading being written (spanOf reads its day)
+const spanOf = (L, x) => `${P[x.m.lord]}–${P[x.a.lord]} (${monthYear(D.stamp(x.a.from) < D.stamp(L.today) ? L.today : x.a.from)} – ${monthYear(x.a.to)})`;
 /** When a subject is favoured: the coming antardashas of the grahas that carry it, the best first in time. */
 function whenFor(L, ids, hs = []) {
   const want = new Set(ids);
@@ -169,7 +170,7 @@ function whenFor(L, ids, hs = []) {
   const out = [];
   if (list.length) {
     const best = list.slice().sort((p, q) => q.score - p.score)[0];
-    out.push(`इस विषय को चलाने वाली आने वाली अंतर्दशाएँ: ${list.map((x) => `${spanOf(x)}: ${GRADE_WORD[GRADE(x.score)]}`).join("; ")}।${list.length > 1 ? ` इनमें सबसे अनुकूल ${P[best.m.lord]}–${P[best.a.lord]} है।` : ""}`);
+    out.push(`इस विषय को चलाने वाली आने वाली अंतर्दशाएँ: ${list.map((x) => `${spanOf(L, x)}: ${GRADE_WORD[GRADE(x.score)]}`).join("; ")}।${list.length > 1 ? ` इनमें सबसे अनुकूल ${P[best.m.lord]}–${P[best.a.lord]} है।` : ""}`);
   } else out.push(`अगले बारह वर्षों में ${names([...want].slice(0, 3))} की अंतर्दशा नहीं आती; इस विषय में फल चल रही दशा के स्वामी और नियमित प्रयास से आएगा।`);
   const ju = ((L.chart.gochar && L.chart.gochar.rows) || []).filter((r) => r.id === "ju" && L.known).find((r) => {
     const h = houseFrom(r.signNo, L.lagna);
@@ -206,8 +207,7 @@ function topicsOf(L, about, rin) {
   const out = {};
   const put = (id, paras, points, when, basis) => (out[id] = { paras: paras.filter(Boolean), points: [...new Set(points.filter(Boolean))].slice(0, 6), when, basis, src: SRC });
   const upayOf = (id) => `${P[id]} को बल देने के लिए ${T.REMEDY[id].day.split(",")[0]} को “${T.REMEDY[id].simple}” का 108 बार जप करें।`;
-  const weakest = T.SEVEN.slice().sort((a, b) => L.force(a) - L.force(b))[0];
-  const strongest = T.SEVEN.slice().sort((a, b) => L.force(b) - L.force(a))[0];
+  const { weakest, strongest } = L;
   const yoga = (re) => (L.chart.yogas || []).filter((y) => re.test(y.name));
   const fig = (id) => (L.chart.charts || []).find((c) => c.id === id);
   const l1 = L.lordOf(1);
@@ -221,7 +221,7 @@ function topicsOf(L, about, rin) {
       [
         known ? `${RASHI[L.lagna - 1].lagna} लग्न ${L.chart.lagna.nak} नक्षत्र में है: ${NAK[ln][2]}` : `जन्म समय ज्ञात न होने से स्वभाव चंद्र राशि से देखा गया है। चंद्र ${sign(by.mo.sign)} राशि में है: ${RASHI[by.mo.sign - 1].chandra}`,
         known ? `लग्नेश ${standing(L, l1, { own: false })} है और ${strength(L, l1)} है; इससे आपका जीवन ${LORD_HINT[by[l1].house - 1]}। ${here.length ? here.map((id) => IN_BHAVA[id][0]).join(" ") : "लग्न में कोई ग्रह नहीं है, इसलिए स्वभाव पर लग्नेश और लग्न को देखने वाले ग्रहों की छाप सबसे अधिक है।"}` : "",
-        `कुंडली का सबसे बली ग्रह ${P[strongest]} है: ${GRAHA[strongest].bali} सबसे कम बल ${P[weakest]} का है: ${GRAHA[weakest].nirbal}`,
+        `${L.shad ? "षड्बल के अनुपात से कुंडली" : "कुंडली"} का सबसे बली ग्रह ${P[strongest]} है: ${GRAHA[strongest].bali} सबसे कम बल ${P[weakest]} का है: ${GRAHA[weakest].nirbal}`,
       ],
       [...GRAHA[l1].aacharan.slice(0, 2), GRAHA[weakest].aacharan[0], ...DO.swabhav],
       whenFor(L, [l1, strongest], [1]),
@@ -246,7 +246,7 @@ function topicsOf(L, about, rin) {
   }
   /* धन */
   {
-    const v = verdict(L, [2, 11], "धन");
+    const v = verdict(L, [2, 11], "धन", "dhan");
     const dy = yoga(/धनयोग|लक्ष्मी|चंद्र–मंगल/);
     const block = yoga(/आय में रुकावट/);
     const hora = fig("D2");
@@ -274,7 +274,7 @@ function topicsOf(L, about, rin) {
   );
   /* कर्म */
   {
-    const v = verdict(L, [10], "कर्म और पद");
+    const v = verdict(L, [10], "कर्म और पद", "karma");
     const l10 = L.lordOf(10);
     const pull = [...L.inHouse(10), l10, ...L.seers(10).filter((id) => T.SEVEN.includes(id))].filter((id, i, a) => a.indexOf(id) === i).sort((a, b) => L.force(b) - L.force(a)).slice(0, 2);
     const d10 = fig("D10");
@@ -308,7 +308,7 @@ function topicsOf(L, about, rin) {
   }
   /* संपत्ति */
   if (known) {
-    const v = verdict(L, [4], "भूमि, मकान और वाहन");
+    const v = verdict(L, [4], "भूमि, मकान और वाहन", "sampatti");
     put(
       "sampatti",
       [bhavPara(L, 4), `${karakLine(L, "ma", "भूमि और मकान")} ${karakLine(L, "ve", "वाहन और सुख-साधन")}`, v.say],
@@ -319,7 +319,7 @@ function topicsOf(L, about, rin) {
   }
   /* शिक्षा */
   {
-    const v = verdict(L, [5, 4], "शिक्षा और बुद्धि");
+    const v = verdict(L, [5, 4], "शिक्षा और बुद्धि", "shiksha");
     const mind = ["me", "ju", "ma", "ve", "sa", "su", "mo"].slice().sort((a, b) => L.force(b) - L.force(a)).slice(0, 2);
     put(
       "shiksha",
@@ -343,7 +343,7 @@ function topicsOf(L, about, rin) {
   );
   /* विवाह */
   {
-    const v = verdict(L, [7], "विवाह और दांपत्य");
+    const v = verdict(L, [7], "विवाह और दांपत्य", "vivah");
     const k = about && about.gender === "स्त्री" ? "ju" : "ve";
     const mangal = (L.chart.doshas || []).find((d) => d.key === "mangal");
     const d9 = fig("D9");
@@ -362,7 +362,7 @@ function topicsOf(L, about, rin) {
   }
   /* संतान */
   {
-    const v = verdict(L, [5], "संतान");
+    const v = verdict(L, [5], "संतान", "santan");
     const d7 = fig("D7");
     put(
       "santan",
@@ -389,7 +389,7 @@ function topicsOf(L, about, rin) {
   }
   /* स्वास्थ्य */
   {
-    const v = verdict(L, [1], "स्वास्थ्य");
+    const v = verdict(L, [1], "स्वास्थ्य", "swasthya");
     const care = T.SEVEN.slice().sort((a, b) => L.force(a) - L.force(b)).slice(0, 2);
     put(
       "swasthya",
@@ -405,7 +405,7 @@ function topicsOf(L, about, rin) {
   }
   /* समाज */
   {
-    const v = verdict(L, [10, 11], "यश और सामाजिक उन्नति");
+    const v = verdict(L, [10, 11], "यश और सामाजिक उन्नति", "samaj");
     put(
       "samaj",
       [
@@ -486,14 +486,12 @@ const TITLES = { swabhav: "व्यक्तित्व और स्वभा
  */
 function builtIn(chart, about, today) {
   const L = lens(chart, today);
-  L0 = L;
   const { by, known } = L;
   const rin = rinOf(L);
   const topics = topicsOf(L, about || {}, rin);
   const score = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((h) => ({ h, ...L.houseScore(h) }));
-  const top = score.filter((x) => ![6, 8, 12].includes(x.h)).sort((a, b) => b.score - a.score);
-  const strongest = T.SEVEN.slice().sort((a, b) => L.force(b) - L.force(a))[0];
-  const weakest = T.SEVEN.slice().sort((a, b) => L.force(a) - L.force(b))[0];
+  const { weakest, strongest } = L;
+  const areas = (chart.areas || []).filter((a) => a.id !== "rin").sort((a, b) => b.value - a.value); // as the page shows them
   const l1 = L.lordOf(1);
   const run = L.run;
   const sade = (chart.sadesati && chart.sadesati.rows) || [];
@@ -503,14 +501,14 @@ function builtIn(chart, about, today) {
     known ? `लग्न ${sign(L.lagna)} (${RASHI[L.lagna - 1].tatva} तत्व, ${RASHI[L.lagna - 1].guna} राशि): ${first(RASHI[L.lagna - 1].lagna)}` : `जन्म समय ज्ञात न होने से यह कुंडली चंद्र लग्न से बनी है; भावों के फल संकेत मात्र हैं, दशा और गोचर के फल पक्के हैं।`,
     known ? `लग्नेश ${standing(L, l1, { own: false })} है: आपका जीवन ${LORD_HINT[by[l1].house - 1]}।` : "",
     `चंद्र ${sign(by.mo.sign)} राशि, ${by.mo.nak} नक्षत्र में: ${first(RASHI[by.mo.sign - 1].chandra)}`,
-    known ? `सबसे बली क्षेत्र: ${SHORT[top[0].h - 1]} (${top[0].score}/100) और ${SHORT[top[1].h - 1]} (${top[1].score}/100)। सबसे अधिक ध्यान: ${SHORT[top[top.length - 1].h - 1]} (${top[top.length - 1].score}/100)।` : "",
+    areas.length > 2 ? `सबसे बली क्षेत्र: ${areas[0].title} (${areas[0].value}/100) और ${areas[1].title} (${areas[1].value}/100)। सबसे अधिक ध्यान: ${areas[areas.length - 1].title} (${areas[areas.length - 1].value}/100)।` : "",
     `सबसे बली ग्रह ${P[strongest]}: ${first(GRAHA[strongest].bali)} सबसे कम बल ${P[weakest]} का: ${first(GRAHA[weakest].aacharan[0])}`,
     good.length ? `मुख्य योग: ${good.map((y) => `${y.name} (${String(y.effect).replace(/।$/, "")})`).join("; ")}।` : "",
     run.maha && run.antar ? `अभी ${P[run.maha.lord]}–${P[run.antar.lord]} की दशा ${dateWords(run.antar.to)} तक है: ${GRADE_WORD[GRADE(periodScore(L, [run.maha.lord, run.antar.lord]))]}।` : "",
     onNow ? `${onNow[0]} ${onNow[1].split("–").pop().trim()} तक चल रही है: धैर्य, अनुशासन और नियमित दिनचर्या का समय।` : "",
     `ऋण: ${rin.head}। ${first(rin.relief)}`,
   ].filter(Boolean);
-  const message = `इस कुंडली की सबसे बड़ी शक्ति ${known ? SHORT[top[0].h - 1] : GRAHA[strongest].tatva} है और सबसे बड़ी सीख ${P[weakest]} से जुड़ी है: ${first(GRAHA[weakest].aacharan[0])} अनुकूल दशा में आगे बढ़ें और कठिन दशा में धैर्य तथा नियम रखें: ग्रह दिशा दिखाते हैं, चलना स्वयं होता है।`;
+  const message = `इस कुंडली की सबसे बड़ी शक्ति ${areas.length ? areas[0].title : GRAHA[strongest].tatva} है और सबसे बड़ी सीख ${P[weakest]} से जुड़ी है: ${first(GRAHA[weakest].aacharan[0])} अनुकूल दशा में आगे बढ़ें और कठिन दशा में धैर्य तथा नियम रखें: ग्रह दिशा दिखाते हैं, चलना स्वयं होता है।`;
   const houses = Object.fromEntries(
     score.map((x) => [
       x.h,
@@ -554,13 +552,12 @@ function builtIn(chart, about, today) {
     const soon = ahead(L, 20).filter((x) => ids.includes(x.a.lord) || ids.includes(x.m.lord)).slice(0, 2);
     return {
       detail: def ? [def[1], def[2]] : [],
-      when: ids.length ? `यह योग ${names(ids)} की महादशा और अंतर्दशा में सबसे अधिक फल देता है${soon.length ? `; निकटतम: ${soon.map(spanOf).join(", ")}` : ""}।` : "",
+      when: ids.length ? `यह योग ${names(ids)} की महादशा और अंतर्दशा में सबसे अधिक फल देता है${soon.length ? `; निकटतम: ${soon.map((x) => spanOf(L, x)).join(", ")}` : ""}।` : "",
       do: ids.length ? `${P[ids[0]]} को बली रखें: ${GRAHA[ids[0]].aacharan[0]}` : "",
     };
   });
-  const DK = { sura: "grahan", suke: "grahan", mora: "grahan", moke: "grahan" };
   const doshas = (chart.doshas || []).map((d) => {
-    const g = DOSHA[DK[d.key] || d.key];
+    const g = DOSHA[DOSHA_KEY[d.key] || d.key];
     return g ? g.sach : "";
   });
   const aacharan = Object.fromEntries((chart.remedies || []).map((r) => [r.id, GRAHA[r.id] ? GRAHA[r.id].aacharan : []]));
@@ -568,14 +565,14 @@ function builtIn(chart, about, today) {
   const steps = {
     rin: rin.plan,
     unnati: [
-      known ? `आपकी कुंडली का सबसे बली क्षेत्र ${SHORT[top[0].h - 1]} है: आय बढ़ाने की योजना इसी क्षेत्र के कामों पर टिकाएँ।` : "",
+      areas.length ? `आपकी कुंडली का सबसे बली क्षेत्र ${areas[0].title} है (${areas[0].value}/100): उन्नति की योजना इसी क्षेत्र के कामों पर टिकाएँ।` : "",
       `धन और कर्म के भावों में सबसे बली स्वामी ${P[wealth]} है: ${FIELD[wealth]} से जुड़े काम आपको सबसे सहज फल देंगे।`,
       `सबसे बली ग्रह ${P[strongest]} की शक्ति का उपयोग करें: ${first(GRAHA[strongest].bali)}`,
       `सबसे कम बल ${P[weakest]} का है; इसे साधने से उन्नति की रुकावट हटती है: ${GRAHA[weakest].aacharan.join(" ")}`,
       "हर वर्ष एक नया कौशल सीखें और उसे आय से जोड़ें; समाज में मान काम की गुणवत्ता और वचन निभाने से बनता है।",
       (() => {
         const best = ahead(L, 10).filter((x) => x.score >= 1.6).slice(0, 2);
-        return best.length ? `बड़े निर्णय (नौकरी बदलना, व्यापार, निवेश) के लिए निकटतम अनुकूल अंतर्दशाएँ: ${best.map(spanOf).join(", ")}।` : "अगले कुछ वर्षों में बड़े निर्णय धीरे और परखकर लें; नियमित बचत ही उन्नति का मुख्य रास्ता है।";
+        return best.length ? `बड़े निर्णय (नौकरी बदलना, व्यापार, निवेश) के लिए निकटतम अनुकूल अंतर्दशाएँ: ${best.map((x) => spanOf(L, x)).join(", ")}।` : "अगले कुछ वर्षों में बड़े निर्णय धीरे और परखकर लें; नियमित बचत ही उन्नति का मुख्य रास्ता है।";
       })(),
     ].filter(Boolean),
   };
@@ -591,8 +588,7 @@ function builtIn(chart, about, today) {
     const t = hit && topics[hit[1]];
     return t ? `${t.paras[t.paras.length - 1]}${t.paras.includes(t.when) ? "" : ` समय: ${t.when}`} (यह उत्तर शास्त्रीय नियमों की गणना से है; “${TITLES[hit[1]]}” में पूरा विवरण है।)` : "इस प्रश्न का सीधा उत्तर नियमों की गणना से नहीं निकाला जा सकता; इससे जुड़े विषय फलादेश में देखें, या एआई से फलादेश लिखवाएँ।";
   });
-  L0 = null;
   return { topics, keyPoints, message, houses, dasha, gochar, year, sadesati, yogas, doshas, aacharan, steps, daily, answers, rin };
 }
 
-module.exports = { builtIn, SRC, TITLES, mahaText, antarText, pratyText, periodScore, carries, subjects, bhavPara, karakLine, verdict, whenFor, ahead, GRADE, GRADE_WORD, REL_SAY, relKey, FIELD, first, nakOf };
+module.exports = { builtIn, SRC, TITLES, bhavLine, inVarga, names, mahaText, antarText, pratyText, periodScore, carries, subjects, bhavPara, karakLine, verdict, whenFor, ahead, GRADE, GRADE_WORD, REL_SAY, relKey, FIELD, first, nakOf };

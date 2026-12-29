@@ -314,7 +314,7 @@ export function BinduTowers({ total, lagna }) {
           });
           const name = top(i * 30 + 15, OUT - 15); // behind the blocks it would be hidden: written for the near half only
           return (
-            <g key={i} className={`kd-block kd-block--${tone(n)}${pick === i + 1 ? " is-on" : ""}`} onClick={() => setPick(pick === i + 1 ? 0 : i + 1)}>
+            <g key={i} className={`kd-block kd-block--${tone(n)}${pick === i + 1 ? " is-on" : ""}`} data-about={`bindu:${houseOf(i + 1, lagna)}`} onClick={() => setPick(i + 1)}>
               {name[2] > -20 && <text className="kd-block__sign" x={f(name[0])} y={f(name[1] + 4)} textAnchor="middle">{SIGNS[i]}</text>}
               {walls.map(([k, pts]) => (
                 <path key={k} className={`kd-block__wall kd-block__wall--${k}`} d={wall(pts, 0, z, v)} />
@@ -326,7 +326,7 @@ export function BinduTowers({ total, lagna }) {
         {blocks.map(({ n, i, house }) => {
           const cap = top(i * 30 + 15, 112, n * UP);
           return (
-            <g key={i} className="kd-block__say">
+            <g key={i} className="kd-block__say" data-about={`bindu:${house}`} role="button" tabIndex={0} aria-label={`भाव ${house} के ${n} बिंदु: अर्थ जानें`}>
               <text className="kd-block__n" x={f(cap[0])} y={f(cap[1] + 2)} textAnchor="middle">{n}</text>
               <text className="kd-block__house" x={f(cap[0])} y={f(cap[1] + 13)} textAnchor="middle">भाव {house}</text>
             </g>

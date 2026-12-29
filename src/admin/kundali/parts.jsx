@@ -1,12 +1,14 @@
 // The small pieces every part of the Kundali page is made of, and the dasha (worked out for today; every period opens).
 import React, { useMemo, useState } from "react";
 import { antardashas, hindiDate, planetName, pratyantars, progress, runningOn, todayYmd } from "./jyotish";
+import { Meaning, about } from "./Explain";
 
-export function Rows({ rows }) {
+/** `about`: the start of what a row explains when pressed ("row:panchang" → "row:panchang:3"). */
+export function Rows({ rows, about: prefix = "" }) {
   return (
     <dl className="kd-dl">
-      {(rows || []).map(([k, v]) => (
-        <div key={k}>
+      {(rows || []).map(([k, v], i) => (
+        <div key={k} {...(prefix ? about(`${prefix}:${i}`, k) : {})}>
           <dt>{k}</dt>
           <dd>{v}</dd>
         </div>
@@ -42,11 +44,11 @@ export function Section({ id, title, lead, children }) {
 }
 
 /* ------------------------------------------------------------------ दशा */
-function Period({ label, row, day, strong }) {
+function Period({ label, row, day, strong, k }) {
   if (!row) return null;
   const pct = Math.round(progress(row, day) * 100);
   return (
-    <div className={`kd-now__p${strong ? " is-strong" : ""}`}>
+    <div className={`kd-now__p${strong ? " is-strong" : ""}`} {...(k ? about(k, `${label} ${planetName(row.lord)}`) : {})}>
       <span className="kd-now__k">{label}</span>
       <b>{planetName(row.lord)}</b>
       <small>
@@ -64,19 +66,25 @@ export function Dasha({ dasha, brief = false }) {
   const on = useMemo(() => runningOn(dasha, day), [dasha, day]);
   const [open, setOpen] = useState(null); // the mahadasha whose antardashas are shown (its lord), else the running one
   const [openAd, setOpenAd] = useState(null);
+  const [openPd, setOpenPd] = useState(null);
+  const [depth, setDepth] = useState(0); // what was chosen last: 1 a mahadasha, 2 an antardasha, 3 a pratyantar; 0 nothing yet
   if (!on.list.length) return null;
   const md = on.list.find((r) => r.lord === open) || on.maha || on.list[0];
   const ads = antardashas(md);
   const ad = ads.find((r) => r.lord === openAd) || (md === on.maha ? on.antar : null);
   const pds = pratyantars(ad);
+  const pd = depth === 3 ? pds.find((r) => r.lord === openPd) : null;
+  // what is explained under the lists: the row chosen last; before any choice, what runs today
+  const chosen = !dasha.detail ? "" : pd ? `dasha:${md.lord}-${ad.lord}-${pd.lord}` : ad && depth !== 1 ? `dasha:${md.lord}-${ad.lord}` : `dasha:${md.lord}`;
+  const made = Boolean(dasha.detail);
   const det = dasha.detail && dasha.detail[md.lord]; // the fuller reading of this mahadasha and its antardashas, when written
   const isNow = (row, running) => Boolean(running && row.lord === running.lord && row.from.join() === running.from.join());
   const birthYear = dasha.birth[0];
   const now = on.maha && (
     <div className="kd-now" aria-label="आज की दशा">
-      <Period label="महादशा" row={on.maha} day={day} strong />
-      <Period label="अंतर्दशा" row={on.antar} day={day} />
-      <Period label="प्रत्यंतर" row={on.praty} day={day} />
+      <Period label="महादशा" row={on.maha} day={day} strong k={made && brief ? `dasha:${on.maha.lord}` : ""} />
+      <Period label="अंतर्दशा" row={on.antar} day={day} k={made && brief && on.antar ? `dasha:${on.maha.lord}-${on.antar.lord}` : ""} />
+      <Period label="प्रत्यंतर" row={on.praty} day={day} k={made && brief && on.antar && on.praty ? `dasha:${on.maha.lord}-${on.antar.lord}-${on.praty.lord}` : ""} />
     </div>
   );
   if (brief) return now || null;
@@ -92,6 +100,7 @@ export function Dasha({ dasha, brief = false }) {
                 <button type="button" onClick={() => {
                     setOpen(r.lord);
                     setOpenAd(null);
+                    setDepth(1);
                   }} aria-pressed={r === md}>
                   <b>{planetName(r.lord)}</b>
                   <span>
@@ -114,7 +123,10 @@ export function Dasha({ dasha, brief = false }) {
           <ul className="kd-ad">
             {ads.map((r) => (
               <li key={r.lord} className={`${isNow(r, on.antar) && md === on.maha ? "is-now" : ""}${ad && r.lord === ad.lord ? " is-open" : ""}`}>
-                <button type="button" onClick={() => setOpenAd(r.lord)} aria-pressed={Boolean(ad && r.lord === ad.lord)}>
+                <button type="button" onClick={() => {
+                    setOpenAd(r.lord);
+                    setDepth(2);
+                  }} aria-pressed={Boolean(ad && r.lord === ad.lord)}>
                   <b>
                     {planetName(md.lord)}–{planetName(r.lord)}
                   </b>
@@ -131,19 +143,23 @@ export function Dasha({ dasha, brief = false }) {
           {!ad && <p className="kd-note">किसी अंतर्दशा को चुनें — उसके नौ प्रत्यंतर यहाँ दिखेंगे।</p>}
           <ul className="kd-ad kd-ad--pd">
             {pds.map((r) => (
-              <li key={r.lord} className={isNow(r, on.praty) && ad === on.antar ? "is-now" : ""}>
-                <span>
+              <li key={r.lord} className={`${isNow(r, on.praty) && ad === on.antar ? "is-now" : ""}${pd && r.lord === pd.lord ? " is-open" : ""}`}>
+                <button type="button" disabled={!made} onClick={() => {
+                    setOpenPd(r.lord);
+                    setDepth(3);
+                  }} aria-pressed={Boolean(pd && r.lord === pd.lord)}>
                   <b>{planetName(r.lord)}</b>
                   <span>
                     {hindiDate(r.from)} – {hindiDate(r.to)}
                   </span>
-                </span>
+                </button>
                 {dasha.pd && dasha.pd[r.lord] && <small className="kd-ad__say">{dasha.pd[r.lord]}</small>}
               </li>
             ))}
           </ul>
         </div>
       </div>
+      {chosen && <Meaning about={chosen} lead={depth ? "चुनी हुई दशा का अर्थ" : "आज चल रही दशा का अर्थ: किसी भी महादशा, अंतर्दशा या प्रत्यंतर को चुनें, उसका अर्थ यहीं खुलेगा"} />}
       {det && (
         <div className="kd-card kd-prose kd-dasha-read">
           <h3>{planetName(md.lord)} महादशा का फल</h3>

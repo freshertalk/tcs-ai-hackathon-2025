@@ -195,6 +195,7 @@ test("the Kundali is for superadmins only: an admin and a visitor are refused on
     ["GET", `/api/admin/kundali/documents/${docId}`],
     ["GET", `/api/admin/kundali/documents/${docId}?download=1`],
     ["GET", "/api/admin/kundali/places?q=varanasi"],
+    ["GET", "/api/admin/kundali/explain?id=0123456789abcdef&about=graha:ma"],
     ["POST", "/api/admin/kundali/people", {}],
     ["PUT", "/api/admin/kundali/people/0123456789abcdef", { saved: true }],
     ["DELETE", "/api/admin/kundali/people/0123456789abcdef"],
@@ -275,6 +276,17 @@ test("a Kundali made over the routes: a place found, the chart worked out apart,
   assert.equal((await call("PUT", `/people/${id}`, { read: { provider: "anthropic" } })).status, 409);
   assert.equal((await call("GET", `?id=${id}`)).json.person.input.gender, "स्त्री");
   assert.equal((await call("GET", "?id=nobody")).status, 404);
+  // anything on the page explains itself, by rule, with no AI key on the server
+  const mars = await call("GET", `/explain?id=${id}&about=${encodeURIComponent("graha:ma")}`);
+  assert.deepEqual([mars.status, mars.json.title], [200, "मंगल"]);
+  assert.ok(mars.json.blocks.length >= 6 && mars.json.blocks.every((b) => b.h));
+  assert.equal((await call("GET", `/explain?id=${id}&about=${encodeURIComponent("cell:D9:7")}`)).json.blocks[0].h, "यह खाना क्या दिखाता है");
+  for (const bad of ["", "nothing:1", "graha:zz", encodeURIComponent("<script>alert(1)</script>"), "a".repeat(300)]) {
+    const r = await call("GET", `/explain?id=${id}&about=${bad}`);
+    assert.deepEqual([r.status, r.json.error], [404, "no_meaning"], bad);
+  }
+  assert.equal((await call("GET", "/explain?id=nobody&about=graha:ma")).status, 404);
+  assert.equal((await call("GET", "/explain?about=graha:ma")).status, 404, "with no chart of the owner's in place there is nothing to explain");
   const file = await call("GET", `/chart/export?id=${id}`);
   assert.equal(chartProblem(JSON.parse(file.raw.toString("utf8"))), "", "an exported Kundali can be put in place as a chart");
   assert.equal((await call("GET", "/chart/export?id=nobody")).status, 404);

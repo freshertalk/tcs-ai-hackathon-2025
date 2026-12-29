@@ -106,7 +106,10 @@ function lens(chart, today) {
   const run = chart.dasha ? D.runningOn(chart.dasha, today) : { list: [], maha: null, antars: [], antar: null, praty: null };
   const birth = chart.birth && chart.birth.ymd;
   const age = birth ? Math.max(0, today[0] - birth[0] - (today[1] * 100 + today[2] < birth[1] * 100 + birth[2] ? 1 : 0)) : null;
-  return { chart, today, known, lagna, by, ids, signOf, lordOf, owns, rank, ratio, disp, force, inHouse, seers, sav, natBenefic, func, yogakarak, houseScore, dist, dashaScore, run, age, shad };
+  // the strongest and the weakest of the seven, by the measure the page's own tile uses: shadbala against what each needs
+  const order = T.SEVEN.filter((id) => by[id]).sort((p, q) => (shad ? ratio(q) - ratio(p) : force(q) - force(p)));
+  const [strongest, weakest] = [order[0], order[order.length - 1]];
+  return { chart, today, known, lagna, by, ids, signOf, lordOf, owns, rank, ratio, disp, force, inHouse, seers, sav, natBenefic, func, yogakarak, houseScore, dist, dashaScore, run, age, shad, strongest, weakest };
 }
 
 /* ------------------------------------------------------------------ words shared by the engines */

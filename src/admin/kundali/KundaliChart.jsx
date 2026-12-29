@@ -22,6 +22,13 @@ const HOUSES = [
   { at: [S - 34, Q], sign: [S - Q + 14, Q + 4] },
   { at: [S - Q, 34], sign: [S - Q, Q - 14] },
 ];
+// each house's outline, for the part of it that can be pressed
+const SHAPES = [
+  [[H, 0], [3 * Q, Q], [H, H], [Q, Q]], [[0, 0], [H, 0], [Q, Q]], [[0, 0], [Q, Q], [0, H]], [[0, H], [Q, Q], [H, H], [Q, 3 * Q]],
+  [[0, H], [Q, 3 * Q], [0, S]], [[0, S], [Q, 3 * Q], [H, S]], [[H, S], [Q, 3 * Q], [H, H], [3 * Q, 3 * Q]], [[H, S], [3 * Q, 3 * Q], [S, S]],
+  [[S, S], [3 * Q, 3 * Q], [S, H]], [[S, H], [3 * Q, 3 * Q], [H, H], [3 * Q, Q]], [[S, H], [3 * Q, Q], [S, 0]], [[S, 0], [3 * Q, Q], [H, 0]],
+];
+export { SHAPES as HOUSE_SHAPES, HOUSES as HOUSE_SPOTS, S as CHART_SIDE };
 // the corner houses are small triangles: two planets to a line there, three in the diamonds
 const perLine = (house) => ([1, 4, 7, 10].includes(house) ? 3 : 2);
 
@@ -30,8 +37,9 @@ const perLine = (house) => ([1, 4, 7, 10].includes(house) ? 3 : 2);
  * @param at      { su: sign, mo: sign, … } — the sign each planet is in
  * @param marks   { sa: "व", ju: "अ" } — a small mark after a planet (retrograde, combust)
  * @param title   what the drawing is, for a screen reader
+ * @param cell    (house) => what pressing that house explains ("cell:D9:4"); without it the drawing is only a picture
  */
-export default function KundaliChart({ lagna, at = {}, marks = {}, title = "कुंडली" }) {
+export default function KundaliChart({ lagna, at = {}, marks = {}, title = "कुंडली", cell = null }) {
   const byHouse = Array.from({ length: 12 }, () => []);
   for (const id of PLANET_ORDER) {
     const sign = at[id];
@@ -43,7 +51,7 @@ export default function KundaliChart({ lagna, at = {}, marks = {}, title = "क�
     .filter(Boolean)
     .join("; ");
   return (
-    <svg className="kd-chart" viewBox={`0 0 ${S} ${S}`} role="img" aria-label={`${title}। लग्न ${signName(lagna)}। ${said}`}>
+    <svg className="kd-chart" viewBox={`0 0 ${S} ${S}`} role={cell ? "group" : "img"} aria-label={`${title}। लग्न ${signName(lagna)}। ${said}`}>
       <rect className="kd-chart__frame" x="1.5" y="1.5" width={S - 3} height={S - 3} rx="10" />
       <path className="kd-chart__lines" d={`M1.5 1.5 L${S - 1.5} ${S - 1.5} M${S - 1.5} 1.5 L1.5 ${S - 1.5} M${H} 1.5 L${S - 1.5} ${H} L${H} ${S - 1.5} L1.5 ${H} Z`} />
       {HOUSES.map((h, i) => {
@@ -56,7 +64,8 @@ export default function KundaliChart({ lagna, at = {}, marks = {}, title = "क�
         const lh = 19;
         const y0 = h.at[1] - ((lines.length - 1) * lh) / 2;
         return (
-          <g key={house}>
+          <g key={house} {...(cell ? { "data-about": cell(house), role: "button", tabIndex: 0, "aria-label": `भाव ${house}, ${signName(sign)}${ids.length ? `, ${ids.map((id) => PLANETS[id].name).join(", ")}` : ""}: अर्थ जानें` } : {})}>
+            {cell && <polygon className="kd-chart__cell" points={SHAPES[i].map((p) => p.join(",")).join(" ")} />}
             <text className={`kd-chart__sign${house === 1 ? " is-lagna" : ""}`} x={h.sign[0]} y={h.sign[1]} textAnchor="middle">
               {sign}
             </text>

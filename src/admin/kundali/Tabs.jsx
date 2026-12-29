@@ -5,6 +5,7 @@ import KundaliChart from "./KundaliChart";
 import { BinduTowers, SkyWheel } from "./SkyWheel";
 import { HOUSE_NAMES, ORDINALS, SIGNS, hindiDate, planetName, sayTime, signName, todayYmd, weekday } from "./jyotish";
 import { Dasha, Fold, Rows, Section, isoOf, paras } from "./parts";
+import { about } from "./Explain";
 
 const MONEY = ["dhan", "rin", "karma", "vyapar", "sampatti", "samaj"]; // the readings that go with money and standing
 const own = (c) => Boolean(c.made); // made on this page
@@ -30,19 +31,21 @@ function Areas({ areas, onOpen, analysis }) {
               <span className={`kd-meter kd-meter--${tone}`} role="img" aria-label={`${a.value} में से 100`}>
                 <i style={{ width: `${a.value}%` }} />
               </span>
-              <b className="kd-num">{a.value}</b>
-              <small className="kd-areas__w">{word}</small>
             </>
           );
           return (
             <li key={a.id}>
               {written.has(a.id) && onOpen ? (
-                <button type="button" onClick={() => onOpen(a.id)} title="इसका फलादेश पढ़ें">
+                <button type="button" className="kd-areas__go" onClick={() => onOpen(a.id)} title="इसका फलादेश पढ़ें">
                   {inside}
                 </button>
               ) : (
-                <span>{inside}</span>
+                <span className="kd-areas__go">{inside}</span>
               )}
+              <button type="button" className={`kd-areas__n kd-areas__n--${tone}`} data-about={`area:${a.id}`} aria-label={`${a.title}: ${a.value}, ${word}। यह अंक कैसे बना, अर्थ जानें`}>
+                <b className="kd-num">{a.value}</b>
+                <small>{word}</small>
+              </button>
             </li>
           );
         })}
@@ -117,8 +120,8 @@ export function Saar({ c, sky, acts, onOpen, children }) {
           </p>
           {born && <p className="kd-hero__born">{born}</p>}
           <div className="kd-tiles">
-            {(c.summary || []).map((s) => (
-              <div className="kd-tile" key={s.k}>
+            {(c.summary || []).map((s, i) => (
+              <div className="kd-tile" key={s.k} {...(own(c) ? about(`tile:${i}`, s.k) : {})}>
                 <span>{s.k}</span>
                 <b>{s.v}</b>
                 <small>{s.d}</small>
@@ -129,7 +132,7 @@ export function Saar({ c, sky, acts, onOpen, children }) {
           {own(c) && good.length > 0 && (
             <ul className="kd-facts">
               {good.map(([k, v]) => (
-                <li key={k}>
+                <li key={k} {...about(`row:fav:${c.favourable.findIndex((r) => r[0] === k)}`, k)}>
                   <span>{k}</span> <b>{v}</b>
                 </li>
               ))}
@@ -179,8 +182,13 @@ export function Janm({ c }) {
             <figcaption>
               <h3>{ch.title}</h3>
               <small>{ch.sub}</small>
+              {own(c) && (
+                <button type="button" className="kd-link kd-fig__what" data-about={`chart:${ch.id}`}>
+                  यह कुंडली क्या है, कब देखें?
+                </button>
+              )}
             </figcaption>
-            <KundaliChart lagna={ch.lagna} at={ch.at} marks={ch.id === "D1" ? marks : {}} title={ch.title} />
+            <KundaliChart lagna={ch.lagna} at={ch.at} marks={ch.id === "D1" ? marks : {}} title={ch.title} cell={own(c) ? (h) => `cell:${ch.id}:${h}` : null} />
             {ch.note && <p className="kd-note">{ch.note}</p>}
           </figure>
         ))}
@@ -201,8 +209,8 @@ export function Janm({ c }) {
                 </tr>
               </thead>
               <tbody>
-                {c.vargas.rows.map((r) => (
-                  <tr key={r[0]}>
+                {c.vargas.rows.map((r, i) => (
+                  <tr key={r[0]} {...about(`varga:${i}`, r[0])}>
                     <th scope="row">{r[0]}</th>
                     {r.slice(1).map((n, i) => (
                       <td key={i} title={signName(n)}>
@@ -222,15 +230,15 @@ export function Janm({ c }) {
         <div className="kd-grid3">
           <div className="kd-card">
             <h3>जन्म</h3>
-            <Rows rows={c.birth && c.birth.rows} />
+            <Rows rows={c.birth && c.birth.rows} about={own(c) ? "row:birth" : ""} />
           </div>
           <div className="kd-card">
             <h3>पंचांग</h3>
-            <Rows rows={c.panchang} />
+            <Rows rows={c.panchang} about={own(c) ? "row:panchang" : ""} />
           </div>
           <div className="kd-card">
             <h3>अवकहड़ा</h3>
-            <Rows rows={c.avakhada} />
+            <Rows rows={c.avakhada} about={own(c) ? "row:avakhada" : ""} />
           </div>
         </div>
       </Section>
@@ -260,7 +268,7 @@ export function Grah({ c }) {
           </thead>
           <tbody>
             {c.planets.map((p) => (
-              <tr key={p.id}>
+              <tr key={p.id} {...(own(c) ? about(`graha:${p.id}`, planetName(p.id)) : {})}>
                 <th scope="row">
                   {planetName(p.id)}
                   {p.retro && <span className="kd-chip">वक्री</span>}
@@ -285,7 +293,7 @@ export function Grah({ c }) {
           <h3>षड्बल</h3>
           <ul className="kd-bala">
             {c.shadbala.rows.map((r) => (
-              <li key={r.id}>
+              <li key={r.id} {...about(`bala:${r.id}`, `${planetName(r.id)} का षड्बल`)}>
                 <b>{planetName(r.id)}</b>
                 <span className="kd-bar" role="img" aria-label={`आवश्यकता का ${r.ratio} गुना`}>
                   <i style={{ width: `${Math.min(100, (r.ratio / 1.8) * 100)}%` }} />
@@ -304,17 +312,17 @@ export function Grah({ c }) {
           <div className="kd-card">
             <h3>जैमिनी कारक और आरूढ़</h3>
             <ul className="kd-facts">
-              {(c.karakas || []).map((k) => (
-                <li key={k.role}>
+              {(c.karakas || []).map((k, i) => (
+                <li key={k.role} {...about(`karak:${i}`, k.role)}>
                   <span>{k.role}</span> <b>{planetName(k.id)}</b>
                 </li>
               ))}
               {c.arudha && (
                 <>
-                  <li>
+                  <li {...about("arudha:lagna", "आरूढ़ लग्न")}>
                     <span>आरूढ़ लग्न</span> <b>{signName(c.arudha.lagna)}</b>
                   </li>
-                  <li>
+                  <li {...about("arudha:upapada", "उपपद")}>
                     <span>उपपद</span> <b>{signName(c.arudha.upapada)}</b>
                   </li>
                 </>
@@ -345,7 +353,7 @@ export function Grah({ c }) {
                 </thead>
                 <tbody>
                   {SIGNS.map((name, i) => (
-                    <tr key={name} className={i + 1 === c.lagna.sign ? "is-now" : ""}>
+                    <tr key={name} className={i + 1 === c.lagna.sign ? "is-now" : ""} {...about(`bindu:${((i + 1 - c.lagna.sign + 12) % 12) + 1}`, `${name} के बिंदु`)}>
                       <th scope="row">{name}</th>
                       {av.rows.map((r) => (
                         <td key={r.id}>{r.by[i]}</td>
@@ -365,7 +373,7 @@ export function Grah({ c }) {
       <Section id="bhav" title="बारह भाव" lead={c.housesNote}>
         <div className="kd-houses">
       {(c.houses || []).map((h) => (
-        <article className="kd-card kd-house" key={h.n}>
+        <article className="kd-card kd-house" key={h.n} {...(own(c) ? about(`bhava:${h.n}`, HOUSE_NAMES[h.n - 1]) : {})}>
           <header>
             <span className="kd-house__n">{h.n}</span>
             <div>
@@ -398,8 +406,8 @@ export function Yog({ c }) {
     <>
       <Section id="yog" title="योग" lead="हर योग के साथ उसका आधार लिखा है — किन ग्रहों से बना — ताकि उसे कुंडली में स्वयं देखा जा सके।">
         <div className="kd-yogas">
-      {(c.yogas || []).map((y) => (
-        <article className="kd-card kd-yoga" key={y.name}>
+      {(c.yogas || []).map((y, i) => (
+        <article className="kd-card kd-yoga" key={y.name} {...(own(c) ? about(`yoga:${i}`, y.name) : {})}>
           <header>
             <h3>{y.name}</h3>
             <span className="kd-chip">{y.from}</span>
@@ -435,8 +443,8 @@ export function Yog({ c }) {
       {Array.isArray(c.doshas) && (
         <Section id="dosh" title="दोष विचार" lead={c.doshasNote}>
           <div className="kd-yogas">
-      {c.doshas.map((d) => (
-        <article className={`kd-card kd-yoga kd-dosh kd-dosh--${d.tone === "ok" ? "ok" : d.tone === "warn" ? "warn" : "info"}`} key={d.name}>
+      {c.doshas.map((d, i) => (
+        <article className={`kd-card kd-yoga kd-dosh kd-dosh--${d.tone === "ok" ? "ok" : d.tone === "warn" ? "warn" : "info"}`} key={d.name} {...(own(c) ? about(`dosha:${i}`, d.name) : {})}>
           <header>
             <h3>{d.name}</h3>
             <span className={`kd-chip${d.tone === "ok" ? " kd-chip--ok" : d.tone === "warn" ? " kd-chip--warn" : ""}`}>{d.status}</span>
@@ -497,8 +505,8 @@ export function Samay({ c }) {
             <div className="kd-scroll">
               <table className="kd-table">
                 <tbody>
-                  {c.sadesati.rows.map((r) => (
-                    <tr key={r[0] + r[1]} className={r[2] === "चल रही है" ? "is-now" : ""}>
+                  {c.sadesati.rows.map((r, i) => (
+                    <tr key={r[0] + r[1]} className={r[2] === "चल रही है" ? "is-now" : ""} {...(own(c) ? about(`sade:${i}`, r[0]) : {})}>
                       <th scope="row">{r[0]}</th>
                       <td>{r[1]}</td>
                       <td>{r[2]}</td>
@@ -514,12 +522,12 @@ export function Samay({ c }) {
       {c.gochar && (
         <Section id="gochar" title="गोचर — आने वाले वर्ष" lead={c.gochar.intro}>
           <div className="kd-yogas">
-      {(c.gochar.rows || []).map((r) => {
+      {(c.gochar.rows || []).map((r, i) => {
         const now = (r.spans || []).some(([a, b]) => a <= today && today < b);
         // the chip holds the house alone ("द्वादश"); what follows a dash goes on the line below
         const [house, more] = String(r.house || "").split(" — ");
         return (
-          <article className={`kd-card kd-yoga kd-gochar${now ? " is-now" : ""}`} key={`${r.graha}${r.sign}`}>
+          <article className={`kd-card kd-yoga kd-gochar${now ? " is-now" : ""}`} key={`${r.graha}${r.sign}`} {...(own(c) ? about(`gochar:${i}`, `${r.graha} का गोचर`) : {})}>
             <header>
               <h3>
                 {r.graha} · {r.sign}
@@ -617,7 +625,7 @@ export function Upay({ c }) {
       <Section id="upay" title="उपाय, मंत्र और रत्न" lead={c.remediesNote}>
       <div className="kd-yogas">
         {(c.remedies || []).map((r) => (
-          <article className="kd-card kd-upay" key={r.planet}>
+          <article className="kd-card kd-upay" key={r.planet} {...(own(c) && r.id ? about(`upay:${r.id}`, `${r.planet} के उपाय`) : {})}>
             <header>
               <h3>{r.planet}</h3>
               <small>{r.why}</small>
@@ -703,7 +711,7 @@ export function Upay({ c }) {
       <div className="kd-grid3">
         <div className="kd-card">
           <h3>शुभ</h3>
-          <Rows rows={c.favourable} />
+          <Rows rows={c.favourable} about={own(c) ? "row:fav" : ""} />
         </div>
         {(c.ghat || []).length > 0 && (
           <div className="kd-card">
@@ -714,7 +722,7 @@ export function Upay({ c }) {
         {c.numerology && (
           <div className="kd-card">
             <h3>अंक ज्योतिष</h3>
-            <Rows rows={c.numerology.rows} />
+            <Rows rows={c.numerology.rows} about={own(c) ? "row:ank" : ""} />
             <p className="kd-note">{c.numerology.note}</p>
           </div>
         )}
