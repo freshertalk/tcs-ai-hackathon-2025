@@ -541,6 +541,9 @@ export default function Account({ compact = false, onOpen }) {
   // how the P&L is kept current (the note the tab row carried; the dock's tab row still does)
   const liveNote = d ? (bookOn ? (book.live && book.streaming ? "P&L live with every price" : `P&L as Zerodha reported at ${clock(book.baseAt)}`) : live.state === "live" ? "prices streaming" : "prices every 10 s") : "";
 
+  // with a position open, the position is read first and the day's tiles after it: the bar above already has the P&L and the margin
+  const posFirst = !compact && tab === "positions" && numbers.open > 0;
+  const glance = !compact && d ? <PositionGlance numbers={numbers} dayPnl={dayPnl} charges={dayCharges} margin={margin} room={room} goal={trade.goal} mis={mis} /> : null;
   return (
     <TickContext.Provider value={live.store}>
       {!compact && (
@@ -594,7 +597,7 @@ export default function Account({ compact = false, onOpen }) {
           <>
             {!compact && (
               <>
-                <PositionGlance numbers={numbers} dayPnl={dayPnl} charges={dayCharges} margin={margin} room={room} goal={trade.goal} mis={mis} />
+                {!posFirst && glance}
                 <Attention items={needs} open={numbers.open > 0} />
               </>
             )}
@@ -635,6 +638,7 @@ export default function Account({ compact = false, onOpen }) {
                     onOpen={onOpen}
                   />
                 )}
+                {posFirst && glance}
                 <section className="an-card tr-card">
                   {!compact && positions.length > 0 && <SectionHead title="All positions today" sub="Open and closed, in Kite’s columns" />}
                   {positions.length === 0 ? (

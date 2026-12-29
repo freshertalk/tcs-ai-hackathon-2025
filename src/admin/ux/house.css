@@ -693,3 +693,18 @@
     display: block;
   }
 }
+.adm .wb-stock small.wb-held {
+  color: var(--ink);
+  font-weight: 600;
+}
+.adm.adm .wb-stock small.wb-held b {
+  display: inline;
+  margin-left: 4px;
+  font-size: inherit;
+}
+.adm .wb-stock small.wb-held b.is-up {
+  color: var(--up);
+}
+.adm .wb-stock small.wb-held b.is-down {
+  color: var(--down);
+}

@@ -47,3 +47,7 @@ The chart stood a screen and a half down the Desk, under the plan and the levels
 - **"You hold 50 long at ₹809.11"** stands under the price on the Desk for the stock on screen: the live P&L, whether a stop-loss order is in today's book, **Place stop** and **Exit** (`trade/HeldHere.jsx`). Both open the usual boxes; the exit box is one file now (`trade/ExitDialog.jsx`), used by the Positions page, the dock and the Desk. An order book that could not be read says so; it is never shown as "no stop".
 - The Positions page puts the open positions right under what needs attention. The charts of the book and the AI's review follow them.
 - The Desk's positions dock stays folded until you open it (D). It used to open by itself while a position was on, over the chart.
+- With a position open, the Positions page shows it before the day's tiles as well; the bar above already has the P&L, the charges and the margin.
+- The Watchlist says "You hold 50 long" under a stock you have a position in, with its live P&L.
+- **What the page is for comes first**, the pictures of it after: the Screener opens on its table, Trade setup on its readings; the towers, rings and AI reviews follow.
+- A P&L of nothing reads ₹0, in no colour (it was a green "+₹0" on Now).

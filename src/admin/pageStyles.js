@@ -7,9 +7,9 @@
 import "./account-page.css";
 import "./ai.css";
 import "./ux/pagekit.css";
-import "./stock/watchlist/watchlist.css";
 import "./stock/trade/goal.css";
 import "./stock/trade/trade.css";
+import "./stock/watchlist/watchlist.css";
 import "./stock/analyzer/conn.css";
 import "./stock/analyzer/dayboard.css";
 import "./stock/analyzer/nextmoves.css";

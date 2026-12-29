@@ -346,14 +346,6 @@ export default function MarketBoard({ onOpen }) {
 
       {err && <Alert>{`The board could not be read just now, so the figures below are from ${when(b.at)}. ${err}`}</Alert>}
 
-      {/* 28 Nov 2026: the index in charts, and the AI's review of it (NVIDIA's free models by themselves; a paid model on a press) */}
-      {canvasOk() && rowsAll.length > 1 && (
-        <Suspense fallback={null}>
-          <Skyline items={rowsAll} hrefOf={(s) => `${adminPath("/stock-report")}?s=${encodeURIComponent(s)}`} title={`${ix ? ix.name : "The board"} in 3D`} what="The board in 3D" />
-        </Suspense>
-      )}
-      <ScreenerInsights rows={rowsAll} breadth={br} indexName={ix ? ix.name : ""} onPick={onOpen} />
-      <PageAi page="screener" title={`AI review · ${ix ? ix.name : "the index"}`} index={ix ? ix.id : index} data={review} onDone={reloadReview} onOpen={onOpen} />
       <div className="mb-tabs" role="tablist" aria-label="Board">
         {TABS.map((t) => (
           <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => pick(t.id)} data-tip={t.tip} className={t.id === "gainers" ? "is-g" : t.id === "losers" ? "is-l" : ""}>
@@ -489,6 +481,15 @@ export default function MarketBoard({ onOpen }) {
           </table>
         </div>
       )}
+      {/* 29 Dec 2026: the stocks come first; the pictures of them and the AI's review stand under the table */}
+      {/* 28 Nov 2026: the index in charts, and the AI's review of it (NVIDIA's free models by themselves; a paid model on a press) */}
+      {canvasOk() && rowsAll.length > 1 && (
+        <Suspense fallback={null}>
+          <Skyline items={rowsAll} hrefOf={(s) => `${adminPath("/stock-report")}?s=${encodeURIComponent(s)}`} title={`${ix ? ix.name : "The board"} in 3D`} what="The board in 3D" />
+        </Suspense>
+      )}
+      <ScreenerInsights rows={rowsAll} breadth={br} indexName={ix ? ix.name : ""} onPick={onOpen} />
+      <PageAi page="screener" title={`AI review · ${ix ? ix.name : "the index"}`} index={ix ? ix.id : index} data={review} onDone={reloadReview} onOpen={onOpen} />
       <p className="vd-note">
         Prices, VWAP (the exchange’s average traded price) and volume from Zerodha · RSI is the daily 14-period RSI with today’s price as the newest bar · “× usual” is today’s value traded
         against the stock’s 20-day average day · 52-week range on daily closes plus today’s high and low. Select a row to open the stock on the desk. A list of movers is not a

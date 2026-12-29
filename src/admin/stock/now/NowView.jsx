@@ -34,7 +34,7 @@ const clock = (iso) => (iso ? new Date(iso).toLocaleTimeString([], { timeZone: "
 const pc = (x) => (isNum(x) ? `${Math.round(x * 100)}%` : "—");
 const sgn = (x, d = 2) => (isNum(x) ? `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(x).toFixed(d)}%` : "—");
 const px = (x) => (isNum(x) ? x.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—");
-const money = (x) => (isNum(x) ? `${x < 0 ? "−" : "+"}₹${Math.abs(Math.round(x)).toLocaleString("en-IN")}` : "—");
+const money = (x) => (isNum(x) ? `${Math.round(x) < 0 ? "−" : Math.round(x) > 0 ? "+" : ""}₹${Math.abs(Math.round(x)).toLocaleString("en-IN")}` : "—");
 const LEAN = { up: "UP", down: "DOWN", none: "—" };
 const STATE = { on: "On", learning: "Learning", "standing-by": "Standing by", "needs-zerodha": "Needs Zerodha", "needs-you": "Needs you", "click-only": "Click only", off: "Off", unknown: "Unknown", attention: "Needs you" };
 const LIVE_WORD = { live: "Live — every change shows at once", connecting: "Connecting…", reconnecting: "Reconnecting…", offline: "Offline — showing the last reading", idle: "Starting…" };
@@ -172,7 +172,7 @@ export default function NowView({ onOpen }) {
         kpis={[
           { label: "NIFTY tide", value: m.available ? `${m.tide ? m.tide.label : "—"} · ${sgn(m.nifty && m.nifty.changePct)}` : "not read", tone: m.available ? tideTone : "", tip: m.available ? (m.tide ? m.tide.summary : "") : m.reason || "Connect Zerodha to read NIFTY, the sectors, India VIX and GIFT NIFTY." },
           { label: "Next 15 min", value: `▲ ${count.up} · ▽ ${count.down}`, tip: "Of the stocks on the board, how many the evidence leans up and down over the next 15 minutes." },
-          { label: "Open positions", value: held.length ? `${held.length} · ${money(heldPnl)}` : "none", tone: held.length ? (heldPnl >= 0 ? "up" : "down") : "", tip: "Your open NSE cash positions and their P&L at the streamed price." },
+          { label: "Open positions", value: held.length ? `${held.length} · ${money(heldPnl)}` : "none", tone: held.length ? (heldPnl > 0 ? "up" : heldPnl < 0 ? "down" : "") : "", tip: "Your open NSE cash positions and their P&L at the streamed price." },
           { label: "Checked, 15 min", value: t15 && t15.n ? `${pc(t15.ok / t15.n)} of ${t15.n.toLocaleString("en-IN")}` : "none yet", more: true, tip: "Every call is kept and checked 15 minutes later: the share that ended on the side it named." },
           { label: "Systems on", value: `${working} of ${(d.systems || []).length}`, more: true, tip: "The automatic systems that are running right now (the list is at the foot of the page)." },
         ]}
@@ -266,7 +266,7 @@ export default function NowView({ onOpen }) {
                   <span className="nw-dim">
                     avg {px(p.average)} · now <LivePrice value={p.last} />
                   </span>
-                  <b className={p.pnl >= 0 ? "is-up" : "is-down"}>{money(p.pnl)}</b>
+                  <b className={p.pnl > 0 ? "is-up" : p.pnl < 0 ? "is-down" : undefined}>{money(p.pnl)}</b>
                   <PositionEvidence reading={heldEv[`${p.symbol}|${side}`]} />
                 </li>
               );

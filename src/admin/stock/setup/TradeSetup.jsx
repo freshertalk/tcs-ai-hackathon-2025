@@ -353,9 +353,6 @@ export default function TradeSetup({ onOpen }) {
       />
       <PagePart id="all" tab={part}>
       <Glance d={d} lean={lean} leanCls={leanCls} />
-      {/* 28 Nov 2026: the readings in charts, and the AI's review of them */}
-      <SetupInsights d={d} onPick={onOpen} />
-      <PageAi page="setup" title="AI review of the setup" data={review} onDone={reloadReview} onOpen={onOpen} />
       <section className={`sr-card ts ts-lean ${leanCls}`} aria-labelledby="ts-h" data-jump="Setup lean">
         <div className="sr-card__head">
           <div>
@@ -540,6 +537,9 @@ export default function TradeSetup({ onOpen }) {
         </section>
       </div>
       </PagePart>
+      {/* 28 Nov 2026: the readings in charts, and the AI's review of them */}
+      <SetupInsights d={d} onPick={onOpen} />
+      <PageAi page="setup" title="AI review of the setup" data={review} onDone={reloadReview} onOpen={onOpen} />
       <p className="hc__foot ts-foot">
         {d.rule}
         {errs.length ? ` Not read at the last try: ${errs.map(([k, v]) => `${k} (${v})`).join("; ")} — the last good reading is shown.` : ""}

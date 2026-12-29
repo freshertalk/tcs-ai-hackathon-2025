@@ -6,11 +6,11 @@
 
 import "../ux/pagekit.css";
 import "../dialog/dialog.css";
-import "./watchlist/watchlist.css";
 import "../prefs.css";
 import "../privacy.css";
 import "./trade/goal.css";
 import "./trade/trade.css";
+import "./watchlist/watchlist.css";
 import "./analyzer/conn.css";
 import "./analyzer/dayboard.css";
 import "./analyzer/nextmoves.css";

@@ -40,6 +40,9 @@ import { useDialog } from "../../dialog/DialogProvider";
 import { TickContext, useLiveTicks, useTick } from "../analyzer/liveTicks";
 import { radarLabel, radarScore } from "../analyzer/radar";
 import { compact, day, num as figure, pct, signed, tone } from "../analyzer/format";
+import { useLiveBook } from "../trade/liveBook";
+import { heldIn } from "../trade/HeldHere";
+import { openPnl } from "../trade/positionMath";
 import { viewOf } from "./view";
 import { dailyWords, liveWords } from "../analyzer/reading";
 import IndexRow, { INDEX_COLUMNS, indexFigures } from "./IndexRow";
@@ -307,6 +310,19 @@ function DayRange({ f }) {
 
 const CAST_TIP = "The Desk's combined forecast (the forecaster, its live update, the consensus and \"no change\", weighed by their measured misses), made on each finished 5-minute bar for the stocks the Desk follows live. The change is from the price now. A forecast is an estimate with a measured record, never a promise; open the Desk for its band and its record.";
 
+/** "You hold 50 long" under a stock you have a position in (29 Dec 2026). It reads the live book itself, so a new P&L redraws only this. */
+function HeldTag({ symbol }) {
+  const held = heldIn(useLiveBook(), symbol);
+  return held.map((p) => {
+    const pnl = Math.round(openPnl(p));
+    return (
+      <small key={p.product} className="wb-held">
+        You hold {Math.abs(p.quantity)} {p.quantity > 0 ? "long" : "short"} <b className={`is-${tone(pnl)}`}>{`${pnl > 0 ? "+" : pnl < 0 ? "−" : ""}₹${Math.abs(pnl).toLocaleString("en-IN")}`}</b>
+      </small>
+    );
+  });
+}
+
 /** One row of the trading view: the figures a day trader acts on, two lines a stock. */
 function TradeRow({ row, nifty, onRemove, drag = null }) {
   const tick = useTick(row.symbol);
@@ -352,6 +368,7 @@ function TradeRow({ row, nifty, onRemove, drag = null }) {
             {row.isIndex && <em>Index</em>}
           </b>
           <small>{row.isIndex ? "the group’s index" : row.name || "—"}</small>
+          {!row.isIndex && <HeldTag symbol={row.symbol} />}
           {notes.length > 0 && (
             <small className="wb-notes">
               {notes.map(([t, text]) => (
