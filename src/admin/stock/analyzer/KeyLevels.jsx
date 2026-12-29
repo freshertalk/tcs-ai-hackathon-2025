@@ -184,7 +184,7 @@ export default function KeyLevels({ symbol, a, v, quote, price, prevClose, high,
 
       <div className="kl__grid">
         <dl className="kl__gauges" aria-label="Readings">
-          <Gauge k="RSI 5-min" tip="Strength of the last hour’s moves on 5-minute bars, 0 to 100 (14 bars, Wilder). Over 70 is stretched up, under 30 stretched down. Shown while the market is open." v={isNum(rsi5) ? num(rsi5, 0) : "—"} note={isNum(rsi5) ? rsiWord(rsi5) : "in market hours"} tone={rsiTone(rsi5)} />
+          <Gauge k="RSI 5-min" tip="Strength of the last hour’s moves on 5-minute bars, 0 to 100 (14 bars, Wilder). Over 70 is stretched up, under 30 stretched down. Shown while the market is open." v={isNum(rsi5) ? num(rsi5, 0) : "—"} note={isNum(rsi5) ? rsiWord(rsi5) : ok && v.day && v.day.available ? "not enough bars yet" : "in market hours"} tone={rsiTone(rsi5)} />
           <Gauge k="RSI daily" tip="The same measure on daily bars (14 sessions, Wilder)." v={isNum(rsiD) ? num(rsiD, 0) : "—"} note={rsiWord(rsiD)} tone={rsiTone(rsiD)} />
           <Gauge k="VWAP" tip="The average price of every share traded today, weighted by volume — the exchange’s own figure from Zerodha. Above it, buyers are ahead." v={isNum(vwap) ? inr(vwap) : "—"} note={isNum(vsVwap) ? `price ${pct(vsVwap)}` : "after the open"} tone={isNum(vsVwap) ? (vsVwap > 0 ? "up" : vsVwap < 0 ? "down" : "") : ""} />
           <Gauge k="Usual range (ATR)" tip="The stock’s usual high-to-low range in a day, from the last 14 completed sessions, and how much of it today has already used." v={isNum(atr) ? inr(atr) : "—"} note={isNum(used) ? `${used}% used today` : ""} tone={isNum(used) && used >= 100 ? "warn" : ""} />

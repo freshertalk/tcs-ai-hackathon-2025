@@ -30,6 +30,18 @@ are read behind the page, at most every two minutes and only for the stock you h
 - **Does a level hold the price?** After the first touch, how often did the price turn back a quarter of the usual reach before going as far beyond? 46 to 50 times in 100 for every kind of level,
   and 49 for prices drawn at random. So no kind of level held better than chance. The Desk says so under the ladder: a level is a place to decide at, not a wall.
 
-## 3. What it does not do
+## 3. The chance corrects itself (`server/market/wall.js` `fitTouch`)
+
+Every evening the server's check of its own bars also finds which reach would have fitted the newest 20 sessions best (0.75 to 1.25 of the usual), and the next day's chances use it.
+
+| Tested with only earlier sessions known | Points too high before | After |
+| --- | --- | --- |
+| 60 sessions of 5-minute bars, the kind the server stores | 5.2 | 0.8, and more accurate on 33 of 40 days |
+| 700 sessions of hourly bars, 2024 to 2026 | 1.0 | 0.2, with no real change in accuracy |
+
+So it matters when the market turns quieter or livelier than usual, and does no harm otherwise. The admin home says each night how far off it was and what is left. The odds of target against
+stop have their own nightly table (doc 46) and are not touched by this.
+
+## 4. What it does not do
 
 The odds are those of a trade without an edge. A clear picture is not a forecast of which way the price goes, and nothing here is proven to make money.

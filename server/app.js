@@ -72,6 +72,7 @@ const { dayCharges } = require("./trading/daycharges"); // 8 Dec 2026: the day's
 const { Scanner, ScannerError } = require("./scanner");
 const { SetupLab, SetupLabError } = require("./setuplab");
 const { Bench, BenchError } = require("./bench");
+const { touchScale } = require("./market/wall");
 const { GradeLab } = require("./gradelab"); // 29 Dec 2026: the grade that learns every night
 const { CallCards } = require("./callcard");
 const { LongHistory } = require("./longhistory");
@@ -2940,6 +2941,16 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   tradeCore.lab = gradeLab;
   daypicks.raceTable = () => gradeLab.table();
   market.raceTable = () => gradeLab.table();
+  // how the chance of reaching a level is corrected, from last night's check of the server's own bars (market/wall.js fitTouch)
+  let touch = { at: -Infinity, scale: 1 };
+  market.touchScale = () => {
+    const now = (opts.now || Date.now)();
+    if (now - touch.at > 10 * 60000 || now < touch.at) {
+      const d = bench.view();
+      touch = { at: now, scale: touchScale(d.available && d.wall && d.wall.model) };
+    }
+    return touch.scale;
+  };
   tradeCore.newsOf = (symbol) => deskNews.flagFor(symbol);
   tradeCore.onTick = async () => {
     if (typeof market.anchorGift === "function") await market.anchorGift().catch(() => {}); // 28 Dec 2026: GIFT and Nifty side by side before the close

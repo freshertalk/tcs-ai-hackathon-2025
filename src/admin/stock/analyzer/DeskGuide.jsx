@@ -1,4 +1,4 @@
-// The Desk in five steps, for a first visit (27 Dec 2026).
+// The Desk in six steps, for a first visit (27 Dec 2026).
 //
 // The first time the Desk is opened this sits open above the trade plan. "Got it" tucks it away for good: from then on
 // it is one folded line at the foot of the page ("How to use the Desk"), so the screen a trader looks at all day carries
@@ -48,6 +48,9 @@ export default function DeskGuide({ place = "top" }) {
       </p>
 
       <ol className="dbg__steps">
+        <li>
+          <b>The clear picture.</b> One sentence on what to do now, which way each reading points, and the buy and the sell side by side with how often each target comes first.
+        </li>
         <li>
           <b>The grade.</b> A, B, C or “No trade”. A means the set-up, the market, the day’s trend and the forecast agree. C means something important is against it: trade smaller
           or skip it.

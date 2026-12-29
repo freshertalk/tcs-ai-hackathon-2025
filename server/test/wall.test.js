@@ -105,3 +105,21 @@ test("the desk's exit levels use the measured chance once there are 20 earlier s
   const old = get(daily.slice(-5)).anchors.find((x) => /Mark/.test(x.label));
   assert.equal(old.touchPct, touchOdds(Math.abs(old.price - last), require("../trading/exitlevels").sigmaOf(bars, last), m.minutesLeft));
 });
+
+test("the chance of a touch corrects itself from the newest 20 sessions, says by how much, and stays put without them", () => {
+  // sides drawn so that a stock goes 0.8 of what the table expects: the table read at z / 0.8 is the truth
+  const next = B.rng(5);
+  const share = (z) => { const i = W.TOUCH.findIndex(([x]) => x >= z); const [a, b] = [W.TOUCH[i - 1], W.TOUCH[i]]; return (a[1] + ((b[1] - a[1]) * (z - a[0])) / (b[0] - a[0])) / 100; };
+  const draw = (k) => { const u = next(); let lo = 0; let hi = 2.7; for (let i = 0; i < 30; i += 1) { const m = (lo + hi) / 2; if (share(m) > u) lo = m; else hi = m; } return lo * k; };
+  const days = (k, n = 30) => Array.from({ length: n }, () => ({ sides: Array.from({ length: 400 }, () => draw(k)) }));
+  const quiet = W.fitTouch(days(0.8));
+  assert.equal(quiet.scale, 0.8);
+  assert.ok(quiet.wasHighBy > 4 && Math.abs(quiet.highBy) < 1.5, JSON.stringify(quiet));
+  assert.equal(W.fitTouch(days(1)).scale, 1);
+  assert.equal(W.fitTouch([...days(1.2), ...days(0.8, 20)]).scale, 0.8, "only the newest 20 count");
+  assert.equal(W.fitTouch(days(0.8, 10)), null);
+  assert.equal(W.touchScale(null), 1);
+  assert.equal(W.touchScale({ touch: { scale: 9 } }), 1.25);
+  const r = check(() => 0.2);
+  assert.ok(r.touch && r.model.touch.scale === r.touch.scale && r.touch.days === 20, "measured in the nightly check itself");
+});

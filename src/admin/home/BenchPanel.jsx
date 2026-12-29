@@ -49,7 +49,7 @@ function Rows({ rows, figure, wrap = false }) {
 
 const pct = (x) => `${x > 0 ? "+" : ""}${x}%`;
 /** What the desk taught itself last night (server/gradelab.js, 29 Dec 2026). */
-export function Learned({ d }) {
+export function Learned({ d, touch = null }) {
   if (!d || !d.available) return null;
   const t = d.trial || {};
   const living = d.ideas.filter((i) => i.state !== "dropped");
@@ -62,6 +62,13 @@ export function Learned({ d }) {
         {t.use ? "The grade now uses the learned weights: they chose better than the hand-set ones" : "The grade still uses the hand-set weights: the learned ones have not proven better"}
         {t.days ? ` on ${t.days} sessions they had not seen` : ""}.
       </p>
+      {touch && (
+        <p className="fs-dim">
+          {touch.scale === 1
+            ? `The chance of reaching a level needs no correction: over the newest ${touch.days} sessions it was within ${Math.abs(touch.highBy)} points.`
+            : `The chance of reaching a level was about ${Math.abs(touch.wasHighBy)} points too ${touch.wasHighBy > 0 ? "high" : "low"} over the newest ${touch.days} sessions, so it is corrected until the next check: ${Math.abs(touch.highBy)} points left.`}
+        </p>
+      )}
       <Rows wrap rows={d.checks.map((c) => ({ id: c.id, name: c.name, verdict: c.word, effect: c.effect, tone: c.word === "helps" ? "is-up" : c.word === "points the wrong way" ? "is-down" : "" }))} figure={(r) => (r.effect === null ? "" : `${pct(r.effect)} a trade`)} />
       {living.length > 0 && <h3>Ideas on trial, judged only on later sessions</h3>}
       <Rows
@@ -113,7 +120,7 @@ export default function BenchPanel() {
         </p>
       </header>
       <div className="fs-bench__grid">
-        <Learned d={d.learned} />
+        <Learned d={d.learned} touch={d.wall && d.wall.touch} />
         {trade.length > 0 && (
           <article aria-label="Trading engines">
             <h3>Trading engines, replayed after costs</h3>

@@ -38,7 +38,7 @@ function signsOf({ frames = [], day }) {
 }
 
 /** One side: its plan as it stands, whether or not it is the call's side. */
-function sideOf(side, { day, next, last, reach, table }) {
+function sideOf(side, { day, next, last, reach, near, table }) {
   const long = side === "long";
   const live = Boolean(day && day.available);
   const p = live && day.plan && day.plan.side === side ? day.plan : null;
@@ -66,7 +66,7 @@ function sideOf(side, { day, next, last, reach, table }) {
     const o = live && reach > 0 ? RACE.odds({ entry, stop, target: price }, reach, table) : null;
     return { price, first: o ? o.target : null, stop: o ? o.stop : null };
   };
-  return { side, state, entry, how, stop, riskPct: r2((risk / entry) * 100), chance: state === "waits" && live ? WALL.touchPct(last, entry, reach) : null, targets: [at(1), at(2)] };
+  return { side, state, entry, how, stop, riskPct: r2((risk / entry) * 100), chance: state === "waits" && live ? WALL.touchPct(last, entry, near) : null, targets: [at(1), at(2)] };
 }
 
 function sayOf({ day, buy, sell, signs }) {
@@ -100,15 +100,16 @@ function sayOf({ day, buy, sell, signs }) {
 function pictureOf({ day = null, next = null, frames = [], ladder = [], last = null, table = RACE.TABLE } = {}) {
   const live = Boolean(day && day.available);
   const reach = live && num(day.reach) && day.reach > 0 ? day.reach : null;
+  const near = reach && num(day.touchReach) && day.touchReach > 0 ? day.touchReach : reach; // for the chance of a touch
   const signs = signsOf({ frames, day });
-  const o = { day, next, last, reach, table };
+  const o = { day, next, last, reach, near, table };
   const over = !live && (!next || next.forSession === "today"); // today's prices say nothing once the session is over
   const buy = over ? null : sideOf("long", o);
   const sell = over ? null : sideOf("short", o);
   const m = (live && day.movement) || {};
   const likely =
-    reach && num(last) ? { low: r2(Math.min(num(m.dayLow) ? m.dayLow : last, last * Math.exp(-TENTH * reach))), high: r2(Math.max(num(m.dayHigh) ? m.dayHigh : last, last * Math.exp(TENTH * reach))) } : null;
-  return { say: sayOf({ day, buy, sell, signs }), signs, buy, sell, likely, ladder: reach ? ladder.map((r) => (r.kind === "price" ? r : { ...r, chance: WALL.touchPct(last, r.price, reach) })) : ladder };
+    reach && num(last) ? { low: r2(Math.min(num(m.dayLow) ? m.dayLow : last, last * Math.exp(-TENTH * near))), high: r2(Math.max(num(m.dayHigh) ? m.dayHigh : last, last * Math.exp(TENTH * near))) } : null;
+  return { say: sayOf({ day, buy, sell, signs }), signs, buy, sell, likely, ladder: reach ? ladder.map((r) => (r.kind === "price" ? r : { ...r, chance: WALL.touchPct(last, r.price, near) })) : ladder };
 }
 
 /**
@@ -124,7 +125,7 @@ function withOptions(v, chain) {
   const { support, resistance, pcr } = chain;
   const walls = [support && `most puts at ₹${support.strike}`, resistance && `most calls at ₹${resistance.strike}`].filter(Boolean).join(", ");
   if (walls) signs.push({ name: "Options", dir: null, text: `${walls}${num(pcr) ? `, put-call ratio ${pcr}` : ""}` });
-  const reach = v.day && v.day.available && num(v.day.reach) ? v.day.reach : null;
+  const reach = v.day && v.day.available && num(v.day.reach) ? v.day.touchReach || v.day.reach : null;
   const rung = (label, w) => w && w.strike > 0 && { label, price: w.strike, kind: "options", awayPct: num(v.last) && v.last > 0 ? r2((w.strike / v.last - 1) * 100) : null, ...(reach ? { chance: WALL.touchPct(v.last, w.strike, reach) } : {}) };
   const ladder = [...(v.ladder || []), rung("Most calls open", resistance), rung("Most puts open", support)].filter(Boolean).sort((x, y) => y.price - x.price || (x.kind === "price" ? -1 : 1));
   return { ...v, picture: { ...v.picture, signs }, ladder };

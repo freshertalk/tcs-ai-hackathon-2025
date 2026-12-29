@@ -137,6 +137,26 @@ function touchPct(last, price, reach) {
   if (!(last > 0) || !(price > 0) || !(reach > 0)) return null;
   return Math.round(readAt(TOUCH, Math.abs(Math.log(price / last)) / reach));
 }
+// 29 Dec 2026: the chance of a touch corrects itself. Every night the reach that would have fitted the newest 20 sessions best is found on
+// the server's own bars, and used the next day. Learned that way on 60 sessions of 5-minute bars it was more accurate on 33 of the 40 days
+// after, and what had read 5 points too high read 1; over 700 sessions of hourly bars it changed little and did no harm (docs 48)
+const FITS = [0.75, 0.8, 0.85, 0.9, 0.95, 1, 1.05, 1.1, 1.15, 1.2, 1.25];
+const FIT_DAYS = 20;
+const FIT_AT = [0.1, 0.25, 0.4, 0.6, 0.8, 1, 1.25]; // levels this many reaches away
+/** @param days [{ sides: [how many reaches one side still went] }], oldest first @returns { scale, days, highBy, wasHighBy } points too high, or null */
+function fitTouch(days) {
+  const late = days.slice(-FIT_DAYS);
+  const seen = late.flatMap((d) => d.sides);
+  if (late.length < FIT_DAYS || seen.length < 2000) return null;
+  const hit = FIT_AT.map((z) => seen.filter((x) => x >= z).length / seen.length);
+  const off = (f) => FIT_AT.map((z, i) => readAt(TOUCH, z / f) / 100 - hit[i]);
+  const cost = (f) => off(f).reduce((a, x) => a + x * x, 0);
+  const scale = FITS.reduce((best, f) => (cost(f) < cost(best) - 1e-9 ? f : best), 1);
+  const high = (f) => Math.round((off(f).reduce((a, x) => a + x, 0) / FIT_AT.length) * 1000) / 10;
+  return { scale, days: late.length, highBy: high(scale), wasHighBy: high(1) };
+}
+/** What tonight's check says the reach is worth now: 1 until there is one. */
+const touchScale = (model) => (model && model.touch && num(model.touch.scale) ? Math.min(1.25, Math.max(0.75, model.touch.scale)) : 1);
 
 /** One stock's part of the nightly check: what each moment's further move was, in scales. Kept small: numbers only. */
 function tally(acc, sessions) {
@@ -145,7 +165,7 @@ function tally(acc, sessions) {
     const d = S[k];
     const b = baseOf(S, k);
     if (!b || !d.bars || d.bars.length < 60) continue;
-    const day = acc.get(d.date) || acc.set(d.date, { rel: [], x: [] }).get(d.date);
+    const day = acc.get(d.date) || acc.set(d.date, { rel: [], x: [], sides: [] }).get(d.date);
     day.rel.push(rangeOf(d) / b.adr);
     const gap = gapOf(S, k, d.o);
     if (gap > 0.2) continue; // a split or a bonus
@@ -164,6 +184,8 @@ function tally(acc, sessions) {
       if (j < 0) continue;
       const p = d.bars[j].o;
       const sofar = d.bars.slice(0, j); // today's range by then
+      const reach = reachOf(S, k, d.o, t, { date: d.date, high: j ? Math.max(...sofar.map((z) => z.h)) : null, low: j ? Math.min(...sofar.map((z) => z.l)) : null });
+      if (reach > 0) day.sides.push(Math.log(up[j] / p) / reach, Math.log(p / dn[j]) / reach);
       day.x.push([t, b.base, 0.5 * gap, Math.max(Math.log(up[j] / p), Math.log(p / dn[j])), j ? Math.max(...sofar.map((z) => z.h)) : 0, j ? Math.min(...sofar.map((z) => z.l)) : 0]);
     }
   }
@@ -190,7 +212,7 @@ function score(acc) {
       if (r <= 1) c[1] += 1;
       return r;
     });
-    days.push({ date, need, held: need.filter((r) => r <= 1).length / need.length });
+    days.push({ date, sides: acc.get(date).sides, need, held: need.filter((r) => r <= 1).length / need.length });
   });
   if (days.length < 20) return { version: VERSION, available: false, reason: `Too few sessions to check the 99% range: ${days.length} (needs 20).`, model: { wild: wild.slice(-12), stretch: 1, held: null } };
   const share = (list) => {
@@ -202,7 +224,8 @@ function score(acc) {
   const stretch = Math.min(1.6, Math.max(1, all[Math.min(all.length - 1, Math.ceil(0.99 * all.length) - 1)]));
   const worst = [...days].sort((a, z) => a.held - z.held)[0];
   const held = { pct: share(days), days: days.length, latelyPct: share(late), lately: late.length, worstDay: worst.date, worstPct: r2(worst.held * 100), byTime: [...time].filter(([, c]) => c[0]).map(([t, c]) => [t, r2((c[1] / c[0]) * 100)]) };
-  return { version: VERSION, available: true, from: days[0].date, to: days[days.length - 1].date, ...held, recent: days.slice(-40).map((d) => ({ date: d.date, held: r2(d.held * 100), n: d.need.length })), stretch: r2(stretch), model: { wild: wild.slice(-12), stretch: r4(stretch), held: { pct: held.pct, days: held.days, latelyPct: held.latelyPct, lately: held.lately, worstPct: held.worstPct, worstDay: held.worstDay } } };
+  const touch = fitTouch(days);
+  return { version: VERSION, available: true, from: days[0].date, to: days[days.length - 1].date, ...held, recent: days.slice(-40).map((d) => ({ date: d.date, held: r2(d.held * 100), n: d.need.length })), stretch: r2(stretch), touch, model: { touch, wild: wild.slice(-12), stretch: r4(stretch), held: { pct: held.pct, days: held.days, latelyPct: held.latelyPct, lately: held.lately, worstPct: held.worstPct, worstDay: held.worstDay } } };
 }
 
-module.exports = { NEED, livelyOf, VERSION, MULT, EVE, CHECKS, TOUCH, multAt, baseOf, reachOf, reachFrom, touchPct, wallNow, tally, score };
+module.exports = { NEED, fitTouch, touchScale, livelyOf, VERSION, MULT, EVE, CHECKS, TOUCH, multAt, baseOf, reachOf, reachFrom, touchPct, wallNow, tally, score };

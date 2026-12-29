@@ -2,6 +2,7 @@
 import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import Picture from "./Picture";
+import { Learned } from "../../home/BenchPanel";
 import { ladderOf, levelsOf } from "./KeyLevels";
 
 const side = (s, state) => ({ side: s, state, entry: 801.5, stop: 808.4, how: "after a 5-minute close below it", riskPct: 0.86, chance: state === "waits" ? 19 : null, targets: [{ price: 794.6, first: 15 }, { price: 787.7, first: 2 }] });
@@ -27,4 +28,12 @@ test("after the close there are no sides and no odds, only what is known", () =>
 test("a level carries its chance to the ladder", () => {
   const { above } = ladderOf(levelsOf({ a: {}, v: { available: true, ladder: [{ label: "R1", price: 815, kind: "pivot", chance: 41 }] } }), 810);
   expect(above[0].chance).toBe(41);
+});
+
+test("the desk says each night how far off its chances were and what it corrected", () => {
+  const learned = { available: true, trades: 18900, sessions: 200, checks: [], ideas: [], trial: {} };
+  const text = (touch) => render(<Learned d={learned} touch={touch} />).container.textContent;
+  expect(text({ scale: 0.9, days: 20, highBy: 0.7, wasHighBy: 3.5 })).toContain("about 3.5 points too high over the newest 20 sessions, so it is corrected until the next check: 0.7 points left");
+  expect(text({ scale: 1, days: 20, highBy: -0.4, wasHighBy: -0.4 })).toContain("needs no correction: over the newest 20 sessions it was within 0.4 points");
+  expect(text(null)).not.toContain("The chance of reaching");
 });
