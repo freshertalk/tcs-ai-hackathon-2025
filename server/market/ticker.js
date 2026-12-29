@@ -347,6 +347,19 @@ class KiteTicker extends EventEmitter {
     return this.state === "live" ? this.ticks.get(token) || null : null;
   }
 
+  /**
+   * The stream is live but silent for this one instrument, and Zerodha's own quote has a newer price (market/service.js quotes):
+   * that price goes out to every listener as this instrument's tick, marked `polled` so nobody takes it for the stream's own.
+   */
+  correct(token, quote, at) {
+    const old = this.ticks.get(token);
+    if (this.state !== "live" || !old || !(quote.last > 0)) return;
+    const merged = { ...old, last: quote.last, at, polled: true };
+    for (const k of ["volume", "open", "high", "low", "avgPrice"]) if (quote[k] > 0) merged[k] = quote[k];
+    this.ticks.set(token, merged);
+    this._safeEmit("tick", merged);
+  }
+
   /** Recent prices for a token, oldest first — only while the stream is live. */
   recent(token) {
     return this.state === "live" ? this.trail.get(token) || [] : [];
@@ -475,7 +488,7 @@ class KiteTicker extends EventEmitter {
       }
       for (const t of parseTicks(data)) {
         if (!this.refs.has(t.token)) continue;
-        const merged = { ...(this.ticks.get(t.token) || {}), ...t, at: this.lastMessageAt };
+        const merged = { ...(this.ticks.get(t.token) || {}), ...t, at: this.lastMessageAt, polled: false };
         this.ticks.set(t.token, merged);
         // a short trail of recent prices, for reading how fast the tape is moving
         let tr = this.trail.get(t.token);

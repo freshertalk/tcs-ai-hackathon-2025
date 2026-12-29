@@ -386,7 +386,7 @@ Measured on the simulator (`node server/perf/run.js`), ten tabs, 573 instruments
 
 | | before | after |
 |---|---|---|
-| A price, from Zerodha's packet to the page (middle / slowest 1 in 100) | 103 ms / 106 ms | 3 ms / 10–17 ms |
+| A price, from Zerodha's packet to the page (middle / slowest 1 in 100) | 103 ms / 106 ms | 3 ms / 10–18 ms |
 | The positions' profit or loss after a price moves | up to 250 ms | at once, then at most four times a second |
 
 - `server/market/tickpipe.js`: a price waits only when the same stock sent one less than 100 ms ago.
@@ -396,4 +396,8 @@ Measured on the simulator (`node server/perf/run.js`), ten tabs, 573 instruments
 - Callers asking for the same candles at the same moment share one request to Zerodha.
 - `atPrice` (`server/market/edge.js`): the measured odds are kept for the session, but a plan from the latest price moves with it.
 - `barTimer` (`server/heal.js`): the background forecasts start 10, 20 and 25 seconds after a bar ends, not up to 40.
+- `ticker.correct`: a stock Zerodha has stopped streaming, on a stream that is otherwise live, no longer keeps its last streamed
+  price. Zerodha's own quote (asked for at least every 30 seconds while a page needs the stock) shows the difference, and the newer
+  price goes to the pages, the positions and the guards. In the test the old code still served an hour-old price as live.
+- A forecast is kept for scoring only once its bar has settled for two seconds.
 - `/api/ready` carries a version mark; `node server/build-mark.js` prints the same mark for a copy of the code.

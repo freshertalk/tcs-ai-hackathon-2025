@@ -795,6 +795,7 @@ class MarketService {
         waitOn.add(job.promise);
       }
       await Promise.all(waitOn);
+      this._wakeStalled(need);
     }
     const quotes = {};
     let oldest = now;
@@ -898,7 +899,29 @@ class MarketService {
     if (!this.ticker || !this.ticker.isLive()) return null;
     const token = this._token(symbol);
     const t = token ? this.ticker.get(token) : null;
-    return t ? tickQuote(t) : null;
+    if (!t) return null;
+    // 29 Dec 2026: the stream can be live and yet silent for one stock. When Zerodha's own quote, asked for later, gives another
+    // price, the tick is old: it is not served as the live price until the stream speaks again. (A stock nobody trades has an
+    // old tick with the same price, and keeps it.)
+    if (t.polled || this._stalled(symbol, t)) return null;
+    return tickQuote(t);
+  }
+
+  _stalled(symbol, t) {
+    const polled = this._quoteAt ? this._quoteAt.get(symbol) : null;
+    return Boolean(polled && polled.q && isNum(polled.q.last) && polled.q.last !== t.last && isNum(t.at) && polled.at - t.at > 2000);
+  }
+
+  /** After a read of quotes: a stock whose stream has gone silent gets its newer price sent down the stream (ticker.correct). */
+  _wakeStalled(symbols) {
+    if (!this.ticker || !this.ticker.isLive() || typeof this.ticker.correct !== "function") return;
+    for (const s of symbols) {
+      const token = this._token(s);
+      const t = token ? this.ticker.get(token) : null;
+      if (!t || !this._stalled(s, t)) continue;
+      const { q, at } = this._quoteAt.get(s);
+      this.ticker.correct(token, q, at);
+    }
   }
 
   /**
