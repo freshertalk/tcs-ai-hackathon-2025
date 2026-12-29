@@ -25,6 +25,7 @@ const SYMBOL_RE = /^[A-Z0-9][A-Z0-9&._ -]{0,24}$/;
 // Zerodha reads), one stock at a time, at most every minute — slower for a long list, so the list costs about one
 // stock every 4 seconds whatever its length.
 const LIVE_MS = 60000;
+const CALL_LATE_MS = 2 * 60000; // a call this much past its next reading is not shown any more
 const LIVE_EACH_MS = 4000;
 const LIVE_MAX = 60;
 // the index tabs, in the owner's order; each is named in full, as NSE writes it ("NIFTY BANK", never "Bank")
@@ -117,7 +118,7 @@ class WatchBoard {
         const d = v && v.available !== false && v.day ? v.day : null;
         const out = liveOut(d, this.now());
         if (this._live.size > 700) this._live.clear();
-        this._live.set(symbol, { at: this.now(), day: today, out });
+        this._live.set(symbol, { at: this.now(), day: today, out, every });
       } catch (_) {
         // the last call stays shown; it is tried again on the next refresh
         if (hit) this._live.set(symbol, { ...hit, at: this.now() });
@@ -441,6 +442,9 @@ class WatchBoard {
     let live = (kept && kept.day === today ? kept.out : null) || fallback || null;
     const newer = typeof this.market.liveDay === "function" ? this.market.liveDay(symbol) : null;
     if (newer && newer.day && (!kept || newer.at > kept.at) && this.now() - newer.at < LIVE_MS && new Date(newer.at + IST).toISOString().slice(0, 10) === today) live = liveOut(newer.day, newer.at);
+    // 29 Dec 2026: a call that could not be read again is not left standing with its entry, stop and target as if it were now's
+    const age = live && live.available ? this.now() - Date.parse(live.at) : 0;
+    if (age > ((kept && kept.every) || LIVE_MS) + CALL_LATE_MS) return { available: false, reason: `The last live call is ${Math.floor(age / 60000)} minutes old and could not be read again.`, at: live.at };
     return live;
   }
 

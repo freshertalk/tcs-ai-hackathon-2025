@@ -850,6 +850,8 @@ export default function WatchlistPage() {
 
   if (!board && !error) return <Loading label="Reading your watchlist…" />;
   const streaming = live.state === "live";
+  // 29 Dec 2026: Zerodha did not answer for these stocks and the stream does not have them all: what is shown is the last price read
+  const quiet = Boolean(board && board.failed && board.failed.quotes);
 
   return (
     <TickContext.Provider value={live.store}>
@@ -893,9 +895,9 @@ export default function WatchlistPage() {
               </span>
             )}
           </section>
-          <span className={`wb-live${streaming ? " is-on" : ""}`} role="status">
+          <span className={`wb-live${streaming && !quiet ? " is-on" : ""}`} role="status">
             <i aria-hidden="true" />
-            {mode === "demo" ? "Demo prices" : mode !== "kite" ? "Zerodha not connected" : streaming ? "Live, tick by tick" : open ? "Reading every 5 seconds" : "Market closed"}
+            {mode === "demo" ? "Demo prices" : mode !== "kite" ? "Zerodha not connected" : quiet ? "Prices are not live: Zerodha is not answering" : streaming ? "Live, tick by tick" : open ? "Reading every 5 seconds" : "Market closed"}
           </span>
         </header>
         <section className="wb-sum" aria-label="The watchlist at a glance">
