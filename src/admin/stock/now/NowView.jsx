@@ -293,7 +293,7 @@ export default function NowView({ onOpen }) {
             ))}
           </div>
         </div>
-        {!d.trained && <p className="nw-note">The evidence desk has not learned yet: it trains by itself once the 15-minute forecaster is ready, and the calls appear then. The systems on this page are live now{m.available ? ", and so are the prices" : ""}.</p>}
+        {!d.trained && <p className="nw-note">The evidence desk has not learned yet: it trains by itself once the 15-minute forecaster is ready, and the calls appear then. {conn.status === "live" ? `The systems on this page are live now${m.available ? ", and so are the prices" : ""}.` : "This page is showing its last reading."}</p>}
         {rows.length === 0 ? (
           <p className="nw-dim">No stock is followed yet. Add stocks to the watchlist on the Desk: each one appears here with its calls.</p>
         ) : shown.length === 0 ? (

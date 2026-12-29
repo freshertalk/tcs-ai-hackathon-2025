@@ -124,6 +124,9 @@ test("it says plainly what is not there yet: no model, no market, a lost connect
   expect(document.querySelector(".nw-conn.is-offline").textContent).toMatch(/Offline — showing the last reading/);
   expect(document.querySelector(".nw-tile--wide").textContent).toMatch(/The marketNot readZerodha is not connected\./);
   expect(screen.getByText(/The evidence desk has not learned yet/)).toBeTruthy();
+  // offline, it does not call itself live
+  expect(screen.getByText(/The evidence desk has not learned yet/).textContent).toMatch(/showing its last reading/);
+  expect(screen.getByText(/The evidence desk has not learned yet/).textContent).not.toMatch(/live now/);
   expect(screen.getByText(/No stock is followed yet/)).toBeTruthy();
   const tiles = [...document.querySelectorAll(".nw-tile")].map((t) => t.textContent);
   expect(tiles.some((t) => /Checked so far, 15 minnone yetthe forecaster has no checks yet/.test(t))).toBe(true);
