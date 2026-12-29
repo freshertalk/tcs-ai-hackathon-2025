@@ -19,8 +19,12 @@ test("market status: answering is false only while the key's requests keep faili
     k = await status();
     assert.equal(k.connected, true, "still logged in");
     assert.equal(k.answering, false);
+    // and the list of automatic systems (the Now page, Automation) says the same of the session
+    const session = async () => (await d.req("GET", "/api/admin/automation", { cookie: d.admin })).json.systems.find((x) => x.id === "zerodha");
+    assert.match((await session()).detail, /Logged in, but Zerodha is not answering/);
     await g.run("other", () => Promise.resolve({ status: 200, ok: true }), { priority: "trade" });
     assert.equal((await status()).answering, true);
+    assert.equal((await session()).detail, "Connected");
   } finally {
     await d.close();
   }

@@ -3741,7 +3741,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     const on = kiteOn();
     const needs = (state, detail = "") => ({ state: on ? state : "needs-zerodha", detail });
     return [
-      sys("zerodha", "Zerodha session", "You log in once each trading morning — Zerodha does not allow software to renew a session, so this is the one step that cannot be automatic", () => ({ state: on ? "on" : "needs-you", detail: on ? "Connected" : "Not connected: everything that needs live prices waits for your login" })),
+      sys("zerodha", "Zerodha session", "You log in once each trading morning — Zerodha does not allow software to renew a session, so this is the one step that cannot be automatic", () => ({ state: on ? "on" : "needs-you", detail: on ? (typeof market.kiteState === "function" && market.kiteState().answering === false ? "Logged in, but Zerodha is not answering just now: prices may be old" : "Connected") : "Not connected: everything that needs live prices waits for your login" })),
       sys("horizon", "15-minute forecaster", "A forecast on every finished 5-minute bar; every evening at 3:40 PM it forecasts the whole NIFTY 100 day, is scored, then learns it; retrains every five weeks", () => {
         const b = horizon.board();
         return needs(b.trained ? "on" : "learning", b.trained ? `learned to ${b.learning.lastDate}; model in use: ${(b.learning.contest || {}).name || "—"}` : "no usable model yet");
