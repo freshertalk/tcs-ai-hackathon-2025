@@ -1,0 +1,276 @@
+import React from "react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import Kundali from "./Kundali";
+import { project, sees, stand } from "./SkyWheel";
+import { lonOf, sayTime, weekday } from "./jyotish";
+
+// Making a Kundali on the page and living with it: the form, the AI's choice, the parts arriving, saving, changing, removing.
+const mockApi = jest.fn();
+const mockAsk = jest.fn();
+let mockTopic = null;
+jest.mock("../api", () => ({ api: (...a) => mockApi(...a) }));
+jest.mock("../dialog/DialogProvider", () => ({ useDialog: () => mockAsk }));
+jest.mock("../stock/analyzer/theme", () => ({ useDeskTheme: () => ["dark", () => {}] }));
+jest.mock("../live", () => ({ useTopics: (t, fn) => (mockTopic = fn) }));
+jest.mock("react-router-dom", () => {
+  const { createElement } = require("react");
+  return { Link: ({ to, children, ...rest }) => createElement("a", { href: to, ...rest }, children) };
+});
+
+const { _about, ...person } = require("./person.test-data.json");
+const ID = person.id;
+const ai = {
+  provider: "anthropic",
+  companies: [
+    { id: "anthropic", name: "Anthropic", free: false, ready: true, model: "model-a", models: [{ id: "model-a", name: "मॉडल क", usd: 0.54 }, { id: "model-b", name: "मॉडल ख", usd: null }] },
+    { id: "nvidia", name: "NVIDIA", free: true, ready: true, model: "n1", models: [{ id: "n1", name: "मॉडल ग", usd: 0 }] },
+    { id: "openai", name: "OpenAI", free: false, ready: false, model: "o1", models: [{ id: "o1", name: "मॉडल घ", usd: 1 }] },
+  ],
+};
+const options = { genders: ["पुरुष", "स्त्री", "अन्य"], marital: ["अविवाहित", "विवाहित", "अन्य"], concerns: ["ऋण मुक्ति", "धन और बचत"], places: "GeoNames (CC BY 4.0)" };
+const row = (p) => ({ id: p.id, name: p.input.name, saved: p.saved, at: "2026-12-29T15:00:00Z", born: "15 जनवरी 1990", place: p.input.place.name, lagna: "मकर", rashi: "सिंह", read: 6, of: 6, running: false });
+const page = (p, over = {}) => ({ chart: null, chartAt: null, documents: [], limits: {}, mine: false, people: p ? [row(p)] : [], ai, options, sky: { at: "2026-12-29T15:00:00Z", lon: { su: 253, mo: 100, sa: 340 } }, ...(p ? { person: p } : {}), ...over });
+const parts = (state, more = {}) => person.reading.parts.map((p) => ({ ...p, state, has: false, ...more }));
+const sent = (method) => mockApi.mock.calls.filter((c) => c[1] && c[1].method === method);
+const at = (url) => window.history.replaceState(null, "", url);
+
+beforeEach(() => {
+  mockApi.mockReset();
+  mockAsk.mockReset();
+  at("/vdesk/kundali");
+  window.scrollTo = jest.fn();
+  Element.prototype.scrollIntoView = jest.fn();
+});
+
+test("the form asks for what is missing, reads the date and time back, and sends the place, the questions and the chosen AI", async () => {
+  mockApi.mockImplementation((url, opts) => {
+    if (/places/.test(url)) return Promise.resolve({ places: [{ name: "वाराणसी, उत्तर प्रदेश", title: "वाराणसी", detail: "उत्तर प्रदेश · Varanasi", lat: 25.3167, lon: 83.0104, zone: "Asia/Kolkata" }] });
+    if (opts && opts.method === "POST") return Promise.resolve({ ...page({ ...person, saved: false }), note: "" });
+    return Promise.resolve(page(null));
+  });
+  const { container } = render(<Kundali />);
+  await waitFor(() => expect(screen.getByText("नई कुंडली बनाएँ")).toBeTruthy());
+  fireEvent.click(screen.getByText("कुंडली बनाएँ"));
+  expect(screen.getByRole("alert").textContent).toBe("यह भरना बाकी है: नाम, लिंग, जन्म तिथि, जन्म समय, जन्म स्थान।");
+  expect(sent("POST").length).toBe(0);
+
+  fireEvent.change(screen.getByLabelText("पूरा नाम"), { target: { value: "परीक्षण देवी" } });
+  fireEvent.click(screen.getByText("स्त्री"));
+  const pick = (label, value) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  pick("दिन", "31");
+  pick("महीना", "4");
+  pick("वर्ष", "1990");
+  pick("घंटा", "12");
+  pick("मिनट", "5");
+  pick("दिन का भाग", "am");
+  fireEvent.change(screen.getByRole("combobox", { name: "जन्म स्थान" }), { target: { value: "वारा" } });
+  await waitFor(() => expect(screen.getByRole("option", { name: /वाराणसी/ })).toBeTruthy());
+  // Enter takes nothing by itself: a wrong birthplace would pass unseen
+  fireEvent.keyDown(screen.getByRole("combobox", { name: "जन्म स्थान" }), { key: "Enter" });
+  expect(container.querySelector(".kd-place__list")).toBeTruthy();
+  fireEvent.click(screen.getByRole("option", { name: /वाराणसी/ }));
+  expect(screen.getByText("अक्षांश 25.3167, देशांतर 83.0104")).toBeTruthy();
+  // 31 April is no day
+  fireEvent.click(screen.getByText("कुंडली बनाएँ"));
+  expect(screen.getByRole("alert").textContent).toMatch(/उस महीने में होती ही नहीं/);
+  pick("दिन", "30");
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(container.querySelector(".kd-form__echo").textContent).toMatch(/^30 अप्रैल 1990, सोमवार · रात 12:05 — रात 12 बजे के बाद/);
+
+  fireEvent.click(screen.getByText("ऋण मुक्ति"));
+  fireEvent.change(screen.getByLabelText("प्रश्न 1"), { target: { value: "ऋण कब तक उतरेगा?" } });
+  // a company without a key is listed, switched off; the estimate follows the choice
+  expect(screen.getByRole("option", { name: "OpenAI — कुंजी नहीं है" }).disabled).toBe(true);
+  expect(screen.getByText("लगभग $0.54")).toBeTruthy();
+  pick("एआई कंपनी", "nvidia");
+  expect(screen.getByLabelText("मॉडल").value).toBe("n1");
+  expect(container.querySelector(".kd-pickai__cost").textContent).toMatch(/निःशुल्क/);
+  pick("एआई कंपनी", "anthropic");
+  pick("मॉडल", "model-b");
+  expect(container.querySelector(".kd-pickai__cost").textContent).toMatch(/खर्च ज्ञात नहीं/);
+  expect(screen.getByText("नाम, जन्म तिथि, समय और स्थान नहीं भेजे जाते।")).toBeTruthy();
+
+  fireEvent.click(screen.getByText("कुंडली बनाएँ"));
+  await waitFor(() => expect(screen.getByRole("heading", { level: 1, name: "परीक्षण देवी" })).toBeTruthy());
+  expect(sent("POST")).toEqual([[
+    "/api/admin/kundali/people",
+    { method: "POST", body: { name: "परीक्षण देवी", gender: "स्त्री", date: "1990-04-30", time: "00:05", timeKind: "exact", place: { name: "वाराणसी, उत्तर प्रदेश", lat: 25.3167, lon: 83.0104, zone: "Asia/Kolkata" }, marital: "", work: "", concerns: ["ऋण मुक्ति"], questions: ["ऋण कब तक उतरेगा?"], read: { provider: "anthropic", model: "model-b" } } },
+  ]]);
+  expect(window.location.search).toBe(`?id=${ID}`);
+});
+
+test("without a birth time, or with a place typed by hand, or without an AI, the form still makes one", async () => {
+  mockApi.mockImplementation((url, opts) => (opts && opts.method === "POST" ? Promise.reject(new Error("जन्म तिथि भविष्य की है।")) : Promise.resolve(page(null, { ai: { companies: [], provider: "" } }))));
+  render(<Kundali />);
+  await waitFor(() => expect(screen.getByText("नई कुंडली बनाएँ")).toBeTruthy());
+  fireEvent.change(screen.getByLabelText("पूरा नाम"), { target: { value: "क" } });
+  fireEvent.click(screen.getByText("पुरुष"));
+  for (const [l, v] of [["दिन", "1"], ["महीना", "2"], ["वर्ष", "2000"]]) fireEvent.change(screen.getByLabelText(l), { target: { value: v } });
+  fireEvent.click(screen.getByText("पता नहीं"));
+  expect(screen.queryByLabelText("घंटा")).toBeNull();
+  expect(screen.getByText(/समय के बिना लग्न, भाव, नवांश और षड्बल नहीं निकलते/)).toBeTruthy();
+  fireEvent.click(screen.getByText(/स्थान सूची में नहीं है/));
+  fireEvent.change(screen.getByLabelText("अक्षांश"), { target: { value: "-33.9N" } });
+  fireEvent.change(screen.getByLabelText("देशांतर"), { target: { value: "18.4" } });
+  fireEvent.change(screen.getByLabelText("समय क्षेत्र"), { target: { value: "Asia/Kolkata" } });
+  fireEvent.click(screen.getByText("कुंडली बनाएँ"));
+  await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("जन्म तिथि भविष्य की है।"));
+  const { body } = sent("POST")[0][1];
+  expect([body.time, body.timeKind, body.place, body.read]).toEqual(["", "unknown", { name: "जन्म स्थान", lat: -33.9, lon: 18.4, zone: "Asia/Kolkata" }, undefined]);
+  // what was typed is still there to be corrected
+  expect(screen.getByLabelText("पूरा नाम").value).toBe("क");
+});
+
+test("a made Kundali: every part of life in its tab, the calculated parts and the reading, all in Hindi", async () => {
+  at(`/vdesk/kundali?id=${ID}`);
+  mockApi.mockResolvedValue(page(person));
+  const { container } = render(<Kundali />);
+  await waitFor(() => expect(container.querySelector(".kd-hero")).toBeTruthy());
+  expect(mockApi).toHaveBeenCalledWith(`/api/admin/kundali?id=${ID}`);
+  expect([...container.querySelectorAll("[role=tab]")].map((x) => x.textContent)).toEqual(["सार", "कुंडली", "ग्रह और भाव", "योग और दोष", "दशा और समय", "धन और उन्नति", "फलादेश", "उपाय", "जाँच"]);
+  expect(container.querySelector(".kd-hero__born").textContent).toBe("15 जनवरी 1990 · सोमवार · सुबह 9:30 · वाराणसी, उत्तर प्रदेश");
+  expect(container.querySelectorAll(".kd-areas li").length).toBe(person.chart.areas.length);
+  expect(container.querySelector(".kd-areas").textContent).toMatch(/सफलता की संभावना या प्रतिशत नहीं हैं/);
+  // an area opens its own reading, in the tab it lives in; the address remembers the tab
+  fireEvent.click(within(container.querySelector(".kd-areas")).getByText(/^धन/).closest("button"));
+  expect(container.querySelector("#kd-t-dhan").hidden).toBe(false);
+  expect(window.location.hash).toBe("#dhan");
+  expect([...container.querySelectorAll("#kd-t-dhan .kd-reads h3")].map((x) => x.textContent)).toEqual(["धन और आर्थिक स्थिति", "ऋण मुक्ति", "नौकरी, पद और कर्म", "व्यापार और साझेदारी", "भूमि, भवन और वाहन", "सामाजिक प्रतिष्ठा और उन्नति"]);
+  expect(screen.getByText("ऋण मुक्ति की योजना")).toBeTruthy();
+  expect(container.querySelector("#kd-t-phal .kd-answer h4").textContent).toBe("ऋण कब तक उतरेगा?");
+  expect(container.querySelectorAll("#kd-varsh .kd-yoga").length).toBe(4);
+  expect(container.querySelectorAll("#kd-bindu .kd-block").length).toBe(12);
+  expect(container.querySelectorAll("#kd-kundali .kd-chart").length).toBe(6);
+  // arrows move along the tabs
+  fireEvent.keyDown(screen.getByRole("tab", { name: "धन और उन्नति" }), { key: "ArrowRight" });
+  expect(screen.getByRole("tab", { name: "फलादेश" }).getAttribute("aria-selected")).toBe("true");
+  // the page's own words are Hindi: what is left in Latin letters is the company's name and the vargas' numbers
+  const words = container.querySelector(".kd-main").textContent.replace(/PDF|Anthropic|D\d+/g, "");
+  expect(words.match(/[A-Za-z]{3,}/g)).toBeNull();
+  expect(container.textContent).not.toMatch(/undefined|NaN|\[object/);
+});
+
+test("the wheel: a graha chosen says where it is and what it looks at; today's sky can be laid around it", async () => {
+  at(`/vdesk/kundali?id=${ID}`);
+  mockApi.mockResolvedValue(page(person));
+  const { container } = render(<Kundali />);
+  await waitFor(() => expect(container.querySelector(".kd-wheel")).toBeTruthy());
+  const wheel = container.querySelector(".kd-hero .kd-wheel");
+  expect(wheel.querySelectorAll(".kd-wheel__ball").length).toBe(9);
+  const sa = person.chart.planets.find((p) => p.id === "sa");
+  fireEvent.click(within(wheel.querySelector(".kd-wheel__pick")).getByText("शनि"));
+  expect(wheel.querySelector(".kd-wheel__say").textContent).toMatch(new RegExp(`^शनि .*दृष्टि भाव ${sa.aspects.join(", ")} पर$`));
+  expect(wheel.querySelectorAll(".kd-wheel__arc").length).toBe(sa.aspects.length);
+  expect(wheel.querySelectorAll(".kd-wheel__now").length).toBe(0);
+  fireEvent.click(screen.getByText("आज के ग्रह"));
+  expect(wheel.querySelectorAll(".kd-wheel__now").length).toBe(3);
+});
+
+test("the wheel's geometry: the zodiac runs anticlockwise, nearer is lower and larger; balls keep to their sign and off each other", () => {
+  const v = { turn: 15, tilt: 48 };
+  const [front, right, back, left] = [15, 105, 195, 285].map((l) => project(l, 150, 0, v));
+  expect(front[1]).toBeGreaterThan(back[1]);
+  expect(right[0]).toBeGreaterThan(left[0]);
+  expect(front[3]).toBeGreaterThan(back[3]);
+  expect(project(15, 150, 30, v)[1]).toBeLessThan(front[1]); // higher stands higher
+  const close = stand([[116, "su"], [117, "ve"], [118, "me"], [119, "ma"], [119.5, "ju"], [121, "sa"], [355, "mo"]].map(([a, id]) => ({ at: a, id })));
+  for (const p of close) expect(Math.floor(p.lon / 30)).toBe(Math.floor(p.at / 30));
+  const xy = (p) => [p.r * Math.cos((p.lon * Math.PI) / 180), p.r * Math.sin((p.lon * Math.PI) / 180)];
+  for (let i = 0; i < close.length; i += 1) for (let j = 0; j < i; j += 1) expect(Math.hypot(xy(close[i])[0] - xy(close[j])[0], xy(close[i])[1] - xy(close[j])[1])).toBeGreaterThan(17); // a ball is 25 across at most
+  expect(sees({ id: "ma", sign: 1, at: 5 }, 1)).toEqual([4, 7, 8]);
+  expect(sees({ id: "sa", sign: 12, at: 335 }, 1)).toEqual([2, 6, 9]);
+  expect(lonOf({ sign: 4, deg: "10°30′" })).toBe(100.5);
+  expect([sayTime("00:05"), sayTime("13:20"), sayTime("19:00"), sayTime("")]).toEqual(["रात 12:05", "दोपहर 1:20", "शाम 7:00", ""]);
+  expect([weekday([1990, 1, 15]), weekday([1990, 4, 31])]).toEqual(["सोमवार", ""]);
+});
+
+test("a reading being written shows its parts and arrives by itself; what failed says why and is asked for alone", async () => {
+  at(`/vdesk/kundali?id=${ID}`);
+  const { analysis, keyPoints, message, steps, answers, year, ...bare } = person.chart;
+  const busy = { ...person, chart: { ...bare, analysis: [], keyPoints: [] }, reading: { ...person.reading, running: true, parts: parts("running") } };
+  mockApi.mockResolvedValue(page(busy));
+  const { container } = render(<Kundali />);
+  await waitFor(() => expect(screen.getByText("फलादेश लिखा जा रहा है")).toBeTruthy());
+  expect(container.querySelectorAll(".kd-read__parts .is-running").length).toBe(6);
+  expect(screen.getByText("विवरण बदलें").disabled).toBe(true);
+  // the server says something changed: two parts could not be written
+  const half = parts("done", { has: true }).map((p, i) => (i === 1 || i === 4 ? { ...p, state: "failed", has: false, message: "इस कंपनी की सीमा पूरी हो गई।" } : p));
+  mockApi.mockResolvedValue(page({ ...person, reading: { ...person.reading, running: false, parts: half } }));
+  await act(async () => mockTopic());
+  expect(screen.getByText("फलादेश अधूरा है")).toBeTruthy();
+  expect(screen.getAllByText("इस कंपनी की सीमा पूरी हो गई।").length).toBe(1);
+  mockApi.mockResolvedValue(page(person));
+  fireEvent.change(screen.getByLabelText("एआई कंपनी"), { target: { value: "nvidia" } });
+  fireEvent.click(screen.getByText("बचे हुए भाग लिखवाएँ"));
+  await waitFor(() => expect(container.querySelector(".kd-read__parts")).toBeNull());
+  expect(sent("PUT")).toEqual([[`/api/admin/kundali/people/${ID}`, { method: "PUT", body: { read: { provider: "nvidia", model: "n1", only: ["dhan", "samay"] } } }]]);
+  expect(container.querySelector(".kd-read").textContent).toMatch(/Anthropic · मॉडल क · 29 दिसंबर 2026 · खर्च \$0\.42/);
+});
+
+test("saved, renamed, corrected, exported and removed (asked first); another one is opened from the menu", async () => {
+  at(`/vdesk/kundali?id=${ID}#upay`);
+  const draft = { ...person, saved: false };
+  const other = { ...row(person), id: "f".repeat(16), name: "दूसरा व्यक्ति", saved: true };
+  mockApi.mockImplementation((url, opts) => {
+    if (opts && opts.method === "PUT") return Promise.resolve(page({ ...person, saved: true, input: { ...person.input, name: opts.body.name || person.input.name } }, { people: [other] }));
+    if (opts && opts.method === "DELETE") return Promise.resolve(page(null));
+    return Promise.resolve(page(draft, { people: [row(draft), other], mine: true }));
+  });
+  const { container } = render(<Kundali />);
+  await waitFor(() => expect(screen.getByRole("tab", { name: "उपाय" }).getAttribute("aria-selected")).toBe("true"));
+  fireEvent.click(container.querySelector(".kd-people__now"));
+  expect(container.querySelector(".kd-people__box").textContent).toMatch(/मेरी कुंडली.*दूसरा व्यक्ति.*हाल की, बिना सहेजी/);
+  fireEvent.click(screen.getByText("दूसरा व्यक्ति"));
+  await waitFor(() => expect(mockApi).toHaveBeenLastCalledWith(`/api/admin/kundali?id=${"f".repeat(16)}`));
+  expect(window.location.hash).toBe("");
+
+  fireEvent.click(screen.getByText("सहेजें"));
+  await waitFor(() => expect(screen.getByText("सहेजी हुई")).toBeTruthy());
+  fireEvent.click(screen.getByText("नाम बदलें"));
+  fireEvent.change(screen.getByLabelText("नया नाम"), { target: { value: "नया" } });
+  fireEvent.submit(screen.getByLabelText("नया नाम").closest("form"));
+  await waitFor(() => expect(container.querySelector(".kd-people__now").textContent).toMatch(/^नया/));
+  expect(sent("PUT").map((c) => c[1].body)).toEqual([{ saved: true }, { name: "नया" }]);
+  expect(screen.getByText("निर्यात").getAttribute("href")).toBe(`/api/admin/kundali/chart/export?id=${ID}`);
+
+  // corrected: the form holds what was given
+  fireEvent.click(screen.getByText("विवरण बदलें"));
+  expect([screen.getByLabelText("घंटा").value, screen.getByLabelText("मिनट").value, screen.getByLabelText("दिन का भाग").value, screen.getByLabelText("वर्ष").value]).toEqual(["9", "30", "am", "1990"]);
+  fireEvent.click(screen.getByText("रहने दें"));
+
+  mockAsk.mockResolvedValueOnce(false);
+  fireEvent.click(screen.getByText("हटाएँ"));
+  await waitFor(() => expect(mockAsk).toHaveBeenCalledTimes(1));
+  expect(sent("DELETE").length).toBe(0);
+  mockAsk.mockResolvedValueOnce(true);
+  fireEvent.click(screen.getByText("हटाएँ"));
+  await waitFor(() => expect(screen.getByText("कुंडली हटा दी गई।")).toBeTruthy());
+  expect(window.location.search).toBe("");
+});
+
+test("an address of one that is gone says so and shows what there is", async () => {
+  at("/vdesk/kundali?id=gone");
+  mockApi.mockImplementation((url) => (/gone/.test(url) ? Promise.reject(new Error("यह कुंडली अब यहाँ नहीं है।")) : Promise.resolve(page(null))));
+  render(<Kundali />);
+  await waitFor(() => expect(screen.getByText("नई कुंडली बनाएँ")).toBeTruthy());
+  expect(screen.getByRole("alert").textContent).toBe("यह कुंडली अब यहाँ नहीं है।");
+  expect(window.location.search).toBe("");
+});
+
+test("printed in the light colours with every tab opened up; the person's own theme is back afterwards", async () => {
+  at(`/vdesk/kundali?id=${ID}`);
+  mockApi.mockResolvedValue(page(person));
+  const { container } = render(<div className="adm" data-desk="dark"><Kundali /></div>);
+  await waitFor(() => expect(container.querySelector(".kd-hero")).toBeTruthy());
+  const area = container.querySelector(".adm");
+  const shut = container.querySelectorAll(".kd details:not([open])").length;
+  expect(shut).toBeGreaterThan(5);
+  // a browser may announce the print twice
+  window.dispatchEvent(new Event("beforeprint"));
+  window.dispatchEvent(new Event("beforeprint"));
+  expect(area.getAttribute("data-desk")).toBe("light");
+  expect(container.querySelectorAll(".kd details:not([open])").length).toBe(0);
+  window.dispatchEvent(new Event("afterprint"));
+  expect(area.getAttribute("data-desk")).toBe("dark");
+  expect(container.querySelectorAll(".kd details:not([open])").length).toBe(shut);
+});

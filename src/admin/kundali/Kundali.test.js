@@ -52,7 +52,9 @@ const chart = () => ({
   cautions: [{ title: "जन्म समय जाँचें", text: "समय में पाँच मिनट का अंतर लग्न बदल सकता है।" }],
 });
 const paper = { id: "abc123abc123", label: "बृहत् कुंडली", mime: "application/pdf", kind: "pdf", size: 5149150, uploadedAt: "2026-11-20T10:00:00.000Z", by: "owner@example.com" };
-const view = (over = {}) => ({ chart: chart(), chartAt: "2026-11-20T10:00:00.000Z", chartBy: "owner@example.com", documents: [paper], limits: { maxFile: 60 * 1024 * 1024, maxItems: 24, maxPart: 2.5 * 1024 * 1024, maxChart: 600 * 1024 }, ...over });
+const ai = { provider: "anthropic", companies: [{ id: "anthropic", name: "Anthropic", free: false, ready: true, model: "model-a", models: [{ id: "model-a", name: "मॉडल क", usd: 0.54 }, { id: "model-b", name: "मॉडल ख", usd: null }] }, { id: "nvidia", name: "NVIDIA", free: true, ready: true, model: "n1", models: [{ id: "n1", name: "मॉडल ग", usd: 0 }] }, { id: "openai", name: "OpenAI", free: false, ready: false, model: "o1", models: [{ id: "o1", name: "मॉडल घ", usd: 1 }] }] };
+const options = { genders: ["पुरुष", "स्त्री", "अन्य"], marital: ["अविवाहित", "विवाहित", "अन्य"], concerns: ["ऋण मुक्ति", "धन और बचत"], places: "GeoNames" };
+const view = (over = {}) => ({ chart: chart(), chartAt: "2026-11-20T10:00:00.000Z", chartBy: "owner@example.com", documents: [paper], mine: true, people: [], options, ai, limits: { maxFile: 60 * 1024 * 1024, maxItems: 24, maxPart: 2.5 * 1024 * 1024, maxChart: 600 * 1024 }, ...over });
 
 beforeEach(() => {
   mockApi.mockReset();
@@ -76,9 +78,10 @@ test("the page is in Hindi: the chart at a glance, what runs today, the charts, 
   expect(document.title).toBe("जन्म कुंडली");
   expect(document.documentElement.lang).toBe("hi");
   expect(screen.getByText(/लग्न मेष 10°00′ · अश्विनी चरण 4/)).toBeTruthy();
-  // the way back, and the sections of the page
+  // the way back, and the parts of the page: all of them in the page, one on show
+  expect([...container.querySelectorAll("[role=tabpanel]:not([hidden])")].map((x) => x.id)).toEqual(["kd-t-saar"]);
   expect(screen.getByText("मेरा क्षेत्र").closest("a").getAttribute("href")).toBe("/vdesk");
-  expect([...container.querySelectorAll(".kd-jump a")].map((a) => a.textContent)).toEqual(["सार", "जन्म विवरण", "कुंडलियाँ", "ग्रह", "भाव", "योग", "दशा", "विश्लेषण", "शुभ रंग", "उपाय", "जाँचें", "दस्तावेज़"]);
+  expect([...container.querySelectorAll(".kd-jump [role=tab]")].map((a) => a.textContent)).toEqual(["सार", "कुंडली", "ग्रह और भाव", "योग और दोष", "दशा और समय", "फलादेश", "उपाय", "जाँच", "दस्तावेज़"]);
 
   // today's dasha, worked out from the chart's starting point
   const now = [...container.querySelector(".kd-hero .kd-now").querySelectorAll(".kd-now__p")].map((p) => p.textContent);
@@ -165,7 +168,7 @@ test("the fuller reading: yogas open to their detail, doshas, each dasha's own r
   mockApi.mockResolvedValue(view({ chart: fuller() }));
   const { container } = render(<Kundali />);
   await waitFor(() => expect(container.querySelector("#kd-dosh")).toBeTruthy());
-  expect([...container.querySelectorAll(".kd-jump a")].map((a) => a.textContent)).toEqual(["सार", "जन्म विवरण", "कुंडलियाँ", "ग्रह", "भाव", "योग", "दोष", "दशा", "गोचर", "विश्लेषण", "शुभ रंग", "उपाय", "जाँचें", "दस्तावेज़"]);
+  expect([...container.querySelectorAll("#kd-t-yog #kd-dosh, #kd-t-samay #kd-gochar")].length).toBe(2);
 
   // a yoga: its strength in view, the rest behind "read more"
   const yoga = container.querySelector("#kd-yog .kd-yoga");
@@ -276,6 +279,7 @@ test("a paper is sent in parts as bytes; the chart file is imported the same way
   });
   render(<Kundali />);
   await waitFor(() => expect(screen.getByText("दस्तावेज़ जोड़ें")).toBeTruthy());
+  fireEvent.click(screen.getByRole("tab", { name: "दस्तावेज़" }));
 
   fireEvent.change(screen.getByLabelText("दस्तावेज़ चुनें"), { target: { files: [new File(["x"], "virus.exe")] } });
   expect(screen.getByRole("alert").textContent).toBe("केवल PDF या चित्र (JPEG, PNG, WEBP) जोड़े जा सकते हैं।");
@@ -297,11 +301,11 @@ test("a paper is sent in parts as bytes; the chart file is imported the same way
   expect(sent[2].slice(0, 4)).toEqual(["/api/admin/kundali/chart", "PUT", "application/octet-stream", "vpt"]);
 });
 
-test("with no chart on this server the page says how to put it there, and the papers can still be kept; a refusal is shown", async () => {
-  mockApi.mockResolvedValue(view({ chart: null, chartAt: null, documents: [] }));
+test("with no chart on this server the page opens on the form, a chart file can be put in place, and the papers can still be kept; a refusal is shown", async () => {
+  mockApi.mockResolvedValue(view({ chart: null, mine: false, chartAt: null, documents: [] }));
   const { container, unmount } = render(<Kundali />);
-  await waitFor(() => expect(screen.getByText(/अभी इस सर्वर पर कुंडली नहीं रखी गई है/)).toBeTruthy());
-  expect([...container.querySelectorAll(".kd-jump a")].map((a) => a.textContent)).toEqual(["दस्तावेज़"]);
+  await waitFor(() => expect(screen.getByRole("heading", { level: 1, name: "नई कुंडली बनाएँ" })).toBeTruthy());
+  expect(container.querySelector(".kd-jump")).toBeNull();
   expect(screen.getByText("कुंडली फ़ाइल आयात करें")).toBeTruthy();
   expect(screen.queryByText("कुंडली फ़ाइल निर्यात करें")).toBeNull();
   expect(container.querySelector(".kd-chart")).toBeNull();

@@ -389,6 +389,15 @@ missing from disk drop out of the list silently and the source falls back to the
 
 ### 3.7 The Kundali page (`server/kundali.js`)
 
+> **Since 29 Dec 2026** the page also makes Kundalis from birth details. `server/jyotish/` calculates (`astro.js` positions and
+> ascendant, `varga.js`, `dasha.js`, `yogas.js`, `chart.js` the whole record, `places.js` the place search, `worker.js` runs a chart off
+> the main thread); `reader.js` holds the facts sent to the AI, the six parts asked for and the checks on what comes back;
+> `server/kundali-people.js` keeps the people (records `kundali_people`, in the daily backup) and runs the reading. The owner's own
+> imported chart is still never shown to an AI. New routes, all `requireSuper` and limited: `GET /api/admin/kundali/places?q`,
+> `POST /api/admin/kundali/people`, `PUT` and `DELETE /api/admin/kundali/people/:id`; `GET /api/admin/kundali` and `chart/export` take
+> `?id=`. The line numbers below are those of 3 Dec 2026.
+
+
 **What it is.** A private record of a birth chart and the papers it came from. The header states that it is for superadmins and
 nobody else, is not part of the code or the front-end bundle, and that no AI model is ever shown it (`kundali.js:1-14`). This
 document describes the code only; no birth detail is quoted here.

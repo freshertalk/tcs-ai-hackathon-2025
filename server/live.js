@@ -283,7 +283,7 @@ const DOC_TOPICS = [
   [/^indices\//, ["indices"]],
   [/^market\/(trade-setup|setup-)/, ["setup"]],
   [/^expenses$/, ["expenses"]],
-  [/^kundali\//, ["kundali"]],
+  [/^kundali(\/|_people$)/, ["kundali"]], // 29 Dec 2026: each part of a reading, as it is written
   [/^vinaypedia\//, ["learning"]],
   [/^academy\/|^academy_content$/, ["academy"]],
   [/^academy_progress$/, ["academy-me"]],

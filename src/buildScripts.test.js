@@ -66,3 +66,22 @@ test("precompress without a build says so and changes nothing", () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("no stylesheet hides the whole page in print: every private page loads these files, and one such rule printed all of them blank", () => {
+  const files = [];
+  const walk = (dir) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const at = path.join(dir, e.name);
+      if (e.isDirectory()) walk(at);
+      else if (e.name.endsWith(".css")) files.push(at);
+    }
+  };
+  walk(__dirname);
+  expect(files.length).toBeGreaterThan(50);
+  // "body *", "#root" and the like, with nothing before them that says when
+  const bare = /(?:^|[},;]|\*\/)\s*(?:html\s+)?(?:body|#root|\.adm|:root)(?:\s*>?\s*\*)?\s*(?:,[^{}]*)?\{[^}]*(?:visibility:\s*hidden|display:\s*none)/;
+  const guilty = files.filter((f) => fs.readFileSync(f, "utf8").split("@media print").slice(1).some((part) => bare.test(part.slice(part.indexOf("{") + 1).replace(/^/, "}"))));
+  expect(guilty.map((f) => path.relative(__dirname, f))).toEqual([]);
+  expect(bare.test("}\n  body * {\n    visibility: hidden !important;")).toBe(true);
+  expect(bare.test("}\n  body:has(.jr-report) * {\n    visibility: hidden;")).toBe(false);
+});

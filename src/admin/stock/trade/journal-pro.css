@@ -357,13 +357,14 @@ button.jr-chip--warn {
   }
 }
 
-/* Print → Save as PDF: only the report is printed, on white */
+/* Print → Save as PDF: only the report is printed, on white. Only where a report is on the page, and never over another
+   printed sheet: this file is loaded with every private page, and an unscoped "body *" printed all of them blank. */
 @media print {
-  body * {
+  body:has(.jr-report):not(:has(> .dp-root, > .pc-print-root)) * {
     visibility: hidden !important;
   }
-  .jr-report,
-  .jr-report * {
+  body:has(.jr-report) .jr-report,
+  body:has(.jr-report) .jr-report * {
     visibility: visible !important;
   }
   .jr-report {

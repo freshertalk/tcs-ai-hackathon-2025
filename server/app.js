@@ -1293,7 +1293,7 @@ function createApp(opts = {}) {
   const temple = opts.temple || new Temple({ docs, dir: dataDir });
   mountTemple(app, { temple, requireAdmin, requireSuper, limiter });
   // the owner's Kundali: his birth chart, its reading and the papers it comes from — superadmins only (server/kundali.js)
-  const kundali = opts.kundali || new Kundali({ docs, dir: dataDir, now: opts.now });
+  const kundali = opts.kundali || new Kundali({ docs, dir: dataDir, ai, now: opts.now });
   mountKundali(app, { kundali, requireSuper, limiter, audit });
   // the owner's expense ledger, beside it under "Personal" on /vdesk — superadmins only (server/expenses.js)
   const expenses = opts.expenses || new Expenses({ docs, now: opts.now });

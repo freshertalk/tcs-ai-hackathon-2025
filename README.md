@@ -80,6 +80,11 @@ adds and removes the papers. A chart is carried to another server with Export / 
 Since 2026-11-21 a chart may also carry `doshas`, `gochar` (transit rows with date `spans`; today's is marked),
 `sadhana`, `dasha.detail` / `dasha.pd`, and per-yoga `strength` / `detail` / `when` / `do` and per-remedy method fields
 — the page shows each only when present, behind "read more" folds that open for printing.
+Since 2026-12-29 the page also makes one from birth details. `server/jyotish/` calculates (astronomy-engine for the sky, our own
+sidereal frame, vargas, dasha, shadbala, ashtakavarga, yogas; held to Swiss Ephemeris figures in `server/test/jyotish-ref.json`),
+in a worker thread so the desk's prices never wait; `server/kundali-people.js` keeps the people (records `kundali_people`), and has
+the chosen AI write the Hindi reading in six parts from the calculated facts (age, gender, work, marriage and the questions go too; name, birth date, time and place do not). Places
+come from GeoNames (CC BY 4.0): `jyotish/places.json` and `jyotish/villages.txt.br`.
 
 **Expenses (2026-11-20; `server/expenses.js`, `src/admin/expenses/`).** The owner's expense tracker, under Personal on
 /me, superadmins only (one shared ledger). An entry is a day, an amount, one of 52 categories in 8 groups, a few words,

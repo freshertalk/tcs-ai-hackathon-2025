@@ -5,12 +5,13 @@
    Devanagari needs room above and below the line, so line heights here are generous and nothing is letter-spaced.
    ========================================================================== */
 .kd {
-  --kd-max: 1240px;
+  --kd-max: 1320px;
   min-height: 100vh;
   color: var(--ink);
   font-family: var(--f-hi-body, "Tiro Devanagari Hindi", "Nirmala UI", serif);
-  font-size: 1.02rem;
-  line-height: 1.85;
+  font-size: 0.98rem;
+  font-variant-numeric: lining-nums;
+  line-height: 1.75;
 }
 .kd h1,
 .kd h2,
@@ -49,7 +50,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  min-height: 60px;
+  min-height: 54px;
 }
 .kd-back {
   display: inline-flex;
@@ -109,15 +110,22 @@
 }
 .kd-icon:focus-visible,
 .kd-back:focus-visible,
-.kd-jump a:focus-visible {
+.kd-jump button:focus-visible,
+.kd-wheel__svg:focus-visible,
+.kd-wheel button:focus-visible,
+.kd-seg button:focus-visible,
+.kd-chips button:focus-visible,
+.kd-link:focus-visible,
+.kd-people button:focus-visible,
+.kd-areas button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 .kd-jump {
   display: flex;
-  gap: 4px;
+  gap: 2px;
   overflow-x: auto;
-  padding-block: 2px 8px;
+  padding-block: 0;
   scrollbar-width: none;
 }
 .adm .kd-jump::-webkit-scrollbar {
@@ -125,37 +133,57 @@
   width: 0;
   height: 0;
 }
-.kd-jump a {
+.kd-jump button {
   flex: none;
-  padding: 3px 13px;
-  border-radius: 999px;
-  text-decoration: none;
+  padding: 4px 12px 6px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 6px 6px 0 0;
+  background: none;
   color: var(--ink-2);
+  cursor: pointer;
   font-family: var(--f-hi, serif);
   font-size: 0.92rem;
   font-weight: 600;
+  line-height: 1.7;
   white-space: nowrap;
-  transition: background-color var(--mo-2) var(--mo-ease), color var(--mo-2) var(--mo-ease);
+  transition: color var(--mo-2) var(--mo-ease), border-color var(--mo-2) var(--mo-ease), background-color var(--mo-2) var(--mo-ease);
 }
-.kd-jump a:hover {
+.kd-jump button:hover {
   background: var(--accent-soft);
+  color: var(--ink);
+}
+.kd-jump button[aria-selected="true"] {
+  border-bottom-color: var(--accent);
   color: var(--accent);
+  font-weight: 700;
 }
 
 /* ------------------------------------------------------------------ the page */
 .kd-main {
   display: grid;
-  gap: clamp(22px, 3vw, 38px);
-  padding-block: clamp(18px, 3vw, 34px) 48px;
+  gap: 14px;
+  padding-block: 16px 40px;
+}
+.kd-panel {
+  display: grid;
+  gap: 22px;
+  min-width: 0;
+}
+.kd-panel[hidden] {
+  display: none;
 }
 .kd-sec {
   display: grid;
-  gap: 14px;
+  gap: 12px;
   scroll-margin-top: 118px;
 }
 /* a grid grows to its widest child: an opened table (the vargas, the dasha's) would widen every section on a phone.
    Items may shrink instead — the tables scroll inside their own box (21 Nov 2026) */
 .kd-main > *,
+.kd-panel > *,
+.kd-grid2 > *,
+.kd-hero > *,
 .kd-sec > *,
 .kd-dasha > *,
 .kd-yogas > *,
@@ -170,8 +198,8 @@
 .kd-sec__head h2 {
   position: relative;
   margin: 0;
-  padding-left: 16px;
-  font-size: clamp(1.3rem, 2.2vw, 1.65rem);
+  padding-left: 13px;
+  font-size: clamp(1.12rem, 1.7vw, 1.32rem);
   font-weight: 700;
   line-height: 1.5;
 }
@@ -192,22 +220,26 @@
   color: var(--ink-2);
 }
 .kd-card {
-  padding: clamp(14px, 1.8vw, 22px);
+  padding: clamp(12px, 1.3vw, 18px);
   border: 1px solid var(--line);
-  border-radius: 20px;
+  border-radius: 14px;
   background: var(--surface);
-  box-shadow: 0 1px 0 color-mix(in srgb, var(--ink) 3%, transparent), 0 18px 40px -34px color-mix(in srgb, var(--ink) 55%, transparent);
+  box-shadow: 0 14px 30px -28px color-mix(in srgb, #000 60%, transparent);
 }
 .kd-card h3 {
-  margin: 0 0 8px;
-  font-size: 1.08rem;
+  margin: 0 0 6px;
+  font-size: 1.02rem;
   font-weight: 700;
   line-height: 1.5;
 }
-.kd-grid3 {
+.kd-grid3,
+.kd-grid2 {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 12px;
+}
+.kd-grid2 {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr));
 }
 .kd-note,
 .kd-small {
@@ -230,23 +262,31 @@
 
 /* ------------------------------------------------------------------ the hero: the chart at a glance */
 .kd-hero {
-  position: relative;
   display: grid;
-  gap: 16px;
-  padding: clamp(18px, 3vw, 34px);
-  border: 1px solid color-mix(in srgb, var(--accent) 38%, var(--line));
-  border-radius: 28px;
-  background:
-    radial-gradient(60% 90% at 100% 0%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 70%),
-    radial-gradient(50% 80% at 0% 100%, color-mix(in srgb, var(--accent-2) 10%, transparent), transparent 70%),
-    var(--surface);
-  overflow: hidden;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 480px);
+  gap: 16px 24px;
+  align-items: start;
+  padding: clamp(14px, 1.8vw, 24px);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 6%, var(--surface)), var(--surface) 60%);
+}
+.kd-hero__id {
+  display: grid;
+  gap: 12px;
 }
 .kd-hero h1 {
   margin: 0;
-  font-size: clamp(1.8rem, 4.2vw, 2.9rem);
+  font-size: clamp(1.4rem, 2.6vw, 1.9rem);
   font-weight: 800;
-  line-height: 1.4;
+  line-height: 1.35;
+}
+.kd-hero__born {
+  color: var(--ink-2);
+}
+.kd-hero__id > .kd-hero__sub,
+.kd-hero__id > .kd-hero__born {
+  margin-top: -8px;
 }
 .kd-hero__sub {
   color: var(--ink-2);
@@ -255,15 +295,16 @@
 }
 .kd-tiles {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
 }
 .kd-tile {
   display: grid;
-  gap: 1px;
-  padding: 12px 14px;
+  align-content: start;
+  gap: 0;
+  padding: 8px 12px;
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: 12px;
   background: color-mix(in srgb, var(--paper) 55%, var(--surface));
 }
 .kd-tile span {
@@ -271,7 +312,7 @@
   font-size: var(--t-mid);
 }
 .kd-tile b {
-  font-size: 1.2rem;
+  font-size: 1.08rem;
   line-height: 1.5;
   color: var(--accent);
 }
@@ -306,15 +347,16 @@
 /* ------------------------------------------------------------------ today's dasha */
 .kd-now {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 8px;
 }
 .kd-now__p {
   display: grid;
-  gap: 2px;
-  padding: 12px 14px;
+  align-content: start;
+  gap: 0;
+  padding: 8px 12px 10px;
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: 12px;
   background: var(--surface);
 }
 .kd-now__p.is-strong {
@@ -326,7 +368,7 @@
   font-size: var(--t-mid);
 }
 .kd-now__p b {
-  font-size: 1.25rem;
+  font-size: 1.08rem;
   line-height: 1.5;
 }
 .kd-now__p small {
@@ -496,11 +538,11 @@
 .kd-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.96rem;
+  font-size: 0.93rem;
 }
 .kd-table th,
 .kd-table td {
-  padding: 9px 12px;
+  padding: 6px 10px;
   border-bottom: 1px solid var(--line);
   text-align: left;
   vertical-align: top;
@@ -531,10 +573,10 @@
 .kd-table--num td,
 .kd-table--num thead th {
   text-align: center;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: lining-nums tabular-nums;
 }
 .kd-num {
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: lining-nums tabular-nums;
   white-space: nowrap;
 }
 .kd-chip {
@@ -614,7 +656,7 @@
 .kd-bala small {
   color: var(--ink-2);
   font-size: var(--t-mid);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: lining-nums tabular-nums;
 }
 
 /* ------------------------------------------------------------------ houses, yogas, remedies */
@@ -622,8 +664,8 @@
 .kd-yogas,
 .kd-cautions {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 12px;
 }
 .kd-house {
   display: grid;
@@ -649,9 +691,9 @@
   display: grid;
   place-items: center;
   flex: none;
-  width: 40px;
-  height: 40px;
-  border-radius: 12px;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
   background: var(--accent-soft);
   color: var(--accent);
   font-family: var(--f-hi, serif);
@@ -680,7 +722,7 @@
   background: color-mix(in srgb, var(--paper) 60%, var(--surface-2));
   color: var(--ink-2);
   font-size: var(--t-mid);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: lining-nums tabular-nums;
 }
 .kd-yoga header {
   display: flex;
@@ -726,7 +768,15 @@
 }
 .kd-prose p,
 .kd-prose li {
-  max-width: 96ch;
+  max-width: 120ch;
+}
+.kd-prose ul > li,
+.kd-upay ul > li {
+  list-style: disc;
+}
+.kd-prose ul > li::marker,
+.kd-upay ul > li::marker {
+  color: var(--accent);
 }
 .kd-prose--key {
   border-color: color-mix(in srgb, var(--accent) 50%, var(--line));
@@ -790,7 +840,8 @@
 }
 .kd-adread {
   display: grid;
-  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+  gap: 8px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -826,7 +877,7 @@
   background: color-mix(in srgb, var(--accent) 5%, var(--surface));
 }
 .kd-sadhana {
-  margin-top: 14px;
+  align-items: start;
 }
 /* a short card beside the tall weekly one keeps its lines at the top instead of spreading them out */
 .kd-sadhana .kd-card,
@@ -916,7 +967,7 @@
   align-items: center;
   padding: 14px 16px;
   border: 1px solid var(--line);
-  border-radius: 18px;
+  border-radius: 14px;
   background: var(--surface);
 }
 .kd-papers__ic {
@@ -1019,7 +1070,820 @@
   text-align: center;
 }
 
+/* ==================================================================== 29 Dec 2026: Kundalis made here, tabs, the 3D wheel */
+
+/* ------------------------------------------------------------------ whose Kundali: the menu in the top bar */
+.kd-people {
+  position: relative;
+  margin-inline: auto 0;
+  min-width: 0;
+}
+.kd-people__now {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(46vw, 280px);
+  padding: 4px 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+  font-family: var(--f-hi, serif);
+  font-size: 0.92rem;
+  font-weight: 600;
+  line-height: 1.7;
+}
+.kd-people__now span {
+  overflow: hidden;
+  white-space: nowrap;
+}
+.kd-people__now:hover {
+  border-color: var(--accent);
+}
+.kd-people__box {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 5;
+  display: grid;
+  gap: 8px;
+  width: min(340px, calc(100vw - 28px));
+  max-height: min(70vh, 560px);
+  padding: 10px;
+  overflow-y: auto;
+  border: 1px solid var(--line-2);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: 0 24px 60px -24px color-mix(in srgb, #000 55%, transparent);
+}
+.kd-people__box ul {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.kd-people__box li button {
+  display: grid;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  line-height: 1.55;
+  text-align: left;
+}
+.kd-people__box li button:hover {
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+}
+.kd-people__box li button[aria-current] {
+  background: var(--accent-soft);
+}
+.kd-people__box small,
+.kd-people__k {
+  color: var(--ink-2);
+  font-size: var(--t-mid);
+}
+.kd-people__k {
+  padding-inline: 10px;
+}
+
+/* ------------------------------------------------------------------ fields: the form, the picker, the search */
+.kd-field {
+  position: relative;
+  display: grid;
+  gap: 4px;
+  align-content: start;
+  min-width: 0;
+}
+.kd-field > label,
+.kd-field > span:first-child {
+  color: var(--ink-2);
+  font-family: var(--f-hi, serif);
+  font-size: 0.86rem;
+  font-weight: 600;
+  line-height: 1.6;
+}
+.kd .kd-field input,
+.kd .kd-field select,
+.kd .kd-form__qs input,
+.kd .kd-people__find {
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  padding: 6px 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-size: 1rem;
+  transition: border-color var(--mo-2) var(--mo-ease);
+}
+.kd-field input:focus-visible,
+.kd-field select:focus-visible,
+.kd-form__qs input:focus-visible,
+.kd-people__find:focus-visible {
+  border-color: var(--accent);
+  outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  outline-offset: 0;
+}
+.kd-field__help {
+  color: var(--ink-3);
+  font-size: var(--t-mid);
+  line-height: 1.6;
+}
+.kd-three {
+  display: grid;
+  grid-template-columns: 1fr 1.5fr 1.2fr;
+  gap: 6px;
+}
+.kd-three--time {
+  grid-template-columns: 1fr 1fr 1.7fr;
+}
+.kd-field--all {
+  grid-column: 1 / -1;
+}
+.kd-hand {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 6px;
+}
+.kd-seg {
+  display: inline-flex;
+  padding: 3px;
+  border: 1px solid var(--line-2);
+  border-radius: 11px;
+  background: var(--paper);
+}
+.kd-seg button,
+.kd-chips button {
+  flex: 1;
+  min-height: 34px;
+  padding: 2px 14px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--ink-2);
+  cursor: pointer;
+  font-family: var(--f-hi, serif);
+  font-size: 0.92rem;
+  font-weight: 600;
+  line-height: 1.6;
+  white-space: nowrap;
+  transition: background-color var(--mo-2) var(--mo-ease), color var(--mo-2) var(--mo-ease), border-color var(--mo-2) var(--mo-ease);
+}
+.kd-seg button[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--on-accent, #fff);
+}
+.kd-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.kd-chips button {
+  flex: none;
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  background: var(--paper);
+}
+.kd-chips button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.kd .kd-link {
+  display: inline-block;
+  justify-self: start;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  cursor: pointer;
+  font-family: var(--f-hi, serif);
+  font-size: 0.9rem;
+  font-weight: 600;
+  text-align: left;
+  text-decoration: none;
+}
+.kd .kd-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.kd-place__list {
+  position: absolute;
+  top: 74px;
+  left: 0;
+  right: 0;
+  z-index: 6;
+  max-height: 320px;
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 20px 50px -22px color-mix(in srgb, #000 55%, transparent);
+  list-style: none;
+}
+.kd-place__list li {
+  display: grid;
+  padding: 6px 10px;
+  border-radius: 9px;
+  cursor: pointer;
+  line-height: 1.5;
+}
+.kd-place__list li[aria-selected="true"] {
+  background: var(--accent-soft);
+}
+.kd-place__list li.is-none {
+  color: var(--ink-2);
+  cursor: default;
+}
+.kd-place__list small {
+  color: var(--ink-2);
+  font-size: var(--t-mid);
+}
+
+/* ------------------------------------------------------------------ the form */
+.kd-form {
+  display: grid;
+  gap: 12px;
+  width: min(100%, 980px);
+  margin-inline: auto;
+}
+.kd-form__head h1 {
+  margin: 0;
+  font-size: clamp(1.3rem, 2.4vw, 1.7rem);
+  font-weight: 800;
+  line-height: 1.4;
+}
+.kd-form__set {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding: clamp(12px, 1.6vw, 20px);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.kd-form__set legend {
+  float: left;
+  width: 100%;
+  padding: 0;
+  font-family: var(--f-hi, serif);
+  font-weight: 700;
+}
+.kd-form__set legend + * {
+  clear: both;
+}
+.kd-form__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  gap: 12px 20px;
+  align-items: start;
+}
+.kd-form__echo {
+  padding: 6px 12px;
+  border-left: 3px solid var(--accent);
+  border-radius: 0 10px 10px 0;
+  background: var(--accent-soft);
+  font-weight: 600;
+}
+.kd-form__qs {
+  display: grid;
+  gap: 6px;
+}
+.kd-form__go {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.kd-form__go .adm-btn {
+  min-width: 170px;
+}
+.kd-pickai {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 8px 14px;
+}
+.kd-pickai__cost {
+  align-self: end;
+  padding-bottom: 8px;
+}
+
+/* ------------------------------------------------------------------ the open Kundali's own actions, and its reading */
+.kd-bar2 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.kd-read {
+  display: grid;
+  gap: 10px;
+  padding: 10px 16px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.kd-read__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 16px;
+}
+.kd-read small {
+  color: var(--ink-2);
+  font-size: var(--t-mid);
+}
+.kd-read__row p small {
+  display: block;
+}
+.kd-read__ask {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+}
+.kd-read__ask .kd-pickai {
+  width: 100%;
+}
+.kd-read__parts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+  gap: 6px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.kd-read__parts li {
+  display: grid;
+  grid-template-columns: 14px 1fr auto;
+  gap: 8px;
+  align-items: center;
+  font-size: 0.92rem;
+}
+.kd-read__parts i {
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--line-2);
+  border-radius: 50%;
+}
+.kd-read__parts .is-done i {
+  border-color: var(--up);
+  background: var(--up);
+}
+.kd-read__parts .is-failed i,
+.kd-read__parts .is-stopped i {
+  border-color: var(--down);
+}
+.kd-read__parts .is-running i {
+  border-color: var(--accent);
+  border-top-color: transparent;
+  animation: kd-turn 0.9s linear infinite;
+}
+@keyframes kd-turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+/* ------------------------------------------------------------------ strengths, facts, topics */
+.kd-areas ul {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.kd-areas li > * {
+  display: grid;
+  grid-template-columns: minmax(0, 11.5em) minmax(60px, 1fr) 2em 5.6em;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: 1.5;
+  text-align: left;
+}
+.kd-areas li > button {
+  cursor: pointer;
+}
+.kd-areas li > button:hover {
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+}
+.kd-areas small {
+  color: var(--ink-3);
+  font-size: var(--t-mid);
+  white-space: nowrap;
+}
+.kd-areas .kd-num {
+  text-align: right;
+}
+.kd-meter {
+  display: block;
+  height: 8px;
+  border-radius: 8px;
+  background: var(--neutral-bar, var(--surface-2));
+  overflow: hidden;
+}
+.kd-meter i {
+  display: block;
+  height: 100%;
+  border-radius: 8px;
+  background: #4a7eae;
+}
+.kd-meter--strong i {
+  background: var(--up);
+}
+.kd-meter--low i {
+  background: var(--warn);
+}
+.kd-message {
+  margin-top: 12px !important;
+  padding: 8px 14px;
+  border-left: 3px solid var(--accent);
+  color: var(--ink-2);
+}
+.kd-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.kd-facts li {
+  padding: 2px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+}
+.kd-facts span {
+  color: var(--ink-2);
+  font-size: 0.9rem;
+}
+.kd-topics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.kd-topics a {
+  padding: 1px 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  color: var(--ink-2);
+  font-family: var(--f-hi, serif);
+  font-size: 0.9rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+.kd-topics a:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.kd-reads {
+  columns: 2 440px;
+  column-gap: 12px;
+}
+.kd-reads .kd-card {
+  margin-bottom: 12px;
+  scroll-margin-top: 118px;
+  break-inside: avoid;
+}
+.kd-answer h4 {
+  margin: 0;
+  font-family: var(--f-hi, serif);
+  font-size: 0.98rem;
+}
+
+/* ------------------------------------------------------------------ the wheel and the blocks */
+.kd-wheel {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+}
+.kd-wheel__svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-top: -20px;
+  overflow: visible;
+  border-radius: 14px;
+  cursor: grab;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+  font-family: var(--f-hi, "Martel", serif);
+}
+.kd-wheel__svg:active {
+  cursor: grabbing;
+}
+.kd-wheel__edge,
+.kd-wheel__side {
+  fill: color-mix(in srgb, var(--accent) 42%, #17181c);
+}
+.kd-wheel__hub {
+  fill: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  stroke: var(--line-2);
+  stroke-width: 0.8;
+}
+.kd-wheel__edge {
+  filter: drop-shadow(0 16px 14px color-mix(in srgb, #000 26%, transparent));
+}
+.kd-wheel__floor,
+.kd-wheel__plate {
+  fill: var(--surface);
+  stroke: var(--line-2);
+  stroke-width: 0.8;
+}
+.kd-wheel__floor.is-odd {
+  fill: color-mix(in srgb, var(--accent) 5%, var(--surface));
+}
+.is-first .kd-wheel__floor {
+  fill: color-mix(in srgb, var(--accent) 16%, var(--surface));
+}
+.is-seen .kd-wheel__floor {
+  fill: color-mix(in srgb, var(--warn) 22%, var(--surface));
+}
+.kd-wheel__band {
+  stroke: var(--surface);
+  stroke-width: 1;
+}
+/* fire, earth, air, water */
+.kd-wheel__band--0 {
+  fill: color-mix(in srgb, #b5533c 26%, var(--surface));
+}
+.kd-wheel__band--1 {
+  fill: color-mix(in srgb, #5d7f4e 26%, var(--surface));
+}
+.kd-wheel__band--2 {
+  fill: color-mix(in srgb, #b08d3c 26%, var(--surface));
+}
+.kd-wheel__band--3 {
+  fill: color-mix(in srgb, #3f6f9c 28%, var(--surface));
+}
+.kd-wheel__name {
+  fill: var(--ink);
+  font-weight: 700;
+}
+.kd-wheel__house {
+  fill: var(--ink-3);
+  font-size: 11px;
+  font-weight: 700;
+}
+.kd-wheel__nak {
+  fill: none;
+  stroke: var(--ink-3);
+  stroke-width: 0.9;
+}
+.kd-wheel__asc path {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+.kd-wheel__asc text {
+  fill: var(--accent);
+  font-size: 13px;
+  font-weight: 800;
+}
+.kd-wheel__foot path {
+  fill: none;
+  stroke-width: 1;
+  stroke-opacity: 0.6;
+}
+.kd-wheel__foot .kd-wheel__tick {
+  stroke-width: 2.6;
+  stroke-opacity: 1;
+}
+.kd-wheel__foot ellipse {
+  fill: color-mix(in srgb, #000 22%, transparent);
+}
+.kd-wheel__ball {
+  cursor: pointer;
+}
+.kd-wheel__ball path {
+  fill: none;
+  stroke: var(--ink-3);
+  stroke-width: 1.1;
+}
+.kd-wheel__ball .kd-wheel__hit {
+  fill: transparent;
+}
+.kd-wheel__ball.is-on circle:not(.kd-wheel__hit) {
+  stroke: var(--ink);
+  stroke-width: 2;
+}
+.kd-wheel__ball text {
+  fill: #fff;
+  font-size: 12px;
+  font-weight: 800;
+  pointer-events: none;
+}
+.kd-wheel__arc {
+  fill: none;
+  stroke-width: 2;
+  stroke-dasharray: 5 4;
+  stroke-linecap: round;
+}
+.kd-wheel__now circle {
+  fill: var(--surface);
+  stroke: var(--accent);
+  stroke-width: 1.2;
+}
+.kd-wheel__now text {
+  fill: var(--accent);
+  font-size: 10px;
+  font-weight: 700;
+}
+.kd-wheel__pick,
+.kd-wheel__acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  justify-content: center;
+}
+.kd-wheel__pick button,
+.kd-wheel__acts button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 1px 9px;
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink-2);
+  cursor: pointer;
+  font-family: var(--f-hi, serif);
+  font-size: 0.86rem;
+  font-weight: 600;
+  line-height: 1.6;
+  transition: border-color var(--mo-2) var(--mo-ease), background-color var(--mo-2) var(--mo-ease);
+}
+.kd-wheel__pick button:hover,
+.kd-wheel__acts button:hover {
+  border-color: var(--accent);
+}
+.kd-wheel button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+.kd-wheel__pick {
+  gap: 4px;
+}
+.kd-wheel__pick button {
+  gap: 4px;
+  padding-inline: 7px;
+}
+.kd-wheel__pick i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+.kd-wheel__say {
+  min-height: 1.7em;
+  color: var(--ink-2);
+  font-size: 0.92rem;
+  line-height: 1.65;
+  text-align: center;
+}
+.kd-wheel__say b {
+  color: var(--ink);
+}
+.kd-block {
+  --block: var(--accent);
+  cursor: pointer;
+}
+.kd-block--strong {
+  --block: #2c8257;
+}
+.kd-block--mid {
+  --block: #3f6f9c;
+}
+.kd-block--low {
+  --block: #b0722a;
+}
+.kd-block path {
+  stroke: color-mix(in srgb, var(--block) 55%, #000);
+  stroke-width: 0.5;
+  stroke-linejoin: round;
+}
+.kd-block__top {
+  fill: color-mix(in srgb, var(--block) 78%, #fff);
+}
+.kd-block__wall--a,
+.kd-block__wall--in {
+  fill: color-mix(in srgb, var(--block) 72%, #000);
+}
+.kd-block__wall--b {
+  fill: color-mix(in srgb, var(--block) 86%, #000);
+}
+.kd-block__wall--out {
+  fill: var(--block);
+}
+.kd-block.is-on path {
+  stroke: var(--ink);
+  stroke-width: 1.4;
+}
+.kd-block text,
+.kd-block__say {
+  pointer-events: none;
+}
+.kd-block__sign {
+  fill: var(--ink-2);
+  font-size: 11px;
+  font-weight: 700;
+}
+.kd-block__n {
+  fill: #fff;
+  font-size: 15px;
+  font-weight: 800;
+}
+.kd-block__house {
+  fill: #fff;
+  font-size: 9px;
+  font-weight: 700;
+}
+
+@media (max-width: 1000px) {
+  .kd-hero {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .kd-hero .kd-wheel {
+    width: min(100%, 520px);
+    margin-inline: auto;
+  }
+}
+
 @media (max-width: 720px) {
+  .kd-top__title,
+  .kd-back__t,
+  .kd-long {
+    display: none;
+  }
+  .kd-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .kd-now {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .kd-people {
+    margin-inline: 0 auto;
+  }
+  .kd-people__box {
+    right: auto;
+    left: -52px;
+  }
+  .kd-form__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .kd-seg {
+    display: flex;
+  }
+  .kd-seg button {
+    padding-inline: 8px;
+  }
+  .kd-form__go .adm-btn {
+    flex: 1;
+  }
+  .kd-areas li > * {
+    grid-template-columns: minmax(0, 1fr) 72px 1.8em;
+    padding-inline: 0;
+  }
+  .kd-areas__w,
+  .kd-areas__k small {
+    display: none;
+  }
+  /* the wheel is drawn smaller here, so its letters are set larger */
+  .kd-hero .kd-wheel {
+    width: calc(100% + 16px);
+    margin-inline: -8px;
+  }
+  .kd-wheel__name {
+    font-size: 17px;
+  }
+  .kd-wheel__ball text,
+  .kd-wheel__house {
+    font-size: 14px;
+  }
+  .kd-wheel__now text {
+    font-size: 12px;
+  }
   .kd-top__title {
     font-size: 1.02rem;
   }
@@ -1053,27 +1917,91 @@
   .kd-papers__add,
   .kd-chartfile,
   .kd-viewer,
+  .kd-read,
+  .kd-bar2,
+  .kd-wheel__pick,
+  .kd-wheel__acts,
+  .kd-wheel__say,
+  .kd-topics,
+  .kd-empty,
   .adm-tip {
     display: none !important;
   }
+  body:has(.kd),
+  .adm:has(> .kd),
   .kd {
+    --paper: #fff;
+    min-height: 0;
+    background: #fff;
     color: #000;
-    font-size: 11pt;
+    font-size: 9.5pt;
+    line-height: 1.6;
+  }
+  .kd-wrap {
+    width: 100%;
+    padding: 0;
+  }
+  /* the long containers are plain blocks here: a grid broken across sheets prints one part over the next */
+  .kd-main,
+  .kd-panel,
+  .kd-panel[hidden],
+  .kd-sec,
+  .kd-reads,
+  .kd-hero {
+    display: block !important;
+  }
+  .kd-sec,
+  .kd-main > *,
+  .kd-panel > *,
+  .kd-sec > * + *,
+  .kd-reads > * + * {
+    margin-top: 10px;
   }
   .kd-card,
+  .kd-house,
+  .kd-yoga,
   .kd-hero {
     box-shadow: none;
     break-inside: avoid;
   }
-  .kd-sec {
-    break-inside: auto;
+  .kd-card {
+    padding: 10px 12px;
   }
-  /* long readings flow over pages; the "read more" lines themselves are not needed on paper */
+  /* long readings flow over sheets, and a heading never stands alone at the foot of one */
+  .kd-prose,
   .kd-dasha-read,
   .kd-sadhana .kd-card,
-  .kd-prose {
+  .kd-upay .kd-card,
+  .kd-card:has(table, .kd-md, .kd-ad) {
     break-inside: auto;
   }
+  .kd-sec__head,
+  .kd h2,
+  .kd h3,
+  .kd h4 {
+    break-after: avoid;
+  }
+  .kd-sec__head,
+  .kd li,
+  .kd tr,
+  .kd-prose p {
+    break-inside: avoid;
+  }
+  .kd-tiles,
+  .kd-now {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .kd-hero .kd-wheel {
+    width: 330px;
+    margin: 6px auto 0;
+  }
+  /* a tab first shown on paper would print its bars at the start of their movement: empty */
+  .kd *,
+  .kd *::before {
+    animation: none !important;
+    transition: none !important;
+  }
+  /* the "read more" lines themselves are not needed on paper */
   .kd-fold summary {
     display: none;
   }

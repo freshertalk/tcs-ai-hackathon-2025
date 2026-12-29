@@ -10,12 +10,18 @@
 //                  files beside the temple's media, shown on the page and downloadable, to superadmins only. A file is
 //                  checked by its first bytes (a PDF, a JPEG, a PNG or a WEBP), never by the name it arrives with.
 //
-// Nothing here is read by the trading desk, the AI or any other page: it has no way to reach an account or an order,
-// and no AI model is ever shown it.
+//   OTHERS         Kundalis made on the page from a birth's details, with a reading by the AI the owner picks
+//                  (kundali-people.js, 29 Dec 2026).
+//
+// Nothing here is read by the trading desk or any other page: it has no way to reach an account or an order. This record,
+// the owner's own chart and papers, is never shown to an AI model either: only a chart made from the form is, and only when
+// the owner presses for its reading.
 
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
+const { People, PeopleError } = require("./kundali-people");
+const { positions } = require("./jyotish/astro");
 
 const NAME = "kundali/record.json";
 const MAX_CHART = 600 * 1024; // the chart and its reading, as JSON
@@ -64,10 +70,11 @@ function chartProblem(c) {
 }
 
 class Kundali {
-  constructor({ docs, dir, now = () => Date.now() }) {
+  constructor({ docs, dir, ai = null, now = () => Date.now(), people = null }) {
     this.docs = docs;
     this.dir = path.resolve(dir, "media");
     this.now = now;
+    this.people = people || new People({ docs, ai, now });
   }
 
   _load() {
@@ -93,6 +100,16 @@ class Kundali {
       documents: d.documents.filter((x) => this._path(x)).map((x) => this._shape(x)),
       limits: { maxFile: MAX_FILE, maxItems: MAX_ITEMS, maxPart: MAX_PART, maxChart: MAX_CHART },
     };
+  }
+
+  /** The whole page: this record, the Kundalis made here, the AI choices; and with `id` that person's chart in place of the owner's. */
+  page(id = "") {
+    const v = this.view();
+    const p = this.people;
+    // where the nine are at this moment, for the wheel's outer ring (sidereal degrees)
+    const at = this.now();
+    const sky = { at: new Date(at).toISOString(), lon: Object.fromEntries(Object.entries(positions(at)).map(([k, x]) => [k, Math.round(x.lon * 100) / 100])) };
+    return { ...v, mine: Boolean(v.chart), people: p.list(), ai: p.choices(), options: p.options(), sky, ...(id ? { chart: null, person: p.view(id) } : {}) };
   }
 
   /* ------------------------------------------------------------------ the chart */
@@ -248,7 +265,7 @@ function mountKundali(app, { kundali, requireSuper, limiter, audit = () => {} })
     try {
       res.json(await fn(req, res));
     } catch (err) {
-      if (err instanceof KundaliError) return res.status(err.status).json({ error: err.code, message: err.message });
+      if (err instanceof KundaliError || err instanceof PeopleError) return res.status(err.status).json({ error: err.code, message: err.message });
       console.error("[kundali]", err && err.message ? err.message : err);
       res.status(500).json({ error: "kundali_failed", message: "The Kundali could not be saved." });
     }
@@ -256,7 +273,56 @@ function mountKundali(app, { kundali, requireSuper, limiter, audit = () => {} })
   const by = (req) => (req.user && req.user.email) || "";
   const mark = (req, type) => audit(req, type, by(req));
 
-  app.get("/api/admin/kundali", requireSuper, wrap(async () => kundali.view()));
+  app.get("/api/admin/kundali", requireSuper, wrap(async (req) => kundali.page(String(req.query.id || ""))));
+
+  /* Kundalis made from a birth's details (kundali-people.js) */
+  const people = kundali.people;
+  app.get("/api/admin/kundali/places", requireSuper, limiter(240, 5 * 60 * 1000), wrap(async (req) => ({ places: await people.places(String(req.query.q || "")) })));
+  // make one, or with an id make it again from corrected details; `read` starts the reading in the same press
+  app.post(
+    "/api/admin/kundali/people",
+    requireSuper,
+    limiter(40, 15 * 60 * 1000),
+    wrap(async (req) => {
+      const b = req.body || {};
+      const id = await people.create(b, by(req));
+      mark(req, "kundali_made");
+      let note = "";
+      if (b.read && b.read.provider) {
+        // the chart stands even when the reading cannot start: the page says why
+        try {
+          people.read(id, b.read);
+        } catch (err) {
+          if (!(err instanceof PeopleError)) throw err;
+          note = err.message;
+        }
+      }
+      return { ...kundali.page(id), note };
+    })
+  );
+  app.put(
+    "/api/admin/kundali/people/:id",
+    requireSuper,
+    limiter(120, 15 * 60 * 1000),
+    wrap(async (req) => {
+      const b = req.body || {};
+      const id = String(req.params.id);
+      if (b.read) people.read(id, { provider: String(b.read.provider || ""), model: String(b.read.model || ""), only: Array.isArray(b.read.only) ? b.read.only.map(String) : null });
+      else people.save(id, { saved: b.saved, name: b.name });
+      mark(req, b.read ? "kundali_reading_asked" : "kundali_saved");
+      return kundali.page(id);
+    })
+  );
+  app.delete(
+    "/api/admin/kundali/people/:id",
+    requireSuper,
+    limiter(60, 15 * 60 * 1000),
+    wrap(async (req) => {
+      people.remove(String(req.params.id));
+      mark(req, "kundali_removed");
+      return kundali.page();
+    })
+  );
 
   // the chart arrives as the bytes of its file (a few hundred kilobytes: more than the API's ordinary JSON limit)
   app.put(
@@ -281,7 +347,12 @@ function mountKundali(app, { kundali, requireSuper, limiter, audit = () => {} })
     })
   );
   app.get("/api/admin/kundali/chart/export", requireSuper, limiter(60, 15 * 60 * 1000), (req, res) => {
-    const f = kundali.chartFile();
+    let f = null;
+    try {
+      f = req.query.id ? people.exportFile(String(req.query.id)) : kundali.chartFile();
+    } catch (_) {
+      /* that person is not here: said below */
+    }
     if (!f) return res.status(404).json({ error: "not_found", message: "There is no chart to export yet." });
     mark(req, "kundali_chart_exported");
     res.set({ "Content-Type": "application/json; charset=utf-8", "Content-Disposition": `attachment; filename="${f.name}"`, "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" });

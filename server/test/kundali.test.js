@@ -194,6 +194,10 @@ test("the Kundali is for superadmins only: an admin and a visitor are refused on
     ["DELETE", `/api/admin/kundali/documents/${docId}`],
     ["GET", `/api/admin/kundali/documents/${docId}`],
     ["GET", `/api/admin/kundali/documents/${docId}?download=1`],
+    ["GET", "/api/admin/kundali/places?q=varanasi"],
+    ["POST", "/api/admin/kundali/people", {}],
+    ["PUT", "/api/admin/kundali/people/0123456789abcdef", { saved: true }],
+    ["DELETE", "/api/admin/kundali/people/0123456789abcdef"],
   ];
   for (const [method, url, body] of routes) {
     assert.equal((await s.request(method, url, { body })).status, 401, `${method} ${url} without a session`);
@@ -250,4 +254,29 @@ test("the Kundali is for superadmins only: an admin and a visitor are refused on
   assert.equal((await s.request("GET", "/api/admin/kundali", { cookie: helper })).status, 200);
   await s.request("PUT", "/api/admin/admins/helper%40example.com", { cookie: owner, body: { role: "admin" } });
   assert.equal((await s.request("GET", "/api/admin/kundali", { cookie: helper })).status, 403);
+});
+
+test("a Kundali made over the routes: a place found, the chart worked out apart, kept, read back, exported and removed", async (t) => {
+  const s = await boot();
+  t.after(s.close);
+  const owner = await s.login(SUPERADMIN_EMAIL);
+  const call = (method, url, body) => s.request(method, `/api/admin/kundali${url}`, { cookie: owner, body });
+  const place = (await call("GET", `/places?q=${encodeURIComponent("वाराणसी")}`)).json.places[0];
+  assert.equal(place.name, "वाराणसी, उत्तर प्रदेश");
+  const form = { name: "परीक्षण", gender: "स्त्री", date: "1990-01-15", time: "09:30", timeKind: "exact", place };
+  assert.deepEqual([(await call("POST", "/people", { ...form, date: "" })).status, (await call("POST", "/people", { ...form, date: "" })).json.message], [400, "जन्म तिथि सही नहीं है।"]);
+  // no company has a key on this server: the calculated Kundali is made all the same, and the answer says why nothing was written
+  const made = (await call("POST", "/people", { ...form, read: { provider: "anthropic", model: "" } })).json;
+  assert.equal(made.person.chart.planets.length, 9);
+  assert.match(made.note, /कुंजी/);
+  assert.deepEqual([made.people.length, made.people[0].saved, made.mine, made.ai.provider], [1, false, false, ""]);
+  const id = made.person.id;
+  assert.equal((await call("PUT", `/people/${id}`, { saved: true })).json.people[0].saved, true);
+  assert.equal((await call("PUT", `/people/${id}`, { read: { provider: "anthropic" } })).status, 409);
+  assert.equal((await call("GET", `?id=${id}`)).json.person.input.gender, "स्त्री");
+  assert.equal((await call("GET", "?id=nobody")).status, 404);
+  const file = await call("GET", `/chart/export?id=${id}`);
+  assert.equal(chartProblem(JSON.parse(file.raw.toString("utf8"))), "", "an exported Kundali can be put in place as a chart");
+  assert.equal((await call("GET", "/chart/export?id=nobody")).status, 404);
+  assert.deepEqual((await call("DELETE", `/people/${id}`)).json.people, []);
 });

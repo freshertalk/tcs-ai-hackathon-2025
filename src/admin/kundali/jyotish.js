@@ -23,6 +23,32 @@ export const HOUSE_NAMES = ["लग्न (तनु)", "धन", "पराक�
 export const ORDINALS = ["प्रथम", "द्वितीय", "तृतीय", "चतुर्थ", "पंचम", "षष्ठ", "सप्तम", "अष्टम", "नवम", "दशम", "एकादश", "द्वादश"];
 const MONTHS = ["जनवरी", "फ़रवरी", "मार्च", "अप्रैल", "मई", "जून", "जुलाई", "अगस्त", "सितंबर", "अक्टूबर", "नवंबर", "दिसंबर"];
 
+/* each graha's traditional colour, toned down so that white letters read on it and it stands out in day and night dress */
+export const PLANET_COLOUR = { su: "#c9721b", mo: "#6f86a6", ma: "#b5392c", me: "#2c8257", ju: "#a87c12", ve: "#a0578f", sa: "#40507f", ra: "#5f5a6b", ke: "#87593c" };
+
+/** A planet's place on the circle, 0–360: as calculated, or from the sign and degrees a printed horoscope gives. */
+export function lonOf(p) {
+  if (!p) return null;
+  if (Number.isFinite(p.lon)) return p.lon;
+  const m = /(\d+)\D+(\d+)?/.exec(String(p.deg || ""));
+  return Number.isInteger(p.sign) && m ? (p.sign - 1) * 30 + Number(m[1]) + Number(m[2] || 0) / 60 : null;
+}
+export const signOfLon = (lon) => Math.floor((((lon % 360) + 360) % 360) / 30) + 1;
+
+/** The part of the day an hour is called in Hindi, and a clock time as it is said: "सुबह 6:20". */
+export const dayPart = (h) => (h < 4 ? "रात" : h < 12 ? "सुबह" : h < 16 ? "दोपहर" : h < 20 ? "शाम" : "रात");
+export function sayTime(hhmm) {
+  const m = /^(\d{2}):(\d{2})/.exec(String(hhmm || ""));
+  return m ? `${dayPart(Number(m[1]))} ${Number(m[1]) % 12 || 12}:${m[2]}` : "";
+}
+const DAYS = ["रविवार", "सोमवार", "मंगलवार", "बुधवार", "गुरुवार", "शुक्रवार", "शनिवार"];
+export const MONTH_NAMES = MONTHS;
+/** The weekday of a real date, or "" for one that does not exist (31 April). */
+export function weekday([y, m, d]) {
+  const t = new Date(Date.UTC(y, m - 1, d));
+  return t.getUTCMonth() === m - 1 && t.getUTCDate() === d ? DAYS[t.getUTCDay()] : "";
+}
+
 /** Which house a sign is, counted from the ascendant's sign (1 … 12). */
 export const houseOf = (sign, lagna) => (((sign - lagna) % 12) + 12) % 12 + 1;
 

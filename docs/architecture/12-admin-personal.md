@@ -289,6 +289,13 @@ shared dialog, `Alert`/`Loading` and `useTopics`. No market data is read.
 
 ### 3.3 Kundali (`/vdesk/kundali`)
 
+> **Rewritten on 29 Dec 2026; the description below is of the page before that.** The page is now a shell (`Kundali.jsx`) with a
+> people menu and tabs (`Tabs.jsx`), a form that makes a new Kundali (`BirthForm.jsx`), the state of the AI's reading
+> (`ReadingBar.jsx`), the zodiac wheel and the ashtakavarga blocks drawn in perspective as SVG (`SkyWheel.jsx`), shared pieces
+> (`parts.jsx`) and the papers (`Papers.jsx`, unchanged). It is held by `Kundali.test.js` and `making.test.js`. The server side is in
+> `03-server-personal.md`, section 3.7.
+
+
 **Route and access.** `AdminApp.jsx:264`, `<Gate superOnly>`. The server guards every route with `requireSuper`
 (`server/kundali.js:259-315`). It does not use the shared `Shell`: it draws its own sticky header with a link back to the
 private home, a print button and a light/dark toggle (`Kundali.jsx:513-540`), sets the document title and
