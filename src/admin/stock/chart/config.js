@@ -46,3 +46,44 @@ export const TOOLS = [
   { id: "measure", label: "Measure", icon: "⇕", tip: "Click two points to measure the move: price, percent and bars." },
 ];
 export const FIB_LEVELS = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
+
+/* ------------------------------------------------ an intraday desk opens on the day (29 Dec 2026) */
+export const PREFS_V = 2;
+const DAY_STUDIES = ["vol", "vwap", "ema20"];
+
+/**
+ * What the chart starts with. Until 29 Dec 2026 it opened on daily candles and saved that by itself, so a saved "day" was
+ * nobody's choice: it is read once as "not chosen" and becomes 5-minute candles with VWAP. Every later choice is kept.
+ */
+export function startPrefs(saved) {
+  const p = saved && typeof saved === "object" ? saved : {};
+  const old = p.v !== PREFS_V;
+  const untouched = !Array.isArray(p.studies) || (old && p.studies.join() === DEFAULT_STUDIES.join());
+  return { ...p, v: PREFS_V, interval: !p.interval || (old && p.interval === "day") ? "5minute" : p.interval, studies: untouched ? DAY_STUDIES : p.studies, call: p.call !== false };
+}
+
+/** The live call as lines on the chart: the side in play with its stop and targets, or else where each side would begin. */
+export function callLines(picture) {
+  const sides = picture ? [picture.buy, picture.sell].filter(Boolean) : [];
+  const ok = (x) => typeof x === "number" && Number.isFinite(x);
+  const on = sides.find((x) => x.state === "in play");
+  const out = on
+    ? [
+        { kind: "in", title: on.side === "long" ? "Buy" : "Sell", price: on.entry },
+        { kind: "stop", title: "Stop", price: on.stop },
+        ...(on.targets || []).slice(0, 2).map((t, i) => ({ kind: "target", title: `Target ${i + 1}`, price: t.price })),
+      ]
+    : sides.filter((x) => x.state === "waits").map((x) => ({ kind: "wait", title: x.side === "long" ? "Buy above" : "Sell below", price: x.entry }));
+  return out.filter((x) => ok(x.price));
+}
+
+/**
+ * The price scale with the call's lines in it: a line up to one more height of the candles away is brought into view;
+ * a far one is left out, so it never flattens the candles.
+ */
+export function withLines(range, prices) {
+  if (!range) return range;
+  const reach = range.maxValue - range.minValue;
+  const near = prices.filter((p) => p >= range.minValue - reach && p <= range.maxValue + reach);
+  return { minValue: Math.min(range.minValue, ...near), maxValue: Math.max(range.maxValue, ...near) };
+}

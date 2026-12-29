@@ -53,7 +53,8 @@ export default function DeskGuide({ place = "top" }) {
 
       <ol className="dbg__steps">
         <li>
-          <b>The clear picture.</b> One sentence on what to do now, which way each reading points, and the buy and the sell side by side with how often each target comes first.
+          <b>The clear picture.</b> One sentence on what to do now, which way each reading points, and the buy and the sell side by side with how often each target comes first. The
+          chart beside it (5-minute candles with VWAP) draws the same entry, stop and targets.
         </li>
         <li>
           <b>The grade.</b> A, B, C or “No trade”. A means the set-up, the market, the day’s trend and the forecast agree. C means something important is against it: trade smaller

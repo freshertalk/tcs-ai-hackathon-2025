@@ -238,26 +238,34 @@
 /* ---------------------------------------------------------------- the cockpit's places, intraday order (1280px and wider) */
 @media (min-width: 1280px) {
   .adm .tm .an.dk4 .sv--cockpit.sv--now {
+    /* 29 Dec 2026: the clear picture and the chart side by side on the first screen. Three columns: the picture ends where the
+       first does, the chart takes the other two, and from the news down the rail has the third */
+    grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr) clamp(340px, 25vw, 470px);
     grid-template-areas:
-      "head head"
-      "notes notes"
-      "guide guide"
-      "now now"
-      "levels levels"
-      "low rail"
-      "news rail"
-      "glance rail"
-      "review rail"
-      "top rail"
-      "body rail"
-      "fc rail";
-    grid-template-rows: auto auto auto auto auto auto auto auto auto auto auto 1fr;
+      "head head head"
+      "notes notes notes"
+      "guide guide guide"
+      "now low low"
+      "levels levels levels"
+      "news news rail"
+      "glance glance rail"
+      "review review rail"
+      "top top rail"
+      "body body rail"
+      "fc fc rail";
+    grid-template-rows: auto auto auto auto auto auto auto auto auto auto 1fr;
   }
   /* 27 Dec 2026: the guide, the key levels and the news have places of their own. Without one, the grid dropped each
      into whatever cell was free: the key levels landed in the narrow rail column, its names broken letter by letter. */
   .adm .tm .an.dk4 .sv--cockpit.sv--now > .dkg {
     grid-area: guide;
     margin-top: 12px;
+  }
+  /* the chart stays in view beside the picture and the plan while those are read */
+  .adm .tm .an.dk4 .sv--cockpit.sv--now > .sv__low > .sv__chart {
+    align-self: start;
+    position: sticky;
+    top: calc(var(--tm-top) + var(--dk-head) + 12px);
   }
   .adm .tm .an.dk4 .sv--cockpit.sv--now > .kl {
     grid-area: levels;
@@ -377,6 +385,7 @@
 }
 .tp__num {
   display: grid;
+  align-content: start;
   gap: 1px;
   min-width: 0;
 }

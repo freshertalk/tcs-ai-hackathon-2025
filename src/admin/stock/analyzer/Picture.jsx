@@ -20,7 +20,7 @@ function Plan({ p }) {
       </dd>
     </div>
   );
-  const odds = (t) => (isNum(t.first) ? `${t.first} in 100 get here before the stop` : "");
+  const odds = (t) => (isNum(t.first) ? `${t.first} in 100 before the stop` : "");
   return (
     <section className={`pc__side pc__side--${long ? "buy" : "sell"}${p.state === "in play" ? " is-on" : ""}`} aria-label={long ? "The buy" : "The sell"}>
       <h4>

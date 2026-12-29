@@ -33,3 +33,11 @@ The ticket is the same one, with the same checks, and nothing is sent until it i
 - The how-to guide is one folded line there, even on a first visit: the answer comes first (it stood 1,700 px tall in front of it).
 - A label in the 5-minute chart's legend shared the class `kp` with the full-screen chart page once both stylesheets were loaded, and stood a whole screen tall and black. It is `kplan` now.
 - The tall dark stretch in a full-page screenshot, before the last cards, is the session history: `content-visibility: auto` draws it only when it is on screen.
+
+## 4. The picture and the chart on one screen (29 Dec 2026)
+
+The chart stood a screen and a half down the Desk, under the plan and the levels, and opened on daily candles.
+
+- **Side by side.** From 1280 px the clear picture and the plan stand on the left and the chart on the right, both on the first screen. The chart stays in view while the plan is read. Narrower, it follows the plan, ahead of the levels.
+- **Opens on the day.** 5-minute candles with volume, VWAP and the 20 EMA (`startPrefs` in `chart/config.js`). The old default had saved "day" by itself, so a saved "day" from before is taken for no choice, once; every later choice is kept. Without Zerodha the chart shows daily candles and goes back to the chosen interval when it returns.
+- **The call on the candles.** The side in play is drawn with its entry, stop and two targets; when neither is in play, the prices where each would begin (`callLines`). Lines near the candles are brought into the scale, far ones are not, so the candles are never flattened (`withLines`). View → "The live call" hides them.

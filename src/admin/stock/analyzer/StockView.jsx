@@ -609,13 +609,7 @@ export default function StockView({ symbol, quote, status, streaming = false, in
         aside={hasPlan ? null : <BeforeYouAct day={dayCall} cast={cast.data} price={px} squareOff={morning && morning.squareOff} />}
       />
 
-      {/* 27 Dec 2026: the readings (RSI, VWAP, ATR, order book, circuit limits) and every level above and below the price,
-          nearest first, in one view before the chart. The figures after the chart no longer repeat the levels. */}
-      <KeyLevels symbol={symbol} a={a} v={vd} quote={quote} price={px} prevClose={pc} high={dayHigh} low={dayLow} onAll={() => openTab("levels")} />
-
-      {wide && panel}
-
-      {/* the chart comes next, fitted to what the screen has left, so it is seen with the price and the figures */}
+      {/* 29 Dec 2026: the chart stands beside the clear picture on a wide screen and right under it on a narrow one */}
       <div className="sv__low">
         <section className="an-card sv__chart" aria-label="Chart">
           <div className="sv__chartbar">
@@ -649,7 +643,7 @@ export default function StockView({ symbol, quote, status, streaming = false, in
             )}
           </div>
           {mode === "pro" ? (
-            <ProChart symbol={symbol} live={live} height={cockpit.chartHeight} />
+            <ProChart symbol={symbol} live={live} height={cockpit.chartHeight} picture={vd && vd.available ? vd.picture : null} />
           ) : mode === "m1" ? (
             m1 ? (
               <>
@@ -682,6 +676,12 @@ export default function StockView({ symbol, quote, status, streaming = false, in
           )}
         </section>
       </div>
+
+      {/* 27 Dec 2026: the readings (RSI, VWAP, ATR, order book, circuit limits) and every level above and below the price,
+          nearest first, in one view after the chart. The figures after the chart no longer repeat the levels. */}
+      <KeyLevels symbol={symbol} a={a} v={vd} quote={quote} price={px} prevClose={pc} high={dayHigh} low={dayLow} onAll={() => openTab("levels")} />
+
+      {wide && panel}
 
       {/* 27 Dec 2026: News & events — the exchange's filings and today's headlines at once, the AI's read on need or on a press */}
       <NewsEvents symbol={symbol} marketOpen={Boolean(status && status.marketHours)} />

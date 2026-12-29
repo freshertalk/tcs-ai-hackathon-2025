@@ -21,7 +21,7 @@ import {
 import { api } from "../../api";
 import { adminPath } from "../../paths";
 import { useTick } from "../analyzer/liveTicks";
-import { CHART_TYPES, DEFAULT_STUDIES, FIB_LEVELS, STUDIES, studyOf, TOOLS } from "./config";
+import { callLines, CHART_TYPES, FIB_LEVELS, PREFS_V, startPrefs, STUDIES, studyOf, TOOLS, withLines } from "./config";
 import * as S from "./studies";
 import TechSummary from "./TechSummary";
 import "./chart.css";
@@ -70,14 +70,15 @@ function palette(el) {
  * @param standalone  the chart is the whole page (opened in its own tab): it fills the window and
  *                    has no "open in a new tab" button of its own
  */
-export default function ProChart({ symbol, live = false, height = null, standalone = false }) {
-  const prefs0 = useMemo(readPrefs, []);
-  const [interval, setInterval_] = useState(prefs0.interval || "day");
+export default function ProChart({ symbol, live = false, height = null, standalone = false, picture = null }) {
+  const prefs0 = useMemo(() => startPrefs(readPrefs()), []);
+  const [interval, setInterval_] = useState(prefs0.interval);
   const [type, setType] = useState(prefs0.type || "candles");
-  const [studies, setStudies] = useState(Array.isArray(prefs0.studies) ? prefs0.studies : DEFAULT_STUDIES);
+  const [studies, setStudies] = useState(prefs0.studies);
   const [scale, setScale] = useState(prefs0.scale || "normal");
   const [showPatterns, setShowPatterns] = useState(Boolean(prefs0.patterns));
   const [showPivots, setShowPivots] = useState(Boolean(prefs0.pivots));
+  const [showCall, setShowCall] = useState(prefs0.call);
   const [tool, setTool] = useState("cursor");
   const [drawings, setDrawings] = useState(() => readDrawings(symbol));
   const [pending, setPending] = useState(null); // first click of a two-click tool
@@ -95,11 +96,12 @@ export default function ProChart({ symbol, live = false, height = null, standalo
   const chartRef = useRef(null);
   const series = useRef({});
   const drawn = useRef([]);
-  const iv = S.intervalOf(interval);
+  // without Zerodha there are daily candles only: the chart shows those and returns to your interval when it is back
+  const iv = S.intervalOf(!live && S.intervalOf(interval).sec < 86400 ? "day" : interval);
   const intraday = iv.sec < 86400;
   const tick = useTick(live ? symbol : null);
 
-  useEffect(() => savePrefs({ interval, type, studies, scale, patterns: showPatterns, pivots: showPivots }), [interval, type, studies, scale, showPatterns, showPivots]);
+  useEffect(() => savePrefs({ v: PREFS_V, interval, type, studies, scale, patterns: showPatterns, pivots: showPivots, call: showCall }), [interval, type, studies, scale, showPatterns, showPivots, showCall]);
   useEffect(() => {
     setDrawings(readDrawings(symbol));
     setPending(null);
@@ -402,6 +404,30 @@ export default function ProChart({ symbol, live = false, height = null, standalo
     }
   }, [drawings, buildKey]);
 
+  // the live call on the candles (29 Dec 2026): the prices of "one clear picture" as lines, redrawn only when one of them moves
+  const lines = JSON.stringify(showCall ? callLines(picture) : []);
+  useEffect(() => {
+    const sr = series.current;
+    if (!chartRef.current || !sr.main) return undefined;
+    const main = sr.main;
+    const c = palette(box.current);
+    const tone = { in: c.accent, stop: c.down, target: c.up, wait: c.ink };
+    const wanted = JSON.parse(lines);
+    const prices = wanted.map((x) => x.price);
+    // on the percent and log scales the range is not in rupees: there the scale is left alone
+    main.applyOptions({
+      autoscaleInfoProvider: (own) => {
+        const o = own();
+        return o && scale === "normal" ? { ...o, priceRange: withLines(o.priceRange, prices) } : o;
+      },
+    });
+    const made = wanted.map((x) => main.createPriceLine({ price: x.price, color: tone[x.kind], lineWidth: 1, lineStyle: x.kind === "in" ? LineStyle.Solid : LineStyle.Dashed, axisLabelVisible: true, title: x.title }));
+    return () => {
+      // a chart built again took its lines with it
+      if (series.current.main === main) made.forEach((l) => main.removePriceLine(l));
+    };
+  }, [lines, buildKey, scale]);
+
   // clicks on the chart feed the drawing tools
   useEffect(() => {
     const chart = chartRef.current;
@@ -490,7 +516,7 @@ export default function ProChart({ symbol, live = false, height = null, standalo
   return (
     <section className={`kc ${full ? "is-full" : ""} ${standalone ? "kc--page" : ""}`} ref={box} aria-label={`Chart of ${symbol}`}>
       <div className="kc__bar" role="toolbar" aria-label="Chart controls">
-        <select className="kc__sel kc__ivsel" value={interval} onChange={(e) => setInterval_(e.target.value)} aria-label="Interval">
+        <select className="kc__sel kc__ivsel" value={iv.id} onChange={(e) => setInterval_(e.target.value)} aria-label="Interval">
           {S.INTERVALS.map((x) => (
             <option key={x.id} value={x.id} disabled={!live && x.sec < 86400}>
               {x.label}
@@ -499,7 +525,7 @@ export default function ProChart({ symbol, live = false, height = null, standalo
         </select>
         <div className="kc__iv kc__ivbtns" role="group" aria-label="Interval">
           {S.INTERVALS.map((x) => (
-            <button key={x.id} type="button" aria-pressed={interval === x.id} disabled={!live && x.sec < 86400} onClick={() => setInterval_(x.id)} data-tip={x.sec < 86400 && !live ? "Intraday intervals need the Zerodha connection." : undefined}>
+            <button key={x.id} type="button" aria-pressed={iv.id === x.id} disabled={!live && x.sec < 86400} onClick={() => setInterval_(x.id)} data-tip={x.sec < 86400 && !live ? "Intraday intervals need the Zerodha connection." : undefined}>
               {x.label}
             </button>
           ))}
@@ -576,6 +602,11 @@ export default function ProChart({ symbol, live = false, height = null, standalo
           {menu === "view" && (
             <div className="kc__menu kc__menu--sm" role="dialog" aria-label="View">
               <b>Marks</b>
+              {picture && (
+                <label data-tip="The live call on the candles: where in, the stop and the targets, or where each side would begin.">
+                  <input type="checkbox" checked={showCall} onChange={() => setShowCall((v) => !v)} /> The live call
+                </label>
+              )}
               <label data-tip="Mark candlestick patterns: engulfing, hammer, shooting star, morning and evening star.">
                 <input type="checkbox" checked={showPatterns} onChange={() => setShowPatterns((v) => !v)} /> Patterns
               </label>

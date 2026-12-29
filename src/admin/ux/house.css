@@ -632,3 +632,8 @@
 .adm.adm .ais .ais-head > div:first-child {
   flex: 1 1 420px;
 }
+
+/* the market strip's last two: the day's lean and its button do not touch */
+.adm.adm .tm .mk__row > .adm-btn {
+  margin-left: 8px;
+}
