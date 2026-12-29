@@ -11,8 +11,11 @@ const MONEY = ["dhan", "rin", "karma", "vyapar", "sampatti", "samaj"]; // the re
 const own = (c) => Boolean(c.made); // made on this page
 const known = (c) => !(c.birth && c.birth.timeKnown === false);
 const level = (n) => (n >= 60 ? ["strong", "बली"] : n >= 42 ? ["mid", "सामान्य"] : ["low", "ध्यान चाहिए"]);
-export const moneyOf = (c) => (own(c) ? (c.analysis || []).filter((a) => MONEY.includes(a.id)) : []);
+// debt has a tab of its own where the chart carries its study of debt; its reading is shown there and not twice
+export const moneyOf = (c) => (own(c) ? (c.analysis || []).filter((a) => MONEY.includes(a.id) && !(a.id === "rin" && c.rin)) : []);
 export const lifeOf = (c) => (own(c) ? (c.analysis || []).filter((a) => !MONEY.includes(a.id)) : c.analysis || []);
+/** Which tab holds a topic's reading. */
+export const tabOf = (c, id) => (id === "rin" && c.rin ? "rin" : moneyOf(c).some((a) => a.id === id) ? "dhan" : "phal");
 
 /** How strong each part of life stands in this chart, by rule: the houses' points and their lords' strength. */
 function Areas({ areas, onOpen, analysis }) {
@@ -571,12 +574,20 @@ function Steps({ title, list }) {
     </div>
   );
 }
-export function Dhan({ c, children }) {
+export function Dhan({ c, children, onRin }) {
   const list = moneyOf(c);
   const s = c.steps || {};
   return (
     <Section id="dhan" title="धन, ऋण मुक्ति और उन्नति">
       {children}
+      {c.rin && (
+        <p className="kd-rin__go">
+          <b>ऋण:</b> {c.rin.head}। {c.rin.first ? `राहत का पहला अनुकूल समय ${c.rin.first.text}।` : ""}{" "}
+          <button type="button" className="kd-link" onClick={onRin}>
+            ऋण और कर्ज़ का पूरा विवेचन देखें
+          </button>
+        </p>
+      )}
       {((s.rin || []).length > 0 || (s.unnati || []).length > 0) && (
         <div className="kd-grid2">
           {(s.rin || []).length > 0 && <Steps title="ऋण मुक्ति की योजना" list={s.rin} />}
@@ -589,6 +600,162 @@ export function Dhan({ c, children }) {
           <Reading a={a} key={a.id} />
         ))}
       </div>
+    </Section>
+  );
+}
+/* ------------------------------------------------------------------ ऋण और कर्ज़ */
+const RIN_TONE = { दबाव: "warn", मिश्रित: "mid", राहत: "ok" };
+const RIN_NOW = { दबाव: "अभी दबाव का समय है", मिश्रित: "अभी मिला-जुला समय है", राहत: "अभी राहत का समय है" };
+function RinSigns({ title, list, tone }) {
+  if (!list.length) return null;
+  return (
+    <div className={`kd-card kd-rin__signs kd-rin__signs--${tone}`}>
+      <h3>{title}</h3>
+      <ul>
+        {list.map((x) => (
+          <li key={x.t} {...about(`rin:sanket:${x.i}`, `${x.t}: अर्थ और बचाव जानें`)}>
+            <b>{x.t}</b>
+            <span>{x.d}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+/**
+ * Debt, in one place (29 Dec 2026, the owner: "ek alag se tab banao … batao ki abhi jaatak ki karz ko lekar kya samasya hai
+ * aur kab tak nirakaran hone wala hai"): how it stands now, when the tradition's rules show ease, why debt gathers or goes in
+ * this chart, the months ahead as a line, the plan and the remedies. A window of time is an indication and never a date.
+ */
+export function Rin({ c }) {
+  const r = c.rin;
+  if (!r) return null;
+  const rows = r.rows || [];
+  const total = rows.reduce((n, x) => n + x.months, 0) || 1;
+  const now = rows[0];
+  const near = rows.filter((x) => !x.far);
+  const months = (kind) => near.filter((x) => x.kind === kind).reduce((n, x) => n + x.months, 0);
+  const signs = (r.signs || []).map((x, i) => ({ ...x, i }));
+  // the rule's own reading of debt is this tab, set out; only what the AI wrote adds to it
+  const reading = (c.analysis || []).find((a) => a.id === "rin" && a.src === "एआई");
+  const plan = ((c.steps || {}).rin || []).length ? c.steps.rin : r.plan || [];
+  const [y0, m0] = now ? [Number(now.from.slice(0, 4)), Number(now.from.slice(5, 7))] : [0, 1];
+  const years = [];
+  for (let y = y0 + 1; now && (y - y0) * 12 - (m0 - 1) < total; y += 1) {
+    const at = ((y - y0) * 12 - (m0 - 1)) / total;
+    if (at > 0.06) years.push([y, at]); // a year that begins within days of today would sit on the word "अभी"
+  }
+  const row = (x, i) => (
+    <li key={x.from} className={`kd-rin__row kd-rin__row--${RIN_TONE[x.kind]}`} {...about(`rin:samay:${i}`, `${x.kind}: ${x.text}। कारण और उपाय जानें`)}>
+      <span className="kd-rin__kind">{x.kind}</span>
+      <b>{x.text}</b>
+      <small>
+        {x.months} माह · {x.dasha}
+      </small>
+      <span className="kd-rin__why">{x.why.slice(1).join("; ") || "दशा के स्वामियों के आधार पर"}</span>
+    </li>
+  );
+  const far = rows.map((x, i) => [x, i]).filter(([x]) => x.far);
+  return (
+    <Section id="rin" title="ऋण और कर्ज़" lead="अभी क्या स्थिति है, यह कब तक रहने के संकेत हैं, राहत कब दिखती है, और ऋण घटाने के लिए क्या करें। किसी भी पंक्ति को दबाएँ: उसका कारण और उस समय के उपाय खुलेंगे।">
+      <div className="kd-rin__top">
+        {now && (
+          <article className={`kd-card kd-rin__now kd-rin__now--${RIN_TONE[now.kind]}`} {...about("rin:samay:0", "अभी की स्थिति: कारण और उपाय जानें")}>
+            <span className="kd-rin__k">अभी की स्थिति</span>
+            <h3>{RIN_NOW[now.kind]}</h3>
+            <p className="kd-rin__when">{now.text} तक</p>
+            <p>{r.now}</p>
+          </article>
+        )}
+        <article className="kd-card kd-rin__now kd-rin__now--ok">
+          <span className="kd-rin__k">निराकरण के संकेत कब</span>
+          <h3>{r.first ? "राहत का पहला अनुकूल समय" : "लंबा राहत का समय अभी नहीं दिखता"}</h3>
+          {r.first && (
+            <p className="kd-rin__when">
+              {r.first.text}
+              {r.best ? ` · सबसे बली: ${r.best.text}` : ""}
+            </p>
+          )}
+          <p>{r.relief}</p>
+        </article>
+        <article className="kd-card kd-rin__now">
+          <span className="kd-rin__k">जन्म कुंडली में ऋण</span>
+          <h3>
+            {r.head}
+            <span className="kd-rin__lv" role="img" aria-label={`स्तर ${r.level + 1}, 4 में से`}>
+              {[0, 1, 2, 3].map((k) => (
+                <i key={k} className={k <= r.level ? "is-on" : ""} />
+              ))}
+            </span>
+          </h3>
+          <p>{r.say}</p>
+          <p className="kd-small">{r.basis}</p>
+        </article>
+      </div>
+
+      {rows.length > 0 && (
+        <div className="kd-card kd-rin__time">
+          <h3>आने वाला समय: दबाव, मिला-जुला और राहत</h3>
+          <ul className="kd-rin__sum" aria-label={`${r.covered} तक के महीने`}>
+            {["राहत", "मिश्रित", "दबाव"].map((k) => (
+              <li key={k} className={`kd-rin__sum--${RIN_TONE[k]}`}>
+                <b className="kd-num">{months(k)}</b> माह {k === "मिश्रित" ? "मिले-जुले" : k}
+              </li>
+            ))}
+            {r.covered && <li className="kd-rin__till">{r.covered} तक</li>}
+          </ul>
+          <div className="kd-rin__bar">
+            {rows.map((x, i) => (
+              <button type="button" key={x.from} className={`kd-rin__seg kd-rin__seg--${RIN_TONE[x.kind]}${x.far ? " is-far" : ""}`} style={{ flexGrow: x.months }} data-about={`rin:samay:${i}`} aria-label={`${x.kind}: ${x.text}, ${x.months} माह। कारण और उपाय जानें`} title={`${x.kind}: ${x.text}`} />
+            ))}
+          </div>
+          <div className="kd-rin__years" aria-hidden="true">
+            <span style={{ left: 0 }}>अभी</span>
+            {years.map(([y, at]) => (
+              <span key={y} style={{ left: `${(at * 100).toFixed(2)}%` }}>
+                {y}
+              </span>
+            ))}
+          </div>
+          <ol className="kd-rin__rows">{rows.map((x, i) => (x.far ? null : row(x, i)))}</ol>
+          {far.length > 0 && (
+            <Fold label={`${r.covered} के आगे के वर्ष (केवल दशा से, कम पक्के)`}>
+              <ol className="kd-rin__rows">{far.map(([x, i]) => row(x, i))}</ol>
+            </Fold>
+          )}
+          <p className="kd-small">
+            हर माह को चल रही दशा-अंतर्दशा और शनि, गुरु तथा राहु के गोचर से पढ़ा गया है।{r.covered ? ` गोचर की गणना ${r.covered} तक है; उसके आगे का समय केवल दशा से पढ़ा गया है और कम पक्का है।` : ""} ये समय संकेत हैं, निश्चित तिथियाँ नहीं।
+          </p>
+        </div>
+      )}
+
+      <div className="kd-grid2">
+        <RinSigns title="ऋण क्यों बनता या टिकता है" tone="warn" list={signs.filter((x) => x.tone === "warn")} />
+        <RinSigns title="कुंडली में क्या सहारा देता है" tone="ok" list={signs.filter((x) => x.tone !== "warn")} />
+      </div>
+
+      <div className="kd-grid2">
+        {plan.length > 0 && <Steps title="ऋण मुक्ति की योजना" list={plan} />}
+        {(r.upay || []).length > 0 && (
+          <div className="kd-card kd-rin__signs">
+            <h3>ऋण मुक्ति के उपाय</h3>
+            <ul>
+              {r.upay.map(([k, v], i) => (
+                <li key={k} {...about(`rin:upay:${i}`, `${k}: विधि जानें`)}>
+                  <b>{k}</b>
+                  <span>{v}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
+      {reading && (
+        <div className="kd-reads">
+          <Reading a={reading} />
+        </div>
+      )}
+      <p className="kd-small">{r.note}</p>
     </Section>
   );
 }

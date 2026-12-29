@@ -21,7 +21,7 @@ import { cleanName, printPage } from "../ux/print";
 import BirthForm from "./BirthForm";
 import Papers from "./Papers";
 import ReadingBar from "./ReadingBar";
-import { Dhan, Grah, Jaanch, Janm, Phal, Saar, Samay, Upay, Yog, lifeOf, moneyOf } from "./Tabs";
+import { Dhan, Grah, Jaanch, Janm, Phal, Rin, Saar, Samay, Upay, Yog, lifeOf, moneyOf, tabOf } from "./Tabs";
 import { Section } from "./parts";
 import { MeaningCtx, Sheet, aboutOf } from "./Explain";
 import { hindiDate, todayYmd } from "./jyotish";
@@ -37,6 +37,7 @@ const TABS = [
   ["phal", "फलादेश"],
   ["upay", "उपाय"],
   ["jaanch", "जाँच"],
+  ["rin", "ऋण और कर्ज़"],
   ["dastavez", "दस्तावेज़"],
 ];
 const here = () => {
@@ -186,7 +187,7 @@ export default function Kundali() {
 
   const tabs = useMemo(() => {
     if (!c) return [];
-    const has = { yog: (c.yogas || []).length > 0 || Array.isArray(c.doshas), dhan: moneyOf(c).length > 0 || Boolean(c.steps) || Boolean(person), phal: lifeOf(c).length > 0 || Boolean(person), dastavez: !person };
+    const has = { yog: (c.yogas || []).length > 0 || Array.isArray(c.doshas), dhan: moneyOf(c).length > 0 || Boolean(c.steps) || Boolean(person), phal: lifeOf(c).length > 0 || Boolean(person), rin: Boolean(c.rin), dastavez: !person };
     return TABS.filter(([id]) => has[id] !== false);
   }, [c, person]);
   const shown = tabs.some(([id]) => id === tab) ? tab : "saar";
@@ -477,7 +478,7 @@ export default function Kundali() {
             )}
             {panel(
               "saar",
-              <Saar acts={acts} c={c} sky={view.sky} onOpen={(id) => goTab(moneyOf(c).some((a) => a.id === id) ? "dhan" : "phal", `kd-a-${id}`)}>
+              <Saar acts={acts} c={c} sky={view.sky} onOpen={(id) => goTab(tabOf(c, id), `kd-a-${id}`)}>
                 {person && <ReadingBar key={person.id} reading={person.reading} ai={view.ai} busy={busy} onAsk={(read) => change({ read })} />}
               </Saar>
             )}
@@ -485,10 +486,11 @@ export default function Kundali() {
             {panel("grah", <Grah c={c} />)}
             {tabs.some(([id]) => id === "yog") && panel("yog", <Yog c={c} />)}
             {panel("samay", <Samay c={c} />)}
-            {tabs.some(([id]) => id === "dhan") && panel("dhan", <Dhan c={c}>{wait}</Dhan>)}
+            {tabs.some(([id]) => id === "dhan") && panel("dhan", <Dhan c={c} onRin={() => goTab("rin", "kd-rin")}>{wait}</Dhan>)}
             {tabs.some(([id]) => id === "phal") && panel("phal", <Phal c={c}>{wait}</Phal>)}
             {panel("upay", <Upay c={c} />)}
             {panel("jaanch", <Jaanch c={c} />)}
+            {tabs.some(([id]) => id === "rin") && panel("rin", <Rin c={c} />)}
             {!person &&
               panel(
                 "dastavez",

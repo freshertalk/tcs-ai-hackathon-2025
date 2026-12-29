@@ -2326,6 +2326,275 @@ button.kd-areas__go:hover {
     animation: none;
   }
 }
+/* ---- ऋण और कर्ज़: now, when ease shows, the months ahead as one line, and why */
+.kd-rin__go {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: 0.93rem;
+}
+.kd-rin__top {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 12px;
+}
+.kd-rin__top > * {
+  min-width: 0;
+}
+.kd-rin__now {
+  border-top: 3px solid var(--line-2);
+}
+.kd-rin__now--warn {
+  border-top-color: var(--warn);
+}
+.kd-rin__now--ok {
+  border-top-color: var(--up);
+}
+.kd-rin__now--mid {
+  border-top-color: var(--accent);
+}
+.kd-rin__k {
+  color: var(--ink-3);
+  font-size: var(--t-small);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.kd-rin__now h3 {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  align-items: center;
+  margin: 2px 0 0;
+  font-size: 1.12rem;
+}
+.kd-rin__when {
+  margin: 0 0 6px;
+  color: var(--accent);
+  font-weight: 700;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+.kd-rin__now--warn .kd-rin__when {
+  color: var(--warn-ink);
+}
+.kd-rin__now--ok .kd-rin__when {
+  color: var(--up-ink);
+}
+.kd-rin__now p {
+  margin: 0 0 4px;
+  color: var(--ink-2);
+  font-size: 0.93rem;
+  line-height: 1.75;
+}
+.kd-rin__lv {
+  display: inline-flex;
+  gap: 3px;
+}
+.kd-rin__lv i {
+  width: 14px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--line-2);
+}
+.kd-rin__lv i.is-on {
+  background: var(--accent);
+}
+.kd-rin__time {
+  margin-top: 12px;
+}
+.kd-rin__sum {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  margin: 0 0 10px;
+  padding: 0;
+  list-style: none;
+  font-size: 0.9rem;
+}
+.kd-rin__sum li {
+  padding: 1px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.kd-rin__sum b {
+  color: var(--ink);
+}
+.kd-rin__sum--ok {
+  border-color: var(--up-line) !important;
+  background: var(--up-bg);
+}
+.kd-rin__sum--warn {
+  border-color: var(--warn-line) !important;
+  background: var(--warn-bg);
+}
+.kd-rin__till {
+  border-style: dashed !important;
+}
+.kd-rin__bar {
+  display: flex;
+  gap: 2px;
+  height: 22px;
+}
+.kd-rin__seg {
+  flex: 1 1 0;
+  min-width: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--ink-3) 45%, var(--surface-2));
+  cursor: pointer;
+  transition: transform var(--mo-2) var(--mo-ease), filter var(--mo-2) var(--mo-ease);
+}
+.kd-rin__seg:first-child {
+  border-radius: 11px 4px 4px 11px;
+}
+.kd-rin__seg:last-child {
+  border-radius: 4px 11px 11px 4px;
+}
+.kd-rin__seg--warn {
+  background: var(--warn);
+}
+.kd-rin__seg--ok {
+  background: var(--up);
+}
+.kd-rin__seg.is-far {
+  opacity: 0.45;
+}
+.kd-rin__seg:hover,
+.kd-rin__seg:focus-visible {
+  transform: scaleY(1.25);
+  filter: brightness(1.12);
+}
+.kd-rin__years {
+  position: relative;
+  height: 1.5em;
+  margin: 3px 0 8px;
+  color: var(--ink-3);
+  font-size: 0.74rem;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+.kd-rin__years span {
+  position: absolute;
+  top: 0;
+  padding-left: 4px;
+  border-left: 1px solid var(--line-2);
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.kd-rin__rows {
+  display: grid;
+  gap: 2px;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+.kd-rin__row {
+  display: grid;
+  grid-template-columns: 5.2em minmax(0, 13.5em) minmax(0, 1fr);
+  gap: 0 12px;
+  align-items: baseline;
+  padding: 6px 10px;
+  border-radius: 10px;
+  transition: background-color var(--mo-2) var(--mo-ease);
+}
+.kd-rin__row:hover {
+  background: var(--accent-soft);
+}
+.kd-rin__row small {
+  grid-column: 2;
+  color: var(--ink-3);
+  font-size: var(--t-mid);
+}
+.kd-rin__why {
+  grid-column: 3;
+  grid-row: 1 / span 2;
+  color: var(--ink-2);
+  font-size: 0.92rem;
+}
+.kd-rin__kind {
+  grid-row: 1 / span 2;
+  align-self: center;
+  justify-self: start;
+  padding: 0 9px;
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  color: var(--ink-2);
+  font-size: var(--t-small);
+  font-weight: 700;
+  line-height: 1.75;
+  white-space: nowrap;
+}
+.kd-rin__row--warn .kd-rin__kind {
+  border-color: var(--warn-line);
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+}
+.kd-rin__row--ok .kd-rin__kind {
+  border-color: var(--up-line);
+  background: var(--up-bg);
+  color: var(--up-ink);
+}
+.kd-rin > .kd-grid2,
+.kd-sec > .kd-rin__time + .kd-grid2,
+.kd-sec > .kd-grid2 + .kd-grid2,
+.kd-sec > .kd-grid2 + .kd-reads,
+.kd-sec > .kd-reads + .kd-small {
+  margin-top: 12px;
+}
+.kd-rin__signs ul {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.kd-rin__signs li {
+  position: relative;
+  display: grid;
+  gap: 0;
+  padding: 6px 22px 6px 12px;
+  border-left: 3px solid var(--line-2);
+  border-radius: 0 10px 10px 0;
+  transition: background-color var(--mo-2) var(--mo-ease);
+}
+.kd-rin__signs li::after {
+  content: "›";
+  position: absolute;
+  right: 8px;
+  top: 6px;
+  color: var(--ink-3);
+}
+.kd-rin__signs li:hover {
+  background: var(--accent-soft);
+}
+.kd-rin__signs--warn li {
+  border-left-color: var(--warn);
+}
+.kd-rin__signs--ok li {
+  border-left-color: var(--up-line);
+}
+.kd-rin__signs li span {
+  color: var(--ink-2);
+  font-size: 0.92rem;
+  line-height: 1.7;
+}
+@media (max-width: 720px) {
+  .kd-rin__row {
+    grid-template-columns: 4.8em minmax(0, 1fr);
+  }
+  .kd-rin__why {
+    grid-column: 1 / -1;
+    grid-row: auto;
+    margin-top: 2px;
+  }
+  .kd-rin__years span:nth-child(2n + 1):not(:first-child) {
+    display: none;
+  }
+}
 @media print {
   .kd-sheet,
   .kd-hint,

@@ -94,6 +94,9 @@ Everything on the page explains itself when pressed (`data-about` on the element
 `GET /api/admin/kundali/explain?id=&about=` answers from `jyotish/explain.js`, by rule from the chart: what the thing is, how it
 stands in this chart, what it means for life, when it acts, and what strengthens or guards it. A graha, a house, a box of any of
 the six charts, every mahadasha, antardasha and pratyantar, a yoga, a dosha, a transit, a figure of a side of life, a row of facts.
+Debt has a tab of its own, **ऋण और कर्ज़**, after जाँच (`jyotish/rin.js` → `chart.rin`): how it stands now and until when, the
+first stretch of ease, the months ahead as one line (each month read from the running dasha and from Saturn, Jupiter and Rahu
+in transit), why debt gathers or goes in this chart, the plan and the remedies. A stretch is an indication, never a date.
 
 **Expenses (2026-11-20; `server/expenses.js`, `src/admin/expenses/`).** The owner's expense tracker, under Personal on
 /me, superadmins only (one shared ledger). An entry is a day, an amount, one of 52 categories in 8 groups, a few words,

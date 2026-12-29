@@ -1,5 +1,5 @@
 import React from "react";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import Kundali from "./Kundali";
 import { project, sees, stand } from "./SkyWheel";
 import { lonOf, sayTime, weekday } from "./jyotish";
@@ -127,7 +127,7 @@ test("a made Kundali: every part of life in its tab, the calculated parts and th
   const { container } = render(<Kundali />);
   await waitFor(() => expect(container.querySelector(".kd-hero")).toBeTruthy());
   expect(mockApi).toHaveBeenCalledWith(`/api/admin/kundali?id=${ID}`);
-  expect([...container.querySelectorAll("[role=tab]")].map((x) => x.textContent)).toEqual(["सार", "कुंडली", "ग्रह और भाव", "योग और दोष", "दशा और समय", "धन और उन्नति", "फलादेश", "उपाय", "जाँच"]);
+  expect([...container.querySelectorAll("[role=tab]")].map((x) => x.textContent)).toEqual(["सार", "कुंडली", "ग्रह और भाव", "योग और दोष", "दशा और समय", "धन और उन्नति", "फलादेश", "उपाय", "जाँच", "ऋण और कर्ज़"]);
   expect(container.querySelector(".kd-hero__born").textContent).toBe("15 जनवरी 1990 · सोमवार · सुबह 9:30 · वाराणसी, उत्तर प्रदेश");
   expect(container.querySelectorAll(".kd-areas li").length).toBe(person.chart.areas.length);
   expect(container.querySelector(".kd-areas").textContent).toMatch(/सफलता की संभावना या प्रतिशत नहीं हैं/);
@@ -135,10 +135,10 @@ test("a made Kundali: every part of life in its tab, the calculated parts and th
   fireEvent.click(within(container.querySelector(".kd-areas")).getByText(/^धन/).closest("button"));
   expect(container.querySelector("#kd-t-dhan").hidden).toBe(false);
   expect(window.location.hash).toBe("#dhan");
-  expect([...container.querySelectorAll("#kd-t-dhan .kd-reads h3")].map((x) => x.firstChild.textContent)).toEqual(["धन और आर्थिक स्थिति", "ऋण मुक्ति", "नौकरी, पद और कर्म", "व्यापार और साझेदारी", "भूमि, भवन और वाहन", "सामाजिक प्रतिष्ठा और उन्नति"]);
+  expect([...container.querySelectorAll("#kd-t-dhan .kd-reads h3")].map((x) => x.firstChild.textContent)).toEqual(["धन और आर्थिक स्थिति", "नौकरी, पद और कर्म", "व्यापार और साझेदारी", "भूमि, भवन और वाहन", "सामाजिक प्रतिष्ठा और उन्नति"]);
   expect([...new Set([...container.querySelectorAll("#kd-t-dhan .kd-reads h3 .kd-chip")].map((x) => x.textContent))]).toEqual(["एआई"]);
   expect(container.querySelector("#kd-t-dhan .kd-src").textContent).toMatch(/यह फलादेश Anthropic · मॉडल क ने लिखा है/);
-  expect(screen.getByText("ऋण मुक्ति की योजना")).toBeTruthy();
+  expect(within(container.querySelector("#kd-t-dhan")).getByText("ऋण मुक्ति की योजना")).toBeTruthy();
   expect(container.querySelector("#kd-t-phal .kd-answer h4").textContent).toBe("ऋण कब तक उतरेगा?");
   expect(container.querySelectorAll("#kd-varsh .kd-yoga").length).toBe(4);
   expect(container.querySelectorAll("#kd-bindu .kd-block").length).toBe(12);
@@ -336,4 +336,61 @@ test("anything pressed explains itself in a sheet, closed by Escape; a chosen da
   await waitFor(() => expect(screen.getByRole("dialog").textContent).toMatch(/उपलब्ध नहीं/));
   fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "बंद करें" }));
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("debt has a tab of its own after जाँच: how it stands now, when ease shows, the months ahead, why, the plan and the remedies", async () => {
+  at(`/vdesk/kundali?id=${ID}#rin`);
+  mockApi.mockImplementation((url) => {
+    const m = /\/explain\?id=[^&]*&about=(.*)$/.exec(url);
+    return Promise.resolve(m ? { title: `अर्थ ${decodeURIComponent(m[1])}`, sub: "", blocks: [{ h: "क", p: ["ख"] }, { h: "ग", p: ["घ"] }] } : page(person));
+  });
+  const { container } = render(<Kundali />);
+  await waitFor(() => expect(container.querySelector(".kd-hero")).toBeTruthy());
+  const r = person.chart.rin;
+  const rin = container.querySelector("#kd-t-rin");
+  expect(rin.hidden).toBe(false);
+  expect(screen.getByRole("tab", { name: "ऋण और कर्ज़" }).getAttribute("aria-selected")).toBe("true");
+  // first: now, and when; then the chart's own leaning
+  const cards = [...rin.querySelectorAll(".kd-rin__now")];
+  expect(cards.map((x) => x.querySelector(".kd-rin__k").textContent)).toEqual(["अभी की स्थिति", "निराकरण के संकेत कब", "जन्म कुंडली में ऋण"]);
+  expect(cards[0].textContent).toMatch(r.rows[0].text);
+  expect(cards[1].querySelector(".kd-rin__when").textContent).toMatch(r.first.text);
+  expect(cards[1].textContent).toMatch(/कोई निश्चित तिथि नहीं/);
+  expect(cards[2].textContent).toMatch(r.head);
+  expect(cards[2].querySelectorAll(".kd-rin__lv .is-on").length).toBe(r.level + 1);
+  // every stretch of the years ahead is a piece of the line and a row; those past the transit table are folded away and say so
+  expect(rin.querySelectorAll(".kd-rin__seg").length).toBe(r.rows.length);
+  expect(rin.querySelectorAll(".kd-rin__row").length).toBe(r.rows.length);
+  expect(rin.querySelectorAll(".kd-fold .kd-rin__row").length).toBe(r.rows.filter((x) => x.far).length);
+  expect(rin.querySelector(".kd-fold summary").textContent).toMatch(/केवल दशा से, कम पक्के/);
+  expect(rin.querySelector(".kd-rin__time").textContent).toMatch(/ये समय संकेत हैं, निश्चित तिथियाँ नहीं/);
+  expect([...rin.querySelectorAll(".kd-rin__sum li b")].reduce((n, x) => n + Number(x.textContent), 0)).toBe(r.rows.filter((x) => !x.far).reduce((n, x) => n + x.months, 0));
+  // the reasons, the plan, the remedies, what the AI wrote on debt, and the plain word on what this is
+  expect(rin.querySelectorAll(".kd-rin__signs li").length).toBe(r.signs.length + r.upay.length);
+  expect(rin.querySelectorAll(".kd-steps li").length).toBe(person.chart.steps.rin.length);
+  expect(rin.querySelector("#kd-a-rin h3").firstChild.textContent).toBe("ऋण मुक्ति");
+  expect(rin.textContent).toMatch(/उपाय कर्म का विकल्प नहीं हैं/);
+  // a stretch, a reason and a remedy each explain themselves
+  for (const [el, k] of [[rin.querySelectorAll(".kd-rin__row")[1], "rin:samay:1"], [rin.querySelector(".kd-rin__seg"), "rin:samay:0"], [rin.querySelector(".kd-rin__signs--warn li, .kd-rin__signs--ok li"), "rin:sanket:"], [cards[0], "rin:samay:0"]]) {
+    fireEvent.click(el);
+    await waitFor(() => expect(screen.getByRole("dialog").textContent).toMatch(`अर्थ ${k}`));
+    fireEvent.keyDown(document, { key: "Escape" });
+  }
+  // the money tab points here and does not repeat the reading; the figure for debt on the first page opens this tab
+  fireEvent.click(screen.getByRole("tab", { name: "धन और उन्नति" }));
+  expect(container.querySelector("#kd-t-dhan #kd-a-rin")).toBeNull();
+  fireEvent.click(within(container.querySelector("#kd-t-dhan")).getByRole("button", { name: "ऋण और कर्ज़ का पूरा विवेचन देखें" }));
+  expect(rin.hidden).toBe(false);
+  fireEvent.click(screen.getByRole("tab", { name: "सार" }));
+  fireEvent.click(within(container.querySelector(".kd-areas")).getByText(/^ऋण/).closest("button"));
+  expect(rin.hidden).toBe(false);
+  expect(window.location.hash).toBe("#rin");
+  // a chart with no study of debt (one put in place as a file) has no such tab
+  cleanup();
+  at("/vdesk/kundali");
+  const { rin: _none, ...plain } = person.chart;
+  mockApi.mockImplementation(() => Promise.resolve({ ...page(null), chart: { ...plain, made: undefined }, mine: true }));
+  render(<Kundali />);
+  await waitFor(() => expect(document.querySelector(".kd-hero")).toBeTruthy());
+  expect(screen.queryByRole("tab", { name: "ऋण और कर्ज़" })).toBeNull();
 });

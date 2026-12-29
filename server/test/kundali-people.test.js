@@ -299,6 +299,10 @@ test("the reading by rule is always there: every subject, the dashas, the year, 
   assert.ok(r.signs.length && r.plan.length === 7 && r.upay.length === 5);
   assert.match(r.relief, /निश्चित तिथि नहीं/);
   assert.match(r.note, /परंपरा के नियमों/);
+  // the first stretch of ease is named on its own, as the relief line names it; the months of the stretches run on without a gap
+  assert.ok(r.first === null || (r.relief.includes(r.first.text.split(" – ")[0]) && r.first.months >= 1));
+  r.rows.forEach((x, i) => i && assert.equal(x.from, r.rows[i - 1].to));
+  assert.ok(r.rows.every((x) => x.months >= 3 || r.rows.length === 1), "no stretch is too short to plan by");
   // all of it in Hindi, nothing left unfilled, and none of the words a reading may not hold
   const all = JSON.stringify([c.analysis, c.keyPoints, c.message, c.houses.map((h) => h.text), c.dasha.detail, c.year, c.sadesati.text, c.yogas, c.doshas, c.steps, c.answers, c.rin]);
   assert.doesNotMatch(all, /undefined|NaN|\[object|null भाव/);
@@ -342,6 +346,7 @@ test("everything on the page explains itself: what it is, how it stands in this 
     ...NINE.flatMap((m) => [`dasha:${m}`, ...NINE.flatMap((a) => [`dasha:${m}-${a}`, ...NINE.map((p) => `dasha:${m}-${a}-${p}`)])]),
     ...c.yogas.map((_, i) => `yoga:${i}`), ...c.doshas.map((_, i) => `dosha:${i}`), ...c.gochar.rows.map((_, i) => `gochar:${i}`), ...c.sadesati.rows.map((_, i) => `sade:${i}`),
     ...c.areas.map((a) => `area:${a.id}`), ...c.karakas.map((_, i) => `karak:${i}`), "arudha:lagna", "arudha:upapada", ...c.remedies.map((r) => `upay:${r.id}`),
+    ...c.rin.rows.map((_, i) => `rin:samay:${i}`), ...c.rin.signs.map((_, i) => `rin:sanket:${i}`), ...c.rin.upay.map((_, i) => `rin:upay:${i}`),
     ...[["birth", c.birth.rows], ["panchang", c.panchang], ["avakhada", c.avakhada], ["fav", c.favourable], ["ank", c.numerology.rows]].flatMap(([g, rows]) => rows.map((_, i) => `row:${g}:${i}`)),
   ];
   assert.ok(all.length > 1000, "the page has more than a thousand things to press");
@@ -372,8 +377,14 @@ test("everything on the page explains itself: what it is, how it stands in this 
   const pd = explain(c, "dasha:ra-ju-sa", day);
   assert.equal(pd.title, "राहु–गुरु–शनि का प्रत्यंतर");
   assert.match(explain(c, "dasha:ra", day).sub, /से/);
+  // a stretch of the debt's months says what it is, why, what to do in it, and never names a date as sure
+  const kaal = explain(c, "rin:samay:0", day);
+  assert.equal(kaal.title, `${c.rin.rows[0].kind}: ${c.rin.rows[0].text}`);
+  assert.deepEqual(kaal.blocks.map((b) => b.h).slice(0, 4), ["यह समय ऋण के लिए कैसा है", "ऐसा क्यों दिखता है", "दशा के स्वामी आपकी कुंडली में", "इस समय क्या करें"]);
+  assert.match(kaal.blocks[kaal.blocks.length - 1].p[0], /उपाय कर्म का विकल्प नहीं/);
+  assert.equal(explain(c, "rin:sanket:0", day).title, c.rin.signs[0].t);
   // what is not on the page, or is not a name at all, is refused and never thrown
-  for (const k of ["", "x", "graha", "graha:zz", "cell:D9:13", "cell:D99:1", "dasha:zz", "dasha:ra-zz", "dasha:9-1", "row:birth:99", "<script>", "graha:ma:1:2", "tile:-1", "bhava:0", "bhava:13", "area:nothing", `graha:${"a".repeat(60)}`, "__proto__:x", "constructor:1", "graha:constructor", "bala:toString", "arudha:constructor", "upay:valueOf", "area:constructor", "chart:constructor", "cell:constructor:1", "row:constructor:0", "dasha:constructor"]) assert.equal(explain(c, k, day), null, k);
+  for (const k of ["", "x", "graha", "graha:zz", "cell:D9:13", "cell:D99:1", "dasha:zz", "dasha:ra-zz", "dasha:9-1", "row:birth:99", "<script>", "graha:ma:1:2", "tile:-1", "bhava:0", "bhava:13", "area:nothing", `graha:${"a".repeat(60)}`, "__proto__:x", "constructor:1", "graha:constructor", "bala:toString", "arudha:constructor", "upay:valueOf", "area:constructor", "chart:constructor", "cell:constructor:1", "row:constructor:0", "dasha:constructor", "rin:samay:99", "rin:constructor:0", "rin:samay", "rin:upay:9", "rin:sanket:-1"]) assert.equal(explain(c, k, day), null, k);
   // a birth with no time has no houses to explain, and still explains its grahas, its Moon chart and its periods
   const noTime = people.view(await people.create({ ...FORM, time: "", timeKind: "unknown" })).chart;
   assert.equal(explain(noTime, "bhava:4", day), null);

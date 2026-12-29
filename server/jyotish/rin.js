@@ -230,6 +230,9 @@ function rinOf(L, years = 8) {
       ["श्री सूक्त या कनकधारा स्तोत्र", "शुक्रवार को माँ लक्ष्मी के सामने घी का दीपक जलाकर पाठ करें: आय और बरकत के लिए।"],
       [`षष्ठेश ${P[l6]} का उपाय`, `${lord6.day}: “${lord6.simple}” का 108 बार जप और ${lord6.daan.split(",")[0]} का दान। ऋण के भाव का स्वामी शांत हो तो देनदारियों का दबाव घटता है।`],
     ],
+    // the first stretch a person can plan by, and the strongest one: the page names them beside "now"
+    first: first ? { text: first.begin === first.end ? first.begin : `${first.begin} – ${first.end}`, months: first.months } : null,
+    best: best && best !== first ? { text: best.begin === best.end ? best.begin : `${best.begin} – ${best.end}`, months: best.months } : null,
     covered: covered ? monthYear(covered.split("-").map(Number)) : "",
     note: "ये संकेत ज्योतिष की परंपरा के नियमों से निकाले गए हैं और आपकी वास्तविक देनदारी की जानकारी के बिना हैं। उपाय कर्म का विकल्प नहीं हैं: ऋण आय, खर्च और नियम से ही उतरता है। बड़े वित्तीय निर्णय किसी योग्य वित्तीय सलाहकार से पूछकर लें।",
   };
