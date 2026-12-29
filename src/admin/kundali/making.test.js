@@ -470,6 +470,27 @@ test("the charts float in the sky: each graha a lit ball over its house, named i
   }
 });
 
+test("the grahas' places are said in words under the table of positions, and each opens its full study", async () => {
+  at(`/vdesk/kundali?id=${ID}#grah`);
+  mockApi.mockImplementation((url) => {
+    const m = /\/explain\?id=[^&]*&about=(.*)$/.exec(url);
+    return Promise.resolve(m ? { title: `अर्थ ${decodeURIComponent(m[1])}`, sub: "", blocks: [{ h: "क", p: ["ख"] }, { h: "ग", p: ["घ"] }] } : page(person));
+  });
+  const { container } = render(<Kundali />);
+  await waitFor(() => expect(container.querySelector("#kd-t-grah .kd-gsay")).toBeTruthy());
+  const cards = [...container.querySelectorAll("#kd-t-grah .kd-gsay")];
+  expect(cards.map((x) => x.getAttribute("data-about"))).toEqual(person.chart.planets.map((p) => `graha:${p.id}`));
+  cards.forEach((x, i) => {
+    const p = person.chart.planets[i];
+    expect([...x.querySelectorAll("p")].map((y) => y.textContent)).toEqual(person.chart.grahas[p.id]);
+    expect(x.querySelector("small").textContent).toMatch(p.nak);
+  });
+  expect(cards[6].querySelector(".kd-house__n").textContent).toBe("श");
+  expect(container.querySelector("#kd-grah .kd-sec__head p").textContent).toMatch(/तालिका के नीचे हर ग्रह का अर्थ लिखा है/);
+  fireEvent.click(cards[4]);
+  await waitFor(() => expect(screen.getByRole("dialog").textContent).toMatch(`अर्थ graha:${person.chart.planets[4].id}`));
+});
+
 test("life's strengths stand as pillars, each as tall as its figure, and a figure pressed says how it was made", async () => {
   at(`/vdesk/kundali?id=${ID}`);
   mockApi.mockImplementation((url) => {

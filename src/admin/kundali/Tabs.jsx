@@ -3,7 +3,7 @@
 import React, { useMemo, useState } from "react";
 import { BinduTowers, SkyWheel } from "./SkyWheel";
 import { AreaTowers, SkyChart } from "./Sky3D";
-import { HOUSE_NAMES, ORDINALS, SIGNS, hindiDate, planetName, sayTime, signName, todayYmd, weekday } from "./jyotish";
+import { HOUSE_NAMES, ORDINALS, PLANETS, SIGNS, hindiDate, planetName, sayTime, signName, todayYmd, weekday } from "./jyotish";
 import { Dasha, Fold, Rows, Section, isoOf, paras } from "./parts";
 import { about } from "./Explain";
 
@@ -288,7 +288,7 @@ export function Grah({ c }) {
   const av = c.ashtakavarga;
   return (
     <>
-      <Section id="grah" title="ग्रह स्थिति">
+      <Section id="grah" title="ग्रह स्थिति" lead={own(c) ? "हर ग्रह जन्म के समय किस राशि, किस अंश, किस नक्षत्र और किस भाव में था, और वहाँ उसकी स्थिति कैसी है। तालिका के नीचे हर ग्रह का अर्थ लिखा है; किसी ग्रह को दबाएँ तो उसका पूरा विवेचन, दशा का समय और उपाय खुलेंगे।" : undefined}>
       <div className="kd-card kd-scroll">
         <table className="kd-table">
           <thead>
@@ -325,6 +325,26 @@ export function Grah({ c }) {
           </tbody>
         </table>
       </div>
+      {c.grahas && (
+        <div className="kd-houses">
+          {c.planets.filter((p) => (c.grahas[p.id] || []).length > 0).map((p) => (
+            <article className="kd-card kd-gsay" key={p.id} {...about(`graha:${p.id}`, `${planetName(p.id)}: पूरा विवेचन और उपाय`)}>
+              <header>
+                <span className="kd-house__n">{(PLANETS[p.id] || {}).short || ""}</span>
+                <div>
+                  <h3>{planetName(p.id)}</h3>
+                  <small>
+                    {signName(p.sign)} · {ORDINALS[(p.house || 1) - 1]} भाव · {p.nak}
+                  </small>
+                </div>
+              </header>
+              {c.grahas[p.id].map((t) => (
+                <p key={t}>{t}</p>
+              ))}
+            </article>
+          ))}
+        </div>
+      )}
       {c.shadbala && (
         <div className="kd-card">
           <h3>षड्बल</h3>

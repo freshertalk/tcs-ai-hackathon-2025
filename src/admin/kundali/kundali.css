@@ -667,20 +667,33 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
   gap: 12px;
 }
-.kd-house {
+.kd-house,
+.kd-gsay {
   display: grid;
   gap: 8px;
   align-content: start;
 }
-.kd-house header {
+.kd-house header,
+.kd-gsay header {
   display: flex;
   gap: 12px;
   align-items: center;
 }
-.kd-house header h3 {
+.kd-house header h3,
+.kd-gsay header h3 {
   margin: 0;
 }
+.kd-gsay p {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 0.93rem;
+  line-height: 1.75;
+}
+.kd-sec > .kd-scroll + .kd-houses {
+  margin-top: 12px;
+}
 .kd-house header small,
+.kd-gsay header small,
 .kd-upay header small {
   display: block;
   color: var(--ink-2);

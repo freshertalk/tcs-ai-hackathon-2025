@@ -292,6 +292,13 @@ test("the reading by rule is always there: every subject, the dashas, the year, 
   assert.match(c.answers[0].a, /शास्त्रीय नियमों की गणना/);
   assert.ok(c.sadhana.daily.length >= 4);
   assert.deepEqual(c.wrote, Object.fromEntries(PARTS.map((p) => [p.id, "शास्त्रीय नियम"])));
+  // every graha's place is said in words beside the table of positions: how it stands, what its house makes of it, how strong
+  assert.deepEqual(Object.keys(c.grahas).sort(), c.planets.map((p) => p.id).sort());
+  for (const p of c.planets) {
+    assert.equal(c.grahas[p.id].length, 3, p.id);
+    assert.ok(c.grahas[p.id][0].includes("भाव में") && c.grahas[p.id][2].startsWith("बल: "), p.id);
+    assert.equal(p.say, undefined, "the calculated positions carry no reading");
+  }
   // the debt: a headline, the present, the first easier time, the reasons and the stretches ahead
   const r = c.rin;
   assert.ok([0, 1, 2, 3].includes(r.level) && r.head && r.say && r.now && r.relief && r.note);
@@ -304,7 +311,7 @@ test("the reading by rule is always there: every subject, the dashas, the year, 
   r.rows.forEach((x, i) => i && assert.equal(x.from, r.rows[i - 1].to));
   assert.ok(r.rows.every((x) => x.months >= 3 || r.rows.length === 1), "no stretch is too short to plan by");
   // all of it in Hindi, nothing left unfilled, and none of the words a reading may not hold
-  const all = JSON.stringify([c.analysis, c.keyPoints, c.message, c.houses.map((h) => h.text), c.dasha.detail, c.year, c.sadesati.text, c.yogas, c.doshas, c.steps, c.answers, c.rin]);
+  const all = JSON.stringify([c.analysis, c.keyPoints, c.message, c.houses.map((h) => h.text), c.dasha.detail, c.year, c.sadesati.text, c.yogas, c.doshas, c.steps, c.answers, c.rin, c.grahas]);
   assert.doesNotMatch(all, /undefined|NaN|\[object|null भाव/);
   assert.doesNotMatch(all, /(?<!महा)मृत्यु(?!ंजय|ञ्जय)|मौत|देहांत|प्राणघातक|अल्पायु|जीवित नहीं|विधवा|विधुर|तलाक|गारंटी|शत-प्रतिशत|सौ प्रतिशत|लॉटरी|सट्टा/);
   assert.ok(hindiShare(c.analysis.flatMap((a) => a.paras).join(" ")) > 0.97);

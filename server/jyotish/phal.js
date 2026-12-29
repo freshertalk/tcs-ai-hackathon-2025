@@ -13,7 +13,7 @@
 // death, an illness or a sum of money, and no period is promised: it is called favourable or one of care.
 const T = require("./tables");
 const D = require("./dasha");
-const { GRAHA, BHAVA, RASHI, KENDRA, TRIKONA, DUSTHANA } = require("./gyan");
+const { GRAHA, BHAVA, RASHI, AVASTHA, KENDRA, TRIKONA, DUSTHANA } = require("./gyan");
 const { IN_BHAVA, LORD_HINT } = require("./gyan-bhav");
 const { NAK, YOGA, DOSHA, DOSHA_KEY, GOCHAR } = require("./gyan-more");
 const { lens, standing, strength, joinAnd, dateWords, monthYear, houseFrom, ord, sign, SHORT, P } = require("./lens");
@@ -588,7 +588,23 @@ function builtIn(chart, about, today) {
     const t = hit && topics[hit[1]];
     return t ? `${t.paras[t.paras.length - 1]}${t.paras.includes(t.when) ? "" : ` समय: ${t.when}`} (यह उत्तर शास्त्रीय नियमों की गणना से है; “${TITLES[hit[1]]}” में पूरा विवरण है।)` : "इस प्रश्न का सीधा उत्तर नियमों की गणना से नहीं निकाला जा सकता; इससे जुड़े विषय फलादेश में देखें, या एआई से फलादेश लिखवाएँ।";
   });
-  return { topics, keyPoints, message, houses, dasha, gochar, year, sadesati, yogas, doshas, aacharan, steps, daily, answers, rin };
+  // each graha's place, said in two or three sentences under the table of positions (the owner: "ग्रह स्थिति ko bhi ache se
+  // vyakhya kiya jaaye"): how it stands, what that house makes of it, and how strong it is
+  const grahas = Object.fromEntries(
+    L.ids.map((id) => {
+      const p = L.by[id];
+      const nk = p.nak ? NAK[nakOf(p.nak)] : null;
+      return [
+        id,
+        [
+          `${standing(L, id)}: ${P[id]} ${AVASTHA[p.dignity] || "अपनी राशि के स्वामी के अनुसार फल देता है"}।`,
+          L.known ? IN_BHAVA[id][p.house - 1] : `${P[id]} इन विषयों का कारक है: ${GRAHA[id].karak}।`,
+          `बल: ${strength(L, id)}।${nk ? ` नक्षत्र ${p.nak}: ${nk[2]}` : ""}`,
+        ].filter(Boolean),
+      ];
+    }),
+  );
+  return { topics, keyPoints, message, houses, dasha, gochar, year, sadesati, yogas, doshas, aacharan, steps, daily, answers, rin, grahas };
 }
 
 module.exports = { builtIn, SRC, TITLES, bhavLine, inVarga, names, mahaText, antarText, pratyText, periodScore, carries, subjects, bhavPara, karakLine, verdict, whenFor, ahead, GRADE, GRADE_WORD, REL_SAY, relKey, FIELD, first, nakOf };

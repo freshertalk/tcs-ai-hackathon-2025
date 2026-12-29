@@ -127,6 +127,7 @@ function withReading(chart, rec, today = istDate(Date.now())) {
     c.steps = own.steps;
     c.answers = (input.questions || []).map((q, i) => ({ q, a: own.answers[i] || "" })).filter((a) => a.q && a.a);
     c.rin = own.rin;
+    c.grahas = own.grahas; // beside the calculated positions, never in them
   }
   const saar = got("saar");
   if (saar) {
