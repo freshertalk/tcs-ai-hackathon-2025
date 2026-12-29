@@ -633,7 +633,63 @@
   flex: 1 1 420px;
 }
 
-/* the market strip's last two: the day's lean and its button do not touch */
-.adm.adm .tm .mk__row > .adm-btn {
-  margin-left: 8px;
+/* "you hold this" (trade/HeldHere.jsx): the open position in the stock on screen, under its price */
+.hh {
+  display: grid;
+  gap: 6px;
+}
+.adm .hh__row {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  gap: 4px 28px;
+  align-items: center;
+  padding: 7px 12px 7px 14px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--line-2);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.adm .hh__row.is-up {
+  border-left-color: var(--up);
+}
+.adm .hh__row.is-down {
+  border-left-color: var(--down);
+}
+.adm .hh__row p {
+  margin: 0;
+}
+.adm .hh__row b {
+  color: var(--ink);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.adm .hh__pnl.is-up b {
+  color: var(--up);
+}
+.adm .hh__pnl.is-down b {
+  color: var(--down);
+}
+.adm .hh__stop.is-bare {
+  color: var(--down);
+  font-weight: 600;
+}
+.hh__act {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: flex-end;
+}
+@media (max-width: 760px) {
+  .adm .hh__row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 12px;
+  }
+  .adm .hh__pnl {
+    text-align: right;
+  }
+  .hh__pnl small {
+    display: block;
+  }
 }

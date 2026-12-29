@@ -114,7 +114,7 @@ const PAGE_JUMPS = {
   analysis: { names: [[/^the paper robot/i, "Robot"]], skip: ".ta-head" },
 };
 const DOCK_KEY = "vpt.terminal.dock";
-// your own choice (open or closed) is remembered; until you make one the dock decides for itself (see Terminal)
+// your own choice (open or closed) is remembered; until you make one the dock is folded
 const storedDock = () => {
   try {
     const v = window.localStorage.getItem(DOCK_KEY);
@@ -207,8 +207,9 @@ function Terminal() {
   const [palette, setPalette] = useState(false);
   const [alertsOpen, setAlertsOpen] = useState(false);
   const [dockPref, setDockPref] = useState(storedDock);
-  // no choice made yet: the dock is open only while there is a position in it, so an empty dock never covers the chart
-  const dock = dockPref === null ? Boolean(trade && trade.pulse && trade.pulse.open > 0) : dockPref;
+  // no choice made yet: folded. Its bar shows the P&L and the open count, and the Desk itself says when you hold the stock on
+  // screen, with its stop and Exit (HeldHere.jsx, 29 Dec 2026); an open dock covered the chart exactly while a trade was on
+  const dock = dockPref === true;
   // phones and tablets: the workspaces sit along the bottom edge, and there is no dock
   const bottomNav = useMedia(BOTTOM_NAV);
   const showDock = view === "analyzer" && Boolean(trade) && !bottomNav;

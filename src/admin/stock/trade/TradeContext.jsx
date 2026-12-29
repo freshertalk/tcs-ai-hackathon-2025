@@ -10,6 +10,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api";
 import { useAuth } from "../../auth";
+import ExitDialog from "./ExitDialog";
 import OrderTicket from "./OrderTicket";
 import SoftToast from "../../SoftToast";
 import { GOAL_KEY, noticeKey, orderKey, snack } from "../../ux/snack";
@@ -32,6 +33,7 @@ export function TradeProvider({ children }) {
   const allowed = owner || Boolean(user && user.trader);
   const [status, setStatus] = useState(null);
   const [ticket, setTicket] = useState(null); // the prefill of the open ticket, or null
+  const [leaving, setLeaving] = useState(null); // { pos, last } — the position the exit box is open for
   const [version, setVersion] = useState(0); // goes up whenever the account may have changed
   const [toast, setToast] = useState(null);
   const [pulse, setPulse] = useState(null); // { pnl, open, at } — the day's positions, for the top bar
@@ -217,6 +219,7 @@ export function TradeProvider({ children }) {
             pulse,
             goal,
             reloadGoal,
+            openExit: (pos, last) => setLeaving({ pos, last }),
             openTicket: (prefill) => setTicket({ ...prefill, key: Date.now() }),
           }
         : null,
@@ -241,6 +244,18 @@ export function TradeProvider({ children }) {
             // its fill or rejection may already be on the screen: "sent" must not write over it
             if (!["COMPLETE", "REJECTED", "CANCELLED"].includes(done)) snack(`${t.side} ${t.quantity} ${t.symbol} (order ${r.orderId}). Check the Orders tab for its status.`, { title: "Order sent to Zerodha", key: orderKey(r.orderId), tone: "ok" });
             if (plan && plan.stop && !["REJECTED", "CANCELLED"].includes(done)) setFollow({ orderId: String(r.orderId || ""), entry: { symbol: t.symbol, exchange: t.exchange, side: t.side, product: t.product, quantity: Number(t.quantity) }, stop: plan.stop, target: plan.target, filled: done === "COMPLETE" });
+          }}
+        />
+      )}
+      {value && leaving && (
+        <ExitDialog
+          pos={leaving.pos}
+          last={leaving.last}
+          onClose={() => setLeaving(null)}
+          onDone={(msg) => {
+            setLeaving(null);
+            setVersion((v) => v + 1);
+            say(msg, "ok");
           }}
         />
       )}

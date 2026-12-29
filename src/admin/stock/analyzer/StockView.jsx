@@ -23,6 +23,7 @@ import Copilot from "./Copilot";
 import OrderBook from "./OrderBook";
 import KeyLevels from "./KeyLevels";
 import FastRead from "./FastRead";
+import HeldHere from "../trade/HeldHere";
 import { TradeButtons } from "../trade/TradeContext";
 import Behaviour from "./Behaviour";
 import ProChart from "../chart/ProChart";
@@ -573,6 +574,8 @@ export default function StockView({ symbol, quote, status, streaming = false, in
           </>
         }
       />
+        {/* 29 Dec 2026: with a position in this stock, how it stands comes before whether to buy more */}
+        <HeldHere symbol={symbol} px={px} picture={vd && vd.available ? vd.picture : null} />
       </div>
 
       {(a.stale || state.refreshError) && (

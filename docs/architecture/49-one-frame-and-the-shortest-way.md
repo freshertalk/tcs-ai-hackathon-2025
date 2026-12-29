@@ -41,3 +41,9 @@ The chart stood a screen and a half down the Desk, under the plan and the levels
 - **Side by side.** From 1280 px the clear picture and the plan stand on the left and the chart on the right, both on the first screen. The chart stays in view while the plan is read. Narrower, it follows the plan, ahead of the levels.
 - **Opens on the day.** 5-minute candles with volume, VWAP and the 20 EMA (`startPrefs` in `chart/config.js`). The old default had saved "day" by itself, so a saved "day" from before is taken for no choice, once; every later choice is kept. Without Zerodha the chart shows daily candles and goes back to the chosen interval when it returns.
 - **The call on the candles.** The side in play is drawn with its entry, stop and two targets; when neither is in play, the prices where each would begin (`callLines`). Lines near the candles are brought into the scale, far ones are not, so the candles are never flattened (`withLines`). View → "The live call" hides them.
+
+## 5. While a trade is on (29 Dec 2026)
+
+- **"You hold 50 long at ₹809.11"** stands under the price on the Desk for the stock on screen: the live P&L, whether a stop-loss order is in today's book, **Place stop** and **Exit** (`trade/HeldHere.jsx`). Both open the usual boxes; the exit box is one file now (`trade/ExitDialog.jsx`), used by the Positions page, the dock and the Desk. An order book that could not be read says so; it is never shown as "no stop".
+- The Positions page puts the open positions right under what needs attention. The charts of the book and the AI's review follow them.
+- The Desk's positions dock stays folded until you open it (D). It used to open by itself while a position was on, over the chart.

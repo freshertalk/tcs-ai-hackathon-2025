@@ -14,6 +14,7 @@ import { useAiStatus } from "../../aiStatus";
 import { clock, inr, isNum, num, pct, tone, when } from "../analyzer/format";
 import { TickContext, useLiveTicks } from "../analyzer/liveTicks";
 import { useTrade, TradeButtons } from "./TradeContext";
+import ExitDialog, { Dialog } from "./ExitDialog";
 import RiskGuard from "./RiskGuard";
 import { DailyGoalCard } from "./DailyGoal";
 import { CASH, LIVE_STATUSES, holdingNumbers, newRef, positionDayChange, positionPnl, totals } from "./tradeMath";
@@ -188,80 +189,7 @@ function SwitchBar({ trade, status, onExitAll }) {
   );
 }
 
-/* ------------------------------------------------------- small dialogs */
-function Dialog({ title, children, onClose }) {
-  useEffect(() => {
-    const k = (e) => e.key === "Escape" && onClose();
-    document.addEventListener("keydown", k);
-    return () => document.removeEventListener("keydown", k);
-  }, [onClose]);
-  return (
-    <div className="tr-modal" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="tr-dialog">
-        <h3>{title}</h3>
-        {children}
-      </div>
-    </div>
-  );
-}
-
-function ExitDialog({ pos, last, onClose, onDone }) {
-  const max = Math.abs(pos.quantity);
-  const [qty, setQty] = useState(String(max));
-  const [type, setType] = useState("MARKET");
-  const [price, setPrice] = useState(isNum(last) ? String(last) : "");
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
-  const [ref] = useState(newRef);
-  const side = pos.quantity > 0 ? "SELL" : "BUY";
-  const go = async () => {
-    setBusy(true);
-    setErr("");
-    try {
-      const r = await api("/api/admin/trading/exit", { method: "POST", body: { exchange: pos.exchange, symbol: pos.symbol, product: pos.product, quantity: Number(qty), type, price: type === "LIMIT" ? Number(price) : undefined, confirm: true, clientRef: ref } });
-      onDone(`Exit sent: ${r.side} ${r.quantity} ${pos.symbol} (order ${r.orderId}).`);
-    } catch (e) {
-      setErr(e.message);
-      setBusy(false);
-    }
-  };
-  return (
-    <Dialog title={`Exit ${pos.symbol} · ${pos.product}`} onClose={onClose}>
-      <p>
-        You hold <b>{pos.quantity > 0 ? `${max} long` : `${max} short`}</b> at an average of {inr(pos.average)}. Exiting places a <b>{side}</b> order.
-      </p>
-      <div className="tr-grid">
-        <label className="tr-field">
-          <span>Quantity (max {max})</span>
-          <input type="number" min="1" max={max} step="1" value={qty} onChange={(e) => setQty(e.target.value)} />
-        </label>
-        <label className="tr-field">
-          <span>Order type</span>
-          <select value={type} onChange={(e) => setType(e.target.value)}>
-            <option value="MARKET">Market (with protection)</option>
-            <option value="LIMIT">Limit</option>
-          </select>
-        </label>
-        {type === "LIMIT" && (
-          <label className="tr-field">
-            <span>Price</span>
-            <input type="number" step="0.05" value={price} onChange={(e) => setPrice(e.target.value)} />
-          </label>
-        )}
-      </div>
-      <Alert>{err}</Alert>
-      <footer className="tr-dialog__foot">
-        <button type="button" className={`tr-btn tr-btn--${side === "BUY" ? "buy" : "sell"} tr-btn--lg`} disabled={busy || !(Number(qty) >= 1 && Number(qty) <= max)} onClick={go}>
-          {busy ? "Sending…" : `Yes, ${side.toLowerCase()} ${qty} to exit`}
-        </button>
-        <button type="button" className="adm-btn adm-btn--ghost" onClick={onClose} disabled={busy}>
-          Cancel
-        </button>
-      </footer>
-    </Dialog>
-  );
-}
-
+/* ------------------------------------------------------- small dialogs (Exit has its own file: the Desk opens it too) */
 function ModifyDialog({ order, onClose, onDone }) {
   const [f, setF] = useState({ quantity: String(order.quantity), price: order.price ? String(order.price) : "", trigger: order.trigger ? String(order.trigger) : "", type: order.type });
   const [busy, setBusy] = useState(false);
@@ -668,13 +596,6 @@ export default function Account({ compact = false, onOpen }) {
               <>
                 <PositionGlance numbers={numbers} dayPnl={dayPnl} charges={dayCharges} margin={margin} room={room} goal={trade.goal} mis={mis} />
                 <Attention items={needs} open={numbers.open > 0} />
-                <PositionsInsights
-                  positions={positions.map((p) => ({ symbol: p.symbol, product: p.product, quantity: p.quantity, pnl: positionPnl(p, priceOf(p)) }))}
-                  holdings={holdings.map((h) => ({ symbol: h.symbol, ...holdingNumbers(h, liveOf(h) ?? h.last) }))}
-                  orders={orders}
-                  onPick={onOpen ? (k) => onOpen(String(k).split("|")[0]) : null}
-                />
-                <PageAi page="positions" title="AI review of your book" data={review} onDone={reloadReview} onOpen={onOpen} />
               </>
             )}
 
@@ -1094,6 +1015,18 @@ export default function Account({ compact = false, onOpen }) {
         )}
 
         {/* the Exit Guard's switch, what it is watching and its record (5 Dec 2026); its popup is on every page */}
+        {/* 29 Dec 2026: the positions with their stops and Exit come first; the charts of them and the AI's review follow */}
+        {d && !compact && (
+          <>
+            <PositionsInsights
+              positions={positions.map((p) => ({ symbol: p.symbol, product: p.product, quantity: p.quantity, pnl: positionPnl(p, priceOf(p)) }))}
+              holdings={holdings.map((h) => ({ symbol: h.symbol, ...holdingNumbers(h, liveOf(h) ?? h.last) }))}
+              orders={orders}
+              onPick={onOpen ? (k) => onOpen(String(k).split("|")[0]) : null}
+            />
+            <PageAi page="positions" title="AI review of your book" data={review} onDone={reloadReview} onOpen={onOpen} />
+          </>
+        )}
         {!compact && <RiskGuardianCard />}
         {!compact && <ExitGuardCard />}
         {!compact && trade.goal && <DailyGoalCard goal={trade.goal} onSaved={trade.reloadGoal} />}
