@@ -54,4 +54,22 @@ function guardedTick(name, run, { ms = 4 * 60000, log = console, now = () => Dat
   return { tick, status: () => ({ busy: Boolean(inFlight), abandoned, lastAbandonAt, lastError }) };
 }
 
-module.exports = { deadline, guardedTick, DeadlineError };
+/**
+ * A service's clock lined up with the 5-minute bars (29 Dec 2026): `tick` runs every `everyMs`, and also as soon as `afterMs` have
+ * passed since a bar ended. A plain 30-second timer keeps whatever phase the server happened to start in, so work due 10 seconds
+ * after a bar began anywhere from 10 to 40 seconds after it. Returns the timer (clearInterval stops it).
+ */
+function barTimer(tick, afterMs, { now = () => Date.now(), everyMs = 30000, stepMs = 2000, barMs = 300000 } = {}) {
+  let last = now();
+  const slotOf = (t) => Math.floor((t - afterMs) / barMs);
+  const timer = setInterval(() => {
+    const t = now();
+    if (t - last < everyMs && slotOf(t) === slotOf(last)) return;
+    last = t;
+    tick();
+  }, stepMs);
+  if (timer.unref) timer.unref();
+  return timer;
+}
+
+module.exports = { deadline, guardedTick, barTimer, DeadlineError };

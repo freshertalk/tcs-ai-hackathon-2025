@@ -24,7 +24,7 @@ const H = require("./market/horizon");
 const E = require("./market/evidence");
 const { sameBar } = require("./market/session");
 const { sectorOf } = require("./market/sectors");
-const { guardedTick } = require("./heal");
+const { guardedTick, barTimer } = require("./heal");
 
 const IST = 5.5 * 3600 * 1000;
 const MODEL = "market/evidence-model.json";
@@ -537,7 +537,7 @@ class Evidence {
 
   /* --------------------------------------------------------------------------- the call for a stock, now */
   async _compute(symbol, { full = false, pre = null } = {}) {
-    const inp = await this.horizon.inputs(symbol);
+    const inp = await this.horizon.inputs(symbol, { background: !full });
     if (!inp || !inp.fc || !inp.bars || !inp.ctx) return { reason: (inp && inp.reason) || "The evidence desk reads through the 15-minute forecaster, which has nothing for this stock yet.", closed: Boolean(inp && inp.closed) };
     const read = E.readNow(inp.bars, inp.ctx);
     if (!read) return { reason: "No finished 5-minute bar yet today." };
@@ -936,7 +936,7 @@ class Evidence {
         const speaking = c.read.said.length + c.live.rows.filter((r) => r.state).length;
         let early = null;
         try {
-          const a = this.ahead ? await this.ahead.view(s) : null;
+          const a = this.ahead ? await this.ahead.view(s, { background: true }) : null;
           const h = a && a.available ? a.horizons.find((x) => x.key === "15") || a.horizons[0] : null;
           if (h) early = { tone: h.tone, read: h.read, reversal: h.reversal && h.reversal.sided !== false ? h.reversal.tier : null, momentum: h.momentum ? h.momentum.state : null };
         } catch (_) {
@@ -1230,13 +1230,12 @@ class Evidence {
 
   start() {
     if (this.timer) return;
-    this.timer = setInterval(() => {
+    this.timer = barTimer(() => {
       // one round at a time (a sweep longer than its slot no longer starts a second beside it), and a round stuck for
       // 15 minutes is let go so the service carries on (server/heal.js)
       if (!this._heal) this._heal = guardedTick("evidence", () => this.tickOnce(), { ms: 15 * 60000, log: this.log });
       this._heal.tick();
-    }, 30000);
-    if (this.timer.unref) this.timer.unref();
+    }, 25000); // the sweep is due this long after a bar ends (tickOnce)
   }
 
   stop() {

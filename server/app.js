@@ -4094,9 +4094,10 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     res.json(warmup.status());
   });
   // readiness for pm2/nginx/monitors: as little as a probe needs (no names, no figures)
+  const build = require("./build-mark").buildMark(); // read once: the version this process started with
   app.get("/api/ready", (req, res) => {
     const p = warmup.probe();
-    res.status(p.ready ? 200 : 503).json(p);
+    res.status(p.ready ? 200 : 503).json({ ...p, build });
   });
   // the read-only report for the owner's assistant (server/ops-report.js): its own key, one GET, nothing private in it
   app.get("/api/ops/report", limiter(30, 60 * 1000), async (req, res) => {

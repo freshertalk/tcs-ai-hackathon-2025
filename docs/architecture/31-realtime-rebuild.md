@@ -379,3 +379,21 @@ only tags a loop with its lane.
 - the pages, alerts and Site health panel work on the real app against the Zerodha simulator.
 
 What tests cannot show is listed in §11: real Zerodha at 9:15, the VPS, and the owner's own browsers.
+
+## 29 Dec 2026: nothing older than it looks
+
+Measured on the simulator (`node server/perf/run.js`), ten tabs, 573 instruments:
+
+| | before | after |
+|---|---|---|
+| A price, from Zerodha's packet to the page (middle / slowest 1 in 100) | 103 ms / 106 ms | 3 ms / 10–17 ms |
+| The positions' profit or loss after a price moves | up to 250 ms | at once, then at most four times a second |
+
+- `server/market/tickpipe.js`: a price waits only when the same stock sent one less than 100 ms ago.
+- `sameBar` (`server/market/session.js`): kept candles, and readings made from them, end with the bar that was forming when they
+  were read. Before, candles read at 10:29:50 were used until 10:30:10, and the 10:25 bar counted as finished without its last
+  ten seconds; that forecast was also the one kept and scored.
+- Callers asking for the same candles at the same moment share one request to Zerodha.
+- `atPrice` (`server/market/edge.js`): the measured odds are kept for the session, but a plan from the latest price moves with it.
+- `barTimer` (`server/heal.js`): the background forecasts start 10, 20 and 25 seconds after a bar ends, not up to 40.
+- `/api/ready` carries a version mark; `node server/build-mark.js` prints the same mark for a copy of the code.

@@ -23,7 +23,7 @@
 const A = require("./market/ahead");
 const { sameBar } = require("./market/session");
 const H = require("./market/horizon");
-const { guardedTick } = require("./heal");
+const { guardedTick, barTimer } = require("./heal");
 
 const IST = 5.5 * 3600 * 1000;
 const MODEL = "market/ahead-model.json";
@@ -380,10 +380,10 @@ class Ahead {
   }
 
   /** @returns { reason, closed } or the raw pieces of the calls for a stock */
-  async _compute(symbol) {
+  async _compute(symbol, { background = false } = {}) {
     const m = this._usable();
     if (!m) return { reason: this._busy() ? "The early calls are learning from the stored sessions; they are ready in a few minutes." : "The early calls have not learned yet. They learn from the same stored NIFTY 100 history as the 15-minute forecaster, right after it." };
-    const r = await this.horizon.inputs(symbol);
+    const r = await this.horizon.inputs(symbol, { background });
     if (!r || !r.fc || !r.rows || !r.rows.length) return { reason: (r && r.reason) || "No finished 5-minute bar to read yet.", closed: Boolean(r && r.closed) };
     const items = A.aheadRows(r.rows, { labels: false });
     const it = items[items.length - 1];
@@ -476,7 +476,7 @@ class Ahead {
   }
 
   /** The early calls for one stock, with their record: what the Desk and Research show. Keeps the call when the bar is new. */
-  async view(symbol) {
+  async view(symbol, { background = false } = {}) {
     if (!SYMBOL_RE.test(symbol)) throw new AheadError("That is not a valid symbol.", "invalid");
     const now = this.now();
     const m = this._usable();
@@ -485,7 +485,7 @@ class Ahead {
     if (hit && now - hit.at < 15000 && sameBar(hit.at, now)) return { ...base, ...hit.part };
     let part;
     try {
-      const c = await this._compute(symbol);
+      const c = await this._compute(symbol, { background });
       if (!c.it) part = { available: false, reason: c.reason, closed: Boolean(c.closed) };
       else {
         this._keep(symbol, c);
@@ -762,7 +762,7 @@ class Ahead {
     let made = 0;
     for (const s of this.horizon.watching()) {
       try {
-        const c = await this._compute(s);
+        const c = await this._compute(s, { background: true });
         if (c.it) {
           this._keep(s, c);
           made += 1;
@@ -808,13 +808,12 @@ class Ahead {
 
   start() {
     if (this.timer) return;
-    this.timer = setInterval(() => {
+    this.timer = barTimer(() => {
       // one round at a time (a sweep longer than its slot no longer starts a second beside it), and a round stuck for
       // 15 minutes is let go so the service carries on (server/heal.js)
       if (!this._heal) this._heal = guardedTick("ahead", () => this.tickOnce(), { ms: 15 * 60000, log: this.log });
       this._heal.tick();
-    }, 30000);
-    if (this.timer.unref) this.timer.unref();
+    }, 20000); // the sweep is due this long after a bar ends (tickOnce)
   }
 
   stop() {

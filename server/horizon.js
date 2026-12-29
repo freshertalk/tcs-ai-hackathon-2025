@@ -69,7 +69,7 @@ function BIAS_T(sum, sq, n, overlap = 1) {
   if (!(v > 0)) return 0;
   return mean / Math.sqrt(v / eff);
 }
-const { guardedTick } = require("./heal");
+const { guardedTick, barTimer } = require("./heal");
 const { liveCloseSlot } = SESSION;
 
 /** 8 Dec 2026: the newest stored session the learners may take — nine stocks in ten hold it (`fullTo`); `to` when not known. */
@@ -882,9 +882,11 @@ class Horizon {
    * the forecast made from them — or { reason }. Shared with view() for fifteen seconds, so the Desk asking for both
    * reads the market once.
    */
-  async inputs(symbol) {
+  async inputs(symbol, { background = false } = {}) {
     const now = this.now();
-    this._opened.set(symbol, now);
+    // only a person's look counts as opening a stock: the services' own rounds do not keep it followed (29 Dec 2026: they did,
+    // so a stock looked at once in the morning was never let go after its three hours)
+    if (!background) this._opened.set(symbol, now);
     const hit = this._last.get(symbol);
     if (hit && now - hit.at < 15000 && sameBar(hit.at, now)) return hit.r;
     const r = await this._compute(symbol);
@@ -1765,14 +1767,16 @@ class Horizon {
 
   /* --------------------------------------------------------------------------- the clock */
   _watch() {
-    const set = new Set();
+    // the stocks opened last come first: theirs is the forecast someone is waiting for (29 Dec 2026)
+    const since = this.now() - 3 * 3600000;
+    const opened = [...this._opened].filter(([, at]) => at >= since).sort((a, b) => b[1] - a[1]);
+    const set = new Set(opened.slice(0, 5).map(([s]) => s));
     try {
       (this.market.watchlist ? this.market.watchlist() : []).forEach((s) => set.add(s));
     } catch (_) {
       /* no watchlist */
     }
-    const since = this.now() - 3 * 3600000;
-    for (const [s, at] of this._opened) if (at >= since) set.add(s);
+    for (const [s] of opened) set.add(s);
     return [...set].filter((s) => SYMBOL_RE.test(s) && !/^DEMO/.test(s)).slice(0, MAX_LIVE);
   }
 
@@ -1842,13 +1846,12 @@ class Horizon {
 
   start() {
     if (this.timer) return;
-    this.timer = setInterval(() => {
+    this.timer = barTimer(() => {
       // one round at a time (a sweep longer than its slot no longer starts a second beside it), and a round stuck for
       // 15 minutes is let go so the service carries on (server/heal.js)
       if (!this._heal) this._heal = guardedTick("horizon", () => this.tickOnce(), { ms: 15 * 60000, log: this.log });
       this._heal.tick();
-    }, 30000);
-    if (this.timer.unref) this.timer.unref();
+    }, 10000); // the sweep is due this long after a bar ends (tickOnce)
   }
 
   stop() {
