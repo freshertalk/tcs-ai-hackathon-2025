@@ -19,6 +19,7 @@
 const I = require("./indicators");
 const { liveCall, openingRange } = require("./intraday");
 const WALL = require("./wall");
+const { pictureOf } = require("./picture");
 const { longTermView, toWeekly, weekStart } = require("./longterm");
 
 const num = I.isNum;
@@ -130,7 +131,7 @@ const want = (direction) => (direction === "bullish" ? "up" : direction === "bea
  * @param priorBars     earlier days' 5-minute bars (warm-up for the intraday averages)
  * @param nowMs         the clock; without it there is no live intraday call
  */
-function buildVerdict({ analysis: a, candles, quote = null, intradayBars = null, inProgress = false, stale = false, priorBars = [], nowMs = null, market = null, micro = null, fast = null }) {
+function buildVerdict({ analysis: a, candles, quote = null, intradayBars = null, inProgress = false, stale = false, priorBars = [], nowMs = null, market = null, micro = null, fast = null, raceTable = undefined }) {
   if (!a || !a.enoughData) return { available: false, reason: (a && a.message) || "Not enough price history for a verdict." };
 
   const n = candles.length;
@@ -424,6 +425,8 @@ function buildVerdict({ analysis: a, candles, quote = null, intradayBars = null,
     day.reach = WALL.reachOf(completed, completed.length, day.movement.open, at, { date: new Date(nowMs + 5.5 * 3600000).toISOString().slice(0, 10), high: day.movement.dayHigh, low: day.movement.dayLow });
   }
   const longTerm = longTermView(candles, a, last);
+  // the same facts as one clear picture: a sentence, both sides' plans and how often each level is reached (docs 48)
+  const { ladder, ...picture } = pictureOf({ day, next: intradayPlan, frames: [weekly, daily, intraday], ladder: rungs, last, table: raceTable });
 
   const summary =
     direction === "bullish"
@@ -452,7 +455,8 @@ function buildVerdict({ analysis: a, candles, quote = null, intradayBars = null,
     longTerm,
     circuit,
     movement,
-    ladder: rungs,
+    ladder,
+    picture,
     against,
     activeSetups: a.setups.filter((s) => s.triggered).map((s) => s.name),
     warnings: a.bearish.filter((b) => b.barsAgo <= 1).map((b) => b.name),

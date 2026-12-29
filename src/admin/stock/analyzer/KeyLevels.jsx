@@ -17,7 +17,7 @@ import { LevelRail } from "../../motion/Rail";
 const first = (...xs) => xs.find(isNum);
 const away = (level, price) => (isNum(level) && isNum(price) && price > 0 ? ((level - price) / price) * 100 : null);
 export const rsiWord = (r) => (!isNum(r) ? "" : r >= 70 ? "stretched up" : r <= 30 ? "stretched down" : r >= 55 ? "firm" : r <= 45 ? "soft" : "mid-range");
-const KIND_WORD = { pivot: "pivot", resistance: "resistance", support: "support", ref: "today / yesterday", ma: "average", circuit: "circuit limit" };
+const KIND_WORD = { pivot: "pivot", resistance: "resistance", support: "support", ref: "today / yesterday", ma: "average", circuit: "circuit limit", options: "open interest" };
 
 /**
  * Every level the Desk knows for this stock, as [{ label, price, kind }]: the desk verdict's ladder when there is one
@@ -25,11 +25,11 @@ const KIND_WORD = { pivot: "pivot", resistance: "resistance", support: "support"
  */
 export function levelsOf({ a, v, quote, high, low, prevClose }) {
   const out = [];
-  const add = (label, price, kind) => {
-    if (isNum(price) && price > 0) out.push({ label, price, kind });
+  const add = (label, price, kind, chance = null) => {
+    if (isNum(price) && price > 0) out.push({ label, price, kind, chance });
   };
   if (v && v.available && Array.isArray(v.ladder) && v.ladder.length) {
-    v.ladder.forEach((r) => r.kind !== "price" && add(r.label, r.price, r.kind));
+    v.ladder.forEach((r) => r.kind !== "price" && add(r.label, r.price, r.kind, r.chance));
     return out;
   }
   const lv = (a && a.levels) || {};
@@ -68,7 +68,7 @@ export function ladderOf(levels, price) {
     if (last && Math.abs(l.price - last.price) / price < 0.0001) {
       if (!last.labels.includes(l.label)) last.labels.push(l.label);
       if (!last.kinds.includes(l.kind)) last.kinds.push(l.kind);
-    } else rungs.push({ price: l.price, labels: [l.label], kinds: [l.kind] });
+    } else rungs.push({ price: l.price, labels: [l.label], kinds: [l.kind], chance: isNum(l.chance) ? l.chance : null });
   }
   const withAway = rungs.map((r) => ({ ...r, awayPct: away(r.price, price) }));
   const near = (r) => Math.abs(r.awayPct) < 0.005;
@@ -90,9 +90,13 @@ function Gauge({ k, v, note, tone = "", tip }) {
 }
 
 function Side({ title, rows, empty, side }) {
+  const odds = rows.some((r) => isNum(r.chance));
   return (
-    <section className={`kl__side kl__side--${side}`} aria-label={title}>
-      <h4>{title}</h4>
+    <section className={`kl__side kl__side--${side}${odds ? " has-odds" : ""}`} aria-label={title}>
+      <h4>
+        {title}
+        {odds ? <span>chance today</span> : null}
+      </h4>
       {rows.length === 0 ? (
         <p className="kl__none">{empty}</p>
       ) : (
@@ -105,6 +109,7 @@ function Side({ title, rows, empty, side }) {
               </span>
               <b>{inr(r.price)}</b>
               <em>{pct(r.awayPct)}</em>
+              {odds ? <i data-tip="How often a level this far is reached before the close, from this stock's usual movement at this time of day.">{isNum(r.chance) ? `${r.chance}%` : ""}</i> : null}
             </li>
           ))}
         </ol>
@@ -200,6 +205,7 @@ export default function KeyLevels({ symbol, a, v, quote, price, prevClose, high,
         <span>
           Nearest first. Pivots are from the last completed session{lv.pivots && lv.pivots.basedOn ? ` (${String(lv.pivots.basedOn).slice(0, 10)})` : ""}
           {forming ? "; the opening range joins the ladder at 9:30, when it is complete" : ""}.
+          {above.concat(below).some((r) => isNum(r.chance)) ? " A level is a place to decide at, not a wall: over 60 sessions, prices turned at them no more often than at a price picked at random." : ""}
         </span>
       </footer>
     </section>

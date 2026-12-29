@@ -673,6 +673,122 @@
   font-size: 12px;
 }
 
+/* ---- One clear picture (Picture.jsx, 29 Dec 2026): what to do now, the readings, the buy and the sell side by side ---- */
+.pc {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface-2);
+}
+.pc p,
+.pc dl,
+.pc dd,
+.pc ul {
+  margin: 0;
+}
+.pc__say {
+  font-size: 17px;
+  line-height: 1.45;
+  font-weight: 600;
+  color: var(--ink);
+}
+.pc__signs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.pc__signs b {
+  font-weight: 600;
+  color: var(--ink);
+}
+.pc__signs .is-up span,
+.pc .is-up {
+  color: var(--up);
+}
+.pc__signs .is-down span,
+.pc .is-down {
+  color: var(--down);
+}
+.pc__signs li {
+  color: var(--ink-2);
+}
+.pc__sides {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.pc__side {
+  min-width: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-top: 3px solid var(--line-2);
+  border-radius: 6px;
+}
+.pc__side--buy.is-on {
+  border-top-color: var(--up);
+}
+.pc__side--sell.is-on {
+  border-top-color: var(--down);
+}
+.pc__side h4 {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 0 4px;
+  font-size: 14px;
+  color: var(--ink);
+}
+.pc__side h4 span {
+  font-weight: 400;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.pc__row {
+  display: grid;
+  grid-template-columns: 66px minmax(0, 1fr);
+  gap: 8px;
+  align-items: baseline;
+  padding: 3px 0;
+  font-size: 13px;
+}
+.pc__row dt {
+  color: var(--ink-3);
+}
+.pc__row dd {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 10px;
+  align-items: baseline;
+}
+.pc__row b {
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+.pc__row small,
+.pc__foot {
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.pc__foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  align-items: baseline;
+}
+@media (max-width: 599px) {
+  .pc__sides {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* ---- Key levels, one view (KeyLevels.jsx, 27 Dec 2026): the readings, then every level above and below the price ---- */
 .kl {
   padding: 12px 14px;
@@ -785,6 +901,20 @@
   border-left: 3px solid var(--line-2);
   font-size: 13px;
 }
+.kl__side.has-odds .kl__row {
+  grid-template-columns: minmax(0, 1fr) auto 56px 40px;
+}
+.kl__side h4 span {
+  float: right;
+  font-weight: 400;
+}
+.kl__row i {
+  font-style: normal;
+  font-weight: 600;
+  text-align: right;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
 .kl__row:first-child {
   border-top: 0;
 }
@@ -809,6 +939,9 @@
 }
 .kl__row.is-support {
   border-left-color: var(--up-bright);
+}
+.kl__row.is-options {
+  border-left-color: var(--ink-2);
 }
 .kl__row.is-pivot {
   border-left-color: var(--kite-blue);

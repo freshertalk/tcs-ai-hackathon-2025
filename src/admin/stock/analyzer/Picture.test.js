@@ -1,0 +1,30 @@
+// One clear picture: the sentence, the readings and both sides, the one in play first; the levels say how often they are reached.
+import React from "react";
+import { fireEvent, render, screen } from "@testing-library/react";
+import Picture from "./Picture";
+import { ladderOf, levelsOf } from "./KeyLevels";
+
+const side = (s, state) => ({ side: s, state, entry: 801.5, stop: 808.4, how: "after a 5-minute close below it", riskPct: 0.86, chance: state === "waits" ? 19 : null, targets: [{ price: 794.6, first: 15 }, { price: 787.7, first: 2 }] });
+const picture = { say: "All 6 readings point down. The sell is in play.", signs: [{ name: "Week", dir: -1, text: "down" }, { name: "Volume", dir: null, text: "1.1× the usual by now" }], buy: side("long", "waits"), sell: side("short", "in play"), likely: { low: 798.93, high: 819.42 } };
+
+test("the side in play comes first; each price has its odds; nothing is blank", () => {
+  const open = jest.fn();
+  const { container } = render(<Picture picture={picture} score={-94} onVerdict={open} />);
+  const text = container.textContent;
+  expect(text.indexOf("▼ Sell")).toBeLessThan(text.indexOf("▲ Buy"));
+  ["The sell is in play.", "reached 19 in 100 from here", "15 in 100 get here before the stop", "₹798.93 to ₹819.42", "Call score -94"].forEach((w) => expect(text).toContain(w));
+  expect(text).not.toMatch(/undefined|null|NaN/);
+  fireEvent.click(screen.getByRole("button", { name: "Full verdict" }));
+  expect(open).toHaveBeenCalled();
+});
+
+test("after the close there are no sides and no odds, only what is known", () => {
+  const { container } = render(<Picture picture={{ ...picture, say: "The session is over.", buy: null, sell: null, likely: null }} />);
+  expect(container.textContent).toContain("The session is over.");
+  expect(container.querySelector(".pc__sides")).toBeNull();
+});
+
+test("a level carries its chance to the ladder", () => {
+  const { above } = ladderOf(levelsOf({ a: {}, v: { available: true, ladder: [{ label: "R1", price: 815, kind: "pivot", chance: 41 }] } }), 810);
+  expect(above[0].chance).toBe(41);
+});

@@ -2939,6 +2939,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   bench.lab = gradeLab;
   tradeCore.lab = gradeLab;
   daypicks.raceTable = () => gradeLab.table();
+  market.raceTable = () => gradeLab.table();
   tradeCore.newsOf = (symbol) => deskNews.flagFor(symbol);
   tradeCore.onTick = async () => {
     if (typeof market.anchorGift === "function") await market.anchorGift().catch(() => {}); // 28 Dec 2026: GIFT and Nifty side by side before the close

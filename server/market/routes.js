@@ -250,7 +250,7 @@ function mountMarket(app, deps) {
   }));
   app.get("/api/admin/market/analysis/:symbol", requireAdmin, wrap(async (req) => market.analysis(symbolOf(req), { chartBars: req.query.bars })));
 
-  app.get("/api/admin/market/verdict/:symbol", requireAdmin, wrap(async (req) => market.verdict(symbolOf(req))));
+  app.get("/api/admin/market/verdict/:symbol", requireAdmin, wrap(async (req) => market.deskVerdict(symbolOf(req))));
 
   // the day replayed through the live call, for the whole watchlist as a scorecard
   app.get("/api/admin/market/scorecard", requireAdmin, wrap(async (req) => market.scorecard({ costPct: req.query.cost })));

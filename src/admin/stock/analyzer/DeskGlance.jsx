@@ -9,6 +9,7 @@
 import React, { useState } from "react";
 import { compact, inr, isNum, num, pct, tone } from "./format";
 import MorningStrip, { MorningRecap } from "./MorningCall";
+import Picture from "./Picture";
 
 const ARROW = { up: "▲", down: "▼", sideways: "◆", mixed: "◆" };
 const FRAME_NAMES = { Weekly: "Weekly", Daily: "Daily", "Intraday (5 min)": "5-min" };
@@ -198,7 +199,12 @@ export default function DeskGlance({ a, v, intraday, quote, price, prevClose, hi
     <>
       {/* before 9:45 the morning call leads (the live call takes no entries before 9:30); its triggers for the session stay under it */}
       {morning && morning.show && <MorningStrip m={morning} day={day} />}
-      {!(morning && morning.show && morning.stage === "opening") && <CallStrip day={day} next={ok ? v.intraday : null} ready={ok} onVerdict={onVerdict} />}
+      {/* 29 Dec 2026: one clear picture (both sides, the readings, the odds) in place of the call's strip; the strip stays for made-up prices */}
+      {morning && morning.show && morning.stage === "opening" ? null : ok && v.picture ? (
+        <Picture picture={v.picture} score={day && day.available ? day.score : null} onVerdict={onVerdict} />
+      ) : (
+        <CallStrip day={day} next={ok ? v.intraday : null} ready={ok} onVerdict={onVerdict} />
+      )}
       {morning && morning.handover && <MorningRecap m={morning} />}
     </>
   );

@@ -26,6 +26,7 @@ const { runBacktest } = require("./backtest");
 const { STRATEGIES, byId, buildContext } = require("./strategies");
 const I = require("./indicators");
 const demo = require("./demo");
+const { withOptions } = require("./picture");
 const { buildVerdict } = require("./verdict");
 const { buildTape, fastRead, barStart, openingRange } = require("./intraday");
 const { FlowEngine } = require("./flow");
@@ -1995,6 +1996,29 @@ class MarketService {
   }
 
   /**
+   * The verdict for the stock open on the Desk, with the futures' and options' open interest on its picture. The chain is read behind it, at
+   * most every two minutes a stock, and never waited for: the first answer comes without it, the next with it. Other callers use verdict().
+   */
+  async deskVerdict(symbol) {
+    const v = await this.verdict(symbol);
+    if (!v.picture || symbol === INDEX_SYMBOL) return v;
+    if (!this._deskChain) this._deskChain = new Map();
+    const hit = this._deskChain.get(symbol);
+    const now = this.now();
+    if (!hit || (!hit.busy && now - hit.at > (isMarketHours(now) ? 120000 : 1800000))) {
+      if (this._deskChain.size > 60) this._deskChain.clear();
+      const e = { at: now, busy: true, chain: hit ? hit.chain : null };
+      this._deskChain.set(symbol, e);
+      this.optionChain(symbol)
+        .then((c) => (e.chain = c), () => {})
+        .then(() => (e.busy = false));
+    }
+    const c = hit && hit.chain;
+    // an old reading is not shown as now's
+    return c && c.available && now - Date.parse(c.at) < (isMarketHours(now) ? 6 * 60000 : 24 * 3600000) ? withOptions(v, c) : v;
+  }
+
+  /**
    * The desk verdict for one symbol: direction, conviction, plans and every level.
    * Built from whatever is available — a missing live quote or missing intraday
    * bars weakens the reading and is stated, it never breaks it.
@@ -2080,7 +2104,11 @@ class MarketService {
       }
     }
 
-    const v = buildVerdict({ analysis: a, candles: d.candles, quote, intradayBars: bars, priorBars: prior, inProgress, stale: d.stale, nowMs: this.now(), market, micro: mode === "kite" ? this._tapeNow(symbol) : null, fast });
+    const v = buildVerdict({ raceTable: this.raceTable ? this.raceTable() : undefined, analysis: a, candles: d.candles, quote, intradayBars: bars, priorBars: prior, inProgress, stale: d.stale, nowMs: this.now(), market, micro: mode === "kite" ? this._tapeNow(symbol) : null, fast });
+    if (v.available && mode !== "kite") {
+      v.picture = null; // a picture of made-up prices would say nothing
+      v.ladder = v.ladder.map(({ chance, ...r }) => r);
+    }
     if (v.available && mode !== "kite") v.day = { available: false, reason: mode === "demo" ? "Demo prices have no live tape. Connect Zerodha for the live intraday call." : "Zerodha is not connected, so there is no live tape to read.", session: v.day.session };
     else if (v.available && !v.day.available && barsNote) v.day.reason = barsNote;
     // 11 Dec 2026: the newest live call of each stock is kept for a short while, so a page that shows it for many stocks (the

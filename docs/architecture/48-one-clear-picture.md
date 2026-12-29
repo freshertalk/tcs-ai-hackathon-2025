@@ -1,0 +1,35 @@
+# 48. One clear picture of a stock (29 December 2026)
+
+The owner: "if I open any stock in the Desk, I should get a clear picture about it in terms of all levels and all details a day trader relies on."
+
+The Desk had all of it, spread over a call strip, a verdict column, tabs and a ladder, and only for the side the call was on.
+
+## 1. What leads the Desk now (`server/market/picture.js`, `src/admin/stock/analyzer/Picture.jsx`)
+
+| Part | What it says |
+| --- | --- |
+| The sentence | What to do now: in play, wait for a price, no trade, too late, opening range still forming, session over |
+| The readings | Which way each points: week, day, 5 minutes, VWAP, opening range, market; and the day's volume |
+| The buy and the sell | Both, always: where in, the stop, two targets, how often each target comes before the stop, how often the trigger is reached at all |
+| Likely low and high | Each end is passed about one time in ten |
+
+It takes the place of the old call strip. It rides on the verdict the Desk already reads every five seconds: no new request, no AI. The prices are those of the trade plan under it, and
+the odds come from the table that is measured again every night (doc 46), so both improve by themselves.
+
+For a stock in the F&O list the readings also carry the future's build-up, the put-call ratio and the strikes with the most calls and puts open, and those two strikes stand in the ladder. They
+are read behind the page, at most every two minutes and only for the stock you have open; a reading older than six minutes is left out. They are facts, not votes.
+
+**Key levels** now show beside each level how often one that far is reached before the close.
+
+## 2. What was measured
+
+100 stocks, 60 sessions of 5-minute bars, five times a day, 415,300 levels:
+
+- **Is the chance right?** Off by 3.6 to 4.7 points on average, the same for pivots, yesterday's high and low, today's high and low, the opening range, averages and round numbers. It ran a few points
+  high in these 60 quiet sessions.
+- **Does a level hold the price?** After the first touch, how often did the price turn back a quarter of the usual reach before going as far beyond? 46 to 50 times in 100 for every kind of level,
+  and 49 for prices drawn at random. So no kind of level held better than chance. The Desk says so under the ladder: a level is a place to decide at, not a wall.
+
+## 3. What it does not do
+
+The odds are those of a trade without an edge. A clear picture is not a forecast of which way the price goes, and nothing here is proven to make money.

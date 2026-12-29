@@ -1,0 +1,74 @@
+// One clear picture of the stock on the Desk (29 Dec 2026, the owner: "if I open any stock in the Desk, I should get a clear picture").
+// A sentence that says what to do now, which way each reading points, and the buy and the sell side by side: where in, where out if
+// wrong, two targets and how often each comes before the stop. All of it is worked out on the server (server/market/picture.js) from
+// what the Desk already holds; this draws it. No request of its own, no AI, no order.
+import React from "react";
+import { inr, isNum } from "./format";
+
+const STATE = { "in play": "In play now", waits: "Waiting", past: "Price ran past it" };
+const DIR = { 1: ["▲", "up"], "-1": ["▼", "down"], 0: ["◆", "flat"] };
+
+function Plan({ p }) {
+  const long = p.side === "long";
+  const [a, b] = p.targets;
+  const row = (k, v, note, t) => (
+    <div className="pc__row">
+      <dt>{k}</dt>
+      <dd>
+        <b className={t ? `is-${t}` : undefined}>{v}</b>
+        {note ? <small>{note}</small> : null}
+      </dd>
+    </div>
+  );
+  const odds = (t) => (isNum(t.first) ? `${t.first} in 100 get here before the stop` : "");
+  return (
+    <section className={`pc__side pc__side--${long ? "buy" : "sell"}${p.state === "in play" ? " is-on" : ""}`} aria-label={long ? "The buy" : "The sell"}>
+      <h4>
+        {long ? "▲ Buy" : "▼ Sell"} <span>{STATE[p.state] || ""}</span>
+      </h4>
+      <dl>
+        {row("In", inr(p.entry), p.state === "past" ? "passed, and the call does not agree: do not chase" : `${p.how}${isNum(p.chance) ? `, reached ${p.chance} in 100 from here` : ""}`)}
+        {row("Stop", inr(p.stop), `${p.riskPct}% away`, "down")}
+        {row("Target 1", inr(a.price), odds(a), "up")}
+        {row("Target 2", inr(b.price), odds(b), "up")}
+      </dl>
+    </section>
+  );
+}
+
+export default function Picture({ picture: p, score = null, onVerdict }) {
+  const sides = [p.buy, p.sell].filter(Boolean);
+  // the side in play is read first
+  if (sides.length === 2 && sides[1].state === "in play") sides.reverse();
+  return (
+    <section className="pc" aria-label="One clear picture">
+      <p className="pc__say">{p.say}</p>
+      <ul className="pc__signs" aria-label="Which way each reading points">
+        {p.signs.map((s) => (
+          <li key={s.name} className={s.dir === null ? undefined : `is-${DIR[s.dir][1]}`}>
+            {s.dir === null ? null : <span aria-hidden="true">{DIR[s.dir][0]} </span>}
+            <b>{s.name}</b> {s.text}
+          </li>
+        ))}
+      </ul>
+      {sides.length > 0 && (
+        <div className="pc__sides">
+          {sides.map((x) => (
+            <Plan key={x.side} p={x} />
+          ))}
+        </div>
+      )}
+      <p className="pc__foot">
+        {p.likely ? (
+          <span data-tip="From this stock's usual movement at this time of day and how lively today is. Checked against 60 sessions of 100 stocks.">
+            Today’s likely low and high: <b>{inr(p.likely.low)}</b> to <b>{inr(p.likely.high)}</b>. Each end is passed about once in 10 days.
+          </span>
+        ) : null}
+        {isNum(score) ? <span>Call score {score > 0 ? `+${score}` : score}</span> : null}
+        <button type="button" className="dg-link" onClick={onVerdict} data-tip="Open the desk verdict: why, the order book, three horizons and every level.">
+          Full verdict
+        </button>
+      </p>
+    </section>
+  );
+}
