@@ -33,6 +33,7 @@ export default function HeldHere({ symbol, px, picture = null, old = null }) {
   const [told, setTold] = useState(0);
   useTopics(["trading"], () => setTold((n) => n + 1));
   const [orders, setOrders] = useState(null); // null: not read, which is not the same as "no stop-loss order"
+  const quiet = Boolean(old); // when prices come back the order book is read again too
   useEffect(() => {
     if (!any) return undefined;
     let alive = true;
@@ -42,7 +43,7 @@ export default function HeldHere({ symbol, px, picture = null, old = null }) {
     return () => {
       alive = false;
     };
-  }, [any, symbol, version, sizes, told]);
+  }, [any, symbol, version, sizes, told, quiet]);
   if (!trade || !any) return null;
   const can = trade.enabled && trade.connected;
   return (

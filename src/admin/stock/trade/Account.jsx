@@ -290,7 +290,7 @@ function ExitAllDialog({ positions, openOrders, onClose, onDone }) {
             This sends a <b>market order with protection</b> to close each of your <b>{positions.length}</b> open position{positions.length === 1 ? "" : "s"}: {positions.map((p) => `${p.symbol} (${p.quantity > 0 ? "+" : ""}${p.quantity})`).join(", ") || "none"}.
           </p>
           <label className="tr-check">
-            <input type="checkbox" checked={cancelOpen} onChange={(e) => setCancelOpen(e.target.checked)} /> First cancel the {openOrders} pending order{openOrders === 1 ? "" : "s"} (stop-losses and limits too)
+            <input type="checkbox" checked={cancelOpen} onChange={(e) => setCancelOpen(e.target.checked)} /> First cancel {openOrders === null ? "any pending orders" : `the ${openOrders} pending order${openOrders === 1 ? "" : "s"}`} (stop-losses and limits too)
           </label>
           <label className="tr-field tr-field--wide">
             <span>Type EXIT ALL to confirm</span>
@@ -1047,7 +1047,7 @@ export default function Account({ compact = false, onOpen }) {
 
       {dialog && dialog.kind === "exit" && <ExitDialog pos={dialog.item} last={dialog.last} onClose={() => setDialog(null)} onDone={done} />}
       {dialog && dialog.kind === "modify" && <ModifyDialog order={dialog.item} onClose={() => setDialog(null)} onDone={done} />}
-      {dialog && dialog.kind === "exit-all" && <ExitAllDialog positions={positions.filter((p) => p.quantity !== 0)} openOrders={openOrders.length} onClose={() => setDialog(null)} onDone={() => load()} />}
+      {dialog && dialog.kind === "exit-all" && <ExitAllDialog positions={positions.filter((p) => p.quantity !== 0)} openOrders={d && d.orders === null ? null : openOrders.length} onClose={() => setDialog(null)} onDone={() => load()} />}
     </TickContext.Provider>
   );
 }

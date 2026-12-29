@@ -249,7 +249,8 @@ export function DayMeter({ day, mode }) {
 }
 
 /** Every open position: entry, stop, stage, rupees at risk and locked in, the distance of its trail and why. */
-export function GuardianPositions({ positions, mode }) {
+export function GuardianPositions({ positions, mode, connected = true }) {
+  if (!connected) return <p className="gdn-quiet">Not read: Zerodha is not connected, so any position you hold is not seen or watched from here. Check in Kite.</p>;
   if (!positions.length) return <p className="gdn-quiet">No open position. The moment one fills, also from Kite's own app, it appears here with its stop.</p>;
   return (
     <div className="gdn-scroll">
@@ -516,7 +517,7 @@ export default function RiskGuardianCard() {
               </dl>
             )}
             <h3 className="gdn__sub">Open positions and their stops</h3>
-            {mode === "off" ? <p className="gdn-quiet">The engine is Off: nothing is watched. Stops you placed yourself in Kite are untouched.</p> : <GuardianPositions positions={g.positions} mode={mode} />}
+            {mode === "off" ? <p className="gdn-quiet">The engine is Off: nothing is watched. Stops you placed yourself in Kite are untouched.</p> : <GuardianPositions connected={g.connected} positions={g.positions} mode={mode} />}
             <Health g={g} />
             {g.alerts.length > 0 && (
               <>

@@ -172,7 +172,7 @@ export default function NowView({ onOpen }) {
         kpis={[
           { label: "NIFTY tide", value: m.available ? `${m.tide ? m.tide.label : "—"} · ${sgn(m.nifty && m.nifty.changePct)}` : "not read", tone: m.available ? tideTone : "", tip: m.available ? (m.tide ? m.tide.summary : "") : m.reason || "Connect Zerodha to read NIFTY, the sectors, India VIX and GIFT NIFTY." },
           { label: "Next 15 min", value: `▲ ${count.up} · ▽ ${count.down}`, tip: "Of the stocks on the board, how many the evidence leans up and down over the next 15 minutes." },
-          { label: "Open positions", value: held.length ? `${held.length} · ${money(heldPnl)}` : "none", tone: held.length ? (heldPnl > 0 ? "up" : heldPnl < 0 ? "down" : "") : "", tip: "Your open NSE cash positions and their P&L at the streamed price." },
+          { label: "Open positions", value: held.length ? `${held.length} · ${money(heldPnl)}` : book && book.available ? "none" : "not read", tone: held.length ? (heldPnl > 0 ? "up" : heldPnl < 0 ? "down" : "") : "", tip: "Your open NSE cash positions and their P&L at the streamed price." },
           { label: "Checked, 15 min", value: t15 && t15.n ? `${pc(t15.ok / t15.n)} of ${t15.n.toLocaleString("en-IN")}` : "none yet", more: true, tip: "Every call is kept and checked 15 minutes later: the share that ended on the side it named." },
           { label: "Systems on", value: `${working} of ${(d.systems || []).length}`, more: true, tip: "The automatic systems that are running right now (the list is at the foot of the page)." },
         ]}
@@ -293,7 +293,7 @@ export default function NowView({ onOpen }) {
             ))}
           </div>
         </div>
-        {!d.trained && <p className="nw-note">The evidence desk has not learned yet: it trains by itself once the 15-minute forecaster is ready, and the calls appear then. Prices, the market and the systems on this page are live now.</p>}
+        {!d.trained && <p className="nw-note">The evidence desk has not learned yet: it trains by itself once the 15-minute forecaster is ready, and the calls appear then. The systems on this page are live now{m.available ? ", and so are the prices" : ""}.</p>}
         {rows.length === 0 ? (
           <p className="nw-dim">No stock is followed yet. Add stocks to the watchlist on the Desk: each one appears here with its calls.</p>
         ) : shown.length === 0 ? (

@@ -129,6 +129,8 @@ test("it says plainly what is not there yet: no model, no market, a lost connect
   expect(tiles.some((t) => /Checked so far, 15 minnone yetthe forecaster has no checks yet/.test(t))).toBe(true);
   expect(tiles.some((t) => /AI reads today0 of 40switched off/.test(t))).toBe(true);
   expect(document.querySelector(".nw-pos")).toBeNull();
+  // positions that could not be read are not "none"
+  expect(document.body.textContent).toMatch(/Open positionsnot read/);
 });
 
 test("when it cannot be read at all, the reason is shown instead of an empty page", async () => {

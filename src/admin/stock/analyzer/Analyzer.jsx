@@ -12,6 +12,7 @@ import { useSearchParams } from "react-router-dom";
 import { api, peek } from "../../api";
 import { Alert, Loading } from "../../ui";
 import ConnectPanel from "./ConnectPanel";
+import LoggedOut from "./LoggedOut";
 import DayBoard from "./DayBoard";
 import { FollowedCasts } from "./NextMoves";
 import { SymbolSearch } from "./Watchlist";
@@ -279,7 +280,9 @@ export default function Analyzer() {
 
       {mode === "kite" && <MarketStrip status={status} />}
 
-      {mode === "none" ? (
+      {mode === "none" && status.kite.configured ? (
+        <LoggedOut status={status} />
+      ) : mode === "none" ? (
         <section className="an-card an-empty">
           <h2>What you get once data is connected</h2>
           <ul>
