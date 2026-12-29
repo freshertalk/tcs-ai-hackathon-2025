@@ -239,6 +239,15 @@ function money(plan, qty, cost = null) {
   };
 }
 
+/**
+ * How often of 100 the target must come first for the trade to pay for its costs, when `neither` of 100 end at the square-off
+ * about where they began. @param m money(): atTarget and atStop after charges  @returns whole number, or null; over 100 = it cannot pay
+ */
+function needOf(m, neither) {
+  if (!m || !num(m.atTarget) || !num(m.atStop) || !num(m.charges) || !num(neither) || !(m.atTarget > 0) || !(m.atStop < 0)) return null;
+  return Math.ceil(((100 - neither) * -m.atStop + neither * m.charges) / (m.atTarget - m.atStop));
+}
+
 /* ---------------------------------------------------------------------------------------------- the grade */
 /**
  * The trade-quality grade.
@@ -538,4 +547,4 @@ function review(calls = [], { names = {} } = {}) {
   };
 }
 
-module.exports = { COST_FLOOR, BOOK_FRESH_SEC, MAX_CORE, DEFAULT_CORE, WHAT, BUCKETS, PROOF, LAST_ENTRY_MIN, bucketOf, stats, standingOf, chooseCore, planOf, money, gradeOf, gateExtras, settle, review, px, rs };
+module.exports = { COST_FLOOR, BOOK_FRESH_SEC, MAX_CORE, DEFAULT_CORE, WHAT, BUCKETS, PROOF, LAST_ENTRY_MIN, bucketOf, stats, standingOf, chooseCore, planOf, money, needOf, gradeOf, gateExtras, settle, review, px, rs };

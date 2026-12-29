@@ -90,3 +90,4 @@ What it can never do: place an order, raise a grade to A (kept for proven set-up
 - **Trade-to-trade shares** (-BE, -BZ, -ST, -SZ) are refused by the trade core: they cannot be sold the same day.
 - **Order size against volume:** at most a tenth of the average five minutes traded today. A rule of practice, not something measured here.
 - **Deploys:** a restart waited 3 seconds for the live streams, which never end by themselves. They now end at once; requests in flight still finish.
+- **What it takes to pay:** the plan also says how often the target must come first for the trade to cover its costs. Trades that end at neither are counted as ending about where they began.

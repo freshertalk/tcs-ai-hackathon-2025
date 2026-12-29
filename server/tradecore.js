@@ -403,7 +403,7 @@ class TradeCore {
       losing: b.losing ? { id: b.losing.id, name: b.losing.name } : null,
       setupsNote: b.setupsNote,
       plan,
-      odds: odds ? { target: odds.target, stop: odds.stop, neither: odds.neither, costRs: size ? Math.round(size.charges) : null, setup: past && past.n >= 100 ? { n: past.n, hitPct: past.hitPct, usualPct: past.usualPct, word: past.word } : null } : null,
+      odds: odds ? { target: odds.target, stop: odds.stop, neither: odds.neither, need: T.needOf(ref, odds.neither), costRs: size ? Math.round(size.charges) : null, setup: past && past.n >= 100 ? { n: past.n, hitPct: past.hitPct, usualPct: past.usualPct, word: past.word } : null } : null,
       size,
       gate: g ? { allowed: g.allowed, reasons: g.reasons } : plan ? { allowed: null, reasons: [{ level: "warn", text: trading ? "Set your trading capital (Research → Autopilot → Risk settings) so the size can be worked out." : "Sign in to a Zerodha account here to size the trade for your capital." }] } : null,
       clock: session ? { minsToSquareOff: session.minutesToSquareOff, squareOffClock: session.squareOffClock, minsToCutoff: session.minutesToCutoff, bucket: T.bucketOf(b.min).label } : null,

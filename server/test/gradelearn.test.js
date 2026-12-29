@@ -190,6 +190,7 @@ test("the card: the plan's odds, the set-up's own record beside them, and learne
   const o = RACE.odds(plain.plan, 0.02);
   assert.deepEqual([plain.odds.target, plain.odds.stop, plain.odds.neither], [o.target, o.stop, o.neither]);
   assert.equal(plain.odds.setup, null);
+  assert.ok(plain.odds.need > plain.odds.target, "with no edge it falls short by its costs");
   const lab = { table: () => RACE.TABLE, forGrade: () => ({ weights: { daily: 0 }, ideas: [] }), setup: () => ({ n: 2499, hitPct: 39, usualPct: 37, word: "as often as chance" }) };
   const learned = await make(lab);
   assert.equal(learned.odds.setup.hitPct, 39);
@@ -221,4 +222,15 @@ test("the gate: a trade-to-trade share is refused, and an order is held to a ten
   assert.equal(g({ symbol: "SMALLCO", fiveMin: 4 }).allowed, false);
   assert.equal(g({ symbol: "SMALLCO-BE", fiveMin: 90000 }).allowed, false);
   assert.equal(g({ symbol: "BAJAJ-AUTO", fiveMin: 90000 }).qty, 500, "a hyphen in a name is not a series");
+});
+
+test("how often the target must come first to pay for the costs: more than chance gives, and it balances", () => {
+  const plan = { side: "long", entry: 100, stop: 99, target: 102, riskPerShare: 1 };
+  const m = T.money(plan, 100, () => 12);
+  const need = T.needOf(m, 0);
+  assert.equal(need, 38); // 188 won, 112 lost: 112 / 300
+  assert.ok(need * m.atTarget + (100 - need) * m.atStop >= 0 && (need - 1) * m.atTarget + (101 - need) * m.atStop < 0);
+  assert.ok(T.needOf(m, 40) < need, "fewer reach the stop as well");
+  assert.equal(T.needOf(null, 0), null);
+  assert.equal(T.needOf({ ...m, atTarget: -5 }, 0), null);
 });
