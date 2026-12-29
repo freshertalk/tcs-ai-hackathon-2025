@@ -41,14 +41,16 @@ test("in play, run past, too late, before 9:30 and after the close: each says wh
   assert.ok(sq.buy === null && sq.sell === null);
   // the morning of a trading day: the session ahead is today's
   const ahead = { ...next, forSession: "the next session" };
-  assert.match(pictureOf({ day: { available: false, session: { phase: "preopen" } }, next: ahead, last: 803, opensToday: true }).say, /^The market opens at 9:15 AM\. For today: a buy above ₹805\.65 or a sell below ₹801\.50, on a 5-minute close, and no entry before 9:30 AM\.$/);
-  assert.match(pictureOf({ day: { available: false, session: { phase: "closed" } }, next: ahead, last: 803 }).say, /^Market closed\. For the next session/);
-  assert.match(pictureOf({ day: dayOf({ session: { entries: false }, triggers: { rangeSet: false } }), next, last: 803 }).say, /opening range is set at 9:30 AM/);
+  assert.match(pictureOf({ day: { available: false, session: { phase: "preopen" } }, next: ahead, last: 803, opensToday: true }).say, /^The market opens at 9:15 AM\. From the last session's high and low: a buy above ₹805\.65 or a sell below ₹801\.50\. Today's own prices are set at 9:30 AM; no entry before then\.$/);
+  assert.match(pictureOf({ day: { available: false, session: { phase: "closed" } }, next: ahead, last: 803 }).say, /^Market closed\. From the last session's high and low: .* The next session sets its own prices at 9:30 AM\.$/);
+  const forming = pictureOf({ day: dayOf({ session: { entries: false }, triggers: { rangeSet: false } }), next, last: 803 });
+  assert.match(forming.say, /opening range is set at 9:30 AM/);
+  assert.ok(forming.buy === null && forming.sell === null, "two prices that still move are not drawn");
   const shut = pictureOf({ day: { available: false }, next, last: 803, ladder: [{ label: "R1", price: 808, kind: "pivot" }] });
   assert.ok(shut.buy === null && shut.sell === null && shut.likely === null && shut.ladder[0].chance === undefined);
   assert.match(shut.say, /The session is over/);
   const eve = pictureOf({ day: null, next: { ...next, forSession: "the next session" }, last: 803 });
-  assert.match(eve.say, /^Market closed\. For the next session: a buy above ₹805\.65/);
+  assert.match(eve.say, /^Market closed\. From the last session's high and low: a buy above ₹805\.65/);
   assert.equal(eve.buy.targets[0].first, null, "no odds without a live reading");
   assert.equal(pictureOf().say, "The session is over. The next one sets new prices from 9:30 AM.");
 });

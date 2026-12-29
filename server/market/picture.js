@@ -84,8 +84,9 @@ function sayOf({ day, buy, sell, signs, blind, shut, next, opensToday }) {
   const pair = [buy && `a buy above ${fx(buy.entry)}`, sell && `a sell below ${fx(sell.entry)}`].filter(Boolean).join(" or ");
   if (blind) return BLIND[blind] || BLIND.other;
   // 29 Dec 2026: on the morning of a trading day the session ahead is today's, and it has an hour: it said "Market closed. For the next session"
-  if ((!day || !day.available) && opensToday) return pair ? `The market opens at 9:15 AM. For today: ${pair}, on a 5-minute close, and no entry before 9:30 AM.` : "The market opens at 9:15 AM. Today's prices are set from 9:30 AM.";
-  if (!day || !day.available) return pair ? `Market closed. For the next session: ${pair}, on a 5-minute close.` : "The session is over. The next one sets new prices from 9:30 AM.";
+  // and the two prices shown with the market shut are the last session's high and low: the live call takes the opening range's from 9:30 AM
+  if ((!day || !day.available) && opensToday) return pair ? `The market opens at 9:15 AM. From the last session's high and low: ${pair}. Today's own prices are set at 9:30 AM; no entry before then.` : "The market opens at 9:15 AM. Today's prices are set from 9:30 AM.";
+  if (!day || !day.available) return pair ? `Market closed. From the last session's high and low: ${pair}. The next session sets its own prices at 9:30 AM.` : "The session is over. The next one sets new prices from 9:30 AM.";
   const s = day.session || {};
   // after 2:45 PM nothing new is started: no entry prices are offered, so none are drawn (it said "the prices below are for managing what is open")
   if (shut) {
@@ -126,8 +127,10 @@ function pictureOf({ day = null, next = null, frames = [], ladder = [], last = n
   const blind = !live && trading ? (day && day.session && day.session.phase) || "other" : null;
   const over = blind || (!live && (!next || next.forSession === "today")); // today's prices say nothing once the session is over
   const shut = live && Boolean(day.session) && (day.session.phase === "late" || day.session.phase === "squareoff");
-  const buy = over || shut ? null : sideOf("long", o);
-  const sell = over || shut ? null : sideOf("short", o);
+  // 9:15 to 9:30 AM: the range the two prices come from is still forming, so they would move under the reader
+  const forming = live && Boolean(day.triggers) && day.triggers.rangeSet === false && !(day.session || {}).entries;
+  const buy = over || shut || forming ? null : sideOf("long", o);
+  const sell = over || shut || forming ? null : sideOf("short", o);
   const m = (live && day.movement) || {};
   const likely =
     reach && num(last) ? { low: r2(Math.min(num(m.dayLow) ? m.dayLow : last, last * Math.exp(-TENTH * near))), high: r2(Math.max(num(m.dayHigh) ? m.dayHigh : last, last * Math.exp(TENTH * near))) } : null;

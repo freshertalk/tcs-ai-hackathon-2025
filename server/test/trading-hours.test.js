@@ -21,11 +21,13 @@ test("before the open, in the first 15 minutes, mid-morning, after 2:45 PM and i
 
     d.setTime("09:05");
     let p = await desk();
-    assert.match(p.say, /^The market opens at 9:15 AM\. For today: a buy above .* or a sell below .*, and no entry before 9:30 AM\.$/);
-    assert.ok(p.buy && p.sell, "the day's two prices are shown before the open");
+    assert.match(p.say, /^The market opens at 9:15 AM\. From the last session's high and low: a buy above .* or a sell below .*\. Today's own prices are set at 9:30 AM; no entry before then\.$/);
+    assert.ok(p.buy && p.sell, "the last session's two prices are shown before the open");
 
     d.setTime("09:20");
-    assert.match((await desk()).say, /No trade yet: the opening range is set at 9:30 AM/);
+    p = await desk();
+    assert.match(p.say, /No trade yet: the opening range is set at 9:30 AM/);
+    assert.ok(p.buy === null && p.sell === null, "nothing is offered while the range forms");
     let live = await row();
     assert.equal(live.shut, "range sets at 9:30 AM");
     assert.equal(live.triggers, undefined);

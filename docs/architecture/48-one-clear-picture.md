@@ -66,6 +66,7 @@ The odds are those of a trade without an edge. A clear picture is not a forecast
 
 ## 29 Dec 2026: the picture by the clock
 
-- Before 9:15 AM on a trading day: "The market opens at 9:15 AM. For today: a buy above … or a sell below …, and no entry before 9:30 AM." It used to say "Market closed. For the next session".
+- With the market shut the two prices are the last session's high and low, and the sentence says so ("From the last session's high and low: a buy above … or a sell below …"), because the live call takes the opening range's from 9:30 AM. Before 9:15 AM on a trading day it opens with "The market opens at 9:15 AM"; it used to say "Market closed. For the next session".
+- 9:15 to 9:30 AM: no buy or sell price is drawn, on the Desk or its chart, while the range they come from is still forming.
 - After 2:45 PM and in the square-off window: no new trade is started, so the buy and the sell are not drawn at all, on the Desk, on its chart or in the Watchlist's "Act on" column ("No new trade · after 2:45 PM"). The sentence names the broker's square-off time. The likely range and the levels stay.
 - 9:15 to 9:30 AM: the Watchlist says "No new trade · range sets at 9:30 AM" in place of two prices that still move.
