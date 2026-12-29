@@ -1,6 +1,6 @@
 import React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import WatchlistPage from "./WatchlistPage";
+import WatchlistPage, { withoutCalls } from "./WatchlistPage";
 import { viewOf } from "./view";
 
 const mockApi = jest.fn();
@@ -34,6 +34,14 @@ beforeEach(() =>
 
 test("the view is the daily score, made neutral when today strongly contradicts it", () => {
   expect([viewOf(45), viewOf(-45), viewOf(5), viewOf(45, { score: -80 }), viewOf(null)]).toEqual(["bullish", "bearish", "neutral", "neutral", null]);
+});
+
+test("a board not read for a minute loses its live calls and forecasts, not its daily readings", () => {
+  const b = { rows: [{ symbol: "A", daily: { score: 45 }, live: { available: true, plan: {} }, cast: {} }] };
+  expect(withoutCalls(b).rows[0]).toEqual({ symbol: "A", daily: { score: 45 }, live: null, cast: null });
+  const plain = { rows: [{ symbol: "A", live: null, cast: null }] };
+  expect(withoutCalls(plain)).toBe(plain); // nothing to take away: nothing is redrawn
+  expect(withoutCalls(null)).toBeNull();
 });
 
 test("one row a stock with its figures, filters, a Desk link to a new tab and removal", async () => {

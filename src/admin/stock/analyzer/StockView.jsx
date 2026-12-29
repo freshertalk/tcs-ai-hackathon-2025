@@ -490,7 +490,7 @@ export default function StockView({ symbol, quote, quoteOld = null, status, stre
   const pc = quote && isNum(quote.prevClose) ? quote.prevClose : a.price.prevClose;
   // the trade plan takes the place of "before you act" while the market is open; what the forecast says against the plan
   // (the stop inside the likely range, the lean the other way…) is carried into the plan's own list of checks
-  const hasPlan = planShown(core.data);
+  const hasPlan = planShown(core.data) && !(vd && vd.aged); // no plan at a price that is no longer read
   const castHz = cast.data && cast.data.available ? cast.data.horizons || [] : [];
   const forecastWarns = hasPlan && core.data.plan ? tradeChecks({ day: dayCall, h5: castHz.find((x) => x.key === "5") || null, h15: castHz.find((x) => x.key === "15") || null, price: px, minsToSquareOff: minsToSquareOff(morning && morning.squareOff, nowMs) }).filter((c) => c.tone === "warn" && c.id !== "mis") : [];
   const pxChg = isNum(pc) && pc > 0 ? px - pc : chg;

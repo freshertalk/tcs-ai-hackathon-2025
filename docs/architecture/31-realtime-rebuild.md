@@ -409,3 +409,4 @@ Measured on the simulator (`node server/perf/run.js`), ten tabs, 573 instruments
 - An old price is labelled with the time it was read, on the Desk, on the held position and on the Watchlist. A live call more than two minutes past its next reading is taken off the Watchlist with its entry, stop and target.
 - An order book, holdings or trades Zerodha did not give are "not read", never "none"; no stop is offered while the order book is unread.
 - Every order update is announced to the pages. Before, the count of the last 20 was compared, so after the day's 20th nothing was announced and pages waited for their timers.
+- When your own connection drops, the page keeps the live call for one minute; then the call, its levels and the trade plan go, on the Desk and the Watchlist. A change that got no answer is said to have perhaps gone through, never to have failed.

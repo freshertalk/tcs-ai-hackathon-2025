@@ -91,6 +91,13 @@ async function send(path, method, body, key = "") {
       e.code = "timeout";
       throw e;
     }
+    if (err instanceof TypeError) {
+      // 29 Dec 2026: the browser's own words ("Failed to fetch", "Load failed") said nothing. A lost change may have been carried out.
+      const e = new Error(method === "GET" ? "No connection to the site just now; this is read again by itself." : "The connection dropped before an answer came. It may have gone through: check before trying again.");
+      e.status = 0;
+      e.code = "no_connection";
+      throw e;
+    }
     throw err;
   } finally {
     clearTimeout(slow);

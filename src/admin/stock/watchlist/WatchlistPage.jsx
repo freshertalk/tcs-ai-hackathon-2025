@@ -629,6 +629,9 @@ export function useStickUnder() {
   }, []);
 }
 
+/** The board without its live calls and short forecasts: they are about a price that is no longer being read. */
+export const withoutCalls = (b) => (b && Array.isArray(b.rows) && b.rows.some((r) => r.live || r.cast) ? { ...b, rows: b.rows.map((r) => ({ ...r, live: null, cast: null })) } : b);
+
 export default function WatchlistPage() {
   const ask = useDialog();
   const { user } = useAuth();
@@ -640,6 +643,8 @@ export default function WatchlistPage() {
   const [selected, setSelected] = useState(remembered);
   const [board, setBoard] = useState(null);
   const [error, setError] = useState("");
+  const gotAt = useRef(Date.now()); // when the rows were last read
+  const [lost, setLost] = useState(false); // the last read of the prices got no answer
   const [filter, setFilter] = useState("all");
   const [sort, setSort] = useState({ key: "", dir: "desc" });
   const [page, setPage] = useState(0);
@@ -692,9 +697,16 @@ export default function WatchlistPage() {
     return api(q ? `${URL_}?${q}` : URL_)
       .then((d) => {
         if (d && Array.isArray(d.rows)) setBoard(d);
+        gotAt.current = Date.now();
         setError("");
+        setLost(false);
       })
-      .catch((e) => setError(e.message));
+      .catch((e) => {
+        setError(e.message);
+        setLost(true);
+        // a minute without an answer: the live calls go, with their entries, stops and targets; the daily readings stay
+        if (Date.now() - gotAt.current > 60000) setBoard((b) => withoutCalls(b));
+      });
   }, [groupId, show]);
   useEffect(() => {
     load();
@@ -851,7 +863,7 @@ export default function WatchlistPage() {
   if (!board && !error) return <Loading label="Reading your watchlist…" />;
   const streaming = live.state === "live";
   // 29 Dec 2026: Zerodha did not answer for these stocks and the stream does not have them all: what is shown is the last price read
-  const quiet = Boolean(board && board.failed && board.failed.quotes);
+  const quiet = Boolean(lost || (board && board.failed && board.failed.quotes));
 
   return (
     <TickContext.Provider value={live.store}>
@@ -897,7 +909,7 @@ export default function WatchlistPage() {
           </section>
           <span className={`wb-live${streaming && !quiet ? " is-on" : ""}`} role="status">
             <i aria-hidden="true" />
-            {mode === "demo" ? "Demo prices" : mode !== "kite" ? "Zerodha not connected" : quiet ? "Prices are not live: Zerodha is not answering" : streaming ? "Live, tick by tick" : open ? "Reading every 5 seconds" : "Market closed"}
+            {mode === "demo" ? "Demo prices" : mode !== "kite" ? "Zerodha not connected" : quiet ? lost ? "Prices are not live: no answer from the site" : "Prices are not live: Zerodha is not answering" : streaming ? "Live, tick by tick" : open ? "Reading every 5 seconds" : "Market closed"}
           </span>
         </header>
         <section className="wb-sum" aria-label="The watchlist at a glance">

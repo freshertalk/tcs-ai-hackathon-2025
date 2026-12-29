@@ -129,3 +129,12 @@ test("no request waits for ever: a read that never answers gives up with a plain
   await expect(api("/api/admin/slow")).rejects.toMatchObject({ code: "timeout", status: 504 });
   apiTuning.readTimeoutMs = keep;
 });
+
+test("a dropped connection is said in plain words, and a change that may have gone through is never called failed", async () => {
+  global.fetch = jest.fn(async () => {
+    throw new TypeError("Failed to fetch");
+  });
+  await expect(api("/api/admin/market/status")).rejects.toMatchObject({ code: "no_connection", message: expect.stringMatching(/No connection to the site/) });
+  await expect(api("/api/admin/trading/orders", { method: "POST", body: {} })).rejects.toMatchObject({ message: expect.stringMatching(/may have gone through/) });
+  expect(global.fetch).toHaveBeenCalledTimes(2); // neither is sent twice
+});

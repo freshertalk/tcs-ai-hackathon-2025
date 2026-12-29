@@ -71,10 +71,31 @@ export function callAlert(m, state, now) {
   return { told: state, state, since, alert: inPlay(state) || inPlay(m.told) };
 }
 
+/**
+ * 29 Dec 2026: a verdict the page could not read again for a minute while the market is open (your connection, or the site). The
+ * daily part stands; the live call goes, with its entry, stop and targets: "in play" about a price of minutes ago is not true.
+ */
+export const VERDICT_KEPT_MS = 60000;
+export function agedVerdict(d) {
+  if (!d || !d.available) return d;
+  const say = "No fresh reading for over a minute, so no trade from here. This fills in by itself when the connection returns.";
+  return {
+    ...d,
+    aged: true,
+    live: false,
+    quoteLive: false,
+    day: d.day ? { available: false, reason: say, session: d.day.session } : d.day,
+    picture: d.picture ? { ...d.picture, say, buy: null, sell: null, likely: null, signs: (d.picture.signs || []).filter((s) => s.name === "Week" || s.name === "Day") } : d.picture,
+  };
+}
+
 export default function useVerdict(symbol, status) {
   const [state, setState] = useState({ loading: true });
   const [log, setLog] = useState([]);
   const [alerts, setAlerts] = useState(stored);
+  const open = useRef(false);
+  open.current = Boolean(status.marketHours);
+  const gotAt = useRef(0); // when the last good answer came
   const prev = useRef(null);
   const told = useRef(null);
   const inFlight = useRef(false);
@@ -94,6 +115,7 @@ export default function useVerdict(symbol, status) {
       api(`/api/admin/market/verdict/${encodeURIComponent(symbol)}`)
         .then((d) => {
           if (!alive) return;
+          gotAt.current = Date.now();
           setState({ loading: false, data: d });
           const day = d.available && d.day && d.day.available ? d.day : null;
           if (!day) return;
@@ -108,7 +130,7 @@ export default function useVerdict(symbol, status) {
             notify(`${symbol}: ${callLabel(day)}`, `${day.headline} — at ₹${day.movement.last}`);
           }
         })
-        .catch((e) => alive && setState((s) => (quiet && s.data ? { ...s, refreshError: e.message } : { loading: false, error: e.message })))
+        .catch((e) => alive && setState((s) => (quiet && s.data ? { ...s, data: open.current && Date.now() - gotAt.current > VERDICT_KEPT_MS ? agedVerdict(s.data) : s.data, refreshError: e.message } : { loading: false, error: e.message })))
         .finally(() => {
           inFlight.current = false;
         });
