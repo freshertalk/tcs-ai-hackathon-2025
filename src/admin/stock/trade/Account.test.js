@@ -12,7 +12,8 @@ jest.mock("./TradeContext", () => ({ useTrade: () => mockTrade, TradeButtons: ()
 jest.mock("./RiskGuard", () => () => null);
 jest.mock("../../exitguard/ExitGuardCard", () => () => null);
 jest.mock("../../riskguardian/RiskGuardian", () => () => null);
-jest.mock("../../visible", () => ({ everyVisible: () => () => {} }));
+const mockAgain = [];
+jest.mock("../../visible", () => ({ everyVisible: (fn) => { mockAgain.push(fn); return () => {}; } }));
 
 const draw = async (net, more = {}) => {
   mockNet = net;
@@ -49,4 +50,14 @@ test("an order book Zerodha did not give is said to be unread: never \"No stop-l
   await act(async () => fireEvent.click(screen.getByRole("tab", { name: /Orders/ })));
   expect(document.body.textContent).toContain("Could not be read just now");
   expect(document.body.textContent).not.toContain("No open orders");
+});
+
+test("the account cannot be read again (your connection): the order book kept from before is not trusted for \"no stop\"", async () => {
+  window.localStorage.clear(); // the Positions tab, not the last test's
+  mockAgain.length = 0;
+  expect((await draw([sbin])).text).toContain("Draft a stop order");
+  mockApi.mockImplementation(() => Promise.reject(new Error("No connection")));
+  await act(async () => { mockAgain.forEach((fn) => fn()); });
+  expect(document.body.textContent).toContain("Order book not read");
+  expect(document.body.textContent).not.toContain("Draft a stop order");
 });

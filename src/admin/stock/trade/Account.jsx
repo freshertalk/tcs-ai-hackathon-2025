@@ -457,6 +457,8 @@ export default function Account({ compact = false, onOpen }) {
   const holdings = useMemo(() => (d && d.holdings) || [], [d]);
   const orders = useMemo(() => (d && d.orders) || [], [d]);
   const trades = useMemo(() => (d && d.trades) || [], [d]);
+  // the order book as last read, or null when the last look at it failed (Zerodha, or your own connection)
+  const bookUnread = Boolean(d && (d.orders === null || state.error));
   // a part Zerodha did not answer for is null: that is "not read", never "none"
   const unread = (part, none) => (d && d[part] === null ? "Could not be read just now. Check in Kite; it is tried again every 10 seconds." : none);
   const openOrders = orders.filter((o) => LIVE_STATUSES.has(o.status));
@@ -529,7 +531,7 @@ export default function Account({ compact = false, onOpen }) {
   const tradingOn = Boolean(status && status.enabled);
   const equity = d && d.funds && d.funds.equity ? d.funds.equity : null;
   // the first-sight figures, from what is already on the page
-  const numbers = bookNumbers(positions, d && d.orders === null ? null : orders, priceOf);
+  const numbers = bookNumbers(positions, bookUnread ? null : orders, priceOf);
   const margin = marginUse(equity);
   const room = roomToday({ rules: status && status.risk, lock: status && status.riskLock, dayPnl, orders, positions });
   const stats = orderStats(orders, trades);
@@ -568,7 +570,7 @@ export default function Account({ compact = false, onOpen }) {
               { label: "Open positions", value: d ? tot.open : null },
               { label: "Margin available", value: equity ? money(equity.net) : null, tip: "Equity margin available for new trades, as Zerodha reports it." },
               { label: "Trading", value: status ? (tradingOn ? "ON" : "OFF") : null, tone: tradingOn ? "warn" : "", tip: tradingOn ? "The trading switch is ON: Buy, Sell, Exit, Modify and Cancel send real orders to your Zerodha account." : "The trading switch is OFF: Buy, Sell, Exit, Modify and Cancel are greyed out and the server refuses them." },
-              { label: "Open orders", value: d && d.orders !== null ? openOrders.length : null, more: true },
+              { label: "Open orders", value: d && !bookUnread ? openOrders.length : null, more: true },
             ]}
             tabs={d ? TABS.map((x) => ({ ...x, count: x.id === "positions" ? tot.open : x.id === "holdings" ? holdings.length : x.id === "orders" ? openOrders.length : 0 })) : null}
             tab={tab}
@@ -628,7 +630,7 @@ export default function Account({ compact = false, onOpen }) {
                 {!compact && (
                   <PositionMonitor
                     positions={positions}
-                    orders={d.orders === null ? null : orders}
+                    orders={bookUnread ? null : orders}
                     priceOf={priceOf}
                     quoteOf={quoteOf}
                     coach={coachRows}
@@ -1047,7 +1049,7 @@ export default function Account({ compact = false, onOpen }) {
 
       {dialog && dialog.kind === "exit" && <ExitDialog pos={dialog.item} last={dialog.last} onClose={() => setDialog(null)} onDone={done} />}
       {dialog && dialog.kind === "modify" && <ModifyDialog order={dialog.item} onClose={() => setDialog(null)} onDone={done} />}
-      {dialog && dialog.kind === "exit-all" && <ExitAllDialog positions={positions.filter((p) => p.quantity !== 0)} openOrders={d && d.orders === null ? null : openOrders.length} onClose={() => setDialog(null)} onDone={() => load()} />}
+      {dialog && dialog.kind === "exit-all" && <ExitAllDialog positions={positions.filter((p) => p.quantity !== 0)} openOrders={bookUnread ? null : openOrders.length} onClose={() => setDialog(null)} onDone={() => load()} />}
     </TickContext.Provider>
   );
 }
