@@ -43,6 +43,16 @@ test("in play, run past, too late, before 9:30 and after the close: each says wh
   assert.equal(pictureOf().say, "The session is over. The next one sets new prices from 9:30 AM.");
 });
 
+test("the market is open and there is no live reading: it never says closed, and gives no prices to trade on", () => {
+  for (const [phase, says] of [["opening", /just opened/], ["morning", /No live reading right now/]]) {
+    const p = pictureOf({ day: { available: false, session: { phase } }, next: { ...next, forSession: "the next session" }, last: 803, trading: true });
+    assert.match(p.say, says);
+    assert.doesNotMatch(p.say, /closed|next session/i);
+    assert.ok(p.buy === null && p.sell === null && p.likely === null);
+  }
+  assert.match(pictureOf({ day: dayOf(), next, last: 803, trading: true }).say, /readings|All/, "with a live reading nothing changes");
+});
+
 const chain = { available: true, future: { changePct: 0.8, oiChange: 1200, buildup: "long build-up" }, support: { strike: 800 }, resistance: { strike: 820 }, pcr: 0.92 };
 test("open interest joins the picture as facts and the ladder as two levels in their place; without a chain nothing changes", () => {
   const p = pictureOf({ day: dayOf(), next, last: 803, ladder: [{ label: "R2", price: 825, kind: "pivot" }, { label: "Last price", price: 803, kind: "price" }] });

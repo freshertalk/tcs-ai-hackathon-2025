@@ -47,6 +47,12 @@ test("a stop in the book is named; an unread order book is never called \"no sto
   expect(text).not.toContain("No stop-loss order");
 });
 
+test("a profit worked out at an old price says so", async () => {
+  expect(await draw({ old: "2026-12-29T05:00:00Z" })).toContain("at an old price");
+  document.body.innerHTML = "";
+  expect(await draw()).not.toContain("old price");
+});
+
 test("nothing held, nothing drawn; trading OFF, nothing can be pressed", async () => {
   await draw({ symbol: "TCS" });
   expect(document.querySelector(".hh")).toBeNull();

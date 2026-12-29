@@ -70,12 +70,19 @@ function sideOf(side, { day, next, last, reach, near, table }) {
   return { side, state, entry, how, stop, riskPct: r2((risk / entry) * 100), chance: state === "waits" && live ? WALL.touchPct(last, entry, near) : null, targets: [at(1), at(2)] };
 }
 
-function sayOf({ day, buy, sell, signs }) {
+// what is said while the market trades and there is no live reading (29 Dec 2026: it said "Market closed. For the next session …")
+const BLIND = {
+  opening: "The market has just opened. No trade yet: the opening range is set at 9:30 AM.",
+  other: "No live reading right now, so no trade from here. The market is open: this fills in by itself when Zerodha answers.",
+};
+
+function sayOf({ day, buy, sell, signs, blind }) {
   const up = signs.filter((s) => s.dir === 1).length;
   const down = signs.filter((s) => s.dir === -1).length;
   const all = signs.filter((s) => s.dir !== null).length;
   const lean = all && (up === all || down === all) ? `All ${all} readings point ${up ? "up" : "down"}` : `Of ${all} readings ${up} point${up === 1 ? "s" : ""} up and ${down} down`;
   const pair = [buy && `a buy above ${fx(buy.entry)}`, sell && `a sell below ${fx(sell.entry)}`].filter(Boolean).join(" or ");
+  if (blind) return BLIND[blind] || BLIND.other;
   if (!day || !day.available) return pair ? `Market closed. For the next session: ${pair}, on a 5-minute close.` : "The session is over. The next one sets new prices from 9:30 AM.";
   const s = day.session || {};
   if (day.triggers && day.triggers.rangeSet === false && !s.entries) return `${lean}. No trade yet: the opening range is set at 9:30 AM.`;
@@ -97,21 +104,23 @@ function sayOf({ day, buy, sell, signs }) {
  * @param next   the day plan of both sides ({ long, short, forSession }), from the verdict
  * @param ladder the verdict's rungs; returned with `chance` on each while the market is open
  * @param trust  what the live call has been worth (market/callproof.js trustOf)
+ * @param trading true while the exchange trades (a trading day, 9:15 AM to 3:30 PM); a missing live call is then not "closed"
  * @returns { say, signs, buy, sell, likely, trust, ladder }
  */
-function pictureOf({ day = null, next = null, frames = [], ladder = [], last = null, table = RACE.TABLE, trust = BUILT_IN } = {}) {
+function pictureOf({ day = null, next = null, frames = [], ladder = [], last = null, table = RACE.TABLE, trust = BUILT_IN, trading = false } = {}) {
   const live = Boolean(day && day.available);
   const reach = live && num(day.reach) && day.reach > 0 ? day.reach : null;
   const near = reach && num(day.touchReach) && day.touchReach > 0 ? day.touchReach : reach; // for the chance of a touch
   const signs = signsOf({ frames, day });
   const o = { day, next, last, reach, near, table };
-  const over = !live && (!next || next.forSession === "today"); // today's prices say nothing once the session is over
+  const blind = !live && trading ? (day && day.session && day.session.phase) || "other" : null;
+  const over = blind || (!live && (!next || next.forSession === "today")); // today's prices say nothing once the session is over
   const buy = over ? null : sideOf("long", o);
   const sell = over ? null : sideOf("short", o);
   const m = (live && day.movement) || {};
   const likely =
     reach && num(last) ? { low: r2(Math.min(num(m.dayLow) ? m.dayLow : last, last * Math.exp(-TENTH * near))), high: r2(Math.max(num(m.dayHigh) ? m.dayHigh : last, last * Math.exp(TENTH * near))) } : null;
-  return { say: sayOf({ day, buy, sell, signs }), signs, buy, sell, likely, trust, ladder: reach ? ladder.map((r) => (r.kind === "price" ? r : { ...r, chance: WALL.touchPct(last, r.price, near) })) : ladder };
+  return { say: sayOf({ day, buy, sell, signs, blind }), signs, buy, sell, likely, trust, ladder: reach ? ladder.map((r) => (r.kind === "price" ? r : { ...r, chance: WALL.touchPct(last, r.price, near) })) : ladder };
 }
 
 /**

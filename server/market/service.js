@@ -794,8 +794,14 @@ class MarketService {
         for (const s of ask) this._quoteFlight.set(s, job);
         waitOn.add(job.promise);
       }
-      await Promise.all(waitOn);
-      this._wakeStalled(need);
+      try {
+        await Promise.all(waitOn);
+        this._wakeStalled(need);
+      } catch (err) {
+        // Zerodha's quote service did not answer: the live stream's prices stand on their own (29 Dec 2026). Without them for
+        // every stock asked, the failure is told as before — an old quote never stands in for the price now.
+        if (!need.every((s) => this._liveQuote(s))) throw err;
+      }
     }
     const quotes = {};
     let oldest = now;
@@ -1029,7 +1035,30 @@ class MarketService {
     const today = istDate(now);
     const hit = this._minAt.get(symbol);
     if (hit && hit.day === today && (isMarketHours(now) ? now - hit.at < 10000 && sameBar(hit.at, now, 60000) : now - hit.at < 600000)) return hit;
-    return this._oneRead(`1|${symbol}`, now, 60000, () => this._readMinuteBars(symbol, now, today));
+    return this._oneRead(`1|${symbol}`, now, 60000, () => this._sturdy(() => this._readMinuteBars(symbol, now, today), hit, today, 60000));
+  }
+
+  /**
+   * A read of bars that one lost request does not break (29 Dec 2026: it took the whole live plan off the Desk). A dropped
+   * connection is tried once more; if that fails too, the bars already held are used, but only while no bar has ended since they
+   * were read: every finished bar is in them. After that the failure is told, as before.
+   */
+  async _sturdy(read, held, today, stepMs) {
+    try {
+      return await read();
+    } catch (err) {
+      const answered = err instanceof KiteError;
+      if (err instanceof MarketError || (answered && err.status !== 429 && !(err.status >= 500))) throw err; // Zerodha's own "no"
+      if (!answered && err && err.code !== "circuit_open" && err.code !== "busy") {
+        try {
+          return await read();
+        } catch (_) {
+          /* the first failure is the one to tell */
+        }
+      }
+      if (held && held.day === today && sameBar(held.at, this.now(), stepMs)) return held;
+      throw err;
+    }
   }
 
   /** Callers that ask for the same bars at the same moment share one request; one begun before a bar ended is not joined after it. */
@@ -2036,7 +2065,7 @@ class MarketService {
     // 20 seconds while prices are moving; ten minutes once the day's tape is final
     // … and never past the end of the bar that was forming when they were read (session.js sameBar)
     if (hit && hit.day === today && (isMarketHours(now) ? now - hit.at < 20000 && sameBar(hit.at, now) : now - hit.at < 600000)) return hit;
-    return this._oneRead(`5|${symbol}`, now, 300000, () => this._readRecentBars(symbol, now, today));
+    return this._oneRead(`5|${symbol}`, now, 300000, () => this._sturdy(() => this._readRecentBars(symbol, now, today), hit, today, 300000));
   }
 
   async _readRecentBars(symbol, now, today) {

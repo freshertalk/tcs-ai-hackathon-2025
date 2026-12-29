@@ -208,6 +208,9 @@ export default function Analyzer() {
     return out;
   }, [quotes.quotes, live.slow]);
 
+  // 29 Dec 2026: Zerodha did not answer and the stream has sent nothing for the open stock: what is on screen is an old price, and says so
+  const old = Boolean(quoteError && selected && merged[selected] && !merged[selected].streamed);
+
   // the browser tab shows the open stock and its live price, as Kite's does
   useTabTitle(status && status.mode !== "none" ? selected : null, live.store, selected && merged[selected] ? merged[selected].last : null);
 
@@ -252,8 +255,8 @@ export default function Analyzer() {
           <p className="an__live" role="status">
             {mode === "kite" ? (
               <>
-                <i className={streaming ? "is-on" : ""} aria-hidden="true" />
-                {status.marketHours ? "Market hours" : "Market closed"} · {feed}
+                <i className={streaming && !old ? "is-on" : ""} aria-hidden="true" />
+                {status.marketHours ? "Market hours" : "Market closed"} · {old ? "prices are not live" : feed}
                 {!streaming && quotes.at ? ` · last ${clock(quotes.at)}` : ""}
                 {quoteError ? ` · ${quoteError}` : ""}
               </>
@@ -316,6 +319,7 @@ export default function Analyzer() {
                   key={selected}
                   symbol={selected}
                   quote={merged[selected]}
+                  quoteOld={old ? quotes.at : null}
                   status={status}
                   streaming={streaming}
                   inWatchlist={symbols.includes(selected)}

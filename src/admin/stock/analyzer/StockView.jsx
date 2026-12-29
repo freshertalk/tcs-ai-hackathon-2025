@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { api, peek } from "../../api";
 import { useTopics } from "../../live";
 import { Alert, Loading } from "../../ui";
-import { day, inr, isNum, num, pct, signed, tone, when } from "./format";
+import { clock, day, inr, isNum, num, pct, signed, tone, when } from "./format";
 import { useTick } from "./liveTicks";
 import PriceChart from "./PriceChart";
 import DeskGlance from "./DeskGlance";
@@ -315,7 +315,7 @@ function Ticker({ symbol, meta, px: polledPx, chg: polledChg, chgPct: polledPct,
   );
 }
 
-export default function StockView({ symbol, quote, status, streaming = false, inWatchlist = true, onAdd = null }) {
+export default function StockView({ symbol, quote, quoteOld = null, status, streaming = false, inWatchlist = true, onAdd = null }) {
   const [state, setState] = useState({ loading: true });
   const [intraday, setIntraday] = useState(null);
   const wide = useWide();
@@ -559,7 +559,9 @@ export default function StockView({ symbol, quote, status, streaming = false, in
         }
         sub={
           quote && quote.time
-            ? `live · last trade ${String(quote.time).slice(11, 19) || quote.time}`
+            ? quoteOld
+              ? `not live · read at ${clock(quoteOld)}`
+              : `live · last trade ${String(quote.time).slice(11, 19) || quote.time}`
             : `close of ${day(a.asOf, { day: "numeric", month: "short" })}`
         }
         meta={
@@ -575,7 +577,7 @@ export default function StockView({ symbol, quote, status, streaming = false, in
         }
       />
         {/* 29 Dec 2026: with a position in this stock, how it stands comes before whether to buy more */}
-        <HeldHere symbol={symbol} px={px} picture={vd && vd.available ? vd.picture : null} />
+        <HeldHere symbol={symbol} px={px} old={quoteOld} picture={vd && vd.available ? vd.picture : null} />
       </div>
 
       {(a.stale || state.refreshError) && (

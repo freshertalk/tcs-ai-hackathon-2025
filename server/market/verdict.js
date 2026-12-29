@@ -20,9 +20,16 @@ const I = require("./indicators");
 const { liveCall, openingRange } = require("./intraday");
 const WALL = require("./wall");
 const { pictureOf } = require("./picture");
+const { isTradingDay } = require("./nse-holidays");
 const { longTermView, toWeekly, weekStart } = require("./longterm");
 
 const num = I.isNum;
+/** The exchange trades at this moment: a trading day by NSE's list, 9:15 AM to 3:30 PM. */
+const tradingAt = (ms) => {
+  const d = new Date(ms + 5.5 * 3600000);
+  const min = d.getUTCHours() * 60 + d.getUTCMinutes();
+  return min >= 555 && min < 930 && isTradingDay(d.toISOString().slice(0, 10));
+};
 const { bandTick, onBand } = require("./ticks"); // the step of the stock's price band (28 Dec 2026; it was 5 paise for every stock)
 const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
 const tick = onBand;
@@ -427,7 +434,7 @@ function buildVerdict({ analysis: a, candles, quote = null, intradayBars = null,
   }
   const longTerm = longTermView(candles, a, last);
   // the same facts as one clear picture: a sentence, both sides' plans and how often each level is reached (docs 48)
-  const { ladder, ...picture } = pictureOf({ day, next: intradayPlan, frames: [weekly, daily, intraday], ladder: rungs, last, table: raceTable, trust });
+  const { ladder, ...picture } = pictureOf({ day, next: intradayPlan, frames: [weekly, daily, intraday], ladder: rungs, last, table: raceTable, trust, trading: num(nowMs) && tradingAt(nowMs) });
 
   const summary =
     direction === "bullish"

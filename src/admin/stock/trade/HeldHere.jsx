@@ -22,7 +22,7 @@ export function stopFor(p, picture, last) {
   return isNum(stop) && isNum(last) && (long ? stop < last : stop > last) ? stop : "";
 }
 
-export default function HeldHere({ symbol, px, picture = null }) {
+export default function HeldHere({ symbol, px, picture = null, old = null }) {
   const trade = useTrade();
   const held = heldIn(useLiveBook(), symbol);
   const any = held.length > 0;
@@ -59,7 +59,7 @@ export default function HeldHere({ symbol, px, picture = null }) {
               at {inr(p.average)} <small>{p.product}</small>
             </p>
             <p className={`hh__pnl is-${tone(pnl)}`}>
-              <b>{money(pnl)}</b> <small>{pct(openPnlPct(p, last))} before charges</small>
+              <b>{money(pnl)}</b> <small>{pct(openPnlPct(p, last))} before charges{old ? ", at an old price" : ""}</small>
             </p>
             <p className={`hh__stop${g.state === "none" || g.state === "partial" ? " is-bare" : ""}`}>
               {g.state === "covered"
