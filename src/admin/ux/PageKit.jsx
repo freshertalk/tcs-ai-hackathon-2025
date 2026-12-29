@@ -54,11 +54,19 @@ const toneClass = (t) => (t === "up" ? "is-up" : t === "down" ? "is-down" : t ==
  */
 export function PageHead({ title, text, actions, children, className = "", id, as = "h3" }) {
   const H = as;
+  const [open, setOpen] = useState(false); // on a phone what the page is for waits behind its "i" (house.css)
   return (
     <section className={`an-card wk-head ${className}`.trim()} id={id}>
       <header className="an-card__head">
-        <div className="wk-head__titles">
-          <H className={as === "h1" ? "wk-head__h1" : undefined}>{title}</H>
+        <div className="wk-head__titles" data-open={open || undefined}>
+          <H className={as === "h1" ? "wk-head__h1" : undefined}>
+            {title}
+            {text ? (
+              <button type="button" className="wk-about" aria-label="What this page is for" aria-expanded={open} onClick={() => setOpen(!open)}>
+                <span aria-hidden="true">i</span>
+              </button>
+            ) : null}
+          </H>
           {text ? <p>{text}</p> : null}
         </div>
         {actions ? <span className="wk-head__act">{actions}</span> : null}

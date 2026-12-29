@@ -326,7 +326,7 @@ export default function NowView({ onOpen }) {
                           {r.symbol}
                         </button>
                         {r.available && r.top && r.top.length > 0 && <small className="nw-top">{r.top.map((x) => `${x.state > 0 ? "▲" : "▽"} ${x.name}`).join(" · ")}</small>}
-                        {!r.available && <small className="nw-top">{r.reason}</small>}
+                        {!r.available && d.trained && <small className="nw-top">{r.reason}</small>}
                       </th>
                       <td className="is-num">
                         <LivePrice value={lastOf(r)} />

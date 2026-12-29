@@ -50,7 +50,7 @@ import { useAuth } from "../../auth";
 // 27 Dec 2026: the group as a 3D skyline. Its own small download, asked for after the table is on screen and only where
 // the browser can draw on a canvas; it reads the rows the table already holds (nothing new is fetched).
 const Skyline = lazy(() => import("../../motion/scenes").then((m) => ({ default: m.Skyline })));
-// 28 Dec 2026: the sniper's board, above the table (its own small download)
+// 28 Dec 2026: the sniper's board, under the table (its own small download)
 const SniperBoard = lazy(() => import("../../sniper/SniperBoard"));
 const deskOf = (symbol) => `${adminPath("/stock-report")}?s=${encodeURIComponent(symbol)}`;
 
@@ -870,11 +870,6 @@ export default function WatchlistPage() {
             {mode === "demo" ? "Demo prices" : mode !== "kite" ? "Zerodha not connected" : streaming ? "Live, tick by tick" : open ? "Reading every 5 seconds" : "Market closed"}
           </span>
         </header>
-        {kite && owner && (
-          <Suspense fallback={null}>
-            <SniperBoard groups={list} />
-          </Suspense>
-        )}
         <section className="wb-sum" aria-label="The watchlist at a glance">
           {/* the day's breadth as one bar: how many are up, how many down */}
           {up + down > 0 && (
@@ -917,11 +912,6 @@ export default function WatchlistPage() {
           </label>
         </section>
         <Alert>{error}</Alert>
-        {current && shown.length > 0 && canvasOk() && (
-          <Suspense fallback={null}>
-            <Skyline items={shown.map(({ row, f }) => ({ symbol: row.symbol, changePct: f.changePct, last: f.last }))} hrefOf={indices ? null : deskOf} wide={indices} />
-          </Suspense>
-        )}
         {!current ? (
           <p className="wb-empty">{error ? "This group could not be read." : "Reading this group…"}</p>
         ) : rows.length === 0 ? (
@@ -978,6 +968,19 @@ export default function WatchlistPage() {
             </button>
           </nav>
         )}
+        {/* 29 Dec 2026: the stocks first; what watches them, and the day as towers, under the table */}
+        <div className="wb-after">
+          {kite && owner && (
+            <Suspense fallback={null}>
+              <SniperBoard groups={list} />
+            </Suspense>
+          )}
+          {current && shown.length > 0 && canvasOk() && (
+            <Suspense fallback={null}>
+              <Skyline items={shown.map(({ row, f }) => ({ symbol: row.symbol, changePct: f.changePct, last: f.last }))} hrefOf={indices ? null : deskOf} wide={indices} />
+            </Suspense>
+          )}
+        </div>
         <p className="wb-note">
           Your own groups and NSE’s indices: drag a stock or a group to reorder it; press Desk for everything about a stock. DrishtiAI’s view is the desk’s daily technical score — the same score and word the Desk shows, set once a minute for every page — with the Desk’s live intraday call above it while the market is open; arithmetic on prices, not advice and not a promise.{" "}
           {trade ? "“Act on” and “Next 15 · 5 min” are the Desk’s own live call and forecast, shown here so you need not open each stock; “All figures” has the 52-week range, circuit limits, delivery and open interest. " : ""}
