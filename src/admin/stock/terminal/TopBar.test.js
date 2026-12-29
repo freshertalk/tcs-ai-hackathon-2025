@@ -1,7 +1,7 @@
 // The connection shown in the top bar (28 Dec 2026): one read lost on the way is not "Kite offline".
 import React from "react";
 import { act, render, screen } from "@testing-library/react";
-import { useKite } from "./TopBar";
+import { kiteLight, useKite } from "./TopBar";
 
 let mockAnswer = null;
 let mockRead = null;
@@ -42,4 +42,13 @@ test("logged in but not answering is told apart from connected", async () => {
   expect(screen.getByText("kite quiet")).toBeTruthy();
   await again({ mode: "kite", kite: { answering: true } });
   expect(screen.getByText("kite")).toBeTruthy();
+});
+
+test("the connection light: green only while Zerodha answers, amber when logged in but silent or on demo data, grey when off", () => {
+  expect(kiteLight({ mode: "kite", answering: true })).toEqual({ connected: true, quiet: false, tone: "ok" });
+  expect(kiteLight({ mode: "kite" })).toEqual({ connected: true, quiet: false, tone: "ok" }); // an older server says nothing: not read as silent
+  expect(kiteLight({ mode: "kite", answering: false })).toEqual({ connected: true, quiet: true, tone: "warn" });
+  expect(kiteLight({ mode: "demo", answering: false })).toEqual({ connected: false, quiet: false, tone: "warn" });
+  expect(kiteLight({ mode: "none" })).toEqual({ connected: false, quiet: false, tone: "off" });
+  expect(kiteLight(null)).toEqual({ connected: false, quiet: false, tone: "off" });
 });

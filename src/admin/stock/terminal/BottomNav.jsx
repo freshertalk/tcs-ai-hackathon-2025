@@ -7,7 +7,7 @@ import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { adminPath } from "../../paths";
 import { useTrade } from "../trade/TradeContext";
-import { useClock, useKite } from "./TopBar";
+import { kiteLight, useClock, useKite } from "./TopBar";
 import { useMedia } from "./useMedia";
 
 const P = { fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round" };
@@ -76,7 +76,7 @@ function MoreSheet({ rest, view, onView, theme, onTheme, onAlerts, onClose }) {
   const clock = useClock();
   const kite = useKite();
   const trade = useTrade();
-  const connected = Boolean(kite && kite.mode === "kite");
+  const { connected, quiet, tone } = kiteLight(kite); // quiet: logged in, and Zerodha not answering (29 Dec 2026)
   useEffect(() => {
     const esc = (e) => e.key === "Escape" && onClose();
     document.addEventListener("keydown", esc);
@@ -111,8 +111,8 @@ function MoreSheet({ rest, view, onView, theme, onTheme, onAlerts, onClose }) {
             </span>
           </li>
           <li>
-            <i className={`is-${connected ? "ok" : kite && kite.mode === "demo" ? "warn" : "off"}`} aria-hidden="true" />
-            <span>{connected ? `Zerodha connected${kite.user ? ` · ${kite.user}` : ""}` : kite && kite.mode === "demo" ? "Demo data — Zerodha is not connected" : "Zerodha is not connected"}</span>
+            <i className={`is-${tone}`} aria-hidden="true" />
+            <span>{quiet ? "Zerodha is logged in but not answering: prices may be old" : connected ? `Zerodha connected${kite.user ? ` · ${kite.user}` : ""}` : kite && kite.mode === "demo" ? "Demo data — Zerodha is not connected" : "Zerodha is not connected"}</span>
             {!connected && (
               <button type="button" onClick={() => go("analyzer")}>
                 Connect
