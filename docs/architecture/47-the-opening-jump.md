@@ -49,3 +49,9 @@ The rule (1.5%, ten, 10:15) was chosen with 2026 and these 5-minute bars already
 - Zerodha does not allow intraday shorts in every share; the desk cannot see which. Some of the list may be refused.
 - A short in a share that then locks at its upper limit cannot be bought back that day, and ends in the exchange's auction. The stop does not help there, and the replay does not show its full cost.
 - 40 to 50 sessions at real entry prices are few. The server's own year will say more.
+
+## 5. Other ways out of the present set-ups (tried the same afternoon, nothing built)
+
+The fourteen set-ups' own entries before 2:45 PM (NIFTY 100, 40 sessions), with 8 ways out: the stop as it is, two or three times as wide, or none; the target as it is, three times as far, or
+held to 3:15 PM. 112 combinations of set-up and exit. All trades together lose 0.07 to 0.13% each whatever the exit. Of the 20 combinations above zero in the first 24 sessions **none**
+stayed above it in the 16 after. The exit is not what is missing.
