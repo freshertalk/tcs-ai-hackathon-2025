@@ -11,6 +11,8 @@
 //   MEASURED the numbers come from hourly bars of 2024 and 2025; on 2026, kept aside, the range held 99.3%. The same rule from the
 //            open, its number fixed on 2007 to 2019, held 98.8 to 99.2% in every year from 2020 to 2026, March 2020 included
 //   ITS LIMIT  stocks break out TOGETHER: on the worst day of 2026 only 72% stayed inside. 99% is over all days, not on a day of panic
+//   LIVELY   on a day that had already moved twice its usual by then, the range without this held 97.2% (2024 and 2025) and 97.4% (2026);
+//            widened by today's own pace it holds 99.1% and 98.9% there. A quiet day never narrows it
 //   EXPIRY   on the month's F&O expiry every width grows through the day (market/expiryday.js): without it the last hour held 98%
 //   NIGHTLY  the server scores it on its own stored bars; where the last 60 sessions held less than 99%, every width is stretched
 //            until they would have (`stretch`, 1 to 1.6). It is never narrowed
@@ -19,13 +21,18 @@
 
 const EXP = require("./expiryday");
 
-const VERSION = "wall-v2"; // v2: wider on the afternoon of a monthly expiry
+const VERSION = "wall-v3"; // v2: wider on the afternoon of a monthly expiry; v3: wider on a day that is already lively
 const MULT = [[555, 2.15], [615, 1.68], [675, 1.49], [735, 1.33], [795, 1.19], [855, 0.96], [915, 0.5], [930, 0.25]];
 // the chance of a touch has its own numbers: the 99% range is stretched for the rare day, and that room must not leak in here. PACE: how
 // far one side usually still goes at each time, as a share of 9:15's. TOUCH: how often it went at least that many scales, %. Hourly bars
 // of 2024 and 2025, 100 stocks; 2026 was kept aside
 const PACE = [[555, 1], [615, 0.734], [675, 0.625], [735, 0.533], [795, 0.448], [855, 0.35], [915, 0.176], [930, 0.088]];
 const TOUCH = [[0, 100], [0.05, 90.2], [0.1, 82.3], [0.2, 66.9], [0.3, 53.3], [0.4, 41.8], [0.5, 32.4], [0.6, 25], [0.7, 19.2], [0.85, 12.9], [1, 8.6], [1.25, 4.5], [1.5, 2.5], [2, 0.9], [2.7, 0.3]];
+// today's own range so far, as a share of the scale, at the usual stock (medians of 60 sessions of 5-minute bars; 2024 to 2026 hourly bars
+// agree). A stock livelier than that by now keeps being livelier: the power was fitted on 2024 and 2025. On 2026, kept aside, the chance of
+// a touch on quiet mornings read 21% and was 15%; with it 17%. On lively ones it read 17% and was 19%; with it 22% (docs 46)
+const SOFAR = [[565, 0.33], [570, 0.36], [580, 0.4], [600, 0.45], [615, 0.47], [645, 0.52], [675, 0.54], [735, 0.59], [795, 0.64], [855, 0.67], [900, 0.7]];
+const LIVELY = 0.35;
 const EVE = 2.59; // from the last close to the end of the next session, the night included
 const CHECKS = [570, 615, 675, 735, 795, 855, 900];
 const NEED = 20;
@@ -86,7 +93,9 @@ function wallNow(S, model, { today, min, price = null } = {}) {
   const m = Math.max(1, wild.get(S[k - 1].date) || 1);
   const stretch = model && num(model.stretch) ? Math.min(1.6, Math.max(1, model.stretch)) : 1;
   const from = live ? (num(price) && price > 0 ? price : last.c) : last.c;
-  const w = live ? multAt(min) * expiryAt(today, min) * (b.base * m + 0.5 * gapOf(S, k, last.o)) * stretch : EVE * b.base * m * stretch;
+  const scale = live ? b.base * m + 0.5 * gapOf(S, k, last.o) : 0;
+  const lively = live ? Math.max(1, livelyOf(scale, min, last.h, last.l)) : 1;
+  const w = live ? multAt(min) * expiryAt(today, min) * scale * lively * stretch : EVE * b.base * m * stretch;
   return {
     version: VERSION,
     available: true,
@@ -95,7 +104,7 @@ function wallNow(S, model, { today, min, price = null } = {}) {
     low: r2(from * Math.exp(-w)),
     high: r2(from * Math.exp(w)),
     pct: r2((Math.exp(w) - 1) * 100),
-    ...(live ? { reach: reachOf(S, k, last.o, min, { wild: m, date: today }), ...(expiryAt(today, min) > 1 ? { expiry: r2(expiryAt(today, min)) } : {}) } : {}),
+    ...(live ? { reach: reachOf(S, k, last.o, min, { wild: m, date: today, high: last.h, low: last.l }), ...(expiryAt(today, min) > 1 ? { expiry: r2(expiryAt(today, min)) } : {}) } : {}),
     wild: r2(m),
     marketKnown: known,
     stretch: r2(stretch),
@@ -103,12 +112,25 @@ function wallNow(S, model, { today, min, price = null } = {}) {
   };
 }
 
-/** One side's usual reach in logs from `min` until `left` minutes later (the close when not given): what touchPct measures against. */
-function reachOf(S, k, open, min, { wild = 1, left = null, date = "" } = {}) {
+/** How lively today is against the usual by this time, as a factor on the reach (0.6 to 1.8); 1 when today's range is not known. */
+function livelyOf(scale, min, high, low) {
+  if (!(scale > 0) || !(high >= low) || !(low > 0) || min < 565) return 1;
+  const range = Math.log(high / low);
+  return Math.min(1.8, Math.max(0.6, (range / scale / readAt(SOFAR, min)) ** LIVELY));
+}
+/** One side's usual reach in logs from `min` until `left` minutes later (the close when not given): what touchPct measures against.
+ *  high, low: today's so far. */
+function reachOf(S, k, open, min, { wild = 1, left = null, date = "", high = null, low = null } = {}) {
   const b = baseOf(S, k);
   if (!b || !(min < 930) || (num(left) && left <= 0)) return null;
-  const w = readAt(PACE, min) * expiryAt(date, min) * (b.base * Math.max(1, wild) + 0.5 * gapOf(S, k, open));
+  const scale = b.base * Math.max(1, wild) + 0.5 * gapOf(S, k, open);
+  const w = readAt(PACE, min) * expiryAt(date, min) * scale * livelyOf(scale, min, high, low);
   return num(left) ? w * Math.sqrt(Math.min(1, left / (930 - Math.max(555, min)))) : w;
+}
+/** The same from two figures a list already has: the stock's usual day range and today's so far, both as fractions of the price. */
+function reachFrom(usual, soFar, min, date = "") {
+  if (!(usual > 0) || !(min >= 565 && min < 915)) return null;
+  return readAt(PACE, min) * expiryAt(date, min) * usual * (soFar > 0 ? livelyOf(usual, min, 1 + soFar, 1) : 1);
 }
 /** The chance, %, that `price` is touched from `last` before then. Measured; no direction assumed. */
 function touchPct(last, price, reach) {
@@ -141,7 +163,8 @@ function tally(acc, sessions) {
       const j = d.bars.findIndex((z) => minOf(z.t) >= t);
       if (j < 0) continue;
       const p = d.bars[j].o;
-      day.x.push([t, b.base, 0.5 * gap, Math.max(Math.log(up[j] / p), Math.log(p / dn[j]))]);
+      const sofar = d.bars.slice(0, j); // today's range by then
+      day.x.push([t, b.base, 0.5 * gap, Math.max(Math.log(up[j] / p), Math.log(p / dn[j])), j ? Math.max(...sofar.map((z) => z.h)) : 0, j ? Math.min(...sofar.map((z) => z.l)) : 0]);
     }
   }
   return acc;
@@ -159,8 +182,9 @@ function score(acc) {
     const x = acc.get(date).x;
     if (!x.length) return;
     const m = Math.max(1, (i && of.get(dates[i - 1])) || 1);
-    const need = x.map(([t, base, gap, move]) => {
-      const r = move / (multAt(t) * expiryAt(date, t) * (base * m + gap));
+    const need = x.map(([t, base, gap, move, high, low]) => {
+      const scale = base * m + gap;
+      const r = move / (multAt(t) * expiryAt(date, t) * scale * Math.max(1, livelyOf(scale, t, high, low)));
       const c = time.get(t);
       c[0] += 1;
       if (r <= 1) c[1] += 1;
@@ -181,4 +205,4 @@ function score(acc) {
   return { version: VERSION, available: true, from: days[0].date, to: days[days.length - 1].date, ...held, recent: days.slice(-40).map((d) => ({ date: d.date, held: r2(d.held * 100), n: d.need.length })), stretch: r2(stretch), model: { wild: wild.slice(-12), stretch: r4(stretch), held: { pct: held.pct, days: held.days, latelyPct: held.latelyPct, lately: held.lately, worstPct: held.worstPct, worstDay: held.worstDay } } };
 }
 
-module.exports = { VERSION, MULT, EVE, CHECKS, TOUCH, multAt, baseOf, reachOf, touchPct, wallNow, tally, score };
+module.exports = { NEED, livelyOf, VERSION, MULT, EVE, CHECKS, TOUCH, multAt, baseOf, reachOf, reachFrom, touchPct, wallNow, tally, score };

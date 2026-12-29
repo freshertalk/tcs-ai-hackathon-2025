@@ -18,6 +18,7 @@
 
 const I = require("./indicators");
 const { liveCall, openingRange } = require("./intraday");
+const WALL = require("./wall");
 const { longTermView, toWeekly, weekStart } = require("./longterm");
 
 const num = I.isNum;
@@ -417,6 +418,11 @@ function buildVerdict({ analysis: a, candles, quote = null, intradayBars = null,
   const day = num(nowMs)
     ? liveCall({ bars: intradayBars, prior: priorBars, quote, atr, done, pivots: pv, circuit, nowMs, dailyDirection: direction, avgVolume, market, micro, fast })
     : { available: false, reason: "No clock was supplied, so there is no live call.", session: null };
+  // how far one side usually still goes today from here, for the odds of a plan (market/race.js); the market's own state is not known here
+  if (day.available && day.movement && live) {
+    const at = Math.floor(((nowMs + 5.5 * 3600000) % 86400000) / 60000);
+    day.reach = WALL.reachOf(completed, completed.length, day.movement.open, at, { date: new Date(nowMs + 5.5 * 3600000).toISOString().slice(0, 10), high: day.movement.dayHigh, low: day.movement.dayLow });
+  }
   const longTerm = longTermView(candles, a, last);
 
   const summary =

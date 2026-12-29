@@ -59,7 +59,10 @@ test("from now to the close: narrower as the day runs out, around the price now,
   for (let i = 1; i < w.length; i += 1) assert.ok(w[i].pct < w[i - 1].pct);
   assert.ok(w.every((x) => x.forSession === "today" && x.low < x.from && x.from < x.high));
   const wide = W.wallNow(S, null, { today: last.date, min: 660, price: w[1].from });
-  assert.equal(wide.pct, w[1].pct, "the running day's own range is not used");
+  assert.ok(wide.pct >= w[1].pct, "a livelier day so far widens it");
+  const calm = [...cut(660).slice(0, -1), { ...cut(660).at(-1), h: w[1].from * 1.0005, l: w[1].from * 0.9995 }];
+  const lively = [...cut(660).slice(0, -1), { ...cut(660).at(-1), h: w[1].from * 1.03, l: w[1].from * 0.97 }];
+  assert.ok(W.wallNow(lively, null, { today: last.date, min: 660 }).pct > W.wallNow(calm, null, { today: last.date, min: 660 }).pct);
   const eve = W.wallNow(S, null, { today: last.date, min: 940 });
   assert.equal(eve.forSession, "the next session");
   assert.equal(eve.from, Math.round(last.c * 100) / 100);
@@ -78,7 +81,9 @@ test("the chance of a touch: measured, falling with distance and time, and right
   const k = 40;
   const w = W.reachOf(S, k, S[k].o, 600);
   assert.ok(W.reachOf(S, k, S[k].o, 600, { left: 60 }) < w && W.reachOf(S, k, S[k].o, 600, { left: 0 }) === null);
-  const now = W.wallNow(S.slice(0, k + 1), null, { today: S[k].date, min: 600 });
+  const sofar = S[k].bars.slice(0, 9); // to 10 AM
+  const running = { ...S[k], h: Math.max(...sofar.map((b) => b.h)), l: Math.min(...sofar.map((b) => b.l)), c: sofar[8].c };
+  const now = W.wallNow([...S.slice(0, k), running], null, { today: S[k].date, min: 600 });
   assert.ok(W.touchPct(now.from, now.high, now.reach) <= 1, "the 99% line itself is almost never touched");
   assert.equal(W.reachOf(S.slice(0, 10), 10, 100, 600), null);
 });

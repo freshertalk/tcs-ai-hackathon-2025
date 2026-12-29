@@ -36,6 +36,7 @@ const tick = (x, step = TICK) => {
 
 const MAX_CORE = 6;
 const COST_FLOOR = 0.25; // charges as a share of the risk at which a trade is refused as too thin
+const FAR_PCT = 10; // a target reached first less often than this earns no credit for its size
 const BOOK_FRESH_SEC = 60; // an order-book reading older than this says nothing about now
 /** The default six until the bench has spoken: four that go with the move, one pullback, one counter-trend. */
 const DEFAULT_CORE = ["orb5", "orb", "noise-break", "vwap-pullback", "pd-break", "vwap-fade"];
@@ -258,6 +259,9 @@ function money(plan, qty, cost = null) {
  *   book         { pressure (−100…+100, + is buying), ageSec } — the order book's pressure as last streamed. Order
  *                imbalance on NSE has been found to say something about the next five minutes and nothing about the next
  *                thirty (Tripathi, Dixit & Vipul, Finance Research Letters 2021): a reading older than a minute is left out
+ *   odds         { target, stop, neither } in % — which comes first for a trade with no edge (market/race.js)
+ *   weights      { id: multiple } — what the desk has learned each check is worth (server/gradelab.js), once that is proven
+ *   learned      [{ id, share, text }] — ideas proven on later sessions, each one more check
  *   event        { level: "block"|"caution", text } — results, an F&O ban, a fresh announcement
  *   quoteAgeSec  seconds since the last price
  *   ai           { action: "take"|"wait"|"avoid", why } — the paid AI's answer, when one was needed and came
@@ -271,7 +275,10 @@ function gradeOf(f = {}) {
   const caps = [];
   let got = 0;
   let max = 0;
-  const add = (id, weight, share, text) => {
+  let read = 0; // the chosen weights that had a reading: learned ones must not make a full card look empty
+  const add = (id, chosen, share, text) => {
+    const weight = chosen * (f.weights && num(f.weights[id]) ? f.weights[id] : 1);
+    read += chosen;
     max += weight;
     got += weight * clamp(share, 0, 1);
     checks.push({ id, ok: share >= 0.99 ? true : share <= 0.01 ? false : null, text });
@@ -308,7 +315,9 @@ function gradeOf(f = {}) {
   if (typeof f.withDaily === "boolean") add("daily", 10, f.withDaily ? 1 : 0, f.withDaily ? "With the daily trend" : "Against the daily trend");
   if (num(f.volumePace)) add("volume", 15, f.volumePace >= 1.2 ? 1 : f.volumePace >= 0.9 ? 0.5 : 0, `Volume ${r1(f.volumePace)}× the usual by this time`);
   if (num(f.rangeUsedPct)) add("room", 10, f.rangeUsedPct < 70 ? 1 : f.rangeUsedPct < 90 ? 0.5 : 0, f.rangeUsedPct < 70 ? "Room left in the day's usual range" : `${Math.round(f.rangeUsedPct)}% of the usual day range is already used`);
-  if (num(f.rr)) add("reward", 10, f.rr >= 2 ? 1 : f.rr >= 1.5 ? 0.7 : f.rr >= 1.2 ? 0.3 : 0, `Pays ${f.rr}× the risk after charges`);
+  const far = Boolean(f.odds && num(f.odds.target) && f.odds.target < FAR_PCT);
+  if (num(f.rr) && far) add("reward", 10, 0, `The target is far for the time left: it comes before the stop about ${f.odds.target} times in 100, so most such trades end at the square-off`);
+  else if (num(f.rr)) add("reward", 10, f.rr >= 2 ? 1 : f.rr >= 1.5 ? 0.7 : f.rr >= 1.2 ? 0.3 : 0, `Pays ${f.rr}× the risk after charges`);
   if (num(f.spreadR)) add("spread", 5, f.spreadR <= 0.05 ? 1 : f.spreadR <= 0.1 ? 0.5 : 0, f.spreadR <= 0.1 ? "The spread is small against the risk" : `The spread alone is ${Math.round(f.spreadR * 100)}% of the risk`);
   if (num(f.chaseR)) add("entry", 5, f.chaseR <= 0.25 ? 1 : f.chaseR <= 0.5 ? 0.5 : 0, f.chaseR <= 0.25 ? "The price is at the entry" : `The price is ${r1(f.chaseR)}R past the entry: the limit waits there, do not chase`);
   if (num(f.min)) {
@@ -325,6 +334,8 @@ function gradeOf(f = {}) {
     add("forecast", 5, agrees ? 1 : 0, agrees ? "The 15-minute forecast agrees" : "The 15-minute forecast points the other way");
   }
 
+  for (const l of Array.isArray(f.learned) ? f.learned : []) add(l.id, 5, l.share, l.text);
+
   const score = max > 0 ? Math.round((got / max) * 100) : 0;
   let grade = score >= 75 ? "A" : score >= 55 ? "B" : "C";
   const cap = (to, text) => {
@@ -332,7 +343,7 @@ function gradeOf(f = {}) {
     if (order.indexOf(to) > order.indexOf(grade)) grade = to;
     caps.push(text);
   };
-  if (max < 45) cap("C", "Too few readings are in to grade higher.");
+  if (read < 45) cap("C", "Too few readings are in to grade higher.");
   if (!f.setup || f.setup.proof !== "proven") {
     if (grade === "A") cap("B", f.setup ? "A is kept for a proven set-up; this one is not proven on your server yet." : "A is kept for a proven set-up; no set-up is behind this call.");
   }

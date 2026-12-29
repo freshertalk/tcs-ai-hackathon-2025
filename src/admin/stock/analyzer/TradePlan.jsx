@@ -62,6 +62,13 @@ function Num({ k, v, sub, tone }) {
   );
 }
 
+/** The plan's odds in words: which comes first with no edge, and what this set-up did in the replayed year. */
+export function oddsText(o) {
+  if (!o || !isNum(o.target)) return "";
+  const own = o.setup ? ` This set-up reached its targets ${o.setup.hitPct} times in 100 over ${o.setup.n.toLocaleString("en-IN")} replayed trades, against ${o.setup.usualPct} by chance.` : "";
+  return `Out of 100 trades with this stop and target, about ${o.target} reach the target first, ${o.stop} the stop, and ${o.neither} neither by the square-off.${own} Without an edge such a trade loses its costs over time${isNum(o.costRs) && o.costRs > 0 ? `, about ${rupees(o.costRs)} each` : ""}.`;
+}
+
 /**
  * @param state  useTradePlan's value (so the Desk reads it once)
  * @param extra  further checks from the Desk ([{ id, text }], shown as "look twice"): the forecast read against the plan
@@ -191,6 +198,12 @@ export default function TradePlan({ symbol, state, extra = [] }) {
       )}
       {/* 27 Dec 2026: stop – entry – target with the live price on it (it reads the tick itself, so only it moves) */}
       {plan && <PlanTracker symbol={symbol} plan={plan} last={d.last} />}
+
+      {plan && d.odds && (
+        <p className="tp__note">
+          <strong>Realistic odds.</strong> {oddsText(d.odds)}
+        </p>
+      )}
 
       {state.error && (
         <p className="tp__note is-warn" role="status">

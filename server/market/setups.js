@@ -477,7 +477,7 @@ function backtest(bars, { symbol = "", notional = 100000, cost = roughCost } = {
       const gross = (long ? exit - entry : entry - exit) * qty;
       const paid = cost(entry, exit, qty, long);
       const per = risk * qty;
-      trades.push({ symbol, id: s.id, side: s.side, date: P.day[i], min: P.min[i], how, R: r3((gross - paid) / per), grossR: r3(gross / per), costR: r3(paid / per) });
+      trades.push({ symbol, id: s.id, side: s.side, date: P.day[i], min: P.min[i], how, rr, ...(s.hold ? { hold: s.hold } : {}), R: r3((gross - paid) / per), grossR: r3(gross / per), costR: r3(paid / per) });
     }
   }
   return trades;

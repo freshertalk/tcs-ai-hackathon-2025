@@ -72,6 +72,7 @@ const { dayCharges } = require("./trading/daycharges"); // 8 Dec 2026: the day's
 const { Scanner, ScannerError } = require("./scanner");
 const { SetupLab, SetupLabError } = require("./setuplab");
 const { Bench, BenchError } = require("./bench");
+const { GradeLab } = require("./gradelab"); // 29 Dec 2026: the grade that learns every night
 const { CallCards } = require("./callcard");
 const { LongHistory } = require("./longhistory");
 const { WideHistory } = require("./widehistory");
@@ -2932,6 +2933,12 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       now: opts.now,
       log: opts.log || console,
     });
+  // 29 Dec 2026: every night the bench's replayed trades teach the grade: the odds of target against stop, what each check is worth, and
+  // ideas judged only on later sessions. The paid AI proposes some, on need, through the same gate
+  const gradeLab = opts.gradeLab || new GradeLab({ docs: store.docs, ai, gate: needGate, now: opts.now, log: opts.log || console });
+  bench.lab = gradeLab;
+  tradeCore.lab = gradeLab;
+  daypicks.raceTable = () => gradeLab.table();
   tradeCore.newsOf = (symbol) => deskNews.flagFor(symbol);
   tradeCore.onTick = async () => {
     if (typeof market.anchorGift === "function") await market.anchorGift().catch(() => {}); // 28 Dec 2026: GIFT and Nifty side by side before the close
@@ -3601,6 +3608,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
           const e = (expiryCal.view().exchanges || []).filter((x) => x.next && x.next.date === today);
           return isMonthlyExpiry(today) ? EXPIRY_NOTE : e.length ? `Expiry today (${e.map((x) => `${x.id} ${x.next.kind}`).join(", ")})` : "";
         },
+        () => gradeLab.news(),
         () => (of("action").length ? `Ex-date today: ${some(of("action"))}. They open lower by the payout, which is no fall` : ""),
         () => (of("board").length ? `Board meeting today: ${some(of("board"))}. News can move them at any minute` : ""),
         () => {

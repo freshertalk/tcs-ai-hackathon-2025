@@ -15,6 +15,8 @@
 
 const T = require("./market/tradecore");
 const SU = require("./market/setups");
+const RACE = require("./market/race");
+const GL = require("./market/gradelearn");
 const { gate, DEFAULTS: GATE_DEFAULTS } = require("./risk-gate");
 const { noteAt: expiryNote } = require("./market/expiryday");
 const { sessionFor, squareOffAt } = require("./market/session");
@@ -99,6 +101,7 @@ class TradeCore {
     this._sweepAt = 0;
     this._busy = false;
     this._lastError = "";
+    this.lab = null; // server/gradelab.js: the odds table, learned weights and proven ideas
     this.onNeed = null; // (symbol, card) => void — the need-based AI listens here (ai/need.js decides)
     this.onTick = null; // async () => void — run once a minute after the core's own work (the news read is graded there)
     this._last = new Map(); // symbol -> { at, card }: the newest card of each stock (the news need test reads it)
@@ -352,7 +355,15 @@ class TradeCore {
     const spreadR = plan && num(b.spreadPct) ? ((b.spreadPct / 100) * plan.entry) / plan.riskPerShare : null;
     const mv = b.day.movement;
     const chaseR = plan && num(b.last) ? Math.max(0, (plan.side === "long" ? b.last - plan.entry : plan.entry - b.last) / plan.riskPerShare) : null;
+    // which comes first, the target or the stop: what a trade like this gets with no edge. A set-up with a time limit ends sooner: no odds
+    const odds = plan && !plan.holdMin && num(b.day.reach) ? RACE.odds(plan, b.day.reach, this.lab ? this.lab.table() : RACE.TABLE) : null;
+    const usualPct = num(mv.atr) && num(b.last) && b.last > 0 ? (mv.atr / b.last) * 100 : null;
+    const learned = this.lab ? this.lab.forGrade() : { weights: null, ideas: [] };
+    const past = this.lab && b.setup ? this.lab.setup(b.setup.id) : null;
     const grade = T.gradeOf({
+      odds,
+      weights: learned.weights,
+      learned: plan ? GL.learnedChecks(learned.ideas, GL.factsNow({ side: plan.side, volumePace: mv.volumePace, rangeUsedPct: mv.rangeUsedPct, min: b.min, gapPct: mv.gapPct, fromOpenPct: mv.fromOpenPct, vsVwapPct: mv.vsVwapPct, usualPct, riskPct: plan.riskPct })) : [],
       state: b.day.state,
       detail: b.day.detail,
       setup: b.setup,
@@ -390,6 +401,7 @@ class TradeCore {
       losing: b.losing ? { id: b.losing.id, name: b.losing.name } : null,
       setupsNote: b.setupsNote,
       plan,
+      odds: odds ? { target: odds.target, stop: odds.stop, neither: odds.neither, costRs: size ? Math.round(size.charges) : null, setup: past && past.n >= 100 ? { n: past.n, hitPct: past.hitPct, usualPct: past.usualPct, word: past.word } : null } : null,
       size,
       gate: g ? { allowed: g.allowed, reasons: g.reasons } : plan ? { allowed: null, reasons: [{ level: "warn", text: trading ? "Set your trading capital (Research → Autopilot → Risk settings) so the size can be worked out." : "Sign in to a Zerodha account here to size the trade for your capital." }] } : null,
       clock: session ? { minsToSquareOff: session.minutesToSquareOff, squareOffClock: session.squareOffClock, minsToCutoff: session.minutesToCutoff, bucket: T.bucketOf(b.min).label } : null,

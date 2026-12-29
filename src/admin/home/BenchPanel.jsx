@@ -37,13 +37,40 @@ function Rows({ rows, figure, wrap = false }) {
         <li key={r.id} title={[r.why, luck(r) ? r.strict.why : ""].filter(Boolean).join(" ")}>
           <span className="fs-bench__name">{r.name || r.id}</span>
           <span className="fs-bench__fig">{figure(r)}</span>
-          <b className={`fs-bench__verdict ${luck(r) ? "" : TONE[r.verdict] || ""}`}>
+          <b className={`fs-bench__verdict ${luck(r) ? "" : r.tone || TONE[r.verdict] || ""}`}>
             {r.verdict || "not proven"}
             {luck(r) ? " · may be luck" : ""}
           </b>
         </li>
       ))}
     </ul>
+  );
+}
+
+const pct = (x) => `${x > 0 ? "+" : ""}${x}%`;
+/** What the desk taught itself last night (server/gradelab.js, 29 Dec 2026). */
+export function Learned({ d }) {
+  if (!d || !d.available) return null;
+  const t = d.trial || {};
+  const living = d.ideas.filter((i) => i.state !== "dropped");
+  const dropped = d.ideas.length - living.length;
+  return (
+    <article aria-label="What the desk has learned">
+      <h3>What the desk has learned by itself</h3>
+      <p className="fs-dim">
+        From {d.trades.toLocaleString("en-IN")} replayed trades of {d.sessions} sessions, again every night.{" "}
+        {t.use ? "The grade now uses the learned weights: they chose better than the hand-set ones" : "The grade still uses the hand-set weights: the learned ones have not proven better"}
+        {t.days ? ` on ${t.days} sessions they had not seen` : ""}.
+      </p>
+      <Rows wrap rows={d.checks.map((c) => ({ id: c.id, name: c.name, verdict: c.word, effect: c.effect, tone: c.word === "helps" ? "is-up" : c.word === "points the wrong way" ? "is-down" : "" }))} figure={(r) => (r.effect === null ? "" : `${pct(r.effect)} a trade`)} />
+      {living.length > 0 && <h3>Ideas on trial, judged only on later sessions</h3>}
+      <Rows
+        wrap
+        rows={living.map((i) => ({ id: i.id, name: `${i.text}: ${i.expect}`, why: i.why, verdict: i.state === "proven" ? "proven" : "on trial", tone: i.state === "proven" ? "is-up" : "", by: i.by, days: i.days, need: i.need }))}
+        figure={(r) => `${r.by === "AI" ? "from the AI" : "from the desk"} · ${r.days} of at least ${r.need} sessions`}
+      />
+      {dropped > 0 && <p className="fs-dim">{dropped} idea{dropped === 1 ? "" : "s"} tried and dropped.</p>}
+    </article>
   );
 }
 
@@ -86,6 +113,7 @@ export default function BenchPanel() {
         </p>
       </header>
       <div className="fs-bench__grid">
+        <Learned d={d.learned} />
         {trade.length > 0 && (
           <article aria-label="Trading engines">
             <h3>Trading engines, replayed after costs</h3>

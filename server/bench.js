@@ -29,6 +29,8 @@ const DF2 = require("./market/dailyfc2");
 const DP = require("./market/daypicks");
 const LM = require("./market/levelmap");
 const RF = require("./market/rangefc");
+const RACE = require("./market/race"); // 29 Dec 2026: target or stop first, and the grade that learns
+const GL = require("./market/gradelearn");
 const WALL = require("./market/wall"); // 28 Dec 2026: the 99% range, checked nightly
 const TF = require("./market/trendfc");
 const { sessions: wholeSessions } = require("./robot/history");
@@ -67,6 +69,7 @@ class Bench {
     this.now = now;
     this.log = log;
     this.where = process.platform === "win32" ? "this PC's own history" : "the server's stored history";
+    this.lab = null; // server/gradelab.js: learns from the replayed trades, once a run
     this.onShots = null; // (record) → void, after the odds are measured again
     this.job = null; // { at, trigger, pass, total, done, current, error, finishedAt }
   }
@@ -134,7 +137,7 @@ class Bench {
     const d = this.docs ? this.docs.read(DOC, null) : null;
     const job = this.job ? { ...this.job } : null;
     if (!d) return { available: false, running: this.running(), job, rules: B.RULES, reason: "Not measured yet: the bench runs by itself once a day outside market hours, from the stored year of NIFTY 100 5-minute bars." };
-    return { available: true, ...d, running: this.running(), job };
+    return { available: true, ...d, ...(this.lab ? { learned: this.lab.view() } : {}), running: this.running(), job };
   }
 
   /** Run now (one run at a time). Resolves with the record. */
@@ -194,10 +197,14 @@ class Bench {
     const names = uni; // the trend layer reads the saved daily bars, with or without the 5-minute history
     if (!h) uni = [];
     const proxy = new Map();
+    const wild = new Map(); // how wild the whole market was each day
     for (const symbol of uni) {
       this.job.current = symbol;
       const bars = this._bars(h, symbol);
-      if (bars.length >= 200) DP.addToMarket(proxy, DP.analyse(bars));
+      if (bars.length >= 200) {
+        DP.addToMarket(proxy, DP.analyse(bars));
+        RACE.addWild(wild, LM.sessionsOf(bars));
+      }
       this.job.done += 1;
       await pause();
     }
@@ -210,6 +217,12 @@ class Bench {
     const levAcc = LM.newAcc(); // the level map: every kind of level beside its mirror price
     const ranges = []; // the day's high and low: one row per session for each stock, with its realized variance
     const wallAcc = new Map();
+    const raceAcc = new Map();
+    const rows = []; // every set-up trade with what was known at its moment
+    const marketAt = (date, min) => {
+      const x = proxy.get(`${date}|${Math.floor((min - 555) / 5)}`);
+      return x && x.n >= 20 ? x.fromOpen / x.n : null;
+    };
     let stocks = 0;
     for (const symbol of uni) {
       this.job.current = symbol;
@@ -225,6 +238,11 @@ class Bench {
         LM.benchStock(levAcc, symbol, null, { sessions: ses });
         ranges.push({ symbol, days: RF.seriesOf(ses) });
         WALL.tally(wallAcc, ses);
+        if (this.lab) {
+          await pause();
+          RACE.tally(raceAcc, ses, wild);
+          for (const r of GL.rowsOf(symbol, bars, ses, { cost: costOf, market: marketAt, wild, table: this.lab.table() })) rows.push(r);
+        }
         stocks += 1;
       }
       this.job.done += 1;
@@ -259,6 +277,16 @@ class Bench {
     const range = RF.bench(ranges);
     await pause();
     const wall = WALL.score(wallAcc);
+    if (this.lab && rows.length) {
+      try {
+        this.job.current = "what the grade's checks were worth";
+        await pause();
+        await this.lab.night({ rows, race: RACE.score(raceAcc, this.lab.table()) });
+        await this.lab.consult();
+      } catch (err) {
+        this.log.error(`[bench] the grade's learning: ${err && err.message ? err.message : err}`);
+      }
+    }
     // the trend ahead: fitted and scored on the saved long daily bars (read from disk; nothing is asked of Zerodha here)
     this.job.current = "the trend ahead";
     await pause();

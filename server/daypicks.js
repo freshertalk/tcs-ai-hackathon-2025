@@ -17,6 +17,8 @@
 // It reads the market. It never places, changes or cancels an order, and asks no AI model.
 
 const D = require("./market/daypicks");
+const WALL = require("./market/wall");
+const RACE = require("./market/race");
 const { msOf } = require("./robot/history");
 const SNAP = require("./market/index-snapshots.json");
 const { cleanGroup } = require("./market/groups");
@@ -444,6 +446,14 @@ class DayPicks {
     const best = D.bestSide(r, live);
     const levels = D.levelsFor(r);
     const plan = D.planFor(r, best.side, levels);
+    // 29 Dec 2026: how often a target that far comes before a stop that near, for a call with no edge (market/race.js)
+    const at = this.now();
+    const usual = r.stats.atrPct / 100;
+    const reach = WALL.reachFrom(usual, num(r.rangeAtr) ? r.rangeAtr * usual : null, Math.floor(((at + 5.5 * 3600000) % 86400000) / 60000), istDate(at));
+    const table = this.raceTable ? this.raceTable() : undefined;
+    const first = reach ? RACE.odds(plan, reach, table) : null;
+    const second = reach ? RACE.odds({ ...plan, target: plan.target2 }, reach, table) : null;
+    if (first && second) plan.odds = { target: first.target, stop: first.stop, target2: second.target };
     const x = D.vector(r, best.side);
     const p = model && model.model ? D.predict(model.model, x) : null;
     const proven = Boolean(model && model.proven && p !== null);

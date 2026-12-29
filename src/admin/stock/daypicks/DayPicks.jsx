@@ -158,6 +158,11 @@ function PickCard({ x, live, onOpen }) {
         <Reading k="Target 1" v={price(p.target)} cls="is-up" tip="1.5 times the risk" />
         <Reading k="Target 2" v={price(p.target2)} cls="is-up" tip="2.5 times the risk" />
       </dl>
+      {p.odds && (
+        <p className="sd-dim">
+          Realistic odds from here: target 1 before the stop about {p.odds.target} times in 100, target 2 about {p.odds.target2}; the stop first about {p.odds.stop}. This assumes no edge.
+        </p>
+      )}
       {p.wall && (
         <p className="sd-wall">
           Strong level before the target: {price(p.wall.price)} ({p.wall.names.join(", ")})
