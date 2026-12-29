@@ -22,7 +22,7 @@
 
 const H = require("./market/horizon");
 const E = require("./market/evidence");
-const { sameBar } = require("./market/session");
+const { sameBar, settled } = require("./market/session");
 const { sectorOf } = require("./market/sectors");
 const { guardedTick, barTimer } = require("./heal");
 
@@ -707,7 +707,7 @@ class Evidence {
   _keep(symbol, c) {
     const end = c.inp.fc.anchor.end;
     if (!Object.keys(c.calls).length) return;
-    if (this._anchor.get(symbol) === end) return;
+    if (this._anchor.get(symbol) === end || !settled(end, c.now || this.now())) return;
     this._anchor.set(symbol, end);
     const date = istDate(c.now || this.now());
     const id = `${date}|${symbol}|${end}`;

@@ -140,5 +140,9 @@ function sameBar(at, now, stepMs = 300000) {
   return Math.floor(at / stepMs) === Math.floor(now / stepMs) && Math.floor((at - SETTLE_MS) / stepMs) === Math.floor((now - SETTLE_MS) / stepMs);
 }
 
+/** Whether a bar that ended at `end` has settled: a forecast from it is only kept, and later scored, once it has. */
+const settled = (end, now) => now - end >= SETTLE_MS;
+
 module.exports = {
-  sameBar, dayShare, REGIMES, OPEN_MIN, regimeFor, sessionFor, squareOffAt, closeAt, liveCloseSlot, exitMinFor, exitHmFor, exitAt, squareOffNote, clockOf, clockAt };
+  sameBar,
+  settled, dayShare, REGIMES, OPEN_MIN, regimeFor, sessionFor, squareOffAt, closeAt, liveCloseSlot, exitMinFor, exitHmFor, exitAt, squareOffNote, clockOf, clockAt };

@@ -4,7 +4,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { bootDay, DAY } = require("../perf/day");
-const { sameBar } = require("../market/session");
+const { sameBar, settled } = require("../market/session");
 const E = require("../market/edge");
 
 const at = (hms) => Date.parse(`${DAY}T${hms}+05:30`);
@@ -16,6 +16,22 @@ test("a kept read ends with its bar, and once more after Zerodha has settled it"
   assert.equal(sameBar(at("10:30:01"), at("10:30:03")), false, "read in the second the bar ended: once more");
   assert.equal(sameBar(at("10:30:03"), at("10:30:18")), true);
   assert.equal(sameBar(at("10:27:50"), at("10:28:03"), 60000), false, "one-minute bars, by the minute");
+});
+
+test("a forecast made in the second its bar ends is shown but not kept: the settled one is the one that is scored", () => {
+  const { Horizon } = require("../horizon");
+  assert.equal(settled(at("10:30:00"), at("10:30:01")), false);
+  assert.equal(settled(at("10:30:00"), at("10:30:02")), true);
+  const kept = new Map();
+  const h = Object.create(Horizon.prototype);
+  Object.assign(h, { _anchor: new Map(), _recs: () => kept });
+  const r = (price) => ({ fc: { anchor: { end: at("10:30:00"), price, slot: 14 }, horizons: {}, reach: {}, sigma: 1, bucket: 0 }, evidence: {} });
+  h._keep("SBIN", r(100), at("10:30:01"));
+  assert.equal(kept.size, 0);
+  h._keep("SBIN", r(101), at("10:30:12"));
+  assert.deepEqual([...kept.values()].map((x) => x.price), [101]);
+  h._keep("SBIN", r(102), at("10:31:00"));
+  assert.deepEqual([...kept.values()].map((x) => x.price), [101], "one record a bar");
 });
 
 test("bars read seconds before a bar ends are not taken as that finished bar; callers at once share one request", async () => {

@@ -57,7 +57,7 @@ const tick = () => new Promise((r) => setImmediate(r));
 const iso = (ms) => new Date(ms).toISOString();
 
 const SESSION = require("./market/session");
-const { sameBar } = SESSION;
+const { sameBar, settled } = SESSION;
 // a stock's own correction is used only when its mean miss is at least this many standard errors from zero (15 Dec 2026)
 const BIAS_MIN_T = 2;
 /** The mean of `n` misses (sum, sum of squares) against its standard error; `overlap` checks count as one. */
@@ -1482,7 +1482,7 @@ class Horizon {
   /* --------------------------------------------------------------------------- keeping and scoring */
   _keep(symbol, r, now) {
     const fc = r.fc;
-    if (this._anchor.get(symbol) === fc.anchor.end) return;
+    if (this._anchor.get(symbol) === fc.anchor.end || !settled(fc.anchor.end, now)) return;
     this._anchor.set(symbol, fc.anchor.end);
     const id = `${istDate(now)}|${symbol}|${fc.anchor.end}`;
     if (this._recs().has(id)) return;

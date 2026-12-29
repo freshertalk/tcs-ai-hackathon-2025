@@ -21,7 +21,7 @@
 // It reads the market. It never trades, places no order, and asks no AI model.
 
 const A = require("./market/ahead");
-const { sameBar } = require("./market/session");
+const { sameBar, settled } = require("./market/session");
 const H = require("./market/horizon");
 const { guardedTick, barTimer } = require("./heal");
 
@@ -554,7 +554,7 @@ class Ahead {
   /* --------------------------------------------------------------------------- keeping and checking the calls */
   _keep(symbol, c) {
     const end = c.it.t + A.BAR;
-    if (this._anchor.get(symbol) === end) return;
+    if (this._anchor.get(symbol) === end || !settled(end, c.now)) return;
     this._anchor.set(symbol, end);
     const date = istDate(c.now);
     const id = `${date}|${symbol}|${end}`;
