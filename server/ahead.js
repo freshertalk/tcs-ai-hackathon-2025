@@ -21,6 +21,7 @@
 // It reads the market. It never trades, places no order, and asks no AI model.
 
 const A = require("./market/ahead");
+const { sameBar } = require("./market/session");
 const H = require("./market/horizon");
 const { guardedTick } = require("./heal");
 
@@ -481,7 +482,7 @@ class Ahead {
     const m = this._usable();
     const base = this._baseView(symbol, m);
     const hit = this._cache.get(symbol);
-    if (hit && now - hit.at < 15000) return { ...base, ...hit.part };
+    if (hit && now - hit.at < 15000 && sameBar(hit.at, now)) return { ...base, ...hit.part };
     let part;
     try {
       const c = await this._compute(symbol);

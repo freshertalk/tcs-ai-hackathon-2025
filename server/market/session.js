@@ -129,4 +129,16 @@ function squareOffNote(date) {
 /** How much of a usual day's volume has traded after this share of the session (0 to 1): heavier early, a gentle curve. */
 const dayShare = (part) => (part > 0 ? Math.pow(Math.min(1, part), 0.8) : 0);
 
-module.exports = { dayShare, REGIMES, OPEN_MIN, regimeFor, sessionFor, squareOffAt, closeAt, liveCloseSlot, exitMinFor, exitHmFor, exitAt, squareOffNote, clockOf, clockAt };
+const SETTLE_MS = 2000; // Zerodha's own candle takes a moment after the minute to hold its last trades
+/**
+ * Whether something read at `at` still describes the same bars at `now` (29 Dec 2026). A kept read is only good until the bar
+ * that was forming in it ends: after that, "the last finished bar" would be one that is missing its own last seconds. It is read
+ * again once more after the settling moment, for a read made in the very second the bar ended.
+ * NSE's bars start at 9:15 IST, which falls on a whole 1, 3 and 5 minutes of the clock everywhere.
+ */
+function sameBar(at, now, stepMs = 300000) {
+  return Math.floor(at / stepMs) === Math.floor(now / stepMs) && Math.floor((at - SETTLE_MS) / stepMs) === Math.floor((now - SETTLE_MS) / stepMs);
+}
+
+module.exports = {
+  sameBar, dayShare, REGIMES, OPEN_MIN, regimeFor, sessionFor, squareOffAt, closeAt, liveCloseSlot, exitMinFor, exitHmFor, exitAt, squareOffNote, clockOf, clockAt };

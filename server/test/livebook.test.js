@@ -214,3 +214,25 @@ test("unrealised = open positions only: a squared-off intraday position's P&L (K
   // no average or price known: Kite's figure is the fallback
   assert.equal(openUnrealised({ quantity: 5, unrealised: 42 }), 42);
 });
+
+test("the first change after a quiet moment is pushed at once; a burst is gathered to one push per gap", async () => {
+  const { book, ticker, tick } = rig();
+  book.emitMs = 120;
+  await book.refresh();
+  const got = [];
+  const off = book.watch((v) => got.push(v));
+  await wait(140); // quiet for longer than the gap
+  const n = got.length;
+  tick(1000);
+  ticker.emit("tick", { token: 779521, last: 1004 });
+  await wait(30);
+  assert.equal(got.length, n + 1, "sent without waiting the gap out");
+  for (const last of [1005, 1006, 1007]) ticker.emit("tick", { token: 779521, last });
+  await wait(20);
+  assert.equal(got.length, n + 1, "inside the gap: gathered");
+  await wait(130);
+  assert.equal(got.length, n + 2);
+  assert.equal(got[got.length - 1].positions.find((p) => p.symbol === "SBIN").last, 1007, "the newest price");
+  off();
+  book.stop();
+});

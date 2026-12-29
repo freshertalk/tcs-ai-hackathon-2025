@@ -35,6 +35,7 @@ const { KiteTicker } = require("./ticker");
 const { Universe } = require("./universe");
 const { IndexList } = require("./indexlist");
 const { buildPulse } = require("./pulse");
+const { sameBar } = require("./session");
 const { buildOutlook } = require("./outlook");
 const { buildIntradayPlan, nextWeekday } = require("./intraplan");
 const { buildOptionChain } = require("./options");
@@ -884,6 +885,14 @@ class MarketService {
     return snap && snap.available ? snap : null;
   }
 
+  /** The price of this moment without asking Zerodha: the stream's, else a quote read in the last minute; null when neither. */
+  _priceNow(symbol) {
+    const tick = this._liveQuote(symbol);
+    if (tick && isNum(tick.last)) return tick.last;
+    const hit = this._quoteAt ? this._quoteAt.get(symbol) : null;
+    return hit && hit.q && isNum(hit.q.last) && this.now() - hit.at < 60000 ? hit.q.last : null;
+  }
+
   /** The newest streamed tick for a symbol as a quote, or null when the stream is not live for it. */
   _liveQuote(symbol) {
     if (!this.ticker || !this.ticker.isLive()) return null;
@@ -996,7 +1005,26 @@ class MarketService {
     const now = this.now();
     const today = istDate(now);
     const hit = this._minAt.get(symbol);
-    if (hit && hit.day === today && now - hit.at < (isMarketHours(now) ? 10000 : 600000)) return hit;
+    if (hit && hit.day === today && (isMarketHours(now) ? now - hit.at < 10000 && sameBar(hit.at, now, 60000) : now - hit.at < 600000)) return hit;
+    return this._oneRead(`1|${symbol}`, now, 60000, () => this._readMinuteBars(symbol, now, today));
+  }
+
+  /** Callers that ask for the same bars at the same moment share one request; one begun before a bar ended is not joined after it. */
+  _oneRead(key, now, stepMs, read) {
+    if (!this._barFlight) this._barFlight = new Map();
+    const f = this._barFlight.get(key);
+    if (f && sameBar(f.at, now, stepMs)) return f.job.join();
+    const e = { at: now, job: null };
+    this._barFlight.set(key, e);
+    e.job = shared(() =>
+      read().finally(() => {
+        if (this._barFlight.get(key) === e) this._barFlight.delete(key);
+      })
+    );
+    return e.job.promise;
+  }
+
+  async _readMinuteBars(symbol, now, today) {
     const it = await this._instrument(symbol);
     const dayStart = Date.parse(`${today}T00:00:00Z`) - IST;
     const dateOf = (b) => String(b.t).slice(0, 10);
@@ -1082,7 +1110,8 @@ class MarketService {
     const key = `${symbol}|${interval}|${want}`;
     if (!this._candleAt) this._candleAt = new Map();
     const hit = this._candleAt.get(key);
-    if (hit && now - hit.at < (isMarketHours(now) ? 15000 : 600000)) return hit.out;
+    const step = interval === "minute" ? 60000 : interval === "3minute" ? 180000 : 300000;
+    if (hit && (isMarketHours(now) ? now - hit.at < 15000 && sameBar(hit.at, now, step) : now - hit.at < 600000)) return hit.out;
     if (!this._candleBusy) this._candleBusy = new Map();
     if (this._candleBusy.has(key)) return this._candleBusy.get(key).join();
     const job = shared(() => (async () => {
@@ -1982,7 +2011,12 @@ class MarketService {
     const today = istDate(now);
     const hit = this._barsAt.get(symbol);
     // 20 seconds while prices are moving; ten minutes once the day's tape is final
-    if (hit && hit.day === today && now - hit.at < (isMarketHours(now) ? 20000 : 600000)) return hit;
+    // … and never past the end of the bar that was forming when they were read (session.js sameBar)
+    if (hit && hit.day === today && (isMarketHours(now) ? now - hit.at < 20000 && sameBar(hit.at, now) : now - hit.at < 600000)) return hit;
+    return this._oneRead(`5|${symbol}`, now, 300000, () => this._readRecentBars(symbol, now, today));
+  }
+
+  async _readRecentBars(symbol, now, today) {
     const it = await this._instrument(symbol);
     const bars = await this._call((k) => k.historical(it.t, "5minute", new Date(now - 6 * DAY), new Date(now)));
     const rec = { at: now, day: today, today: bars.filter((b) => String(b.t).slice(0, 10) === today), prior: bars.filter((b) => String(b.t).slice(0, 10) < today).slice(-150) };
@@ -2282,7 +2316,7 @@ class MarketService {
     const saved = ((docs && docs.read(EDGE_DOC, {})) || {})[symbol];
     // during the session a reading made before the open was known is redone once it is
     const awaitsOpen = saved && phase.endsWith("|open") && saved.available && saved.kinds.day.preOpen && now - Date.parse(saved.builtAt) > 120000;
-    if (saved && !refresh && saved.phase === phase && !awaitsOpen) return saved;
+    if (saved && !refresh && saved.phase === phase && !awaitsOpen) return E.atPrice(saved, this._priceNow(symbol));
 
     const d = await this.daily(symbol);
     let bars = d.candles;
@@ -2433,7 +2467,7 @@ class MarketService {
       const r = all[symbol];
       const err = this._edgeErrors.get(symbol);
       if (!r) return { symbol, pending: !err, error: err ? err.message : undefined };
-      return { ...r, fresh: r.phase === phase, error: err ? err.message : undefined };
+      return { ...E.atPrice(r, this._priceNow(symbol)), fresh: r.phase === phase, error: err ? err.message : undefined };
     });
     const stale = list.filter((s) => {
       const err = this._edgeErrors.get(s);

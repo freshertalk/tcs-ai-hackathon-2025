@@ -138,6 +138,7 @@ class LiveBook extends EventEmitter {
     this.timers = [];
     this._after = [];
     this._emitTimer = null;
+    this._sentAt = -Infinity; // when the book was last pushed
     this._busy = null;
     this._onTick = (t) => this._tick(t);
     this._onState = (s) => {
@@ -395,15 +396,23 @@ class LiveBook extends EventEmitter {
     if (now) {
       clearTimeout(this._emitTimer);
       this._emitTimer = null;
-      this.emit("book", this.view());
+      this._send();
       return;
     }
     if (this._emitTimer) return;
+    // 29 Dec 2026: the first change after a quiet moment goes out at once (it used to wait the whole gap); only changes that
+    // follow within `emitMs` of the last push are gathered. The limit, one push per `emitMs`, is the same.
+    const wait = Math.max(0, Math.min(this.emitMs, this._sentAt + this.emitMs - performance.now()));
     this._emitTimer = setTimeout(() => {
       this._emitTimer = null;
-      this.emit("book", this.view());
-    }, this.emitMs);
+      this._send();
+    }, wait);
     if (this._emitTimer.unref) this._emitTimer.unref();
+  }
+
+  _send() {
+    this._sentAt = performance.now();
+    this.emit("book", this.view());
   }
 
   /** A page wants the live book: `send(view)` on every change until the returned function is called. */

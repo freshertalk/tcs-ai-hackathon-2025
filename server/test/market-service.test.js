@@ -748,8 +748,14 @@ test("verdict: in market hours it carries a live intraday call from the quote an
   const again = await get();
   assert.equal(again.day.available, true);
   assert.equal(daily(), before, "the daily history is not downloaded again");
-  assert.equal(s.kite.log.filter((l) => /\/519937\/5minute$/.test(l.path)).length, 1, "nor are the 5-minute bars, inside 20 seconds");
+  // the first read was made in the very second a bar ended (10:15:00): it is read once more, settled (29 Dec 2026) …
+  const fives = () => s.kite.log.filter((l) => /\/519937\/5minute$/.test(l.path)).length;
+  assert.equal(fives(), 2, "the bar that had just ended is read again");
   assert.equal(s.kite.log.filter((l) => l.path === "/quote" && /M%26M/.test(l.search)).length, 2, "only the quote is asked for again");
+  // … and then kept, inside 20 seconds
+  s.clock.ms += 5000;
+  await get();
+  assert.equal(fives(), 2);
 
   // after the close: the same stock, no live call
   s.clock.ms = Date.parse("2026-11-12T12:30:00Z"); // 6:00 PM IST

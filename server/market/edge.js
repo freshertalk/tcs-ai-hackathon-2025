@@ -489,13 +489,10 @@ function read(model, { open = null, last = null } = {}) {
       }
       const g = gradeOf(live, oos);
       // the plan, in prices: from the open once it is known (a day trade), else from the latest price
-      const long = side === "long";
       const ref = kind.usesGap ? (gapKnown ? open : null) : Number.isFinite(last) && last > 0 ? last : P.c[L];
       const plan = ref
         ? {
-            entryRef: r2(tick(ref)),
-            stop: r2(tick(long ? ref - kind.stopAtr * A : ref + kind.stopAtr * A)),
-            target: kind.targetAtr === null ? null : r2(tick(long ? ref + kind.targetAtr * A : ref - kind.targetAtr * A)),
+            ...levelsFrom(kind, side, ref, A),
             riskPerShare: r2(kind.stopAtr * A),
             rr: kind.targetAtr === null ? null : r2(kind.targetAtr / kind.stopAtr),
           }
@@ -543,4 +540,31 @@ function read(model, { open = null, last = null } = {}) {
   return out;
 }
 
-module.exports = { KINDS, SIDES, PROOF, outcome, prepare, buildModel, buildModelAsync, read, nearest, odds, WARMUP, MIN_TRAIN, K };
+/**
+ * A kept reading at the price of this moment (29 Dec 2026). The odds are good for a whole part of the day, but a plan that starts
+ * "from the latest price" is not: without this it stayed at the price the stock had when its odds were first read that session.
+ * A plan from the day's open does not move. Returns a copy; the kept record, which the forward check scores, is untouched.
+ */
+function atPrice(rec, last) {
+  if (!rec || !rec.available || !rec.kinds || !(Number.isFinite(last) && last > 0)) return rec;
+  const kinds = { ...rec.kinds };
+  for (const kind of Object.values(KINDS)) {
+    if (kind.usesGap || !kinds[kind.id]) continue;
+    const k = { ...kinds[kind.id] };
+    for (const side of SIDES) if (k[side] && k[side].plan) k[side] = { ...k[side], plan: { ...k[side].plan, ...levelsFrom(kind, side, last, rec.atr) } };
+    kinds[kind.id] = k;
+  }
+  return { ...rec, last: r2(last), kinds };
+}
+
+/** A plan's three prices, from a reference price and the stock's usual daily range. */
+function levelsFrom(kind, side, ref, A) {
+  const d = side === "long" ? 1 : -1;
+  return {
+    entryRef: r2(tick(ref)),
+    stop: r2(tick(ref - d * kind.stopAtr * A)),
+    target: kind.targetAtr === null ? null : r2(tick(ref + d * kind.targetAtr * A)),
+  };
+}
+
+module.exports = { atPrice, KINDS, SIDES, PROOF, outcome, prepare, buildModel, buildModelAsync, read, nearest, odds, WARMUP, MIN_TRAIN, K };

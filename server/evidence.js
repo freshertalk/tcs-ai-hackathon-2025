@@ -22,6 +22,7 @@
 
 const H = require("./market/horizon");
 const E = require("./market/evidence");
+const { sameBar } = require("./market/session");
 const { sectorOf } = require("./market/sectors");
 const { guardedTick } = require("./heal");
 
@@ -624,7 +625,7 @@ class Evidence {
     const base = { symbol, trained: Boolean(m), learning: this._learning(m), rule: RULE, checkRule: CHECK_RULE, ai: this._aiView(symbol), techniques: E.W };
     const key = `${symbol}|${full ? 1 : 0}`;
     const hit = this._cache.get(key);
-    if (hit && now - hit.at < 10000) return { ...base, ...hit.part };
+    if (hit && now - hit.at < 10000 && sameBar(hit.at, now)) return { ...base, ...hit.part };
     let part;
     try {
       const c = await this._compute(symbol, { full });
@@ -917,7 +918,7 @@ class Evidence {
     const list = [...new Set((symbols || []).map((s) => String(s || "").toUpperCase()))].filter((s) => SYMBOL_RE.test(s)).slice(0, 40);
     const now = this.now();
     const key = list.join(",");
-    if (this._nowHit && this._nowHit.key === key && now - this._nowHit.at < 10000) return this._nowHit.v;
+    if (this._nowHit && this._nowHit.key === key && now - this._nowHit.at < 10000 && sameBar(this._nowHit.at, now)) return this._nowLive(this._nowHit.v);
     const pre = await this._quotes(list.map((s) => `NSE:${s}`));
     const rows = [];
     const brief = (x, end) => (x ? { lean: x.side > 0 ? "up" : x.side < 0 ? "down" : "none", tier: x.tier || "none", p: x.side > 0 ? x.pUp : x.side < 0 ? x.pDown : null, pUp: x.pUp, pDown: x.pDown, usualUp: x.usualUp, usualDown: x.usualDown, proven: x.proven, at: iso(end + x.h * E.BAR) } : null);
@@ -964,7 +965,17 @@ class Evidence {
     this._flush();
     const v = { at: iso(now), trained: Boolean(this._usable()), rows, liveCalls: this._liveTally(), checked: this._live().n, ai: this.aiStatus() };
     this._nowHit = { key, at: now, v };
-    return v;
+    return this._nowLive(v);
+  }
+
+  /** The board with the streamed price of the moment on each row (the readings are kept for ten seconds, a price never is). */
+  _nowLive(v) {
+    if (!this.market || typeof this.market._liveQuote !== "function") return v;
+    const rows = v.rows.map((r) => {
+      const q = this.market._liveQuote(r.symbol);
+      return q && num(q.last) ? { ...r, last: q.last, changePct: num(q.changePct) ? r2(q.changePct) : r.changePct } : r;
+    });
+    return { ...v, rows };
   }
 
   /** The board in brief, for an AI and for TradeAI: numbers and sentences only. */

@@ -4,6 +4,7 @@
 
 const { MarketError, SYMBOL_RE } = require("./service");
 const { KiteError } = require("./kite");
+const { tickPipe } = require("./tickpipe");
 const { getCurrent: currentFlags } = require("../flags"); // 6 Dec 2026: the merged-stream cap follows the "sharedWorker" switch
 
 function mountMarket(app, deps) {
@@ -155,7 +156,7 @@ function mountMarket(app, deps) {
   app.get("/api/admin/market/context", requireAdmin, wrap(async () => market.context()));
 
   // Live ticks, pushed to the page as Server-Sent Events: one long-lived response per open page.
-  // Ticks are forwarded as they arrive, batched to at most ten messages a second per symbol.
+  // Ticks are forwarded the moment they arrive, at most ten messages a second per symbol (tickpipe.js).
   app.get("/api/admin/market/stream", requireAdmin, async (req, res) => {
     // 6 Dec 2026 (switch "sharedWorker"): one stream may carry the symbols of every open tab (the shared worker merges them), so a
     // merged stream (shared=1) may carry up to 240; a single page still 80
@@ -170,13 +171,11 @@ function mountMarket(app, deps) {
     });
     res.write("retry: 3000\n\n");
     let open = true;
-    let timer = null;
     let handle = { close() {} };
-    const pending = new Map();
     // a page that stopped reading (a stalled tab, a sleeping laptop) must not make the server hold megabytes for it: past 1 MB
     // waiting to go out, ticks are dropped (the next one carries the newest price anyway); past 4 MB the stream is closed and
     // the page reconnects by itself when it wakes (robustness review, 23 Nov 2026)
-    const write = (event, data) => {
+    const write = (event, list) => {
       if (!open) return;
       const backlog = res.writableLength || 0;
       if (backlog > 4 * 1048576) {
@@ -189,29 +188,23 @@ function mountMarket(app, deps) {
         return;
       }
       if (backlog > 1048576 && event === "tick") return;
-      res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+      res.write(list.map((data) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`).join(""));
     };
-    const flush = () => {
-      timer = null;
-      for (const [s, t] of pending) write("tick", { s, ...t });
-      pending.clear();
-    };
+    const pipe = tickPipe((list) => write("tick", list));
     const send = (ev) => {
-      if (ev.type === "tick") {
-        pending.set(ev.symbol, ev.tick);
-        if (!timer) timer = setTimeout(flush, 100);
-      } else write("status", { state: ev.state, reason: ev.reason || "" });
+      if (ev.type === "tick") pipe.push(ev.symbol, ev.tick);
+      else write("status", [{ state: ev.state, reason: ev.reason || "" }]);
     };
     const beat = setInterval(() => open && res.write(": keep-alive\n\n"), 15000);
     // the same connection carries what changes for everyone: a price alert set, fired or removed …
-    const onAlerts = (ev) => write("alert", ev);
+    const onAlerts = (ev) => write("alert", [ev]);
     if (market.events) market.events.on("alerts", onAlerts);
     // … and, for a page that asks (?scan=1), the live NIFTY 100 scanner on every change
-    const offScan = req.query.scan === "1" && market.scanner ? market.scanner.watch((v) => write("scan", v)) : () => {};
+    const offScan = req.query.scan === "1" && market.scanner ? market.scanner.watch((v) => write("scan", [v])) : () => {};
     req.on("close", () => {
       open = false;
       clearInterval(beat);
-      clearTimeout(timer);
+      pipe.close();
       if (market.events) market.events.off("alerts", onAlerts);
       offScan();
       handle.close();
@@ -220,7 +213,7 @@ function mountMarket(app, deps) {
       handle = await market.stream(symbols, send, { focus: String(req.query.focus || "").trim().toUpperCase(), max: cap });
       if (!open) handle.close();
     } catch (err) {
-      write("status", { state: "off", reason: err && err.message ? err.message : "The live stream could not start." });
+      write("status", [{ state: "off", reason: err && err.message ? err.message : "The live stream could not start." }]);
     }
   });
 

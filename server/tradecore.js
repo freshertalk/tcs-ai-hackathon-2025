@@ -19,7 +19,7 @@ const RACE = require("./market/race");
 const GL = require("./market/gradelearn");
 const { gate, DEFAULTS: GATE_DEFAULTS } = require("./risk-gate");
 const { noteAt: expiryNote } = require("./market/expiryday");
-const { sessionFor, squareOffAt } = require("./market/session");
+const { sessionFor, squareOffAt, sameBar } = require("./market/session");
 const { withPriority } = require("./kite-governor");
 const { chargeParts } = require("./trading/journal");
 
@@ -230,7 +230,7 @@ class TradeCore {
   async _base(symbol) {
     const now = this.now();
     const hit = this._cards.get(symbol);
-    if (hit && now - hit.at < 4000) return hit.base;
+    if (hit && now - hit.at < 4000 && sameBar(hit.at, now)) return hit.base;
     const v = await this.market.verdict(symbol);
     const day = v && v.available && v.day && v.day.available ? v.day : null;
     const base = { symbol, at: now, date: istDate(now), min: minuteOf(now), available: Boolean(day), reason: day ? "" : (v && v.day && v.day.reason) || (v && v.quoteNote) || "The live call is not available for this stock now.", day, last: day ? day.movement.last : v && v.last ? v.last : null };
