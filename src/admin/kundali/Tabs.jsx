@@ -1,8 +1,8 @@
 // What each tab of a Kundali shows, from the chart alone: the owner's imported one (its reading written by hand) and the ones
 // made on this page (calculated, with a reading when one was asked for). A part with nothing in it is left out.
-import React, { useMemo } from "react";
-import KundaliChart from "./KundaliChart";
+import React, { useMemo, useState } from "react";
 import { BinduTowers, SkyWheel } from "./SkyWheel";
+import { AreaTowers, SkyChart } from "./Sky3D";
 import { HOUSE_NAMES, ORDINALS, SIGNS, hindiDate, planetName, sayTime, signName, todayYmd, weekday } from "./jyotish";
 import { Dasha, Fold, Rows, Section, isoOf, paras } from "./parts";
 import { about } from "./Explain";
@@ -10,6 +10,7 @@ import { about } from "./Explain";
 const MONEY = ["dhan", "rin", "karma", "vyapar", "sampatti", "samaj"]; // the readings that go with money and standing
 const own = (c) => Boolean(c.made); // made on this page
 const known = (c) => !(c.birth && c.birth.timeKnown === false);
+const FLAT = "kd.flat"; // the person's choice of the flat drawings over the sky, kept on this device
 const level = (n) => (n >= 60 ? ["strong", "बली"] : n >= 42 ? ["mid", "सामान्य"] : ["low", "ध्यान चाहिए"]);
 // debt has a tab of its own where the chart carries its study of debt; its reading is shown there and not twice
 export const moneyOf = (c) => (own(c) ? (c.analysis || []).filter((a) => MONEY.includes(a.id) && !(a.id === "rin" && c.rin)) : []);
@@ -23,6 +24,7 @@ function Areas({ areas, onOpen, analysis }) {
   return (
     <div className="kd-card kd-areas">
       <h3>जीवन के क्षेत्र — कुंडली में बल</h3>
+      <AreaTowers areas={areas} tone={(v) => level(v)[0]} />
       <ul>
         {areas.map((a) => {
           const [tone, word] = level(a.value);
@@ -176,10 +178,42 @@ export function Janm({ c }) {
     }
     return m;
   }, [c]);
+  // each graha's nakshatra (said in its line under the birth chart) and its true degree (its light on the ring)
+  const [naks, lons] = useMemo(() => {
+    const [n, l] = [{}, {}];
+    for (const p of c.planets || []) {
+      if (p.nak) n[p.id] = p.nak;
+      if (Number.isFinite(p.lon)) l[p.id] = p.lon;
+    }
+    return [n, Object.keys(l).length ? l : null];
+  }, [c]);
+  const [flat, setFlat] = useState(() => {
+    try {
+      return window.localStorage.getItem(FLAT) === "1";
+    } catch (e) {
+      return false;
+    }
+  });
+  const mode = (on) => {
+    setFlat(on);
+    try {
+      window.localStorage.setItem(FLAT, on ? "1" : "0");
+    } catch (e) {
+      /* a browser that keeps nothing still shows the choice */
+    }
+  };
   return (
     <>
-      <Section id="kundali" title="कुंडलियाँ" lead="उत्तर भारतीय शैली: ऊपर बीच का खाना लग्न है और भाव घड़ी की उलटी दिशा में चलते हैं; खाने का अंक राशि है (1 मेष … 12 मीन)। छोटा “व” वक्री और “अ” अस्त ग्रह बताता है।">
-      <div className="kd-grid3">
+      <Section id="kundali" title="कुंडलियाँ" lead="उत्तर भारतीय शैली: ऊपर बीच का खाना लग्न है और भाव घड़ी की उलटी दिशा में चलते हैं; खाने का अंक राशि है (1 मेष … 12 मीन)। छोटा “व” वक्री और “अ” अस्त ग्रह बताता है। हर कुंडली नक्षत्रों के चक्र के बीच तैरती दिखती है: चक्र पर ग्रह अपने जन्म के अंश पर हैं। खींचकर घुमाएँ; किसी खाने या ग्रह को दबाएँ तो उसका अर्थ खुलेगा।">
+      <div className="kd-fig__mode" role="group" aria-label="कुंडली कैसे दिखे">
+        <button type="button" aria-pressed={!flat} onClick={() => mode(false)}>
+          आकाश में (3D)
+        </button>
+        <button type="button" aria-pressed={flat} onClick={() => mode(true)}>
+          सपाट चित्र
+        </button>
+      </div>
+      <div className={`kd-grid3${flat ? "" : " kd-grid3--sky"}`}>
         {(c.charts || []).map((ch) => (
           <figure className="kd-card kd-fig" key={ch.id}>
             <figcaption>
@@ -191,7 +225,7 @@ export function Janm({ c }) {
                 </button>
               )}
             </figcaption>
-            <KundaliChart lagna={ch.lagna} at={ch.at} marks={ch.id === "D1" ? marks : {}} title={ch.title} cell={own(c) ? (h) => `cell:${ch.id}:${h}` : null} />
+            <SkyChart ch={ch} marks={ch.id === "D1" ? marks : {}} cell={own(c) ? (h) => `cell:${ch.id}:${h}` : null} naks={ch.id === "D1" ? naks : null} lons={lons} flat={flat} />
             {ch.note && <p className="kd-note">{ch.note}</p>}
           </figure>
         ))}

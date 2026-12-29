@@ -97,6 +97,10 @@ the six charts, every mahadasha, antardasha and pratyantar, a yoga, a dosha, a t
 Debt has a tab of its own, **ऋण और कर्ज़**, after जाँच (`jyotish/rin.js` → `chart.rin`): how it stands now and until when, the
 first stretch of ease, the months ahead as one line (each month read from the running dasha and from Saturn, Jupiter and Rahu
 in transit), why debt gathers or goes in this chart, the plan and the remedies. A stretch is an indication, never a date.
+The six charts float in a sky (`Sky3D.jsx`, CSS 3D only: no library, no timer, nothing worked out per frame): the same North
+Indian drawing on a plane that sways among stars, inside the ring of the 27 nakshatras that carries the grahas at their true
+degrees at birth; the grahas hover over their houses and are named in turn; a drag turns it. **सपाट चित्र** shows the plain
+drawings (kept per device), and paper always gets them. Life's strengths stand as pillars over their rows.
 
 **Expenses (2026-11-20; `server/expenses.js`, `src/admin/expenses/`).** The owner's expense tracker, under Personal on
 /me, superadmins only (one shared ledger). An entry is a day, an amount, one of 52 categories in 8 groups, a few words,

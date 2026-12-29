@@ -2,6 +2,7 @@ import React from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import Kundali from "./Kundali";
 import { project, sees, stand } from "./SkyWheel";
+import { hover } from "./Sky3D";
 import { lonOf, sayTime, weekday } from "./jyotish";
 
 // Making a Kundali on the page and living with it: the form, the AI's choice, the parts arriving, saving, changing, removing.
@@ -132,7 +133,7 @@ test("a made Kundali: every part of life in its tab, the calculated parts and th
   expect(container.querySelectorAll(".kd-areas li").length).toBe(person.chart.areas.length);
   expect(container.querySelector(".kd-areas").textContent).toMatch(/सफलता की संभावना या प्रतिशत नहीं हैं/);
   // an area opens its own reading, in the tab it lives in; the address remembers the tab
-  fireEvent.click(within(container.querySelector(".kd-areas")).getByText(/^धन/).closest("button"));
+  fireEvent.click(within(container.querySelector(".kd-areas ul")).getByText(/^धन/).closest("button"));
   expect(container.querySelector("#kd-t-dhan").hidden).toBe(false);
   expect(window.location.hash).toBe("#dhan");
   expect([...container.querySelectorAll("#kd-t-dhan .kd-reads h3")].map((x) => x.firstChild.textContent)).toEqual(["धन और आर्थिक स्थिति", "नौकरी, पद और कर्म", "व्यापार और साझेदारी", "भूमि, भवन और वाहन", "सामाजिक प्रतिष्ठा और उन्नति"]);
@@ -382,7 +383,7 @@ test("debt has a tab of its own after जाँच: how it stands now, when ease
   fireEvent.click(within(container.querySelector("#kd-t-dhan")).getByRole("button", { name: "ऋण और कर्ज़ का पूरा विवेचन देखें" }));
   expect(rin.hidden).toBe(false);
   fireEvent.click(screen.getByRole("tab", { name: "सार" }));
-  fireEvent.click(within(container.querySelector(".kd-areas")).getByText(/^ऋण/).closest("button"));
+  fireEvent.click(within(container.querySelector(".kd-areas ul")).getByText(/^ऋण/).closest("button"));
   expect(rin.hidden).toBe(false);
   expect(window.location.hash).toBe("#rin");
   // a chart with no study of debt (one put in place as a file) has no such tab
@@ -393,4 +394,99 @@ test("debt has a tab of its own after जाँच: how it stands now, when ease
   render(<Kundali />);
   await waitFor(() => expect(document.querySelector(".kd-hero")).toBeTruthy());
   expect(screen.queryByRole("tab", { name: "ऋण और कर्ज़" })).toBeNull();
+});
+
+test("the charts float in the sky: each graha a lit ball over its house, named in turn, inside the ring of the 27 nakshatras; the flat drawing is one press away", async () => {
+  at(`/vdesk/kundali?id=${ID}#kundali`);
+  window.localStorage.clear();
+  mockApi.mockImplementation((url) => {
+    const m = /\/explain\?id=[^&]*&about=(.*)$/.exec(url);
+    return Promise.resolve(m ? { title: `अर्थ ${decodeURIComponent(m[1])}`, sub: "", blocks: [{ h: "क", p: ["ख"] }, { h: "ग", p: ["घ"] }] } : page(person));
+  });
+  const { container } = render(<Kundali />);
+  await waitFor(() => expect(container.querySelector("#kd-t-kundali .kd-sky")).toBeTruthy());
+  const tab = container.querySelector("#kd-t-kundali");
+  const skies = [...tab.querySelectorAll(".kd-sky")];
+  expect(skies.length).toBe(person.chart.charts.length);
+  expect(tab.querySelector(".kd-fig__mode [aria-pressed=true]").textContent).toBe("आकाश में (3D)");
+  skies.forEach((sky, k) => {
+    const ch = person.chart.charts[k];
+    // nine grahas, each over the house its sign falls in, and each said once in the lines below
+    expect([...sky.querySelectorAll(".kd-sky__g")].map((x) => x.getAttribute("data-about")).sort()).toEqual(Object.keys(ch.at).map((id) => `graha:${id}`).sort());
+    expect(sky.querySelectorAll(".kd-sky__say li").length).toBe(9);
+    // the twelve houses carry their signs, the first marked as the ascendant
+    expect([...sky.querySelectorAll(".kd-sky__s")].map((x) => parseInt(x.textContent, 10))).toEqual(Array.from({ length: 12 }, (_, i) => ((ch.lagna - 1 + i) % 12) + 1));
+    expect(sky.querySelector(".kd-sky__s.is-lagna").textContent).toMatch(/लग्न$/);
+    // the ring: 27 nakshatras, 12 signs, and the grahas at their true degrees
+    expect(sky.querySelectorAll(".kd-sky__nak").length).toBe(27);
+    expect(sky.querySelectorAll(".kd-sky__rashi").length).toBe(12);
+    expect(sky.querySelectorAll(".kd-sky__dot").length).toBe(9);
+    expect(sky.querySelectorAll(".kd-sky__nak.is-moon").length).toBe(1);
+    // the drawing under them is the same one, and every house of it can still be pressed
+    expect(sky.querySelectorAll(".kd-chart g[data-about]").length).toBe(12);
+  });
+  // the birth chart says each graha's nakshatra; a divisional chart has none to say
+  const sun = person.chart.planets.find((p) => p.id === "su");
+  expect(skies[0].querySelector(".kd-sky__say li").textContent).toMatch(`${sun.nak} नक्षत्र`);
+  expect(skies[1].querySelector(".kd-sky__say").textContent).not.toMatch(/नक्षत्र/);
+  // the birth nakshatra lit on the ring is the Moon's
+  const moon = person.chart.planets.find((p) => p.id === "mo");
+  expect([...skies[0].querySelectorAll(".kd-sky__nak")].findIndex((x) => x.classList.contains("is-moon"))).toBe(Math.floor(moon.lon / (360 / 27)));
+  // a ball explains its graha; a house explains the house of that chart
+  fireEvent.click(skies[1].querySelector(".kd-sky__g i"));
+  await waitFor(() => expect(screen.getByRole("dialog").textContent).toMatch(/अर्थ graha:[a-z]{2}/));
+  fireEvent.keyDown(document, { key: "Escape" });
+  fireEvent.click(skies[1].querySelectorAll(".kd-chart g[data-about]")[3]);
+  await waitFor(() => expect(screen.getByRole("dialog").textContent).toMatch("अर्थ cell:D9:4"));
+  fireEvent.keyDown(document, { key: "Escape" });
+  // turned by its buttons (the angles go on the element itself), and set straight again
+  fireEvent.click(within(skies[0]).getByRole("button", { name: /बाईं ओर घुमाएँ/ }));
+  expect(skies[0].style.getPropertyValue("--turn")).toBe("30.0deg");
+  fireEvent.click(within(skies[0]).getByRole("button", { name: "सीधा करें" }));
+  expect(skies[0].style.getPropertyValue("--turn")).toBe("0.0deg");
+  expect(within(skies[0]).queryByRole("button", { name: "सीधा करें" })).toBeNull();
+  // a drag turns it, and the press that ends the drag opens nothing
+  fireEvent.pointerDown(skies[0], { clientX: 100, clientY: 100, button: 0, pointerId: 1 });
+  fireEvent.pointerMove(skies[0], { clientX: 160, clientY: 100, pointerId: 1 });
+  expect(skies[0].hasAttribute("data-held")).toBe(true);
+  fireEvent.pointerUp(skies[0], { clientX: 160, clientY: 100, pointerId: 1 });
+  expect(skies[0].hasAttribute("data-held")).toBe(false);
+  expect(skies[0].style.getPropertyValue("--turn")).not.toBe("0.0deg");
+  fireEvent.click(skies[0].querySelector(".kd-sky__g i"));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  // the flat drawings: the same charts with no sky, and the choice is kept on this device
+  fireEvent.click(within(tab).getByRole("button", { name: "सपाट चित्र" }));
+  expect(tab.querySelectorAll(".kd-sky.is-flat .kd-chart").length).toBe(person.chart.charts.length);
+  expect(tab.querySelector(".kd-sky__g")).toBeNull();
+  expect(window.localStorage.getItem("kd.flat")).toBe("1");
+  fireEvent.click(within(tab).getByRole("button", { name: "आकाश में (3D)" }));
+  expect(tab.querySelectorAll(".kd-sky__g").length).toBe(9 * person.chart.charts.length);
+  expect(window.localStorage.getItem("kd.flat")).toBe("0");
+  // where the balls of one house float: none on another, all near the house's own middle
+  for (const [house, n] of [[1, 1], [1, 5], [2, 4], [6, 3], [10, 9]]) {
+    const at2 = hover(house, n);
+    expect(new Set(at2.map((x) => x.join())).size).toBe(n);
+    at2.forEach(([x, y], i) => at2.slice(i + 1).forEach(([x2, y2]) => expect(Math.hypot(x - x2, y - y2)).toBeGreaterThanOrEqual(27)));
+  }
+});
+
+test("life's strengths stand as pillars, each as tall as its figure, and a figure pressed says how it was made", async () => {
+  at(`/vdesk/kundali?id=${ID}`);
+  mockApi.mockImplementation((url) => {
+    const m = /\/explain\?id=[^&]*&about=(.*)$/.exec(url);
+    return Promise.resolve(m ? { title: `अर्थ ${decodeURIComponent(m[1])}`, sub: "", blocks: [{ h: "क", p: ["ख"] }, { h: "ग", p: ["घ"] }] } : page(person));
+  });
+  const { container } = render(<Kundali />);
+  await waitFor(() => expect(container.querySelector(".kd-a3")).toBeTruthy());
+  const cols = [...container.querySelectorAll(".kd-a3__col")];
+  expect(cols.map((x) => Number(x.style.getPropertyValue("--v")))).toEqual(person.chart.areas.map((a) => a.value));
+  expect(cols.map((x) => x.querySelector(".kd-a3__n").textContent)).toEqual(person.chart.areas.map((a) => String(a.value)));
+  // the same three steps as the rows below: strong, middling, wanting care
+  cols.forEach((x, i) => expect(x.className).toMatch(person.chart.areas[i].value >= 60 ? /--strong/ : person.chart.areas[i].value >= 42 ? /--mid/ : /--low/));
+  fireEvent.click(cols[1].querySelector(".kd-a3__n"));
+  await waitFor(() => expect(screen.getByRole("dialog").textContent).toMatch(`अर्थ area:${person.chart.areas[1].id}`));
+  fireEvent.keyDown(document, { key: "Escape" });
+  // the pillar itself is pressed as its figure is
+  fireEvent.click(cols[2].querySelector(".kd-a3__t"));
+  await waitFor(() => expect(screen.getByRole("dialog").textContent).toMatch(`अर्थ area:${person.chart.areas[2].id}`));
 });

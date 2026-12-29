@@ -2612,3 +2612,548 @@ button.kd-areas__go:hover {
     column-count: 1;
   }
 }
+
+/* ---- the sky (Sky3D.jsx): a chart afloat inside the ring of the nakshatras, and life's strengths as pillars. CSS 3D only:
+   the browser's compositor does the moving, nothing is worked out per frame. On paper the drawing is the flat one. */
+.kd-fig__mode {
+  display: inline-flex;
+  justify-self: start;
+  width: fit-content;
+  gap: 2px;
+  margin: 0 0 10px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+}
+.kd-fig__mode button {
+  padding: 2px 14px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 0.86rem;
+  cursor: pointer;
+}
+.kd-fig__mode button[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--paper);
+  font-weight: 700;
+}
+@media screen {
+  .kd-sky:not(.is-flat),
+  .kd-a3 {
+    position: relative;
+    container-type: inline-size;
+    overflow: hidden;
+    border-radius: 12px;
+    background: radial-gradient(120% 90% at 50% 28%, #1c2449 0%, #0d1227 52%, #05070f 100%);
+    color: #e9edf7;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  .kd-sky:not(.is-flat) {
+    aspect-ratio: 1 / 0.92;
+    cursor: grab;
+    touch-action: pan-y;
+    --turn: 0deg;
+    --tilt: 50deg;
+  }
+  .kd-sky[data-held] {
+    cursor: grabbing;
+  }
+  .kd-sky__stars {
+    position: absolute;
+    inset: -8%;
+    background-image:
+    radial-gradient(circle at 6% 14%, #fff 0 1px, transparent 1.7px),
+    radial-gradient(circle at 17% 71%, #cfe0ff 0 0.8px, transparent 1.5px),
+    radial-gradient(circle at 24% 33%, #fff 0 1.2px, transparent 1.9px),
+    radial-gradient(circle at 33% 88%, #ffe9c2 0 0.8px, transparent 1.5px),
+    radial-gradient(circle at 41% 9%, #fff 0 0.9px, transparent 1.6px),
+    radial-gradient(circle at 48% 58%, #cfe0ff 0 0.7px, transparent 1.4px),
+    radial-gradient(circle at 57% 26%, #fff 0 1.1px, transparent 1.8px),
+    radial-gradient(circle at 63% 80%, #fff 0 0.8px, transparent 1.5px),
+    radial-gradient(circle at 71% 12%, #ffe9c2 0 0.8px, transparent 1.5px),
+    radial-gradient(circle at 78% 49%, #fff 0 1.2px, transparent 1.9px),
+    radial-gradient(circle at 86% 72%, #cfe0ff 0 0.8px, transparent 1.5px),
+    radial-gradient(circle at 93% 22%, #fff 0 1px, transparent 1.7px),
+    radial-gradient(circle at 12% 47%, #fff 0 0.7px, transparent 1.4px),
+    radial-gradient(circle at 52% 94%, #fff 0 0.9px, transparent 1.6px),
+    radial-gradient(circle at 89% 91%, #ffe9c2 0 0.7px, transparent 1.4px),
+    radial-gradient(circle at 29% 57%, #fff 0 0.6px, transparent 1.2999999999999998px),
+    radial-gradient(circle at 67% 41%, #cfe0ff 0 0.6px, transparent 1.2999999999999998px),
+    radial-gradient(circle at 97% 58%, #fff 0 0.8px, transparent 1.5px);
+    animation: kd-twinkle 6s ease-in-out infinite alternate;
+    pointer-events: none;
+  }
+  .kd-sky__stars--b {
+    transform: rotate(180deg) scale(1.2);
+    animation-duration: 9s;
+    animation-delay: -4s;
+  }
+  .kd-sky__meteor {
+    position: absolute;
+    left: 78%;
+    top: 6%;
+    width: 20cqw;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, #fff);
+    opacity: 0;
+    transform-origin: 0 50%;
+    animation: kd-meteor 16s linear infinite;
+    pointer-events: none;
+  }
+  .kd-sky__space {
+    position: absolute;
+    inset: 0;
+    perspective: 210cqw;
+    perspective-origin: 50% 28%;
+  }
+  .kd-sky__tilt {
+    position: absolute;
+    left: 50%;
+    top: 44%;
+    width: 64cqw;
+    height: 64cqw;
+    margin: -32cqw 0 0 -32cqw;
+    transform-style: preserve-3d;
+    transform: rotateX(var(--tilt)) rotateZ(var(--turn));
+    transition: transform 0.45s cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+  .kd-sky__ring {
+    position: absolute;
+    left: -26%;
+    top: -26%;
+    width: 152%;
+    height: 152%;
+    overflow: visible;
+    transform: translateZ(-3cqw);
+    animation: kd-orbit 280s linear infinite;
+    pointer-events: none;
+    font-family: var(--f-hi, "Martel", "Nirmala UI", serif);
+  }
+  .kd-sky__band {
+    fill: none;
+    stroke: rgba(120, 150, 255, 0.1);
+    stroke-width: 24;
+  }
+  .kd-sky__rim {
+    fill: none;
+    stroke: rgba(226, 189, 117, 0.55);
+    stroke-width: 0.5;
+  }
+  .kd-sky__tick {
+    stroke: rgba(226, 189, 117, 0.5);
+    stroke-width: 0.4;
+  }
+  .kd-sky__tick--sign {
+    stroke: rgba(226, 189, 117, 0.95);
+    stroke-width: 0.8;
+  }
+  .kd-sky__nak {
+    fill: #c9d3ee;
+    font-size: 4.9px;
+  }
+  .kd-sky__nak.is-moon {
+    fill: #ffd56b;
+    font-weight: 700;
+  }
+  .kd-sky__rashi {
+    fill: #8ea0d0;
+    font-size: 5.3px;
+    font-weight: 700;
+  }
+  .kd-sky__dot {
+    filter: drop-shadow(0 0 2px currentColor);
+  }
+  .kd-sky__sway,
+  .kd-sky__plane {
+    position: absolute;
+    inset: 0;
+    transform-style: preserve-3d;
+  }
+  .kd-sky__sway {
+    animation: kd-sway 17s ease-in-out infinite alternate;
+  }
+  .kd-sky__plane {
+    border-radius: 2.4cqw;
+    background: rgba(13, 18, 40, 0.66);
+    box-shadow: 0 0 7cqw rgba(226, 189, 117, 0.3);
+  }
+  .kd-sky:not(.is-flat) .kd-chart {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    max-width: none;
+    height: 100%;
+  }
+  .kd-sky:not(.is-flat) .kd-chart text {
+    display: none;
+  }
+  .kd-sky:not(.is-flat) .kd-chart__frame {
+    fill: none;
+    stroke: #e2bd75;
+  }
+  .kd-sky:not(.is-flat) .kd-chart__lines {
+    stroke: rgba(226, 189, 117, 0.85);
+  }
+  .kd-sky:not(.is-flat) .kd-chart g[data-about]:hover .kd-chart__cell,
+  .kd-sky:not(.is-flat) .kd-chart g[data-about]:focus-visible .kd-chart__cell {
+    fill: rgba(255, 213, 107, 0.24);
+  }
+  .kd-sky__s,
+  .kd-sky__g {
+    position: absolute;
+    transition: transform 0.45s cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+  .kd-sky[data-held] .kd-sky__tilt,
+  .kd-sky[data-held] .kd-sky__s,
+  .kd-sky[data-held] .kd-sky__g {
+    transition: none;
+  }
+  /* what stands on the plane always faces the person, however the plane is turned */
+  .kd-sky__s {
+    transform: translate(-50%, -50%) translateZ(1.4cqw) rotateZ(calc(var(--turn) * -1)) rotateX(calc(var(--tilt) * -1));
+    color: #e2bd75;
+    font-size: 3.1cqw;
+    font-weight: 600;
+    font-variant-numeric: lining-nums;
+    line-height: 1;
+    text-shadow: 0 0 1.2cqw #05070f, 0 0 0.4cqw #05070f;
+    pointer-events: none;
+  }
+  .kd-sky__s.is-lagna {
+    color: #ffd56b;
+    font-size: 3.9cqw;
+    font-weight: 800;
+  }
+  .kd-sky__s small {
+    display: block;
+    margin-top: 0.3cqw;
+    font-family: var(--f-hi, "Martel", "Nirmala UI", serif);
+    font-size: 2.3cqw;
+    font-weight: 700;
+  }
+  /* in the sky a chart wants room: three to a row on a wide screen, not four */
+  .kd-grid3--sky {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 370px), 1fr));
+  }
+  .kd-sky__g {
+    width: 6.6cqw;
+    height: 6.6cqw;
+    margin: -3.3cqw 0 0 -3.3cqw;
+    /* high enough that its light never dips under the plane, which would cut it along a straight line */
+    transform: translateZ(7cqw) rotateZ(calc(var(--turn) * -1)) rotateX(calc(var(--tilt) * -1));
+    outline: none;
+  }
+  .kd-sky__g i {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    background: radial-gradient(circle at 34% 28%, #fff 0%, var(--c) 44%, color-mix(in srgb, var(--c) 42%, #000) 100%);
+    box-shadow: 0 0 1.3cqw color-mix(in srgb, var(--c) 85%, transparent);
+    color: #0a0e1c;
+    font-family: var(--f-hi, "Martel", "Nirmala UI", serif);
+    font-size: 2.9cqw;
+    font-style: normal;
+    font-weight: 800;
+    line-height: 1;
+    animation: kd-glow calc(var(--n) * 4s) ease-in-out infinite;
+    animation-delay: calc(var(--i) * 4s);
+  }
+  .kd-sky__g sup {
+    position: absolute;
+    right: -0.6cqw;
+    top: -0.9cqw;
+    color: #ffd56b;
+    font-size: 2.3cqw;
+    text-shadow: 0 0 0.6cqw #05070f;
+  }
+  .kd-sky__g[data-about]:hover i,
+  .kd-sky__g:focus-visible i {
+    box-shadow: 0 0 0 0.45cqw #fff, 0 0 1.6cqw var(--c);
+  }
+  .kd-sky__say {
+    position: absolute;
+    inset: auto 0 2.4cqw;
+    height: 1.7em;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: clamp(0.72rem, 3.3cqw, 0.92rem);
+    line-height: 1.7;
+    text-align: center;
+    pointer-events: none;
+  }
+  .kd-sky__say li {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    color: #cfd7ee;
+    white-space: nowrap;
+    animation: kd-say calc(var(--n) * 4s) linear infinite;
+    animation-delay: calc(var(--i) * 4s);
+  }
+  .kd-sky__say b {
+    margin-right: 0.35em;
+    color: var(--c);
+  }
+  .kd-sky__acts {
+    position: absolute;
+    right: 8px;
+    top: 8px;
+    display: flex;
+    gap: 6px;
+  }
+  .kd-sky__acts button {
+    min-width: 30px;
+    height: 30px;
+    padding: 0 9px;
+    border: 1px solid rgba(255, 255, 255, 0.24);
+    border-radius: 999px;
+    background: rgba(10, 14, 28, 0.6);
+    color: #e9edf7;
+    font: inherit;
+    font-size: 0.8rem;
+    line-height: 1;
+    cursor: pointer;
+  }
+  .kd-sky__acts button:hover,
+  .kd-sky__acts button:focus-visible {
+    border-color: #e2bd75;
+    outline: none;
+  }
+  .kd-sky[data-away] *,
+  .kd-sky[data-held] .kd-sky__sway {
+    animation-play-state: paused !important;
+  }
+
+  /* life's strengths as pillars */
+  .kd-a3 {
+    aspect-ratio: 2.7 / 1;
+    min-height: 176px;
+    max-height: 250px;
+    width: 100%;
+    margin-bottom: 10px;
+    perspective: 900px;
+    perspective-origin: 50% 12%;
+    --u: 1cqw; /* the build's calc() reader does not know this unit: it is handed to calc() as a variable */
+  }
+  .kd-a3__floor {
+    position: absolute;
+    left: 6%;
+    right: 6%;
+    bottom: 15%;
+    height: 17cqw;
+    border: 1px solid rgba(226, 189, 117, 0.4);
+    border-radius: 1cqw;
+    background: linear-gradient(rgba(120, 150, 255, 0.04), rgba(120, 150, 255, 0.16));
+    transform-style: preserve-3d;
+    transform: rotateX(62deg);
+    animation: kd-floor 15s ease-in-out infinite alternate;
+  }
+  .kd-a3__col {
+    --h: calc(var(--v) * var(--u) * 0.19);
+    --c: #e2bd75;
+    position: absolute;
+    left: calc((var(--i) + 0.5) * 100% / var(--n));
+    top: 46%;
+    width: 5.2cqw;
+    height: 5.2cqw;
+    margin: -2.6cqw 0 0 -2.6cqw;
+    transform-style: preserve-3d;
+    animation: kd-rise 1.1s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+    animation-delay: calc(var(--i) * 80ms);
+  }
+  .kd-a3__col--strong {
+    --c: #5fc890;
+  }
+  .kd-a3__col--mid {
+    --c: #6ea4e6;
+  }
+  .kd-a3__col--low {
+    --c: #ff9a5a;
+  }
+  .kd-a3__col > i {
+    position: absolute;
+    display: block;
+  }
+  .kd-a3__t {
+    inset: 0;
+    background: color-mix(in srgb, var(--c) 72%, #fff);
+    box-shadow: 0 0 3cqw color-mix(in srgb, var(--c) 70%, transparent);
+    transform: translateZ(var(--h));
+  }
+  .kd-a3__f {
+    left: 0;
+    top: 100%;
+    width: 100%;
+    height: var(--h);
+    background: linear-gradient(to bottom, color-mix(in srgb, var(--c) 38%, #05070f), var(--c));
+    transform-origin: 50% 0;
+    transform: rotateX(90deg);
+  }
+  .kd-a3__l,
+  .kd-a3__r {
+    left: 0;
+    top: 0;
+    width: var(--h);
+    height: 100%;
+    background: linear-gradient(to right, color-mix(in srgb, var(--c) 26%, #05070f), color-mix(in srgb, var(--c) 68%, #05070f));
+    transform-origin: 0 50%;
+    transform: rotateY(-90deg);
+  }
+  .kd-a3__r {
+    left: 100%;
+  }
+  .kd-a3__n {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    padding: 0 0.5em;
+    border: 1px solid var(--c);
+    border-radius: 999px;
+    background: rgba(8, 11, 24, 0.78);
+    color: #fff;
+    font: inherit;
+    font-size: clamp(0.7rem, 2.7cqw, 0.95rem);
+    font-variant-numeric: lining-nums tabular-nums;
+    font-weight: 700;
+    line-height: 1.55;
+    transform: translate(-50%, -50%) translateZ(calc(var(--h) + var(--u) * 3.6)) rotateX(-62deg);
+  }
+  button.kd-a3__n {
+    cursor: pointer;
+  }
+  button.kd-a3__n:hover,
+  button.kd-a3__n:focus-visible {
+    background: var(--c);
+    color: #05070f;
+    outline: none;
+  }
+  .kd-a3__k {
+    position: absolute;
+    left: 50%;
+    top: calc(100% + var(--u) * 1.4);
+    color: #cfd7ee;
+    font-size: clamp(0.62rem, 2.2cqw, 0.8rem);
+    line-height: 1.3;
+    white-space: nowrap;
+    transform-origin: 50% 0;
+    transform: translateX(-50%) rotateX(-62deg);
+    pointer-events: none;
+  }
+  @container (max-width: 560px) {
+    .kd-a3__col:nth-child(even) .kd-a3__k {
+      transform: translateX(-50%) rotateX(-62deg) translateY(1.25em);
+    }
+  }
+}
+@keyframes kd-twinkle {
+  from {
+    opacity: 0.3;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes kd-meteor {
+  0%,
+  90% {
+    opacity: 0;
+    transform: rotate(152deg) translateX(0);
+  }
+  92% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: rotate(152deg) translateX(48cqw);
+  }
+}
+@keyframes kd-orbit {
+  from {
+    transform: translateZ(-3cqw) rotate(0deg);
+  }
+  to {
+    transform: translateZ(-3cqw) rotate(360deg);
+  }
+}
+@keyframes kd-sway {
+  from {
+    transform: rotateZ(-7deg) translateZ(0.4cqw);
+  }
+  to {
+    transform: rotateZ(7deg) translateZ(3.4cqw);
+  }
+}
+@keyframes kd-glow {
+  0%,
+  11.5%,
+  100% {
+    transform: none;
+  }
+  2%,
+  9% {
+    transform: scale(1.36) translateY(-1.2cqw);
+  }
+}
+@keyframes kd-say {
+  0% {
+    opacity: 0;
+    transform: translateY(45%);
+  }
+  1.3%,
+  10% {
+    opacity: 1;
+    transform: none;
+  }
+  11.1%,
+  100% {
+    opacity: 0;
+    transform: translateY(-35%);
+  }
+}
+@keyframes kd-floor {
+  from {
+    transform: rotateX(63deg) rotateZ(-6deg);
+  }
+  to {
+    transform: rotateX(58deg) rotateZ(6deg);
+  }
+}
+@keyframes kd-rise {
+  from {
+    transform: scale3d(1, 1, 0.02);
+  }
+  to {
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .kd-sky *,
+  .kd-a3 * {
+    animation: none !important;
+    transition: none !important;
+  }
+  .kd-sky__say li:first-child {
+    opacity: 1;
+  }
+}
+@media print {
+  .kd-sky__stars,
+  .kd-sky__meteor,
+  .kd-sky__ring,
+  .kd-sky__say,
+  .kd-sky__acts,
+  .kd-sky__s,
+  .kd-sky__g,
+  .kd-fig__mode,
+  .kd-a3 {
+    display: none !important;
+  }
+}
