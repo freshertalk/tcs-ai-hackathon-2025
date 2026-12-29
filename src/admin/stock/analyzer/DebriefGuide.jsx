@@ -3,14 +3,14 @@
 
 import React, { useState } from "react";
 
-const KEY = "vpt.debrief.guide";
+const KEY = "vpt.debrief.guide.2"; // 29 Dec 2026: folded until asked for, so the day's results come first
 
 export default function DebriefGuide() {
   const [open, setOpen] = useState(() => {
     try {
-      return window.localStorage.getItem(KEY) !== "closed";
+      return window.localStorage.getItem(KEY) === "open";
     } catch (_) {
-      return true;
+      return false;
     }
   });
   const toggle = (e) => {

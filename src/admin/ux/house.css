@@ -624,3 +624,11 @@
     padding-bottom: calc(var(--tm-bnav, 54px) + 62px);
   }
 }
+/* a page's one paragraph uses the page's width, up to a comfortable line */
+.adm.adm :is(.vp-head__txt, .rx-empty, .fb-empty, .lo-start) > p,
+.adm.adm .ais .ais-lead {
+  max-width: 118ch;
+}
+.adm.adm .ais .ais-head > div:first-child {
+  flex: 1 1 420px;
+}
