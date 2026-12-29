@@ -1,9 +1,10 @@
 // "You hold this" on the Desk (29 Dec 2026). With a position open in the stock on screen, the first thing to know is not whether to
 // buy it but how the trade stands: the size and the average, the live P&L, whether a stop-loss order is waiting in today's order
-// book, and Exit. Prices come from the live book the top bar already reads; the order book is read when the page opens and after
-// an order changes. Exit and Place stop open the usual boxes: nothing is sent until it is confirmed there.
+// book, and Exit. Prices come from the live book the top bar already reads; the order book is read when the page opens and each time
+// an order or the position changes, wherever that was done. Exit and Place stop open the usual boxes: nothing is sent until it is confirmed there.
 import React, { useEffect, useState } from "react";
 import { api } from "../../api";
+import { useTopics } from "../../live";
 import { inr, isNum, num, pct, tone } from "../analyzer/format";
 import { useLiveBook } from "./liveBook";
 import { openPnl, openPnlPct, posKey, protection } from "./positionMath";
@@ -27,6 +28,10 @@ export default function HeldHere({ symbol, px, picture = null, old = null }) {
   const held = heldIn(useLiveBook(), symbol);
   const any = held.length > 0;
   const version = trade ? trade.version : 0;
+  const sizes = held.map((p) => `${p.product}:${p.quantity}`).join(",");
+  // an order placed, filled or cancelled anywhere, the Kite app included: Zerodha tells the server, the server tells this page
+  const [told, setTold] = useState(0);
+  useTopics(["trading"], () => setTold((n) => n + 1));
   const [orders, setOrders] = useState(null); // null: not read, which is not the same as "no stop-loss order"
   useEffect(() => {
     if (!any) return undefined;
@@ -37,7 +42,7 @@ export default function HeldHere({ symbol, px, picture = null, old = null }) {
     return () => {
       alive = false;
     };
-  }, [any, symbol, version]);
+  }, [any, symbol, version, sizes, told]);
   if (!trade || !any) return null;
   const can = trade.enabled && trade.connected;
   return (
@@ -47,7 +52,7 @@ export default function HeldHere({ symbol, px, picture = null, old = null }) {
         const size = Math.abs(p.quantity);
         const last = isNum(px) ? px : p.last;
         const pnl = openPnl(p, last);
-        const g = protection(p, orders);
+        const g = protection(p, old ? null : orders); // Zerodha is not answering: the order book kept here may have changed since
         const bare = Math.max(0, size - g.stopQty);
         return (
           <div key={posKey(p)} className={`hh__row ${pnl > 0 ? "is-up" : pnl < 0 ? "is-down" : ""}`}>

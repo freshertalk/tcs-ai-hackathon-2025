@@ -401,3 +401,11 @@ Measured on the simulator (`node server/perf/run.js`), ten tabs, 573 instruments
   price goes to the pages, the positions and the guards. In the test the old code still served an hour-old price as live.
 - A forecast is kept for scoring only once its bar has settled for two seconds.
 - `/api/ready` carries a version mark; `node server/build-mark.js` prints the same mark for a copy of the code.
+
+### 29 Dec 2026: when Zerodha stops answering
+
+- One lost candle request is tried once more; candles in hand serve only until the next bar ends. The live stream's prices carry the page when the quote service fails.
+- With the market open and no live reading the Desk says so. It gives no buy or sell price, and it no longer says "Market closed".
+- An old price is labelled with the time it was read, on the Desk, on the held position and on the Watchlist. A live call more than two minutes past its next reading is taken off the Watchlist with its entry, stop and target.
+- An order book, holdings or trades Zerodha did not give are "not read", never "none"; no stop is offered while the order book is unread.
+- Every order update is announced to the pages. Before, the count of the last 20 was compared, so after the day's 20th nothing was announced and pages waited for their timers.

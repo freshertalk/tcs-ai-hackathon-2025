@@ -457,6 +457,8 @@ export default function Account({ compact = false, onOpen }) {
   const holdings = useMemo(() => (d && d.holdings) || [], [d]);
   const orders = useMemo(() => (d && d.orders) || [], [d]);
   const trades = useMemo(() => (d && d.trades) || [], [d]);
+  // a part Zerodha did not answer for is null: that is "not read", never "none"
+  const unread = (part, none) => (d && d[part] === null ? "Could not be read just now. Check in Kite; it is tried again every 10 seconds." : none);
   const openOrders = orders.filter((o) => LIVE_STATUSES.has(o.status));
   const doneOrders = orders.filter((o) => !LIVE_STATUSES.has(o.status));
 
@@ -566,7 +568,7 @@ export default function Account({ compact = false, onOpen }) {
               { label: "Open positions", value: d ? tot.open : null },
               { label: "Margin available", value: equity ? money(equity.net) : null, tip: "Equity margin available for new trades, as Zerodha reports it." },
               { label: "Trading", value: status ? (tradingOn ? "ON" : "OFF") : null, tone: tradingOn ? "warn" : "", tip: tradingOn ? "The trading switch is ON: Buy, Sell, Exit, Modify and Cancel send real orders to your Zerodha account." : "The trading switch is OFF: Buy, Sell, Exit, Modify and Cancel are greyed out and the server refuses them." },
-              { label: "Open orders", value: d ? openOrders.length : null, more: true },
+              { label: "Open orders", value: d && d.orders !== null ? openOrders.length : null, more: true },
             ]}
             tabs={d ? TABS.map((x) => ({ ...x, count: x.id === "positions" ? tot.open : x.id === "holdings" ? holdings.length : x.id === "orders" ? openOrders.length : 0 })) : null}
             tab={tab}
@@ -626,7 +628,7 @@ export default function Account({ compact = false, onOpen }) {
                 {!compact && (
                   <PositionMonitor
                     positions={positions}
-                    orders={orders}
+                    orders={d.orders === null ? null : orders}
                     priceOf={priceOf}
                     quoteOf={quoteOf}
                     coach={coachRows}
@@ -642,7 +644,7 @@ export default function Account({ compact = false, onOpen }) {
                 <section className="an-card tr-card">
                   {!compact && positions.length > 0 && <SectionHead title="All positions today" sub="Open and closed, in Kite’s columns" />}
                   {positions.length === 0 ? (
-                    <p className="tr-empty">No positions today.</p>
+                    <p className="tr-empty">{bookOn ? "No positions today." : unread("positions", "No positions today.")}</p>
                   ) : (
                     <div className="bt__scroll">
                       <table className="an-table tr-table tr-table--pos">
@@ -720,7 +722,7 @@ export default function Account({ compact = false, onOpen }) {
                   Selling delivery shares needs DDPI (or the day’s CDSL TPIN authorisation) on your Zerodha account. Without it Zerodha rejects the sell — set it up before you need it.
                 </p>
                 {holdings.length === 0 ? (
-                  <p className="tr-empty">No holdings.</p>
+                  <p className="tr-empty">{unread("holdings", "No holdings.")}</p>
                 ) : (
                   <div className="bt__scroll">
                     <table className="an-table tr-table">
@@ -781,9 +783,9 @@ export default function Account({ compact = false, onOpen }) {
               <>
                 {!compact && <OrderStats stats={stats} />}
                 <section className="an-card tr-card">
-                  <SectionHead title={`Open orders (${openOrders.length})`} actions={<TradeButtons symbol="" exchange="NSE" />} />
+                  <SectionHead title={d.orders === null ? "Open orders" : `Open orders (${openOrders.length})`} actions={<TradeButtons symbol="" exchange="NSE" />} />
                   {openOrders.length === 0 ? (
-                    <p className="tr-empty">No open orders.</p>
+                    <p className="tr-empty">{unread("orders", "No open orders.")}</p>
                   ) : (
                     <div className="bt__scroll">
                       <table className="an-table tr-table">
@@ -856,7 +858,7 @@ export default function Account({ compact = false, onOpen }) {
                 <section className="an-card tr-card">
                   <SectionHead title={`Executed orders (${doneOrders.length})`} />
                   {doneOrders.length === 0 ? (
-                    <p className="tr-empty">None yet today.</p>
+                    <p className="tr-empty">{unread("orders", "None yet today.")}</p>
                   ) : (
                     <div className="bt__scroll">
                       <table className="an-table tr-table">
@@ -900,7 +902,7 @@ export default function Account({ compact = false, onOpen }) {
                 <section className="an-card tr-card">
                   <SectionHead title={`Trades (${trades.length})`} />
                   {trades.length === 0 ? (
-                    <p className="tr-empty">No trades today.</p>
+                    <p className="tr-empty">{unread("trades", "No trades today.")}</p>
                   ) : (
                     <div className="bt__scroll">
                       <table className="an-table tr-table">

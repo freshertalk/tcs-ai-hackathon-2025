@@ -260,7 +260,7 @@ export function Attention({ items, open }) {
 /* ------------------------------------------------------------ one panel a position */
 
 /** The stop, the entry, the price now and the target on one line, with their figures under it. */
-function Ladder({ p, ltp, stop, target }) {
+function Ladder({ p, ltp, stop, target, unread }) {
   const points = [stop && stop.price, p.average, ltp, target && target.price].filter((x) => isNum(x) && x > 0);
   const lo = Math.min(...points);
   const hi = Math.max(...points);
@@ -289,10 +289,10 @@ function Ladder({ p, ltp, stop, target }) {
         {mark(ltp, gain >= 0 ? "now-up" : "now-down")}
       </div>
       <dl className="pd-lad__keys">
-        {fig(stop && stop.from === "coach" ? "Coach stop" : "Stop-loss", stop && stop.price, stop ? `${away(stop.price)}${stop.from === "coach" ? " · no order" : " · order in book"}` : "no stop order", "stop")}
+        {fig(stop && stop.from === "coach" ? "Coach stop" : "Stop-loss", stop && stop.price, stop ? `${away(stop.price)}${stop.from === "coach" ? (unread ? "" : " · no order") : " · order in book"}` : unread ? "not read" : "no stop order", "stop")}
         {fig("Entry (avg)", p.average, away(p.average), "entry")}
         {fig("Now", ltp, isNum(positionDayChange(p, ltp)) ? `${pct(positionDayChange(p, ltp))} today` : "", "now")}
-        {fig(target && target.from === "coach" ? "Coach target" : "Target", target && target.price, target ? `${away(target.price)}${target.from === "coach" ? " · no order" : " · order in book"}` : "no target order", "target")}
+        {fig(target && target.from === "coach" ? "Coach target" : "Target", target && target.price, target ? `${away(target.price)}${target.from === "coach" ? (unread ? "" : " · no order") : " · order in book"}` : unread ? "not read" : "no target order", "target")}
       </dl>
     </div>
   );
@@ -515,7 +515,7 @@ function PositionPanel({ p, ltp, quote, orders, coach, reading, squareOff, canTr
             Protection
             <span className={`pd-guard is-${guard.state}`}>{guard.state === "covered" ? "Stop order in place" : guard.state === "partial" ? `Stop covers ${guard.stopQty} of ${Math.abs(p.quantity)}` : guard.state === "unknown" ? "Order book not read" : "No stop-loss order"}</span>
           </h4>
-          <Ladder p={p} ltp={ltp} stop={stop} target={target} />
+          <Ladder p={p} ltp={ltp} stop={stop} target={target} unread={guard.state === "unknown"} />
           <p className="pd-risk">
             {guard.stop ? (
               <>

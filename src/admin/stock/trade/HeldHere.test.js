@@ -6,6 +6,8 @@ let mockOrders = [];
 const mockTrade = { enabled: true, connected: true, version: 1, openTicket: jest.fn(), openExit: jest.fn() };
 let mockBook = null;
 jest.mock("../../api", () => ({ api: () => (mockOrders ? Promise.resolve({ orders: mockOrders }) : Promise.reject(new Error("no"))) }));
+let mockTold = null;
+jest.mock("../../live", () => ({ useTopics: (_t, fn) => { mockTold = fn; } }));
 jest.mock("./TradeContext", () => ({ useTrade: () => mockTrade }));
 jest.mock("./liveBook", () => ({ useLiveBook: () => mockBook }));
 
@@ -47,8 +49,18 @@ test("a stop in the book is named; an unread order book is never called \"no sto
   expect(text).not.toContain("No stop-loss order");
 });
 
+test("a stop cancelled in the Kite app: the page is told and stops saying it is there", async () => {
+  mockOrders = [stop];
+  expect(await draw()).toContain("Stop-loss order at");
+  mockOrders = [];
+  await act(async () => mockTold());
+  expect(document.body.textContent).toContain("No stop-loss order");
+});
+
 test("a profit worked out at an old price says so", async () => {
   expect(await draw({ old: "2026-12-29T05:00:00Z" })).toContain("at an old price");
+  expect(document.body.textContent).toContain("Order book not read");
+  expect(screen.queryByText("Place stop")).toBeNull();
   document.body.innerHTML = "";
   expect(await draw()).not.toContain("old price");
 });

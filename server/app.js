@@ -4154,7 +4154,8 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   });
   live.watch("trading", () => {
     const s = trading.status();
-    return [s.enabled, s.changedAt, s.riskLock, (s.updates || []).length, s.connected, s.streaming, s.limits];
+    // 29 Dec 2026: the newest order update itself, not how many are kept: the list stops at 20, and after the day's 20th no page was told
+    return [s.enabled, s.changedAt, s.riskLock, (s.updates || [])[0] || null, s.connected, s.streaming, s.limits];
   });
   live.watch("paper", () => {
     const s = paper.status();
@@ -4168,7 +4169,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   live.watch("robot", () => {
     const st = robot.s || {};
     const rec = robot.rec || {};
-    return [robot.settings && robot.settings().on, (st.open || []).map((p) => `${p.symbol}:${p.qty}`), (st.log || []).length, Object.keys(rec.trades || {}).length, (rec.decisions || []).length, st.learned];
+    return [robot.settings && robot.settings().on, (st.open || []).map((p) => `${p.symbol}:${p.qty}`), (st.log || [])[0] || null, Object.keys(rec.trades || {}).length, (rec.decisions || []).slice(-1)[0] || null, st.learned];
   });
   live.watch("horizon", () => horizon.fingerprint());
   live.watch("ahead", () => ahead.fingerprint());
