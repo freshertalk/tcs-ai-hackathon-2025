@@ -11,9 +11,18 @@
 // NOT THERE   in the NIFTY 100 (nothing in 2026), nor in buying what opened too low
 // ITS STATE   paper until proof.js says otherwise
 //
-// The same functions pick in the evening's replay and at 9:16 live. Pure: no clock, no network, no record, no order.
+// FORMS       the desk searches 36 forms of it by itself (`search`): sell what opened high or buy what opened low, by the gap alone or the
+//             gap with the first five minutes, 1, 1.5 or 2.5% from the middle, out at 10:15, 1:15 or 3:10. A form must pay on the older 60%
+//             of the days AND on the newer 40% before it goes on trial, and the trial counts only the days after that
+//
+// The same functions pick in the evening's replay and live. Pure: no clock, no network, no record, no order.
 
-const RULE = { version: 1, over: 1.5, max: 10, stop: 2.5, entryMin: 560, exitMin: 615, look: 20, minCr: 5, slipPct: 0.05, stressPct: 0.1, minStocks: 150, broken: 20, notional: 100000 };
+const RULE = { version: 2, max: 10, stop: 2.5, entryMin: 560, look: 20, minCr: 5, slipPct: 0.05, stressPct: 0.1, minStocks: 150, broken: 20, notional: 100000 };
+const EXITS = [615, 795, 910]; // 10:15 AM, 1:15 PM, 3:10 PM
+const FORMS = [];
+for (const side of ["short", "long"]) for (const five of [false, true]) for (const over of [1.5, 1, 2.5]) for (const exit of EXITS) FORMS.push({ id: `${side}-${five ? "five" : "gap"}-${over}-${exit}`, side, five, over, exit });
+const BASE = "short-gap-1.5-615"; // the form found by hand on 29 December 2026: always the first on trial
+const formOf = (id) => FORMS.find((f) => f.id === id) || null;
 const IST = 5.5 * 3600000;
 const num = (x) => typeof x === "number" && Number.isFinite(x);
 const minOf = (t) => Math.round(((t + IST) % 86400000) / 60000);
@@ -27,28 +36,49 @@ const median = (a) => {
 /** The opening gap, %. Beyond 20% it is a split or a bad print: null. */
 const gapOf = (close, open) => (close > 0 && open > 0 && Math.abs(open / close - 1) * 100 <= RULE.broken ? (open / close - 1) * 100 : null);
 
-/** The short on one session's 5-minute bars, % of the entry. A bar beyond the stop pays the stop, or its open when that is worse. */
-function leg(bars, cost) {
+/** One side on one session's 5-minute bars, % of the entry. A bar beyond the stop pays the stop, or its open when that is worse. @returns { gross, net, stress, how } or null */
+function leg(bars, cost, side = "short", exit = EXITS[0]) {
   const j0 = bars.findIndex((b) => minOf(b.t) === RULE.entryMin);
   if (j0 < 0) return null;
+  const s = side === "long" ? 1 : -1;
   const entry = bars[j0].o;
-  const stop = entry * (1 + RULE.stop / 100);
+  const stop = entry * (1 - (s * RULE.stop) / 100);
   let px = null;
   let how = "time";
   for (let j = j0; j < bars.length && px === null; j += 1) {
     const b = bars[j];
-    if (minOf(b.t) >= RULE.exitMin) px = b.o;
-    else if (b.h >= stop) {
-      px = Math.max(b.o, stop);
+    if (minOf(b.t) >= exit) px = b.o;
+    else if (s > 0 ? b.l <= stop : b.h >= stop) {
+      px = s > 0 ? Math.min(b.o, stop) : Math.max(b.o, stop);
       how = "stop";
     }
   }
-  if (px === null) return null; // the bars end before 10:15: not a whole trade
-  const gross = ((entry - px) / entry) * 100;
-  const paid = (cost(entry, px, RULE.notional / entry, false) / RULE.notional) * 100;
+  if (px === null) return null; // the bars end before the way out: not a whole trade
+  const gross = ((px - entry) * s * 100) / entry;
+  const paid = (cost(entry, px, RULE.notional / entry, s > 0) / RULE.notional) * 100;
   return { gross, net: gross - paid - 2 * RULE.slipPct, stress: gross - paid - 2 * RULE.stressPct, how };
 }
+// both sides and the three ways out, [gross, net] each: a year of 400 stocks is held at once, so as plain numbers
+const legsOf = (bars, cost) => {
+  const out = new Float32Array(EXITS.length * 4).fill(NaN);
+  ["short", "long"].forEach((side, i) =>
+    EXITS.forEach((exit, j) => {
+      const l = leg(bars, cost, side, exit);
+      if (l) out.set([l.gross, l.net], (i * EXITS.length + j) * 2);
+    })
+  );
+  return out;
+};
+const legAt = (legs, f) => {
+  const k = ((f.side === "long" ? EXITS.length : 0) + EXITS.indexOf(f.exit)) * 2;
+  return Number.isNaN(legs[k]) ? null : { gross: legs[k], net: legs[k + 1], stress: legs[k + 1] - 2 * (RULE.stressPct - RULE.slipPct) };
+};
 
+/** The first five minutes, %: from the opening price to the price at 9:20; null without both. */
+const firstOf = (bars) => {
+  const b = bars.find((x) => minOf(x.t) === RULE.entryMin);
+  return b ? (b.o / bars[0].o - 1) * 100 : null;
+};
 /** One stock's sessions from its bars (oldest first): what the rule knows before the open, and the trade. */
 function rowsOf(bars, cost) {
   const days = [];
@@ -62,7 +92,7 @@ function rowsOf(bars, cost) {
     .map((d) => {
       const h = Math.max(...d.b.map((b) => b.h));
       const l = Math.min(...d.b.map((b) => b.l));
-      return { date: d.date, o: d.b[0].o, c: d.b[d.b.length - 1].c, range: (h / l - 1) * 100, cr: d.b.reduce((s, b) => s + (b.v || 0) * b.c, 0) / 1e7, leg: leg(d.b, cost) };
+      return { date: d.date, o: d.b[0].o, c: d.b[d.b.length - 1].c, range: (h / l - 1) * 100, cr: d.b.reduce((s, b) => s + (b.v || 0) * b.c, 0) / 1e7, first: firstOf(d.b), legs: legsOf(d.b, cost) };
     });
 }
 /** What is known of a stock before session i: its last close, its usual day range and what it usually trades (₹ crore); or null. */
@@ -72,32 +102,34 @@ function before(rows, i) {
   return { c: past[past.length - 1].c, range: mean(past.map((r) => r.range)), cr: median(past.map((r) => r.cr)) };
 }
 
-/** The list. @param list [{ symbol, gap, range, cr }] every stock this morning @returns at most ten { …, over, size }, or null: too few stocks to say what is usual */
-function pick(list) {
-  const all = list.filter((x) => num(x.gap) && x.range > 0 && x.cr >= RULE.minCr);
+/** The list. @param list [{ symbol, gap, first, range, cr }] every stock this morning @returns at most ten { …, over, size }, or null: too few stocks to say what is usual */
+function pick(list, form) {
+  const of = (x) => (form.five ? x.gap + x.first : x.gap);
+  const all = list.filter((x) => num(x.gap) && x.range > 0 && x.cr >= RULE.minCr && num(of(x)));
   if (all.length < RULE.minStocks) return null;
-  const mid = median(all.map((x) => x.gap));
+  const mid = median(all.map(of));
+  const s = form.side === "long" ? -1 : 1;
   return all
-    .map((x) => ({ ...x, over: x.gap - mid, size: (x.gap - mid) / x.range }))
-    .filter((x) => x.over >= RULE.over)
+    .map((x) => ({ ...x, over: (of(x) - mid) * s, size: ((of(x) - mid) * s) / x.range }))
+    .filter((x) => x.over >= form.over)
     .sort((a, z) => z.size - a.size || (a.symbol < z.symbol ? -1 : 1))
     .slice(0, RULE.max);
 }
 
-/** One stock's part of every morning. @param by Map(date → [{ symbol, gap, range, cr, leg }]) */
+/** One stock's part of every morning. @param by Map(date → [{ symbol, gap, range, cr, first, legs }]) */
 function add(by, symbol, rows) {
   for (let i = RULE.look; i < rows.length; i += 1) {
     const p = before(rows, i);
-    const x = { symbol, gap: gapOf(p.c, rows[i].o), range: p.range, cr: p.cr, leg: rows[i].leg };
+    const x = { symbol, gap: gapOf(p.c, rows[i].o), range: p.range, cr: p.cr, first: rows[i].first, legs: rows[i].legs };
     (by.get(rows[i].date) || by.set(rows[i].date, []).get(rows[i].date)).push(x);
   }
   return by;
 }
 /** Every morning replayed. @returns [{ date, n, R, stress, gross, net, worst }] oldest first; a day without a jump is no day */
-function replay(by) {
+function replay(by, form) {
   const out = [];
   for (const date of [...by.keys()].sort()) {
-    const legs = (pick(by.get(date)) || []).map((x) => x.leg).filter(Boolean);
+    const legs = (pick(by.get(date), form) || []).map((x) => legAt(x.legs, form)).filter(Boolean);
     if (!legs.length) continue;
     const of = (k) => mean(legs.map((l) => l[k]));
     out.push({ date, n: legs.length, R: r3(of("net") / RULE.stop), stress: r3(of("stress") / RULE.stop), gross: r3(of("gross")), net: r3(of("net")), worst: r3(Math.min(...legs.map((l) => l.net))) });
@@ -105,4 +137,27 @@ function replay(by) {
   return out;
 }
 
-module.exports = { RULE, gapOf, leg, rowsOf, before, pick, add, replay };
+const tOf = (v) => {
+  const m = mean(v);
+  const sd = v.length > 1 ? Math.sqrt(v.reduce((a, x) => a + (x - m) ** 2, 0) / (v.length - 1)) : 0;
+  return sd > 1e-9 ? (m / sd) * Math.sqrt(v.length) : 0;
+};
+const SEARCH = { minDays: 100, older: 0.6, tOlder: 2.5, tNewer: 1.5 };
+/** Every form on the stored days. It passes when it pays after costs on the older days beyond luck, and on the newer ones again. @returns best first */
+async function search(by, pause = async () => {}) {
+  const dates = [...by.keys()].sort();
+  const cut = dates[Math.floor(dates.length * SEARCH.older)];
+  const out = [];
+  for (const f of FORMS) {
+    const days = replay(by, f);
+    await pause();
+    const a = days.filter((d) => d.date < cut).map((d) => d.net);
+    const b = days.filter((d) => d.date >= cut).map((d) => d.net);
+    if (!a.length || !b.length) continue;
+    const pass = days.length >= SEARCH.minDays && mean(a) > 0 && mean(b) > 0 && tOf(a) >= SEARCH.tOlder && tOf(b) >= SEARCH.tNewer && mean(days.map((d) => d.stress)) > 0;
+    out.push({ id: f.id, days: days.length, older: r3(mean(a)), newer: r3(mean(b)), t: r3(tOf(days.map((d) => d.net))), pass });
+  }
+  return out.sort((x, z) => z.pass - x.pass || z.t - x.t);
+}
+
+module.exports = { RULE, EXITS, FORMS, BASE, SEARCH, formOf, gapOf, leg, legAt, rowsOf, before, pick, add, replay, search };

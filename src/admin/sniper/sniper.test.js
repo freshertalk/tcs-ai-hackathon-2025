@@ -158,16 +158,19 @@ test("measured odds: what was said against what happened, a miss is called off, 
   }
 });
 
-test("the opening jump is paper until proven, with its record and its hurry; a proven one opens a short ticket and sends nothing", async () => {
-  const jump = { stage: "trial", why: "", next: 40, since: "2026-12-28", overPct: 1.5, stopPct: 2.5, note: "", past: { days: 190, gross: 0.38, net: 0.19, t: 1.8, won: 53, worst: -1.3 }, now: { days: 0 }, picks: [{ symbol: "MADEUPCO", over: 4.2, entry: 500, stop: 512.5 }] };
+test("the opening trades are paper until proven, both sides, each form with its record; a proven one opens a ticket and sends nothing", async () => {
+  const form = { id: "a", name: "Sell short what opened 1.5% or more above the middle stock, out at 10:15 AM", stage: "trial", why: "", next: 40, since: "2026-12-28", past: { days: 190, gross: 0.38, net: 0.19, t: 1.8, won: 53, worst: -1.3 }, now: { days: 0 } };
+  const picks = [{ form: "a", stage: "trial", symbol: "MADEUPCO", side: "short", over: 4.2, entry: 500, stop: 512.5, out: "10:15 AM" }, { form: "b", stage: "trial", symbol: "OTHERCO", side: "long", over: 3, entry: 200, stop: 195, out: "1:15 PM" }];
+  const jump = { forms: [form], search: { days: 230, tried: 36, passed: 2, to: "2026-12-28" }, picks, note: "", stopPct: 2.5 };
   const v = { search: null, setups: [], picks: [], proven: 0, trial: 0, jump };
   const opened = [];
   const show = (x) => act(async () => root.render(<TradeCtx.Provider value={{ openTicket: (t) => opened.push(t) }}><Setups v={x} /></TradeCtx.Provider>));
   await show(v);
-  for (const w of ["Opening jump: On trial (paper)", "MADEUPCO ▼ sell short", "opened 4.2% above the middle", "Paper only.", "+0.19% after them", "Judged after 40 more days", "Five minutes late"]) expect(box.textContent).toContain(w);
+  for (const w of ["Opening trades: On trial (paper)", "MADEUPCO ▼ sell short", "OTHERCO ▲ buy", "out at 1:15 PM", "Paper only.", "+0.19% after them", "Judged after 40 more days", "2 of 36 forms"]) expect(box.textContent).toContain(w);
   expect(box.textContent).not.toMatch(/NaN|undefined|null/);
   expect(box.querySelectorAll("button")).toHaveLength(0);
-  await show({ ...v, jump: { ...jump, stage: "proven" } });
+  await show({ ...v, jump: { ...jump, forms: [{ ...form, stage: "proven" }], picks: [{ ...picks[0], stage: "proven" }, picks[1]] } });
+  expect(box.querySelectorAll("button")).toHaveLength(1);
   await act(async () => box.querySelector("button").click());
   expect(opened[0]).toMatchObject({ symbol: "MADEUPCO", side: "SELL", product: "MIS", price: 500, plan: { stop: 512.5 } });
   expect(posts()).toHaveLength(0);

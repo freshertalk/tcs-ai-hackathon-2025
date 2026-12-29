@@ -4,6 +4,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const OJ = require("../market/openjump");
 const { SetupFactory, JUMP } = require("../setupfactory");
+const BASE = OJ.formOf(OJ.BASE);
 const quiet = { log() {}, error() {} };
 const free = () => 0;
 
@@ -43,16 +44,18 @@ function market(days, back) {
 const replayOf = (m) => {
   const by = new Map();
   for (const [s, b] of m) OJ.add(by, s, OJ.rowsOf(b, free));
-  return OJ.replay(by);
+  return { by, days: OJ.replay(by, BASE) };
 };
 
 test("the list: 1.5% above the middle stock, the largest for the stock's own range first, thinly traded ones and a thin morning left out", () => {
   const rest = Array.from({ length: 200 }, (_, i) => ({ symbol: `R${i}`, gap: 0.5, range: 3, cr: 50 }));
-  const list = OJ.pick([...rest, { symbol: "WILD", gap: 4, range: 8, cr: 50 }, { symbol: "CALM", gap: 3, range: 2, cr: 50 }, { symbol: "NEAR", gap: 1.9, range: 2, cr: 50 }, { symbol: "THIN", gap: 9, range: 3, cr: 1 }]);
+  const list = OJ.pick([...rest, { symbol: "WILD", gap: 4, range: 8, cr: 50 }, { symbol: "CALM", gap: 3, range: 2, cr: 50 }, { symbol: "NEAR", gap: 1.9, range: 2, cr: 50 }, { symbol: "THIN", gap: 9, range: 3, cr: 1 }], BASE);
   assert.deepEqual(list.map((x) => x.symbol), ["CALM", "WILD"]);
-  assert.equal(OJ.pick(rest.slice(0, 100)), null);
+  const low = OJ.pick([...rest, { symbol: "LOW", gap: -1.5, first: -1, range: 3, cr: 9 }].map((x) => ({ first: 0, ...x })), OJ.formOf("long-five-2.5-795"));
+  assert.deepEqual(low.map((x) => [x.symbol, x.over]), [["LOW", 3]], "the other side, the first five minutes counted in");
+  assert.equal(OJ.pick(rest.slice(0, 100), BASE), null);
   assert.equal(OJ.gapOf(100, 50), null, "a split is no gap");
-  assert.ok(OJ.pick(rest.map((x, i) => ({ ...x, gap: i < 50 ? 5 : 0 }))).length === OJ.RULE.max);
+  assert.ok(OJ.pick(rest.map((x, i) => ({ ...x, gap: i < 50 ? 5 : 0 })), BASE).length === OJ.RULE.max);
 });
 
 test("the trade: sold at 9:20, bought back at 10:15; a stop pays the worse price; a day cut short is no trade", () => {
@@ -64,18 +67,23 @@ test("the trade: sold at 9:20, bought back at 10:15; a stop pays the worse price
   assert.ok(Math.abs(OJ.leg([bar(560, 100, 103), bar(615, 90)], free).gross + 2.5) < 1e-9);
   assert.ok(Math.abs(OJ.leg([bar(560, 100), bar(565, 106, 107), bar(615, 90)], free).gross + 6) < 1e-9, "it opened beyond the stop");
   assert.equal(OJ.leg([bar(555, 110), bar(560, 100), bar(565, 99)], free), null);
+  const up = OJ.leg([bar(555, 90), bar(560, 100, 101, 97), bar(795, 104), bar(910, 80)], free, "long", 795);
+  assert.ok(up.how === "stop" && Math.abs(up.gross + 2.5) < 1e-9);
+  const [row] = OJ.rowsOf([bar(555, 110), bar(560, 100), bar(615, 99), bar(795, 98), bar(910, 101)], free);
+  assert.ok(Math.abs(OJ.legAt(row.legs, OJ.formOf("long-gap-1-910")).gross - 1) < 1e-4 && Math.abs(OJ.legAt(row.legs, OJ.formOf("short-gap-1-795")).net - 1.9) < 1e-4);
+  assert.ok(Math.abs(row.first + 9.0909) < 1e-3);
 });
 
 test("a planted give-back is found and none is found where there is none; later bars change no earlier list", () => {
   const D = dates(70);
-  const real = replayOf(market(D, 0.5));
-  const none = replayOf(market(D, 0));
+  const real = replayOf(market(D, 0.5)).days;
+  const none = replayOf(market(D, 0)).days;
   const net = (r) => r.reduce((a, d) => a + d.net, 0) / r.length;
   assert.ok(net(real) > 0.8, String(net(real)));
   assert.ok(Math.abs(net(none) + 0.1) < 0.12, String(net(none)));
   const m = market(D, 0.5);
   const cut = new Map([...m].map(([s, b]) => [s, b.filter((x) => x.t < at(D[60], 0))]));
-  assert.deepEqual(replayOf(cut), replayOf(m).filter((d) => d.date < D[60]));
+  assert.deepEqual(replayOf(cut).days, replayOf(m).days.filter((d) => d.date < D[60]));
 });
 
 test("its life: the first evening replays the past, the trial counts only later days, the morning list is the evening's own", async () => {
@@ -99,8 +107,10 @@ test("its life: the first evening replays the past, the trial counts only later 
   const f = new SetupFactory({ docs, newest: () => D[shown - 1], before: () => D[59], wide, quotes, tell: (a) => said.push(a), now: () => clock, log: quiet });
   await f._jumpNight();
   let v = f.view().jump;
-  assert.equal(v.stage, "trial");
-  assert.ok(v.past.days > 20 && v.now.days === 0 && v.past.net > 0);
+  assert.equal(v.forms[0].id, OJ.BASE);
+  assert.equal(v.forms[0].stage, "trial");
+  assert.ok(v.forms[0].past.days > 20 && v.forms[0].now.days === 0 && v.forms[0].past.net > 0);
+  assert.equal(v.search.passed, 0, "40 days are too few for the search to pass anything");
   // the morning after
   const step = () => f._jumpMinute(clock, D[60], Math.round(((clock + 19800000) % 86400000) / 60000));
   await step();
@@ -119,11 +129,29 @@ test("its life: the first evening replays the past, the trial counts only later 
   await f._jumpNight();
   await f._jumpNight();
   const rec = docs.read(JUMP);
-  assert.equal(rec.days.length, early.length ? 1 : 0);
-  if (early.length) assert.equal(rec.days[0].n, early.length);
+  assert.equal(rec.forms[0].days.length, early.length ? 1 : 0);
+  if (early.length) assert.equal(rec.forms[0].days[0].n, early.length);
   // no shelf, no quotes: nothing happens and nothing breaks
   const bare = new SetupFactory({ docs: { read: (_k, d) => d, write() {} }, newest: () => null, before: () => null, now: () => clock, log: quiet });
   await bare._jumpNight();
   await bare._jumpMinute(clock, D[60], 560);
   assert.equal(bare.view().jump, null);
+});
+
+test("the desk's own search: finds a planted habit on the right side, finds nothing in noise, and enrols a bet once", async () => {
+  const D = dates(150);
+  const found = await OJ.search(replayOf(market(D, 0.5)).by);
+  assert.ok(found[0].pass && found[0].id.startsWith("short-") && found.filter((x) => x.pass).every((x) => x.id.startsWith("short-")), JSON.stringify(found[0]));
+  const noise = await OJ.search(replayOf(market(D, 0)).by);
+  assert.equal(noise.filter((x) => x.pass).length, 0);
+  const m = market(D, 0.5);
+  const store = new Map();
+  const docs = { read: (k, d) => (store.has(k) ? JSON.parse(store.get(k)) : d), write: (k, v) => store.set(k, JSON.stringify(v)) };
+  const wide = { own: () => [...m.keys()], entry: () => ({ to: D[149] }), bars: async (s) => m.get(s) };
+  const f = new SetupFactory({ docs, newest: () => D[149], before: () => D[149], wide, now: () => at(D[149], 1200), log: quiet });
+  await f._jumpNight();
+  const forms = docs.read(JUMP).forms;
+  assert.ok(forms.length >= 2 && forms.length <= 3);
+  assert.equal(new Set(forms.map((x) => x.id.replace(/-[\d.]+-/, "-"))).size, forms.length, "never the same bet in two sizes");
+  assert.ok(forms.every((x) => x.stage === "trial" && !x.days.length), "the trial starts empty: what chose it does not count for it");
 });

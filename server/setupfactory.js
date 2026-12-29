@@ -21,10 +21,11 @@ const P = require("./market/proof");
 const NP = require("./market/nightpair");
 const OJ = require("./market/openjump");
 const { costOf } = require("./setuplab");
+const { clockOf } = require("./market/session");
 
 const DOC = "market/setup-factory.json";
 const TAIL = "market/setup-tail.json";
-const JUMP = "market/open-jump.json"; // the opening jump's own record: { since, to, group, days, past, stage, why, next, tail, live }
+const JUMP = "market/open-jump.json"; // the opening jump's own record: { to, forms: [{ id, group, k, since, days, past, stage, why, next }], search, tail, live }
 const PAIR = "market/night-pair.json"; // the overnight pair's own record: { since, to, days, past, stage, why, next, tail, live }
 const IST = 5.5 * 3600000;
 const AGAIN = 20; // new sessions before the search runs again
@@ -37,6 +38,13 @@ const minuteOf = (ms) => {
   return d.getUTCHours() * 60 + d.getUTCMinutes();
 };
 const mean = (a) => (a.length ? a.reduce((t, x) => t + x, 0) / a.length : null);
+const JUMP_SLOTS = 3; // opening trades on trial at once
+const JUMP_KEEP = 1500; // sessions kept of each
+/** One form of the opening trade in words. */
+const jumpName = (id) => {
+  const f = OJ.formOf(id);
+  return `${f.side === "short" ? "Sell short what opened" : "Buy what opened"} ${f.over}% or more ${f.side === "short" ? "above" : "below"} the middle stock${f.five ? ", the first five minutes counted in" : ""}, out at ${clockOf(f.exit)}`;
+};
 const tick = (x) => Math.round(Math.round(x / 0.05) * 5) / 100;
 
 /** Run factory-job.js on this computer, with its own memory. @returns its result */
@@ -212,27 +220,57 @@ class SetupFactory {
         if (p) tail[symbol] = p;
       }
     }
-    const all = OJ.replay(by);
-    const since = old.since || to;
-    const past = old.past || { ...NP.sum(all), stress: mean(all.map((d) => d.stress)) };
-    // it "passed" only when this server's own bars, at prices one could have had, say so too; else the harder proof
-    const group = old.group || (past.days >= 100 && past.net > 0 && past.stress > 0 && past.t >= 2 ? "passed" : "watch");
-    const have = new Set((old.days || []).map((d) => d.date));
-    const days = [...(old.days || []), ...all.filter((d) => d.date > since && !have.has(d.date))].sort((a, z) => (a.date < z.date ? -1 : 1));
-    const v = old.stage === "dropped" || old.stage === "retired" ? { stage: old.stage, why: old.why, next: null } : P.judge({ group, k: 2, days });
-    if (old.stage && old.stage !== v.stage) this.tell({ id: `jump:${v.stage}`, kind: "factory", level: "info", title: v.stage === "proven" ? "The opening jump has proved itself" : `The opening jump is ${v.stage}`, text: v.why, paper: true });
-    this.docs.write(JUMP, { ...(this.docs.read(JUMP, null) || {}), since, to, group, days, past, stage: v.stage, why: v.why, next: v.next, tail: { to, stocks: tail } });
-    this.log.log(`[factory] opening jump: ${past.days} past days, ${past.net}% a trade after costs (t ${past.t}); ${days.length} days since; ${v.stage}`);
+    const pause = () => new Promise((r) => setImmediate(r));
+    const at = new Date(this.now()).toISOString();
+    const forms = [...(old.forms || [])];
+    const enrol = (id, passed) => {
+      const all = OJ.replay(by, OJ.formOf(id));
+      const past = { ...NP.sum(all), stress: mean(all.map((d) => d.stress)) };
+      // it "passed" only when this server's own bars, at prices one could have had, say so; else the harder proof
+      const group = passed || (past.days >= OJ.SEARCH.minDays && past.net > 0 && past.stress > 0 && past.t >= 2) ? "passed" : "watch";
+      forms.push({ id, group, k: 2, since: to, days: [], past });
+    };
+    if (!forms.length) enrol(OJ.BASE, false);
+    // the newest days, on paper, for every form on trial
+    for (const f of forms) {
+      if (f.stage === "dropped" || f.stage === "retired") continue;
+      const have = new Set(f.days.map((d) => d.date));
+      f.days = [...f.days, ...OJ.replay(by, OJ.formOf(f.id)).filter((d) => d.date > f.since && !have.has(d.date))].slice(-JUMP_KEEP);
+      const was = f.stage;
+      Object.assign(f, P.judge(f));
+      if (was && was !== f.stage) this.tell({ id: `jump:${f.id}:${f.stage}`, kind: "factory", level: "info", title: f.stage === "proven" ? "An opening trade has proved itself" : `An opening trade is ${f.stage}`, text: `${jumpName(f.id)}. ${f.why}`, paper: true });
+      await pause();
+    }
+    // every form searched again once a month; the best that pay on old AND new days get the free places. What was dropped never comes back
+    let search = old.search || null;
+    const dates = [...by.keys()].sort();
+    if (!search || dates.filter((d) => d > search.to).length >= AGAIN) {
+      const rows = await OJ.search(by, pause);
+      search = { at, to, days: dates.length, tried: OJ.FORMS.length, passed: rows.filter((r) => r.pass).length, rows };
+      for (const r of rows.filter((x) => x.pass)) {
+        const f = OJ.formOf(r.id);
+        const alive = forms.filter((x) => x.stage !== "dropped" && x.stage !== "retired");
+        // another size of a form already on trial is the same bet twice
+        const twin = alive.some((x) => ["side", "five", "exit"].every((k) => OJ.formOf(x.id)[k] === f[k]));
+        if (alive.length >= JUMP_SLOTS || twin || forms.some((x) => x.id === r.id)) continue;
+        enrol(r.id, true);
+        Object.assign(forms[forms.length - 1], P.judge(forms[forms.length - 1]));
+        this.log.log(`[factory] opening trades: on trial now: ${jumpName(r.id)} (${r.older}% a day on the older days, ${r.newer}% on the newer)`);
+      }
+    }
+    this.docs.write(JUMP, { ...(this.docs.read(JUMP, null) || {}), to, forms, search, tail: { to, stocks: tail } });
+    this.log.log(`[factory] opening trades: ${forms.map((f) => `${f.id} ${f.stage} (past ${f.past.net}% a day, t ${f.past.t}; ${f.days.length} days since)`).join("; ")}`);
   }
 
   /* ------------------------------------------------------------------------------------------- live, once a minute */
-  /** From 9:16: what opened too high this morning, with the price again at 9:20. On paper until it is proven. */
+  /** The opening trades of the forms on trial: from 9:16 those that go by the gap alone, all of them with their price at 9:20. Paper until proven. */
   async _jumpMinute(now, today, min) {
     if (min < OJ.RULE.entryMin - 4 || min > OJ.RULE.entryMin + 1 || !this.wide || !this.quotes || this._jumping || !this.isTradingDay(today)) return;
     const s = this.docs.read(JUMP, null);
-    if (!s || !(s.stage === "trial" || s.stage === "proven")) return;
-    const live = s.live && s.live.date === today ? s.live : null;
-    if (live && (live.done || (live.picks.length && min < OJ.RULE.entryMin))) return;
+    const alive = ((s && s.forms) || []).filter((f) => f.stage === "trial" || f.stage === "proven");
+    const live = s && s.live && s.live.date === today ? s.live : null;
+    const entry = min >= OJ.RULE.entryMin;
+    if (!alive.length || (live && (live.done || !entry))) return;
     const put = (x) => {
       this.docs.write(JUMP, { ...this.docs.read(JUMP, null), live: { date: today, picks: [], note: "", done: false, ...x } });
       this.publish();
@@ -240,20 +278,34 @@ class SetupFactory {
     if (!s.tail || s.tail.to !== this.before(today)) return put({ note: "Yesterday's session of the NIFTY 500 is not on record yet, so there is no list today.", done: true });
     this._jumping = true;
     try {
-      const q = await this.quotes(live && live.picks.length ? live.picks.map((x) => x.symbol) : Object.keys(s.tail.stocks));
-      const at = new Date(now).toISOString();
-      const priced = (x, last) => ({ symbol: x.symbol, over: Math.round(x.over * 10) / 10, entry: tick(last), stop: tick(last * (1 + OJ.RULE.stop / 100)), at });
-      if (live && live.picks.length) return put({ picks: live.picks.map((x) => (q[x.symbol] && q[x.symbol].last > 0 ? priced(x, q[x.symbol].last) : x)), done: true });
+      const q = await this.quotes(Object.keys(s.tail.stocks));
       const seen = [];
-      for (const [symbol, past] of Object.entries(s.tail.stocks)) if (q[symbol] && q[symbol].open > 0 && q[symbol].last > 0) seen.push({ symbol, ...past, gap: OJ.gapOf(past.c, q[symbol].open) });
-      const list = OJ.pick(seen);
-      if (!list) return min > OJ.RULE.entryMin ? put({ note: "Too few stocks had an opening price, so there is no list today.", done: true }) : undefined;
-      // at its upper limit a share cannot be bought back
-      const picks = list.filter((x) => !(q[x.symbol].upperCircuit > 0 && q[x.symbol].last >= q[x.symbol].upperCircuit * 0.98)).map((x) => priced(x, q[x.symbol].last));
-      put({ picks, note: picks.length ? "" : "Nothing opened high enough against the others today.", done: !picks.length || min >= OJ.RULE.entryMin });
-      if (s.stage === "proven" && picks.length) this.tell({ id: `jump:${today}`, kind: "factory", level: "action", title: `Opening jump: ${picks.length} to sell short at 9:20`, text: `${picks.map((x) => `${x.symbol} near ₹${x.entry}, stop ₹${x.stop}`).join("; ")}. The same rupees each, bought back at 10:15.`, phone: true });
+      for (const [symbol, past] of Object.entries(s.tail.stocks)) {
+        const z = q[symbol];
+        if (z && z.open > 0 && z.last > 0) seen.push({ symbol, ...past, gap: OJ.gapOf(past.c, z.open), first: (z.last / z.open - 1) * 100 });
+      }
+      const at = new Date(now).toISOString();
+      const picks = [];
+      let read = false;
+      for (const e of alive) {
+        const f = OJ.formOf(e.id);
+        if (f.five && !entry) continue; // its signal ends at 9:20
+        const list = OJ.pick(seen, f);
+        if (!list) continue;
+        read = true;
+        for (const x of list) {
+          const z = q[x.symbol];
+          // at its limit a share cannot be bought back, or sold again
+          if (f.side === "short" ? z.upperCircuit > 0 && z.last >= z.upperCircuit * 0.98 : z.lowerCircuit > 0 && z.last <= z.lowerCircuit * 1.02) continue;
+          picks.push({ form: e.id, stage: e.stage, symbol: x.symbol, side: f.side, over: Math.round(x.over * 10) / 10, entry: tick(z.last), stop: tick(z.last * (1 + ((f.side === "short" ? 1 : -1) * OJ.RULE.stop) / 100)), out: clockOf(f.exit), at });
+        }
+      }
+      if (!read && alive.some((e) => entry || !OJ.formOf(e.id).five)) return min > OJ.RULE.entryMin ? put({ note: "Too few stocks had an opening price, so there is no list today.", done: true }) : undefined;
+      put({ picks, note: picks.length || !entry ? "" : "Nothing opened far enough from the others today.", done: entry });
+      const ready = picks.filter((x) => x.stage === "proven");
+      if (ready.length) this.tell({ id: `jump:${today}`, kind: "factory", level: "action", title: `Opening trades: ${ready.length} for 9:20`, text: `${ready.map((x) => `${x.side === "short" ? "Sell" : "Buy"} ${x.symbol} near ₹${x.entry}, stop ₹${x.stop}, out ${x.out}`).join("; ")}. The same rupees each.`, phone: true });
     } catch (err) {
-      this.log.error(`[factory] opening jump: ${err && err.message ? err.message : err}`);
+      this.log.error(`[factory] opening trades: ${err && err.message ? err.message : err}`);
     } finally {
       this._jumping = false;
     }
@@ -349,9 +401,16 @@ class SetupFactory {
   }
   jumpView(today) {
     const s = this.docs.read(JUMP, null);
-    if (!s) return null;
+    if (!s || !s.forms) return null;
     const live = s.live && s.live.date === today ? s.live : null;
-    return { stage: s.stage, why: s.why, next: s.next ?? null, since: s.since, past: s.past, now: NP.sum(s.days || []), picks: live ? live.picks : [], note: live ? live.note : "", stopPct: OJ.RULE.stop, overPct: OJ.RULE.over };
+    const q = s.search;
+    return {
+      forms: s.forms.map((f) => ({ id: f.id, name: jumpName(f.id), stage: f.stage, why: f.why, next: f.next ?? null, since: f.since, past: f.past, now: NP.sum(f.days) })),
+      search: q ? { days: q.days, tried: q.tried, passed: q.passed, to: q.to } : null,
+      picks: live ? live.picks : [],
+      note: live ? live.note : "",
+      stopPct: OJ.RULE.stop,
+    };
   }
   view() {
     const s = this.state();

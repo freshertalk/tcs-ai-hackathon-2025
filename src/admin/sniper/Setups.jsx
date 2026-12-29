@@ -47,23 +47,22 @@ export function Pair({ p, trade }) {
   );
 }
 
-/** The opening jump (server/market/openjump.js): what opened too high outside the NIFTY 100, sold short for the first hour, on paper until proven. */
+/** The opening trades (server/market/openjump.js): what opened far from the others outside the NIFTY 100, either side, on paper until proven. */
 export function Jump({ p, trade }) {
   if (!p) return null;
-  const proven = p.stage === "proven";
   return (
-    <div className="sn-pair" role="group" aria-label="Opening jump">
-      <h4>Opening jump: {STAGE[p.stage]}</h4>
+    <div className="sn-pair" role="group" aria-label="Opening trades">
+      <h4>Opening trades: {p.forms.some((f) => f.stage === "proven") ? STAGE.proven : p.forms.some((f) => f.stage === "trial") ? STAGE.trial : "None on trial"}</h4>
       <p className="sn-note">
-        Sells short NIFTY 500 stocks outside the NIFTY 100 that opened {p.overPct}% or more above the middle stock. In at 9:20 AM, stop {p.stopPct}%, bought back at 10:15 AM. The list is ready from 9:16. Five minutes late, most of it is gone.
+        NIFTY 500 stocks outside the NIFTY 100 that opened far from the others. In at 9:20 AM, stop {p.stopPct}%. The list is ready from 9:16 and priced again at 9:20. Five minutes late, most of it is gone.
       </p>
       {p.picks.length > 0 && (
         <ul className="sn-shots">
           {p.picks.map((x) => (
-            <li key={x.symbol}>
-              <b>{x.symbol}</b> ▼ sell short near {rs(x.entry)}, stop {rs(x.stop)} (opened {x.over}% above the middle).{" "}
-              {proven && trade ? (
-                <button type="button" className="adm-btn" onClick={() => trade.openTicket({ symbol: x.symbol, exchange: "NSE", side: "SELL", product: "MIS", type: "LIMIT", quantity: 1, price: x.entry, plan: { stop: x.stop, source: "factory" } })}>
+            <li key={x.form + x.symbol}>
+              <b>{x.symbol}</b> {x.side === "long" ? "▲ buy" : "▼ sell short"} near {rs(x.entry)}, stop {rs(x.stop)}, out at {x.out} ({x.over}% from the middle stock).{" "}
+              {x.stage === "proven" && trade ? (
+                <button type="button" className="adm-btn" onClick={() => trade.openTicket({ symbol: x.symbol, exchange: "NSE", side: x.side === "long" ? "BUY" : "SELL", product: "MIS", type: "LIMIT", quantity: 1, price: x.entry, plan: { stop: x.stop, target: null, risk: null, source: "factory" }, note: `Proven on paper after it was chosen. Out at ${x.out}. Enter your own quantity.` })}>
                   Open the ticket
                 </button>
               ) : (
@@ -74,11 +73,18 @@ export function Jump({ p, trade }) {
         </ul>
       )}
       {p.note && <p className="sn-note">{p.note}</p>}
-      <p className="sn-note">
-        {p.past && p.past.days ? `Replayed on ${n(p.past.days)} past days: ${pct(p.past.gross)} a trade before costs, ${pct(p.past.net)} after them, ${p.past.won}% of days won, worst day ${pct(p.past.worst)}. ` : "Not enough stored history yet. "}
-        {p.now && p.now.days ? `Since it went on trial: ${pct(p.now.net)} a trade after costs over ${p.now.days} days. ` : "No new day on trial yet. "}
-        {p.why || (p.next ? `Judged after ${p.next} more days with a jump.` : "")}
-      </p>
+      {p.forms.map((f) => (
+        <p className="sn-note" key={f.id}>
+          <b>{f.name}: {STAGE[f.stage]}.</b> {f.past && f.past.days ? `Replayed on ${n(f.past.days)} past days: ${pct(f.past.gross)} a trade before costs, ${pct(f.past.net)} after them, ${f.past.won}% of days won, worst day ${pct(f.past.worst)}. ` : "Not enough stored history yet. "}
+          {f.now && f.now.days ? `Since it went on trial: ${pct(f.now.net)} a trade after costs over ${f.now.days} days. ` : "No new day on trial yet. "}
+          {f.why || (f.next ? `Judged after ${f.next} more days with a trade.` : "")}
+        </p>
+      ))}
+      {p.search && (
+        <p className="sn-note">
+          Searched by itself on {n(p.search.days)} stored days: {p.search.passed} of {p.search.tried} forms, buying and selling, paid after costs on both the older and the newer days. It searches again after every 20 sessions.
+        </p>
+      )}
     </div>
   );
 }
@@ -91,7 +97,7 @@ export default function Setups({ v }) {
     ? "The evening’s work is running."
     : !q
     ? "The first search has not run yet. It runs in the evening by itself."
-    : `${v.proven ? `${v.proven} proven` : "None proven yet"}, ${v.trial} on trial on paper.${v.proven || (v.pair && v.pair.stage === "proven") || (v.jump && v.jump.stage === "proven") ? "" : " Nothing here is ready for real money."}`;
+    : `${v.proven ? `${v.proven} proven` : "None proven yet"}, ${v.trial} on trial on paper.${v.proven || (v.pair && v.pair.stage === "proven") || (v.jump && v.jump.forms.some((f) => f.stage === "proven")) ? "" : " Nothing here is ready for real money."}`;
   return (
     <section className="sn" aria-label="Set-ups that prove themselves">
       <header className="sn-top">

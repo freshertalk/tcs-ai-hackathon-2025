@@ -36,10 +36,18 @@ The rule (1.5%, ten, 10:15) was chosen with 2026 and these 5-minute bars already
 
 ## 3. In the desk (`server/market/openjump.js`, `server/setupfactory.js`)
 
-- The first evening replays the server's own stored year for the NIFTY 500, at 9:20 prices. If that pays after costs (100 days or more, t 2, also with double slippage) it goes on trial as one that has passed;
-  otherwise it needs the harder proof (39, 4d). Nothing is announced before it is proven on new days.
-- Each morning from 9:16 the list is ready (one or two quote requests), priced again at 9:20. A share at its upper limit is left out: it could not be bought back.
+It looks for more by itself, on both sides:
+
+- **The search.** 36 forms: sell what opened high or buy what opened low; by the gap alone, or the gap with the first five minutes; 1, 1.5 or 2.5% from the middle stock; out at 10:15, 1:15 or
+  3:10. On the server's own stored year of 5-minute bars, at 9:20 prices, first on the evening after the deploy and again after every 20 new sessions.
+- **To go on trial** a form must pay after costs on the older 60% of the days beyond luck (t 2.5) and again on the newer 40% (t 1.5), and with double slippage, over 100 days or more. The form of
+  section 2 goes on trial in any case. Three at most at once; another size of a form on trial is the same bet and is left out; one that was dropped never comes back.
+- **On trial** only the days after it was chosen count. Judged at fixed days (39, 4d): proven, dropped, or retired when its newest 40 days lose. Nothing is announced before it is proven.
+- **In the morning** the list is ready from 9:16 (forms that go by the gap alone), all of them priced at 9:20: two readings of the quotes. A share at its limit is left out.
 - Seen on the Watchlist under "Set-ups that prove themselves". It never sends an order.
+
+Checked: on made-up markets with no habit the search passed nothing; with a planted one it chose the right side. On the public bars (40 days, too few to pass) the 12 best forms were all on the
+selling side, and the worst three all bought what had fallen. The evening's work for 396 stocks and a year took about 10 seconds.
 
 **Looked at and not built:** a warning on *buying* such a stock. Bought at 9:20 it lost 0.28 to 0.44% by 10:15; bought at 9:30 or later nothing beyond luck, and the live call waits for the
 9:15 to 9:30 range anyway.
