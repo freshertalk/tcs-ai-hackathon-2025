@@ -2942,15 +2942,17 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   daypicks.raceTable = () => gradeLab.table();
   market.raceTable = () => gradeLab.table();
   // how the chance of reaching a level is corrected, from last night's check of the server's own bars (market/wall.js fitTouch)
-  let touch = { at: -Infinity, scale: 1 };
-  market.touchScale = () => {
+  let touch = { at: -Infinity, scale: 1, trust: undefined };
+  const lastNight = () => {
     const now = (opts.now || Date.now)();
     if (now - touch.at > 10 * 60000 || now < touch.at) {
       const d = bench.view();
-      touch = { at: now, scale: touchScale(d.available && d.wall && d.wall.model) };
+      touch = { at: now, scale: touchScale(d.available && d.wall && d.wall.model), trust: d.available && d.calls ? d.calls.trust : undefined };
     }
-    return touch.scale;
+    return touch;
   };
+  market.touchScale = () => lastNight().scale;
+  market.callTrust = () => lastNight().trust; // the live call's own record
   tradeCore.newsOf = (symbol) => deskNews.flagFor(symbol);
   tradeCore.onTick = async () => {
     if (typeof market.anchorGift === "function") await market.anchorGift().catch(() => {}); // 28 Dec 2026: GIFT and Nifty side by side before the close

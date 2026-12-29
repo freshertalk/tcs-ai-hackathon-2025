@@ -190,6 +190,14 @@ test("the runner: reads the stored year (whole sessions only), writes one record
   assert.equal(rec.trend.version, "trend-v1");
   assert.equal(rec.trend.available, false);
   assert.match(rec.trend.reason, /No long daily history saved yet\. The long daily history fills itself from Zerodha/);
+  // 29 Dec 2026: the Desk's own live call, replayed on the newest twenty sessions, then up to eight earlier ones an evening, each once
+  const days = Object.keys(rec.calls.days);
+  assert.equal(days.length, 20);
+  assert.ok(rec.calls.trust.sessions > 0 && rec.calls.trust.calls > 0);
+  store.status = () => ({ stocks: 2, running: false });
+  const again = await bench.run({ trigger: "test" });
+  assert.equal(Object.keys(again.calls.days).length, 28);
+  for (const d of days) assert.deepEqual(again.calls.days[d], rec.calls.days[d], "counted once");
 });
 
 test("the trend layer is measured on the saved long daily bars, and again when they arrive after a run that had none", async () => {

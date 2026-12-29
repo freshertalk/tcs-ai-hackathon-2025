@@ -6,14 +6,14 @@ import { Learned } from "../../home/BenchPanel";
 import { ladderOf, levelsOf } from "./KeyLevels";
 
 const side = (s, state) => ({ side: s, state, entry: 801.5, stop: 808.4, how: "after a 5-minute close below it", riskPct: 0.86, chance: state === "waits" ? 19 : null, targets: [{ price: 794.6, first: 15 }, { price: 787.7, first: 2 }] });
-const picture = { say: "All 6 readings point down. The sell is in play.", signs: [{ name: "Week", dir: -1, text: "down" }, { name: "Volume", dir: null, text: "1.1× the usual by now" }], buy: side("long", "waits"), sell: side("short", "in play"), likely: { low: 798.93, high: 819.42 } };
+const picture = { say: "All 6 readings point down. The sell is in play.", signs: [{ name: "Week", dir: -1, text: "down" }, { name: "Volume", dir: null, text: "1.1× the usual by now" }], buy: side("long", "waits"), sell: side("short", "in play"), likely: { low: 798.93, high: 819.42 }, trust: { sessions: 59, calls: 19001, hit1: 34, chance1: 30, net: -0.04 } };
 
 test("the side in play comes first; each price has its odds; nothing is blank", () => {
   const open = jest.fn();
   const { container } = render(<Picture picture={picture} score={-94} onVerdict={open} />);
   const text = container.textContent;
   expect(text.indexOf("▼ Sell")).toBeLessThan(text.indexOf("▲ Buy"));
-  ["The sell is in play.", "reached 19 in 100 from here", "15 in 100 get here before the stop", "₹798.93 to ₹819.42", "Call score -94", "34 times in 100, against 30 by chance", "did not cover the costs"].forEach((w) => expect(text).toContain(w));
+  ["The sell is in play.", "reached 19 in 100 from here", "15 in 100 get here before the stop", "₹798.93 to ₹819.42", "Call score -94", "59 sessions and 19,001 calls", "34 times in 100, against 30 by chance", "lost 0.04% on average"].forEach((w) => expect(text).toContain(w));
   expect(text).not.toMatch(/undefined|null|NaN/);
   fireEvent.click(screen.getByRole("button", { name: "Full verdict" }));
   expect(open).toHaveBeenCalled();

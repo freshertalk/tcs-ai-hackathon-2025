@@ -2104,7 +2104,7 @@ class MarketService {
       }
     }
 
-    const v = buildVerdict({ touchScale: this.touchScale ? this.touchScale() : 1, raceTable: this.raceTable ? this.raceTable() : undefined, analysis: a, candles: d.candles, quote, intradayBars: bars, priorBars: prior, inProgress, stale: d.stale, nowMs: this.now(), market, micro: mode === "kite" ? this._tapeNow(symbol) : null, fast });
+    const v = buildVerdict({ trust: this.callTrust ? this.callTrust() : undefined, touchScale: this.touchScale ? this.touchScale() : 1, raceTable: this.raceTable ? this.raceTable() : undefined, analysis: a, candles: d.candles, quote, intradayBars: bars, priorBars: prior, inProgress, stale: d.stale, nowMs: this.now(), market, micro: mode === "kite" ? this._tapeNow(symbol) : null, fast });
     if (v.available && mode !== "kite") {
       v.picture = null; // a picture of made-up prices would say nothing
       v.ladder = v.ladder.map(({ chance, ...r }) => r);

@@ -131,7 +131,7 @@ const want = (direction) => (direction === "bullish" ? "up" : direction === "bea
  * @param priorBars     earlier days' 5-minute bars (warm-up for the intraday averages)
  * @param nowMs         the clock; without it there is no live intraday call
  */
-function buildVerdict({ analysis: a, candles, quote = null, intradayBars = null, inProgress = false, stale = false, priorBars = [], nowMs = null, market = null, micro = null, fast = null, raceTable = undefined, touchScale = 1 }) {
+function buildVerdict({ analysis: a, candles, quote = null, intradayBars = null, inProgress = false, stale = false, priorBars = [], nowMs = null, market = null, micro = null, fast = null, raceTable = undefined, touchScale = 1, trust = undefined }) {
   if (!a || !a.enoughData) return { available: false, reason: (a && a.message) || "Not enough price history for a verdict." };
 
   const n = candles.length;
@@ -427,7 +427,7 @@ function buildVerdict({ analysis: a, candles, quote = null, intradayBars = null,
   }
   const longTerm = longTermView(candles, a, last);
   // the same facts as one clear picture: a sentence, both sides' plans and how often each level is reached (docs 48)
-  const { ladder, ...picture } = pictureOf({ day, next: intradayPlan, frames: [weekly, daily, intraday], ladder: rungs, last, table: raceTable });
+  const { ladder, ...picture } = pictureOf({ day, next: intradayPlan, frames: [weekly, daily, intraday], ladder: rungs, last, table: raceTable, trust });
 
   const summary =
     direction === "bullish"

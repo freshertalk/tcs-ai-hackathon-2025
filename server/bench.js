@@ -31,6 +31,7 @@ const LM = require("./market/levelmap");
 const RF = require("./market/rangefc");
 const RACE = require("./market/race"); // 29 Dec 2026: target or stop first, and the grade that learns
 const GL = require("./market/gradelearn");
+const CP = require("./market/callproof"); // 29 Dec 2026: what the Desk's own live call is worth
 const WALL = require("./market/wall"); // 28 Dec 2026: the 99% range, checked nightly
 const TF = require("./market/trendfc");
 const { sessions: wholeSessions } = require("./robot/history");
@@ -218,6 +219,11 @@ class Bench {
     const ranges = []; // the day's high and low: one row per session for each stock, with its realized variance
     const wallAcc = new Map();
     const raceAcc = new Map();
+    // the live call, replayed on the sessions not counted yet: twenty on the first evening, then up to eight until sixty are in
+    const before = (this.docs ? this.docs.read(DOC, null) : null) || {};
+    const callDays = { ...((before.calls && before.calls.days) || {}) };
+    let wanted = null;
+    const fresh = {};
     const rows = []; // every set-up trade with what was known at its moment
     const marketAt = (date, min) => {
       const x = proxy.get(`${date}|${Math.floor((min - 555) / 5)}`);
@@ -243,11 +249,21 @@ class Bench {
           RACE.tally(raceAcc, ses, wild);
           for (const r of GL.rowsOf(symbol, bars, ses, { cost: costOf, market: marketAt, wild, table: this.lab.table() })) rows.push(r);
         }
+        if (!wanted) wanted = new Set(CP.missing(callDays, ses.map((d) => d.date), Object.keys(callDays).length ? 8 : 20));
+        const base = wanted.size ? CP.baseOf(ses) : null;
+        for (let k = 0; k < ses.length; k += 1) {
+          if (!wanted.has(ses[k].date)) continue;
+          fresh[ses[k].date] = CP.add(fresh[ses[k].date], CP.callsOf(ses, k, { cost: costOf, base }));
+          await pause();
+        }
         stocks += 1;
       }
       this.job.done += 1;
       await pause();
     }
+    Object.assign(callDays, fresh);
+    const calls = { days: Object.fromEntries(Object.entries(callDays).sort(([a], [z]) => (a < z ? -1 : 1)).slice(-CP.KEEP)) };
+    calls.trust = CP.trustOf(calls.days);
     // the regime ensemble (walk-forward): each call is followed only where earlier months, pooled over every stock, made money
     this.job.pass = 3;
     this.job.done = 0;
@@ -351,7 +367,7 @@ class Bench {
     this.job.current = "the forecasts";
     await pause();
     const forecasts = FB.report(FB.collect((name) => (typeof this.docs.items === "function" ? this.docs.items(name) : [])));
-    const rec = { at: new Date(this.now()).toISOString(), trigger: this.job.trigger, universe: "NIFTY 100 (today's members: stocks that left the index are not in the history)", stocks, ...rep, daily: dailyOut, daily2: daily2Out, ...(dailyOut !== dailyRep || daily2Out !== daily2Rep ? { dailyYear: dailyRep, daily2Year: daily2Rep } : {}), dailyPick, levels, range, wall, trend, ...(trendAll ? { trendAll } : {}), trendPick, forecasts };
+    const rec = { at: new Date(this.now()).toISOString(), trigger: this.job.trigger, universe: "NIFTY 100 (today's members: stocks that left the index are not in the history)", stocks, calls, ...rep, daily: dailyOut, daily2: daily2Out, ...(dailyOut !== dailyRep || daily2Out !== daily2Rep ? { dailyYear: dailyRep, daily2Year: daily2Rep } : {}), dailyPick, levels, range, wall, trend, ...(trendAll ? { trendAll } : {}), trendPick, forecasts };
     this.docs.write(DOC, rec);
     this.log.log(`[bench] ${rep.rows.length} trading engines over ${rep.sessions} sessions of ${stocks} stocks; ${forecasts.rows.length} forecasts over ${forecasts.sessions} sessions`);
     return rec;

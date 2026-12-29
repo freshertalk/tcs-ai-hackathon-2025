@@ -16,6 +16,7 @@
 const WALL = require("./wall");
 const RACE = require("./race");
 const { onBand } = require("./ticks");
+const { BUILT_IN } = require("./callproof");
 
 const num = (x) => typeof x === "number" && Number.isFinite(x);
 const r2 = (x) => Math.round(x * 100) / 100;
@@ -95,9 +96,10 @@ function sayOf({ day, buy, sell, signs }) {
  * @param day    the live call (market/intraday.js), with `reach` (one side's usual further move from now, in logs)
  * @param next   the day plan of both sides ({ long, short, forSession }), from the verdict
  * @param ladder the verdict's rungs; returned with `chance` on each while the market is open
- * @returns { say, signs, buy, sell, likely, ladder }
+ * @param trust  what the live call has been worth (market/callproof.js trustOf)
+ * @returns { say, signs, buy, sell, likely, trust, ladder }
  */
-function pictureOf({ day = null, next = null, frames = [], ladder = [], last = null, table = RACE.TABLE } = {}) {
+function pictureOf({ day = null, next = null, frames = [], ladder = [], last = null, table = RACE.TABLE, trust = BUILT_IN } = {}) {
   const live = Boolean(day && day.available);
   const reach = live && num(day.reach) && day.reach > 0 ? day.reach : null;
   const near = reach && num(day.touchReach) && day.touchReach > 0 ? day.touchReach : reach; // for the chance of a touch
@@ -109,7 +111,7 @@ function pictureOf({ day = null, next = null, frames = [], ladder = [], last = n
   const m = (live && day.movement) || {};
   const likely =
     reach && num(last) ? { low: r2(Math.min(num(m.dayLow) ? m.dayLow : last, last * Math.exp(-TENTH * near))), high: r2(Math.max(num(m.dayHigh) ? m.dayHigh : last, last * Math.exp(TENTH * near))) } : null;
-  return { say: sayOf({ day, buy, sell, signs }), signs, buy, sell, likely, ladder: reach ? ladder.map((r) => (r.kind === "price" ? r : { ...r, chance: WALL.touchPct(last, r.price, near) })) : ladder };
+  return { say: sayOf({ day, buy, sell, signs }), signs, buy, sell, likely, trust, ladder: reach ? ladder.map((r) => (r.kind === "price" ? r : { ...r, chance: WALL.touchPct(last, r.price, near) })) : ladder };
 }
 
 /**

@@ -41,7 +41,8 @@ are read behind the page, at most every two minutes and only for the stock you h
 | Older 60% of the sessions | 35.6 | 29.2 | 14.6 | 10.6 | -0.01% |
 | Newer 40% | 32.1 | 30.1 | 11.8 | 10.9 | -0.07% |
 
-  A little better than chance and not enough for the costs. The card says so.
+  A little better than chance and not enough for the costs. The card says so, and **counts it again every evening** (`server/market/callproof.js`): twenty sessions the first evening after the deploy,
+  then up to eight more an evening until the newest sixty are in, on the server's own bars. Until twenty are in, the figures above stand.
 - **Can a filter or another way out make it pay?** Four ways out and 28 filters (first call of the day, hour, volume, market, daily trend, stop size, range used) were tried. None paid in both parts
   beyond luck. The nearest: 1.5 times the usual volume with the market on its side, +0.08% then +0.04% on 1,005 calls (t about 1). Volume and the market already count in the grade.
 - **A trap found on the way.** Calls against the market first looked two to three times worse. The stand-in for "the market" used calls made a few minutes later. With all 100 stocks as they

@@ -3,7 +3,7 @@
 // wrong, two targets and how often each comes before the stop. All of it is worked out on the server (server/market/picture.js) from
 // what the Desk already holds; this draws it. No request of its own, no AI, no order.
 import React from "react";
-import { inr, isNum } from "./format";
+import { inr, isNum, pct } from "./format";
 
 const STATE = { "in play": "In play now", waits: "Waiting", past: "Price ran past it" };
 const DIR = { 1: ["▲", "up"], "-1": ["▼", "down"], 0: ["◆", "flat"] };
@@ -58,9 +58,10 @@ export default function Picture({ picture: p, score = null, onVerdict }) {
           ))}
         </div>
       )}
-      {sides.length > 0 && (
-        <p className="pc__foot" data-tip="19,001 calls of 100 NIFTY stocks over 60 sessions to December 2026, entered at the next 5-minute bar. docs/architecture/48.">
-          How far to trust it: replayed on 60 sessions, the live call reached target 1 before the stop 34 times in 100, against 30 by chance. That did not cover the costs. Readings that all agree were right 52 times in 100.
+      {sides.length > 0 && p.trust && (
+        <p className="pc__foot" data-tip="The live call replayed on NIFTY 100 stocks, in at the next 5-minute bar, after charges, no slippage. Counted again every evening. docs/architecture/48.">
+          How far to trust it: over {p.trust.sessions} sessions and {p.trust.calls.toLocaleString("en-IN")} calls, target 1 came before the stop {p.trust.hit1} times in 100, against {p.trust.chance1} by chance.{" "}
+          {p.trust.net > 0 ? `After charges a call made ${pct(p.trust.net)} on average.` : `After charges a call lost ${Math.abs(p.trust.net).toFixed(2)}% on average, so it needs a reason of its own.`}
         </p>
       )}
       <p className="pc__foot">
