@@ -46,6 +46,7 @@ import IndexRow, { INDEX_COLUMNS, indexFigures } from "./IndexRow";
 import "./watchlist.css";
 import { canvasOk } from "../../motion/engine";
 import { useAuth } from "../../auth";
+import { TradeButtons } from "../trade/TradeContext";
 
 // 27 Dec 2026: the group as a 3D skyline. Its own small download, asked for after the table is on screen and only where
 // the browser can draw on a canvas; it reads the rows the table already holds (nothing new is fetched).
@@ -325,6 +326,8 @@ function TradeRow({ row, nifty, onRemove, drag = null }) {
   const c15 = f.castQuarter;
   const c5 = f.castFive;
   const plan = lv && lv.plan ? lv.plan : null;
+  // the live call's own stop and first target go to the ticket of its side (the other side has none here)
+  const exits = plan ? { [plan.side === "short" ? "SELL" : "BUY"]: { stop: plan.stop, target: plan.target, risk: "", source: "The stop and first target of the Desk’s live call. Change them, or name your risk to size the order." } } : {};
   const trig = lv && lv.triggers ? lv.triggers : null;
   const play = f.liveState === "long" || f.liveState === "short" ? ` is-play-${f.liveState}` : "";
   return (
@@ -339,7 +342,13 @@ function TradeRow({ row, nifty, onRemove, drag = null }) {
         )}
         <span>
           <b>
-            {row.isIndex ? row.name || row.symbol : row.symbol}
+            {row.isIndex ? (
+              row.name || row.symbol
+            ) : (
+              <a href={deskOf(row.symbol)} target="_blank" rel="noopener noreferrer" data-tip="Open this stock on the Desk in a new tab.">
+                {row.symbol}
+              </a>
+            )}
             {row.isIndex && <em>Index</em>}
           </b>
           <small>{row.isIndex ? "the group’s index" : row.name || "—"}</small>
@@ -418,7 +427,7 @@ function TradeRow({ row, nifty, onRemove, drag = null }) {
       </Cell>
       <Cell label="Act on" className="wb-act">
         {plan ? (
-          <span data-tip={`From the Desk's live call (${row.live.headline || ""}): the entry, the stop-loss and the first target it works with${isNum(plan.riskPct) ? `; the stop is ${plan.riskPct}% away` : ""}. A reading, not advice; orders are placed only by you, on the Desk.`}>
+          <span data-tip={`From the Desk's live call (${row.live.headline || ""}): the entry, the stop-loss and the first target it works with${isNum(plan.riskPct) ? `; the stop is ${plan.riskPct}% away` : ""}. A reading, not advice; B and S open the order ticket with it; an order is sent only when you confirm.`}>
             <span>
               <i className={`is-${plan.side === "short" ? "down" : "up"}`}>{plan.side === "short" ? "Sell" : "Buy"}</i> {figure(plan.entry)} <em>SL {figure(plan.stop)}</em>
             </span>
@@ -444,6 +453,8 @@ function TradeRow({ row, nifty, onRemove, drag = null }) {
       </Cell>
       <ViewCell row={row} f={f} today={today} flags={flags} />
       <td className="wb-acts">
+        {/* 29 Dec 2026: from the list to the order ticket in one press; nothing is sent until the ticket is confirmed */}
+        {!row.isIndex && <TradeButtons symbol={row.symbol} product="MIS" plans={exits} small />}
         <a className="wb-desk" href={`${adminPath("/stock-report")}?s=${encodeURIComponent(row.symbol)}`} target="_blank" rel="noopener noreferrer" aria-label={`Open ${row.symbol} on the Desk in a new tab`}>
           Desk
         </a>

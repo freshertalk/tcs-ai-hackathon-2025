@@ -282,14 +282,14 @@ export function TradeProvider({ children }) {
   );
 }
 
-/** Buy and Sell buttons for one instrument. Greyed out and inert while trading is off. */
-export function TradeButtons({ symbol, exchange = "NSE", product, quantity, price, small = false }) {
+/** Buy and Sell buttons for one instrument. Greyed out and inert while trading is off. `plans`: { BUY, SELL }, an exit plan for that side's ticket. */
+export function TradeButtons({ symbol, exchange = "NSE", product, quantity, price, plans = {}, small = false }) {
   const t = useTrade();
   if (!t) return null;
   const off = !t.enabled || !t.connected;
   const what = symbol || "any instrument";
   const why = !t.connected ? "Zerodha is not connected. Log in to Kite first." : !t.enabled ? "Trading is switched OFF. Turn it on in Positions & orders." : "";
-  const open = (side) => !off && t.openTicket({ symbol, exchange, side, product, quantity, price });
+  const open = (side) => !off && t.openTicket({ symbol, exchange, side, product, quantity, price, ...(plans[side] ? { plan: plans[side] } : {}) });
   return (
     <span className={`tr-bs ${small ? "tr-bs--sm" : ""}`}>
       <button type="button" className="tr-btn tr-btn--buy" disabled={off} aria-disabled={off} onClick={() => open("BUY")} data-tip={why || `Open an order ticket to buy ${what}. You confirm before anything is sent.`}>

@@ -6,6 +6,13 @@ import { viewOf } from "./view";
 const mockApi = jest.fn();
 jest.mock("../../dialog/DialogProvider", () => ({ useDialog: () => () => Promise.resolve(true) }));
 jest.mock("../../api", () => ({ api: (...a) => mockApi(...a), peek: () => null }));
+const mockTicket = jest.fn();
+jest.mock("../trade/TradeContext", () => ({
+  TradeButtons: ({ symbol, product, plans }) => {
+    const R = require("react");
+    return R.createElement("button", { type: "button", onClick: () => mockTicket(symbol, product, plans) }, `ticket ${symbol}`);
+  },
+}));
 jest.mock("../analyzer/liveTicks", () => ({ TickContext: require("react").createContext(null), useTick: () => null, useLiveTicks: () => ({ store: null, state: "live", slow: {} }) }));
 
 // made-up figures
@@ -185,8 +192,14 @@ test("11 Dec 2026: the trading view shows what a day trader acts on, from the De
   for (const o of ["Distance from VWAP", "Forecast, next 15 minutes", "Live call score", "Nearest a circuit", "Delivery", "Open interest", "Nearest 52W high"]) expect(options).toContain(o);
   await act(async () => fireEvent.change(screen.getByRole("combobox", { name: "Order by" }), { target: { value: "vsVwap" } }));
   expect([...document.querySelectorAll(".wb-table tbody tr th b")].map((x) => x.textContent)).toEqual(["ALPHA", "BETA"]);
-  // no order buttons here: orders are placed on the Desk only
-  expect(screen.queryByRole("button", { name: /^(Buy|Sell)/ })).toBeNull();
+  // 29 Dec 2026: B and S open the order ticket (nothing is sent from here); the live call's own side carries its stop and target,
+  // a stock with no call in play carries none
+  fireEvent.click(screen.getByRole("button", { name: "ticket ALPHA" }));
+  expect(mockTicket).toHaveBeenLastCalledWith("ALPHA", "MIS", { BUY: expect.objectContaining({ stop: 108.9, target: 111.1, risk: "" }) });
+  fireEvent.click(screen.getByRole("button", { name: "ticket BETA" }));
+  expect(mockTicket).toHaveBeenLastCalledWith("BETA", "MIS", {});
+  // the name opens the stock on the Desk
+  expect(screen.getByRole("link", { name: "ALPHA" }).getAttribute("href")).toContain("s=ALPHA");
 });
 
 test("11 Dec 2026: after the close (no live call) the cell leads with the daily word and score, and the live-call chips are not offered", async () => {

@@ -92,12 +92,14 @@ function MoreSheet({ rest, view, onView, theme, onTheme, onAlerts, onClose }) {
         <i className="tm-sheet__grip" aria-hidden="true" />
         {rest.length > 0 && (
           <div className="tm-sheet__views">
-            {rest.map((v) => (
-              <button key={v.id} type="button" aria-current={view === v.id ? "page" : undefined} onClick={() => go(v.id)}>
+            {rest.map((v, i) => (
+              <React.Fragment key={v.id}>
+              {v.group && (i === 0 || v.group !== rest[i - 1].group) && <h4>{v.group}</h4>}
+              <button type="button" aria-current={view === v.id ? "page" : undefined} onClick={() => go(v.id)}>
                 <Icon id={v.id} />
                 <b>{v.label}</b>
-                <small>{v.tip}</small>
               </button>
+              </React.Fragment>
             ))}
           </div>
         )}

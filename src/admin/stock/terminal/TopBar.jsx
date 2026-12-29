@@ -204,7 +204,7 @@ export default function TopBar({ views, view, onView, theme, onTheme, onHelp, on
 
       <nav className="tm-tabs" role="tablist" aria-label="Workspaces">
         {views.map((v, i) => (
-          <button key={v.id} type="button" role="tab" aria-selected={view === v.id} onClick={() => onView(v.id)} data-tip={i < 9 ? `${v.tip} Shortcut: ${i + 1}.` : v.tip}>
+          <button key={v.id} type="button" role="tab" aria-selected={view === v.id} data-new={i > 0 && v.group !== views[i - 1].group ? "" : undefined} onClick={() => onView(v.id)} data-tip={i < 9 ? `${v.tip} Shortcut: ${i + 1}.` : v.tip}>
             {v.label}
             {i < 9 && <kbd aria-hidden="true">{i + 1}</kbd>}
           </button>
@@ -214,7 +214,7 @@ export default function TopBar({ views, view, onView, theme, onTheme, onHelp, on
       <button type="button" className="tm-cmd" onClick={onPalette} data-tip="Search any stock, jump to a workspace, or type a command: “buy sbin 10” opens the order ticket, “alert infy 1500” sets a price alert. Nothing typed here is ever sent as an order without the ticket’s own confirmation.">
         <span aria-hidden="true">⌕</span>
         <span className="tm-cmd__text">
-          Search<span className="tm-x"> or command</span>
+          Find a stock<span className="tm-x"> or type a command</span>
         </span>
         <kbd>{mac ? "⌘" : "Ctrl"} K</kbd>
       </button>
