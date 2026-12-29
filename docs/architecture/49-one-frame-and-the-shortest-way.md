@@ -51,3 +51,4 @@ The chart stood a screen and a half down the Desk, under the plan and the levels
 - The Watchlist says "You hold 50 long" under a stock you have a position in, with its live P&L.
 - **What the page is for comes first**, the pictures of it after: the Screener opens on its table, Trade setup on its readings; the towers, rings and AI reviews follow.
 - A P&L of nothing reads ₹0, in no colour (it was a green "+₹0" on Now).
+- The Advisor's board follows its best readings; the charts of the board and the AI's review stand under it. Paper shows its figures once, in the bar (they stood in tiles above it as well).

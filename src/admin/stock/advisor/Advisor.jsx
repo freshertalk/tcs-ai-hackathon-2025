@@ -815,10 +815,6 @@ export default function Advisor({ onOpen }) {
           {/* first sight (27 Nov 2026): the best graded calls, laid out whole, before the board */}
           {board && rows.length > 0 && <TopPicks rows={rows} risk={risk} onOpen={onOpen} onShow={showRow} />}
 
-          {/* 28 Nov 2026: the board in charts, and the AI's review of it (NVIDIA's free models by themselves; a paid model on a press) */}
-          {board && rows.length > 0 && <AdvisorInsights rows={rows} onPick={showRow} />}
-          {board && rows.length > 0 && <PageAi page="advisor" title="AI review of the board" data={review} onDone={reloadReview} onOpen={showRow} />}
-
           {board && (
             <p className="av-tally" role="status">
               <span className="av-tally__n is-a" data-tip={TALLY_TIP.A}>
@@ -890,6 +886,10 @@ export default function Advisor({ onOpen }) {
               </div>
             </section>
           )}
+
+          {/* 28 Nov 2026: the board in charts, and the AI's review of it (NVIDIA's free models by themselves; a paid model on a press) */}
+          {board && rows.length > 0 && <AdvisorInsights rows={rows} onPick={showRow} />}
+          {board && rows.length > 0 && <PageAi page="advisor" title="AI review of the board" data={review} onDone={reloadReview} onOpen={showRow} />}
         </div>
 
         {split && (

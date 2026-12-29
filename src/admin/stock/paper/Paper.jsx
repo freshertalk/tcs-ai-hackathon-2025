@@ -230,17 +230,6 @@ export default function Paper() {
           <span className={`pp-flag ${s.connected ? "" : "is-warn"}`}>{s.connected ? "Zerodha connected" : "Zerodha not connected — paper trading needs its prices"}</span>
           {s.autoSince && s.auto && <span className="pp-flag">On since {when(s.autoSince)}</span>}
         </div>
-        <Tiles
-          items={[
-            ["Paper trades on this setup", num(t.total, 0), "", "Every paper trade counted for the setup running now (engine rules and cost). A change to either starts a new count."],
-            ["Live market", t.live.trades, "", "Paper trades taken in the live market."],
-            ["Live net", rs(t.live.pnl), tone(t.live.pnl)],
-            ["On history", t.history.trades, "", "Paper trades from past sessions replayed through the same engine."],
-            ["History net R", rText(t.history.netR), tone(t.history.netR)],
-            ["All · won", t.all.finished ? `${t.all.winPct}%` : "—"],
-            ["All · avg", rText(t.all.avgR), tone(t.all.avgR)],
-          ]}
-        />
         <div className="pp-actions">
           <button type="button" className="adm-btn adm-btn--solid adm-btn--sm" disabled={Boolean(busy) || !s.connected} onClick={() => act("live", "/api/admin/paper/live", { method: "POST" }, (d) => `Today: ${d.today.trades.length} paper trade${d.today.trades.length === 1 ? "" : "s"} so far.`)}>
             {busy === "live" ? "Reading today…" : "Paper-trade today now"}
@@ -284,7 +273,10 @@ export default function Paper() {
           { label: `${dayWord} · net`, value: rs(today.pnl), tone: dir(today.pnl), tip: `${isToday ? "Today’s" : "The last session’s"} finished paper trades, in paper rupees after the assumed costs.` },
           { label: `${dayWord} · trades`, value: `${today.trades}${today.open ? ` · ${today.open} open` : ""}` },
           { label: "History net R", value: rText(t.history.netR), tone: dir(t.history.netR), more: true, tip: "Paper trades from past sessions replayed through the same engine, in multiples of the risk taken." },
+          { label: "Trades on this setup", value: `${num(t.total, 0)} · ${t.live.trades} live`, more: true, tip: "Every paper trade counted for the setup running now (engine rules and cost), and how many of them were taken in the live market. A change to either starts a new count." },
+          { label: "Live net", value: rs(t.live.pnl), tone: dir(t.live.pnl), more: true, tip: "All paper trades taken in the live market on this setup, after the assumed costs." },
           { label: "All · won", value: t.all.finished ? `${t.all.winPct}%` : "—", more: true, tip: "Share of every finished paper trade on this setup that ended above zero after costs." },
+          { label: "All · avg", value: rText(t.all.avgR), tone: dir(t.all.avgR), more: true, tip: "The average finished paper trade on this setup, in multiples of the risk taken." },
         ]}
         tabs={PARTS.map((p) => {
           const count = p.id === "live" ? s.today.trades.length : p.id === "history" ? (s.history ? s.history.summary.trades : 0) : s.findings ? s.findings.findings.length : 0;
