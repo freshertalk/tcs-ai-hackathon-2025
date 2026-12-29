@@ -1,0 +1,129 @@
+"use strict";
+// The opening jump (29 Dec 2026): what it sells, that it knows only what was known then, and its life in the factory. Made-up bars only.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const OJ = require("../market/openjump");
+const { SetupFactory, JUMP } = require("../setupfactory");
+const quiet = { log() {}, error() {} };
+const free = () => 0;
+
+const at = (date, min) => Date.parse(`${date}T00:00:00+05:30`) + min * 60000;
+const dates = (n) => {
+  const out = [];
+  for (let d = Date.parse("2026-09-01T00:00:00Z"); out.length < n; d += 86400000) if (![0, 6].includes(new Date(d).getUTCDay())) out.push(new Date(d).toISOString().slice(0, 10));
+  return out;
+};
+let seed = 11;
+const rnd = () => {
+  seed = (seed + 0x6d2b79f5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+};
+/** 160 stocks; some mornings one opens high and gives `back` of the jump back by 10:15. */
+function market(days, back) {
+  const map = new Map();
+  for (let s = 0; s < 160; s += 1) {
+    const bars = [];
+    let p = 100 + s;
+    for (const d of days) {
+      const jump = rnd() < 0.04 ? 0.03 + rnd() * 0.02 : (rnd() - 0.5) * 0.004;
+      p *= 1 + jump;
+      const drift = jump > 0.02 ? (-jump * back) / 11 : 0;
+      for (let min = 555; min < 930; min += 5) {
+        const o = p;
+        p *= 1 + (min >= 560 && min < 615 ? drift : 0) + (rnd() - 0.5) * 0.002;
+        bars.push({ t: at(d, min), o, h: Math.max(o, p) * 1.0003, l: Math.min(o, p) * 0.9997, c: p, v: 20000 });
+      }
+    }
+    map.set(`S${s}`, bars);
+  }
+  return map;
+}
+const replayOf = (m) => {
+  const by = new Map();
+  for (const [s, b] of m) OJ.add(by, s, OJ.rowsOf(b, free));
+  return OJ.replay(by);
+};
+
+test("the list: 1.5% above the middle stock, the largest for the stock's own range first, thinly traded ones and a thin morning left out", () => {
+  const rest = Array.from({ length: 200 }, (_, i) => ({ symbol: `R${i}`, gap: 0.5, range: 3, cr: 50 }));
+  const list = OJ.pick([...rest, { symbol: "WILD", gap: 4, range: 8, cr: 50 }, { symbol: "CALM", gap: 3, range: 2, cr: 50 }, { symbol: "NEAR", gap: 1.9, range: 2, cr: 50 }, { symbol: "THIN", gap: 9, range: 3, cr: 1 }]);
+  assert.deepEqual(list.map((x) => x.symbol), ["CALM", "WILD"]);
+  assert.equal(OJ.pick(rest.slice(0, 100)), null);
+  assert.equal(OJ.gapOf(100, 50), null, "a split is no gap");
+  assert.ok(OJ.pick(rest.map((x, i) => ({ ...x, gap: i < 50 ? 5 : 0 }))).length === OJ.RULE.max);
+});
+
+test("the trade: sold at 9:20, bought back at 10:15; a stop pays the worse price; a day cut short is no trade", () => {
+  const bar = (min, o, h = o, l = o, c = o) => ({ t: at("2026-12-01", min), o, h, l, c, v: 1 });
+  const flat = [bar(555, 110), bar(560, 100), bar(565, 99.5), bar(615, 99)];
+  assert.ok(Math.abs(OJ.leg(flat, free).gross - 1) < 1e-9);
+  assert.ok(Math.abs(OJ.leg(flat, free).net - 0.9) < 1e-9);
+  assert.equal(OJ.leg([bar(560, 100, 103), bar(615, 90)], free).how, "stop");
+  assert.ok(Math.abs(OJ.leg([bar(560, 100, 103), bar(615, 90)], free).gross + 2.5) < 1e-9);
+  assert.ok(Math.abs(OJ.leg([bar(560, 100), bar(565, 106, 107), bar(615, 90)], free).gross + 6) < 1e-9, "it opened beyond the stop");
+  assert.equal(OJ.leg([bar(555, 110), bar(560, 100), bar(565, 99)], free), null);
+});
+
+test("a planted give-back is found and none is found where there is none; later bars change no earlier list", () => {
+  const D = dates(70);
+  const real = replayOf(market(D, 0.5));
+  const none = replayOf(market(D, 0));
+  const net = (r) => r.reduce((a, d) => a + d.net, 0) / r.length;
+  assert.ok(net(real) > 0.8, String(net(real)));
+  assert.ok(Math.abs(net(none) + 0.1) < 0.12, String(net(none)));
+  const m = market(D, 0.5);
+  const cut = new Map([...m].map(([s, b]) => [s, b.filter((x) => x.t < at(D[60], 0))]));
+  assert.deepEqual(replayOf(cut), replayOf(m).filter((d) => d.date < D[60]));
+});
+
+test("its life: the first evening replays the past, the trial counts only later days, the morning list is the evening's own", async () => {
+  const D = dates(62);
+  const m = market(D, 0.5);
+  const store = new Map();
+  const docs = { read: (k, d) => (store.has(k) ? JSON.parse(store.get(k)) : d), write: (k, v) => store.set(k, JSON.stringify(v)) };
+  let shown = 60; // sessions on the shelf
+  const until = () => at(D[shown], 0);
+  const wide = { own: () => [...m.keys()], entry: () => ({ to: D[shown - 1] }), bars: async (s) => m.get(s).filter((b) => b.t < until()) };
+  let clock = at(D[60], 556);
+  let asks = 0;
+  const quotes = async (list) => {
+    asks += 1;
+    return Object.fromEntries(list.map((s) => {
+      const b = m.get(s).filter((x) => x.t >= at(D[60], 0));
+      return [s, { open: b[0].o, last: clock >= at(D[60], 560) ? b[1].o : b[0].c, upperCircuit: 0 }];
+    }));
+  };
+  const said = [];
+  const f = new SetupFactory({ docs, newest: () => D[shown - 1], before: () => D[59], wide, quotes, tell: (a) => said.push(a), now: () => clock, log: quiet });
+  await f._jumpNight();
+  let v = f.view().jump;
+  assert.equal(v.stage, "trial");
+  assert.ok(v.past.days > 20 && v.now.days === 0 && v.past.net > 0);
+  // the morning after
+  const step = () => f._jumpMinute(clock, D[60], Math.round(((clock + 19800000) % 86400000) / 60000));
+  await step();
+  const early = f.view().jump.picks.map((x) => x.symbol);
+  await step();
+  assert.equal(asks, 1, "asked once until 9:20");
+  clock = at(D[60], 560);
+  await step();
+  await step();
+  assert.equal(asks, 2);
+  v = f.view().jump;
+  assert.deepEqual(v.picks.map((x) => x.symbol), early);
+  assert.equal(said.length, 0, "on trial: nothing is announced");
+  shown = 61;
+  assert.ok(f.behind() && f._wideTo() > docs.read(JUMP).to, "the evening's work is asked for");
+  await f._jumpNight();
+  await f._jumpNight();
+  const rec = docs.read(JUMP);
+  assert.equal(rec.days.length, early.length ? 1 : 0);
+  if (early.length) assert.equal(rec.days[0].n, early.length);
+  // no shelf, no quotes: nothing happens and nothing breaks
+  const bare = new SetupFactory({ docs: { read: (_k, d) => d, write() {} }, newest: () => null, before: () => null, now: () => clock, log: quiet });
+  await bare._jumpNight();
+  await bare._jumpMinute(clock, D[60], 560);
+  assert.equal(bare.view().jump, null);
+});

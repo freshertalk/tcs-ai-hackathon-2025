@@ -47,6 +47,42 @@ export function Pair({ p, trade }) {
   );
 }
 
+/** The opening jump (server/market/openjump.js): what opened too high outside the NIFTY 100, sold short for the first hour, on paper until proven. */
+export function Jump({ p, trade }) {
+  if (!p) return null;
+  const proven = p.stage === "proven";
+  return (
+    <div className="sn-pair" role="group" aria-label="Opening jump">
+      <h4>Opening jump: {STAGE[p.stage]}</h4>
+      <p className="sn-note">
+        Sells short NIFTY 500 stocks outside the NIFTY 100 that opened {p.overPct}% or more above the middle stock. In at 9:20 AM, stop {p.stopPct}%, bought back at 10:15 AM. The list is ready from 9:16. Five minutes late, most of it is gone.
+      </p>
+      {p.picks.length > 0 && (
+        <ul className="sn-shots">
+          {p.picks.map((x) => (
+            <li key={x.symbol}>
+              <b>{x.symbol}</b> ▼ sell short near {rs(x.entry)}, stop {rs(x.stop)} (opened {x.over}% above the middle).{" "}
+              {proven && trade ? (
+                <button type="button" className="adm-btn" onClick={() => trade.openTicket({ symbol: x.symbol, exchange: "NSE", side: "SELL", product: "MIS", type: "LIMIT", quantity: 1, price: x.entry, plan: { stop: x.stop, source: "factory" } })}>
+                  Open the ticket
+                </button>
+              ) : (
+                <b>Paper only.</b>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {p.note && <p className="sn-note">{p.note}</p>}
+      <p className="sn-note">
+        {p.past && p.past.days ? `Replayed on ${n(p.past.days)} past days: ${pct(p.past.gross)} a trade before costs, ${pct(p.past.net)} after them, ${p.past.won}% of days won, worst day ${pct(p.past.worst)}. ` : "Not enough stored history yet. "}
+        {p.now && p.now.days ? `Since it went on trial: ${pct(p.now.net)} a trade after costs over ${p.now.days} days. ` : "No new day on trial yet. "}
+        {p.why || (p.next ? `Judged after ${p.next} more days with a jump.` : "")}
+      </p>
+    </div>
+  );
+}
+
 export default function Setups({ v }) {
   const trade = useTrade();
   if (!v) return null;
@@ -55,7 +91,7 @@ export default function Setups({ v }) {
     ? "The evening’s work is running."
     : !q
     ? "The first search has not run yet. It runs in the evening by itself."
-    : `${v.proven ? `${v.proven} proven` : "None proven yet"}, ${v.trial} on trial on paper.${v.proven || (v.pair && v.pair.stage === "proven") ? "" : " Nothing here is ready for real money."}`;
+    : `${v.proven ? `${v.proven} proven` : "None proven yet"}, ${v.trial} on trial on paper.${v.proven || (v.pair && v.pair.stage === "proven") || (v.jump && v.jump.stage === "proven") ? "" : " Nothing here is ready for real money."}`;
   return (
     <section className="sn" aria-label="Set-ups that prove themselves">
       <header className="sn-top">
@@ -85,6 +121,7 @@ export default function Setups({ v }) {
           ))}
         </ul>
       )}
+      <Jump p={v.jump} trade={trade} />
       <Pair p={v.pair} trade={trade} />
       <details className="sn-more-box">
         <summary>How each one is doing{q ? `, and what ${n(q.tried)} combinations showed` : ""}</summary>

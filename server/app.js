@@ -3085,6 +3085,12 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       deep: () => deepHistory.status(),
       before: () => supervisor.lastSession(),
       isTradingDay: (d) => nseCalendar.isTradingDay(d),
+      wide: wideHistory, // 29 Dec 2026: the opening jump (market/openjump.js) reads the stocks outside the NIFTY 100
+      quotes: async (list) => {
+        const out = {};
+        for (let i = 0; i < list.length; i += 400) for (const [k, v] of Object.entries((await market._call((z) => z.quotes(list.slice(i, i + 400).map((x) => `NSE:${x}`)))) || {})) out[k.replace(/^NSE:/, "")] = v;
+        return out;
+      },
       exOn: (d) => filings.exOn(d), // 28 Dec 2026: an ex-dividend opening is no overnight fall
       tell: (a) => {
         critical.add({ id: a.id, kind: a.kind, level: a.level, symbol: a.symbol, title: a.title, body: a.text, paper: a.paper });

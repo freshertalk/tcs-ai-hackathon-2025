@@ -1,0 +1,51 @@
+# 47. The opening jump: selling what opened too high (29 December 2026)
+
+DrishtiAI is for one thing: intraday trades in NSE shares that make money after costs. Every set-up replayed so far loses about its costs (46). This looked for trades with more behind them.
+
+All figures: public bars (Yahoo), today's NIFTY 500 members, so firms that later grew are over-represented. That flatters buying and works against selling short.
+
+## 1. What was tried
+
+| Idea | 2024 and 2025 | 2026, kept aside | |
+|---|---|---|---|
+| NIFTY 100: join a big first-hour move, 64 forms (day's move or move from the open, against the market or not, 4 sizes, 4 volumes) | none beyond luck after 0.12% costs | not looked at | nothing |
+| NIFTY 100: 13 readings weighed together, best 3 bought, worst 3 sold, 10:15 to the close | −0.08% | −0.02% | nothing |
+| The next 400 stocks: the same 64 forms | −0.15 to −0.30%, every one | −0.13 to −0.27%, every one | **chasing loses** |
+| The next 400: buy what opened too low | +0.33% against the others | +0.20% | gone by 9:20 in the last 50 sessions |
+| The next 400: **sell what opened too high** | see below | | **on trial** |
+| Both groups: the day's move, or the last hour's, at 11:15, 12:15, 1:15 and 2:15; follow or fade it for an hour or to 3:15 | at most 0.04% a side | no form as large in both periods | nothing: under half the costs |
+
+After 11:15 AM what a share has done says nothing usable about what it does next.
+
+## 2. The opening jump
+
+NIFTY 500 outside the NIFTY 100. Opened at least 1.5% above the middle stock; the largest against its own usual day range first; ten at most.
+
+| Sold at the opening price, bought back at 10:15, before costs | A day | t |
+|---|---|---|
+| 2024 and 2025 (465 days) | +0.40% | 6.4 |
+| 2026, kept aside (236 days) | +0.26% | 3.1 |
+
+It has shrunk each year. The opening price itself can seldom be had, so on 5-minute bars, sold at 9:20 with a 2.5% stop and the desk's own charges and slippage (0.18%):
+
+- 40 days to 29 December: **+0.19% a trade after costs (t 1.8)**, 53% of days won, worst day −1.3%; with double slippage +0.09%. On 29 December it lost 0.35%.
+- With 0.15% costs, 50 days: 9:20 +0.31% a day; 9:25 +0.11% and per trade almost nothing. **Five minutes late, it is gone.**
+- In stocks trading ₹50 crore a day or more: nothing.
+
+The rule (1.5%, ten, 10:15) was chosen with 2026 and these 5-minute bars already seen for neighbouring forms, so the figures are somewhat kind. That is why it is on paper.
+
+## 3. In the desk (`server/market/openjump.js`, `server/setupfactory.js`)
+
+- The first evening replays the server's own stored year for the NIFTY 500, at 9:20 prices. If that pays after costs (100 days or more, t 2, also with double slippage) it goes on trial as one that has passed;
+  otherwise it needs the harder proof (39, 4d). Nothing is announced before it is proven on new days.
+- Each morning from 9:16 the list is ready (one or two quote requests), priced again at 9:20. A share at its upper limit is left out: it could not be bought back.
+- Seen on the Watchlist under "Set-ups that prove themselves". It never sends an order.
+
+**Looked at and not built:** a warning on *buying* such a stock. Bought at 9:20 it lost 0.28 to 0.44% by 10:15; bought at 9:30 or later nothing beyond luck, and the live call waits for the
+9:15 to 9:30 range anyway.
+
+## 4. Limits
+
+- Zerodha does not allow intraday shorts in every share; the desk cannot see which. Some of the list may be refused.
+- A short in a share that then locks at its upper limit cannot be bought back that day, and ends in the exchange's auction. The stop does not help there, and the replay does not show its full cost.
+- 40 to 50 sessions at real entry prices are few. The server's own year will say more.

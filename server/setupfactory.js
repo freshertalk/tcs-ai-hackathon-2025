@@ -19,9 +19,12 @@ const { spawn } = require("child_process");
 const W = require("./market/wideshots");
 const P = require("./market/proof");
 const NP = require("./market/nightpair");
+const OJ = require("./market/openjump");
+const { costOf } = require("./setuplab");
 
 const DOC = "market/setup-factory.json";
 const TAIL = "market/setup-tail.json";
+const JUMP = "market/open-jump.json"; // the opening jump's own record: { since, to, group, days, past, stage, why, next, tail, live }
 const PAIR = "market/night-pair.json"; // the overnight pair's own record: { since, to, days, past, stage, why, next, tail, live }
 const IST = 5.5 * 3600000;
 const AGAIN = 20; // new sessions before the search runs again
@@ -33,6 +36,7 @@ const minuteOf = (ms) => {
   const d = new Date(ms + IST);
   return d.getUTCHours() * 60 + d.getUTCMinutes();
 };
+const mean = (a) => (a.length ? a.reduce((t, x) => t + x, 0) / a.length : null);
 const tick = (x) => Math.round(Math.round(x / 0.05) * 5) / 100;
 
 /** Run factory-job.js on this computer, with its own memory. @returns its result */
@@ -67,10 +71,11 @@ class SetupFactory {
    * @param newest  () → the newest session the one-year store holds in full, or null
    * @param deep    () → the older history's status { sessions, … } or null     @param scanner the live scanner (its states' bars)
    * @param exOn    (date) → the symbols on their ex-date that day (server/filings.js)
+   * @param wide    the NIFTY 500 shelf outside the NIFTY 100 (own, bars, entry)  @param quotes async (symbols) → { symbol: quote }: the opening jump needs both
    * @param before  (date) → the last session before a date                     @param tell a critical alert (as the sniper's)
    */
-  constructor({ docs, scanner = null, newest, deep = () => null, before, isTradingDay = () => true, exOn = () => [], tell = () => {}, publish = () => {}, job = runJob, now = () => Date.now(), log = console }) {
-    Object.assign(this, { docs, scanner, newest, deep, before, isTradingDay, exOn, tell, publish, job, now, log });
+  constructor({ docs, scanner = null, newest, deep = () => null, before, isTradingDay = () => true, exOn = () => [], wide = null, quotes = null, tell = () => {}, publish = () => {}, job = runJob, now = () => Date.now(), log = console }) {
+    Object.assign(this, { docs, scanner, newest, deep, before, isTradingDay, exOn, wide, quotes, tell, publish, job, now, log });
     this._run = null;
     this.lastError = "";
   }
@@ -102,7 +107,15 @@ class SetupFactory {
     const s = this.state();
     if (!s.scored || s.scored < newest) return `the session of ${newest} is not on the set-ups' record yet`;
     if ((this.docs.read(PAIR, null) || {}).to !== newest) return `the session of ${newest} is not on the overnight pair's record yet`;
+    const j = this._wideTo();
+    if (j && ((this.docs.read(JUMP, null) || {}).to || "") < j) return `the session of ${j} is not on the opening jump's record yet`;
     return this.searchDue(s);
+  }
+  /** The newest session that at least 8 in 10 stocks of the wide shelf hold, or "". */
+  _wideTo() {
+    if (!this.wide) return "";
+    const to = this.wide.own().map((s) => (this.wide.entry(s) || {}).to || "").sort().reverse();
+    return to.length >= OJ.RULE.minStocks ? to[Math.floor(to.length * 0.8)] : "";
   }
 
   /** The evening's work. One run at a time. @returns { searched, entries } */
@@ -141,6 +154,7 @@ class SetupFactory {
         if (r.search.available) next = P.enrol(next, r.search, r.newest, at);
       }
       this._pairNight(r);
+      await this._jumpNight();
       this.docs.write(TAIL, { to: r.newest, stocks: r.tails || {} });
       this.lastError = "";
       next.at = at;
@@ -181,7 +195,69 @@ class SetupFactory {
     this.docs.write(PAIR, { ...old, since, to: newest, days, past: NP.sum(all.filter((d) => d.date <= since)), stage: v.stage, why: v.why, next: v.next, tail: { to: newest, stocks: (pair && pair.tail) || {} } });
   }
 
+  /** The opening jump's evening (market/openjump.js), read from the wide shelf one stock at a time. Its first evening replays all that is stored. */
+  async _jumpNight() {
+    const to = this._wideTo();
+    const old = this.docs.read(JUMP, null) || {};
+    if (!to || (old.to || "") >= to) return;
+    const by = new Map();
+    const tail = {};
+    for (const symbol of this.wide.own()) {
+      const rows = OJ.rowsOf(await this.wide.bars(symbol), costOf).filter((x) => x.date <= to);
+      await new Promise((r) => setImmediate(r));
+      if (!rows.length) continue;
+      OJ.add(by, symbol, rows);
+      if (rows[rows.length - 1].date === to) {
+        const p = OJ.before(rows, rows.length);
+        if (p) tail[symbol] = p;
+      }
+    }
+    const all = OJ.replay(by);
+    const since = old.since || to;
+    const past = old.past || { ...NP.sum(all), stress: mean(all.map((d) => d.stress)) };
+    // it "passed" only when this server's own bars, at prices one could have had, say so too; else the harder proof
+    const group = old.group || (past.days >= 100 && past.net > 0 && past.stress > 0 && past.t >= 2 ? "passed" : "watch");
+    const have = new Set((old.days || []).map((d) => d.date));
+    const days = [...(old.days || []), ...all.filter((d) => d.date > since && !have.has(d.date))].sort((a, z) => (a.date < z.date ? -1 : 1));
+    const v = old.stage === "dropped" || old.stage === "retired" ? { stage: old.stage, why: old.why, next: null } : P.judge({ group, k: 2, days });
+    if (old.stage && old.stage !== v.stage) this.tell({ id: `jump:${v.stage}`, kind: "factory", level: "info", title: v.stage === "proven" ? "The opening jump has proved itself" : `The opening jump is ${v.stage}`, text: v.why, paper: true });
+    this.docs.write(JUMP, { ...(this.docs.read(JUMP, null) || {}), since, to, group, days, past, stage: v.stage, why: v.why, next: v.next, tail: { to, stocks: tail } });
+    this.log.log(`[factory] opening jump: ${past.days} past days, ${past.net}% a trade after costs (t ${past.t}); ${days.length} days since; ${v.stage}`);
+  }
+
   /* ------------------------------------------------------------------------------------------- live, once a minute */
+  /** From 9:16: what opened too high this morning, with the price again at 9:20. On paper until it is proven. */
+  async _jumpMinute(now, today, min) {
+    if (min < OJ.RULE.entryMin - 4 || min > OJ.RULE.entryMin + 1 || !this.wide || !this.quotes || this._jumping || !this.isTradingDay(today)) return;
+    const s = this.docs.read(JUMP, null);
+    if (!s || !(s.stage === "trial" || s.stage === "proven")) return;
+    const live = s.live && s.live.date === today ? s.live : null;
+    if (live && (live.done || (live.picks.length && min < OJ.RULE.entryMin))) return;
+    const put = (x) => {
+      this.docs.write(JUMP, { ...this.docs.read(JUMP, null), live: { date: today, picks: [], note: "", done: false, ...x } });
+      this.publish();
+    };
+    if (!s.tail || s.tail.to !== this.before(today)) return put({ note: "Yesterday's session of the NIFTY 500 is not on record yet, so there is no list today.", done: true });
+    this._jumping = true;
+    try {
+      const q = await this.quotes(live && live.picks.length ? live.picks.map((x) => x.symbol) : Object.keys(s.tail.stocks));
+      const at = new Date(now).toISOString();
+      const priced = (x, last) => ({ symbol: x.symbol, over: Math.round(x.over * 10) / 10, entry: tick(last), stop: tick(last * (1 + OJ.RULE.stop / 100)), at });
+      if (live && live.picks.length) return put({ picks: live.picks.map((x) => (q[x.symbol] && q[x.symbol].last > 0 ? priced(x, q[x.symbol].last) : x)), done: true });
+      const seen = [];
+      for (const [symbol, past] of Object.entries(s.tail.stocks)) if (q[symbol] && q[symbol].open > 0 && q[symbol].last > 0) seen.push({ symbol, ...past, gap: OJ.gapOf(past.c, q[symbol].open) });
+      const list = OJ.pick(seen);
+      if (!list) return min > OJ.RULE.entryMin ? put({ note: "Too few stocks had an opening price, so there is no list today.", done: true }) : undefined;
+      // at its upper limit a share cannot be bought back
+      const picks = list.filter((x) => !(q[x.symbol].upperCircuit > 0 && q[x.symbol].last >= q[x.symbol].upperCircuit * 0.98)).map((x) => priced(x, q[x.symbol].last));
+      put({ picks, note: picks.length ? "" : "Nothing opened high enough against the others today.", done: !picks.length || min >= OJ.RULE.entryMin });
+      if (s.stage === "proven" && picks.length) this.tell({ id: `jump:${today}`, kind: "factory", level: "action", title: `Opening jump: ${picks.length} to sell short at 9:20`, text: `${picks.map((x) => `${x.symbol} near ₹${x.entry}, stop ₹${x.stop}`).join("; ")}. The same rupees each, bought back at 10:15.`, phone: true });
+    } catch (err) {
+      this.log.error(`[factory] opening jump: ${err && err.message ? err.message : err}`);
+    } finally {
+      this._jumping = false;
+    }
+  }
   /** At 9:20: today's overnight pair, on paper until it is proven. Asked again until 9:24 when bars are still missing. */
   _pairMinute(now, today, min) {
     if (min < NP.RULE.entryMin || min >= NP.RULE.entryMin + 5 || !this.scanner || !this.scanner.states || !this.isTradingDay(today)) return;
@@ -218,6 +294,7 @@ class SetupFactory {
     const today = istDate(now);
     const min = minuteOf(now);
     this._pairMinute(now, today, min);
+    this._jumpMinute(now, today, min).catch((err) => this.log.error(`[factory] opening jump: ${err && err.message ? err.message : err}`));
     const ti = W.TIMES.findIndex((T) => min >= T && min < T + 5);
     if (ti < 0 || !this.scanner || !this.scanner.states || !this.isTradingDay(today)) return null;
     const s = this.state();
@@ -270,6 +347,12 @@ class SetupFactory {
     const live = s.live && s.live.date === today ? s.live : null;
     return { stage: s.stage, why: s.why, next: s.next ?? null, since: s.since, past: s.past, now: NP.sum(s.days || []), last: (s.days || []).slice(-1)[0] || null, picks: live ? live.picks : [], note: live ? live.note : "", stopPct: NP.RULE.stop };
   }
+  jumpView(today) {
+    const s = this.docs.read(JUMP, null);
+    if (!s) return null;
+    const live = s.live && s.live.date === today ? s.live : null;
+    return { stage: s.stage, why: s.why, next: s.next ?? null, since: s.since, past: s.past, now: NP.sum(s.days || []), picks: live ? live.picks : [], note: live ? live.note : "", stopPct: OJ.RULE.stop, overPct: OJ.RULE.over };
+  }
   view() {
     const s = this.state();
     const order = { proven: 0, trial: 1, retired: 2, dropped: 3 };
@@ -287,10 +370,11 @@ class SetupFactory {
       picks: s.live && s.live.date === today ? s.live.picks : [],
       note: s.live && s.live.date === today ? s.live.note : "",
       pair: this.pairView(today),
+      jump: this.jumpView(today),
       proven: (s.entries || []).filter((e) => e.stage === "proven").length,
       trial: (s.entries || []).filter((e) => e.stage === "trial").length,
     };
   }
 }
 
-module.exports = { SetupFactory, runJob, DOC, TAIL, PAIR };
+module.exports = { SetupFactory, runJob, DOC, TAIL, PAIR, JUMP };
