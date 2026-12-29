@@ -23,9 +23,10 @@ const ID = person.id;
 const ai = {
   provider: "anthropic",
   companies: [
-    { id: "anthropic", name: "Anthropic", free: false, ready: true, model: "model-a", models: [{ id: "model-a", name: "मॉडल क", usd: 0.54 }, { id: "model-b", name: "मॉडल ख", usd: null }] },
-    { id: "nvidia", name: "NVIDIA", free: true, ready: true, model: "n1", models: [{ id: "n1", name: "मॉडल ग", usd: 0 }] },
-    { id: "openai", name: "OpenAI", free: false, ready: false, model: "o1", models: [{ id: "o1", name: "मॉडल घ", usd: 1 }] },
+    // as the server lists them for a Kundali: the paid companies only, each with the model the Kundali last used with it
+    { id: "anthropic", name: "Anthropic", ready: true, model: "model-a", models: [{ id: "model-a", name: "मॉडल क", usd: 0.54 }, { id: "model-b", name: "मॉडल ख", usd: null }] },
+    { id: "gemini", name: "Google", ready: true, model: "g2", models: [{ id: "g1", name: "मॉडल ग", usd: 0.21 }, { id: "g2", name: "मॉडल ङ", usd: 0.9 }] },
+    { id: "openai", name: "OpenAI", ready: false, model: "o1", models: [{ id: "o1", name: "मॉडल घ", usd: 1 }] },
   ],
 };
 const options = { genders: ["पुरुष", "स्त्री", "अन्य"], marital: ["अविवाहित", "विवाहित", "अन्य"], concerns: ["ऋण मुक्ति", "धन और बचत"], places: "GeoNames (CC BY 4.0)" };
@@ -83,9 +84,12 @@ test("the form asks for what is missing, reads the date and time back, and sends
   // a company without a key is listed, switched off; the estimate follows the choice
   expect(screen.getByRole("option", { name: "OpenAI — कुंजी नहीं है" }).disabled).toBe(true);
   expect(screen.getByText("लगभग $0.54")).toBeTruthy();
-  pick("एआई कंपनी", "nvidia");
-  expect(screen.getByLabelText("मॉडल").value).toBe("n1");
-  expect(container.querySelector(".kd-pickai__cost").textContent).toMatch(/निःशुल्क/);
+  // another company comes with the model the Kundali last used with it; nothing free is on offer, and the choice is said to be the only writer
+  pick("एआई कंपनी", "gemini");
+  expect(screen.getByLabelText("मॉडल").value).toBe("g2");
+  expect(container.querySelector(".kd-pickai__cost").textContent).toMatch(/लगभग \$0\.90/);
+  expect(container.querySelector(".kd-pickai").textContent).not.toMatch(/निःशुल्क/);
+  expect(container.querySelector(".kd-pickai__own").textContent).toMatch(/केवल इसी चुने हुए मॉडल से लिखा जाएगा, दोबारा लिखवाने पर भी/);
   pick("एआई कंपनी", "anthropic");
   pick("मॉडल", "model-b");
   expect(container.querySelector(".kd-pickai__cost").textContent).toMatch(/खर्च ज्ञात नहीं/);
@@ -202,12 +206,35 @@ test("a reading being written shows its parts and arrives by itself; what failed
   await act(async () => mockTopic());
   expect(screen.getByText("एआई का फलादेश अधूरा है")).toBeTruthy();
   expect(screen.getAllByText("इस कंपनी की सीमा पूरी हो गई।").length).toBe(1);
+  // the parts left are asked of the model this reading was picked with, unless another is picked here
+  expect([screen.getByLabelText("एआई कंपनी").value, screen.getByLabelText("मॉडल").value]).toEqual(["anthropic", "model-a"]);
+  expect(container.querySelector(".kd-read").textContent).not.toMatch(/निःशुल्क/);
   mockApi.mockResolvedValue(page(person));
-  fireEvent.change(screen.getByLabelText("एआई कंपनी"), { target: { value: "nvidia" } });
+  fireEvent.change(screen.getByLabelText("मॉडल"), { target: { value: "model-b" } });
   fireEvent.click(screen.getByText("बचे हुए भाग लिखवाएँ"));
   await waitFor(() => expect(container.querySelector(".kd-read__parts")).toBeNull());
-  expect(sent("PUT")).toEqual([[`/api/admin/kundali/people/${ID}`, { method: "PUT", body: { read: { provider: "nvidia", model: "n1", only: ["dhan", "samay"] } } }]]);
+  expect(sent("PUT")).toEqual([[`/api/admin/kundali/people/${ID}`, { method: "PUT", body: { read: { provider: "anthropic", model: "model-b", only: ["dhan", "samay"] } } }]]);
   expect(container.querySelector(".kd-read").textContent).toMatch(/Anthropic · मॉडल क · 29 दिसंबर 2026 · खर्च \$0\.42/);
+});
+
+test("a Kundali no AI has written yet is offered the Kundali's own company and model, and that pair is what a press sends", async () => {
+  at(`/vdesk/kundali?id=${ID}`);
+  // as the server sends an old reading a free company only tried: no writer, no attempt
+  const bare = {
+    ...person,
+    chart: { ...person.chart, wrote: Object.fromEntries(Object.keys(person.chart.wrote).map((k) => [k, "शास्त्रीय नियम"])) },
+    reading: { ...person.reading, company: "", provider: "", model: "", modelName: "", at: null, usd: 0, parts: parts("none") },
+  };
+  const mine = { ...ai, provider: "gemini" }; // the company last used for a Kundali, whatever the rest of the desk uses
+  mockApi.mockImplementation((url, opts) => Promise.resolve(opts && opts.method === "PUT" ? page(person) : { ...page(bare), ai: mine }));
+  const { container } = render(<Kundali />);
+  await waitFor(() => expect(container.querySelector(".kd-read")).toBeTruthy());
+  expect(container.querySelector(".kd-read").textContent).toMatch(/^शास्त्रीय फलादेश/);
+  expect([screen.getByLabelText("एआई कंपनी").value, screen.getByLabelText("मॉडल").value]).toEqual(["gemini", "g2"]);
+  expect([...screen.getByLabelText("एआई कंपनी").options].map((o) => o.textContent)).toEqual(["Anthropic", "Google", "OpenAI — कुंजी नहीं है"]);
+  fireEvent.click(screen.getAllByText("एआई से विस्तार लिखवाएँ")[0]);
+  await waitFor(() => expect(sent("PUT").length).toBe(1));
+  expect(sent("PUT")[0]).toEqual([`/api/admin/kundali/people/${ID}`, { method: "PUT", body: { read: { provider: "gemini", model: "g2" } } }]);
 });
 
 test("saved, renamed, corrected, exported and removed (asked first); another one is opened from the menu", async () => {

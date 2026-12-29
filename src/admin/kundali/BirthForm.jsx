@@ -18,9 +18,12 @@ const ZONES = (() => {
 })();
 
 /** What a reading by this model would cost, in words. */
-export const costWords = (usd) => (usd === 0 ? "निःशुल्क" : Number.isFinite(usd) ? `लगभग $${usd < 0.1 ? usd.toFixed(3) : usd.toFixed(2)}` : "खर्च ज्ञात नहीं");
+export const costWords = (usd) => (Number.isFinite(usd) && usd > 0 ? `लगभग $${usd < 0.1 ? usd.toFixed(3) : usd.toFixed(2)}` : "खर्च ज्ञात नहीं");
 
-/** The company and its model. One without a saved key is listed, switched off, so it is clear what adding a key would give. */
+/**
+ * The company and its model, for the Kundali alone: only the paid ones are offered (the server lists no free model), and what is
+ * picked here is the only model that writes. One without a saved key is listed, switched off, so it is clear what a key would give.
+ */
 export function AiPick({ ai, value, onChange, disabled }) {
   const id = useId();
   const companies = (ai && ai.companies) || [];
@@ -38,7 +41,7 @@ export function AiPick({ ai, value, onChange, disabled }) {
           {companies.map((x) => (
             <option key={x.id} value={x.id} disabled={!x.ready}>
               {x.name}
-              {x.ready ? (x.free ? " — निःशुल्क" : "") : " — कुंजी नहीं है"}
+              {x.ready ? "" : " — कुंजी नहीं है"}
             </option>
           ))}
         </select>
@@ -66,10 +69,11 @@ export function AiPick({ ai, value, onChange, disabled }) {
         )}{" "}
         <Link className="kd-link" to={adminPath("/ai")}>एआई की कुंजियाँ</Link>
       </p>
+      {c && <p className="kd-small kd-pickai__own">फलादेश केवल इसी चुने हुए मॉडल से लिखा जाएगा, दोबारा लिखवाने पर भी। यह चुनाव कुंडली का अपना है; बाकी डेस्क के एआई पर इसका असर नहीं पड़ता।</p>}
     </div>
   );
 }
-/** The first choice: the company in use on this server, with its own model. */
+/** The first choice: the company and model last used for a Kundali (kept apart from the desk's own AI choice). */
 export const firstPick = (ai) => {
   const c = ((ai && ai.companies) || []).find((x) => x.id === ai.provider);
   return c ? { provider: c.id, model: c.model } : { provider: "", model: "" };

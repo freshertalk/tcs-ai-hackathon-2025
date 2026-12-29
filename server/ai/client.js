@@ -41,7 +41,11 @@ function explain(err) {
   if (err instanceof sdk.PermissionDeniedError) return new AiError("This API key is not allowed to use the selected model. Pick another model or check the key's workspace.", "forbidden", 403);
   if (err instanceof sdk.NotFoundError) return new AiError("Anthropic does not know the selected model. Pick another one in the AI settings.", "bad_model", 400);
   if (err instanceof sdk.RateLimitError) return new AiError("Anthropic's rate limit was reached. Wait a minute and try again.", "rate_limited", 429);
+  // an account with no credit answers 400 (there is no class of its own for it): said as what it is, so the page can say what to do
+  if (err instanceof sdk.BadRequestError && /credit balance/i.test(String(err.message || ""))) return new AiError("Anthropic says the account has no credit left. Add credit in console.anthropic.com (Billing).", "no_credit", 402);
   if (err instanceof sdk.BadRequestError) return new AiError(`Anthropic did not accept the request: ${err.message}`, "bad_request", 400);
+  // the caller's own time limit on a streamed answer (ask({ limitMs }))
+  if (err instanceof sdk.APIUserAbortError) return new AiError("Anthropic did not finish the answer in time. Try again.", "timeout", 504);
   if (err instanceof sdk.APIConnectionTimeoutError) return new AiError("Anthropic did not answer in time. Try again.", "timeout", 504);
   if (err instanceof sdk.APIConnectionError) return new AiError("Could not reach Anthropic. Check the server's internet connection.", "unreachable", 502);
   if (err instanceof sdk.APIError) return new AiError(`Anthropic returned an error (${err.status || "unknown"}). Try again shortly.`, "upstream", 502);
@@ -88,17 +92,21 @@ class AiClient {
 
   /**
    * One question, one JSON answer that matches `schema`.
+   * @param stream    read the answer as it is written (a long answer by a large model is then never lost to an HTTP timeout);
+   *                  what comes back is still the whole message. `limitMs` bounds the whole answer.
+   * @param fallback  false: only this model may answer. A request it declines is reported as declined, never handed to
+   *                  another model (the Kundali: the model the owner picked writes it, or nothing does).
    * @returns { data, usage, model, servedBy }
    */
-  async ask({ system, user, schema, maxTokens = 16000, effort = "high", images, cache = false }) {
+  async ask({ system, user, schema, maxTokens = 16000, effort = "high", images, cache = false, stream = false, limitMs = 0, fallback: mayHand = true }) {
     const pics = Array.isArray(images) ? images.filter((i) => i && i.data && i.mediaType) : [];
-    const fallback = WITH_FALLBACK.has(this.model);
+    const fallback = mayHand && WITH_FALLBACK.has(this.model);
     let message;
     try {
       // Thinking is adaptive by default on every model offered here; effort sets its depth.
       // create() rather than parse(): a refusal or a cut-off answer is not valid JSON, and the
       // stop reason has to be read BEFORE anything tries to parse the text.
-      message = await this.client.beta.messages.create({
+      const body = {
         model: this.model,
         max_tokens: maxTokens,
         // `cache`: the instructions are the same on every request of the feature, so one cache breakpoint after them lets each
@@ -107,7 +115,9 @@ class AiClient {
         messages: [{ role: "user", content: pics.length ? [...pics.map((i) => ({ type: "image", source: { type: "base64", media_type: i.mediaType, data: i.data } })), { type: "text", text: user }] : user }],
         output_config: { effort, format: { type: "json_schema", schema } },
         ...(fallback ? { betas: [FALLBACK_BETA], fallbacks: "default" } : {}),
-      });
+      };
+      // the SDK gathers a stream's events into the same message create() returns
+      message = stream ? await this.client.beta.messages.stream(body, limitMs > 0 ? { signal: AbortSignal.timeout(limitMs) } : undefined).finalMessage() : await this.client.beta.messages.create(body);
     } catch (err) {
       throw explain(err);
     }
@@ -117,6 +127,8 @@ class AiClient {
       throw new AiError(`The model declined this request${why}. Nothing was produced.`, "refused", 422);
     }
     if (message.stop_reason === "max_tokens") throw new AiError("The answer was cut off before it finished. Try again.", "truncated", 502);
+    // the answer never came to match the schema: nothing in it is to be used
+    if (message.stop_reason === "schema_enforcement_failed") throw new AiError("The model's answer was not in the expected format. Try again.", "bad_output", 502);
     // content is a list of blocks (thinking, text, …): the JSON is in the text blocks
     const text = (message.content || []).filter((b) => b.type === "text").map((b) => b.text).join("");
     let data = null;

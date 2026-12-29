@@ -1390,6 +1390,11 @@
   align-self: end;
   padding-bottom: 8px;
 }
+.kd-pickai__own {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--ink-3);
+}
 
 /* ------------------------------------------------------------------ the open Kundali's own actions, and its reading */
 .kd-bar2 {

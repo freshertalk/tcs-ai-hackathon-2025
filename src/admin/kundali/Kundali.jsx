@@ -18,7 +18,7 @@ import { useDialog } from "../dialog/DialogProvider";
 import { Loading } from "../ui";
 import { useTopics } from "../live";
 import { cleanName, printPage } from "../ux/print";
-import BirthForm from "./BirthForm";
+import BirthForm, { firstPick } from "./BirthForm";
 import Papers from "./Papers";
 import ReadingBar from "./ReadingBar";
 import { Dhan, Grah, Jaanch, Janm, Phal, Rin, Saar, Samay, Upay, Yog, lifeOf, moneyOf, tabOf } from "./Tabs";
@@ -321,7 +321,7 @@ export default function Kundali() {
         {failed.length > 0 && ` एआई से नहीं लिखा जा सका: ${failed[0]}`}
       </p>
       {byRule && !running && ready && (
-        <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" disabled={busy} onClick={() => change({ read: { provider: view.ai.provider, model: "" } })}>
+        <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" disabled={busy} onClick={() => change({ read: firstPick(view.ai) })}>
           एआई से विस्तार लिखवाएँ
         </button>
       )}

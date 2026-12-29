@@ -25,9 +25,15 @@ const { PROVIDERS, COMPANY_ORDER, providerOf, isFree } = require("./ai/providers
 const { costOf } = require("./ai/prices");
 
 const NAME = "kundali_people";
+const AI_NAME = "kundali/ai.json"; // the Kundali's own choice of company and model, apart from the one the rest of the desk uses
 const MAX_SAVED = 100;
 const MAX_DRAFTS = 5;
 const AT_ONCE = 2; // parts asked side by side: quick, and gentle on a company's rate limit
+// A failure that passes by itself: the same part is asked again of the same model, after these waits (ms). Anything else is
+// said as it is; a cut-off answer is not asked again unasked (it was paid for in full once already).
+const AGAIN = { rate_limited: [30000, 60000], upstream: [5000, 20000], unreachable: [5000, 20000], timeout: [3000], bad_output: [2000] };
+// Refusals every other part would meet too (the key, the account, the model, the credit guard): the parts left are not sent.
+const STOPS = ["bad_key", "no_credit", "forbidden", "bad_model", "not_asked"];
 const GENDERS = ["पुरुष", "स्त्री", "अन्य"];
 const MARITAL = ["अविवाहित", "विवाहित", "अन्य"];
 const CONCERNS = ["धन और बचत", "ऋण मुक्ति", "नौकरी और पद", "व्यापार", "विवाह", "दांपत्य", "संतान", "शिक्षा और परीक्षा", "स्वास्थ्य", "घर और भूमि", "विदेश यात्रा", "मुक़दमा या विवाद", "मान-सम्मान", "मन की शांति"];
@@ -73,26 +79,25 @@ function readInput(x, now) {
   return input;
 }
 
-/** An AI company's refusal, in Hindi, with what to do about it. */
+/** An AI company's refusal, in Hindi, with what to do about it. {c} is the company that was asked. */
 const SAYS = {
-  bad_key: "इस कंपनी ने सहेजी हुई कुंजी (API key) अस्वीकार कर दी। एआई पृष्ठ पर नई कुंजी डालें, या दूसरी कंपनी चुनें।",
-  no_credit: "इस कंपनी के खाते में राशि समाप्त है। राशि जोड़ें या दूसरी कंपनी चुनें।",
-  forbidden: "इस खाते को यह मॉडल चलाने की अनुमति नहीं है। दूसरा मॉडल चुनें।",
-  bad_model: "यह मॉडल अब उपलब्ध नहीं है। दूसरा मॉडल चुनें।",
-  rate_limited: "कंपनी ने अभी बहुत अनुरोध बताकर रोका। एक-दो मिनट बाद “फिर से लिखवाएँ” दबाएँ।",
+  bad_key: "{c} ने सहेजी हुई कुंजी (API key) अस्वीकार कर दी, इसलिए एआई कुछ नहीं लिख सका। “एआई की कुंजियाँ” में {c} की नई कुंजी सहेजें और फिर से लिखवाएँ। किसी दूसरे मॉडल से अपने-आप कुछ नहीं लिखवाया जाता।",
+  no_credit: "{c} के खाते में राशि समाप्त है। खाते में राशि जोड़ें और फिर से लिखवाएँ।",
+  forbidden: "{c} के इस खाते को यह मॉडल चलाने की अनुमति नहीं है। दूसरा मॉडल चुनें।",
+  bad_model: "{c} के पास यह मॉडल अब उपलब्ध नहीं है। दूसरा मॉडल चुनें।",
+  rate_limited: "{c} ने अभी बहुत अनुरोध बताकर रोका; रुक-रुककर फिर पूछने पर भी यही हुआ। एक-दो मिनट बाद “बचे हुए भाग लिखवाएँ” दबाएँ।",
   timeout: "उत्तर समय पर नहीं आया। फिर से प्रयास करें या तेज़ मॉडल चुनें।",
-  unreachable: "एआई कंपनी तक पहुँच नहीं हो सकी। थोड़ी देर बाद फिर से प्रयास करें।",
+  unreachable: "{c} तक पहुँच नहीं हो सकी। थोड़ी देर बाद फिर से प्रयास करें।",
   truncated: "उत्तर बीच में कट गया। फिर से प्रयास करें या बड़ा मॉडल चुनें।",
   bad_output: "मॉडल का उत्तर सही रूप में नहीं आया। फिर से प्रयास करें या दूसरा मॉडल चुनें।",
   not_hindi: "यह मॉडल हिंदी में नहीं लिख सका। दूसरा मॉडल चुनें।",
   refused: "मॉडल ने यह भाग लिखने से मना किया। दूसरा मॉडल चुनें।",
-  not_configured: "इस कंपनी की कुंजी सहेजी नहीं है। एआई पृष्ठ पर कुंजी डालें।",
+  not_configured: "{c} की कुंजी सहेजी नहीं है। “एआई की कुंजियाँ” में कुंजी डालें।",
+  free_not_used: "कुंडली का फलादेश निःशुल्क मॉडल से नहीं लिखवाया जाता। सूची से कंपनी और मॉडल चुनें।",
   not_asked: "एआई सुरक्षा ने यह अनुरोध रोका। बटन फिर से दबाएँ।",
   stopped: "सर्वर के दोबारा चालू होने से यह भाग रुक गया। फिर से लिखवाएँ।",
 };
-/** Why a company could not write, in a few words, for the line that says another one wrote instead. */
-const WHY = { bad_key: "सहेजी हुई कुंजी अस्वीकार की", no_credit: "खाते में राशि समाप्त बताई", forbidden: "इस मॉडल की अनुमति नहीं दी", bad_model: "यह मॉडल उपलब्ध नहीं बताया" };
-const say = (code) => SAYS[code] || "यह भाग अभी नहीं लिखा जा सका। फिर से प्रयास करें।";
+const say = (code, company = "") => (SAYS[code] || "यह भाग अभी नहीं लिखा जा सका। फिर से प्रयास करें।").replace(/\{c\}/g, company || "इस कंपनी");
 
 /* ------------------------------------------------------------------ the chart and its reading, as one page */
 const byKey = (list) => new Map((list || []).map((x) => [x.key, x]));
@@ -205,12 +210,13 @@ function withReading(chart, rec, today = istDate(Date.now())) {
 }
 
 class People {
-  constructor({ docs, ai = null, now = () => Date.now(), build = buildApart, log = console }) {
+  constructor({ docs, ai = null, now = () => Date.now(), build = buildApart, log = console, wait = (ms) => new Promise((done) => setTimeout(done, ms)) }) {
     this.docs = docs;
     this.ai = ai;
     this.now = now;
     this.build = build;
     this.log = log;
+    this.wait = wait; // between two tries of one part
     this.jobs = new Map(); // id → { stop } while a reading is being written
   }
 
@@ -227,20 +233,38 @@ class People {
   }
 
   /* ------------------------------------------------------------------ what the page shows */
-  /** The companies and their models; one without a saved key is shown too, switched off. */
+  /** The company and, per company, the model last picked on the Kundali page. Nothing else in the desk reads or sets this. */
+  _picked() {
+    const d = typeof this.docs.read === "function" ? this.docs.read(AI_NAME, null) : null;
+    const ok = d && typeof d === "object" && !Array.isArray(d);
+    return { provider: ok ? String(d.provider || "") : "", models: ok && d.models && typeof d.models === "object" ? d.models : {} };
+  }
+  _pick(provider, model) {
+    if (typeof this.docs.write !== "function") return;
+    const was = this._picked();
+    const models = Object.fromEntries(Object.entries({ ...was.models, [provider]: model }).filter(([pid, m]) => providerOf(pid) && !isFree(pid) && typeof m === "string"));
+    this.docs.write(AI_NAME, { provider, models });
+  }
+  /** The model the Kundali uses with a company: the one last picked here, else the first that company offers. */
+  _modelFor(pid, picked = this._picked()) {
+    const list = this.ai.modelsFor(pid);
+    const own = picked.models[pid];
+    return own && list.some((m) => m.id === own) ? own : list.length ? list[0].id : "";
+  }
+  /**
+   * The companies and their models; one without a saved key is shown too, switched off. Only the paid ones: a Kundali is not
+   * written by a free model (the owner, 29 Dec 2026). The choice is the Kundali's own: the desk's AI settings hold the keys,
+   * but the company and model in use there neither set this one nor follow it.
+   */
   choices() {
     const ai = this.ai;
     if (!ai || typeof ai.modelsFor !== "function") return { companies: [], provider: "" };
-    const companies = COMPANY_ORDER.filter((pid) => providerOf(pid)).map((pid) => {
-      const p = providerOf(pid);
-      const ready = Boolean(ai._key(pid));
-      const models = ai.modelsFor(pid).map((m) => {
-        const c = costOf({ provider: pid, model: m.id, usage: TOKENS });
-        return { id: m.id, name: m.name || m.id, usd: c.free ? 0 : c.usd };
-      });
-      return { id: pid, name: p.name, free: Boolean(isFree(pid)), ready, model: ai._modelOf(pid), models };
+    const picked = this._picked();
+    const companies = COMPANY_ORDER.filter((pid) => providerOf(pid) && !isFree(pid)).map((pid) => {
+      const models = ai.modelsFor(pid).map((m) => ({ id: m.id, name: m.name || m.id, usd: costOf({ provider: pid, model: m.id, usage: TOKENS }).usd }));
+      return { id: pid, name: providerOf(pid).name, ready: Boolean(ai._key(pid)), model: this._modelFor(pid, picked), models };
     });
-    const lead = companies.find((c) => c.ready && c.id === ai._provider()) || companies.find((c) => c.ready);
+    const lead = companies.find((c) => c.ready && c.id === picked.provider) || companies.find((c) => c.ready);
     return { companies, provider: lead ? lead.id : "" };
   }
   list() {
@@ -252,12 +276,19 @@ class People {
   _state(r) {
     const live = this.jobs.has(r.id);
     const g = r.reading || {};
+    // A reading from before 29 Dec 2026 may name a free company (it took over when the picked one refused). What it wrote
+    // stays, with its name; what it only tried and failed is not shown as an attempt of the Kundali's any more.
+    const old = Boolean(g.provider && isFree(g.provider));
+    const wrote = Object.values(g.parts || {}).some((x) => x && x.data);
+    const by = !old || wrote;
     return {
-      running: live, company: g.company || "", provider: g.provider || "", model: g.model || "", modelName: g.modelName || "", at: g.at || null, usd: typeof g.usd === "number" ? g.usd : null, free: Boolean(g.free), note: g.note || "",
+      running: live, company: by ? g.company || "" : "", provider: old ? "" : g.provider || "", model: old ? "" : g.model || "", modelName: by ? g.modelName || "" : "", at: by ? g.at || null : null,
+      usd: typeof g.usd === "number" ? g.usd : null, note: by ? g.note || "" : "",
       parts: PARTS.map((p) => {
         const x = (g.parts || {})[p.id] || {};
-        const state = x.state === "running" && !live ? "stopped" : x.state || "none";
-        return { id: p.id, title: p.title, state, has: Boolean(x.data), ...(state === "failed" || state === "stopped" ? { message: say(state === "stopped" ? "stopped" : x.code) } : {}) };
+        const was = x.state === "running" && !live ? "stopped" : x.state || "none";
+        const state = old && !x.data && (was === "failed" || was === "stopped") ? "none" : was;
+        return { id: p.id, title: p.title, state, has: Boolean(x.data), ...(state === "failed" || state === "stopped" ? { message: say(state === "stopped" ? "stopped" : x.code, g.company) } : {}) };
       }),
     };
   }
@@ -323,8 +354,10 @@ class People {
     if (this.jobs.size >= 2) throw new PeopleError("एक साथ दो कुंडलियों का फलादेश ही लिखा जा सकता है। थोड़ा रुकें।", "busy", 409);
     const ai = this.ai;
     const p = PROVIDERS.some((x) => x.id === provider) ? providerOf(provider) : null;
-    if (!ai || !p || !ai._key(provider)) throw new PeopleError(say("not_configured"), "not_configured", 409);
-    const m = model || ai._modelOf(provider);
+    if (p && isFree(provider)) throw new PeopleError(say("free_not_used"), "free_not_used", 400);
+    if (!ai || !p || !ai._key(provider)) throw new PeopleError(say("not_configured", p ? p.name : ""), "not_configured", 409);
+    // the model picked on this page; when none came with the press, the one the Kundali last used with this company
+    const m = model || this._modelFor(provider);
     if (!ai.validModel(provider, m)) throw new PeopleError(say("bad_model"), "bad_model", 400);
     const ids = PARTS.map((x) => x.id).filter((x) => !only || only.includes(x));
     if (!ids.length) throw new PeopleError("कोई भाग नहीं चुना गया।");
@@ -334,83 +367,61 @@ class People {
     // what was written before stays on the page, part by part, until its new text is there: a refusal never costs a reading
     const parts = { ...((before && before.parts) || {}) };
     for (const x of ids) parts[x] = { ...(parts[x] || {}), state: "running" };
-    const free = Boolean(isFree(provider));
     const reading = {
-      provider, company: p.name, free: free && (!before || before.free), model: m, modelName: (known && known.name) || m, at: new Date(this.now()).toISOString(),
+      provider, company: p.name, model: m, modelName: (known && known.name) || m, at: new Date(this.now()).toISOString(),
       usd: before ? before.usd : 0, parts, note: "", // the money spent on this Kundali in all
     };
     this._put({ ...r, reading });
+    this._pick(provider, m); // remembered for the Kundali alone
     const job = { stop: false };
     this.jobs.set(r.id, job);
-    // the company asked first, then every other one with a saved key (the free ones before the paid): a rejected key or an
-    // empty account at one company no longer costs the whole reading (29 Dec 2026: every part had failed on one bad key)
-    const others = COMPANY_ORDER.filter((pid) => pid !== provider && providerOf(pid) && ai._key(pid))
-      .sort((a, b) => Number(Boolean(isFree(b))) - Number(Boolean(isFree(a))))
-      .map((pid) => ({ provider: pid, model: ai._modelOf(pid) }))
-      .filter((x) => x.model && ai.validModel(x.provider, x.model));
+    // Only the company and model that were picked write, the first time and every time a part is asked again. Until
+    // 29 Dec 2026 another company with a saved key took over when the picked one refused; the owner wants the picked one
+    // or nothing, so a refusal is now said as it is and the reading by rule stays in the part's place.
     // started inside the owner's request, so the credit guard counts it as that press
-    job.done = this._write(r.id, job, ids, { order: [{ provider, model: m }, ...others], facts, freeBefore: !before || Boolean(before.free) }).catch((e) => this.log.error("[kundali]", e && e.message));
+    job.done = this._write(r.id, job, ids, { who: { provider, model: m }, facts }).catch((e) => this.log.error("[kundali]", e && e.message));
     return job.done;
   }
 
-  async _write(id, job, ids, { order, facts, freeBefore = true }) {
+  async _write(id, job, ids, { who, facts }) {
     const queue = ids.slice();
-    const MOVES_ON = ["bad_key", "no_credit", "forbidden", "bad_model"]; // refusals every other part would meet at the same company
-    let at = 0; // which company of `order` is writing
-    let dead = ""; // the last company refused too: the parts left are not sent
+    let dead = ""; // the company refused in a way every part would meet: the parts left are not sent
     const rec = () => this._all().find((x) => x.id === id);
-    const keep = (part, value, usage, who) => {
+    const keep = (part, value, usage) => {
       const r = rec();
       if (!r || !r.reading || job.stop) return;
       const cost = (usage || []).map((u) => costOf({ provider: who.provider, model: who.model, usage: u })).reduce((a, c) => (a === null || c.usd === null ? null : a + c.usd), 0);
       this._put({ ...r, reading: { ...r.reading, usd: r.reading.usd === null || cost === null ? null : Math.round((r.reading.usd + cost) * 10000) / 10000, parts: { ...r.reading.parts, [part]: value } } });
-    };
-    /** After a refusal by the company at `from`: the next one takes over. False when there is none left. */
-    const moveOn = (from, code) => {
-      if (from !== at) return true; // the other lane met the same refusal first and has moved on already
-      if (at + 1 >= order.length) return false;
-      at += 1;
-      const [was, now] = [order[from], order[at]];
-      const r = rec();
-      const known = this.ai.modelsFor(now.provider).find((x) => x.id === now.model);
-      this.log.error("[kundali]", was.provider, code, "→", now.provider);
-      if (r && r.reading && !job.stop) {
-        this._put({
-          ...r,
-          reading: {
-            ...r.reading, provider: now.provider, company: providerOf(now.provider).name, model: now.model, modelName: (known && known.name) || now.model, free: freeBefore && Boolean(isFree(now.provider)),
-            note: `${providerOf(was.provider).name} ने ${WHY[code]}, इसलिए यह फलादेश ${providerOf(now.provider).name} से लिखवाया गया।`,
-          },
-        });
-      }
-      return true;
     };
     const lane = async () => {
       while (queue.length && !job.stop) {
         const pid = queue.shift();
         const part = PARTS.find((p) => p.id === pid);
         const had = ((rec() || {}).reading || { parts: {} }).parts[pid] || {};
-        const failed = (code) => keep(pid, { ...had, state: "failed", code }, null, order[at]);
-        if (dead) {
-          failed(dead);
-          continue;
-        }
-        const mine = at;
-        const who = order[mine];
-        try {
-          const chart = (rec() || {}).chart;
-          if (!chart) return;
-          const a = await readPart({ ai: this.ai, provider: who.provider, model: who.model, chart, facts, part });
-          keep(pid, { state: "done", at: new Date(this.now()).toISOString(), data: a.data, checked: a.checked, by: a.model, ...(pid === "samay" ? { asOf: istDate(this.now()), quarters: facts.agle_barah_mahine } : {}) }, a.usage, who);
-        } catch (err) {
-          const code = (err && err.code) || "upstream";
-          this.log.error("[kundali] part", pid, who.provider, code);
-          if (MOVES_ON.includes(code) && moveOn(mine, code)) {
-            queue.unshift(pid); // the same part, asked of the next company
-            continue;
+        const failed = (code) => keep(pid, { ...had, state: "failed", code }, null);
+        for (let tries = 0; ; tries += 1) {
+          if (dead) {
+            failed(dead);
+            break;
           }
-          if (MOVES_ON.includes(code) || code === "not_asked") dead = code;
-          failed(code);
+          try {
+            const chart = (rec() || {}).chart;
+            if (!chart) return;
+            const a = await readPart({ ai: this.ai, provider: who.provider, model: who.model, chart, facts, part });
+            keep(pid, { state: "done", at: new Date(this.now()).toISOString(), data: a.data, checked: a.checked, by: a.model, ...(pid === "samay" ? { asOf: istDate(this.now()), quarters: facts.agle_barah_mahine } : {}) }, a.usage);
+            break;
+          } catch (err) {
+            const code = (err && err.code) || "upstream";
+            this.log.error("[kundali] part", pid, who.provider, code);
+            const waits = AGAIN[code] || [];
+            if (tries < waits.length && !job.stop) {
+              await this.wait(waits[tries]); // the same part, the same model, a little later
+              if (!job.stop) continue;
+            }
+            if (STOPS.includes(code)) dead = code;
+            failed(code);
+            break;
+          }
         }
       }
     };
@@ -419,9 +430,7 @@ class People {
     } finally {
       if (this.jobs.get(id) === job) this.jobs.delete(id);
       const r = rec();
-      // no company wrote anything: the line that says who took over would not be true
-      const none = r && r.reading && dead && !Object.values(r.reading.parts).some((p) => p.state === "done");
-      if (r) this._put(none ? { ...r, reading: { ...r.reading, note: "" } } : r); // says to an open page that nothing is being written any more
+      if (r) this._put(r); // says to an open page that nothing is being written any more
     }
   }
 

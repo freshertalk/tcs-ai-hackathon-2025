@@ -19,6 +19,8 @@ const P = T.PLANETS;
 const S = (n) => T.SIGNS[n - 1];
 const H = (n) => T.ORDINALS[n - 1];
 const TIMEOUT = 280000;
+const WHOLE = 12 * 60000; // the longest one streamed answer may take in all
+const CLAUDE_TOKENS = 48000; // thinking and the answer together: several times what a part takes, so it is never cut off
 
 /* ------------------------------------------------------------------ what is asked */
 const str = { type: "string" };
@@ -247,7 +249,12 @@ async function readPart({ ai, provider, model, chart, facts, part }) {
   let served = model;
   const send = async (user) => {
     const p = providerOf(provider);
-    const { r, model: m } = await askInTurn(ai.engine, { providerId: provider, apiKey: ai._key(provider), timeoutMs: TIMEOUT }, [model], { system: SYSTEM, user, schema, maxTokens: Math.min(24000, (p && p.maxOut) || 24000), effort: "high", fresh: true }, { feature: "kundali-reading", brains: false });
+    // Only the model that was picked is asked, and only it may answer (`fallback: false`: a company's own hand-over to another
+    // model is switched off too). Claude writes by stream with room to think: a large model's long Hindi answer was otherwise
+    // open to an HTTP timeout or to being cut off at the token limit, and either lost the whole part.
+    const claude = Boolean(p && p.kind === "anthropic");
+    const request = { system: SYSTEM, user, schema, maxTokens: claude ? CLAUDE_TOKENS : Math.min(24000, (p && p.maxOut) || 24000), effort: "high", fresh: true, fallback: false, ...(claude ? { stream: true, limitMs: WHOLE } : {}) };
+    const { r, model: m } = await askInTurn(ai.engine, { providerId: provider, apiKey: ai._key(provider), timeoutMs: TIMEOUT }, [model], request, { feature: "kundali-reading", brains: false });
     if (r.usage) usage.push(r.usage);
     served = r.servedBy || r.model || m;
     return r.data;

@@ -11,7 +11,8 @@ const { People, PeopleError, readInput, withReading, NAME } = require("../kundal
 const { PARTS, SYSTEM, factsOf, taskOf, wrongClaims, tidy, hindiShare } = require("../jyotish/reader");
 const { buildChart } = require("../jyotish/chart");
 const { explain } = require("../jyotish/explain");
-const { AiError } = require("../ai/client");
+const { AiError, AiClient } = require("../ai/client");
+const { providerOf } = require("../ai/providers");
 
 const NOW = Date.parse("2026-12-29T15:00:00Z");
 const FORM = { name: "परीक्षण व्यक्ति", gender: "पुरुष", date: "1987-08-14", time: "06:20", timeKind: "exact", place: { name: "वाराणसी, उत्तर प्रदेश", lat: 25.3167, lon: 83.0104, zone: "Asia/Kolkata" }, marital: "विवाहित", work: "अध्यापक", concerns: ["ऋण मुक्ति", "कुछ और"], questions: ["ऋण कब तक उतरेगा?", ""] };
@@ -40,9 +41,10 @@ function fakeAi(reply) {
         },
       }),
     },
-    _key: (pid) => (pid === "anthropic" || pid === "nvidia" ? "key" : ""),
+    _key: (pid) => (["anthropic", "deepseek", "nvidia"].includes(pid) ? "key" : ""),
+    // what the rest of the desk uses: a free company, and each company's bigger model. The Kundali follows neither.
     _provider: () => "nvidia",
-    _modelOf: (pid) => `${pid}-default`,
+    _modelOf: (pid) => `${pid}-big`,
     modelsFor: (pid) => [{ id: `${pid}-default`, name: "Default" }, { id: `${pid}-big`, name: "Big" }],
     validModel: (pid, id) => [`${pid}-default`, `${pid}-big`].includes(id),
   };
@@ -52,8 +54,9 @@ function make(reply = ({ make: m }) => m()) {
   const docs = new FileDocs(dir);
   let now = NOW;
   const ai = fakeAi(reply);
-  const people = new People({ docs, ai, now: () => (now += 1000), build: async (b, t) => buildChart(b, t), log: { error: () => {} } });
-  return { people, docs, ai };
+  const waits = []; // how long each second try of a part was put off (nothing really waits here)
+  const people = new People({ docs, ai, now: () => (now += 1000), build: async (b, t) => buildChart(b, t), log: { error: () => {} }, wait: async (ms) => void waits.push(ms) });
+  return { people, docs, ai, waits };
 }
 
 test("the form: what is missing or impossible is refused in Hindi, and what was not asked for is dropped", () => {
@@ -116,21 +119,24 @@ test("the reading: six parts from the picked company and model, put where the pa
   assert.ok(hindiShare(JSON.stringify(c.analysis.map((a) => a.paras))) > 0.99);
 });
 
-test("a part that fails says why in Hindi and is asked again alone; a key rejected by every company stops the rest at once", async () => {
+test("a part that fails says why in Hindi and is asked again alone; a rejected key stops the rest at once and no other company is asked", async () => {
   let down = true;
-  const { people, ai } = make(({ make: m, req }) => {
+  const { people, ai, waits } = make(({ make: m, req }) => {
     if (down && req.schema.properties.dhan) throw new AiError("busy", "rate_limited", 429);
     return m();
   });
   const id = await people.create(FORM);
-  await people.read(id, { provider: "nvidia" });
+  await people.read(id, { provider: "anthropic" });
   let r = people.view(id).reading;
   assert.deepEqual(r.parts.map((p) => p.state), ["done", "failed", "done", "done", "done", "done"]);
-  assert.match(r.parts[1].message, /अनुरोध/);
-  assert.equal(r.free, true);
+  assert.match(r.parts[1].message, /Anthropic ने अभी बहुत अनुरोध/);
+  // a busy company is asked again twice, a little later each time, before the part is given up; always the same model
+  assert.deepEqual(waits, [30000, 60000]);
+  assert.equal(ai.asked.length, 8);
+  assert.equal("free" in r, false, "no reading is a free one any more");
   down = false;
   const before = ai.asked.length;
-  await people.read(id, { provider: "nvidia", only: ["dhan"] });
+  await people.read(id, { provider: "anthropic", only: ["dhan"] });
   r = people.view(id).reading;
   assert.equal(ai.asked.length, before + 1);
   assert.ok(r.parts.every((p) => p.state === "done"));
@@ -138,7 +144,7 @@ test("a part that fails says why in Hindi and is asked again alone; a key reject
   // a whole new reading that is refused leaves the old one on the page, its dates still matched to its own day; what was spent adds up
   const old = people.view(id);
   down = true;
-  await people.read(id, { provider: "nvidia" });
+  await people.read(id, { provider: "anthropic" });
   const later = people.view(id);
   assert.equal(later.reading.parts[1].state, "failed");
   assert.equal(later.reading.parts[1].has, true);
@@ -149,10 +155,13 @@ test("a part that fails says why in Hindi and is asked again alone; a key reject
   });
   const id2 = await bad.people.create(FORM);
   await bad.people.read(id2, { provider: "anthropic" });
-  assert.ok(bad.ai.asked.length <= 4, "each of the two companies with a key is asked by each lane at most once; the parts left are not sent");
-  assert.deepEqual([...new Set(bad.ai.asked.map((a) => a.spec.providerId))].sort(), ["anthropic", "nvidia"]);
-  assert.ok(bad.people.view(id2).reading.parts.every((p) => p.state === "failed" && /कुंजी/.test(p.message)));
+  assert.ok(bad.ai.asked.length <= 2, "each lane meets the refusal once; the parts left are not sent");
+  assert.deepEqual([...new Set(bad.ai.asked.map((a) => a.spec.providerId))], ["anthropic"], "the other companies with a key (a paid one, a free one) are never asked");
+  assert.deepEqual(bad.waits, [], "a rejected key is not asked again");
+  assert.ok(bad.people.view(id2).reading.parts.every((p) => p.state === "failed" && /Anthropic ने सहेजी हुई कुंजी \(API key\) अस्वीकार कर दी/.test(p.message) && /अपने-आप कुछ नहीं लिखवाया जाता/.test(p.message)));
+  assert.equal(bad.people.view(id2).reading.company, "Anthropic");
   assert.ok(bad.people.view(id2).chart.planets.length === 9, "the calculated Kundali stands");
+  assert.throws(() => bad.people.read(id2, { provider: "nvidia" }), (e) => e instanceof PeopleError && e.code === "free_not_used" && /निःशुल्क मॉडल से नहीं/.test(e.message));
   for (const [x, re] of [[{ provider: "openai" }, /कुंजी/], [{ provider: "nobody" }, /कुंजी/], [{ provider: "anthropic", model: "other" }, /मॉडल/], [{ provider: "anthropic", only: ["none"] }, /भाग/]]) assert.throws(() => bad.people.read(id2, x), (e) => e instanceof PeopleError && re.test(e.message));
 });
 
@@ -221,44 +230,120 @@ test("a reading cut off by a restart is shown as stopped, not as running for eve
   assert.equal(docs.items(NAME).length, 0, "a removed Kundali does not come back with its last part");
 });
 
-test("every company is offered, the ones without a key switched off, with what a reading would cost", () => {
-  const { people } = make();
+test("the paid companies are offered, the ones without a key switched off; the choice is the Kundali's own, apart from the desk's", async () => {
+  const { people, docs, ai } = make();
   const c = people.choices();
-  assert.equal(c.provider, "nvidia");
-  assert.ok(c.companies.length >= 6);
-  assert.deepEqual(c.companies.filter((x) => x.ready).map((x) => x.id).sort(), ["anthropic", "nvidia"]);
-  assert.equal(c.companies.find((x) => x.id === "nvidia").models[0].usd, 0);
+  assert.deepEqual(c.companies.map((x) => x.id), ["anthropic", "openai", "gemini", "deepseek", "moonshot"], "no free company is listed");
+  assert.ok(c.companies.every((x) => !("free" in x) && x.models.every((m) => m.usd !== 0)));
+  assert.deepEqual(c.companies.filter((x) => x.ready).map((x) => x.id), ["anthropic", "deepseek"]);
+  // the desk uses a free company and each company's bigger model: the Kundali starts from its own first paid one
+  assert.deepEqual([ai._provider(), ai._modelOf("anthropic")], ["nvidia", "anthropic-big"]);
+  assert.deepEqual([c.provider, c.companies[0].model], ["anthropic", "anthropic-default"]);
+  // what is picked for a Kundali is kept for the next one, per company, in the Kundali's own file
+  const id = await people.create(FORM);
+  await people.read(id, { provider: "deepseek", model: "deepseek-big", only: ["saar"] });
+  const d = people.choices();
+  assert.deepEqual([d.provider, d.companies.find((x) => x.id === "deepseek").model, d.companies[0].model], ["deepseek", "deepseek-big", "anthropic-default"]);
+  assert.deepEqual(docs.read("kundali/ai.json"), { provider: "deepseek", models: { deepseek: "deepseek-big" } });
+  // a press that names no model uses the Kundali's model for that company, never the desk's
+  await people.read(id, { provider: "deepseek", only: ["dhan"] });
+  await people.read(id, { provider: "anthropic", only: ["ghar"] });
+  assert.deepEqual(ai.asked.map((a) => [a.spec.providerId, a.spec.model]), [["deepseek", "deepseek-big"], ["deepseek", "deepseek-big"], ["anthropic", "anthropic-default"]]);
   assert.deepEqual(new People({ docs: { items: () => [] } }).choices(), { companies: [], provider: "" });
   assert.equal(typeof withReading, "function");
 });
 
-test("a key rejected by one company moves the reading to the next one with a key, and the page says so", async () => {
-  const { people, ai } = make(({ make: m, req, n }) => {
-    const who = ai.asked[n - 1].spec.providerId;
-    if (who === "anthropic") throw new AiError("no", "bad_key", 401);
+test("only the picked company and model write, the first time and when a part is asked again; a refusal is said, never handed on", async () => {
+  let key = false;
+  let hiccup = 1;
+  const { people, docs, ai, waits } = make(({ make: m, req }) => {
+    if (!key) throw new AiError("no", "bad_key", 401);
+    if (req.schema.properties.dhan && hiccup-- > 0) throw new AiError("overloaded", "upstream", 502);
     return m();
   });
   const id = await people.create(FORM);
-  await people.read(id, { provider: "anthropic" });
-  const v = people.view(id);
-  assert.ok(v.reading.parts.every((p) => p.state === "done"), "every part was written");
-  assert.equal(v.reading.provider, "nvidia");
-  assert.equal(v.reading.model, "nvidia-default");
-  assert.equal(v.reading.free, true, "the company that wrote it is a free one");
-  assert.match(v.reading.note, /Anthropic ने सहेजी हुई कुंजी अस्वीकार की, इसलिए यह फलादेश NVIDIA/);
-  assert.ok(ai.asked.filter((a) => a.spec.providerId === "anthropic").length <= 2, "the rejected company is asked by each lane once, not for every part");
-  assert.equal(ai.asked.filter((a) => a.spec.providerId === "nvidia").length, 6);
+  await people.read(id, { provider: "anthropic", model: "anthropic-big" });
+  let v = people.view(id);
+  assert.ok(v.reading.parts.every((p) => p.state === "failed"), "nothing was written");
+  assert.deepEqual([v.reading.provider, v.reading.model, v.reading.company, v.reading.note], ["anthropic", "anthropic-big", "Anthropic", ""]);
+  assert.ok(v.chart.analysis.every((a) => a.src === "शास्त्रीय नियम"), "the reading by rule stands in every part's place");
+  // the key is put right: the parts left are asked of the same model, and a passing failure is asked again of it too
+  key = true;
+  await people.read(id, { provider: "anthropic", model: "anthropic-big", only: v.reading.parts.map((p) => p.id) });
+  v = people.view(id);
+  assert.ok(v.reading.parts.every((p) => p.state === "done"));
+  assert.deepEqual(waits, [5000]);
+  assert.ok(ai.asked.every((a) => a.spec.providerId === "anthropic" && a.spec.model === "anthropic-big"), "no request went to another company or model");
   assert.ok(v.chart.analysis.every((a) => a.src === "एआई"));
-  // an empty account is the same; a busy company is not (that part alone fails, and the reading by rule stands in its place)
-  const two = make(({ make: m, n }) => {
-    const who = two.ai.asked[n - 1].spec.providerId;
-    if (who === "nvidia") throw new AiError("no", "no_credit", 402);
-    return m();
-  });
-  const id2 = await two.people.create(FORM);
-  await two.people.read(id2, { provider: "nvidia" });
-  assert.equal(two.people.view(id2).reading.provider, "anthropic");
-  assert.equal(two.people.view(id2).reading.free, false, "a paid company wrote it");
+  // every request forbids the company's own hand-over to another model; Claude is read by stream, with room to think
+  assert.ok(ai.asked.every((a) => a.req.fallback === false && a.req.stream === true && a.req.limitMs > 0 && a.req.maxTokens === 48000 && a.req.effort === "high"));
+  await people.read(id, { provider: "deepseek", only: ["saar"] });
+  const other = ai.asked[ai.asked.length - 1];
+  assert.deepEqual([other.req.fallback, other.req.stream, other.req.maxTokens], [false, undefined, Math.min(24000, providerOf("deepseek").maxOut)]);
+
+  // a Kundali from before: a free company had taken over. What it only tried is not shown as this page's attempt…
+  const rec = () => docs.items(NAME).find((x) => x.id === id);
+  const written = rec().reading.parts.saar;
+  const failed = Object.fromEntries(PARTS.map((p) => [p.id, { state: "failed", code: "upstream" }]));
+  const before = { provider: "nvidia", company: "NVIDIA", model: "n", modelName: "N", free: true, at: "2026-12-29T10:00:00.000Z", usd: 0 };
+  docs.putItems(NAME, [{ ...rec(), reading: { ...before, note: "Anthropic ने सहेजी हुई कुंजी अस्वीकार की, इसलिए यह फलादेश NVIDIA से लिखवाया गया।", parts: failed } }]);
+  let old = people.view(id).reading;
+  assert.deepEqual([old.company, old.provider, old.model, old.modelName, old.note, old.at], ["", "", "", "", "", null]);
+  assert.ok(old.parts.every((p) => p.state === "none" && !p.message));
+  // …and what it did write keeps its name, though it is not offered again
+  docs.putItems(NAME, [{ ...rec(), reading: { ...before, note: "", parts: { ...failed, saar: written } } }]);
+  old = people.view(id).reading;
+  assert.deepEqual([old.company, old.modelName, old.provider, old.model], ["NVIDIA", "N", "", ""]);
+  assert.deepEqual(old.parts.map((p) => p.state), PARTS.map((p) => (p.id === "saar" ? "done" : "none")));
+});
+
+test("Claude is asked by stream: the whole answer is read, only the picked model may answer, and an account without credit says so", async () => {
+  const sent = [];
+  const sse = (events) => new Response(events.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join(""), { status: 200, headers: { "content-type": "text/event-stream", "request-id": "req_test" } });
+  const answer = JSON.stringify({ ok: "हाँ" });
+  const stream = [
+    { type: "message_start", message: { id: "msg_1", type: "message", role: "assistant", model: "claude-fable-5-2", content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 900, output_tokens: 1 } } },
+    { type: "content_block_start", index: 0, content_block: { type: "thinking", thinking: "", signature: "" } },
+    { type: "content_block_delta", index: 0, delta: { type: "signature_delta", signature: "sig" } },
+    { type: "content_block_stop", index: 0 },
+    { type: "content_block_start", index: 1, content_block: { type: "text", text: "" } },
+    { type: "content_block_delta", index: 1, delta: { type: "text_delta", text: answer.slice(0, 5) } },
+    { type: "content_block_delta", index: 1, delta: { type: "text_delta", text: answer.slice(5) } },
+    { type: "content_block_stop", index: 1 },
+    { type: "message_delta", delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 420 } },
+    { type: "message_stop" },
+  ];
+  let reply = () => sse(stream);
+  const fetchImpl = async (url, init) => {
+    sent.push({ url: String(url), headers: new Headers(init.headers), body: JSON.parse(init.body) });
+    return reply();
+  };
+  const c = new AiClient({ apiKey: "sk-ant-test", model: "claude-fable-5-2", fetchImpl });
+  const schema = { type: "object", properties: { ok: { type: "string" } }, required: ["ok"], additionalProperties: false };
+  const r = await c.ask({ system: "S", user: "U", schema, maxTokens: 48000, effort: "high", stream: true, limitMs: 60000, fallback: false });
+  assert.deepEqual([r.data, r.servedBy, r.usage], [{ ok: "हाँ" }, "claude-fable-5-2", { inputTokens: 900, outputTokens: 420, cacheReadTokens: 0 }]);
+  const b = sent[0].body;
+  assert.deepEqual([b.stream, b.model, b.max_tokens, b.output_config.effort, b.output_config.format.type], [true, "claude-fable-5-2", 48000, "high", "json_schema"]);
+  assert.equal(b.fallbacks, undefined, "no other model may answer in its place");
+  assert.equal(sent[0].headers.get("anthropic-beta"), null);
+  assert.equal(b.thinking, undefined, "thinking is the model's own (adaptive); no budget, no switch");
+  assert.equal(b.temperature, undefined);
+  // elsewhere in the desk the same model keeps the hand-over it had
+  await c.ask({ system: "S", user: "U", schema, stream: true });
+  assert.deepEqual([sent[1].body.fallbacks, sent[1].headers.get("anthropic-beta")], ["default", "server-side-fallback-2026-07-01"]);
+  // a declined request is reported as declined
+  reply = () => sse([stream[0], { type: "message_delta", delta: { stop_reason: "refusal", stop_sequence: null }, usage: { output_tokens: 1 } }, { type: "message_stop" }]);
+  await assert.rejects(() => c.ask({ system: "S", user: "U", schema, stream: true, fallback: false }), (e) => e.code === "refused");
+  // the failures a person can act on keep their own names
+  const fail = (status, type, message) => () => new Response(JSON.stringify({ type: "error", error: { type, message } }), { status, headers: { "content-type": "application/json", "request-id": "req_test" } });
+  const once = new AiClient({ apiKey: "sk-ant-test", model: "claude-fable-5-2", fetchImpl });
+  once.client.maxRetries = 0;
+  reply = fail(401, "authentication_error", "invalid x-api-key");
+  await assert.rejects(() => once.ask({ system: "S", user: "U", schema, stream: true, fallback: false }), (e) => e.code === "bad_key");
+  reply = fail(400, "invalid_request_error", "Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.");
+  await assert.rejects(() => once.ask({ system: "S", user: "U", schema, stream: true, fallback: false }), (e) => e.code === "no_credit" && e.status === 402);
+  reply = fail(400, "invalid_request_error", "max_tokens: too large");
+  await assert.rejects(() => once.ask({ system: "S", user: "U", schema, stream: true, fallback: false }), (e) => e.code === "bad_request");
 });
 
 test("the reading by rule is always there: every subject, the dashas, the year, the yogas, the remedies and the debt, in Hindi, with no AI", async () => {
@@ -329,7 +414,7 @@ test("what an AI wrote takes the place of the same part only: the rest stays as 
     return m();
   });
   const id = await people.create(FORM);
-  await people.read(id, { provider: "nvidia" });
+  await people.read(id, { provider: "anthropic" });
   const c = people.view(id).chart;
   assert.equal(c.wrote.saar, "एआई");
   assert.equal(c.wrote.dhan, "शास्त्रीय नियम");

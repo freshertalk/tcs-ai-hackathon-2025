@@ -52,7 +52,7 @@ const chart = () => ({
   cautions: [{ title: "जन्म समय जाँचें", text: "समय में पाँच मिनट का अंतर लग्न बदल सकता है।" }],
 });
 const paper = { id: "abc123abc123", label: "बृहत् कुंडली", mime: "application/pdf", kind: "pdf", size: 5149150, uploadedAt: "2026-11-20T10:00:00.000Z", by: "owner@example.com" };
-const ai = { provider: "anthropic", companies: [{ id: "anthropic", name: "Anthropic", free: false, ready: true, model: "model-a", models: [{ id: "model-a", name: "मॉडल क", usd: 0.54 }, { id: "model-b", name: "मॉडल ख", usd: null }] }, { id: "nvidia", name: "NVIDIA", free: true, ready: true, model: "n1", models: [{ id: "n1", name: "मॉडल ग", usd: 0 }] }, { id: "openai", name: "OpenAI", free: false, ready: false, model: "o1", models: [{ id: "o1", name: "मॉडल घ", usd: 1 }] }] };
+const ai = { provider: "anthropic", companies: [{ id: "anthropic", name: "Anthropic", ready: true, model: "model-a", models: [{ id: "model-a", name: "मॉडल क", usd: 0.54 }, { id: "model-b", name: "मॉडल ख", usd: null }] }, { id: "gemini", name: "Google", ready: true, model: "g1", models: [{ id: "g1", name: "मॉडल ग", usd: 0.21 }] }, { id: "openai", name: "OpenAI", ready: false, model: "o1", models: [{ id: "o1", name: "मॉडल घ", usd: 1 }] }] };
 const options = { genders: ["पुरुष", "स्त्री", "अन्य"], marital: ["अविवाहित", "विवाहित", "अन्य"], concerns: ["ऋण मुक्ति", "धन और बचत"], places: "GeoNames" };
 const view = (over = {}) => ({ chart: chart(), chartAt: "2026-11-20T10:00:00.000Z", chartBy: "owner@example.com", documents: [paper], mine: true, people: [], options, ai, limits: { maxFile: 60 * 1024 * 1024, maxItems: 24, maxPart: 2.5 * 1024 * 1024, maxChart: 600 * 1024 }, ...over });
 

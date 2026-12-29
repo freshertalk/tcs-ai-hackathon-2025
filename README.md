@@ -88,8 +88,12 @@ come from GeoNames (CC BY 4.0): `jyotish/places.json` and `jyotish/villages.txt.
 A reading is there the moment the chart is made, with no AI at all: `jyotish/phal.js` writes every subject, every mahadasha and
 antardasha, the year ahead, the yogas, doshas, remedies and the debt (`jyotish/rin.js`) from classical rules over the calculated
 chart (`gyan*.js` hold the rules' words, `lens.js` the questions a rule asks of a chart). What an AI writes takes the place of the
-same part only. A company that rejects its key, has no credit, or refuses the model hands the reading to the next company with a
-saved key (the free ones first), and the page says which wrote it.
+same part only. **Only the company and model picked on the page write it** (since 29 Dec 2026), the first time and whenever a
+part is asked again: no free company is offered, none takes over, and a model's own hand-over to another model is off
+(`fallback: false`). A refused key, an empty account or a refused model is said as it is, naming the company, and the rules'
+reading stays; a passing failure (busy, overloaded, unreachable) is asked again of the same model after a wait. Claude is
+read by stream with room to think, so a long answer is neither timed out nor cut off. The choice is the Kundali's own
+(`kundali/ai.json`): the desk's AI settings hold the keys, but the company and model in use there neither set it nor follow it.
 Everything on the page explains itself when pressed (`data-about` on the element, one handler on the page, `Explain.jsx`):
 `GET /api/admin/kundali/explain?id=&about=` answers from `jyotish/explain.js`, by rule from the chart: what the thing is, how it
 stands in this chart, what it means for life, when it acts, and what strengthens or guards it. A graha, a house, a box of any of

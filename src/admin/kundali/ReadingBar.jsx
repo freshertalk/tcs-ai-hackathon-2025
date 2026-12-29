@@ -11,10 +11,14 @@ export default function ReadingBar({ reading, ai, onAsk, busy }) {
   const parts = reading.parts || [];
   const some = parts.some((p) => p.state !== "none");
   const left = parts.filter((p) => p.state === "failed" || p.state === "stopped");
-  const [pick, setPick] = useState(() => (reading.provider ? { provider: reading.provider, model: reading.model } : firstPick(ai)));
+  // the model that wrote this Kundali last, while it is still on offer; else the Kundali's own usual choice
+  const [pick, setPick] = useState(() => {
+    const c = ((ai && ai.companies) || []).find((x) => x.id === reading.provider && x.ready);
+    return c && c.models.some((m) => m.id === reading.model) ? { provider: reading.provider, model: reading.model } : firstPick(ai);
+  });
   const [open, setOpen] = useState(false);
   const done = some && !reading.running && !left.length;
-  const cost = reading.free ? "निःशुल्क" : !reading.usd ? "" : `खर्च ${costWords(reading.usd).replace("लगभग ", "")}`;
+  const cost = !reading.usd ? "" : `खर्च ${costWords(reading.usd).replace("लगभग ", "")}`;
   const by = [reading.company, reading.modelName, reading.at && dayOf(reading.at), cost].filter(Boolean).join(" · ");
   const why = [...new Set(left.map((p) => p.message).filter(Boolean))];
   const form = (only) => (
