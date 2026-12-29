@@ -17,7 +17,7 @@
 
 const WALL = require("./wall");
 
-const VERSION = "race-v1";
+const VERSION = "race-v2"; // v2, 29 Dec 2026: a stop or target nearer than the grid is worked out, not read at its edge
 const GRID = [0.1, 0.2, 0.3, 0.45, 0.7, 1, 1.5];
 const TIMES = [570, 600, 630, 675, 720, 765, 810, 840, 870];
 const END = 925; // 3:25 PM, the square-off
@@ -125,7 +125,7 @@ const place = (x) => {
 };
 /**
  * The odds of a plan with no edge. @param p { entry, stop, target } prices @param reach wall.js reachOf at the entry's time
- * @returns { target, stop, neither } in %, or null. A distance beyond the table is read at its edge: `edge` says so
+ * @returns { target, stop, neither } in %, or null. A target beyond the table is read at its edge: `edge` says so
  */
 function odds({ entry, stop, target } = {}, reach, table = TABLE) {
   if (![entry, stop, target].every((x) => num(x) && x > 0) || !(reach > 0) || !((target - entry) * (entry - stop) > 0)) return null;
@@ -133,10 +133,27 @@ function odds({ entry, stop, target } = {}, reach, table = TABLE) {
   const T = Math.abs(Math.log(target / entry)) / reach;
   const [a, x] = place(S);
   const [b, y] = place(T);
-  const at = (k) => (1 - x) * ((1 - y) * table[a][b][k] + y * table[a][b + 1][k]) + x * ((1 - y) * table[a + 1][b][k] + y * table[a + 1][b + 1][k]);
-  const w = Math.round(at(0));
-  const l = Math.min(100 - w, Math.round(at(1)));
-  return { target: w, stop: l, neither: 100 - w - l, exact: at(0), edge: S < GRID[0] * 0.8 || T > GRID[GRID.length - 1] };
+  const read = (k) => (1 - x) * ((1 - y) * table[a][b][k] + y * table[a][b + 1][k]) + x * ((1 - y) * table[a + 1][b][k] + y * table[a + 1][b + 1][k]);
+  let pw = read(0);
+  let pl = read(1);
+  // Nearer than the grid's first step, the share of either side goes by the two distances alone (a fair walk: stop / (stop + target)), and
+  // what ends at neither shrinks with the nearer one. Read at the edge instead, 700 real trades with such stops were told 47 and were 37
+  const g = GRID[0];
+  if (S < g || T < g) {
+    const s = Math.max(S, g);
+    const t = Math.max(T, g);
+    const none = Math.max(0, 100 - pw - pl) * Math.min(1, S / g) * Math.min(1, T / g);
+    if (T < g && S >= g) {
+      pl *= T / (S + T) / (t / (s + t));
+      pw = 100 - none - pl;
+    } else {
+      pw *= S / (S + T) / (s / (s + t));
+      pl = 100 - none - pw;
+    }
+  }
+  const w = Math.round(pw);
+  const l = Math.min(100 - w, Math.round(pl));
+  return { target: w, stop: l, neither: 100 - w - l, exact: pw, edge: T > GRID[GRID.length - 1] };
 }
 
 module.exports = { VERSION, GRID, TIMES, TABLE, addWild, wildOn, tally, score, odds };

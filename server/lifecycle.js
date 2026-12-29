@@ -128,14 +128,24 @@ function memoryLimitMB(env = process.env) {
 }
 
 /**
- * Leave properly: stop accepting connections, let requests in flight finish, close the long-lived
- * streams after a short grace, run the closers (the database), then exit. A hard deadline makes sure
+ * Leave properly: stop accepting connections, end the live streams at once (they never end by themselves and the browser
+ * opens them again), let requests in flight finish within a grace, run the closers (the database), then exit. A hard deadline makes sure
  * a restart never hangs on a stuck connection (pm2's kill_timeout is a little longer).
  * @param opts { server, closers: [async fn], log, exit, graceMs = 3000, deadlineMs = 8000, stopFile }
  * @returns a function (signal) → Promise
  */
 function makeShutdown({ server = null, closers = [], log = console, exit = (c) => process.exit(c), graceMs = 3000, deadlineMs = 8000, stopFile = null } = {}) {
   let closing = null;
+  // 29 Dec 2026: every deploy waited the whole grace for the live streams, and nginx answered 502 meanwhile
+  const open = new Set();
+  if (server && typeof server.on === "function")
+    server.on("request", (req, res) => {
+      open.add(res);
+      res.once("close", () => open.delete(res));
+    });
+  const endStreams = () => {
+    for (const res of open) if (res.headersSent && /event-stream/.test(String(res.getHeader("content-type") || res._header || ""))) res.end();
+  };
   return (signal = "shutdown") => {
     if (closing) return closing;
     stats.shuttingDown = true;
@@ -149,14 +159,20 @@ function makeShutdown({ server = null, closers = [], log = console, exit = (c) =
     closing = (async () => {
       if (server) {
         const closed = new Promise((resolve) => server.close(() => resolve()));
-        if (typeof server.closeIdleConnections === "function") server.closeIdleConnections();
-        // live streams (prices, Social Media) never end by themselves: cut them after the grace
+        const tidy = () => {
+          endStreams();
+          if (typeof server.closeIdleConnections === "function") server.closeIdleConnections(); // a kept-alive line whose answer is done
+        };
+        tidy();
+        const sweep = setInterval(tidy, 100);
+        // whatever is still open after the grace is cut
         const cut = setTimeout(() => {
           if (typeof server.closeAllConnections === "function") server.closeAllConnections();
         }, graceMs);
         if (cut.unref) cut.unref();
         await closed;
         clearTimeout(cut);
+        clearInterval(sweep);
       }
       for (const fn of closers) {
         try {

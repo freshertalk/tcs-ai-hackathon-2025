@@ -109,3 +109,28 @@ test("pm2's facts come from its environment; none outside pm2", () => {
   assert.equal(pm2Facts({}), null);
   assert.deepEqual(pm2Facts({ pm_id: "0", name: "vinaytiwari", restart_time: "3" }), { id: "0", name: "vinaytiwari", restarts: 3 });
 });
+
+test("a restart does not wait for the live streams: they end at once, a request in flight still finishes", async () => {
+  const server = http.createServer((req, res) => {
+    if (req.url === "/live") {
+      res.writeHead(200, { "Content-Type": "text/event-stream" });
+      return res.write("data: 1\n\n");
+    }
+    return setTimeout(() => res.end("done"), 250);
+  });
+  const left = [];
+  const shutdown = makeShutdown({ server, log: { log() {}, error() {} }, exit: (c) => left.push(c), graceMs: 3000, deadlineMs: 8000 });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const { port } = server.address();
+  const agent = new http.Agent({ keepAlive: true });
+  const get = (url) => new Promise((resolve, reject) => http.get({ port, host: "127.0.0.1", path: url, agent }, (res) => { let t = ""; res.on("data", (d) => { t += d; if (url === "/live") resolve({ res }); }); res.on("end", () => resolve(t)); }).on("error", reject));
+  await get("/live");
+  const order = get("/order");
+  await new Promise((r) => setTimeout(r, 60));
+  const from = Date.now();
+  await shutdown("SIGINT");
+  assert.ok(Date.now() - from < 1500, `took ${Date.now() - from} ms`);
+  assert.equal(await order, "done");
+  assert.deepEqual(left, [0]);
+  agent.destroy();
+});

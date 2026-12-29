@@ -195,3 +195,30 @@ test("the card: the plan's odds, the set-up's own record beside them, and learne
   assert.equal(learned.odds.setup.hitPct, 39);
   assert.ok(learned.score > plain.score, "a check found worthless no longer costs points");
 });
+
+test("a stop or target nearer than the table goes by the distances: never a coin for a stop half as far as its target", () => {
+  const plan = (s, t) => RACE.odds({ entry: 100, stop: 100 * Math.exp(-s * 0.02), target: 100 * Math.exp(t * 0.02) }, 0.02);
+  const near = plan(0.04, 0.06);
+  assert.ok(Math.abs(near.target - 40) <= 2 && near.target + near.stop + near.neither === 100, JSON.stringify(near));
+  assert.ok(plan(0.02, 0.45).target < plan(0.05, 0.45).target && plan(0.05, 0.45).target < plan(0.1, 0.45).target, "a closer stop is hit first more often");
+  assert.ok(plan(0.45, 0.02).target > plan(0.45, 0.1).target, "a nearer target is reached more often");
+  for (const [a, b] of [[0.0999, 0.1001]]) for (const o of [0.03, 0.1, 0.4, 1]) {
+    assert.ok(Math.abs(plan(a, o).exact - plan(b, o).exact) < 1.5, "no jump at the edge of the table");
+    assert.ok(Math.abs(plan(o, a).exact - plan(o, b).exact) < 1.5);
+  }
+  assert.ok(Math.abs(plan(0.04, 0.1).exact - (4 / 14) * 100) < 1, "the fair walk's own answer");
+});
+
+test("the gate: a trade-to-trade share is refused, and an order is held to a tenth of what trades in five minutes", () => {
+  const gate = { allowed: true, qty: 500, reasons: [{ level: "ok", text: "x" }] };
+  const plan = { side: "long", entry: 100, stop: 99, riskPerShare: 1 };
+  const g = (x) => T.gateExtras({ gate, plan, min: 620, ...x });
+  assert.equal(g({ symbol: "SBIN", fiveMin: 90000 }).qty, 500);
+  assert.equal(g({ symbol: "SBIN" }).qty, 500, "no volume read: nothing is guessed");
+  const thin = g({ symbol: "SMALLCO", fiveMin: 1200 });
+  assert.equal(thin.qty, 120);
+  assert.match(thin.reasons[0].text, /1,200 shares trade in five minutes/);
+  assert.equal(g({ symbol: "SMALLCO", fiveMin: 4 }).allowed, false);
+  assert.equal(g({ symbol: "SMALLCO-BE", fiveMin: 90000 }).allowed, false);
+  assert.equal(g({ symbol: "BAJAJ-AUTO", fiveMin: 90000 }).qty, 500, "a hyphen in a name is not a series");
+});

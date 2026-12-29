@@ -23,7 +23,7 @@ moment, so the market's direction cancels out: it is what a trade gets with **no
 | 32% | 33% |
 | 38% | 40% |
 | 41% | 41% |
-| 48% | 40% (very close stops: too hopeful) |
+| 48% | 40% (very close stops: corrected the same afternoon, below) |
 
 - **Shown:** on the Trade Plan and on Stocks of the Day, with what the set-up itself did in the replayed year. A target that comes first less than 10 times in
   100 earns the grade no credit for its reward. It is not refused: a wide stop held to the square-off costs less for what it risks.
@@ -82,3 +82,11 @@ What it can never do: place an order, raise a grade to A (kept for proven set-up
 - 40 sessions are few. The server's own year decides; its figures may differ from these.
 - The odds are for a trade without an edge at the price now. They do not say which way a stock goes, and nothing here can.
 - History holds no order book or news, so those checks keep their hand-set weights.
+
+## 6. Corrected the same afternoon (29 December, 2 PM)
+
+- **Very close stops** (nearer than the table's smallest step) were read at the table's edge: 697 trades were told 47 in 100 and 37 happened. They are now worked out from
+  the two distances (32 said, 37 happened); the group told 48 is gone, and 40 said is 40 happened. Between half a step and one step it now errs low (37 said, 40 happened) instead of high (43).
+- **Trade-to-trade shares** (-BE, -BZ, -ST, -SZ) are refused by the trade core: they cannot be sold the same day.
+- **Order size against volume:** at most a tenth of the average five minutes traded today. A rule of practice, not something measured here.
+- **Deploys:** a restart waited 3 seconds for the live streams, which never end by themselves. They now end at once; requests in flight still finish.

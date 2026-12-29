@@ -347,7 +347,9 @@ class TradeCore {
     let size = null;
     if (plan && capital > 0) {
       const first = gate({ symbol, side: plan.side, entry: plan.entry, stop: plan.stop, targets: [plan.target], settings: { ...S, capital }, positions: acct ? acct.positions : [], standing: acct ? acct.standing : null, events: b.event && b.event.level === "block" ? { avoidNew: true } : null, note: expiryNote(this.now()) });
-      g = T.gateExtras({ gate: first, plan, standing: acct ? acct.standing : null, min: b.min });
+      const seen = b.day.movement;
+      const fiveMin = num(seen.volume) && seen.bars >= 3 ? seen.volume / seen.bars : null;
+      g = T.gateExtras({ gate: first, plan, standing: acct ? acct.standing : null, min: b.min, symbol, fiveMin });
       if (g.allowed && g.qty > 0) size = { ...T.money(plan, g.qty, costOf), capital, capitalFrom, riskPct: S.riskPct };
     }
     // reward-to-risk after costs: of the sized trade, or of ₹1 lakh of the stock when there is no size yet

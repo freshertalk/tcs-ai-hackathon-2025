@@ -68,6 +68,8 @@ const BUCKETS = [
 ];
 const bucketOf = (min) => (BUCKETS.find((b) => min >= b.from && min < b.to) || { id: "closed", label: "outside market hours" });
 const LAST_ENTRY_MIN = 14 * 60 + 45;
+const VOLUME_SHARE = 0.1; // of the average five minutes traded today: the most one order should be (a rule of practice, not measured)
+const DELIVERY_ONLY = /-(BE|BZ|ST|SZ)$/; // NSE series settled trade by trade, as Zerodha writes them
 
 // What a record must show before it counts as proof, and before it demotes.
 // 28 Dec 2026: 30 calls at t 2, judged call by call and looked at after every call, let a set-up that LOSES 0.05R a call through as
@@ -363,7 +365,7 @@ function gradeOf(f = {}) {
  * What the risk gate (risk-gate.js) does not ask: the clock, the day's order room and loss room.
  * It can only refuse or reduce. @returns { allowed, qty, reasons }
  */
-function gateExtras({ gate, plan, standing = null, min = null } = {}) {
+function gateExtras({ gate, plan, standing = null, min = null, symbol = "", fiveMin = null } = {}) {
   if (!gate || !plan) return gate;
   const reasons = [...(gate.reasons || [])].filter((r) => r.level !== "ok");
   let qty = gate.qty || 0;
@@ -373,6 +375,7 @@ function gateExtras({ gate, plan, standing = null, min = null } = {}) {
     allowed = false;
     qty = 0;
   };
+  if (allowed && DELIVERY_ONLY.test(symbol)) block("This share trades for delivery only (trade-to-trade): it cannot be bought and sold the same day.");
   if (allowed && num(min) && min >= LAST_ENTRY_MIN) block("No new intraday entry after 2:45 PM.");
   const room = standing && standing.room ? standing.room : null;
   if (allowed && room && room.orders === 0) block("The day's order limit of the risk guard is used up.");
@@ -382,6 +385,15 @@ function gateExtras({ gate, plan, standing = null, min = null } = {}) {
     else if (fits < qty) {
       qty = fits;
       reasons.push({ level: "cut", text: `${rs(room.loss)} is left before the daily loss limit: ${qty} shares keep a stop-out inside it.` });
+    }
+  }
+  // an order that is a large part of what trades moves the price against itself (the replayed costs assume it does not)
+  if (allowed && num(fiveMin) && fiveMin >= 0) {
+    const fits = Math.floor(fiveMin * VOLUME_SHARE);
+    if (fits < 1) block("Almost nothing trades in this stock today: getting out at the stop's price is not likely.");
+    else if (fits < qty) {
+      qty = fits;
+      reasons.push({ level: "cut", text: `About ${Math.round(fiveMin).toLocaleString("en-IN")} shares trade in five minutes today: ${qty} shares keep the order to a tenth of that, so it can get in and out near the price.` });
     }
   }
   if (allowed && !reasons.length) reasons.push({ level: "ok", text: "Inside every limit." });
