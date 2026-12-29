@@ -56,7 +56,10 @@ function Areas({ areas, onOpen, analysis }) {
 export function Reading({ a }) {
   return (
     <article className={`kd-card kd-prose${a.id === "trading" ? " kd-prose--key" : ""}`} id={`kd-a-${a.id}`}>
-      <h3>{a.title}</h3>
+      <h3>
+        {a.title}
+        {a.src && <span className={`kd-chip${a.src === "एआई" ? " kd-chip--ok" : ""}`}>{a.src}</span>}
+      </h3>
       {(a.paras || []).map((t) => (
         <p key={t}>{t}</p>
       ))}

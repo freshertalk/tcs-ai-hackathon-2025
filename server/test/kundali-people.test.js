@@ -115,7 +115,7 @@ test("the reading: six parts from the picked company and model, put where the pa
   assert.ok(hindiShare(JSON.stringify(c.analysis.map((a) => a.paras))) > 0.99);
 });
 
-test("a part that fails says why in Hindi and is asked again alone; a rejected key stops the rest at once", async () => {
+test("a part that fails says why in Hindi and is asked again alone; a key rejected by every company stops the rest at once", async () => {
   let down = true;
   const { people, ai } = make(({ make: m, req }) => {
     if (down && req.schema.properties.dhan) throw new AiError("busy", "rate_limited", 429);
@@ -148,7 +148,8 @@ test("a part that fails says why in Hindi and is asked again alone; a rejected k
   });
   const id2 = await bad.people.create(FORM);
   await bad.people.read(id2, { provider: "anthropic" });
-  assert.ok(bad.ai.asked.length <= 2, "the parts not yet sent are not sent");
+  assert.ok(bad.ai.asked.length <= 4, "each of the two companies with a key is asked by each lane at most once; the parts left are not sent");
+  assert.deepEqual([...new Set(bad.ai.asked.map((a) => a.spec.providerId))].sort(), ["anthropic", "nvidia"]);
   assert.ok(bad.people.view(id2).reading.parts.every((p) => p.state === "failed" && /कुंजी/.test(p.message)));
   assert.ok(bad.people.view(id2).chart.planets.length === 9, "the calculated Kundali stands");
   for (const [x, re] of [[{ provider: "openai" }, /कुंजी/], [{ provider: "nobody" }, /कुंजी/], [{ provider: "anthropic", model: "other" }, /मॉडल/], [{ provider: "anthropic", only: ["none"] }, /भाग/]]) assert.throws(() => bad.people.read(id2, x), (e) => e instanceof PeopleError && re.test(e.message));
@@ -228,4 +229,101 @@ test("every company is offered, the ones without a key switched off, with what a
   assert.equal(c.companies.find((x) => x.id === "nvidia").models[0].usd, 0);
   assert.deepEqual(new People({ docs: { items: () => [] } }).choices(), { companies: [], provider: "" });
   assert.equal(typeof withReading, "function");
+});
+
+test("a key rejected by one company moves the reading to the next one with a key, and the page says so", async () => {
+  const { people, ai } = make(({ make: m, req, n }) => {
+    const who = ai.asked[n - 1].spec.providerId;
+    if (who === "anthropic") throw new AiError("no", "bad_key", 401);
+    return m();
+  });
+  const id = await people.create(FORM);
+  await people.read(id, { provider: "anthropic" });
+  const v = people.view(id);
+  assert.ok(v.reading.parts.every((p) => p.state === "done"), "every part was written");
+  assert.equal(v.reading.provider, "nvidia");
+  assert.equal(v.reading.model, "nvidia-default");
+  assert.equal(v.reading.free, true, "the company that wrote it is a free one");
+  assert.match(v.reading.note, /Anthropic ने सहेजी हुई कुंजी अस्वीकार की, इसलिए यह फलादेश NVIDIA/);
+  assert.ok(ai.asked.filter((a) => a.spec.providerId === "anthropic").length <= 2, "the rejected company is asked by each lane once, not for every part");
+  assert.equal(ai.asked.filter((a) => a.spec.providerId === "nvidia").length, 6);
+  assert.ok(v.chart.analysis.every((a) => a.src === "एआई"));
+  // an empty account is the same; a busy company is not (that part alone fails, and the reading by rule stands in its place)
+  const two = make(({ make: m, n }) => {
+    const who = two.ai.asked[n - 1].spec.providerId;
+    if (who === "nvidia") throw new AiError("no", "no_credit", 402);
+    return m();
+  });
+  const id2 = await two.people.create(FORM);
+  await two.people.read(id2, { provider: "nvidia" });
+  assert.equal(two.people.view(id2).reading.provider, "anthropic");
+  assert.equal(two.people.view(id2).reading.free, false, "a paid company wrote it");
+});
+
+test("the reading by rule is always there: every subject, the dashas, the year, the yogas, the remedies and the debt, in Hindi, with no AI", async () => {
+  const { people, ai } = make();
+  const id = await people.create(FORM);
+  const v = people.view(id);
+  const c = v.chart;
+  assert.equal(ai.asked.length, 0, "nothing was sent anywhere");
+  assert.deepEqual(c.analysis.map((a) => a.id), ["swabhav", "mann", "dhan", "rin", "karma", "vyapar", "sampatti", "shiksha", "vivah", "santan", "parivar", "swasthya", "samaj", "videsh", "vivad", "adhyatma"]);
+  for (const a of c.analysis) {
+    assert.equal(a.src, "शास्त्रीय नियम");
+    assert.ok(a.paras.length >= 2 && a.paras.join(" ").length > 300, `${a.id} is written in full`);
+    assert.ok(a.points.length >= 2 && a.when && a.basis, `${a.id} says what to do, when, and on what it rests`);
+  }
+  assert.ok(c.keyPoints.length >= 7 && c.message.length > 80);
+  assert.ok(c.houses.every((h) => h.text.length > 40));
+  assert.deepEqual(Object.keys(c.dasha.detail).sort(), ["ju", "ke", "ma", "me", "mo", "ra", "sa", "su", "ve"]);
+  for (const d of Object.values(c.dasha.detail)) {
+    assert.equal(d.md.length, 3);
+    assert.equal(Object.keys(d.ad).length, 9, "every antardasha of every mahadasha is explained");
+  }
+  assert.ok(c.gochar.rows.every((r) => r.effect.length > 40));
+  assert.equal(c.year.length, 4);
+  assert.ok(c.year.every((q) => q.text.length > 60 && q.when.length));
+  assert.ok(c.sadesati.text.length > 100);
+  assert.ok(c.yogas.every((y) => y.detail.length && y.when && y.do));
+  assert.ok(c.doshas.every((d) => Array.isArray(d.detail) && d.detail.every((t) => typeof t === "string")));
+  assert.ok(c.remedies.every((r) => r.aacharan.length >= 2));
+  assert.ok(c.steps.rin.length >= 5 && c.steps.unnati.length >= 4);
+  assert.equal(c.answers.length, 1);
+  assert.match(c.answers[0].a, /शास्त्रीय नियमों की गणना/);
+  assert.ok(c.sadhana.daily.length >= 4);
+  assert.deepEqual(c.wrote, Object.fromEntries(PARTS.map((p) => [p.id, "शास्त्रीय नियम"])));
+  // the debt: a headline, the present, the first easier time, the reasons and the stretches ahead
+  const r = c.rin;
+  assert.ok([0, 1, 2, 3].includes(r.level) && r.head && r.say && r.now && r.relief && r.note);
+  assert.ok(r.rows.length >= 4 && r.rows.every((x) => ["राहत", "मिश्रित", "दबाव"].includes(x.kind) && x.text && x.dasha));
+  assert.ok(r.signs.length && r.plan.length === 7 && r.upay.length === 5);
+  assert.match(r.relief, /निश्चित तिथि नहीं/);
+  assert.match(r.note, /परंपरा के नियमों/);
+  // all of it in Hindi, nothing left unfilled, and none of the words a reading may not hold
+  const all = JSON.stringify([c.analysis, c.keyPoints, c.message, c.houses.map((h) => h.text), c.dasha.detail, c.year, c.sadesati.text, c.yogas, c.doshas, c.steps, c.answers, c.rin]);
+  assert.doesNotMatch(all, /undefined|NaN|\[object|null भाव/);
+  assert.doesNotMatch(all, /(?<!महा)मृत्यु(?!ंजय|ञ्जय)|मौत|देहांत|प्राणघातक|अल्पायु|जीवित नहीं|विधवा|विधुर|तलाक|गारंटी|शत-प्रतिशत|सौ प्रतिशत|लॉटरी|सट्टा/);
+  assert.ok(hindiShare(c.analysis.flatMap((a) => a.paras).join(" ")) > 0.97);
+  // a child, a birth with no time, and a chart at the very edge of the tables all get one too
+  for (const change of [{ date: "2019-03-02" }, { time: "", timeKind: "unknown" }, { date: "1931-01-01", time: "23:59" }, { gender: "स्त्री", marital: "अविवाहित", date: "2001-11-30", time: "12:00" }]) {
+    const k = people.view(await people.create({ ...FORM, ...change })).chart;
+    assert.ok(k.analysis.length >= 9 && k.analysis.every((a) => a.paras.length >= 2), JSON.stringify(change));
+    assert.doesNotMatch(JSON.stringify([k.analysis, k.keyPoints, k.dasha.detail, k.year, k.rin]), /undefined|NaN|\[object/);
+  }
+});
+
+test("what an AI wrote takes the place of the same part only: the rest stays as the rules wrote it", async () => {
+  const { people } = make(({ make: m, req }) => {
+    if (!req.schema.properties.saar) throw new AiError("busy", "rate_limited", 429);
+    return m();
+  });
+  const id = await people.create(FORM);
+  await people.read(id, { provider: "nvidia" });
+  const c = people.view(id).chart;
+  assert.equal(c.wrote.saar, "एआई");
+  assert.equal(c.wrote.dhan, "शास्त्रीय नियम");
+  assert.deepEqual([...new Set(c.analysis.filter((a) => ["swabhav", "mann"].includes(a.id)).map((a) => a.src))], ["एआई"]);
+  assert.deepEqual([...new Set(c.analysis.filter((a) => !["swabhav", "mann"].includes(a.id)).map((a) => a.src))], ["शास्त्रीय नियम"]);
+  assert.ok(c.analysis.length >= 15, "no subject is lost when a part fails");
+  assert.equal(Object.keys(c.dasha.detail).length, 9);
+  assert.ok(c.steps.rin.length >= 5 && c.rin.rows.length >= 4);
 });

@@ -64,7 +64,7 @@ test("the form asks for what is missing, reads the date and time back, and sends
   pick("मिनट", "5");
   pick("दिन का भाग", "am");
   fireEvent.change(screen.getByRole("combobox", { name: "जन्म स्थान" }), { target: { value: "वारा" } });
-  await waitFor(() => expect(screen.getByRole("option", { name: /वाराणसी/ })).toBeTruthy());
+  await waitFor(() => expect(screen.getByRole("option", { name: /वाराणसी/ })).toBeTruthy(), { timeout: 5000 }); // the search waits a moment after the last key; a busy machine makes that moment long
   // Enter takes nothing by itself: a wrong birthplace would pass unseen
   fireEvent.keyDown(screen.getByRole("combobox", { name: "जन्म स्थान" }), { key: "Enter" });
   expect(container.querySelector(".kd-place__list")).toBeTruthy();
@@ -135,7 +135,9 @@ test("a made Kundali: every part of life in its tab, the calculated parts and th
   fireEvent.click(within(container.querySelector(".kd-areas")).getByText(/^धन/).closest("button"));
   expect(container.querySelector("#kd-t-dhan").hidden).toBe(false);
   expect(window.location.hash).toBe("#dhan");
-  expect([...container.querySelectorAll("#kd-t-dhan .kd-reads h3")].map((x) => x.textContent)).toEqual(["धन और आर्थिक स्थिति", "ऋण मुक्ति", "नौकरी, पद और कर्म", "व्यापार और साझेदारी", "भूमि, भवन और वाहन", "सामाजिक प्रतिष्ठा और उन्नति"]);
+  expect([...container.querySelectorAll("#kd-t-dhan .kd-reads h3")].map((x) => x.firstChild.textContent)).toEqual(["धन और आर्थिक स्थिति", "ऋण मुक्ति", "नौकरी, पद और कर्म", "व्यापार और साझेदारी", "भूमि, भवन और वाहन", "सामाजिक प्रतिष्ठा और उन्नति"]);
+  expect([...new Set([...container.querySelectorAll("#kd-t-dhan .kd-reads h3 .kd-chip")].map((x) => x.textContent))]).toEqual(["एआई"]);
+  expect(container.querySelector("#kd-t-dhan .kd-src").textContent).toMatch(/यह फलादेश Anthropic · मॉडल क ने लिखा है/);
   expect(screen.getByText("ऋण मुक्ति की योजना")).toBeTruthy();
   expect(container.querySelector("#kd-t-phal .kd-answer h4").textContent).toBe("ऋण कब तक उतरेगा?");
   expect(container.querySelectorAll("#kd-varsh .kd-yoga").length).toBe(4);
@@ -190,14 +192,14 @@ test("a reading being written shows its parts and arrives by itself; what failed
   const busy = { ...person, chart: { ...bare, analysis: [], keyPoints: [] }, reading: { ...person.reading, running: true, parts: parts("running") } };
   mockApi.mockResolvedValue(page(busy));
   const { container } = render(<Kundali />);
-  await waitFor(() => expect(screen.getByText("फलादेश लिखा जा रहा है")).toBeTruthy());
+  await waitFor(() => expect(screen.getByText("एआई फलादेश लिख रहा है")).toBeTruthy());
   expect(container.querySelectorAll(".kd-read__parts .is-running").length).toBe(6);
   expect(screen.getByText("विवरण बदलें").disabled).toBe(true);
   // the server says something changed: two parts could not be written
   const half = parts("done", { has: true }).map((p, i) => (i === 1 || i === 4 ? { ...p, state: "failed", has: false, message: "इस कंपनी की सीमा पूरी हो गई।" } : p));
   mockApi.mockResolvedValue(page({ ...person, reading: { ...person.reading, running: false, parts: half } }));
   await act(async () => mockTopic());
-  expect(screen.getByText("फलादेश अधूरा है")).toBeTruthy();
+  expect(screen.getByText("एआई का फलादेश अधूरा है")).toBeTruthy();
   expect(screen.getAllByText("इस कंपनी की सीमा पूरी हो गई।").length).toBe(1);
   mockApi.mockResolvedValue(page(person));
   fireEvent.change(screen.getByLabelText("एआई कंपनी"), { target: { value: "nvidia" } });

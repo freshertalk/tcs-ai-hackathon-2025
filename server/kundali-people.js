@@ -4,8 +4,10 @@
 //
 //   THE CHART      calculated here from the birth's date, time and place (server/jyotish): never by an AI, which would make
 //                  positions up. Works with no AI key at all.
-//   THE READING    written by the company and model the owner picks, in six parts, each kept the moment it is done; a part that
-//                  fails can be asked again alone. Runs only on the owner's press (the credit guard sees that click).
+//   THE READING    always there: jyotish/phal.js writes it from classical rules over the chart, with no AI. Over it, part by part,
+//                  goes what the company and model the owner picks writes, in six parts, each kept the moment it is done; a part
+//                  that fails can be asked again alone, and a company that rejects its key or has no credit hands the rest to
+//                  the next company with a key. Runs only on the owner's press (the credit guard sees that click).
 //   KEPT           one record per person ("kundali_people", in the daily backup). A new one is a draft until "save" is pressed: the
 //                  last five drafts are kept, so a reading that was paid for is not lost by closing the page.
 //
@@ -13,6 +15,7 @@
 const crypto = require("crypto");
 const { buildApart } = require("./jyotish/worker");
 const { PARTS, TOPICS, topicsOf, factsOf, readPart } = require("./jyotish/reader");
+const { builtIn, SRC } = require("./jyotish/phal");
 const { validZone } = require("./jyotish/astro");
 const { searchPlaces } = require("./jyotish/places");
 const { istDate, dateWords } = require("./jyotish/chart");
@@ -87,31 +90,61 @@ const SAYS = {
   not_asked: "एआई सुरक्षा ने यह अनुरोध रोका। बटन फिर से दबाएँ।",
   stopped: "सर्वर के दोबारा चालू होने से यह भाग रुक गया। फिर से लिखवाएँ।",
 };
+/** Why a company could not write, in a few words, for the line that says another one wrote instead. */
+const WHY = { bad_key: "सहेजी हुई कुंजी अस्वीकार की", no_credit: "खाते में राशि समाप्त बताई", forbidden: "इस मॉडल की अनुमति नहीं दी", bad_model: "यह मॉडल उपलब्ध नहीं बताया" };
 const say = (code) => SAYS[code] || "यह भाग अभी नहीं लिखा जा सका। फिर से प्रयास करें।";
 
 /* ------------------------------------------------------------------ the chart and its reading, as one page */
 const byKey = (list) => new Map((list || []).map((x) => [x.key, x]));
-/** The chart with what the AI wrote put where the page shows it. The chart's own figures are never touched. */
-function withReading(chart, rec) {
+/**
+ * The chart as the page shows it: its figures, then the reading by rule (jyotish/phal.js: always there, no AI), then whatever
+ * an AI wrote, part by part, in the place of the same part. The chart's own figures are never touched.
+ */
+function withReading(chart, rec, today = istDate(Date.now())) {
   const c = JSON.parse(JSON.stringify(chart));
   const parts = (rec.reading && rec.reading.parts) || {};
   const got = (id) => (parts[id] && parts[id].data) || null;
+  const input = rec.input || {};
+  const age = Math.max(0, today[0] - chart.birth.ymd[0] - (today[1] * 100 + today[2] < chart.birth.ymd[1] * 100 + chart.birth.ymd[2] ? 1 : 0));
+  const wanted = PARTS.flatMap((p) => topicsOf(p, { age, timeKnown: chart.birth.timeKnown !== false }).map((t) => [p.id, t]));
+  let own = null;
+  try {
+    own = builtIn(chart, input, today);
+  } catch (err) {
+    console.error("[kundali] built-in reading", err && err.message); // the page still shows the chart and what an AI wrote
+  }
+  if (own) {
+    c.keyPoints = own.keyPoints;
+    c.message = own.message;
+    c.houses.forEach((h) => (h.text = own.houses[h.n] || ""));
+    c.dasha.detail = own.dasha;
+    c.gochar.rows.forEach((r, k) => (r.effect = own.gochar[k] || ""));
+    c.year = own.year;
+    c.sadesati.text = own.sadesati;
+    c.yogas.forEach((y, k) => Object.assign(y, own.yogas[k] || {}));
+    c.doshas.forEach((d, k) => (d.detail = [d.detail, own.doshas[k]].filter(Boolean)));
+    c.remedies.forEach((r) => (r.aacharan = own.aacharan[r.id] || []));
+    c.steps = own.steps;
+    c.answers = (input.questions || []).map((q, i) => ({ q, a: own.answers[i] || "" })).filter((a) => a.q && a.a);
+    c.rin = own.rin;
+  }
   const saar = got("saar");
   if (saar) {
     c.keyPoints = saar.saar;
     c.message = saar.sandesh;
-    if (saar.bhav) c.houses.forEach((h) => (h.text = saar.bhav[`b${h.n}`] || ""));
+    if (saar.bhav) c.houses.forEach((h) => (h.text = saar.bhav[`b${h.n}`] || h.text || ""));
   }
-  c.analysis = PARTS.flatMap((p) => p.topics.map((t) => [p.id, t]))
-    .filter(([p, t]) => got(p) && got(p)[t] && got(p)[t].paras && got(p)[t].paras.length)
-    .map(([p, t]) => ({ id: t, title: TOPICS[t][0], ...got(p)[t] }));
+  const written = (p, t) => got(p) && got(p)[t] && got(p)[t].paras && got(p)[t].paras.length;
+  c.analysis = wanted
+    .map(([p, t]) => (written(p, t) ? { id: t, title: TOPICS[t][0], ...got(p)[t], src: "एआई" } : own && own.topics[t] ? { id: t, title: TOPICS[t][0], ...own.topics[t] } : null))
+    .filter(Boolean);
   const time = got("samay");
   const from = (time && parts.samay.asOf) || null; // the day this part was written for: its keys count from it
   if (time && from) {
     const run = D.runningOn(c.dasha, from);
     const antar = byKey(time.antar);
-    const detail = {};
-    if (run.maha && time.maha) detail[run.maha.lord] = { md: [time.maha], ad: {} };
+    const detail = c.dasha.detail || {};
+    if (run.maha && time.maha) detail[run.maha.lord] = { md: [time.maha], ad: { ...((detail[run.maha.lord] || {}).ad || {}) } };
     let i = 0;
     for (const m of run.list) for (const a of D.antardashas(m)) {
       if (D.stamp(a.to) <= D.stamp(from) || D.stamp(a.to) <= D.stamp(chart.birth.ymd)) continue;
@@ -124,9 +157,10 @@ function withReading(chart, rec) {
     c.dasha.detail = detail;
     c.dasha.reading = time.aage ? [time.aage] : [];
     const g = byKey(time.gochar);
-    c.gochar.rows.forEach((r, k) => (r.effect = (g.get(`g${k + 1}`) || {}).text || ""));
+    c.gochar.rows.forEach((r, k) => (r.effect = (g.get(`g${k + 1}`) || {}).text || r.effect || ""));
     const q = byKey(time.varsh);
-    c.year = (parts.samay.quarters || []).map((x) => ({ title: x.samay, when: x.antar_pratyantar, text: (q.get(x.key) || {}).text || "" })).filter((x) => x.text);
+    const year = (parts.samay.quarters || []).map((x) => ({ title: x.samay, when: x.antar_pratyantar, text: (q.get(x.key) || {}).text || "" })).filter((x) => x.text);
+    if (year.length) c.year = year;
     if (time.sadesati) c.sadesati.text = time.sadesati;
   }
   const upay = got("upay");
@@ -139,24 +173,27 @@ function withReading(chart, rec) {
     const d = byKey(upay.dosh);
     c.doshas.forEach((v, k) => {
       const s = d.get(`d${k + 1}`);
-      if (s && s.text) v.detail = [v.detail, s.text];
+      if (s && s.text) v.detail = [].concat(v.detail || [], s.text);
     });
     const gr = byKey(upay.grah);
     c.remedies.forEach((r) => {
       const s = gr.get(r.id);
       if (s && s.aacharan.length) r.aacharan = s.aacharan;
     });
-    c.steps = { rin: upay.rinmukti || [], unnati: upay.unnati || [] };
-    c.answers = (upay.uttar || []).map((a) => ({ q: rec.input.questions[Number(String(a.key).slice(1)) - 1] || "", a: a.text })).filter((a) => a.q && a.a);
+    const kept = c.steps || {};
+    c.steps = { rin: (upay.rinmukti || []).length ? upay.rinmukti : kept.rin || [], unnati: (upay.unnati || []).length ? upay.unnati : kept.unnati || [] };
+    const said = (upay.uttar || []).map((a) => ({ q: rec.input.questions[Number(String(a.key).slice(1)) - 1] || "", a: a.text })).filter((a) => a.q && a.a);
+    if (said.length) c.answers = said;
   }
   c.sadhana = {
     week: T.VARAS.map((day, i) => {
       const id = T.VARA_LORD[i];
       return [day, T.PLANETS[id], `“${T.REMEDY[id].simple}” 108 बार; ${T.REMEDY[id].deity} का स्मरण; दान: ${T.REMEDY[id].daan.split(",")[0]}।`];
     }),
-    ...(upay && upay.dincharya && upay.dincharya.length ? { daily: upay.dincharya } : {}),
+    ...(upay && upay.dincharya && upay.dincharya.length ? { daily: upay.dincharya } : own ? { daily: own.daily } : {}),
     rules: ["एक समय में एक ही उपाय आरंभ करें और उसे कम से कम 40 दिन निभाएँ।", "उपाय कर्म का विकल्प नहीं है: इलाज डॉक्टर से, कानूनी काम वकील से, और ऋण की योजना बैंक से बात करके बनाएँ।", "उधार लेकर कोई पूजा, रत्न या अनुष्ठान न करें।"],
   };
+  c.wrote = Object.fromEntries(PARTS.map((p) => [p.id, got(p.id) ? "एआई" : own ? SRC : ""]));
   const checks = Object.values(parts).map((p) => p.checked).filter(Boolean);
   if (checks.length) {
     const claims = checks.reduce((a, x) => a + x.claims, 0);
@@ -215,7 +252,7 @@ class People {
     const live = this.jobs.has(r.id);
     const g = r.reading || {};
     return {
-      running: live, company: g.company || "", provider: g.provider || "", model: g.model || "", modelName: g.modelName || "", at: g.at || null, usd: typeof g.usd === "number" ? g.usd : null, free: Boolean(g.free),
+      running: live, company: g.company || "", provider: g.provider || "", model: g.model || "", modelName: g.modelName || "", at: g.at || null, usd: typeof g.usd === "number" ? g.usd : null, free: Boolean(g.free), note: g.note || "",
       parts: PARTS.map((p) => {
         const x = (g.parts || {})[p.id] || {};
         const state = x.state === "running" && !live ? "stopped" : x.state || "none";
@@ -225,7 +262,7 @@ class People {
   }
   view(id) {
     const r = this._get(id);
-    return { id: r.id, saved: Boolean(r.saved), input: r.input, chart: withReading(r.chart, r), reading: this._state(r) };
+    return { id: r.id, saved: Boolean(r.saved), input: r.input, chart: withReading(r.chart, r, istDate(this.now())), reading: this._state(r) };
   }
   options() {
     return { genders: GENDERS, marital: MARITAL, concerns: CONCERNS, places: "GeoNames (CC BY 4.0)" };
@@ -299,44 +336,79 @@ class People {
     const free = Boolean(isFree(provider));
     const reading = {
       provider, company: p.name, free: free && (!before || before.free), model: m, modelName: (known && known.name) || m, at: new Date(this.now()).toISOString(),
-      usd: before ? before.usd : 0, parts, // the money spent on this Kundali in all
+      usd: before ? before.usd : 0, parts, note: "", // the money spent on this Kundali in all
     };
     this._put({ ...r, reading });
     const job = { stop: false };
     this.jobs.set(r.id, job);
+    // the company asked first, then every other one with a saved key (the free ones before the paid): a rejected key or an
+    // empty account at one company no longer costs the whole reading (29 Dec 2026: every part had failed on one bad key)
+    const others = COMPANY_ORDER.filter((pid) => pid !== provider && providerOf(pid) && ai._key(pid))
+      .sort((a, b) => Number(Boolean(isFree(b))) - Number(Boolean(isFree(a))))
+      .map((pid) => ({ provider: pid, model: ai._modelOf(pid) }))
+      .filter((x) => x.model && ai.validModel(x.provider, x.model));
     // started inside the owner's request, so the credit guard counts it as that press
-    job.done = this._write(r.id, job, ids, { provider, model: m, facts }).catch((e) => this.log.error("[kundali]", e && e.message));
+    job.done = this._write(r.id, job, ids, { order: [{ provider, model: m }, ...others], facts, freeBefore: !before || Boolean(before.free) }).catch((e) => this.log.error("[kundali]", e && e.message));
     return job.done;
   }
 
-  async _write(id, job, ids, { provider, model, facts }) {
+  async _write(id, job, ids, { order, facts, freeBefore = true }) {
     const queue = ids.slice();
-    let dead = ""; // a refusal every other part would meet too (a rejected key, no credit): they are not sent
-    const keep = (part, value, usage) => {
-      const r = this._all().find((x) => x.id === id);
+    const MOVES_ON = ["bad_key", "no_credit", "forbidden", "bad_model"]; // refusals every other part would meet at the same company
+    let at = 0; // which company of `order` is writing
+    let dead = ""; // the last company refused too: the parts left are not sent
+    const rec = () => this._all().find((x) => x.id === id);
+    const keep = (part, value, usage, who) => {
+      const r = rec();
       if (!r || !r.reading || job.stop) return;
-      const cost = (usage || []).map((u) => costOf({ provider, model, usage: u })).reduce((a, c) => (a === null || c.usd === null ? null : a + c.usd), 0);
+      const cost = (usage || []).map((u) => costOf({ provider: who.provider, model: who.model, usage: u })).reduce((a, c) => (a === null || c.usd === null ? null : a + c.usd), 0);
       this._put({ ...r, reading: { ...r.reading, usd: r.reading.usd === null || cost === null ? null : Math.round((r.reading.usd + cost) * 10000) / 10000, parts: { ...r.reading.parts, [part]: value } } });
+    };
+    /** After a refusal by the company at `from`: the next one takes over. False when there is none left. */
+    const moveOn = (from, code) => {
+      if (from !== at) return true; // the other lane met the same refusal first and has moved on already
+      if (at + 1 >= order.length) return false;
+      at += 1;
+      const [was, now] = [order[from], order[at]];
+      const r = rec();
+      const known = this.ai.modelsFor(now.provider).find((x) => x.id === now.model);
+      this.log.error("[kundali]", was.provider, code, "→", now.provider);
+      if (r && r.reading && !job.stop) {
+        this._put({
+          ...r,
+          reading: {
+            ...r.reading, provider: now.provider, company: providerOf(now.provider).name, model: now.model, modelName: (known && known.name) || now.model, free: freeBefore && Boolean(isFree(now.provider)),
+            note: `${providerOf(was.provider).name} ने ${WHY[code]}, इसलिए यह फलादेश ${providerOf(now.provider).name} से लिखवाया गया।`,
+          },
+        });
+      }
+      return true;
     };
     const lane = async () => {
       while (queue.length && !job.stop) {
         const pid = queue.shift();
         const part = PARTS.find((p) => p.id === pid);
-        const had = ((this._all().find((x) => x.id === id) || {}).reading || { parts: {} }).parts[pid] || {};
-        const failed = (code) => keep(pid, { ...had, state: "failed", code });
+        const had = ((rec() || {}).reading || { parts: {} }).parts[pid] || {};
+        const failed = (code) => keep(pid, { ...had, state: "failed", code }, null, order[at]);
         if (dead) {
           failed(dead);
           continue;
         }
+        const mine = at;
+        const who = order[mine];
         try {
-          const chart = (this._all().find((x) => x.id === id) || {}).chart;
+          const chart = (rec() || {}).chart;
           if (!chart) return;
-          const a = await readPart({ ai: this.ai, provider, model, chart, facts, part });
-          keep(pid, { state: "done", at: new Date(this.now()).toISOString(), data: a.data, checked: a.checked, by: a.model, ...(pid === "samay" ? { asOf: istDate(this.now()), quarters: facts.agle_barah_mahine } : {}) }, a.usage);
+          const a = await readPart({ ai: this.ai, provider: who.provider, model: who.model, chart, facts, part });
+          keep(pid, { state: "done", at: new Date(this.now()).toISOString(), data: a.data, checked: a.checked, by: a.model, ...(pid === "samay" ? { asOf: istDate(this.now()), quarters: facts.agle_barah_mahine } : {}) }, a.usage, who);
         } catch (err) {
           const code = (err && err.code) || "upstream";
-          if (["bad_key", "no_credit", "forbidden", "bad_model", "not_asked"].includes(code)) dead = code;
-          this.log.error("[kundali] part", pid, code);
+          this.log.error("[kundali] part", pid, who.provider, code);
+          if (MOVES_ON.includes(code) && moveOn(mine, code)) {
+            queue.unshift(pid); // the same part, asked of the next company
+            continue;
+          }
+          if (MOVES_ON.includes(code) || code === "not_asked") dead = code;
           failed(code);
         }
       }
@@ -345,8 +417,10 @@ class People {
       await Promise.all(Array.from({ length: AT_ONCE }, lane));
     } finally {
       if (this.jobs.get(id) === job) this.jobs.delete(id);
-      const r = this._all().find((x) => x.id === id);
-      if (r) this._put(r); // says to an open page that nothing is being written any more
+      const r = rec();
+      // no company wrote anything: the line that says who took over would not be true
+      const none = r && r.reading && dead && !Object.values(r.reading.parts).some((p) => p.state === "done");
+      if (r) this._put(none ? { ...r, reading: { ...r.reading, note: "" } } : r); // says to an open page that nothing is being written any more
     }
   }
 

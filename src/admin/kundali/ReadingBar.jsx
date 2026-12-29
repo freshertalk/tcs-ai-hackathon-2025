@@ -24,7 +24,7 @@ export default function ReadingBar({ reading, ai, onAsk, busy }) {
           setOpen(false);
           onAsk({ ...pick, ...(only ? { only } : {}) });
         }}>
-        {only ? "बचे हुए भाग लिखवाएँ" : some ? "पूरा फलादेश फिर से" : "फलादेश लिखवाएँ"}
+        {only ? "बचे हुए भाग लिखवाएँ" : some ? "पूरा फलादेश फिर से" : "एआई से फलादेश लिखवाएँ"}
       </button>
     </div>
   );
@@ -32,9 +32,11 @@ export default function ReadingBar({ reading, ai, onAsk, busy }) {
     <section className={`kd-read${reading.running ? " is-running" : ""}`} aria-label="फलादेश की स्थिति">
       <div className="kd-read__row">
         <p>
-          <b>{reading.running ? "फलादेश लिखा जा रहा है" : done ? "फलादेश" : left.length ? "फलादेश अधूरा है" : "फलादेश अभी नहीं लिखा गया"}</b>
+          <b>{reading.running ? "एआई फलादेश लिख रहा है" : done ? "एआई का फलादेश" : left.length ? "एआई का फलादेश अधूरा है" : "शास्त्रीय फलादेश तैयार है"}</b>
           {by && <small>{by}</small>}
-          {!some && <small>गणना की पूरी कुंडली नीचे तैयार है। जीवन के हर क्षेत्र का फल, ऋण मुक्ति और उन्नति के कदम एआई हिंदी में लिखेगा।</small>}
+          {!some && <small>पूरी कुंडली और हर क्षेत्र का फलादेश नियमों की गणना से नीचे तैयार है। चाहें तो एआई उसे आपके प्रश्नों के साथ और विस्तार से हिंदी में लिखेगा।</small>}
+          {left.length > 0 && !reading.running && <small>जो भाग एआई नहीं लिख सका, वहाँ शास्त्रीय फलादेश बना हुआ है।</small>}
+          {reading.note && <small>{reading.note}</small>}
           {reading.running && <small>हर भाग तैयार होते ही यहीं दिखेगा। पृष्ठ बंद करने पर भी काम चलता रहता है।</small>}
         </p>
         {done && (

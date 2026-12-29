@@ -292,9 +292,26 @@ export default function Kundali() {
   const showForm = Boolean(view && view.options && (form || (!c && !error)));
   const papers = view && !person && <Papers view={view} onView={(r) => setView((o) => ({ ...o, ...r, mine: Boolean(r.chart) }))} hasChart={Boolean(view.chart)} />;
   const ready = Boolean(view && view.ai && view.ai.provider);
-  // what stands where a reading would be, until there is one
+  // who wrote the reading on this tab: the rules (always there) or an AI, and the one press that asks an AI for more
+  const wrote = (c && c.wrote) || {};
+  const byRule = person && Object.values(wrote).some((w) => w && w !== "एआई");
+  const failed = person && !running ? [...new Set((person.reading.parts || []).map((p) => p.message).filter(Boolean))] : [];
   const wait = person && (
-    <p className="kd-empty">{running ? "यह भाग लिखा जा रहा है…" : ready ? "यह फल एआई लिखता है। “सार” में “फलादेश लिखवाएँ” दबाएँ।" : "यह फल एआई लिखता है। पहले किसी एआई कंपनी की कुंजी जोड़ें।"}</p>
+    <div className="kd-src">
+      <p>
+        {running
+          ? "एआई फलादेश लिख रहा है; हर भाग तैयार होते ही यहाँ शास्त्रीय फलादेश की जगह ले लेगा।"
+          : byRule
+          ? "यह फलादेश शास्त्रीय नियमों से, इसी कुंडली की गणना से लिखा गया है: इसलिए यह हमेशा उपलब्ध है। एआई इसे और विस्तार से लिख सकता है।"
+          : `यह फलादेश ${[person.reading.company, person.reading.modelName].filter(Boolean).join(" · ") || "एआई"} ने लिखा है; हर कथन कुंडली की गणना से मिलाया गया है।`}
+        {failed.length > 0 && ` एआई से नहीं लिखा जा सका: ${failed[0]}`}
+      </p>
+      {byRule && !running && ready && (
+        <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" disabled={busy} onClick={() => change({ read: { provider: view.ai.provider, model: "" } })}>
+          एआई से विस्तार लिखवाएँ
+        </button>
+      )}
+    </div>
   );
   const print = () => printPage({ name: cleanName("जन्म कुंडली", person ? person.input.name : "", hindiDate(todayYmd())), orientation: "portrait", margin: "12mm 12mm" });
   const acts = c && (
@@ -449,8 +466,8 @@ export default function Kundali() {
             {panel("grah", <Grah c={c} />)}
             {tabs.some(([id]) => id === "yog") && panel("yog", <Yog c={c} />)}
             {panel("samay", <Samay c={c} />)}
-            {tabs.some(([id]) => id === "dhan") && panel("dhan", <Dhan c={c}>{!moneyOf(c).length && wait}</Dhan>)}
-            {tabs.some(([id]) => id === "phal") && panel("phal", <Phal c={c}>{!lifeOf(c).length && wait}</Phal>)}
+            {tabs.some(([id]) => id === "dhan") && panel("dhan", <Dhan c={c}>{wait}</Dhan>)}
+            {tabs.some(([id]) => id === "phal") && panel("phal", <Phal c={c}>{wait}</Phal>)}
             {panel("upay", <Upay c={c} />)}
             {panel("jaanch", <Jaanch c={c} />)}
             {!person &&

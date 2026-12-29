@@ -85,6 +85,11 @@ sidereal frame, vargas, dasha, shadbala, ashtakavarga, yogas; held to Swiss Ephe
 in a worker thread so the desk's prices never wait; `server/kundali-people.js` keeps the people (records `kundali_people`), and has
 the chosen AI write the Hindi reading in six parts from the calculated facts (age, gender, work, marriage and the questions go too; name, birth date, time and place do not). Places
 come from GeoNames (CC BY 4.0): `jyotish/places.json` and `jyotish/villages.txt.br`.
+A reading is there the moment the chart is made, with no AI at all: `jyotish/phal.js` writes every subject, every mahadasha and
+antardasha, the year ahead, the yogas, doshas, remedies and the debt (`jyotish/rin.js`) from classical rules over the calculated
+chart (`gyan*.js` hold the rules' words, `lens.js` the questions a rule asks of a chart). What an AI writes takes the place of the
+same part only. A company that rejects its key, has no credit, or refuses the model hands the reading to the next company with a
+saved key (the free ones first), and the page says which wrote it.
 
 **Expenses (2026-11-20; `server/expenses.js`, `src/admin/expenses/`).** The owner's expense tracker, under Personal on
 /me, superadmins only (one shared ledger). An entry is a day, an amount, one of 52 categories in 8 groups, a few words,
