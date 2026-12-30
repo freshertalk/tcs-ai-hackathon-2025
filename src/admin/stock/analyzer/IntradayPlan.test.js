@@ -43,6 +43,15 @@ const PLAN = {
   stale: false,
 };
 
+test("the record stands beside a random level's, and an unproven side is called a side", () => {
+  const chance = { random: 11, p: 0.14, better: false, text: "made money on 14 of 22 days, a random level at this distance 11 of 22: no better than chance" };
+  const long = { ...PLAN.record.lean.long, trades: 22, wins: 14, winRate: 64, chance, randomR: 0.1, verdict: "no better than chance" };
+  render(<IntradayPlan symbol="SBIN" data={{ ...PLAN, decision: { ...PLAN.decision, proven: false }, record: { ...PLAN.record, lean: { ...PLAN.record.lean, long } } }} />);
+  expect(screen.getByText("LONG side")).toBeTruthy();
+  expect(screen.getByText("random level 50% · no better than chance").getAttribute("data-tip")).toMatch(/14 of 22 days, a random level at this distance 11 of 22/);
+  expect(screen.getByText("· random 50%")).toBeTruthy();
+});
+
 test("the next trading day skips weekends and the NSE holidays on file", () => {
   expect(nextTradingDay("2026-11-20")).toBe("2026-11-23"); // Friday -> Monday
   expect(nextTradingDay("2026-11-23")).toBe("2026-11-25"); // 24 Nov 2026 is Guru Nanak Jayanti

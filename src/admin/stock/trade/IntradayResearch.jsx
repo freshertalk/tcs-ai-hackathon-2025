@@ -161,7 +161,7 @@ export default function IntradayResearch({ watchlist = [], onOpen = null, slot =
                         {inr(p.range.low)} – {inr(p.range.high)}
                       </td>
                       <td className="ir-plan">{trigger(p)}</td>
-                      <td>{rec && rec.trades ? `${rec.winRate}% of ${rec.trades} · ${rec.avgR > 0 ? "+" : ""}${num(rec.avgR, 2)}R` : "—"}</td>
+                      <td data-tip={rec && rec.chance ? `It ${rec.chance.text}. ${rec.verdict}.` : undefined}>{rec && rec.trades ? `${rec.winRate}% of ${rec.trades} · ${rec.avgR > 0 ? "+" : ""}${num(rec.avgR, 2)}R` : "—"}</td>
                       <td>{p.decision.strength ?? "—"}</td>
                     </tr>
                   );

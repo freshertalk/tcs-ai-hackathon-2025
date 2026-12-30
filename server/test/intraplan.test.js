@@ -87,6 +87,21 @@ const noise = (r) => {
 };
 const quiet = (r) => ({ gap: 0, path: Array.from({ length: 76 }, (_, j) => 1 + 0.0004 * Math.sin(j / 4) + (j === 0 ? 0 : (r() - 0.5) * 0.0002)) });
 
+/**
+ * A stock on which the opening range is the one price that matters: its width differs from day to day, the price first goes nearly to one
+ * side of it (which sets off any nearer level the wrong way), then breaks the other side and runs. Two days up, two days down.
+ */
+const rangeDay = (r, pc, i) => {
+  const w = [0.002, 0.006, 0.003, 0.007, 0.004][i % 5];
+  const s = i % 4 < 2 ? 1 : -1;
+  const path = Array.from({ length: 76 }, (_, j) => {
+    if (j <= 3) return 1 + s * w * [0, 1, -1, 0][j];
+    if (j <= 9) return 1 - s * w * 0.95 * Math.sin((Math.PI * (j - 3)) / 6);
+    return 1 + s * 0.03 * Math.min(1, (j - 9) / 40);
+  });
+  return { gap: 0, path };
+};
+
 /* ------------------------------------------------------------------------------------- tests */
 
 test("a rising stock whose breaks keep running: a LONG plan, a positive replayed record, habits and odds", () => {
@@ -111,20 +126,32 @@ test("a rising stock whose breaks keep running: a LONG plan, a positive replayed
   assert.equal(p.nextSession, nextWeekday(daily[daily.length - 1].t));
 });
 
-test("the same rising stock the evening after two down days: no clear lean, so the opening-range break", () => {
+test("the same rising stock the evening after two down days: no clear lean, and a break that any level equals is no edge", () => {
   const { daily, bars } = world({ n: 230, dayFn: trendUp });
   const p = buildIntradayPlan({ daily, bars5: bars.slice(-120 * 75) });
   assert.equal(p.lean.call, "neutral");
-  assert.equal(p.decision.kind, "orb");
-  assert.ok(p.decision.checklist.some((c) => /9:15–9:30/.test(c)));
+  assert.equal(p.decision.kind, "wait", "every price above the open pays on this stock, so the range's edge is not shown to matter");
+  assert.match(p.record.orb.chance.text, /^made money on 120 of 120 days, a random level at this distance 120 of 120: no better than chance$/);
+  assert.equal(p.record.orb.verdict, "no better than chance");
 });
 
-test("an expected gap far through the long trigger turns the plan into the opening-range break", () => {
-  const { daily, bars } = world({ n: 228, dayFn: trendUp });
-  const calm = buildIntradayPlan({ daily, bars5: bars.slice(-120 * 75) });
-  assert.equal(calm.decision.kind, "long");
-  const gapped = buildIntradayPlan({ daily, bars5: bars.slice(-120 * 75), gift: { available: true, last: 26000, changePct: 3 } });
-  assert.ok(gapped.open.expected > gapped.plans.long.entry);
+test("an expected gap far through the trigger turns the plan into the opening-range break, where that break is proven", () => {
+  const at = (n, more = {}) => {
+    const { daily, bars } = world({ n, dayFn: rangeDay });
+    return buildIntradayPlan({ daily, bars5: bars.slice(-120 * 75), ...more });
+  };
+  const lost = at(226);
+  assert.equal(lost.decision.kind, "orb", "the rules behind the lean lost here, and the range has beaten random levels as far away");
+  assert.equal(lost.decision.proven, true);
+  assert.match(lost.record.orb.chance.text, /^made money on 72 of 72 days, a random level at this distance \d+ of 72: better than chance$/);
+  assert.ok(lost.record.orb.randomR < 0.5 && lost.record.orb.avgR > 1);
+  assert.ok(lost.decision.checklist.some((c) => /9:15–9:30/.test(c)));
+  const calm = at(228);
+  assert.equal(calm.decision.kind, "short");
+  assert.match(calm.decision.headline, /Watch only: not proven on this stock$/);
+  assert.match(calm.decision.why, /the record is no proof \(\+0\.\d+R a trade over 60 days, too close to nothing\)/);
+  const gapped = at(228, { gift: { available: true, last: 26000, changePct: -3 } });
+  assert.ok(gapped.open.expected < gapped.plans.short.entry);
   assert.equal(gapped.decision.kind, "orb", "a trigger jumped at the open is stale: the day's own range sets the levels (it has held up here)");
   assert.ok(gapped.decision.against.some((x) => /trigger has been jumped/.test(x)));
 });
@@ -147,15 +174,21 @@ test("random sessions: no rule is reported as having held up", () => {
   }
 });
 
-test("28 Dec 2026: a record is good enough to plan on only after 20 trades and a profit clear of its own error", () => {
+test("a record is reliable only after 30 days, a profit three times its own error, and more good days than a random level has", () => {
   const { stats, reliable } = require("../market/intraplan");
-  const of = (wins, losses) => stats([...Array(wins).fill({ r: 1.5, how: "target" }), ...Array(losses).fill({ r: -1, how: "stop" })]);
+  const coin = [1.5, -1, 1.5, -1];
+  const of = (wins, losses, rand = coin) => stats([...Array(wins).fill({ r: 1.5, how: "target" }), ...Array(losses).fill({ r: -1, how: "stop" })], rand);
   assert.equal(of(4, 4).avgR, 0.25);
   assert.equal(reliable(of(4, 4)), false, "four wins in eight is a coin: the old rule took it as having held up");
-  assert.equal(of(7, 1).verdict, "positive, not proven", "eight trades never hold up a method");
+  assert.equal(of(7, 1).verdict, "too few to judge", "eight days never hold up a method");
+  assert.equal(of(20, 2).verdict, "too few to judge", "nor do twenty-two, however good");
+  assert.equal(of(2, 8).verdict, "did not pay", "a loss is said sooner: it only stops a trade");
   assert.equal(reliable(of(17, 23)), false, "+0.06R over 40 trades is within its own error");
-  assert.equal(reliable(of(24, 16)), true, "+0.5R over 40 trades");
-  assert.equal(of(24, 16).verdict, "held up");
+  assert.equal(reliable(of(24, 16)), false, "+0.5R over 40 trades, t 2.6: enough until 30 Dec 2026");
+  assert.equal(of(28, 12).verdict, "held up");
+  assert.equal(of(28, 12).chance.text, "made money on 28 of 40 days, a random level at this distance 20 of 40: better than chance");
+  assert.equal(of(28, 12, [1.5, 1.5, 1.5, -1]).verdict, "no better than chance", "the same record where random levels do as well");
+  assert.equal(reliable(stats([...Array(28).fill({ r: 1.5, how: "target" }), ...Array(12).fill({ r: -1, how: "stop" })])), false, "nothing to compare with: not reliable");
 });
 
 test("a stock that barely moves is AVOID: costs would eat the risk", () => {
@@ -290,4 +323,28 @@ test("30 Dec 2026: once the session trades, the plan reads the open that happene
   assert.equal(flat.open.known, true);
   // no bar of today yet (the daily series ends yesterday): nothing is known, as before
   assert.equal(buildIntradayPlan({ daily, marketOpen: true, bars5: bars.slice(-120 * 75) }).open.known, false);
+});
+
+test("a level against chance: the counts in words, and how often a coin does as well (30 Dec 2026)", () => {
+  const { luck, besides, firstBreak } = require("../market/intraplan");
+  assert.ok(Math.abs(luck(20, 30, 0.5) - 0.0494) < 1e-3);
+  assert.ok(Math.abs(luck(14, 22, 0.5) - 0.1431) < 1e-3);
+  assert.deepEqual([luck(0, 10, 0.3), luck(3, 10, 0), luck(10, 10, 1)], [1, 0, 1]);
+  assert.equal(besides(14, 22, 0.5, "held on").text, "held on 14 of 22 days, a random level at this distance 11 of 22: too few days to tell");
+  assert.equal(besides(28, 44, 0.5, "held on").text, "held on 28 of 44 days, a random level at this distance 22 of 44: better than chance");
+  assert.equal(besides(26, 44, 0.5, "held on").text, "held on 26 of 44 days, a random level at this distance 22 of 44: no better than chance");
+  const b = (h, l, c = 100) => ({ t: "2026-12-01T10:00:00+0530", o: 100, h, l, c });
+  assert.deepEqual(firstBreak([b(103, 99), b(100, 99), b(102, 99), b(103, 97, 102.5)], 1, 101, 98), { side: "up", at: 2, held: true });
+  assert.equal(firstBreak([b(103, 97), b(102, 97)], 1, 101, 98).side, null, "both sides in one bar: no clean break");
+});
+
+test("levels without meaning are called reliable on almost no stock (30 Dec 2026)", () => {
+  let called = 0;
+  for (let seed = 101; seed <= 125; seed += 1) {
+    const { daily, bars } = world({ dayFn: noise, seed });
+    const p = buildIntradayPlan({ daily, bars5: bars.slice(-120 * 75) });
+    for (const s of [p.record.lean.long, p.record.lean.short, p.record.both, p.record.orb]) if (s.verdict === "held up") called += 1;
+    assert.ok(!p.decision.proven);
+  }
+  assert.equal(called, 0);
 });
