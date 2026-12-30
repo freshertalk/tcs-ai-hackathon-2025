@@ -271,7 +271,7 @@ function Written({ d, aiNow, onLesson, busy }) {
           ))}
         </ul>
       )}
-      {d.lessons.length > 0 && <p className="vd-note">Nothing is saved unless you add it. A lesson you add is followed by the AI strategist from its next plan; you can edit or remove it on the AI strategist tab.</p>}
+      {d.lessons.length > 0 && <p className="vd-note">Nothing is saved unless you add it. A lesson you add is written into the trading-skills file and tried by the AI strategist when there are enough scored plans to compare it with; you can remove it on the AI strategist tab.</p>}
 
       {d.caveat && <p className="vd-note vd-note--caveat">{d.caveat}</p>}
       <p className="adm-small">

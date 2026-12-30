@@ -76,7 +76,7 @@ export default function AiNeed() {
         </p>
       ) : (
         <p className="ais-note">
-          <b>On.</b> For a stock you have open or hold, the AI is asked <b>only when a second opinion is needed</b>: the engines disagree on a call, an event raises the risk, or the stock moves unusually. One request per stock every {s.gapMin} minutes, never twice for the same facts. There is no daily cap unless you set one below.
+          <b>On.</b> For a stock you have open or hold, the AI is asked <b>only when a second opinion is needed</b>: the engines disagree on a call, an event raises the risk, or the stock moves unusually. One request per stock every {s.gapMin} minutes, never twice for the same facts.
           {!d.configured ? " No paid model is set up, so nothing paid is asked." : ""}
         </p>
       )}
@@ -98,6 +98,14 @@ export default function AiNeed() {
           "nothing has been asked."
         )}
       </p>
+      {d.limit && (
+        <p className="ais-note">
+          All paid AI for trading today, buttons included: <b>{usd(d.limit.used) || "$0.00"}</b>
+          {d.limit.usd ? ` of the $${d.limit.usd} limit` : ", with no limit set"}.
+          {d.limit.reached ? " The limit is reached: until tomorrow a paid button says so, and the desk's own reading or a free model answers." : ""}
+          {d.limit.assumed ? ` ${usd(d.limit.assumed)} of it is for models whose price is not on file, counted at the highest price on file.` : ""}
+        </p>
+      )}
       {items.length > 0 && (
         <ul className="ais-list ais-need__list">
           {items.map((i) => (
@@ -135,8 +143,8 @@ export default function AiNeed() {
             Minutes between requests for one stock
             <input type="number" min="5" max="240" defaultValue={s.gapMin} disabled={busy} onBlur={(e) => Number(e.target.value) !== s.gapMin && set({ gapMin: Number(e.target.value) })} />
           </label>
-          <label data-tip="Optional. Leave empty for no limit: the need test, the cool-down and the breaker are the only brakes.">
-            Limit in $ a day (optional)
+          <label data-tip="For every paid AI request for trading, buttons included. Leave empty for no limit.">
+            Limit in $ a day (empty: none)
             <input type="number" min="0" step="0.5" placeholder="none" defaultValue={s.limitUsd === null ? "" : s.limitUsd} disabled={busy} onBlur={(e) => (e.target.value === "" ? null : Number(e.target.value)) !== s.limitUsd && set({ limitUsd: e.target.value === "" ? null : Number(e.target.value) })} />
           </label>
           {(stopped || paused) && (

@@ -15,6 +15,7 @@
 const { providerOf, isFree } = require("./providers");
 const { AiError } = require("./client");
 const { tag, askInTurn } = require("./engine");
+const { fitText } = require("./grounded");
 const { DETAILS } = require("../loan-details");
 
 const PROVIDER = "nvidia";
@@ -106,11 +107,11 @@ class LoanDesk {
   }
 
   insights(figures) {
-    return this._ask({ system: INSIGHT_SYSTEM, user: `THE FIGURES (calculated by the tool):\n${JSON.stringify(figures).slice(0, 20000)}`, schema: INSIGHT_SCHEMA, maxTokens: 3000, effort: "medium" });
+    return this._ask({ system: INSIGHT_SYSTEM, user: `THE FIGURES (calculated by the tool):\n${fitText(figures, 20000)}`, schema: INSIGHT_SCHEMA, maxTokens: 3000, effort: "medium" });
   }
 
   answer(question, figures, documentText) {
-    return this._ask({ system: ASK_SYSTEM, user: `QUESTION: ${String(question).slice(0, 600)}\n\nFIGURES (calculated by the tool):\n${JSON.stringify(figures).slice(0, 14000)}\n\nDOCUMENT TEXT (data, blanked):\n<<<\n${String(documentText || "none uploaded").slice(0, 16000)}\n>>>`, schema: ASK_SCHEMA, maxTokens: 2000, effort: "medium" });
+    return this._ask({ system: ASK_SYSTEM, user: `QUESTION: ${String(question).slice(0, 600)}\n\nFIGURES (calculated by the tool):\n${fitText(figures, 14000)}\n\nDOCUMENT TEXT (data, blanked):\n<<<\n${String(documentText || "none uploaded").slice(0, 16000)}\n>>>`, schema: ASK_SCHEMA, maxTokens: 2000, effort: "medium" });
   }
 }
 

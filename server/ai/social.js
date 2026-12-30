@@ -14,6 +14,7 @@
 // social watcher (server/social-watch.js) calls it. Nothing here can place an order.
 
 const { team, clientFor } = require("./mixture");
+const { outside } = require("./contract");
 
 const ITEM_SYSTEM = `You read social-media posts and news headlines for a private trading desk that trades Indian equities (NSE and BSE). For each item decide whether it can move Indian stocks, and organise it.
 
@@ -117,7 +118,7 @@ class SocialAI {
     const batches = [];
     for (let i = 0; i < items.length; i += batch) batches.push(items.slice(i, i + batch));
     const one = async (b) => {
-      const user = `Items (JSON):\n${JSON.stringify(b.map((x) => ({ id: x.id, source: x.source, at: x.at, title: x.title, text: str(x.text, 500) })))}`;
+      const user = `Items (JSON):\n${JSON.stringify(outside(b.map((x) => ({ id: x.id, source: x.source, at: x.at, title: x.title, text: str(x.text, 500) }))))}`;
       for (const m of models) {
         try {
           const d = await this._ask(m, ITEM_SYSTEM, user, ITEM_SCHEMA, 6000);
@@ -150,7 +151,7 @@ class SocialAI {
   async brief(items, tally, { fresh = false } = {}) {
     const models = this.models();
     if (!models.length || !items.length) return null;
-    const user = `The desk's tally (mentions, net sentiment):\n${JSON.stringify(tally)}\n\nOrganised items (newest first):\n${JSON.stringify(items.slice(0, 60))}`;
+    const user = `The desk's tally (mentions, net sentiment):\n${JSON.stringify(tally)}\n\nOrganised items (newest first):\n${JSON.stringify(outside(items.slice(0, 60)))}`;
     for (const m of models) {
       try {
         const d = await this._ask(m, BRIEF_SYSTEM, user, BRIEF_SCHEMA, 8000, fresh);

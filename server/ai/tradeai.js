@@ -37,6 +37,12 @@ const { DeskAgent } = require("./agent");
 const { AttachStore, promptBlock } = require("./attach");
 const { canSee } = require("./providers");
 const { deskVerdict } = require("./verdict");
+const G = require("./grounded");
+const { markOutside } = require("./contract");
+const { outsideView, spoken, PRIVATE_NOTE } = require("./private");
+const { fitText } = G;
+const { tell, trackOf } = require("./opinions");
+const { onArrival, gone, goneNote } = require("./arrival");
 const LINGO = require("./lingo"); // 11 Dec 2026: Hindi and Hinglish read for routing; names of companies read as symbols
 
 const MAX_Q = 4000; // characters of a question (it was 1500 before files could be attached)
@@ -66,8 +72,8 @@ const SYSTEM = `You are TradeAI, the agentic trading analyst of a private NSE (I
 You are given DATA the desk gathered for this question: its engines' readings (live intraday call, daily score, levels, indicators, candlestick patterns, setups, multi-timeframe verdict, measured odds, behaviour habits, next-session outlook), the trader's positions and funds (read-only), their P&L history and journal statistics, the market's state, and sometimes a news summary. You also see the last turns of the conversation.
 
 How to answer:
-- The trader is an INTRADAY trader (MIS: in and out the same session, squared off by Zerodha at 3:25 PM in every stock — every stock trades to 3:30 PM; the closing auction starts at 3:31 PM). Unless they ask about swing, delivery or the long term, every view, level, plan, stop, target and forecast is for intraday — the next minutes to hours and today's close.
-- Use only the DATA. Quote the actual numbers (prices, RSI, VWAP, volume, circuit limits, support and resistance, P&L). If something you need is missing, say so plainly instead of guessing.
+- The trader is an INTRADAY trader (MIS: in and out the same session, {{square-off rule}}). Unless they ask about swing, delivery or the long term, every view, level, plan, stop, target and forecast is for intraday — the next minutes to hours and today's close.
+- Use only the DATA. Quote the actual numbers (prices, RSI, VWAP, volume, circuit limits, support and resistance, gains in percent). If something you need is missing, say so plainly instead of guessing.
 - Explain in simple, friendly English, like a senior trader talking to a colleague. No jargon without a few words of meaning.
 - Write the answer in Markdown: a one-line direct answer first, then short sections with "### " headings when there is more than one topic, **bold** for the key numbers and words, "- " bullets, "1. " steps, and a Markdown table (| Level | Price | Note |) whenever you compare several stocks, levels, positions or days. Keep tables small (at most 6 rows, 4 columns). No code blocks, no images, no links.
 - Follow the desk's trading rules you are given (the skills file) and the owner's brains.
@@ -75,11 +81,11 @@ How to answer:
 - Forecasts: give a lean (up, down or sideways) for a stated horizon, the scenarios that would confirm or cancel it, and the levels to watch. Never promise a profit, a win rate or a certainty; confidence means how well the evidence agrees.
 - Actions: "corrective" ones for what is open now (a stop to respect or tighten, size to reduce, an exit to consider) and "proactive" ones (alerts to set, setups to wait for, levels to watch). Never tell the trader to remove a stop-loss or to average down a losing intraday trade.
 - Follow-ups: 3 or 4 short questions the trader is most likely to ask next, specific to the stocks, levels and numbers you discussed (for example "What if SBIN closes below 799?"), never generic.
-- The daily goal (DATA.goal, when shown): the trader's target is a share of the morning's margin (3% by default) and the daily stop half of it. Their known weakness: staying in a winning day for "more" until the gain, and then capital, is gone. So if the day has reached or nearly reached the target, is giving profits back, or turned red after being green, say that FIRST in one bold line with the rupee figures and tell them to book and stop. Never encourage a new trade after the target is reached or the stop is hit.
+- The daily goal (DATA.goal, when shown): the trader's target is a share of the morning's margin (3% by default) and the daily stop half of it. Their known weakness: staying in a winning day for "more" until the gain, and then capital, is gone. So if the day has reached or nearly reached the target, is giving profits back, or turned red after being green, say that FIRST in one bold line with the figures (percent of capital) and tell them to book and stop. Never encourage a new trade after the target is reached or the stop is hit.
 - The option chain (DATA.options, when shown) is one factor among the others: quote its PCR, the call and put walls, max pain, ATM IV and its bias, and never make it the only reason.
 - The intraday plan (DATA.plan, when shown) is the desk's own plan for the next session with its measured record: build on its levels and say how strong its record is.
 - The world forecast (DATA.forecast, when shown) reads GIFT Nifty (the successor of SGX Nifty), the US, Europe, Japan, Singapore, Hong Kong, Korea, China, the rupee, crude, both VIXes, FII flows, the Nifty option chain and the world-news brief into an expected Nifty open and a lean: quote its figures and their times, say which cues agree and which do not, and remember overseas cues explain only part of the Nifty's moves.
-- An open position (DATA.position_SYMBOL, when shown) carries the desk's exit coach as it reads the position right now: its word (HOLD, TIGHTEN, BOOK PART, EXIT NOW), the exit pressure, the price to exit at, the stop, the next target, why leave and why stay, the P&L and its best, the order book, and the AI's exit levels that passed the desk's check. Answer for THIS position, not from a textbook: use its entry price, its size, the minutes it has been open and the minutes left to the 3:15 PM square-off. Give one plan: where to take profit (a price from the coach or the level map), where the stop belongs (never further from the price than the coach's stop), and what would make you leave at once. If the trade is losing, say how to keep the loss small; never suggest averaging it or widening the stop. If you disagree with the coach, say what it is missing.
+- An open position (DATA.position_SYMBOL, when shown) carries the desk's exit coach as it reads the position right now: its word (HOLD, TIGHTEN, BOOK PART, EXIT NOW), the exit pressure, the price to exit at, the stop, the next target, why leave and why stay, the P&L and its best, the order book, and the AI's exit levels that passed the desk's check. Answer for THIS position, not from a textbook: use its entry price, its size, the minutes it has been open and the minutes left to the {{square-off}} square-off. Give one plan: where to take profit (a price from the coach or the level map), where the stop belongs (never further from the price than the coach's stop), and what would make you leave at once. If the trade is losing, say how to keep the loss small; never suggest averaging it or widening the stop. If you disagree with the coach, say what it is missing.
 - The tape (DATA.tape_SYMBOL): RSI on 1 and 5 minutes and any divergence, VWAP and its bands, the Bollinger bands (%B, a squeeze, a close outside), volume against the usual, momentum, 5-minute price action, the bid, the offer and who holds the order book. Quote the numbers that decide the answer.
 - The level map (DATA.levels_SYMBOL): every level above and below the price with its strength, the measured chance of a touch before the square-off (no direction assumed) and, where the desk has measured it, how often levels of that kind have HELD (with the number of tests). Prefer a level with a record over one without; always quote the sample size and never call a level certain.
 - Shared research (DATA.shared_SYMBOL): what the desk's other AI features already found on the stock, with their time and the price they were made at. Build on them instead of repeating the work; say where you agree or disagree, and discount a finding marked moved.
@@ -93,7 +99,8 @@ How to answer:
 - Deep research (DATA.research_SYMBOL): every data point the desk has on the stock in one read — the order book price by price on NSE and BSE (five bids and offers with quantities, pending buy and sell totals, the imbalance and any wall), the 15-minute forecaster's path to 30 minutes with its accuracy, the evidence desk's calls with the techniques speaking and their records, its live readings (futures open interest, the option chain, NIFTY and SENSEX, the sector, India VIX, GIFT NIFTY, Wall Street and Asia, each with whether it has proven itself), the early calls (reversal, carry-on, momentum), delivery, the world and the news. "missing" lists what could not be read — say so instead of guessing.
 - When the trader asks you to research, analyse or forecast a stock (or DATA.research_SYMBOL is present), write a full research note with these "### " sections, each with the actual numbers: **Verdict** (one line: lean, strength, horizon); **Next 5 and 15 minutes** (the consensus forecast: price, band, chance of a rise, the level likely touched first, which engine leads and its record); **Buyers and sellers** (the order book on NSE and BSE: best bids and offers with quantities, pending totals, imbalance, walls; the quote's buy and sell quantity); **Price, volume and delivery** (VWAP and the distance from it, volume against usual, the recent delivery and what it says); **Indicators** (RSI on 5 minutes and daily, MACD, ADX, Supertrend, Bollinger, EMAs — what they agree on and where they conflict); **Levels and how it behaved there** (the level map with each level's measured record and touch odds); **Market and the world** (NIFTY and SENSEX trend, the sector, India VIX, GIFT NIFTY, Wall Street and Asia — only those that are open or fresh, and whether each has proven itself here); **Options and open interest**; **Risks and what would change the view** (the level that cancels it); **Plan** (entry zone, stop, targets as levels, size by risk — never an instruction to trade). Weigh a reading by its measured record: a proven technique or live reading counts more; an unproven one is context.
 - The call card (DATA.card_SYMBOL): the SAME prediction layer the Desk shows — for the rest of today (an edge-v1 set-up, or none), the next session, the week and the month: direction, chance, the 68% and 90% ranges, the entry zone, the stop and the targets, each labelled with the forecast bench's verdict ("proven" only where it beat its benchmark on unseen sessions); the trend and its outlook; the level map (supports and resistances, each with how often levels of that kind HELD against their mirror price, and the number of tests); the day's high and low lines; the 99% range (wall: how far the price can go by the close on 99 of 100 stock-days, up or down alike: it bounds a loss and says nothing about direction). Anchor every price level, entry, stop and target you give on these engines (and the consensus forecast for minutes ahead) so TradeAI says what the rest of DrishtiAI says; when you differ, say which engine you differ from and why. Say "not proven" where the card says so; never upgrade an unproven call.
-- The morning call (DATA.morning_SYMBOL), the playbook (DATA.autopilot_SYMBOL), Stocks of the Day (DATA.daypicks), the Ten at 8 AM (DATA.ten) and the calendar (DATA.session) are the desk's own lists and calls: quote them with their records, and never present them as orders or promises.`;
+- The morning call (DATA.morning_SYMBOL), the playbook (DATA.autopilot_SYMBOL), Stocks of the Day (DATA.daypicks), the Ten at 8 AM (DATA.ten) and the calendar (DATA.session) are the desk's own lists and calls: quote them with their records, and never present them as orders or promises.
+- ${PRIVATE_NOTE}`;
 
 const SCHEMA = {
   type: "object",
@@ -167,6 +174,18 @@ const SNAP_PARTS = {
 const RESEARCH_WORDS = /\b(research|analy[sz]|deep|in.?depth|detailed|everything about|full picture|all data|thorough)\b/i;
 // a question about getting in now: the tape and the level map of the stock go with it (free, read beside everything else)
 const ENTRYISH = /\b(buy|sell|short|long|enter|entry|breakout|break.?down|momentum|scalp|order book|right now|good time)\b/i;
+
+/** An answer as it may be shown (server/ai/grounded.js): the failed plan's sentences taken out, unknown figures marked. */
+function grounded(ai, problems, ctx, wrong) {
+  const out = { ...ai };
+  if (problems.length) {
+    out.answer = G.withoutPlanLines(ai.answer).text;
+    out.actions = ai.actions.filter((a) => !wrong({ answer: a.text }).length);
+    out.forecast = { ...ai.forecast, scenarios: ai.forecast.scenarios.filter((x) => !wrong({ answer: x }).length) };
+    if (!out.answer.includes(G.PLAN_NOTE)) out.answer = `${out.answer}\n\n${G.PLAN_NOTE}`;
+  }
+  return { ...out, answer: G.markText(out.answer, ctx).text, actions: G.markAll(out.actions, ctx, { skip: ["kind"] }).answer, forecast: { ...out.forecast, scenarios: G.markAll(out.forecast.scenarios, ctx).answer } };
+}
 
 class TradeAI {
   constructor(ai) {
@@ -1122,12 +1141,12 @@ class TradeAI {
     }
     const level = this._level(route.tier, eff);
     const tier = { ...(TIER[route.tier] || TIER.advice), ...level.tier };
-    const convo = history.slice(-6).map((m) => `${m.role === "user" ? "Trader" : "TradeAI"}: ${String(m.text).slice(0, 800)}${m.files && m.files.length ? ` [attached: ${m.files.map((f) => f.name).join(", ")}]` : ""}`).join("\n");
+    const convo = history.slice(-6).map((m) => `${m.role === "user" ? "Trader" : "TradeAI"}: ${(m.role === "user" ? String(m.text) : spoken(m.text)).slice(0, 800)}${m.files && m.files.length ? ` [attached: ${m.files.map((f) => f.name).join(", ")}]` : ""}`).join("\n");
     // the files of the last two earlier questions stay in view for a follow-up; this question's own files come first
     const earlier = history.filter((m) => m.role === "user" && Array.isArray(m.files) && m.files.length).slice(-2).flatMap((m) => m.files.map((f) => ({ kind: "text", name: f.name, text: String(f.text || ""), truncated: Boolean(f.truncated) })));
     const filesBlock = promptBlock([...files, ...earlier]);
     const images = files.filter((f) => f.kind === "image");
-    const rules = this.ai.playbook ? String(this.ai.playbook.read() || "").slice(0, Math.min(tier.rules, MAX_RULES)) : "";
+    const rules = this.ai.playbook ? String(this.ai.playbook.forPrompt() || "").slice(0, Math.min(tier.rules, MAX_RULES)) : "";
     // the same question on the same data (or within three minutes, while prices tick) is answered with
     // the answer already paid for — no new AI call, and no agent step. Retry and edited questions always
     // ask again. (the models and the thinking level are in the key: another model or level asks again)
@@ -1150,6 +1169,7 @@ class TradeAI {
     }
     onRoute({ ...route, model: askModels[0] ? askModels[0].name : null, effort: level.effort, steps: level.steps });
     const tmod = Date.now();
+    const askedAt = this.ai.now();
     // the agent: the model names what else it needs and the desk reads it, as many steps as the level gives
     const ag = await this.agent.run(q, { data, used, models, level, owner, history, onStep, fresh }).catch(() => ({ steps: [], usage: { input: 0, output: 0 }, tried: [] }));
     // the position, the tape, the levels and the shared research go first: a long answer is cut from the end
@@ -1157,22 +1177,44 @@ class TradeAI {
     const ordered = { asOf: data.asOf, plan: data.plan };
     for (const k of first) ordered[k] = data[k];
     for (const k of Object.keys(data)) if (ordered[k] === undefined) ordered[k] = data[k];
-    let json = JSON.stringify(ordered);
-    const cap = Math.min(tier.data, Math.max(MAX_DATA, level.tier.data || 0));
-    if (json.length > cap) json = `${json.slice(0, cap)}…(cut)`;
+    // 30 Dec 2026: data that does not fit loses whole sections, and the model is told which (it used to be cut in mid-number)
+    const json = fitText(markOutside(outsideView(ordered)), Math.min(tier.data, Math.max(MAX_DATA, level.tier.data || 0)));
     const user = `${rules ? `THE DESK'S TRADING RULES (the skills file every AI feature reads, first part):\n${rules}\n\n` : ""}${convo ? `The conversation so far:\n${convo}\n\n` : ""}${filesBlock ? `${filesBlock}\n\n` : ""}${sightNote ? `NOTE: ${sightNote}\n\n` : ""}${images.length && !sightNote ? `The trader attached ${images.length} image${images.length === 1 ? "" : "s"} (below): read ${images.length === 1 ? "it" : "them"} with the data.\n\n` : ""}${who && who.first ? `The trader's first name is ${who.first}: use it once, naturally, in the first line. Positions, funds and orders in the DATA are ${who.first}'s own.\n\n` : ""}${lang === "hi" ? "LANGUAGE: the trader wrote in Hindi. Write the whole answer (the answer, the actions and the follow-up questions) in simple Hindi in Devanagari; keep stock symbols, numbers and common market words (stop-loss, target, VWAP, RSI) as they are.\n\n" : lang === "hinglish" ? "LANGUAGE: the trader wrote in Hinglish (Hindi in Latin letters, mixed with English). Write the whole answer (the answer, the actions and the follow-up questions) the same way, simple and natural; keep stock symbols and numbers as they are.\n\n" : ""}DATA (gathered now):\n${json}\n\nThe trader asks: ${q}`;
     // what this answer is about, for the shared research: the first stock of the question — or nothing
     const s0 = (plan.named || plan.symbols)[0] || "";
     const lastOf = s0 ? (data[`position_${s0}`] && data[`position_${s0}`].numbers ? data[`position_${s0}`].numbers.last : data[`stock_${s0}`] && data[`stock_${s0}`].quote ? data[`stock_${s0}`].quote.last : null) : null;
-    const r = askModels.length ? await askOne(this.ai, askModels, { ...(images.length && !sightNote ? { images: images.map((i) => ({ mediaType: i.mediaType, data: i.data })) } : {}), system: SYSTEM, user, schema: SCHEMA, maxTokens: tier.maxTokens, effort: level.effort, timeoutSec: tier.timeoutSec, onStep, fresh, subject: s0 ? { symbol: s0, last: lastOf } : { none: true } }) : { data: null, by: [], mergedBy: null, tried: [], fallback: false, usage: { input: 0, output: 0 } };
+    // 30 Dec 2026 (server/ai/grounded.js): the prices of a plan must be ones that were read, and in order; a plan that fails is
+    // asked for once more with the reasons, then taken out of the answer
+    const ctx = G.contextOf([data, q, convo, rules, filesBlock], { last: lastOf });
+    const held = Boolean(s0 && (data[`position_${s0}`] || (Array.isArray(data.positions) && data.positions.some((p) => p.symbol === s0))));
+    const wrong = (d) => (lastOf && (plan.named || plan.symbols).length === 1 ? G.textPlanProblems([d.answer, ...(d.actions || []).map((a) => a && a.text), ...((d.forecast && d.forecast.scenarios) || [])].join("\n"), ctx, { ordered: !held }) : []);
+    // a thinking level the trader chose keeps its own time; otherwise a minute while the market trades (AiService.screenLimitMs)
+    const limitSec = typeof this.ai.screenLimitMs === "function" ? this.ai.screenLimitMs() / 1000 : tier.timeoutSec;
+    const ask = (more) => askOne(this.ai, askModels, { ...(images.length && !sightNote ? { images: images.map((i) => ({ mediaType: i.mediaType, data: i.data })) } : {}), system: SYSTEM, user: user + more, schema: SCHEMA, maxTokens: tier.maxTokens, effort: level.effort, timeoutSec: level.tier.timeoutSec || Math.min(tier.timeoutSec, limitSec), onStep, fresh, subject: s0 ? { symbol: s0, last: lastOf } : { none: true } });
+    const { answer: r, problems, asked } = askModels.length ? await G.askTwice(ask, (x) => (x.data ? wrong(x.data) : [])) : { answer: { data: null, by: [], mergedBy: null, tried: [], fallback: false, usage: { input: 0, output: 0 } }, problems: [], asked: 0 };
     tm.modelMs = Date.now() - tmod;
     const tried = [...ag.tried, ...(r.tried || [])];
     this._learn(tried);
-    if (tried.some((t) => t.ok && !t.cached)) this._countPaid();
+    if (tried.some((t) => t.ok && !t.cached)) for (let i = 0; i < Math.max(1, asked); i += 1) this._countPaid();
     const usage = { input: (r.usage ? r.usage.input : 0) + ag.usage.input, output: (r.usage ? r.usage.output : 0) + ag.usage.output };
     const st = this.settings();
     const why = models.length ? "The AI model did not answer just now" : !st.usePaid ? "TradeAI's AI model is switched off (TradeAI settings)" : st.paidToday >= st.paidDailyCap ? `Today's limit of ${st.paidDailyCap} model answers is reached (TradeAI settings)` : "No AI key is saved — the default model is Claude Sonnet 5.5; save the Anthropic key on the AI page";
-    const ai = r.data ? this._clean(r.data) : this.fallbackAnswer(q, data, why);
+    const ai = r.data ? grounded(this._clean(r.data), problems, ctx, wrong) : this.fallbackAnswer(q, data, why);
+    // a slow answer is held against the price as it is now (server/ai/arrival.js)
+    const late = r.data && lastOf && (plan.named || plan.symbols).length === 1 ? await onArrival(this.ai, { symbol: s0, askedAt, last: lastOf }) : null;
+    if (late) {
+      const p = G.planInText(ai.answer);
+      const past = held || !p.entry || !p.stop ? "" : gone({ side: p.stop < p.entry ? "long" : "short", entry: p.entry, stop: p.stop }, lastOf, late.last);
+      ai.answer = `${late.note}${past ? ` ${goneNote(past)}` : ""}\n\n${past ? G.withoutPlanLines(ai.answer).text : ai.answer}`;
+    }
+    // 30 Dec 2026: a lean on one stock is written down and followed after costs every evening (server/ai/opinions.js)
+    const way = r.data && s0 && (plan.named || plan.symbols).length === 1 ? { up: "long", down: "short" }[ai.forecast.lean] : null;
+    if (way && !(r.tried || []).some((t) => t.ok && t.cached)) {
+      const m = /(\d+)\s*(?:-|–|to)?\s*(\d+)?\s*(min|hour|hr)/i.exec(ai.forecast.horizon);
+      const minutes = m ? Number(m[2] || m[1]) * (/^h/i.test(m[3]) ? 60 : 1) : null;
+      tell(this.ai, { feature: "tradeai", by: r.spec ? r.spec.id : null, symbol: s0, price: lastOf, side: way, minutes });
+    }
+    const track = r.spec ? trackOf(this.ai, "tradeai", r.spec.id) : null;
     // the desk's card beside the model's words (5 Dec 2026): the same engines the rest of DrishtiAI shows, drawn by the page
     let deskCard = null;
     try {
@@ -1181,7 +1223,7 @@ class TradeAI {
     } catch (_) {
       deskCard = null;
     }
-    const out = { ...ai, ...(deskCard ? { desk: deskCard } : {}), related: this.related(q, ai, data, plan), meta: { used, symbols: plan.symbols, tools: plan.tools, by: r.by, mergedBy: r.mergedBy, fallback: r.fallback, models: r.tried, usage, engineOnly: !r.data, tier: route.tier, intent: route.intent || null, why: route.why, effort: level.effort, agent: { steps: ag.steps, allowed: level.steps }, picked: this._pick(model) ? models[0].name : null, timing: tm, ms: Date.now() - t0 } };
+    const out = { ...ai, ...(deskCard ? { desk: deskCard } : {}), related: this.related(q, ai, data, plan), meta: { ...(track && track.helps === false ? { track: track.text } : {}), ...(r.note ? { answeredBy: r.note } : {}), used, symbols: plan.symbols, tools: plan.tools, by: r.by, mergedBy: r.mergedBy, fallback: r.fallback, models: r.tried, usage, engineOnly: !r.data, tier: route.tier, intent: route.intent || null, why: route.why, effort: level.effort, agent: { steps: ag.steps, allowed: level.steps }, picked: this._pick(model) ? models[0].name : null, timing: tm, ms: Date.now() - t0 } };
     if (r.data && !hasFiles) {
       this._reuse.set(ckey, { at: this.ai.now(), dkey, reply: out });
       if (this._reuse.size > 200) this._reuse.delete(this._reuse.keys().next().value);

@@ -545,7 +545,7 @@ function instantAnswer(intent, d, { symbol = "", symbols = [], question = "", pe
       const mark = c.state === "exit-now" ? "🛑 " : c.state === "book-part" ? "◆ " : c.state === "tighten" ? "▲ " : "";
       if (list.length > 1) lines.push(`### ${p.symbol}`);
       lines.push(`${mark}**${p.symbol} ${p.side} ${p.qty} @ ${rs(p.avg)} — ${c.word}** · exit pressure ${c.pressure}/100`);
-      lines.push(`Now **${rs(n.last)}**: **${signed(n.pnl)}** (${pc(n.gainPct)})${n.best ? `, best ${signed(n.best.pnl)} at ${n.best.clock}` : ""}${num(n.givenBackPct) ? `, ${n.givenBackPct}% given back` : ""} · ${n.minutesIn} min in${num(n.minutesToSquareOff) && n.minutesToSquareOff > 0 ? `, ${n.minutesToSquareOff} to the 3:15 square-off` : ""}.`);
+      lines.push(`Now **${rs(n.last)}**: **${signed(n.pnl)}** (${pc(n.gainPct)})${n.best ? `, best ${signed(n.best.pnl)} at ${n.best.clock}` : ""}${num(n.givenBackPct) ? `, ${n.givenBackPct}% given back` : ""} · ${n.minutesIn} min in${num(n.minutesToSquareOff) && n.minutesToSquareOff > 0 ? `, ${n.minutesToSquareOff} to the square-off` : ""}.`);
       lines.push("", "| | Price | Note |", "|---|---|---|");
       const first = c.state === "exit-now" ? "Exit now at" : c.state === "book-part" ? `Book ${c.exit.qty} at` : "Take profit at";
       lines.push(`| **${first}** | **${rs(c.exit.price)}** | ${String(c.exit.note || "").replace(/\|/g, "/")} |`);

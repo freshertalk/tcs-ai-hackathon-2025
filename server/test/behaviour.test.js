@@ -125,7 +125,7 @@ function aiStub(answer, { last = 100, atr = 2 } = {}) {
     now: () => Date.parse("2026-11-12T05:00:00Z"),
     log: { log() {}, error() {} },
     configured: () => true,
-    playbook: { read: () => "(skills)" },
+    playbook: { forPrompt: () => "(skills)" },
     brief: async () => ({ brief: { symbol: "INFY", price: { last } }, verdict: { last, quoteLive: true, movement: { atr }, circuit: { upper: 110, lower: 90 }, day: { available: true, state: "long", session: null }, direction: "bullish" } }),
     market: { behaviour: async () => profile },
     _client: () => ({ ask: async (q) => (asked.push(q), { data: answer, usage: { inputTokens: 9, outputTokens: 3 }, model: "claude-opus-5-5" }) }),
@@ -145,9 +145,27 @@ test("the decision weighs today against the stored habits, and its plan is check
   assert.match(ai.asked[0].user, /habits/, "the profile's plain-language habits are sent");
   assert.equal(d.list("INFY").decisions.length, 1);
 
-  // a long with its stop above the entry fails the checks
-  const bad = await new Decision(aiStub({ ...base, decision: "buy", entry: 100, stop: 101, targets: [103] }), checkPlan).decide("INFY");
-  assert.equal(bad.plan.checkStatus, "rejected");
+  // 30 Dec 2026: a long with its stop above the entry is asked for once more with the reason, then shown without its plan
+  const badAi = aiStub({ ...base, decision: "buy", entry: 100, stop: 101, targets: [103] });
+  const bad = await new Decision(badAi, checkPlan).decide("INFY");
+  assert.deepEqual([bad.plan, bad.levelNotes, bad.planNote], [null, "", "Its stop and target did not match the prices it was given, so they are not shown."]);
+  assert.equal(badAi.asked.length, 2);
+  assert.match(badAi.asked[1].user, /did not pass:\n- stop is on the losing side of the entry/);
+  // so is a price from thin air; a break of a level above the price is not "at market" and passes
+  const thin = await new Decision(aiStub({ ...base, decision: "buy", entry: 100, stop: 98.3, targets: [102.6] }), checkPlan).decide("INFY");
+  assert.equal(thin.plan, null);
+  const brk = await new Decision(aiStub({ ...base, decision: "buy", entry: 100.25, stop: 99.25, targets: [101.25, 102.25], level_notes: "R1" }, { atr: 1 }), checkPlan).decide("INFY");
+  assert.equal(brk.plan && brk.plan.checkStatus, "passed", JSON.stringify(brk.planNote || ""));
+
+  // an answer that took a minute is held against the price as it is now: here the entry went by meanwhile
+  const slow = aiStub({ ...base, decision: "buy", entry: 100, stop: 98.5, targets: [102, 104] });
+  let t = Date.parse("2026-11-12T05:00:00Z");
+  slow.now = () => t;
+  slow.market.quotes = async () => ({ quotes: { INFY: { last: 100.8 } } });
+  const quick = slow._client();
+  slow._client = () => ({ ask: async (q) => ((t += 60000), quick.ask(q)) });
+  const late = await new Decision(slow, checkPlan).decide("INFY");
+  assert.deepEqual([late.decision, late.plan, late.moved, late.planNote], ["buy", null, "The price has moved +0.80% since it was asked (₹100 then, ₹100.8 now).", "Its plan is not shown: the price has already passed its entry of 100."]);
 
   // wait / avoid carry no plan
   const wait = await new Decision(aiStub({ ...base, decision: "wait", entry: 0, stop: 0, targets: [] }), checkPlan).decide("INFY");

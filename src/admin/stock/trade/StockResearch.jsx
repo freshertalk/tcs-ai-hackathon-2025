@@ -419,6 +419,7 @@ export function Analyst({ ai, symbol, onDone }) {
             {ai && !ai.current && <span className="rx-dim"> · from an earlier session</span>}
           </p>
           <p className="rx-ai__sum">{r.summary}</p>
+          {ai && ai.track && <p className="rx-dim">{ai.track.text}</p>}
           <div className="rx-ai__grid">
             <div>
               <h4>Plan</h4>
@@ -436,6 +437,8 @@ export function Analyst({ ai, symbol, onDone }) {
                   <dd>{r.plan && r.plan.standAside}</dd>
                 </div>
               </dl>
+              {r.moved && <p className="rx-dim">{r.moved}</p>}
+              {r.planNote && <p className="rx-dim">{r.planNote}</p>}
             </div>
             <div>
               <h4>Levels that matter</h4>

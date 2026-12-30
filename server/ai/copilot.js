@@ -19,6 +19,7 @@
 const crypto = require("crypto");
 
 const { AiError } = require("./client");
+const { markOutside } = require("./contract");
 const KC = require("../market/situation");
 
 const IST = 5.5 * 3600 * 1000;
@@ -408,7 +409,7 @@ class Copilot {
       knowledge: KC.forVerdict(v, india, { plan: day.plan && day.plan.targets && day.plan.targets.length ? { side: day.plan.side, entry: day.plan.entry, stop: day.plan.stop, t1: day.plan.targets[0].price } : null }),
     };
 
-    const answer = await client.ask({ system: LIVE_SYSTEM, user: `Live snapshot for ${symbol}:\n\n${JSON.stringify(snapshot)}\n\nGive your reading.`, schema: LIVE_SCHEMA, maxTokens: 4000, effort: "low" });
+    const answer = await client.ask({ system: LIVE_SYSTEM, user: `Live snapshot for ${symbol}:\n\n${JSON.stringify(markOutside(snapshot))}\n\nGive your reading.`, schema: LIVE_SCHEMA, maxTokens: 4000, effort: "low" });
     const d = answer.data;
     const read = {
       id: crypto.randomBytes(6).toString("hex"),

@@ -16,6 +16,7 @@
 const crypto = require("crypto");
 
 const { AiError } = require("./client");
+const { clockOf, exitMinFor } = require("../market/session");
 
 const IST = 5.5 * 3600 * 1000;
 const KEEP = 30;
@@ -171,7 +172,7 @@ class Debrief {
       session: date,
       sessionComplete: sc.complete,
       howTheReplayWorks:
-        "At each 5-minute close the rule engine is asked for its call with only what was known then (daily picture as of the previous close; no market-direction, tick or order-book inputs). A change to 'in play' opens one simulated trade at that close: the stop is checked first, then the 1R target; the opposite call closes it; otherwise it is closed at the 3:15 PM square-off. One trade at a time per stock.",
+        `At each 5-minute close the rule engine is asked for its call with only what was known then (daily picture as of the previous close; no market-direction, tick or order-book inputs). A change to 'in play' opens one simulated trade at that close: the stop is checked first, then the 1R target; the opposite call closes it; otherwise it is closed at ${clockOf(exitMinFor(date))}, just before the broker's square-off. One trade at a time per stock.`,
       assumedCostPctPerRoundTrip: sc.costPct,
       totals: sc.totals,
       everyFinishedCallInOrder: sc.curve.map((p) => ({ endedAt: p.t, symbol: p.symbol, side: p.side, how: p.why, netR: p.netR, runningTotalR: p.total })),
@@ -186,7 +187,7 @@ class Debrief {
 
   /** Write the debrief for the latest session, if the key is set. */
   async build({ refresh = false, costPct } = {}) {
-    const client = this.ai._client(); // fails here, before anything is replayed, when no key is set
+    const client = this.ai._client(undefined, { job: true }); // fails here, before anything is replayed, when no key is set
     if (this._busy) return this._busy;
     this._busy = this._build(client, refresh, costPct).finally(() => {
       this._busy = null;
@@ -246,7 +247,7 @@ class Debrief {
     return out;
   }
 
-  /** The trader accepts one suggested lesson: it goes into the trading-skills file, once. */
+  /** The trader accepts one suggested lesson: it goes into the trading-skills file, once, and waits there to be tried (lessons.js). */
   addLesson(id, index) {
     const all = this._all();
     const d = all.find((x) => x.id === id);
@@ -254,7 +255,7 @@ class Debrief {
     const lesson = Number.isInteger(index) ? d.lessons[index] : null;
     if (!lesson) throw new AiError("There is no such lesson in that debrief.", "invalid", 400);
     if (!lesson.added) {
-      this.ai.playbook.appendLessons([lesson.text], d.day);
+      this.ai.addLessons([lesson.text], d.day);
       lesson.added = true;
       this._save(all);
     }

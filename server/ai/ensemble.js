@@ -19,7 +19,8 @@
 //
 // The combination is arithmetic too: each vote (the desk's own included) carries a weight, adjusted
 // by how well that analyst's past calls scored against real prices; the lean is the weighted sum
-// and the agreement is the share of weight on the winning side. A long or short is only called when
+// and the agreement is the share of weight on the winning side (not given when only the desk's own
+// arithmetic spoke: one voice agrees with itself). A long or short is only called when
 // the lean is clear, the agreement is high, the desk's engine does not oppose, no gate is shut, and
 // the plan passes the same arithmetic checks as every other plan (checkPlan). Otherwise the call is
 // "wait" — which is a position. Plans for BOTH sides are always shown.
@@ -28,26 +29,36 @@
 // not a probability of profit and nothing here can promise a winning trade.
 
 const crypto = require("crypto");
-const { makeClient } = require("./providers");
+const { makeClient, providerOf } = require("./providers");
 const { AiError } = require("./client");
 const { buildDirection } = require("../market/direction");
 const { buildOutlook } = require("../market/outlook");
 const { sheet } = require("./research");
 const { barStart } = require("../market/intraday");
+const G = require("./grounded");
+const { markOutside } = require("./contract");
+const { positionView } = require("./private");
+const { tell, trackOf, planOf, costPct } = require("./opinions");
+const { onArrival, gone } = require("./arrival");
 const KC = require("../market/situation");
+const { nextTradingDay } = require("../market/nse-holidays");
 
-const SETTINGS_DEFAULT = { usePaid: true, paidDailyCap: 40, deadlineSec: 90 };
+const SETTINGS_DEFAULT = { usePaid: true, paidDailyCap: 40, deadlineSec: 60 };
 const NAME = "ai/ensemble.json";
 const LAST = "ai/ensemble-last.json";
 const MAX_PREDS = 400;
 const MAX_JOBS = 40;
 const SYMBOL_RE = /^[A-Z0-9][A-Z0-9&._-]{0,24}$/;
 const IST = 5.5 * 3600 * 1000;
-const FLAT = { live: 0.08, research: 0.25 }; // a move smaller than this (in %) counts as flat
-const LEAD_WEIGHT = 1.5;
-const ENGINE_WEIGHT = 3;
+const STILL = { live: 0, research: 0.25 }; // "sideways" is right up to this move (in %), or up to the round trip's cost when that is more
+// 30 Dec 2026: the desk's engine had a fixed 3, whatever its calls had done. It and the analyst that read the news now start
+// level, so neither calls a side the other does not see, and each one's say then moves with its own record.
+const FULL_WEIGHT = 1.5;
+const RECENT_DAYS = 60; // calls of the last 60 days count in full in a record, older ones half
+const KEEP_DAYS = 250;
 const CONF = { low: 0.5, medium: 0.75, high: 1 };
 const MIN_DECIDED = 20;
+const WEIGHT_FLOOR = 0.4;
 
 const num = (x) => typeof x === "number" && Number.isFinite(x);
 const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
@@ -80,7 +91,7 @@ How to work:
 
 const LIVE_SYSTEM = `${COMMON}
 
-Task — LIVE: decide where this stock is more likely to go over the NEXT 15 TO 30 MINUTES, using the live snapshot: price against VWAP, the last 15 and 30 minutes, volume, RSI, structure, the opening range, candle patterns, the order book if present, and the desk's live call. Entries are valid only between 9:30 AM and 2:45 PM IST; everything is closed before the 3:15 PM square-off. Keep the stop between about 0.12 and 0.8 times the daily ATR from the entry. "expected_low" and "expected_high" are the range you expect over the next 30 minutes.`;
+Task — LIVE: decide where this stock is more likely to go over the NEXT 15 TO 30 MINUTES, using the live snapshot: price against VWAP, the last 15 and 30 minutes, volume, RSI, structure, the opening range, candle patterns, the order book if present, and the desk's live call. Entries are valid only between 9:30 AM and 2:45 PM IST; everything is closed before the {{square-off}} square-off. Keep the stop between about 0.12 and 0.8 times the daily ATR from the entry. "expected_low" and "expected_high" are the range you expect over the next 30 minutes.`;
 
 const RESEARCH_SYSTEM = `${COMMON}
 
@@ -153,8 +164,8 @@ const dirOf = (bias) => (bias === "up" || bias === "long" || bias === "long-bias
  * @param weights { [id]: multiplier } from each analyst's record
  */
 function weigh({ det, votes, weights = {}, thresholds }) {
-  const rows = [{ id: "engine", name: "The desk's engine", bias: det.lean === "up" ? "up" : det.lean === "down" ? "down" : "sideways", factor: clamp((det.confidence || 0) / 100, 0.3, 1), w: ENGINE_WEIGHT }];
-  for (const v of votes) rows.push({ id: v.id, name: v.name, bias: v.bias, factor: CONF[v.confidence] || 0.5, w: (weights[v.id] || 1) * (v.lead ? LEAD_WEIGHT : 1) });
+  const rows = [{ id: "engine", name: "The desk's engine", bias: det.lean === "up" ? "up" : det.lean === "down" ? "down" : "sideways", factor: clamp((det.confidence || 0) / 100, 0.3, 1), w: r2((weights.engine || 1) * FULL_WEIGHT) }];
+  for (const v of votes) rows.push({ id: v.id, name: v.name, bias: v.bias, factor: CONF[v.confidence] || 0.5, w: (weights[v.id] || 1) * (v.lead ? FULL_WEIGHT : 1) });
   const total = rows.reduce((s, r) => s + r.w, 0);
   const score = Math.round((rows.reduce((s, r) => s + dirOf(r.bias) * r.factor * r.w, 0) / total) * 100);
   const by = { up: 0, down: 0, sideways: 0 };
@@ -171,7 +182,7 @@ function weightFromRecord(t) {
   if (!t) return 1;
   const decided = (t.right || 0) + (t.wrong || 0);
   if (decided < MIN_DECIDED) return 1;
-  return clamp(1 + ((t.right || 0) / decided - 0.5) * 1.5, 0.4, 1.6);
+  return clamp(1 + ((t.right || 0) / decided - 0.5) * 1.5, WEIGHT_FLOOR, 1.6);
 }
 
 /** The plan of one side from the analysts that would take it, with the desk's plan as the base. */
@@ -187,6 +198,24 @@ function consensusPlan(sideName, enginePlan, votes) {
   const risk = Math.abs(entry - stop);
   const long = sideName === "long";
   return { side: sideName, entry, stop, targets: [tgt, onTick(long ? entry + 2 * risk : entry - 2 * risk)].sort((a, b) => (long ? a - b : b - a)), riskPerShare: r2(risk), riskPct: r2((risk / entry) * 100), rewardToRisk: r2(Math.abs(tgt - entry) / risk), source: "consensus", n: mine.length };
+}
+
+/** What is wrong with the prices of a vote's plans, against what the analyst was sent. */
+const sideProblems = (v, side, sent) => (v[side].take ? G.planProblems({ side, entry: v[side].entry, stop: v[side].stop, targets: [v[side].target] }, sent) : []);
+function voteProblems(data, sent) {
+  const v = cleanVote(data);
+  return ["long", "short"].flatMap((side) => sideProblems(v, side, sent));
+}
+
+/** A vote without the plans that failed, without levels that were not sent, and with unknown figures marked. */
+function groundedVote(v, problems, sent) {
+  const out = { ...v, levels: v.levels.filter((x) => G.wasSent(x, sent)) };
+  if (problems.length) {
+    for (const side of ["long", "short"]) if (sideProblems(v, side, sent).length) out[side] = { take: false };
+    out.planNote = G.PLAN_NOTE;
+  }
+  for (const k of ["summary", "reasons", "risks", "change"]) if (out[k]) out[k] = G.markAll(out[k], sent).answer;
+  return out;
 }
 
 /** Plain arithmetic for a next-session plan (checkPlan's clock rules belong to the live session only). */
@@ -213,7 +242,7 @@ function sanePlan(plan, last, atr) {
  * @param kind     "live" | "research"
  * @param det      pulse (live) or outlook (research), available
  * @param votes    cleaned analyst votes
- * @param ctx      { last, atr, circuit, session, checkPlan }
+ * @param ctx      { last, atr, circuit, session, checkPlan, now: the price when the answer landed, if that took long }
  */
 function combine({ kind, det, votes, weights = {}, ctx }) {
   const live = kind === "live";
@@ -231,6 +260,8 @@ function combine({ kind, det, votes, weights = {}, ctx }) {
       verdict = ctx.checkPlan({ horizon: "intraday", action: sd, entry_type: "at_market", entry: p.entry, stop: p.stop, targets: p.targets, rationale: "", invalidation: "" }, { last: ctx.last, atr: ctx.atr, circuit: ctx.circuit, session: ctx.session });
       verdict = { ok: verdict.status === "passed", checks: verdict.checks };
     } else verdict = sanePlan({ ...p, side: sd }, ctx.last, ctx.atr);
+    const why = live && ctx.now ? gone({ ...p, side: sd }, ctx.last, ctx.now) : "";
+    if (why) verdict = { ok: false, checks: [...verdict.checks, { name: "Its entry is still ahead", ok: false, detail: why }] };
     plans[sd] = { ...p, side: sd, checks: verdict.checks, checkStatus: verdict.ok ? "passed" : "rejected" };
   }
   // the desk's own engine must not be on the other side of the call
@@ -247,16 +278,18 @@ function combine({ kind, det, votes, weights = {}, ctx }) {
     else notes.push(`The ${sd} plan did not pass the arithmetic checks, so the call stays at "${live ? "wait" : "neutral"}".`);
   }
   if (mode === "engine-only") notes.push("No AI analyst answered: this is the desk's own arithmetic read, in full.");
+  const alone = mode === "engine-only"; // one voice: there is nothing for it to agree with
+  const agreed = alone ? "the desk's own arithmetic, no AI" : `${w.agreement}% of the weight agrees`;
   const headline =
     call === "long" || call === "long-bias"
-      ? `${live ? "LONG" : "Next session leans UP"} — ${w.agreement}% of the weight agrees`
+      ? `${live ? "LONG" : "Next session leans UP"} — ${agreed}`
       : call === "short" || call === "short-bias"
-        ? `${live ? "SHORT" : "Next session leans DOWN"} — ${w.agreement}% of the weight agrees`
+        ? `${live ? "SHORT" : "Next session leans DOWN"} — ${agreed}`
         : gates.length && w.lean !== "sideways"
           ? `Leans ${w.lean.toUpperCase()}, but stand aside: ${gates[0]}`
           : w.lean === "sideways"
             ? "No clear lean — standing aside is a position"
-            : `Leans ${w.lean.toUpperCase()}, not strongly enough to call (${w.agreement}% agree)`;
+            : `Leans ${w.lean.toUpperCase()}, not strongly enough to call${alone ? "" : ` (${w.agreement}% agree)`}`;
   const lows = [det.window ? det.window.low : det.range ? det.range.low : null, ...votes.map((v) => v.low)];
   const highs = [det.window ? det.window.high : det.range ? det.range.high : null, ...votes.map((v) => v.high)];
   return {
@@ -264,8 +297,8 @@ function combine({ kind, det, votes, weights = {}, ctx }) {
     call,
     lean: w.lean,
     score: w.score,
-    agreement: w.agreement,
-    confidence: w.confidence,
+    agreement: alone ? null : w.agreement,
+    confidence: alone ? det.confidence || 0 : w.confidence,
     shares: w.shares,
     headline,
     gates,
@@ -277,14 +310,64 @@ function combine({ kind, det, votes, weights = {}, ctx }) {
   };
 }
 
-/** Right, wrong or flat for one lean against what the price then did (move in %). */
-function judge(bias, move, kind) {
-  const thr = FLAT[kind];
+/**
+ * Right or wrong for one lean against what the price then did (move in %). 30 Dec 2026: "right" is a move in the called
+ * direction that paid for the round trip (charges and slippage); before, 0.08% was enough, which a trade on it would have lost.
+ */
+function judge(bias, move, kind, cost) {
   const d = dirOf(bias);
-  if (d === 0) return Math.abs(move) < thr ? "right" : "wrong";
-  if (move * d >= thr) return "right";
-  if (move * d <= -thr) return "wrong";
-  return "flat";
+  if (d === 0) return Math.abs(move) <= Math.max(cost, STILL[kind]) ? "right" : "wrong";
+  return move * d > cost ? "right" : "wrong";
+}
+
+/** Everyone's calls added up: { [id]: { right, wrong, w: { right, wrong } } }, `w` with older days at half. Pure. */
+function tallyOf(days, now) {
+  const from = istDate(now - RECENT_DAYS * 86400000);
+  const out = {};
+  for (const [date, day] of Object.entries(days)) {
+    for (const [id, x] of Object.entries(day)) {
+      const t = out[id] || (out[id] = { right: 0, wrong: 0, w: { right: 0, wrong: 0 } });
+      for (const k of ["right", "wrong"]) {
+        t[k] += x[k] || 0;
+        t.w[k] += (x[k] || 0) * (date >= from ? 1 : 0.5);
+      }
+    }
+  }
+  return out;
+}
+
+/** One scored call, added to its day. */
+function book(days, names, p) {
+  const day = days[istDate(Date.parse(p.at))] || (days[istDate(Date.parse(p.at))] = {});
+  for (const [id, res] of Object.entries(p.scored.results)) {
+    const t = day[id] || (day[id] = { right: 0, wrong: 0 });
+    t[res] = (t[res] || 0) + 1;
+    if (id === "final") names.final = "The final call (when it was not 'wait')";
+    else if (p.names && p.names[id]) names[id] = p.names[id];
+  }
+}
+
+/** Every vote of a call, and the final call when it took a side, against the move. */
+function resultsOf(p, move, cost) {
+  const out = {};
+  for (const [id, bias] of Object.entries(p.votes || {})) out[id] = judge(bias, move, p.kind, cost);
+  const side = dirOf(p.call);
+  if (side) out.final = judge(side > 0 ? "up" : "down", move, p.kind, cost);
+  return out;
+}
+
+/** The trader's position and cash as an outside company sees them: shares and percentages (30 Dec 2026, server/ai/private.js). */
+function traderView(you) {
+  if (!you) return "not available";
+  const p = you.position;
+  const worth = p && typeof p.last === "number" ? Math.abs(p.quantity) * p.last : 0;
+  const capital = typeof you.cash === "number" ? you.cash + worth : null;
+  const s = you.sizing;
+  return {
+    position: p ? { ...positionView(p, { capital }), deskNote: p.note } : "none in this stock",
+    freeCash: capital ? `${Math.round((you.cash / capital) * 100)}% of capital` : null,
+    ...(s ? { sizing: `the desk would risk ${s.riskPct}% of the cash at the plan's stop${s.qty > 0 ? "" : ": there is not enough cash for one share"}` } : {}),
+  };
 }
 
 /* ------------------------------------------------------------------------------------ the class */
@@ -306,7 +389,8 @@ class Ensemble {
     return {
       usePaid: s.usePaid !== false, // "use the AI model" (every model is paid now)
       paidDailyCap: Number.isFinite(Number(s.paidDailyCap)) && s.paidDailyCap !== null && s.paidDailyCap !== undefined ? clamp(Math.round(Number(s.paidDailyCap)), 0, 500) : SETTINGS_DEFAULT.paidDailyCap,
-      deadlineSec: clamp(Math.round(Number(s.deadlineSec)) || SETTINGS_DEFAULT.deadlineSec, 20, 180),
+      // no choice saved: a minute while the market trades, two otherwise (AiService.screenLimitMs)
+      deadlineSec: clamp(Math.round(Number(s.deadlineSec)) || (typeof this.ai.screenLimitMs === "function" ? Math.min(120, this.ai.screenLimitMs() / 1000) : SETTINGS_DEFAULT.deadlineSec), 20, 180),
     };
   }
 
@@ -320,6 +404,8 @@ class Ensemble {
       if (!Number.isFinite(v) || v < lo || v > hi) throw new AiError(`"${k}" must be between ${lo} and ${hi}.`, "invalid", 400);
       next[k] = Math.round(v);
     }
+    const had = this.ai.store.data.settings.aiEnsemble || {};
+    if (patch.deadlineSec === undefined && !Number(had.deadlineSec)) delete next.deadlineSec; // the default moves with the clock: not saved as a choice
     this.ai.store.update((d) => {
       d.settings.aiEnsemble = next;
     });
@@ -337,7 +423,17 @@ class Ensemble {
 
   _state() {
     const d = this.ai.docs.read(NAME, null);
-    return { preds: Array.isArray(d && d.preds) ? d.preds : [], tally: d && d.tally && typeof d.tally === "object" ? d.tally : {}, day: d && d.day && d.day.date ? d.day : { date: null, paid: 0 } };
+    const st = { preds: Array.isArray(d && d.preds) ? d.preds : [], days: d && d.days && typeof d.days === "object" ? d.days : null, names: (d && d.names) || {}, day: d && d.day && d.day.date ? d.day : { date: null, paid: 0 } };
+    if (!st.days) {
+      // the record kept until 30 Dec 2026 was one running count without dates or costs: the stored calls are judged again
+      st.days = {};
+      for (const p of st.preds) {
+        if (!p.scored || !num(p.scored.movePct) || !pos(p.price)) continue;
+        p.scored.results = resultsOf(p, p.scored.movePct, this._cost(p.price));
+        book(st.days, st.names, p);
+      }
+    }
+    return st;
   }
 
   _save(s) {
@@ -346,7 +442,12 @@ class Ensemble {
 
   _weights(state) {
     const w = {};
-    for (const [id, t] of Object.entries(state.tally)) w[id] = weightFromRecord(t);
+    for (const [id, t] of Object.entries(tallyOf(state.days, this.ai.now()))) w[id] = weightFromRecord(t.w);
+    // a model whose opinions, followed after costs, did worse than doing nothing counts at the floor (30 Dec 2026)
+    for (const id of new Set([...Object.keys(w), ...this.roster().analysts.map((a) => a.id), ...this.roster().fallbacks.map((a) => a.id)])) {
+      const t = trackOf(this.ai, null, id);
+      if (id !== "engine" && t && t.helps === false) w[id] = WEIGHT_FLOOR;
+    }
     return w;
   }
 
@@ -360,13 +461,24 @@ class Ensemble {
       ready: r.analysts.length > 0,
       paidRunsToday: st.day.date === today ? st.day.paid : 0,
       record: this._recordRows(st),
+      // every AI opinion with a direction, followed after costs (30 Dec 2026, server/ai/opinions.js)
+      opinions: this.ai.opinions ? this.ai.opinions.record((by) => this._nameOf(by)) : null,
     };
   }
 
+  /** "company|model" as a reader knows it. */
+  _nameOf(by) {
+    const cut = String(by).indexOf("|");
+    const [pid, model] = [by.slice(0, cut), by.slice(cut + 1)];
+    const known = typeof this.ai.modelsFor === "function" && providerOf(pid) ? this.ai.modelsFor(pid).find((m) => m.id === model) : null;
+    return (known && known.name) || model;
+  }
+
   _recordRows(st) {
-    const rows = Object.entries(st.tally).map(([id, t]) => {
-      const decided = (t.right || 0) + (t.wrong || 0);
-      return { id, name: t.name || id, right: t.right || 0, wrong: t.wrong || 0, flat: t.flat || 0, decided, accuracyPct: decided ? Math.round(((t.right || 0) / decided) * 100) : null, weight: r2(weightFromRecord(t)), counted: decided >= MIN_DECIDED };
+    const weights = this._weights(st);
+    const rows = Object.entries(tallyOf(st.days, this.ai.now())).map(([id, t]) => {
+      const decided = t.right + t.wrong;
+      return { id, name: st.names[id] || id, right: t.right, wrong: t.wrong, decided, accuracyPct: decided ? Math.round((t.right / decided) * 100) : null, weight: r2(weights[id] || 1), counted: t.w.right + t.w.wrong >= MIN_DECIDED || weights[id] === WEIGHT_FLOOR };
     });
     rows.sort((a, b) => (b.decided >= MIN_DECIDED) - (a.decided >= MIN_DECIDED) || (b.accuracyPct ?? -1) - (a.accuracyPct ?? -1) || b.decided - a.decided);
     return { rows, minDecided: MIN_DECIDED, recent: st.preds.slice(-12).reverse().map((p) => ({ id: p.id, kind: p.kind, symbol: p.symbol, at: p.at, call: p.call, lean: p.lean, score: p.score, agreement: p.agreement, price: p.price, scored: p.scored })) };
@@ -502,7 +614,7 @@ class Ensemble {
       indianMarket: india,
       web: this._web(symbol),
       newsAndSocial: this._social(symbol),
-      theTrader: you ? { position: you.hasPosition ? { side: you.side, quantity: you.quantity, average: you.average, pnlNow: you.pnl, deskNote: you.why } : "none in this stock", availableCash: you.cash, sizingByRisk: you.sizing || null } : "not available",
+      theTrader: traderView(you && { position: you.hasPosition ? { side: you.side, quantity: you.quantity, average: you.average, last: m.last, note: you.why } : null, cash: you.cash, sizing: you.sizing }),
       // the knowledge base's checks on this stock now (market/situation.js), with the rules behind them
       knowledge: KC.forVerdict(v, india),
       // the evidence desk's board (server/evidence.js): the order book price by price, open interest, the techniques with their records
@@ -546,7 +658,7 @@ class Ensemble {
       measuredOdds: edgeSummary,
       web: this._web(symbol),
       newsAndSocial: this._social(symbol),
-      theTrader: you ? { position: you.position ? { side: you.position.quantity > 0 ? "long" : "short", quantity: Math.abs(you.position.quantity), average: you.position.average } : "none in this stock", availableCash: you.funds ? you.funds.available : null } : "not available",
+      theTrader: traderView(you && { position: you.position ? { ...you.position, last: out.last } : null, cash: you.funds ? you.funds.available : null }),
     };
   }
 
@@ -637,7 +749,7 @@ class Ensemble {
     } else if (lead && lead.search) {
       this._step(job, "web", `Web research by ${lead.name}`, "running");
       try {
-        const spec = { providerId: lead.provider, apiKey: ai._key(lead.provider), model: lead.model, timeoutMs: 150000 };
+        const spec = { providerId: lead.provider, apiKey: ai._key(lead.provider), model: lead.model, timeoutMs: 120000 };
         const lc = ai.engine ? ai.engine.client(spec) : makeClient({ ...spec, fetchImpl: ai.fetch });
         const via = { searcher: lc, shaper: lc };
         const [n, w] = await Promise.allSettled([ai.news(symbol, { via }), ai.worldBrief({ via })]);
@@ -655,9 +767,12 @@ class Ensemble {
 
     /* 3. every analyst, in parallel, on the identical brief */
     let votes = [];
+    let askedAt = null;
     if (analysts.length) {
       const brief = live ? await this._liveBrief(symbol, det) : await this._researchBrief(symbol, det, job.withAccount !== false);
-      const user = `${live ? "Live" : "Next-session"} snapshot for ${symbol}:\n\n${JSON.stringify(brief)}\n\n---\n\nGive your reading.`;
+      const user = `${live ? "Live" : "Next-session"} snapshot for ${symbol}:\n\n${JSON.stringify(markOutside(brief))}\n\n---\n\nGive your reading.`;
+      const sent = G.contextOf(brief, { last: det.last, atr: live ? det.stats && det.stats.dailyAtr : det.range && det.range.atr, circuit: live ? det.circuit : null });
+      askedAt = ai.now();
       const system = live ? LIVE_SYSTEM : RESEARCH_SYSTEM;
       const schema = live ? LIVE_SCHEMA : RESEARCH_SCHEMA;
       const sec = roster.settings.deadlineSec;
@@ -668,16 +783,21 @@ class Ensemble {
       const i = 0;
       for (let k = 0; k < queue.length; k += 1) {
         const a = queue[k];
-        job.analysts[i] = { ...job.analysts[i], id: a.id, name: a.name, company: a.company, status: "reading", ...(k ? { fallbackFrom: queue[0].name } : {}) };
+        job.analysts[i] = { ...job.analysts[i], id: a.id, name: a.name, company: a.company, status: "reading", ...(k ? { fallbackFrom: queue[0].name } : typeof ai.whoAnswered === "function" && ai.whoAnswered(a.provider) ? { fallbackFrom: ai.defaultModel().name } : {}) };
         const t0 = Date.now();
         try {
-          const spec = { providerId: a.provider, apiKey: ai._key(a.provider), model: a.model, timeoutMs: Math.max(sec, 90) * 1000, repair: false };
+          const spec = { providerId: a.provider, apiKey: ai._key(a.provider), model: a.model, timeoutMs: sec * 1000, repair: false };
           // through the AI Engine: the owner's brains for AI Live / AI Research, and the shared lane
           const client = ai.engine ? ai.engine.client(spec) : ai.brains ? ai.brains.wrap(makeClient({ ...spec, fetchImpl: ai.fetch })) : makeClient({ ...spec, fetchImpl: ai.fetch });
-          const r = await client.ask({ system, user, schema, maxTokens: 3500, effort: "low" });
-          const v = { ...cleanVote(r.data), id: a.id, name: a.name, company: a.company, lead: true, usage: r.usage, cached: Boolean(r.cached), ms: Date.now() - t0 };
+          // 30 Dec 2026 (server/ai/grounded.js): its prices must be ones it was given and in order; asked once more with the reasons, then left out
+          const { answer: r, problems } = await G.askTwice((more) => client.ask({ system, user: user + more, schema, maxTokens: 3500, effort: "low" }), (x) => voteProblems(x.data, sent));
+          const v = { ...groundedVote(cleanVote(r.data), problems, sent), id: a.id, name: a.name, company: a.company, lead: true, usage: r.usage, cached: Boolean(r.cached), ms: Date.now() - t0 };
           votes.push(v);
-          job.analysts[i] = { ...job.analysts[i], status: "answered", bias: v.bias, confidence: v.confidence, summary: v.summary, reasons: v.reasons, risks: v.risks, change: v.change, low: v.low, high: v.high, long: v.long, short: v.short, levels: v.levels, gap: v.gap, ms: v.ms, usage: v.usage };
+          // each vote is an opinion of its own: followed after costs every evening (server/ai/opinions.js)
+          const side = v.bias === "up" ? "long" : v.bias === "down" ? "short" : "avoid";
+          if (!v.cached) tell(ai, { feature: `ensemble-${kind}`, by: a.id, symbol, price: det.last, side, minutes: live ? 30 : null, ...(side === "avoid" || !v[side].take ? {} : planOf(v[side])) });
+          const track = trackOf(ai, `ensemble-${kind}`, a.id);
+          job.analysts[i] = { ...job.analysts[i], status: "answered", bias: v.bias, confidence: v.confidence, summary: v.summary, reasons: v.reasons, risks: v.risks, change: v.change, low: v.low, high: v.high, long: v.long, short: v.short, ...(v.planNote ? { planNote: v.planNote } : {}), levels: v.levels, gap: v.gap, ms: v.ms, usage: v.usage, ...(track ? { track: track.text, helps: track.helps } : {}) };
           break;
         } catch (err) {
           job.analysts[i] = { ...job.analysts[i], status: "failed", error: err && err.message ? err.message : "failed", ms: Date.now() - t0 };
@@ -696,8 +816,9 @@ class Ensemble {
     const ctx = live
       ? { last: det.last, atr: det.stats ? det.stats.dailyAtr : null, circuit: det.circuit || null, session: det.session || null, checkPlan: this.checkPlan }
       : { last: det.last, atr: det.range ? det.range.atr : null, circuit: null, session: null, checkPlan: this.checkPlan };
-    const final = combine({ kind, det, votes, weights, ctx });
-    final.notes.unshift(...notes);
+    const late = live && votes.length ? await onArrival(ai, { symbol, askedAt, last: det.last }) : null;
+    const final = combine({ kind, det, votes, weights, ctx: { ...ctx, now: late ? late.last : null } });
+    final.notes.unshift(...(late ? [late.note] : []), ...notes);
     const tokens = (xs) => xs.reduce((s, v) => ({ inputTokens: s.inputTokens + ((v.usage && v.usage.inputTokens) || 0), outputTokens: s.outputTokens + ((v.usage && v.usage.outputTokens) || 0) }), { inputTokens: 0, outputTokens: 0 });
     const result = {
       id: job.id,
@@ -727,7 +848,7 @@ class Ensemble {
     const keys = Object.keys(keep);
     if (keys.length > 60) keys.slice(0, keys.length - 60).forEach((k) => delete keep[k]);
     ai.docs.write(LAST, keep);
-    ai.log.log(`[ai] ensemble ${kind} ${symbol}: ${final.call} (${final.agreement}% agree, ${votes.length}/${analysts.length} analysts, engine ${det.lean})`);
+    ai.log.log(`[ai] ensemble ${kind} ${symbol}: ${final.call} (${final.agreement === null ? "no AI" : `${final.agreement}% agree`}, ${votes.length}/${analysts.length} analysts, engine ${det.lean})`);
   }
 
   _compactOutlook(o) {
@@ -739,6 +860,34 @@ class Ensemble {
   }
 
   /* --------------------------------------------------------------------------- scoring */
+
+  /** The round-trip cost at a price, in %: the one the AI's other opinions are counted with. */
+  _cost(price) {
+    return this.ai.opinions ? this.ai.opinions.cost(price) : costPct(price);
+  }
+
+  /** Calls whose time is over and whose result is not written yet. One older than ten days is left: its prices never came. */
+  due() {
+    const now = this.ai.now();
+    const today = istDate(now);
+    return this._state().preds.filter((p) => {
+      if (p.scored || !(now - Date.parse(p.at) < 10 * 86400000)) return false;
+      if (p.kind === "live") return now >= Date.parse(p.at) + 30 * 60000;
+      const next = nextTradingDay(p.date);
+      return next < today || (next === today && now >= Date.parse(`${today}T15:45:00+05:30`));
+    });
+  }
+
+  /** The evening duty: everything that is due, eight calls at a time. */
+  async scoreAll() {
+    let n = 0;
+    for (let i = 0; i < 60; i += 1) {
+      const k = await this.score();
+      if (!k) break;
+      n += k;
+    }
+    return n;
+  }
 
   /**
    * Score what has come due against real prices: a live call 30 minutes after it was made, a
@@ -784,11 +933,7 @@ class Ensemble {
           move = ((next.c - base.c) / base.c) * 100;
           basis = `${next.t} closed ${r2(next.c)} against ${r2(base.c)}`;
         }
-        const out = { movePct: r2(move), basis, at: new Date(now).toISOString(), results: {} };
-        for (const [id, bias] of Object.entries(p.votes)) out.results[id] = judge(bias, move, p.kind);
-        const callBias = p.call === "long" || p.call === "long-bias" ? "up" : p.call === "short" || p.call === "short-bias" ? "down" : null;
-        if (callBias) out.results.final = judge(callBias, move, p.kind);
-        found.push({ id: p.id, at: p.at, out });
+        found.push({ id: p.id, at: p.at, out: { movePct: r2(move), basis, at: new Date(now).toISOString(), results: resultsOf(p, move, this._cost(p.price)) } });
       } catch (_) {
         /* scored next time */
       }
@@ -800,13 +945,9 @@ class Ensemble {
       const p = cur.preds.find((x) => x.id === f.id && x.at === f.at);
       if (!p || p.scored) continue;
       p.scored = f.out;
-      for (const [id, res] of Object.entries(f.out.results)) {
-        const t = cur.tally[id] || { name: id === "final" ? "The final call (when it was not 'wait')" : id, right: 0, wrong: 0, flat: 0 };
-        t[res] += 1;
-        if (id !== "final" && p.names && p.names[id]) t.name = p.names[id];
-        cur.tally[id] = t;
-      }
+      book(cur.days, cur.names, p);
     }
+    for (const d of Object.keys(cur.days).sort().slice(0, -KEEP_DAYS)) delete cur.days[d];
     this._save(cur);
     return found.length;
   }
@@ -821,4 +962,4 @@ class Ensemble {
 require("./brains").register("ensemble-live", LIVE_SYSTEM, "AI Live analysts");
 require("./brains").register("ensemble-research", RESEARCH_SYSTEM, "AI Research analysts");
 
-module.exports = { Ensemble, combine, weigh, cleanVote, consensusPlan, sanePlan, judge, weightFromRecord, LIVE_SCHEMA, RESEARCH_SCHEMA, LIVE_SYSTEM, RESEARCH_SYSTEM };
+module.exports = { Ensemble, combine, weigh, cleanVote, consensusPlan, sanePlan, judge, tallyOf, weightFromRecord, voteProblems, groundedVote, LIVE_SCHEMA, RESEARCH_SCHEMA, LIVE_SYSTEM, RESEARCH_SYSTEM };

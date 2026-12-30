@@ -165,7 +165,7 @@ function fakeAi({ allowed = false } = {}) {
         if (schema.required.includes("summary")) {
           return { model: "test-model", data: { summary: "VWAP is the day's average price weighted by volume.", key_points: ["Above VWAP buyers lead."], rules: ["Trade with VWAP's side."], mistakes: ["Chasing far from VWAP."], example: "Illustration: bought at ₹500 on a VWAP pullback.", checklist: ["Which side of VWAP?"], read: ["varsity-ta", "made-up-link"], caveat: "Confirm on the chart." } };
         }
-        const key = JSON.parse(user.slice(user.indexOf("["))).map((u) => u.key)[0];
+        const key = JSON.parse(user.slice(user.indexOf("{"))).items.map((u) => u.key)[0]; // the updates are marked as outside text (30 Dec 2026)
         return { model: "test-model", data: { headline: "Lot sizes revised", items: [{ key, what_changed: "Lot sizes changed.", what_it_means: "Recheck position sizes." }, { key: "invented", what_changed: "x", what_it_means: "y" }], left_out: 2, caveat: "Read the circular." } };
       },
     }),

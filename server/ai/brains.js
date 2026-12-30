@@ -285,7 +285,7 @@ class Brains {
     const others = this._load()
       .brains.filter((b) => b.id !== skipId)
       .map((b) => ({ title: b.title, scopes: b.scopes, text: b.text.slice(0, 600) }));
-    const skills = ai.playbook ? ai.playbook.read().slice(0, 5000) : "";
+    const skills = ai.playbook ? ai.playbook.forPrompt().slice(0, 5000) : "";
     const user = `The owner's draft:
 ${JSON.stringify({ title: draft.title, text: draft.text, scopes: draft.scopes })}
 

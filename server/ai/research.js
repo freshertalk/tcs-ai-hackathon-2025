@@ -15,6 +15,9 @@
 const crypto = require("crypto");
 const { AiError } = require("./client");
 const { buildDirection } = require("../market/direction");
+const G = require("./grounded");
+const { markOutside, outside } = require("./contract");
+const { tell, trackOf } = require("./opinions");
 
 const KEEP = 20;
 const MAX_STOCKS = 12;
@@ -29,7 +32,7 @@ const RESEARCH_SYSTEM = `You are the research analyst on a private trading desk 
 You are given a complete data sheet: daily indicators and levels, the desk's seven rule-based setups with their backtests on this very stock, a verdict across weekly, daily and intraday time frames, a long-term view, the last 30 daily bars, today's 5-minute tape when there is one, a company-news check gathered by web search (when there is one), the Indian market's direction and a world-markets brief.
 
 How to work:
-- The trader is an INTRADAY trader (MIS, out before the broker's square-off: 3:25 PM in every stock): the plan, triggers, levels and scenarios are for intraday trades in the session; mention the swing or long-term view only as background.
+- The trader is an INTRADAY trader (MIS, out before the broker's square-off at {{square-off}}): the plan, triggers, levels and scenarios are for intraday trades in the session; mention the swing or long-term view only as background.
 - Use only the data sheet. Quote its numbers. Never invent a price, a level, an event or a date. Where the data is missing or stale, say so.
 - Separate what the chart shows from what the news says. News comes from web search and can be wrong or old — treat it as such.
 - Key levels come from the sheet (pivots, supports, resistances, previous day high/low, VWAP, the 52-week range). Give scenarios as "if … then …" with those levels: for example how the stock trades relative to the previous day's range or the pivot in the first 15–30 minutes.
@@ -164,7 +167,8 @@ class Research {
   report(id) {
     const r = this._all().find((x) => x.id === id);
     if (!r) throw new AiError("No such research report.", "not_found", 404);
-    return r;
+    const first = r.stocks.find((s) => s.by);
+    return { ...r, track: r.model ? trackOf(this.ai, "research", first && first.by) : null };
   }
 
   /** Starts a research job and returns at once; the page follows it through status(). */
@@ -196,7 +200,7 @@ class Research {
       }
     }
     const stocks = [];
-    const client = job.withAi ? ai._client() : null;
+    const client = job.withAi ? ai._client(undefined, { job: true }) : null; // a report runs in the background
     // the market's state, once for the whole job: one of the lenses of every direction
     let tide = null;
     try {
@@ -230,11 +234,15 @@ class Research {
         row.direction = buildDirection({ sheet: row.sheet, edge, profile, market: tide });
         if (client) {
           job.step = "analysis";
-          const user = `Trading-skills file:\n\n${ai.playbook.read()}\n\n---\n\n${job.phase === "pre" ? "PRE-MARKET" : "POST-MARKET"} research for ${symbol}. Data sheet:\n\n${JSON.stringify(brief)}\n\n---\n\nThe desk's own multi-lens direction (arithmetic on the readings, including the forward-tested measured odds) — agree or disagree with it, and say why:\n\n${JSON.stringify(row.direction)}\n\n---\n\nWrite the research note for ${symbol}.`;
-          const answer = await client.ask({ system: RESEARCH_SYSTEM, user, schema: RESEARCH_SCHEMA, effort: "medium", maxTokens: 12000 });
-          const d = answer.data;
+          const user = `Trading-skills file:\n\n${ai.playbook.forPrompt()}\n\n---\n\n${job.phase === "pre" ? "PRE-MARKET" : "POST-MARKET"} research for ${symbol}. Data sheet:\n\n${JSON.stringify(markOutside(brief))}\n\n---\n\nThe desk's own multi-lens direction (arithmetic on the readings, including the forward-tested measured odds) — agree or disagree with it, and say why:\n\n${JSON.stringify(row.direction)}\n\n---\n\nWrite the research note for ${symbol}.`;
+          // 30 Dec 2026: its levels and triggers must be prices that were sent (server/ai/grounded.js)
+          const sent = G.contextOf({ brief, direction: row.direction }, { last: verdict.last, atr: verdict.movement ? verdict.movement.atr : null, circuit: job.phase === "pre" ? verdict.circuit : null });
+          const triggers = (x) => ["long", "short"].flatMap((side) => G.textPlanProblems((x.plan || {})[`${side}_trigger`], sent, { side }));
+          const { answer, problems } = await G.askTwice((more) => client.ask({ system: RESEARCH_SYSTEM, user: user + more, schema: RESEARCH_SCHEMA, effort: "medium", maxTokens: 12000 }), (a) => triggers(a.data));
+          const d = G.markAll(answer.data, sent, { skip: ["bias", "conviction"] }).answer;
           const kl = d.key_levels || {};
-          const pl = d.plan || {};
+          const pl = problems.length ? { ...(d.plan || {}), long_trigger: "", short_trigger: "" } : d.plan || {};
+          const sentOnly = (xs) => nums(xs, 4).filter((v) => G.wasSent(v, sent));
           row.note = {
             bias: ["bullish", "bearish", "neutral"].includes(d.bias) ? d.bias : "neutral",
             conviction: ["low", "medium", "high"].includes(d.conviction) ? d.conviction : "low",
@@ -242,16 +250,20 @@ class Research {
             trend: str(d.trend, 700),
             momentum: str(d.momentum, 700),
             volume: str(d.volume_and_volatility, 700),
-            levels: { resistances: nums(kl.resistances, 4), supports: nums(kl.supports, 4), pivot: Number(kl.pivot) > 0 ? Number(kl.pivot) : null, note: str(kl.note, 500) },
+            levels: { resistances: sentOnly(kl.resistances), supports: sentOnly(kl.supports), pivot: Number(kl.pivot) > 0 && G.wasSent(Number(kl.pivot), sent) ? Number(kl.pivot) : null, note: str(kl.note, 500) },
             scenarios: (Array.isArray(d.scenarios) ? d.scenarios : []).slice(0, 4).map((s) => ({ if: str(s.if, 300), then: str(s.then, 300) })),
             setups: list(d.setups_to_watch, 5, 300),
             news: str(d.news_read, 600),
             risks: list(d.risks, 5, 300),
             plan: { long: str(pl.long_trigger, 300), short: str(pl.short_trigger, 300), invalidation: str(pl.invalidation, 300), standAside: str(pl.stand_aside_if, 300) },
+            ...(problems.length ? { planNote: G.PLAN_NOTE } : {}),
             checklist: list(d.checklist, 5, 200),
             usage: answer.usage,
           };
           job.model = answer.model;
+          row.by = answer.askedOf || null;
+          const way = row.note.bias === "bullish" ? "long" : row.note.bias === "bearish" ? "short" : null;
+          if (way) tell(ai, { feature: "research", by: row.by, symbol, price: verdict.last, side: way, ...(({ entry, stop, targets }) => ({ entry, stop, target: targets[0] }))(G.planInText(row.note.plan[way])) });
         }
       } catch (err) {
         row.error = err && err.message ? err.message : "failed";
@@ -273,7 +285,7 @@ class Research {
         } catch (_) {
           market = null;
         }
-        const facts = { phase: job.phase, market, world: ai.worldSummary() || null, stocks: noted.map((s) => ({ symbol: s.symbol, bias: s.note.bias, conviction: s.note.conviction, summary: s.note.summary, levels: s.note.levels, plan: s.note.plan, risks: s.note.risks })) };
+        const facts = { phase: job.phase, market, world: outside(ai.worldSummary() || null), stocks: noted.map((s) => ({ symbol: s.symbol, bias: s.note.bias, conviction: s.note.conviction, summary: s.note.summary, levels: s.note.levels, plan: s.note.plan, risks: s.note.risks })) };
         const a = await client.ask({ system: SUMMARY_SYSTEM, user: JSON.stringify(facts), schema: SUMMARY_SCHEMA, effort: "medium", maxTokens: 8000 });
         const d = a.data;
         const pair = (x) => (Array.isArray(x) ? x : []).slice(0, 6).map((y) => ({ symbol: str(y.symbol, 30), why: str(y.why, 400) }));

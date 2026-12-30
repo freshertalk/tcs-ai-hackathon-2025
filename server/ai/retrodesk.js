@@ -13,14 +13,17 @@
 const { providerOf, isFree, COMPANY_ORDER } = require("./providers");
 const { AiError } = require("./client");
 const { tag, askInTurn } = require("./engine");
+const { fitText } = require("./grounded");
+const { unitOf, masked, withRupees, unitNote, PRIVATE_NOTE } = require("./private");
 
 const FREE = "nvidia";
 const TIMEOUT = 150000;
+const limitOf = (ai) => Math.min(TIMEOUT, typeof ai.screenLimitMs === "function" ? ai.screenLimitMs() : TIMEOUT); // someone may be waiting for it on screen
 const str = { type: "string" };
 const obj = (properties) => ({ type: "object", additionalProperties: false, required: Object.keys(properties), properties });
 const list = (items) => ({ type: "array", items });
 
-const SYSTEM = `You are a trading coach doing a retrospective of one intraday trader's OWN record (Indian stock market, NSE), for a private journal. You are given figures the journal has already worked out: day by day, the best moment each trade reached while it was held (its peak profit, or its least loss when it never paid) with the time, against what was booked and when; the event of the day (weekly or monthly expiry, results, the trader's own events); the costly habits found on each trade and how many times each has happened in the whole record (a habit seen before is a REPEAT). Use only these figures: never invent or recalculate numbers, and quote the figures you rely on. Money is in Indian rupees.
+const SYSTEM = `You are a trading coach doing a retrospective of one intraday trader's OWN record (Indian stock market, NSE), for a private journal. You are given figures the journal has already worked out: day by day, the best moment each trade reached while it was held (its peak profit, or its least loss when it never paid) with the time, against what was booked and when; the event of the day (weekly or monthly expiry, results, the trader's own events); the costly habits found on each trade and how many times each has happened in the whole record (a habit seen before is a REPEAT). Use only these figures: never invent or recalculate numbers, and quote the figures you rely on. ${PRIVATE_NOTE} "moneyUnit" says what the amounts are counted in.
 The figures also carry "analytics" (win rate, results by entry time, side, holding time, trades a day and stock): use them.
 Write for the trader, plainly and kindly but directly:
 - "summary": three or four sentences: how much was on offer against how much was kept, the biggest leak, and the one change worth most.
@@ -88,12 +91,18 @@ class RetroDesk {
       const back = pid === FREE ? this.ai._settings().aiFreeBackup : null;
       if (back && this.ai.validModel(pid, back)) models.push(back);
     }
-    const request = { system: SYSTEM, user: `THE RETROSPECTIVE'S FIGURES (worked out by the journal):\n${JSON.stringify(figures).slice(0, 60000)}`, schema: SCHEMA, maxTokens: 4500, effort: "high" };
+    // 30 Dec 2026: amounts go out in R, never in rupees; the page gets the rupees back beside them (private.js)
+    const kpis = (figures.analytics && figures.analytics.kpis) || {};
+    const unit = unitOf({ avgLoss: kpis.avgLoss, avgWin: kpis.avgWin });
+    const sent = { moneyUnit: unit ? unit.what : "not known", ...masked(figures, { unit }) };
+    const request = { system: SYSTEM, user: `THE RETROSPECTIVE'S FIGURES (worked out by the journal):\n${fitText(sent, 60000)}`, schema: SCHEMA, maxTokens: 4500, effort: "high" };
     // the company's models in turn, through the engine's one loop (phase 5)
     let last = null;
     try {
-      const { r, model: m } = await askInTurn(this.ai.engine, { providerId: pid, apiKey: this.ai._key(pid), timeoutMs: TIMEOUT }, models, request, { feature: "retro", brains: false });
-      return { data: r.data, provider: pid, company: providerOf(pid).name, model: r.servedBy || r.model || m, free: Boolean(isFree(pid)) };
+      const { r, model: m } = await askInTurn(this.ai.engine, { providerId: pid, apiKey: this.ai._key(pid), timeoutMs: limitOf(this.ai) }, models, request, { feature: "retro", brains: false });
+      const data = withRupees(r.data, unit);
+      if (data && typeof data.summary === "string") data.summary = `${data.summary} ${unitNote(unit, data)}`.trim();
+      return { data, provider: pid, company: providerOf(pid).name, model: r.servedBy || r.model || m, free: Boolean(isFree(pid)) };
     } catch (err) {
       last = err;
     }

@@ -48,6 +48,7 @@ const PROVIDERS = [
     family: "Nemotron · DeepSeek · Kimi · Qwen · Llama",
     kind: "compat",
     free: true, // free hosted models: no credit is spent
+    temperature: true, // takes a sampling temperature (30 Dec 2026). Not set: Anthropic (its models refuse one), Gemini (Google advises its own for the current models) and Kimi (fixed)
     base: "https://integrate.api.nvidia.com/v1",
     json: "object",
     tokensField: "max_tokens",
@@ -89,6 +90,7 @@ const PROVIDERS = [
     kind: "compat",
     base: "https://api.openai.com/v1",
     json: "schema", // structured outputs: the answer is held to the schema
+    temperature: true, // its older chat models; the reasoning ones refuse it (see _reasoning)
     tokensField: "max_completion_tokens",
     maxOut: 32000,
     search: true, // the Responses API's web search tool
@@ -129,6 +131,7 @@ const PROVIDERS = [
     kind: "compat",
     base: "https://api.deepseek.com",
     json: "object", // JSON mode: valid JSON, with the schema given in the prompt
+    temperature: true,
     tokensField: "max_tokens",
     maxOut: 8000,
     search: false,
@@ -258,6 +261,8 @@ async function call(p, fetchImpl, url, { method = "POST", headers = {}, body, ti
   return json;
 }
 
+// models that answered "temperature is not supported" (asked once each; a restart asks again)
+const FIXED_TEMPERATURE = new Set();
 const effortOf = (e) => (e === "low" ? "low" : e === "medium" ? "medium" : "high");
 
 /* ------------------------------------------------ OpenAI-style chat APIs */
@@ -280,7 +285,7 @@ class CompatClient {
     return this.p.id === "openai" && /^(o\d|gpt-5|gpt-6)/.test(this.model);
   }
 
-  async _chat({ system, user, maxTokens, effort, format, images }) {
+  async _chat({ system, user, maxTokens, effort, format, images, temperature }) {
     const pics = Array.isArray(images) ? images.filter((i) => i && i.data && i.mediaType) : [];
     const body = {
       model: this.model,
@@ -292,26 +297,37 @@ class CompatClient {
     };
     if (format) body.response_format = format;
     if (effort && this._reasoning()) body.reasoning_effort = effortOf(effort);
-    return call(this.p, this.fetch, `${this.p.base}/chat/completions`, { headers: this._auth(), body, timeoutMs: this.timeoutMs });
+    const send = () => call(this.p, this.fetch, `${this.p.base}/chat/completions`, { headers: this._auth(), body, timeoutMs: this.timeoutMs });
+    if (typeof temperature !== "number" || !this.p.temperature || this._reasoning() || FIXED_TEMPERATURE.has(this.model)) return send();
+    body.temperature = temperature;
+    try {
+      return await send();
+    } catch (err) {
+      // one of the hosted models that keeps its own: asked again without, and remembered
+      if (err.code !== "bad_request" || !/temperature/i.test(err.message)) throw err;
+      FIXED_TEMPERATURE.add(this.model);
+      delete body.temperature;
+      return send();
+    }
   }
 
-  async ask({ system, user, schema, maxTokens = 16000, effort = "high", images }) {
+  async ask({ system, user, schema, maxTokens = 16000, effort = "high", images, temperature }) {
     let r;
     if (this.p.json === "schema") {
       try {
-        r = await this._chat({ system, user, maxTokens, effort, images, format: { type: "json_schema", json_schema: { name: "answer", strict: true, schema } } });
+        r = await this._chat({ system, user, maxTokens, effort, images, temperature, format: { type: "json_schema", json_schema: { name: "answer", strict: true, schema } } });
       } catch (err) {
         // an older model without schema-held answers: fall back to plain JSON mode
         if (err.code !== "bad_request") throw err;
-        r = await this._chat({ system: system + schemaNote(schema), user, maxTokens, effort, images, format: { type: "json_object" } });
+        r = await this._chat({ system: system + schemaNote(schema), user, maxTokens, effort, images, temperature, format: { type: "json_object" } });
       }
     } else {
       try {
-        r = await this._chat({ system: system + schemaNote(schema), user, maxTokens, effort, images, format: this.p.json === "object" ? { type: "json_object" } : undefined });
+        r = await this._chat({ system: system + schemaNote(schema), user, maxTokens, effort, images, temperature, format: this.p.json === "object" ? { type: "json_object" } : undefined });
       } catch (err) {
         // a model that does not take JSON mode (some of the hosted ones): the schema is in the prompt, so ask again without it
         if (this.p.json !== "object" || err.code !== "bad_request") throw err;
-        r = await this._chat({ system: system + schemaNote(schema), user, maxTokens, effort, images });
+        r = await this._chat({ system: system + schemaNote(schema), user, maxTokens, effort, images, temperature });
       }
     }
     const choice = (r.choices || [])[0] || {};

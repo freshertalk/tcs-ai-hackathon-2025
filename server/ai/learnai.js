@@ -10,6 +10,7 @@
 // a clock.
 
 const { AiError } = require("./client");
+const { outside } = require("./contract");
 
 const str = (x, n) => String(x == null ? "" : x).replace(/\s+/g, " ").trim().slice(0, n);
 const list = (x, max, n) => (Array.isArray(x) ? x : []).map((v) => str(v, n)).filter(Boolean).slice(0, max);
@@ -88,7 +89,7 @@ class LearnWriter {
    * @param reading  [{ id, name, url }] the official reading it may cite
    */
   async lesson({ area, pages = [], updates = [], notes = [], reading = [] }) {
-    const client = this.ai._client(); // no key → a clear error before anything is sent
+    const client = this.ai._client(undefined, { job: true }); // no key → a clear error before anything is sent
     const material = {
       area,
       knowledgePages: pages.slice(0, 16).map((p) => ({ title: p.title, rules: (p.rules || []).slice(0, 10) })),
@@ -120,9 +121,9 @@ class LearnWriter {
 
   /** @param updates  [{ key, by, title, at, text, link }] */
   async digest({ updates = [] }) {
-    const client = this.ai._client();
+    const client = this.ai._client(undefined, { job: true });
     const given = updates.slice(0, 30).map((u) => ({ key: u.key, by: u.by, date: String(u.at || "").slice(0, 10), title: u.title, excerpt: str(u.text, 300) }));
-    const answer = await client.ask({ system: DIGEST_SYSTEM, user: `The updates:\n\n${JSON.stringify(given, null, 1)}`, schema: DIGEST_SCHEMA, effort: "low", maxTokens: 3000 });
+    const answer = await client.ask({ system: DIGEST_SYSTEM, user: `The updates:\n\n${JSON.stringify(outside(given), null, 1)}`, schema: DIGEST_SCHEMA, effort: "low", maxTokens: 3000 });
     const d = answer.data;
     if (!d || typeof d !== "object") throw new AiError("The model's answer was not in the expected format.", "bad_output", 502);
     const byKey = new Map(updates.map((u) => [u.key, u]));

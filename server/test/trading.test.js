@@ -478,7 +478,7 @@ function aiStub(answers) {
     log: { log() {}, error() {} },
     configured: () => true,
     worldSummary: () => null,
-    playbook: { read: () => "(skills)" },
+    playbook: { forPrompt: () => "(skills)" },
     _client: () => ({ ask: async (q) => { asked.push(q); return { data: answers.shift(), usage: { inputTokens: 10, outputTokens: 5 }, model: "claude-opus-5-5" }; } }),
     market: {
       watchlist: () => ["TCS", "INFY"],

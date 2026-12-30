@@ -22,11 +22,23 @@
 const crypto = require("node:crypto");
 const { makeClient, providerOf, isFree } = require("./providers");
 const { featureOf, FEATURES } = require("./brains");
+const { withOutsideRule, WEB_RULE } = require("./contract");
+const { withHours } = require("./hours");
+const { AiError } = require("./client");
+const { countedCost } = require("./prices");
 
 const NAME = "ai/engine.json";
 const LANES = { anthropic: 6, nvidia: 3 }; // calls in flight per key; the free NVIDIA models have a low rate limit; every other key: DEFAULT_LANE
 const DEFAULT_LANE = 6;
 const RECENT = 40;
+// 30 Dec 2026: the same figures should give the same reading. These features ask for a low temperature; each client sends it only
+// where its company takes one (providers.js), and never to Claude, whose models refuse any but their own.
+const STEADY = new Set(["strategist", "decision", "ensemble-live", "ensemble-research", "tradedecision", "exit", "exit-levels", "picks", "scanner", "coach", "copilot", "stock-research", "research"]);
+const LOW = 0.1;
+// 30 Dec 2026: the day's money limit (ai/need.js) covers every paid request for trading. These are not trading: they neither
+// count towards it nor are stopped by it (the Kundali and name pages keep their own choice of company).
+const NOT_TRADING = new Set(["academy", "vinaypedia", "loans", "brains-team"]);
+const forTrading = (feature) => !NOT_TRADING.has(feature) && !/^(kundali|naam|numerology)/.test(feature);
 const CACHE_MS = 15 * 60000; // an identical request within this reuses the answer already paid for
 const CACHE_MAX = 300;
 
@@ -111,8 +123,10 @@ class Engine {
    *                brains: false for the requests that write brains themselves }
    */
   client(spec, opts = {}) {
-    const raw = makeClient({ fetchImpl: this.ai.fetch, ...spec });
-    return this.wrap(raw, { ...opts, providerId: spec.providerId, model: spec.model });
+    // no limit given: a minute on screen while the market trades, two otherwise (AiService.screenLimitMs)
+    const limit = !spec.timeoutMs && typeof this.ai.screenLimitMs === "function" ? { timeoutMs: this.ai.screenLimitMs() } : {};
+    const raw = makeClient({ fetchImpl: this.ai.fetch, ...spec, ...limit });
+    return this.wrap(raw, { ...opts, providerId: spec.providerId, model: spec.model, apiKey: spec.apiKey });
   }
 
   /**
@@ -128,11 +142,12 @@ class Engine {
   }
 
   /** Any client, sent through the engine: brains on the way out, a lane, and the board. */
-  wrap(client, { feature = null, brains = true, providerId = null, model = null } = {}) {
+  wrap(client, { feature = null, brains = true, providerId = null, model = null, apiKey = null } = {}) {
     if (!client || client.__engine) return client;
     const w = Object.create(client);
     const compose = brains && !client.__brains;
     w.__engine = true;
+    const clock = () => (typeof this.ai.now === "function" ? this.ai.now() : Date.now());
     w.__brains = Boolean(client.__brains || brains);
     const pid = providerId || client.provider || "anthropic";
     const run = async (kind, args, fn) => {
@@ -141,6 +156,7 @@ class Engine {
       const feat = featureOf(system) || (extra && extra.id) || feature || "other";
       // AI credit protection: a request nobody asked for goes no further (the answer already held, above, is still served)
       if (this.ai.guard) this.ai.guard.check(nameOf(feat), { free: isFree(pid) });
+      if (!isFree(pid)) this._withinLimit(feat);
       const id = ++this.seq;
       const entry = { id, feature: feat, model: model || client.model || "", provider: pid, kind, queuedAt: Date.now(), startedAt: null };
       this.running.set(id, entry);
@@ -150,9 +166,11 @@ class Engine {
         entry.startedAt = Date.now();
         const r = await fn(args || {});
         this._done(entry, true, r && r.usage);
+        if (apiKey && typeof this.ai.noteKey === "function") this.ai.noteKey({ provider: pid, model, apiKey });
         return r;
       } catch (err) {
         this._done(entry, false, null, err);
+        if (apiKey && typeof this.ai.noteKey === "function") this.ai.noteKey({ provider: pid, model, apiKey }, err);
         throw err;
       } finally {
         if (release) release();
@@ -163,7 +181,14 @@ class Engine {
       // subject: { symbol, last, by } — what the request is about, for the shared research (never sent to the model)
       const { fresh = false, subject = null, ...a } = args || {};
       // the owner's brains and the desk's knowledge base for this feature go with every request
-      const sent = compose && this.ai.brains ? { ...a, system: this.ai.brains.compose(a.system || "") + (typeof this.ai.brains.knowledgeFor === "function" ? this.ai.brains.knowledgeFor(a.system || "") : "") } : a;
+      const sent = compose && this.ai.brains ? { ...a, system: this.ai.brains.compose(a.system || "") + (typeof this.ai.brains.knowledgeFor === "function" ? this.ai.brains.knowledgeFor(a.system || "") : "") } : { ...a };
+      // text written by others is marked where the prompt is built; the sentence that says what it is goes with it from here
+      sent.system = withOutsideRule(sent.system, sent.user);
+      // the square-off time of the day, from the desk's table (ai/hours.js)
+      sent.system = withHours(sent.system, clock());
+      sent.user = withHours(sent.user, clock());
+      const kind = featureOf(a.system || "") || (EXTRA.get(a.system || "") || {}).id || feature;
+      if (STEADY.has(kind) && sent.temperature === undefined) sent.temperature = LOW;
       const key = this._key([pid, model || client.model || "", sent.system || "", sent.user || "", sent.schema || null, (sent.images || []).map((i) => crypto.createHash("sha256").update(String(i.data || "")).digest("hex"))]);
       const now = Date.now();
       const hit = this.cache.get(key);
@@ -173,7 +198,9 @@ class Engine {
         return { ...hit.r, cached: true, cachedAt: new Date(hit.at).toISOString() };
       }
       if (!fresh && this.inflight.has(key)) return this.inflight.get(key);
-      const p = run("ask", a, () => client.ask(sent)).then((r) => {
+      const p = run("ask", a, () => client.ask(sent)).then((x) => {
+        // which company and model answered: kept beside the opinion it gave (ai/opinions.js) and named when it was not the first asked
+        const r = { ...x, provider: pid, askedOf: `${pid}|${model || client.model || ""}` };
         // what was just paid for is kept where every other feature can read it (ai/shared.js)
         if (this.ai.shared) {
           try {
@@ -194,12 +221,28 @@ class Engine {
         this.inflight.delete(key);
       }
     };
-    if (typeof client.search === "function") w.search = (args = {}) => run("search", args, (a) => client.search(a));
+    if (typeof client.search === "function") w.search = (args = {}) => run("search", args, (a) => client.search({ ...a, system: `${withHours(a.system || "", clock())}\n\n${WEB_RULE}` }));
     // 5 Dec 2026, Chat Trade: one round of a tool-using conversation. Through the same guard, lane and board as every request,
     // but never cached or shared (each round answers a live conversation) and never given brains (its instructions are frozen
     // for the whole conversation).
     if (typeof client.turn === "function") w.turn = (args = {}) => run("turn", args, (a) => client.turn(a));
     return w;
+  }
+
+  /* ------------------------------------------------------------------------------ the day's money */
+  /** What paid AI for trading has cost today, in US dollars (an estimate; `assumed` is the part whose price is not on file). */
+  paidToday() {
+    const now = this.ai.now ? this.ai.now() : Date.now();
+    const p = this.day.date === istDate(now) && this.day.paid ? this.day.paid : { usd: 0, assumed: 0, calls: 0 };
+    return { ...p };
+  }
+  /** Throws when today's limit is reached. The answers already held are still served: they cost nothing. */
+  _withinLimit(feature) {
+    const limit = typeof this.ai.paidLimit === "function" ? this.ai.paidLimit() : null;
+    if (!(limit > 0) || !forTrading(feature)) return;
+    const used = this.paidToday().usd;
+    if (used < limit) return;
+    throw new AiError(`Today's limit for paid AI is reached: about $${used.toFixed(2)} of $${limit} used. The desk's own reading needs no AI and still stands, and a free model can still be asked. The limit can be changed on the AI page.`, "daily_limit", 429);
   }
 
   /* ------------------------------------------------------------------------------ board */
@@ -215,6 +258,12 @@ class Engine {
     if (usage) {
       g.input += usage.input_tokens || usage.inputTokens || usage.prompt_tokens || 0;
       g.output += usage.output_tokens || usage.outputTokens || usage.completion_tokens || 0;
+      if (!isFree(entry.provider) && forTrading(entry.feature)) {
+        const c = countedCost({ provider: entry.provider, model: entry.model, usage: { input: usage.inputTokens, output: usage.outputTokens, cacheRead: usage.cacheReadTokens, searches: usage.searches } });
+        const p = this.day.paid || { usd: 0, assumed: 0, calls: 0 };
+        const r4 = (x) => Math.round(x * 10000) / 10000;
+        this.day.paid = { usd: r4(p.usd + c.usd), assumed: r4(p.assumed + (c.assumed ? c.usd : 0)), calls: p.calls + 1 };
+      }
     }
     g.ms += ms;
     g.waitMs += waitMs;

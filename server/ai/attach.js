@@ -15,6 +15,7 @@
 const crypto = require("node:crypto");
 const { readXlsx, unzip } = require("../xlsx-reader");
 const { pdfText, PdfError } = require("../pdf-text");
+const { outsideText } = require("./contract");
 
 const MAX_BYTES = 7 * 1024 * 1024; // one file (the proxy allows 8 MB a request)
 const MAX_IMAGE = 6 * 1024 * 1024;
@@ -231,7 +232,7 @@ function promptBlock(files, max = 30000) {
   const parts = [];
   for (const f of docs) {
     const t = f.text.length > left ? `${f.text.slice(0, Math.max(0, left))}\n…(cut to fit)` : f.text;
-    parts.push(`=== FILE: ${f.name}${f.truncated ? " (shortened)" : ""} ===\n${t}\n=== END OF ${f.name} ===`);
+    parts.push(`=== FILE: ${f.name}${f.truncated ? " (shortened)" : ""} ===\n${outsideText(t, max + 20)}\n=== END OF ${f.name} ===`);
     left -= t.length;
     if (left <= 0) break;
   }

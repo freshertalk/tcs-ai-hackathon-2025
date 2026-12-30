@@ -18,11 +18,14 @@
 // this folder, and the only outside hosts it talks to are the AI companies in providers.js.
 
 const path = require("path");
-const { exitHmFor } = require("../market/session");
+const { exitHmFor, sessionFor, OPEN_MIN } = require("../market/session");
+const { isTradingDay } = require("../market/nse-holidays");
+const { onArrival, gone } = require("./arrival");
 const crypto = require("crypto");
 
 const { AiError, MODELS: ANTHROPIC_MODELS, DEFAULT_MODEL } = require("./client");
 const { PROVIDERS, FREE_PREFERENCE, isFree, providerOf, DEFAULT_PROVIDER, SEARCH_ORDER, checkKey, makeClient } = require("./providers");
+const { Lessons, PLANS: LESSON_PLANS, DAYS: LESSON_DAYS } = require("./lessons");
 const { Playbook } = require("./playbook");
 const { Brains } = require("./brains");
 const { Engine, tag } = require("./engine");
@@ -45,6 +48,9 @@ const { Research } = require("./research");
 const { Review } = require("./review");
 const { Decision } = require("./decision");
 const { Ensemble } = require("./ensemble");
+const G = require("./grounded");
+const { markOutside, outsideText } = require("./contract");
+const { Opinions, tell, planOf } = require("./opinions");
 const { DayReview } = require("./dayreview");
 const { LearnWriter } = require("./learnai");
 require("../academy/prompts"); // Market Academy's writing instructions: registered with the brains like every other feature's
@@ -53,7 +59,6 @@ const { barStart } = require("../market/intraday");
 const IST = 5.5 * 3600 * 1000;
 const HORIZONS = ["intraday", "swing", "both"];
 const FINAL = new Set(["target", "stop", "expired", "not-triggered", "invalid"]);
-const MIN_TO_LEARN = 3;
 
 const num = (x) => typeof x === "number" && Number.isFinite(x);
 const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
@@ -295,6 +300,12 @@ function checkPlan(raw, ctx) {
 
 /* --------------------------------------------------------------- service */
 
+// 30 Dec 2026: an answer someone is waiting for on screen. Four minutes was the limit for everything, and a five-minute chart
+// had moved on long before; a job that runs in the background (a report, the evening's reviews) keeps the four minutes.
+const SCREEN_MS = { open: 60000, closed: 120000 };
+const JOB_MS = 240000;
+const SEARCH_MS = 120000; // a web search reads several pages
+const KEY_REFUSED = ["bad_key", "forbidden"];
 const FREE_TIMEOUT_MS = 90000; // a free model that has not answered in 90 s hands the request to the next one
 
 class AiService {
@@ -304,7 +315,7 @@ class AiService {
    * @param market   the MarketService — the only source of prices
    */
   /** @param docs  the record store (server/docs.js); a file store under dir when not given */
-  constructor({ dir, store, secrets, market, fetchImpl, now = () => Date.now(), log = console, docs }) {
+  constructor({ dir, store, secrets, market, fetchImpl, now = () => Date.now(), log = console, docs, charges = null }) {
     this.dir = path.join(dir, "ai");
     this.docs = docs || new FileDocs(dir);
     this.store = store;
@@ -322,6 +333,8 @@ class AiService {
     this._cool = new Map(); // "company|model" → until (ms): a model that was rate-limited or timed out steps back for a few minutes
     this.playbook = new Playbook({ docs: this.docs });
     this.journal = new Journal({ docs: this.docs });
+    this.lessons = new Lessons({ docs: this.docs, playbook: this.playbook, journal: this.journal, now: this.now }); // which lessons are tried, and whether they helped
+    this.playbook.trials = this.lessons;
     this._recent = new Map(); // symbol|horizon → { at, result }: a double click does not pay twice
     this.copilot = new Copilot(this);
     this.debrief = new Debrief(this);
@@ -330,6 +343,7 @@ class AiService {
     this.journalReview = new Review(this); // "review" is taken: the score-and-learn step below
     this.decision = new Decision(this, checkPlan);
     this.dayReview = new DayReview(this); // Trade Analysis: one day's report, explained
+    this.opinions = new Opinions({ docs: this.docs, market, charges, now: this.now, log }); // every opinion with a direction, scored after costs each evening
     this.ensemble = new Ensemble(this, { checkPlan }); // AI Live / AI Research: the analysts, weighed with the desk's own arithmetic
     this.brains = new Brains({ ai: this, docs: this.docs, now: this.now }); // the owner's standing instructions, added to every AI feature they belong to
     this.shared = new SharedResearch({ docs: this.docs, now: this.now }); // what the AI has already found, for every feature to read
@@ -474,6 +488,52 @@ class AiService {
     return Boolean(this._key());
   }
 
+  /** Did this company refuse the saved key the last time it was used or tested? Then it is not chosen by itself (30 Dec 2026). */
+  keyRefused(pid) {
+    const t = this._testOf(pid);
+    return Boolean(t && t.ok === false && KEY_REFUSED.includes(t.code));
+  }
+
+  /**
+   * The engine's report of what a company said to the saved key: a refusal is written down as a failed test, so the AI page
+   * shows it and automatic choice passes the company over until the key is changed, tested again or answers.
+   */
+  noteKey({ provider: pid, model, apiKey }, err = null) {
+    const refused = this.keyRefused(pid);
+    if (err ? refused || !KEY_REFUSED.includes(err.code) : !refused) return;
+    if (apiKey !== this._key(pid)) return; // an answer to a key that has been replaced since
+    if (err && err.code === "forbidden" && model !== this._modelOf(pid)) return; // the key may not use that one model
+    const at = new Date(this.now()).toISOString();
+    const result = err ? { ok: false, at, model, message: err.message, code: err.code } : { ok: true, at, model, message: "The key works." };
+    this.store.update((d) => {
+      d.settings.aiTests = { ...(d.settings.aiTests || {}), [pid]: result };
+      if (pid === "anthropic") delete d.settings.aiLastTest;
+    });
+    if (err) this.log.log(`[ai] ${providerOf(pid).name} refused its key: other companies answer until it is changed or tested`);
+  }
+
+  /** "Answered by X: Y …" when the company in use was not the one that answered, else "". */
+  whoAnswered(pid) {
+    const first = this._provider();
+    if (!pid || pid === first || !providerOf(pid)) return "";
+    const name = providerOf(first).name;
+    return `Answered by ${providerOf(pid).name}: ${this.keyRefused(first) ? `${name} refused its key (change or test it on the AI page).` : this.limitReached() ? "today's limit for paid AI is reached." : `${name} did not answer.`}`;
+  }
+
+  /** Has paid AI for trading used up today's limit (ai/need.js settings, counted by ai/engine.js)? */
+  limitReached() {
+    const limit = typeof this.paidLimit === "function" ? this.paidLimit() : null;
+    return limit > 0 && this.engine.paidToday().usd >= limit;
+  }
+
+  /** How long an answer may take, in ms: what a person waits for, or a background job. */
+  screenLimitMs() {
+    if (this.guard.enforce && !this.guard.clicked()) return JOB_MS;
+    const date = istDate(this.now());
+    const min = Math.floor(((this.now() + IST) % 86400000) / 60000);
+    return isTradingDay(date) && min >= OPEN_MIN && min < sessionFor(date).closeMin ? SCREEN_MS.open : SCREEN_MS.closed;
+  }
+
   /** One company's chosen model, as the AI features use it. */
   _modelSpec(pid, only) {
     const p = providerOf(pid);
@@ -553,20 +613,24 @@ class AiService {
     if (fb !== pid && this._key(fb)) add(this._modelSpec(fb));
     const order = [...SEARCH_ORDER, ...PROVIDERS.map((p) => p.id)];
     for (const id of [...new Set(order)]) if (id !== pid && this._key(id)) add(this._modelSpec(id));
+    // a company that refused its key is left out while another can be asked
+    const keyed = out.filter((m) => !this.keyRefused(m.provider));
+    const list = keyed.length ? keyed : out;
     // a model that is cooling off waits at the back (it is still tried if nothing else answers)
-    if (out.length > 1) {
-      const warm = out.filter((m) => !this._cooling(m));
-      const cold = out.filter((m) => this._cooling(m));
+    if (list.length > 1) {
+      const warm = list.filter((m) => !this._cooling(m));
+      const cold = list.filter((m) => this._cooling(m));
       if (warm.length && cold.length) return [...warm, ...cold];
     }
-    return out;
+    return list;
   }
 
   /** The company that answers web searches: the one in use if it can, else another with a saved key. */
   _searchProvider() {
     const pid = this._provider();
-    if (providerOf(pid).search && this._key(pid)) return pid;
-    return SEARCH_ORDER.find((id) => this._key(id)) || null;
+    const can = (id) => Boolean(this._key(id)) && !this.keyRefused(id);
+    if (providerOf(pid).search && can(pid)) return pid;
+    return SEARCH_ORDER.find(can) || SEARCH_ORDER.find((id) => this._key(id)) || null;
   }
 
   status() {
@@ -621,7 +685,7 @@ class AiService {
       lastTest: this._testOf(pid),
       stats: summarize(this.journal.all().filter((e) => e.source === "kite")),
       byModel: summarizeByModel(this.journal.all().filter((e) => e.source === "kite")),
-      lessons: this.playbook.lessons().length,
+      lessons: this.lessons.live().length,
       world: this.worldSummary(),
       live: this.copilot.summary(),
       version: this._settings().aiVersion || 0,
@@ -662,7 +726,10 @@ class AiService {
         s.aiKeys[pid] = this.secrets.encrypt(key);
         s.aiTests[pid] = null;
       }
-      if (model) s.aiModels[pid] = model;
+      if (model) {
+        s.aiModels[pid] = model;
+        if (s.aiTests[pid] && s.aiTests[pid].code === "forbidden") s.aiTests[pid] = null; // the key was refused for the other model
+      }
       if (provider && use !== false) s.aiProvider = pid;
       if (typeof fallback === "boolean") s.aiFallback = fallback;
       if (typeof freeAuto === "boolean") s.aiFreeAuto = freeAuto;
@@ -695,32 +762,39 @@ class AiService {
    * a key problem, an answer that breaks the schema), the same request goes on, by itself, to the next model in modelChain() — the
    * second free model, then the paid company chosen for the purpose. Nothing has to be picked by hand while it works.
    * @param model  a model other than the strategist's (the co-pilot can be given a faster one)
+   * @param job    true for work in the background: it keeps the long time limit (screenLimitMs)
    */
-  _client(model) {
+  _client(model, { job = false } = {}) {
     const pid = this._provider();
     const key = this._key(pid);
     if (!key) throw new AiError(`The AI strategist is not set up. Add ${providerOf(pid).name}'s API key in the AI settings.`, "not_configured", 409);
     const leadModel = model && this.validModel(pid, model) ? model : this._modelOf(pid);
-    const lead = this.engine.client({ providerId: pid, apiKey: key, model: leadModel, ...(isFree(pid) ? { timeoutMs: FREE_TIMEOUT_MS } : {}) });
+    const lead = this.engine.client({ providerId: pid, apiKey: key, model: leadModel, timeoutMs: this._limitFor(pid, job) });
     if (!this.fallbackOn()) return lead;
     const rest = this.modelChain().filter((m) => !(m.provider === pid && m.model === leadModel));
     if (!rest.length) return lead;
-    return this._withFallback(lead, { provider: pid, model: leadModel, name: leadModel }, rest);
+    return this._withFallback(lead, { provider: pid, model: leadModel, name: leadModel }, rest, job);
   }
 
-  /** `lead`, then each of `rest` in turn, for one request (see _client). Answers carry `fallbackFrom` when a later model gave them. */
-  _withFallback(lead, leadSpec, rest) {
+  _limitFor(pid, job) {
+    const ms = job ? JOB_MS : this.screenLimitMs();
+    return isFree(pid) ? Math.min(FREE_TIMEOUT_MS, ms) : ms;
+  }
+
+  /** `lead`, then each of `rest` in turn, for one request (see _client). Answers carry `fallbackFrom` and a plain `note` when a later model gave them. */
+  _withFallback(lead, leadSpec, rest, job = false) {
     const self = this;
     const w = Object.create(lead);
     const tryAll = async (args) => {
       const errors = [];
-      const order = self._cooling(leadSpec) && rest.some((m) => !self._cooling(m)) ? [...rest.filter((m) => !self._cooling(m)), leadSpec, ...rest.filter((m) => self._cooling(m))] : [leadSpec, ...rest];
+      // a company that refused its key is not asked again while another can be (the chain has already left the others out)
+      const order = self.keyRefused(leadSpec.provider) && rest.some((m) => !self.keyRefused(m.provider)) ? rest : self._cooling(leadSpec) && rest.some((m) => !self._cooling(m)) ? [...rest.filter((m) => !self._cooling(m)), leadSpec, ...rest.filter((m) => self._cooling(m))] : [leadSpec, ...rest];
       for (const spec of order) {
-        const client = spec === leadSpec ? lead : self.engine.client({ providerId: spec.provider, apiKey: self._key(spec.provider), model: spec.model, ...(isFree(spec.provider) ? { timeoutMs: FREE_TIMEOUT_MS } : {}) });
+        const client = spec === leadSpec ? lead : self.engine.client({ providerId: spec.provider, apiKey: self._key(spec.provider), model: spec.model, timeoutMs: self._limitFor(spec.provider, job) });
         try {
           const r = await client.ask(args);
           self.noteOk(spec);
-          return spec === leadSpec ? r : { ...r, fallbackFrom: leadSpec.model, servedBy: r.servedBy || spec.model };
+          return spec === leadSpec ? r : { ...r, fallbackFrom: leadSpec.model, servedBy: r.servedBy || spec.model, note: self.whoAnswered(spec.provider) };
         } catch (err) {
           self.noteFailure(spec, err);
           errors.push(err);
@@ -732,7 +806,7 @@ class AiService {
     };
     w.ask = (args = {}) => tryAll(args);
     // a search the default model cannot do (NVIDIA's free models have none) goes to the paid company that can
-    w.search = async (args = {}) => self._searchEngineClient().search(args);
+    w.search = (args = {}) => self._search(args);
     return w;
   }
 
@@ -742,14 +816,28 @@ class AiService {
     const by = this._searchProvider();
     if (!this._key(pid)) return this._client(); // the usual "not set up" message
     if (!by) throw new AiError(`${providerOf(pid).name} has no web search in its API. The world brief and the news check need Anthropic, OpenAI or Gemini — save a key for one of them in the AI settings (the strategist can stay on ${providerOf(pid).name}).`, "no_search", 409);
-    return by === pid ? this._client() : this._searchEngineClient();
+    const w = Object.create(this._searchEngineClient());
+    w.search = (args = {}) => this._search(args);
+    return w;
+  }
+
+  /** One search; when the company refuses its key, the next one that can search is asked. */
+  async _search(args) {
+    const by = this._searchProvider();
+    try {
+      return await this._searchEngineClient().search(args);
+    } catch (err) {
+      const next = this._searchProvider();
+      if (!err || !KEY_REFUSED.includes(err.code) || !next || next === by) throw err;
+      return this._searchEngineClient().search(args);
+    }
   }
 
   /** The engine client of the company that answers web searches (never the default model's wrapper: no loop). */
   _searchEngineClient() {
     const by = this._searchProvider();
     if (!by) throw new AiError("A web search needs a company with search in its API (Anthropic, OpenAI or Gemini): save its key in the AI settings. The free NVIDIA models have no search.", "no_search", 409);
-    return this.engine.client({ providerId: by, apiKey: this._key(by), model: this._modelOf(by) });
+    return this.engine.client({ providerId: by, apiKey: this._key(by), model: this._modelOf(by), timeoutMs: SEARCH_MS });
   }
 
   /* ------------------------------------------------------ the one-time setup: free models first, paid for the rest */
@@ -903,7 +991,7 @@ class AiService {
     const stamp = `${ist.toISOString().slice(0, 10)} ${ist.toISOString().slice(11, 16)}`;
     const weekday = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][ist.getUTCDay()];
     const found = await searcher.search({ system: WORLD_SYSTEM, user: `It is ${weekday} ${stamp} India time. Prepare the brief.` });
-    const shaped = await client.ask({ system: WORLD_SHAPE_SYSTEM, user: `Brief:\n\n${found.text}`, schema: WORLD_SCHEMA, maxTokens: 6000, effort: "low", fresh: refresh });
+    const shaped = await client.ask({ system: WORLD_SHAPE_SYSTEM, user: `Brief:\n\n${outsideText(found.text)}`, schema: WORLD_SCHEMA, maxTokens: 6000, effort: "low", fresh: refresh });
     const d = shaped.data;
     const str = (x, n) => String(x == null ? "" : x).slice(0, n);
     const out = {
@@ -980,7 +1068,7 @@ class AiService {
     const moving = move ? ` The share is at ${move.last}, ${move.changePct >= 0 ? "up" : "down"} ${Math.abs(move.changePct).toFixed(2)}% against the previous close.` : "";
     const who = name && name.toUpperCase() !== symbol ? `${name} (NSE symbol ${symbol})` : `the company with NSE symbol ${symbol}`;
     const found = await searcher.search({ system: NEWS_SYSTEM, user: `Company: ${who}. It is ${weekday} ${stamp} India time.${moving} Check the news.`, maxUses: 5, maxTokens: 6000 });
-    const shaped = await client.ask({ system: NEWS_SHAPE_SYSTEM, user: `Brief:\n\n${found.text}`, schema: NEWS_SCHEMA, maxTokens: 4000, effort: "low", fresh: refresh });
+    const shaped = await client.ask({ system: NEWS_SHAPE_SYSTEM, user: `Brief:\n\n${outsideText(found.text)}`, schema: NEWS_SCHEMA, maxTokens: 4000, effort: "low", fresh: refresh });
     const d = shaped.data;
     const str = (x, n) => String(x == null ? "" : x).slice(0, n);
     const out = {
@@ -1155,19 +1243,32 @@ class AiService {
 
     const client = this._client(); // fails fast, before any data is fetched, when no key is set
     const { brief, verdict } = await this.brief(symbol);
+    const askedAt = this.now();
     const want = h === "both" ? "an intraday plan and a swing plan" : `${h === "intraday" ? "an intraday" : "a swing"} plan only`;
-    const user = `Trading-skills file:\n\n${this.playbook.read()}\n\n---\n\nBrief for ${symbol}:\n\n${JSON.stringify(brief)}\n\n---\n\nBuild the strategy for ${symbol}. Give ${want}.`;
+    const lessonKey = `${symbol}|${istDate(this.now())}`; // which half of the lessons on trial this request is given (lessons.js)
+    const user = `Trading-skills file:\n\n${this.playbook.forPrompt(lessonKey)}\n\n---\n\nBrief for ${symbol}:\n\n${JSON.stringify(markOutside(brief))}\n\n---\n\nBuild the strategy for ${symbol}. Give ${want}.`;
 
-    const answer = await client.ask({ system: SYSTEM, user, schema: STRATEGY_SCHEMA });
-    const d = answer.data;
     const day = verdict.day || {};
     const ctx = { last: verdict.last, atr: verdict.movement.atr, circuit: verdict.circuit, session: day.session || null };
     const wanted = h === "both" ? ["intraday", "swing"] : [h];
-    const plans = (Array.isArray(d.plans) ? d.plans : [])
-      .filter((p) => p && wanted.includes(p.horizon))
-      .slice(0, 2)
-      .map((p) => {
-        const c = checkPlan(p, ctx);
+    // 30 Dec 2026 (server/ai/grounded.js): the prices must also be ones that were in the brief. A plan that fails is asked for
+    // once more with the reasons; one that fails again stays in the journal as rejected, as every rejected plan does.
+    const sent = G.contextOf(brief, ctx);
+    const checked = (p) => {
+      const c = checkPlan(p, ctx);
+      if (c.status !== "passed") return c;
+      const bad = G.planProblems(c.plan, p.horizon === "swing" ? { ...sent, band: null } : sent);
+      return bad.length ? { ...c, status: "rejected", checks: [...c.checks, { name: "Its prices are in the data it was given", ok: false, detail: bad.join("; ") }] } : c;
+    };
+    const plansOf = (x) => (Array.isArray(x.plans) ? x.plans : []).filter((p) => p && wanted.includes(p.horizon)).slice(0, 2);
+    const failedOn = (c) => c.checks.filter((x) => !x.ok && x.name !== "Inside the day's entry window").map((x) => `${c.plan.horizon}: ${x.name.toLowerCase()}: ${x.detail}`);
+    const { answer } = await G.askTwice((more) => client.ask({ system: SYSTEM, user: user + more, schema: STRATEGY_SCHEMA }), (a) => plansOf(a.data).flatMap((p) => failedOn(checked(p))));
+    const d = G.markAll(answer.data, sent, { skip: ["stance", "confidence", "skills_used", "plans"] }).answer;
+    const late = await onArrival(this, { symbol, askedAt, last: verdict.last });
+    const plans = plansOf(d).map((p) => {
+        const c = checked(p);
+        const why = late && p.horizon === "intraday" ? gone(c.plan, verdict.last, late.last) : "";
+        if (why) Object.assign(c, { status: "rejected", checks: [...c.checks, { name: "Its entry is still ahead", ok: false, detail: why }] });
         // where the fixed rules and the model disagree, say so rather than hide it
         const engineSide = p.horizon === "intraday" ? (day.available ? day.side : null) : verdict.direction === "bullish" ? "long" : verdict.direction === "bearish" ? "avoid" : "none";
         if (c.plan.side && engineSide && engineSide !== "none" && engineSide !== c.plan.side) c.notes.push(`The rule-based engine reads this horizon differently (${engineSide === "avoid" ? "no longs" : engineSide}). Two methods disagreeing is a reason for smaller size or no trade.`);
@@ -1183,6 +1284,8 @@ class AiService {
       provider: this._provider(),
       model: answer.model,
       servedBy: answer.servedBy,
+      ...(answer.note ? { answeredBy: answer.note } : {}),
+      ...(late ? { moved: late.note } : {}),
       stance: ["bullish", "bearish", "neutral"].includes(d.stance) ? d.stance : "neutral",
       confidence: ["low", "medium", "high"].includes(d.confidence) ? d.confidence : "low",
       summary: String(d.summary || ""),
@@ -1191,6 +1294,7 @@ class AiService {
       changeMind: (d.would_change_my_mind || []).map(String).slice(0, 6),
       skillsUsed: (d.skills_used || []).map(String).slice(0, 6),
       plans,
+      lessons: this.lessons.live(lessonKey).map((l) => l.id),
       context: { last: verdict.last, atr: verdict.movement.atr, live: Boolean(verdict.quoteLive), stale: Boolean(verdict.stale), phase: day.session ? day.session.phase : null, engineIntraday: day.available ? day.state : null, engineSwing: verdict.direction },
       // the knowledge base's checks the strategist was shown (market/situation.js), for the screen
       knowledge: this.knowledgeOf(brief),
@@ -1198,6 +1302,9 @@ class AiService {
       learnedAt: null,
     };
     this.journal.add(entry);
+    // 30 Dec 2026: its opinion for the session is written down and followed after costs (server/ai/opinions.js)
+    const day0 = plans.find((p) => p.horizon === "intraday");
+    if (day0 && (day0.action === "no_trade" || day0.checkStatus === "passed")) tell(this, { feature: "strategist", by: answer.askedOf, symbol, price: verdict.last, side: day0.action === "no_trade" ? "avoid" : day0.side, ...planOf(day0) });
     this.log.log(`[ai] strategy for ${symbol} (${h}) by ${answer.model}: ${answer.usage.inputTokens} in / ${answer.usage.outputTokens} out tokens`);
     this._recent.set(cacheKey, { at: this.now(), result: entry });
     if (this._recent.size > 50) this._recent.clear();
@@ -1252,6 +1359,30 @@ class AiService {
     return { scored, errors };
   }
 
+  /** New lessons, written into the skills file; they are tried when there is enough to compare them with. @returns the new ones */
+  addLessons(texts, date = istDate(this.now()), by = "you") {
+    const added = this.lessons.add(texts, { date, by });
+    this.lessons.judge();
+    return added;
+  }
+
+  /** Plans of a finished session without a result (looked at once after each close: a swing plan stays open for days). */
+  plansDue() {
+    const now = this.now();
+    const today = istDate(now);
+    const upTo = now >= Date.parse(`${today}T15:45:00+05:30`) ? istDate(now + 86400000) : today; // sessions before this date have ended
+    if (this._plansSeen === upTo) return 0;
+    return this.journal.all().filter((e) => e.source === "kite" && istDate(Date.parse(e.at)) < upTo && e.plans.some((p) => p.action !== "no_trade" && p.checkStatus === "passed" && !(p.outcome && FINAL.has(p.outcome.status)))).length;
+  }
+
+  /** The evening duty: score the plans, then see which lessons on trial helped. Arithmetic only. */
+  async scorePlans() {
+    const now = this.now();
+    const r = await this.score();
+    this._plansSeen = now >= Date.parse(`${istDate(now)}T15:45:00+05:30`) ? istDate(now + 86400000) : istDate(now);
+    return { ...r, ...this.lessons.judge() };
+  }
+
   /** Score, then — if enough new results exist and a key is set — ask for lessons and append them. */
   async review() {
     const { scored, errors } = await this.score();
@@ -1284,20 +1415,23 @@ class AiService {
     const stats = summarize(this.journal.all().filter((x) => x.source === "kite"));
     const base = { scored, errors, newOutcomes: outcomes.length, stats, lessonsAdded: [], observation: "" };
 
-    if (outcomes.length < MIN_TO_LEARN) return { ...base, learned: false, why: `Only ${outcomes.length} newly finished plan${outcomes.length === 1 ? "" : "s"} — at least ${MIN_TO_LEARN} are needed before drawing lessons, so one lucky or unlucky trade cannot rewrite the rules.` };
+    // 30 Dec 2026: three plans were enough before; a lesson now needs 20 over 10 different days, and is then only tried (lessons.js)
+    const days = new Set(outcomes.map((o) => o.date)).size;
+    this.lessons.judge();
+    if (outcomes.length < LESSON_PLANS || days < LESSON_DAYS) return { ...base, learned: false, why: `Only ${outcomes.length} newly finished plan${outcomes.length === 1 ? "" : "s"} on ${days} day${days === 1 ? "" : "s"}. Lessons are drawn from at least ${LESSON_PLANS} plans over ${LESSON_DAYS} different days, so a lucky or unlucky run cannot rewrite the rules.` };
     if (!this.configured()) return { ...base, learned: false, why: "Plans were scored. Add an AI API key in the AI settings to turn results into lessons." };
 
-    const user = `Lessons already in the skills file:\n${this.playbook.lessons().map((l) => `- ${l}`).join("\n") || "(none)"}\n\nOverall record so far: ${JSON.stringify(stats)}\n\nNewly scored outcomes (${outcomes.length}):\n${JSON.stringify(outcomes.slice(-40))}`;
-    const answer = await this._client().ask({ system: LEARN_SYSTEM, user, schema: LEARN_SCHEMA, maxTokens: 8000, effort: "medium" });
+    const user = `Lessons already written down (tried, waiting or dropped):\n${this.playbook.lessons().map((l) => `- ${l}`).join("\n") || "(none)"}\n\nOverall record so far: ${JSON.stringify(stats)}\n\nNewly scored outcomes (${outcomes.length}):\n${JSON.stringify(outcomes.slice(-40))}`;
+    const answer = await this._client(undefined, { job: true }).ask({ system: LEARN_SYSTEM, user, schema: LEARN_SCHEMA, maxTokens: 8000, effort: "medium" });
     const lessons = (Array.isArray(answer.data.lessons) ? answer.data.lessons : []).map(String).slice(0, 5);
     const stamp = new Date(this.now()).toISOString();
-    if (lessons.length) this.playbook.appendLessons(lessons, istDate(this.now()));
+    const added = this.addLessons(lessons, istDate(this.now()), "ai");
     fresh.forEach(({ e }) => {
       e.learnedAt = stamp;
     });
     this.journal.save();
-    this.log.log(`[ai] review: ${outcomes.length} outcomes → ${lessons.length} lesson(s)`);
-    return { ...base, learned: true, lessonsAdded: lessons, observation: String(answer.data.observation || ""), usage: answer.usage };
+    this.log.log(`[ai] review: ${outcomes.length} outcomes → ${added.length} lesson(s)`);
+    return { ...base, learned: true, lessonsAdded: added, observation: String(answer.data.observation || ""), usage: answer.usage };
   }
 
   entries({ symbol = null, limit = 30 } = {}) {

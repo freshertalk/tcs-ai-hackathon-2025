@@ -13,9 +13,14 @@
 const { providerOf, isFree, COMPANY_ORDER } = require("./providers");
 const { AiError } = require("./client");
 const { tag, askInTurn } = require("./engine");
+const G = require("./grounded");
+const { markOutside } = require("./contract");
+const { tell, trackOf } = require("./opinions");
+const { onArrival, gone, goneNote } = require("./arrival");
 
 const FREE = "nvidia";
 const TIMEOUT = 150000;
+const limitOf = (ai) => Math.min(TIMEOUT, typeof ai.screenLimitMs === "function" ? ai.screenLimitMs() : TIMEOUT); // someone may be waiting for it on screen
 const str = { type: "string" };
 const obj = (properties) => ({ type: "object", additionalProperties: false, required: Object.keys(properties), properties });
 const list = (items) => ({ type: "array", items });
@@ -44,6 +49,46 @@ const SCHEMA = obj({
 });
 tag(SYSTEM, "stock-research", "Research · one stock");
 
+const MAX_DATA = 60000;
+// what must reach the model when the dossier is too long: the price, the plan and the levels before the background
+const ORDER = ["symbol", "asOf", "quote", "session", "daily", "consensus", "forecaster", "events", "yourRecord", "earlyCalls", "evidence", "market", "delivery", "setup", "news", "habits", "world"];
+
+/** What the answer's prices are checked against (30 Dec 2026, server/ai/grounded.js). */
+function checkedAgainst(sections) {
+  const q = sections.quote || {};
+  const last = typeof q.last === "number" ? q.last : null;
+  const atrPct = sections.daily && typeof sections.daily.atrPct === "number" ? sections.daily.atrPct : null;
+  return G.contextOf(sections, { last, atr: last && atrPct ? (last * atrPct) / 100 : null, circuit: q.upperCircuit && q.lowerCircuit ? { upper: q.upperCircuit, lower: q.lowerCircuit } : null });
+}
+const planProblems = (d, ctx) => (d && d.plan && ctx.last ? ["long", "short"].flatMap((side) => G.textPlanProblems(d.plan[side], ctx, { side })) : []);
+
+/** The answer as it may be shown: no plan that failed, no level that was not sent, unknown figures marked. */
+function shown(d, ctx) {
+  if (!d || typeof d !== "object") return d;
+  const out = { ...d };
+  if (d.plan && ctx.last) {
+    const bad = ["long", "short"].filter((side) => G.textPlanProblems(d.plan[side], ctx, { side }).length);
+    if (bad.length) {
+      out.plan = { ...d.plan, ...Object.fromEntries(bad.map((side) => [side, "not shown"])) };
+      out.planNote = G.PLAN_NOTE;
+    }
+  }
+  if (Array.isArray(d.levels) && ctx.last) out.levels = d.levels.filter((l) => l && G.plainNumbers(l.price).every((n) => G.wasSent(n.v, ctx)));
+  return G.markAll(out, ctx, { skip: ["stance", "conviction", "kind", "price", "planNote"] }).answer;
+}
+
+/** A slow answer at the price now: how far it moved, and no plan whose entry is gone (server/ai/arrival.js). */
+function arrived(d, was, late) {
+  if (!late || !d || !d.plan) return d;
+  const out = { ...d, moved: late.note };
+  for (const side of ["long", "short"]) {
+    const p = G.planInText(d.plan[side]);
+    const why = gone({ side, entry: p.entry, stop: p.stop }, was, late.last);
+    if (why) Object.assign(out, { plan: { ...out.plan, [side]: "not shown" }, planNote: goneNote(why) });
+  }
+  return out;
+}
+
 class StockDesk {
   constructor({ ai }) {
     this.ai = ai;
@@ -66,6 +111,19 @@ class StockDesk {
     return { ready: companies.length > 0, free: free ? { id: free.id, name: free.name, model: free.model } : null, companies, setup: "Add your free NVIDIA key on the AI page (one key from build.nvidia.com): the analysis then runs by itself on NVIDIA's free models. A paid company can be chosen once its key is saved there." };
   }
 
+  /** Its stance as an opinion on the coming session, followed after costs every evening (server/ai/opinions.js). */
+  _tell(d, sections, by) {
+    const side = d && { bullish: "long", bearish: "short", avoid: "avoid" }[d.stance];
+    if (!side || !sections.symbol) return;
+    const p = side === "avoid" || !d.plan ? { entry: null, stop: null, targets: [] } : G.planInText(d.plan[side]);
+    tell(this.ai, { feature: "stock-research", by, symbol: sections.symbol, price: sections.quote && sections.quote.last, side, entry: p.entry, stop: p.stop, target: p.targets[0] });
+  }
+
+  /** The record beside a stored answer. */
+  track(by) {
+    return trackOf(this.ai, "stock-research", by);
+  }
+
   async review(figures, { provider = "", model = "" } = {}) {
     const pid = provider || FREE;
     if (!this._has(pid)) throw new AiError(pid === FREE ? this.choices().setup : `${(providerOf(pid) || { name: pid }).name} has no key saved on the AI page.`, "not_configured", 409);
@@ -76,12 +134,29 @@ class StockDesk {
       const back = pid === FREE ? this.ai._settings().aiFreeBackup : null;
       if (back && this.ai.validModel(pid, back)) models.push(back);
     }
-    const request = { system: SYSTEM, user: `THE DESK'S RESEARCH ON THIS STOCK (data):\n${JSON.stringify(figures).slice(0, 60000)}`, schema: SCHEMA, maxTokens: 4000, effort: "high" };
+    // the dossier's own parts, the events and the record side by side, so that what does not fit is left out whole
+    const { dossier, ...rest } = figures || {};
+    const sections = { ...(dossier && typeof dossier === "object" ? dossier : {}), ...rest };
+    const ctx = checkedAgainst(sections);
+    const request = { system: SYSTEM, user: `THE DESK'S RESEARCH ON THIS STOCK (data):\n${G.fitText(markOutside(sections), MAX_DATA, ORDER)}`, schema: SCHEMA, maxTokens: 4000, effort: "high" };
     // the company's models in turn, through the engine's one loop (phase 5)
     let last = null;
+    const askedAt = typeof this.ai.now === "function" ? this.ai.now() : 0;
     try {
-      const { r, model: m } = await askInTurn(this.ai.engine, { providerId: pid, apiKey: this.ai._key(pid), timeoutMs: TIMEOUT }, models, request, { feature: "stock-research", brains: false });
-      return { data: r.data, provider: pid, company: providerOf(pid).name, model: r.servedBy || r.model || m, free: Boolean(isFree(pid)) };
+      let m = "";
+      const { answer: r } = await G.askTwice(
+        async (more) => {
+          const x = await askInTurn(this.ai.engine, { providerId: pid, apiKey: this.ai._key(pid), timeoutMs: limitOf(this.ai) }, models, more ? { ...request, user: request.user + more } : request, { feature: "stock-research", brains: false });
+          m = x.model;
+          return x.r;
+        },
+        (x) => planProblems(x.data, ctx)
+      );
+      const by = r.askedOf || `${pid}|${m}`;
+      const late = await onArrival(this.ai, { symbol: sections.symbol, askedAt, last: ctx.last });
+      const data = arrived(shown(r.data, ctx), ctx.last, late);
+      this._tell(data, sections, by);
+      return { data, by, provider: pid, company: providerOf(pid).name, model: r.servedBy || r.model || m, free: Boolean(isFree(pid)) };
     } catch (err) {
       last = err;
     }

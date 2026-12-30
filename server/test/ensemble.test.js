@@ -12,7 +12,7 @@ const path = require("path");
 const { buildPulse } = require("../market/pulse");
 const { buildOutlook } = require("../market/outlook");
 const { AiService, checkPlan } = require("../ai/service");
-const { combine, weigh, cleanVote, consensusPlan, sanePlan, judge, weightFromRecord } = require("../ai/ensemble");
+const { combine, weigh, cleanVote, consensusPlan, sanePlan, judge, tallyOf, weightFromRecord } = require("../ai/ensemble");
 
 const IST = 5.5 * 3600 * 1000;
 const at = (hhmm, date = "2026-11-12") => Date.parse(`${date}T${hhmm}:00+05:30`);
@@ -201,6 +201,25 @@ test("combine: with no analyst at all the desk's own read stands, in full", () =
   assert.equal(r.lean, "up");
   assert.equal(r.plans.long.source, "engine");
   assert.deepEqual(r.dissent, []);
+  // 30 Dec 2026: one voice always "agrees" with itself, so no figure is given
+  assert.equal(r.agreement, null);
+  assert.equal(r.confidence, det("up", 90).confidence);
+  assert.ok(!/%/.test(r.headline), r.headline);
+});
+
+test("30 Dec 2026: the desk's engine starts level with the analyst, neither calls alone, and each follows its record", () => {
+  const th = { lean: 25 };
+  const w = (weights) => weigh({ det: det("up", 90), votes: [vote("a", "down", "high", { lead: true })], weights, thresholds: th }).rows.map((r) => r.w);
+  assert.deepEqual(w({}), [1.5, 1.5]);
+  assert.deepEqual(w({ engine: 0.4, a: 1.6 }), [0.6, 1.6 * 1.5]);
+  assert.equal(combine({ kind: "live", det: det("sideways", 40), votes: [vote("a", "up", "high", { lead: true })], ctx }).call, "wait", "an analyst with no record can not call what the desk does not see");
+});
+
+test("30 Dec 2026: a record fades: the last 60 days count in full, older ones half", () => {
+  const now = Date.parse("2026-12-30T12:00:00+05:30");
+  const t = tallyOf({ "2026-09-01": { a: { right: 0, wrong: 20 } }, "2026-12-01": { a: { right: 15, wrong: 5 } } }, now).a;
+  assert.deepEqual(t, { right: 15, wrong: 25, w: { right: 15, wrong: 15 } });
+  assert.equal(weightFromRecord(t.w), 1);
 });
 
 test("combine: a plan that fails the arithmetic checks is not called", () => {
@@ -257,13 +276,14 @@ test("weights follow each analyst's record, only after enough scored calls, and 
   assert.ok(w.score > 0, "the analyst with the better record outweighs the one with the worse");
 });
 
-test("judge: right, wrong and flat against what price did", () => {
-  assert.equal(judge("up", 0.3, "live"), "right");
-  assert.equal(judge("up", -0.3, "live"), "wrong");
-  assert.equal(judge("up", 0.03, "live"), "flat");
-  assert.equal(judge("down", -0.5, "research"), "right");
-  assert.equal(judge("sideways", 0.02, "live"), "right");
-  assert.equal(judge("sideways", 0.9, "research"), "wrong");
+test("judge: right only when the move paid for the round trip", () => {
+  assert.equal(judge("up", 0.3, "live", 0.12), "right");
+  assert.equal(judge("up", -0.3, "live", 0.12), "wrong");
+  assert.equal(judge("up", 0.1, "live", 0.12), "wrong", "the right way, but less than its costs");
+  assert.equal(judge("down", -0.5, "research", 0.12), "right");
+  assert.equal(judge("sideways", 0.1, "live", 0.12), "right");
+  assert.equal(judge("sideways", 0.2, "research", 0.12), "right");
+  assert.equal(judge("sideways", 0.9, "research", 0.12), "wrong");
 });
 
 /* ------------------------------------------------------------ a whole run against fake companies */
@@ -479,17 +499,29 @@ test("scoring: a live call is judged against the price thirty minutes later, and
   s.ai.setSettings({ provider: "anthropic", apiKey: KEYS.anthropic });
   const job = await finish(s.ai, s.ai.ensemble.start("live", "SBIN").id);
   assert.equal(await s.ai.ensemble.score(), 0, "not due yet");
+  assert.equal(s.ai.ensemble.due().length, 0);
   s.clock.ms += 31 * 60000;
   // the price thirty minutes later: the fake day's bars end higher than the call was made
-  assert.equal(await s.ai.ensemble.score(), 1);
+  assert.equal(s.ai.ensemble.due().length, 1, "the evening duty sees it");
+  assert.equal(await s.ai.ensemble.scoreAll(), 1);
+  assert.equal(s.ai.ensemble.due().length, 0);
   const rec = await s.ai.ensemble.record();
   const final = rec.rows.find((r) => r.id === "final");
-  assert.equal(final.right + final.wrong + final.flat, 1);
+  assert.equal(final.right + final.wrong, 1);
   assert.ok(rec.rows.find((r) => r.id === "engine"));
   assert.equal(rec.rows.filter((r) => r.id === "anthropic|claude-sonnet-5-5").length, 1);
   assert.equal(rec.recent[0].id, job.id);
   assert.equal(rec.recent[0].scored.movePct !== null, true);
   assert.equal(await s.ai.ensemble.score(), 0, "scored once");
+});
+
+test("30 Dec 2026: the old running count is replaced by the stored calls, judged again after costs", () => {
+  const s = boot();
+  const at = "2026-12-01T05:00:00.000Z";
+  const pred = (id, movePct) => ({ id, kind: "live", symbol: "SBIN", at, date: "2026-12-01", price: 1000, call: "wait", votes: { engine: "up" }, names: { engine: "The desk's engine" }, scored: { movePct, results: { engine: "right" } } });
+  s.ai.docs.write("ai/ensemble.json", { preds: [pred("a", 0.09), pred("b", 0.4)], tally: { engine: { name: "x", right: 70, wrong: 3, flat: 9 } } });
+  const row = s.ai.ensemble.status().record.rows.find((r) => r.id === "engine");
+  assert.deepEqual([row.name, row.right, row.wrong, row.counted], ["The desk's engine", 1, 1, false]);
 });
 
 test("the ensemble can never trade, and holds no timer", () => {

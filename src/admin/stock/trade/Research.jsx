@@ -182,6 +182,7 @@ function StockNote({ row, onOpen, first = false }) {
           </div>
         </dl>
       )}
+      {n && n.planNote && <p className="vd-note">{n.planNote}</p>}
       {n && (
         <details className="rs-sec">
           <summary>
@@ -578,6 +579,7 @@ export default function Research({ onOpen = null }) {
                 </div>
               </div>
               {report.summary.caveat && <p className="vd-note">{report.summary.caveat}</p>}
+              {report.track && <p className="vd-note">{report.track.text}</p>}
             </section>
           )}
           {report.failures && report.failures.length > 0 && <p className="adm-alert">Not everything worked: {report.failures.map((f) => `${f.symbol} (${f.error})`).join("; ")}</p>}

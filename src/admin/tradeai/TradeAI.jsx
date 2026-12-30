@@ -801,7 +801,7 @@ function Process({ meta }) {
         ? `♻ Reused — the same question on ${meta.sameData ? "the same data" : "nearly the same data (within 3 minutes)"}, answered ${meta.reusedAt ? new Date(meta.reusedAt).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" }) : "earlier"} — no new AI call (Retry asks again)`
         : meta.engineOnly
         ? "Answered with the desk’s own arithmetic (no AI model answered)"
-        : `Read ${used.length ? used.join(", ") : "the desk"} · ${n > 1 ? `${n} models${meta.mergedBy ? ` · merged by ${meta.mergedBy}` : ""}` : `answered by ${(meta.by || [])[0] || "a model"}${meta.tier === "deep" ? " · thinking longer" : ""}`}${meta.fallback ? " · after a fallback" : ""}${meta.effort ? ` · thinking: ${meta.effort}` : ""}${agentSteps.length ? ` · agent: ${agentSteps.length} step${agentSteps.length === 1 ? "" : "s"}${agentRead ? `, read ${agentRead} more` : ""}` : ""}${where}${tokens}`;
+        : `Read ${used.length ? used.join(", ") : "the desk"} · ${n > 1 ? `${n} models${meta.mergedBy ? ` · merged by ${meta.mergedBy}` : ""}` : `answered by ${(meta.by || [])[0] || "a model"}${meta.tier === "deep" ? " · thinking longer" : ""}`}${meta.answeredBy ? ` · ${meta.answeredBy}` : meta.fallback ? " · after a fallback" : ""}${meta.effort ? ` · thinking: ${meta.effort}` : ""}${agentSteps.length ? ` · agent: ${agentSteps.length} step${agentSteps.length === 1 ? "" : "s"}${agentRead ? `, read ${agentRead} more` : ""}` : ""}${where}${tokens}`;
   return (
     <details className="tai-proc">
       <summary>
@@ -1034,7 +1034,7 @@ function Answer({ m, fresh, last, onAsk, onRetry, busy, onFill = null }) {
                   <IcRetry />
                 </button>
               )}
-              <span className="tai-bar__note">{meta.engineOnly ? "Desk’s arithmetic" : "A second opinion, not advice"}</span>
+              <span className="tai-bar__note">{meta.engineOnly ? "Desk’s arithmetic" : meta.track || "A second opinion, not advice"}</span>
             </div>
             {last && onFill && meta.actionable && (
               // 11 Dec 2026: nothing is prepared by these: each writes the first words of an instruction in the box, for you to finish

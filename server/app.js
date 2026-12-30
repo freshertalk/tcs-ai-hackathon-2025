@@ -155,7 +155,7 @@ const { WhatsAppService, mountWhatsApp } = require("./whatsapp");
 const { buildHealth } = require("./health");
 const opsReport = require("./ops-report");
 const deployRequest = require("./deploy-request");
-const { chargeParts } = require("./trading/journal");
+const { chargeParts, charges } = require("./trading/journal");
 const { TradingService } = require("./trading/service");
 const { mountTrading } = require("./trading/routes");
 const { ExitGuard, ExitGuardError } = require("./trading/exitguard");
@@ -341,6 +341,7 @@ function createApp(opts = {}) {
       docs,
       fetchImpl: opts.aiFetch,
       now: opts.now,
+      charges, // Zerodha's charges for a trade: what an AI opinion is worth is counted after them (server/ai/opinions.js)
     });
 
   // AI credit protection (server/ai/spend.js): a request to an AI company leaves only when a person pressed an AI button.
@@ -2905,11 +2906,14 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
         const calls = tradeCore.calls({ days: 200 }).filter((c) => c.ai && c.date >= from);
         return aiVerdict(tradeCoreMath.review(calls).byAi);
       },
+      // every paid request for trading counts, a press too (server/ai/engine.js)
+      spent: ai.engine && typeof ai.engine.paidToday === "function" ? () => ai.engine.paidToday() : null,
       onTrip: (why) => critical.add({ id: `ai-breaker:${Date.now()}`, kind: "notice", level: "warn", title: "Need-based AI stopped itself", body: `${why} Nothing automatic will be asked until you press Resume on the AI page.` }),
       now: opts.now,
       log: opts.log || console,
     });
   ai.guard.needAllowed = () => needGate.open();
+  ai.paidLimit = () => needGate.settings().limitUsd; // the day's money limit, held by the engine for every paid trading request (30 Dec 2026)
   app.locals.needCovers = () => needGate.settings().on && tradeDecider.ready();
   // The trade decision (server/ai/tradedecision.js): take, wait or avoid for the trading core's plan, asked by itself only for
   // a stock a superadmin has open (or holds) when the need test says so, or on anyone's press. It can only lower a grade.
@@ -3390,6 +3394,28 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
             return n ? `${n} call${n === 1 ? "" : "s"} whose horizon has passed` : "";
           },
           run: () => callcards.score(),
+        },
+        {
+          // added 30 Dec 2026: what the AI's opinions were worth after costs (server/ai/opinions.js), and AI Live / AI Research's own record
+          id: "ai-opinions",
+          name: "AI opinions: scored after costs",
+          every: 3600000,
+          what: "Follows every buy, sell or leave-it the AI gave about a finished session on that session's 1-minute bars, after charges and slippage, beside the desk's own call at the same moment; scores the calls of AI Live and AI Research and the AI strategist's plans, and drops a lesson that did not make its plans better. One read-only request a stock. No AI, no order.",
+          quietOnly: true,
+          due: () => {
+            const n = ai.opinions.due().length;
+            const calls = ai.ensemble.due().length;
+            const plans = ai.plansDue();
+            if (n) return `${n} session${n === 1 ? "" : "s"} of AI opinions without a result`;
+            if (calls) return `${calls} call${calls === 1 ? "" : "s"} of AI Live and AI Research without a result`;
+            return plans ? `${plans} AI plan${plans === 1 ? "" : "s"} without a result` : "";
+          },
+          run: () =>
+            withPriority("background", async () => {
+              await ai.opinions.score();
+              await ai.ensemble.scoreAll();
+              await ai.scorePlans(); // the strategist's plans, and which lessons on trial helped (server/ai/lessons.js)
+            }),
         },
         {
           id: "level-learner",

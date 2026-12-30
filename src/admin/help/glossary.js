@@ -288,9 +288,9 @@ const ENTRIES = [
   [["Intraday"], "Ask for a same-day plan only.", ".ai-go"],
   [["Swing"], "Ask for a days-to-weeks delivery plan only.", ".ai-go"],
   [["Both"], "Ask for an intraday plan and a swing plan.", ".ai-go"],
-  [["Score outcomes & learn"], "Score past plans against the prices that followed and, once at least three new plans have finished, ask the AI what they teach."],
+  [["Score outcomes & learn"], "Score past plans against the prices that followed and, once at least 20 new plans over 10 days have finished, ask the AI what they teach."],
   [["Check again"], `Search the web again for news on this company. ${TOKENS}`],
-  [["Track record and learning"], "Every AI plan is saved and later scored by arithmetic against real prices. Only those results can become lessons."],
+  [["Track record and learning"], "Every AI plan is saved and later scored by arithmetic against real prices. Lessons drawn from them are tried, and dropped when plans made with them were no better."],
   [["Plans made"], "AI plans written, not counting “no trade” answers."],
   [["Finished"], "Plans that have ended: target, stop, or time limit."],
   [["Reached target"], "Plans whose first target was reached before the stop."],
@@ -301,7 +301,7 @@ const ENTRIES = [
   [["Average result"], "The average outcome of finished plans, in R: multiples of the planned risk."],
   [["Won"], "The share of finished plans that ended in profit. With fewer than about thirty, it says little."],
   [["Checks"], "Whether the plan passed the desk’s arithmetic checks."],
-  [["Trading-skills file"], "The rules the AI strategist follows, plus the lessons you have accepted. You can edit it here."],
+  [["Trading-skills file"], "The rules the AI strategist follows, and the record of lessons. Only the lessons being tried are sent. You can edit it here."],
   [["Undo changes"], "Put the text back to what is saved.", ".ai-skills"],
   [["Reset to the starting rules"], "Replace the file with the original rules and clear every lesson.", ".ai-skills"],
 
@@ -343,7 +343,7 @@ const ENTRIES = [
   [["Target"], "The call's first target: where a strong run from the entry ends.", ".db-calls"],
   [["How it ended"], "Target, stop, or the square-off — with the time and the price."],
   [["Write the debrief", "Write it again"], `Ask the AI to read these numbers back as a short review. ${TOKENS}`],
-  [["Add to the skills file"], "Save this lesson in the trading-skills file. The AI strategist follows it from its next plan."],
+  [["Add to the skills file"], "Save this lesson in the trading-skills file. It is tried when there are enough scored plans to compare it with."],
   [["Lessons it suggests"], "At most three, and only when several of the day’s calls support one. Nothing is saved unless you add it."],
 
   /* --------------------------------------------------------- clocks, holidays */

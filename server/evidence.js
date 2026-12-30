@@ -26,6 +26,7 @@ const { sameBar, settled } = require("./market/session");
 const { sectorOf } = require("./market/sectors");
 const { onBand } = require("./market/ticks");
 const { guardedTick, barTimer, deadline } = require("./heal");
+const { markOutside } = require("./ai/contract");
 
 const NOW_WAIT_MS = 2500; // the command screen's board: the longest a page waits for it
 const NOW_AT_ONCE = 4; // stocks read at a time (Zerodha answers three history requests a second)
@@ -1194,7 +1195,7 @@ class Evidence {
     try {
       const board = await this.brief(symbol, { full: true, withPosition: isOwner });
       if (!board.available) throw new EvidenceError(board.reason || "There is no board for this stock now.", "unavailable", 409);
-      const r = await this.ask({ system: AI_SYSTEM, user: `The evidence board for ${symbol} now (${board.timeIST} IST). The AI was asked because ${trigger}.\n${JSON.stringify(board)}\n\nWhich way for the next 15 minutes?`, schema: AI_SCHEMA, maxTokens: 3000, effort: "medium", timeoutSec: 60, fresh: true, subject: { symbol, last: board.last } });
+      const r = await this.ask({ system: AI_SYSTEM, user: `The evidence board for ${symbol} now (${board.timeIST} IST). The AI was asked because ${trigger}.\n${JSON.stringify(markOutside(board))}\n\nWhich way for the next 15 minutes?`, schema: AI_SCHEMA, maxTokens: 3000, effort: "medium", timeoutSec: 60, fresh: true, subject: { symbol, last: board.last } });
       if (!r || !r.data) throw new EvidenceError("No AI model answered.", "no_answer", 502);
       const d = r.data;
       const now = this.now();

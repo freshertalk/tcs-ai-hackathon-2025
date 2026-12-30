@@ -87,7 +87,8 @@ class AiClient {
     // the service checks the model against the list (the catalogue, or the live one read from Anthropic)
     this.model = typeof model === "string" && model ? model : DEFAULT_MODEL;
     // maxRetries: the SDK retries 429 / 5xx / network errors itself; timeout is in milliseconds
-    this.client = new Anthropic({ apiKey, maxRetries: 1, timeout: timeoutMs || 240000, ...(fetchImpl ? { fetch: fetchImpl } : {}) });
+    this.limitMs = timeoutMs || 240000;
+    this.client = new Anthropic({ apiKey, maxRetries: 1, timeout: this.limitMs, ...(fetchImpl ? { fetch: fetchImpl } : {}) });
   }
 
   /**
@@ -117,7 +118,7 @@ class AiClient {
         ...(fallback ? { betas: [FALLBACK_BETA], fallbacks: "default" } : {}),
       };
       // the SDK gathers a stream's events into the same message create() returns
-      message = stream ? await this.client.beta.messages.stream(body, limitMs > 0 ? { signal: AbortSignal.timeout(limitMs) } : undefined).finalMessage() : await this.client.beta.messages.create(body);
+      message = stream ? await this.client.beta.messages.stream(body, limitMs > 0 ? { signal: AbortSignal.timeout(limitMs) } : undefined).finalMessage() : await this.client.beta.messages.create(body, { signal: AbortSignal.timeout(this.limitMs) }); // the limit is for the whole wait: the SDK tries a timed-out request again, which doubled it
     } catch (err) {
       throw explain(err);
     }

@@ -1,0 +1,86 @@
+"use strict";
+// The day's money limit for paid AI (server/ai/need.js settings, counted and held by server/ai/engine.js). A faked network, a fixed clock.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { AiService } = require("../ai/service");
+const { NeedGate } = require("../ai/need");
+const { countedCost } = require("../ai/prices");
+const { DECISION_SYSTEM } = require("../ai/decision");
+
+const quiet = { log() {}, error() {}, warn() {} };
+const clone = (x) => JSON.parse(JSON.stringify(x));
+const schema = { type: "object", additionalProperties: false, required: ["a"], properties: { a: { type: "string" } } };
+
+function boot({ stored = null } = {}) {
+  const kept = stored ? { "ai/need.json": stored } : {};
+  const docs = { read: (k, d) => (k in kept ? clone(kept[k]) : d), write: (k, v) => (kept[k] = clone(v)), remove: (k) => delete kept[k] };
+  const clock = { ms: Date.parse("2026-12-30T11:00:00+05:30") };
+  const store = {
+    data: { settings: {} },
+    update(fn) {
+      fn(this.data);
+    },
+  };
+  const asked = [];
+  const usage = { value: { input_tokens: 100000, output_tokens: 80000 } }; // $1.00 on the default model
+  const fetchImpl = async (url, init) => {
+    const host = new URL(String(url)).host;
+    asked.push(host);
+    const reply = (o) => new Response(JSON.stringify(o), { status: 200, headers: { "content-type": "application/json" } });
+    if (/anthropic/.test(host)) return reply({ id: "m", type: "message", role: "assistant", model: "claude-sonnet-5-5", stop_reason: "end_turn", content: [{ type: "text", text: '{"a":"paid"}' }], usage: usage.value });
+    return reply({ choices: [{ message: { content: '{"a":"free"}' }, finish_reason: "stop" }], usage: { prompt_tokens: 100000, completion_tokens: 80000 } });
+  };
+  const ai = new AiService({ dir: "/nonexistent", store, docs, secrets: { encrypt: (x) => `enc:${x}`, decrypt: (x) => x.slice(4) }, market: {}, fetchImpl, now: () => clock.ms, log: quiet });
+  const gate = new NeedGate({ docs, spent: () => ai.engine.paidToday(), now: () => clock.ms, log: quiet });
+  ai.paidLimit = () => gate.settings().limitUsd;
+  ai.setSettings({ provider: "anthropic", apiKey: `sk-ant-${"x".repeat(40)}` });
+  asked.length = 0;
+  const ask = (feature, user, system = "s") => ai.engine.client({ providerId: "anthropic", apiKey: "TESTONLY", model: "claude-sonnet-5-5" }, { feature }).ask({ system, user, schema, maxTokens: 100 });
+  return { ai, gate, clock, asked, ask, usage };
+}
+
+test("the default is $3 a day; presses count too; when it is reached the request is refused with what still stands", async () => {
+  const { ai, gate, clock, ask, asked } = boot();
+  assert.equal(gate.status().limit.usd, 3);
+  await ask("decision", "one");
+  await ask("tradeai", "two");
+  assert.deepEqual(gate.status().limit, { usd: 3, used: 2, assumed: 0, reached: false });
+  await ask("decision", "three");
+  assert.equal(gate.status().limit.reached, true);
+  await assert.rejects(ask("decision", "four"), (e) => e.code === "daily_limit" && e.status === 429 && /about \$3\.00 of \$3 used\. The desk's own reading needs no AI and still stands/.test(e.message));
+  assert.equal(asked.length, 3, "nothing was sent for the fourth");
+  assert.equal((await ask("decision", "one")).cached, true, "an answer already paid for is still served");
+  assert.match(gate.may("decision", "SBIN").why, /Today's limit of \$3 for paid AI is reached/);
+  // the Kundali page and the course writer are not trading: not stopped, not counted
+  await ask("kundali-reading", "chart");
+  await ask("academy", "unit");
+  assert.equal(ai.engine.paidToday().usd, 3);
+  // the owner may raise it, empty it, or wait for tomorrow
+  gate.setSettings({ limitUsd: 5 }, "owner");
+  await ask("decision", "five");
+  gate.setSettings({ limitUsd: null }, "owner");
+  assert.equal(gate.settings().limitUsd, null, "emptied by the owner: no limit");
+  await ask("decision", "six");
+  gate.setSettings({ limitUsd: 1 }, "owner");
+  await assert.rejects(ask("decision", "seven"), { code: "daily_limit" });
+  clock.ms += 86400000;
+  await ask("decision", "seven");
+});
+
+test("a free model still answers when the limit is reached, and the answer says why", async () => {
+  const { ai, gate, ask, asked } = boot();
+  ai.setSettings({ provider: "nvidia", apiKey: `nvapi-${"y".repeat(40)}`, use: false });
+  gate.setSettings({ limitUsd: 1 }, "owner");
+  await ask("decision", "one");
+  asked.length = 0;
+  const r = await ai._client().ask({ system: DECISION_SYSTEM, user: "two", schema, maxTokens: 100 });
+  assert.equal(r.data.a, "free");
+  assert.ok(asked.length === 1 && !/anthropic/.test(asked[0]), asked.join());
+  assert.equal(r.note, "Answered by NVIDIA: today's limit for paid AI is reached.");
+});
+
+test("a limit nobody chose becomes the new default; a model without a price is counted at the dearest price on file", () => {
+  assert.equal(boot({ stored: { settings: { on: true, gapMin: 15, limitUsd: null, limitCalls: null } } }).gate.settings().limitUsd, 3);
+  assert.deepEqual(countedCost({ provider: "openai", model: "unknown", usage: { input: 100000, output: 10000 } }), { usd: 1.2, assumed: true });
+  assert.deepEqual(countedCost({ provider: "nvidia", model: "x", usage: { input: 1e6 } }), { usd: 0, assumed: false });
+});

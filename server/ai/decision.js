@@ -15,6 +15,10 @@
 // at the time, so its record can be looked at later. It advises; it never places an order.
 
 const crypto = require("crypto");
+const G = require("./grounded");
+const { markOutside } = require("./contract");
+const { tell, trackOf, planOf } = require("./opinions");
+const { onArrival, gone, goneNote } = require("./arrival");
 
 const NAME = "ai/decisions.json";
 const KEEP = 200;
@@ -29,7 +33,7 @@ You are given three things about one stock:
 3. MEASURED ODDS — for the 50 past days of this stock most similar to today (by trend, momentum, place in its range, volume, volatility and the market), what two fixed-rule trades did next, after costs, in R (multiples of the amount risked): a swing trade (in at the next open, stop 1.5 ATR away, target 2.25 ATR, out after 10 sessions) and a day trade (in at the open, stop 0.6 ATR away, out at the close). With them comes the FORWARD TEST: how the same favourable calls did on this stock when each was made from earlier data only. Grade A = favourable today and the forward test is strong; B = favourable, the test is positive but not conclusive; C = favourable today but the forward test does NOT back it; no grade = not favourable. This input may be missing.
 
 How to decide:
-- The trader is an INTRADAY trader (MIS, squared off by Zerodha at 3:25 PM in every stock; every stock trades to 3:30 PM and the closing auction starts at 3:31 PM). Decide for "intraday" by default — entry, stop and targets for today's session. Choose "swing" only when the trader already holds the stock as delivery and the question is whether to keep it.
+- The trader is an INTRADAY trader (MIS, {{square-off rule}}). Decide for "intraday" by default — entry, stop and targets for today's session. Choose "swing" only when the trader already holds the stock as delivery and the question is whether to keep it.
 - Say where it is heading ("up", "down" or "sideways") and on which horizon, and weigh today's evidence against its habits: a breakout in a stock whose breakouts usually fail deserves less trust; a gap in a stock whose gaps usually fill is a warning; a test of the 50-day average in a stock that usually holds it is an opportunity. Quote the habit's numbers and sample size.
 - The measured odds are past frequencies with a sample size, not a probability of profit. A grade A or B reading that agrees with today's evidence strengthens a decision; grade C or no grade must never be the reason for a trade; a graded downside warning argues against a new long. When you use them, quote the numbers: how many similar days, the share that won, the average result in R, and the forward test's trades, win share and average R.
 - decision: "buy" (go long), "sell" (an intraday short, or for a holder: exit), "hold" (keep an existing long, add nothing), "wait" (a setup may form: say at which level), or "avoid". In the cash market a short is intraday only.
@@ -112,8 +116,8 @@ class Decision {
   }
 
   list(symbol = null) {
-    const all = this._all();
-    return { configured: this.ai.configured(), decisions: (symbol ? all.filter((d) => d.symbol === symbol) : all).slice(0, 20) };
+    const all = (symbol ? this._all().filter((d) => d.symbol === symbol) : this._all()).slice(0, 20);
+    return { configured: this.ai.configured(), decisions: all, track: trackOf(this.ai, "decision", all[0] && all[0].by) };
   }
 
   async decide(symbol) {
@@ -123,24 +127,34 @@ class Decision {
       // the measured odds are an extra: without them the decision is made as before
       const odds = typeof this.ai.market.edge === "function" ? this.ai.market.edge(symbol).catch(() => null) : null;
       const [{ brief, verdict }, profile, edge] = await Promise.all([this.ai.brief(symbol), this.ai.market.behaviour(symbol), odds]);
-      const user = `Trading-skills file:\n\n${this.ai.playbook.read()}\n\n---\n\nTODAY for ${symbol}:\n\n${JSON.stringify(brief)}\n\n---\n\nITS HABITS (behaviour profile, past year of daily bars):\n\n${JSON.stringify(slimProfile(profile))}\n\n---\n\nMEASURED ODDS (similar past days, and the forward test of such calls on this stock):\n\n${JSON.stringify(slimEdge(edge))}\n\n---\n\nGive the decision for ${symbol}.`;
-      const answer = await client.ask({ system: DECISION_SYSTEM, user, schema: DECISION_SCHEMA, effort: "medium", maxTokens: 12000 });
-      const d = answer.data;
+      const askedAt = this.ai.now();
+      const user = `Trading-skills file:\n\n${this.ai.playbook.forPrompt()}\n\n---\n\nTODAY for ${symbol}:\n\n${JSON.stringify(markOutside(brief))}\n\n---\n\nITS HABITS (behaviour profile, past year of daily bars):\n\n${JSON.stringify(slimProfile(profile))}\n\n---\n\nMEASURED ODDS (similar past days, and the forward test of such calls on this stock):\n\n${JSON.stringify(slimEdge(edge))}\n\n---\n\nGive the decision for ${symbol}.`;
+      const day = verdict.day || {};
+      const ctx = { last: verdict.last, atr: verdict.movement.atr, circuit: verdict.circuit, session: day.session || null };
+      // the model names no kind of entry: beyond the price it is a break, back from it a pullback (a break used to fail as "not at market")
+      const kindOf = (x) => (Math.abs(x.entry - ctx.last) <= 0.15 * ctx.atr ? "at_market" : x.entry > ctx.last === (x.decision === "buy") ? "breakout" : "pullback");
+      const checked = (x) =>
+        x.decision === "buy" || x.decision === "sell"
+          ? this.checkPlan({ horizon: x.decision === "sell" || x.horizon !== "swing" ? "intraday" : "swing", action: x.decision === "buy" ? "long" : "short", entry_type: kindOf(x), entry: x.entry, stop: x.stop, targets: x.targets, rationale: x.thesis, invalidation: x.invalidation }, ctx)
+          : null;
+      // 30 Dec 2026 (server/ai/grounded.js): the plan's prices go through the strategist's mechanical checks and must be prices
+      // that were sent; a plan that fails is asked for once more with the reasons, and is not shown when it fails again
+      const sent = G.contextOf({ brief, profile: slimProfile(profile), edge: slimEdge(edge) }, ctx);
+      const { answer, problems } = await G.askTwice((more) => client.ask({ system: DECISION_SYSTEM, user: user + more, schema: DECISION_SCHEMA, effort: "medium", maxTokens: 12000 }), (a) => G.checkedPlanProblems(checked(a.data), sent));
+      const d = G.markAll(answer.data, sent, { skip: ["decision", "horizon", "heading", "confidence"] }).answer;
       const decision = ["buy", "sell", "hold", "wait", "avoid"].includes(d.decision) ? d.decision : "wait";
       const horizon = d.horizon === "swing" ? "swing" : "intraday";
-      // the plan's prices go through the strategist's mechanical checks
-      let plan = null;
-      if (decision === "buy" || decision === "sell") {
-        const day = verdict.day || {};
-        const ctx = { last: verdict.last, atr: verdict.movement.atr, circuit: verdict.circuit, session: day.session || null };
-        const c = this.checkPlan({ horizon: decision === "sell" ? "intraday" : horizon, action: decision === "buy" ? "long" : "short", entry_type: "at_market", entry: d.entry, stop: d.stop, targets: d.targets, rationale: d.thesis, invalidation: d.invalidation }, ctx);
-        plan = { side: c.plan.side, entry: c.plan.entry, stop: c.plan.stop, targets: c.plan.targets, checks: c.checks, checkStatus: c.status, notes: c.notes };
-      }
+      const c = checked(answer.data);
+      // a slow answer is held against the price as it is now (server/ai/arrival.js)
+      const late = await onArrival(this.ai, { symbol, askedAt, last: verdict.last });
+      const past = c && late && !problems.length ? gone(c.plan, verdict.last, late.last) : "";
+      const plan = c && !problems.length && !past ? { side: c.plan.side, entry: c.plan.entry, stop: c.plan.stop, targets: c.plan.targets, checks: c.checks, checkStatus: c.status, notes: c.notes } : null;
       const out = {
         id: crypto.randomBytes(6).toString("hex"),
         at: new Date(this.ai.now()).toISOString(),
         symbol,
         model: answer.model,
+        by: answer.askedOf || null,
         priceAt: verdict.last,
         live: Boolean(verdict.quoteLive),
         decision,
@@ -154,7 +168,10 @@ class Decision {
         odds: edge && edge.available ? { asOf: edge.asOf, best: edge.best, warning: edge.warning } : null,
         conflicts: list(d.conflicts, 4, 400),
         plan,
-        levelNotes: str(d.level_notes, 500),
+        ...(problems.length ? { planNote: G.PLAN_NOTE } : past ? { planNote: goneNote(past) } : {}),
+        ...(late ? { moved: late.note } : {}),
+        ...(answer.note ? { answeredBy: answer.note } : {}),
+        levelNotes: problems.length || past ? "" : str(d.level_notes, 500),
         invalidation: str(d.invalidation, 400),
         watch: list(d.watch, 4, 300),
         engine: { intraday: verdict.day && verdict.day.available ? verdict.day.state : null, swing: verdict.direction },
@@ -164,6 +181,8 @@ class Decision {
         usage: answer.usage,
       };
       this.ai.docs.write(NAME, [out, ...this._all()].slice(0, KEEP));
+      // followed after costs every evening (server/ai/opinions.js); "hold" is about a position it can not see
+      if (decision !== "hold" && horizon === "intraday") tell(this.ai, { feature: "decision", by: out.by, symbol, price: verdict.last, side: decision === "buy" ? "long" : decision === "sell" ? "short" : "avoid", ...planOf(plan) });
       this.ai.log.log(`[ai] decision for ${symbol} by ${answer.model}: ${decision} (${horizon}, ${out.confidence}) — ${answer.usage.inputTokens} in / ${answer.usage.outputTokens} out tokens`);
       return out;
     })();

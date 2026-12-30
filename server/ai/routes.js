@@ -150,17 +150,17 @@ function mountAi(app, { ai, requireAdmin, requireSuper = requireAdmin, limiter }
 
   app.get("/api/admin/ai/ensemble/:kind/:symbol", requireAdmin, wrap(async (req) => ({ last: hideAccount(req, ai.ensemble.last(kindOf(req), symbolOf(req))) })));
 
-  app.get("/api/admin/ai/skills", requireSuper, wrap(async () => ({ text: ai.playbook.read(), lessons: ai.playbook.lessons().length })));
+  app.get("/api/admin/ai/skills", requireSuper, wrap(async () => ({ text: ai.playbook.read(), lessons: ai.playbook.lessons().length, trials: ai.lessons.status() })));
 
   app.put("/api/admin/ai/skills", requireSuper, wrap(async (req) => {
     try {
-      return { text: ai.playbook.write((req.body || {}).text), lessons: ai.playbook.lessons().length };
+      return { text: ai.playbook.write((req.body || {}).text), lessons: ai.playbook.lessons().length, trials: ai.lessons.status() };
     } catch (err) {
       throw new AiError(err.message, "invalid", 400);
     }
   }));
 
-  app.post("/api/admin/ai/skills/reset", requireSuper, wrap(async () => ({ text: ai.playbook.reset(), lessons: 0 })));
+  app.post("/api/admin/ai/skills/reset", requireSuper, wrap(async () => ({ text: ai.playbook.reset(), lessons: 0, trials: ai.lessons.status() })));
 
   /* ---- AI brains and the AI Engine (superadmin only: the owner's own instructions for the AI) */
   const by = (req) => (req.user && req.user.email) || "";
@@ -177,7 +177,7 @@ function mountAi(app, { ai, requireAdmin, requireSuper = requireAdmin, limiter }
   app.post("/api/admin/ai/brains/:id/move", requireSuper, limiter(120, 15 * 60 * 1000), wrap(async (req) => ai.brains.move(idOf(req), (req.body || {}).dir === "up" ? "up" : "down")));
   app.delete("/api/admin/ai/brains/:id", requireSuper, limiter(60, 15 * 60 * 1000), wrap(async (req) => ai.brains.remove(idOf(req))));
   // every feature's real instructions as they are sent now, with the brains that are added to them
-  app.get("/api/admin/ai/engine", requireSuper, wrap(async () => ({ features: ai.brains.prompts(), skills: { text: ai.playbook.read(), lessons: ai.playbook.lessons().length }, team: ai.brains.teamStatus(), live: ai.engine.status() })));
+  app.get("/api/admin/ai/engine", requireSuper, wrap(async () => ({ features: ai.brains.prompts(), skills: { text: ai.playbook.read(), lessons: ai.playbook.lessons().length, trials: ai.lessons.status() }, team: ai.brains.teamStatus(), live: ai.engine.status() })));
   // the engine's live board: what every feature is asking the models now, and today's counts
   app.get("/api/admin/ai/engine/live", requireAdmin, wrap(async () => ai.engine.status()));
 }

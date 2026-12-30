@@ -193,3 +193,57 @@ test("settings: the free backup, the paid fallback company and the free-auto swi
   const st = ai.setSettings({ fallbackProvider: "gemini", freeBackup: "meta/llama-3.3-70b-instruct", freeAuto: false });
   assert.deepEqual([st.setup.fallbackProvider, st.setup.backup.model, st.setup.freeAuto], ["gemini", "meta/llama-3.3-70b-instruct", false]);
 });
+
+/* ------------------------------------------------------------------------ 30 Dec 2026: a refused key, and how long an answer may take */
+
+test("a company that refuses its key is passed over by automatic choice, by name, until the key is changed or tested again", async () => {
+  const w = world();
+  const { ai, store } = boot(w);
+  ai.setSettings({ provider: "openai", apiKey: OA_KEY, use: false });
+  // a key that was revoked after it was saved
+  ai.setSettings({ provider: "nvidia", apiKey: "nvapi-REVOKEDrevokedREVOKED1234567890" });
+  const nv = () => w.requests.filter((r) => r.url.includes("nvidia.com")).length;
+  const r = await ai._client().ask({ system: "s", user: "k1", schema: SCHEMA, maxTokens: 100 });
+  assert.match(r.data.mood, /^paid:/);
+  assert.equal(r.note, "Answered by OpenAI: NVIDIA refused its key (change or test it on the AI page).");
+  assert.equal(r.askedOf.split("|")[0], "openai");
+  assert.equal(store.data.settings.aiTests.nvidia.code, "bad_key");
+  assert.equal(ai.keyRefused("nvidia"), true);
+  assert.deepEqual(ai.modelChain().map((m) => m.provider), ["openai"]);
+  // the next request does not go there first
+  const before = nv();
+  await ai._client().ask({ system: "s", user: "k2", schema: SCHEMA, maxTokens: 100 });
+  assert.equal(nv(), before);
+  // a new key clears the mark, and so does a test that passes
+  ai.setSettings({ provider: "nvidia", apiKey: NV_KEY });
+  assert.equal(ai.keyRefused("nvidia"), false);
+  assert.equal(ai.modelChain()[0].provider, "nvidia");
+  assert.match((await ai._client().ask({ system: "s", user: "k3", schema: SCHEMA, maxTokens: 100 })).data.mood, /^free:/);
+  // with no other company to ask, the refusal itself is what the page shows
+  const alone = boot(world());
+  alone.ai.setSettings({ provider: "nvidia", apiKey: "nvapi-REVOKEDrevokedREVOKED1234567890" });
+  await assert.rejects(alone.ai._client().ask({ system: "s", user: "k4", schema: SCHEMA, maxTokens: 100 }), { code: "bad_key" });
+  assert.equal(alone.ai.modelChain().every((m) => m.provider === "nvidia"), true);
+});
+
+test("an answer awaited on screen may take a minute while the market trades and two otherwise; work nobody waits for keeps four", () => {
+  const { ai } = boot(world());
+  const at = (t) => (ai.now = () => Date.parse(`${t}+05:30`));
+  at("2026-12-29T11:00:00");
+  assert.equal(ai.screenLimitMs(), 60000);
+  assert.equal(ai.ensemble.settings().deadlineSec, 60);
+  at("2026-12-29T17:00:00");
+  assert.equal(ai.screenLimitMs(), 120000);
+  at("2026-12-26T11:00:00"); // a Saturday
+  assert.equal(ai.screenLimitMs(), 120000);
+  ai.guard.enforce = true;
+  assert.equal(ai.screenLimitMs(), 240000, "nobody pressed a button");
+  assert.equal(ai.guard.run({ click: true }, () => ai.screenLimitMs()), 120000);
+  // the owner's own choice stands, and changing another setting does not turn the default into one
+  ai.ensemble.setSettings({ paidDailyCap: 10 });
+  at("2026-12-29T11:00:00");
+  ai.guard.enforce = false;
+  assert.equal(ai.ensemble.settings().deadlineSec, 60);
+  ai.ensemble.setSettings({ deadlineSec: 100 });
+  assert.equal(ai.ensemble.settings().deadlineSec, 100);
+});

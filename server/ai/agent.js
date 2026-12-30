@@ -22,6 +22,9 @@
 // set by the thinking level, so the trader decides how many tokens a question may burn.
 
 const { askOne } = require("./mixture");
+const { markOutside } = require("./contract");
+const { fitText } = require("./grounded");
+const { outsideView, spoken } = require("./private");
 
 const AGENT_SYSTEM = `You are the planning step of TradeAI, the research agent of a private NSE (India) intraday trading desk. A trader has asked a question. The desk has READERS: functions that return facts from its own engines, from the broker (read-only) and, when offered, from the web. Some have been read already. Decide what ELSE has to be read before a senior analyst can answer well — then stop. You do not answer the question here.
 
@@ -52,7 +55,7 @@ const READERS = [
   { id: "shared", needs: "symbol", about: "What the desk's AI features have already found on this stock (AI Live, AI Research, the exit advisor and its checked exit levels, the position coach, TradeAI): summary, call, prices, how old, and whether the price has moved since. Free." },
   { id: "position", needs: "symbol", owner: true, about: "The exit coach's live reading of the trader's OPEN position in this stock: HOLD / TIGHTEN / BOOK PART / EXIT NOW, exit pressure, the price to exit at, the stop, the next target, why leave and why stay, the P&L and its best, the order book, and the AI's checked exit levels. Leave symbol empty for every open position." },
   { id: "tape", needs: "symbol", about: "Today's tape for the stock from its 1-minute bars: RSI on 1 and 5 minutes with divergence, VWAP and its bands, Bollinger bands (%B, squeeze, a close outside), volume against the usual and its biggest minute, momentum over 3–30 minutes, 5-minute price action, and the live quote with the bid, the offer and who holds the order book." },
-  { id: "levels", needs: "symbol", about: "The desk's level map around the price: every level above and below (day and previous-day highs and lows, VWAP, pivots, swings, round numbers, Bollinger bands, order walls), its strength, how often levels of that kind have HELD when tested (the level learner's record) and the odds of a touch before 3:15 PM." },
+  { id: "levels", needs: "symbol", about: "The desk's level map around the price: every level above and below (day and previous-day highs and lows, VWAP, pivots, swings, round numbers, Bollinger bands, order walls), its strength, how often levels of that kind have HELD when tested (the level learner's record) and the odds of a touch before {{square-off}}." },
   { id: "learned", needs: "symbol", about: "What the desk has measured from its own history: how often each kind of level held or broke (overall, for this stock, by time of day, by volume, by RSI, inside or outside the Bollinger band, by order book), and the record of the AI's exit levels. Symbol may be empty." },
   { id: "snapshot", needs: "symbol", via: ["snapshot"], about: "The desk's engines on the stock: the live intraday call, the multi-timeframe verdict, the ladder of levels, daily indicators, candlestick patterns, the stock's habits and the measured odds of today's set-ups." },
   { id: "outlook", needs: "symbol", via: ["snapshot", "outlook"], about: "The next-session outlook for the stock: lean, range, pivots and scenarios (with the snapshot)." },
@@ -301,14 +304,13 @@ class DeskAgent {
     const out = { steps: [], usage: { input: 0, output: 0 }, tried: [] };
     if (!models.length || !level || !(level.steps > 0)) return out;
     let paid = 0;
-    const convo = history.slice(-4).map((m) => `${m.role === "user" ? "Trader" : "TradeAI"}: ${String(m.text).slice(0, 400)}`).join("\n");
+    const convo = history.slice(-4).map((m) => `${m.role === "user" ? "Trader" : "TradeAI"}: ${(m.role === "user" ? String(m.text) : spoken(m.text)).slice(0, 400)}`).join("\n");
     for (let n = 1; n <= level.steps; n += 1) {
       const readers = this.catalogue({ owner, web: Boolean(level.web) && paid === 0 });
       const have = Object.keys(data).filter((k) => k !== "asOf" && k !== "plan");
       let seen = "";
       if (level.seeData) {
-        const json = JSON.stringify(data);
-        seen = `\n\nDATA SO FAR:\n${json.length > 14000 ? `${json.slice(0, 14000)}…(cut)` : json}`;
+        seen = `\n\nDATA SO FAR:\n${fitText(markOutside(outsideView(data)), 14000)}`;
       }
       const user = `READERS:\n${readers.map((r) => `- ${r.id}${r.needs ? ` (needs ${r.needs})` : ""}${r.paid ? " [PAID]" : ""}: ${r.about}`).join("\n")}\n\nALREADY READ:\n${have.length ? have.map((k) => `- ${k}: ${gistOf(k)}`).join("\n") : "- nothing yet"}${seen}\n\n${convo ? `The conversation so far:\n${convo}\n\n` : ""}The trader asks: ${question}\n\nStep ${n} of ${level.steps}.`;
       onStep(n === 1 ? "The agent is deciding what else it needs" : "The agent is checking what is still missing");

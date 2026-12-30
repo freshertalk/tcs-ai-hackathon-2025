@@ -3,15 +3,18 @@
 // drawn from its own scored plans. It is a plain Markdown file on the server
 // (data/ai/trading-skills.md): readable, editable and resettable from the page.
 //
-// Every strategy request includes this file, so what is written here shapes
-// every later answer. Lessons are appended only by the "Score & learn" step,
-// from outcomes that were scored mechanically against real prices.
+// Every strategy request includes the rules of this file, so what is written here shapes
+// every later answer. The lessons at its end are the written record; only the few that are
+// being tried are sent (30 Dec 2026, server/ai/lessons.js).
 
+const { squareOffWords } = require("./hours");
 
 const MAX_CHARS = 24000;
 const MAX_LESSONS = 60;
 const LESSONS_HEAD = "## Lessons from scored plans";
 
+// the last rules in the desk's table (market/session.js), so that a change there reaches the starting text
+const SQUARE_OFF = squareOffWords("9999-12-31");
 const SEED = `# Trading skills
 
 How this desk trades NSE cash equities. The strategist follows these rules in every plan.
@@ -38,7 +41,7 @@ How this desk trades NSE cash equities. The strategist follows these rules in ev
 ## Day trading on NSE
 - The first 15 minutes set the opening range. No entries before 9:30 AM.
 - 9:30–11:30 AM and 1:30–2:45 PM carry the cleanest moves. 11:30 AM–1:30 PM is thin: demand stronger evidence.
-- No fresh entries after 2:45 PM. Be flat before the broker's auto square-off (3:25 PM in every stock).
+- No fresh entries after 2:45 PM. Be flat before the broker's auto square-off (${SQUARE_OFF}).
 - VWAP is the day's fair price: longs above it, shorts below it. A long below VWAP or a short above it needs a very good reason.
 - A short in the cash market is intraday-only (MIS). It must be bought back the same day.
 - Respect circuit limits. Never plan a target beyond a circuit, and never enter within about 1.5% of one.
@@ -80,11 +83,12 @@ class Playbook {
   /** @param docs  the record store (server/docs.js); the file is "ai/trading-skills.md" */
   constructor({ docs }) {
     this.docs = docs;
+    this.trials = null; // the lessons on trial (server/ai/lessons.js), set by the AI service
   }
 
   read() {
     const text = this.docs.read(NAME, "");
-    return typeof text === "string" && text.trim() ? text.replace(OLD_SQUARE_OFF, "(3:25 PM in every stock)") : SEED;
+    return typeof text === "string" && text.trim() ? text.replace(OLD_SQUARE_OFF, `(${SQUARE_OFF})`) : SEED;
   }
 
   write(text) {
@@ -110,6 +114,19 @@ class Playbook {
       .map((l) => l.trim())
       .filter((l) => l.startsWith("- "))
       .map((l) => l.slice(2));
+  }
+
+  /** What a prompt gets: the rules without the record of lessons, and the lessons being tried (for a key: this stock-day's half). */
+  forPrompt(key = null) {
+    const text = this.read();
+    const i = text.indexOf(LESSONS_HEAD);
+    let rules = text;
+    if (i >= 0) {
+      const after = text.slice(i + LESSONS_HEAD.length);
+      const next = after.search(/\n## /);
+      rules = `${text.slice(0, i).trimEnd()}${next >= 0 ? `\n${after.slice(next)}` : ""}`;
+    }
+    return `${rules.trimEnd()}${this.trials ? this.trials.block(key) : ""}\n`;
   }
 
   /**
