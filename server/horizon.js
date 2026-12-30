@@ -1401,7 +1401,19 @@ class Horizon {
       trees: B.summaryOf(m.boost, H.TARGETS),
       stockScales: m.stockCal ? { on: Boolean(m.stockCal.on), stocks: Object.keys(m.stockCal.recs || {}).length, gainPct: m.stockCal.se && m.stockCal.se[0] > 0 ? r2(((m.stockCal.se[0] - m.stockCal.se[1]) / m.stockCal.se[0]) * 100) : 0 } : null,
       lessons: this._lessons(m),
-      live: m.live ? { n: m.live.n || 0, tilt: m.live.tilt || {} } : null,
+      // 30 Dec 2026: how many stocks carry a correction of their own, and whether each reading's tilt passed its test, so the
+      // effect of the stricter tests can be read off the live record (they were not in any report)
+      live: m.live
+        ? (() => {
+            const own = Object.values(m.live.bias || {});
+            return {
+              n: m.live.n || 0,
+              tilt: m.live.tilt || {},
+              tiltTest: m.live.tiltTest || null,
+              corrected: { stocks: own.length, at15: own.filter((b) => b && b.bias).length, at5: own.filter((b) => b && b.b1).length, sessionsMost: own.reduce((a, b) => Math.max(a, (b && b.days) || 0), 0) },
+            };
+          })()
+        : null,
     };
   }
 

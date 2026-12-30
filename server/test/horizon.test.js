@@ -230,6 +230,10 @@ test("the service trains on the stored history, forecasts 15+ minutes ahead, sco
   const own = svc.model().live.bias.T00;
   assert.ok(own.n >= 1 && own.n1 >= 1 && Number.isFinite(own.bias) && Number.isFinite(own.b1) && Math.abs(own.b1) <= 0.4);
   assert.match(again.checks.learned.text, /Learned from the last check \(right or wrong, every check counts\): T00's own correction for 5 minutes/);
+  // 30 Dec 2026: the status says how many stocks carry a correction and how each reading's tilt fared (one session: none can)
+  const lv = again.learning.live;
+  assert.deepEqual([lv.corrected.at15, lv.corrected.at5], [0, 0], "one session is too few for any stock's own correction");
+  assert.ok(lv.corrected.stocks >= 1 && lv.corrected.sessionsMost <= 1 && lv.tiltTest && lv.tiltTest.news.on === false, JSON.stringify(lv));
   assert.deepEqual(again.checks.learned.b5[1], own.b1);
   assert.deepEqual(again.checks.learned.b15[1], own.bias);
 
