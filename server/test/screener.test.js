@@ -98,3 +98,70 @@ test("RSI now is Wilder's RSI with the live price as the last bar; RSI before is
   assert.equal(rsiNow(Array.from({ length: 40 }, (_, i) => 100 + i), 141, true, 14).now, 100);
   assert.equal(rsiNow(Array.from({ length: 40 }, (_, i) => 200 - i), 159, true, 14).now, 0);
 });
+
+test("30 Dec 2026: the download keeps finished bars only, resumes by the session it should end on, and is done only when the stocks were read", async (t) => {
+  const { Universe, lastFinished } = require("../market/universe");
+  const fs = require("node:fs");
+  const os = require("node:os");
+  const path = require("node:path");
+  const NH = require("../market/nse-holidays");
+  const at = (d, hhmm) => Date.parse(`${d}T${hhmm}:00+05:30`);
+  assert.equal(lastFinished(at("2026-12-30", "14:00")), "2026-12-29", "the session is running: yesterday's is the last finished one");
+  assert.equal(lastFinished(at("2026-12-30", "16:05")), "2026-12-30");
+  assert.equal(lastFinished(at("2026-12-27", "12:00")), "2026-12-24", "a Sunday after the Christmas holiday");
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-uni-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const w = { now: at("2026-12-30", "14:00"), asked: 0, broken: new Set() };
+  const members = Array.from({ length: 20 }, (_, i) => ({ s: `ST${i}`, n: `Stock ${i}`, t: 100 + i, k: "EQ" }));
+  const market = {
+    now: () => w.now,
+    mode: () => "kite",
+    instruments: async () => members,
+    indexList: null,
+    _call: async (fn) =>
+      fn({
+        historical: async (token, _i, _f, to) => {
+          w.asked += 1;
+          if (w.broken.has(token)) throw new Error("no answer");
+          const out = [];
+          for (let d = new Date(to.getTime() + 19800000).toISOString().slice(0, 10); out.length < 40; d = NH.prevTradingDay(d)) if (NH.isTradingDay(d)) out.push({ t: d, o: 100, h: 101, l: 99, c: d === "2026-12-30" && w.now < at("2026-12-30", "15:30") ? 111 : 100, v: 1000 });
+          return out.reverse();
+        },
+      }),
+  };
+  const run = async (u) => {
+    u.start();
+    for (let i = 0; i < 200 && u.job.running; i += 1) await new Promise((r) => setTimeout(r, 5));
+    return u.status();
+  };
+  const u = new Universe({ dir, market });
+  const n = membersOf(members).length;
+  assert.ok(n >= 15, `${n} members`);
+  // 2 PM: today's bar is still forming (111 at that moment) and is left out
+  let st = await run(u);
+  assert.deepEqual([st.symbols, st.through, st.wanted], [n, "2026-12-29", "2026-12-29"]);
+  assert.ok(u.data.symbols.ST0.c.every((c) => c === 100), "a midday price was stored as the day's close");
+  assert.deepEqual([w.asked, st.last.read, st.last.unread], [n, n, 0]);
+  await run(u);
+  assert.equal(w.asked, n, "nothing is read twice");
+  // 4:30 PM the same day: behind again, and read again (it was skipped: "downloaded earlier today")
+  w.now = at("2026-12-30", "16:30");
+  st = u.status();
+  assert.ok(st.through < st.wanted, "one session behind, so the duty is due");
+  st = await run(u);
+  assert.deepEqual([st.through, w.asked], ["2026-12-30", 2 * n]);
+  const synced = st.syncedAt;
+  // the next evening most stocks do not answer: it does not count as done, and the next run reads only what is missing
+  w.now = at("2026-12-31", "16:30");
+  members.forEach((m, i) => i % 4 && w.broken.add(m.t));
+  st = await run(u);
+  assert.equal(st.syncedAt, synced, "a run most stocks failed in used to count as a finished one");
+  assert.match(st.last.error, /of \d+ stocks could not be read; it is tried again by itself/);
+  assert.ok(st.through < st.wanted);
+  const left = st.last.unread;
+  w.broken.clear();
+  w.asked = 0;
+  st = await run(u);
+  assert.deepEqual([w.asked, st.through, st.last.unread, st.last.error], [left, "2026-12-31", 0, ""]);
+});

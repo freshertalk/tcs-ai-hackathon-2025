@@ -1007,7 +1007,8 @@ test("screener: the first use downloads every NSE stock once, in the background,
   assert.equal(st.ready, true);
   assert.equal(st.symbols, 124, "INFY, TCS, RELIANCE, M&M and 120 others — the index and the future are not stocks");
   assert.deepEqual([st.job.done, st.job.total, st.job.failed, st.job.error], [124, 124, 0, ""]);
-  assert.equal(st.through, "2026-11-12");
+  assert.equal(st.through, "2026-11-11", "10:15 AM on the 12th: today's bar is still forming, so the closes end on the 11th (30 Dec 2026)");
+  assert.equal(st.wanted, "2026-11-11");
   assert.equal(fillerCalls(s), 120, "one request per stock");
   assert.equal(s.kite.log.filter((l) => /\/408065\/day$/.test(l.path)).length, 2, "the rate-limited request was made again");
   assert.ok(fs.existsSync(path.join(s.dir, "market", "universe.json")));
@@ -1042,7 +1043,7 @@ test("screener: RSI for every stock at this moment, filtered — checked against
   const series = Ind.rsi([...closes, last], 14);
   const expected = Math.round(series[series.length - 1] * 10) / 10;
   const before = Math.round(series[series.length - 2] * 10) / 10;
-  const last20 = candles.slice(-20);
+  const last20 = candles.filter((c) => c[0].slice(0, 10) <= "2026-11-11").slice(-20); // finished sessions: today's part of a volume is not one
   const turnover = r2(last20.reduce((a, c) => a + c[4] * c[5], 0) / 20 / 1e7);
 
   const scan = async (q) => s.request("GET", `/api/admin/market/screener/rsi?${q}`, { cookie: s.admin });
@@ -1130,7 +1131,7 @@ test("screener: a series one session behind rolls forward from the quote, with n
   // pretend M&M was last downloaded two sessions ago: its stored series ends on the 10th
   const rec = u._load().symbols["M&M"];
   const full = rec.c.slice();
-  rec.c = full.slice(0, -2); // drop the 11th and today's forming bar
+  rec.c = full.slice(0, -1); // drop the 11th (today's forming bar was never stored)
   rec.d = "2026-11-10";
   const mmCalls = () => s.kite.log.filter((l) => /\/519937\/day$/.test(l.path)).length;
   const calls = mmCalls();
@@ -1139,14 +1140,18 @@ test("screener: a series one session behind rolls forward from the quote, with n
   assert.equal(mmCalls(), calls, "no history was fetched");
   // the 11th's close came from the quote's previous close, and was kept
   assert.equal(rec.d, "2026-11-11");
-  assert.equal(rec.c.length, full.length - 1);
-  assert.ok(Math.abs(rec.c[rec.c.length - 1] - full[full.length - 2]) < 0.011);
+  assert.equal(rec.c.length, full.length);
+  assert.ok(Math.abs(rec.c[rec.c.length - 1] - full[full.length - 1]) < 0.011);
   // and it gives the same RSI as the fully downloaded series did
   rec.c = full.slice();
-  rec.d = "2026-11-12";
   s.clock.ms += 21000;
   const again = (await s.request("GET", "/api/admin/market/screener/rsi?max=100", { cookie: s.admin })).json;
   assert.equal(again.rows[0].rsi, out.rows[0].rsi);
+  // …and so does a copy from before 30 Dec 2026, which still holds today's bar as it stood when it was read
+  rec.c = [...full, full[full.length - 1] * 1.04];
+  rec.d = "2026-11-12";
+  s.clock.ms += 21000;
+  assert.equal((await s.request("GET", "/api/admin/market/screener/rsi?max=100", { cookie: s.admin })).json.rows[0].rsi, out.rows[0].rsi);
 });
 
 /* ------------------------------------------------- 1-minute tape, order flow */

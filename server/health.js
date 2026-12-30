@@ -9,6 +9,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const lifecycle = require("./lifecycle");
+const NH = require("./market/nse-holidays");
 
 
 const IST = 5.5 * 3600 * 1000;
@@ -134,8 +135,10 @@ async function buildHealth(ctx, { secure = false, host = "", owner = true } = {}
     const u = st && (st.universe || st);
     if (!u || !u.ready) return { status: "warn", detail: "Not downloaded yet: the RSI search and the custom scanner need it.", hint: "Screener → Download the Nifty 500." };
     if (u.job && u.job.running) return { status: "ok", detail: `Downloading: ${u.job.done} of ${u.job.total}.` };
-    const days = u.through ? Math.round((Date.parse(istDate(now)) - Date.parse(u.through)) / 86400000) : 99;
-    return { status: days > 4 ? "warn" : "ok", detail: `${u.symbols} stocks, daily closes to ${u.through || "?"}.${days > 4 ? " It rolls forward with each quote; open the Screener once while connected." : ""}` };
+    // the RSI search can use closes one session old (the live quote brings the last one); older ones it refuses
+    const old = !u.through || (u.wanted && u.through < NH.prevTradingDay(u.wanted));
+    const how = u.last && u.last.at ? ` Last download ${u.last.at.slice(0, 16).replace("T", " ")} UTC: ${u.last.read} read, ${u.last.unread} not${u.last.error ? ` (${u.last.error})` : ""}.` : "";
+    return { status: old ? "warn" : "ok", detail: `${u.symbols} stocks, daily closes to ${u.through || "?"}.${old ? ` The last session was ${u.wanted}: the RSI search leaves them out until they are read again (by itself while Zerodha is connected).` : ""}${how}` };
   });
   await check("alerts", "Market data", "Price alerts (server watch)", () => {
     const w = ctx.alertWatch ? ctx.alertWatch.status() : null;

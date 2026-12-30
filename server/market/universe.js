@@ -20,6 +20,7 @@ const fs = require("fs");
 const path = require("path");
 const I = require("./indicators");
 const { sectorOf } = require("./sectors");
+const NH = require("./nse-holidays");
 
 const num = I.isNum;
 const IST = 5.5 * 3600 * 1000;
@@ -114,6 +115,13 @@ function rsiNow(base, last, live, period) {
   return num(now) ? { now, prev: num(prev) ? prev : null } : null;
 }
 
+/** The last session whose daily bar is finished: today from 4 PM on a trading day, else the trading day before. */
+function lastFinished(now) {
+  const today = istDate(now);
+  const t = new Date(now + IST);
+  return NH.isTradingDay(today) && t.getUTCHours() >= 16 ? today : NH.prevTradingDay(today);
+}
+
 class Universe {
   /** @param market the MarketService: instruments, quotes, history and the clock all come from it */
   constructor({ dir, market }) {
@@ -158,6 +166,8 @@ class Universe {
       funds: recs.filter((r) => r.fund).length,
       syncedAt: d.syncedAt,
       through: through ? through[0] : null,
+      wanted: lastFinished(this.market.now()), // the last finished session: where the closes should end
+      last: d.last || null, // the last download, whichever way it ended: { at, read, unread, error }
       job: { running: j.running, done: j.done, total: j.total, failed: j.failed, error: j.error, startedAt: j.startedAt, finishedAt: j.finishedAt, etaSeconds: j.running ? Math.round(((j.total - j.done) * perItem) / 1000) : 0 },
     };
   }
@@ -175,7 +185,13 @@ class Universe {
     }
   }
 
-  _pack(candles, m, today) {
+  /** @returns what is stored of a stock; null when it has too few finished bars for an RSI */
+  _pack(all, m, today) {
+    // 30 Dec 2026: only finished bars. A download made while the market traded stored today's bar as it stood (and skipped the stock
+    // for the rest of that day), so the next morning a midday price was "yesterday's close".
+    const upTo = lastFinished(this.market.now());
+    const candles = all.filter((c) => c.t <= upTo);
+    if (candles.length < 20) return null;
     const tail = candles.slice(-KEEP);
     const last20 = candles.slice(-20);
     const turnover = last20.reduce((s, c) => s + c.c * (c.v || 0), 0) / last20.length / 1e7;
@@ -216,16 +232,22 @@ class Universe {
     const job = this.job;
     job.total = members.length;
     const today = istDate(this.market.now());
+    const upTo = lastFinished(this.market.now());
     let streak = 0; // requests that failed one after another
+    let unread = 0; // stocks Zerodha did not answer for
+    let read = 0;
+    const note = (error = "") => (d.last = { at: new Date(this.market.now()).toISOString(), read, unread, error });
     for (const m of members) {
       if (job.stop) break;
       const have = d.symbols[m.s];
-      // downloaded earlier today: nothing to do (this is what lets an interrupted run resume)
-      if (!(have && have.at === today && !force)) {
+      // its closes already end on the last finished session: nothing to do (this is what lets an interrupted run resume)
+      if (!(have && have.d === upTo && !force)) {
         try {
           const candles = await this._history(m.t);
           streak = 0;
-          if (candles.length >= 20) d.symbols[m.s] = this._pack(candles, m, today);
+          read += 1;
+          const rec = this._pack(candles, m, today);
+          if (rec) d.symbols[m.s] = rec;
           else {
             delete d.symbols[m.s]; // too new to have an RSI
             job.failed += 1;
@@ -233,8 +255,10 @@ class Universe {
         } catch (err) {
           if (err && (err.code === "not_connected" || err.tokenExpired)) throw new Error("The Kite session ended before the download finished. Log in to Kite and start it again — it carries on from where it stopped.");
           job.failed += 1;
+          unread += 1;
           streak += 1;
           if (streak >= 15) {
+            note("Zerodha stopped answering");
             this._save();
             throw new Error("Zerodha stopped answering (15 requests failed in a row). Try again in a few minutes — it carries on from where it stopped.");
           }
@@ -247,7 +271,10 @@ class Universe {
       // listings that have left the exchange leave the screener
       const keep = new Set(members.map((m) => m.s));
       for (const s of Object.keys(d.symbols)) if (!keep.has(s)) delete d.symbols[s];
-      d.syncedAt = new Date(this.market.now()).toISOString();
+      // 30 Dec 2026: "synced" only when nearly every stock was read; a run most stocks failed in used to count as done for a day
+      if (unread <= members.length * 0.1) d.syncedAt = new Date(this.market.now()).toISOString();
+      else job.error = `${unread} of ${members.length} stocks could not be read; it is tried again by itself.`;
+      note(job.error);
     }
     this._save();
     job.running = false;
@@ -285,7 +312,8 @@ class Universe {
         if (!m) continue;
         try {
           const candles = await this._history(m.t);
-          if (candles.length >= 20) d.symbols[s] = this._pack(candles, m, today);
+          const rec = this._pack(candles, m, today);
+          if (rec) d.symbols[s] = rec;
         } catch (_) {
           break; // try again on a later search
         }
@@ -534,4 +562,4 @@ function indexRow(meta, quotes) {
   return { ...base, available: true, last: r2(q.last), open: r2(q.open), high: r2(q.high), low: r2(q.low), prevClose: r2(q.prevClose), change: r2(q.change), changePct: r2(q.changePct), time: q.time || null };
 }
 
-module.exports = { Universe, membersOf, calendarFrom, resolveSeries, rsiNow, KEEP };
+module.exports = { Universe, lastFinished, membersOf, calendarFrom, resolveSeries, rsiNow, KEEP };

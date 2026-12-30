@@ -2689,7 +2689,6 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       return false;
     }
   };
-  const daysSince = (date) => (date ? Math.round((Date.parse(new Date((opts.now ? opts.now() : Date.now()) + 5.5 * 3600000).toISOString().slice(0, 10)) - Date.parse(date)) / 86400000) : 999);
   // The NIFTY 500 history and the ten at 8 AM (4 Dec 2026). server/widehistory.js keeps the 5-minute bars of the NIFTY 500 stocks
   // the NIFTY 100 store does not have, in the database, read one stock at a time; a second LongHistory keeps their daily bars;
   // server/morningten.js scores, learns and prepares every evening and publishes ten stocks at 8:00 AM on a trading day.
@@ -3386,13 +3385,16 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
           id: "screener-history",
           name: "Screener history (Nifty 500)",
           what: "Downloads the Nifty 500's daily history the RSI search and the custom scanner need; it used to start only when the Screener was opened.",
-          every: 6 * 3600000,
+          every: 2 * 3600000,
           due: () => {
             if (!kiteOn()) return "";
             const u = market.screenerStatus();
             if (u.job && u.job.running) return "";
             if (!u.ready) return "never downloaded";
-            return daysSince(u.through) > 4 && (!u.syncedAt || (opts.now ? opts.now() : Date.now()) - Date.parse(u.syncedAt) > 20 * 3600000) ? `daily closes end on ${u.through}` : "";
+            // 30 Dec 2026: behind once it does not end on the last finished session. It waited for more than four days, while the
+            // RSI search can use closes that are one session old at most (market/universe.js resolveSeries): on 30 December the
+            // Nifty 500's closes still ended on the 24th, and the search refuses closes that old.
+            return u.through < u.wanted ? `daily closes end on ${u.through}, the last session was ${u.wanted}` : "";
           },
           run: async () => {
             market.screenerStart({});
