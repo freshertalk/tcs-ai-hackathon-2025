@@ -53,7 +53,7 @@ function runJob(input) {
   const files = { in: path.join(dir, "in.json"), out: path.join(dir, "out.json") };
   fs.writeFileSync(files.in, JSON.stringify(input), { mode: 0o600 });
   return new Promise((resolve, reject) => {
-    const p = spawn(process.execPath, [`--max-old-space-size=${HEAP_MB}`, path.join(__dirname, "factory-job.js"), `--in=${files.in}`, `--out=${files.out}`], { stdio: ["ignore", "ignore", "pipe"], windowsHide: true });
+    const p = spawn(process.execPath, [`--max-old-space-size=${HEAP_MB}`, path.join(__dirname, "factory-job.js"), `--in=${files.in}`, `--out=${files.out}`], { stdio: ["ignore", "ignore", "pipe", "ipc"], windowsHide: true });
     let said = "";
     p.stderr.on("data", (x) => {
       said = (said + x).slice(-600);

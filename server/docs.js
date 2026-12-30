@@ -29,6 +29,7 @@
 
 const fs = require("fs");
 const path = require("path");
+const { sleep } = require("./heal");
 
 /** The records that live here, by name (a path under server/data/ for the file store). */
 const RECORDS = ["db.json", "market/shots.json", "market/sniper.json", "market/setup-factory.json", "market/setup-tail.json", "market/gift-anchor.json", "market/deep-history.json", "trading/slippage.json", "ai/world.json", "ai/news.json", "ai/live.json", "ai/journal.json", "ai/debriefs.json", "ai/coach.json", "ai/research.json", "ai/trading-skills.md", "trading/journal.json", "ai/reviews.json", "market/behaviour.json", "ai/decisions.json", "market/edge.json", "market/signals.json", "market/alerts.json", "research/auto.json", "kundali/record.json", "loans/insight.json"];
@@ -37,12 +38,20 @@ const LOGS = { "trading/audit": "trading/audit.jsonl", "riskguardian/audit": "ri
 const COLLECTIONS = ["journal_fills", "analysis_snapshots", "analysis_outcomes", "analysis_learnings", "robot_trades", "robot_days", "robot_study", "robot_history", "open_forecasts", "autopilot_proposals", "horizon_forecasts", "horizon_days", "horizon_learning", "tape_learning", "ahead_calls", "ahead_days", "evidence_calls", "evidence_days", "expenses", "loans", "consensus_calls", "morning_calls", "daypick_calls", "academy_content", "academy_progress", "callcard_calls", "morning_ten", "exit_guard", "rg_trades", "rg_days", "rg_calibration", "ct_chats", "ct_cards", "ct_learning", "bestcast_calls", "core_calls", "sniper_shots", "kundali_people"];
 /** Big records read one at a time, never held in memory (a collection "cold_<name>" in MongoDB, a folder of files otherwise). */
 const COLD = ["market_tape", "loan_docs", "option_tape", "day_inputs"]; // loan_docs: the loan book's uploaded files (loan-intake.js); option_tape: the option recorder (optrecorder.js); day_inputs: each session's open interest and overnight cues (morningten.js). The NIFTY 500's 5-minute bars (wide_history, widehistory.js) are on this shelf too but NOT in this list: they can be downloaded again, so they stay out of the backups.
+/** Collections their own service reads and writes directly on MongoDB: the uploaded tradebook files (trading/uploads.js) and TradeAI's conversations (ai/chats.js). Here so the backup holds them too (30 Dec 2026: it did not). */
+const OWN = ["journal_files", "tradeai_chats"];
+const bytesOf = (x) => (Buffer.isBuffer(x) ? x : x && x._bsontype === "Binary" && x.buffer ? Buffer.from(x.buffer).subarray(0, x.position || x.buffer.length) : null);
+const ownOut = ({ _id, ...r }) => Object.fromEntries(Object.entries(r).map(([k, x]) => [k, bytesOf(x) ? { $b64: bytesOf(x).toString("base64") } : x]));
+const ownIn = (v) => Object.fromEntries(Object.entries(v || {}).map(([k, x]) => [k, x && typeof x === "object" && typeof x.$b64 === "string" ? Buffer.from(x.$b64, "base64") : x]));
 const LOG_KEEP = 2000; // entries of a log kept in memory (the database keeps them all)
 const COLD_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,60}$/;
 /** In the file store: what is a cache (downloaded again when missing), a key or a working file — never part of a backup. */
 const NOT_RECORDS = [/^backups\//, /^media\//, /^cold\//, /^collections\//, /^market\/candles\//, /^market\/indices\//, /^market\/screener/, /^market\/delivery\//, /^market\/filings/, /^health\//, /\.key$/, /\.tmp$/, /\.corrupt-\d+$/, /^market\/instruments\.json$/, /^chattrade\/mis\.json$/, /^market\/universe\.json$/, /^nfo\.json$/, /^holidays\.json$/, /^last-crash\.json$/, /^last-stop\.json$/];
 
 const isText = (name) => name.endsWith(".md");
+/** The database did not answer (a restart, a lost connection, a time limit): the same save works a little later. */
+const PASSING = new Set([6, 7, 50, 89, 91, 189, 262, 9001, 10107, 11600, 11602, 13435, 13436]);
+const passing = (err) => Boolean(err) && (PASSING.has(err.code) || /^Mongo(Network|ServerSelection|PoolCleared|NotConnected|WaitQueueTimeout)/.test(err.name || "") || /ECONNRESET|ECONNREFUSED|ETIMEDOUT|EPIPE|connection .*(closed|reset|timed out)|connection reset|timed out/i.test(err.message || ""));
 const clone = (v) => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
 
 class FileDocs {
@@ -260,7 +269,8 @@ class MongoDocs {
    * @param db   a connected MongoDB database (or anything with the same collection API)
    * @param dir  server/data/: files found there are imported the first time
    */
-  constructor({ db, client = null, dir, log = console }) {
+  constructor({ db, client = null, dir, log = console, retryMs = 500 }) {
+    this.retryMs = retryMs; // the first pause before a failed save is tried again (it doubles, up to a minute)
     this.db = db;
     this.client = client;
     this.dir = dir;
@@ -335,11 +345,31 @@ class MongoDocs {
     return this._cache.has(name) ? clone(this._cache.get(name)) : fallback;
   }
 
+  /**
+   * Do a save until it is done (30 Dec 2026: a log line, a list item or a recorded session had one attempt, so a few seconds
+   * without the database lost it for good). While the database does not answer it is tried again after 0.5 s, 1 s, 2 s … a minute;
+   * a save the database refuses is tried twice more. @param most  attempts at most, for a caller that waits for the answer
+   */
+  async _try(name, job, most = Infinity) {
+    for (let n = 1; ; n += 1) {
+      try {
+        return await job();
+      } catch (err) {
+        if (n >= Math.min(most, passing(err) ? Infinity : 3)) throw err;
+        if (n === 1) this._note(name, err, "trying again");
+        await sleep(Math.min(60000, this.retryMs * 2 ** Math.min(n - 1, 10)));
+      }
+    }
+  }
+  _note(name, err, then = "") {
+    this.lastError = `${new Date().toISOString()} ${name}: ${err.message}`;
+    this.log.error(`[db] could not save ${name}: ${err.message}${then ? `; ${then}` : ""}`);
+  }
+
   _queue(name, job) {
     const before = this._chain.get(name) || Promise.resolve();
     const p = before.then(job).catch((err) => {
-      this.lastError = `${new Date().toISOString()} ${name}: ${err.message}`;
-      this.log.error(`[db] could not save ${name}: ${err.message}`);
+      this._note(name, err);
     });
     this._chain.set(name, p);
     this._pending.add(p);
@@ -394,7 +424,16 @@ class MongoDocs {
     t.push(v);
     if (t.length > LOG_KEEP) t.splice(0, t.length - LOG_KEEP);
     this._tails.set(name, t);
-    this._queue(`log:${name}`, () => this.logs.insertOne({ log: name, at: v && v.at ? new Date(v.at) : new Date(), v }));
+    const row = { log: name, at: v && v.at ? new Date(v.at) : new Date(), v }; // one object for every attempt: the driver gives it its _id, so a line is never written twice
+    this._queue(`log:${name}`, () =>
+      this._try(`log:${name}`, async () => {
+        try {
+          await this.logs.insertOne(row);
+        } catch (err) {
+          if (err.code !== 11000) throw err; // it had been saved, only the answer was lost
+        }
+      })
+    );
   }
 
   tail(name, n = 100) {
@@ -419,10 +458,11 @@ class MongoDocs {
     const col = this.db.collection(name);
     for (let i = 0; i < clean.length; i += 1000) {
       const chunk = clean.slice(i, i + 1000);
-      this._queue(`col:${name}`, async () => {
+      const save = async () => {
         if (typeof col.bulkWrite === "function") await col.bulkWrite(chunk.map((it) => ({ replaceOne: { filter: { _id: String(it.id) }, replacement: { ...it, _id: String(it.id) }, upsert: true } })), { ordered: false });
         else for (const it of chunk) await col.updateOne({ _id: String(it.id) }, { $set: it }, { upsert: true });
-      });
+      };
+      this._queue(`col:${name}`, () => this._try(`col:${name}`, save));
     }
   }
 
@@ -430,7 +470,7 @@ class MongoDocs {
     const m = this._items.get(name);
     const list = (ids || []).map(String);
     if (m) for (const id of list) m.delete(id);
-    if (list.length) this._queue(`col:${name}`, () => this.db.collection(name).deleteMany({ _id: { $in: list } }));
+    if (list.length) this._queue(`col:${name}`, () => this._try(`col:${name}`, () => this.db.collection(name).deleteMany({ _id: { $in: list } })));
   }
 
   /* ---- big records, one database record each (collection cold_<name>): read only when asked for ---- */
@@ -438,11 +478,20 @@ class MongoDocs {
     return this.db.collection(`cold_${name}`);
   }
 
-  coldPut(name, id, value) {
-    if (!COLD_ID.test(String(id))) return Promise.reject(new Error("That is not a valid record id."));
+  /** Resolves when the record is in the database; rejects when it could not be saved (it used to say "saved" either way). */
+  async coldPut(name, id, value, { most = 6 } = {}) {
+    if (!COLD_ID.test(String(id))) throw new Error("That is not a valid record id.");
     const v = clone(value);
     const bytes = Buffer.byteLength(JSON.stringify(v));
-    return this._queue(`cold:${name}:${id}`, () => this._cold(name).updateOne({ _id: String(id) }, { $set: { v, at: new Date(), bytes } }, { upsert: true }));
+    const key = `cold:${name}:${id}`;
+    let failed = null;
+    await this._queue(key, () =>
+      this._try(key, () => this._cold(name).updateOne({ _id: String(id) }, { $set: { v, at: new Date(), bytes } }, { upsert: true }), most).catch((err) => {
+        failed = err;
+        throw err;
+      })
+    );
+    if (failed) throw failed;
   }
 
   async coldGet(name, id) {
@@ -475,6 +524,19 @@ class MongoDocs {
     if (light) return;
     for (const name of [...this._items.keys()].sort()) for (const v of this._items.get(name).values()) await emit({ kind: "item", name, v });
     for (const name of COLD) for (const r of await this.coldList(name)) await emit({ kind: "cold", name, id: r.id, v: await this.coldGet(name, r.id) });
+    for (const name of OWN) {
+      const col = this.db.collection(name);
+      for (const { _id } of await col.find({}, { projection: { _id: 1 } }).toArray()) {
+        const [r] = await col.find({ _id }).limit(1).toArray(); // one at a time: a tradebook file can be 15 MB
+        if (r) await emit({ kind: "own", name, id: String(_id), v: ownOut(r) });
+      }
+    }
+  }
+
+  /** A record of a collection its own service reads and writes (see OWN), put back from a backup. */
+  async ownPut(name, id, v) {
+    if (!OWN.includes(name)) throw new Error(`"${name}" is not a collection of this store.`);
+    await this.db.collection(name).replaceOne({ _id: String(id) }, { ...ownIn(v), _id: String(id) }, { upsert: true });
   }
 
   /** Every write reaches the database — or, after `timeoutMs`, it gives up waiting (a stalled database cannot hang a backup or a stop). */
@@ -508,4 +570,4 @@ async function openDocs({ env = process.env, dir, log = console } = {}) {
   return docs;
 }
 
-module.exports = { FileDocs, MongoDocs, openDocs, RECORDS, LOGS, COLLECTIONS, COLD };
+module.exports = { FileDocs, MongoDocs, openDocs, RECORDS, LOGS, COLLECTIONS, COLD, OWN };

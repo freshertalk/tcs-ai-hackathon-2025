@@ -240,8 +240,10 @@ class Recorder {
   async _open(date) {
     const symbols = this._symbols();
     let day = null;
+    // a database that does not answer ends this tick, and the next one asks again (30 Dec 2026: the morning was taken for missing, and
+    // the empty session then replaced it)
+    const rec = typeof this.docs.coldGet === "function" ? await this.docs.coldGet(COLD, date) : null;
     try {
-      const rec = typeof this.docs.coldGet === "function" ? await this.docs.coldGet(COLD, date) : null;
       day = rec ? T.unpackDay(rec) : null; // a restart in the middle of the session: the morning is read back
     } catch (_) {
       day = null;
@@ -305,7 +307,8 @@ class Recorder {
     const day = this.day;
     if (!day || !day.taken || typeof this.docs.coldPut !== "function") return;
     const rec = T.packDay(day);
-    await this.docs.coldPut(COLD, day.date, rec);
+    // one attempt: the minute's reading must not wait for a database that is away; the session stays marked unsaved and the next tick tries again
+    await this.docs.coldPut(COLD, day.date, rec, { most: 1 });
     this._index().days[day.date] = {
       date: day.date,
       symbols: day.symbols.length,

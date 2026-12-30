@@ -253,10 +253,15 @@ async function writeBackup(docs, file, { now = Date.now() } = {}) {
   const gz = zlib.createGzip({ level: 6 });
   const sink = fs.createWriteStream(tmp, { mode: 0o600 });
   const closed = once(sink, "close");
+  // a full disk ends the file, not the compressor: waiting for "drain" alone, the backup (and every later one) hung for good
+  const broken = closed.then(() => {
+    throw new Error("the backup file closed before it was complete");
+  });
+  broken.catch(() => {});
   gz.pipe(sink);
-  const counts = { doc: 0, log: 0, item: 0, cold: 0 };
+  const counts = { doc: 0, log: 0, item: 0, cold: 0, own: 0 };
   const put = async (obj) => {
-    if (!gz.write(`${JSON.stringify(obj)}\n`)) await once(gz, "drain");
+    if (!gz.write(`${JSON.stringify(obj)}\n`)) await Promise.race([once(gz, "drain"), broken]);
   };
   try {
     await put({
@@ -303,12 +308,13 @@ async function eachLine(file, fn) {
 async function inspect(file) {
   let meta = null;
   let end = null;
-  const counts = { doc: 0, log: 0, item: 0, cold: 0 };
+  const counts = { doc: 0, log: 0, item: 0, cold: 0, own: 0 };
   const names = {
     doc: new Set(),
     log: new Set(),
     item: new Set(),
     cold: new Set(),
+    own: new Set(),
   };
   await eachLine(file, (e) => {
     if (e.kind === "meta") meta = e;
@@ -338,7 +344,7 @@ async function restore(file, docs, { dryRun = false, only = null } = {}) {
   if (!seen.whole) throw new Error("This backup file is incomplete (it has no proper end): nothing was changed.");
   if (seen.meta.format !== FORMAT) throw new Error(`This backup is of format ${seen.meta.format}; this server reads format ${FORMAT}.`);
   const want = (k) => !only || only.includes(k);
-  const done = { doc: 0, log: 0, item: 0, cold: 0, skippedLogs: [] };
+  const done = { doc: 0, log: 0, item: 0, cold: 0, own: 0, skippedLogs: [] };
   if (dryRun) return { ...seen, dryRun: true, done };
   const logOpen = new Map(); // log name → may it be restored (was empty at the start)
   let batch = [];
@@ -361,6 +367,10 @@ async function restore(file, docs, { dryRun = false, only = null } = {}) {
     } else if (e.kind === "cold" && want("cold")) {
       await docs.coldPut(e.name, e.id, e.v);
       done.cold += 1;
+    } else if (e.kind === "own" && want("own")) {
+      if (typeof docs.ownPut !== "function") return; // the file store keeps these in files of its own
+      await docs.ownPut(e.name, e.id, e.v);
+      done.own += 1;
     } else if (e.kind === "log" && want("log")) {
       if (!logOpen.has(e.name)) {
         const empty = docs.tail(e.name, 1).length === 0;
@@ -374,7 +384,7 @@ async function restore(file, docs, { dryRun = false, only = null } = {}) {
     }
   });
   flushItems();
-  await docs.flush();
+  if ((await docs.flush({ timeoutMs: 120000 })) === false) throw new Error("the database did not take every record in two minutes: run the restore again (it can be repeated safely).");
   return { ...seen, dryRun: false, done };
 }
 
@@ -471,9 +481,21 @@ class Vault {
     }
   }
 
+  /** Half-written backups of a server that stopped in the middle of one: nothing ever finished or removed them. */
+  _sweep() {
+    let names = [];
+    try {
+      names = fs.readdirSync(this.dir);
+    } catch (_) {
+      return;
+    }
+    for (const n of names) if (/^drishtiai-backup-.*\.tmp$/.test(n)) fs.rmSync(path.join(this.dir, n), { force: true });
+  }
+
   /** Make a backup now. One at a time. Resolves with { file, bytes, counts }. */
   backup({ trigger = "you asked" } = {}) {
     if (this._job && !this._job.finishedAt) return this._job.promise;
+    this._sweep();
     const now = this.now();
     const stamp = istStamp(now);
     const file = `drishtiai-backup-${stamp.slice(0, 10)}-${stamp.slice(11, 19).replace(/:/g, "")}.ndjson.gz`;
@@ -495,7 +517,7 @@ class Vault {
         job.counts = r.counts;
         this.lastError = "";
         this._prune();
-        this.log.log(`[vault] backup ${file}: ${Math.round(r.bytes / 1024)} KB (${r.counts.doc} records, ${r.counts.item} list items, ${r.counts.cold} recorded sessions, ${r.counts.log} log entries) — ${trigger}`);
+        this.log.log(`[vault] backup ${file}: ${Math.round(r.bytes / 1024)} KB (${r.counts.doc} records, ${r.counts.item} list items, ${r.counts.cold} recorded sessions, ${r.counts.own || 0} uploaded files and conversations, ${r.counts.log} log entries) — ${trigger}`);
         return { file, bytes: r.bytes, counts: r.counts };
       })
       .catch((err) => {

@@ -744,15 +744,20 @@ class Ensemble {
    * Score what has come due against real prices: a live call 30 minutes after it was made, a
    * next-session call once that session has closed. Arithmetic only; at most eight per call.
    */
-  async score() {
+  score() {
+    if (!this._scoring) this._scoring = this._score().finally(() => (this._scoring = null)); // two at once counted a call twice
+    return this._scoring;
+  }
+
+  async _score() {
     const ai = this.ai;
     const market = ai.market;
     if (typeof market.mode === "function" && market.mode() !== "kite") return 0;
     const st = this._state();
     const now = ai.now();
-    let done = 0;
+    const found = [];
     for (const p of st.preds) {
-      if (p.scored || done >= 8) continue;
+      if (p.scored || found.length >= 8) continue;
       try {
         let move = null;
         let basis = "";
@@ -780,30 +785,30 @@ class Ensemble {
           basis = `${next.t} closed ${r2(next.c)} against ${r2(base.c)}`;
         }
         const out = { movePct: r2(move), basis, at: new Date(now).toISOString(), results: {} };
-        for (const [id, bias] of Object.entries(p.votes)) {
-          const res = judge(bias, move, p.kind);
-          out.results[id] = res;
-          const t = st.tally[id] || { name: (p.names && p.names[id]) || id, right: 0, wrong: 0, flat: 0 };
-          t[res] += 1;
-          if (p.names && p.names[id]) t.name = p.names[id];
-          st.tally[id] = t;
-        }
+        for (const [id, bias] of Object.entries(p.votes)) out.results[id] = judge(bias, move, p.kind);
         const callBias = p.call === "long" || p.call === "long-bias" ? "up" : p.call === "short" || p.call === "short-bias" ? "down" : null;
-        if (callBias) {
-          const res = judge(callBias, move, p.kind);
-          out.results.final = res;
-          const t = st.tally.final || { name: "The final call (when it was not 'wait')", right: 0, wrong: 0, flat: 0 };
-          t[res] += 1;
-          st.tally.final = t;
-        }
-        p.scored = out;
-        done += 1;
+        if (callBias) out.results.final = judge(callBias, move, p.kind);
+        found.push({ id: p.id, at: p.at, out });
       } catch (_) {
         /* scored next time */
       }
     }
-    if (done) this._save(st);
-    return done;
+    if (!found.length) return 0;
+    // written into the record as it is now: a call made while the prices were being read stays in it
+    const cur = this._state();
+    for (const f of found) {
+      const p = cur.preds.find((x) => x.id === f.id && x.at === f.at);
+      if (!p || p.scored) continue;
+      p.scored = f.out;
+      for (const [id, res] of Object.entries(f.out.results)) {
+        const t = cur.tally[id] || { name: id === "final" ? "The final call (when it was not 'wait')" : id, right: 0, wrong: 0, flat: 0 };
+        t[res] += 1;
+        if (id !== "final" && p.names && p.names[id]) t.name = p.names[id];
+        cur.tally[id] = t;
+      }
+    }
+    this._save(cur);
+    return found.length;
   }
 
   async record() {

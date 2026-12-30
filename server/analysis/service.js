@@ -597,7 +597,16 @@ class DayAnalysis {
 
   /** Called every minute: capture today once, after 3:45 PM IST on a weekday, with a few tries; and once an hour, the missed days. */
   async tick() {
-    const doc = this._doc();
+    if (this._ticking) return null; // the one before is still at it (a sweep of missed days can take longer than a minute)
+    this._ticking = true;
+    try {
+      return await this._tick();
+    } finally {
+      this._ticking = false;
+    }
+  }
+
+  async _tick() {
     // every day is saved by itself now (the Journal's Day book has no manual save): the old switch is ignored
     if (this.now() - (this._sweptAt || 0) >= SWEEP_MS) {
       this._sweptAt = this.now();
@@ -608,6 +617,7 @@ class DayAnalysis {
     const t = istParts(this.now());
     if (t.dow === 0 || t.dow === 6 || t.mins < AUTO_AT || t.mins > AUTO_UNTIL) return null;
     if (this.isHoliday(t.date)) return null;
+    const doc = this._doc(); // read here, after the sweep: read before it, the save below took back the days the sweep had just saved
     const a = doc.auto;
     if (a.done === t.date) return null;
     if (a.date === t.date && (a.attempts >= MAX_ATTEMPTS || this.now() - (a.lastTry || 0) < RETRY_MS)) return null;

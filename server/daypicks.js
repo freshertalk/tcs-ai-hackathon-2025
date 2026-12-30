@@ -68,7 +68,7 @@ const iso = (ms) => new Date(ms).toISOString();
 const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
 const istClock = (ms) => new Date(ms + IST).toISOString().slice(11, 16);
 const minuteOfDay = D.minuteOfDay;
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const { sleep } = require("./heal");
 const tick = () => new Promise((r) => setImmediate(r));
 const sideWord = (s) => (s > 0 ? "long" : "short");
 

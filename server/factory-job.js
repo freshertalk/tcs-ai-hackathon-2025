@@ -41,6 +41,7 @@ if (require.main === module) {
   } catch (_) {
     /* not allowed here: it runs at the usual priority */
   }
+  process.on("disconnect", () => process.exit(1)); // the server that asked is gone: up to an hour of work and 3 GB for nobody
   if (!process.env.MONGO_URI) require("./env").loadEnv();
   work(JSON.parse(fs.readFileSync(arg("in"), "utf8")), { open: require("./measure-shots").openHistory })
     .then((out) => {

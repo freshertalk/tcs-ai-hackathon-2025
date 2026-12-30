@@ -27,15 +27,15 @@ async function main(argv) {
         .map((s) => s.trim())
         .filter(Boolean)
     : null;
-  if (!args.length || (only && only.some((k) => !["doc", "item", "cold", "log"].includes(k)))) {
-    console.error("Usage: node server/restore.js <backup file> (--dry-run | --yes) [--only=doc,item,cold,log]");
+  if (!args.length || (only && only.some((k) => !["doc", "item", "cold", "own", "log"].includes(k)))) {
+    console.error("Usage: node server/restore.js <backup file> (--dry-run | --yes) [--only=doc,item,cold,own,log]");
     return 2;
   }
   const file = path.resolve(args[0]);
   const { restore, inspect } = require("./vault");
   const seen = await inspect(file);
   console.log(`${path.basename(file)}: made ${seen.meta ? seen.meta.at : "?"} from a ${seen.meta ? seen.meta.store : "?"} store`);
-  console.log(`  ${seen.counts.doc} records, ${seen.counts.item} list items in ${seen.names.item.length} lists, ${seen.counts.cold} recorded sessions, ${seen.counts.log} log entries`);
+  console.log(`  ${seen.counts.doc} records, ${seen.counts.item} list items in ${seen.names.item.length} lists, ${seen.counts.cold} recorded sessions, ${seen.counts.log} log entries${seen.counts.own ? `, ${seen.counts.own} uploaded files and conversations` : ""}`);
   if (!seen.whole) {
     console.error("  This file is incomplete (it has no proper end). Nothing was changed.");
     return 1;
@@ -52,7 +52,7 @@ async function main(argv) {
   });
   try {
     const r = await restore(file, docs, { only });
-    console.log(`  Restored into the ${docs.kind} store: ${r.done.doc} records, ${r.done.item} list items, ${r.done.cold} recorded sessions, ${r.done.log} log entries.`);
+    console.log(`  Restored into the ${docs.kind} store: ${r.done.doc} records, ${r.done.item} list items, ${r.done.cold} recorded sessions, ${r.done.log} log entries${r.done.own ? `, ${r.done.own} uploaded files and conversations` : ""}.`);
     if (r.done.skippedLogs.length) console.log(`  Left alone (already has entries): ${r.done.skippedLogs.join(", ")}`);
     console.log("  Start the server again.");
   } finally {

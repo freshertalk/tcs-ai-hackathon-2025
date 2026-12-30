@@ -45,7 +45,7 @@ const weekday = (ms) => {
   const d = new Date(ms + IST).getUTCDay();
   return d >= 1 && d <= 5;
 };
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const { sleep } = require("./heal");
 
 class SetupLabError extends Error {
   constructor(message, code = "invalid", status = 400) {

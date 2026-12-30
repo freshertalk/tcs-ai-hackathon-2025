@@ -162,8 +162,9 @@ class OptionRecorder {
 
   async _open(date) {
     let day = null;
+    const rec = typeof this.docs.coldGet === "function" ? await this.docs.coldGet(COLD, date) : null; // not answered: the next tick asks again
     try {
-      day = OT.unpack(typeof this.docs.coldGet === "function" ? await this.docs.coldGet(COLD, date) : null);
+      day = OT.unpack(rec);
     } catch (_) {
       day = null;
     }
@@ -177,7 +178,8 @@ class OptionRecorder {
     const day = this.day;
     if (!day || !day.taken || typeof this.docs.coldPut !== "function") return;
     const rec = await OT.packAsync(day);
-    await this.docs.coldPut(COLD, day.date, rec);
+    // one attempt: the minute's reading must not wait for a database that is away; the session stays marked unsaved and the next tick tries again
+    await this.docs.coldPut(COLD, day.date, rec, { most: 1 });
     this._index().days[day.date] = { date: day.date, taken: day.taken, chains: rec.chains, bytes: rec.z.length, first: day.first, last: day.last };
     this._saveIndex();
     // the closing summary per underlying, for the IV percentile

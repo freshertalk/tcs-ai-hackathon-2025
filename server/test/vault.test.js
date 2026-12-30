@@ -190,7 +190,7 @@ test("a backup holds everything; a restore puts it back, and a file cut short ch
   const b = await vault.backup({ trigger: "test" });
   assert.match(b.file, FILE_RE);
   assert.equal(b.file, "drishtiai-backup-2026-11-19-163000.ndjson.gz");
-  assert.deepEqual(b.counts, { doc: 3, log: 2, item: 3, cold: 1 });
+  assert.deepEqual(b.counts, { doc: 3, log: 2, item: 3, cold: 1, own: 0 });
   assert.equal(vault.due(), "");
   const file = vault.pathOf(b.file);
   assert.ok(file && fs.statSync(file).size === b.bytes);
@@ -221,6 +221,7 @@ test("a backup holds everything; a restore puts it back, and a file cut short ch
     log: 2,
     item: 3,
     cold: 1,
+    own: 0,
     skippedLogs: [],
   });
   assert.deepEqual(into.read("market/horizon-model.json"), {

@@ -69,7 +69,7 @@ const istParts = (ms) => {
   const d = new Date(ms + IST);
   return { date: d.toISOString().slice(0, 10), dow: d.getUTCDay(), mins: d.getUTCHours() * 60 + d.getUTCMinutes() };
 };
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const { sleep } = require("../heal");
 const msOf = (t) => {
   if (num(t)) return t;
   const x = String(t || "").replace(" ", "T").replace(/([+-]\d{2})(\d{2})$/, "$1:$2");

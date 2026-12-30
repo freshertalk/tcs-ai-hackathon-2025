@@ -11,6 +11,9 @@ class DeadlineError extends Error {
   }
 }
 
+/** A pause of `ms` (one place for it: every service that spaces out its requests uses this). */
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
 /** Resolve or reject with `job`, or reject with a DeadlineError after `ms`. */
 function deadline(job, ms, label = "a job") {
   let timer;
@@ -72,4 +75,4 @@ function barTimer(tick, afterMs, { now = () => Date.now(), everyMs = 30000, step
   return timer;
 }
 
-module.exports = { deadline, guardedTick, barTimer, DeadlineError };
+module.exports = { sleep, deadline, guardedTick, barTimer, DeadlineError };

@@ -1,0 +1,238 @@
+"use strict";
+// What the server was told to keep is kept (30 Dec 2026): through a database that is away for a while, a disk that is full, and two
+// pieces of work that write the same record. One test for each fault found that evening.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const zlib = require("node:zlib");
+const { MongoDocs, FileDocs, OWN } = require("../docs");
+const { writeBackup, restore, Vault } = require("../vault");
+const { ResearchAuto } = require("../research-auto");
+
+const quiet = { log() {}, error() {} };
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "vpt-kept-"));
+const away = () => Object.assign(new Error("connection 3 to 127.0.0.1:27017 closed"), { name: "MongoNetworkError" });
+
+/** A database of plain maps; `down(n)` makes its next n writes fail as a lost connection does. */
+function fakeDb() {
+  const cols = new Map();
+  let failing = 0;
+  let refuse = null;
+  let n = 0;
+  const gate = () => {
+    if (refuse) throw refuse;
+    if (failing > 0) {
+      failing -= 1;
+      throw away();
+    }
+  };
+  const collection = (name) => {
+    if (!cols.has(name)) cols.set(name, new Map());
+    const m = cols.get(name);
+    const match = (q) => (r) => Object.entries(q).every(([k, v]) => (v && v.$in ? v.$in.includes(r[k]) : r[k] === v));
+    const cursor = (list) => ({ sort: () => cursor(list), limit: (k) => cursor(list.slice(0, k)), toArray: async () => list });
+    return {
+      find: (q = {}) => cursor([...m.values()].filter(match(q))),
+      async updateOne(q, u) {
+        gate();
+        m.set(q._id, { ...(m.get(q._id) || {}), _id: q._id, ...u.$set });
+      },
+      async replaceOne(q, d) {
+        gate();
+        m.set(q._id, { ...d });
+      },
+      async insertOne(d) {
+        if (!d._id) d._id = `row${(n += 1)}`; // the driver writes the id into the object it was given
+        gate();
+        if (m.has(d._id)) throw Object.assign(new Error("duplicate key"), { code: 11000 });
+        m.set(d._id, { ...d });
+      },
+      async deleteMany(q) {
+        gate();
+        for (const r of [...m.values()].filter(match(q))) m.delete(r._id);
+      },
+      async deleteOne(q) {
+        gate();
+        m.delete(q._id);
+      },
+      createIndex: async () => "ok",
+    };
+  };
+  return { db: { collection }, down: (k) => (failing = k), refuse: (e) => (refuse = e), rows: (name) => [...(cols.get(name) || new Map()).values()] };
+}
+const open = async (fake) => {
+  const m = new MongoDocs({ db: fake.db, log: quiet, retryMs: 2 });
+  await m.load();
+  return m;
+};
+
+test("a log line, list items and a recorded session wait for a database that is away, and none is written twice", async () => {
+  const fake = fakeDb();
+  const m = await open(fake);
+  fake.down(5);
+  m.append("trading/audit", { at: "2026-12-30T05:00:00Z", action: "place" });
+  m.putItems("journal_fills", [{ id: "a", qty: 5 }]);
+  const cold = m.coldPut("market_tape", "2026-12-30", { taken: 9 });
+  await cold;
+  assert.equal(await m.flush(), true);
+  assert.deepEqual(fake.rows("logs").map((r) => r.v.action), ["place"]);
+  assert.deepEqual(fake.rows("journal_fills").map((r) => r.qty), [5]);
+  assert.deepEqual(fake.rows("cold_market_tape").map((r) => r.v), [{ taken: 9 }]);
+  assert.match(m.lastError, /closed/, "and the System page can say it happened");
+  // saved, but the answer was lost: asked again, the database says the line is there already
+  const col = fake.db.collection("logs");
+  let lost = true;
+  const real = col.insertOne;
+  m.logs = { ...col, insertOne: async (d) => { await real(d); if (lost) { lost = false; throw away(); } } };
+  m.append("trading/audit", { at: "2026-12-30T05:01:00Z", action: "exit" });
+  await m.flush();
+  assert.equal(fake.rows("logs").length, 2);
+});
+
+test("a big record that could not be saved says so; one the database refuses is not tried for ever", async () => {
+  const fake = fakeDb();
+  const m = await open(fake);
+  fake.down(1);
+  await assert.rejects(m.coldPut("market_tape", "2026-12-30", { a: 1 }, { most: 1 }), /closed/);
+  fake.refuse(Object.assign(new Error("document is too large"), { code: 10334 }));
+  await assert.rejects(m.coldPut("market_tape", "2026-12-30", { a: 1 }), /too large/);
+  m.append("trading/audit", { at: "2026-12-30T05:00:00Z", action: "x" });
+  assert.equal(await m.flush({ timeoutMs: 2000 }), true, "given up after three tries, not hanging");
+});
+
+test("the backup holds the uploaded tradebooks and the AI conversations, and gives them back byte for byte", async () => {
+  const fake = fakeDb();
+  const m = await open(fake);
+  const bytes = Buffer.from([0x50, 0x4b, 3, 4, 0, 255, 10, 13]);
+  await fake.db.collection("journal_files").replaceOne({ _id: "f1" }, { _id: "f1", id: "f1", name: "tradebook.xlsx", size: 8, data: bytes });
+  await fake.db.collection("tradeai_chats").replaceOne({ _id: "c1" }, { _id: "c1", id: "c1", owner: "me", messages: [{ role: "user", text: "hello" }] });
+  const file = path.join(tmp(), "b.ndjson.gz");
+  const r = await writeBackup(m, file);
+  assert.equal(r.counts.own, 2);
+  const other = fakeDb();
+  const back = await restore(file, await open(other));
+  assert.equal(back.done.own, 2);
+  assert.ok(bytes.equals(other.rows("journal_files")[0].data));
+  assert.equal(other.rows("tradeai_chats")[0].messages[0].text, "hello");
+  // an earlier backup without them, and the file store, are restored as before
+  await restore(file, new FileDocs(tmp()));
+});
+
+test("every collection the server's code opens by name is in the backup", () => {
+  const root = path.join(__dirname, "..");
+  const { COLLECTIONS } = require("../docs");
+  const known = new Set(["docs", "logs", ...COLLECTIONS, ...OWN]);
+  const seen = [];
+  const walk = (dir) => {
+    for (const d of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (["node_modules", "test", "data"].includes(d.name)) continue;
+      const p = path.join(dir, d.name);
+      if (d.isDirectory()) walk(p);
+      else if (p.endsWith(".js")) for (const x of fs.readFileSync(p, "utf8").matchAll(/\.collection\("([a-z_]+)"\)/g)) seen.push([x[1], path.relative(root, p)]);
+    }
+  };
+  walk(root);
+  assert.ok(seen.length > 4);
+  assert.deepEqual(seen.filter(([name]) => !known.has(name) && !name.startsWith("cold_")), []);
+});
+
+test("a backup onto a full disk fails instead of hanging, and what a stopped server left half-written is cleared", async () => {
+  const dir = tmp();
+  const big = { kind: "files", dump: async (emit) => { for (let i = 0; i < 400; i += 1) await emit({ kind: "doc", name: `d${i}`, v: require("node:crypto").randomBytes(60000).toString("base64") }); } };
+  const real = fs.createWriteStream;
+  fs.createWriteStream = (...a) => {
+    const s = real(...a);
+    let got = 0;
+    const w = s._write.bind(s);
+    s._writev = null;
+    s._write = (chunk, enc, cb) => ((got += chunk.length) > 200000 ? cb(Object.assign(new Error("ENOSPC: no space left on device"), { code: "ENOSPC" })) : w(chunk, enc, cb));
+    return s;
+  };
+  try {
+    await assert.rejects(Promise.race([writeBackup(big, path.join(dir, "x.ndjson.gz")), new Promise((r) => setTimeout(() => r("hung"), 8000).unref())]), /ENOSPC|closed before/);
+  } finally {
+    fs.createWriteStream = real;
+  }
+  assert.deepEqual(fs.readdirSync(dir), []);
+  const v = new Vault({ docs: new FileDocs(dir), dataDir: dir, log: quiet });
+  fs.mkdirSync(path.join(dir, "backups"));
+  fs.writeFileSync(path.join(dir, "backups", "drishtiai-backup-2026-12-01-160000.ndjson.gz.tmp"), "half");
+  const b = await v.backup();
+  assert.deepEqual(fs.readdirSync(path.join(dir, "backups")), [b.file]);
+  assert.ok(zlib.gunzipSync(fs.readFileSync(path.join(dir, "backups", b.file))).length > 0);
+});
+
+test("the recorder does not take a silent database for an empty morning", async () => {
+  const { Recorder } = require("../recorder");
+  const make = Recorder || require("../recorder").MarketRecorder;
+  const r = Object.create(make.prototype);
+  Object.assign(r, { docs: { coldGet: async () => { throw away(); } }, day: null, _symbols: () => ["SBIN"], _futures: async () => ({}) });
+  await assert.rejects(r._open("2026-12-30"), /closed/);
+  assert.equal(r.day, null, "nothing begun: the next tick asks again");
+  r.docs.coldGet = async () => null;
+  assert.equal((await r._open("2026-12-30")).date, "2026-12-30");
+});
+
+test("the day's research that ended without a report starts again; one that wrote its report does not", () => {
+  const IST = (hh, mm) => Date.parse("2026-11-13T00:00:00Z") + (hh * 60 + mm - 330) * 60000;
+  let now = IST(8, 46);
+  let n = 0;
+  const kept = [];
+  const research = { job: null, _all: () => kept, start: () => (research.job = { id: `j${(n += 1)}`, finishedAt: null, reportId: null }) };
+  const auto = new ResearchAuto({ ai: { configured: () => false, research }, market: { mode: () => "kite" }, docs: new FileDocs(tmp()), now: () => now, log: quiet });
+  assert.ok(auto.tick());
+  now += 60000;
+  assert.equal(auto.tick(), null, "still going");
+  research.job.finishedAt = "x"; // it ended with an error
+  assert.ok(auto.tick(), "again");
+  research.job = null; // the server restarted in the middle of it
+  assert.ok(auto.tick(), "and again");
+  assert.equal(n, 3);
+  research.job.finishedAt = "x";
+  assert.equal(auto.tick(), null, "three tries, no more");
+  now = IST(16, 5);
+  assert.ok(auto.tick());
+  kept.push({ id: research.job.id });
+  research.job = null;
+  assert.equal(auto.tick(), null, "its report is there");
+  assert.equal(n, 4);
+});
+
+test("two pieces of work on one record do not take each other's back: the day book's sweep, and the AI calls being scored", async () => {
+  const { DayAnalysis } = require("../analysis/service");
+  const now = Date.parse("2026-12-30T15:50:00+05:30"); // a Wednesday, after the close
+  const a = new DayAnalysis({ docs: new FileDocs(tmp()), source: {}, now: () => now, log: quiet });
+  a.backfill = async () => {
+    const d = a._doc();
+    d.days["2026-12-29"] = { date: "2026-12-29" };
+    a._save(d);
+  };
+  a.labBackfill = async () => {};
+  a.snapshotBackfill = async () => {};
+  a.capture = async () => ({ skipped: "no trades" });
+  const both = await Promise.all([a.tick(), a.tick()]);
+  assert.equal(both.filter(Boolean).length, 1, "one at a time");
+  assert.ok(a._doc().days["2026-12-29"], "the missed day the sweep saved is still there");
+  assert.equal(a._doc().auto.done, "2026-12-30");
+
+  const { Ensemble } = require("../ai/ensemble");
+  const at = "2026-12-30T05:00:00.000Z";
+  const pred = (id) => ({ id, kind: "live", symbol: "SBIN", at, date: "2026-12-30", price: 100, call: "long", votes: { engine: "up" }, names: { engine: "The desk's engine" }, scored: null });
+  let state = { day: {}, preds: [pred("p1")], tally: {} };
+  const e = Object.create(Ensemble.prototype);
+  e._state = () => JSON.parse(JSON.stringify(state));
+  e._save = (s) => (state = JSON.parse(JSON.stringify(s)));
+  const bars = [{ t: "2026-12-30T11:00:00+0530", c: 102 }];
+  e.ai = { now: () => now, market: { mode: () => "kite", intradayOn: async () => {
+    if (state.preds.length < 2) state.preds.push(pred("p2")); // a call made while the prices were being read
+    return bars;
+  } } };
+  assert.deepEqual(await Promise.all([e.score(), e.score()]), [1, 1], "the same run, not two");
+  assert.deepEqual(state.preds.map((p) => [p.id, Boolean(p.scored)]), [["p1", true], ["p2", false]]);
+  assert.equal(state.tally.engine.right, 1);
+  assert.equal(await e.score(), 1);
+  assert.equal(state.tally.engine.right, 2);
+  assert.equal(state.tally.final.right, 2);
+});

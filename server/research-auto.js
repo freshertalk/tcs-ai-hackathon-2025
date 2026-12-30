@@ -63,10 +63,27 @@ class ResearchAuto {
     return this.status();
   }
 
-  /** Called every minute. Starts a run when one is due; never two at once, never twice a day. */
+  /**
+   * The day's run that ended without a report — an error, or the server restarted in the middle of it — may start again while its
+   * window lasts (30 Dec 2026: it counted as done, and the morning had no research). Three tries in all; two with AI notes.
+   */
+  _again(s) {
+    const r = s.run;
+    if (!r || r.over || s.lastRuns[r.phase] !== r.date) return;
+    const job = this.ai.research.job;
+    const mine = job && job.id === r.id ? job : null;
+    if (mine && !mine.finishedAt) return; // still going
+    const kept = (mine && mine.reportId) || (typeof this.ai.research._all === "function" && this.ai.research._all().some((x) => x.id === r.id));
+    if (kept || r.tries >= (r.withAi ? 2 : 3)) s.run = { ...r, over: true };
+    else delete s.lastRuns[r.phase];
+    this.docs.write(NAME, s);
+  }
+
+  /** Called every minute. Starts a run when one is due; never two at once, never twice a day (but see _again). */
   tick() {
     const s = this._state();
     if (!s.enabled) return null;
+    this._again(s);
     const due = dueRun(this.now(), s.lastRuns);
     if (!due) return null;
     if (this.market.mode() !== "kite") return null; // no live data: nothing worth a report
@@ -84,6 +101,9 @@ class ResearchAuto {
       this.log.log(`[research] automatic ${due.phase}-market run could not start: ${err.message}`);
     }
     s.lastRuns[due.phase] = due.date;
+    const job = this.ai.research.job;
+    const before = s.run && s.run.phase === due.phase && s.run.date === due.date ? s.run.tries : 0;
+    s.run = job && job.id ? { id: job.id, phase: due.phase, date: due.date, withAi, tries: before + 1 } : null;
     s.history = [{ at: new Date(this.now()).toISOString(), phase: due.phase, withAi }, ...s.history].slice(0, 30);
     this.docs.write(NAME, s);
     this.log.log(`[research] automatic ${due.phase}-market research started${withAi ? " with AI notes" : " (data and direction)"}`);
