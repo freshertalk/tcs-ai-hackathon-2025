@@ -30,7 +30,7 @@ const ai = {
   ],
 };
 const options = { genders: ["पुरुष", "स्त्री", "अन्य"], marital: ["अविवाहित", "विवाहित", "अन्य"], concerns: ["ऋण मुक्ति", "धन और बचत"], places: "GeoNames (CC BY 4.0)" };
-const row = (p) => ({ id: p.id, name: p.input.name, saved: p.saved, at: "2026-12-29T15:00:00Z", born: "15 जनवरी 1990", place: p.input.place.name, lagna: "मकर", rashi: "सिंह", read: 6, of: 6, running: false });
+const row = (p) => ({ id: p.id, name: p.input.name, gender: p.input.gender, adult: true, saved: p.saved, at: "2026-12-29T15:00:00Z", born: "15 जनवरी 1990", place: p.input.place.name, lagna: "मकर", rashi: "सिंह", read: 6, of: 6, running: false });
 const page = (p, over = {}) => ({ chart: null, chartAt: null, documents: [], limits: {}, mine: false, people: p ? [row(p)] : [], ai, options, sky: { at: "2026-12-29T15:00:00Z", lon: { su: 253, mo: 100, sa: 340 } }, ...(p ? { person: p } : {}), ...over });
 const parts = (state, more = {}) => person.reading.parts.map((p) => ({ ...p, state, has: false, ...more }));
 const sent = (method) => mockApi.mock.calls.filter((c) => c[1] && c[1].method === method);
@@ -132,7 +132,7 @@ test("a made Kundali: every part of life in its tab, the calculated parts and th
   const { container } = render(<Kundali />);
   await waitFor(() => expect(container.querySelector(".kd-hero")).toBeTruthy());
   expect(mockApi).toHaveBeenCalledWith(`/api/admin/kundali?id=${ID}`);
-  expect([...container.querySelectorAll("[role=tab]")].map((x) => x.textContent)).toEqual(["सार", "कुंडली", "ग्रह और भाव", "योग और दोष", "दशा और समय", "धन और उन्नति", "फलादेश", "उपाय", "जाँच", "ऋण और कर्ज़"]);
+  expect([...container.querySelectorAll("[role=tab]")].map((x) => x.textContent)).toEqual(["सार", "कुंडली", "ग्रह और भाव", "योग और दोष", "दशा और समय", "वर्षफल", "धन और उन्नति", "फलादेश", "उपाय", "जाँच", "ऋण और कर्ज़", "विवाह मिलान"]);
   expect(container.querySelector(".kd-hero__born").textContent).toBe("15 जनवरी 1990 · सोमवार · सुबह 9:30 · वाराणसी, उत्तर प्रदेश");
   expect(container.querySelectorAll(".kd-areas li").length).toBe(person.chart.areas.length);
   expect(container.querySelector(".kd-areas").textContent).toMatch(/सफलता की संभावना या प्रतिशत नहीं हैं/);
@@ -526,7 +526,7 @@ test("life's strengths stand as pillars, each as tall as its figure, and a figur
   });
   const { container } = render(<Kundali />);
   await waitFor(() => expect(container.querySelector(".kd-a3")).toBeTruthy());
-  const cols = [...container.querySelectorAll(".kd-a3__col")];
+  const cols = [...container.querySelectorAll("#kd-t-saar .kd-a3__col")];
   expect(cols.map((x) => Number(x.style.getPropertyValue("--v")))).toEqual(person.chart.areas.map((a) => a.value));
   expect(cols.map((x) => x.querySelector(".kd-a3__n").textContent)).toEqual(person.chart.areas.map((a) => String(a.value)));
   // the same three steps as the rows below: strong, middling, wanting care
@@ -537,4 +537,164 @@ test("life's strengths stand as pillars, each as tall as its figure, and a figur
   // the pillar itself is pressed as its figure is
   fireEvent.click(cols[2].querySelector(".kd-a3__t"));
   await waitFor(() => expect(screen.getByRole("dialog").textContent).toMatch(`अर्थ area:${person.chart.areas[2].id}`));
+});
+
+// ---- 30 Dec 2026: the year's reading and marriage matching
+const explained = (url, fallback) => {
+  const m = /\/explain\?id=[^&]*&about=(.*)$/.exec(url);
+  return Promise.resolve(m ? { title: `अर्थ ${decodeURIComponent(m[1])}`, sub: "", blocks: [{ h: "क", p: ["ख"] }, { h: "ग", p: ["घ"] }] } : fallback());
+};
+
+test("वर्षफल has a tab of its own: the year's weight, its chart in the sky, the five office-bearers, nine spans, twelve months, ten years and thirty days", async () => {
+  at(`/vdesk/kundali?id=${ID}`);
+  mockApi.mockImplementation((url) => explained(url, () => page(person)));
+  const { container } = render(<Kundali />);
+  await waitFor(() => expect(container.querySelector(".kd-hero")).toBeTruthy());
+  const v = person.chart.varsh;
+  // the first tab says the year in a line and leads to the whole of it; so does the tab of dashas
+  expect(container.querySelector("#kd-t-saar .kd-rin__go").textContent).toMatch(`${v.now.title}, ${v.now.word} (100 में ${v.now.score})`);
+  expect(container.querySelector("#kd-t-samay .kd-rin__go")).toBeTruthy();
+  fireEvent.click(within(container.querySelector("#kd-t-saar")).getByText("पूरा वर्षफल, बारह मास और आने वाले दस वर्ष देखें"));
+  const tab = container.querySelector("#kd-t-varsh");
+  expect(tab.hidden).toBe(false);
+  expect(window.location.hash).toBe("#varsh");
+  expect(tab.querySelector(".kd-vhero__h").textContent).toBe(v.now.title);
+  expect(tab.querySelector(".kd-orb__n b").textContent).toBe(String(v.now.score));
+  expect(tab.querySelector(".kd-orb").style.getPropertyValue("--p")).toBe(String(v.now.score / 100));
+  expect(tab.querySelectorAll(".kd-vhero .kd-tile").length).toBe(4);
+  expect(tab.querySelector(".kd-vhero__fig .kd-sky")).toBeTruthy(); // the year's own chart, in the sky
+  // the year's line: nine spans, each as wide as its days, named below
+  expect(tab.querySelectorAll(".kd-vbar .kd-rin__seg").length).toBe(9);
+  expect([...tab.querySelectorAll(".kd-vbar__k span")].map((x) => x.textContent).join("")).toMatch(/^[\u0900-\u097F]+$/);
+  expect([...tab.querySelectorAll("#kd-varsh-saar p")].map((x) => x.textContent)).toEqual(v.now.saar);
+  expect([...tab.querySelectorAll("#kd-adhikari .kd-yoga")].map((x) => [x.querySelector(".kd-rin__k").textContent, x.querySelector("h3").textContent])).toEqual(v.now.adhikari.map((x) => [x.role, x.name]));
+  expect(tab.querySelectorAll("#kd-mudda .kd-rin__row").length).toBe(9);
+  // twelve months, each with its weight drawn
+  expect([...tab.querySelectorAll("#kd-maas .kd-meter i")].map((x) => x.style.width)).toEqual(v.now.maas.map((m) => `${m.score}%`));
+  expect([...tab.querySelectorAll("#kd-maas .kd-yoga > p:last-child")].map((x) => x.textContent)).toEqual(v.now.maas.map((m) => m.text));
+  // ten years as pillars, the best and the hardest named beside them
+  const cols = [...tab.querySelectorAll("#kd-dashak .kd-a3__col")];
+  expect(cols.map((x) => x.querySelector(".kd-a3__n").textContent)).toEqual(v.years.map((y) => String(y.score)));
+  const best = v.years.reduce((a, y) => (y.score > a.score ? y : a));
+  expect(tab.querySelector("#kd-dashak .kd-tile b").textContent).toBe(best.y);
+  expect(tab.querySelectorAll("#kd-dashak .kd-rin__row").length).toBe(10);
+  // thirty days on a month's sheet; a day with the Moon eighth says so
+  const days = [...tab.querySelectorAll("#kd-din .kd-cal__d")];
+  expect(days.length).toBe(30);
+  expect(days.map((x) => x.querySelector("small:last-child").textContent.split(" · ")[0])).toEqual(v.days.map((d) => (d.ch === 8 ? "चंद्राष्टम" : d.tara)));
+  // a year pressed opens that year's reading; the orb says how the figure was made
+  fireEvent.click(cols[3].querySelector(".kd-a3__n"));
+  await waitFor(() => expect(screen.getByRole("dialog").textContent).toMatch("अर्थ varsh:3"));
+  fireEvent.keyDown(document, { key: "Escape" });
+  fireEvent.click(tab.querySelector(".kd-orb"));
+  await waitFor(() => expect(screen.getByRole("dialog").textContent).toMatch("अर्थ varsh:ank"));
+  fireEvent.keyDown(document, { key: "Escape" });
+  // one page, one of each id; and nothing but Hindi in the tab
+  const ids = [...container.querySelectorAll("[id]")].map((x) => x.id);
+  expect(ids.filter((x, i) => ids.indexOf(x) !== i)).toEqual([]);
+  expect(tab.textContent.match(/[A-Za-z]{3,}/g)).toBeNull();
+  expect(tab.textContent).not.toMatch(/undefined|NaN|\[object/);
+});
+
+test("without a birth time the year's tab keeps to what the Moon alone can say: the ten years and the thirty days", async () => {
+  at(`/vdesk/kundali?id=${ID}#varsh`);
+  const v = person.chart.varsh;
+  mockApi.mockResolvedValue(page({ ...person, chart: { ...person.chart, varsh: { ...v, known: false, now: null, note: "जन्म समय ज्ञात नहीं है।" } } }));
+  const { container } = render(<Kundali />);
+  await waitFor(() => expect(container.querySelector("#kd-t-varsh")).toBeTruthy());
+  const tab = container.querySelector("#kd-t-varsh");
+  expect(tab.hidden).toBe(false); // the address opened it
+  expect(tab.querySelector(".kd-vhero")).toBeNull();
+  expect(tab.querySelector("#kd-varshphal .kd-status").textContent).toBe("जन्म समय ज्ञात नहीं है।");
+  expect(tab.querySelectorAll("#kd-dashak .kd-a3__col").length).toBe(10);
+  expect(tab.querySelectorAll("#kd-din .kd-cal__d").length).toBe(30);
+  expect(container.querySelector("#kd-t-saar .kd-rin__go")).toBeNull();
+  cleanup();
+  // a Kundali made before this was built has no year in it: no tab for it
+  const { varsh, ...old } = person.chart;
+  mockApi.mockResolvedValue(page({ ...person, chart: old }));
+  const again = render(<Kundali />);
+  await waitFor(() => expect(again.container.querySelector(".kd-hero")).toBeTruthy());
+  expect(again.container.querySelector("#kd-tab-varsh")).toBeNull();
+  expect(again.container.querySelector("#kd-t-saar").hidden).toBe(false);
+});
+
+// two made-up people's match, shaped as server/jyotish/milan.js sends one
+const KOOTS = [["varna", "वर्ण", 1, 1], ["vashya", "वश्य", 2, 0], ["tara", "तारा", 3, 1.5], ["yoni", "योनि", 4, 2], ["maitri", "ग्रह मैत्री", 5, 5], ["gana", "गण", 6, 6], ["bhakoot", "भकूट", 7, 7], ["nadi", "नाड़ी", 8, 0]];
+const side = (name, gender, lon) => ({ name, gender, rashi: "मीन", lord: "गुरु", nakshatra: "रेवती", pada: 4, varna: "ब्राह्मण", vashya: "जलचर", yoni: "गज", gana: "देव", nadi: "अंत्य", mangal: "नहीं", lon });
+const match = {
+  sides: [side("परीक्षण कुमार", "पुरुष", 356), side("परीक्षण देवी", "स्त्री", 139)],
+  labels: ["वर", "वधू"], byGender: true, total: 22.5, max: 36, tone: "mid",
+  verdict: { title: "मध्यम मिलान: परंपरा में स्वीकार्य", text: ["36 में से 22.5 गुण मिले।", "नाड़ी दोष बना है।", "गुण मिलान मेल की एक कसौटी है।"] },
+  koots: KOOTS.map(([id, name, max, got]) => ({ id, name, max, got, a: "क", b: "ख", tone: got === max ? "strong" : got ? "mid" : "low", what: `${name} कूट की परिभाषा।`, why: `${name} का कारण।`, means: `${name} का अर्थ।`, ...(id === "nadi" ? { fault: "नाड़ी दोष", parihar: "" } : id === "vashya" ? { fault: "वश्य दोष", parihar: "राशि स्वामी मित्र हैं।" } : {}) })),
+  mangal: { tone: "ok", text: "दोनों में मंगल दोष नहीं है।" },
+  notes: ["गुण जन्म राशि और जन्म नक्षत्र से गिने गए हैं।"],
+};
+
+test("विवाह मिलान: another grown person's Kundali is chosen, the 36 gunas come counted, and every koota says why", async () => {
+  at(`/vdesk/kundali?id=${ID}`);
+  const other = { ...row(person), id: "fedcba9876543210", name: "परीक्षण कुमार", gender: "पुरुष", rashi: "मीन" };
+  const child = { ...row(person), id: "aaaaaaaaaaaaaaaa", name: "बाल परीक्षण", adult: false };
+  let answer = () => Promise.resolve({ match });
+  mockApi.mockImplementation((url) => (/\/match\?/.test(url) ? answer() : Promise.resolve(page(person, { people: [row(person), other, child] }))));
+  const { container } = render(<Kundali />);
+  await waitFor(() => expect(container.querySelector(".kd-hero")).toBeTruthy());
+  fireEvent.click(screen.getByRole("tab", { name: "विवाह मिलान" }));
+  const tab = container.querySelector("#kd-t-milan");
+  expect(tab.hidden).toBe(false);
+  // only grown people are offered, and never the open Kundali itself
+  const pick = screen.getByLabelText("परीक्षण देवी की कुंडली का मिलान किससे करें?");
+  expect([...pick.options].map((o) => o.value)).toEqual(["", other.id]);
+  expect(pick.options[1].textContent).toBe("परीक्षण कुमार (पुरुष) · 15 जनवरी 1990 · राशि मीन");
+  expect(mockApi.mock.calls.some((c) => /match/.test(c[0]))).toBe(false); // nothing is asked before a choice
+  fireEvent.change(pick, { target: { value: other.id } });
+  await waitFor(() => expect(tab.querySelector(".kd-milan__top")).toBeTruthy());
+  expect(mockApi).toHaveBeenCalledWith(`/api/admin/kundali/match?id=${ID}&with=${other.id}`);
+  expect(tab.querySelector(".kd-milan__say h3").textContent).toBe("36 में से 22.5 गुण");
+  expect(tab.querySelector(".kd-milan__say .kd-chip").textContent).toBe(match.verdict.title);
+  expect(tab.querySelector(".kd-orb").style.getPropertyValue("--p")).toBe(String(22.5 / 36));
+  // eight pillars, each as tall as its share, and eight cards
+  const cols = [...tab.querySelectorAll(".kd-a3__col")];
+  expect(cols.map((x) => x.querySelector(".kd-a3__n").textContent)).toEqual(["1/1", "0/2", "1.5/3", "2/4", "5/5", "6/6", "7/7", "0/8"]);
+  expect(cols.map((x) => Number(x.style.getPropertyValue("--v")))).toEqual([100, 4, 50, 50, 100, 100, 100, 4]);
+  expect([...tab.querySelectorAll(".kd-yoga h3")].map((x) => x.textContent.replace(/ कूट.*$/, ""))).toEqual(KOOTS.map((k) => k[1]));
+  // a pillar's figure leads to its koota's card
+  fireEvent.click(cols[7].querySelector(".kd-a3__n"));
+  expect(document.activeElement.id).toBe("kd-koot-nadi");
+  // a fault says whether tradition softens it
+  expect(tab.querySelector("#kd-koot-nadi .kd-milan__hard").textContent).toMatch(/नाड़ी दोष का कोई परिहार/);
+  expect(tab.querySelector("#kd-koot-vashya .kd-milan__soft").textContent).toBe("परिहार: राशि स्वामी मित्र हैं।");
+  // the two Moons on the zodiac, the table of both sides, and the cautions
+  expect(tab.querySelectorAll('.kd-sky--ring circle[r="4.6"]').length).toBe(2);
+  expect(tab.querySelector(".kd-sky--ring .kd-sky__tie")).toBeTruthy();
+  expect([...tab.querySelectorAll(".kd-table thead th")].map((x) => x.textContent)).toEqual(["आधार", "वर: परीक्षण कुमार", "वधू: परीक्षण देवी"]);
+  expect(tab.textContent).toMatch(/विवाह का निर्णय दोनों की सहमति/);
+  expect(tab.textContent.match(/[A-Za-z]{3,}/g)).toBeNull();
+  expect(tab.textContent).not.toMatch(/undefined|NaN|\[object/);
+  // the choice is remembered for the visit; a refusal is said in the server's words
+  cleanup();
+  answer = () => Promise.reject(new Error("मिलान केवल वयस्कों की कुंडली का होता है।"));
+  const again = render(<Kundali />);
+  await waitFor(() => expect(again.container.querySelector(".kd-hero")).toBeTruthy());
+  fireEvent.click(screen.getByRole("tab", { name: "विवाह मिलान" }));
+  expect(screen.getByLabelText("परीक्षण देवी की कुंडली का मिलान किससे करें?").value).toBe(other.id);
+  await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("मिलान केवल वयस्कों की कुंडली का होता है।"));
+  expect(again.container.querySelector(".kd-milan__top")).toBeNull();
+});
+
+test("विवाह मिलान is not offered for a child; with nobody else kept, it says so and opens the form for another Kundali", async () => {
+  at(`/vdesk/kundali?id=${ID}`);
+  mockApi.mockResolvedValue(page(person, { people: [{ ...row(person), adult: false }] }));
+  const { container } = render(<Kundali />);
+  await waitFor(() => expect(container.querySelector(".kd-hero")).toBeTruthy());
+  expect(container.querySelector("#kd-tab-milan")).toBeNull();
+  cleanup();
+  mockApi.mockResolvedValue(page(person));
+  const again = render(<Kundali />);
+  await waitFor(() => expect(again.container.querySelector(".kd-hero")).toBeTruthy());
+  fireEvent.click(screen.getByRole("tab", { name: "विवाह मिलान" }));
+  expect(again.container.querySelector("#kd-milan-with")).toBeNull();
+  expect(again.container.querySelector("#kd-t-milan").textContent).toMatch(/अभी यहाँ कोई दूसरी कुंडली नहीं है/);
+  fireEvent.click(within(again.container.querySelector("#kd-t-milan")).getByText("दूसरे व्यक्ति की नई कुंडली बनाएँ"));
+  await waitFor(() => expect(screen.getByText("नई कुंडली बनाएँ")).toBeTruthy());
 });

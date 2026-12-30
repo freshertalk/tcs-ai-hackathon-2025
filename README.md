@@ -101,6 +101,15 @@ the six charts, every mahadasha, antardasha and pratyantar, a yoga, a dosha, a t
 Debt has a tab of its own, **ऋण और कर्ज़**, after जाँच (`jyotish/rin.js` → `chart.rin`): how it stands now and until when, the
 first stretch of ease, the months ahead as one line (each month read from the running dasha and from Saturn, Jupiter and Rahu
 in transit), why debt gathers or goes in this chart, the plan and the remedies. A stretch is an indication, never a date.
+The year has a tab of its own, **वर्षफल** (30 Dec 2026; `jyotish/varsh.js` → `chart.varsh`, Tajika): the moment the Sun is
+back at its birth degree, the year's chart for that moment at the birth place (drawn in the sky like the others), the Muntha,
+the five office-bearers (no single Varshesha is named: the hadda tables differ between texts, and the page says so), the nine
+Mudda dashas, twelve months from the Sun's entries, the ten years ahead as pillars, and the next thirty days by tara bala and
+chandra bala. Every figure is tradition's test weighed from dasha, Muntha and the slow grahas, never a forecast of an event.
+**विवाह मिलान** (`jyotish/milan.js`, `GET /api/admin/kundali/match?id=&with=`) holds the open Kundali to another one made on
+the page: the eight kootas of Ashtakoot out of 36 from the two calculated Moons, each with its points, why, what it means and
+what softens a fault (named, never added to the points), and the two Mangal doshas beside each other. Both must be adults;
+nothing is kept, and no AI writes it. The vashya and gana tables follow the common North Indian almanacs.
 The six charts float in a sky (`Sky3D.jsx`, CSS 3D only: no library, no timer, nothing worked out per frame): the same North
 Indian drawing on a plane that sways among stars, inside the ring of the 27 nakshatras that carries the grahas at their true
 degrees at birth; the grahas hover over their houses and are named in turn; a drag turns it. **सपाट चित्र** shows the plain

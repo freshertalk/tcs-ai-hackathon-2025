@@ -22,6 +22,8 @@ import BirthForm, { firstPick } from "./BirthForm";
 import Papers from "./Papers";
 import ReadingBar from "./ReadingBar";
 import { Dhan, Grah, Jaanch, Janm, Phal, Rin, Saar, Samay, Upay, Yog, lifeOf, moneyOf, tabOf } from "./Tabs";
+import Varsh from "./Varsh";
+import Milan from "./Milan";
 import { Section } from "./parts";
 import { MeaningCtx, Sheet, aboutOf } from "./Explain";
 import { hindiDate, todayYmd } from "./jyotish";
@@ -33,11 +35,13 @@ const TABS = [
   ["grah", "ग्रह और भाव"],
   ["yog", "योग और दोष"],
   ["samay", "दशा और समय"],
+  ["varsh", "वर्षफल"],
   ["dhan", "धन और उन्नति"],
   ["phal", "फलादेश"],
   ["upay", "उपाय"],
   ["jaanch", "जाँच"],
   ["rin", "ऋण और कर्ज़"],
+  ["milan", "विवाह मिलान"],
   ["dastavez", "दस्तावेज़"],
 ];
 const here = () => {
@@ -187,9 +191,9 @@ export default function Kundali() {
 
   const tabs = useMemo(() => {
     if (!c) return [];
-    const has = { yog: (c.yogas || []).length > 0 || Array.isArray(c.doshas), dhan: moneyOf(c).length > 0 || Boolean(c.steps) || Boolean(person), phal: lifeOf(c).length > 0 || Boolean(person), rin: Boolean(c.rin), dastavez: !person };
+    const has = { yog: (c.yogas || []).length > 0 || Array.isArray(c.doshas), dhan: moneyOf(c).length > 0 || Boolean(c.steps) || Boolean(person), phal: lifeOf(c).length > 0 || Boolean(person), rin: Boolean(c.rin), varsh: Boolean(c.varsh), milan: Boolean(person && (view.people || []).some((p) => p.id === person.id && p.adult)), dastavez: !person };
     return TABS.filter(([id]) => has[id] !== false);
-  }, [c, person]);
+  }, [c, person, view]);
   const shown = tabs.some(([id]) => id === tab) ? tab : "saar";
 
   const goTab = (id, target) => {
@@ -478,19 +482,21 @@ export default function Kundali() {
             )}
             {panel(
               "saar",
-              <Saar acts={acts} c={c} sky={view.sky} onOpen={(id) => goTab(tabOf(c, id), `kd-a-${id}`)}>
+              <Saar acts={acts} c={c} sky={view.sky} onOpen={(id) => goTab(tabOf(c, id), `kd-a-${id}`)} onVarsh={() => goTab("varsh")}>
                 {person && <ReadingBar key={person.id} reading={person.reading} ai={view.ai} busy={busy} onAsk={(read) => change({ read })} />}
               </Saar>
             )}
             {panel("kundali", <Janm c={c} />)}
             {panel("grah", <Grah c={c} />)}
             {tabs.some(([id]) => id === "yog") && panel("yog", <Yog c={c} />)}
-            {panel("samay", <Samay c={c} />)}
+            {panel("samay", <Samay c={c} onVarsh={() => goTab("varsh")} />)}
+            {tabs.some(([id]) => id === "varsh") && panel("varsh", <Varsh c={c} />)}
             {tabs.some(([id]) => id === "dhan") && panel("dhan", <Dhan c={c} onRin={() => goTab("rin", "kd-rin")}>{wait}</Dhan>)}
             {tabs.some(([id]) => id === "phal") && panel("phal", <Phal c={c}>{wait}</Phal>)}
             {panel("upay", <Upay c={c} />)}
             {panel("jaanch", <Jaanch c={c} />)}
             {tabs.some(([id]) => id === "rin") && panel("rin", <Rin c={c} />)}
+            {tabs.some(([id]) => id === "milan") && panel("milan", <Milan key={person.id} person={person} people={view.people} onNew={newOne} />)}
             {!person &&
               panel(
                 "dastavez",

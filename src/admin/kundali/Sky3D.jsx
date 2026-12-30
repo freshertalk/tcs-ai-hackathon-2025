@@ -5,7 +5,11 @@
 //   SkyChart     one chart: the same North Indian drawing, laid on a plane that floats and sways among stars, inside the ring
 //                of the 27 nakshatras (which carries the grahas at their true degrees at birth and turns slowly). The grahas
 //                hover over their houses as lit balls, and one after another is named below. Drag sideways to turn it.
-//   AreaTowers   the strengths of the sides of life as pillars that rise from a floor, each as tall as its figure.
+//   AreaTowers   the strengths of the sides of life as pillars that rise from a floor, each as tall as its figure; the same
+//                pillars stand for the ten years ahead and for the eight kootas of a match.
+//   Orb          one figure out of its most (a year's weight, the gunas of a match) as a lit globe with a ring round it,
+//                as much of the ring lit as the figure is of its most.
+//   MoonRing     the circle of the nakshatras alone, with two birth Moons on it (a match).
 //
 // CSS 3D only: no library, no timer and nothing worked out per frame; the browser's compositor does the moving. Everything
 // pressed explains itself as on the rest of the page (data-about). On paper, and for someone who asks for the flat drawing,
@@ -32,11 +36,15 @@ export function hover(house, n) {
   });
 }
 
-/** The circle of the 27 nakshatras and the 12 signs, with the grahas at their true degrees at birth. */
-function Ring({ lons }) {
+const nakOf = (lon) => (Number.isFinite(lon) ? Math.floor((((lon % 360) + 360) % 360) / (360 / 27)) : -1);
+/**
+ * The circle of the 27 nakshatras and the 12 signs, with the grahas at their true degrees at birth.
+ * @param moons  [{ lon, c }] in place of the grahas: birth Moons, each a larger light, its nakshatra lit
+ */
+function Ring({ lons, moons = null }) {
   const at = (deg, r) => `rotate(${(-deg).toFixed(2)}) translate(0 ${-r})`;
   // the birth nakshatra is the one the Moon stands in: lit on the ring
-  const moon = lons && Number.isFinite(lons.mo) ? Math.floor((((lons.mo % 360) + 360) % 360) / (360 / 27)) : -1;
+  const lit = moons ? moons.map((m) => nakOf(m.lon)) : [nakOf(lons && lons.mo)];
   return (
     <svg className="kd-sky__ring" viewBox="-112 -112 224 224" aria-hidden="true" focusable="false">
       <circle className="kd-sky__band" r="96" />
@@ -45,7 +53,7 @@ function Ring({ lons }) {
       {NAKS.map((name, i) => (
         <g key={name}>
           <line className="kd-sky__tick" x1="0" y1="-102" x2="0" y2="-107" transform={`rotate(${(-(i * 360) / 27).toFixed(2)})`} />
-          <text className={`kd-sky__nak${i === moon ? " is-moon" : ""}`} transform={at(((i + 0.5) * 360) / 27, 93.6)} textAnchor="middle">
+          <text className={`kd-sky__nak${lit.includes(i) ? " is-moon" : ""}`} transform={at(((i + 0.5) * 360) / 27, 93.6)} textAnchor="middle">
             {name}
           </text>
         </g>
@@ -59,6 +67,8 @@ function Ring({ lons }) {
         </g>
       ))}
       {lons && PLANET_ORDER.filter((id) => Number.isFinite(lons[id])).map((id) => <circle key={id} className="kd-sky__dot" r="2.4" transform={at(lons[id], 100.5)} style={{ fill: GLOW[id], color: GLOW[id] }} />)}
+      {moons && moons.length === 2 && <line className="kd-sky__tie" {...Object.fromEntries(moons.flatMap((m, i) => [[`x${i + 1}`, (-108 * Math.sin((m.lon * Math.PI) / 180)).toFixed(2)], [`y${i + 1}`, (-108 * Math.cos((m.lon * Math.PI) / 180)).toFixed(2)]]))} />}
+      {moons && moons.map((m, i) => <circle key={i} className="kd-sky__dot" r="4.6" transform={at(m.lon, 108)} style={{ fill: m.c, color: m.c }} />)}
     </svg>
   );
 }
@@ -209,37 +219,90 @@ export function SkyChart({ ch, marks = {}, cell = null, naks = null, lons = null
 
 const SHORT = { swasthya: "स्वास्थ्य", dhan: "धन", karma: "कर्म", bhagya: "भाग्य", shiksha: "शिक्षा", vivah: "दांपत्य", santan: "संतान", sampatti: "संपत्ति", rin: "ऋण", samaj: "यश" };
 /**
- * The sides of life as pillars, each as tall as its figure (0 to 100). The figure on a pillar says how it was made when pressed.
- * @param areas  [{ id, title, value }]
- * @param tone   (value) => "strong" | "mid" | "low", the same steps the rows below use
- * @param press  whether the figures explain themselves (a made chart)
+ * Figures as pillars, each as tall as its figure (0 to 100): the sides of life, the years ahead, the kootas of a match.
+ * @param areas  [{ id, title, value, show, short, tone, about }]: `show` is what the pillar says in place of the figure,
+ *               `short` its name on the floor, `tone` its own colour, `about` what it explains when pressed ("area:<id>")
+ * @param tone   (value) => "strong" | "mid" | "low", for a pillar without a tone of its own
+ * @param press  whether the pillars explain themselves in the page's sheet (a made chart)
+ * @param onPick (id) => … in place of the sheet: the page shows that one itself
  */
-export function AreaTowers({ areas, tone, press = true }) {
+export function AreaTowers({ areas, tone, press = true, onPick = null }) {
   return (
     <div className="kd-a3" style={{ "--n": areas.length }}>
       <i className="kd-sky__stars" aria-hidden="true" />
       <div className="kd-a3__floor">
         {areas.map((a, i) => {
-          const say = { "aria-label": `${a.title}: ${a.value}। यह अंक कैसे बना, अर्थ जानें` };
+          const key = a.about || `area:${a.id}`;
+          const says = a.show === undefined ? a.value : a.show;
+          const label = `${a.title}: ${says}। ${onPick ? "विवरण देखें" : "यह अंक कैसे बना, अर्थ जानें"}`;
           return (
-            <div key={a.id} className={`kd-a3__col kd-a3__col--${tone(a.value)}`} style={{ "--v": a.value, "--i": i }} {...(press ? { "data-about": `area:${a.id}` } : {})}>
+            <div key={a.id} className={`kd-a3__col kd-a3__col--${a.tone || tone(a.value)}`} style={{ "--v": Math.max(4, a.value), "--i": i }} {...(press && !onPick ? { "data-about": key } : {})}>
               <i className="kd-a3__f" />
               <i className="kd-a3__l" />
               <i className="kd-a3__r" />
               <i className="kd-a3__t" />
-              {press ? (
-                <button type="button" className="kd-a3__n" data-about={`area:${a.id}`} {...say}>
-                  {a.value}
+              {onPick ? (
+                <button type="button" className="kd-a3__n" onClick={() => onPick(a.id)} aria-label={label}>
+                  {says}
+                </button>
+              ) : press ? (
+                <button type="button" className="kd-a3__n" data-about={key} aria-label={label}>
+                  {says}
                 </button>
               ) : (
-                <span className="kd-a3__n">{a.value}</span>
+                <span className="kd-a3__n">{says}</span>
               )}
               <span className="kd-a3__k" aria-hidden="true">
-                {SHORT[a.id] || String(a.title).split(" ")[0]}
+                {a.short || SHORT[a.id] || String(a.title).split(" ")[0]}
               </span>
             </div>
           );
         })}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * One figure out of its most, as a lit globe in space with a ring round it: as much of the ring is lit as the figure is of
+ * its most.
+ * @param value, max  the figure and its most (50 of 100, 22.5 of 36)
+ * @param tone        "strong" | "mid" | "low"
+ * @param label       what the figure is, said under it and to a screen reader
+ * @param about       what pressing it explains (the page's sheet); without it nothing is pressable
+ */
+export function Orb({ value, max = 100, tone = "mid", label = "", about = "" }) {
+  const says = Number.isInteger(value) ? String(value) : Number(value).toFixed(1);
+  const press = about ? { "data-about": about, role: "button", tabIndex: 0 } : { role: "img" };
+  return (
+    <div className={`kd-orb kd-orb--${tone}`} style={{ "--p": Math.max(0, Math.min(1, value / max)) }} aria-label={`${label}: ${max} में से ${says}${about ? "। अर्थ जानें" : ""}`} {...press}>
+      <i className="kd-sky__stars" aria-hidden="true" />
+      {/* the ring goes behind the globe above its middle and in front of it below: the same ring twice, each half cut */}
+      <span className="kd-orb__half" aria-hidden="true">
+        <i className="kd-orb__ring" />
+      </span>
+      <i className="kd-orb__ball" aria-hidden="true" />
+      <span className="kd-orb__half kd-orb__half--front" aria-hidden="true">
+        <i className="kd-orb__ring" />
+      </span>
+      <span className="kd-orb__n" aria-hidden="true">
+        <b>{says}</b>
+        <small>/ {max}</small>
+      </span>
+    </div>
+  );
+}
+
+/** The circle of the nakshatras with two birth Moons on it, turning slowly: how far apart the two stand. */
+export function MoonRing({ a, b }) {
+  return (
+    <div className="kd-sky kd-sky--ring" aria-hidden="true">
+      <i className="kd-sky__stars" />
+      <i className="kd-sky__stars kd-sky__stars--b" />
+      <div className="kd-sky__space">
+        <div className="kd-sky__tilt">
+          <Ring moons={[{ lon: a, c: "#ffd56b" }, { lon: b, c: "#f4b9e8" }]} />
+        </div>
       </div>
     </div>
   );

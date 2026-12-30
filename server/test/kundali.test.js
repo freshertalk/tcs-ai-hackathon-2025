@@ -196,6 +196,7 @@ test("the Kundali is for superadmins only: an admin and a visitor are refused on
     ["GET", `/api/admin/kundali/documents/${docId}?download=1`],
     ["GET", "/api/admin/kundali/places?q=varanasi"],
     ["GET", "/api/admin/kundali/explain?id=0123456789abcdef&about=graha:ma"],
+    ["GET", "/api/admin/kundali/match?id=0123456789abcdef&with=fedcba9876543210"],
     ["POST", "/api/admin/kundali/people", {}],
     ["PUT", "/api/admin/kundali/people/0123456789abcdef", { saved: true }],
     ["DELETE", "/api/admin/kundali/people/0123456789abcdef"],

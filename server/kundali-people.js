@@ -16,6 +16,8 @@ const crypto = require("crypto");
 const { buildApart } = require("./jyotish/worker");
 const { PARTS, TOPICS, topicsOf, factsOf, readPart } = require("./jyotish/reader");
 const { builtIn, SRC } = require("./jyotish/phal");
+const { varshOf } = require("./jyotish/varsh");
+const { milan } = require("./jyotish/milan");
 const { validZone } = require("./jyotish/astro");
 const { searchPlaces } = require("./jyotish/places");
 const { istDate, dateWords } = require("./jyotish/chart");
@@ -105,12 +107,14 @@ const byKey = (list) => new Map((list || []).map((x) => [x.key, x]));
  * The chart as the page shows it: its figures, then the reading by rule (jyotish/phal.js: always there, no AI), then whatever
  * an AI wrote, part by part, in the place of the same part. The chart's own figures are never touched.
  */
+/** Years completed on a day. */
+const ageOn = (ymd, today) => Math.max(0, today[0] - ymd[0] - (today[1] * 100 + today[2] < ymd[1] * 100 + ymd[2] ? 1 : 0));
 function withReading(chart, rec, today = istDate(Date.now())) {
   const c = JSON.parse(JSON.stringify(chart));
   const parts = (rec.reading && rec.reading.parts) || {};
   const got = (id) => (parts[id] && parts[id].data) || null;
   const input = rec.input || {};
-  const age = Math.max(0, today[0] - chart.birth.ymd[0] - (today[1] * 100 + today[2] < chart.birth.ymd[1] * 100 + chart.birth.ymd[2] ? 1 : 0));
+  const age = ageOn(chart.birth.ymd, today);
   const wanted = PARTS.flatMap((p) => topicsOf(p, { age, timeKnown: chart.birth.timeKnown !== false }).map((t) => [p.id, t]));
   let own = null;
   try {
@@ -133,6 +137,13 @@ function withReading(chart, rec, today = istDate(Date.now())) {
     c.answers = (input.questions || []).map((q, i) => ({ q, a: own.answers[i] || "" })).filter((a) => a.q && a.a);
     c.rin = own.rin;
     c.grahas = own.grahas; // beside the calculated positions, never in them
+  }
+  try {
+    // the year that holds today, the ten after it and the next thirty days: by calculation and rule, as of noon in India
+    const varsh = varshOf(chart, today, Date.UTC(today[0], today[1] - 1, today[2], 6, 30));
+    if (varsh) c.varsh = varsh;
+  } catch (err) {
+    console.error("[kundali] varshphal", err && err.message);
   }
   const saar = got("saar");
   if (saar) {
@@ -268,8 +279,9 @@ class People {
     return { companies, provider: lead ? lead.id : "" };
   }
   list() {
+    const today = istDate(this.now());
     return this._all()
-      .map((r) => ({ id: r.id, name: r.input.name, saved: Boolean(r.saved), at: r.createdAt, born: dateWords(r.input.ymd), place: r.input.place.name, lagna: r.input.timeKnown ? T.SIGNS[r.chart.lagna.sign - 1] : "", rashi: T.SIGNS[r.chart.planets.find((p) => p.id === "mo").sign - 1], read: Object.values((r.reading && r.reading.parts) || {}).filter((p) => p.data).length, of: PARTS.length, running: this.jobs.has(r.id) }))
+      .map((r) => ({ id: r.id, name: r.input.name, gender: r.input.gender || "", adult: ageOn(r.input.ymd, today) >= 18, saved: Boolean(r.saved), at: r.createdAt, born: dateWords(r.input.ymd), place: r.input.place.name, lagna: r.input.timeKnown ? T.SIGNS[r.chart.lagna.sign - 1] : "", rashi: T.SIGNS[r.chart.planets.find((p) => p.id === "mo").sign - 1], read: Object.values((r.reading && r.reading.parts) || {}).filter((p) => p.data).length, of: PARTS.length, running: this.jobs.has(r.id) }))
       .sort((a, b) => (a.at < b.at ? 1 : -1));
   }
   /** The state of a reading: each part, and what it cost. */
@@ -295,6 +307,16 @@ class People {
   view(id) {
     const r = this._get(id);
     return { id: r.id, saved: Boolean(r.saved), input: r.input, chart: withReading(r.chart, r, istDate(this.now())), reading: this._state(r) };
+  }
+  /** Two Kundalis held to each other for a marriage (jyotish/milan.js): the 36 gunas, koota by koota. */
+  match(id, other) {
+    const [a, b] = [this._get(id), this._get(other)];
+    if (a.id === b.id) throw new PeopleError("मिलान के लिए दूसरी कुंडली चुनें।");
+    const today = istDate(this.now());
+    if ([a, b].some((r) => ageOn(r.input.ymd, today) < 18)) throw new PeopleError("विवाह मिलान केवल वयस्कों की कुंडलियों के बीच होता है।", "not_adult", 422);
+    const out = milan({ chart: a.chart, input: a.input }, { chart: b.chart, input: b.input });
+    if (!out) throw new PeopleError("इन कुंडलियों में चंद्र की गणित से निकली स्थिति नहीं है, इसलिए मिलान नहीं हो सकता।", "no_moon", 422);
+    return { ...out, ids: [a.id, b.id] };
   }
   options() {
     return { genders: GENDERS, marital: MARITAL, concerns: CONCERNS, places: "GeoNames (CC BY 4.0)" };

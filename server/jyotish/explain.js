@@ -14,6 +14,7 @@ const { IN_BHAVA, LORD_HINT } = require("./gyan-bhav");
 const { NAK, VARGA, VARGA_VISHAY, YOGA, DOSHA, DOSHA_KEY, GOCHAR, SHABD, KARAK } = require("./gyan-more");
 const { lens, standing, strength, joinAnd, dateWords, houseFrom, ord, sign, SHORT, P } = require("./lens");
 const { tone: rinTone } = require("./rin");
+const { sheet: varshSheet } = require("./varsh");
 const { bhavPara, inVarga, names, mahaText, antarText, pratyText, periodScore, carries, subjects, whenFor, GRADE, GRADE_WORD } = require("./phal");
 
 const block = (h, p, more = {}) => ({ h, p: [].concat(p || []).filter(Boolean), ...more });
@@ -626,6 +627,7 @@ const KINDS = {
   arudha: (L, a) => (a === "lagna" || a === "upapada" ? arudhaX(L, a) : null),
   upay: (L, a) => (T.NINE.includes(a) ? upayX(L, a) : null),
   rin: (L, a, b) => (["samay", "sanket", "upay"].includes(a) ? rinX(L, a, num(b)) : null),
+  varsh: (L, a) => varshSheet(L.chart, L.today, a), // a year of the ten ahead ("0" … "9"), or "muntha", "mudda", "adhikari", "pravesh", "tara", "ank"
   row: (L, a, b) => {
     const c = L.chart;
     const groups = { birth: (c.birth || {}).rows, panchang: c.panchang, avakhada: c.avakhada, fav: c.favourable, ank: (c.numerology || {}).rows };

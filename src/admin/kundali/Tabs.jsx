@@ -109,7 +109,21 @@ function Topics({ list }) {
 }
 
 /* ------------------------------------------------------------------ सार */
-export function Saar({ c, sky, acts, onOpen, children }) {
+/** The running year in a line, with the way to its full reading. */
+function YearLine({ c, onVarsh }) {
+  const n = c.varsh && c.varsh.now;
+  if (!n || !onVarsh) return null;
+  return (
+    <p className="kd-rin__go">
+      <b>इस वर्ष ({n.when}):</b> {n.title}, {n.word} (100 में <span className="kd-num">{n.score}</span>)। {n.muntha.text}{" "}
+      <button type="button" className="kd-link" onClick={onVarsh}>
+        पूरा वर्षफल, बारह मास और आने वाले दस वर्ष देखें
+      </button>
+    </p>
+  );
+}
+
+export function Saar({ c, sky, acts, onOpen, onVarsh, children }) {
   const b = c.birth || {};
   const born = own(c) ? [hindiDate(b.ymd), weekday(b.ymd), known(c) && sayTime(b.time), b.place && b.place.name].filter(Boolean).join(" · ") : "";
   const good = (c.favourable || []).filter(([, v]) => String(v).length < 44).slice(0, 6);
@@ -147,6 +161,7 @@ export function Saar({ c, sky, acts, onOpen, children }) {
         <SkyWheel chart={c} sky={sky} />
       </section>
       {children}
+      <YearLine c={c} onVarsh={onVarsh} />
       {(Array.isArray(c.areas) || (c.keyPoints || []).length > 0) && (
         <div className="kd-grid2">
           {(c.keyPoints || []).length > 0 && (
@@ -525,10 +540,11 @@ export function Yog({ c }) {
 }
 
 /* ------------------------------------------------------------------ दशा और समय */
-export function Samay({ c }) {
+export function Samay({ c, onVarsh }) {
   const today = useMemo(() => isoOf(todayYmd()), []);
   return (
     <>
+      <YearLine c={c} onVarsh={onVarsh} />
       {Array.isArray(c.year) && c.year.length > 0 && (
         <Section id="varsh" title="अगले बारह महीने">
           <div className="kd-yogas">

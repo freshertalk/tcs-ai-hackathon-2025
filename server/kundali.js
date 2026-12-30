@@ -297,6 +297,8 @@ function mountKundali(app, { kundali, requireSuper, limiter, audit = () => {} })
   const people = kundali.people;
   // pressed on any card, row or box of the page: read-only and by rule, so the limit is only against a runaway script
   app.get("/api/admin/kundali/explain", requireSuper, limiter(900, 5 * 60 * 1000), wrap(async (req) => kundali.explain(String(req.query.id || "").slice(0, 32), String(req.query.about || "").slice(0, 48))));
+  // two Kundalis made here, held to each other for a marriage: counted by rule, nothing stored
+  app.get("/api/admin/kundali/match", requireSuper, limiter(240, 5 * 60 * 1000), wrap(async (req) => ({ match: people.match(String(req.query.id || "").slice(0, 32), String(req.query.with || "").slice(0, 32)) })));
   app.get("/api/admin/kundali/places", requireSuper, limiter(240, 5 * 60 * 1000), wrap(async (req) => ({ places: await people.places(String(req.query.q || "")) })));
   // make one, or with an id make it again from corrected details; `read` starts the reading in the same press
   app.post(

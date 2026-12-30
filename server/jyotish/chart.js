@@ -473,4 +473,4 @@ function buildChart(b, nowMs) {
   return chart;
 }
 
-module.exports = { buildChart, arudha, karakasOf, dms, dateWords, iso, istDate, monthYear, nakOf, padaOf };
+module.exports = { buildChart, arudha, karakasOf, dms, dateWords, iso, istDate, monthYear, nakOf, padaOf, vashya };
