@@ -10,7 +10,7 @@ const B = require("../market/bench");
 const W = require("../market/wideshots");
 const P = require("../market/proof");
 const H = require("../robot/history");
-const { SetupFactory, DOC, TAIL, PAIR } = require("../setupfactory");
+const { SetupFactory, DOC, TAIL, PAIR, RANK, RANK_MODEL } = require("../setupfactory");
 const { DeepHistory } = require("../deephistory");
 const { FileDocs } = require("../docs");
 const { work } = require("../factory-job");
@@ -173,6 +173,8 @@ test("the search runs again only for a reason, a failure keeps the record and sa
   docs.write(DOC, base);
   assert.match(f.behind(), /overnight pair/, "the pair has its own record");
   docs.write(PAIR, { to: "2026-12-24" });
+  assert.match(f.behind(), /learned ranking/, "and so has the learned ranking");
+  docs.write(RANK, { to: "2026-12-24" });
   assert.equal(f.behind(), "");
   deep = { sessions: 1200, running: true };
   assert.equal(f.behind(), "", "not while it is still downloading");
@@ -225,4 +227,113 @@ test("the older bars: five years in 90-day steps, saved on the way, held in the 
   const rec = await docs.coldGet("deep_history", "M_26M");
   assert.equal(rec.to, "2027-06-30");
   assert.equal(H.unpack(rec)[0].t < at("2022-02-01", 0), true);
+});
+
+/* --------------------------------------------------------------------------- 30 Dec 2026: the learned ranking (market/dayrank.js) */
+const DR = require("../market/dayrank");
+/** Stocks whose day drifts, from 10:15 on, against the move of the first hour by `edge` of it. */
+function world({ stocks = 20, days = 150, seed = 1, edge = 0 }) {
+  const out = {};
+  for (let s = 0; s < stocks; s += 1) {
+    const next = B.rng(seed * 977 + s * 13 + 1);
+    const z = () => next() + next() + next() + next() - 2;
+    let p = 400 + s * 25;
+    const list = [];
+    for (let n = 0, t = Date.parse("2025-10-01T00:00:00Z"); n < days; t += 86400000) {
+      if ([0, 6].includes(new Date(t).getUTCDay())) continue;
+      const d = new Date(t).toISOString().slice(0, 10);
+      const open = p;
+      let drift = 0;
+      for (let i = 0; i < 75; i += 1) {
+        const m = 555 + i * 5;
+        if (m === 615) drift = (-edge * (p / open - 1)) / 60;
+        const c = p * (1 + z() * 0.0018 + drift);
+        list.push({ t: at(d, m), o: p, h: Math.max(p, c) * 1.0005, l: Math.min(p, c) * 0.9995, c, v: 5000 + Math.round(next() * 5000) });
+        p = c;
+      }
+      n += 1;
+    }
+    out[`S${String(s).padStart(2, "0")}`] = list;
+  }
+  return out;
+}
+const WALK = { first: 40, block: 25, seeds: 1, trees: 30, tree: { minLeaf: 60, l2: 20, lr: 0.1 } };
+const small = async (fn) => {
+  const was = DR.RULE.minStocks;
+  DR.RULE.minStocks = 10;
+  try {
+    await fn();
+  } finally {
+    DR.RULE.minStocks = was;
+  }
+};
+const free = () => 0;
+const rowsFor = (data) => Object.entries(data).flatMap(([s, bars]) => DR.rowsOf(s, W.daysOf(bars), free).rows);
+
+test("the learned ranking finds an order that is there, calls none where there is none, and never sees its own day", async () => {
+  await small(async () => {
+    const real = await DR.walk(DR.sessionsOf(rowsFor(world({ edge: 1.2 })), 0), WALK);
+    const good = DR.sum(real);
+    assert.ok(good.days >= 45 && good.ic > 0.15 && good.icT > 5, JSON.stringify(good));
+    const none = DR.sum(await DR.walk(DR.sessionsOf(rowsFor(world({ edge: 0, seed: 5 })), 0), WALK));
+    assert.ok(Math.abs(none.icT) < 3, JSON.stringify(none));
+    assert.equal(DR.passed(none), false);
+    // what happens after a session does not change how it was ranked
+    const data = world({ edge: 1.2 });
+    const cut = W.daysOf(data.S00).map((d) => d.date)[125];
+    const spoiled = Object.fromEntries(Object.entries(data).map(([s, l]) => [s, l.map((b) => (b.t > at(cut, 1000) ? { ...b, o: b.o * 3, h: b.h * 3, l: b.l * 3, c: b.c * 3 } : b))]));
+    const again = await DR.walk(DR.sessionsOf(rowsFor(spoiled), 0), WALK);
+    const same = real.filter((d) => d.date <= cut);
+    assert.ok(same.length > 20);
+    assert.deepEqual(again.filter((d) => d.date <= cut), same);
+  });
+});
+
+test("the learned ranking learns in the evening, is on paper from the next session, and ranks live as the replay does", { timeout: 600000 }, async () => {
+  await small(async () => {
+    const data = world({ days: 130, edge: 1.2 });
+    const all = datesOf(data);
+    const docs = mkdocs();
+    let day = all[119];
+    let now = at(day, 1000);
+    const asked = [];
+    const states = new Map();
+    const told = [];
+    const job = (input) => {
+      asked.push(input.rank);
+      return work({ ...input, search: false, rank: { ...input.rank, walk: WALK } }, { open: opener(upTo(data, day)), now });
+    };
+    const f = new SetupFactory({ docs, scanner: { states }, newest: () => day, before: (d) => all[all.indexOf(d) - 1], tell: (x) => told.push(x), log: quiet, now: () => now, job });
+    assert.equal(f.rankView(day), null);
+    await f.night({ search: false });
+    assert.equal(asked[0].learn, true);
+    let v = f.rankView(day);
+    assert.deepEqual(v.forms.map((x) => [x.at, x.stage, x.now.days]), [["10:15 AM", "trial", 0], ["11:15 AM", "trial", 0]]);
+    assert.ok(v.forms[0].past.ic > 0.1 && v.leans.length === 6);
+    // the next day at 10:15, on the bars there are by then
+    const today = all[120];
+    for (const [s, l] of Object.entries(data)) states.set(s, { bars: l.filter((b) => b.t < at(today, 615)), tick: null });
+    now = at(today, 614);
+    f.minute();
+    assert.equal(f.rankView(today).picks.length, 0);
+    now = at(today, 615) + 30000;
+    f.minute();
+    f.minute();
+    v = f.rankView(today);
+    assert.deepEqual(v.picks.map((p) => p.side), ["long", "short"]);
+    assert.ok(v.picks[0].stop < v.picks[0].entry && v.picks[1].stop > v.picks[1].entry && v.picks[0].expected > v.picks[1].expected);
+    assert.equal(told.length, 0, "on paper: nobody is told to trade it");
+    // the evening's record names the same two stocks
+    day = today;
+    now = at(day, 1000);
+    await f.night({ search: false });
+    assert.equal(asked[1].learn, false);
+    const kept = docs.read(RANK, null).forms[0].days;
+    assert.deepEqual(kept.map((d) => [d.date, d.long, d.short]), [[today, v.picks[0].symbol, v.picks[1].symbol]]);
+    assert.equal(docs.read(RANK_MODEL, null).to, today);
+    // yesterday's evening missing: it says so and ranks nothing
+    now = at(all[122], 616);
+    f.minute();
+    assert.match(f.rankView(all[122]).note, /not on record yet/);
+  });
 });

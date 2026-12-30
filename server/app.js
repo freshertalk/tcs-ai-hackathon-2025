@@ -1842,9 +1842,16 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   const stoppedPlainly = (since) => plainStop(lastStop(path.join(dataDir, "last-stop.json")), since);
   const trainGuard = opts.trainGuard !== undefined ? opts.trainGuard : process.env.NODE_TEST_CONTEXT ? null : new TrainGuard({ docs: store.docs, now: opts.now, log: opts.log || console, hold: heavyHold, downloadHold, stoppedPlainly });
   if (ownerHours && robot && !robot.heavyHold) robot.heavyHold = heavyHold;
+  // what kind of day it is for a stock: its results are due, or the monthly expiry (the filings are read further down)
+  let filings = null;
+  const dayKind = (symbol) => {
+    const today = new Date((opts.now || Date.now)() + 5.5 * 3600000).toISOString().slice(0, 10);
+    if (filings && filings.meetings().some((m) => m.symbol === symbol && m.date === today && m.results)) return "results";
+    return isMonthlyExpiry(today) ? "expiry" : "";
+  };
   const horizon =
     opts.horizon ||
-    new Horizon({ market, docs: store.docs, history: () => robot.history, universe: () => robot.universe(), ai, playbook: ai.playbook, guard: trainGuard, index: { bars: () => indices.bars5("NIFTY"), sessions: () => ((indices.five && indices.five.entry("NIFTY 50")) || {}).sessions || 0 }, isTradingDay: (d) => nseCalendar.isTradingDay(d), now: opts.now, log: opts.log || console });
+    new Horizon({ market, docs: store.docs, history: () => robot.history, universe: () => robot.universe(), ai, playbook: ai.playbook, guard: trainGuard, index: { bars: () => indices.bars5("NIFTY"), sessions: () => ((indices.five && indices.five.entry("NIFTY 50")) || {}).sessions || 0 }, isTradingDay: (d) => nseCalendar.isTradingDay(d), kindOf: (symbol) => dayKind(symbol), now: opts.now, log: opts.log || console });
   if (market.ticker && opts.horizonWatch !== false && opts.alertWatch !== false) horizon.start();
   const hWrap = (fn) => async (req, res) => {
     try {
@@ -2932,7 +2939,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   // once and free (server/filings.js reads NSE's public feeds), the paid AI web search on need or on a press. Its event-risk
   // flag feeds the trade plan's grade; its lean is checked against the price 30 minutes later.
   const outsideFetch = (given) => (given !== undefined ? given : underTest || opts.marketFetch ? null : globalThis.fetch);
-  const filings = opts.filings || new Filings({ docs: store.docs, fetchImpl: outsideFetch(opts.filingsFetch), hold: downloadHold, now: opts.now, log: opts.log || console });
+  filings = opts.filings || new Filings({ docs: store.docs, fetchImpl: outsideFetch(opts.filingsFetch), hold: downloadHold, now: opts.now, log: opts.log || console });
   autopilot.filed = () => filings.meetings(); // 30 Dec 2026: a stock's results day is known without typing it (market/events.js)
   openForecast.dividendOn = (symbol, date) => filings.dividendOn(symbol, date); // 28 Dec 2026: the opening forecast takes an ex-dividend drop off
   if (filings.fetch && opts.filingsWatch !== false && opts.alertWatch !== false && !underTest) filings.start();

@@ -177,7 +177,7 @@ test("the service trains on the stored history, forecasts 15+ minutes ahead, sco
       return { today: bars.filter((b) => b.t <= nowMs), prior: days[120][1] };
     },
   };
-  const svc = new Horizon({ market, docs, history: () => history, universe: () => w.stocks.map((s) => s.symbol), now: () => nowMs, log: quiet });
+  const svc = new Horizon({ market, docs, history: () => history, universe: () => w.stocks.map((s) => s.symbol), kindOf: (x) => (x === "T00" ? "results" : ""), now: () => nowMs, log: quiet });
   assert.equal((await svc.view("T00")).available, false, "untrained: it says so");
   const out = await svc.train({ trigger: "test" });
   assert.ok(out.rows > 20000 && out.stocks === 24);
@@ -186,6 +186,8 @@ test("the service trains on the stored history, forecasts 15+ minutes ahead, sco
 
   const view = await svc.view("T00");
   assert.equal(view.available, true, view.reason);
+  assert.match(view.notes[0], /results are due today.*not been measured on enough such days/, "the kind of day is said, with what is known of it");
+  assert.equal((await svc.view("T01")).notes.length, view.notes.length - 1);
   assert.ok(view.headline.minutesAhead >= 15, `${view.headline.minutesAhead} minutes ahead`);
   assert.ok(view.headline.low < view.headline.price && view.headline.price < view.headline.high);
   assert.ok(["UP", "DOWN", "LEANS UP", "LEANS DOWN", "NO CLEAR LEAN"].includes(view.headline.call.word));

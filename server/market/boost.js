@@ -121,9 +121,9 @@ function treeAtFlat(t, F, o) {
 
 /**
  * Grow one tree on the misses `g` of the rows `idx` (squared loss: the best leaf value is the shrunk mean of its misses).
- * Bins: `Bn` (n×f, Uint8). Returns { f, t, v } with real-valued thresholds (so a live row needs no binning).
+ * Bins: `Bn` (n×f, Uint8). The last argument: another learner's own leaf size, shrinkage and rate (market/dayrank.js). Returns { f, t, v } with real-valued thresholds (so a live row needs no binning).
  */
-function growTree(Bn, f, edges, g, idx, cols) {
+function growTree(Bn, f, edges, g, idx, cols, { minLeaf = MIN_LEAF, l2 = L2, lr = LR } = {}) {
   const tree = { f: new Array(NODES).fill(-1), t: new Array(NODES).fill(0), v: new Array(NODES).fill(0) };
   const nodes = [{ i: 0, rows: idx, depth: 0 }];
   const sumG = new Float64Array(N_BINS + 1);
@@ -133,9 +133,9 @@ function growTree(Bn, f, edges, g, idx, cols) {
     let G = 0;
     for (const r of node.rows) G += g[r];
     const n = node.rows.length;
-    tree.v[node.i] = r4((LR * G) / (n + L2));
-    if (node.depth >= DEPTH || n < 2 * MIN_LEAF) continue;
-    const parent = (G * G) / (n + L2);
+    tree.v[node.i] = r4((lr * G) / (n + l2));
+    if (node.depth >= DEPTH || n < 2 * minLeaf) continue;
+    const parent = (G * G) / (n + l2);
     let best = { gain: 1e-9, f: -1, b: -1 };
     for (const j of cols) {
       const nb = edges[j].length + 1;
@@ -153,10 +153,10 @@ function growTree(Bn, f, edges, g, idx, cols) {
         gl += sumG[b];
         nl += cnt[b];
         const nr = n - nl;
-        if (nl < MIN_LEAF) continue;
-        if (nr < MIN_LEAF) break;
+        if (nl < minLeaf) continue;
+        if (nr < minLeaf) break;
         const gr = G - gl;
-        const gain = (gl * gl) / (nl + L2) + (gr * gr) / (nr + L2) - parent;
+        const gain = (gl * gl) / (nl + l2) + (gr * gr) / (nr + l2) - parent;
         if (gain > best.gain) best = { gain, f: j, b };
       }
     }
@@ -345,4 +345,4 @@ function summaryOf(boost, names) {
   };
 }
 
-module.exports = { N_BINS, DEPTH, NODES, MIN_LEAF, LR, MAX_TREES, SAMPLE, MIN_GAIN, GUARD_ROWS, rng, featuresOf, Reservoir, edgesOf, binOf, treeAt, growTree, trainBooster, addTo, summaryOf, guardAdd, guardFade, guardDecide };
+module.exports = { N_BINS, DEPTH, NODES, MIN_LEAF, LR, MAX_TREES, SAMPLE, MIN_GAIN, GUARD_ROWS, rng, featuresOf, Reservoir, edgesOf, binOf, treeAt, treeAtFlat, growTree, trainBooster, addTo, summaryOf, guardAdd, guardFade, guardDecide };

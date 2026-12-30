@@ -20,6 +20,7 @@ const W = require("./market/wideshots");
 const P = require("./market/proof");
 const NP = require("./market/nightpair");
 const OJ = require("./market/openjump");
+const DR = require("./market/dayrank");
 const { costOf } = require("./setuplab");
 const { clockOf } = require("./market/session");
 
@@ -27,6 +28,8 @@ const DOC = "market/setup-factory.json";
 const TAIL = "market/setup-tail.json";
 const JUMP = "market/open-jump.json"; // the opening jump's own record: { to, forms: [{ id, group, k, since, days, past, stage, why, next }], search, tail, live }
 const PAIR = "market/night-pair.json"; // the overnight pair's own record: { since, to, days, past, stage, why, next, tail, live }
+const RANK = "market/day-rank.json"; // the learned ranking's own record: { version, to, learned, forms: [{ id, group, k, since, days, past, stage, why, next }], leans, live }
+const RANK_MODEL = "market/day-rank-model.json"; // …and what it needs live: { to, models, stocks }
 const IST = 5.5 * 3600000;
 const AGAIN = 20; // new sessions before the search runs again
 const GROWN = 1.25; // …or this much more history than it saw
@@ -115,6 +118,7 @@ class SetupFactory {
     const s = this.state();
     if (!s.scored || s.scored < newest) return `the session of ${newest} is not on the set-ups' record yet`;
     if ((this.docs.read(PAIR, null) || {}).to !== newest) return `the session of ${newest} is not on the overnight pair's record yet`;
+    if ((this.docs.read(RANK, null) || {}).to !== newest) return `the session of ${newest} is not on the learned ranking's record yet`;
     const j = this._wideTo();
     if (j && ((this.docs.read(JUMP, null) || {}).to || "") < j) return `the session of ${j} is not on the opening jump's record yet`;
     return this.searchDue(s);
@@ -141,7 +145,7 @@ class SetupFactory {
     const search = force === null ? Boolean(this.searchDue(s)) : Boolean(force);
     const alive = (s.entries || []).filter((e) => e.stage === "trial" || e.stage === "proven");
     try {
-      const r = await this.job({ entries: alive.map(({ id, c, since }) => ({ id, c, since })), search, ex: this._exDates(this.newest()) });
+      const r = await this.job({ entries: alive.map(({ id, c, since }) => ({ id, c, since })), search, ex: this._exDates(this.newest()), rank: this._rankAsk() });
       if (!r || r.empty || !r.newest) throw new Error("there is no stored 5-minute history yet");
       const at = new Date(this.now()).toISOString();
       const old = this.state(); // the live half may have written while the job ran
@@ -162,6 +166,7 @@ class SetupFactory {
         if (r.search.available) next = P.enrol(next, r.search, r.newest, at);
       }
       this._pairNight(r);
+      this._rankNight(r);
       await this._jumpNight();
       this.docs.write(TAIL, { to: r.newest, stocks: r.tails || {} });
       this.lastError = "";
@@ -201,6 +206,39 @@ class SetupFactory {
     const v = old.stage === "dropped" || old.stage === "retired" ? { stage: old.stage, why: old.why, next: null } : P.judge({ group: "watch", k: 1, days });
     if (old.stage && old.stage !== v.stage) this.tell({ id: `pair:${v.stage}`, kind: "factory", level: "info", title: v.stage === "proven" ? "The overnight pair has proved itself" : `The overnight pair is ${v.stage}`, text: v.why, symbol: "", paper: v.stage !== "proven", phone: true });
     this.docs.write(PAIR, { ...old, since, to: newest, days, past: NP.sum(all.filter((d) => d.date <= since)), stage: v.stage, why: v.why, next: v.next, tail: { to: newest, stocks: (pair && pair.tail) || {} } });
+  }
+
+  /** What the evening asks of the learned ranking: learn again when it never has, when its rule changed, or after 20 new sessions. */
+  _rankAsk() {
+    const s = this.docs.read(RANK, null) || {};
+    const m = this.docs.read(RANK_MODEL, null) || {};
+    const learn = s.version !== DR.RULE.version || !m.models || !s.learned || (s.since20 || 0) >= AGAIN;
+    return { learn, scored: s.to || "", models: s.version === DR.RULE.version ? m.models || null : null };
+  }
+  /** The learned ranking's evening (market/dayrank.js): the new sessions join the paper record; what was learned again takes over from tomorrow. */
+  _rankNight({ newest, rank: r }) {
+    if (!r) return;
+    const old = this.docs.read(RANK, null) || {};
+    const same = old.version === DR.RULE.version;
+    const kept = (this.docs.read(RANK_MODEL, null) || {}).models || null;
+    const forms = DR.RULE.times.map((T, q) => {
+      const was = (same && old.forms && old.forms[q]) || null;
+      const past = (r.past && r.past[q]) || (was && was.past) || null;
+      // on trial from the evening it first learned; how hard its proof is was settled that evening, and stays
+      const f = was || { id: `rank-${T}`, at: clockOf(T), group: past && DR.passed(past) ? "passed" : "watch", k: q + 1, since: newest, days: [] };
+      if (f.stage === "dropped" || f.stage === "retired") return { ...f, past };
+      const have = new Set(f.days.map((d) => d.date));
+      const days = [...f.days, ...((r.fresh && r.fresh[q]) || []).filter((d) => d.date > f.since && !have.has(d.date))].slice(-JUMP_KEEP);
+      const v = P.judge({ ...f, days });
+      if (f.stage && f.stage !== v.stage) this.tell({ id: `rank:${f.id}:${v.stage}`, kind: "factory", level: "info", title: v.stage === "proven" ? "The learned ranking has proved itself" : `The learned ranking is ${v.stage}`, text: `Read at ${f.at}. ${v.why}`, paper: true });
+      return { ...f, past, days, stage: v.stage, why: v.why, next: v.next };
+    });
+    const learned = r.models ? newest : same ? old.learned || null : null;
+    const since20 = r.models ? 0 : (same ? old.since20 || 0 : 0) + (old.to && old.to < newest ? 1 : 0);
+    // too few sessions stored to learn from yet: asked again after the next session, not every ten minutes
+    this.docs.write(RANK, { version: DR.RULE.version, to: newest, learned, since20: learned ? since20 : 0, forms: learned ? forms : [], leans: r.leans || (same ? old.leans : null) || null, live: old.live || null });
+    this.docs.write(RANK_MODEL, { to: newest, models: r.models || (same ? kept : null), stocks: r.tail || {} });
+    if (learned) this.log.log(`[factory] learned ranking: ${forms.map((f) => `${f.at} ${f.stage} (replay ${f.past ? `${f.past.net}% a trade after costs over ${f.past.days} days, order right by ${f.past.ic}, t ${f.past.icT}` : "none"}; ${f.days.length} days since)`).join("; ")}`);
   }
 
   /** The opening jump's evening (market/openjump.js), read from the wide shelf one stock at a time. Its first evening replays all that is stored. */
@@ -340,12 +378,48 @@ class SetupFactory {
     if (s.stage === "proven") this.tell({ id: `pair:${today}`, kind: "factory", level: "action", title: `Overnight pair: buy ${picks[0].symbol}, sell ${picks[1].symbol}`, text: `Both or neither, the same rupees each. Stops ₹${picks[0].stop} and ₹${picks[1].stop}, out before the square-off. Nothing is sent until you send it.`, symbol: picks[0].symbol, paper: false, phone: true });
   }
 
+  /** At 10:15 and 11:15: today's stocks in the learned order, first and last on paper until it is proven. Asked again for four minutes while bars are missing. */
+  _rankMinute(now, today, min) {
+    const q = DR.RULE.times.findIndex((T) => min >= T && min < T + 5);
+    if (q < 0 || !this.scanner || !this.scanner.states || !this.isTradingDay(today)) return;
+    const s = this.docs.read(RANK, null);
+    const f = s && s.forms && s.forms[q];
+    if (!f || !(f.stage === "trial" || f.stage === "proven")) return;
+    const live = s.live && s.live.date === today ? s.live : { date: today, done: [], picks: [], note: "" };
+    if (live.done.includes(q)) return;
+    const put = (x) => {
+      this.docs.write(RANK, { ...s, live: { ...live, done: [...live.done, q], ...x } });
+      this.publish();
+    };
+    const m = this.docs.read(RANK_MODEL, null);
+    if (!m || !m.models || !m.models[q] || m.to !== this.before(today)) return put({ note: "Yesterday's session is not on record yet, so nothing is ranked today." });
+    const T = DR.RULE.times[q];
+    const list = [];
+    for (const [symbol, st] of this.scanner.states) {
+      const past = m.stocks[symbol];
+      const soFar = past && past.date === m.to ? DR.soFar((st.bars || []).filter((b) => istDate(b.t) === today), T) : null;
+      if (soFar) list.push({ symbol, past, now: soFar });
+    }
+    const all = list.length >= Object.keys(m.stocks).length * 0.8 ? DR.rankNow(m.models[q], list, q) : null;
+    if (!all) return min === T + 4 ? put({ note: `Too few stocks had their bars at ${f.at}, so nothing was ranked.` }) : undefined;
+    const at = new Date(now).toISOString();
+    const pick = (x, side) => {
+      const st = this.scanner.states.get(x.symbol);
+      const last = st.tick && st.tick.last > 0 ? st.tick.last : st.bars[st.bars.length - 1].c;
+      return { form: f.id, when: f.at, stage: f.stage, symbol: x.symbol, side, expected: x.expected, entry: tick(last), stop: tick(last * (1 + ((side === "long" ? -1 : 1) * x.stop) / 100)), stopPct: Math.round(x.stop * 10) / 10, at };
+    };
+    const picks = [pick(all[0], "long"), pick(all[all.length - 1], "short")];
+    put({ picks: [...live.picks, ...picks], note: "" });
+    if (f.stage === "proven") this.tell({ id: `rank:${today}:${q}`, kind: "factory", level: "action", title: `Learned ranking ${f.at}: buy ${picks[0].symbol}, sell ${picks[1].symbol}`, text: `The same rupees each. Stops ₹${picks[0].stop} and ₹${picks[1].stop}, out before the square-off. Nothing is sent until you send it.` });
+  }
+
   /** At a deciding time: which stocks each living set-up would trade now. @returns the number of picks, or null when it is not the time */
   minute() {
     const now = this.now();
     const today = istDate(now);
     const min = minuteOf(now);
     this._pairMinute(now, today, min);
+    this._rankMinute(now, today, min);
     this._jumpMinute(now, today, min).catch((err) => this.log.error(`[factory] opening jump: ${err && err.message ? err.message : err}`));
     const ti = W.TIMES.findIndex((T) => min >= T && min < T + 5);
     if (ti < 0 || !this.scanner || !this.scanner.states || !this.isTradingDay(today)) return null;
@@ -412,6 +486,18 @@ class SetupFactory {
       stopPct: OJ.RULE.stop,
     };
   }
+  rankView(today) {
+    const s = this.docs.read(RANK, null);
+    if (!s || !s.forms || !s.forms.length) return null;
+    const live = s.live && s.live.date === today ? s.live : null;
+    return {
+      learned: s.learned,
+      forms: s.forms.map((f) => ({ id: f.id, at: f.at, stage: f.stage, why: f.why, next: f.next ?? null, since: f.since, past: f.past, now: DR.sum(f.days) })),
+      leans: s.leans ? s.leans[s.leans.length - 1] : null,
+      picks: live ? live.picks : [],
+      note: live ? live.note : "",
+    };
+  }
   view() {
     const s = this.state();
     const order = { proven: 0, trial: 1, retired: 2, dropped: 3 };
@@ -430,10 +516,11 @@ class SetupFactory {
       note: s.live && s.live.date === today ? s.live.note : "",
       pair: this.pairView(today),
       jump: this.jumpView(today),
+      rank: this.rankView(today),
       proven: (s.entries || []).filter((e) => e.stage === "proven").length,
       trial: (s.entries || []).filter((e) => e.stage === "trial").length,
     };
   }
 }
 
-module.exports = { SetupFactory, runJob, DOC, TAIL, PAIR, JUMP };
+module.exports = { SetupFactory, runJob, DOC, TAIL, PAIR, JUMP, RANK, RANK_MODEL };

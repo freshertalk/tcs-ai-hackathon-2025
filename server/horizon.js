@@ -176,6 +176,10 @@ const WHY = {
   sqz: ["a rise out of a quiet stretch", "a fall out of a quiet stretch"],
 };
 const CHECK_RULE = "Two questions, asked of every forecast kept, 5 and 15 minutes after it was made. The side: a call that leans (55% or more one way) is RIGHT when the price ended that way; a call without a lean named no side and counts for nothing here. The band: did the price end inside it (it is made to hold about 70 in 100).";
+const KINDS = {
+  results: "This company's results are due today: one announcement can move the price further than any chart shows.",
+  expiry: "Monthly expiry today: the last hour is often pulled about by positions being closed.",
+};
 const GRADE_CALLS = 300; // live calls of one strength, from…
 const GRADE_DAYS = 5; // …this many sessions, before their record speaks instead of the test on past sessions
 
@@ -204,10 +208,11 @@ class Horizon {
    * @param flow      the market recorder (or () => it), optional: tiltFor(symbol, barEndMs) → the order book and open
    *                  interest recorded at that minute and the correction they have earned (server/recorder.js)
    */
-  constructor({ market, docs, history, universe, ai = null, playbook = null, flow = null, guard = null, index = null, isTradingDay = weekday, now = () => Date.now(), log = console }) {
+  constructor({ market, docs, history, universe, ai = null, playbook = null, flow = null, guard = null, index = null, isTradingDay = weekday, kindOf = null, now = () => Date.now(), log = console }) {
     this.flow = flow;
     this.index = index; // { bars: async () => NIFTY 50's stored 5-minute bars, sessions: () => how many sessions they cover }, optional
     this.isTradingDay = isTradingDay;
+    this.kindOf = kindOf; // (symbol) → "results", "expiry" or "": days on which prices move for reasons no chart knows
     // automatic training / learning never right after a start, and never again at once after a run the server did not live
     // through (server/train-guard.js — the 502 loop of 21 Nov 2026); optional: without it, nothing changes
     this.guard = guard;
@@ -985,6 +990,22 @@ class Horizon {
     return Object.fromEntries([1, 3].map((h) => [h, { n: all[h].n, ok: all[h].ok, checked: all[h].checked, inBand: all[h].inBand }]));
   }
 
+  /** What kind of day this is for the stock, as far as the calendars know. */
+  _kind(symbol) {
+    try {
+      return (this.kindOf && this.kindOf(symbol)) || "";
+    } catch (_) {
+      return "";
+    }
+  }
+  /** That day in words, with how the band has held on such days (it is made to hold 7 outcomes in 10). */
+  _kindNote(kind) {
+    if (!KINDS[kind]) return [];
+    const k = this._tallyAll()[3].kinds[kind];
+    const held = k && k.n >= 100 && k.days >= 3 ? ` On such days the 15-minute band has held ${Math.round((k.inBand / k.n) * 100)} times in 100 (${k.n} checks over ${k.days} days); it is made to hold 70.` : " Its band has not been measured on enough such days yet.";
+    return [`${KINDS[kind]}${held}`];
+  }
+
   /** The stocks followed live: the watchlist and the ones looked at in the last three hours. */
   watching() {
     return this._watch();
@@ -1205,6 +1226,7 @@ class Horizon {
         const call5 = H.callOf(head5);
         const k5 = head5 ? H.HORIZONS.indexOf(head5.h) : -1;
         const grade5 = k5 >= 0 && m.validation ? this._gradeLine(m.validation.horizons[k5], call5, head5.h) : null;
+        r.kind = this._kind(symbol);
         this._keep(symbol, r, now);
         this._flush();
         part = {
@@ -1228,6 +1250,7 @@ class Horizon {
           flow: r.flow && r.flow.read ? { ...r.flow.read, inUse: Boolean(r.flow.on), tilt: r4(r.flowTilt), gain15: r.flow.gain ?? null, scored: r.flow.evidence || 0 } : null,
           // reliability notes (8 Dec 2026): what the forecast could not see, said plainly
           notes: [
+            ...this._kindNote(r.kind),
             ...(r.marketMissing ? ["NIFTY 50's 5-minute bars were not available just now, so the market's own move is left out of this forecast."] : []),
             ...((m.profiles || {})[symbol] ? [] : [`The forecaster has not studied this stock (it learns from the ${Object.keys(m.profiles || {}).length || 100} stocks it stores): its usual moves are guessed from the last few sessions, and its record on other stocks does not vouch for this one.`]),
             ...(r.late ? ["The newest 5-minute bar has not arrived from Zerodha yet: this forecast starts from the bar before it."] : []),
@@ -1575,7 +1598,7 @@ class Horizon {
     for (const [h, x] of Object.entries(fc.horizons)) horizons[h] = { price: x.price, low: x.low, high: x.high, pct: x.pct, pUp: x.pUp, at: x.at };
     const reach = {};
     for (const [h, x] of Object.entries(fc.reach)) reach[h] = { up: x.up.price, down: x.down.price };
-    const rec = { id, date: istDate(now), symbol, anchorEnd: fc.anchor.end, madeAt: iso(now), price: fc.anchor.price, sigma: fc.sigma, bucket: fc.bucket, horizons, reach, evidence: r.evidence, tilt: r4(r.tilt), bias: r4(r.bias), bias1: r4(r.bias1 || 0), flowTilt: r4(r.flowTilt || 0), flowTilt1: r4(r.flowTilt1 || 0), flow: r.flow && r.flow.read ? { imb: r.flow.read.imb, oi15: r.flow.read.oi15Pct } : null, settled: false, actual: null };
+    const rec = { id, date: istDate(now), symbol, anchorEnd: fc.anchor.end, madeAt: iso(now), price: fc.anchor.price, sigma: fc.sigma, bucket: fc.bucket, horizons, reach, evidence: r.evidence, tilt: r4(r.tilt), bias: r4(r.bias), bias1: r4(r.bias1 || 0), flowTilt: r4(r.flowTilt || 0), flowTilt1: r4(r.flowTilt1 || 0), flow: r.flow && r.flow.read ? { imb: r.flow.read.imb, oi15: r.flow.read.oi15Pct } : null, settled: false, actual: null, ...(r.kind ? { kind: r.kind } : {}) };
     this._rev = (this._rev || 0) + 1;
     this._recs().set(id, rec);
     this._pending = this._pending || [];
@@ -1608,7 +1631,7 @@ class Horizon {
   _tallyAll() {
     if (this._tally && this._tally.rev === (this._checkedRev || 0)) return this._tally.v; // only a check changes it, not each forecast kept
     const v = {};
-    for (const h of H.HORIZONS) v[h] = { n: 0, ok: 0, checked: 0, inBand: 0, bins: H.BINS.slice(0, -1).map((lo, b) => ({ lo, hi: Math.min(1, H.BINS[b + 1]), calls: 0, right: 0, days: new Set() })) };
+    for (const h of H.HORIZONS) v[h] = { n: 0, ok: 0, checked: 0, inBand: 0, kinds: {}, bins: H.BINS.slice(0, -1).map((lo, b) => ({ lo, hi: Math.min(1, H.BINS[b + 1]), calls: 0, right: 0, days: new Set() })) };
     for (const r of this._recs().values()) {
       if (!r.settled || !r.actual) continue;
       for (const h of H.HORIZONS) {
@@ -1617,6 +1640,12 @@ class Horizon {
         const t = v[h];
         t.checked += 1;
         if (x.inBand) t.inBand += 1;
+        if (r.kind) {
+          const k = t.kinds[r.kind] || (t.kinds[r.kind] = { n: 0, inBand: 0, days: new Set() });
+          k.n += 1;
+          k.inBand += x.inBand ? 1 : 0;
+          k.days.add(r.date);
+        }
         if (!x.side) continue;
         t.n += 1;
         if (x.ok) t.ok += 1;
@@ -1629,6 +1658,7 @@ class Horizon {
       }
     }
     for (const t of Object.values(v)) for (const b of t.bins) Object.assign(b, { days: b.days.size, acc: b.calls ? r4(b.right / b.calls) : null });
+    for (const t of Object.values(v)) for (const k of Object.values(t.kinds)) k.days = k.days.size;
     this._tally = { rev: this._checkedRev || 0, v };
     return v;
   }
@@ -1953,6 +1983,7 @@ class Horizon {
       try {
         const r = await this._compute(s);
         if (r.fc) {
+          r.kind = this._kind(s);
           this._keep(s, r, this.now());
           made += 1;
         }

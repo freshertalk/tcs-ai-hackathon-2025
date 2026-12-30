@@ -175,3 +175,17 @@ test("the opening trades are paper until proven, both sides, each form with its 
   expect(opened[0]).toMatchObject({ symbol: "MADEUPCO", side: "SELL", product: "MIS", price: 500, plan: { stop: 512.5 } });
   expect(posts()).toHaveLength(0);
 });
+
+test("the learned ranking says what its replay was worth, and stays paper until proven", async () => {
+  const form = (at, id) => ({ id, at, stage: "trial", why: "", next: 40, since: "2026-12-30", past: { days: 900, gross: 0.03, net: -0.09, t: -1.9, won: 44, worst: -2.5, ic: 0.012, icT: 1.9 }, now: { days: 0 } });
+  const picks = [{ form: "r", when: "10:15 AM", stage: "trial", symbol: "MADEUPCO", side: "long", expected: 0.2, entry: 500, stop: 490, stopPct: 2 }, { form: "r", when: "10:15 AM", stage: "trial", symbol: "OTHERCO", side: "short", expected: -0.2, entry: 200, stop: 204, stopPct: 2 }];
+  const rank = { learned: "2026-12-30", forms: [form("10:15 AM", "r"), form("11:15 AM", "s")], leans: [], picks, note: "" };
+  const v = { search: null, setups: [], picks: [], proven: 0, trial: 0, rank };
+  const show = (x) => act(async () => root.render(<TradeCtx.Provider value={{ openTicket: () => {} }}><Setups v={x} /></TradeCtx.Provider>));
+  await show(v);
+  for (const w of ["Learned ranking: On trial (paper)", "10:15 AM: MADEUPCO ▲ buy", "OTHERCO ▼ sell short", "Paper only.", "−0.09% after them", "Its order tells very little about what follows", "Judged after 40 more days"]) expect(box.textContent).toContain(w);
+  expect(box.textContent).not.toMatch(/NaN|undefined|null/);
+  expect(box.querySelectorAll("button")).toHaveLength(0);
+  await show({ ...v, rank: { ...rank, picks: picks.map((x) => ({ ...x, stage: "proven" })) } });
+  expect(box.querySelectorAll("button")).toHaveLength(2);
+});

@@ -89,6 +89,46 @@ export function Jump({ p, trade }) {
   );
 }
 
+/** The learned ranking (server/market/dayrank.js): the stock that should do best and the one that should do worst until the square-off. */
+export function Rank({ p, trade }) {
+  if (!p) return null;
+  const has = (k) => p.forms.some((f) => f.stage === k);
+  const say = (x) => (isNum(x) ? (Math.abs(x) < 0.005 ? "nothing" : x < 0.02 ? "very little" : "a little") : "nothing");
+  return (
+    <div className="sn-pair" role="group" aria-label="Learned ranking">
+      <h4>Learned ranking: {has("proven") ? STAGE.proven : has("trial") ? STAGE.trial : STAGE.dropped}</h4>
+      <p className="sn-note">At 10:15 and 11:15 AM the desk puts the NIFTY 100 in order, by what it learned from five years of sessions: the first is the one to buy, the last the one to sell short, both out at the square-off. It learns again every 20 sessions.</p>
+      {p.picks.length > 0 && (
+        <ul className="sn-shots">
+          {p.picks.map((x) => (
+            <li key={x.form + x.symbol}>
+              {x.when}: <b>{x.symbol}</b> {x.side === "long" ? "▲ buy" : "▼ sell short"} near {rs(x.entry)}, stop {rs(x.stop)} ({x.stopPct}%).{" "}
+              {x.stage === "proven" && trade ? (
+                <button type="button" className="adm-btn" onClick={() => trade.openTicket({ symbol: x.symbol, exchange: "NSE", side: x.side === "long" ? "BUY" : "SELL", product: "MIS", type: "LIMIT", quantity: 1, price: x.entry, plan: { stop: x.stop, target: null, risk: null, name: "Learned ranking" } })}>
+                  Open the ticket
+                </button>
+              ) : (
+                <b>Paper only.</b>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {p.note && <p className="sn-note">{p.note}</p>}
+      {p.forms.map((f) => (
+        <p className="sn-note" key={f.id}>
+          <b>
+            {f.at}: {STAGE[f.stage]}.
+          </b>{" "}
+          {f.past && f.past.days ? `Replayed on ${n(f.past.days)} sessions it had not learned from: ${pct(f.past.gross)} a trade before costs, ${pct(f.past.net)} after them, ${f.past.won}% of days won. Its order tells ${say(f.past.ic)} about what follows. ` : ""}
+          {f.now && f.now.days ? `Since ${f.since}: ${pct(f.now.net)} a trade after costs over ${f.now.days} days. ` : "No new day on trial yet. "}
+          {f.why || (f.next ? `Judged after ${f.next} more days.` : "")}
+        </p>
+      ))}
+    </div>
+  );
+}
+
 export default function Setups({ v }) {
   const trade = useTrade();
   if (!v) return null;
@@ -97,7 +137,7 @@ export default function Setups({ v }) {
     ? "The evening’s work is running."
     : !q
     ? "The first search has not run yet. It runs in the evening by itself."
-    : `${v.proven ? `${v.proven} proven` : "None proven yet"}, ${v.trial} on trial on paper.${v.proven || (v.pair && v.pair.stage === "proven") || (v.jump && v.jump.forms.some((f) => f.stage === "proven")) ? "" : " Nothing here is ready for real money."}`;
+    : `${v.proven ? `${v.proven} proven` : "None proven yet"}, ${v.trial} on trial on paper.${v.proven || (v.pair && v.pair.stage === "proven") || (v.jump && v.jump.forms.some((f) => f.stage === "proven")) || (v.rank && v.rank.forms.some((f) => f.stage === "proven")) ? "" : " Nothing here is ready for real money."}`;
   return (
     <section className="sn" aria-label="Set-ups that prove themselves">
       <header className="sn-top">
@@ -127,6 +167,7 @@ export default function Setups({ v }) {
           ))}
         </ul>
       )}
+      <Rank p={v.rank} trade={trade} />
       <Jump p={v.jump} trade={trade} />
       <Pair p={v.pair} trade={trade} />
       <details className="sn-more-box">

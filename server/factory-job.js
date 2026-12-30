@@ -12,8 +12,10 @@ const fs = require("fs");
 const os = require("os");
 const W = require("./market/wideshots");
 const NP = require("./market/nightpair");
+const DR = require("./market/dayrank");
+const { levelled } = require("./robot/rescale");
 
-async function work({ entries = [], search = false, flips, ex }, { open, now = Date.now(), step = null }) {
+async function work({ entries = [], search = false, flips, ex, rank = null }, { open, now = Date.now(), step = null }) {
   const { costOf } = require("./setuplab");
   const h = await open({ deep: true });
   if (!h.rows.size) return { empty: true };
@@ -24,14 +26,42 @@ async function work({ entries = [], search = false, flips, ex }, { open, now = D
   for (const e of entries) fresh[e.id] = await W.forwardOf(world, e.c, e.since);
   // the overnight pair (market/nightpair.js): every session replayed, and what tomorrow's 9:20 needs
   const rows = {};
+  const ranked = rank ? { rows: [], tail: {} } : null;
   for (const s of h.rows.keys()) {
-    rows[s] = NP.rowsOf(W.daysOf(h.unpack(h.rows.get(s))), costOf);
+    const days = W.daysOf(levelled(h.unpack(h.rows.get(s))));
+    rows[s] = NP.rowsOf(days, costOf);
+    if (ranked) {
+      // the learned ranking (market/dayrank.js): every session when it learns again, only the new ones otherwise
+      const r = DR.rowsOf(s, days, costOf, { from: rank.learn ? "" : rank.scored || "" });
+      for (const x of r.rows) ranked.rows.push(x);
+      if (r.tail) ranked.tail[s] = r.tail;
+    }
     await pause();
   }
   const newest = world.dates[world.dates.length - 1] || null;
   const pair = { days: NP.replay(rows, ex), tail: NP.tailOf(rows, newest) };
+  if (ranked) ranked.done = await rankWork(rank, ranked.rows, newest, { pause, step });
   const rec = search ? await W.measureWide({ world, cost: costOf, flips, now, where: "this server", pause, step }) : null;
-  return { at: new Date(now).toISOString(), newest, from: world.dates[0] || null, sessions: world.dates.length, stocks: world.stocks, fresh, search: rec, tails: world.tails, pair };
+  return { at: new Date(now).toISOString(), newest, from: world.dates[0] || null, sessions: world.dates.length, stocks: world.stocks, fresh, search: rec, tails: world.tails, pair, rank: ranked && { ...ranked.done, tail: ranked.tail } };
+}
+
+/** The learned ranking's evening: the new sessions ranked by the trees that were in use on them; and, when asked, everything learned again. */
+async function rankWork({ learn, models, scored, walk = {} }, rows, newest, { pause, step }) {
+  const out = { fresh: [], past: null, models: null, leans: null };
+  for (let q = 0; q < DR.RULE.times.length; q += 1) {
+    const all = DR.sessionsOf(rows, q);
+    out.fresh.push(models && models[q] ? all.filter((s) => s.date > scored).map((s) => DR.dayOf(models[q], s)).filter(Boolean) : []);
+    if (!learn) continue;
+    const first = walk.first || DR.RULE.first;
+    if (all.length <= first) continue; // too few sessions to learn from
+    out.past = out.past || [];
+    out.models = out.models || [];
+    out.leans = out.leans || [];
+    out.past[q] = DR.sum(await DR.walk(all, { ...walk, pause, step }));
+    out.models[q] = await DR.teach(all, { ...walk, pause });
+    out.leans[q] = DR.leansOn(out.models[q]);
+  }
+  return { ...out, newest };
 }
 
 if (require.main === module) {
