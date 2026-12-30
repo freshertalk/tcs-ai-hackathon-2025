@@ -5,6 +5,8 @@
 // The owner's switch wins over the environment, which wins over the default. Switching a flag publishes on the live channel
 // ("system"), so pages that read flags (the shared tab connection, desktop alerts) follow within a second.
 
+const { peek } = require("./docs");
+
 const FLAGS = {
   kiteGovernor: { default: true, label: "Zerodha budget and priorities", tip: "One shared budget per API key for every call to Zerodha (quotes 1/s, history 3/s, orders 10/s and 400/min, others 10/s), with orders and protection first, pages next, background jobs last; pauses on a rate-limit answer; a circuit breaker that never blocks orders or protective reads." },
   brokerCache: { default: true, label: "Shared account reads", tip: "Positions, orders, holdings, funds and GTTs read once for every page that asks within a second; any order update clears them. Protection logic always reads fresh." },
@@ -31,7 +33,7 @@ class Flags {
 
   _saved() {
     if (!this.docs) return {};
-    const v = this.docs.read("system/flags.json", {});
+    const v = peek(this.docs, "system/flags.json", {}); // asked for on every request and every streamed packet
     return v && typeof v === "object" ? v : {};
   }
 

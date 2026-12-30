@@ -168,10 +168,10 @@ test("a stream that only beats is not live: in the session, with an index asked 
   await wait(20);
   assert.equal(tk.state, "live");
   const beat = () => WS.sockets[WS.sockets.length - 1].emit("message", Buffer.from([0]), true);
-  clock.t += 40000;
+  clock.t += 15000; // 20 seconds since 30 Dec 2026 (it was 45)
   beat();
   await wait(70);
-  assert.equal(WS.sockets.length, 1, "forty seconds: not yet");
+  assert.equal(WS.sockets.length, 1, "fifteen seconds: not yet");
   clock.t += 10000;
   beat();
   await wait(90);

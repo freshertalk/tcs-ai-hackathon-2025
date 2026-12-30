@@ -20,7 +20,8 @@ const { EventEmitter } = require("events");
 const path = require("path");
 
 const { KiteClient, KiteError, loginUrl, exchangeToken } = require("./kite");
-const { shared, governors } = require("../kite-governor");
+const { shared, governors, withPriority } = require("../kite-governor");
+const { peek } = require("../docs");
 const { analyze, summarize, withToday } = require("./analyze");
 const { runBacktest } = require("./backtest");
 const { STRATEGIES, byId, buildContext } = require("./strategies");
@@ -48,7 +49,7 @@ const ANCHOR_DOC = "market/gift-anchor.json";
 const GIFT_KEY = "NSEIX:GIFT NIFTY";
 const NIFTY_KEY = "NSE:NIFTY 50";
 const OI_DOC = "market/oi-snapshots.json";
-const { isTradingDay, prevTradingDay } = require("./nse-holidays");
+const { isTradingDay, prevTradingDay, isOpenAt } = require("./nse-holidays");
 /** The trading session today's quotes describe: before 9:15 (and on a day the exchange is shut) it is the last one's. */
 function sessionDay(ms) {
   const d = new Date(ms + 5.5 * 3600 * 1000);
@@ -103,7 +104,8 @@ const isNum = (x) => typeof x === "number" && Number.isFinite(x);
 
 /** A streamed tick in the same shape as a REST quote, so either can be used anywhere. */
 function tickQuote(t) {
-  const q = { last: t.last, streamed: true };
+  const q = { last: t.last, streamed: !t.polled };
+  if (t.at) q.asOf = new Date(t.at).toISOString(); // when this price came in, not when it is shown (30 Dec 2026)
   if (isNum(t.prevClose) && t.prevClose > 0) {
     q.prevClose = t.prevClose;
     q.change = t.last - t.prevClose;
@@ -126,14 +128,16 @@ function tickQuote(t) {
 function overlay(hit, tick, own, now) {
   const { bid, ask, bidQty, askQty, depth, ...q } = hit.q;
   void bid, ask, bidQty, askQty;
-  return { ...q, ...tick, depth: (own && own.depth) || (now - hit.at <= 5000 ? depth : null) || null };
+  // the poll found the same price later than the stream last spoke of it: it is as fresh as the poll
+  const asOf = hit.q.last === tick.last && own && hit.at > own.at ? new Date(hit.at).toISOString() : tick.asOf;
+  return { ...q, ...tick, asOf, depth: (own && own.depth) || (now - hit.at <= 5000 ? depth : null) || null };
 }
 
 /** 09:00–16:00 IST on a trading day by NSE's list (28 Dec 2026, finding N8: a holiday counted as an open market). */
 function isMarketHours(ms) {
   const d = new Date(ms + IST);
   const mins = d.getUTCHours() * 60 + d.getUTCMinutes();
-  return mins >= 9 * 60 && mins <= 16 * 60 && isTradingDay(d.toISOString().slice(0, 10));
+  return isOpenAt(ms) || (mins >= 9 * 60 && mins <= 16 * 60 && isTradingDay(d.toISOString().slice(0, 10)));
 }
 
 /**
@@ -204,6 +208,7 @@ class MarketService {
       this.ticker.on("tick", (t) => {
         if (this._focus.has(t.token)) this.flow.update(t.token, t, t.at);
       });
+      this.ticker.on("silent", (tokens) => this._reread(tokens).catch(() => {}));
     }
     this._ctx = null; // { at, data }: the market context, shared for a few seconds
     // the screener's NSE index lists (indexlist.js): the board shows any of them, the RSI search the Nifty 500
@@ -273,6 +278,7 @@ class MarketService {
       demoAllowed: this.allowDemo,
       kite: this.kiteState(),
       marketHours: isMarketHours(this.now()),
+      looksClosed: this.looksClosed === istDate(this.now()), // a presumed trading day on which nothing trades (server/ops-watch.js)
       today: istDate(this.now()),
       indexName: this.mode() === "demo" ? "Demo index" : INDEX_SYMBOL,
     };
@@ -808,7 +814,7 @@ class MarketService {
     const fresh = (s) => {
       const hit = this._quoteAt.get(s);
       // while ticks are streaming, polling is only needed for what the stream lacks (circuit limits)
-      return hit && now - hit.at < (this._liveQuote(s) ? 30000 : 2500) ? hit : null;
+      return hit && now - hit.at < (this._liveQuote(s) && !this._quietNow(s) ? 30000 : 2500) ? hit : null;
     };
     const need = list.filter((s) => !fresh(s));
     if (need.length) {
@@ -843,7 +849,7 @@ class MarketService {
       }
     }
     const quotes = {};
-    let oldest = now;
+    let oldest = "";
     let streamed = false;
     for (const s of list) {
       const hit = this._quoteAt.get(s);
@@ -851,10 +857,13 @@ class MarketService {
       // a streamed tick is newer than any polled quote; the poll still supplies what the stream lacks
       if (hit && hit.q) quotes[s] = tick ? overlay(hit, tick, this.ticker.get(this._token(s)), now) : hit.q;
       else if (tick) quotes[s] = tick;
-      if (tick) streamed = true;
-      if (hit && hit.at < oldest) oldest = hit.at;
+      if (!quotes[s]) continue;
+      // each price carries its own age, and the answer that of its oldest price (it said "now" for all while anything streamed)
+      if (!tick) quotes[s] = { ...quotes[s], asOf: new Date(hit.at).toISOString() };
+      else streamed = true;
+      if (!oldest || quotes[s].asOf < oldest) oldest = quotes[s].asOf;
     }
-    return { quotes, live: true, streaming: streamed, at: new Date(streamed ? now : oldest).toISOString() };
+    return { quotes, live: true, streaming: streamed, at: oldest || new Date(now).toISOString() };
   }
 
   /* ------------------------------------------------------------ live stream */
@@ -954,6 +963,33 @@ class MarketService {
   _stalled(symbol, t) {
     const polled = this._quoteAt ? this._quoteAt.get(symbol) : null;
     return Boolean(polled && polled.q && isNum(polled.q.last) && polled.q.last !== t.last && isNum(t.at) && polled.at - t.at > 2000);
+  }
+
+  /** Is the stream silent for this one stock, though it usually speaks every few seconds? (market/ticker.js) */
+  _quietNow(symbol) {
+    const token = this._token(symbol);
+    return Boolean(token && this.ticker && this.ticker.silent(token));
+  }
+
+  /**
+   * Stocks the stream has gone silent on while it goes on for others (30 Dec 2026): their quotes are read from Zerodha at once,
+   * all in one request and at most every 10 seconds, and go out to the pages and the guards as these stocks' ticks.
+   */
+  async _reread(tokens) {
+    const now = this.now();
+    if (this.mode() !== "kite" || now - (this._rereadAt || 0) < 10000) return;
+    this._rereadAt = now;
+    const wanted = new Set(tokens);
+    const list = (this._instruments && this._instruments.list) || [];
+    const symbols = [...list.filter((it) => wanted.has(it.t)).map((it) => it.s), ...(wanted.has(SENSEX.t) ? [SENSEX.s] : [])].slice(0, 400);
+    if (!symbols.length) return;
+    const raw = await withPriority("interactive", () => this._call((k) => k.quotes(symbols.map(quoteKey))));
+    for (const s of symbols) {
+      const q = raw[quoteKey(s)];
+      if (!q) continue;
+      this._quoteAt.set(s, { at: now, q });
+      this.ticker.correct(this._token(s), q, now);
+    }
   }
 
   /** After a read of quotes: a stock whose stream has gone silent gets its newer price sent down the stream (ticker.correct). */
@@ -2298,8 +2334,8 @@ class MarketService {
   async behaviour(symbol, { refresh = false } = {}) {
     const docs = this.store.docs;
     const today = istDate(this.now());
-    const all = (docs && docs.read("market/behaviour.json", {})) || {};
-    const hit = all[symbol];
+    const kept = ((docs && peek(docs, "market/behaviour.json", {})) || {})[symbol];
+    const hit = kept && structuredClone(kept); // this stock's only
     if (hit && !refresh && hit.builtOn === today) return hit;
     const d = await this.daily(symbol);
     const p = buildProfile(symbol, d.candles.slice(-520));
@@ -2309,6 +2345,7 @@ class MarketService {
     }
     const rec = { ...p, source: d.source, builtAt: new Date(this.now()).toISOString(), builtOn: today, history: history.slice(-250) };
     if (docs) {
+      const all = docs.read("market/behaviour.json", {}) || {};
       all[symbol] = rec;
       const keys = Object.keys(all);
       if (keys.length > 80) keys.sort((a, b) => (all[a].builtAt < all[b].builtAt ? -1 : 1)).slice(0, keys.length - 80).forEach((k) => delete all[k]);
@@ -2319,7 +2356,7 @@ class MarketService {
 
   /** The stored profiles in short form, for a list. */
   behaviourList() {
-    const all = (this.store.docs && this.store.docs.read("market/behaviour.json", {})) || {};
+    const all = (this.store.docs && peek(this.store.docs, "market/behaviour.json", {})) || {};
     return Object.values(all)
       .filter((r) => r && r.available)
       .map((r) => ({ symbol: r.symbol, builtAt: r.builtAt, asOf: r.asOf, trend: r.trend.now, structure: r.structure.pattern, pos52Pct: r.price.pos52Pct, atrPct: r.volatility.atrPct, regime: r.volatility.regime, snapshots: (r.history || []).length }));
@@ -2361,7 +2398,7 @@ class MarketService {
   behaviourStale() {
     if (this._learning) return [];
     const today = istDate(this.now());
-    const all = (this.store.docs && this.store.docs.read("market/behaviour.json", {})) || {};
+    const all = (this.store.docs && peek(this.store.docs, "market/behaviour.json", {})) || {};
     return this.watchlist().filter((s) => !all[s] || all[s].builtOn !== today);
   }
 
@@ -2403,7 +2440,8 @@ class MarketService {
     const docs = this.store.docs;
     const now = this.now();
     const phase = sessionPhase(now);
-    const saved = ((docs && docs.read(EDGE_DOC, {})) || {})[symbol];
+    const kept = ((docs && peek(docs, EDGE_DOC, {})) || {})[symbol];
+    const saved = kept && structuredClone(kept); // this stock's only
     // during the session a reading made before the open was known is redone once it is
     const awaitsOpen = saved && phase.endsWith("|open") && saved.available && saved.kinds.day.preOpen && now - Date.parse(saved.builtAt) > 120000;
     if (saved && !refresh && saved.phase === phase && !awaitsOpen) return E.atPrice(saved, this._priceNow(symbol));
@@ -2548,7 +2586,7 @@ class MarketService {
    */
   edgeBoard() {
     const docs = this.store.docs;
-    const all = (docs && docs.read(EDGE_DOC, {})) || {};
+    const all = (docs && peek(docs, EDGE_DOC, {})) || {};
     const now = this.now();
     const phase = sessionPhase(now);
     const list = this.watchlist();
@@ -2664,6 +2702,16 @@ class MarketService {
     return { alert: a, first, alerts: this._alertList() };
   }
 
+  /** What became of a fired alert's phone message (server/alert-watch.js): taken, or given up with this reason. */
+  alertSent(id, error = "") {
+    const list = this._alertList();
+    const a = list.find((x) => x.id === String(id));
+    if (!a) return;
+    if (error) a.sendError = String(error).slice(0, 160);
+    else a.sentAt = new Date(this.now()).toISOString();
+    this._saveAlerts(list);
+  }
+
   /** Build the readings for these stocks one after another, in the background. */
   _edgeLearn(symbols) {
     if (!this._edgeQueue) this._edgeQueue = [];
@@ -2693,7 +2741,7 @@ class MarketService {
     const phase = sessionPhase(this.now());
     if (this._edgePhase === phase) return;
     this._edgePhase = phase;
-    const all = (this.store.docs && this.store.docs.read(EDGE_DOC, {})) || {};
+    const all = (this.store.docs && peek(this.store.docs, EDGE_DOC, {})) || {};
     const stale = this.watchlist().filter((s) => !all[s] || all[s].phase !== phase);
     if (stale.length) this._edgeLearn(stale).catch(() => {});
   }

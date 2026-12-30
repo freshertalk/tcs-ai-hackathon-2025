@@ -103,6 +103,7 @@ export default function AlertsPanel({ symbol, onClose }) {
                 <span>
                   <b>{a.symbol}</b> {a.dir === "above" ? "rose to" : "fell to"} {inr(a.price)}
                   {a.note && <small>{a.note}</small>}
+                  {a.sendError && <small>The phone message did not go out: {a.sendError}</small>}
                 </span>
                 <small>
                   {when(a.firedAt)}

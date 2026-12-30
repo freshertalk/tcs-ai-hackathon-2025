@@ -10,7 +10,9 @@ const { BRAND } = require("./brand");
 // Nothing here can trade. Telegram receives only the text of the message.
 
 const NAME = "notify/settings.json";
-const KINDS = ["alerts", "risk", "dayReport"];
+const KINDS = ["alerts", "risk", "dayReport", "ops", "stops", "calls"];
+// 30 Dec 2026: these switches hold for WhatsApp too (the first three only ever ruled Telegram; WhatsApp has its own switch)
+const BOTH = new Set(["ops", "stops", "calls"]);
 
 class NotifyError extends Error {
   constructor(message, code = "invalid", status = 400) {
@@ -27,6 +29,7 @@ class Notifier {
     this.fetch = fetchImpl;
     this.now = now;
     this.log = log;
+    this.callsProven = () => false; // set by the app: are the live calls proven after costs?
   }
 
   _load() {
@@ -43,6 +46,13 @@ class Notifier {
     }
   }
 
+  /** Is this kind of message wanted? On until it is switched off; the live calls only once proven, or when switched on. */
+  on(kind) {
+    const k = (this._load().kinds || {})[kind];
+    if (typeof k === "boolean") return k;
+    return kind !== "calls" || Boolean(this.callsProven());
+  }
+
   /** What the page may see: never the token, only a hint. */
   status() {
     const d = this._load();
@@ -51,7 +61,8 @@ class Notifier {
       configured: Boolean(t && d.chatId),
       tokenHint: t ? `${t.slice(0, 4)}…${t.slice(-4)}` : "",
       chatId: d.chatId || "",
-      kinds: { alerts: d.kinds ? d.kinds.alerts !== false : true, risk: d.kinds ? d.kinds.risk !== false : true, dayReport: d.kinds ? d.kinds.dayReport !== false : true },
+      kinds: Object.fromEntries(KINDS.map((k) => [k, this.on(k)])),
+      callsProven: Boolean(this.callsProven()),
       lastSent: d.lastSent || null,
       lastError: d.lastError || "",
     };
@@ -75,19 +86,22 @@ class Notifier {
       if (c && !/^-?\d{3,20}$|^@[A-Za-z0-9_]{4,40}$/.test(c)) throw new NotifyError("The chat id is a number (for a group it starts with a minus) or a @channelname.");
       d.chatId = c;
     }
-    if (kinds && typeof kinds === "object") d.kinds = Object.fromEntries(KINDS.map((k) => [k, kinds[k] !== false]));
+    // only what the page sent: a page from before a kind existed says nothing about it
+    if (kinds && typeof kinds === "object") d.kinds = { ...(d.kinds || {}), ...Object.fromEntries(KINDS.filter((k) => typeof kinds[k] === "boolean").map((k) => [k, kinds[k]])) };
     this.docs.write(NAME, d);
     return this.status();
   }
 
   /** Send one message. Quietly does nothing when it is not set up, or that kind is switched off. */
-  async send(text, kind = "alerts") {
+  /** @param again a repeat of a message Telegram did not take: WhatsApp had its copy the first time */
+  async send(text, kind = "alerts", { again = false } = {}) {
+    if (BOTH.has(kind) && !this.on(kind)) return { sent: false, reason: "switched_off" };
     // the same message to WhatsApp too, when WhatsApp Trading is on (server/whatsapp.js)
-    if (typeof this.also === "function" && kind !== "test") Promise.resolve().then(() => this.also(text, kind)).catch(() => {});
+    if (typeof this.also === "function" && kind !== "test" && !again) Promise.resolve().then(() => this.also(text, kind)).catch(() => {});
     const d = this._load();
     const token = this._token();
     if (!token || !d.chatId) return { sent: false, reason: "not_configured" };
-    if (KINDS.includes(kind) && d.kinds && d.kinds[kind] === false) return { sent: false, reason: "switched_off" };
+    if (KINDS.includes(kind) && !this.on(kind)) return { sent: false, reason: "switched_off" };
     try {
       const res = await this.fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
         method: "POST",

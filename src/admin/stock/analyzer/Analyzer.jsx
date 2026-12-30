@@ -224,7 +224,11 @@ function Desk() {
   }
   if (!status) return <Loading label="Loading the analyzer…" />;
 
-  const feed = streaming
+  // 30 Dec 2026: a live stream can be silent for one stock; the server then reads that stock's price itself and marks it
+  const silent = Boolean(streaming && selected && merged[selected] && merged[selected].streamed === false);
+  const feed = silent
+    ? `the stream is silent for ${selected}: its price is read from Zerodha every few seconds`
+    : streaming
     ? "prices streaming live from Zerodha, tick by tick"
     : live.state === "connecting" || live.state === "down"
       ? "connecting to the live stream — polling every 5 seconds meanwhile"
@@ -247,8 +251,8 @@ function Desk() {
           <p className="an__live" role="status">
             {mode === "kite" ? (
               <>
-                <i className={streaming && !old ? "is-on" : ""} aria-hidden="true" />
-                {status.marketHours ? "Market hours" : "Market closed"} · {old ? "prices are not live" : feed}
+                <i className={streaming && !old && !silent ? "is-on" : ""} aria-hidden="true" />
+                {status.looksClosed ? "The exchange looks closed today" : status.marketHours ? "Market hours" : "Market closed"} · {old ? "prices are not live" : feed}
                 {!streaming && quotes.at ? ` · last ${clock(quotes.at)}` : ""}
                 {quoteError ? ` · ${quoteError}` : ""}
               </>

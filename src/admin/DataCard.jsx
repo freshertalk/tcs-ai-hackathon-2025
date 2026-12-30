@@ -257,7 +257,8 @@ function Backups({ v, busy, run }) {
       )}
       <p className="auto__dim">
         {v.holds} Kept {v.where}
-        {v.backups.length ? ` (${size(v.totalKb)} in all)` : ""}: download one now and then, because a copy on your own computer is the one that survives the server. {v.restore}
+        {v.backups.length ? ` (${size(v.totalKb)} in all)` : ""}: download one now and then, because a copy on your own computer is the one that survives the server.
+        {v.rehearsal ? ` Last opened and read through ${when(v.rehearsal.at)}: ${v.rehearsal.text}.` : ""} {v.restore}
       </p>
       {v.error && <p className="adm-alert adm-alert--info">The last backup failed: {v.error}</p>}
     </>

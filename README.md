@@ -271,9 +271,10 @@ anything; `stock-deploy --force` reinstalls, rebuilds and restarts regardless. I
 
 **Deploys by itself (28 Dec 2026).** `stock-deploy --auto-on`, once on the VPS, and from then on whatever reaches `main` on
 GitHub is live within minutes, with no laptop on (`deploy/auto-deploy.sh`, every 2 minutes by cron). The server asks GitHub, so
-no key to the server is kept anywhere else. It deploys at any hour, market hours included
-(the owner's wish, 28 Dec 2026): a change to the server's own code restarts it for some seconds, the site's files alone restart nothing. A
-deploy that fails is tried once more, then left until a newer commit arrives. `--auto-status` says what it is waiting for,
+no key to the server is kept anywhere else. The site's files alone restart nothing and go live at any hour. A change to the
+server's own code (`server/` but not its tests, or `deploy/`) restarts it for some seconds, so from 8:55 AM to 3:40 PM, Monday
+to Friday, it waits until 3:40 PM (30 Dec 2026). To have it live at once: press **Deploy now** (below), give the newest commit on
+`main` a line of its own `Deploy: now`, or type `stock-deploy`. A deploy that fails is tried once more, then left until a newer commit arrives. `--auto-status` says what it is waiting for,
 `--auto-off` stops it, the log is `~/.pm2/logs/auto-deploy.log`. From a phone or tablet: Home → Site health → Maintenance → **Deploy** says
 what is live or why the last deploy failed, and **Deploy now** tries again (superadmins; `server/deploy-request.js`: the site only leaves a note for
 the timer and runs no command itself). Because of this, only tested work may be pushed to `main`.
@@ -283,6 +284,12 @@ the timer and runs no command itself). Because of this, only tested work may be 
 what is new on `main` (fast-forward only). Changes not yet committed, or commits not yet pushed, are never touched: the sync
 waits and says so in `.git\laptop-sync.log`. `-Uninstall` removes it. When a package file changed, run `npm ci` and
 `npm run server:install` before starting the site there (the log says so).
+
+**What the desk tells by itself (30 Dec 2026).** On the price alerts' own 15-second timer: the desk's troubles
+(`server/ops-watch.js`: no Zerodha login at 8:30, 8:50 and 9:10, no live prices for 30 s, a closure nobody announced, a save the
+database did not take, under 3 GB of disk, learning or a backup that did not finish, no recording; once when it begins and once when it
+is over), and the trader's messages (`server/call-watch.js`: a position within a quarter of its risk from its stop; a watchlist call that
+turned long or short or a trigger touched, off until switched on). Settings → *Alerts on your phone* has a switch for each kind.
 
 **Staying up — what restarts what.** Three layers, each catching what the one before cannot:
 
@@ -1329,8 +1336,8 @@ independently (server, database write/read, disk, HTTPS, sign-in, Zerodha, strea
 default model & fallbacks, brains, research, trading, analysis, paper, Telegram, WhatsApp, Mandir) as ok / warn / error / off with a sentence
 and a hint; the card under Settings re-checks every minute.
 
-**Advisor tools from the comparison with other products (2026-11-15).** Price alerts checked on the server every 15 s in
-market hours (`server/alert-watch.js`) with Telegram messages (`server/notify.js`; token encrypted; also the risk-guard lock
+**Advisor tools from the comparison with other products (2026-11-15).** Price alerts watched on the server in market
+hours, on the live prices and by the day's high and low every 15 s (`server/alert-watch.js`), with Telegram messages (`server/notify.js`; token encrypted; also the risk-guard lock
 and the 3:45 PM report); a custom scanner over the Nifty 500 (`server/market/scanner.js`, saved scans in `market/scans.json`);
 up to 10 named watchlists (the open one is "the watchlist"); a heatmap view of the market board; seasonality on the History
 tab (`server/market/seasonality.js`); and nudges on the order ticket (breakeven after charges, circuits, far limits, the entry
@@ -1837,7 +1844,7 @@ is off and every other feature works unchanged. Code: `server/ai/`.
   records on the page are the measure, and they say when the sample is too small to mean anything.
 
 - **NASDAQ — synced automatically from the official source.** The server reads Nasdaq Trader's
-  published schedule (`nasdaqtrader.com/trader.aspx?id=Calendar`) at start-up and every 6 hours,
+  published schedule (`nasdaqtrader.com/trader.aspx?id=Calendar`) at start-up and twice a day,
   parses it strictly, and stores the last good copy in `server/data/holidays.json`. If the exchange
   changes its list, the page follows on the next check (the server log prints what changed). A failed
   fetch, an outage or a page that no longer parses never overwrites good data; the page says so. Years

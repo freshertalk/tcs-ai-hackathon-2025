@@ -15,6 +15,8 @@ export function keyOf(a) {
   if (order) return orderKey(order[1]);
   const price = /^price:([^:]+)(:|$)/.exec(id);
   if (price) return priceKey(price[1]);
+  const ops = /^ops:([^:]+):/.exec(id); // "live prices are back" takes the place of "live prices have stopped"
+  if (ops) return `ops-${ops[1]}`;
   if (a.kind === "goal" || a.kind === "loss-limit") return GOAL_KEY;
   if (a.kind === "notice") return noticeKey(a.title);
   return `crit-${a.seq}`;
@@ -25,6 +27,7 @@ export function lifeOf(a) {
   if (a.kind === "notice") return a.level === "danger" ? 60 * MIN : 15 * MIN;
   if (a.kind === "goal" || a.kind === "fill") return 15 * MIN;
   if (a.kind === "price-alert") return 60 * MIN;
+  if (a.kind === "ops" && a.level === "ok") return 5 * MIN; // the trouble is over
   return Infinity;
 }
 

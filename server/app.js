@@ -66,7 +66,9 @@ const { Loans, mountLoans } = require("./loans");
 const { LoanIntake, mountLoanIntake } = require("./loan-intake");
 const { LoanDesk } = require("./ai/loandesk");
 const { Notifier, mountNotify } = require("./notify");
-const { AlertWatch } = require("./alert-watch");
+const { AlertWatch, nseOpen } = require("./alert-watch");
+const { CallWatch } = require("./call-watch");
+const { OpsWatch } = require("./ops-watch");
 const { DisciplineWatch } = require("./discipline-watch");
 const { LiveBook } = require("./trading/livebook");
 const { dayCharges } = require("./trading/daycharges"); // 8 Dec 2026: the day's charges & taxes and the net P&L
@@ -1326,7 +1328,7 @@ ${s.trades || 0} trades, ${s.wins || 0} won · process score ${d.score === null 
 (${BRAND.name})`, "dayReport");
   };
   // price alerts checked on the server every 15 s in market hours, even with no page open
-  const alertWatch = opts.alertWatchService || new AlertWatch({ market, notifier, now: opts.now, log: opts.log || console });
+  const alertWatch = opts.alertWatchService || new AlertWatch({ market, notifier, docs: store.docs, now: opts.now, log: opts.log || console });
   if (opts.alertWatch !== false) alertWatch.start();
   app.get("/api/admin/market/alerts/watch", requireAdmin, (req, res) => res.json(alertWatch.status()));
   // the daily goal (target, stop, profit protection): reminders every 15 s in market hours, even with
@@ -1717,7 +1719,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   mountWhatsApp(app, { whatsapp, requireSuper, limiter });
   if (opts.whatsappAuto !== false) whatsapp.start();
   // price alerts, the risk-guard lock and the 3:45 PM report go to WhatsApp as well as Telegram
-  notifier.also = (text, kind) => (kind === "alerts" || kind === "risk" || kind === "dayReport" ? whatsapp.send(text, { kind }) : null);
+  notifier.also = (text, kind) => (kind === "alerts" || kind === "risk" || kind === "dayReport" || kind === "ops" || kind === "stops" || kind === "calls" ? whatsapp.send(text, { kind }) : null);
 
   /* --------------------------------------- the Indices page (server/index-history.js) */
   // NIFTY 50 and SENSEX year by year and month by month, the desk's and the AI's projections, and the
@@ -3576,7 +3578,12 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
           quietOnly: true,
           every: 2 * 3600000,
           due: () => vault.due(),
-          run: () => vault.backup({ trigger: "the supervisor" }),
+          run: async () => {
+            const made = await vault.backup({ trigger: "the supervisor" });
+            const read = await vault.rehearse(); // about once a week: opened and read through
+            if (read && !read.ok) throw new Error(`the backup was made, but ${read.text}`);
+            return made;
+          },
         },
       ],
     });
@@ -3897,6 +3904,8 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       sys("indices", "Indices", "The closing candle, the desk's projections and their scoring after every close", () => needs("on")),
       sys("analysis", "Trade Analysis day snapshot", "3:45 PM every trading day", () => needs("on")),
       sys("alerts", "Price alerts", "Checked every 15 seconds in market hours, with no page open", () => needs(alertWatch.status().running ? "on" : "off")),
+      sys("ops", "The desk's own troubles", "On trading days, 7 AM to 11 PM: the login (8:30, 8:50, 9:10), silent prices, saves, disk space, learning, backups and the recorder. Told once in the app, on the phone and by e-mail when those are set up", () => ({ state: opsWatching ? "on" : "off", detail: opsWatch.status().map((x) => x.title).join("; ") })),
+      sys("calls-phone", "Calls and stops on the phone", "Every 15 s in the session, when Telegram or WhatsApp is set up: a watchlist call that turned long or short, a trigger touched (off until switched on), a position within a quarter of its risk from its stop. At most one a stock in 20 minutes, 12 a day of each kind", () => ({ state: callWatch.wanted("stops") || callWatch.wanted("calls") ? "on" : "off", detail: `${(callWatch.d.n || {}).stops || 0} stop and ${(callWatch.d.n || {}).calls || 0} call messages on the last day used` })),
       sys("paper", "Paper trading (auto mode)", "Follows the desk's live call with play money by itself", () => ((typeof paper._state === "function" ? paper._state().auto : paper.status().auto) ? needs("on") : { state: "off", detail: "your switch, on the Paper page (play money only)" })),
       sys("vinaypedia", "Vinaypedia's official updates", "Every six hours: NSE circulars, SEBI, Zerodha Z-Connect and Varsity, RBI press releases — filed under the learning areas with no AI", () => {
         const st = learning.status();
@@ -4011,7 +4020,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       const r = fireWas(id, last);
       if (r && r.first && r.alert) {
         const a = r.alert;
-        critical.add({ id: `price:${id}:${a.firedAt || ""}`, kind: "price-alert", level: "warn", symbol: a.symbol, title: `${a.symbol}: price alert`, body: `${a.symbol} is at ₹${Number(last).toFixed(2)}, ${a.dir === "above" ? "at or above" : "at or below"} ₹${a.price}.${a.note ? ` ${String(a.note).slice(0, 200)}` : ""}` });
+        critical.add({ id: `price:${id}:${a.firedAt || ""}`, kind: "price-alert", level: "warn", symbol: a.symbol, title: `${a.symbol}: price alert`, body: `${a.symbol} reached ₹${Number(last).toFixed(2)}, ${a.dir === "above" ? "at or above" : "at or below"} ₹${a.price}.${a.note ? ` ${String(a.note).slice(0, 200)}` : ""}` });
       }
       return r;
     };
@@ -4025,7 +4034,57 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   warmup.isTradingDay = (d) => nseCalendar.isTradingDay(d);
   warmup.kite = () => market.kiteState();
   warmup.events = market.events || null;
+  // the desk's own troubles (server/ops-watch.js), on the price alerts' timer: the bell, the phone, and e-mail when it is set up
+  const opsWatch = opts.opsWatch || new OpsWatch({
+    docs: store.docs,
+    market,
+    recorder,
+    supervisor,
+    dataDir,
+    page: ADMIN_BASE,
+    isTradingDay: (d) => nseCalendar.isTradingDay(d),
+    now: opts.now,
+    log: opts.log || console,
+    tell: async (x) => {
+      critical.add({ id: `ops:${x.id}:${x.at}`, kind: "ops", level: x.level, title: x.title, body: x.body, notify: !x.over });
+      if (!notifier.on("ops")) return;
+      await notifier.send(`${x.over ? "✅" : "⚠️"} ${x.title}\n${x.body}\n(${BRAND.name})`, "ops");
+      if (mailer.configured()) await mailer.send({ to: SUPERADMIN_EMAIL, subject: `${BRAND.name}: ${x.title}`, text: x.body });
+    },
+  });
+  const opsWatching = Array.isArray(alertWatch.beside) && opts.opsWatch !== false && !underTest;
+  if (opsWatching) alertWatch.beside.push(() => opsWatch.look());
+  // for the trader away from the screen (server/call-watch.js): a call that turned, a trigger touched, a position near its stop
+  const callWatch = opts.callWatch || new CallWatch({
+    docs: store.docs,
+    isOpen: nseOpen,
+    now: opts.now,
+    log: opts.log || console,
+    wanted: (kind) => notifier.on(kind) && market.mode() === "kite" && (notifier.status().configured || (whatsapp.status().configured && whatsapp.status().enabled)),
+    send: (text, kind) => notifier.send(text, kind),
+    // the Watchlist's own calls, kept and refreshed at its own pace (one stock at a time) also while no page is open
+    calls: () => withPriority("background", async () => {
+      const list = market.watchlist().slice(0, 60);
+      const { quotes } = list.length ? await market.quotes(list) : { quotes: {} };
+      return Object.fromEntries(list.map((s) => {
+        watchboard._liveCall(s, quotes[s], list.length);
+        return [s, watchboard._liveShown(s)];
+      }));
+    }),
+    prices: (s, since) => {
+      const pts = market.ticker ? market.ticker.recent(market._token(s)).filter(([at]) => at >= since).map(([, p]) => p) : [];
+      return pts.length ? { last: pts[pts.length - 1], high: Math.max(...pts), low: Math.min(...pts) } : null;
+    },
+    // the stop resting at Zerodha when there is one, else the Risk Guardian's own; the exit coach's while the Risk Guardian is off
+    positions: () => {
+      const rg = riskGuardian.state();
+      if (rg.mode !== "off") return rg.positions.filter((p) => p.qty > 0).map((p) => ({ key: p.key, symbol: p.symbol, side: p.side, last: p.last, stop: (p.cover && p.cover.by !== "none" && p.cover.stop) || p.stop, risk: p.initialStop ? Math.abs(p.entry - p.initialStop) : 0 }));
+      return flight.board().positions.filter((p) => p.advice && p.advice.metrics).map((p) => ({ key: p.key, symbol: p.symbol, side: p.side, last: p.advice.metrics.last, stop: p.advice.stop, risk: Math.abs(p.avg - p.advice.stop) }));
+    },
+  });
+  if (Array.isArray(alertWatch.beside) && opts.callWatch !== false && !underTest) alertWatch.beside.push(() => callWatch.look().catch(() => {}));
   warmup.alert = (a) => {
+    if (opsWatching && /^kite-login-premarket:/.test(String(a.id))) return; // said at 8:30, 8:50 and 9:10 by the watch above
     critical.add(a);
     Promise.resolve()
       .then(() => notifier.send(`🔑 ${a.title}\n${a.body}\n(${BRAND.name})`, "risk"))
@@ -4124,32 +4183,33 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     res.status(p.ready ? 200 : 503).json({ ...p, build, site: marks.siteMark() });
   });
   // the read-only report for the owner's assistant (server/ops-report.js): its own key, one GET, nothing private in it
+  const opsReportNow = opsReport.keptReport((now, how) =>
+    opsReport.buildReport(
+      {
+        health: () => buildHealth(healthParts(), { ...how, owner: false }),
+        process: () => metrics.snapshot(),
+        forecaster: () => horizon.board(),
+        bestForecast: () => bestcast.status(),
+        liveUpdate: () => nowcast.status(),
+        opening: () => openForecast.board().learning,
+        setups: () => (factory ? factory.view() : null),
+        setupLean: () => setup.record(),
+        advice: () => require("./advice-report").adviceOf({ bench, gradeLab, daypicks, morningTen, sniper, shots: () => store.docs.read("market/shots.json", null) }),
+        deepHistory: () => deepHistory.status(),
+        longHistory: () => longHistory.status(),
+        jobs: () => supervisor.status(),
+        deploy: () => deployRequest.status(deployRoot), // 30 Dec 2026: a build the server refuses was silent from here
+        errors: () => opsReport.errorsOf(process.env.pm_err_log_path),
+      },
+      now
+    )
+  );
   app.get("/api/ops/report", limiter(30, 60 * 1000), async (req, res) => {
     const ok = opsReport.checkKey(dataDir, req.get("authorization"));
     if (ok === "none") return res.status(404).json({ error: "not_found" });
     if (ok !== "yes") return res.status(401).json({ error: "unauthenticated" });
     res.set("Cache-Control", "no-store");
-    res.json(
-      await opsReport.buildReport(
-        {
-          health: () => buildHealth(healthParts(), { secure: isSecure(req), host: req.get("host") || "", owner: false }),
-          process: () => metrics.snapshot(),
-          forecaster: () => horizon.board(),
-          bestForecast: () => bestcast.status(),
-          liveUpdate: () => nowcast.status(),
-          opening: () => openForecast.board().learning,
-          setups: () => (factory ? factory.view() : null),
-          setupLean: () => setup.record(),
-          advice: () => require("./advice-report").adviceOf({ bench, gradeLab, daypicks, morningTen, sniper, shots: () => store.docs.read("market/shots.json", null) }),
-          deepHistory: () => deepHistory.status(),
-          longHistory: () => longHistory.status(),
-          jobs: () => supervisor.status(),
-          deploy: () => deployRequest.status(deployRoot), // 30 Dec 2026: a build the server refuses was silent from here
-          errors: () => opsReport.errorsOf(process.env.pm_err_log_path),
-        },
-        opts.now ? opts.now() : Date.now()
-      )
-    );
+    res.json(await opsReportNow(opts.now ? opts.now() : Date.now(), { secure: isSecure(req), host: req.get("host") || "" }));
   });
   // Site health → Real-time: every number the rebuild is judged by (superadmins)
   app.get("/api/admin/metrics", requireSuper, limiter(240, 60 * 1000), (req, res) => {
@@ -4177,7 +4237,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   app.get("/api/admin/live/status", requireSuper, (req, res) => res.json(live.status()));
   live.watch("market", () => {
     const k = market.kiteState();
-    return [market.mode(), k.connected, k.user, k.expiresAt, k.answering, Boolean(market.ticker && market.ticker.isLive())];
+    return [market.mode(), k.connected, k.user, k.expiresAt, k.answering, Boolean(market.ticker && market.ticker.isLive()), market.looksClosed || ""];
   });
   live.watch("trading", () => {
     const s = trading.status();
@@ -4224,7 +4284,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   live.watch("health", () => [market.mode(), trading.status().enabled, trading.status().riskLock, alertWatch ? alertWatch.status() : null, ai.configured(), horizon.fingerprint()]);
   if (opts.liveWatch !== false) live.start();
 
-  const healthParts = () => ({ now: opts.now, dailyCheck, docs, dataDir, memory, trainGuard, supervisor, recorder, vault, horizon, openForecast, autopilot, robot, market, ai, trading, analysis, paper, researchAuto, notifier, alertWatch, whatsapp, temple, holidays, nseHolidays, exchangeClock, googleConfigured: () => credentials().source !== "none" });
+  const healthParts = () => ({ now: opts.now, dailyCheck, docs, dataDir, memory, trainGuard, supervisor, recorder, vault, horizon, openForecast, autopilot, robot, market, ai, trading, analysis, paper, researchAuto, notifier, alertWatch, whatsapp, temple, holidays, nseHolidays, exchangeClock, filings, delivery, setup, googleConfigured: () => credentials().source !== "none" });
   app.get("/api/admin/health", requireAdmin, limiter(60, 60 * 1000), async (req, res) => {
     try {
       res.json(await buildHealth(healthParts(), { secure: isSecure(req), host: req.get("host") || "", owner: req.user.role === "superadmin" }));
@@ -4393,6 +4453,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     filings,
     deskNews,
     exitGuard,
+    callWatch,
     riskGuardian,
     rgCalibrator,
     sniper,

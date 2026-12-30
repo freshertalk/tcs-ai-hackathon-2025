@@ -1,44 +1,67 @@
 "use strict";
 const { BRAND } = require("./brand");
+const { isOpenAt } = require("./market/nse-holidays");
+const { clockAt } = require("./market/session");
 // Price alerts that fire with no page open.
 //
-// The open terminal already checks alerts on every tick. This watcher does the same on the server,
-// every 15 seconds during NSE hours (Monday–Friday, 9:15 AM – 3:30 PM IST) while Zerodha is
-// connected and alerts are waiting: it reads the quotes of the waiting alerts' stocks, records a
-// crossing once (the same record the page uses, so a second report changes nothing), and sends a
-// Telegram message when that is set up. An open page shows it as usual.
+// The open terminal already checks alerts on every tick. This watcher does the same on the server
+// during NSE hours (9:15 AM – 3:30 PM IST on a trading day) while Zerodha is connected and alerts
+// are waiting. It records a crossing once (the same record the page uses, so a second report changes
+// nothing), and sends a Telegram message when that is set up. An open page shows it as usual.
+//
+// 30 Dec 2026: only the price of one moment in 15 seconds was looked at, so a touch between two looks was never seen. Now the
+// stream's ticks are watched (the alerts' stocks are asked of it), and every 15 seconds the day's high and low are compared with
+// those of the last look: the exchange's own record of every trade, also while the stream was away. And a message Telegram did
+// not take was lost; it is now kept, through a restart too, and tried five times in about four minutes.
 //
 // It only reads prices. It lives outside server/ai, which holds no timers.
 
 const IST = 5.5 * 3600 * 1000;
 const EVERY_MS = 15000;
+const TRIES = 5; // then the message is given up; the bell in the app has shown the alert from the first moment
+const UNSENT = "market/alerts-unsent.json";
+const STREAM = { mode: "quote", priority: "watchlist" };
+const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
 
-/** Monday–Friday, 9:15 AM to 3:30 PM IST (exchange holidays are not known here; a holiday simply has no moves). */
-function nseOpen(ms) {
-  const d = new Date(ms + IST);
-  const day = d.getUTCDay();
-  const m = d.getUTCHours() * 60 + d.getUTCMinutes();
-  return day >= 1 && day <= 5 && m >= 555 && m < 930;
-}
+/** 9:15 AM to 3:30 PM IST on a trading day of NSE's calendar; a special session's own hours. */
+const nseOpen = isOpenAt;
 
 const rs = (x) => `₹${Number(x).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+const reached = (a, price) => price > 0 && (a.dir === "above" ? price >= a.price : price <= a.price);
 
 class AlertWatch {
-  constructor({ market, notifier, now = () => Date.now(), log = console, every = EVERY_MS }) {
+  constructor({ market, notifier, docs = null, now = () => Date.now(), log = console, every = EVERY_MS }) {
     this.market = market;
     this.notifier = notifier;
+    this.docs = docs;
     this.now = now;
     this.log = log;
     this.every = every;
     this.timer = null;
+    this.beside = []; // other short looks on this same 15-second timer (server/ops-watch.js)
     this.busy = false;
     this.last = { at: null, checked: 0, fired: 0, error: "" };
+    this.edges = new Map(); // alert id → { day, edge }: the day's high (or low) at the last look
+    this.byToken = new Map(); // stream token → the alerts waiting on it
+    this.unsent = (docs && docs.read(UNSENT, [])) || []; // [{ id, text, tries, next }]
+    this.sending = false;
+    this._onTick = (t) => this._heard(t);
+    this._onAlerts = (ev) => ev && ev.what !== "fired" && this.tick().catch(() => {}); // set or removed: looked at now
   }
 
   start() {
     if (this.timer) return;
+    if (this.market.ticker) this.market.ticker.on("tick", this._onTick);
+    if (this.market.events) this.market.events.on("alerts", this._onAlerts);
     this.timer = setInterval(() => {
       this.tick().catch(() => {});
+      for (const look of this.beside) {
+        try {
+          look();
+        } catch (err) {
+          this.log.error(`[watch] ${err && err.message ? err.message : err}`);
+        }
+      }
     }, this.every);
     if (this.timer.unref) this.timer.unref();
   }
@@ -46,42 +69,135 @@ class AlertWatch {
   stop() {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
+    if (this.market.ticker) this.market.ticker.off("tick", this._onTick);
+    if (this.market.events) this.market.events.off("alerts", this._onAlerts);
+    this._follow([]);
   }
 
   status() {
-    return { running: Boolean(this.timer), marketOpen: nseOpen(this.now()), ...this.last };
+    return { running: Boolean(this.timer), marketOpen: nseOpen(this.now()), ...this.last, unsent: this.unsent.length };
+  }
+
+  /** Ask the stream for the stocks of the waiting alerts, and let go of those no alert waits on. */
+  _follow(waiting) {
+    const { ticker } = this.market;
+    if (!ticker || typeof this.market._token !== "function") return;
+    const next = new Map();
+    for (const a of waiting) {
+      const t = this.market._token(a.symbol);
+      if (t) next.set(t, [...(next.get(t) || []), a]);
+    }
+    const add = [...next.keys()].filter((t) => !this.byToken.has(t));
+    const drop = [...this.byToken.keys()].filter((t) => !next.has(t));
+    this.byToken = next;
+    if (add.length) ticker.subscribe(add, STREAM);
+    if (drop.length) ticker.unsubscribe(drop, STREAM);
+  }
+
+  /** One price from the stream. */
+  _heard(t) {
+    const list = this.byToken.get(t.token);
+    if (!list) return;
+    const hit = list.filter((a) => !a.firedAt && reached(a, t.last));
+    if (!hit.length || !nseOpen(this.now())) return;
+    this.byToken.set(
+      t.token,
+      list.filter((a) => !hit.includes(a))
+    );
+    for (const a of hit) {
+      try {
+        this._fire(a, t.last, t.last);
+      } catch (_) {
+        /* removed a moment ago */
+      }
+    }
+    this._deliver().catch(() => {});
+  }
+
+  /** Did the day's high (or low) reach the alert since the last look? Then that high (or low), else 0. */
+  _touched(a, q, now) {
+    const today = istDate(now);
+    // before a stock's first trade of the day its quote may still carry the last session's high and low
+    if (!q || !String(q.time || "").startsWith(today)) return 0;
+    const edge = Number(a.dir === "above" ? q.high : q.low);
+    if (!(edge > 0)) return 0;
+    const was = this.edges.get(a.id);
+    this.edges.set(a.id, { day: today, edge });
+    // an alert that waited since before the open is reached by any trade of the day; one set during it, only by a later one
+    if (!was || was.day !== today) return Date.parse(a.createdAt) < Date.parse(`${today}T09:15:00+05:30`) && reached(a, edge) ? edge : 0;
+    return edge !== was.edge && reached(a, edge) ? edge : 0;
+  }
+
+  /** Recorded once; the message waits in `unsent` until it is taken. @returns the alert, or null when a page saw it first */
+  _fire(a, price, last) {
+    const r = this.market.fireAlert(a.id, price);
+    if (!r.first) return null;
+    if (this.notifier) {
+      const side = `${a.dir === "above" ? "at or above" : "at or below"} ${rs(a.price)}`;
+      const what = price === last ? `is at ${rs(last)} — ${side}` : `touched ${rs(price)} — ${side} (now ${rs(last)})`;
+      this.unsent.push({ id: a.id, text: `🔔 Price alert: ${a.symbol} ${what}${a.note ? `\n${a.note}` : ""}\n(${BRAND.name} · ${clockAt(this.now())} · nothing was traded)`, tries: 0, next: 0 });
+      this._keep();
+    }
+    return r.alert;
+  }
+
+  _keep() {
+    if (this.docs) this.docs.write(UNSENT, this.unsent);
+  }
+
+  /** Send what waits. A message leaves the list when it was taken, when no phone is set up for it, or after five tries. */
+  async _deliver() {
+    if (this.sending) return;
+    this.sending = true;
+    try {
+      let due;
+      while ((due = this.unsent.find((m) => m.next <= this.now()))) {
+        const m = due;
+        const r = await this.notifier.send(m.text, "alerts", { again: m.tries > 0 }).catch((err) => ({ sent: false, reason: err.message }));
+        m.tries += 1;
+        const nobody = !r.sent && (r.reason === "not_configured" || r.reason === "switched_off");
+        if (r.sent || nobody || m.tries >= TRIES) {
+          this.unsent = this.unsent.filter((x) => x !== m);
+          if (!nobody && typeof this.market.alertSent === "function") this.market.alertSent(m.id, r.sent ? "" : r.reason);
+          if (!r.sent && !nobody) this.log.error(`[alerts] a price alert's message was not taken after ${m.tries} tries: ${r.reason}`);
+        } else m.next = this.now() + EVERY_MS * 2 ** (m.tries - 1);
+        this._keep();
+      }
+    } finally {
+      this.sending = false;
+    }
   }
 
   /** One look: returns the alerts that fired now. */
   async tick() {
     if (this.busy) return [];
-    if (!nseOpen(this.now()) || this.market.mode() !== "kite") return [];
-    const waiting = this.market.alerts().alerts.filter((a) => !a.firedAt);
-    if (!waiting.length) return [];
-    this.busy = true;
     const fired = [];
-    try {
-      const symbols = [...new Set(waiting.map((a) => a.symbol))].slice(0, 100);
-      const q = (await this.market.quotes(symbols)).quotes || {};
-      for (const a of waiting) {
-        const last = q[a.symbol] && Number(q[a.symbol].last);
-        if (!(last > 0)) continue;
-        const hit = a.dir === "above" ? last >= a.price : last <= a.price;
-        if (!hit) continue;
-        const r = this.market.fireAlert(a.id, last);
-        if (!r.first) continue; // a page saw it first
-        fired.push(r.alert);
-        if (this.notifier) {
-          const text = `🔔 Price alert: ${a.symbol} is at ${rs(last)} — ${a.dir === "above" ? "at or above" : "at or below"} ${rs(a.price)}${a.note ? `\n${a.note}` : ""}\n(${BRAND.name} · nothing was traded)`;
-          await this.notifier.send(text, "alerts");
+    const now = this.now();
+    const waiting = nseOpen(now) && this.market.mode() === "kite" ? this.market.alerts().alerts.filter((a) => !a.firedAt) : [];
+    if (this.timer || !waiting.length) this._follow(waiting);
+    if (waiting.length) {
+      this.busy = true;
+      try {
+        const ids = new Set(waiting.map((a) => a.id));
+        for (const id of this.edges.keys()) if (!ids.has(id)) this.edges.delete(id);
+        const symbols = [...new Set(waiting.map((a) => a.symbol))].slice(0, 100);
+        const q = (await this.market.quotes(symbols)).quotes || {};
+        for (const a of waiting) {
+          const last = q[a.symbol] && Number(q[a.symbol].last);
+          if (!(last > 0)) continue;
+          const touch = this._touched(a, q[a.symbol], now);
+          const price = reached(a, last) ? last : touch;
+          const alert = price ? this._fire(a, price, last) : null;
+          if (alert) fired.push(alert);
         }
+        this.last = { at: new Date(this.now()).toISOString(), checked: waiting.length, fired: fired.length, error: "" };
+      } catch (err) {
+        this.last = { ...this.last, at: new Date(this.now()).toISOString(), error: err && err.message ? err.message : String(err) };
+      } finally {
+        this.busy = false;
       }
-      this.last = { at: new Date(this.now()).toISOString(), checked: waiting.length, fired: fired.length, error: "" };
-    } catch (err) {
-      this.last = { ...this.last, at: new Date(this.now()).toISOString(), error: err && err.message ? err.message : String(err) };
-    } finally {
-      this.busy = false;
     }
+    if (this.unsent.length && this.notifier) await this._deliver();
     return fired;
   }
 }

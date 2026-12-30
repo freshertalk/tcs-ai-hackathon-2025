@@ -59,6 +59,33 @@ test("a part that fails says so and the others still answer", async () => {
   assert.deepEqual(r, { at: "1970-01-01T00:00:00.000Z", good: { n: 1 }, bad: { failed: "no [email]" }, none: null });
 });
 
+test("made once for whoever asks within 20 seconds; between two parts the server does other work", async () => {
+  let made = 0;
+  let between = 0;
+  const order = [];
+  const now = R.keptReport((t, how) => {
+    made += 1;
+    return R.buildReport({ a: () => order.push(["a", between]), b: () => order.push(["b", between]), how: () => how }, t);
+  });
+  const first = now(1000, { host: "x" });
+  assert.equal(now(1500), first, "asked while it is being made: the same one");
+  const id = setImmediate(function again() {
+    between += 1;
+    if (order.length < 2) setImmediate(again);
+  });
+  assert.equal((await first).how.host, "x");
+  clearImmediate(id);
+  assert.ok(order[1][1] > order[0][1], "something else ran between the two parts");
+  assert.equal(await now(20999), await first);
+  assert.notEqual(await now(21000), await first);
+  assert.equal(made, 2);
+  let bad = true;
+  const failing = R.keptReport(async () => { if (bad) throw new Error("x"); return 1; });
+  await assert.rejects(failing(0));
+  bad = false;
+  assert.equal(await failing(1), 1, "a failure is not kept");
+});
+
 test("through the app: 404 without a key, 401 with a wrong one, every part with the right one, and the key opens nothing else", async (t) => {
   const dir = tmp(t);
   const made = createApp({ dataDir: dir, buildDir: path.join(dir, "no-build"), env: { SETUP_TOKEN: "setup-token-123" }, alertWatch: false, socialWatch: false, holidayFetch: async () => { throw new Error("no network in tests"); } });

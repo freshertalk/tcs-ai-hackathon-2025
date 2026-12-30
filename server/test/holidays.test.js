@@ -201,14 +201,15 @@ test("asks politely: identifies itself and only ever requests the one official U
   assert.match(seen[0].ua, /vinaytiwari\.org-holiday-sync/);
 });
 
-test("a restart does not ask again what was asked an hour ago", async () => {
+test("a list that does not answer is asked for twice a day at most, also over restarts, and the log says it once", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-hol-"));
   let t = Date.parse("2026-12-30T10:00:00Z");
   let asked = 0;
+  const said = [];
   const make = () =>
     new HolidayService({
       dir,
-      log: quiet,
+      log: { log() {}, warn: (x) => said.push(x) },
       now: () => t,
       fetchImpl: async () => {
         asked += 1;
@@ -225,9 +226,13 @@ test("a restart does not ask again what was asked an hour ago", async () => {
   t += 3600 * 1000;
   await boot();
   assert.equal(asked, 1, "a failed question counts as asked");
-  t += 6 * 3600 * 1000;
+  t += 10.5 * 3600 * 1000;
+  await boot();
+  assert.equal(asked, 1);
+  t += 3600 * 1000;
   await boot();
   assert.equal(asked, 2);
+  assert.equal(said.length, 1, "the same failure is not written again");
 });
 
 test("a corrupt data file does not stop the service from starting", () => {

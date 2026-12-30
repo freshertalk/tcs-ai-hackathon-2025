@@ -248,7 +248,7 @@ function Ticker({ symbol, meta, px: polledPx, chg: polledChg, chgPct: polledPct,
   const chg = streamed && isNum(tick.change) ? tick.change : polledChg;
   const chgPct = streamed && isNum(tick.changePct) ? tick.changePct : polledPct;
   const sub = streamed
-    ? `streaming${tick.time ? ` · last trade ${tick.time.slice(11, 19)}` : ""}${isNum(tick.bid) && isNum(tick.ask) ? ` · bid ${num(tick.bid)} · ask ${num(tick.ask)}` : ""}`
+    ? `${tick.streamed === false ? `the stream is silent for this stock: read from Zerodha at ${clock(tick.asOf)}` : "streaming"}${tick.time ? ` · last trade ${tick.time.slice(11, 19)}` : ""}${isNum(tick.bid) && isNum(tick.ask) ? ` · bid ${num(tick.bid)} · ask ${num(tick.ask)}` : ""}`
     : polledSub;
   const [flash, setFlash] = useState("");
   const was = useRef(null);

@@ -63,6 +63,13 @@ const CLOSED = {
   },
 };
 const SPECIAL = { "2026-02-01": "Union Budget — special trading session" };
+// The hours of a session out of the ordinary, in minutes after midnight IST (30 Dec 2026). A Muhurat session has no usual hours:
+// the exchange announces them by circular some weeks before, and they are entered here, with the broker's square-off:
+//   "2027-10-29": { from: 18 * 60 + 15, to: 19 * 60 + 15, squareOff: 19 * 60 + 5 }   (an example, not the circular's)
+// Until then the day counts as shut, and Site health says so a week ahead.
+const HOURS = {
+  "2026-02-01": { from: 9 * 60 + 15, to: 15 * 60 + 30 },
+};
 
 const DAY = 86400000;
 const utc = (date) => Date.parse(`${date}T00:00:00Z`);
@@ -138,6 +145,25 @@ function isTradingDay(date) {
   if (SPECIAL[date]) return true;
   return !isWeekend(date) && !holidayName(date);
 }
+/** When stocks trade on this date: { from, to } in minutes after midnight IST, or null when they do not (or the hours are not known). */
+function hoursOf(date) {
+  return HOURS[date] || (isTradingDay(date) ? { from: 9 * 60 + 15, to: 15 * 60 + 30 } : null);
+}
+/** Do stocks trade at this moment? */
+function isOpenAt(ms) {
+  const t = ms + 5.5 * 3600000;
+  const h = hoursOf(iso(t));
+  const m = Math.floor((t % DAY) / 60000);
+  return Boolean(h) && m >= h.from && m < h.to;
+}
+/** The next Muhurat day within `days` whose hours are not entered yet, or "". */
+function muhuratWithoutHours(from, days = 7) {
+  for (let i = 0; i <= days; i += 1) {
+    const d = iso(utc(from) + i * DAY);
+    if (/muhurat/i.test(holidayName(d)) && !HOURS[d]) return d;
+  }
+  return "";
+}
 function nextTradingDay(date) {
   let t = utc(date) + DAY;
   for (let i = 0; i < 20 && !isTradingDay(iso(t)); i += 1) t += DAY;
@@ -167,4 +193,4 @@ function lastTradingDayOfMonth(date) {
   return iso(t);
 }
 
-module.exports = { certainClosures, isTradingDay, nextTradingDay, prevTradingDay, holidayName, closuresBetween, lastTradingDayOfMonth, known, isWeekend, SPECIAL, setOfficial, officialLists, isOfficial, sourceOf, localClosed };
+module.exports = { HOURS, hoursOf, isOpenAt, muhuratWithoutHours, certainClosures, isTradingDay, nextTradingDay, prevTradingDay, holidayName, closuresBetween, lastTradingDayOfMonth, known, isWeekend, SPECIAL, setOfficial, officialLists, isOfficial, sourceOf, localClosed };

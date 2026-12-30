@@ -284,6 +284,44 @@ test("a backup holds everything; a restore puts it back, and a file cut short ch
   assert.equal(vault.list().length, 0);
 });
 
+test("the newest backup is opened and read about once a week; one that is no good is said and made again", async () => {
+  const { buildHealth } = require("../health");
+  const dir = tmp();
+  const docs = new FileDocs(dir);
+  fill(docs);
+  let now = Date.parse("2026-11-19T16:30:00+05:30");
+  const vault = new Vault({ docs, dataDir: dir, now: () => now, log: quiet });
+  const health = async () => (await buildHealth({ now: () => now, docs, vault })).checks.find((c) => c.id === "backup");
+  assert.equal(await vault.rehearse(), null, "no backup yet");
+  const b = await vault.backup();
+  assert.match((await health()).detail, /has not been opened and read yet/);
+  assert.deepEqual(await vault.rehearse(), { file: b.file, at: new Date(now).toISOString(), ok: true, text: "8 records read" });
+  assert.equal(await vault.rehearse(), null, "not again the same week");
+  assert.equal((await health()).status, "ok");
+  assert.match((await health()).detail, /Last opened and read .*: 8 records read\. They are on this server's own disk/);
+  now += 7 * 86400000;
+  const b2 = await vault.backup();
+  const file = vault.pathOf(b2.file);
+  const good = fs.readFileSync(file);
+  for (const [bytes, why] of [
+    [good.subarray(0, good.length - 40), /could not be read|cut short/],
+    [Buffer.concat([good.subarray(0, 30), Buffer.alloc(60, 7), good.subarray(90)]), /could not be read/],
+    [zlib.gzipSync('{"kind":"meta","format":1}\n{"kind":"doc","name":"a","v":1}\n'), /cut short/],
+    [zlib.gzipSync('{"kind":"meta","format":1}\n{"kind":"end","counts":{}}\n'), /holds nothing/],
+  ]) {
+    fs.writeFileSync(file, bytes);
+    const r = await vault.rehearse({ force: true });
+    assert.equal(r.ok, false);
+    assert.match(r.text, why);
+  }
+  assert.match(vault.due(), /the newest backup is no good/);
+  assert.equal((await health()).status, "error");
+  now += 60000;
+  await vault.backup();
+  assert.equal((await vault.rehearse()).ok, true, "after a bad one the next is read at once");
+  assert.equal(vault.due(), "");
+});
+
 test("the downloads: every dataset is listed; lists as CSV and JSON; the accounts record is never served alone", async () => {
   const dir = tmp();
   const docs = new FileDocs(dir);
