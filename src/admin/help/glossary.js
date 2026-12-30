@@ -256,7 +256,7 @@ const ENTRIES = [
   [["Risk"], "How far the stock has fallen from its peaks, and how much it swings.", ".an-card"],
   [["Below its peak now"], "How far the price is below the highest point in this history."],
   [["1 month", "3 months", "6 months", "1 year"], "The price change over that period."],
-  [["Costs per round trip"], "Brokerage, taxes and slippage assumed for each buy and sell together. It is taken off every trade’s result."],
+  [["Costs per round trip"], "Brokerage, taxes and slippage for each buy and sell together. The slippage is assumed until enough of your own orders have been measured. It is taken off every trade’s result."],
   [["Set up the AI strategist", "Set up the AI"], "Opens the AI settings, where the AI company, its model and its API key are chosen."],
   [["AI co-pilot · off"], "The co-pilot is a language model’s second reading of the live call. It is off because no API key is set for the AI company in use."],
 
@@ -391,7 +391,8 @@ const ENTRIES = [
   [["Trades taken the same way before"], "Your earlier trades on the same side, around the same hour and on the same side of VWAP — and how they turned out.", ".lab"],
   [["AI research, shared"], "What the AI has already found on a stock — by any feature: AI Live, AI Research, the position coach, the Live board, TradeAI. Kept once and read everywhere, so nothing is asked twice.", ".shr"],
   [["All stocks"], "Every fresh finding, newest first.", ".shr"],
-  [["Learned"], "What the desk has measured by itself after every close: how often each kind of level held when the price tested it. No AI model is asked.", ".shr"],
+  [["Learned"], "What the desk has measured by itself after every close: how often each kind of level held when the price tested it, and what a trade from it made after charges. No AI model is asked.", ".shr"],
+  [["A trade from it"], "The average result of trading back from this kind of level, after charges and slippage. Proven only from 20 sessions and an average three times its margin of error.", ".shr"],
   [["Kind of level"], "The kinds of level the desk studies: yesterday’s high, low and close, pivots, round numbers, VWAP, the opening range, Bollinger bands, swings, retests of the day’s extremes.", ".shr"],
   [["Held"], "Of the tests that resolved, the share where the price fell back one step before closing beyond the level.", ".shr"],
   [["Tests"], "How many times the price came to a level of this kind and either held or broke. The more tests, the more the share means.", ".shr"],
@@ -530,13 +531,14 @@ const ENTRIES = [
   [["Were its odds honest?"], "Over the forward test: when the similar days said a swing long would win this often, how often did it? Close numbers mean the odds can be believed."],
 
   /* ---- the ticket's exit plan and pre-trade check */
-  [["Stop"], "The price at which you accept the trade is wrong and get out. It is not sent with the order: after the fill the terminal offers the stop-loss order to confirm.", ".tr-plan"],
+  [["Stop"], "The price at which you accept the trade is wrong and get out. It is not sent with the order: after the fill one press on “Place the stop” sends it.", ".tr-plan"],
   [["Target"], "The price at which you plan to take the profit. Kept as your plan; not sent as an order.", ".tr-plan"],
   [["Risk ₹"], "The money you accept losing on this trade. With a stop it gives the quantity that fits.", ".tr-plan"],
   [["Margin needed"], "What Zerodha’s calculator says this order would block from your funds.", ".tr-pre"],
   [["Available"], "The margin your account has free right now.", ".tr-pre"],
   [["Charges"], "Brokerage, taxes and exchange fees for this order, by Zerodha’s calculator.", ".tr-pre"],
-  [["Place the stop…"], "Open the stop-loss order for the entry that just filled, as a ticket. Nothing is sent until you confirm it."],
+  [["Place the stop"], "Send the stop-loss order for the entry that has filled: one press, on the other side, for the shares that filled."],
+  [["Place the stop…", "Change…"], "Open the stop-loss order for the entry as a ticket. Nothing is sent until you confirm it."],
 
   /* ---- the terminal on a phone or tablet */
   [["More"], "The rest of the workspaces, the market clock, the Zerodha connection and the theme.", ".tm-bnav"],
