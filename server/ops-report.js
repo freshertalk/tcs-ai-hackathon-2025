@@ -99,6 +99,7 @@ async function errorsOf(file, max = 60) {
 async function buildReport(parts, now = Date.now()) {
   const out = { at: new Date(now).toISOString() };
   for (const [name, fn] of Object.entries(parts)) {
+    await new Promise(setImmediate); // prices and pages go between two parts: together they held the server up (30 Dec 2026)
     try {
       out[name] = cleanAll(JSON.parse(JSON.stringify((await fn()) ?? null)));
     } catch (err) {
@@ -108,7 +109,20 @@ async function buildReport(parts, now = Date.now()) {
   return out;
 }
 
-module.exports = { makeKey, dropKey, checkKey, clean, cleanAll, errorsOf, buildReport, FILE };
+/** The same report for whoever asks within `ms`, and for those who ask while it is being made. build: (now, …) → a promise */
+function keptReport(build, ms = 20000) {
+  let kept = null; // { at, made }
+  return (now, ...how) => {
+    if (!kept || now - kept.at >= ms || now < kept.at) {
+      const one = { at: now, made: build(now, ...how) };
+      one.made.catch(() => kept === one && (kept = null));
+      kept = one;
+    }
+    return kept.made;
+  };
+}
+
+module.exports = { keptReport, makeKey, dropKey, checkKey, clean, cleanAll, errorsOf, buildReport, FILE };
 
 // node server/ops-report.js new | off      (stock-deploy --report-key calls this)
 if (require.main === module) {

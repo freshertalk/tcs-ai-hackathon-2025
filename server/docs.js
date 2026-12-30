@@ -4,6 +4,8 @@
 //
 // Two interchangeable stores, with the same small, synchronous API:
 //   read(name, fallback)   the stored value (JSON, or text for *.md), or the fallback
+//   peek(name, fallback)   the same to look at only: MongoDocs gives its own value, not a copy, so it must NOT be changed
+//                          (30 Dec 2026: a copy of every stock's odds was made to read one). FileDocs gives it frozen.
 //   write(name, value)     store a value (replaces it)
 //   append(name, entry)    add an entry to a log;  tail(name, n) → the last n, newest last
 //   flush()                resolves once every write has reached its store
@@ -53,6 +55,13 @@ const isText = (name) => name.endsWith(".md");
 const PASSING = new Set([6, 7, 50, 89, 91, 189, 262, 9001, 10107, 11600, 11602, 13435, 13436]);
 const passing = (err) => Boolean(err) && (PASSING.has(err.code) || /^Mongo(Network|ServerSelection|PoolCleared|NotConnected|WaitQueueTimeout)/.test(err.name || "") || /ECONNRESET|ECONNREFUSED|ETIMEDOUT|EPIPE|connection .*(closed|reset|timed out)|connection reset|timed out/i.test(err.message || ""));
 const clone = (v) => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
+/** Frozen through and through: a caller of peek() that changes what it was given fails in the tests, not in the database. */
+const freeze = (v) => {
+  if (v && typeof v === "object" && !Object.isFrozen(v)) Object.values(Object.freeze(v)).forEach(freeze);
+  return v;
+};
+/** peek() of a store that has it, read() of one that has not (a test's stand-in). */
+const peek = (docs, name, fallback = null) => (typeof docs.peek === "function" ? docs.peek(name, fallback) : docs.read(name, fallback));
 
 class FileDocs {
   constructor(dir) {
@@ -85,6 +94,10 @@ class FileDocs {
       }
       return fallback;
     }
+  }
+
+  peek(name, fallback = null) {
+    return freeze(this.read(name, fallback));
   }
 
   write(name, value) {
@@ -346,6 +359,10 @@ class MongoDocs {
 
   read(name, fallback = null) {
     return this._cache.has(name) ? clone(this._cache.get(name)) : fallback;
+  }
+
+  peek(name, fallback = null) {
+    return this._cache.has(name) ? this._cache.get(name) : fallback;
   }
 
   /**
@@ -618,4 +635,4 @@ async function openDocs({ env = process.env, dir, log = console } = {}) {
   return docs;
 }
 
-module.exports = { FileDocs, MongoDocs, openDocs, RECORDS, LOGS, COLLECTIONS, COLD, OWN };
+module.exports = { peek, FileDocs, MongoDocs, openDocs, RECORDS, LOGS, COLLECTIONS, COLD, OWN };

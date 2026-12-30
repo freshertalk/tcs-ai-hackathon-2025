@@ -226,3 +226,20 @@ test("big lists are kept one record per item: in a file, and in MongoDB read onc
   await m.flush();
   assert.equal(m.items("journal_fills").length, 1);
 });
+
+test("peek gives the record without a copy: MongoDB's own value, the file store's frozen, a stand-in's read()", async () => {
+  const { peek } = require("../docs");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-peek-"));
+  const m = new MongoDocs({ db: fakeDb().db, dir, log: quiet });
+  await m.load();
+  m.write("a/b.json", { big: [1, { x: 2 }] });
+  assert.equal(m.peek("a/b.json"), m.peek("a/b.json"));
+  assert.notEqual(m.read("a/b.json"), m.peek("a/b.json"));
+  assert.deepEqual(m.peek("a/b.json"), { big: [1, { x: 2 }] });
+  assert.equal(m.peek("none.json", 5), 5);
+  const f = new FileDocs(dir);
+  f.write("a/b.json", { big: [1, { x: 2 }] });
+  const seen = f.peek("a/b.json");
+  assert.throws(() => (seen.big[1].x = 3), TypeError, "a caller that changes what it only looks at fails in the tests");
+  assert.deepEqual(peek({ read: (n, d) => d }, "z.json", 7), 7);
+});

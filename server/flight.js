@@ -32,6 +32,7 @@
 // holds no timers).
 
 const { EventEmitter } = require("node:events");
+const { peek } = require("./docs");
 const { coach, newMemory, RANK } = require("./trading/exitcoach");
 const { breakEvenPct } = require("./trading/exitguard-rules");
 const { bookNow } = require("./market/flow");
@@ -644,7 +645,7 @@ class FlightDeck extends EventEmitter {
   /* ------------------------------------------------------------------- the AI's exit levels */
   /** The AI's record on this desk: how often its first target came before its stop, from the scored sets. */
   levelsRecord() {
-    const d = this.docs.read(LEVELS, null) || { rows: [] };
+    const d = peek(this.docs, LEVELS, null) || { rows: [] };
     return record(d.rows);
   }
 

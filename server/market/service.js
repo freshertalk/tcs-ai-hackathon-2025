@@ -21,6 +21,7 @@ const path = require("path");
 
 const { KiteClient, KiteError, loginUrl, exchangeToken } = require("./kite");
 const { shared, governors } = require("../kite-governor");
+const { peek } = require("../docs");
 const { analyze, summarize, withToday } = require("./analyze");
 const { runBacktest } = require("./backtest");
 const { STRATEGIES, byId, buildContext } = require("./strategies");
@@ -2332,8 +2333,8 @@ class MarketService {
   async behaviour(symbol, { refresh = false } = {}) {
     const docs = this.store.docs;
     const today = istDate(this.now());
-    const all = (docs && docs.read("market/behaviour.json", {})) || {};
-    const hit = all[symbol];
+    const kept = ((docs && peek(docs, "market/behaviour.json", {})) || {})[symbol];
+    const hit = kept && structuredClone(kept); // this stock's only
     if (hit && !refresh && hit.builtOn === today) return hit;
     const d = await this.daily(symbol);
     const p = buildProfile(symbol, d.candles.slice(-520));
@@ -2343,6 +2344,7 @@ class MarketService {
     }
     const rec = { ...p, source: d.source, builtAt: new Date(this.now()).toISOString(), builtOn: today, history: history.slice(-250) };
     if (docs) {
+      const all = docs.read("market/behaviour.json", {}) || {};
       all[symbol] = rec;
       const keys = Object.keys(all);
       if (keys.length > 80) keys.sort((a, b) => (all[a].builtAt < all[b].builtAt ? -1 : 1)).slice(0, keys.length - 80).forEach((k) => delete all[k]);
@@ -2353,7 +2355,7 @@ class MarketService {
 
   /** The stored profiles in short form, for a list. */
   behaviourList() {
-    const all = (this.store.docs && this.store.docs.read("market/behaviour.json", {})) || {};
+    const all = (this.store.docs && peek(this.store.docs, "market/behaviour.json", {})) || {};
     return Object.values(all)
       .filter((r) => r && r.available)
       .map((r) => ({ symbol: r.symbol, builtAt: r.builtAt, asOf: r.asOf, trend: r.trend.now, structure: r.structure.pattern, pos52Pct: r.price.pos52Pct, atrPct: r.volatility.atrPct, regime: r.volatility.regime, snapshots: (r.history || []).length }));
@@ -2395,7 +2397,7 @@ class MarketService {
   behaviourStale() {
     if (this._learning) return [];
     const today = istDate(this.now());
-    const all = (this.store.docs && this.store.docs.read("market/behaviour.json", {})) || {};
+    const all = (this.store.docs && peek(this.store.docs, "market/behaviour.json", {})) || {};
     return this.watchlist().filter((s) => !all[s] || all[s].builtOn !== today);
   }
 
@@ -2437,7 +2439,8 @@ class MarketService {
     const docs = this.store.docs;
     const now = this.now();
     const phase = sessionPhase(now);
-    const saved = ((docs && docs.read(EDGE_DOC, {})) || {})[symbol];
+    const kept = ((docs && peek(docs, EDGE_DOC, {})) || {})[symbol];
+    const saved = kept && structuredClone(kept); // this stock's only
     // during the session a reading made before the open was known is redone once it is
     const awaitsOpen = saved && phase.endsWith("|open") && saved.available && saved.kinds.day.preOpen && now - Date.parse(saved.builtAt) > 120000;
     if (saved && !refresh && saved.phase === phase && !awaitsOpen) return E.atPrice(saved, this._priceNow(symbol));
@@ -2582,7 +2585,7 @@ class MarketService {
    */
   edgeBoard() {
     const docs = this.store.docs;
-    const all = (docs && docs.read(EDGE_DOC, {})) || {};
+    const all = (docs && peek(docs, EDGE_DOC, {})) || {};
     const now = this.now();
     const phase = sessionPhase(now);
     const list = this.watchlist();
@@ -2737,7 +2740,7 @@ class MarketService {
     const phase = sessionPhase(this.now());
     if (this._edgePhase === phase) return;
     this._edgePhase = phase;
-    const all = (this.store.docs && this.store.docs.read(EDGE_DOC, {})) || {};
+    const all = (this.store.docs && peek(this.store.docs, EDGE_DOC, {})) || {};
     const stale = this.watchlist().filter((s) => !all[s] || all[s].phase !== phase);
     if (stale.length) this._edgeLearn(stale).catch(() => {});
   }

@@ -4181,32 +4181,33 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     res.status(p.ready ? 200 : 503).json({ ...p, build, site: marks.siteMark() });
   });
   // the read-only report for the owner's assistant (server/ops-report.js): its own key, one GET, nothing private in it
+  const opsReportNow = opsReport.keptReport((now, how) =>
+    opsReport.buildReport(
+      {
+        health: () => buildHealth(healthParts(), { ...how, owner: false }),
+        process: () => metrics.snapshot(),
+        forecaster: () => horizon.board(),
+        bestForecast: () => bestcast.status(),
+        liveUpdate: () => nowcast.status(),
+        opening: () => openForecast.board().learning,
+        setups: () => (factory ? factory.view() : null),
+        setupLean: () => setup.record(),
+        advice: () => require("./advice-report").adviceOf({ bench, gradeLab, daypicks, morningTen, sniper, shots: () => store.docs.read("market/shots.json", null) }),
+        deepHistory: () => deepHistory.status(),
+        longHistory: () => longHistory.status(),
+        jobs: () => supervisor.status(),
+        deploy: () => deployRequest.status(deployRoot), // 30 Dec 2026: a build the server refuses was silent from here
+        errors: () => opsReport.errorsOf(process.env.pm_err_log_path),
+      },
+      now
+    )
+  );
   app.get("/api/ops/report", limiter(30, 60 * 1000), async (req, res) => {
     const ok = opsReport.checkKey(dataDir, req.get("authorization"));
     if (ok === "none") return res.status(404).json({ error: "not_found" });
     if (ok !== "yes") return res.status(401).json({ error: "unauthenticated" });
     res.set("Cache-Control", "no-store");
-    res.json(
-      await opsReport.buildReport(
-        {
-          health: () => buildHealth(healthParts(), { secure: isSecure(req), host: req.get("host") || "", owner: false }),
-          process: () => metrics.snapshot(),
-          forecaster: () => horizon.board(),
-          bestForecast: () => bestcast.status(),
-          liveUpdate: () => nowcast.status(),
-          opening: () => openForecast.board().learning,
-          setups: () => (factory ? factory.view() : null),
-          setupLean: () => setup.record(),
-          advice: () => require("./advice-report").adviceOf({ bench, gradeLab, daypicks, morningTen, sniper, shots: () => store.docs.read("market/shots.json", null) }),
-          deepHistory: () => deepHistory.status(),
-          longHistory: () => longHistory.status(),
-          jobs: () => supervisor.status(),
-          deploy: () => deployRequest.status(deployRoot), // 30 Dec 2026: a build the server refuses was silent from here
-          errors: () => opsReport.errorsOf(process.env.pm_err_log_path),
-        },
-        opts.now ? opts.now() : Date.now()
-      )
-    );
+    res.json(await opsReportNow(opts.now ? opts.now() : Date.now(), { secure: isSecure(req), host: req.get("host") || "" }));
   });
   // Site health → Real-time: every number the rebuild is judged by (superadmins)
   app.get("/api/admin/metrics", requireSuper, limiter(240, 60 * 1000), (req, res) => {
