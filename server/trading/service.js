@@ -194,7 +194,7 @@ class TradingService {
     const done = this._state().autoDone || {};
     return {
       ...cfg,
-      words: `ON at ${clock12(cfg.on)} and OFF at ${clock12(cfg.off)} on NSE trading days; OFF on weekends and market holidays. You can still turn it on or off yourself at any time.`,
+      words: `ON at ${clock12(cfg.on)} and OFF at ${clock12(cfg.off)} on NSE trading days; OFF on weekends and market holidays.`,
       today: { day: today, trading: this._tradingDay(today), on: done.day === today ? done.on || null : null, off: done.day === today ? done.off || null : null },
     };
   }

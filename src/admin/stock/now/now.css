@@ -64,11 +64,11 @@
 .nw-tile {
   display: grid;
   align-content: start;
-  gap: 2px;
+  gap: 1px;
   min-width: 0;
-  padding: 10px 12px;
+  padding: 8px 12px;
   border: 1px solid var(--line);
-  border-top: 3px solid var(--line-2);
+  border-top: 2px solid var(--line-2);
   border-radius: 10px;
   background: var(--surface);
 }
@@ -84,11 +84,9 @@
 .nw-tile small {
   color: var(--ink-3);
   font-size: var(--t-tag);
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
 }
 .nw-tile b {
-  font-size: var(--t-title);
+  font-size: var(--t-lead);
   line-height: 1.25;
   overflow-wrap: anywhere;
 }
@@ -470,17 +468,75 @@
   .nw-tile--wide {
     grid-column: auto;
   }
-  .nw-table th,
-  .nw-table td {
-    padding: 7px 8px;
+  .nw-tiles {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
   }
-  /* on a phone the stock, its price and the 15-minute call fit side by side; the rest is a swipe away */
-  .nw-table tbody th {
-    min-width: 6.5em;
-    max-width: 8.5em;
-    overflow-wrap: anywhere;
+  .nw-tile {
+    padding: 6px 8px;
   }
-  .nw-top {
+  .nw-tile b {
+    font-size: var(--t-base);
+  }
+  .nw-tile > span {
+    font-size: var(--t-tag);
+  }
+  /* 30 Dec 2026: on a phone a stock is two lines, nothing to swipe: its price and VWAP, then the two calls and any early call */
+  .nw-table thead {
+    display: none;
+  }
+  .adm .nw .nw-scroll .nw-table.nw-table.nw-table.nw-table :is(tbody, tr, th, td) {
+    display: block;
+    height: auto;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+  }
+  .adm .nw .nw-scroll .nw-table.nw-table.nw-table.nw-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    gap: 4px 6px;
+    align-items: center;
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--line);
+  }
+  .adm .nw .nw-table tr > td {
+    grid-column: span 5;
+    white-space: normal;
+  }
+  .adm .nw .nw-table tr > td:nth-child(3) {
+    grid-column: span 7;
+  }
+  .adm .nw .nw-table tr > :is(:nth-child(1), :nth-child(2)) {
+    grid-column: span 4;
+  }
+  .adm .nw .nw-table tr > td:nth-child(6) {
+    grid-column: 1 / -1;
+  }
+  .adm .nw .nw-table tr > td:nth-child(7) {
+    grid-area: 1 / 9 / auto / span 4;
+  }
+  .adm .nw .nw-table tr.is-off > th {
+    grid-column: span 8;
+  }
+  .nw-table tr > :is(:nth-child(5), :nth-child(8), :nth-child(9), .is-none),
+  .nw-table tr.is-off > :nth-child(n + 3),
+  .nw-table tr:not(.is-off) .nw-top {
+    display: none !important;
+  }
+  .nw-table td[data-label]::before {
+    content: attr(data-label) " ";
+    color: var(--ink-3);
+    font-size: var(--t-tag);
+  }
+  .nw-lean {
+    padding: 1px 6px;
+    gap: 4px;
+  }
+  .nw-lean b {
+    font-size: var(--t-small);
+  }
+  .nw-lean:not(.is-proven) small {
     display: none;
   }
 }

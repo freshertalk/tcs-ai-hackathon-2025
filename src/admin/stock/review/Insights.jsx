@@ -202,10 +202,7 @@ const rupees = (x) => (fin(x) ? `${x > 0 ? "+" : x < 0 ? "−" : ""}₹${Math.ab
  * positions: [{ symbol, product, quantity, pnl }] with the page's own live P&L; holdings: [{ symbol, current, pnlPct }];
  * orders: Zerodha's orders (status).
  */
-export function PositionsInsights({ positions = [], holdings = [], orders = [], onPick }) {
-  const open = positions.filter((p) => p.quantity !== 0);
-  const prod = (k) => open.filter((p) => p.product === k).length;
-  const long = open.filter((p) => p.quantity > 0).length;
+export function PositionsInsights({ positions = [], holdings = [], onPick }) {
   const winners = positions.filter((p) => fin(p.pnl) && p.pnl > 0).length;
   const losers = positions.filter((p) => fin(p.pnl) && p.pnl < 0).length;
   const byPnl = [...positions].filter((p) => fin(p.pnl) && p.pnl !== 0).sort((a, b) => b.pnl - a.pnl).slice(0, 12);
@@ -214,40 +211,22 @@ export function PositionsInsights({ positions = [], holdings = [], orders = [], 
   const top = big.slice(0, 5);
   const rest = big.slice(5).reduce((a, h) => a + h.current, 0);
   const share = (x) => (value ? Math.round((x / value) * 100) : 0);
-  const st = (s) => orders.filter((o) => o.status === s).length;
-  const waiting = orders.filter((o) => ["OPEN", "TRIGGER PENDING", "AMO REQ RECEIVED", "OPEN PENDING", "VALIDATION PENDING", "PUT ORDER REQ RECEIVED"].includes(o.status)).length;
+  if (!byPnl.length && !holdings.length) return null; // 30 Dec 2026: no empty rings; the counts are at the top of the page
   return (
     <section className="an-card rv-ins" aria-labelledby="rv-pos-h">
       <header className="rv-ins__head">
-        <h3 id="rv-pos-h">Your book at a glance</h3>
+        <h3 id="rv-pos-h">Your book in charts</h3>
         <p className="rv-dim">
-          {open.length} open · {winners} in profit · {losers} in loss · {holdings.length} holdings · {orders.length} orders today
+          {winners} in profit · {losers} in loss · {holdings.length} holdings
         </p>
       </header>
       <div className="rv-ins__grid">
-        <div className="rv-tile rv-tile--wide">
-          <h4>Profit and loss by position (today, live)</h4>
-          <Bars signed onPick={onPick} rows={byPnl.map((p) => ({ key: `${p.symbol}|${p.product}`, label: `${p.symbol} · ${p.product}`, value: p.pnl, words: rupees(p.pnl), note: `${p.symbol} ${p.product}: ${p.quantity > 0 ? "long" : p.quantity < 0 ? "short" : "closed"} ${Math.abs(p.quantity)}` }))} empty="No position with a profit or loss today." />
-        </div>
-        <div className="rv-tile">
-          <h4>Open positions</h4>
-          <Donut label="Open positions by product" centre={open.length} sub="open" parts={[{ id: "MIS", label: "MIS · intraday", value: prod("MIS"), cls: "is-day" }, { id: "NRML", label: "NRML · carry", value: prod("NRML"), cls: "is-b" }, { id: "CNC", label: "CNC · delivery", value: prod("CNC"), cls: "is-swing" }]} size={112} />
-          <Donut label="Long against short" centre={open.length ? `${Math.round((long / open.length) * 100)}%` : "—"} sub="long" parts={[{ id: "long", label: "Long", value: long, cls: "is-long" }, { id: "short", label: "Short", value: open.length - long, cls: "is-short" }]} size={112} />
-        </div>
-        <div className="rv-tile">
-          <h4>Orders today</h4>
-          <Donut
-            label="Orders today"
-            centre={orders.length}
-            sub="orders"
-            parts={[
-              { id: "done", label: "Complete", value: st("COMPLETE"), cls: "is-long" },
-              { id: "wait", label: "Waiting", value: waiting, cls: "is-b" },
-              { id: "cancel", label: "Cancelled", value: st("CANCELLED"), cls: "is-none" },
-              { id: "rej", label: "Rejected", value: st("REJECTED"), cls: "is-short" },
-            ]}
-          />
-        </div>
+        {byPnl.length > 0 && (
+          <div className="rv-tile rv-tile--wide">
+            <h4>Profit and loss by position (today, live)</h4>
+            <Bars signed onPick={onPick} rows={byPnl.map((p) => ({ key: `${p.symbol}|${p.product}`, label: `${p.symbol} · ${p.product}`, value: p.pnl, words: rupees(p.pnl), note: `${p.symbol} ${p.product}: ${p.quantity > 0 ? "long" : p.quantity < 0 ? "short" : "closed"} ${Math.abs(p.quantity)}` }))} />
+          </div>
+        )}
         {holdings.length > 0 && (
           <div className="rv-tile">
             <h4>Holdings by value (% of the portfolio)</h4>

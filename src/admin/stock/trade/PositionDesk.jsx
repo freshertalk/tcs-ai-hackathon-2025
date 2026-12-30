@@ -299,7 +299,10 @@ function Ladder({ p, ltp, stop, target, unread }) {
 }
 
 /** The stock's own day: where the price is between the low and the high, against VWAP, with the waiting orders. */
+const onPhone = () => typeof window !== "undefined" && typeof window.matchMedia === "function" && Boolean((window.matchMedia("(max-width: 640px)") || {}).matches);
+
 function Tape({ ltp, q }) {
+  const [open] = useState(() => !onPhone()); // on a phone one line of it, the rest on a press
   if (!q) return null;
   const range = isNum(q.low) && isNum(q.high) && q.high > q.low;
   const at = (v) => Math.max(0, Math.min(100, ((v - q.low) / (q.high - q.low)) * 100));
@@ -307,8 +310,10 @@ function Tape({ ltp, q }) {
   const buyers = waiting > 0 ? (q.buyQty / waiting) * 100 : null;
   const vsVwap = awayPct(ltp, q.avgPrice);
   return (
-    <div className="pd-box">
-      <h4>The stock today</h4>
+    <details className="pd-box" open={open}>
+      <summary>
+        The stock today{isNum(vsVwap) ? <small> · {pct(vsVwap)} from VWAP</small> : null}
+      </summary>
       {range && (
         <div className="pd-range" role="img" aria-label={`Day range ${num(q.low)} to ${num(q.high)}, now ${num(ltp)}`}>
           <div className="pd-range__track">
@@ -350,7 +355,7 @@ function Tape({ ltp, q }) {
           </>
         )}
       </dl>
-    </div>
+    </details>
   );
 }
 
@@ -608,7 +613,7 @@ export function OrderStats({ stats }) {
   );
 }
 
-export function HoldingGlance({ x }) {
+export function HoldingGlance({ x, total: t }) {
   if (!x) return null;
   const stock = (r, f) => (r ? [r.symbol, pct(r[f]), cls(r[f])] : ["—", "", ""]);
   const item = (title, r, f) => {
@@ -620,6 +625,8 @@ export function HoldingGlance({ x }) {
       label="Holdings at a glance"
       items={[
         ["Stocks", x.count, `${x.inProfit} in profit · ${x.inLoss} in loss`],
+        t && ["Total P&L", signed(t.holdPnl), <>{pct(t.holdPnlPct)} on {rupees(t.invested)}</>, cls(t.holdPnl)],
+        t && ["Day’s P&L", signed(t.holdDay), <>worth {rupees(t.current)} now</>, cls(t.holdDay)],
         item("Best today", x.bestToday, "dayPct"),
         x.worstToday && item("Worst today", x.worstToday, "dayPct"),
         item("Best since bought", x.best, "pnlPct"),

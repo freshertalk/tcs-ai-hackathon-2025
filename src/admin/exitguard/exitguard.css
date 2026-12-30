@@ -481,10 +481,8 @@
 .xgc__why,
 .xgc__hint {
   margin: 0;
+  font-size: var(--t-small, 13px);
   color: var(--ink-2, #555);
-}
-.xgc__hint {
-  font-size: 12px;
 }
 .xgc__hint strong {
   color: var(--ink, #444);

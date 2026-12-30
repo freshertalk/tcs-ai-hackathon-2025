@@ -25,7 +25,7 @@ import { everyVisible } from "../../visible";
 import { useTopics } from "../../live";
 import { useExchangeNow } from "../../clock/exchangeClock";
 import { PositionEvidence, usePositionEvidence } from "../analyzer/EvidenceCard";
-import { FigureBand, PageBar, PageHead, SectionHead } from "../../ux/PageKit";
+import { PageBar, PageHead, SectionHead } from "../../ux/PageKit";
 import { Attention, HoldingGlance, MarginBar, OrderStats, PositionGlance, PositionMonitor, useDayQuotes, useExitCoach } from "./PositionDesk";
 import { attention, bookNumbers, holdingInsights, marginUse, minutesTo, orderAway, orderStats, posKey, roomToday } from "./positionMath";
 import "./trade.css";
@@ -338,7 +338,7 @@ function CoachPanel({ canExit, onExit, positions }) {
       <header className="an-card__head">
         <div>
           <h3>AI position coach</h3>
-          <p>The model reads your positions and holdings — quantity, average, live price, P&amp;L, product, funds — next to the desk’s live call and levels for each stock, and says what it would do. It advises only; any order is yours to place.</p>
+          <p>Reads your positions and holdings beside the desk’s live call and levels, and says what it would do. It advises only; any order is yours to place.</p>
         </div>
         <button type="button" className="adm-btn adm-btn--solid adm-btn--sm" onClick={ask} disabled={busy || !state.configured} data-tip="Ask the AI to read your book now. It uses your AI company's tokens, and runs only when you press it.">
           {busy ? "Reading your book…" : "Ask the coach"}
@@ -646,7 +646,7 @@ export default function Account({ compact = false, onOpen }) {
                 )}
                 {posFirst && glance}
                 <section className="an-card tr-card">
-                  {!compact && positions.length > 0 && <SectionHead title="All positions today" sub="Open and closed, in Kite’s columns" />}
+                  {!compact && positions.length > 0 && <SectionHead title="All positions today" sub={words(`Open and closed, in Kite’s columns${bookOn && Math.abs(book.pnl - book.day) >= 1 ? ` · ${signedMoney(book.pnl)} since entry` : ""}`)} />}
                   {positions.length === 0 ? (
                     <p className="tr-empty">{bookOn ? "No positions today." : unread("positions", "No positions today.")}</p>
                   ) : (
@@ -714,12 +714,10 @@ export default function Account({ compact = false, onOpen }) {
                     </div>
                   )}
                 </section>
-                {/* the AI coach reads the owner's account with the owner's AI credit: it is the owner's only */}
-                {!compact && trade.owner && <CoachPanel positions={positions} canExit={canTrade} onExit={(p) => setDialog({ kind: "exit", item: p, last: liveOf(p) ?? p.last })} />}
               </>
             )}
 
-            {tab === "holdings" && !compact && <HoldingGlance x={holdingInsights(holdings, (h) => liveOf(h) ?? h.last)} />}
+            {tab === "holdings" && !compact && <HoldingGlance x={holdingInsights(holdings, (h) => liveOf(h) ?? h.last)} total={tot} />}
             {tab === "holdings" && (
               <section className="an-card tr-card">
                 <p className="tr-note">
@@ -983,25 +981,31 @@ export default function Account({ compact = false, onOpen }) {
               </section>
             )}
 
-            {!compact && (
-              <FigureBand
-                label="Positions, holdings and margin"
-                items={[
-                  {
-                    label: "Positions · Total P&L",
-                    value: signedMoney(dayPnl),
-                    tone: tone(dayPnl),
-                    tip: "Today’s profit or loss on all positions, open and closed (the day’s M2M, by Zerodha’s own formula) — the same figure as the top bar and the dock, live with every streamed price.",
-                    sub: words(`${tot.open} open · ${positions.length - tot.open} closed today${bookOn && Math.abs(book.pnl - book.day) >= 1 ? ` · ${signedMoney(book.pnl)} since entry` : ""}${dayCharges ? ` · net ${signedMoney(dayCharges.net)} after ₹${num(Math.abs(dayCharges.total))} charges & taxes` : ""}`),
-                  },
-                  { label: "Holdings · Total P&L", value: signedMoney(tot.holdPnl), tone: tone(tot.holdPnl), tip: "Profit or loss on your delivery holdings against what you paid for them.", sub: `${pct(tot.holdPnlPct)} on ${money(tot.invested)}` },
-                  { label: "Holdings · Day’s P&L", value: signedMoney(tot.holdDay), tone: tone(tot.holdDay), tip: "How much your holdings have moved since yesterday’s close.", sub: `current value ${money(tot.current)}` },
-                  { label: "Margin available", value: equity ? money(equity.net) : "—", tip: "Equity margin available for new trades, as Zerodha reports it.", sub: equity ? `Margins used ${money(equity.used.debits)}` : d.errors.funds || "" },
-                ]}
-              />
-            )}
+          </>
+        )}
 
-            {!compact && (
+        {/* 30 Dec 2026: under the positions stands what may still be lost today, then the guards; the coach, the charts and the
+            log of this site follow. The band that said the P&L and the margin a third time is gone. */}
+        {!compact && (
+          <div className="tr-pair">
+            {trade.goal && <DailyGoalCard goal={trade.goal} onSaved={trade.reloadGoal} />}
+            <div>
+              <RiskGuard trade={trade} version={version} />
+            </div>
+          </div>
+        )}
+        {!compact && <RiskGuardianCard />}
+        {!compact && <ExitGuardCard />}
+        {d && !compact && (
+          <>
+            {/* the AI coach reads the owner's account with the owner's AI credit: it is the owner's only */}
+            {tab === "positions" && trade.owner && <CoachPanel positions={positions} canExit={canTrade} onExit={(p) => setDialog({ kind: "exit", item: p, last: liveOf(p) ?? p.last })} />}
+            <PositionsInsights
+              positions={positions.map((p) => ({ symbol: p.symbol, product: p.product, quantity: p.quantity, pnl: positionPnl(p, priceOf(p)) }))}
+              holdings={holdings.map((h) => ({ symbol: h.symbol, ...holdingNumbers(h, liveOf(h) ?? h.last) }))}
+              onPick={onOpen ? (k) => onOpen(String(k).split("|")[0]) : null}
+            />
+            <PageAi page="positions" title="AI review of your book" data={review} onDone={reloadReview} onOpen={onOpen} />
             <details className="tr-audit" onToggle={(e) => e.currentTarget.open && api("/api/admin/trading/audit").then((x) => setAudit(x.audit)).catch(() => setAudit([]))}>
               <summary>
                 <b>Activity on this site</b> — every switch change and every order sent from here
@@ -1020,27 +1024,9 @@ export default function Account({ compact = false, onOpen }) {
                 </ul>
               )}
             </details>
-            )}
+            
           </>
         )}
-
-        {/* the Exit Guard's switch, what it is watching and its record (5 Dec 2026); its popup is on every page */}
-        {/* 29 Dec 2026: the positions with their stops and Exit come first; the charts of them and the AI's review follow */}
-        {d && !compact && (
-          <>
-            <PositionsInsights
-              positions={positions.map((p) => ({ symbol: p.symbol, product: p.product, quantity: p.quantity, pnl: positionPnl(p, priceOf(p)) }))}
-              holdings={holdings.map((h) => ({ symbol: h.symbol, ...holdingNumbers(h, liveOf(h) ?? h.last) }))}
-              orders={orders}
-              onPick={onOpen ? (k) => onOpen(String(k).split("|")[0]) : null}
-            />
-            <PageAi page="positions" title="AI review of your book" data={review} onDone={reloadReview} onOpen={onOpen} />
-          </>
-        )}
-        {!compact && <RiskGuardianCard />}
-        {!compact && <ExitGuardCard />}
-        {!compact && trade.goal && <DailyGoalCard goal={trade.goal} onSaved={trade.reloadGoal} />}
-        {!compact && <RiskGuard trade={trade} version={version} />}
 
         {!compact && (
         <p className="vd-note tr-foot">

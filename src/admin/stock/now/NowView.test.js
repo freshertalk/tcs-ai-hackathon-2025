@@ -59,15 +59,13 @@ test("one page: the market, the board with every followed stock's calls (stronge
   expect(document.querySelector(".nw-conn").textContent).toMatch(/Live — every change shows at once/);
   // the market
   const tiles = [...document.querySelectorAll(".nw-tile")].map((t) => t.textContent);
-  expect(tiles[0]).toMatch(/NIFTY tideFallingNIFTY −0\.60%/);
-  expect(document.querySelector(".nw-tile--down")).toBeTruthy();
-  expect(tiles[1]).toMatch(/India VIX15\.20\+6\.50% today/);
-  expect(tiles[2]).toMatch(/GIFT NIFTY−0\.95%−0\.35% vs NIFTY/);
-  expect(tiles[3]).toMatch(/Sectors1 up · 8 downbest IT \+0\.30%/);
-  // the board in one number, the checks so far, the AI
-  expect(tiles[4]).toMatch(/▲ 1 ▽ 11 early call · 4 followed/);
-  expect(tiles[5]).toMatch(/Checked so far, 15 min60% of 40forecaster 55% of 120/);
-  expect(tiles[6]).toMatch(/AI reads today3 of 40right 58% of 12 checked/);
+  expect(screen.getByText("NIFTY tide").closest("div").textContent).toMatch(/Falling · −0\.60%/); // in the bar, once
+  expect(tiles[0]).toMatch(/India VIX15\.20\+6\.50% today/);
+  expect(tiles[1]).toMatch(/GIFT NIFTY−0\.95%−0\.35% vs NIFTY/);
+  expect(tiles[2]).toMatch(/Sectors1 up · 8 downbest IT \+0\.30%/);
+  // the checks so far, the AI; the board's count is in the bar and on its filters
+  expect(tiles[3]).toMatch(/Checked, 15 min60% of 40forecaster 55% of 120/);
+  expect(tiles[4]).toMatch(/AI reads today3 of 40right 58% of 12 checked/);
   // the board: the proven lean first, then the unproven one, then no lean, and last what could not be read
   const rows = [...document.querySelectorAll(".nw-table tbody tr")];
   expect(rows.map((r) => r.querySelector(".nw-sym").textContent)).toEqual(["RELIANCE", "TCS", "INFY", "NOSUCH"]);
@@ -95,7 +93,7 @@ test("one page: the market, the board with every followed stock's calls (stronge
   // the systems, each with its state in a word
   expect(document.querySelector(".nw-card h3 small").textContent).toBe("strongest proven leans first");
   const sys = [...document.querySelectorAll(".nw-sys li")];
-  expect(sys.map((x) => x.querySelector(".nw-sys__state").textContent)).toEqual(["On", "Learning", "Needs Zerodha"]);
+  expect(sys.map((x) => x.querySelector(".nw-sys__state").textContent)).toEqual(["Needs Zerodha", "On", "Learning"]); // what needs you first, the rest one press away
   expect(screen.getByText(/1 of 3 running/)).toBeTruthy();
   expect(screen.getByText(/Nothing on this page places an order/)).toBeTruthy();
 });
@@ -129,7 +127,7 @@ test("it says plainly what is not there yet: no model, no market, a lost connect
   expect(screen.getByText(/The evidence desk has not learned yet/).textContent).not.toMatch(/live now/);
   expect(screen.getByText(/No stock is followed yet/)).toBeTruthy();
   const tiles = [...document.querySelectorAll(".nw-tile")].map((t) => t.textContent);
-  expect(tiles.some((t) => /Checked so far, 15 minnone yetthe forecaster has no checks yet/.test(t))).toBe(true);
+  expect(tiles.some((t) => /Checked, 15 minnone yetno forecast checked yet/.test(t))).toBe(true);
   expect(tiles.some((t) => /AI reads today0 of 40switched off/.test(t))).toBe(true);
   expect(document.querySelector(".nw-pos")).toBeNull();
   // positions that could not be read are not "none"

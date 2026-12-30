@@ -68,11 +68,13 @@ export default function ExitGuardCard() {
           {stateWord}
         </span>
       </header>
-      <p className="xgc__lead">
-        Watches each open cash position on every live price. When one is in profit, has run far enough and the price turns back, a popup proposes closing <em>that one position</em> with a limit order at the best bid or offer. An order is sent only when you press Approve in the popup, and only while Trading is ON. It never opens a position, never squares off in bulk, and never sells at a net loss after charges.
-      </p>
+      <p className="xgc__lead">When a position in profit turns back, a popup proposes closing it with a limit order. An order is sent only when you press Approve in the popup, and only while Trading is ON. It never opens a position and never sells at a net loss after charges.</p>
       {s.enabled && !g.active && g.why && <p className="xgc__why">{g.why}</p>}
 
+      <details className="tr-fold" open={!s.enabled}>
+      <summary>
+        Settings: {s.sensitivity} · from {rs(s.minProfit)} net · {s.approveSecs} s to answer
+      </summary>
       <div className="xgc__form">
         <label className="xgc__check">
           <input type="checkbox" checked={s.enabled} disabled={saving} onChange={(e) => save({ enabled: e.target.checked })} /> Exit Guard on
@@ -104,6 +106,7 @@ export default function ExitGuardCard() {
       <p className="xgc__hint">
         <strong>Early</strong> speaks on the smallest pullback with 1 confirmation. <strong>Balanced</strong> waits for 2. <strong>Patient</strong> waits for a larger pullback and 3, so it speaks later and less often. Each change is saved at once.
       </p>
+      </details>
 
       {g.watching.length > 0 && (
         <>

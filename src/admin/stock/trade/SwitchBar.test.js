@@ -5,7 +5,7 @@ import { SwitchBar } from "./Account";
 const mockCalls = [];
 jest.mock("../../api", () => ({ api: (url, o) => (mockCalls.push([url, o]), Promise.resolve({})) }));
 
-const AUTO = { enabled: true, on: "09:15", off: "15:15", words: "ON at 9:15 AM and OFF at 3:15 PM on NSE trading days; OFF on weekends and market holidays. You can still turn it on or off yourself at any time.", today: { day: "2026-12-09", trading: true } };
+const AUTO = { enabled: true, on: "09:15", off: "15:15", words: "ON at 9:15 AM and OFF at 3:15 PM on NSE trading days; OFF on weekends and market holidays.", today: { day: "2026-12-09", trading: true } };
 const status = (over = {}) => ({ enabled: false, changedAt: null, limits: { maxQty: 5000, maxValue: 500000 }, connected: true, auto: AUTO, ...over });
 
 test("9 Dec 2026: the schedule is shown under the switch, with what OFF means; the box turns it off and on", async () => {

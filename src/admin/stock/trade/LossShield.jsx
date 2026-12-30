@@ -80,7 +80,7 @@ function Rooms({ standing, c, cooling }) {
       <Fact
         label="One trade may lose"
         text={isNum(s.trade.cap) ? money(Math.min(s.trade.cap, isNum(s.day.left) ? s.day.left : s.trade.cap)) : "—"}
-        note={isNum(s.trade.cap) ? `at its stop (${c.tradeLossPct}% of capital, and never more than today’s room)` : c.tradeLossPct > 0 ? "waiting for your capital from Zerodha" : "no limit set for one trade"}
+        note={isNum(s.trade.cap) ? `at its stop: ${c.tradeLossPct}% of capital, never over today’s room` : c.tradeLossPct > 0 ? "waiting for your capital from Zerodha" : "no limit set for one trade"}
         tip={`An order whose loss at its stop would be larger is refused, and the ticket says the size that fits. With no stop named the loss is measured ${c.assumedStopPct}% from the price.`}
       />
       <Fact
@@ -161,7 +161,7 @@ export default function LossShield({ data, onSaved, say }) {
           </h3>
           <p>
             {c.enabled
-              ? "Keeps one bad trade or one bad day from becoming a heavy loss, on real orders. It refuses a new position that breaks a limit below, and offers a losing position for closing in a popup with the order already set. Nothing is sent until you approve, and a way out is never blocked."
+              ? "Refuses a new position that breaks a limit below, and offers a losing one for closing in a popup. Nothing is sent until you approve; a way out is never blocked."
               : "Off. No limit below is in force: a new position is not checked against them, and a losing one is not offered for closing."}
           </p>
         </div>
@@ -178,13 +178,14 @@ export default function LossShield({ data, onSaved, say }) {
 
       {c.enabled && s && <Rooms standing={s} c={c} cooling={cooling} />}
       {c.enabled && s && (
-        <p className="vd-note">
+        <details className="tr-fold">
+          <summary>What is measured and checked</summary>
           {capital ? `Measured against ${money(capital)} (${c.capital > 0 ? "the capital you set" : "this morning’s available margin"}).` : "Your capital has not been read from Zerodha yet: the limits that are a share of it start once it is."}
           {c.noAddToLoser ? " No adding to a losing position." : ""}
           {c.circuitPct > 0 ? ` No position within ${c.circuitPct}% of a circuit limit that could lock it in.` : ""}
           {c.costPct > 0 ? ` No intraday entry whose charges are ${c.costPct}% or more of what it risks at its stop.` : ""}
           {c.exits ? " A losing position over a limit is offered for closing in a popup." : " Closing popups are off."}
-        </p>
+        </details>
       )}
       {c.enabled && !s && <p className="vd-note">Connect Zerodha to see today’s room against these limits.</p>}
 

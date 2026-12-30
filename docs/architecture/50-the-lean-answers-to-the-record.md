@@ -200,3 +200,8 @@ The Desk of one stock was 6,439 px high on a laptop and 12,516 px on a phone, be
 - **A side that loses is to watch only.** Its picks stand after the other side's, marked "watch only", on the page, on Home and in the assistant's answers. Its calls are still recorded, so the mark goes when the record earns it.
 - **The page**: one strip above the list says what such calls have been worth; a card shows the price, the plan with its odds, the lean, two reasons and what is against it, and the rest on a press. 11,517 → 5,601 px on a phone, 4,263 → 2,756 on a laptop.
 - **Looked at and left alone.** The daily check's "opening price range held 64.4% of 70%" counts a day with one stock as much as a day with twenty: of the 141 opens themselves 74% fell inside.
+
+## 12. Positions and Now: the trade first, the rest on a press (30 December 2026, evening)
+
+- **Positions.** Order of the page: what needs attention, one panel per open position, the day in one block, the table, then the goal beside the Loss Shield, the two guards, the coach and the review. The day's figures stood on it three times; the third is gone. How the Loss Shield measures, the Exit Guard's settings (while it is on) and "The stock today" (on a phone) open on a press. Stop, entry, now and target are one row on a phone as well.
+- **Now.** The open positions stand above the market tiles. On a phone each stock of the board is two lines (price and VWAP; the next 15 and 5 minutes) with the early call under them when there is one, instead of a table to push sideways: 3,967 → 2,132 px with a full board. Of the automatic systems only those that need the owner are open, the others fold.

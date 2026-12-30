@@ -89,6 +89,19 @@ function Split({ up, down }) {
 
 const EARLY = { warn: "turn?", up: "carry on ▲", down: "carry on ▽", alert: "momentum building", quiet: "going quiet" };
 
+const Systems = ({ list }) => (
+  <ul className="nw-sys">
+    {list.map((x) => (
+      <li key={x.id} className={`is-${x.state}`} data-tip={x.detail}>
+        <i aria-hidden="true" />
+        <b>{x.name}</b>
+        <span className="nw-sys__state">{STATE[x.state] || x.state}</span>
+        <small>{x.detail}</small>
+      </li>
+    ))}
+  </ul>
+);
+
 /** How strongly a row asks to be looked at: a proven lean first, then any lean, then a warning; no reading last. */
 const weight = (r) => {
   if (!r.available) return -1;
@@ -160,7 +173,9 @@ export default function NowView({ onOpen }) {
     const t = ticks.slow[r.symbol];
     return t && isNum(t.last) && isNum(t.prevClose) && t.prevClose > 0 ? ((t.last - t.prevClose) / t.prevClose) * 100 : r.changePct;
   };
-  const working = (d.systems || []).filter((x) => x.state === "on").length;
+  const systems = d.systems || [];
+  const working = systems.filter((x) => x.state === "on").length;
+  const flagged = systems.filter((x) => ["needs-zerodha", "needs-you", "attention", "unknown"].includes(x.state));
   // the bar's figures, from what the page already holds: the market, the board's count, your positions, the checks
   const heldPnl = held.reduce((sum, p) => sum + (isNum(p.pnl) ? p.pnl : 0), 0);
   const tideTone = m.tide && m.tide.label === "Rising" ? "up" : m.tide && m.tide.label === "Falling" ? "down" : "";
@@ -184,21 +199,44 @@ export default function NowView({ onOpen }) {
           { label: "Next 15 min", value: `▲ ${count.up} · ▽ ${count.down}`, tip: "Of the stocks on the board, how many the evidence leans up and down over the next 15 minutes." },
           { label: "Open positions", value: held.length ? `${held.length} · ${money(heldPnl)}` : book && book.available ? "none" : "not read", tone: held.length ? (heldPnl > 0 ? "up" : heldPnl < 0 ? "down" : "") : "", tip: "Your open NSE cash positions and their P&L at the streamed price." },
           { label: "Checked, 15 min", value: t15 && t15.n ? `${pc(t15.ok / t15.n)} of ${t15.n.toLocaleString("en-IN")}` : "none yet", more: true, tip: "Every call is kept and checked 15 minutes later: the share that ended on the side it named." },
-          { label: "Systems on", value: `${working} of ${(d.systems || []).length}`, more: true, tip: "The automatic systems that are running right now (the list is at the foot of the page)." },
+          { label: "Systems on", value: `${working} of ${systems.length}`, more: true, tip: "The automatic systems that are running right now (the list is at the foot of the page)." },
         ]}
         updatedAt={d.at || null}
         ariaLabel="Now at a glance"
       />
       {s.error && <p className="adm-alert adm-alert--info">{s.error}</p>}
 
+      {held.length > 0 && (
+        <div className="nw-card" aria-label="Your open positions">
+          <h3>
+            Your positions <small>{held.length} open · {book && book.live && book.streaming ? "P&L at the streamed price" : book && book.baseAt ? `P&L as Zerodha reported at ${clock(book.baseAt)}` : "P&L"}</small>
+          </h3>
+          <ul className="nw-pos">
+            {held.map((p) => {
+              const side = p.quantity > 0 ? "long" : "short";
+              return (
+                <li key={`${p.symbol}:${p.product}`}>
+                  <button type="button" className="nw-sym" onClick={() => onOpen && onOpen(p.symbol)} data-tip="Open this stock on the Desk">
+                    {p.symbol}
+                  </button>
+                  <span className={`nw-side is-${side}`}>
+                    {side === "long" ? "▲ LONG" : "▼ SHORT"} {Math.abs(p.quantity)}
+                  </span>
+                  <span className="nw-dim">
+                    avg {px(p.average)} · now <LivePrice value={p.last} />
+                  </span>
+                  <b className={p.pnl > 0 ? "is-up" : p.pnl < 0 ? "is-down" : undefined}>{money(p.pnl)}</b>
+                  <PositionEvidence reading={heldEv[`${p.symbol}|${side}`]} />
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+
       <div className="nw-tiles" aria-label="The market now">
         {m.available ? (
           <>
-            <div className={`nw-tile nw-tile--${m.tide && m.tide.label === "Rising" ? "up" : m.tide && m.tide.label === "Falling" ? "down" : "flat"}`} data-tip={m.tide ? m.tide.summary : ""}>
-              <small>NIFTY tide</small>
-              <b>{m.tide ? m.tide.label : "—"}</b>
-              <span>NIFTY {sgn(m.nifty && m.nifty.changePct)}</span>
-            </div>
             {m.sensex && (
               <div className={`nw-tile nw-tile--${m.sensex.changePct > 0 ? "up" : m.sensex.changePct < 0 ? "down" : "flat"}`} data-tip="SENSEX: BSE's index of 30 large companies.">
                 <small>SENSEX</small>
@@ -229,19 +267,10 @@ export default function NowView({ onOpen }) {
             <span>{m.reason || "Connect Zerodha to read NIFTY, the sectors, India VIX and GIFT NIFTY."}</span>
           </div>
         )}
-        <div className="nw-tile" data-tip="Of the stocks on the board, how many the evidence leans up, down, or carries an early call for, over the next 15 minutes.">
-          <small>The board, next 15 min</small>
-          <b>
-            <span className="is-up">▲ {count.up}</span> <span className="is-down">▽ {count.down}</span>
-          </b>
-          <span>
-            {count.warn} early call{count.warn === 1 ? "" : "s"} · {count.all} followed
-          </span>
-        </div>
         <div className="nw-tile" data-tip="Every call is kept and checked 15 minutes later. A lean counts as right when the price ended on the side it named. These are the live checks on this desk, not a promise.">
-          <small>Checked so far, 15 min</small>
+          <small>Checked, 15 min</small>
           <b>{t15 && t15.n ? `${pc(t15.ok / t15.n)} of ${t15.n.toLocaleString("en-IN")}` : "none yet"}</b>
-          <span>{f15 && f15.n ? `forecaster ${pc(f15.ok / f15.n)} of ${f15.n.toLocaleString("en-IN")}` : "the forecaster has no checks yet"}</span>
+          <span>{f15 && f15.n ? `forecaster ${pc(f15.ok / f15.n)} of ${f15.n.toLocaleString("en-IN")}` : "no forecast checked yet"}</span>
         </div>
         <div className="nw-tile" data-tip="The AI is asked about a stock you open only when its readings are undecided, within the daily limit (AI page).">
           <small>AI reads today</small>
@@ -255,34 +284,6 @@ export default function NowView({ onOpen }) {
         <Suspense fallback={null}>
           <Skyline items={m.sectors.map((x) => ({ symbol: x.name, changePct: x.changePct }))} title="Sectors today" what="The sectors in 3D" wide />
         </Suspense>
-      )}
-
-      {held.length > 0 && (
-        <div className="nw-card" aria-label="Your open positions">
-          <h3>
-            Your positions <small>{held.length} open · {book && book.live && book.streaming ? "P&L at the streamed price" : book && book.baseAt ? `P&L as Zerodha reported at ${clock(book.baseAt)}` : "P&L"}</small>
-          </h3>
-          <ul className="nw-pos">
-            {held.map((p) => {
-              const side = p.quantity > 0 ? "long" : "short";
-              return (
-                <li key={`${p.symbol}:${p.product}`}>
-                  <button type="button" className="nw-sym" onClick={() => onOpen && onOpen(p.symbol)} data-tip="Open this stock on the Desk">
-                    {p.symbol}
-                  </button>
-                  <span className={`nw-side is-${side}`}>
-                    {side === "long" ? "▲ LONG" : "▼ SHORT"} {Math.abs(p.quantity)}
-                  </span>
-                  <span className="nw-dim">
-                    avg {px(p.average)} · now <LivePrice value={p.last} />
-                  </span>
-                  <b className={p.pnl > 0 ? "is-up" : p.pnl < 0 ? "is-down" : undefined}>{money(p.pnl)}</b>
-                  <PositionEvidence reading={heldEv[`${p.symbol}|${side}`]} />
-                </li>
-              );
-            })}
-          </ul>
-        </div>
       )}
 
       <div className="nw-card" aria-label="The board">
@@ -342,19 +343,19 @@ export default function NowView({ onOpen }) {
                         <LivePrice value={lastOf(r)} />
                         <small className={isNum(day) ? (day >= 0 ? "is-up" : "is-down") : ""}>{sgn(day)}</small>
                       </td>
-                      <td>{r.available ? <Lean c={r.calls[15]} /> : null}</td>
-                      <td>{r.available ? <Lean c={r.calls[5]} /> : null}</td>
+                      <td data-label="15 min">{r.available ? <Lean c={r.calls[15]} /> : null}</td>
+                      <td data-label="5 min">{r.available ? <Lean c={r.calls[5]} /> : null}</td>
                       <td>{r.available ? <Split up={r.up} down={r.down} /> : null}</td>
-                      <td>
+                      <td data-label="Early call" className={r.available && r.early && EARLY[r.early.tone] ? "" : "is-none"}>
                         {r.available && r.early && EARLY[r.early.tone] ? (
                           <span className={`nw-early nw-early--${r.early.tone}`} data-tip={r.early.read}>
                             {EARLY[r.early.tone]}
                           </span>
                         ) : (
-                          <span className="nw-dim">{r.available ? "nothing unusual" : ""}</span>
+                          <span className="nw-dim">{r.available ? "none" : ""}</span>
                         )}
                       </td>
-                      <td className={`is-num ${isNum(r.vsVwapPct) ? (r.vsVwapPct >= 0 ? "is-up" : "is-down") : ""}`}>{r.available ? sgn(r.vsVwapPct) : ""}</td>
+                      <td data-label="VWAP" className={`is-num ${isNum(r.vsVwapPct) ? (r.vsVwapPct >= 0 ? "is-up" : "is-down") : ""}`}>{r.available ? sgn(r.vsVwapPct) : ""}</td>
                       <td className="is-num">{r.available && isNum(r.volumeX) ? `${r.volumeX}×` : ""}</td>
                       <td>
                         <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={() => onOpen && onOpen(r.symbol)}>
@@ -372,18 +373,13 @@ export default function NowView({ onOpen }) {
 
       <div className="nw-card" aria-label="The automatic systems">
         <h3>
-          The automatic systems <small>{working} of {(d.systems || []).length} running</small>
+          The automatic systems <small>{working} of {systems.length} running{flagged.length ? "" : ", none needs you"}</small>
         </h3>
-        <ul className="nw-sys">
-          {(d.systems || []).map((x) => (
-            <li key={x.id} className={`is-${x.state}`} data-tip={x.detail}>
-              <i aria-hidden="true" />
-              <b>{x.name}</b>
-              <span className="nw-sys__state">{STATE[x.state] || x.state}</span>
-              <small>{x.detail}</small>
-            </li>
-          ))}
-        </ul>
+        {flagged.length > 0 && <Systems list={flagged} />}
+        <details className="tr-fold">
+          <summary>{flagged.length ? "All the others" : "Each system and what it is doing"}</summary>
+          <Systems list={systems.filter((x) => !flagged.includes(x))} />
+        </details>
       </div>
       <p className="nw-foot">A call is a measured chance, never a promise: most leans are a few points over the usual rate, and each is checked 15 minutes later. Nothing on this page places an order.</p>
     </section>

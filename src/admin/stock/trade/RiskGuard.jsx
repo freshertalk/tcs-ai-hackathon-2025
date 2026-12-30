@@ -79,7 +79,7 @@ export default function RiskGuard({ trade, version }) {
           <p>
             {c.enabled
               ? "Extra limits of your own, beside the Loss Shield above: a cap on orders and positions, a gain to lock in, or a loss limit in rupees. Whichever limit is reached first stops new trades; exits, cancels and stop changes always go through."
-              : "Off, and it can stay off: the Loss Shield above already limits what a trade, a day and a week may lose. Switch this on for a cap on orders or open positions, or to lock in a day’s gain."}
+              : "Off, and it can stay off: the Loss Shield limits a trade, a day and a week. Switch it on for a cap on orders or open positions, or to lock in a day’s gain."}
           </p>
         </div>
         <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={() => setForm(form ? null : { enabled: c.enabled || !c.dailyLoss ? true : c.enabled, dailyLoss: c.dailyLoss || "", profitLock: c.profitLock || "", maxOrders: c.maxOrders || "", maxOpen: c.maxOpen || "" })} data-tip="Set the daily loss limit, an optional profit lock, and caps on orders and open positions.">

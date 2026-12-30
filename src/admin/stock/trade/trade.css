@@ -711,6 +711,47 @@
 .tr-foot {
   margin-top: 4px;
 }
+/* 30 Dec 2026: the day's goal beside the Loss Shield; settings and explanations one press away */
+.tr-pair,
+.tr-pair > div {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+  min-width: 0;
+}
+@media (min-width: 1100px) {
+  .tr-pair {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .tr-pair .dg__now {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tr-pair .rg__gauges {
+    grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  }
+}
+.tr-fold {
+  color: var(--ink-3);
+  font-size: var(--t-small);
+  line-height: 1.5;
+}
+.tr-fold > summary {
+  color: var(--accent);
+  cursor: pointer;
+}
+.tr-fold[open] > summary {
+  margin-bottom: 8px;
+}
+@media (max-width: 720px) {
+  .ls .rg__gauges {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .ls .rg-gauge__top {
+    display: grid;
+    gap: 0;
+  }
+}
 
 /* ---- research */
 .rs {

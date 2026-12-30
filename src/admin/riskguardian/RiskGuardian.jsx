@@ -426,9 +426,7 @@ export default function RiskGuardianCard() {
           Kill Switch
         </button>
       </header>
-      <p className="gdn__lead">
-        An adaptive trailing stop and capital protection engine. For every open position it works out a stop from how that stock is moving right now, keeps it just outside the stock's own normal pullbacks, only ever moves it closer, and guards the day with a profit floor and a loss limit.
-      </p>
+      <p className="gdn__lead">Works out a stop for every open position from how that stock moves now, only ever moves it closer, and guards the day with a profit floor and a loss limit.</p>
 
       <div className="gdn-modes" role="radiogroup" aria-label="Risk Guardian mode">
         {Object.entries(MODES).map(([k, m]) => (
@@ -438,6 +436,7 @@ export default function RiskGuardianCard() {
           </button>
         ))}
       </div>
+      <p className="gdn-mode__now">{MODES[mode].text}</p>
       {g.why && mode !== "off" && <p className="tr-note">{g.why}</p>}
       {mode === "paper" && g.tradingOn && bare > 0 && (
         <div className="tr-note is-bad gdn-banner gdn-paper-bare" role="alert">

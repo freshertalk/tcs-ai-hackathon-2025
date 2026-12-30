@@ -51,7 +51,7 @@ test("it shows the room left today and this week, what one trade may lose, and t
   expect(text).toContain("One trade may lose₹5,000");
   expect(text).toContain("Losing trades in a row1 of 3");
   expect(text).toContain("Measured against ₹5,00,000 (this morning’s available margin).");
-  expect(text).toMatch(/Nothing is sent until you approve, and a way out is never blocked/);
+  expect(text).toMatch(/Nothing is sent until you approve; a way out is never blocked/);
   // the bar DRAINS: 6,000 of 10,000 left = 60%
   const meter = screen.getByRole("meter", { name: /Room left today: 60% of the room left/ });
   expect(meter.firstChild.style.width).toBe("60%");

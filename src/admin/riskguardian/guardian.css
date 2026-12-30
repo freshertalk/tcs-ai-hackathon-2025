@@ -65,15 +65,14 @@
 .adm .gdn-quiet,
 .adm .gdn-health {
   color: var(--ink-2, #555);
+  font-size: var(--t-small, 13px);
 }
 .adm .gdn-hint,
 .adm .gdn-health {
   font-size: 12px;
 }
-.adm .gdn-quiet {
-  padding: 10px 12px;
-  border: 1px dashed var(--line-2, #ddd);
-  border-radius: 8px;
+.adm .gdn-mode__now {
+  display: none;
 }
 .adm .gdn__sub {
   font-size: var(--t-small, 13px);
@@ -716,9 +715,21 @@
 
 /* a narrow screen: the three choices stack */
 @media (max-width: 639.98px) {
-  .adm .gdn-modes,
   .adm .gdn-presets {
     grid-template-columns: minmax(0, 1fr);
+  }
+  /* the three modes in one row; what the chosen one does stands under them */
+  .adm .gdn-mode {
+    place-items: center;
+    align-content: center;
+  }
+  .adm .gdn-mode span {
+    display: none;
+  }
+  .adm .gdn-mode__now {
+    display: block;
+    color: var(--ink-2, #555);
+    font-size: var(--t-small, 13px);
   }
   .adm .gdn-setup div {
     grid-template-columns: minmax(0, 1fr);
