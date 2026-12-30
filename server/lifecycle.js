@@ -121,6 +121,16 @@ function lastStop(file) {
   }
 }
 
+/**
+ * Was this stop asked for while memory was fine (a deploy, a restart by hand), and made at or after `since` (ms)? The memory governor
+ * (memory.js) and pm2's limit send the same signals, so both the heap and the resident size must be below the governor's "tight" 72%.
+ */
+function plainStop(stop, since = 0, { limitMB = memoryLimitMB() || 1024, heapLimitMB = require("node:v8").getHeapStatistics().heap_size_limit / 1048576 } = {}) {
+  const at = stop && stop.at ? Date.parse(stop.at) : NaN;
+  const fits = (used, limit) => Number.isFinite(used) && used < limit * 0.72;
+  return Number.isFinite(at) && at >= since && /SIGINT|SIGTERM|shutdown/.test(String(stop.signal)) && fits(stop.rssMB, limitMB) && fits(stop.heapMB, heapLimitMB);
+}
+
 /** pm2's memory limit for this app in MB (pm2 passes max_memory_restart in bytes), or null when not run by pm2 with one. */
 function memoryLimitMB(env = process.env) {
   const n = Number(env.max_memory_restart);
@@ -219,4 +229,4 @@ function pm2Facts(env = process.env) {
   return { id: env.pm_id, name: env.name || null, restarts: Number.isFinite(n) ? n : null };
 }
 
-module.exports = { stats, installCrashHandlers, makeShutdown, watchStalls, recordCrash, lastCrash, pm2Facts, recordStop, lastStop, memoryLimitMB };
+module.exports = { stats, installCrashHandlers, makeShutdown, watchStalls, recordCrash, lastCrash, pm2Facts, recordStop, lastStop, plainStop, memoryLimitMB };

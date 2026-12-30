@@ -45,7 +45,8 @@ class Supervisor {
    * @param duties        [{ id, name, what, due: () => string, run: async () => any, quietOnly?: boolean, every?: ms }]
    * @param isTradingDay  (YYYY-MM-DD) => boolean (the exchange calendar); weekdays when not given
    */
-  constructor({ docs = null, duties = [], isTradingDay = weekdayOf, now = () => Date.now(), log = console, graceMs = 0, startedAt = null, quietFrom = 8 * 60 + 30, quietTo = 15 * 60 + 35 } = {}) {
+  constructor({ docs = null, duties = [], isTradingDay = weekdayOf, now = () => Date.now(), log = console, graceMs = 0, startedAt = null, quietFrom = 8 * 60 + 30, quietTo = 15 * 60 + 35, stoppedPlainly = null } = {}) {
+    this.stoppedPlainly = stoppedPlainly; // (since ms) => true when the last process was asked to stop after that (a deploy), not lost
     // 8 Dec 2026 (additive): the hours heavy duties wait for (the app passes the owner's 7:45 AM; 8:30 AM stays the default)
     this.quietFrom = quietFrom;
     this.quietTo = quietTo;
@@ -95,6 +96,23 @@ class Supervisor {
       if (!rec || !rec.inFlight) continue;
       found = true;
       const d = this.duties.find((x) => x.id === id) || { id, name: id };
+      // 30 Dec 2026: a deploy or a restart by hand is no fault of the duty: it runs again at once, and nothing is held against it.
+      // (Every one was put down to memory, with a pause that doubled.)
+      let plain = false;
+      try {
+        plain = Boolean(this.stoppedPlainly && this.stoppedPlainly(Date.parse(rec.inFlight)));
+      } catch (_) {
+        plain = false;
+      }
+      if (plain) {
+        rec.lastRunAt = null;
+        rec.gap = 0;
+        rec.lastError = "";
+        rec.inFlight = null;
+        this._event({ id, name: d.name, kind: "interrupted", reason: rec.lastReason || "", error: "The server was restarted while this ran (a new version, or a restart by hand); it starts again by itself." });
+        this.log.log(`[supervisor] ${d.name}: a restart cut it short; it starts again`);
+        continue;
+      }
       const base = d.every || MIN_GAP;
       rec.failed = (rec.failed || 0) + 1;
       rec.died = (rec.died || 0) + 1;

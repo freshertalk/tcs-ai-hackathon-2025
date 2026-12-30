@@ -106,6 +106,7 @@ const { LiveHub, watchDocs } = require("./live");
 const { safeRoutes } = require("./safe-routes");
 const { openSse } = require("./sse"); // 28 Dec 2026: a stream that ends itself when its page stops reading
 const { Supervisor } = require("./supervisor");
+const { lastStop, plainStop } = require("./lifecycle");
 const { TrainGuard, guardHeavyDuties } = require("./train-guard");
 const { groupsOf, cleanGroup } = require("./market/groups");
 const { MorningAI } = require("./morning-ai");
@@ -3216,6 +3217,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       // nothing in the first 5 minutes after a start (none under the test runner unless a test asks)
       graceMs: opts.supervisorGraceMs !== undefined ? opts.supervisorGraceMs : process.env.NODE_TEST_CONTEXT ? 0 : 5 * 60000,
       isTradingDay: (d) => nseCalendar.isTradingDay(d),
+      stoppedPlainly: (since) => plainStop(lastStop(path.join(dataDir, "last-stop.json")), since), // a deploy is no fault of the duty it cut short
       ...(ownerHours ? { quietFrom: hours.HEAVY_FROM, quietTo: hours.HEAVY_TO } : {}), // 8 Dec 2026: the owner's 7:45 AM
       duties: [
         {

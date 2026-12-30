@@ -166,6 +166,34 @@ test("the supervisor: a duty the server died during is counted as failed and pau
   assert.equal(rec.died, 0);
 });
 
+test("30 Dec 2026: a duty cut short by a deploy starts again at once; one lost to memory still waits", async () => {
+  const start = async (dir) => {
+    const s1 = new Supervisor({ docs: new FileDocs(dir), duties: [{ id: "lab", name: "Set-up lab", what: "", due: () => "behind", run: () => new Promise(() => {}) }], now: () => T0, log: quiet });
+    s1.tick();
+    await new Promise((r) => setImmediate(r));
+  };
+  const after = (dir, stop) => {
+    let done = false;
+    const lims = { limitMB: 1024, heapLimitMB: 800 };
+    return new Supervisor({ docs: new FileDocs(dir), duties: [{ id: "lab", name: "Set-up lab", what: "", due: () => (done ? "" : "behind"), run: async () => (done = true) }], now: () => T0 + MIN, log: quiet, stoppedPlainly: (since) => lifecycle.plainStop(stop, since, lims) });
+  };
+  const at = (ms) => new Date(ms).toISOString();
+  const deploy = tmp();
+  await start(deploy);
+  const s2 = after(deploy, { at: at(T0 + 20000), signal: "SIGINT", rssMB: 420, heapMB: 260 });
+  assert.equal(s2.status().events[0].kind, "interrupted");
+  assert.notEqual(s2.status().duties[0].state, "failed");
+  assert.equal(await s2.tick(), "lab", "no pause: it was not the duty's fault");
+  // the same signal for memory (the heap or the resident size), a stop from before the duty began, and no stop at all: as before
+  for (const stop of [{ at: at(T0 + 20000), signal: "SIGINT", rssMB: 900, heapMB: 300 }, { at: at(T0 + 20000), signal: "SIGTERM", rssMB: 600, heapMB: 720 }, { at: at(T0 - 60000), signal: "SIGINT", rssMB: 420, heapMB: 260 }, null]) {
+    const dir = tmp();
+    await start(dir);
+    const s = after(dir, stop);
+    assert.equal(s.status().duties[0].state, "failed", JSON.stringify(stop));
+    assert.equal(await s.tick(), null);
+  }
+});
+
 test("the supervisor waits out its grace after a start", async () => {
   let now = T0;
   const ran = [];
