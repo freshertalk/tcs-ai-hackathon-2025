@@ -89,6 +89,7 @@ export default function HeldHere({ symbol, px, picture = null, old = null }) {
                       side: long ? "SELL" : "BUY",
                       product: p.product,
                       type: "SL-M",
+                      closes: true,
                       quantity: bare,
                       trigger: stopFor(p, picture, last),
                       ltp: last,

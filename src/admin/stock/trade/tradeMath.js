@@ -144,8 +144,8 @@ export function sizeForRisk(risk, entry, stop) {
 
 /**
  * The stop-loss order that protects a filled entry: the opposite side, same product and
- * quantity, a stop-market order triggered at the stop. It is a ticket to confirm, never
- * something sent by itself.
+ * quantity, a stop-market order triggered at the stop. It goes on the owner's own press, never
+ * by itself.
  */
 export function stopTicket(entry, stop) {
   if (!entry || !(Number(stop) > 0)) return null;
@@ -157,5 +157,6 @@ export function stopTicket(entry, stop) {
     type: "SL-M",
     quantity: Number(entry.quantity),
     trigger: Number(stop),
+    closes: true, // the ticket asks for no stop of its own
   };
 }

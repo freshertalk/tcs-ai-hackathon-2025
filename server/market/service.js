@@ -31,7 +31,7 @@ const { withOptions } = require("./picture");
 const { buildVerdict } = require("./verdict");
 const { buildTape, fastRead, barStart, openingRange } = require("./intraday");
 const { FlowEngine } = require("./flow");
-const { lastBarIn, replayDayAsync, combine, DEFAULT_COST_PCT } = require("./replay");
+const { lastBarIn, replayDayAsync, combine, defaultCostPct } = require("./replay");
 const { KiteTicker } = require("./ticker");
 const { Universe } = require("./universe");
 const { IndexList } = require("./indexlist");
@@ -1270,7 +1270,7 @@ class MarketService {
     if (!SYMBOL_RE.test(symbol)) throw new MarketError("That is not a valid symbol.", "invalid");
     if (this.mode() !== "kite") return { available: false, symbol, reason: "The replay needs intraday bars, which come with the Zerodha connection." };
     const asked = Number(costPct);
-    const cost = costPct !== undefined && costPct !== null && costPct !== "" && Number.isFinite(asked) ? Math.max(0, Math.min(1, asked)) : DEFAULT_COST_PCT;
+    const cost = costPct !== undefined && costPct !== null && costPct !== "" && Number.isFinite(asked) ? Math.max(0, Math.min(1, asked)) : defaultCostPct();
     const now = this.now();
     const key = `${symbol}|${cost}`;
     const hit = this._replayAt.get(key);
@@ -1323,7 +1323,7 @@ class MarketService {
     if (this.mode() !== "kite") return { available: false, symbol, reason: "Paper trading on history replays 5-minute bars, which come with the Zerodha connection." };
     const want = Math.max(1, Math.min(60, Math.round(Number(sessions) || 20)));
     const asked = Number(costPct);
-    const cost = costPct !== undefined && costPct !== null && costPct !== "" && Number.isFinite(asked) ? Math.max(0, Math.min(1, asked)) : DEFAULT_COST_PCT;
+    const cost = costPct !== undefined && costPct !== null && costPct !== "" && Number.isFinite(asked) ? Math.max(0, Math.min(1, asked)) : defaultCostPct();
     const now = this.now();
     const today = istDate(now);
     // about 1.6 calendar days per session, plus room for the warm-up session before the first
@@ -1530,7 +1530,7 @@ class MarketService {
     } catch (_) {
       openHint = null;
     }
-    const p = buildIntradayPlan({ daily: d.candles, forming, bars5, outlook: out, nifty: ix ? ix.candles : null, gift, marketOpen, costPct: DEFAULT_COST_PCT, options, marketCue, news, openHint });
+    const p = buildIntradayPlan({ daily: d.candles, forming, bars5, outlook: out, nifty: ix ? ix.candles : null, gift, marketOpen, costPct: defaultCostPct(), options, marketCue, news, openHint });
     const res = { ...p, symbol, source: d.source, stale: Boolean(d.stale), marketOpen, outlookBasis: outlook && outlook.available ? "full" : "chart and odds", at: new Date(now).toISOString() };
     if (this._planAt.size > 80) this._planAt.clear();
     this._planAt.set(key, { at: now, out: res });

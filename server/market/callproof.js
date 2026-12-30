@@ -130,9 +130,14 @@ function tOf(rows) {
   return e > 1e-12 ? Math.round((mean / e) * 100) / 100 : null;
 }
 
-/** The figure the Desk shows, and the words its calls may use (market/standing.js). @returns the shape of BUILT_IN */
+/**
+ * The figure the Desk shows, and the words its calls may use (market/standing.js). @returns the shape of BUILT_IN
+ * The days are kept with the assumed slippage in them. Once the desk has measured its own (costs.js useSlip), the difference is taken
+ * off here, on the same legs as above: both of a call that ended at its stop or on the clock, the entry alone of one at its target.
+ */
 function trustOf(days) {
-  const rows = Object.keys(days || {}).sort().slice(-KEEP).map((d) => days[d]).filter((d) => Array.isArray(d) && d[0] > 0);
+  const more = COSTS.slipPct() - COSTS.SLIP_PCT;
+  const rows = Object.keys(days || {}).sort().slice(-KEEP).map((d) => days[d]).filter((d) => Array.isArray(d) && d[0] > 0).map((d) => (more ? [d[0], d[1], d[2], d[3], d[4], d[5] - more * (2 * d[0] - d[1])] : d));
   if (rows.length < MIN_DAYS) return BUILT_IN;
   const t = rows.reduce((a, d) => a.map((x, i) => x + d[i]), [0, 0, 0, 0, 0, 0]);
   const pct = (i, by = 100) => Math.round((t[i] / t[0]) * by);

@@ -153,6 +153,7 @@ const { IndexHistory, IndexError } = require("./index-history");
 const { WorldLean } = require("./worldlean");
 const { TopPicks, PicksError } = require("./picks");
 const { JournalCapture } = require("./journal-capture");
+const { RealFeedback } = require("./realfeedback");
 const { WhatsAppService, mountWhatsApp } = require("./whatsapp");
 const { buildHealth } = require("./health");
 const opsReport = require("./ops-report");
@@ -1705,6 +1706,22 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   /* ------------------------------------------- stock report: the account and trading */
   // the journal reads today's trades from Kite by itself (Kite keeps only the current day's)
   const journalCapture = opts.journalCaptureService || new JournalCapture({ trading, market, now: opts.now, log: opts.log || console });
+  // 30 Dec 2026: what the owner's own orders gave away and what their trades made (server/realfeedback.js). Real fills only; the
+  // slippage kept from the last run is in use from here on, and it is measured again after each read of the trades. No timer.
+  const realFeedback = opts.realFeedback || (trading.journal && new RealFeedback({ docs: store.docs, journal: trading.journal, planOf: (s, ms) => tradeCore.lastCard(s, ms), now: opts.now, log: opts.log || console }));
+  if (realFeedback) {
+    trading.onSent = (o) => realFeedback.sent(o);
+    trading.ownLine = (s) => {
+      const c = tradeCore.lastCard(s, 10 * 60000);
+      return realFeedback.line({ grade: c && c.grade, setup: c && (c.setup ? c.setup.id : "level") });
+    };
+    journalCapture.after = () => realFeedback.refresh();
+  }
+  // the stop-loss a ticket offers with an entry: the desk's own plan, when its newest card is on that side
+  trading.planStop = (s, side) => {
+    const c = tradeCore.lastCard(s, 10 * 60000);
+    return c && c.plan && c.plan.side === (side === "BUY" ? "long" : "short") ? c.plan.stop : null;
+  };
   if (opts.journalCapture !== false) journalCapture.start();
   mountTrading(app, { trading, ai, requireSuper, requireTrader, limiter, capture: journalCapture });
 
@@ -2891,6 +2908,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       log: opts.log || console,
       isTradingDay: (d) => nseCalendar.isTradingDay(d),
     });
+  tradeCore.own = realFeedback; // the owner's own trades, in a line of their own beside the desk's record
   if (market.ticker && opts.tradeCoreWatch !== false && opts.alertWatch !== false && !underTest) tradeCore.start();
   const coreWrap = (fn) => async (req, res) => {
     try {
@@ -4040,7 +4058,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   const critical = opts.critical || new CriticalAlerts({ docs: store.docs, now: opts.now, log: opts.log || console, flags, metrics, publish: () => live.publish("critical", "alert") });
   // the guardians' and the exit coach's popups (trading.notice): the ones that warn or alarm are kept
   trading.onNotice = (n) => {
-    if (n && (n.level === "danger" || n.level === "warn")) critical.add({ kind: "notice", level: n.level, title: n.title, body: n.text, symbol: n.symbol });
+    if (n && (n.level === "danger" || n.level === "warn")) critical.add({ ...(n.kind === "no-stop" ? { id: `no-stop:${n.entry.orderId}`, kind: "no-stop" } : { kind: "notice" }), level: n.level, title: n.title, body: n.text, symbol: n.symbol });
   };
   // Zerodha's order updates on the market socket: rejections and stop-loss fills (and, quieter, other fills)
   if (market.ticker && typeof market.ticker.on === "function") {
@@ -4050,6 +4068,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       const a = alertForOrder(m.data, open ? open.side : "");
       if (a) critical.add(a);
       sniper.noteOrder(m.data); // what a stop's fill cost against its trigger
+      if (realFeedback) realFeedback.noteOrder(m.data);
     });
   }
   {

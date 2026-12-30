@@ -42,7 +42,7 @@ const MIN_STOCKS = 30;
 const TOP = 10;
 const MIN_PRICE = 50; // rupees
 const MIN_TURNOVER = 25e7; // rupees a day, the 20-session average (₹25 crore): liquid enough for an intraday order
-const COST_PCT = require("./costs").roundTripPct(); // a round trip, the figure every engine uses (0.08 before 30 Dec 2026)
+const COSTS = require("./costs"); // roundTripPct(): a round trip, the figure every engine uses (0.08 before 30 Dec 2026)
 const LAMBDAS = [1000, 100, 10, 1, 0.1];
 const PASS = { dates: 60, t: 2 };
 const SHAPE_MIN_DATES = 60; // sessions of 5-minute shapes before the correction is first fitted
@@ -627,7 +627,7 @@ async function bench(stocks, { pause = async () => {} } = {}) {
       calls += 1;
       if (side === went) hits += 1;
       if (usual === went) drift += 1;
-      net += side * x.ocN * 100 - COST_PCT;
+      net += side * x.ocN * 100 - COSTS.roundTripPct();
     }
     if (calls >= 5) {
       seen.dHit.push(((hits - drift) / calls) * 100);
@@ -640,7 +640,7 @@ async function bench(stocks, { pause = async () => {} } = {}) {
       if (!leaning.has(x) || sgn(x.ocN) === 0) continue;
       tot.tenCalls += 1;
       if (sgn(x.pd) === sgn(x.ocN)) tot.tenHits += 1;
-      tot.tenNet += sgn(x.pd) * x.ocN * 100 - COST_PCT;
+      tot.tenNet += sgn(x.pd) * x.ocN * 100 - COSTS.roundTripPct();
     }
   }
   await pause();
@@ -749,7 +749,7 @@ async function bench(stocks, { pause = async () => {} } = {}) {
     scored,
     stocks: use.length,
     shapeSessions: shapeDates,
-    rules: { warm: WARM, minTrain: MIN_TRAIN, fold: FOLD, dates: PASS.dates, t: PASS.t, top: TOP, minPrice: MIN_PRICE, minTurnoverCr: MIN_TURNOVER / 1e7, costPct: COST_PCT },
+    rules: { warm: WARM, minTrain: MIN_TRAIN, fold: FOLD, dates: PASS.dates, t: PASS.t, top: TOP, minPrice: MIN_PRICE, minTurnoverCr: MIN_TURNOVER / 1e7, costPct: COSTS.roundTripPct() },
     rows,
     model,
   };
@@ -872,4 +872,4 @@ function rankNow(stocks, model) {
   return { available: true, version: VERSION, date, stocks: at.length, eligible: list.length, market: { rangeX: r2(Math.exp(cs.market.mk)), move: r2(cs.market.mr1) }, list };
 }
 
-module.exports = { VERSION, WARM, MIN_TRAIN, FOLD, MAX_SESSIONS, MIN_STOCKS, TOP, MIN_PRICE, MIN_TURNOVER, COST_PCT, PASS, BEATS_RULE, WORSE_RULE, BEATS_DRIFT, WORSE_DRIFT, HELPS, A_FEATURES, D_FEATURES, B_FEATURES, clean, readings, shapeOf, shapeRow, ranks, crossSection, chooseFit, bench, rankNow };
+module.exports = { VERSION, WARM, MIN_TRAIN, FOLD, MAX_SESSIONS, MIN_STOCKS, TOP, MIN_PRICE, MIN_TURNOVER, PASS, BEATS_RULE, WORSE_RULE, BEATS_DRIFT, WORSE_DRIFT, HELPS, A_FEATURES, D_FEATURES, B_FEATURES, clean, readings, shapeOf, shapeRow, ranks, crossSection, chooseFit, bench, rankNow };

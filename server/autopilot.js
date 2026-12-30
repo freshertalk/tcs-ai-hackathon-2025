@@ -40,7 +40,7 @@ const SECTION = "## What the autopilot has measured (written by itself after eve
 const MAX_UNIVERSE = 20;
 const PAUSE_AFTER = 12; // settled proposals before a setup can be paused
 const KEEP_DAYS = 200;
-const COST_PCT = require("./market/costs").roundTripPct(); // round-trip cost counted in every graded proposal (0.1 before 30 Dec 2026)
+const COSTS = require("./market/costs"); // the round-trip cost counted in every graded proposal (0.1 before 30 Dec 2026)
 const num = (x) => typeof x === "number" && Number.isFinite(x);
 const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
 const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
@@ -462,7 +462,7 @@ class Autopilot {
       }
       const long = r.side === "long";
       const risk = r.riskPerShare;
-      const cost = (COST_PCT / 100) * r.entry;
+      const cost = COSTS.perShare(r.entry);
       const after = bars.filter((b) => b.t >= Date.parse(r.createdAt));
       let how = null;
       let px = null;

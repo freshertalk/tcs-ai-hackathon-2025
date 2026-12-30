@@ -27,7 +27,7 @@ const VIEW = {
   ],
   today: { taken: 1, max: 3, ready: 2, practice: 0, shots: [{ id: "x", symbol: "INFY", side: "short", setupName: "VWAP pullback", at: now, status: "taken", real: { net: -120.5, r: -0.8 }, outcome: { r: -1 }, endWhy: "Stopped out." }] },
   measured: null, record: { all: { ready: 2, graded: 1, hits: 0, avgR: -1 }, taken: { ready: 1, graded: 1, hits: 0, avgR: -1 }, left: { ready: 0, graded: 0 }, practice: { ready: 1, graded: 0 } },
-  slippage: { used: 0.05, measured: false, real: { n: 3 }, byStock: [], byTime: [] },
+  slippage: { used: 0.05, measured: false, from: "assumed; 3 of the 30 real orders needed are in", real: { n: 3 }, byStock: [], byTime: [] },
 };
 
 let box;
@@ -130,7 +130,7 @@ test("the board: nearest to a shot first, what is missing, the distance, the rec
   const rows = [...box.querySelectorAll(".sn-row b")].map((x) => x.textContent);
   expect(rows[0]).toBe("SBIN");
   const text = box.textContent;
-  for (const w of ["No proven long set-up has triggered yet.", "0.50% to yesterday's high ₹804.00", "1 of 3 shots used today", "The odds have not been measured on this server yet", "3 of 20 real fills recorded", "−1.00R", "Stopped out."]) expect(text).toContain(w);
+  for (const w of ["No proven long set-up has triggered yet.", "0.50% to yesterday's high ₹804.00", "1 of 3 shots used today", "The odds have not been measured on this server yet", "0.05% a side, assumed; 3 of the 30 real orders needed are in", "−1.00R", "Stopped out."]) expect(text).toContain(w);
   await act(async () => button(/\+ TCS/).click());
   expect(posts()[0]).toEqual(["PUT", "/api/admin/market/sniper/settings", { stocks: ["SBIN", "TCS"] }]);
 });

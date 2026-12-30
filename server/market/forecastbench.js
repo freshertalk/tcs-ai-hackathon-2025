@@ -23,14 +23,16 @@
 //
 // Pure: it reads records handed to it; no clock, network, AI or order.
 
-const COST_PCT = require("./costs").roundTripPct();
+const COSTS = require("./costs");
 const FLAT_PCT = 0.05;
 const RULES = {
   version: 1,
   lean: "Each engine's own lean, as its screen showed it; a call with no lean is not judged.",
   flatPct: FLAT_PCT,
   flat: `A move under ${FLAT_PCT}% of the price either way is flat: not judged for the side, but counted, and charged like any other in the result after charges.`,
-  net: `After charges: the move on the called side less ${COST_PCT}% for a round trip, flat moves included.`,
+  get net() {
+    return `After charges: the move on the called side less ${COSTS.roundTripPct()}% for a round trip, flat moves included.`;
+  },
   hit: "A leaning call whose price moved its way by more than the flat threshold.",
   probability: "Brier score on the judged moves, against always saying that sample's own share of rises.",
   band: "The share of outcomes inside a band meant to hold about 70% of them.",
@@ -89,7 +91,7 @@ function addCall(acc, c) {
   if (c.lean === "up" || c.lean === "down") {
     d.leaning += 1;
     // 30 Dec 2026: what the call was worth after a round trip's charges, flat moves and all: a call that moves nothing still costs
-    const net = (c.lean === "up" ? c.movePct : -c.movePct) - COST_PCT;
+    const net = (c.lean === "up" ? c.movePct : -c.movePct) - COSTS.roundTripPct();
     d.net += net;
     if (net > 0) d.paid += 1;
     if (flat) d.flat += 1;
@@ -360,7 +362,7 @@ function report(accs) {
   const cut = cutOf([...dates]);
   const all = [...dates].sort();
   const rows = ENGINES.filter((e) => accs[e.id]).map((e) => ({ id: e.id, name: e.name, what: e.what, ...judge(accs[e.id], { cut }) }));
-  return { version: RULES.version, rules: RULES, sessions: all.length, from: all[0] || null, to: all[all.length - 1] || null, cut, rows };
+  return { version: RULES.version, rules: { ...RULES }, sessions: all.length, from: all[0] || null, to: all[all.length - 1] || null, cut, rows };
 }
 
 module.exports = { RULES, FLAT_PCT, BINS, ENGINES, SOURCES, wilson, newAcc, addCall, core, cutOf, judge, fromHorizon, fromEvidence, fromConsensus, fromMorning, fromDaypicks, fromOpen, fromCallcard, collect, report };

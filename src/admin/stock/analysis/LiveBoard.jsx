@@ -272,7 +272,7 @@ function Strip({ p, trade, onAsk, asking, aiReady, onResearch, researching, reco
   const long = p.side === "long";
   const book = m.book;
   const can = trade && trade.connected && trade.enabled;
-  const exit = () => trade && trade.openTicket({ symbol: p.symbol, exchange: p.exchange, side: long ? "SELL" : "BUY", product: p.product, quantity: a.exit && a.state === "book-part" ? a.exit.qty : p.qty });
+  const exit = () => trade && trade.openTicket({ symbol: p.symbol, exchange: p.exchange, side: long ? "SELL" : "BUY", product: p.product, quantity: a.exit && a.state === "book-part" ? a.exit.qty : p.qty, closes: true });
   return (
     <article className={`fb-strip is-${a.state}`} aria-label={`${p.symbol} ${p.side}: ${WORD[a.state]}`}>
       <header className="fb-strip__h">

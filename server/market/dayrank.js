@@ -20,7 +20,7 @@ const { sectorOf } = require("./sectors");
 const { edgesOf, binOf, growTree, treeAtFlat, treeAt, rng } = require("./boost");
 
 const RULE = {
-  version: 1,
+  version: 2, // 2: each past day on the stocks that counted that day (market/asof.js)
   times: [615, 675], // 10:15 and 11:15 AM
   look: 61, // sessions behind the longest figure
   usual: 20, // sessions behind the usual volume

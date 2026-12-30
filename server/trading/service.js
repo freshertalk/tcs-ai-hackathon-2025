@@ -32,6 +32,8 @@ const { withPriority } = require("../kite-governor"); // 6 Dec 2026: this loop's
 const risk = require("./risk");
 const discipline = require("./discipline");
 const shield = require("./lossshield"); // 27 Dec 2026: hard stops on new risk, on by default
+const { sectorOf } = require("../market/sectors");
+const { correlation } = require("../risk-gate");
 const { greenDays } = require("./greendays");
 const { TradeJournal, excursion, EXC_V, chargeParts } = require("./journal");
 const { chargesOf } = require("../riskguardian/limits");
@@ -131,6 +133,7 @@ class TradingService {
     this.sweepAuto = false; // set by startSweeper(): sweep a moment after each fill or cancel Zerodha reports
     this.lease = null; // the trading lease (server/trading/lease.js): only its holder sweeps
     this._updates = []; // the latest order updates from Zerodha's stream
+    this._opened = new Map(); // 30 Dec 2026: order id → an intraday entry whose stop is not at the exchange yet (see _tellOpened)
     // 6 Dec 2026 (real-time rebuild): reads shared for a second between pages; any order update or write clears them
     this.readCache = new ReadCache({ now: this.now });
     this._listeners = new Set();
@@ -152,6 +155,7 @@ class TradingService {
         this._updates.length = Math.min(this._updates.length, 50);
         for (const fn of this._listeners) fn(u);
         if (u.status === "REJECTED" && !(u.filled > 0)) this._shieldRejected(u.id);
+        this._tellOpened(u);
         if (u.filled > 0 || u.status === "COMPLETE" || u.status === "CANCELLED" || u.status === "REJECTED") this._sweepSoon();
       });
     }
@@ -695,14 +699,19 @@ class TradingService {
   /**
    * What is open can still lose at its stops, with the entries still waiting and those sent a moment ago (28 Dec 2026: three
    * orders sent together used to pass where one of their size was refused). A stop resting at Zerodha counts first, then the
-   * one named with the entry, then the assumed distance. Delivery is left out. @returns { loss, none: [symbols without a stop] }
+   * one named with the entry, then the assumed distance. Delivery is left out. @returns { loss, none: [symbols without a stop],
+   * waiting: [keys not filled yet], legs: [{ key, symbol, side, loss }] } — legs: each on its own, for the sector rule (30 Dec 2026)
    */
   async _openRisk(cfg, except = "", cap = null) {
     const [pos, book] = await Promise.all([this.positions().catch(() => null), this.orders().catch(() => [])]);
     const named = this._shieldStops();
     const by = new Map();
     const none = new Set();
-    const add = (key, x) => by.set(key, (by.get(key) || 0) + Math.max(0, x));
+    const sides = new Map();
+    const add = (key, x, side) => {
+      by.set(key, (by.get(key) || 0) + Math.max(0, x));
+      sides.set(key, side);
+    };
     const live = (book || []).filter((o) => LIVE.has(o.status) && o.product !== "CNC" && this._pendingOf(o) > 0);
     const held = new Map();
     for (const p of (pos && pos.net) || []) {
@@ -715,11 +724,12 @@ class TradingService {
       const mine = named[key] && (named[key].side === "BUY") === long ? named[key].stop : null;
       const stop = rest ? rest.trigger : mine;
       const size = Math.abs(p.quantity) * (p.multiplier > 0 ? p.multiplier : 1);
-      if (stop) add(key, (long ? last - stop : stop - last) * size);
+      const side = long ? "BUY" : "SELL";
+      if (stop) add(key, (long ? last - stop : stop - last) * size, side);
       else {
         // no stop at all: the assumed distance, but no more than one trade's cap, where the closing popup comes anyway
         none.add(p.symbol);
-        add(key, Math.min((last * cfg.assumedStopPct * size) / 100, cap > 0 ? cap : Infinity));
+        add(key, Math.min((last * cfg.assumedStopPct * size) / 100, cap > 0 ? cap : Infinity), side);
       }
     }
     for (const o of live) {
@@ -730,17 +740,20 @@ class TradingService {
       if (!(px > 0)) continue;
       const stop = named[key] && named[key].side === o.side ? named[key].stop : null;
       if (!stop) none.add(o.symbol);
-      add(key, (stop ? Math.abs(px - stop) : (px * cfg.assumedStopPct) / 100) * this._pendingOf(o));
+      add(key, (stop ? Math.abs(px - stop) : (px * cfg.assumedStopPct) / 100) * this._pendingOf(o), o.side);
     }
     // an entry sent in the last seconds that neither view shows yet
     const now = this.now();
     this._entries = this._entries.filter((e) => Math.abs(now - e.at) < 10000 && /* a clock set back must not hold them for ever */ e.id !== except);
     const fresh = new Map();
-    for (const e of this._entries) fresh.set(e.key, (fresh.get(e.key) || 0) + e.risk);
+    for (const e of this._entries) {
+      fresh.set(e.key, (fresh.get(e.key) || 0) + e.risk);
+      if (!sides.has(e.key)) sides.set(e.key, e.side);
+    }
     for (const [key, x] of fresh) if (!by.has(key)) by.set(key, x);
     // intraday entries not filled yet: they count towards the trades of the day
     const waiting = [...by.keys()].filter((k) => !held.has(k) && k.endsWith(":MIS"));
-    return { loss: round2([...by.values()].reduce((a, x) => a + x, 0)), none: [...none], waiting };
+    return { loss: round2([...by.values()].reduce((a, x) => a + x, 0)), none: [...none], waiting, legs: [...by].map(([key, x]) => ({ key, symbol: key.split(":")[1], side: sides.get(key), loss: round2(x) })) };
   }
 
   _shieldRemember(order, stop, orderId = "") {
@@ -788,8 +801,10 @@ class TradingService {
     if (!view.price && order.trigger > 0) view.price = order.trigger;
     if (!view.price) view.price = await this._pxFor(order, refPrice).catch(() => null);
     const counts = cfg.countOpen && st.day && st.day.limit;
-    const read = counts || cfg.tradesPerDay > 0 ? await this._openRisk(cfg, except, st.trade.cap).catch(() => null) : null;
-    const open = read && (counts ? read : { waiting: read.waiting });
+    const alone = !(cfg.sectorMax > 0 || cfg.sectorLossPct > 0 || cfg.corrMax > 0) || order.product === "CNC";
+    const read = counts || cfg.tradesPerDay > 0 || !alone ? await this._openRisk(cfg, except, st.trade.cap).catch(() => null) : null;
+    const open = read && (counts ? read : { waiting: read.waiting, legs: read.legs });
+    const alike = alone || !read ? null : await this._alike(cfg, view, read.legs);
     // the round trip's charges, out at the named stop: an intraday share order only (28 Dec 2026)
     const charges = order.product === "MIS" && (order.exchange === "NSE" || order.exchange === "BSE") && view.price > 0 && view.stop > 0 ? roundTrip(order.exchange, view.price, view.stop, order.quantity, order.side === "BUY") : null;
     const held = (st.net || []).find((p) => p.exchange === order.exchange && p.symbol === order.symbol && p.product === order.product && p.quantity !== 0) || null;
@@ -802,7 +817,35 @@ class TradingService {
       }
     }
     const last = quote && quote.last > 0 ? quote.last : held && held.last > 0 ? held.last : null;
-    return shield.judge({ cfg, st, order: view, reduces: false, open, position: held ? { quantity: held.quantity, average: held.average, last } : null, quote, charges });
+    return shield.judge({ cfg, st, order: view, reduces: false, open, position: held ? { quantity: held.quantity, average: held.average, last } : null, quote, charges, sectorOf, alike });
+  }
+
+  /**
+   * How far this stock's daily returns move with those of the positions open the same way: { symbol: correlation }. Asked only from
+   * the third position on, from the stored daily candles, and never for long: what cannot be read in time is not judged.
+   */
+  async _alike(cfg, order, legs) {
+    const others = [...new Set(legs.filter((l) => l.side === order.side && l.symbol !== order.symbol).map((l) => l.symbol))];
+    if (!(cfg.corrMax > 0) || others.length < shield.ALIKE_FROM || !this.market || typeof this.market.daily !== "function") return null;
+    const closes = async (s) => new Map((((await this.market.daily(s)) || {}).candles || []).slice(-90).map((c) => [String(c.t).slice(0, 10), c.c]));
+    const out = {};
+    try {
+      await deadline(
+        (async () => {
+          const mine = await closes(order.symbol);
+          for (const s of others) {
+            const its = await closes(s);
+            const days = [...mine.keys()].filter((d) => its.has(d)); // the same sessions of both, whatever either is missing
+            out[s] = correlation(days.map((d) => mine.get(d)), days.map((d) => its.get(d)));
+          }
+        })(),
+        2500,
+        "the daily closes"
+      );
+    } catch (_) {
+      /* those read so far */
+    }
+    return out;
   }
 
   /**
@@ -820,7 +863,7 @@ class TradingService {
       res = await ask(qty);
     }
     const last = res.checks.length ? res.checks[res.checks.length - 1].text : "";
-    return { ok: res.ok, qty, text: res.ok ? last : res.message, standing: !res.ok && ["shield_day", "shield_week", "shield_cool", "shield_trades"].includes(res.code) };
+    return { ok: res.ok, qty, text: res.ok ? last : res.message, standing: !res.ok && ["shield_day", "shield_week", "shield_cool", "shield_trades", "shield_sector", "shield_alike"].includes(res.code) };
   }
 
   /** Throws when the Loss Shield refuses an order that would add risk. */
@@ -882,12 +925,12 @@ class TradingService {
     });
   }
 
-  /** A note for every open page (a popup): { level: info | warn | danger, title, text, symbol? }. */
+  /** A note for every open page (a popup): { level: info | warn | danger, title, text, symbol? }; `kind` and `entry` with _tellOpened's. */
   notice(n = {}) {
     const title = String(n.title || "").slice(0, 120);
     const text = String(n.text || "").slice(0, 400);
     if (!title && !text) return;
-    const notice = { level: ["info", "warn", "danger", "ok"].includes(n.level) ? n.level : "info", title, text, symbol: n.symbol ? String(n.symbol).slice(0, 25) : "", at: new Date(this.now()).toISOString() };
+    const notice = { level: ["info", "warn", "danger", "ok"].includes(n.level) ? n.level : "info", title, text, symbol: n.symbol ? String(n.symbol).slice(0, 25) : "", at: new Date(this.now()).toISOString(), ...(n.entry ? { kind: n.kind, entry: n.entry } : {}) };
     this._number("notice", notice);
     this._pushOut({ type: "notice", notice });
     if (typeof this.onNotice === "function") {
@@ -1357,6 +1400,82 @@ class TradingService {
     }
   }
 
+  /** The stock's last price on the stream, for an NSE share; null when there is none. Never asks Zerodha. */
+  _lastNow({ exchange, symbol }) {
+    try {
+      const q = exchange === "NSE" && this.market && typeof this.market._liveQuote === "function" ? this.market._liveQuote(symbol) : null;
+      return q && q.last > 0 ? q.last : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /**
+   * 30 Dec 2026 (server/realfeedback.js, hung here by the app for the owner's account): an order went, with the price the page showed at
+   * the press and the last price on the stream. What its fill gave away is measured against them later. It only takes a note: a
+   * fault in it never reaches the order.
+   */
+  _tellSent(r, order, { at, last, shown = null, opens = false, mixed = false } = {}) {
+    if (typeof this.onSent !== "function" || !r || !r.orderId || order.variety === "amo") return; // an after-market order fills tomorrow
+    const f = order.form;
+    try {
+      this.onSent({ id: String(r.orderId), at, exchange: order.exchange, symbol: order.symbol, side: order.side, product: order.product, type: f.order_type, qty: Number(f.quantity) || 0, limit: num(f.price) || null, trigger: num(f.trigger_price) || null, shown: num(shown) > 0 ? num(shown) : null, last, opens: Boolean(opens), ...(mixed ? { mixed } : {}) });
+    } catch (err) {
+      this.log.warn(`[trading] the order's price was not noted: ${err && err.message ? err.message : err}`);
+    }
+  }
+
+  /**
+   * 30 Dec 2026: a stop-loss price to offer with an intraday share entry: the desk's own plan for this stock and side when it has one
+   * (`planStop`, hung by the app), else as far from the price as the Loss Shield assumes when no stop is named. It is an offer on the
+   * page: nothing is sent with it. @returns { price, from } | null
+   */
+  async _stopHint(order, px) {
+    if (order.product !== "MIS" || (order.exchange !== "NSE" && order.exchange !== "BSE") || !(px > 0)) return null;
+    const away = (x) => ((order.side === "BUY" ? px - x : x - px) / px) * 100;
+    const pct = this._shield().assumedStopPct;
+    let plan = null;
+    try {
+      plan = typeof this.planStop === "function" ? num(this.planStop(order.symbol, order.side)) : null;
+    } catch (_) {
+      plan = null;
+    }
+    const own = plan > 0 && away(plan) >= 0.2 && away(plan) <= 5;
+    const form = { trigger_price: String(round2(own ? plan : px * (1 + ((order.side === "BUY" ? -1 : 1) * pct) / 100))) };
+    await this._onStep({ exchange: order.exchange, symbol: order.symbol, side: order.side === "BUY" ? "SELL" : "BUY" }, form);
+    return { price: num(form.trigger_price), from: own ? "the desk's plan for this stock" : `${pct}% from the price, the distance the Loss Shield assumes` };
+  }
+
+  /**
+   * 30 Dec 2026: an intraday share entry went. Its stop is an order of its own, for the owner's own press after the fill: one resting
+   * before it could open a position the other way. So every open page is told when it fills, with the stop to place, and an entry with
+   * no stop named is said plainly and kept as a critical alert. Chat Trade places the stop it was given itself, and is left out.
+   */
+  async _noteOpened(r, order, input, px) {
+    if (!r || !r.orderId || order.product !== "MIS" || (order.exchange !== "NSE" && order.exchange !== "BSE")) return null;
+    const named = num(input.stop) > 0;
+    if (named && input[INTERNAL] === true) return null;
+    const hint = named ? { price: round2(num(input.stop)), from: "your plan" } : await this._stopHint(order, px).catch(() => null);
+    const id = String(r.orderId);
+    this._opened.set(id, { exchange: order.exchange, symbol: order.symbol, side: order.side, product: order.product, named, stop: hint });
+    if (this._opened.size > 50) this._opened.delete(this._opened.keys().next().value);
+    const u = this._updates.find((x) => x.id === id && ["COMPLETE", "CANCELLED", "REJECTED"].includes(x.status)); // told before Zerodha's own answer
+    if (u) this._tellOpened(u);
+    return named ? null : { stop: hint };
+  }
+
+  _tellOpened(u) {
+    const e = this._opened.get(u.id);
+    if (!e || !["COMPLETE", "CANCELLED", "REJECTED"].includes(u.status)) return;
+    this._opened.delete(u.id);
+    const quantity = u.filled > 0 ? u.filled : u.status === "COMPLETE" ? u.quantity : 0;
+    if (!(quantity > 0)) return;
+    const at = u.average > 0 ? ` at ₹${u.average}` : "";
+    const entry = { orderId: u.id, exchange: e.exchange, symbol: e.symbol, side: e.side, product: e.product, quantity, stop: e.stop ? e.stop.price : null, from: e.stop ? e.stop.from : "", named: e.named };
+    if (e.named) this.notice({ kind: "stop-due", entry, level: "info", symbol: e.symbol, title: `${e.symbol}: filled, place the stop`, text: `${quantity} filled${at}. Your stop at ₹${e.stop.price} is not at the exchange yet: “Place the stop” sends it.` });
+    else this.notice({ kind: "no-stop", entry, level: "warn", symbol: e.symbol, title: `${e.symbol} is open with no stop-loss`, text: `${quantity} filled${at}, and no stop was named with the entry: nothing limits the loss at the exchange.${e.stop ? ` A stop at ₹${e.stop.price} is ${e.stop.from}.` : ""} “Place the stop” on the page sends one, or use Positions.` });
+  }
+
   /** Did this write fail without a definite answer from Zerodha? (then it may have gone through) */
   _uncertain(err) {
     if (!err || err instanceof TradingError) return false;
@@ -1436,6 +1555,8 @@ class TradingService {
     }
     out.ok = out.checks.every((c) => c.ok);
     out.nudges = await this._nudges(order, out, refPrice).catch(() => []);
+    // 30 Dec 2026: the stop-loss the ticket offers with an entry
+    if (!out.reduces) out.stopHint = await this._stopHint(order, order.price || order.trigger || refPrice).catch(() => null);
     return out;
   }
 
@@ -1490,6 +1611,9 @@ class TradingService {
         // 30 Dec 2026: the record of what the desk calls stands on the ticket itself, before the press, and not only on the Desk
         if (order.product === "MIS" && !out.reduces && stand && st === (buy ? "long" : "short")) say(stand.act ? "info" : "warn", `The desk's own record: ${stand.text}.${stand.act ? "" : " Not proven: take it on paper, or with the smallest size."}`);
         else if (order.product === "MIS" && !out.reduces && st && !(buy ? /short/ : /long/).test(st)) say("warn", `The desk sees no entry on this side now: ${v.day.headline}.`);
+        // 30 Dec 2026: the owner's own trades of this kind, in a line of their own: real and followed trades are never one number
+        const own = order.product === "MIS" && typeof this.ownLine === "function" ? this.ownLine(order.symbol) : "";
+        if (own) say("info", own);
         if (st && ((buy && /short/.test(st)) || (!buy && /long/.test(st)))) say("warn", `The desk's live call reads the other way (${v.day.headline || st}). Two methods disagreeing is a reason for a smaller size or no trade.`);
       } catch (_) {
         /* no live call: no nudge */
@@ -1540,6 +1664,7 @@ class TradingService {
         if (input.reduceOnly === true) await this._mustClose(order);
         this._requireOn(); // the switch may have been turned off while the checks ran (audit L9)
         const startedAt = this.now();
+        const last = this._lastNow(order);
         let r;
         try {
           r = await this._send(by, "place", { variety: order.variety, ...order.form }, () => this._client().place(order.variety, order.form));
@@ -1547,11 +1672,13 @@ class TradingService {
           if (err && err.uncertain) this._lost.push({ at: startedAt, exchange: order.exchange, symbol: order.symbol, product: order.product, side: order.side, quantity: order.quantity });
           throw err;
         }
+        this._tellSent(r, order, { at: startedAt, last, shown: input.refPrice, opens });
         if (input.reduceOnly === true && r && r.orderId) this._closer(r.orderId, { key: `${order.exchange}:${order.symbol}:${order.product}`, side: order.side });
         // the stop named with an entry is remembered for the day: the Exit Guard asks to close when the price reaches it
         if (shielded && shielded.risk && shielded.risk.named && num(input.stop) > 0) this._shieldRemember(order, num(input.stop), r && r.orderId);
-        if (shielded && shielded.risk) this._entries.push({ at: startedAt, key: `${order.exchange}:${order.symbol}:${order.product}`, id: String((r && r.orderId) || ""), risk: shielded.risk.loss });
-        return { ...r, variety: order.variety, ...(stepped ? { stepped } : {}) };
+        if (shielded && shielded.risk) this._entries.push({ at: startedAt, key: `${order.exchange}:${order.symbol}:${order.product}`, id: String((r && r.orderId) || ""), side: order.side, risk: shielded.risk.loss });
+        const bare = opens ? await this._noteOpened(r, order, input, order.price || order.trigger || num(input.refPrice) || last).catch(() => null) : null;
+        return { ...r, variety: order.variety, ...(stepped ? { stepped } : {}), ...(bare ? { bare } : {}) };
       };
       return input.reduceOnly === true ? this._oneAtATime(`${order.exchange}:${order.symbol}:${order.product}`, send) : send();
     };
@@ -1683,7 +1810,10 @@ class TradingService {
       const closing = o0 ? await this._mayChange(o0, form) : null;
       if (o0 && !closing) await this._guardChange(o0, form, input, by);
       this._requireOn();
+      const known = o0 ? { at: this.now(), last: this._lastNow(o0), shown: input.refPrice, mixed: Number(o0.filled) > 0 } : null; // part filled at the old price: not measured
       const r = await this._send(by, "modify", { id, variety, ...form }, () => this._client().modify(variety, id, form));
+      // a new price or type is measured from here on (one made smaller keeps the price it was sent with)
+      if (o0 && (form.order_type || form.price !== undefined || form.trigger_price !== undefined)) this._tellSent({ orderId: id }, { ...o0, variety, form: { order_type: o0.type, quantity: o0.quantity, price: o0.price, trigger_price: o0.trigger, ...form } }, known);
       if (closing) this._closer(String(id), closing);
       return r;
     };
@@ -2104,6 +2234,7 @@ class TradingService {
         const type = String(input.type || "MARKET").toUpperCase() === "LIMIT" ? "LIMIT" : "MARKET";
         const order = this._form({ exchange, symbol, product, side: plan.side, type, quantity: plan.want, price: input.price, protection: input.protection, tag: input.tag });
         await this._onStep(order, order.form);
+        const known = { at: this.now(), last: this._lastNow(order), shown: input.refPrice };
         let r;
         try {
           r = await this._send(by, "exit", { variety: order.variety, ...order.form }, () => this._client().place(order.variety, order.form));
@@ -2111,6 +2242,7 @@ class TradingService {
           if (changed.length) await this._afterFailedExit(by, err, ctx, changed);
           throw err;
         }
+        this._tellSent(r, order, known);
         if (r && r.orderId) {
           this._exitsSent.set(key, [...(this._exitsSent.get(key) || []), { at: this.now(), orderId: String(r.orderId), quantity: plan.want, held: plan.held }]);
           this._closer(r.orderId, { key, side: plan.side });
@@ -2180,6 +2312,7 @@ class TradingService {
           const qty = plan.want;
           try {
             const order = this._form({ exchange: p.exchange, symbol: p.symbol, product: p.product, side, type: "MARKET", quantity: qty });
+            const known = { at: this.now(), last: this._lastNow(order) };
             let r;
             try {
               r = await this._send(by, "exit (exit all)", { variety: "regular", ...order.form }, () => this._client().place("regular", order.form));
@@ -2187,6 +2320,7 @@ class TradingService {
               if (changed.length) await this._afterFailedExit(by, err, ctx, changed);
               throw err;
             }
+            this._tellSent(r, order, known);
             if (r && r.orderId) {
               this._exitsSent.set(key, [...(this._exitsSent.get(key) || []), { at: this.now(), orderId: String(r.orderId), quantity: qty, held: Math.abs(p.quantity) }]);
               this._closer(r.orderId, { key, side });

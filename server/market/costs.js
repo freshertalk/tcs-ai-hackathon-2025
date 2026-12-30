@@ -24,13 +24,20 @@ function chargesRs(buy, sell) {
   return brokerage + sell * 0.00025 + exchange + sebi + 0.18 * (brokerage + exchange + sebi) + buy * 0.00003;
 }
 
-/** The desk's own measured slippage, once twenty real fills gave one (server/sniper.js writes it); the allowance until then. */
+/**
+ * The slippage measured on the owner's own real orders, once there are enough of them (server/realfeedback.js sets it; the rule is in
+ * trading/ownrecord.js); the allowance until then. `text` says in words where the figure comes from.
+ */
 let measured = null;
-const useSlip = (pct) => {
+let from = "";
+const useSlip = (pct, text = "") => {
   measured = num(pct) && pct >= 0 && pct <= 0.5 ? pct : null;
+  from = num(measured) ? text || "measured on your own orders" : "";
   return slipPct();
 };
 const slipPct = () => (num(measured) ? measured : SLIP_PCT);
+/** @returns { pct, measured, text } the figure in use and its source in words */
+const slipSource = () => ({ pct: slipPct(), measured: num(measured), text: num(measured) ? from : "assumed" });
 
 /** A round trip's cost, % of the price: charges at this order's size, and slippage on both legs. */
 function roundTripPct({ value = VALUE, slip = slipPct() } = {}) {
@@ -40,4 +47,4 @@ function roundTripPct({ value = VALUE, slip = slipPct() } = {}) {
 /** The same in rupees a share. */
 const perShare = (price, opts) => (price * roundTripPct(opts)) / 100;
 
-module.exports = { VALUE, SLIP_PCT, chargesRs, roundTripPct, perShare, useSlip, slipPct };
+module.exports = { VALUE, SLIP_PCT, chargesRs, roundTripPct, perShare, useSlip, slipPct, slipSource };

@@ -290,7 +290,7 @@ export default function SniperBoard({ groups = [] }) {
           {m
             ? `Odds measured on ${m.where || "this computer"}, ${new Date(m.at).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" })}: ${(m.shots || 0).toLocaleString("en-IN")} shots over ${m.days || 0} sessions. ${m.proven} of ${m.kinds} kinds of shot passed the test for luck.`
             : "The odds have not been measured on this server yet, so every ready shot is practice. The nightly bench measures them."}{" "}
-          Slippage used in the costs: {v.slippage.used}% a side{v.slippage.measured ? `, measured on ${v.slippage.real.n} real fills` : ` (an estimate; ${v.slippage.real.n} of 20 real fills recorded)`}.
+          Slippage used in the costs: {v.slippage.used}% a side{v.slippage.from ? `, ${v.slippage.from}` : ""}.
         </p>
         {m && m.enough === false && <p className="sn-note">{m.reason} Read the figures below with that in mind.</p>}
         {m && m.said && <Said said={m.said} />}

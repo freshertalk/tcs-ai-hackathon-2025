@@ -578,7 +578,7 @@ Daily: ${v.summary}
       }
       if (a.kind === "order") {
         const r = await this.trading.place({ ...a.order, confirm: true, clientRef: ref() }, by);
-        return `✅ Sent to Zerodha: ${a.order.side} ${a.order.quantity} ${a.order.symbol} (order ${r.orderId}). Sent is not filled — reply POS in a moment.`;
+        return `✅ Sent to Zerodha: ${a.order.side} ${a.order.quantity} ${a.order.symbol} (order ${r.orderId}). Sent is not filled — reply POS in a moment.${r.bare ? ` ⚠ No stop-loss goes with it: place one on the desk once it fills${r.bare.stop ? ` (₹${r.bare.stop.price} is ${r.bare.stop.from})` : ""}.` : ""}`;
       }
       if (a.kind === "exit") {
         const out = [];

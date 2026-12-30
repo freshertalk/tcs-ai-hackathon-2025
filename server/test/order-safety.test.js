@@ -245,3 +245,69 @@ test("L16: the stop of a position larger than one order may be, can still be mov
   assert.equal(s.sim.live("TATASTEEL")[0].trigger_price, 146);
   await assert.rejects(() => s.modify(o.order_id, { quantity: 7000 }));
 });
+
+test("30 Dec 2026: the Loss Shield counts one sector as one bet, waiting entries included; closing always goes", async (t) => {
+  const s = await desk(t, { stocks: { SBIN: [800, 5], HDFCBANK: [1700, 5], AXISBANK: [1150, 5], TATASTEEL: [150, 5], INFY: [1500, 5] } });
+  s.t.setShield({ tradesPerDay: 0 }, "o@t");
+  await s.place({ quantity: 10, stop: 790 });
+  await s.place({ symbol: "HDFCBANK", type: "LIMIT", price: 1690, quantity: 5, stop: 1670 }); // still waiting
+  const third = { symbol: "AXISBANK", quantity: 5, stop: 1140 };
+  await assert.rejects(() => s.place(third), (e) => e.code === "shield_sector" && e.status === 423 && /SBIN, HDFCBANK/.test(e.message));
+  assert.equal(s.qty("AXISBANK"), 0);
+  const pre = await s.t.preview({ exchange: "NSE", product: "MIS", side: "BUY", type: "MARKET", refPrice: 1150, ...third });
+  assert.ok(pre.checks.some((c) => c.id === "shield" && !c.ok && /Banks/.test(c.text)), "the ticket says it before the press");
+  await s.place({ symbol: "AXISBANK", side: "SELL", quantity: 5, stop: 1160 }); // the other way
+  // a third long elsewhere: judged by how closely its daily returns move with those open
+  const closes = (f) => ({ candles: Array.from({ length: 80 }, (_, i) => ({ t: new Date(Date.UTC(2026, 8, 1 + i)).toISOString(), c: f(i) })) });
+  const wave = (i) => 100 + 5 * Math.sin(i * 1.7);
+  s.made.market.daily = async (y) => (y === "TATASTEEL" ? closes((i) => wave(i) * 1.5) : y === "SBIN" ? closes(wave) : closes((i) => 100 + 5 * Math.cos(i * (y === "INFY" ? 0.9 : 2.6))));
+  await assert.rejects(() => s.place({ symbol: "TATASTEEL", quantity: 10, stop: 148 }), (e) => e.code === "shield_alike" && /moves with SBIN/.test(e.message));
+  await s.place({ symbol: "INFY", quantity: 2, stop: 1480 });
+  assert.equal(s.qty("INFY"), 2);
+  s.made.market.daily = async () => {
+    throw new Error("no candles");
+  };
+  await s.exit({});
+  assert.equal(s.qty(), 0, "a way out never waits for any of it");
+});
+
+test("30 Dec 2026: an intraday entry with no stop is said when it fills, with the stop to place; the desk places none by itself", async (t) => {
+  const s = await desk(t);
+  const said = [];
+  s.t.watchPush((ev) => ev.type === "notice" && said.push(ev.notice));
+  const body = { exchange: "NSE", symbol: "SBIN", product: "MIS", side: "BUY", type: "MARKET", quantity: 10, refPrice: 800 };
+  const pre = await s.t.preview(body);
+  assert.deepEqual(pre.stopHint, { price: 784, from: "2% from the price, the distance the Loss Shield assumes" });
+  s.t.planStop = (y, side) => (y === "SBIN" && side === "BUY" ? 792.5 : null);
+  assert.deepEqual((await s.t.preview(body)).stopHint, { price: 792.5, from: "the desk's plan for this stock" });
+  s.t.planStop = () => 802; // on the wrong side of the price: not offered
+  assert.equal((await s.t.preview(body)).stopHint.price, 784);
+
+  const r = await s.place({ quantity: 10, refPrice: 800 });
+  await settle();
+  assert.equal(r.bare.stop.price, 784);
+  assert.equal(s.sim.orders.length, 1, "only the entry went");
+  const n = said.find((x) => x.kind === "no-stop");
+  assert.equal(n.level, "warn");
+  assert.match(n.title, /SBIN is open with no stop-loss/);
+  assert.deepEqual(n.entry, { orderId: r.orderId, exchange: "NSE", symbol: "SBIN", side: "BUY", product: "MIS", quantity: 10, stop: 784, from: "2% from the price, the distance the Loss Shield assumes", named: false });
+  assert.ok(s.made.critical.since(0).items.some((x) => x.kind === "no-stop" && x.symbol === "SBIN"), "it stays as a critical alert");
+
+  // the one press the page then sends: an ordinary order that may only reduce; a second one is refused
+  await s.stop(10, n.entry.stop);
+  assert.equal(s.resting().length, 1);
+  await assert.rejects(() => s.stop(10, n.entry.stop), (e) => e.code === "would_open");
+
+  // an entry with its stop named: told quietly, and no alert
+  said.length = 0;
+  const q = await s.place({ symbol: "INFY", quantity: 2, stop: 1480 });
+  await settle();
+  assert.equal(q.bare, undefined);
+  assert.deepEqual([said[0].kind, said[0].level, said[0].entry.stop, said[0].entry.named], ["stop-due", "info", 1480, true]);
+  // a way out, and an entry the exchange refuses: nothing is said
+  said.length = 0;
+  await s.exit({ symbol: "INFY" });
+  await s.place({ symbol: "TATASTEEL", type: "LIMIT", price: 900, quantity: 1, stop: 149 }).catch(() => {});
+  await settle();
+  assert.deepEqual(said.filter((x) => x.entry), []);
+});

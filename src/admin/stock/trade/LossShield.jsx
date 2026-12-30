@@ -110,7 +110,7 @@ const PCT = [
 ];
 
 // 28 Dec 2026: a box left blank. The server skips a blank, so a cleared limit used to be reported as saved and stayed in force.
-const BLANK_IS_OFF = { dayLossPct: "the day’s limit", weekLossPct: "the week’s limit", tradeLossPct: "the limit for one trade", streak: "the pause after losing trades", circuitPct: "the distance from a circuit limit", tradesPerDay: "the trades of a day", costPct: "the share charges may take" };
+const BLANK_IS_OFF = { dayLossPct: "the day’s limit", weekLossPct: "the week’s limit", tradeLossPct: "the limit for one trade", streak: "the pause after losing trades", circuitPct: "the distance from a circuit limit", tradesPerDay: "the trades of a day", costPct: "the share charges may take", sectorMax: "the positions in one sector", sectorLossPct: "the loss of one sector", corrMax: "stocks that move together" };
 const NEEDED = { assumedStopPct: "how far from the price to measure a trade with no stop", coolMin: "how many minutes a pause lasts" }; // these two cannot be 0
 const isBlank = (v) => v === "" || v === null || v === undefined;
 
@@ -184,6 +184,8 @@ export default function LossShield({ data, onSaved, say }) {
           {c.noAddToLoser ? " No adding to a losing position." : ""}
           {c.circuitPct > 0 ? ` No position within ${c.circuitPct}% of a circuit limit that could lock it in.` : ""}
           {c.costPct > 0 ? ` No intraday entry whose charges are ${c.costPct}% or more of what it risks at its stop.` : ""}
+          {c.sectorMax > 0 ? ` At most ${c.sectorMax} intraday position${c.sectorMax === 1 ? "" : "s"} the same way in one sector${c.sectorLossPct > 0 ? `, losing ${c.sectorLossPct}% of capital at most together at their stops` : ""}.` : ""}
+          {c.corrMax > 0 ? ` No third position the same way in a stock whose daily moves match one you hold by ${c.corrMax} or more (1 is always together).` : ""}
           {c.exits ? " A losing position over a limit is offered for closing in a popup." : " Closing popups are off."}
         </details>
       )}
@@ -244,6 +246,21 @@ export default function LossShield({ data, onSaved, say }) {
             <span>Refuse an entry when charges are this much of its risk (%)</span>
             <input type="number" min="0" step="5" value={form.costPct} onChange={set("costPct")} />
             {offWord(form.costPct)}
+          </label>
+          <label className="tr-field">
+            <span>Positions allowed the same way in one sector</span>
+            <input type="number" min="0" step="1" value={form.sectorMax} onChange={set("sectorMax")} />
+            {offWord(form.sectorMax)}
+          </label>
+          <label className="tr-field">
+            <span>The most one sector may lose, the same way (%)</span>
+            <input type="number" min="0" step="0.25" value={form.sectorLossPct} onChange={set("sectorLossPct")} />
+            <small className="ls-note">{rupees(form.sectorLossPct)}</small>
+          </label>
+          <label className="tr-field">
+            <span>No third position that moves with one you hold (match, 0 to 0.95)</span>
+            <input type="number" min="0" max="0.95" step="0.05" value={form.corrMax} onChange={set("corrMax")} />
+            {offWord(form.corrMax)}
           </label>
           <button type="submit" className="adm-btn adm-btn--solid adm-btn--sm" disabled={busy}>
             Save limits
