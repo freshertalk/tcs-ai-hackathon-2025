@@ -246,7 +246,7 @@ class Debrief {
     return out;
   }
 
-  /** The trader accepts one suggested lesson: it goes into the trading-skills file, once. */
+  /** The trader accepts one suggested lesson: it goes into the trading-skills file, once, and waits there to be tried (lessons.js). */
   addLesson(id, index) {
     const all = this._all();
     const d = all.find((x) => x.id === id);
@@ -254,7 +254,7 @@ class Debrief {
     const lesson = Number.isInteger(index) ? d.lessons[index] : null;
     if (!lesson) throw new AiError("There is no such lesson in that debrief.", "invalid", 400);
     if (!lesson.added) {
-      this.ai.playbook.appendLessons([lesson.text], d.day);
+      this.ai.addLessons([lesson.text], d.day);
       lesson.added = true;
       this._save(all);
     }

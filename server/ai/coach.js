@@ -175,7 +175,7 @@ class Coach {
         holdings: holdingRows,
         worldToday: this.ai.worldSummary() || null,
       };
-      const answer = await client.ask({ system: COACH_SYSTEM, user: `Trading-skills file:\n\n${this.ai.playbook.read()}\n\n---\n\nThe book now:\n\n${JSON.stringify(markOutside(facts))}\n\n---\n\nRead every open position, then the holdings.`, schema: COACH_SCHEMA, effort: "medium", maxTokens: 12000 });
+      const answer = await client.ask({ system: COACH_SYSTEM, user: `Trading-skills file:\n\n${this.ai.playbook.forPrompt()}\n\n---\n\nThe book now:\n\n${JSON.stringify(markOutside(facts))}\n\n---\n\nRead every open position, then the holdings.`, schema: COACH_SCHEMA, effort: "medium", maxTokens: 12000 });
       const d = answer.data;
       const bySym = new Map(positions.map((p) => [`${p.symbol}|${p.product}`, p]));
       const rows = (Array.isArray(d.positions) ? d.positions : []).slice(0, MAX_POS).map((x) => {

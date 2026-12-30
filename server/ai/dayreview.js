@@ -60,7 +60,7 @@ class DayReview {
       desksOwnReading: day.why,
       handEnteredFigures: Boolean(day.edited),
     };
-    const answer = await client.ask({ system: SYSTEM, user: `The trading-skills file the trader works by (for context only):\n\n${this.ai.playbook.read().slice(0, 6000)}\n\n---\n\nThe day:\n\n${JSON.stringify(facts)}\n\n---\n\nWrite the review of this day.`, schema: SCHEMA, effort: "medium", maxTokens: 6000 });
+    const answer = await client.ask({ system: SYSTEM, user: `The trading-skills file the trader works by (for context only):\n\n${this.ai.playbook.forPrompt().slice(0, 6000)}\n\n---\n\nThe day:\n\n${JSON.stringify(facts)}\n\n---\n\nWrite the review of this day.`, schema: SCHEMA, effort: "medium", maxTokens: 6000 });
     const d = answer.data;
     if (!d || typeof d !== "object") throw new AiError("The model's answer was not in the expected format.", "bad_output", 502);
     return {

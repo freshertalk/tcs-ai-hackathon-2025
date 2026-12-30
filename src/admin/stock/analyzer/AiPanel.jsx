@@ -13,6 +13,7 @@ import { Alert, Loading } from "../../ui";
 import { useAiStatus, loadAiStatus, modelName as nameOf } from "../../aiStatus";
 import { inr, isNum, num, when } from "./format";
 import { KnowledgeChecks } from "../engine/KnowledgeChecks";
+import { LessonTrials } from "./LessonTrials";
 
 const enc = encodeURIComponent;
 const HORIZONS = [
@@ -256,6 +257,7 @@ export default function AiPanel({ symbol, onSize }) {
   const [journal, setJournal] = useState({ entries: [], stats: null });
   const [review, setReview] = useState(null);
   const [skills, setSkills] = useState(null);
+  const [trials, setTrials] = useState(null);
   const [draft, setDraft] = useState("");
   const [skillMsg, setSkillMsg] = useState({ kind: "", text: "" });
 
@@ -313,6 +315,7 @@ export default function AiPanel({ symbol, onSize }) {
       .then((d) => {
         setSkills(d.text);
         setDraft(d.text);
+        setTrials(d.trials);
       })
       .catch((e) => setSkillMsg({ kind: "error", text: e.code === "forbidden" ? "The trading-skills file is shown to the superadmin only — in AI Engine → Skills file." : e.message }));
   };
@@ -322,6 +325,7 @@ export default function AiPanel({ symbol, onSize }) {
       .then((d) => {
         setSkills(d.text);
         setDraft(d.text);
+        setTrials(d.trials);
         setSkillMsg({ kind: "ok", text: reset ? "Restored the starting rules. Lessons were cleared." : "Saved. The next strategy will follow this file." });
       })
       .catch((e) => setSkillMsg({ kind: "error", text: e.message }));
@@ -393,8 +397,8 @@ export default function AiPanel({ symbol, onSize }) {
           <div>
             <h3>Track record and learning</h3>
             <p>
-              Past plans are scored by arithmetic against the prices that followed — a tie between stop and target counts as a stop. When at least three new
-              plans have finished, the model is asked what the results teach, and its lessons are added to the skills file.
+              Past plans are scored by arithmetic against the prices that followed — a tie between stop and target counts as a stop. When at least 20 new
+              plans over 10 different days have finished, the model is asked what the results teach. Its lessons are then tried, and kept only while plans made with them do better.
             </p>
           </div>
           <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={learn} disabled={Boolean(busy)}>
@@ -468,12 +472,13 @@ export default function AiPanel({ symbol, onSize }) {
       <section className="an-card">
         <details className="ai-skills" onToggle={(e) => e.currentTarget.open && openSkills(false)}>
           <summary>
-            <b>Trading-skills file</b> — the rules the strategist follows, and {status.lessons} lesson{status.lessons === 1 ? "" : "s"} it has drawn from scored plans
+            <b>Trading-skills file</b> — the rules the strategist follows, and {status.lessons} lesson{status.lessons === 1 ? "" : "s"} being tried
           </summary>
           <p className="vd-note">
-            This file is sent with every strategy request, so what is written here shapes every answer. Edit the rules to match how you trade. Lessons are
-            added only by “Score outcomes &amp; learn”.
+            The rules in this file are sent with every strategy request, so what is written here shapes every answer. Edit them to match how you trade. The
+            lessons at its end are a record: only the ones being tried are sent.
           </p>
+          <LessonTrials t={trials} />
           {skills === null ? (
             skillMsg.text ? <Alert kind="info">{skillMsg.text}</Alert> : <Loading />
           ) : (

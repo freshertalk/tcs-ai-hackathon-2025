@@ -8,7 +8,8 @@
 //
 //   THE AI'S TRADE      in at the next bar's open (or when its entry price is reached), out at its stop, its target, the end of its
 //                       own horizon or the broker's square-off; a bar that holds both the stop and the target counts as the stop
-//   AFTER COSTS         Zerodha's charges on Rs 1 lakh a trade (the journal's own calculation) and the slippage the bench uses
+//   AFTER COSTS         Zerodha's charges on Rs 1 lakh a trade (the journal's own calculation, handed in by the app: AI code never
+//                       loads the trading folder) and the slippage the bench uses
 //   BESIDE IT           the same moment's answer without AI (the desk's live call, followed under the same rules), and doing
 //                       nothing, which is zero. "Leave it" earns nothing and is right when the desk's own trade there lost.
 //
@@ -17,7 +18,6 @@
 //
 // No clock of its own: the supervisor's evening duty calls score(). Nothing here can ask a model or place an order.
 
-const { charges } = require("../trading/journal");
 const { exitHmFor } = require("../market/session");
 const NH = require("../market/nse-holidays");
 const { RULES } = require("../market/bench");
@@ -27,6 +27,7 @@ const RECORD = "ai/opinions/record.json";
 const dayDoc = (date) => `ai/opinions/${date}.json`;
 const NOTIONAL = 100000;
 const SLIP_PCT = RULES.slipPct;
+const CHARGES_PCT = 0.08; // charges of an intraday round trip of Rs 1 lakh, when no calculation was handed in
 const KEEP_DAYS = 180; // sessions kept in the record
 const ENOUGH = 30; // scored opinions before anything is concluded
 const ENOUGH_DAYS = 10;
@@ -58,7 +59,8 @@ const at = (date, min) => Date.parse(`${date}T00:00:00Z`) - IST + min * 60000;
 const OPEN_MIN = 555;
 
 /** What a round trip costs, in % of the money put in: the charges of an intraday share trade and the slippage of both legs. */
-function costPct(entry, exit = entry, long = true) {
+function costPct(entry, exit = entry, long = true, charges = null) {
+  if (!charges) return CHARGES_PCT + 2 * SLIP_PCT;
   const qty = Math.max(1, Math.floor(NOTIONAL / entry));
   const rs = charges({ exchange: "NSE", turnoverBuy: (long ? entry : exit) * qty, turnoverSell: (long ? exit : entry) * qty, intraday: true });
   return (rs / (entry * qty)) * 100 + 2 * SLIP_PCT;
@@ -75,10 +77,10 @@ function sessionOf(ms) {
  * Follow one trade on the session's bars. Pure.
  * @param t      { side: "long"|"short", entry?, stop?, target? }
  * @param bars   [{ t (ms), o, h, l, c }] of the session, oldest first
- * @param fromMs the moment of the opinion; `untilMs` the end of its horizon
+ * @param fromMs the moment of the opinion; `untilMs` the end of its horizon; `charges` the journal's calculation
  * @returns { status: "stop"|"target"|"time", net (% after costs) } | { status: "never reached" } | null without bars
  */
-function follow(t, bars, fromMs, untilMs) {
+function follow(t, bars, fromMs, untilMs, charges = null) {
   const s = t.side === "short" ? -1 : 1;
   const run = bars.filter((b) => b.t > fromMs && b.t < untilMs);
   if (!run.length) return null;
@@ -110,7 +112,7 @@ function follow(t, bars, fromMs, untilMs) {
     }
     exit = b.c;
   }
-  return { status, net: r3((((exit - entry) * s) / entry) * 100 - costPct(entry, exit, s > 0)) };
+  return { status, net: r3((((exit - entry) * s) / entry) * 100 - costPct(entry, exit, s > 0, charges)) };
 }
 
 /** A verdict's live call as a trade, or null when the desk has none in play. */
@@ -128,8 +130,13 @@ const addTo = (a, b) => {
 };
 
 class Opinions {
-  constructor({ docs, market, now = () => Date.now(), log = console }) {
+  constructor({ docs, market, charges = null, now = () => Date.now(), log = console }) {
+    this.charges = charges; // (trade) => rupees, of server/trading/journal.js
     Object.assign(this, { docs, market, now, log });
+  }
+  /** The round-trip cost at a price, in %: what a move has to beat to have been right. */
+  cost(price) {
+    return costPct(price, price, true, this.charges);
   }
 
   _record() {
@@ -215,8 +222,8 @@ class Opinions {
           }
           const from = Math.max(r.at, at(date, OPEN_MIN) - 1);
           const until = r.minutes ? Math.min(end, from + r.minutes * 60000 + 60000) : end;
-          const desk = r.engine ? follow(r.engine, bars, from, until) : null;
-          const ai = r.side === "avoid" ? { status: "left alone", net: 0 } : follow(r, bars, from, until);
+          const desk = r.engine ? follow(r.engine, bars, from, until, this.charges) : null;
+          const ai = r.side === "avoid" ? { status: "left alone", net: 0 } : follow(r, bars, from, until, this.charges);
           r.out = { ...(ai || { status: "no prices" }), desk: desk && num(desk.net) ? desk.net : null };
           scored += 1;
         }

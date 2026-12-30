@@ -149,7 +149,7 @@ const { WhatsAppService, mountWhatsApp } = require("./whatsapp");
 const { buildHealth } = require("./health");
 const opsReport = require("./ops-report");
 const deployRequest = require("./deploy-request");
-const { chargeParts } = require("./trading/journal");
+const { chargeParts, charges } = require("./trading/journal");
 const { TradingService } = require("./trading/service");
 const { mountTrading } = require("./trading/routes");
 const { ExitGuard, ExitGuardError } = require("./trading/exitguard");
@@ -335,6 +335,7 @@ function createApp(opts = {}) {
       docs,
       fetchImpl: opts.aiFetch,
       now: opts.now,
+      charges, // Zerodha's charges for a trade: what an AI opinion is worth is counted after them (server/ai/opinions.js)
     });
 
   // AI credit protection (server/ai/spend.js): a request to an AI company leaves only when a person pressed an AI button.
@@ -3375,18 +3376,21 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
           id: "ai-opinions",
           name: "AI opinions: scored after costs",
           every: 3600000,
-          what: "Follows every buy, sell or leave-it the AI gave about a finished session on that session's 1-minute bars, after charges and slippage, beside the desk's own call at the same moment; and scores the calls of AI Live and AI Research. One read-only request a stock. No AI, no order.",
+          what: "Follows every buy, sell or leave-it the AI gave about a finished session on that session's 1-minute bars, after charges and slippage, beside the desk's own call at the same moment; scores the calls of AI Live and AI Research and the AI strategist's plans, and drops a lesson that did not make its plans better. One read-only request a stock. No AI, no order.",
           quietOnly: true,
           due: () => {
             const n = ai.opinions.due().length;
             const calls = ai.ensemble.due().length;
+            const plans = ai.plansDue();
             if (n) return `${n} session${n === 1 ? "" : "s"} of AI opinions without a result`;
-            return calls ? `${calls} call${calls === 1 ? "" : "s"} of AI Live and AI Research without a result` : "";
+            if (calls) return `${calls} call${calls === 1 ? "" : "s"} of AI Live and AI Research without a result`;
+            return plans ? `${plans} AI plan${plans === 1 ? "" : "s"} without a result` : "";
           },
           run: () =>
             withPriority("background", async () => {
               await ai.opinions.score();
               await ai.ensemble.scoreAll();
+              await ai.scorePlans(); // the strategist's plans, and which lessons on trial helped (server/ai/lessons.js)
             }),
         },
         {

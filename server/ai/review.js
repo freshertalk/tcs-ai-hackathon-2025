@@ -88,7 +88,7 @@ class Review {
         sampleTrips: sample,
         chargesNote: "charges are an estimate from published equity rates",
       };
-      const answer = await client.ask({ system: REVIEW_SYSTEM, user: `Trading-skills file (the trader's current rules):\n\n${this.ai.playbook.read()}\n\n---\n\nJournal:\n\n${JSON.stringify(facts)}\n\n---\n\nWrite the review.`, schema: REVIEW_SCHEMA, effort: "medium", maxTokens: 10000 });
+      const answer = await client.ask({ system: REVIEW_SYSTEM, user: `Trading-skills file (the trader's current rules):\n\n${this.ai.playbook.forPrompt()}\n\n---\n\nJournal:\n\n${JSON.stringify(facts)}\n\n---\n\nWrite the review.`, schema: REVIEW_SCHEMA, effort: "medium", maxTokens: 10000 });
       const d = answer.data;
       const out = {
         id: crypto.randomBytes(6).toString("hex"),
@@ -117,7 +117,7 @@ class Review {
     }
   }
 
-  /** The trader accepts one suggested rule: it goes into the trading-skills file, once. */
+  /** The trader accepts one suggested rule: it goes into the trading-skills file, once, and waits there to be tried (lessons.js). */
   addRule(id, index) {
     const all = this._all();
     const r = all.find((x) => x.id === id);
@@ -125,7 +125,7 @@ class Review {
     const rule = Number.isInteger(index) ? r.rules[index] : null;
     if (!rule) throw new AiError("There is no such rule in that review.", "invalid", 400);
     if (!rule.added) {
-      this.ai.playbook.appendLessons([rule.text], r.at.slice(0, 10));
+      this.ai.addLessons([rule.text], r.at.slice(0, 10));
       rule.added = true;
       this.ai.docs.write(NAME, all);
     }

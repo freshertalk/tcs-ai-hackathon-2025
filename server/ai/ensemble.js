@@ -347,8 +347,7 @@ function book(days, names, p) {
 }
 
 /** Every vote of a call, and the final call when it took a side, against the move. */
-function resultsOf(p, move) {
-  const cost = costPct(p.price);
+function resultsOf(p, move, cost) {
   const out = {};
   for (const [id, bias] of Object.entries(p.votes || {})) out[id] = judge(bias, move, p.kind, cost);
   const side = dirOf(p.call);
@@ -415,7 +414,7 @@ class Ensemble {
       st.days = {};
       for (const p of st.preds) {
         if (!p.scored || !num(p.scored.movePct) || !pos(p.price)) continue;
-        p.scored.results = resultsOf(p, p.scored.movePct);
+        p.scored.results = resultsOf(p, p.scored.movePct, this._cost(p.price));
         book(st.days, st.names, p);
       }
     }
@@ -847,6 +846,11 @@ class Ensemble {
 
   /* --------------------------------------------------------------------------- scoring */
 
+  /** The round-trip cost at a price, in %: the one the AI's other opinions are counted with. */
+  _cost(price) {
+    return this.ai.opinions ? this.ai.opinions.cost(price) : costPct(price);
+  }
+
   /** Calls whose time is over and whose result is not written yet. One older than ten days is left: its prices never came. */
   due() {
     const now = this.ai.now();
@@ -914,7 +918,7 @@ class Ensemble {
           move = ((next.c - base.c) / base.c) * 100;
           basis = `${next.t} closed ${r2(next.c)} against ${r2(base.c)}`;
         }
-        found.push({ id: p.id, at: p.at, out: { movePct: r2(move), basis, at: new Date(now).toISOString(), results: resultsOf(p, move) } });
+        found.push({ id: p.id, at: p.at, out: { movePct: r2(move), basis, at: new Date(now).toISOString(), results: resultsOf(p, move, this._cost(p.price)) } });
       } catch (_) {
         /* scored next time */
       }

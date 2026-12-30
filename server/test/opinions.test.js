@@ -2,6 +2,7 @@
 // What the AI's opinions were worth after costs (server/ai/opinions.js). Made-up prices, an injected clock, no network.
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const { charges } = require("../trading/journal");
 const O = require("../ai/opinions");
 const { combine } = require("../ai/ensemble");
 void combine;
@@ -15,7 +16,11 @@ const memory = () => {
 const bars = (from, step, date = "2026-12-29", n = 370) => Array.from({ length: n }, (_, i) => ({ t: T("09:15", date) + i * 60000, o: from + i * step, h: from + i * step + Math.max(step, 0) + 0.05, l: from + i * step + Math.min(step, 0) - 0.05, c: from + (i + 1) * step }));
 
 test("a round trip costs the charges of an intraday share trade and the slippage of both legs: about an eighth of a percent", () => {
-  assert.ok(O.costPct(1000) > 0.1 && O.costPct(1000) < 0.14, String(O.costPct(1000)));
+  // the app hands the journal's own calculation in; without it a flat figure of the same size is used
+  const real = O.costPct(1000, 1000, true, charges);
+  assert.ok(real > 0.1 && real < 0.14, String(real));
+  assert.ok(Math.abs(O.costPct(1000) - real) < 0.02, String(O.costPct(1000)));
+  assert.equal(new O.Opinions({ docs: memory(), market: null, charges }).cost(1000), real);
 });
 
 test("a trade is followed to its target, its stop or the end of its time, after costs; a bar with both is the stop", () => {

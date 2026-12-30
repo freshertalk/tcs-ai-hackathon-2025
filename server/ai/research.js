@@ -234,7 +234,7 @@ class Research {
         row.direction = buildDirection({ sheet: row.sheet, edge, profile, market: tide });
         if (client) {
           job.step = "analysis";
-          const user = `Trading-skills file:\n\n${ai.playbook.read()}\n\n---\n\n${job.phase === "pre" ? "PRE-MARKET" : "POST-MARKET"} research for ${symbol}. Data sheet:\n\n${JSON.stringify(markOutside(brief))}\n\n---\n\nThe desk's own multi-lens direction (arithmetic on the readings, including the forward-tested measured odds) — agree or disagree with it, and say why:\n\n${JSON.stringify(row.direction)}\n\n---\n\nWrite the research note for ${symbol}.`;
+          const user = `Trading-skills file:\n\n${ai.playbook.forPrompt()}\n\n---\n\n${job.phase === "pre" ? "PRE-MARKET" : "POST-MARKET"} research for ${symbol}. Data sheet:\n\n${JSON.stringify(markOutside(brief))}\n\n---\n\nThe desk's own multi-lens direction (arithmetic on the readings, including the forward-tested measured odds) — agree or disagree with it, and say why:\n\n${JSON.stringify(row.direction)}\n\n---\n\nWrite the research note for ${symbol}.`;
           // 30 Dec 2026: its levels and triggers must be prices that were sent (server/ai/grounded.js)
           const sent = G.contextOf({ brief, direction: row.direction }, { last: verdict.last, atr: verdict.movement ? verdict.movement.atr : null, circuit: job.phase === "pre" ? verdict.circuit : null });
           const triggers = (x) => ["long", "short"].flatMap((side) => G.textPlanProblems((x.plan || {})[`${side}_trigger`], sent, { side }));

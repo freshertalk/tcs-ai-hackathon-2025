@@ -3,9 +3,9 @@
 // drawn from its own scored plans. It is a plain Markdown file on the server
 // (data/ai/trading-skills.md): readable, editable and resettable from the page.
 //
-// Every strategy request includes this file, so what is written here shapes
-// every later answer. Lessons are appended only by the "Score & learn" step,
-// from outcomes that were scored mechanically against real prices.
+// Every strategy request includes the rules of this file, so what is written here shapes
+// every later answer. The lessons at its end are the written record; only the few that are
+// being tried are sent (30 Dec 2026, server/ai/lessons.js).
 
 
 const MAX_CHARS = 24000;
@@ -80,6 +80,7 @@ class Playbook {
   /** @param docs  the record store (server/docs.js); the file is "ai/trading-skills.md" */
   constructor({ docs }) {
     this.docs = docs;
+    this.trials = null; // the lessons on trial (server/ai/lessons.js), set by the AI service
   }
 
   read() {
@@ -110,6 +111,19 @@ class Playbook {
       .map((l) => l.trim())
       .filter((l) => l.startsWith("- "))
       .map((l) => l.slice(2));
+  }
+
+  /** What a prompt gets: the rules without the record of lessons, and the lessons being tried (for a key: this stock-day's half). */
+  forPrompt(key = null) {
+    const text = this.read();
+    const i = text.indexOf(LESSONS_HEAD);
+    let rules = text;
+    if (i >= 0) {
+      const after = text.slice(i + LESSONS_HEAD.length);
+      const next = after.search(/\n## /);
+      rules = `${text.slice(0, i).trimEnd()}${next >= 0 ? `\n${after.slice(next)}` : ""}`;
+    }
+    return `${rules.trimEnd()}${this.trials ? this.trials.block(key) : ""}\n`;
   }
 
   /**

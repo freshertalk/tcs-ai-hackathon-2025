@@ -1144,7 +1144,7 @@ class TradeAI {
     const earlier = history.filter((m) => m.role === "user" && Array.isArray(m.files) && m.files.length).slice(-2).flatMap((m) => m.files.map((f) => ({ kind: "text", name: f.name, text: String(f.text || ""), truncated: Boolean(f.truncated) })));
     const filesBlock = promptBlock([...files, ...earlier]);
     const images = files.filter((f) => f.kind === "image");
-    const rules = this.ai.playbook ? String(this.ai.playbook.read() || "").slice(0, Math.min(tier.rules, MAX_RULES)) : "";
+    const rules = this.ai.playbook ? String(this.ai.playbook.forPrompt() || "").slice(0, Math.min(tier.rules, MAX_RULES)) : "";
     // the same question on the same data (or within three minutes, while prices tick) is answered with
     // the answer already paid for — no new AI call, and no agent step. Retry and edited questions always
     // ask again. (the models and the thinking level are in the key: another model or level asks again)

@@ -128,7 +128,7 @@ class Decision {
       const odds = typeof this.ai.market.edge === "function" ? this.ai.market.edge(symbol).catch(() => null) : null;
       const [{ brief, verdict }, profile, edge] = await Promise.all([this.ai.brief(symbol), this.ai.market.behaviour(symbol), odds]);
       const askedAt = this.ai.now();
-      const user = `Trading-skills file:\n\n${this.ai.playbook.read()}\n\n---\n\nTODAY for ${symbol}:\n\n${JSON.stringify(markOutside(brief))}\n\n---\n\nITS HABITS (behaviour profile, past year of daily bars):\n\n${JSON.stringify(slimProfile(profile))}\n\n---\n\nMEASURED ODDS (similar past days, and the forward test of such calls on this stock):\n\n${JSON.stringify(slimEdge(edge))}\n\n---\n\nGive the decision for ${symbol}.`;
+      const user = `Trading-skills file:\n\n${this.ai.playbook.forPrompt()}\n\n---\n\nTODAY for ${symbol}:\n\n${JSON.stringify(markOutside(brief))}\n\n---\n\nITS HABITS (behaviour profile, past year of daily bars):\n\n${JSON.stringify(slimProfile(profile))}\n\n---\n\nMEASURED ODDS (similar past days, and the forward test of such calls on this stock):\n\n${JSON.stringify(slimEdge(edge))}\n\n---\n\nGive the decision for ${symbol}.`;
       const day = verdict.day || {};
       const ctx = { last: verdict.last, atr: verdict.movement.atr, circuit: verdict.circuit, session: day.session || null };
       // the model names no kind of entry: beyond the price it is a break, back from it a pullback (a break used to fail as "not at market")

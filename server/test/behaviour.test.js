@@ -125,7 +125,7 @@ function aiStub(answer, { last = 100, atr = 2 } = {}) {
     now: () => Date.parse("2026-11-12T05:00:00Z"),
     log: { log() {}, error() {} },
     configured: () => true,
-    playbook: { read: () => "(skills)" },
+    playbook: { forPrompt: () => "(skills)" },
     brief: async () => ({ brief: { symbol: "INFY", price: { last } }, verdict: { last, quoteLive: true, movement: { atr }, circuit: { upper: 110, lower: 90 }, day: { available: true, state: "long", session: null }, direction: "bullish" } }),
     market: { behaviour: async () => profile },
     _client: () => ({ ask: async (q) => (asked.push(q), { data: answer, usage: { inputTokens: 9, outputTokens: 3 }, model: "claude-opus-5-5" }) }),

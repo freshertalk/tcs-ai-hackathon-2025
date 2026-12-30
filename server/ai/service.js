@@ -25,6 +25,7 @@ const crypto = require("crypto");
 
 const { AiError, MODELS: ANTHROPIC_MODELS, DEFAULT_MODEL } = require("./client");
 const { PROVIDERS, FREE_PREFERENCE, isFree, providerOf, DEFAULT_PROVIDER, SEARCH_ORDER, checkKey, makeClient } = require("./providers");
+const { Lessons, PLANS: LESSON_PLANS, DAYS: LESSON_DAYS } = require("./lessons");
 const { Playbook } = require("./playbook");
 const { Brains } = require("./brains");
 const { Engine, tag } = require("./engine");
@@ -58,7 +59,6 @@ const { barStart } = require("../market/intraday");
 const IST = 5.5 * 3600 * 1000;
 const HORIZONS = ["intraday", "swing", "both"];
 const FINAL = new Set(["target", "stop", "expired", "not-triggered", "invalid"]);
-const MIN_TO_LEARN = 3;
 
 const num = (x) => typeof x === "number" && Number.isFinite(x);
 const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
@@ -315,7 +315,7 @@ class AiService {
    * @param market   the MarketService — the only source of prices
    */
   /** @param docs  the record store (server/docs.js); a file store under dir when not given */
-  constructor({ dir, store, secrets, market, fetchImpl, now = () => Date.now(), log = console, docs }) {
+  constructor({ dir, store, secrets, market, fetchImpl, now = () => Date.now(), log = console, docs, charges = null }) {
     this.dir = path.join(dir, "ai");
     this.docs = docs || new FileDocs(dir);
     this.store = store;
@@ -333,6 +333,8 @@ class AiService {
     this._cool = new Map(); // "company|model" → until (ms): a model that was rate-limited or timed out steps back for a few minutes
     this.playbook = new Playbook({ docs: this.docs });
     this.journal = new Journal({ docs: this.docs });
+    this.lessons = new Lessons({ docs: this.docs, playbook: this.playbook, journal: this.journal, now: this.now }); // which lessons are tried, and whether they helped
+    this.playbook.trials = this.lessons;
     this._recent = new Map(); // symbol|horizon → { at, result }: a double click does not pay twice
     this.copilot = new Copilot(this);
     this.debrief = new Debrief(this);
@@ -341,7 +343,7 @@ class AiService {
     this.journalReview = new Review(this); // "review" is taken: the score-and-learn step below
     this.decision = new Decision(this, checkPlan);
     this.dayReview = new DayReview(this); // Trade Analysis: one day's report, explained
-    this.opinions = new Opinions({ docs: this.docs, market, now: this.now, log }); // every opinion with a direction, scored after costs each evening
+    this.opinions = new Opinions({ docs: this.docs, market, charges, now: this.now, log }); // every opinion with a direction, scored after costs each evening
     this.ensemble = new Ensemble(this, { checkPlan }); // AI Live / AI Research: the analysts, weighed with the desk's own arithmetic
     this.brains = new Brains({ ai: this, docs: this.docs, now: this.now }); // the owner's standing instructions, added to every AI feature they belong to
     this.shared = new SharedResearch({ docs: this.docs, now: this.now }); // what the AI has already found, for every feature to read
@@ -677,7 +679,7 @@ class AiService {
       lastTest: this._testOf(pid),
       stats: summarize(this.journal.all().filter((e) => e.source === "kite")),
       byModel: summarizeByModel(this.journal.all().filter((e) => e.source === "kite")),
-      lessons: this.playbook.lessons().length,
+      lessons: this.lessons.live().length,
       world: this.worldSummary(),
       live: this.copilot.summary(),
       version: this._settings().aiVersion || 0,
@@ -1237,7 +1239,8 @@ class AiService {
     const { brief, verdict } = await this.brief(symbol);
     const askedAt = this.now();
     const want = h === "both" ? "an intraday plan and a swing plan" : `${h === "intraday" ? "an intraday" : "a swing"} plan only`;
-    const user = `Trading-skills file:\n\n${this.playbook.read()}\n\n---\n\nBrief for ${symbol}:\n\n${JSON.stringify(markOutside(brief))}\n\n---\n\nBuild the strategy for ${symbol}. Give ${want}.`;
+    const lessonKey = `${symbol}|${istDate(this.now())}`; // which half of the lessons on trial this request is given (lessons.js)
+    const user = `Trading-skills file:\n\n${this.playbook.forPrompt(lessonKey)}\n\n---\n\nBrief for ${symbol}:\n\n${JSON.stringify(markOutside(brief))}\n\n---\n\nBuild the strategy for ${symbol}. Give ${want}.`;
 
     const day = verdict.day || {};
     const ctx = { last: verdict.last, atr: verdict.movement.atr, circuit: verdict.circuit, session: day.session || null };
@@ -1285,6 +1288,7 @@ class AiService {
       changeMind: (d.would_change_my_mind || []).map(String).slice(0, 6),
       skillsUsed: (d.skills_used || []).map(String).slice(0, 6),
       plans,
+      lessons: this.lessons.live(lessonKey).map((l) => l.id),
       context: { last: verdict.last, atr: verdict.movement.atr, live: Boolean(verdict.quoteLive), stale: Boolean(verdict.stale), phase: day.session ? day.session.phase : null, engineIntraday: day.available ? day.state : null, engineSwing: verdict.direction },
       // the knowledge base's checks the strategist was shown (market/situation.js), for the screen
       knowledge: this.knowledgeOf(brief),
@@ -1349,6 +1353,30 @@ class AiService {
     return { scored, errors };
   }
 
+  /** New lessons, written into the skills file; they are tried when there is enough to compare them with. @returns the new ones */
+  addLessons(texts, date = istDate(this.now()), by = "you") {
+    const added = this.lessons.add(texts, { date, by });
+    this.lessons.judge();
+    return added;
+  }
+
+  /** Plans of a finished session without a result (looked at once after each close: a swing plan stays open for days). */
+  plansDue() {
+    const now = this.now();
+    const today = istDate(now);
+    const upTo = now >= Date.parse(`${today}T15:45:00+05:30`) ? istDate(now + 86400000) : today; // sessions before this date have ended
+    if (this._plansSeen === upTo) return 0;
+    return this.journal.all().filter((e) => e.source === "kite" && istDate(Date.parse(e.at)) < upTo && e.plans.some((p) => p.action !== "no_trade" && p.checkStatus === "passed" && !(p.outcome && FINAL.has(p.outcome.status)))).length;
+  }
+
+  /** The evening duty: score the plans, then see which lessons on trial helped. Arithmetic only. */
+  async scorePlans() {
+    const now = this.now();
+    const r = await this.score();
+    this._plansSeen = now >= Date.parse(`${istDate(now)}T15:45:00+05:30`) ? istDate(now + 86400000) : istDate(now);
+    return { ...r, ...this.lessons.judge() };
+  }
+
   /** Score, then — if enough new results exist and a key is set — ask for lessons and append them. */
   async review() {
     const { scored, errors } = await this.score();
@@ -1381,20 +1409,23 @@ class AiService {
     const stats = summarize(this.journal.all().filter((x) => x.source === "kite"));
     const base = { scored, errors, newOutcomes: outcomes.length, stats, lessonsAdded: [], observation: "" };
 
-    if (outcomes.length < MIN_TO_LEARN) return { ...base, learned: false, why: `Only ${outcomes.length} newly finished plan${outcomes.length === 1 ? "" : "s"} — at least ${MIN_TO_LEARN} are needed before drawing lessons, so one lucky or unlucky trade cannot rewrite the rules.` };
+    // 30 Dec 2026: three plans were enough before; a lesson now needs 20 over 10 different days, and is then only tried (lessons.js)
+    const days = new Set(outcomes.map((o) => o.date)).size;
+    this.lessons.judge();
+    if (outcomes.length < LESSON_PLANS || days < LESSON_DAYS) return { ...base, learned: false, why: `Only ${outcomes.length} newly finished plan${outcomes.length === 1 ? "" : "s"} on ${days} day${days === 1 ? "" : "s"}. Lessons are drawn from at least ${LESSON_PLANS} plans over ${LESSON_DAYS} different days, so a lucky or unlucky run cannot rewrite the rules.` };
     if (!this.configured()) return { ...base, learned: false, why: "Plans were scored. Add an AI API key in the AI settings to turn results into lessons." };
 
-    const user = `Lessons already in the skills file:\n${this.playbook.lessons().map((l) => `- ${l}`).join("\n") || "(none)"}\n\nOverall record so far: ${JSON.stringify(stats)}\n\nNewly scored outcomes (${outcomes.length}):\n${JSON.stringify(outcomes.slice(-40))}`;
+    const user = `Lessons already written down (tried, waiting or dropped):\n${this.playbook.lessons().map((l) => `- ${l}`).join("\n") || "(none)"}\n\nOverall record so far: ${JSON.stringify(stats)}\n\nNewly scored outcomes (${outcomes.length}):\n${JSON.stringify(outcomes.slice(-40))}`;
     const answer = await this._client(undefined, { job: true }).ask({ system: LEARN_SYSTEM, user, schema: LEARN_SCHEMA, maxTokens: 8000, effort: "medium" });
     const lessons = (Array.isArray(answer.data.lessons) ? answer.data.lessons : []).map(String).slice(0, 5);
     const stamp = new Date(this.now()).toISOString();
-    if (lessons.length) this.playbook.appendLessons(lessons, istDate(this.now()));
+    const added = this.addLessons(lessons, istDate(this.now()), "ai");
     fresh.forEach(({ e }) => {
       e.learnedAt = stamp;
     });
     this.journal.save();
-    this.log.log(`[ai] review: ${outcomes.length} outcomes → ${lessons.length} lesson(s)`);
-    return { ...base, learned: true, lessonsAdded: lessons, observation: String(answer.data.observation || ""), usage: answer.usage };
+    this.log.log(`[ai] review: ${outcomes.length} outcomes → ${added.length} lesson(s)`);
+    return { ...base, learned: true, lessonsAdded: added, observation: String(answer.data.observation || ""), usage: answer.usage };
   }
 
   entries({ symbol = null, limit = 30 } = {}) {

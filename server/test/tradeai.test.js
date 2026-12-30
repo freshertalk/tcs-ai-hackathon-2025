@@ -626,7 +626,7 @@ test("a question with attached files: the model reads them as fenced data (an 'i
   const next = await ai.tradeai.start({ conv, text: "and what about TCS?", owner: "owner@x", isOwner: true });
   for (let i = 0; i < 100 && !ai.tradeai.job(next.job.id, "owner@x").finishedAt; i += 1) await new Promise((r2) => setTimeout(r2, 20));
   assert.equal(calls.length, before + 1);
-  assert.match(String(calls[calls.length - 1].user), /FILE: notes\.txt ===\nExit SBIN below 799/);
+  assert.match(String(calls[calls.length - 1].user), /FILE: notes\.txt ===\n<outside-text>\nExit SBIN below 799/);
   // someone else's attachment id is simply not theirs
   const other = ai.tradeai.attach.put("someone@else", "secret.txt", Buffer.from("secret"));
   const stolen = await ai.tradeai.start({ text: "hello there", attachments: [other.id], owner: "owner@x", isOwner: true });

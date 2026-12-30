@@ -14,6 +14,7 @@ const { SUPERADMIN_EMAIL } = require("../config");
 const { checkPlan, AiService } = require("../ai/service");
 const { scorePlan, summarize } = require("../ai/journal");
 const { Playbook, SEED, MAX_LESSONS, LESSONS_HEAD } = require("../ai/playbook");
+const { inThisHalf } = require("../ai/lessons");
 const { FileDocs } = require("../docs");
 const { analyze } = require("../market/analyze");
 const { buildVerdict } = require("../market/verdict");
@@ -500,7 +501,7 @@ test("failures are explained and nothing is journaled: refusal, bad key, cut-off
   assert.equal((await s.request("POST", "/api/admin/ai/strategy/%3Cb%3E", { cookie: s.admin, body: {} })).status, 400);
 });
 
-test("score and learn: outcomes come from prices, lessons need three results, and are written to the skills file", async (t) => {
+test("score and learn: outcomes come from prices, lessons need 20 results over 10 days, are written to the skills file and are then only tried", async (t) => {
   const s = await boot();
   t.after(s.close);
   await s.request("PUT", "/api/admin/ai/settings", { cookie: s.admin, body: { apiKey: KEY } });
@@ -520,13 +521,24 @@ test("score and learn: outcomes come from prices, lessons need three results, an
   // later the same morning: price runs to the target (bars that begin after 10:32)
   s.market.after = tape([L + 0.2 * A, L + 0.45 * A, target + 0.3], "2026-11-12", 16);
   s.clock.ms = at("11:10");
+  // three results of one day teach nothing yet
+  const early = (await s.request("POST", "/api/admin/ai/review", { cookie: s.admin })).json;
+  assert.deepEqual([early.scored, early.newOutcomes, early.learned], [3, 3, false]);
+  assert.match(early.why, /Only 3 newly finished plans on 1 day\. Lessons are drawn from at least 20 plans over 10 different days/);
+  assert.equal(s.claude.requests.length, 3, "the model was not asked");
+  // 18 more finished plans, two a day on the nine days before
+  const journal = s.made.ai.journal;
+  for (let i = 0; i < 18; i += 1) {
+    const like = structuredClone(journal.all()[journal.all().length - 1]);
+    journal.entries.unshift({ ...like, id: `old${i}`, at: new Date(at("10:32") - (1 + Math.floor(i / 2)) * 86400000).toISOString(), learnedAt: null });
+  }
   // nothing has been learned yet and the model has not been asked
   s.claude.queue.push({ json: { observation: "Three trend-day longs taken above VWAP all reached target; three trades prove little.", lessons: ["Keep taking at-market longs only while price holds above VWAP (3 of 3 here)."] } });
   const rev = (await s.request("POST", "/api/admin/ai/review", { cookie: s.admin })).json;
-  assert.equal(rev.scored, 3);
-  assert.equal(rev.newOutcomes, 3);
+  assert.equal(rev.scored, 0);
+  assert.equal(rev.newOutcomes, 21);
   assert.equal(rev.learned, true);
-  assert.equal(rev.stats.target, 3);
+  assert.equal(rev.stats.target, 21);
   assert.equal(rev.stats.winRatePct, 100);
   assert.ok(rev.stats.avgR > 1);
   assert.equal(rev.lessonsAdded.length, 1);
@@ -543,18 +555,30 @@ test("score and learn: outcomes come from prices, lessons need three results, an
   assert.match(skills.text, /2026-11-12: Keep taking at-market longs only while price holds above VWAP/);
   assert.match(skills.text, /Risk first/, "the rules above the lessons are untouched");
 
-  // the lesson is part of the next strategy request
+  assert.equal(skills.trials.trying.length, 1, "it is tried from now on: there are 21 plans over 10 days to compare with");
+
+  // it goes into about half of the strategy requests, as a lesson on trial, and the plan remembers it
   s.clock.ms = at("11:20");
-  s.claude.queue.push({ json: strategyJson([{ ...plan, action: "no_trade", entry_type: "none", entry: null, stop: null, targets: [] }], { stance: "neutral" }) });
-  await s.request("POST", "/api/admin/ai/strategy/DDD", { cookie: s.admin, body: { horizon: "intraday" } });
-  assert.match(s.claude.requests[4].body.messages[0].content, /Keep taking at-market longs only while price holds above VWAP/);
+  const given = [];
+  for (const sym of ["DDD", "EEE", "FFF", "GGG", "HHH", "III"]) {
+    s.claude.queue.push({ json: strategyJson([{ ...plan, action: "no_trade", entry_type: "none", entry: null, stop: null, targets: [] }], { stance: "neutral" }) });
+    const e = (await s.request("POST", `/api/admin/ai/strategy/${sym}`, { cookie: s.admin, body: { horizon: "intraday" } })).json;
+    const sent = s.claude.requests[s.claude.requests.length - 1].body.messages[0].content;
+    const has = /Keep taking at-market longs only while price holds above VWAP/.test(sent);
+    assert.equal(/## Lessons being tried \(not proven\)/.test(sent), has);
+    assert.match(sent, /Risk first/, "the rules are always sent");
+    assert.equal(e.lessons.length, has ? 1 : 0);
+    assert.equal(has, inThisHalf(skills.trials.trying.length && s.made.ai.lessons.live()[0].id, `${sym}|2026-11-12`));
+    given.push(has);
+  }
+  assert.equal(given.length, 6);
 
   // a second review finds nothing new and does not call the model again
   const before = s.claude.requests.length;
   const rev2 = (await s.request("POST", "/api/admin/ai/review", { cookie: s.admin })).json;
   assert.equal(rev2.learned, false);
   assert.equal(rev2.newOutcomes, 0);
-  assert.match(rev2.why, /at least 3/);
+  assert.match(rev2.why, /at least 20/);
   assert.equal(s.claude.requests.length, before);
 
   // editing and resetting the skills file
