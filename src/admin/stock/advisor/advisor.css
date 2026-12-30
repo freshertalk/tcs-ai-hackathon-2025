@@ -6,7 +6,6 @@
 
 .av {
   display: grid;
-  gap: 10px;
 }
 .av-tools {
   display: flex;
@@ -711,7 +710,6 @@
 .av-detail .av-card--in {
   position: sticky;
   left: 0;
-  max-width: calc(100vw - 18px);
   max-width: 100cqw;
 }
 @media (max-width: 900px) {

@@ -379,10 +379,6 @@
   max-height: none;
   overflow: visible;
 }
-.adm .tm-page[data-view="advisor"] .av-kind h4 {
-  font-size: var(--t-base);
-  font-weight: 600;
-}
 .adm .tm-page[data-view="advisor"] .av-plan {
   border-radius: var(--avk-r);
 }

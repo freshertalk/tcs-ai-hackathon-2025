@@ -172,9 +172,6 @@
   .adm-crumbs .adm-brand {
     font-size: 1.05rem;
   }
-  .adm-user {
-    gap: 6px;
-  }
   .adm .adm-user .adm-btn--sm {
     padding-inline: 12px;
   }
@@ -567,15 +564,6 @@
 @media (max-width: 420px) {
   .wc {
     gap: 8px;
-  }
-  .wc__card {
-    padding: 12px;
-  }
-  .wc__time {
-    font-size: var(--t-large);
-  }
-  .wc__meta {
-    font-size: var(--t-tag);
   }
 }
 .wc__card {

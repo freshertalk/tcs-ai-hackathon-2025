@@ -31,6 +31,18 @@ function buildMark(root = path.join(__dirname, "..")) {
   }
 }
 
-module.exports = { buildMark, markOf };
+/**
+ * The mark of the last deploy that finished (deploy/stock-deploy.sh writes its commit). A change of the site's files alone does not
+ * restart the server, so the process keeps its older mark while the site is already new (30 Dec 2026). "" when nothing says.
+ */
+function siteMark(root = path.join(__dirname, "..")) {
+  try {
+    return markOf(fs.readFileSync(path.join(root, ".git", "stock-deploy-last"), "utf8").trim());
+  } catch (_) {
+    return "";
+  }
+}
+
+module.exports = { buildMark, markOf, siteMark };
 
 if (require.main === module) console.log(buildMark());

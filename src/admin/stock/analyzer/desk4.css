@@ -603,17 +603,7 @@
 
 /* ================================================================ the cockpit's places (1280px and wider) */
 @media (min-width: 1280px) {
-  .adm .tm .an.dk4 .sv--cockpit {
-    grid-template-areas:
-      "head head"
-      "notes notes"
-      "glance glance"
-      "low rail"
-      "review rail"
-      "top rail"
-      "body rail"
-      "fc rail";
-    grid-template-rows: auto auto auto auto auto auto auto 1fr; /* "review" (28 Nov 2026): the stock's charts and AI analyst */
+  .adm .tm .an.dk4 .sv--cockpit { /* "review" (28 Nov 2026): the stock's charts and AI analyst */
     gap: 0 14px;
   }
   .adm .tm .an.dk4 .sv--cockpit > .sv__head {
@@ -706,8 +696,6 @@
   }
   .adm .tm .an.dk4 .sv__chart .kc__bar .kc__ivbtns button {
     min-width: 0;
-    padding-left: 5px;
-    padding-right: 5px;
   }
   .adm .tm .an.dk4 .sv__chart .kc__bar > select.kc__sel {
     max-width: 96px;

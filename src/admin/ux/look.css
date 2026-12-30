@@ -218,7 +218,4 @@
   .adm .tm-work :is(.an-card, .sr-card, .ta-card, .hz, .ir-world, .zp-card, .zp-sum), .adm :is(.ta-tabs, .ex-tabs, .eng-tabs, .shr-tabs, .mb-tabs, .jr-tabs, .sv__tabs) button::after {
     animation: none;
   }
-  .adm :is(.ta-seg, .sr-seg, .ix-seg, .ix-years, .sx-filters, .soc-seg, .snp-sort, .snp-out, .tzc__presets, .cz-seg, .oc-exp, .mb-view, .vd-log) > button {
-    transition: none;
-  }
 }

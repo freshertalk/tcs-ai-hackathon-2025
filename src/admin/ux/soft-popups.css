@@ -132,8 +132,3 @@
     transform: none;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .adm :is(.vd-overlay, .tr-modal, .vp-modal, .vd-box, .tr-ticket, .tr-dialog, .tm-menu, .dp-pop, .wl__pop, .kc__menu, .tai-menu, .aiask) {
-    animation-duration: 1ms;
-  }
-}

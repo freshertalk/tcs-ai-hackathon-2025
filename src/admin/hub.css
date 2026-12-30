@@ -10,21 +10,12 @@
   display: grid;
   place-items: center;
   padding: 24px 16px;
-  background:
-    radial-gradient(1200px 600px at 15% -10%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 60%),
-    radial-gradient(900px 500px at 110% 110%, color-mix(in srgb, var(--accent-2) 12%, transparent), transparent 60%),
-    var(--paper);
 }
 .gate__panel {
-  width: min(100%, 460px);
   display: grid;
   justify-items: center;
-  gap: 10px;
-  padding: clamp(22px, 5vw, 34px) clamp(18px, 5vw, 32px);
   border: 1px solid var(--line);
-  border-radius: 16px;
   background: var(--surface);
-  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.12);
   animation: gate-in 0.35s cubic-bezier(0.2, 0.7, 0.2, 1) both;
 }
 @keyframes gate-in {
@@ -36,26 +27,8 @@
 .gate__badge {
   display: grid;
   place-items: center;
-  width: 46px;
-  height: 46px;
-  border-radius: 12px;
   background: color-mix(in srgb, var(--accent) 12%, var(--surface));
   color: var(--accent);
-}
-.gate__badge svg {
-  width: 22px;
-  height: 22px;
-}
-.gate__kicker {
-  font-size: var(--t-small);
-  font-weight: 600;
-  color: var(--accent-2);
-}
-.gate h1 {
-  margin: -4px 0 2px;
-  font-size: var(--t-large);
-  font-weight: 600;
-  text-align: center;
 }
 .gate__notice {
   display: grid;
@@ -63,13 +36,8 @@
   width: 100%;
   padding: 12px 14px;
   border-left: 3px solid var(--accent-2);
-  border-radius: 8px;
   background: color-mix(in srgb, var(--accent-2) 7%, var(--surface));
-  font-size: var(--t-mid);
-  line-height: 1.6;
   color: var(--ink-2);
-  text-align: justify;
-  hyphens: none;
 }
 .gate__notice b {
   color: var(--ink);
@@ -81,7 +49,6 @@
   background: var(--down-bg, #fdf0ee);
   color: var(--down-ink, #8a2418);
   font-size: var(--t-mid);
-  text-align: justify;
 }
 .gate__google {
   display: flex;
@@ -89,10 +56,7 @@
   justify-content: center;
   gap: 12px;
   width: 100%;
-  min-height: 48px;
-  margin-top: 6px;
   border: 1px solid #dadce0;
-  border-radius: 10px;
   background: #fff;
   color: #1f1f1f;
   font-size: var(--t-base);
@@ -121,9 +85,7 @@
   height: 20px;
 }
 .gate__fine {
-  font-size: var(--t-small);
   color: var(--ink-3);
-  text-align: center;
 }
 .gate__home {
   margin-top: 4px;
@@ -341,7 +303,6 @@
 .gate__email-panel .sg-note {
   text-align: justify;
   text-justify: inter-word;
-  hyphens: none;
 }
 .gate__notice p,
 .gate__error p {
@@ -376,7 +337,6 @@
   font-size: var(--t-small);
   line-height: 1.6;
   text-align: justify;
-  hyphens: none;
 }
 .gate__denied-ico {
   position: relative;

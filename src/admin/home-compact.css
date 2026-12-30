@@ -240,6 +240,7 @@
   }
   .adm .hm.hm--kite.hm--soft.hm--compact .hm-me .pv-toggle {
     justify-self: start;
+    white-space: nowrap;
   }
   .adm .hm.hm--kite.hm--soft.hm--compact .hm-me__cta {
     justify-self: end;

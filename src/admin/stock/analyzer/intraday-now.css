@@ -8,9 +8,7 @@
   gap: 10px;
 }
 .nm.nm--now > .dg {
-  display: grid;
   gap: 8px;
-  min-width: 0;
   margin: 0;
 }
 /* three tiles: 5 minutes, 15 minutes, before you act. Wide: side by side. Narrower (tablet, phone): the two forecasts side by

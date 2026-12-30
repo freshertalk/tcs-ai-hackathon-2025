@@ -42,8 +42,6 @@
   min-width: 52px;
   padding: 3px 8px;
   border: 1px solid var(--line-2, var(--line));
-  border-radius: 10px;
-  background: var(--surface-2);
   line-height: 1.25;
 }
 .tm .an.dk .fc-chip small {
@@ -132,15 +130,11 @@
 /* the forecast card and the detail tabs are jumped to: they must land under the head, not behind it */
 .tm .an.dk .sv__fcwrap {
   display: grid;
-  gap: 10px;
   min-width: 0;
 }
 
 /* ---- below the cockpit's width: the head is not a box; its two parts lie in the page as they always did */
 @media (max-width: 1279.98px) {
-  .tm .an.dk .sv__head {
-    display: contents;
-  }
   .tm .an.dk .sv__ticker .sv__fc {
     grid-column: 1 / -1;
     justify-self: start;
@@ -151,11 +145,6 @@
 
 /* ======================================================================== the cockpit */
 @media (min-width: 1280px) {
-  .tm .an.dk .sv--cockpit {
-    grid-template-areas: "head head" "top rail" "body rail" "low rail";
-    grid-template-rows: auto auto auto 1fr;
-    gap: 8px 10px;
-  }
 
   /* ---- the head: price bar + the day's figures, one raised block, always on screen */
   .tm .an.dk .sv__head {
@@ -163,28 +152,10 @@
     position: sticky;
     top: calc(var(--tm-top) + 4px);
     z-index: 15;
-    display: grid;
-    min-width: 0;
-    border: 1px solid var(--line);
-    border-radius: 14px;
-    background: color-mix(in srgb, var(--surface) 95%, transparent);
-    -webkit-backdrop-filter: blur(12px);
-    backdrop-filter: blur(12px);
-    box-shadow: var(--dk-shadow-hi, 0 12px 30px -14px rgba(0, 0, 0, 0.5));
   }
   .tm .an.dk .sv__head > .sv__ticker {
-    position: static;
     grid-area: auto;
     grid-template-columns: minmax(0, 1fr) auto auto auto auto;
-    gap: 6px 18px;
-    margin: 0;
-    padding: 8px 16px;
-    border: 0;
-    border-radius: 14px 14px 0 0;
-    background-color: transparent;
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-    box-shadow: none;
   }
   .tm .an.dk .sv__head > .sv__ticker .sv__tk-id {
     display: flex;
@@ -214,17 +185,14 @@
 
   /* ---- the stock column under the head */
   .tm .an.dk .sv--cockpit > .sv__top {
-    grid-area: top;
     gap: 8px;
   }
   .tm .an.dk .sv--cockpit > .sv__low {
-    grid-area: low;
     display: grid;
     gap: 8px;
     min-width: 0;
   }
   .tm .an.dk .sv--cockpit > .sv__body {
-    grid-area: body;
     scroll-margin-top: calc(var(--tm-top) + var(--dk-head) + 14px);
   }
   .tm .an.dk .sv__fcwrap {
@@ -270,9 +238,6 @@
 
   /* ---- the rail: under the head, the full height, its jumps always at the top */
   .tm .an.dk .sv--cockpit > .sv__rail {
-    grid-area: rail;
-    top: calc(var(--tm-top) + var(--dk-head) + 14px);
-    max-height: max(300px, calc(100vh - var(--dk-grid-top) - var(--tm-dock) - var(--dk-head) - 20px));
     padding-top: 0;
   }
   .tm .an.dk .sv--cockpit > .sv__rail > .vd__top {
@@ -297,27 +262,14 @@
   .tm .an.dk .sv__head {
     position: static;
   }
-  .tm .an.dk .sv--cockpit > .sv__rail {
-    top: calc(var(--tm-top) + 8px);
-    max-height: max(300px, calc(100vh - var(--dk-grid-top) - var(--tm-dock) - 14px));
-  }
 }
 
 /* a wide monitor: the rail and the left column take a little more, the chart the rest */
-@media (min-width: 1700px) {
-  .tm .an.dk .sv__head > .sv__ticker {
-    padding: 10px 20px;
-  }
-}
 
 /* one column (phones, small tablets): the watchlist, then the STOCK, then the day board — the board no longer stands
    between you and the price. The left column's box dissolves so its two parts can take their places in the page. */
 @media (max-width: 1000px) {
-  .tm .an.dk .an__grid > .an__main {
-    order: 2;
-  }
   .tm .an.dk .an__grid #dk-board {
-    order: 3;
     min-width: 0;
   }
 }

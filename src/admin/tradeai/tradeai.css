@@ -451,11 +451,8 @@ html.tai-lock body {
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 4px;
   width: 100%;
-  padding: 10px 10px 8px 14px;
   border: 1px solid var(--line);
-  border-radius: 22px;
   background: var(--surface);
   background-clip: padding-box; /* the gradient ring shows through the border */
   box-shadow: 0 6px 24px rgba(0, 0, 0, 0.12);
@@ -476,7 +473,6 @@ html.tai-lock body {
 }
 .tai-comp:focus-within {
   border-color: transparent;
-  box-shadow: 0 10px 34px var(--tai-glow);
 }
 .tai-comp:focus-within::before {
   opacity: 1;
@@ -496,12 +492,7 @@ html.tai-lock body {
 .tai-comp textarea {
   width: 100%;
   min-height: 26px;
-  max-height: 220px;
-  padding: 2px 0;
-  border: 0;
-  outline: 0;
   resize: none;
-  background: transparent;
   color: var(--ink);
   font-size: var(--t-lead);
   line-height: 1.55;
@@ -512,7 +503,6 @@ html.tai-lock body {
 .tai-comp__row {
   display: flex;
   align-items: center;
-  gap: 8px;
 }
 .tai-comp__count {
   font-size: var(--t-tag);

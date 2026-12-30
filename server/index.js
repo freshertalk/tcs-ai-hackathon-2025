@@ -31,7 +31,10 @@ const STOP_FILE = path.join(DATA_DIR, "last-stop.json"); // how the last process
 let flushDocs = null;
 installCrashHandlers({ crashFile: CRASH_FILE, beforeExit: () => (flushDocs ? flushDocs() : null) });
 let supervisor = null; // set below: names the background job a blocked moment fell in
-watchStalls({ during: () => (supervisor && supervisor.running ? supervisor.running.id : "") });
+watchStalls({
+  during: () => (supervisor && supervisor.running ? supervisor.running.id : ""),
+  namer: process.env.STALL_WATCH === "0" ? null : require("./stall-watch").nameStalls(),
+});
 
 async function main() {
   // MONGO_URI set → records live in MongoDB (database MONGO_DB, default "stock-trading");

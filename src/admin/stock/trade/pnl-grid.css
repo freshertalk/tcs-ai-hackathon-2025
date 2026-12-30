@@ -400,9 +400,3 @@ button.pg__cell:focus-visible {
     transform: none;
   }
 }
-.adm[data-motion="off"] .pg__cell,
-.adm[data-motion="off"] .pg__tip,
-.adm[data-motion="off"] .pg__detail {
-  transition: none;
-  animation: none;
-}

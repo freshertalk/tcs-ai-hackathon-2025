@@ -4113,10 +4113,11 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     res.json(warmup.status());
   });
   // readiness for pm2/nginx/monitors: as little as a probe needs (no names, no figures)
-  const build = require("./build-mark").buildMark(); // read once: the version this process started with
+  const marks = require("./build-mark");
+  const build = marks.buildMark(); // read once: the version this process started with; `site`: the last deploy that finished
   app.get("/api/ready", (req, res) => {
     const p = warmup.probe();
-    res.status(p.ready ? 200 : 503).json({ ...p, build });
+    res.status(p.ready ? 200 : 503).json({ ...p, build, site: marks.siteMark() });
   });
   // the read-only report for the owner's assistant (server/ops-report.js): its own key, one GET, nothing private in it
   app.get("/api/ops/report", limiter(30, 60 * 1000), async (req, res) => {
@@ -4138,6 +4139,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
           deepHistory: () => deepHistory.status(),
           longHistory: () => longHistory.status(),
           jobs: () => supervisor.status(),
+          deploy: () => deployRequest.status(deployRoot), // 30 Dec 2026: a build the server refuses was silent from here
           errors: () => opsReport.errorsOf(process.env.pm_err_log_path),
         },
         opts.now ? opts.now() : Date.now()

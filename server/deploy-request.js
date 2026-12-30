@@ -30,7 +30,7 @@ function status(root, now = Date.now()) {
   try {
     const lines = fs.readFileSync(path.join(git, STATE), "utf8").split("\n");
     word = lines[0].trim();
-    text = lines.slice(1).join(" ").trim().slice(0, 300);
+    text = lines.slice(1).join(" ").trim().slice(0, 500);
   } catch (_) {
     /* the timer has not written yet */
   }

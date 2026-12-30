@@ -103,6 +103,9 @@ export default function FirstSight({ own, show, statusLine = null, ns = null, li
   }
   const openDesk = (symbol) => window.open(deskOf(symbol), "_blank", "noopener,noreferrer");
   if (!market && !mine && !statusLine && !cockpit) return null;
+  // 30 Dec 2026: on a phone the page was nine screens long. "Trading now" has the account's figures and the indices lead, so the
+  // account in full and the analytics start folded there, one press away (a choice made on the device is kept, as everywhere)
+  const phone = typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(max-width: 639.98px)").matches;
   // each block of the first screen, by name; the order below decides where it stands
   const blocks = {
     cockpit: cockpit && (
@@ -156,12 +159,12 @@ export default function FirstSight({ own, show, statusLine = null, ns = null, li
     pair: (market || mine) && (
       <div key="pair" className={`fs-pair ${market && mine ? "" : "is-single"}`}>
         {mine && (
-          <Fold id="account" title="Account">
+          <Fold id="account" title="Account" note="margin, positions, holdings, today's orders" startClosed={phone}>
             <AccountPanel status={acct.status} account={account} error={acct.errors.summary || acct.errors.status} positionsHref={terminal("account")} deskHref={terminal("")} />
           </Fold>
         )}
         {market && (
-          <Fold id="before-you-trade" title="Before you trade">
+          <Fold id="before-you-trade" title="Before you trade" note="the morning's lean, index levels, option chain, expiries">
             <MarketRead context={context} setup={setup} expiries={expiries} alerts={alerts} setupHref={terminal("setup")} calendarHref={terminal("calendar")} />
           </Fold>
         )}
@@ -173,7 +176,7 @@ export default function FirstSight({ own, show, statusLine = null, ns = null, li
       </Fold>
     ),
     analytics: analytics && (
-      <Fold key="analytics" id="analytics" title="Market analytics" jump="Analytics" note="breadth, sectors, movers, build-ups, world cues">
+      <Fold key="analytics" id="analytics" title="Market analytics" jump="Analytics" note="breadth, sectors, movers, build-ups, world cues" startClosed={phone}>
         <Analytics context={context} setup={setup} board={board} boardError={desk.boardError} social={desk.social} deskOf={deskOf} screenerHref={terminal("screener")} setupHref={terminal("setup")} socialHref={adminPath("/social")} />
       </Fold>
     ),

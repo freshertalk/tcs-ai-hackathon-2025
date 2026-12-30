@@ -185,3 +185,10 @@ The Desk of one stock was 6,439 px high on a laptop and 12,516 px on a phone, be
 - **News** with nothing to show takes one line, not two empty columns.
 
 `useDeskReview` stays with the Desk, not with the tab: its first read is what starts the free analyst.
+
+## 10. A stall gets a name, a refused build is seen (30 December 2026, evening)
+
+- **Who held the server (`server/stall-watch.js`).** "The event loop was blocked for 3.4 s" said nothing about the cause when no background job ran. A second thread now sleeps until the main one misses its beat, asks it through Node's inspector which function it is in, and lets it go on at once: 18 ms on a small process, about a third of a second on one with the whole server loaded. At most one look in two minutes, none while all is well. The log line ends with `held by rebuild (market/x.js:12) < read (y.js:4)`. If the second thread dies in the middle, the main one runs on (tested). `STALL_WATCH=0` switches it off.
+- **The deploy state is in the read-only report** (`deploy`: current, waiting, retrying, failed, and the line that names the cause), and `/api/ready` says two marks: `build`, the version this process started with, and `site`, the last deploy that finished. A change of the site's files alone does not restart the server, so `build` stayed old while the new pages were already served, and the deploy looked stuck when it was not.
+- **500 lines of styles that could never be seen are gone.** `audit-tools/csscovered.js` proves for a declaration that another rule always sets the same property on the same elements and wins. The computed styles of 11,724 elements on 30 pages, at 1440 and 390 px, are the same before and after.
+- **Home on a phone** is 5,600 px instead of 9,030: "Hide" stands in the heading's line, the day's profit or loss has a row of its own, the account in full and the analytics start folded (Trading now and the indices already say the main figures).

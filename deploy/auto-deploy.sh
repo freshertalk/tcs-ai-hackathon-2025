@@ -77,6 +77,8 @@ main() {
   log "deploying $title"
   bash "$app_dir/deploy/stock-deploy.sh" < /dev/null 2>&1 | tee "$state_dir/last.log" || true
   why="$(sed 's/\x1b\[[0-9;]*m//g' "$state_dir/last.log" 2> /dev/null | grep -A2 'stock-deploy stopped:' | tr -s '\n ' ' ' | cut -c1-240 || true)"
+  # a failed build says "see above": the line above that names the cause goes along
+  [ -z "$why" ] || why="$why$(sed 's/\x1b\[[0-9;]*m//g' "$state_dir/last.log" 2> /dev/null | grep -E '^OVER|Failed to compile|Module not found|Syntax error|npm error|No space left|heap out of memory|not possible to fast-forward' | head -n 3 | tr -s '\n ' ' ' | cut -c1-200 || true)"
   have="$(cat "$record" 2> /dev/null || true)"
   if current; then
     rm -f "$state_dir/tried"

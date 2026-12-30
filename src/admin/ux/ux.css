@@ -519,9 +519,6 @@ html:has(.adm) {
     animation: none;
   }
 }
-.adm[data-motion="off"] :where(.ux-snack, .ux-top, .ux-skel__tile, .ux-skel__line) {
-  animation: none;
-}
 
 /* ------------------------------------------------------------------ 10. what the page-by-page audit found (23 Nov 2026) */
 /* Every clickable thing is at least 24 px tall (WCAG 2.2 target size), 32 px on a touch screen: the stock-name buttons, the
@@ -613,9 +610,6 @@ html:has(.adm) {
   .lv-flash.is-down {
     animation: none;
   }
-}
-.adm[data-motion="off"] .lv-flash {
-  animation: none;
 }
 /* "live" marker beside a table that is ticking */
 .lv-dot {

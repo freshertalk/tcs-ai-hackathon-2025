@@ -42,9 +42,6 @@
   box-shadow: none;
   border-color: var(--line-2);
 }
-.adm :where(.an-card__head, .sr-card__head) :where(h2, h3)::before {
-  display: none; /* Kite's headings carry no coloured bar */
-}
 .adm :where(.an-table, .tr-table, .hz-table, .dh-table, .ta-table, .ix-table) thead th {
   font-weight: 400; /* Kite's table heads: quiet, not shouted */
   letter-spacing: 0;
@@ -70,11 +67,7 @@
 }
 .adm :where(.an-card__head, .ta-card__h, .eng-card__h, .ix-card__h, .sr-card__head) :where(h2, h3) {
   font-family: var(--f-ui);
-  font-weight: 600;
   letter-spacing: 0;
-}
-.adm :where(h1) {
-  font-weight: 300;
 }
 
 /* ------------------------------------------------------------------ 2. corners */

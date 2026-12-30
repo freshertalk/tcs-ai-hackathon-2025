@@ -118,13 +118,11 @@
 .adm :where(.an-card__head, .ta-card__h, .eng-card__h, .ix-card__h, .sr-card__head) :where(h2, h3) {
   font-family: var(--f-tech, inherit);
   font-size: var(--t-title);
-  font-weight: 600;
   letter-spacing: -0.01em;
   color: var(--ink);
 }
 .adm :where(.an-card__head, .sr-card__head) :where(h2, h3)::before {
   content: "";
-  display: inline-block;
   width: 3px;
   height: 0.9em;
   margin-right: 9px;
@@ -195,10 +193,4 @@
 }
 .adm ::-webkit-scrollbar-track {
   background: transparent;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .adm .tm .tm-tabs button::after {
-    transition: none;
-  }
 }

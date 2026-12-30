@@ -264,17 +264,6 @@
 }
 
 /* ------------------------------------------------------------------ the chart */
-.ex-chart {
-  display: grid;
-  gap: 8px;
-  min-width: 0;
-}
-.ex-chart__body {
-  display: grid;
-  grid-template-columns: 3.4em minmax(0, 1fr);
-  gap: 8px;
-  padding-top: 18px; /* room for the figure on the tallest bar */
-}
 .ex-chart__plot {
   position: relative;
   border-bottom: 1px solid var(--line-2);
@@ -909,11 +898,8 @@ i.ex-gl {
   pointer-events: none;
 }
 .ex-donut__mid span {
-  overflow: hidden;
   color: var(--ink-3);
   font-size: var(--t-tag);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .ex-donut__mid b {
   font-size: 1.35rem;

@@ -49,7 +49,6 @@
 .adm .ex.ex--kite .ex-score {
   gap: 8px;
   padding: 22px 22px 18px;
-  box-shadow: inset 0 3px 0 var(--top, var(--accent));
 }
 .adm .ex.ex--kite .ex-score:nth-child(2) {
   --top: #8e44ad;

@@ -43,8 +43,6 @@
    the row of pills has room for the last button, which used to wrap onto a fourth row of its own */
 @media (max-width: 599.98px) {
   .adm .tm.tm--bnav .tm-top > .tm-cmd {
-    flex: 1 1 34px;
-    gap: 0;
     min-width: 34px;
     justify-content: center;
     padding: 0 8px;

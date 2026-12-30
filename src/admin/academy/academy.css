@@ -94,7 +94,6 @@
 }
 .adm .acd textarea {
   resize: vertical;
-  line-height: 1.5;
 }
 .adm .acd :is(input, select, textarea, button, summary):focus-visible {
   outline: 2px solid var(--accent);

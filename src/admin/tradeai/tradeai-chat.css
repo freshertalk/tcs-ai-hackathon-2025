@@ -307,8 +307,6 @@
 /* ------------------------------------------------------------------------------------------ welcome */
 .adm .tai-welcome h1 {
   font-family: Georgia, "Iowan Old Style", "Times New Roman", serif;
-  font-weight: 500;
-  font-size: 34px;
   line-height: 1.2;
   letter-spacing: -0.01em;
   background: none;
@@ -923,11 +921,6 @@
     display: none;
   }
 }
-@media (max-width: 899px) {
-  .adm .tai-welcome h1 {
-    font-size: 28px;
-  }
-}
 @media (max-width: 560px) {
   .tai-status {
     display: none;
@@ -1128,25 +1121,17 @@
     z-index: 40;
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: 2px;
-    padding: 4px max(6px, env(safe-area-inset-left, 0px)) calc(4px + env(safe-area-inset-bottom, 0px)) max(6px, env(safe-area-inset-right, 0px));
     border-top: 1px solid var(--line);
     background: var(--surface);
   }
   .adm .tai-tabs button {
-    display: grid;
     justify-items: center;
     align-content: center;
-    gap: 2px;
     min-width: 0;
-    min-height: 52px;
-    padding: 6px 2px 5px;
     border: 0;
-    border-radius: 12px;
     background: transparent;
     color: var(--ink-2);
     font: inherit;
-    font-size: 11px;
     font-weight: 600;
     line-height: 1.2;
     cursor: pointer;
@@ -1165,17 +1150,8 @@
   }
   .tai-app .tai-top {
     gap: 4px;
-    padding: 6px 8px;
   }
   /* a thumb's targets */
-  .tai-app .tai-icon {
-    width: 40px;
-    height: 40px;
-  }
-  .tai-app .tai-send {
-    width: 44px;
-    height: 44px;
-  }
   .adm .tai-chips button,
   .adm .tai-instant button,
   .adm .tai-chipq button {
@@ -1199,9 +1175,7 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 12px;
     min-height: 100%;
-    padding: 18px 14px 0;
   }
   .tai-app .tai-welcome > * {
     min-width: 0;
@@ -1221,7 +1195,6 @@
     bottom: 0;
     z-index: 6;
     margin-top: auto;
-    padding: 10px 0;
     background: linear-gradient(to bottom, transparent, var(--paper) 12px);
   }
   .tai-app .tai-welcome > .tai-voicebar {
@@ -1236,20 +1209,6 @@
     top: auto;
     bottom: calc(100% + 8px);
   }
-  .tai-app .tai-mark {
-    width: 60px;
-    height: 60px;
-  }
-  .tai-app .tai-mark img {
-    width: 54px;
-    height: 54px;
-  }
-  .adm .tai-app .tai-welcome h1 {
-    font-size: 24px;
-  }
-  .tai-app .tai-foot {
-    padding-bottom: 8px;
-  }
 }
 @media (prefers-reduced-motion: reduce) {
   .tai-ready {
@@ -1259,17 +1218,6 @@
 /* a phone: the box's controls take two rows; Send stays at the right edge, under the thumb, and the box is one line
    high until you type */
 @media (max-width: 640px) {
-  .tai-app .tai-comp__row {
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    row-gap: 4px;
-  }
-  .tai-app .tai-comp__row > .tai-mm {
-    margin-right: auto;
-  }
-  .tai-app .tai-comp--big textarea {
-    min-height: 26px;
-  }
   .tai-app .tai-welcome > .tai-cw--big {
     padding: 8px 0 6px;
   }
@@ -1332,9 +1280,6 @@
 }
 .tai-app .tai-welcome {
   gap: 10px;
-}
-.adm .tai-app .tai-welcome h1 {
-  font-size: 26px;
 }
 .tai-app .tai-mark {
   width: 52px;
@@ -1411,9 +1356,6 @@
     width: 40px;
     height: 40px;
   }
-  .adm .tai-app .tai-welcome h1 {
-    font-size: 20px;
-  }
   .tai-app .tai-foot {
     padding: 4px 8px 4px;
   }
@@ -1440,11 +1382,9 @@
     gap: 2px;
   }
   .tai-app .tai-comp .tai-icon {
-    width: 32px;
     height: 32px;
   }
   .tai-app .tai-comp .tai-attach {
-    width: 30px;
     height: 32px;
   }
   .tai-app .tai-send {
@@ -1708,10 +1648,6 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .adm .tai-app .ct.ct--in.has-open .ct-card.is-open,
-  .adm .tai-app .tai-tpill.is-live i {
-    animation: none;
-  }
   .adm .tai-app .tai-quick__b:hover:not(:disabled) {
     transform: none;
   }

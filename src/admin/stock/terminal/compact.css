@@ -499,12 +499,6 @@
     grid-template-columns: repeat(6, minmax(0, 1fr));
   }
 }
-@media (min-width: 1900px) {
-  /* the Desk: a wider rail for the verdict, a wider watchlist */
-  .tm .an__grid {
-    grid-template-columns: clamp(280px, 15vw, 340px) minmax(0, 1fr);
-  }
-}
 
 /* ----------------------------------------------------------------- 4. narrow */
 @media (max-width: 900px) {
@@ -541,9 +535,6 @@
   .tm .mk {
     padding: 6px 8px;
   }
-  .tm .mk__row {
-    flex-wrap: wrap;
-  }
   .tm .mk__chips {
     order: 0;
     flex: 1 1 100%;
@@ -565,8 +556,6 @@
     grid-template-columns: auto minmax(0, 1fr) auto;
     grid-template-areas: "id px px" "call call trade";
     gap: 4px 10px;
-    margin: 0;
-    padding: 6px 10px;
   }
   .tm .sv__tk-id {
     grid-area: id;
@@ -578,10 +567,6 @@
     align-items: baseline;
     justify-content: flex-end;
     gap: 0 8px;
-  }
-  .tm .sv__px b {
-    font-size: var(--t-title);
-    font-weight: 600;
   }
   .tm .sv__tk-call {
     grid-area: call;
@@ -813,11 +798,6 @@
   }
 }
 /* ---- very wide: the verdict rail grows, and its reference blocks sit two abreast */
-@media (min-width: 2200px) {
-  .tm .sv--desk {
-    grid-template-columns: minmax(0, 1fr) clamp(480px, 30vw, 820px);
-  }
-}
 @media (min-width: 1280px) {
   .tm .sv--desk {
     column-gap: var(--gap);
@@ -854,7 +834,6 @@
 @media (min-width: 1700px) {
   .tm--calendar .tm-page {
     display: grid;
-    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 1fr);
     gap: var(--gap);
     align-items: start;
   }
@@ -1170,9 +1149,6 @@
     grid-column: 3;
     grid-row: 1 / span 2;
   }
-}
-@media (min-width: 1101px) {
-  /* the line itself is a grid: its row must be allowed to be narrower than its text */
 }
 
 /* the converter's Material date and time fields (DatePicker.jsx) */

@@ -176,25 +176,28 @@
 .adm .hm.hm--kite.hm--soft.hm--house .hm-legal p {
   max-width: none;
 }
-/* wide screens: "Hide" shares the line of the section's own heading instead of taking one for itself */
-@media (min-width: 900px) {
-  .adm .hm.hm--kite.hm--soft.hm--house .hm-fold:not(.is-closed):not([data-fold="indices"]) {
-    position: relative;
-  }
-  .adm .hm.hm--kite.hm--soft.hm--house .hm-fold:not(.is-closed):not([data-fold="indices"]) > .hm-fold__bar {
-    position: absolute;
-    z-index: 2;
-    top: 20px;
-    right: 22px;
-    width: auto;
-  }
-  .adm .hm.hm--kite.hm--soft.hm--house .ns .hm-fold:not(.is-closed) > .hm-fold__bar {
-    top: 19px;
-    right: 0;
-  }
-  .adm .hm.hm--house .hm-fold__body > :is(.fs-box, .idt, .fs-an, .hm-ws, .hm-learn, .cz, .hm-sets, .td) > :first-child {
-    padding-right: 76px;
-  }
+/* "Hide" shares the line of the section's own heading instead of taking one for itself; the indices' line is when they were read */
+.adm .hm.hm--kite.hm--soft.hm--house .hm-fold:not(.is-closed) {
+  position: relative;
+}
+.adm .hm.hm--kite.hm--soft.hm--house .hm-fold:not(.is-closed) > .hm-fold__bar {
+  position: absolute;
+  z-index: 2;
+  top: 20px;
+  right: 22px;
+  width: auto;
+}
+.adm .hm.hm--kite.hm--soft.hm--house .ns .hm-fold:not(.is-closed) > .hm-fold__bar {
+  top: 19px;
+  right: 0;
+}
+.adm .hm.hm--house .hm-fold__body > :is(.fs-box, .idt, .fs-an, .hm-ws, .hm-learn, .cz, .hm-sets, .td, .hm-about) > :first-child,
+.adm .hm.hm--house .fs-idx > .fs-stamp {
+  padding-right: 76px;
+}
+.adm .hm.hm--house .fs-idx > .fs-stamp {
+  order: -1;
+  min-height: 26px;
 }
 @media (max-width: 899.98px) {
   .adm .hm.hm--kite.hm--soft.hm--compact.hm--house .hm-top {
@@ -229,6 +232,48 @@
   }
   .adm .hm.hm--kite.hm--soft.hm--compact.hm--house .ns--main {
     padding: 14px;
+  }
+  /* the arrow alone, in the heading's corner */
+  .adm .hm.hm--kite.hm--soft.hm--house .hm-fold:not(.is-closed) > .hm-fold__bar {
+    top: 4px;
+    right: 4px;
+    justify-content: center;
+    width: 40px;
+    min-height: 40px;
+  }
+  .adm .hm.hm--kite.hm--soft.hm--house .ns .hm-fold:not(.is-closed) > .hm-fold__bar {
+    top: 0;
+    right: -10px;
+  }
+  .adm .hm.hm--house .hm-fold:not(.is-closed) > .hm-fold__bar .hm-fold__a {
+    display: none;
+  }
+  .adm .hm.hm--house .hm-fold__body > :is(.fs-box, .idt, .fs-an, .hm-ws, .hm-learn, .cz, .hm-sets, .td, .hm-about) > :first-child,
+  .adm .hm.hm--house .fs-idx > .fs-stamp {
+    padding-right: 34px;
+  }
+  .adm .hm.hm--house .fs-idx .fs-cell {
+    gap: 1px;
+    padding: 8px 10px;
+  }
+  .adm .hm.hm--house .fs-idx .fs-cell__s {
+    display: none; /* the open and the previous close: on the Desk, and here on a wider screen */
+  }
+  .adm .hm.hm--house .hm-about__grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .adm .hm.hm--house :is(.hm-kundali small, .hm-kundali > svg, .hm-cta__ico, .hm-tile__ico, .ck-launch svg, .hm-fold__n) {
+    display: none;
+  }
+  .adm .hm.hm--kite.hm--soft.hm--compact.hm--house :is(.hm-cta, .hm-tile) {
+    padding: 4px 12px;
+  }
+  .adm .hm.hm--house .ck-tile.is-pnl {
+    grid-column: 1 / -1;
+  }
+  .adm .hm.hm--house .td__ranges button {
+    padding: 0 7px;
   }
 }
 

@@ -329,9 +329,5 @@
   .adm .hm.hm--kite.hm--soft *,
   .adm .hm.hm--kite.hm--soft .hm-fold__body:not([hidden]) {
     animation: none;
-    transition: none;
-  }
-  .adm .hm.hm--kite.hm--soft :is(.hm-cta, a.hm-tile, a.hm-set, a.hm-kundali, a.hm-learn__card):hover {
-    transform: none;
   }
 }

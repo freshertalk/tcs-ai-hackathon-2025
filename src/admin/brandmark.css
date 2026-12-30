@@ -14,19 +14,12 @@
   box-sizing: border-box;
   width: 40px;
   height: 40px;
-  padding: 3px;
-  border-radius: 50%;
-  overflow: hidden;
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-  box-shadow: inset 0 0 0 1px var(--line-2, var(--line));
 }
 .vk-brand__mark picture,
 .vk-brand__mark img {
   display: block;
   width: 100%;
   height: 100%;
-  border-radius: 50%;
-  object-fit: cover;
 }
 .vk-brand__name {
   min-width: 0;
@@ -64,7 +57,6 @@
 .vk-brand--sm .vk-brand__mark {
   width: 36px;
   height: 36px;
-  padding: 2px;
 }
 @media (max-width: 479px) {
   .vk-brand__name small {
@@ -82,10 +74,6 @@
 }
 
 /* the logo is ruby and gold since 28 Nov 2026 (public/drishti-logo.svg): its circle takes a soft gold, not the accent blue */
-.vk-brand__mark {
-  background: color-mix(in srgb, #c8962e 22%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, #c8962e 45%, var(--line-2, var(--line)));
-}
 
 /* The name and the line under it take the logo's colours (28 Nov 2026, the owner's wish, from his own chart's favourable
    colours): ruby for the name, saffron for "AI", deep gold for the line. On the dark theme the same family, lifted to read:

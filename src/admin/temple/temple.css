@@ -81,7 +81,6 @@
   margin: 0;
   font-size: var(--t-tag);
   letter-spacing: 0.08em;
-  color: #d9a93a;
 }
 .mdr__state {
   margin: 0;
@@ -117,7 +116,6 @@
   padding: 8px 12px;
   border-radius: 10px;
   background: color-mix(in srgb, #d9a93a 10%, transparent);
-  color: #e8b84a;
   text-align: center;
   line-height: 1.6;
 }

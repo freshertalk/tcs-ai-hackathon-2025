@@ -1406,11 +1406,6 @@
     white-space: normal;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .adm .hm.hm--kite .ck-launch a {
-    transition: none;
-  }
-}
 
 /* While the live market leads the page, the next-trading-day strip keeps its date, times, countdown and today's state on top
    and leaves the days in between and the calendar's check to the review order (and to the Calendar page). */

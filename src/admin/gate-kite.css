@@ -526,11 +526,6 @@
     margin: -4px 0;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .adm .gate .sg-field label {
-    transition: none;
-  }
-}
 
 /* the security check, framed like the other fields */
 .adm .gate .sg-cap {

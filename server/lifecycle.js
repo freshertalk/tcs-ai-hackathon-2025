@@ -206,14 +206,26 @@ function makeShutdown({ server = null, closers = [], log = console, exit = (c) =
  * Notice a blocked event loop: a timer that should fire every `everyMs` arriving much later means
  * something held the loop (a huge synchronous job). Logged, and kept for the health check; a true
  * hang is the watchdog's job.
+ * @param namer  stall-watch.js: names the function that held the loop. Its word arrives just after the stall, so the line is
+ *               written one beat later.
  * @returns stop()
  */
-function watchStalls({ everyMs = 1000, warnMs = 2000, log = console, now = () => Date.now(), during = () => "" } = {}) {
+function watchStalls({ everyMs = 500, warnMs = 1500, log = console, now = () => Date.now(), during = () => "", namer = null } = {}) {
   let expected = now() + everyMs;
+  let held = null; // the stall just seen, waiting for its name
+  const say = () => {
+    const by = namer ? namer.take() : "";
+    const { late, job } = held;
+    held = null;
+    if (by && late >= stats.stalls.maxMs) stats.stalls.maxIn = job ? `${job}, ${by}` : by;
+    log.error(`[lifecycle] the event loop was blocked for ${(late / 1000).toFixed(1)} s${job ? ` while ${job} ran` : ""}${by ? `, held by ${by}` : ""}`);
+  };
   const t = setInterval(() => {
     const at = now();
     const late = at - expected;
     expected = at + everyMs;
+    if (namer) namer.beat();
+    if (held) say();
     if (late < warnMs) return;
     const day = istDate(at);
     if (stats.stalls.date !== day) Object.assign(stats.stalls, { count: 0, maxMs: 0, maxAt: null, maxIn: "", date: day });
@@ -225,7 +237,8 @@ function watchStalls({ everyMs = 1000, warnMs = 2000, log = console, now = () =>
       job = "";
     }
     if (late > stats.stalls.maxMs) Object.assign(stats.stalls, { maxMs: late, maxAt: new Date(at).toISOString(), maxIn: job });
-    log.error(`[lifecycle] the event loop was blocked for ${(late / 1000).toFixed(1)} s${job ? ` while ${job} ran` : ""}`);
+    held = { late, job };
+    if (!namer) say();
   }, everyMs);
   if (t.unref) t.unref();
   return () => clearInterval(t);

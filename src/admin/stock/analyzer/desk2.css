@@ -49,25 +49,17 @@
 }
 .an.dk .sv__sym {
   font-family: var(--f-tech, inherit);
-  font-size: clamp(1.25rem, 1.7vw, 1.7rem);
   font-weight: 600;
   letter-spacing: -0.02em;
 }
 .an.dk .sv__px b {
   font-family: var(--f-tech, inherit);
-  font-size: clamp(1.4rem, 2vw, 2rem);
-  font-weight: 600;
   letter-spacing: -0.02em;
 }
 
 /* the chart: the centre of the Desk */
 .an.dk .sv__chart {
   margin: 0;
-  padding: 12px 14px 14px;
-  border-radius: 16px;
-}
-.an.dk .sv__chart .sv__chartbar {
-  margin-bottom: 10px;
 }
 
 /* the selected stock in the watchlist wears the accent on its edge */
@@ -75,8 +67,5 @@
 @media (max-width: 760px) {
   .an.dk .dk-fold {
     margin-left: 0;
-  }
-  .an.dk .sv__chart {
-    padding: 8px;
   }
 }

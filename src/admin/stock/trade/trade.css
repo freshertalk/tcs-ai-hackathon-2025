@@ -1469,9 +1469,7 @@
   margin: 10px 0 0;
 }
 .bh-stats > div {
-  padding: 8px 10px;
   border: 1px solid var(--line);
-  border-radius: 8px;
 }
 .bh-stats dt {
   font-size: var(--t-small);
@@ -2046,9 +2044,6 @@
 .jp-table tbody tr[tabindex]:focus-visible {
   background: color-mix(in srgb, var(--accent) 8%, transparent);
   outline: none;
-}
-.jp-table tbody tr.is-sel {
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
 }
 .jp-table tbody tr.is-sel th {
   box-shadow: inset 3px 0 0 var(--accent);

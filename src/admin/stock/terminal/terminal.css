@@ -267,7 +267,6 @@
   margin: 0 auto;
 }
 .tm .an-card {
-  margin-top: 10px;
   padding: 12px 14px;
   border-radius: 10px;
 }
@@ -288,11 +287,6 @@
 .tm .an__grid {
   gap: 10px;
   margin-top: 8px;
-}
-@media (min-width: 1001px) {
-  .tm .an__grid {
-    grid-template-columns: clamp(240px, 16vw, 290px) minmax(0, 1fr);
-  }
 }
 @media (min-width: 1001px) {
   .tm .an__grid > div:first-child {

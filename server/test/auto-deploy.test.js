@@ -118,12 +118,12 @@ test("the app's Deploy button: how it stands, why it failed, and a press tries a
   assert.match(D.status(s.vps).text, /first/);
   s.push("second");
   fs.writeFileSync(path.join(s.root, "broken"), "");
-  fs.writeFileSync(path.join(s.vps, "deploy", "stock-deploy.sh"), 'echo run >> "$HOME/runs"\n[ -e "$HOME/broken" ] && { printf "\\033[31mstock-deploy stopped:\\033[0m the build failed\\n" >&2; exit 1; }\ngit rev-parse origin/main > .git/stock-deploy-last\n');
+  fs.writeFileSync(path.join(s.vps, "deploy", "stock-deploy.sh"), 'echo run >> "$HOME/runs"\n[ -e "$HOME/broken" ] && { printf "ok    a  1\\nOVER  cssLargestChunkKb  170.1  (budget 170)\\n\\033[31mstock-deploy stopped:\\033[0m the build failed\\n" >&2; exit 1; }\ngit rev-parse origin/main > .git/stock-deploy-last\n');
   s.auto(SUNDAY);
   assert.equal(D.status(s.vps).state, "retrying");
   s.auto(SUNDAY);
   assert.equal(D.status(s.vps).state, "failed");
-  assert.match(D.status(s.vps).text, /second\. stock-deploy stopped: the build failed/);
+  assert.match(D.status(s.vps).text, /second\. stock-deploy stopped: the build failed OVER cssLargestChunkKb 170\.1 \(budget 170\)/);
   s.auto(SUNDAY); // left alone, the reason kept
   assert.equal(s.runs(), 3);
   assert.match(D.status(s.vps).text, /the build failed/);

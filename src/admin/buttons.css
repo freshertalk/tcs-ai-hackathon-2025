@@ -287,12 +287,6 @@
     font-size: 16px; /* below 16px a phone zooms the page when the list opens */
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .adm .adm-btn,
-  .adm .tr-btn {
-    transition: none;
-  }
-}
 
 /* ---- the gear: a settings switch as an icon (GearButton in ui.jsx) */
 .adm .adm-gear {
