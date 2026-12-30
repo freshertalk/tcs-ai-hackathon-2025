@@ -61,27 +61,27 @@
 }
 /* who you are: the page's one tinted card */
 .adm .hm.hm--kite.hm--soft.hm--compact.hm--house .hm-top {
-  gap: 10px 16px;
-  grid-template-columns: 54px minmax(0, 1fr) auto auto;
-  margin-top: 16px;
-  padding: 18px 22px;
+  gap: 6px 14px;
+  grid-template-columns: 44px minmax(0, 1fr) auto auto;
+  margin-top: 12px;
+  padding: 10px 18px;
   background: linear-gradient(100deg, var(--accent-soft), var(--surface) 58%);
 }
 .adm .hm.hm--kite.hm--soft.hm--compact.hm--house .hm-top .hm-me__art {
-  width: 54px;
-  height: 54px;
+  width: 44px;
+  height: 44px;
   box-shadow: 0 0 0 3px var(--surface), 0 0 0 4.5px var(--house-gold);
 }
 .adm .hm.hm--kite.hm--soft.hm--compact.hm--house .hm-top h1 {
-  font-size: 1.5rem;
+  font-size: 1.25rem;
   letter-spacing: -0.015em;
 }
 .adm .hm.hm--kite.hm--soft.hm--compact.hm--house .hm-top .hm-hero__k {
   font-size: var(--t-small);
 }
 .adm .hm.hm--kite.hm--soft.hm--compact.hm--house .hm-cta {
-  min-height: 44px;
-  padding: 6px 18px 6px 8px;
+  min-height: 40px;
+  padding: 4px 16px 4px 8px;
   border-radius: 12px;
 }
 .adm .hm.hm--house .hm-top .acm-av,
@@ -89,9 +89,12 @@
   background: linear-gradient(140deg, #8f2c3f, #561423);
   color: #fff;
 }
+.adm .hm.hm--house .hm-cta__txt i {
+  font-style: normal;
+}
 .adm .hm.hm--house .zb {
-  margin-top: 14px;
-  padding: 12px 18px;
+  margin-top: 10px;
+  padding: 7px 18px;
   border-top-color: var(--line);
   border-right-color: var(--line);
   border-bottom-color: var(--line);
@@ -100,8 +103,8 @@
   box-shadow: var(--house-sh);
 }
 .adm .hm.hm--kite.hm--soft.hm--house > .pj {
-  margin-top: 14px;
-  padding: 5px;
+  margin-top: 10px;
+  padding: 4px;
   border-radius: 14px;
 }
 .adm .hm.hm--kite.hm--soft.hm--house > .pj button {
@@ -121,13 +124,33 @@
   padding: 6px 20px;
 }
 .adm .hm.hm--kite.hm--soft.hm--compact.hm--house .ns--main {
-  padding: 18px 22px;
+  padding: 12px 20px;
   border-left-color: var(--house-gold);
 }
 .adm .hm.hm--house .ns__ico {
-  width: 44px;
-  height: 44px;
-  border-radius: 13px;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+}
+/* the closing auction's hours are said on "Closes"; the days off and the calendar's check share a line */
+.adm .hm.hm--house .ns__count small {
+  display: none;
+}
+@media (min-width: 1000px) {
+  .adm .hm.hm--kite.hm--soft.hm--compact.hm--house .ns--main {
+    grid-template-areas:
+      "ico when count side"
+      "ico skips skips verify";
+    gap: 6px 14px;
+  }
+  .adm .hm.hm--house .ns__verify {
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+}
+.adm .hm.hm--kite.hm--soft.hm--house > .hm-legal {
+  margin-top: var(--hs-gap);
 }
 .adm .hm.hm--kite.hm--house :is(.hm-fold__body, .hm-ws__head, .hm-sets__head, .hm-learn__head, .cz-head) > :is(section, header, div) > header h2,
 .adm .hm.hm--kite.hm--soft.hm--house .hm-h,
@@ -139,11 +162,6 @@
 }
 .adm .hm.hm--kite.hm--house :is(.fs-an__card, .fs-idx > ul, .fs-box .fs-box) {
   border-radius: 14px;
-}
-/* two cards side by side end on one line, whatever each holds */
-.adm .hm.hm--kite.hm--house .fs-pair:not(.is-single) {
-  gap: var(--hs-gap);
-  align-items: stretch;
 }
 .adm .hm.hm--kite.hm--house .idt-panel > :is(section, div) {
   border-radius: 14px;
@@ -201,14 +219,25 @@
 }
 @media (max-width: 899.98px) {
   .adm .hm.hm--kite.hm--soft.hm--compact.hm--house .hm-top {
-    grid-template-columns: 48px minmax(0, 1fr) auto;
+    grid-template-columns: 40px minmax(0, 1fr) auto auto;
     grid-template-areas:
-      "art who who"
-      "pv pv cta";
+      "art who pv cta"
+      "day day day day";
   }
   .adm .hm.hm--kite.hm--soft.hm--compact.hm--house .hm-top .hm-me__art {
-    width: 48px;
-    height: 48px;
+    width: 40px;
+    height: 40px;
+  }
+  /* the name, the amounts switch and the terminal on one line, the date under them */
+  .adm .hm.hm--kite.hm--soft.hm--compact.hm--house .hm-top__who {
+    display: contents;
+  }
+  .adm .hm.hm--kite.hm--soft.hm--compact.hm--house .hm-top h1 {
+    grid-area: who;
+    align-self: center;
+  }
+  .adm .hm.hm--kite.hm--soft.hm--compact.hm--house .hm-top .hm-hero__k {
+    grid-area: day;
   }
 }
 @media (max-width: 639.98px) {
@@ -217,12 +246,43 @@
     --hs-gap: 10px;
   }
   .adm .hm.hm--kite.hm--soft.hm--compact.hm--house .hm-top {
-    margin-top: 12px;
-    padding: 14px;
+    gap: 6px 8px;
+    margin-top: 8px;
+    padding: 10px 12px;
+  }
+  .adm .hm.hm--kite.hm--soft.hm--compact.hm--house .hm-top h1 {
+    font-size: 1.0625rem;
+  }
+  .adm .hm.hm--house .hm-me .pv-toggle {
+    position: relative;
+    justify-content: center;
+    width: 40px;
+    min-height: 40px;
+    padding: 0;
+  }
+  .adm .hm.hm--house .hm-me .pv-toggle > :not(svg) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .adm .hm.hm--house .hm-cta__txt i {
+    display: none;
+  }
+  .adm .hm.hm--house .hm-cta__txt b {
+    text-transform: capitalize;
   }
   .adm .hm.hm--house .zb {
-    margin-top: 10px;
-    padding: 12px 14px;
+    margin-top: 8px;
+    padding: 6px 12px;
+  }
+  .adm .hm.hm--kite.hm--soft.hm--house > .pj {
+    margin-top: 8px;
+  }
+  .adm .hm.hm--kite.hm--soft.hm--house > .pj button {
+    flex: 1 0 auto;
+    padding: 0 6px;
   }
   .adm .hm.hm--kite.hm--soft.hm--compact.hm--house .hm-fold:not(.hm-fold__body .hm-fold):not(.ns .hm-fold) {
     padding: 8px 14px 14px;
@@ -272,8 +332,46 @@
   .adm .hm.hm--house .ck-tile.is-pnl {
     grid-column: 1 / -1;
   }
+  /* the ranges in one row, the year and the dates in the next */
+  .adm .hm.hm--house .td__tools {
+    justify-content: flex-start;
+    width: 100%;
+  }
+  .adm .hm.hm--house .td__ranges {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    width: 100%;
+  }
   .adm .hm.hm--house .td__ranges button {
-    padding: 0 7px;
+    padding: 0 2px;
+  }
+  .adm .hm.hm--house .td__fy {
+    flex: 1 1 0;
+  }
+  .adm .hm.hm--house .td__fy select {
+    width: 100%;
+  }
+  /* four tabs of ideas, two by two */
+  .adm .hm.hm--house .idt-tabs {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    width: 100%;
+  }
+  /* the first four ways in; the rest are one tab away, under Workspaces */
+  .adm .hm.hm--house .ck-launch {
+    display: grid;
+    grid-template-columns: repeat(4, auto);
+    gap: 6px;
+  }
+  .adm .hm.hm--house .ck-launch a {
+    justify-content: center;
+    padding: 4px 6px;
+  }
+  .adm .hm.hm--house .ck-launch a:nth-child(n + 5) {
+    display: none;
+  }
+  .adm .hm.hm--house .fs-idx .fs-spark svg {
+    height: 28px;
   }
 }
 

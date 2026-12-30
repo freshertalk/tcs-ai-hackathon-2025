@@ -4,7 +4,7 @@
 // Stocks of the Day, and the market's charts. Each block can be switched off under Customize; a block that is off reads nothing.
 // No order can be sent from here; the briefing runs on NVIDIA's free models by itself, a paid model only on a press.
 
-import React, { useMemo } from "react";
+import React, { useMemo, useRef } from "react";
 import "./first-sight.css";
 import "./home-desk.css";
 import { adminPath } from "../paths";
@@ -21,6 +21,7 @@ import PageAi, { usePageReview } from "../stock/review/PageAi";
 import { IndexStrip, MarketRead, priceStamp } from "./MarketPanels";
 import { AccountPanel, PositionsNow } from "./AccountPanels";
 import Fold from "./Fold";
+import { HomePart } from "./HomeParts";
 import BenchPanel from "./BenchPanel";
 import { Cockpit, InPlay } from "./Cockpit";
 import Ideas from "./Ideas";
@@ -42,15 +43,22 @@ function Briefing({ onOpen }) {
   );
 }
 
+/** The blocks of each part of the page, in their order: the money and what is at risk first, then the market, then what is in play. */
+const PARTS = { today: ["cockpit", "positions", "indices", "inplay"], ideas: ["ideas", "before"], account: ["account"], market: ["analytics", "bench"] };
+
 /**
+ * @param tab         30 Dec 2026: the open part of the page (home/HomeParts.jsx). The blocks then stand in their parts, and what a part
+ *                    needs is read once it has been opened. `slots`: { [part]: { top, end } }, what the page itself puts in a part.
+ *                    Without a tab every block is drawn, one under the other.
  * @param own         may this person see an account here: the owner, a superadmin, or a member with their own Zerodha account
  * @param statusLine  the page's status row (Dashboard.jsx), shown under the indices
  * @param ns          the next-session answer (11 Dec 2026): the "Trading now" band reads the session's times and phases from it
- * @param live        the live market leads the page (trading hours, or the person's choice): your open positions and your
- *                    account come right under what is in play, before the briefing and the picks
- * @param launch      [{ label, href }] the trading workspaces "Trading now" opens; `order` the page-order control
+ * @param launch      [{ label, href }] the trading workspaces "Trading now" opens
  */
-export default function FirstSight({ own, show, statusLine = null, ns = null, live: liveFirst = false, launch = [], order = null }) {
+export default function FirstSight({ own, show, statusLine = null, ns = null, launch = [], tab = "", slots = {} }) {
+  const seen = useRef({});
+  if (tab) seen.current[tab] = true;
+  const opened = (id) => !tab || Boolean(seen.current[id]);
   const market = show.market !== false;
   const mine = own && show.account !== false;
   // the briefing, the picks and the charts belong to the market's half: off with it
@@ -69,7 +77,7 @@ export default function FirstSight({ own, show, statusLine = null, ns = null, li
   // Zerodha's tick stream, merged over the timed read — so each figure moves with the ticks (redrawn once a second) instead of
   // waiting for the next read. Outside market hours, or without the stream, the timed read alone is shown as before.
   const positionSyms = ((acct.summary && acct.summary.positions && acct.summary.positions.net) || []).filter((p) => p.exchange === "NSE" && p.quantity !== 0).map((p) => p.symbol);
-  const desk = useDeskData({ analytics, picks: withPicks, sparks: market, live: Boolean(status && status.mode === "kite"), open: Boolean(status && status.marketHours) });
+  const desk = useDeskData({ analytics: analytics && opened("market"), picks: withPicks && opened("ideas"), sparks: market, live: Boolean(status && status.mode === "kite"), open: Boolean(status && status.marketHours) });
   const inPlay = useInPlay(market && cockpit, Boolean(status && status.marketHours));
   const picks = useMemo(() => topPicks(desk.daypicks), [desk.daypicks]);
   const moved = useMemo(() => movers(desk.board), [desk.board]);
@@ -102,15 +110,12 @@ export default function FirstSight({ own, show, statusLine = null, ns = null, li
     if (line) sparks[c.symbol] = line;
   }
   const openDesk = (symbol) => window.open(deskOf(symbol), "_blank", "noopener,noreferrer");
-  if (!market && !mine && !statusLine && !cockpit) return null;
-  // 30 Dec 2026: on a phone the page was nine screens long. "Trading now" has the account's figures and the indices lead, so the
-  // account in full and the analytics start folded there, one press away (a choice made on the device is kept, as everywhere)
-  const phone = typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(max-width: 639.98px)").matches;
+  if (!tab && !market && !mine && !statusLine && !cockpit) return null;
   // each block of the first screen, by name; the order below decides where it stands
   const blocks = {
     cockpit: cockpit && (
       <Fold key="cockpit" id="cockpit" title="Trading now" jump="">
-        <Cockpit ns={ns} mine={mine} status={acct.status} account={account} accountError={acct.errors.summary || acct.errors.status || ""} launch={launch} deskHref={terminal("")} order={order} />
+        <Cockpit ns={ns} mine={mine} status={acct.status} account={account} accountError={acct.errors.summary || acct.errors.status || ""} launch={launch} deskHref={terminal("")} />
       </Fold>
     ),
     indices: market && (
@@ -156,19 +161,15 @@ export default function FirstSight({ own, show, statusLine = null, ns = null, li
         />
       </Fold>
     ),
-    pair: (market || mine) && (
-      <div key="pair" className={`fs-pair ${market && mine ? "" : "is-single"}`}>
-        {mine && (
-          <Fold id="account" title="Account" note="margin, positions, holdings, today's orders" startClosed={phone}>
-            <AccountPanel status={acct.status} account={account} error={acct.errors.summary || acct.errors.status} positionsHref={terminal("account")} deskHref={terminal("")} />
-          </Fold>
-        )}
-        {market && (
-          <Fold id="before-you-trade" title="Before you trade" note="the morning's lean, index levels, option chain, expiries">
-            <MarketRead context={context} setup={setup} expiries={expiries} alerts={alerts} setupHref={terminal("setup")} calendarHref={terminal("calendar")} />
-          </Fold>
-        )}
-      </div>
+    account: mine && (
+      <Fold key="account" id="account" title="Account" note="margin, positions, holdings, today's orders">
+        <AccountPanel status={acct.status} account={account} error={acct.errors.summary || acct.errors.status} positionsHref={terminal("account")} deskHref={terminal("")} />
+      </Fold>
+    ),
+    before: market && (
+      <Fold key="before" id="before-you-trade" title="Before you trade" note="the morning's lean, index levels, option chain, expiries">
+        <MarketRead context={context} setup={setup} expiries={expiries} alerts={alerts} setupHref={terminal("setup")} calendarHref={terminal("calendar")} />
+      </Fold>
     ),
     positions: mine && (
       <Fold key="open-positions" id="open-positions" title="Open positions">
@@ -176,7 +177,7 @@ export default function FirstSight({ own, show, statusLine = null, ns = null, li
       </Fold>
     ),
     analytics: analytics && (
-      <Fold key="analytics" id="analytics" title="Market analytics" jump="Analytics" note="breadth, sectors, movers, build-ups, world cues" startClosed={phone}>
+      <Fold key="analytics" id="analytics" title="Market analytics" jump="Analytics" note="breadth, sectors, movers, build-ups, world cues">
         <Analytics context={context} setup={setup} board={board} boardError={desk.boardError} social={desk.social} deskOf={deskOf} screenerHref={terminal("screener")} setupHref={terminal("setup")} socialHref={adminPath("/social")} />
       </Fold>
     ),
@@ -186,12 +187,15 @@ export default function FirstSight({ own, show, statusLine = null, ns = null, li
       </Fold>
     ),
   };
-  // 11 Dec 2026 (the owner: "redesign /vdesk … best for day trading"). While the live market leads: the session and your
-  // money, the indices, what is in play, your open positions and your account, and only then the briefing and the picks.
-  // At every other time the order the page has always had, with "Trading now" and "In play" at its head. Nothing is left out
-  // either way; the blocks keep their state when the order turns over (they are keyed).
-  const ORDER = liveFirst
-    ? ["cockpit", "indices", "inplay", "positions", "pair", "status", "ideas", "analytics", "bench"]
-    : ["cockpit", "indices", "inplay", "status", "ideas", "pair", "positions", "analytics", "bench"];
-  return <div className={`fs${liveFirst ? " is-live" : ""}`}>{ORDER.map((k) => blocks[k] || null)}</div>;
+  if (!tab) return <div className="fs">{["cockpit", "indices", "inplay", "positions", "account", "before", "status", "ideas", "analytics", "bench"].map((k) => blocks[k] || null)}</div>;
+  return Object.keys(PARTS).map((id) => {
+    const { top = null, end = null } = slots[id] || {};
+    return (
+      <HomePart key={id} id={id} tab={tab}>
+        {top}
+        <div className="fs">{PARTS[id].map((k) => blocks[k] || null)}</div>
+        {end}
+      </HomePart>
+    );
+  });
 }

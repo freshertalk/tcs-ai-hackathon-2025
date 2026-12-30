@@ -126,7 +126,7 @@ export default function SystemRow({ isSuper }) {
       : au.running
         ? { tone: "ok", value: "Catching up now", sub: (au.duties.find((x) => x.id === au.running.id) || {}).name || "" }
         : auBehind.length
-          ? { tone: "warn", value: `${auBehind.length} catching up`, sub: auBehind.map((x) => x.name).join(", ") }
+          ? { tone: "warn", value: `${auBehind.length} catching up`, sub: `${auBehind.slice(0, 2).map((x) => x.name).join(", ")}${auBehind.length > 2 ? ` and ${auBehind.length - 2} more` : ""}` }
           : needsYou
             ? { tone: "warn", value: "Waiting for Zerodha", sub: "log in to Kite: the rest runs by itself" }
             : { tone: "ok", value: `${auOn} of ${au.systems.length} running`, sub: "nothing is behind · checked every minute" };

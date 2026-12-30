@@ -1,6 +1,6 @@
 import React from "react";
-import { fireEvent, render, screen, within } from "@testing-library/react";
-import { Cockpit, InPlay, OrderSwitch } from "./Cockpit";
+import { render, screen, within } from "@testing-library/react";
+import { Cockpit, InPlay } from "./Cockpit";
 
 // 11 Dec 2026, the owner: "redesign /vdesk … best for day trading". The band a trading day opens on: the session, your money,
 // what needs a look, the ways in; and the followed stocks with a trade in play. Reads only; made-up figures.
@@ -92,13 +92,13 @@ test("while the day runs: the phase now, what comes next by the clock, the day a
   expect(band.querySelector("button, input, select, form")).toBeNull();
 });
 
-test("outside the day: why the market is shut and when the next session comes; no rail", () => {
+test("outside the day: why the market is shut; no rail", () => {
   clockAt("2026-12-11", "18:45");
   render(<Cockpit ns={NS} mine={false} launch={[]} />);
   const band = screen.getByRole("region", { name: "Trading now" });
   expect(within(band).getByText("Closed for the day")).toBeTruthy();
-  expect(within(band).getByText(/The next session is Mon 14 Dec\./)).toBeTruthy();
-  expect([...within(band).getByRole("list", { name: "The next session" }).querySelectorAll("li")].map((li) => li.textContent)).toEqual(["Pre-open 9:00 AM in 2 d 14 h", "Opens 9:15 AM in 2 d 14 h"]);
+  // when it opens next is said by the card of the next trading day, just above (NextSession.jsx)
+  expect(within(band).queryByRole("list", { name: /next/i })).toBeNull();
   expect(band.querySelector(".ck-bar")).toBeNull();
   // someone without an account here sees no money tile
   expect(band.querySelector(".ck-tiles")).toBeNull();
@@ -117,20 +117,6 @@ test("your account not connected, or not read yet, says so and shows no figure",
   // with no session answer, no account and no way in, there is nothing to draw
   const { container } = render(<Cockpit ns={null} mine={false} launch={[]} />);
   expect(container.firstChild).toBeNull();
-});
-
-test("the page-order control: three choices, the one in force pressed", () => {
-  const picked = [];
-  render(<OrderSwitch choice="auto" mode="live" onPick={(id) => picked.push(id)} />);
-  const group = screen.getByRole("group", { name: "The order of this page" });
-  expect([...group.querySelectorAll("button")].map((b) => [b.textContent, b.getAttribute("aria-pressed")])).toEqual([
-    ["Auto", "true"],
-    ["Live first", "false"],
-    ["Review first", "false"],
-  ]);
-  expect(within(group).getByText("The live market is first now.")).toBeTruthy();
-  fireEvent.click(within(group).getByRole("button", { name: "Review first" }));
-  expect(picked).toEqual(["review"]);
 });
 
 const deskOf = (s) => `/vdesk/stock-report?s=${s}`;

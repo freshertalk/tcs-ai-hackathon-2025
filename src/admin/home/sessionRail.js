@@ -1,43 +1,17 @@
 // /vdesk's "Trading now" (11 Dec 2026, the owner: "redesign /vdesk … which could be best for day trading"): the arithmetic
-// behind the session rail, the money tiles and the page's order. Pure: no clock of its own, no network. Every figure comes
+// behind the session rail, the money tiles and when the live market leads. Pure: no clock of its own, no network. Every figure comes
 // from what the page already reads (the next-session answer, your account's summary) — nothing is worked out a second way.
 
 import { num, pnlWords, rupees, tone } from "./homeData";
 
-/* ------------------------------------------------------------------------------------------ the page's order */
+/* -------------------------------------------------------------------------------------- when the live market leads */
 
-export const ORDER_KEY = "vpt.home.order";
-export const ORDERS = [
-  { id: "auto", label: "Auto", tip: "Live market first from 8:15 AM to 3:45 PM on a trading day; your trading days and exit timing first at every other time." },
-  { id: "live", label: "Live first", tip: "Always: the session, your money, the indices, what is in play and your positions first; your trading days and exit timing after them." },
-  { id: "review", label: "Review first", tip: "Always: your trading days and exit timing first, then the live market." },
-];
 const LEAD_MS = 45 * 60000; // from 45 minutes before the pre-open (8:15 AM)…
 const TAIL_MS = 15 * 60000; // …to 15 minutes after the close (3:45 PM)
 
 /** Is it the part of a trading day in which the live market should lead the page? `today` is the next-session answer's. */
 export function liveHours(today, now) {
   return Boolean(today && today.trading && Number.isFinite(today.preOpenAt) && Number.isFinite(today.closesAt) && now >= today.preOpenAt - LEAD_MS && now < today.closesAt + TAIL_MS);
-}
-/** "live" | "review": your own choice, or by the clock when it is left to Auto (or is not one of the three). */
-export function pageOrder(choice, today, now) {
-  return choice === "live" || choice === "review" ? choice : liveHours(today, now) ? "live" : "review";
-}
-export function readOrder() {
-  try {
-    const v = window.localStorage.getItem(ORDER_KEY);
-    return ORDERS.some((o) => o.id === v) ? v : "auto";
-  } catch (_) {
-    return "auto";
-  }
-}
-export function saveOrder(id) {
-  try {
-    if (id === "auto") window.localStorage.removeItem(ORDER_KEY);
-    else window.localStorage.setItem(ORDER_KEY, id);
-  } catch (_) {
-    /* private mode: the choice lasts for this visit */
-  }
 }
 
 /* --------------------------------------------------------------------------------------------- the session rail */

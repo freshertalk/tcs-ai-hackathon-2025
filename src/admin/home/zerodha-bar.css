@@ -142,15 +142,42 @@
 .adm .zb-dlg .za .cz-head h2 {
   display: none;
 }
+.adm .zb-acts i {
+  font-style: normal;
+}
 @media (max-width: 639.98px) {
   .adm .zb {
-    padding: 8px 10px;
-  }
-  .adm .zb-acts {
-    width: 100%;
+    padding: 6px 10px;
   }
   .adm .zb .adm-btn,
   .adm .zb .zb-chip {
     min-height: 36px;
+  }
+  /* connected: one line says it, with the two doors beside it (until when is said under the name) */
+  .adm .zb.is-on .zb-row {
+    flex-wrap: nowrap;
+  }
+  .adm .zb.is-on .zb-state {
+    flex: 1 1 0;
+    gap: 0 6px;
+  }
+  .adm .zb.is-on .zb-name {
+    display: none;
+  }
+  .adm .zb.is-on .zb-sub {
+    flex-basis: 100%;
+  }
+  .adm .zb.is-on .zb-acts {
+    flex: none;
+    flex-wrap: nowrap;
+  }
+  .adm .zb.is-on .zb-acts .adm-btn {
+    padding-inline: 9px;
+  }
+  .adm .zb.is-on .zb-acts i {
+    display: none;
+  }
+  .adm .zb.is-on .zb-acts span {
+    text-transform: capitalize;
   }
 }

@@ -299,17 +299,6 @@
 }
 
 /* ---- the boxes */
-.adm .hm.hm--kite .fs-pair {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 20px;
-  align-items: start;
-}
-@media (min-width: 1180px) {
-  .adm .hm.hm--kite .fs-pair:not(.is-single) {
-    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
-  }
-}
 .adm .hm.hm--kite .fs-box {
   container-type: inline-size;
   display: grid;
@@ -865,51 +854,6 @@
 .adm .hm.hm--kite .ck-phase.is-hold i {
   background: var(--warn-ink);
 }
-/* the page-order control, at the head's right */
-.adm .hm.hm--kite .ck-order {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0;
-  margin-left: auto;
-}
-.adm .hm.hm--kite .ck-order__k {
-  margin-right: 8px;
-  color: var(--ink-2);
-  font-size: var(--t-small);
-}
-.adm .hm.hm--kite .ck-order button {
-  min-height: 28px;
-  margin: 0 0 0 -1px;
-  padding: 3px 11px;
-  border: 1px solid var(--line-2);
-  border-radius: 0;
-  background: var(--surface);
-  color: var(--ink-2);
-  font: inherit;
-  font-size: var(--t-small);
-  line-height: 1.4;
-  white-space: nowrap;
-  cursor: pointer;
-}
-.adm .hm.hm--kite .ck-order button:first-of-type {
-  margin-left: 0;
-  border-radius: 6px 0 0 6px;
-}
-.adm .hm.hm--kite .ck-order button:last-of-type {
-  border-radius: 0 6px 6px 0;
-}
-.adm .hm.hm--kite .ck-order button:hover {
-  background: var(--surface-2);
-  color: var(--ink);
-}
-.adm .hm.hm--kite .ck-order button[aria-pressed="true"] {
-  position: relative;
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--ink);
-  font-weight: 600;
-}
 /* the phase's note beside what comes next by the clock */
 .adm .hm.hm--kite .ck-when {
   display: flex;
@@ -1377,9 +1321,6 @@
   .adm .hm.hm--kite .ipl {
     padding: 12px 12px 14px;
   }
-  .adm .hm.hm--kite .ck-order {
-    margin-left: 0;
-  }
   .adm .hm.hm--kite .ck-tiles {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
@@ -1405,11 +1346,4 @@
     text-align: left;
     white-space: normal;
   }
-}
-
-/* While the live market leads the page, the next-trading-day strip keeps its date, times, countdown and today's state on top
-   and leaves the days in between and the calendar's check to the review order (and to the Calendar page). */
-.adm .hm.hm--kite .hm-main.is-live > .ns .ns__skips,
-.adm .hm.hm--kite .hm-main.is-live > .ns .ns__verify {
-  display: none;
 }

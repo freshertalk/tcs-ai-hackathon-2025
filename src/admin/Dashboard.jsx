@@ -4,12 +4,12 @@
 // from here itself on top … use compact view … best for day trading"; look in home-compact.css):
 //   AT THE TOP   one slim greeting card (the name, the date, the role; the hide-amounts switch; ONE way in, the terminal),
 //                then the Zerodha bar (home/ZerodhaBar.jsx): whether Zerodha is connected, the button that connects it, the
-//                Trading switch as it stands; then the page's sections as a row of tabs that stays on screen
-//   THE DAY      the next trading day by NSE's calendar, then home/FirstSight.jsx: Trading now, the indices, your open
-//                positions, what is in play, the day's ideas (one section, a tab each), your account beside what to know
-//                before a trade, the market's analytics; your trading days and exit timing before or after it, by the clock
-//   BELOW        the workspaces (every way in, once), and — folded until asked for — Learning and Customize; then Settings
-//                & system and the owner's Personal things last
+//                Trading switch as it stands; then the page's parts as a row of tabs that stays on screen
+//   THE PARTS    (30 Dec 2026; home/HomeParts.jsx: before, everything stood one under the other, seven phone screens of it)
+//                Today: Trading now, your open positions, the indices, what is in play, and the next trading day by NSE's
+//                calendar (first outside trading hours) · Ideas: the day's ideas and what to know before a trade ·
+//                Account: your account, your trading days, exit timing · Market: the charts, and which engines are proven ·
+//                Workspaces: every way in, once, with learning and the owner's Personal things · Settings
 //   TAKEN OUT    on 13 Dec 2026, each because the page already said it elsewhere: the status row "Market & desk" (the
 //                session is in Trading now, Zerodha and the Trading switch are in the Zerodha bar), "Today at a glance"
 //                (the paper robot, the month, the autopilot and the next session's trenders each have their own page), the
@@ -33,7 +33,6 @@ import SystemRow from "./SystemRow";
 import { IconArrow, IconChart, IconKey, IconMail, IconShield, IconUsers } from "./icons";
 import { usePrefs } from "./prefs";
 import { mayOpen } from "./workspaces";
-import PageJumps from "./stock/terminal/PageJumps";
 import CustomizeCard from "./CustomizeCard";
 import LearningCard from "./LearningCard";
 import { PrivacyToggle } from "./privacy";
@@ -44,9 +43,10 @@ import FirstSight from "./home/FirstSight";
 import TradingDays from "./home/TradingDays";
 import RetroDays from "./home/RetroDays";
 import Fold from "./home/Fold";
-import { OrderSwitch } from "./home/Cockpit";
+import { HomePart, HomeTabs } from "./home/HomeParts";
 import ZerodhaBar from "./home/ZerodhaBar";
-import { pageOrder, readOrder, saveOrder } from "./home/sessionRail";
+import { liveHours } from "./home/sessionRail";
+import { usePageTab } from "./ux/PageKit";
 
 const WORKSPACES = [
   { view: "watchlist", label: "Watchlist", text: "Your stocks with price, delivery, open interest, RSI and the desk’s view" },
@@ -220,7 +220,9 @@ export default function Dashboard() {
   const [s, setS] = useState(null);
   const ai = useAiStatus();
   useEffect(() => {
-    api("/api/admin/settings").then(setS).catch(() => {});
+    api("/api/admin/settings")
+      .then(setS)
+      .catch(() => {});
   }, []);
   const isSuper = user.role === "superadmin";
   const { prefs } = usePrefs();
@@ -232,19 +234,29 @@ export default function Dashboard() {
   const startView = start ? start.view : "";
   // the next trading day by NSE's calendar: one answer for the strip (drawn at the top for every screen) and the status row
   const ns = useNextSession();
-  // 11 Dec 2026 (the owner: "redesign /vdesk … best for day trading"): the page's order follows the day. From 8:15 AM to
-  // 3:45 PM on a trading day the live market leads (the session, your money, the indices, what is in play, your positions)
-  // and your trading days and exit timing follow it; at every other time those two come first, as before. "Page order" on
-  // the Trading now band overrides the clock, and the choice is kept on this device.
-  const [orderChoice, setOrderChoice] = useState(readOrder);
-  const pickOrder = (id) => {
-    saveOrder(id);
-    setOrderChoice(id);
-  };
-  const order = pageOrder(orderChoice, ns && ns.data ? ns.data.today : null, dayNow.getTime());
+  // from 8:15 AM to 3:45 PM on a trading day the live market leads and the next trading day closes the first part; outside it leads
+  const live = liveHours(ns && ns.data ? ns.data.today : null, dayNow.getTime());
+  // the page's parts: what is switched off under Customize, or is not this person's, has no tab
+  const show = prefs.home;
+  const own = isSuper || Boolean(user.trader);
+  const tabs = [
+    { id: "today", label: "Today", tip: "The session, your money, your open positions, the indices and what is in play." },
+    show.market !== false && { id: "ideas", label: "Ideas", tip: "The day's ideas, and what to know before a trade." },
+    ((own && show.account !== false) || isSuper) && { id: "account", label: "Account", tip: isSuper ? "Your account, your trading days and what late exits cost." : "Your account in full." },
+    show.market !== false && (show.analytics !== false || show.bench !== false) && { id: "market", label: "Market", tip: "Breadth, sectors, movers and build-ups; which engines are proven." },
+    { id: "open", label: "Workspaces", tip: "Every page of the terminal and beside it." },
+    { id: "settings", label: "Settings", tip: "What this page shows, sign-in, the AI model, who may enter, the site's health." },
+  ].filter(Boolean);
+  const [part, setPart] = usePageTab(
+    "home",
+    tabs.map((t) => t.id),
+  );
   const launch = useMemo(
-    () => LAUNCH.map((l) => WORKSPACES.find((w) => w.label === l)).filter((w) => w && mayOpen(w, user) && (w.path || !prefs.nav.hidden.includes(w.view || "analyzer"))).map((w) => ({ label: w.label, text: w.text, href: hrefOf(w) })),
-    [user, prefs.nav.hidden]
+    () =>
+      LAUNCH.map((l) => WORKSPACES.find((w) => w.label === l))
+        .filter((w) => w && mayOpen(w, user) && (w.path || !prefs.nav.hidden.includes(w.view || "analyzer")))
+        .map((w) => ({ label: w.label, text: w.text, href: hrefOf(w) })),
+    [user, prefs.nav.hidden],
   );
   // the days you traded, green and red, with the sessions NSE held, and each day's best on offer against what you booked
   // (superadmins: the Journal is theirs)
@@ -289,7 +301,9 @@ export default function Dashboard() {
                 </svg>
               </span>
               <span className="hm-cta__txt">
-                <b>Open the terminal</b>
+                <b>
+                  <i>Open the </i>terminal
+                </b>
               </span>
               <IconArrow />
             </a>
@@ -298,176 +312,193 @@ export default function Dashboard() {
         {/* Zerodha, from here (13 Dec 2026): whether it is connected, and the button that connects it */}
         <ZerodhaBar tradingShown={Boolean(prefs.home.cockpit)} />
         {/* the sections as Kite's underline tabs, staying on screen as the page scrolls */}
-        <PageJumps stuck within=".hm" select="[data-jump]" min={2} label="The sections of this page" />
-
-        <div className={`hm-main${order === "live" ? " is-live" : ""}`}>
-        {/* the next trading day by NSE's calendar, first under the header and its tabs */}
-        {/* review first: your trading days and exit timing under the dates, as before; live first: the strip alone, and
-            those two after the live market (below) */}
-        <NextSession ns={ns} place="main">
-          {order === "review" ? review : null}
-        </NextSession>
+        <HomeTabs tabs={tabs} tab={part} onTab={setPart} />
 
         {/* what you need before and while you trade: the indices first, then the status line, then the rest. The account is
             yours only (the server refuses anyone else) */}
-        <FirstSight
-          own={isSuper || Boolean(user.trader)}
-          show={prefs.home}
-          ns={ns}
-          live={order === "live"}
-          launch={launch}
-          order={<OrderSwitch choice={orderChoice} mode={order} onPick={pickOrder} />}
-        />
+        <FirstSight own={own} show={show} ns={ns} launch={launch} tab={part} slots={{ today: { [live ? "end" : "top"]: <NextSession ns={ns} place="main" /> }, account: { end: review } }} />
 
-        {/* live first: your trading days and exit timing come after the live market */}
-        {order === "live" ? review : null}
+        <HomePart id="open" tab={part}>
+          {prefs.home.workspaces && (
+            <Fold id="workspaces" title="Workspaces">
+              <Workspaces user={user} hidden={prefs.nav.hidden} />
+            </Fold>
+          )}
 
-        {prefs.home.workspaces && (
-          <Fold id="workspaces" title="Workspaces">
-            <Workspaces user={user} hidden={prefs.nav.hidden} />
-          </Fold>
-        )}
-
-        {/* outside resources for learning, technical and fundamental analysis — each opens in a new tab. Folded until asked for. */}
-        <Fold id="learning" title="Learning" note="courses, charts and screeners outside this site" startClosed>
-          <LearningCard />
-        </Fold>
-
-        <Fold id="customize" title="Customize" note="what this page and the terminal show" startClosed>
-          <CustomizeCard />
-        </Fold>
-
-        <Fold id="settings" title="Settings & system" note="sign-in, the AI model, who may enter, the site's health" startClosed>
-        <section className="hm-sets" aria-labelledby="hm-sets-h" data-jump="Settings & system">
-          <div className="hm-sets__head">
-            <h2 id="hm-sets-h" className="hm-h">
-              Settings &amp; system
-            </h2>
-            <p>Sign-in, the AI model, who may enter, and the health of every part of the site.</p>
-          </div>
-          <div className="hm-sets__grid">
-            {/* 28 Dec 2026: Google and the AI model are saved by a superadmin only (the server refuses others), so only they see the doors */}
-            {isSuper && (
-              <Setting
-                to={adminPath("/google")}
-                icon={<IconKey />}
-                title="Google sign-in"
-                text="The credentials behind the sign-in button."
-                tip="Enter or replace the Google credentials that the sign-in button uses."
-                status={s && { on: s.googleSecretSet, label: s.googleSecretSet ? "Connected" : "Not set up" }}
-              />
-            )}
-            <Setting to={adminPath("/account")} icon={<IconShield />} title="Your account" text="Password, devices and recent activity." tip="Choose or change your password, sign out of every device, and see the recent sign-ins on your account." status={user && { on: Boolean(user.hasPassword), label: user.hasPassword ? "Password set" : "Google only" }} />
-            {isSuper && <Setting to={adminPath("/email")} icon={<IconMail />} title="Email & sign-in" text="Mail server, ways to sign in, sign-in trail." tip="Set the mail server (SMTP) that sends sign-in links and codes, choose which ways of signing in are open, and read the trail of recent sign-ins. Superadmin only." status={{ on: Boolean(emailReady), label: emailReady ? "Email ready" : "Not set up" }} />}
-            {isSuper && <Setting to={adminPath("/admins")} icon={<IconUsers />} title="Admin users" text="Who may sign in here." tip="Choose which Google accounts may sign in here. Superadmin only." />}
-            {isSuper && (
-            <Setting
-              to={adminPath("/ai")}
-              icon={<IconChart />}
-              title="AI model"
-              text={ai && ai.configured ? `${ai.providerName} · ${ai.modelName}` : "Any AI company and model; advice only."}
-              tip="The default AI model every feature uses (Claude Sonnet 5.5 unless you pick another: Anthropic, OpenAI, Gemini, DeepSeek or Kimi), its key, the fallback, the AI credit protection and the live co-pilot’s limits."
-              status={ai && { on: ai.configured, label: ai.configured ? "On" : "Off" }}
-            />
-            )}
-          </div>
-          <SystemRow isSuper={isSuper} />
-        </section>
-        </Fold>
-
-        {/* Personal: what is the owner's own — his Kundali and his expenses — last on the page. For superadmins only; the server
+          {/* Personal: what is the owner's own — his Kundali and his expenses — after the workspaces. For superadmins only; the server
             refuses everyone else as well. */}
-        {isSuper && (
-          <Fold id="personal" title="Personal">
-          <section className="hm-about" aria-labelledby="hm-about-h" data-jump="Personal">
-            <h2 id="hm-about-h" className="hm-h">
-              Personal
-            </h2>
-            <div className="hm-about__grid">
-              <a
-                className="hm-kundali"
-                href={adminPath("/kundali")}
-                target="_blank"
-                rel="noopener noreferrer"
-                lang="hi"
-                data-tip="The birth chart, in Hindi: the charts, the dasha running today, the reading, the colours and remedies, and the stored horoscope to read or download. Superadmins only. Opens in a new tab."
-              >
-                <span className="hm-kundali__mark" aria-hidden="true">
-                  ॐ
-                </span>
-                <span className="hm-kundali__text">
-                  <b>जन्म कुंडली</b>
-                  <small>लग्न, ग्रह, दशा, योग, शुभ रंग और उपाय · पत्रिका की प्रति</small>
-                </span>
-                <IconArrow />
-              </a>
-              {/* beside the Kundali, each a page of its own (30 Dec 2026) */}
-              <a className="hm-kundali" href={adminPath("/naamkaran")} target="_blank" rel="noopener noreferrer" lang="hi" data-tip="A child's name from the birth details, in Hindi: the syllable of the Moon's nakshatra and quarter, names under it, and days for the naming ceremony. Worked out by rule; nothing typed is kept. Superadmins only. Opens in a new tab.">
-                <span className="hm-kundali__mark" aria-hidden="true">
-                  अ
-                </span>
-                <span className="hm-kundali__text">
-                  <b>नामकरण</b>
-                  <small>शिशु के जन्म से नाम का अक्षर, नामों के सुझाव और संस्कार के शुभ दिन</small>
-                </span>
-                <IconArrow />
-              </a>
-              <a className="hm-kundali" href={adminPath("/ank-jyotish")} target="_blank" rel="noopener noreferrer" lang="hi" data-tip="Numerology, in Hindi: the birth numbers, the name's number letter by letter, the Lo Shu grid, what suits, and the personal years. Worked out by rule; nothing typed is kept. Superadmins only. Opens in a new tab.">
-                <span className="hm-kundali__mark" aria-hidden="true">
-                  ९
-                </span>
-                <span className="hm-kundali__text">
-                  <b>अंक ज्योतिष</b>
-                  <small>मूलांक, भाग्यांक, नामांक, लो शू ग्रिड और आने वाले वर्ष</small>
-                </span>
-                <IconArrow />
-              </a>
-              <a className="hm-kundali" href={adminPath("/naam-sudhar")} target="_blank" rel="noopener noreferrer" lang="hi" data-tip="Name correction, in Hindi: how the present spelling sits with the birth numbers, and spellings said the same that sit better. Worked out by rule; nothing typed is kept. Superadmins only. Opens in a new tab.">
-                <span className="hm-kundali__mark" aria-hidden="true">
-                  Aa
-                </span>
-                <span className="hm-kundali__text">
-                  <b>नाम सुधार</b>
-                  <small>अभी की वर्तनी की जाँच और उच्चारण वही रखते हुए बेहतर वर्तनियाँ</small>
-                </span>
-                <IconArrow />
-              </a>
-              <a
-                className="hm-kundali hm-kundali--expenses"
-                href={adminPath("/expenses")}
-                target="_blank"
-                rel="noopener noreferrer"
-                data-tip="Your expense tracker: add what you spend with its date, then see it by day, month, year, group and category, search and sort it, and save it as a file. Superadmins only. Opens in a new tab."
-              >
-                <span className="hm-kundali__mark" aria-hidden="true">
-                  ₹
-                </span>
-                <span className="hm-kundali__text">
-                  <b>Expenses</b>
-                  <small>Track what you spend: by day, month, year and category</small>
-                </span>
-                <IconArrow />
-              </a>
-              <a
-                className="hm-kundali hm-kundali--loans"
-                href={adminPath("/loans")}
-                target="_blank"
-                rel="noopener noreferrer"
-                data-tip="Your loan book: each loan month by month, what is paid and what is still owed. Superadmins only. Opens in a new tab."
-              >
-                <span className="hm-kundali__mark" aria-hidden="true">
-                  <WsIcon label="Loans" />
-                </span>
-                <span className="hm-kundali__text">
-                  <b>Loans</b>
-                  <small>EMIs month by month, and what is still owed</small>
-                </span>
-                <IconArrow />
-              </a>
-            </div>
-          </section>
+          {isSuper && (
+            <Fold id="personal" title="Personal">
+              <section className="hm-about" aria-labelledby="hm-about-h" data-jump="Personal">
+                <h2 id="hm-about-h" className="hm-h">
+                  Personal
+                </h2>
+                <div className="hm-about__grid">
+                  <a
+                    className="hm-kundali"
+                    href={adminPath("/kundali")}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    lang="hi"
+                    data-tip="The birth chart, in Hindi: the charts, the dasha running today, the reading, the colours and remedies, and the stored horoscope to read or download. Superadmins only. Opens in a new tab."
+                  >
+                    <span className="hm-kundali__mark" aria-hidden="true">
+                      ॐ
+                    </span>
+                    <span className="hm-kundali__text">
+                      <b>जन्म कुंडली</b>
+                      <small>लग्न, ग्रह, दशा, योग, शुभ रंग और उपाय · पत्रिका की प्रति</small>
+                    </span>
+                    <IconArrow />
+                  </a>
+                  {/* beside the Kundali, each a page of its own (30 Dec 2026) */}
+                  <a
+                    className="hm-kundali"
+                    href={adminPath("/naamkaran")}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    lang="hi"
+                    data-tip="A child's name from the birth details, in Hindi: the syllable of the Moon's nakshatra and quarter, names under it, and days for the naming ceremony. Worked out by rule; nothing typed is kept. Superadmins only. Opens in a new tab."
+                  >
+                    <span className="hm-kundali__mark" aria-hidden="true">
+                      अ
+                    </span>
+                    <span className="hm-kundali__text">
+                      <b>नामकरण</b>
+                      <small>शिशु के जन्म से नाम का अक्षर, नामों के सुझाव और संस्कार के शुभ दिन</small>
+                    </span>
+                    <IconArrow />
+                  </a>
+                  <a
+                    className="hm-kundali"
+                    href={adminPath("/ank-jyotish")}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    lang="hi"
+                    data-tip="Numerology, in Hindi: the birth numbers, the name's number letter by letter, the Lo Shu grid, what suits, and the personal years. Worked out by rule; nothing typed is kept. Superadmins only. Opens in a new tab."
+                  >
+                    <span className="hm-kundali__mark" aria-hidden="true">
+                      ९
+                    </span>
+                    <span className="hm-kundali__text">
+                      <b>अंक ज्योतिष</b>
+                      <small>मूलांक, भाग्यांक, नामांक, लो शू ग्रिड और आने वाले वर्ष</small>
+                    </span>
+                    <IconArrow />
+                  </a>
+                  <a
+                    className="hm-kundali"
+                    href={adminPath("/naam-sudhar")}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    lang="hi"
+                    data-tip="Name correction, in Hindi: how the present spelling sits with the birth numbers, and spellings said the same that sit better. Worked out by rule; nothing typed is kept. Superadmins only. Opens in a new tab."
+                  >
+                    <span className="hm-kundali__mark" aria-hidden="true">
+                      Aa
+                    </span>
+                    <span className="hm-kundali__text">
+                      <b>नाम सुधार</b>
+                      <small>अभी की वर्तनी की जाँच और उच्चारण वही रखते हुए बेहतर वर्तनियाँ</small>
+                    </span>
+                    <IconArrow />
+                  </a>
+                  <a
+                    className="hm-kundali hm-kundali--expenses"
+                    href={adminPath("/expenses")}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-tip="Your expense tracker: add what you spend with its date, then see it by day, month, year, group and category, search and sort it, and save it as a file. Superadmins only. Opens in a new tab."
+                  >
+                    <span className="hm-kundali__mark" aria-hidden="true">
+                      ₹
+                    </span>
+                    <span className="hm-kundali__text">
+                      <b>Expenses</b>
+                      <small>Track what you spend: by day, month, year and category</small>
+                    </span>
+                    <IconArrow />
+                  </a>
+                  <a className="hm-kundali hm-kundali--loans" href={adminPath("/loans")} target="_blank" rel="noopener noreferrer" data-tip="Your loan book: each loan month by month, what is paid and what is still owed. Superadmins only. Opens in a new tab.">
+                    <span className="hm-kundali__mark" aria-hidden="true">
+                      <WsIcon label="Loans" />
+                    </span>
+                    <span className="hm-kundali__text">
+                      <b>Loans</b>
+                      <small>EMIs month by month, and what is still owed</small>
+                    </span>
+                    <IconArrow />
+                  </a>
+                </div>
+              </section>
+            </Fold>
+          )}
+
+          {/* outside resources for learning, technical and fundamental analysis — each opens in a new tab. Folded until asked for. */}
+          <Fold id="learning" title="Learning" note="courses, charts and screeners outside this site" startClosed>
+            <LearningCard />
           </Fold>
-        )}
+        </HomePart>
+
+        <HomePart id="settings" tab={part}>
+          <Fold id="settings" title="Settings & system" note="sign-in, the AI model, who may enter, the site's health">
+            <section className="hm-sets" aria-labelledby="hm-sets-h" data-jump="Settings & system">
+              <div className="hm-sets__head">
+                <h2 id="hm-sets-h" className="hm-h">
+                  Settings &amp; system
+                </h2>
+                <p>Sign-in, the AI model, who may enter, and the health of every part of the site.</p>
+              </div>
+              <div className="hm-sets__grid">
+                {/* 28 Dec 2026: Google and the AI model are saved by a superadmin only (the server refuses others), so only they see the doors */}
+                {isSuper && (
+                  <Setting
+                    to={adminPath("/google")}
+                    icon={<IconKey />}
+                    title="Google sign-in"
+                    text="The credentials behind the sign-in button."
+                    tip="Enter or replace the Google credentials that the sign-in button uses."
+                    status={s && { on: s.googleSecretSet, label: s.googleSecretSet ? "Connected" : "Not set up" }}
+                  />
+                )}
+                <Setting
+                  to={adminPath("/account")}
+                  icon={<IconShield />}
+                  title="Your account"
+                  text="Password, devices and recent activity."
+                  tip="Choose or change your password, sign out of every device, and see the recent sign-ins on your account."
+                  status={user && { on: Boolean(user.hasPassword), label: user.hasPassword ? "Password set" : "Google only" }}
+                />
+                {isSuper && (
+                  <Setting
+                    to={adminPath("/email")}
+                    icon={<IconMail />}
+                    title="Email & sign-in"
+                    text="Mail server, ways to sign in, sign-in trail."
+                    tip="Set the mail server (SMTP) that sends sign-in links and codes, choose which ways of signing in are open, and read the trail of recent sign-ins. Superadmin only."
+                    status={{ on: Boolean(emailReady), label: emailReady ? "Email ready" : "Not set up" }}
+                  />
+                )}
+                {isSuper && <Setting to={adminPath("/admins")} icon={<IconUsers />} title="Admin users" text="Who may sign in here." tip="Choose which Google accounts may sign in here. Superadmin only." />}
+                {isSuper && (
+                  <Setting
+                    to={adminPath("/ai")}
+                    icon={<IconChart />}
+                    title="AI model"
+                    text={ai && ai.configured ? `${ai.providerName} · ${ai.modelName}` : "Any AI company and model; advice only."}
+                    tip="The default AI model every feature uses (Claude Sonnet 5.5 unless you pick another: Anthropic, OpenAI, Gemini, DeepSeek or Kimi), its key, the fallback, the AI credit protection and the live co-pilot’s limits."
+                    status={ai && { on: ai.configured, label: ai.configured ? "On" : "Off" }}
+                  />
+                )}
+              </div>
+              <SystemRow isSuper={isSuper} />
+            </section>
+          </Fold>
+
+          <Fold id="customize" title="Customize" note="what this page and the terminal show">
+            <CustomizeCard />
+          </Fold>
+        </HomePart>
 
         {/* the owner's disclaimer, word for word (5 Dec 2026), at the very foot of the page: always shown, never folded */}
         <aside className="hm-legal" aria-labelledby="hm-legal-h">
@@ -479,11 +510,10 @@ export default function Dashboard() {
             Important information
           </h2>
           <p>
-            DrishtiAI is a personal informational research platform and not for public use. Nothing on this website or the platform is investment, financial, legal, or tax advice, a personal recommendation, or a solicitation to transact. DrishtiAI is not registered with the Securities and Exchange Board of India (SEBI) or the Reserve Bank of
-            India (RBI); it is not a stock broker, research analyst, investment adviser, or portfolio manager; and it does not execute transactions, provide access to any exchange or trading venue, or hold client funds or assets.
+            DrishtiAI is a personal informational research platform and not for public use. Nothing on this website or the platform is investment, financial, legal, or tax advice, a personal recommendation, or a solicitation to transact. DrishtiAI is not registered with the Securities and Exchange
+            Board of India (SEBI) or the Reserve Bank of India (RBI); it is not a stock broker, research analyst, investment adviser, or portfolio manager; and it does not execute transactions, provide access to any exchange or trading venue, or hold client funds or assets.
           </p>
         </aside>
-        </div>
       </div>
     </Shell>
   );

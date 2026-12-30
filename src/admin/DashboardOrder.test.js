@@ -3,9 +3,8 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { AuthContext } from "./auth";
 import Dashboard from "./Dashboard";
 
-// 11 Dec 2026, the owner: "redesign /vdesk page … which could be best for day trading". The page's order follows the day: in
-// trading hours the live market leads and your trading days and exit timing follow it; at every other time those two come
-// first, under the next trading day, as they always have. "Page order" overrides the clock and is kept on the device.
+// 11 Dec 2026, the owner: "redesign /vdesk page … which could be best for day trading". The page follows the day: in trading hours the
+// live market leads; at every other time the next trading day does. (30 Dec 2026: the review has a tab of its own.)
 
 const at = (date, hm) => Date.parse(`${date}T${hm}:00+05:30`);
 const day = (date, short) => ({
@@ -55,29 +54,22 @@ const open = async (hm, role = "superadmin") => {
   await settle();
   return view;
 };
-// where the review (Trading days) stands: inside the next-trading-day strip, or after the live market
-const place = () => {
-  const main = document.querySelector(".hm-main");
-  const days = main.querySelector('[data-fold="days"]');
-  const fs = main.querySelector(":scope > .fs");
-  return { live: main.classList.contains("is-live"), inStrip: Boolean(days && days.closest(".ns")), afterLive: Boolean(days && fs && fs.compareDocumentPosition(days) & Node.DOCUMENT_POSITION_FOLLOWING && !days.closest(".ns")), order: [...main.querySelectorAll(":scope > .fs > *")].map((el) => el.getAttribute("data-fold") || el.className.split(" ")[0]) };
-};
-
 beforeEach(() => {
   window.localStorage.clear();
+  window.sessionStorage.clear();
   api.mockReset();
   api.mockImplementation((url) => Promise.resolve(String(url).startsWith("/api/admin/market/next-session") ? NEXT : {}));
 });
 afterEach(() => jest.useRealTimers());
 
-test("in trading hours the live market leads: Trading now, the indices, in play, your positions and account; the review follows", async () => {
+const today = () => document.querySelector('[data-part="today"]');
+const order = () => [...today().querySelectorAll(":scope > .fs > *")].map((el) => el.getAttribute("data-fold"));
+
+test("in trading hours the live market leads: Trading now, your positions, the indices, in play; the next trading day closes the part", async () => {
   await open("11:40");
-  const p = place();
-  expect([p.live, p.inStrip, p.afterLive]).toEqual([true, false, true]);
-  expect(p.order.slice(0, 5)).toEqual(["cockpit", "indices", "in-play", "open-positions", "fs-pair"]);
-  // the strip itself is still the first thing under the tabs
-  const main = document.querySelector(".hm-main");
-  expect(main.firstElementChild.classList.contains("ns")).toBe(true);
+  expect(order()).toEqual(["cockpit", "open-positions", "indices", "in-play"]);
+  expect(today().firstElementChild.classList.contains("fs")).toBe(true);
+  expect(today().lastElementChild.classList.contains("ns")).toBe(true);
   expect(screen.getByRole("region", { name: "Trading now" })).toBeTruthy();
   expect(screen.getByText("Morning session")).toBeTruthy();
   // the ways in, for a superadmin: every trading workspace, each in its own tab
@@ -86,38 +78,24 @@ test("in trading hours the live market leads: Trading now, the indices, in play,
   expect([...ways.querySelectorAll("a")].map((a) => a.textContent)).toEqual(["Watchlist", "Desk", "Positions", "Now", "Trade setup", "Screener", "TradeAI"]);
   expect(ways.querySelector("a:last-child").getAttribute("href")).toBe("/vdesk/tradeai");
   expect(ways.querySelector("a").getAttribute("href")).toBe("/vdesk/stock-report?view=watchlist");
-  // what is in play is read from the server's own list
-  expect(api.mock.calls.some(([u]) => u === "/api/admin/market/watchboard/inplay?limit=6")).toBe(true);
+  // what is in play is read from the server's own list; the picks and the market's charts wait for their tabs
+  const asked = (re) => api.mock.calls.some(([u]) => re.test(String(u)));
+  expect(asked(/watchboard\/inplay\?limit=6/)).toBe(true);
+  expect(asked(/daypicks|screener/)).toBe(false);
+  fireEvent.click(screen.getByRole("tab", { name: "Ideas" }));
+  await settle();
+  expect(asked(/daypicks/)).toBe(true);
 });
 
-test("outside trading hours the page keeps its old order: the review first, under the next trading day", async () => {
+test("outside trading hours the next trading day comes first, and the review has its tab", async () => {
   await open("18:45");
-  const p = place();
-  expect([p.live, p.inStrip, p.afterLive]).toEqual([false, true, false]);
-  expect(p.order.slice(0, 3)).toEqual(["cockpit", "indices", "in-play"]);
-  // (13 Dec 2026: the three sections of picks are one, "Ideas for today")
-  expect(p.order.indexOf("ideas")).toBeGreaterThan(0);
-  expect(p.order.indexOf("fs-pair")).toBeGreaterThan(p.order.indexOf("ideas"));
+  expect(today().firstElementChild.classList.contains("ns")).toBe(true);
+  expect(order()).toEqual(["cockpit", "open-positions", "indices", "in-play"]);
+  expect(document.querySelector('[data-fold="days"]')).toBeNull();
+  fireEvent.click(screen.getByRole("tab", { name: "Account" }));
+  await settle();
+  expect(document.querySelector('[data-part="account"] [data-fold="days"]')).toBeTruthy();
 });
-
-test("Page order overrides the clock and is kept on this device", async () => {
-  const view = await open("11:40");
-  fireEvent.click(screen.getByRole("button", { name: "Review first" }));
-  await settle();
-  expect([place().live, place().inStrip]).toEqual([false, true]);
-  expect(window.localStorage.getItem("vpt.home.order")).toBe("review");
-  // the next visit opens the same way
-  view.unmount();
-  render(page("superadmin"));
-  await settle();
-  expect(place().inStrip).toBe(true);
-  expect(screen.getByRole("button", { name: "Review first" }).getAttribute("aria-pressed")).toBe("true");
-  fireEvent.click(screen.getByRole("button", { name: "Auto" }));
-  await settle();
-  expect([place().live, place().afterLive]).toEqual([true, true]);
-  expect(window.localStorage.getItem("vpt.home.order")).toBeNull();
-  // (this one draws the whole page twice: on a busy machine that passes Jest's 5 s, so it is given room — 13 Dec 2026)
-}, 20000);
 
 test("an admin without an account: no money tile, no Positions way in, and no account is asked for", async () => {
   await open("11:40", "admin");
@@ -125,6 +103,7 @@ test("an admin without an account: no money tile, no Positions way in, and no ac
   const ways = screen.getByRole("navigation", { name: "Open a trading workspace" });
   expect([...ways.querySelectorAll("a")].map((a) => a.textContent)).toEqual(["Watchlist", "Desk", "Now", "Trade setup", "Screener", "TradeAI"]);
   expect(api.mock.calls.some(([u]) => String(u).startsWith("/api/admin/trading/"))).toBe(false);
-  // the Journal's review is a superadmin's: it is nowhere on this page
+  // the Journal's review is a superadmin's: this person has no such tab
+  expect(screen.queryByRole("tab", { name: "Account" })).toBeNull();
   expect(document.querySelector('[data-fold="days"]')).toBeNull();
 });

@@ -1,4 +1,4 @@
-import { liveHours, moneyTiles, pageOrder, railOf, readOrder, saveOrder, ORDER_KEY } from "./sessionRail";
+import { liveHours, moneyTiles, railOf } from "./sessionRail";
 
 // 11 Dec 2026, the owner: "redesign /vdesk … best for day trading". The session rail, the money tiles and the page's order.
 
@@ -32,7 +32,7 @@ const day = (date) => ({
 });
 const D = { today: day("2026-12-11"), next: { ...day("2026-12-14"), short: "Mon 14 Dec", daysAway: 3 } };
 
-test("the page's order: live market first in trading hours, your review first at every other time, unless you chose", () => {
+test("the live market leads from 45 minutes before the pre-open to 15 minutes after the close, on a trading day", () => {
   const t = D.today;
   expect(liveHours(t, at("2026-12-11", "08:14"))).toBe(false);
   expect(liveHours(t, at("2026-12-11", "08:15"))).toBe(true);
@@ -41,20 +41,6 @@ test("the page's order: live market first in trading hours, your review first at
   expect(liveHours(t, at("2026-12-11", "15:45"))).toBe(false);
   expect(liveHours({ trading: false }, at("2026-12-12", "12:00"))).toBe(false);
   expect(liveHours(null, 0)).toBe(false);
-  expect(pageOrder("auto", t, at("2026-12-11", "12:00"))).toBe("live");
-  expect(pageOrder("auto", t, at("2026-12-11", "19:00"))).toBe("review");
-  expect(pageOrder("review", t, at("2026-12-11", "12:00"))).toBe("review");
-  expect(pageOrder("live", t, at("2026-12-11", "19:00"))).toBe("live");
-  expect(pageOrder("nonsense", t, at("2026-12-11", "19:00"))).toBe("review");
-  // the choice is kept on this device; Auto keeps nothing
-  window.localStorage.clear();
-  expect(readOrder()).toBe("auto");
-  saveOrder("live");
-  expect([readOrder(), window.localStorage.getItem(ORDER_KEY)]).toEqual(["live", "live"]);
-  saveOrder("auto");
-  expect([readOrder(), window.localStorage.getItem(ORDER_KEY)]).toEqual(["auto", null]);
-  window.localStorage.setItem(ORDER_KEY, "sideways");
-  expect(readOrder()).toBe("auto");
 });
 
 test("the session rail while the day runs: the phase now, how far the day has run, and what comes next by the clock", () => {

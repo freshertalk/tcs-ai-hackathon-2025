@@ -17,7 +17,15 @@ const page = (role) => (
   </AuthContext.Provider>
 );
 const settle = () => act(async () => Promise.resolve());
-beforeEach(() => window.localStorage.clear());
+/** Opens one of the page's parts (30 Dec 2026: the home stands in tabs; a part is drawn once it has been opened). */
+const go = async (name) => {
+  fireEvent.click(screen.getByRole("tab", { name }));
+  await settle();
+};
+beforeEach(() => {
+  window.localStorage.clear();
+  window.sessionStorage.clear();
+});
 
 test("the dashboard opens straight away: no welcome picture, no sound, no private-access card", async () => {
   render(page("admin"));
@@ -31,10 +39,10 @@ test("the dashboard opens straight away: no welcome picture, no sound, no privat
 test("the Stock Report is the main way in, with a direct link to each workspace", async () => {
   render(page("superadmin"));
   await settle();
-  const main = screen.getByText("Open the terminal").closest("a");
+  const main = screen.getByRole("link", { name: "Open the terminal" });
   expect(main.getAttribute("href")).toBe("/vdesk/stock-report");
   expect(main.getAttribute("target")).toBe("_blank");
-  // (the Customize card names the workspaces too: the LINK is the one in the Workspaces list)
+  await go("Workspaces");
   const linkOf = (text) => screen.getAllByText(text).map((el) => el.closest("a")).find(Boolean);
   expect(linkOf("Advisor").getAttribute("href")).toBe("/vdesk/stock-report?view=advisor");
   expect(linkOf("Positions").getAttribute("href")).toBe("/vdesk/stock-report?view=account");
@@ -43,6 +51,7 @@ test("the Stock Report is the main way in, with a direct link to each workspace"
 test("an admin who is not the owner does not get the account workspaces", async () => {
   render(page("admin"));
   await settle();
+  await go("Workspaces");
   expect(screen.queryByText("Positions")).toBeNull();
   expect(screen.queryByText("Journal")).toBeNull();
   expect(screen.getAllByText("Advisor").some((el) => el.closest("a"))).toBe(true);
@@ -51,6 +60,7 @@ test("an admin who is not the owner does not get the account workspaces", async 
 test("13 Dec 2026 · Social Media, TradeAI, Paper trading and the Market Academy are entries of the workspaces list, each in a new tab", async () => {
   render(page("admin"));
   await settle();
+  await go("Workspaces");
   const list = document.querySelector('[data-fold="workspaces"]');
   const entry = (name) => [...list.querySelectorAll("a.hm-tile")].find((a) => a.querySelector("b").textContent === name);
   expect([entry("Social Media").getAttribute("href"), entry("Social Media").getAttribute("target")]).toEqual(["/vdesk/social", "_blank"]);
@@ -79,20 +89,22 @@ test("13 Dec 2026 · compact: one way in at the top, the Zerodha bar under it, a
   expect(document.querySelector('[data-fold="tools"]')).toBeNull();
 });
 
-test("13 Dec 2026 · what a trading day rarely opens starts folded, and opens on a press: Settings & system, Customize, Learning", async () => {
+test("30 Dec 2026 · what a trading day rarely opens is not on the first part at all: Settings and Customize have their tab, Learning is folded beside the workspaces", async () => {
   render(page("superadmin"));
   await settle();
-  for (const id of ["settings", "customize", "learning"]) {
-    const fold = document.querySelector(`[data-fold="${id}"]`);
-    expect([id, fold.classList.contains("is-closed"), fold.querySelector(".hm-fold__body").hidden]).toEqual([id, true, true]);
-  }
-  expect(screen.queryByRole("heading", { name: "Settings & system" })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Settings & system: show this section" }));
-  // the section's heading, and the same name in the row of tabs
+  for (const id of ["settings", "customize", "learning", "workspaces", "personal", "days"]) expect([id, document.querySelector(`[data-fold="${id}"]`)]).toEqual([id, null]);
+  await go("Settings");
   expect(screen.getByRole("heading", { name: "Settings & system" })).toBeTruthy();
-  expect(JSON.parse(window.localStorage.getItem("vpt.home.fold"))).toEqual({ settings: false });
-  // the workspaces stay open: they are the way to everything
+  await go("Workspaces");
+  // the workspaces are open: they are the way to everything
   expect(document.querySelector('[data-fold="workspaces"]').classList.contains("is-closed")).toBe(false);
+  const fold = document.querySelector('[data-fold="learning"]');
+  expect([fold.classList.contains("is-closed"), fold.querySelector(".hm-fold__body").hidden]).toEqual([true, true]);
+  fireEvent.click(screen.getByRole("button", { name: "Learning: show this section" }));
+  expect(JSON.parse(window.localStorage.getItem("vpt.home.fold"))).toEqual({ learning: false });
+  // the part opened before stays mounted behind its tab
+  expect(document.querySelector('[data-part="settings"]').hidden).toBe(true);
+  expect(document.querySelector('[data-fold="settings"]')).toBeTruthy();
 });
 
 test("an admin who is not the owner gets no way to log the site's Zerodha in, and no Trading switch", async () => {
@@ -106,6 +118,7 @@ test("an admin who is not the owner gets no way to log the site's Zerodha in, an
 test("Personal holds the Kundali tile, in Hindi, and the Expenses tile, each opening in a new tab — for superadmins only", async () => {
   const { unmount } = render(page("superadmin"));
   await settle();
+  await go("Workspaces");
   expect(screen.getByRole("heading", { name: "Personal" })).toBeTruthy();
   const spend = screen.getByText("Expenses").closest("a");
   expect([spend.getAttribute("href"), spend.getAttribute("target"), spend.getAttribute("rel")]).toEqual(["/vdesk/expenses", "_blank", "noopener noreferrer"]);
@@ -126,35 +139,37 @@ test("Personal holds the Kundali tile, in Hindi, and the Expenses tile, each ope
   // an admin has no Personal block and no way in to either
   render(page("admin"));
   await settle();
+  if (screen.getByRole("tab", { name: "Workspaces" }).getAttribute("aria-selected") !== "true") await go("Workspaces");
+  expect(document.querySelector('[data-fold="workspaces"]')).toBeTruthy();
   expect(screen.queryByRole("heading", { name: "Personal" })).toBeNull();
   expect(screen.queryByText("जन्म कुंडली")).toBeNull();
   expect(document.querySelector('a[href="/vdesk/kundali"]')).toBeNull();
   expect(document.querySelector('a[href="/vdesk/expenses"]')).toBeNull();
 });
 
-test("the page's sections are tabs under the header, and the owner's Personal things come last", async () => {
-  render(page("superadmin"));
+test("30 Dec 2026 · the page is in parts: it opens on Today, and a part is read only once it is opened", async () => {
+  const { unmount } = render(page("superadmin"));
   await settle();
-  const tabs = [...screen.getByRole("navigation", { name: "The sections of this page" }).querySelectorAll("button")].map((b) => b.textContent);
-  // (13 Dec 2026: "Today" left with its section; "Ideas" is the three sections of picks, now one)
-  // ("Overview" was the status row's tab: it left with the row)
-  expect(tabs).toEqual(expect.arrayContaining(["Ideas", "Account", "Workspaces", "Settings & system", "Personal"]));
-  expect(tabs).not.toContain("Today");
-  expect(tabs).not.toContain("Overview");
-  // 11 Dec 2026: "Trading now" (the session and the ways in) leads the live market, so its tab comes first
-  expect(tabs[0]).toBe("Now");
-  expect(tabs.indexOf("Ideas")).toBeGreaterThan(0);
-  expect(tabs[tabs.length - 1]).toBe("Personal");
-  const main = document.querySelector(".hm.hm--kite .hm-main");
-  // the greeting, the ways in and the tabs are the top of the page; nothing is drawn above them
-  expect(main.parentElement.firstElementChild.classList.contains("hm-top")).toBe(true);
-  // each section sits under its own fold bar (home/Fold.jsx): the last one holds Personal
-  const folds = main.querySelectorAll(":scope > .hm-fold");
-  const lastFold = folds[folds.length - 1];
-  expect(lastFold.querySelector("[aria-labelledby]").getAttribute("aria-labelledby")).toBe("hm-about-h");
-  // and under it, at the very foot of the page, the owner's disclaimer (5 Dec 2026): always shown, never folded
-  expect(lastFold.nextElementSibling).toBe(main.lastElementChild);
-  expect(main.lastElementChild.classList.contains("hm-legal")).toBe(true);
+  const tabs = () => screen.getAllByRole("tab").filter((t) => t.closest(".hm-tabs")).map((b) => [b.textContent, b.getAttribute("aria-selected")]);
+  expect(tabs()).toEqual([["Today", "true"], ["Ideas", "false"], ["Account", "false"], ["Market", "false"], ["Workspaces", "false"], ["Settings", "false"]]);
+  const hm = document.querySelector(".hm.hm--kite");
+  // the greeting, Zerodha and the tabs are the top of the page; nothing is drawn above them
+  expect(hm.firstElementChild.classList.contains("hm-top")).toBe(true);
+  expect([...hm.querySelectorAll('[data-part="today"] .fs > [data-fold]')].map((el) => el.getAttribute("data-fold"))).toEqual(["cockpit", "open-positions", "indices", "in-play"]);
+  expect(hm.querySelector('[data-part="market"]').childElementCount).toBe(0);
+  await go("Account");
+  expect([...hm.querySelectorAll('[data-part="account"] [data-fold]')].map((el) => el.getAttribute("data-fold"))).toEqual(expect.arrayContaining(["account", "days", "day-by-day"]));
+  // the arrows move along the row
+  fireEvent.keyDown(screen.getByRole("tab", { name: "Account" }), { key: "ArrowRight" });
+  expect(screen.getByRole("tab", { name: "Market" }).getAttribute("aria-selected")).toBe("true");
+  // at the very foot of every part, the owner's disclaimer (5 Dec 2026): always shown, never folded, in no tab
+  expect(hm.lastElementChild.classList.contains("hm-legal")).toBe(true);
+  // the tab is kept for the visit; an admin with no account here has no Account tab
+  unmount();
+  render(page("admin"));
+  await settle();
+  expect(tabs().map(([t]) => t)).toEqual(["Today", "Ideas", "Market", "Workspaces", "Settings"]);
+  expect(tabs().find(([, on]) => on === "true")[0]).toBe("Market");
 });
 
 test("the foot of /vdesk carries the owner's disclaimer, word for word, for every role", async () => {
@@ -195,12 +210,14 @@ test("14 Dec 2026 · beside “Namaste” stands the signed-in person's photo �
 test("28 Dec 2026: the site's Google and AI pages are offered only to those whose pages they are", async () => {
   const { unmount } = render(page("admin"));
   await settle();
+  await go("Settings");
   const links = () => [...document.querySelectorAll("a")].map((a) => a.getAttribute("href"));
   expect(links()).not.toContain("/vdesk/ai");
   expect(links()).not.toContain("/vdesk/google");
   unmount();
   render(page("superadmin"));
   await settle();
+  await go("Settings");
   expect(links()).toContain("/vdesk/ai");
   expect(links()).toContain("/vdesk/google");
 });

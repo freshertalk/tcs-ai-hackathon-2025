@@ -236,3 +236,7 @@ The Desk of one stock was 6,439 px high on a laptop and 12,516 px on a phone, be
   first skips stocks whose bars end before what is asked for, both take a breath after each stock, and a restart does not grade again what was
   graded within twelve hours.
 - **The setup's record** takes no lean on a weekend or a holiday and drops the ones it took.
+- **The home in parts** (`src/admin/home/HomeParts.jsx`). It opens on Today: the session, the money, the open positions, the indices, what is in
+  play, with the next trading day last in trading hours and first outside them. Ideas, Account (with the trading days and exit timing), Market,
+  Workspaces and Settings are tabs; a part asks the server for nothing until it is opened. The "Page order" switch went with it.
+  Phone 5,592 → 2,350 px, wide 4,660 → 1,500 px.

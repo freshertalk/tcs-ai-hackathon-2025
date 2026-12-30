@@ -230,20 +230,16 @@
   .adm .hm.hm--kite.hm--soft.hm--compact {
     --hs-gap: 6px;
   }
-  /* a phone: the name on the first line; the amounts switch and the terminal side by side on the second */
-  .adm .hm.hm--kite.hm--soft.hm--compact .hm-top {
-    grid-template-columns: 40px minmax(0, 1fr) auto;
-    grid-template-areas:
-      "art who who"
-      "pv pv cta";
-    padding: 8px 10px;
+  /* the next trading day: its date and times, the countdown, today's state and the next day off; the calendar's own check is
+     said here only when it does not match */
+  .adm .hm.hm--kite.hm--soft.hm--compact .ns--main {
+    gap: 4px 10px;
   }
-  .adm .hm.hm--kite.hm--soft.hm--compact .hm-me .pv-toggle {
-    justify-self: start;
-    white-space: nowrap;
+  .adm .hm.hm--kite.hm--soft.hm--compact .ns--main :is(.ns__ico, .ns__count small, .ns__now, .ns__tz, .ns__verify:not(.is-warn)) {
+    display: none;
   }
-  .adm .hm.hm--kite.hm--soft.hm--compact .hm-me__cta {
-    justify-self: end;
+  .adm .hm.hm--kite.hm--soft.hm--compact .ns--main .ns__when {
+    grid-column: 1 / -1;
   }
   .adm .hm.hm--kite.hm--soft.hm--compact .hm-cta {
     flex-direction: row;

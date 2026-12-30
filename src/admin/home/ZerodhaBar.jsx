@@ -203,7 +203,9 @@ export default function ZerodhaBar({ tradingShown = false } = {}) {
           )}
           {isSuper && (
             <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" aria-haspopup="dialog" onClick={open("people")} data-tip="Let someone you have added trade on their own Kite ID from this site. Each account is separate from yours.">
-              People’s accounts
+              <span>
+                <i>People’s </i>accounts
+              </span>
             </button>
           )}
           {own && me.configured && (

@@ -15,7 +15,7 @@
 import React from "react";
 import { useExchangeNow } from "../clock/exchangeClock";
 import { countdown } from "../NextSession";
-import { moneyTiles, railOf, ORDERS } from "./sessionRail";
+import { moneyTiles, railOf } from "./sessionRail";
 import { num, percent, price, tone } from "./homeData";
 import { signed } from "../stock/analyzer/format";
 import { istTime } from "./MarketPanels";
@@ -51,9 +51,8 @@ function Rail({ rail }) {
  * @param ns        the next-session answer (useNextSession) — the session rail reads its times and phases
  * @param account   homeData.accountNumbers(...) or null; `status` the trading status; `mine` may this person see an account
  * @param launch    [{ label, href }] the workspaces to open from here
- * @param order     the page-order control (Dashboard.jsx), drawn at the head's right
  */
-export function Cockpit({ ns, mine = false, status = null, account = null, accountError = "", launch = [], deskHref, order = null }) {
+export function Cockpit({ ns, mine = false, status = null, account = null, accountError = "", launch = [], deskHref }) {
   const now = useExchangeNow(15000);
   const rail = railOf(ns && ns.data, now);
   const connected = Boolean(status && status.connected);
@@ -71,12 +70,12 @@ export function Cockpit({ ns, mine = false, status = null, account = null, accou
             {running ? rail.phase.label : rail.label}
           </span>
         )}
-        {order}
       </header>
-      {rail && (
+      {/* outside the session the card of the next trading day, just above, has its date, its times and the countdown */}
+      {running && (
         <div className="ck-when">
-          <p className="ck-note">{running ? rail.phase.note : `The next session is ${rail.day}. The live market leads this page again from 8:15 AM on a trading day.`}</p>
-          <ul className="ck-next" aria-label={running ? "Next, by the clock" : "The next session"}>
+          <p className="ck-note">{rail.phase.note}</p>
+          <ul className="ck-next" aria-label="Next, by the clock">
             {rail.events.map((e) => (
               <li key={e.id} className={`is-${e.id}`}>
                 <span>{e.label}</span> <b>{e.clock}</b> <em>in {countdown(e.at - now)}</em>
@@ -135,21 +134,6 @@ export function Cockpit({ ns, mine = false, status = null, account = null, accou
         </nav>
       )}
     </section>
-  );
-}
-
-/** The page-order control: Auto (by the clock), live market first, or your review first. Kept on this device. */
-export function OrderSwitch({ choice, mode, onPick }) {
-  return (
-    <span className="ck-order" role="group" aria-label="The order of this page">
-      <span className="ck-order__k">Page order</span>
-      {ORDERS.map((o) => (
-        <button key={o.id} type="button" aria-pressed={choice === o.id} data-tip={o.tip} onClick={() => onPick(o.id)}>
-          {o.label}
-        </button>
-      ))}
-      <span className="adm-sr">{mode === "live" ? "The live market is first now." : "Your review is first now."}</span>
-    </span>
   );
 }
 
