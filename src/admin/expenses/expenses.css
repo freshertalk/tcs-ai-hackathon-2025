@@ -522,9 +522,6 @@
   }
 }
 @media (max-width: 640px) {
-  .ex-form {
-    grid-template-columns: minmax(0, 1fr);
-  }
   .ex-step b {
     min-width: 7.5em;
   }

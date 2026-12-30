@@ -66,7 +66,10 @@ const ledger = () => ({
 const scores = () => [...document.querySelectorAll(".ex-score")].map((t) => t.textContent);
 const spentNow = () => document.querySelector(".ex-score--lead .ex-score__v").textContent;
 const titles = () => [...document.querySelectorAll(".ex-table:not(.ex-table--all) .ex-what b")].map((b) => b.textContent);
-const card = (heading) => screen.getByRole("heading", { name: heading }).closest("section");
+const card = (heading) => screen.getByRole("heading", { name: heading, hidden: true }).closest("section");
+// the page is in tabs: what a reader presses is in the open one
+const part = (name) => fireEvent.click(within(screen.getByRole("tablist", { name: "The parts of this page" })).getByRole("tab", { name }));
+const openPart = () => within(screen.getByRole("tablist", { name: "The parts of this page" })).getByRole("tab", { selected: true }).textContent;
 const show = async () => {
   render(<Expenses />);
   await waitFor(() => expect(screen.getByRole("heading", { level: 1, name: "Expenses" })).toBeTruthy());
@@ -74,6 +77,7 @@ const show = async () => {
 
 beforeEach(() => {
   n = 0;
+  sessionStorage.clear();
   mockApi.mockReset();
   mockAsk.mockReset();
   mockApi.mockImplementation(() => Promise.resolve(ledger()));
@@ -85,8 +89,8 @@ test("it opens on this month, laid out like an analytics report: scorecards with
   expect(screen.getByRole("button", { name: "This month" }).getAttribute("aria-pressed")).toBe("true");
   // the scorecards: spending more than the period before is marked ▲ (the red way), in words as well as colour
   expect(scores()).toEqual([
-    "Spent · November 2026₹31,489.50▲ +6%₹29,789 in October 2026",
-    "Per day₹1,574▲ +64%over 20 days",
+    "Spent · November 2026₹31,489.50▲ +6%₹29,789 by 20 Oct 2026",
+    "Per day₹1,574▲ +6%over 20 days",
     "Entries6▲ +50%₹5,248 each, on average",
     "Stock Market costs₹2,499▲ +25%8% of all spending",
     "Biggest expense₹25,000November rent · 1 Nov 2026",
@@ -145,7 +149,7 @@ test("the period can be any month, the year, the last twelve months, all time or
   expect(titles()).toEqual(["DMart", "Electricity bill", "ChatGPT Plus", "October rent"]);
 
   fireEvent.click(screen.getByRole("button", { name: "This year" }));
-  expect(scores()[0]).toBe("Spent · 2026₹61,278.50▲ more than 10 times as much₹5,000 in 2025");
+  expect(scores()[0]).toBe("Spent · 2026₹61,278.5010 entries"); // nothing by 20 November 2025: its one entry was on 25 December
   expect(screen.getByText(/2026 · month by month/)).toBeTruthy();
   // by group: a bar a month, stacked; a bar opens its month
   fireEvent.click(screen.getByRole("tab", { name: "By group" }));
@@ -192,9 +196,11 @@ test("search, a group, a way of paying and any column's order narrow and arrange
   fireEvent.click(within(split).getByRole("button", { name: /^Stock Market/ }));
   expect(screen.getByLabelText("Group").value).toBe("");
 
-  // a category in the ranking searches for it
+  // a category in the ranking opens its entries
+  part("Analysis");
   fireEvent.click(within(card("Top categories")).getByRole("button", { name: /^Groceries/ }));
   expect(screen.getByLabelText("Search the entries").value).toBe("Groceries");
+  expect(openPart()).toBe("Entries");
   expect(titles()).toEqual(["Vegetables & milk", "DMart"]);
   fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
 
@@ -215,6 +221,11 @@ test("an expense is added with its day, amount and category — Stock Market one
     return Promise.resolve(ledger());
   });
   await show();
+  // "New entry" opens the form from any part of the page
+  expect(openPart()).toBe("Overview");
+  fireEvent.click(screen.getByRole("button", { name: "New entry" }));
+  expect(openPart()).toBe("Entries");
+  expect(document.activeElement).toBe(screen.getByLabelText("Amount (₹)"));
   // the categories are listed under their groups, Stock Market first
   expect([...screen.getByLabelText("Category").querySelectorAll("optgroup")].map((g) => g.label)).toEqual(["Stock Market", "Home", "Dharma & giving", "Food", "Other"]);
   expect(screen.getByLabelText("Day").value).toBe("2026-11-20");
@@ -254,6 +265,7 @@ test("an expense is added with its day, amount and category — Stock Market one
 test("what the server refuses is shown in its own words, and nothing is added", async () => {
   mockApi.mockImplementation((url, opts) => (opts && opts.method === "POST" ? Promise.reject(new Error("Enter the amount, above zero.")) : Promise.resolve(ledger())));
   await show();
+  part("Entries");
   fireEvent.change(screen.getByLabelText("Amount (₹)"), { target: { value: "0" } });
   fireEvent.click(screen.getByRole("button", { name: "Add expense" }));
   await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Enter the amount, above zero."));
@@ -262,6 +274,7 @@ test("what the server refuses is shown in its own words, and nothing is added", 
 
 test("the whole ledger month by month and year by year; a row opens that month or year", async () => {
   await show();
+  part("History");
   const all = () => [...document.querySelectorAll(".ex-table--all tbody tr")].map((r) => r.textContent);
   expect(screen.getByRole("heading", { name: "Every month" })).toBeTruthy();
   expect(all()).toEqual(["November 2026₹31,489.506₹1,574Home · 79%", "October 2026₹29,7894₹961Home · 90%", "December 2025₹5,0001₹161Other · 100%"]);
@@ -296,19 +309,22 @@ test("the closer look: the AI review of the totals, this month's pace, the calen
   items.items.push(e("2026-09-02", 1999, "chatgpt", "ChatGPT Plus", "card"));
   mockApi.mockImplementation((url) => Promise.resolve(url === "/api/admin/expenses/review" ? review : items));
   await show();
+  part("AI review");
   const ai = await screen.findByRole("region", { name: "AI money review" });
   await waitFor(() => expect(ai.textContent).toMatch(/A made-up reading\./));
   expect(ai.textContent).toMatch(/Going well/);
   expect(screen.getAllByText(/never your descriptions/).length).toBe(2);
   expect(card("This month's pace").textContent).toMatch(/Spent by day 20₹29,490\.50/);
-  expect(within(card("Day by day")).getByRole("button", { name: "1 Nov 2026: ₹25,000 in 1 entry" })).toBeTruthy();
+  expect(within(card("Day by day")).getByRole("button", { name: "1 Nov 2026: ₹25,000 in 1 entry", hidden: true })).toBeTruthy();
   const rec = card("Costs that come round");
   expect(rec.textContent).toMatch(/ChatGPT subscription.*₹1,999Enter now/);
   expect(card("What changed").textContent).toMatch(/▲ ₹2,100/);
   // the AI's name of a category opens its entries
   fireEvent.click(within(ai).getByRole("button", { name: "Rent" }));
   expect(screen.getByLabelText("Search the entries").value).toBe("Rent");
+  expect(openPart()).toBe("Entries");
   // a cost not yet in fills the form with its usual amount and way of paying; nothing is saved by it
+  part("Analysis");
   fireEvent.click(within(rec).getByRole("button", { name: "Fill the form for ChatGPT subscription, ₹1,999" }));
   expect([screen.getByLabelText("Category").value, screen.getByLabelText("Amount (₹)").value, screen.getByLabelText("Paid by", { selector: "#ex-method" }).value]).toEqual(["chatgpt", "1999", "card"]);
   expect(screen.getByText(/Check it and press Add expense\./)).toBeTruthy();

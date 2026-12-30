@@ -83,6 +83,20 @@ export function daysSoFar(range, today) {
   return Math.max(1, daysBetween(range.from, today < range.to ? today : range.to));
 }
 
+/**
+ * The stretch of the period before that a period is judged against. One that is still running is compared with the SAME days of the one
+ * before (1 to 7 December with 1 to 7 November), never with the whole of it: seven days' spending beside thirty says nothing.
+ */
+export function fairPrev(range, today) {
+  if (!range || !range.prev) return null;
+  if (today < range.from || today >= range.to) return { ...range.prev, cut: false };
+  const day = new Date(`${range.prev.from}T00:00:00Z`);
+  day.setUTCDate(day.getUTCDate() + daysSoFar(range, today) - 1);
+  const to = day.toISOString().slice(0, 10);
+  if (to >= range.prev.to) return { ...range.prev, cut: false };
+  return { from: range.prev.from, to, label: `${dayName(range.prev.from).replace(/ \d{4}$/, "")} – ${dayName(to)}`, cut: true };
+}
+
 /* ------------------------------------------------------------------ search and filters */
 /** The entries of the period that also match the words typed, the group and the way of paying. */
 export function applyFilters(items, { range, q = "", group = "", method = "" }, cats) {

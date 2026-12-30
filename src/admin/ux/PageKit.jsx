@@ -89,9 +89,27 @@ export function PageHead({ title, text, actions, children, className = "", id, a
  * @param tools      anything else for the right end (a chip, a link)
  * @param clock      NSE's ticking time and how long ago the data was read (on unless false)
  */
-export function PageBar({ label, labelTitle = "View", kpis = [], tabs = null, tab, onTab, updatedAt, atSeconds = false, loading = false, onRefresh, refreshTip = "Read this page's data again now (it also keeps itself up to date).", tools, ariaLabel = "This page at a glance", tabsLabel = "Sections of this page", onLabel, clock = true }) {
+export function PageBar({
+  label,
+  labelTitle = "View",
+  kpis = [],
+  tabs = null,
+  tab,
+  onTab,
+  updatedAt,
+  atSeconds = false,
+  loading = false,
+  onRefresh,
+  refreshTip = "Read this page's data again now (it also keeps itself up to date).",
+  tools,
+  ariaLabel = "This page at a glance",
+  tabsLabel = "Sections of this page",
+  onLabel,
+  clock = true,
+}) {
   const at = updatedAt ? new Date(typeof updatedAt === "number" ? updatedAt : Date.parse(updatedAt)) : null;
   const Label = onLabel ? "button" : "div";
+  const filled = label !== undefined || kpis.length > 0 || Boolean(tools || onRefresh || at || clock); // nothing to say: only the tabs
   const ref = useRef(null);
   const hold = useState(() => holdHeight(`bar.${tabsLabel}.${ariaLabel}`))[0]; // its second line of figures comes with the data
   // the bar's height, for what else stays on screen under it (a sticky side rail adds var(--wk-bar-h))
@@ -131,40 +149,42 @@ export function PageBar({ label, labelTitle = "View", kpis = [], tabs = null, ta
   }, [tab]);
   return (
     <div className="wk-bar" role="region" aria-label={ariaLabel} ref={ref}>
-      <div className="wk-bar__row">
-        {label !== undefined && (
-          <Label className="wk-bar__label" {...(onLabel ? { type: "button", onClick: onLabel, "data-tip": "Back to the top of the page." } : {})}>
-            <small>{labelTitle}</small>
-            <b>{label || "—"}</b>
-          </Label>
-        )}
-        {kpis.length > 0 && (
-          <dl className="wk-bar__kpis">
-            {kpis.map((k) => (
-              <div key={k.label} className={`${toneClass(k.tone)} ${k.more ? "wk-bar__more" : ""}`.trim()} data-tip={k.tip}>
-                <dt>{k.label}</dt>
-                <dd>{k.value === undefined || k.value === null || k.value === "" ? "—" : k.value}</dd>
-              </div>
-            ))}
-          </dl>
-        )}
-        {(tools || onRefresh || at || clock) && (
-          <div className="wk-bar__tools">
-            {tools}
-            {onRefresh && (
-              <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={onRefresh} disabled={loading} aria-label="Read again now" data-tip={refreshTip}>
-                {loading ? "Reading…" : "↻"}
-              </button>
-            )}
-            {clock && <LiveClock at={at} />}
-            {at && !Number.isNaN(at.getTime()) && (
-              <small className="wk-bar__at" data-tip="When this page's data was last read (IST)">
-                {at.toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit", ...(atSeconds ? { second: "2-digit" } : {}) })}
-              </small>
-            )}
-          </div>
-        )}
-      </div>
+      {filled && (
+        <div className="wk-bar__row">
+          {label !== undefined && (
+            <Label className="wk-bar__label" {...(onLabel ? { type: "button", onClick: onLabel, "data-tip": "Back to the top of the page." } : {})}>
+              <small>{labelTitle}</small>
+              <b>{label || "—"}</b>
+            </Label>
+          )}
+          {kpis.length > 0 && (
+            <dl className="wk-bar__kpis">
+              {kpis.map((k) => (
+                <div key={k.label} className={`${toneClass(k.tone)} ${k.more ? "wk-bar__more" : ""}`.trim()} data-tip={k.tip}>
+                  <dt>{k.label}</dt>
+                  <dd>{k.value === undefined || k.value === null || k.value === "" ? "—" : k.value}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+          {(tools || onRefresh || at || clock) && (
+            <div className="wk-bar__tools">
+              {tools}
+              {onRefresh && (
+                <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={onRefresh} disabled={loading} aria-label="Read again now" data-tip={refreshTip}>
+                  {loading ? "Reading…" : "↻"}
+                </button>
+              )}
+              {clock && <LiveClock at={at} />}
+              {at && !Number.isNaN(at.getTime()) && (
+                <small className="wk-bar__at" data-tip="When this page's data was last read (IST)">
+                  {at.toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit", ...(atSeconds ? { second: "2-digit" } : {}) })}
+                </small>
+              )}
+            </div>
+          )}
+        </div>
+      )}
       {tabs && tabs.length > 0 && (
         <nav className="wk-tabs" role="tablist" aria-label={tabsLabel}>
           {tabs.map((t) => (

@@ -1,4 +1,4 @@
-import { addMonths, applyFilters, breakdown, bucketsFor, compact, dayName, daysSoFar, fixedSplit, heat, lastDay, money, monthName, movers, niceScale, pace, periodRange, recurring, sortItems, splitByGroup, stack, toCsv, total, within } from "./ledger";
+import { addMonths, applyFilters, breakdown, bucketsFor, compact, dayName, daysSoFar, fairPrev, fixedSplit, heat, lastDay, money, monthName, movers, niceScale, pace, periodRange, recurring, sortItems, splitByGroup, stack, toCsv, total, within } from "./ledger";
 
 const GROUPS = [
   { id: "home", label: "Home" },
@@ -54,6 +54,16 @@ test("a period has its days, its name and the period before it to compare with",
   expect(within(ITEMS, periodRange({ kind: "month", ym: "2026-10" }, TODAY)).map((x) => x.title)).toEqual(["October rent", "Electricity bill", "DMart"]);
   // "per day" is divided by the days that have gone by: 20 of this November, all 31 of October
   expect([daysSoFar(periodRange({ kind: "month", ym: "2026-11" }, TODAY), TODAY), daysSoFar(periodRange({ kind: "month", ym: "2026-10" }, TODAY), TODAY), daysSoFar(periodRange({ kind: "month", ym: "2026-12" }, TODAY), TODAY)]).toEqual([20, 31, 1]);
+});
+
+test("a period still running is judged against the same days of the one before, a finished one against the whole of it", () => {
+  const of = (p, today) => fairPrev(periodRange(p, today), today);
+  expect(of({ kind: "month", ym: "2026-11" }, TODAY)).toEqual({ from: "2026-10-01", to: "2026-10-20", label: "1 Oct – 20 Oct 2026", cut: true });
+  expect(of({ kind: "month", ym: "2026-10" }, TODAY)).toMatchObject({ from: "2026-09-01", to: "2026-09-30", cut: false });
+  expect(of({ kind: "year", y: 2026 }, TODAY)).toMatchObject({ from: "2025-01-01", to: "2025-11-20", cut: true });
+  // the 30th of March has no fellow in February: all of February
+  expect(of({ kind: "month", ym: "2026-03" }, "2026-03-30")).toMatchObject({ to: "2026-02-28", cut: false });
+  expect(of({ kind: "all" }, TODAY)).toBe(null);
 });
 
 test("search looks in what it was, the note, the category, the way of paying, the day and the amount; group and method narrow it", () => {

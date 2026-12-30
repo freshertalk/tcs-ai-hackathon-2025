@@ -20,18 +20,19 @@
 // separation on this area's light and dark surfaces; "Other" is grey. A colour belongs to its group, never to its rank,
 // and a name or a figure is never written in a group's colour — a swatch beside it carries the identity.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { api } from "../api";
 import Shell from "../Shell";
 import { Alert, Loading } from "../ui";
 import { DateField, DateRangeField } from "../DatePicker";
 import { useDialog } from "../dialog/DialogProvider";
-import { addMonths, alignPrev, applyFilters, breakdown, bucketsFor, byCategory, byMethod, byWeekday, dayName, daysSoFar, fixedSplit, groupTotal, heat, money, monthName, movers, pace, periodRange, recurring, sortItems, splitByGroup, stack, toCsv, total, weekday, ymOf } from "./ledger";
+import { addMonths, alignPrev, applyFilters, breakdown, bucketsFor, byCategory, byMethod, byWeekday, dayName, daysSoFar, fairPrev, fixedSplit, groupTotal, heat, money, monthName, movers, pace, periodRange, recurring, sortItems, splitByGroup, stack, toCsv, total, weekday, within, ymOf } from "./ledger";
 import { Columns, Donut, RankBars, Sparkline, StackBars, TrendLine } from "./charts";
 import { FixedCard, HeatCard, MethodPie, MoversCard, PaceCard, RecurringCard } from "./insights";
 import PageAi, { usePageReview } from "../stock/review/PageAi";
 import "./expenses.css";
 import "./expenses-kite.css";
-import { PageBar, PageHead } from "../ux/PageKit";
+import { PageBar, PageHead, PagePart, usePageTab } from "../ux/PageKit";
 import { useTopics } from "../live";
 import { glide } from "../motion/flow";
 import { canvasOk } from "../motion/engine";
@@ -51,13 +52,15 @@ const AI_WORDS = {
   earlier: "Written on an earlier day; today’s free review is on its way.",
   fold: "Rules, repeating costs and to-dos",
 };
+// 30 Dec 2026: real tabs (they were jumps down one page of seven phone screens); the period and the filters above serve them all
 const PARTS = [
   { id: "overview", label: "Overview" },
-  { id: "review", label: "AI review" },
-  { id: "entries", label: "Add & entries" },
+  { id: "entries", label: "Entries" },
   { id: "analysis", label: "Analysis" },
   { id: "history", label: "History" },
+  { id: "review", label: "AI review" },
 ];
+const PART_IDS = PARTS.map((p) => p.id);
 const pct = (x) => `${Math.round(x * 100)}%`;
 /** A change from the period before, in words a glance can take in: "+4%", "−12%", "under 1%", "more than 10 times". */
 const changeText = (c) => (c >= 10 ? "more than 10 times as much" : Math.abs(c) < 0.005 ? "under 1% apart" : `${c > 0 ? "+" : "−"}${Math.round(Math.abs(c) * 100)}%`);
@@ -182,7 +185,7 @@ export default function Expenses() {
   const [compare, setCompare] = useState(true);
   const amountRef = useRef(null);
   const formRef = useRef(null);
-  const [part, setPart] = useState("overview");
+  const [part, setPart] = usePageTab("expenses", PART_IDS);
 
   useEffect(() => {
     const before = document.title;
@@ -223,6 +226,9 @@ export default function Expenses() {
   // the donut and the Stock Market card keep every group in view (a group chosen above is shown by emphasis instead)
   const sliceAllGroups = useMemo(() => (range ? applyFilters(items, { range, q, group: "", method }, cats) : []), [items, range, q, method, cats]);
   const beforeAllGroups = useMemo(() => (range && range.prev ? applyFilters(items, { range: range.prev, q, group: "", method }, cats) : null), [items, range, q, method, cats]);
+  // what the figures are judged against: a period still running, with the same days of the one before
+  const fair = useMemo(() => (data && range ? fairPrev(range, today) : null), [data, range, today]);
+  const beforeFair = useMemo(() => (before && fair ? within(before, fair) : null), [before, fair]);
   const spent = useMemo(() => total(slice), [slice]);
   const split = useMemo(() => splitByGroup(sliceAllGroups, groups, cats), [sliceAllGroups, groups, cats]);
   const trend = useMemo(() => {
@@ -261,30 +267,33 @@ export default function Expenses() {
   const repeating = useMemo(() => (data ? recurring(items, today, cats) : []), [data, items, today, cats]);
   const heatYm = range ? (range.kind === "month" ? range.ym : ymOf(range.to > today ? today : range.to)) : "";
   const weeks = useMemo(() => (data && heatYm ? heat(applyFilters(items, { range: null, q, group, method }, cats), heatYm) : []), [data, items, q, group, method, cats, heatYm]);
-  const changed = useMemo(() => (range && range.prev && before ? movers(slice, before, cats) : []), [range, slice, before, cats]);
+  const changed = useMemo(() => (beforeFair ? movers(slice, beforeFair, cats) : []), [slice, beforeFair, cats]);
   const fixed = useMemo(() => fixedSplit(slice, repeating), [slice, repeating]);
 
   useEffect(() => setShown(100), [period, q, group, method, sort]);
 
-  const scrollTo = (el) => {
-    if (el && el.scrollIntoView) el.scrollIntoView({ behavior: glide(), block: "start" });
+  /** The form, from anywhere on the page: its tab opens first, so it is there to scroll to. */
+  const toForm = (focus = false) => {
+    flushSync(() => setPart("entries"));
+    if (formRef.current && formRef.current.scrollIntoView) formRef.current.scrollIntoView({ behavior: glide(), block: "center" });
+    if (focus && amountRef.current) amountRef.current.focus({ preventScroll: true });
   };
-  const goPart = (id) => {
-    setPart(id);
-    scrollTo(typeof document !== "undefined" ? document.querySelector(`.ex [data-part="${id}"]`) : null);
-  };
-  /** A new entry, from anywhere on the page: the form, with the amount ready to type. */
+  /** A new entry: the form, with the amount ready to type. */
   const newEntry = () => {
     if (form.id) setForm({ ...BLANK, date: today });
-    scrollTo(formRef.current);
-    if (amountRef.current) amountRef.current.focus({ preventScroll: true });
+    toForm(true);
+  };
+  /** A category pressed in a ranking: its entries. */
+  const findCategory = (r) => {
+    setQ(r.label);
+    setPart("entries");
   };
   /** A cost that comes round, filled into the form with its usual amount and way of paying. Nothing is saved until "Add expense". */
   const enterUsual = (r) => {
     const last = items.find((x) => x.category === r.id);
     setForm({ ...BLANK, date: today, category: r.id, amount: String(r.typical), method: last ? last.method : "upi", title: last ? last.title : "" });
     setMsg({ kind: "ok", text: `Filled in from the usual: ${r.label}, ${money(r.typical)}. Check it and press Add expense.` });
-    scrollTo(formRef.current);
+    toForm();
   };
   /** A name in the AI's review, when it is one of the page's own: shows those entries. */
   const openName = (name) => {
@@ -294,7 +303,7 @@ export default function Expenses() {
     if (g) setGroup(g.id);
     else setQ(c.label);
     setPeriod({ kind: "all" });
-    goPart("entries");
+    setPart("entries");
   };
 
   const pickBar = useCallback(
@@ -393,11 +402,12 @@ export default function Expenses() {
   const isLastMonth = kind === "month" && range.ym === addMonths(ymOf(today), -1);
   const isThisYear = kind === "year" && range.label === today.slice(0, 4);
   const days = daysSoFar(range, today);
-  const prevSpent = before ? total(before) : null;
-  const prevDays = range.prev ? daysSoFar(range.prev, today) : null;
+  const prevSpent = beforeFair ? total(beforeFair) : null;
+  const prevDays = fair ? daysSoFar(fair, today) : null;
   const stockNow = groupTotal(sliceAllGroups, cats, "stock");
-  const stockBefore = beforeAllGroups ? groupTotal(beforeAllGroups, cats, "stock") : null;
+  const stockBefore = beforeAllGroups ? groupTotal(within(beforeAllGroups, fair), cats, "stock") : null;
   const allNow = total(sliceAllGroups);
+  const prevName = fair ? fair.label : null;
   const months = Math.max(1, Math.round(days / 30.4));
   const filtered = Boolean(q || group || method);
   const biggest = slice.length ? slice.reduce((a, x) => (x.amount > a.amount ? x : a)) : null;
@@ -415,16 +425,12 @@ export default function Expenses() {
         <PageHead
           as="h1"
           title="Expenses"
-          text="What was spent, on which day, on what. Everything below follows the period and the filters chosen here."
+          text="What was spent, when and on what, for the period chosen below."
           actions={
             <>
               <button type="button" className="adm-btn adm-btn--solid ex-new" onClick={newEntry}>
                 New entry
               </button>
-              <label className="ex-switch">
-                <input type="checkbox" checked={compare} onChange={(e) => setCompare(e.target.checked)} />
-                <span>Compare with {range.prev ? range.prev.label : "the period before"}</span>
-              </label>
               <button type="button" className="adm-btn adm-btn--ghost" onClick={exportCsv} disabled={!slice.length} data-tip="Save the entries shown below as a spreadsheet file (CSV).">
                 Export {slice.length ? `${slice.length} ` : ""}to a file
               </button>
@@ -432,25 +438,29 @@ export default function Expenses() {
           }
         />
         <PageBar
-          label={`${range.label}${filtered ? " · filtered" : ""}`}
+          label={part === "overview" ? undefined : `${range.label}${filtered ? " · filtered" : ""}`}
           labelTitle="Period"
-          kpis={[
-            { label: "Spent", value: money(spent) },
-            { label: "Per day", value: money(Math.round(spent / days)) },
-            { label: "Entries", value: String(slice.length) },
-            { label: "Stock Market costs", value: money(stockNow), more: true },
-            { label: "Biggest", value: biggest ? money(biggest.amount) : null, more: true },
-          ]}
+          kpis={
+            part === "overview"
+              ? []
+              : [
+                  { label: "Spent", value: money(spent) },
+                  { label: "Per day", value: money(Math.round(spent / days)) },
+                  { label: "Entries", value: String(slice.length) },
+                  { label: "Stock Market costs", value: money(stockNow), more: true },
+                  { label: "Biggest", value: biggest ? money(biggest.amount) : null, more: true },
+                ]
+          }
           ariaLabel="The period at a glance"
           tabs={PARTS}
           tab={part}
-          onTab={goPart}
+          onTab={setPart}
           tabsLabel="The parts of this page"
           clock={false}
         />
 
         {/* one row of filters, above everything it scopes */}
-        <section className="ex-filters" aria-label="Period and filters">
+        <section className={`ex-filters${part === "entries" || filtered ? "" : " is-lean"}`} aria-label="Period and filters">
           <div className="ex-chips jp-chips" role="group" aria-label="Period">
             <button type="button" aria-pressed={isThisMonth} onClick={() => setPeriod(null)}>
               This month
@@ -478,6 +488,12 @@ export default function Expenses() {
             </button>
           </div>
           <DateRangeField value={kind === "range" ? { from: range.from, to: range.to } : null} onChange={(v) => v && v.from && setPeriod({ kind: "range", from: v.from, to: v.to || v.from })} label="Pick dates" placeholder="Any dates" className="ex-range" />
+          {range.prev && (
+            <label className="ex-switch">
+              <input type="checkbox" checked={compare} onChange={(e) => setCompare(e.target.checked)} />
+              <span>Compare with {range.prev.label}</span>
+            </label>
+          )}
           <div className="ex-find">
             <label htmlFor="ex-q" className="ex-vh">
               Search the entries
@@ -522,319 +538,320 @@ export default function Expenses() {
         </section>
 
         {/* the scorecards */}
-        <section className="ex-scores" aria-label={`The figures for ${range.label}`} data-part="overview">
-          <Scorecard lead label={`Spent · ${range.label}${filtered ? " · filtered" : ""}`} value={money(spent)} now={spent} before={compare ? prevSpent : null} prevLabel={range.prev && range.prev.label} sub={range.prev && compare && prevSpent > 0 ? `${money(prevSpent)} in ${range.prev.label}` : `${slice.length} ${slice.length === 1 ? "entry" : "entries"}`} spark={spark((r) => r.total)} sparkLabel={`Spending ${unitWord} by ${unitWord}`} />
-          <Scorecard label="Per day" value={money(Math.round(spent / days))} now={spent / days} before={compare && prevSpent !== null && prevDays ? prevSpent / prevDays : null} prevLabel={range.prev && range.prev.label} sub={`over ${days} ${days === 1 ? "day" : "days"}`} />
-          <Scorecard label="Entries" value={String(slice.length)} now={slice.length} before={compare && before ? before.length : null} prevLabel={range.prev && range.prev.label} sub={slice.length ? `${money(Math.round(spent / slice.length))} each, on average` : "nothing entered"} spark={spark((r) => r.count)} sparkLabel={`Entries ${unitWord} by ${unitWord}`} />
-          <Scorecard label="Stock Market costs" value={money(stockNow)} now={stockNow} before={compare ? stockBefore : null} prevLabel={range.prev && range.prev.label} sub={allNow ? `${pct(stockNow / allNow)} of all spending` : "nothing spent"} spark={spark((r) => r.parts.stock || 0)} sparkLabel={`Stock Market costs ${unitWord} by ${unitWord}`} />
-          <Scorecard label="Biggest expense" value={biggest ? money(biggest.amount) : "—"} sub={biggest ? `${biggest.title} · ${dayName(biggest.date)}` : "nothing spent"} />
-        </section>
+        <PagePart id="overview" tab={part}>
+          <section className="ex-scores" aria-label={`The figures for ${range.label}`}>
+            <Scorecard lead label={`Spent · ${range.label}${filtered ? " · filtered" : ""}`} value={money(spent)} now={spent} before={compare ? prevSpent : null} prevLabel={prevName} sub={fair && compare && prevSpent > 0 ? `${money(prevSpent)} ${fair.cut ? `by ${dayName(fair.to)}` : `in ${prevName}`}` : `${slice.length} ${slice.length === 1 ? "entry" : "entries"}`} spark={spark((r) => r.total)} sparkLabel={`Spending ${unitWord} by ${unitWord}`} />
+            <Scorecard label="Per day" value={money(Math.round(spent / days))} now={spent / days} before={compare && prevSpent !== null && prevDays ? prevSpent / prevDays : null} prevLabel={prevName} sub={`over ${days} ${days === 1 ? "day" : "days"}`} />
+            <Scorecard label="Entries" value={String(slice.length)} now={slice.length} before={compare && beforeFair ? beforeFair.length : null} prevLabel={prevName} sub={slice.length ? `${money(Math.round(spent / slice.length))} each, on average` : "nothing entered"} spark={spark((r) => r.count)} sparkLabel={`Entries ${unitWord} by ${unitWord}`} />
+            <Scorecard label="Stock Market costs" value={money(stockNow)} now={stockNow} before={compare ? stockBefore : null} prevLabel={prevName} sub={allNow ? `${pct(stockNow / allNow)} of all spending` : "nothing spent"} spark={spark((r) => r.parts.stock || 0)} sparkLabel={`Stock Market costs ${unitWord} by ${unitWord}`} />
+            <Scorecard label="Biggest expense" value={biggest ? money(biggest.amount) : "—"} sub={biggest ? `${biggest.title} · ${dayName(biggest.date)}` : "nothing spent"} />
+          </section>
 
-        {/* the trend and the split */}
-        <div className="ex-grid ex-grid--main">
-          <section className="adm-card ex-card" aria-labelledby="ex-trend-h">
-            <header className="ex-card__head ex-card__head--row">
-              <div>
-                <h2 id="ex-trend-h">Spending over time</h2>
-                <p>
-                  {range.label} · {unitWord} by {unitWord}
-                  {groupName ? ` · ${groupName}` : ""}. {view === "city" ? "Drag to turn it." : `Press a ${view === "line" ? "point" : "bar"} to open that ${unitWord}.`}
-                </p>
-              </div>
-              <div className="ex-tabs" role="tablist" aria-label="How to show it">
-                <button type="button" role="tab" aria-selected={view === "line"} onClick={() => setView("line")}>
-                  Total
-                </button>
-                <button type="button" role="tab" aria-selected={view === "bars"} onClick={() => setView("bars")}>
-                  By group
-                </button>
-                {canvasOk() && (
-                  <button type="button" role="tab" aria-selected={view === "city"} onClick={() => setView("city")}>
-                    In 3D
+          {/* the trend and the split */}
+          <div className="ex-grid ex-grid--main">
+            <section className="adm-card ex-card" aria-labelledby="ex-trend-h">
+              <header className="ex-card__head ex-card__head--row">
+                <div>
+                  <h2 id="ex-trend-h">Spending over time</h2>
+                  <p>
+                    {range.label} · {unitWord} by {unitWord}
+                    {groupName ? ` · ${groupName}` : ""}. {view === "city" ? "Drag to turn it." : `Press a ${view === "line" ? "point" : "bar"} to open that ${unitWord}.`}
+                  </p>
+                </div>
+                <div className="ex-tabs" role="tablist" aria-label="How to show it">
+                  <button type="button" role="tab" aria-selected={view === "line"} onClick={() => setView("line")}>
+                    Total
                   </button>
-                )}
-              </div>
-            </header>
-            {spent > 0 || (compare && trend.prev && trend.prev.some((v) => v > 0)) ? (
-              view === "line" ? (
-                <TrendLine rows={trend.rows} prev={compare ? trend.prev : null} prevLabel={range.prev ? range.prev.label : "Previous period"} onPick={pickBar} upTo={today} />
-              ) : view === "city" ? (
-                <City3D bare height={280} {...city} label={`Spending by group and ${trend.unit}, as towers. Every figure is in the chart by group and in the table of entries.`} hint={`One row a group, one tower a ${trend.unit}; height is what was spent.`} onOpen={(x) => pickBar(x.bucket)} openLabel={`Open the ${trend.unit}`} />
-              ) : (
-                <StackBars rows={trend.rows} unit={trend.unit} groups={groups} onPick={pickBar} />
-              )
-            ) : (
-              <p className="ex-empty">Nothing was spent in this period.</p>
-            )}
-          </section>
-          <section className="adm-card ex-card ex-card--split" aria-labelledby="ex-split-h">
-            <header className="ex-card__head">
-              <h2 id="ex-split-h">Where it went</h2>
-              <p>{range.label} · by group. Press a group to see only that group; press it again for all.</p>
-            </header>
-            {split.length ? <Donut parts={split} whole={allNow} selected={group} onPick={(id) => setGroup(group === id ? "" : id)} /> : <p className="ex-empty">Nothing was spent in this period.</p>}
-          </section>
-        </div>
-
-        {/* the AI's reading of the totals beside this month's pace */}
-        <div className="ex-grid ex-grid--duo" data-part="review">
-          <div className="ex-ai">
-            <PageAi page="expenses" title="AI money review" data={review} onDone={reloadReview} endpoint={AI} labels={AI_WORDS} onOpen={openName} compact />
-            <p className="ex-small ex-ai__sent">{(review && review.sent) || "Only totals are sent to the AI, never your descriptions or notes."}</p>
+                  <button type="button" role="tab" aria-selected={view === "bars"} onClick={() => setView("bars")}>
+                    By group
+                  </button>
+                  {canvasOk() && (
+                    <button type="button" role="tab" aria-selected={view === "city"} onClick={() => setView("city")}>
+                      In 3D
+                    </button>
+                  )}
+                </div>
+              </header>
+              {spent > 0 || (compare && trend.prev && trend.prev.some((v) => v > 0)) ? view === "line" ? <TrendLine rows={trend.rows} prev={compare ? trend.prev : null} prevLabel={range.prev ? range.prev.label : "Previous period"} onPick={pickBar} upTo={today} /> : view === "city" ? <City3D bare height={280} {...city} label={`Spending by group and ${trend.unit}, as towers. Every figure is in the chart by group and in the table of entries.`} hint={`One row a group, one tower a ${trend.unit}; height is what was spent.`} onOpen={(x) => pickBar(x.bucket)} openLabel={`Open the ${trend.unit}`} /> : <StackBars rows={trend.rows} unit={trend.unit} groups={groups} onPick={pickBar} /> : <p className="ex-empty">Nothing was spent in this period.</p>}
+            </section>
+            <section className="adm-card ex-card ex-card--split" aria-labelledby="ex-split-h">
+              <header className="ex-card__head">
+                <h2 id="ex-split-h">Where it went</h2>
+                <p>{range.label} · by group. Press a group to see only that group; press it again for all.</p>
+              </header>
+              {split.length ? <Donut parts={split} whole={allNow} selected={group} onPick={(id) => setGroup(group === id ? "" : id)} /> : <p className="ex-empty">Nothing was spent in this period.</p>}
+            </section>
           </div>
-          {thisPace && <PaceCard p={thisPace} today={today} onPick={(r) => setPeriod({ kind: "range", from: r.key, to: r.key })} />}
-        </div>
 
-        <div className="ex-two ex-two--list" data-part="entries">
-          <section className="adm-card ex-card" aria-labelledby="ex-form-h" ref={formRef}>
-            <header className="ex-card__head">
-              <h2 id="ex-form-h">{form.id ? "Change this expense" : "Add an expense"}</h2>
-              <p>{form.id ? "Correct what is wrong and save." : "The day, the amount and the category are enough; the rest helps you find it later."}</p>
-            </header>
-            <EntryForm form={form} setForm={setForm} meta={data} busy={busy} onSave={save} onCancel={() => setForm({ ...BLANK, date: today })} amountRef={amountRef} />
-            <Alert kind={msg.kind === "ok" ? "ok" : "error"}>{msg.text}</Alert>
-          </section>
-          <section className="adm-card ex-card" aria-labelledby="ex-list-h">
+          {thisPace && <PaceCard p={thisPace} today={today} onPick={(r) => setPeriod({ kind: "range", from: r.key, to: r.key })} />}
+        </PagePart>
+
+        <PagePart id="entries" tab={part}>
+          <div className="ex-two ex-two--list">
+            <section className="adm-card ex-card" aria-labelledby="ex-form-h" ref={formRef}>
+              <header className="ex-card__head">
+                <h2 id="ex-form-h">{form.id ? "Change this expense" : "Add an expense"}</h2>
+                <p>{form.id ? "Correct what is wrong and save." : "The day, the amount and the category are enough; the rest helps you find it later."}</p>
+              </header>
+              <EntryForm form={form} setForm={setForm} meta={data} busy={busy} onSave={save} onCancel={() => setForm({ ...BLANK, date: today })} amountRef={amountRef} />
+              <Alert kind={msg.kind === "ok" ? "ok" : "error"}>{msg.text}</Alert>
+            </section>
+            <section className="adm-card ex-card" aria-labelledby="ex-list-h">
+              <header className="ex-card__head ex-card__head--row">
+                <div>
+                  <h2 id="ex-list-h">The entries</h2>
+                  <p>{slice.length ? `${slice.length} ${slice.length === 1 ? "entry" : "entries"} · ${money(spent)} · ${range.label}` : `No entry in ${range.label}${filtered ? " with these filters" : ""}.`}</p>
+                </div>
+                <label className="ex-sortby">
+                  Sort by
+                  <select value={`${sort.key}:${sort.dir}`} onChange={(e) => setSort({ key: e.target.value.split(":")[0], dir: e.target.value.split(":")[1] })} aria-label="Sort the entries">
+                    <option value="date:desc">Day, newest first</option>
+                    <option value="date:asc">Day, oldest first</option>
+                    <option value="amount:desc">Amount, largest first</option>
+                    <option value="amount:asc">Amount, smallest first</option>
+                    <option value="category:asc">Category, A to Z</option>
+                    <option value="title:asc">What, A to Z</option>
+                    <option value="method:asc">Paid by</option>
+                  </select>
+                </label>
+              </header>
+              {items.length === 0 && <p className="ex-empty">No expense has been entered yet. Add the first one on the left: it appears here, in the chart and in every total at once.</p>}
+              {slice.length > 0 && (
+                <div className="ex-scroll">
+                  <table className="ex-table">
+                    <thead>
+                      <tr>
+                        {SORTS.map(([key, name]) => (
+                          <th key={key} scope="col" className={key === "amount" ? "is-num" : ""} aria-sort={sort.key === key ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}>
+                            <button type="button" onClick={() => setSort({ key, dir: sort.key === key ? (sort.dir === "asc" ? "desc" : "asc") : key === "amount" || key === "date" ? "desc" : "asc" })}>
+                              {name}
+                              <span aria-hidden="true">{sort.key === key ? (sort.dir === "asc" ? " ↑" : " ↓") : ""}</span>
+                            </button>
+                          </th>
+                        ))}
+                        <th scope="col">
+                          <span className="ex-vh">Change or remove</span>
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {visible.map((x, i) => {
+                        const c = cats.get(x.category) || { label: x.category, group: "other" };
+                        const head = byMonth && (i === 0 || ymOf(visible[i - 1].date) !== ymOf(x.date));
+                        return (
+                          <React.Fragment key={x.id}>
+                            {head && (
+                              <tr className="ex-month">
+                                <th scope="colgroup" colSpan={4}>
+                                  {monthName(ymOf(x.date))}
+                                </th>
+                                <td className="is-num">{money(Math.round(monthTotals.get(ymOf(x.date)) * 100) / 100)}</td>
+                                <td />
+                              </tr>
+                            )}
+                            <tr className={form.id === x.id ? "is-editing" : ""}>
+                              <td className="ex-day">
+                                <b>{dayName(x.date)}</b>
+                                <small>{weekday(x.date)}</small>
+                              </td>
+                              <td className="ex-what">
+                                <b>{x.title}</b>
+                                {x.note && <small>{x.note}</small>}
+                              </td>
+                              <td>
+                                <span className="ex-cat">
+                                  <Swatch group={c.group} />
+                                  {c.label}
+                                </span>
+                              </td>
+                              <td>{methods.get(x.method) || x.method}</td>
+                              <td className="is-num">
+                                <b>{money(x.amount)}</b>
+                              </td>
+                              <td className="ex-acts">
+                                <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={() => edit(x)} aria-label={`Change ${x.title}, ${money(x.amount)}`}>
+                                  Change
+                                </button>
+                                <button type="button" className="adm-btn adm-btn--danger adm-btn--sm" onClick={() => remove(x)} aria-label={`Remove ${x.title}, ${money(x.amount)}`}>
+                                  Remove
+                                </button>
+                              </td>
+                            </tr>
+                          </React.Fragment>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              {sorted.length > shown && (
+                <button type="button" className="adm-btn adm-btn--ghost ex-more" onClick={() => setShown(shown + 200)}>
+                  Show more ({sorted.length - shown} left)
+                </button>
+              )}
+            </section>
+          </div>
+        </PagePart>
+
+        <PagePart id="analysis" tab={part}>
+          <div className="ex-grid ex-grid--two">
+            <HeatCard weeks={weeks} ym={heatYm} today={today} onPick={(date) => setPeriod({ kind: "range", from: date, to: date })} />
+            <MoversCard rows={changed} label={range.label} prevLabel={prevName} onPick={findCategory} />
+          </div>
+          <div className="ex-grid ex-grid--two">
+            <RecurringCard rows={repeating} onEnter={enterUsual} />
+            <FixedCard split={fixed} label={range.label} />
+          </div>
+
+          <div className="ex-grid ex-grid--two">
+            <section className="adm-card ex-card" aria-labelledby="ex-cats-h">
+              <header className="ex-card__head">
+                <h2 id="ex-cats-h">Top categories</h2>
+                <p>
+                  {range.label}
+                  {groupName ? ` · ${groupName}` : ""} · largest first. Press one to search for it.
+                </p>
+              </header>
+              <RankBars rows={catsTop} limit={10} onPick={findCategory} empty="Nothing was spent in this period." />
+            </section>
+            <section className="adm-card ex-card ex-card--stock" aria-labelledby="ex-stock-h">
+              <header className="ex-card__head ex-card__head--row">
+                <div>
+                  <h2 id="ex-stock-h">
+                    <Swatch group="stock" /> Stock Market costs
+                  </h2>
+                  <p>What running the trading desk cost in {range.label}: subscriptions, data, AI, the office.</p>
+                </div>
+                <div className="ex-mini">
+                  <b>{money(stockNow)}</b>
+                  <small>{stockNow ? `about ${money(Math.round(stockNow / months))} a month` : "nothing yet"}</small>
+                </div>
+              </header>
+              <RankBars rows={stockRows} limit={8} empty="No Stock Market cost in this period. Add one with the category set to anything under Stock Market — ChatGPT, Claude, the Kite API, broadband, the office." />
+            </section>
+          </div>
+
+          <div className="ex-grid ex-grid--two">
+            <section className="adm-card ex-card" aria-labelledby="ex-week-h">
+              <header className="ex-card__head">
+                <h2 id="ex-week-h">By day of the week</h2>
+                <p>{range.label} · which days the money goes out.</p>
+              </header>
+              {spent > 0 ? <Columns rows={weekdays} /> : <p className="ex-empty">Nothing was spent in this period.</p>}
+            </section>
+            <section className="adm-card ex-card" aria-labelledby="ex-paid-h">
+              <header className="ex-card__head">
+                <h2 id="ex-paid-h">Paid by</h2>
+                <p>{range.label} · how it was paid.</p>
+              </header>
+              <MethodPie rows={paid} />
+              <RankBars rows={paid} limit={6} empty="Nothing was spent in this period." />
+            </section>
+          </div>
+        </PagePart>
+
+        <PagePart id="history" tab={part}>
+          <section className="adm-card ex-card" aria-labelledby="ex-all-h">
             <header className="ex-card__head ex-card__head--row">
               <div>
-                <h2 id="ex-list-h">The entries</h2>
+                <h2 id="ex-all-h">Every {unit === "year" ? "year" : "month"}</h2>
                 <p>
-                  {slice.length ? `${slice.length} ${slice.length === 1 ? "entry" : "entries"} · ${money(spent)} · ${range.label}` : `No entry in ${range.label}${filtered ? " with these filters" : ""}.`}
+                  The whole ledger, {unit === "year" ? "year by year" : "month by month"}
+                  {filtered ? ", with the search and filters above" : ""}. Press a row to open it.
                 </p>
               </div>
-              <label className="ex-sortby">
-                Sort by
-                <select value={`${sort.key}:${sort.dir}`} onChange={(e) => setSort({ key: e.target.value.split(":")[0], dir: e.target.value.split(":")[1] })} aria-label="Sort the entries">
-                  <option value="date:desc">Day, newest first</option>
-                  <option value="date:asc">Day, oldest first</option>
-                  <option value="amount:desc">Amount, largest first</option>
-                  <option value="amount:asc">Amount, smallest first</option>
-                  <option value="category:asc">Category, A to Z</option>
-                  <option value="title:asc">What, A to Z</option>
-                  <option value="method:asc">Paid by</option>
-                </select>
-              </label>
+              <div className="ex-chips jp-chips" role="group" aria-label="Month by month or year by year">
+                <button type="button" aria-pressed={unit === "month"} onClick={() => setUnit("month")}>
+                  Month by month
+                </button>
+                <button type="button" aria-pressed={unit === "year"} onClick={() => setUnit("year")}>
+                  Year by year
+                </button>
+              </div>
             </header>
-            {items.length === 0 && <p className="ex-empty">No expense has been entered yet. Add the first one on the left: it appears here, in the chart and in every total at once.</p>}
-            {slice.length > 0 && (
+            {table.length === 0 ? (
+              <p className="ex-empty">Nothing to show yet.</p>
+            ) : (
               <div className="ex-scroll">
-                <table className="ex-table">
+                <table className="ex-table ex-table--all">
                   <thead>
                     <tr>
-                      {SORTS.map(([key, name]) => (
-                        <th key={key} scope="col" className={key === "amount" ? "is-num" : ""} aria-sort={sort.key === key ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}>
-                          <button type="button" onClick={() => setSort({ key, dir: sort.key === key ? (sort.dir === "asc" ? "desc" : "asc") : key === "amount" || key === "date" ? "desc" : "asc" })}>
-                            {name}
-                            <span aria-hidden="true">{sort.key === key ? (sort.dir === "asc" ? " ↑" : " ↓") : ""}</span>
-                          </button>
-                        </th>
-                      ))}
-                      <th scope="col">
-                        <span className="ex-vh">Change or remove</span>
+                      <th scope="col">{unit === "year" ? "Year" : "Month"}</th>
+                      <th scope="col" className="is-num">
+                        Spent
                       </th>
+                      <th scope="col" className="is-num">
+                        Entries
+                      </th>
+                      <th scope="col" className="is-num">
+                        Per day
+                      </th>
+                      <th scope="col">Biggest group</th>
+                      <th scope="col">The split</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {visible.map((x, i) => {
-                      const c = cats.get(x.category) || { label: x.category, group: "other" };
-                      const head = byMonth && (i === 0 || ymOf(visible[i - 1].date) !== ymOf(x.date));
+                    {table.map((r) => {
+                      const on = (unit === "month" && kind === "month" && range.ym === r.key) || (unit === "year" && kind === "year" && range.label === r.key);
                       return (
-                        <React.Fragment key={x.id}>
-                          {head && (
-                            <tr className="ex-month">
-                              <th scope="colgroup" colSpan={4}>
-                                {monthName(ymOf(x.date))}
-                              </th>
-                              <td className="is-num">{money(Math.round(monthTotals.get(ymOf(x.date)) * 100) / 100)}</td>
-                              <td />
-                            </tr>
-                          )}
-                          <tr className={form.id === x.id ? "is-editing" : ""}>
-                            <td className="ex-day">
-                              <b>{dayName(x.date)}</b>
-                              <small>{weekday(x.date)}</small>
-                            </td>
-                            <td className="ex-what">
-                              <b>{x.title}</b>
-                              {x.note && <small>{x.note}</small>}
-                            </td>
-                            <td>
+                        <tr key={r.key} className={on ? "is-on" : ""}>
+                          <th scope="row">
+                            <button type="button" className="ex-link" onClick={() => setPeriod(unit === "year" ? { kind: "year", y: Number(r.key) } : { kind: "month", ym: r.key })}>
+                              {r.label}
+                            </button>
+                          </th>
+                          <td className="is-num">
+                            <b>{money(r.total)}</b>
+                          </td>
+                          <td className="is-num">{r.count}</td>
+                          <td className="is-num">{money(Math.round(r.perDay))}</td>
+                          <td>
+                            {r.top && (
                               <span className="ex-cat">
-                                <Swatch group={c.group} />
-                                {c.label}
+                                <Swatch group={r.top.id} />
+                                {r.top.label} · {pct(r.top.total / (r.total || 1))}
                               </span>
-                            </td>
-                            <td>{methods.get(x.method) || x.method}</td>
-                            <td className="is-num">
-                              <b>{money(x.amount)}</b>
-                            </td>
-                            <td className="ex-acts">
-                              <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={() => edit(x)} aria-label={`Change ${x.title}, ${money(x.amount)}`}>
-                                Change
-                              </button>
-                              <button type="button" className="adm-btn adm-btn--danger adm-btn--sm" onClick={() => remove(x)} aria-label={`Remove ${x.title}, ${money(x.amount)}`}>
-                                Remove
-                              </button>
-                            </td>
-                          </tr>
-                        </React.Fragment>
+                            )}
+                          </td>
+                          <td>
+                            <span
+                              className="ex-seg ex-seg--row"
+                              role="img"
+                              aria-label={groups
+                                .filter((g) => r.parts[g.id])
+                                .map((g) => `${g.label} ${pct(r.parts[g.id] / (r.total || 1))}`)
+                                .join(", ")}
+                            >
+                              {groups
+                                .filter((g) => r.parts[g.id])
+                                .map((g) => (
+                                  <i key={g.id} className={`ex-g--${g.id}`} style={{ flexGrow: r.parts[g.id] }} />
+                                ))}
+                            </span>
+                          </td>
+                        </tr>
                       );
                     })}
                   </tbody>
                 </table>
               </div>
             )}
-            {sorted.length > shown && (
-              <button type="button" className="adm-btn adm-btn--ghost ex-more" onClick={() => setShown(shown + 200)}>
-                Show more ({sorted.length - shown} left)
-              </button>
-            )}
+            <ul className="ex-legend" aria-label="Groups">
+              {groups.map((g) => (
+                <li key={g.id}>
+                  <Swatch group={g.id} />
+                  {g.label}
+                </li>
+              ))}
+            </ul>
           </section>
-        </div>
+        </PagePart>
 
-        <header className="ex-section" data-part="analysis">
-          <h2>Analysis</h2>
-          <p>A closer look at {range.label}: where it goes, what changed and what comes round.</p>
-        </header>
-        <div className="ex-grid ex-grid--two">
-          <HeatCard weeks={weeks} ym={heatYm} today={today} onPick={(date) => setPeriod({ kind: "range", from: date, to: date })} />
-          <MoversCard rows={changed} label={range.label} prevLabel={range.prev && range.prev.label} onPick={(r) => setQ(r.label)} />
-        </div>
-        <div className="ex-grid ex-grid--two">
-          <RecurringCard rows={repeating} onEnter={enterUsual} />
-          <FixedCard split={fixed} label={range.label} />
-        </div>
-
-        <div className="ex-grid ex-grid--two">
-          <section className="adm-card ex-card" aria-labelledby="ex-cats-h">
-            <header className="ex-card__head">
-              <h2 id="ex-cats-h">Top categories</h2>
-              <p>
-                {range.label}
-                {groupName ? ` · ${groupName}` : ""} · largest first. Press one to search for it.
-              </p>
-            </header>
-            <RankBars rows={catsTop} limit={10} onPick={(r) => setQ(r.label)} empty="Nothing was spent in this period." />
-          </section>
-          <section className="adm-card ex-card ex-card--stock" aria-labelledby="ex-stock-h">
-            <header className="ex-card__head ex-card__head--row">
-              <div>
-                <h2 id="ex-stock-h">
-                  <Swatch group="stock" /> Stock Market costs
-                </h2>
-                <p>What running the trading desk cost in {range.label}: subscriptions, data, AI, the office.</p>
-              </div>
-              <div className="ex-mini">
-                <b>{money(stockNow)}</b>
-                <small>{stockNow ? `about ${money(Math.round(stockNow / months))} a month` : "nothing yet"}</small>
-              </div>
-            </header>
-            <RankBars rows={stockRows} limit={8} empty="No Stock Market cost in this period. Add one with the category set to anything under Stock Market — ChatGPT, Claude, the Kite API, broadband, the office." />
-          </section>
-        </div>
-
-        <div className="ex-grid ex-grid--two">
-          <section className="adm-card ex-card" aria-labelledby="ex-week-h">
-            <header className="ex-card__head">
-              <h2 id="ex-week-h">By day of the week</h2>
-              <p>{range.label} · which days the money goes out.</p>
-            </header>
-            {spent > 0 ? <Columns rows={weekdays} /> : <p className="ex-empty">Nothing was spent in this period.</p>}
-          </section>
-          <section className="adm-card ex-card" aria-labelledby="ex-paid-h">
-            <header className="ex-card__head">
-              <h2 id="ex-paid-h">Paid by</h2>
-              <p>{range.label} · how it was paid.</p>
-            </header>
-            <MethodPie rows={paid} />
-            <RankBars rows={paid} limit={6} empty="Nothing was spent in this period." />
-          </section>
-        </div>
-
-        <section className="adm-card ex-card" aria-labelledby="ex-all-h" data-part="history">
-          <header className="ex-card__head ex-card__head--row">
-            <div>
-              <h2 id="ex-all-h">Every {unit === "year" ? "year" : "month"}</h2>
-              <p>The whole ledger, {unit === "year" ? "year by year" : "month by month"}{filtered ? ", with the search and filters above" : ""}. Press a row to open it.</p>
-            </div>
-            <div className="ex-chips jp-chips" role="group" aria-label="Month by month or year by year">
-              <button type="button" aria-pressed={unit === "month"} onClick={() => setUnit("month")}>
-                Month by month
-              </button>
-              <button type="button" aria-pressed={unit === "year"} onClick={() => setUnit("year")}>
-                Year by year
-              </button>
-            </div>
-          </header>
-          {table.length === 0 ? (
-            <p className="ex-empty">Nothing to show yet.</p>
-          ) : (
-            <div className="ex-scroll">
-              <table className="ex-table ex-table--all">
-                <thead>
-                  <tr>
-                    <th scope="col">{unit === "year" ? "Year" : "Month"}</th>
-                    <th scope="col" className="is-num">
-                      Spent
-                    </th>
-                    <th scope="col" className="is-num">
-                      Entries
-                    </th>
-                    <th scope="col" className="is-num">
-                      Per day
-                    </th>
-                    <th scope="col">Biggest group</th>
-                    <th scope="col">The split</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {table.map((r) => {
-                    const on = (unit === "month" && kind === "month" && range.ym === r.key) || (unit === "year" && kind === "year" && range.label === r.key);
-                    return (
-                      <tr key={r.key} className={on ? "is-on" : ""}>
-                        <th scope="row">
-                          <button type="button" className="ex-link" onClick={() => setPeriod(unit === "year" ? { kind: "year", y: Number(r.key) } : { kind: "month", ym: r.key })}>
-                            {r.label}
-                          </button>
-                        </th>
-                        <td className="is-num">
-                          <b>{money(r.total)}</b>
-                        </td>
-                        <td className="is-num">{r.count}</td>
-                        <td className="is-num">{money(Math.round(r.perDay))}</td>
-                        <td>
-                          {r.top && (
-                            <span className="ex-cat">
-                              <Swatch group={r.top.id} />
-                              {r.top.label} · {pct(r.top.total / (r.total || 1))}
-                            </span>
-                          )}
-                        </td>
-                        <td>
-                          <span className="ex-seg ex-seg--row" role="img" aria-label={groups.filter((g) => r.parts[g.id]).map((g) => `${g.label} ${pct(r.parts[g.id] / (r.total || 1))}`).join(", ")}>
-                            {groups
-                              .filter((g) => r.parts[g.id])
-                              .map((g) => (
-                                <i key={g.id} className={`ex-g--${g.id}`} style={{ flexGrow: r.parts[g.id] }} />
-                              ))}
-                          </span>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-          <ul className="ex-legend" aria-label="Groups">
-            {groups.map((g) => (
-              <li key={g.id}>
-                <Swatch group={g.id} />
-                {g.label}
-              </li>
-            ))}
-          </ul>
-        </section>
+        {/* the AI's reading of the totals */}
+        <PagePart id="review" tab={part} className="ex-ai">
+          <PageAi page="expenses" title="AI money review" data={review} onDone={reloadReview} endpoint={AI} labels={AI_WORDS} onOpen={openName} compact />
+          <p className="ex-small ex-ai__sent">{(review && review.sent) || "Only totals are sent to the AI, never your descriptions or notes."}</p>
+        </PagePart>
         <p className="ex-small ex-foot">Kept on this server, one record an entry, and in the daily backup. Superadmins only; nothing here is read by the trading desk. The AI review sees totals only, never your descriptions or notes.</p>
       </div>
     </Shell>
