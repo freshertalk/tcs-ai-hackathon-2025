@@ -2146,7 +2146,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     dossier: (symbol) => researchOf(symbol),
     events: () => {
       const ex = expiryCal.view();
-      return { expiries: (ex.exchanges || []).flatMap((e) => (e.rows || []).map((r) => ({ date: r.date, kind: r.kind, exchange: e.id }))), custom: autopilot.customEvents() };
+      return { expiries: (ex.exchanges || []).flatMap((e) => (e.rows || []).map((r) => ({ date: r.date, kind: r.kind, exchange: e.id }))), custom: [...autopilot.customEvents(), ...(autopilot.filedEvents ? autopilot.filedEvents() : [])] };
     },
     history: (symbol) => stockHistory({ rows: typeof store.docs.items === "function" ? store.docs.items("analysis_outcomes") : [], symbol }),
     now: opts.now,
@@ -2924,6 +2924,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   // flag feeds the trade plan's grade; its lean is checked against the price 30 minutes later.
   const outsideFetch = (given) => (given !== undefined ? given : underTest || opts.marketFetch ? null : globalThis.fetch);
   const filings = opts.filings || new Filings({ docs: store.docs, fetchImpl: outsideFetch(opts.filingsFetch), hold: downloadHold, now: opts.now, log: opts.log || console });
+  autopilot.filed = () => filings.meetings(); // 30 Dec 2026: a stock's results day is known without typing it (market/events.js)
   openForecast.dividendOn = (symbol, date) => filings.dividendOn(symbol, date); // 28 Dec 2026: the opening forecast takes an ex-dividend drop off
   if (filings.fetch && opts.filingsWatch !== false && opts.alertWatch !== false && !underTest) filings.start();
   const deskNews =

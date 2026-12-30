@@ -114,6 +114,34 @@ test("a stock's filings: found by the symbol or NSE's own name list; a board mee
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test("the board meetings to come, for the event calendar: results known, when they came out, and never pushed out by newer filings (30 Dec 2026)", async () => {
+  const ex = exchange();
+  const clock = { t: T0 };
+  const kept = {};
+  const f = new Filings({ docs: { read: (k, d) => kept[k] || d, write: (k, v) => (kept[k] = v) }, fetchImpl: ex.fetchImpl, now: () => clock.t, log: quiet });
+  assert.deepEqual(f.meetings(), []);
+  await f.poll();
+  const list = f.meetings();
+  assert.deepEqual(list, [
+    { symbol: "BWTOOLS", date: "2026-12-30", title: "Fund Raising", results: false, outAt: null },
+    { symbol: "ACMESTEEL", date: "2026-12-28", title: "Financial Results", results: true, outAt: null },
+  ]);
+  assert.equal(f.meetings(), list, "worked out once while nothing changes");
+  // the results land at 1:12 PM; last quarter's, filed on the 23rd, were not these
+  const at = nseTime("28-Dec-2026 13:12:00");
+  f._load().items.unshift({ key: "r", kind: "result", company: "Acme Steel Limited", sym: "ACMESTEEL", title: "Third Quarter", text: "", link: "", at, day: "" });
+  f._rev += 1;
+  assert.equal(f.meetings().find((m) => m.symbol === "ACMESTEEL").outAt, at);
+  // six thousand newer filings: the meeting of the 30th stays
+  f._rec.items.push(...Array.from({ length: 6000 }, (_, i) => ({ key: `x${i}`, kind: "announcement", company: "X", sym: "SYM1", title: "t", text: "", link: "", at: clock.t + i, day: "" })));
+  clock.t += 5 * 60000;
+  await f.poll();
+  assert.ok(f.meetings().some((m) => m.symbol === "BWTOOLS"));
+  assert.ok(f._rec.items.length <= 5010);
+  clock.t = Date.parse("2026-12-29T05:00:00Z");
+  assert.deepEqual(f.meetings().map((m) => m.symbol), ["BWTOOLS"]);
+});
+
 test("the daily name list is never downloaded inside the owner's no-download hours; without it only the symbol in a link matches", async () => {
   const dir = tmp();
   const ex = exchange();
