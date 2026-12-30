@@ -363,7 +363,7 @@ test("the level map: every level is a real price from the desk's data, merged wh
   assert.ok(ids.includes("A1") && ids.includes("B1"));
   assert.ok(m.anchors.every((a) => (a.id[0] === "A") === a.price > m.last), "A is above the price, B below it");
   assert.deepEqual(m.anchors.map((a) => a.price), m.anchors.map((a) => a.price).slice().sort((x, y) => y - x), "listed from the highest down");
-  assert.ok(m.anchors.every((a) => Math.abs(Math.round(a.price / 0.05) * 0.05 - a.price) < 1e-6), "on the tick");
+  assert.ok(m.anchors.every((a) => Math.abs(Math.round(a.price / 0.01) * 0.01 - a.price) < 1e-6), "on the tick of a stock under 250 rupees");
   const r1 = m.anchors.find((a) => /R1/.test(a.label));
   assert.equal(r1.price, 102.6);
   assert.match(r1.label, /Previous day's high/, "yesterday's high and the desk's R1 are one level");

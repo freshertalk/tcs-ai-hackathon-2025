@@ -20,19 +20,25 @@ import { TickContext, useLiveTicks, useTick } from "../analyzer/liveTicks";
 import { useTrade } from "../trade/TradeContext";
 import { PHONE, SPLIT, useMedia } from "../terminal/useMedia";
 import PageAi, { usePageReview } from "../review/PageAi";
-import { AdvisorInsights } from "../review/Insights";
 import EdgeCard, { Grade, OddsBar } from "./EdgeCard";
 import { callLabel, dayStillOpen, headline, planAt, qtyForRisk, rankRows, signedR, tally, ticketFor, verdictOf } from "./advisorMath";
 import { useRisk } from "./useRisk";
 import "./advisor.css";
 import "./advisor-kite.css"; // the Kite layout (27 Nov 2026): this page only, loaded after advisor.css
 import { useTopics } from "../../live";
-import { PageBar, PageHead, SectionHead } from "../../ux/PageKit";
+import { PageBar, PageHead, PagePart, SectionHead, usePageTab } from "../../ux/PageKit";
 import { glide } from "../../motion/flow";
 
 // The Journal's anatomy (23 Nov 2026): a head card (your risk per trade and the filter on its right), the sticky bar
-// with the headline figures, then the page as it was. No tabs: the board, the selected stock and the two records are
-// laid out to be read together on one screen (three shapes: phone, laptop, wide monitor).
+// with the headline figures, then the board and the selected stock (three shapes: phone, laptop, wide monitor).
+// 30 Dec 2026: the two records and the method are tabs of their own. They stood under the board, with four charts that drew the
+// board's own columns a second time: a page of 3,300 px on a phone for three stocks.
+const PARTS = [
+  { id: "board", label: "Board", tip: "Today's readings: the best first, then every stock of your watchlist." },
+  { id: "record", label: "Record", tip: "Does the method work on your stocks, and how today's kind of call has ended so far." },
+  { id: "how", label: "How to read", tip: "Similar days, the two fixed trades, the forward test, and sizing by risk." },
+];
+const PART_IDS = PARTS.map((p) => p.id);
 
 const SHOW = [
   { id: "all", label: "All" },
@@ -438,8 +444,10 @@ function BoardCard({ row, risk, open, onToggle, onOpen }) {
     );
   }
   const { h, plan, still, tradeable, shown, o } = v;
+  // 30 Dec 2026: a stock with nothing to act on is one line (most stocks, most days); a press brings its figures
+  const slim = !h && !open;
   return (
-    <li className={`av-cd av-cd--${h ? h.grade : "none"} ${open ? "is-open" : ""}`}>
+    <li className={`av-cd av-cd--${h ? h.grade : "none"} ${open ? "is-open" : ""} ${slim ? "av-cd--slim" : ""}`.trim()}>
       <button type="button" className="av-cd__top" aria-expanded={open} onClick={onToggle}>
         <span>
           <b>{row.symbol}</b>
@@ -450,77 +458,81 @@ function BoardCard({ row, risk, open, onToggle, onOpen }) {
         </span>
         <i aria-hidden="true">{open ? "▾" : "▸"}</i>
       </button>
-      <dl className="av-cd__nums">
-        <div>
-          <dt>Similar days won</dt>
-          <dd>
-            {shown.live ? (
-              <>
-                <b>{num(shown.live.winPct, 0)}%</b> <small>of {shown.live.n}</small>
-                <OddsBar live={shown.live} />
-              </>
+      {!slim && (
+        <>
+          <dl className="av-cd__nums">
+            <div>
+              <dt>Similar days won</dt>
+              <dd>
+                {shown.live ? (
+                  <>
+                    <b>{num(shown.live.winPct, 0)}%</b> <small>of {shown.live.n}</small>
+                    <OddsBar live={shown.live} />
+                  </>
+                ) : (
+                  "too few"
+                )}
+              </dd>
+            </div>
+            <div>
+              <dt>Average</dt>
+              <dd>
+                {shown.live ? (
+                  <>
+                    <b className={tone(shown.live.expR)}>{signedR(shown.live.expR)}</b>
+                    <small>≥ {signedR(shown.live.expRLo)}</small>
+                  </>
+                ) : (
+                  "—"
+                )}
+              </dd>
+            </div>
+            <div>
+              <dt>Day · Swing</dt>
+              <dd>
+                <Horizons row={row} />
+              </dd>
+            </div>
+            <div>
+              <dt>After similar days</dt>
+              <dd>
+                <After row={row} h={h} />
+              </dd>
+            </div>
+            <div>
+              <dt>Forward test</dt>
+              <dd>
+                {o.trades ? (
+                  <>
+                    <b className={tone(o.expR)}>{signedR(o.expR)}</b> <small>× {o.trades}</small>
+                    <small>
+                      {num(o.winPct, 0)}% · t {isNum(o.t) ? o.t.toFixed(1) : "—"}
+                    </small>
+                  </>
+                ) : (
+                  "no calls"
+                )}
+              </dd>
+            </div>
+          </dl>
+          <div className="av-cd__foot">
+            {h && plan && tradeable ? (
+              <p className={still.ok ? "" : "is-gone"}>
+                <Levels plan={plan} />
+                <small>{still.ok ? `${num(v.qty, 0)} shares for ${inr(risk, 0)}` : "the entry has gone"}</small>
+              </p>
             ) : (
-              "too few"
+              <p className="av-mute">{h && !tradeable ? "A warning for longs, not a trade." : "Nothing to act on today."}</p>
             )}
-          </dd>
-        </div>
-        <div>
-          <dt>Average</dt>
-          <dd>
-            {shown.live ? (
-              <>
-                <b className={tone(shown.live.expR)}>{signedR(shown.live.expR)}</b>
-                <small>≥ {signedR(shown.live.expRLo)}</small>
-              </>
-            ) : (
-              "—"
-            )}
-          </dd>
-        </div>
-        <div>
-          <dt>Day · Swing</dt>
-          <dd>
-            <Horizons row={row} />
-          </dd>
-        </div>
-        <div>
-          <dt>After similar days</dt>
-          <dd>
-            <After row={row} h={h} />
-          </dd>
-        </div>
-        <div>
-          <dt>Forward test</dt>
-          <dd>
-            {o.trades ? (
-              <>
-                <b className={tone(o.expR)}>{signedR(o.expR)}</b> <small>× {o.trades}</small>
-                <small>
-                  {num(o.winPct, 0)}% · t {isNum(o.t) ? o.t.toFixed(1) : "—"}
-                </small>
-              </>
-            ) : (
-              "no calls"
-            )}
-          </dd>
-        </div>
-      </dl>
-      <div className="av-cd__foot">
-        {h && plan && tradeable ? (
-          <p className={still.ok ? "" : "is-gone"}>
-            <Levels plan={plan} />
-            <small>{still.ok ? `${num(v.qty, 0)} shares for ${inr(risk, 0)}` : "the entry has gone"}</small>
-          </p>
-        ) : (
-          <p className="av-mute">{h && !tradeable ? "A warning for longs, not a trade." : "Nothing to act on today."}</p>
-        )}
-        <span>
-          <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={() => onOpen(row.symbol)}>
-            Desk
-          </button>
-          <TicketButton v={v} />
-        </span>
-      </div>
+            <span>
+              <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={() => onOpen(row.symbol)}>
+                Desk
+              </button>
+              <TicketButton v={v} />
+            </span>
+          </div>
+        </>
+      )}
       {open && <EdgeCard symbol={row.symbol} report={row} embedded />}
     </li>
   );
@@ -641,16 +653,13 @@ function Forward({ log, proof }) {
   );
 }
 
-/** The method in four steps: folded away once it has been read. */
+/** The method in four steps. */
 function Method({ board }) {
   const a = board.proof.A;
   const b = board.proof.B;
   return (
-    <details className="an-card av-method">
-      <summary>
-        <b>How to read this</b>
-        <span>similar days · two fixed trades · the forward test · sizing by risk</span>
-      </summary>
+    <section className="an-card av-method">
+      <SectionHead title="How to read this" sub="Similar days, two fixed trades, the forward test, and sizing by risk." />
       <ol>
         <li>
           <b>Similar days.</b> Each past day of a stock is described by twelve numbers known at its close — trend, momentum, place in its 20-day and 52-week range, volume, volatility, and the Nifty. The 50 days most like today (kept apart in time) show what happened next.
@@ -666,7 +675,7 @@ function Method({ board }) {
         </li>
       </ol>
       <p className="vd-note">Frequencies from past prices, not forecasts. A proven record can stop working; no reading here is a probability of profit, and none of it is investment advice.</p>
-    </details>
+    </section>
   );
 }
 
@@ -697,6 +706,7 @@ export default function Advisor({ onOpen }) {
   const [risk, setRisk] = useRisk();
   const [openRow, setOpenRow] = useState("");
   const [show, setShow] = useState("all");
+  const [part, setPart] = usePageTab("advisor", PART_IDS);
   const phone = useMedia(PHONE);
   // narrower than the board's ten columns (tablets, small laptops): the stock cards, two to a row, rather than a table that
   // scrolls sideways (27 Nov 2026)
@@ -759,6 +769,7 @@ export default function Advisor({ onOpen }) {
   // a pick's name opens that stock's full reading on the board (beside it on a wide screen, under its row otherwise)
   const showRow = (symbol) => {
     setShow("all");
+    setPart("board");
     setOpenRow(symbol);
     setTimeout(() => {
       const el = document.querySelector(split ? ".av-pick" : `.av-row.is-open, .av-cd.is-open`);
@@ -800,14 +811,17 @@ export default function Advisor({ onOpen }) {
         kpis={[
           { label: "Stocks", value: board ? num(rows.length, 0) : null, tip: "Stocks on your watchlist, each read by the measured-odds engine." },
           { label: "Grade A or B", value: board ? num(t.A + t.B, 0) : null, tone: board && t.A + t.B > 0 ? "up" : "", tip: "Favourable today, with a forward test that is proven (A) or positive but not conclusive (B) on that stock." },
-          { label: "Risk per trade", value: risk > 0 ? inr(risk, 0) : "not set", tip: "The quantity on every row is this amount divided by the distance to the stop." },
-          { label: "Downside warnings", value: board ? num(t.warnings, 0) : null, tone: t.warnings > 0 ? "warn" : "", more: true, tip: TALLY_TIP.warn },
-          { label: "Forward record", value: fwdAll && fwdAll.scored ? `${num(fwdAll.winPct, 0)}% won of ${fwdAll.scored}` : log ? "no scored calls yet" : null, more: true, tip: "Every favourable call, written down the day it was made and scored afterwards: the share that won, of those scored so far." },
+          { label: "Forward record", value: fwdAll && fwdAll.scored ? `${num(fwdAll.winPct, 0)}% won of ${fwdAll.scored}` : log ? "no scored calls yet" : null, tone: fwdAll && fwdAll.scored ? (fwdAll.expR > 0 ? "up" : fwdAll.expR < 0 ? "down" : "") : "", tip: "Every favourable call, written down the day it was made and scored afterwards: the share that won, of those scored so far." },
         ]}
+        tabs={PARTS}
+        tab={part}
+        onTab={setPart}
         updatedAt={board ? board.at : null}
         onRefresh={() => load()}
         ariaLabel="The Advisor at a glance"
+        tabsLabel="Advisor sections"
       />
+      <PagePart id="board" tab={part}>
       <div className={`av ${split ? "av--split" : ""}`}>
         <div className="av-main">
           <Alert>{error}</Alert>
@@ -887,8 +901,7 @@ export default function Advisor({ onOpen }) {
             </section>
           )}
 
-          {/* 28 Nov 2026: the board in charts, and the AI's review of it (NVIDIA's free models by themselves; a paid model on a press) */}
-          {board && rows.length > 0 && <AdvisorInsights rows={rows} onPick={showRow} />}
+          {/* 28 Nov 2026: the AI's review of the board (NVIDIA's free models by themselves; a paid model on a press) */}
           {board && rows.length > 0 && <PageAi page="advisor" title="AI review of the board" data={review} onDone={reloadReview} onOpen={showRow} />}
         </div>
 
@@ -913,14 +926,19 @@ export default function Advisor({ onOpen }) {
           </aside>
         )}
 
+      </div>
+      </PagePart>
+      <PagePart id="record" tab={part}>
         {board && (
-          <div className="av-recs">
+          <div className="av av-recs">
             <Pooled board={board} />
             <Forward log={log} proof={board.proof} />
-            <Method board={board} />
           </div>
         )}
-      </div>
+      </PagePart>
+      <PagePart id="how" tab={part}>
+        <div className="av">{board && <Method board={board} />}</div>
+      </PagePart>
     </TickContext.Provider>
   );
 }

@@ -24,8 +24,7 @@ const I = require("./indicators");
 const num = (x) => typeof x === "number" && Number.isFinite(x);
 const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
-const TICK = 0.05;
-const onTick = (x) => (num(x) ? r2(Math.round(x / TICK) * TICK) : null);
+const { onStep } = require("./ticks"); // the step of the stock's price band; an index keeps its 5 paise
 const pct = (a, b) => (num(a) && num(b) && b !== 0 ? ((a - b) / b) * 100 : null);
 
 const W = { direction: 2, trend: 1.5, odds: 1.5, momentum: 1, session: 1, drift: 0.75, candles: 0.5, stretch: 1 };
@@ -36,7 +35,8 @@ const W = { direction: 2, trend: 1.5, odds: 1.5, momentum: 1, session: 1, drift:
  * @param direction  buildDirection(...) output, or null
  * @param edge       market.edge(symbol) output, or null
  */
-function buildOutlook({ candles, forming = false, direction = null, edge = null }) {
+function buildOutlook({ candles, forming = false, direction = null, edge = null, index = false }) {
+  const onTick = (x) => onStep(x, { index });
   if (!Array.isArray(candles) || candles.length < 40) return { available: false, reason: "Fewer than 40 daily bars: not enough history for an outlook." };
   const done = forming ? candles.slice(0, -1) : candles; // the last COMPLETED session
   const L = done[done.length - 1];

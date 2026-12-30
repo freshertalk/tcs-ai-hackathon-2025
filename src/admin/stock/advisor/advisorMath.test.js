@@ -22,6 +22,11 @@ test("the board leads with proven calls, then the cautious average, then the alp
   expect(tally(rows)).toEqual({ A: 2, B: 1, C: 1, none: 2, pending: 1, warnings: 0, total: 7 });
 });
 
+test("on an intraday desk a day trade is read before a swing of the same grade, and never before a better grade", () => {
+  const rows = [row("SWG", "B", 0.4), row("DAY", "B", 0.05, "day"), row("TOP", "A", 0.05)];
+  expect(rankRows(rows).map((r) => r.symbol)).toEqual(["TOP", "DAY", "SWG"]);
+});
+
 test("quantity comes from the money at risk and the distance to the stop", () => {
   expect(qtyForRisk(1000, 12.5)).toBe(80);
   expect(qtyForRisk(1000, 12.6)).toBe(79);
@@ -30,9 +35,12 @@ test("quantity comes from the money at risk and the distance to the stop", () =>
   expect(qtyForRisk(500, 800)).toBe(0);
 });
 
-test("a plan is priced from the engine's rules at the price now, on the 5-paise tick", () => {
+test("a plan is priced from the engine's rules at the price now, on the step NSE trades the stock in", () => {
   const long = planAt(SWING, "long", 801.23, 10);
   expect(long).toEqual({ entryRef: 801.25, stop: 786.25, target: 823.75, riskPerShare: 15, rr: 1.5 });
+  // 30 Dec 2026: from 1,000 rupees the step is 10 paise, from 5,000 it is 50
+  expect(planAt(SWING, "long", 1200.07, 10.11)).toMatchObject({ entryRef: 1200.1, stop: 1184.9, target: 1222.8 });
+  expect(planAt(SWING, "long", 6200.2, 60)).toMatchObject({ entryRef: 6200, stop: 6110, target: 6335 });
   const short = planAt(DAY, "short", 500, 8);
   expect(short).toEqual({ entryRef: 500, stop: 504.8, target: null, riskPerShare: 4.8, rr: null });
   expect(planAt(SWING, "long", NaN, 10)).toBeNull();

@@ -120,6 +120,15 @@ export function PageBar({ label, labelTitle = "View", kpis = [], tabs = null, ta
       document.documentElement.style.removeProperty("--wk-bar-h");
     };
   }, [hold]);
+  // 30 Dec 2026: the open tab is always on screen. On a phone a page opened at its fifth tab (a link, or the tab left open last time)
+  // showed the first four and no sign of where one was. Only the row of tabs moves, never the page.
+  useLayoutEffect(() => {
+    const nav = ref.current && ref.current.querySelector(".wk-tabs");
+    const on = nav && nav.querySelector('[aria-selected="true"]');
+    if (!on || nav.scrollWidth <= nav.clientWidth) return;
+    const [a, b] = [nav.getBoundingClientRect(), on.getBoundingClientRect()];
+    nav.scrollLeft += b.left - a.left - (a.width - b.width) / 2;
+  }, [tab]);
   return (
     <div className="wk-bar" role="region" aria-label={ariaLabel} ref={ref}>
       <div className="wk-bar__row">

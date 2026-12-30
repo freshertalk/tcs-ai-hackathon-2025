@@ -65,7 +65,7 @@ const weekday = (date) => {
 const breathe = () => new Promise((r) => setImmediate(r));
 const signed = (x, d = 2) => (num(x) ? `${x > 0 ? "+" : ""}${x.toFixed(d)}%` : "—");
 const times = (x) => (num(x) ? `${x.toFixed(1)} times` : "—");
-const tick = (x) => (num(x) ? Math.round(x * 20) / 20 : null); // NSE's tick: 5 paise
+const { onBand: tick } = require("./market/ticks"); // the step of the stock's price band
 
 /** What the futures' open interest did against the price, in the words traders use. `near` = sessions to the expiry. */
 function buildUp({ pricePct, oiPct, near = 99 }) {

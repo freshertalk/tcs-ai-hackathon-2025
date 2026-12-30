@@ -24,37 +24,12 @@
 .ts-lean.is-down {
   border-left: 3px solid var(--down);
 }
-.ts-leanrow {
-  display: grid;
-  grid-template-columns: minmax(0, 220px) minmax(0, 1fr);
-  gap: 12px;
-  align-items: start;
-}
-@media (max-width: 720px) {
-  .ts-leanrow {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-.ts-leanbox {
-  display: grid;
-  gap: 2px;
-  padding: 10px 12px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--surface-2);
-}
-.ts-leanbox small {
-  color: var(--ink-3);
-  font-size: var(--t-tag);
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-}
-.ts-leanbox b {
-  font-size: var(--t-title);
-}
-.ts-leanbox span {
+/* the lean's side is the line at the card's edge; its words keep their own colour */
+.sr-card.ts-lean.ts-lean {
   color: var(--ink-2);
-  font-size: var(--t-small);
+}
+.ts-nb {
+  white-space: nowrap;
 }
 .ts-votes {
   display: grid;

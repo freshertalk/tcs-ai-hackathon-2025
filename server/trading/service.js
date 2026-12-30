@@ -27,6 +27,7 @@ const { KiteError } = require("../market/kite");
 const { KiteBroker } = require("./broker");
 const { ReadCache } = require("./readcache"); // 6 Dec 2026: shared account reads (switch "brokerCache")
 const { getCurrent: currentFlags } = require("../flags");
+const { deadline } = require("../heal");
 const { withPriority } = require("../kite-governor"); // 6 Dec 2026: this loop's Zerodha calls go first (the "trade" lane)
 const risk = require("./risk");
 const discipline = require("./discipline");
@@ -1354,6 +1355,8 @@ class TradingService {
   async preview(input) {
     const order = this._form(input || {});
     const f = order.form;
+    const stepped = await this._onStep(order, f);
+    for (const m of (stepped && stepped.moved) || []) order[m.field] = m.to;
     const refPrice = num((input || {}).refPrice) > 0 ? num(input.refPrice) : null;
     const out = { order: { exchange: order.exchange, symbol: order.symbol, side: order.side, product: order.product, type: f.order_type, quantity: order.quantity, variety: order.variety }, margin: null, charges: null, available: null, enough: null, value: null, reduces: false, checks: [] };
     const px = order.price || refPrice;
@@ -1361,6 +1364,7 @@ class TradingService {
     const check = (id, ok, text) => out.checks.push({ id, ok, text });
     const rs = (x) => `₹${Math.round(x).toLocaleString("en-IN")}`;
 
+    if (stepped) check("step", true, `NSE trades this stock in steps of ₹${stepped.step.toFixed(2)}: ${stepped.moved.map((m) => `the ${m.field} goes as ₹${m.to.toLocaleString("en-IN")}, not ₹${m.from.toLocaleString("en-IN")}`).join("; ")}.`);
     check("switch", this._state().enabled, this._state().enabled ? "The trading switch is on." : "The trading switch is OFF: this order would be refused until you turn it on.");
     out.reduces = await this._reduces(order);
     try {
@@ -1484,6 +1488,8 @@ class TradingService {
     this._requireOn();
     if (!input || input.confirm !== true) throw new TradingError("The order was not confirmed.", "unconfirmed");
     const order = this._form(input);
+    const stepped = await this._onStep(order, order.form);
+    for (const m of (stepped && stepped.moved) || []) order[m.field] = m.to;
     // 28 Dec 2026: entries are checked and sent one after another across the whole account, so two sent at the same moment cannot
     // both use the room that is left (audit L8). A way out never waits behind them.
     const opens = input.reduceOnly !== true && !(await this._reduces(order));
@@ -1521,11 +1527,38 @@ class TradingService {
         // the stop named with an entry is remembered for the day: the Exit Guard asks to close when the price reaches it
         if (shielded && shielded.risk && shielded.risk.named && num(input.stop) > 0) this._shieldRemember(order, num(input.stop), r && r.orderId);
         if (shielded && shielded.risk) this._entries.push({ at: startedAt, key: `${order.exchange}:${order.symbol}:${order.product}`, id: String((r && r.orderId) || ""), risk: shielded.risk.loss });
-        return { ...r, variety: order.variety };
+        return { ...r, variety: order.variety, ...(stepped ? { stepped } : {}) };
       };
       return input.reduceOnly === true ? this._oneAtATime(`${order.exchange}:${order.symbol}:${order.product}`, send) : send();
     };
     return this._once(input.clientRef, () => (opens ? this._inTurn(run) : run()), { keepUncertain: input.reduceOnly !== true });
+  }
+
+  /**
+   * The order's prices on the stock's own step (30 Dec 2026). NSE's step depends on the price band (10 paise from 1,000 rupees, 50
+   * from 5,000, a rupee and more above that) and the exchange refuses a price between two steps: a stop-loss at 1,200.05 was not
+   * an order at all, and the position it was meant for stayed open without one. A buy goes down to the step and a sell up to it:
+   * a limit is never worse than the one asked for, and a stop never fires later. The step is Zerodha's own (the instrument
+   * list's); where that is not at hand nothing is changed. Only NSE stocks: the list holds no other exchange's steps.
+   * @returns { step, moved: [{ field, from, to }] } when a price was moved, else null
+   */
+  async _onStep({ exchange, symbol, side }, form) {
+    const fields = ["price", "trigger_price"].filter((k) => form[k] !== undefined && num(form[k]) > 0);
+    if (!fields.length || String(exchange).toUpperCase() !== "NSE" || !this.market || typeof this.market.tickOf !== "function") return null;
+    // an order never waits long for it: the list is in memory all day, and is read anew only once a morning
+    const step = await deadline((async () => this.market.tickOf(symbol))(), 1500, "the price step").catch(() => null);
+    if (!(num(step) > 0)) return null;
+    const moved = [];
+    for (const k of fields) {
+      const from = num(form[k]);
+      const n = from / step;
+      if (Math.abs(n - Math.round(n)) < 1e-6) continue;
+      const to = round2((side === "BUY" ? Math.floor(n) : Math.ceil(n)) * step);
+      if (!(to > 0)) continue;
+      form[k] = String(to);
+      moved.push({ field: k === "price" ? "price" : "trigger", from, to });
+    }
+    return moved.length ? { step, moved } : null;
   }
 
   /** One entry at a time over the whole account: its checks and its sending together. */
@@ -1600,6 +1633,10 @@ class TradingService {
     }
     if (type === "MARKET" || type === "SL-M") form.market_protection = String(this._state().protection);
     if (!Object.keys(form).length) throw new TradingError("Nothing to change.");
+    if (form.price !== undefined || form.trigger_price !== undefined) {
+      const was = ((await this.orders().catch(() => [])) || []).find((x) => x.id === String(id)); // which stock, and which side of it
+      if (was) await this._onStep(was, form);
+    }
     // 3 Dec 2026 (safety review): the per-order value limit holds for a changed order as for a new one. The order as it stands
     // at Zerodha is read, the change is laid over it, and a change that makes the order larger is checked like a new order.
     await this._limitsOnChange(String(id), form, num(input.refPrice) > 0 ? num(input.refPrice) : null);
@@ -2042,6 +2079,7 @@ class TradingService {
         if (plan.stopsQty > plan.remaining) ({ plan, changed } = await this._clearStops(by, ctx, plan));
         const type = String(input.type || "MARKET").toUpperCase() === "LIMIT" ? "LIMIT" : "MARKET";
         const order = this._form({ exchange, symbol, product, side: plan.side, type, quantity: plan.want, price: input.price, protection: input.protection, tag: input.tag });
+        await this._onStep(order, order.form);
         let r;
         try {
           r = await this._send(by, "exit", { variety: order.variety, ...order.form }, () => this._client().place(order.variety, order.form));

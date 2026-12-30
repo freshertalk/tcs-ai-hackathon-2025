@@ -24,7 +24,6 @@
 //
 // Nothing here is a promise: an opening price depends on overnight news nobody has seen yet.
 
-const TICK = 0.05;
 const Z70 = 1.04; // a normal error's 70% interval is ±1.04 standard deviations
 const PRIOR = { flat: 0.06, index: 0.34, pattern: 0.4, signals: 0.2 };
 const EXPERTS = Object.keys(PRIOR);
@@ -40,7 +39,7 @@ const sdOf = (xs) => {
   const m = mean(xs);
   return Math.sqrt(xs.reduce((s, x) => s + (x - m) ** 2, 0) / (xs.length - 1));
 };
-const onTick = (x) => (num(x) ? r2(Math.round(x / TICK) * TICK) : null);
+const { onStep } = require("./ticks"); // the step of the stock's price band; an index keeps its 5 paise
 const quantile = (xs, q) => {
   if (!xs.length) return null;
   const s = [...xs].sort((a, b) => a - b);
@@ -321,7 +320,7 @@ function forecastOpen({ symbol, daily, nifty = null, cue = null, soft = {}, lear
   }
   const half = halfRaw * clamp(num(L.bandScale) ? L.bandScale : 1, 0.5, 3);
   const prev = x.prevClose;
-  const price = (g) => onTick(prev * (1 + g / 100));
+  const price = (g) => onStep(prev * (1 + g / 100), { index: isIndex });
   const exp = Object.fromEntries(Object.entries(experts).map(([k, v]) => [k, r4(v)]));
   return {
     available: true,
@@ -521,4 +520,4 @@ function lessonsOf(L) {
   return out;
 }
 
-module.exports = { LEARN_RULES, cueFix, usMove, usBefore, bestPattern, forecastOpen, walkForward, learnFrom, lessonsOf, emptyLearning, sessions, tonight, fitIndex, fitPattern, tiltOf, onTick, PRIOR, EXPERTS, Z70 };
+module.exports = { LEARN_RULES, cueFix, usMove, usBefore, bestPattern, forecastOpen, walkForward, learnFrom, lessonsOf, emptyLearning, sessions, tonight, fitIndex, fitPattern, tiltOf, PRIOR, EXPERTS, Z70 };

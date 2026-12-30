@@ -1,11 +1,10 @@
 // Arithmetic for the Advisor: ordering the board, sizing a trade by the money at risk,
 // re-pricing a plan when the price has moved, and putting a record into plain words.
 // Pure, so it is tested without a page.
+import { onBand as onTick } from "../ticks";
 
 const fin = (x) => typeof x === "number" && Number.isFinite(x);
 const r2 = (x) => Math.round(x * 100) / 100;
-const TICK = 0.05;
-const onTick = (x) => r2(Math.round(x / TICK) * TICK);
 
 export const GRADE_RANK = { A: 3, B: 2, C: 1 };
 export const GRADE_WORD = { A: "Proven", B: "Promising", C: "Unproven" };
@@ -22,13 +21,14 @@ export function headline(row) {
   return { kind: row.best.kind, side: row.best.side, rules: k, ...k[row.best.side] };
 }
 
-/** The board in the order it should be read: proven calls first, then by the cautious average. */
+/** The board in the order it should be read: proven calls first, of one grade the day trades before the swings (this is an intraday
+ * desk: 30 Dec 2026), then by the cautious average. */
 export function rankRows(rows) {
   const score = (r) => {
     if (!r || !r.available) return [-1, 0];
     const h = headline(r);
     if (!h) return [0, 0];
-    return [GRADE_RANK[h.grade] || 0, h.live ? h.live.expRLo : 0];
+    return [(GRADE_RANK[h.grade] || 0) + (h.kind === "day" ? 0.5 : 0), h.live ? h.live.expRLo : 0];
   };
   return (rows || []).slice().sort((a, b) => {
     const x = score(a);

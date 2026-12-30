@@ -30,12 +30,11 @@ const { squareOffAt, clockAt } = require("../market/session");
 const { breakEvenPct } = require("./exitguard-rules");
 
 const IST = 5.5 * 3600 * 1000;
-const TICK = 0.05;
+const { stepOf, onStep } = require("../market/ticks"); // the step of the stock's price band (30 Dec 2026; it was 5 paise for every stock)
 const num = (x) => typeof x === "number" && Number.isFinite(x);
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
 const r1 = (x) => (num(x) ? Math.round(x * 10) / 10 : null);
-const onTick = (x) => (num(x) ? Math.round(Math.round(x / TICK) * TICK * 100) / 100 : null);
 const rs = (x) => (num(x) ? `₹${Number(x).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "—");
 const pc = (x) => (num(x) ? `${x > 0 ? "+" : ""}${x.toFixed(2)}%` : "—");
 const clock = (ms) => new Date(ms + IST).toISOString().slice(11, 16);
@@ -99,6 +98,7 @@ function coach(pos, bars, tick, opts = {}) {
   const e = pos.avg;
   const qty = Math.abs(pos.qty);
   const mem = { ...(opts.memory || newMemory(pos)) };
+  const onTick = (x) => onStep(x, pos);
   const since = bars.filter((b) => b.t >= pos.entryAt - 60000 && b.t <= now);
   const last = num(tick && tick.last) ? tick.last : bars.length ? bars[bars.length - 1].c : e;
   const done = bars.filter((b) => b.t <= now - 60000 || opts.bar); // completed bars (in a replay every bar handed in is complete)
@@ -297,20 +297,21 @@ function coach(pos, bars, tick, opts = {}) {
     }
   }
   if (!num(mem.trail) || s * (stop - mem.trail) > 0) Object.assign(mem, { trail: stop, trailKind: stopKind });
+  const step = stepOf(last, pos);
   const bid = num(tick && tick.bid) ? tick.bid : null;
   const ask = num(tick && tick.ask) ? tick.ask : null;
   const touch = s > 0 ? bid : ask; // what a market order would get
-  const wide = num(bid) && num(ask) && ask - bid >= TICK * 3;
+  const wide = num(bid) && num(ask) && ask - bid >= Math.max(3 * step, last * 0.0005) - 1e-9;
   const pulseEdge = pulse && pulse.window ? (s > 0 ? pulse.window.high : pulse.window.low) : null;
   let target = ahead ? ahead.price : null;
-  if (wallAhead) target = wallAhead.price - s * TICK;
+  if (wallAhead) target = wallAhead.price - s * step;
   if (!num(target) && num(pulseEdge) && s * (pulseEdge - last) > 0) target = pulseEdge;
   if (!num(target)) target = last + s * unit * 2;
   target = onTick(target);
   let exit;
   if (state === "exit-now") {
     const px = stopHit && opts.bar ? stop : num(touch) ? touch : last;
-    exit = { price: onTick(px), qty, how: wide ? "limit" : "market", limit: wide ? onTick(s > 0 ? ask - TICK : bid + TICK) : null, note: wide ? `The spread is wide: a limit at ${rs(onTick(s > 0 ? ask - TICK : bid + TICK))} may get a better price than the market's ${rs(touch)}.` : `At market: about ${rs(onTick(px))}.` };
+    exit = { price: onTick(px), qty, how: wide ? "limit" : "market", limit: wide ? onTick(s > 0 ? ask - step : bid + step) : null, note: wide ? `The spread is wide: a limit at ${rs(onTick(s > 0 ? ask - step : bid + step))} may get a better price than the market's ${rs(touch)}.` : `At market: about ${rs(onTick(px))}.` };
   } else if (state === "book-part") {
     const half = Math.max(1, Math.floor(qty / 2));
     exit = { price: onTick(num(touch) ? touch : last), qty: half, how: "market", limit: null, note: `Book ${half} of ${qty} near ${rs(onTick(num(touch) ? touch : last))}; trail the rest at ${rs(stop)}.` };

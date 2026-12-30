@@ -1,5 +1,5 @@
 import React from "react";
-import { act, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import Advisor from "./Advisor";
 
 const side = (live, grade, oos = {}) => ({
@@ -80,4 +80,30 @@ test("with no grade A or B reading, the panel says so", async () => {
   render(<Advisor onOpen={() => {}} />);
   await act(async () => Promise.resolve());
   expect(screen.getByText(/No grade A or B reading today/)).toBeTruthy();
+});
+
+test("the records and the method are tabs of their own; the board opens first, without a second drawing of its columns", async () => {
+  sessionStorage.clear();
+  render(<Advisor onOpen={() => {}} />);
+  await act(async () => Promise.resolve());
+  expect(screen.getByRole("tab", { name: "Board" }).getAttribute("aria-selected")).toBe("true");
+  expect(screen.queryByText("The board at a glance")).toBeNull();
+  expect(screen.queryByRole("heading", { name: "How to read this" })).toBeNull();
+  fireEvent.click(screen.getByRole("tab", { name: "How to read" }));
+  expect(screen.getByRole("heading", { name: "How to read this" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("tab", { name: "Record" }));
+  expect(screen.queryByRole("heading", { name: "How to read this" })).toBeNull();
+  sessionStorage.clear();
+});
+
+test("on a phone a stock with nothing to act on is one line, and a press brings its figures", async () => {
+  window.matchMedia = (q) => ({ matches: /max-width/.test(q), media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} });
+  render(<Advisor onOpen={() => {}} />);
+  await act(async () => Promise.resolve());
+  const card = (name) => screen.getAllByRole("listitem").find((li) => li.className.includes("av-cd") && li.textContent.includes(name));
+  expect(card("DDD").className).toMatch(/av-cd--slim/);
+  expect(card("DDD").textContent).not.toMatch(/Similar days won/);
+  expect(card("AAA").textContent).toMatch(/Similar days won/);
+  fireEvent.click(within(card("DDD")).getByRole("button", { name: /DDD/ }));
+  expect(card("DDD").textContent).toMatch(/Similar days won/);
 });

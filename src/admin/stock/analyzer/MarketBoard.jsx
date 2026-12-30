@@ -8,7 +8,7 @@
 
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import PageAi, { usePageReview } from "../review/PageAi";
-import { ScreenerInsights } from "../review/Insights";
+import ScreenerInsights from "../review/insights/Screener";
 import { api } from "../../api";
 import { Alert, Loading } from "../../ui";
 import { day, inr, isNum, num, when } from "./format";

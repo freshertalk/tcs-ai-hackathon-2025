@@ -24,6 +24,7 @@ const H = require("./market/horizon");
 const E = require("./market/evidence");
 const { sameBar, settled } = require("./market/session");
 const { sectorOf } = require("./market/sectors");
+const { onBand } = require("./market/ticks");
 const { guardedTick, barTimer, deadline } = require("./heal");
 
 const NOW_WAIT_MS = 2500; // the command screen's board: the longest a page waits for it
@@ -654,15 +655,15 @@ class Evidence {
               minutes: E.TB_BARS * 5,
               by: iso(end + E.TB_BARS * E.BAR),
               movePct: r4(unit * 100),
-              up: { price: Math.round(last0 * (1 + unit) * 20) / 20, p: tb.pUp, usual: tb.usualUp },
-              down: { price: Math.round(last0 * (1 - unit) * 20) / 20, p: tb.pDown, usual: tb.usualDown },
+              up: { price: onBand(last0 * (1 + unit)), p: tb.pUp, usual: tb.usualUp },
+              down: { price: onBand(last0 * (1 - unit)), p: tb.pDown, usual: tb.usualDown },
               lean: tb.side > 0 ? "up" : tb.side < 0 ? "down" : "none",
               tier: tb.tier || "none",
               proven: tb.proven,
               right: tb.right,
               n: tb.n,
               uses: tb.on ? "techniques" : "forecaster",
-              read: `Within ${E.TB_BARS * 5} minutes, a move of ${(unit * 100).toFixed(2)}% up (to ${(Math.round(last0 * (1 + unit) * 20) / 20).toFixed(2)}) comes first ${pc(tb.pUp)} of the time (usual ${pc(tb.usualUp)}); the same move down (to ${(Math.round(last0 * (1 - unit) * 20) / 20).toFixed(2)}) comes first ${pc(tb.pDown)} (usual ${pc(tb.usualDown)}); otherwise neither.`,
+              read: `Within ${E.TB_BARS * 5} minutes, a move of ${(unit * 100).toFixed(2)}% up (to ${(onBand(last0 * (1 + unit))).toFixed(2)}) comes first ${pc(tb.pUp)} of the time (usual ${pc(tb.usualUp)}); the same move down (to ${(onBand(last0 * (1 - unit))).toFixed(2)}) comes first ${pc(tb.pDown)} (usual ${pc(tb.usualDown)}); otherwise neither.`,
             }
           : null;
         const firing = [...witnesses, ...liveRows.filter((r) => r.state)];

@@ -230,7 +230,8 @@ test("votes are cleaned: an unknown bias is sideways, a half-given plan is no pl
   assert.equal(v.low, 99.97);
   assert.equal(v.high, null);
   assert.deepEqual(v.long, { take: false });
-  assert.deepEqual(v.short, { take: true, entry: 100.05, stop: 101, target: 98.5 });
+  assert.deepEqual(v.short, { take: true, entry: 100.03, stop: 101.01, target: 98.5 }, "under 250 rupees the step is a paisa");
+  assert.deepEqual(cleanVote({ bias: "up", long: { take: true, entry: 2500.04, stop: 2489.97, target: 2520.26 } }).long, { take: true, entry: 2500, stop: 2490, target: 2520.3 }, "from 1,000 it is 10 paise");
   assert.deepEqual(v.levels, [101]);
   assert.deepEqual(v.reasons, []);
 });

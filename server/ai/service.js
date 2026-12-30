@@ -51,14 +51,13 @@ require("../academy/prompts"); // Market Academy's writing instructions: registe
 const { barStart } = require("../market/intraday");
 
 const IST = 5.5 * 3600 * 1000;
-const TICK = 0.05;
 const HORIZONS = ["intraday", "swing", "both"];
 const FINAL = new Set(["target", "stop", "expired", "not-triggered", "invalid"]);
 const MIN_TO_LEARN = 3;
 
 const num = (x) => typeof x === "number" && Number.isFinite(x);
 const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
-const tick = (x) => (num(x) ? Math.round(Math.round(x / TICK) * TICK * 100) / 100 : null);
+const { onBand: tick } = require("../market/ticks"); // the step of the stock's price band
 const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
 
 /* ------------------------------------------------------------- prompts */
@@ -71,7 +70,7 @@ How to work:
 - Use only numbers that appear in the brief. If something you need is missing, say so in "risks" instead of assuming it.
 - Weigh the evidence on each horizon and say plainly what it supports. When it is mixed or thin, the right plan is "no_trade" — that is a normal, respectable answer, not a failure.
 - You may disagree with the rule-based engine when the data supports it; say why. When you agree, do not just restate it — add what it cannot see in its fixed rules (for example how the tape behaved around a level, or what the backtests say about this stock's character).
-- Every plan that is not "no_trade" needs a numeric entry, a stop-loss on the losing side of the entry, and one to three targets in order. Round prices to 0.05.
+- Every plan that is not "no_trade" needs a numeric entry, a stop-loss on the losing side of the entry, and one to three targets in order. Round prices to the step NSE trades the stock in: 0.01 below 250, 0.05 to 1,000, 0.10 to 5,000, 0.50 to 10,000, 1 to 20,000, 5 above that.
 - entry_type: "at_market" means enter near the last price now; "breakout" means a stop order beyond the current price in the trade's direction (buy above / sell below); "pullback" means a limit order the price must come back to (buy lower / sell higher).
 - Keep the stop close enough to be a real stop: for an intraday plan between about 0.2 and 1 times the daily ATR from the entry; for a swing plan between about 0.5 and 2.5 times. The first target must be at least as far away as the stop.
 - Swing plans are delivery trades and are long-only. Intraday shorts are allowed and must be closed the same day.

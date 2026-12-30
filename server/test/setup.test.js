@@ -227,6 +227,8 @@ test("the lean is written down at 9:14 and scored after the close against NIFTY'
     assert.equal(r.called, 1);
     assert.equal(d.right, d.score > 0);
   } else assert.equal(d.right, null, "a neutral lean is not called");
+  // 30 Dec 2026: what counts is the move from the open; this day opened where it closed
+  assert.deepEqual([d.fromOpenPct, d.niftyOpen], [0, 26520]);
   // NSE refuses: the last good flows stay, and the failure is reported
   const flows = svc.view().flows;
   svc.fetch = async () => ({ ok: false, status: 403 });
@@ -235,4 +237,51 @@ test("the lean is written down at 9:14 and scored after the close against NIFTY'
   await svc.tickOnce();
   assert.deepEqual(svc.view().flows, flows);
   assert.match(svc.view().errors.flows, /HTTP 403/);
+});
+
+test("30 Dec 2026: the lean's record is counted from NIFTY's open, the earlier days are filled in, and one first written after the open is not scored", async () => {
+  const w = world();
+  const day = (t, o, c) => ({ t, o, h: Math.max(o, c), l: Math.min(o, c), c });
+  // the 18th gapped up and fell all day: "right" from the previous close, wrong for whoever bought at the open
+  const candles = [day("2026-11-17", 100, 100), day("2026-11-18", 102, 101), day("2026-11-19", 101, 102), day("2026-11-20", 102, 103), day("2026-11-23", 103, 104)];
+  let asked = 0;
+  w.market.daily = async () => ((asked += 1), { candles });
+  const docs = new FileDocs(fs.mkdtempSync(path.join(os.tmpdir(), "vpt-setup-")));
+  const at914 = (d) => new Date(at(d, "09:14")).toISOString();
+  docs.write("market/setup-ledger.json", {
+    days: [
+      { date: "2026-11-16", score: 40, label: "Bullish", at: at914("2026-11-16") }, // older than the history: stays open
+      { date: "2026-11-18", score: 40, label: "Bullish", at: at914("2026-11-18"), changePct: 1, right: true },
+      { date: "2026-11-19", score: 40, label: "Bullish", at: at914("2026-11-19"), changePct: 0.99, right: true },
+      { date: "2026-11-20", score: 40, label: "Bullish", at: new Date(at("2026-11-20", "09:22")).toISOString(), changePct: 0.98, right: true },
+    ],
+  });
+  const svc = new TradeSetup({ market: w.market, docs, fetchImpl: w.fetchImpl, now: () => w.now, log: quiet, isTradingDay: () => true });
+  w.setNow(at("2026-11-23", "09:20"));
+  await svc._recordLean();
+  const r = svc.record();
+  assert.deepEqual([r.called, r.right, r.hitRate], [2, 1, 0.5], "the 18th was wrong from the open; the 20th was written at 9:22, after the open");
+  assert.deepEqual(r.fromClose, { called: 3, right: 3 });
+  assert.equal(r.avgPct, 0.01, "−0.98% and +0.99%, to two places");
+  assert.equal(r.proven, false);
+  assert.ok(!docs.read("market/setup-ledger.json", null).days.some((d) => d.date === "2026-11-23"), "9:20 is too late to write today's lean down");
+  // the day the history does not hold is not asked for again every minute
+  const was = asked;
+  await svc._recordLean();
+  await svc._recordLean();
+  assert.equal(asked, was + 1);
+});
+
+test("30 Dec 2026: the build-ups are worked out once per reading of the board, however many stocks ask", async () => {
+  const w = world();
+  const svc = new TradeSetup({ market: w.market, delivery: w.delivery, docs: null, fetchImpl: w.fetchImpl, now: () => w.now, log: quiet, isTradingDay: () => true });
+  await svc.tickOnce();
+  const first = svc._builds();
+  svc.forStock("AAA");
+  svc.leanNow();
+  assert.equal(svc._builds(), first);
+  assert.equal(svc.leanNow(), svc.view().lean.lean, "the quick answer is the page's own lean");
+  w.setNow(w.now + 3 * 60000);
+  await svc.tickOnce();
+  assert.notEqual(svc._builds(), first, "a new reading is worked out again");
 });

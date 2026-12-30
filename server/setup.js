@@ -25,6 +25,7 @@ const { deadline } = require("./heal");
 
 const IST = 5.5 * 3600 * 1000;
 const DOC = "market/trade-setup.json";
+const PROVE_DAYS = 40; // called sessions before the lean can be called proven
 const FUTPREV = "market/setup-futprev.json";
 const LEDGER = "market/setup-ledger.json";
 const SECTION = "## Today's trade setup (automatic: levels, options, flows, PCR, VIX, build-ups, delivery, F&O ban)";
@@ -193,10 +194,17 @@ class TradeSetup {
   }
 
   /* --------------------------------------------------------------------------- the view */
-  /** The build-ups now (against the last session's close OI) and the last session's own. */
+  /** The build-ups now (against the last session's close OI) and the last session's own. Worked out once per reading of the board
+   * (30 Dec 2026): every stock's forecast asks for its own tag, and each question sorted all two hundred futures twice. */
   _builds() {
     const board = this.state.board;
     const fp = this.state.futPrev;
+    if (this._built && this._built.board === board && this._built.fp === fp) return this._built.out;
+    const out = this._buildsOf(board, fp);
+    this._built = { board, fp, out };
+    return out;
+  }
+  _buildsOf(board, fp) {
     let live = null;
     let prev = null;
     if (board && fp && fp.rows) {
@@ -210,8 +218,8 @@ class TradeSetup {
     return { live: live && live.known ? live : null, prev: prev && prev.known ? prev : null };
   }
 
-  /** Everything the setup shows now. */
-  view() {
+  /** The two indices' levels and the lean from every reading that is in. */
+  _leanNow() {
     const st = this.state;
     const ip = st.indexPrev || {};
     const ch = st.chains || {};
@@ -223,7 +231,14 @@ class TradeSetup {
     const { live, prev } = this._builds();
     const sessionOn = this._inSession(this.now());
     const build = sessionOn ? live : null;
-    const lean = S.setupLean({ nifty, bank, chain: ch.nifty, vix: st.vix, flows: st.flows, build: build || prev || live });
+    return { nifty, bank, build, prev, live, sessionOn, lean: S.setupLean({ nifty, bank, chain: ch.nifty, vix: st.vix, flows: st.flows, build: build || prev || live }) };
+  }
+
+  /** Everything the setup shows now. */
+  view() {
+    const st = this.state;
+    const ch = st.chains || {};
+    const { nifty, bank, build, prev, live, sessionOn, lean } = this._leanNow();
     const options = {
       niftyCalls: S.optionSide(ch.nifty, "ce"),
       niftyPuts: S.optionSide(ch.nifty, "pe"),
@@ -287,7 +302,7 @@ class TradeSetup {
 
   /** The market's lean now, −1…+1 (the refiner's input). */
   leanNow() {
-    return this.view().lean.lean || 0;
+    return this._leanNow().lean.lean || 0;
   }
 
   fingerprint() {
@@ -299,36 +314,68 @@ class TradeSetup {
   _ledger() {
     return (this.docs && this.docs.read(LEDGER, null)) || { days: [] };
   }
-  /** At 9:14 the morning's lean is written down; after the close it is scored against NIFTY's day. */
+  /** Between 9:10 and the open the morning's lean is written down; after the close it is scored: from NIFTY's open (what a trade of the
+   * day can take) and, beside it, from the previous close. Until 30 Dec 2026 only the second was kept: the gap is over before the first
+   * order can be sent, and a lean that reads the pre-open price is "right" about it by looking. A lean first written after the open is
+   * not scored: it has seen part of what it is asked about. */
   async _recordLean() {
     const now = this.now();
     const today = istDate(now);
     const min = minuteOf(now);
     const L = this._ledger();
     let day = L.days.find((d) => d.date === today);
-    if (!day && min >= 9 * 60 + 5 && min < 9 * 60 + 30) {
-      const v = this.view();
-      day = { date: today, score: v.lean.score, label: v.lean.label, agreement: v.lean.agreement, at: iso(now) };
+    if (!day && min >= 9 * 60 + 10 && min < 9 * 60 + 15) {
+      const { lean } = this._leanNow();
+      day = { date: today, score: lean.score, label: lean.label, agreement: lean.agreement, at: iso(now) };
       L.days = [...L.days, day].slice(-250);
       if (this.docs) this.docs.write(LEDGER, L);
     }
-    if (day && day.right === undefined && min >= 15 * 60 + 35) {
-      const d = await this.market.daily("NIFTY 50");
-      const c = (d && d.candles) || [];
-      const i = c.findIndex((x) => x.t === today);
-      if (i > 0) {
-        day.niftyPrevClose = c[i - 1].c;
-        day.niftyClose = c[i].c;
-        day.changePct = r2(((c[i].c - c[i - 1].c) / c[i - 1].c) * 100);
-        day.right = Math.abs(day.score) >= 12 ? Math.sign(day.score) === Math.sign(day.changePct) : null;
-        if (this.docs) this.docs.write(LEDGER, L);
-      }
+    // every finished day without its move from the open (the days before 30 Dec 2026 are filled in the same way)
+    const open = L.days.filter((d) => d.fromOpenPct === undefined && (d.date < today || (d.date === today && min >= 15 * 60 + 35)));
+    if (!open.length || this.now() < (this._scoreAgain || 0)) return;
+    const d = await this.market.daily("NIFTY 50");
+    const c = (d && d.candles) || [];
+    let changed = false;
+    for (const x of open) {
+      const i = c.findIndex((k) => k.t === x.date);
+      if (i <= 0 || !(c[i].o > 0)) continue;
+      const [was, k] = [c[i - 1], c[i]];
+      const called = Math.abs(x.score) >= 12;
+      x.niftyPrevClose = was.c;
+      x.niftyOpen = k.o;
+      x.niftyClose = k.c;
+      x.changePct = r2(((k.c - was.c) / was.c) * 100);
+      x.right = called ? Math.sign(x.score) === Math.sign(x.changePct) : null;
+      x.fromOpenPct = r2(((k.c - k.o) / k.o) * 100);
+      x.rightFromOpen = called ? Math.sign(x.score) === Math.sign(x.fromOpenPct) : null;
+      changed = true;
     }
+    if (changed && this.docs) this.docs.write(LEDGER, L);
+    if (!changed) this._scoreAgain = this.now() + 30 * MIN; // a day the history does not hold: not asked for again every minute
   }
   record() {
-    const days = this._ledger().days.filter((d) => typeof d.right === "boolean");
-    const right = days.filter((d) => d.right).length;
-    return { called: days.length, right, hitRate: days.length ? r2(right / days.length) : null, last: this._ledger().days.slice(-10).reverse(), rule: "The lean written down at 9:14 (Neutral when between −12 and +12) is right when NIFTY closed on its side of the previous close." };
+    const all = this._ledger().days;
+    const before = (d) => minuteOf(Date.parse(d.at)) < 9 * 60 + 15; // written before the open
+    const days = all.filter((d) => typeof d.rightFromOpen === "boolean" && before(d));
+    const right = days.filter((d) => d.rightFromOpen).length;
+    const close = all.filter((d) => typeof d.right === "boolean");
+    const got = days.map((d) => Math.sign(d.score) * d.fromOpenPct);
+    const n = got.length;
+    const mean = n ? got.reduce((a, x) => a + x, 0) / n : null;
+    const sd = n > 1 ? Math.sqrt(got.reduce((a, x) => a + (x - mean) ** 2, 0) / (n - 1)) : null;
+    const t = sd ? r2(mean / (sd / Math.sqrt(n))) : null;
+    return {
+      called: n,
+      right,
+      hitRate: n ? r2(right / n) : null,
+      avgPct: n ? r2(mean) : null,
+      t,
+      proven: n >= PROVE_DAYS && t !== null && t >= 2,
+      need: PROVE_DAYS,
+      fromClose: { called: close.length, right: close.filter((d) => d.right).length },
+      last: all.slice(-10).reverse(),
+      rule: `The lean written down before the open (Neutral when between −12 and +12) is right when NIFTY closed on its side of the day's open. It is proven after ${PROVE_DAYS} called sessions whose average move is clear of luck.`,
+    };
   }
 
   /* --------------------------------------------------------------------------- the schedule */
@@ -382,7 +429,7 @@ class TradeSetup {
     if (!this.playbook || typeof this.playbook.setSection !== "function") return false;
     const lines = S.linesOf(this.view()).map((l) => `- ${l}`);
     const r = this.record();
-    lines.push(`- The setup lean's record: ${r.called ? `right on ${r.right} of ${r.called} called sessions (${Math.round(r.hitRate * 100)}%)` : "not scored yet"}. Weigh it as one input; a stock's own build-up (long build-up/short covering supportive, short build-up/long unwinding weak) matters more for that stock; never trade a stock in the F&O ban in derivatives.`);
+    lines.push(`- The setup lean's record: ${r.called ? `from the open, right on ${r.right} of ${r.called} called sessions (${Math.round(r.hitRate * 100)}%), average move ${r.avgPct >= 0 ? "+" : ""}${r.avgPct}%${r.proven ? "" : " — not proven, so no reason for a trade by itself"}` : "not scored yet"}. Weigh it as one input; a stock's own build-up (long build-up/short covering supportive, short build-up/long unwinding weak) matters more for that stock; never trade a stock in the F&O ban in derivatives.`);
     try {
       this.playbook.setSection(SECTION, lines.join("\n"));
       return true;

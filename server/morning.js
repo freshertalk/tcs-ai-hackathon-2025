@@ -46,8 +46,7 @@ const num = (x) => typeof x === "number" && Number.isFinite(x);
 const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
 const r3 = (x) => (num(x) ? Math.round(x * 1000) / 1000 : null);
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
-const onTick = (x) => (num(x) ? Math.round(x / 0.05) * 0.05 : null);
-const tick2 = (x) => r2(onTick(x));
+const { onBand: tick2 } = require("./market/ticks"); // the step of the stock's price band
 const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
 const minuteOfDay = (ms) => {
   const d = new Date(ms + IST);

@@ -90,14 +90,17 @@ test("the track record counts only plans that passed the checks and actually res
 const ctx = { last: 100, atr: 4, circuit: { upper: 110, lower: 90 }, session: { open: true, entries: true, label: "Morning session" } };
 const good = { horizon: "intraday", action: "long", entry_type: "breakout", entry: 100.52, stop: 98.5, targets: [103, 105], rationale: "r", invalidation: "i" };
 
-test("a coherent plan passes, and prices are rounded to the 0.05 tick", () => {
+test("a coherent plan passes, and prices are rounded to the step of the price band", () => {
   const c = checkPlan(good, ctx);
   assert.equal(c.status, "passed", JSON.stringify(c.checks.filter((x) => !x.ok)));
-  assert.equal(c.plan.entry, 100.5);
+  assert.equal(c.plan.entry, 100.52, "under 250 rupees NSE trades in steps of a paisa");
   assert.equal(c.plan.side, "long");
   assert.equal(c.plan.target, 103);
-  assert.equal(c.plan.riskPerShare, 2);
-  assert.equal(c.plan.rewardToRisk, 1.25);
+  assert.equal(c.plan.riskPerShare, 2.02);
+  assert.equal(c.plan.rewardToRisk, 1.23);
+  // 30 Dec 2026: at 1,500 rupees the step is 10 paise; a stop of 1,485.05 is not a price the exchange takes
+  const dear = checkPlan({ ...good, entry: 1500.04, stop: 1485.07, targets: [1522.37, 1530.02] }, { ...ctx, last: 1499, atr: 30, circuit: { upper: 1650, lower: 1350 } });
+  assert.deepEqual([dear.plan.entry, dear.plan.stop, ...dear.plan.targets], [1500, 1485.1, 1522.4, 1530]);
   assert.ok(c.checks.length >= 7);
 });
 

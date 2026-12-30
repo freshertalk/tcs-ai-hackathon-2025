@@ -23,6 +23,8 @@
 // nothing. A best recorded before 9:00 AM (an old record) is cleared, with the reminders it raised, and the morning margin read
 // before then is read again.
 
+const { onStep } = require("../market/ticks"); // a price on the step NSE trades the stock in
+
 const IST = 5.5 * 3600 * 1000;
 const istDay = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
 const SESSION_FROM = "09:00"; // IST: the pre-open; Zerodha's positions are today's by then
@@ -218,7 +220,7 @@ function assess({ cfg, day, now, funds, positions, session }) {
       // the price at which this position's P&L is half its best, counted from the P&L and price of NOW: what was already
       // booked today is in the P&L, so counting from the average named a price far beyond the market (28 Dec 2026)
       const from = num(p.last) && p.last > 0 && num(p.pnl) ? [p.last, gain] : num(p.average) ? [p.average, 0] : null;
-      const keepPx = qty > 0 && from ? from[0] + ((0.5 * peak - from[1]) / qty) * (p.quantity > 0 ? 1 : -1) : null;
+      const keepPx = qty > 0 && from ? onStep(from[0] + ((0.5 * peak - from[1]) / qty) * (p.quantity > 0 ? 1 : -1), p) : null;
       const past = gain < 0.5 * peak;
       posAlerts.push({
         key: k,
@@ -226,8 +228,8 @@ function assess({ cfg, day, now, funds, positions, session }) {
         side: p.quantity > 0 ? "long" : "short",
         peak: r0(peak),
         now: r0(gain),
-        keepPrice: num(keepPx) ? Math.round(keepPx * 20) / 20 : null,
-        text: `${p.symbol}: was ${signed(peak)}, now ${signed(gain)}.${num(keepPx) ? (past ? ` Half the best gain was at ₹${(Math.round(keepPx * 20) / 20).toFixed(2)}, and the price is already past it${gain > 0 ? ": book what is left" : ": the gain is gone, close it at your stop"}.` : ` A stop at ₹${(Math.round(keepPx * 20) / 20).toFixed(2)} keeps half the best gain.`) : ""}`,
+        keepPrice: keepPx,
+        text: `${p.symbol}: was ${signed(peak)}, now ${signed(gain)}.${num(keepPx) ? (past ? ` Half the best gain was at ₹${keepPx.toFixed(2)}, and the price is already past it${gain > 0 ? ": book what is left" : ": the gain is gone, close it at your stop"}.` : ` A stop at ₹${keepPx.toFixed(2)} keeps half the best gain.`) : ""}`,
       });
     }
   }

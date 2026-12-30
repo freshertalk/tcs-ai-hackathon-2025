@@ -45,7 +45,7 @@ const jumpName = (id) => {
   const f = OJ.formOf(id);
   return `${f.side === "short" ? "Sell short what opened" : "Buy what opened"} ${f.over}% or more ${f.side === "short" ? "above" : "below"} the middle stock${f.five ? ", the first five minutes counted in" : ""}, out at ${clockOf(f.exit)}`;
 };
-const tick = (x) => Math.round(Math.round(x / 0.05) * 5) / 100;
+const { onBand: tick } = require("./market/ticks"); // the step of the stock's price band
 
 /** Run factory-job.js on this computer, with its own memory. @returns its result */
 function runJob(input) {

@@ -34,11 +34,12 @@ const { barsSince } = require("../market/since");
 const WALL = require("../market/wall");
 
 const IST = 5.5 * 3600 * 1000;
-const TICK = 0.05;
+const TICK = 0.05; // the finest distance worth telling two levels apart by
+const { stepOf, onStep: onTick } = require("../market/ticks"); // a price that is shown or sent goes on the step of its band
 const num = (x) => typeof x === "number" && Number.isFinite(x);
+const finest = (price, pos) => Math.max(TICK, stepOf(price, pos)); // room beside a level: never under a real step, nor under 5 paise
 const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
 const r1 = (x) => (num(x) ? Math.round(x * 10) / 10 : null);
-const onTick = (x) => (num(x) ? Math.round(Math.round(x / TICK) * TICK * 100) / 100 : null);
 const clock = (ms) => new Date(ms + IST).toISOString().slice(11, 16);
 const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
 const str = (x, n) => String(x == null ? "" : x).replace(/\s+/g, " ").trim().slice(0, n);
@@ -252,7 +253,7 @@ function levelMap(pos, bars, opts = {}) {
       named.add(k);
       labels.push(i.label);
     }
-    const price = onTick(best.price);
+    const price = onTick(best.price, pos);
     return {
       price,
       label: labels.slice(0, 3).join(" + "),
@@ -304,7 +305,7 @@ function verify(answer, map, pos, opts = {}) {
       rejected.push({ what, price: said, why: `It quoted ₹${said.toFixed(2)} for ${a.label}, which is ₹${a.price.toFixed(2)} on the desk's data.` });
       return null;
     }
-    if (said !== null && Math.abs(said - a.price) > TICK * 2) corrected += 1; // the desk's price is the one shown
+    if (said !== null && Math.abs(said - a.price) > finest(a.price, pos) * 2) corrected += 1; // the desk's price is the one shown
     return a;
   };
 
@@ -315,8 +316,8 @@ function verify(answer, map, pos, opts = {}) {
   const sa = wantsCoach ? null : find(answer && answer.stop, "stop");
   if (wantsCoach) asked += 1;
   if (sa) {
-    const buffer = Math.max(TICK * 2, unit * 0.15);
-    const px = onTick(sa.price - s * buffer); // just beyond the level, so a touch of it does not take the trade out
+    const buffer = Math.max(finest(sa.price, pos) * 2, unit * 0.15);
+    const px = onTick(sa.price - s * buffer, pos); // just beyond the level, so a touch of it does not take the trade out
     if (s * (last - px) <= 0) rejected.push({ what: "stop", price: sa.price, why: `${sa.label} ₹${sa.price.toFixed(2)} is on the wrong side of the price for a stop.` });
     else if (coachStop !== null && s * (coachStop - px) > 0) {
       stop = { anchor: sa.id, label: sa.label, level: sa.price, price: coachStop, clamped: true, note: `The AI's level (${sa.label} ₹${sa.price.toFixed(2)}) is further away than the coach's stop. A stop is only ever moved towards the price, so the coach's ₹${coachStop.toFixed(2)} stands.` };
@@ -357,13 +358,13 @@ function verify(answer, map, pos, opts = {}) {
       rejected.push({ what: "target", price: a.price, why: `${a.label} ₹${a.price.toFixed(2)} is out of reach before ${clockAt(map.at + map.minutesLeft * 60000)} (about ${a.touchPct}% chance of a touch).` });
       continue;
     }
-    const front = Math.max(TICK, Math.min(unit * 0.1, a.price * 0.0004)); // a limit a touch before the level gets filled when the level holds
+    const front = Math.max(finest(a.price, pos), Math.min(unit * 0.1, a.price * 0.0004)); // a limit a touch before the level gets filled when the level holds
     const risk = stop ? s * (last - stop.price) : null;
     targets.push({
       anchor: a.id,
       label: a.label,
       level: a.price,
-      price: onTick(a.price - s * front),
+      price: onTick(a.price - s * front, pos),
       strength: a.strength,
       touches: a.touches,
       held: a.held || null,

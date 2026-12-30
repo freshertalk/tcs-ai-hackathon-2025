@@ -33,7 +33,7 @@ const data = {
   deliveryAsOf: "2026-11-20",
   ban: { date: "2026-11-23", symbols: ["MANAPPURAM"] },
   lean: { score: 34, label: "Bullish", agreement: 0.8, votes: [{ id: "flows", vote: 0.6, why: "FIIs bought ₹10,308 cr" }] },
-  record: { called: 10, right: 7, hitRate: 0.7, last: [], rule: "The rule." },
+  record: { called: 10, right: 4, hitRate: 0.4, avgPct: -0.06, t: -0.5, proven: false, need: 40, fromClose: { called: 12, right: 8 }, last: [], rule: "The rule." },
   times: {},
   errors: {},
   rule: "Pivots: P = (H+L+C)/3.",
@@ -43,11 +43,14 @@ test("the fifteen readings and the lean, each in its own section; a stock opens 
   api.mockResolvedValue(data);
   const opened = jest.fn();
   const { container } = render(<TradeSetup onOpen={opened} />);
-  await waitFor(() => expect(container.querySelector(".ts-leanbox")).toBeTruthy());
+  await waitFor(() => expect(container.querySelector(".ts-votes")).toBeTruthy());
   expect(api).toHaveBeenCalledWith("/api/admin/market/setup");
-  expect(container.querySelector(".ts-leanbox").textContent).toMatch(/Setup leanBullishscore \+34 · 80% of the weight agrees/);
-  expect(container.textContent).toMatch(/the 9:14 lean was right on 7 of 10 called sessions \(70%\)/);
+  expect(container.textContent).toMatch(/Why bullish/);
+  // the record from the open leads; the one that counts the gap is named as such
+  expect(container.textContent).toMatch(/From the open to the close NIFTY went the lean's way on 4 of 10 called sessions \(40%\), -0\.06% on average: not proven, so no reason for a trade by itself\./);
+  expect(container.textContent).toMatch(/with a gap nobody can trade any more, 8 of 12\./);
   expect(container.textContent).toMatch(/NIFTY 50 above its pivot ₹26200\./);
+  fireEvent.click(screen.getByRole("tab", { name: "Options" })); // each reading in full has its own tab
   expect(container.querySelector(".ts-four").textContent).toMatch(/NIFTY callsMost OI26500 \(42\.0 L\)Most added26400 \(\+9\.0 L\)Most shed26000 \(-3\.0 L\)/);
   expect(container.textContent).toMatch(/\+₹10,308 cr/);
   expect(container.textContent).toMatch(/−₹4,860 cr/);
@@ -57,15 +60,19 @@ test("the fifteen readings and the lean, each in its own section; a stock opens 
   expect(container.querySelector(".ts-builds").textContent).toMatch(/Short covering 73/);
   expect(container.textContent).toMatch(/HDFCBANK68\.2%1\.6×\+1\.10%/);
   // the ban as rows since 28 Nov 2026: a BAN tag, the stock (it opens on the Desk) and what the ban allows
+  fireEvent.click(screen.getByRole("tab", { name: "Delivery & ban" }));
   const ban = screen.getByRole("list", { name: "Stocks in the F&O ban" });
   expect(ban.textContent).toMatch(/BANMANAPPURAM/);
   expect(ban.textContent).toMatch(/F&O: reduce only · Cash: open/);
   // the first-sight panel: the lean, both indices against their levels, the flows, the breadth and the ban
+  fireEvent.click(screen.getByRole("tab", { name: "Overview" }));
   const glance = screen.getByRole("region", { name: "At a glance" });
+  expect(glance.textContent).toMatch(/Bullishscore \+34 · 80% agreeNot proven: right 4 of 10 from the open/);
   expect(glance.textContent).toMatch(/NIFTY 5026,300▲ above pivot 26,200/);
   expect(glance.textContent).toMatch(/Support R1 26,300Resistance R2 26,400/);
   expect(glance.textContent).toMatch(/F&O ban1 stockMANAPPURAM/);
-  fireEvent.click(screen.getAllByRole("button", { name: "ABB" }).find((b) => b.classList.contains("ts-sym")));
+  fireEvent.click(screen.getByRole("tab", { name: "Build-ups" }));
+  fireEvent.click(screen.getByRole("button", { name: "ABB" }));
   expect(opened).toHaveBeenCalledWith("ABB");
   fireEvent.click(screen.getByRole("button", { name: "Last session" }));
   expect(screen.getByRole("button", { name: "Last session" }).getAttribute("aria-pressed")).toBe("true");

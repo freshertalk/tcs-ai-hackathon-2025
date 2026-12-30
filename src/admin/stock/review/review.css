@@ -205,6 +205,17 @@
   gap: 8px;
   font-size: var(--t-small);
 }
+/* one set of columns for the whole list, so that every bar starts and ends (and has its zero) at the same place */
+@supports (grid-template-columns: subgrid) {
+  .rv-bars {
+    grid-template-columns: minmax(64px, 28%) minmax(0, 1fr) auto;
+    column-gap: 8px;
+  }
+  .rv-bars li {
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+  }
+}
 .rv-bars__k {
   padding: 0;
   border: 0;

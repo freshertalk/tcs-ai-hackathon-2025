@@ -960,3 +960,47 @@ test("loss shield: switched off by the owner it refuses nothing, and only a trad
   const pre = (await s.request("POST", "/api/admin/trading/preview", { cookie: s.admin, body: buyInfy(s) })).json;
   assert.equal(pre.checks.find((c) => c.id === "shield"), undefined);
 });
+
+test("30 Dec 2026: a price between two of NSE's steps goes on the step: never a worse limit, never a later stop, and it says so", async (t) => {
+  const s = await boot();
+  t.after(s.close);
+  await s.connectKite();
+  await on(s);
+  const steps = { INFY: 0.1, TCS: 0.1, MRF: 5, SBIN: 0.05, IDEA: 0.01 };
+  s.made.trading.market.tickOf = async (symbol) => steps[symbol] || null;
+  const send = async (body) => (await s.request("POST", "/api/admin/trading/orders", { cookie: s.admin, body: { exchange: "NSE", product: "MIS", confirm: true, clientRef: s.ref(), ...body } })).json;
+  const last = () => s.kite.writes().filter((w) => /^\/orders/.test(w.path)).slice(-1)[0].form;
+
+  // a buy limit goes down to the step, a protective sell stop goes up to it
+  const buy = await send({ symbol: "INFY", side: "BUY", type: "LIMIT", quantity: 1, price: 1500.05 });
+  assert.equal(last().price, "1500");
+  assert.deepEqual(buy.stepped, { step: 0.1, moved: [{ field: "price", from: 1500.05, to: 1500 }] });
+  await send({ symbol: "TCS", side: "SELL", type: "SL-M", quantity: 10, trigger: 3920.05, reduceOnly: true });
+  assert.equal(last().trigger_price, "3920.1");
+  // trigger and limit move the same way, so the pair stays in order
+  await send({ symbol: "TCS", side: "SELL", type: "SL", quantity: 10, trigger: 3920.04, price: 3918.01, reduceOnly: true });
+  assert.deepEqual([last().trigger_price, last().price], ["3920.1", "3918.1"]);
+  // already on the step: nothing is moved or said
+  const plain = await send({ symbol: "SBIN", side: "BUY", type: "LIMIT", quantity: 1, price: 800.05 });
+  assert.equal(last().price, "800.05");
+  assert.equal(plain.stepped, undefined);
+
+  // the check before the press names the price that will go
+  const check = (await s.request("POST", "/api/admin/trading/preview", { cookie: s.admin, body: { exchange: "NSE", symbol: "INFY", side: "BUY", type: "LIMIT", product: "MIS", quantity: 1, price: 1500.05 } })).json;
+  assert.match(check.checks.find((c) => c.id === "step").text, /steps of ₹0\.10: the price goes as ₹1,500, not ₹1,500\.05/);
+  assert.equal(s.kite.marginLegs[0].price, 1500);
+
+  // a change to a waiting order follows the same rule, by the order's own side (INFY 250001 is a buy)
+  await s.request("PUT", "/api/admin/trading/orders/regular/250001", { cookie: s.admin, body: { confirm: true, price: 1398.17, clientRef: s.ref() } });
+  assert.equal(last().price, "1398.1");
+
+  // the step is not known, or its reading fails: the price goes as it was asked, as before
+  delete steps.TCS;
+  await send({ symbol: "TCS", side: "SELL", type: "LIMIT", quantity: 1, price: 3970.03 });
+  assert.equal(last().price, "3970.03");
+  s.made.trading.market.tickOf = () => {
+    throw new Error("no list");
+  };
+  await send({ symbol: "TCS", side: "SELL", type: "LIMIT", quantity: 1, price: 3971.05 });
+  assert.equal(last().price, "3971.05");
+});

@@ -37,7 +37,7 @@ const DECIDE = [6, 9, 12, 18, 24, 30, 36, 42, 48, 54, 60]; // the replay's decis
 const num = (x) => typeof x === "number" && Number.isFinite(x);
 const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
 const r3 = (x) => (num(x) ? Math.round(x * 1000) / 1000 : null);
-const r05 = (x) => (num(x) ? Math.round(x * 20) / 20 : null);
+const { onBand: r05 } = require("./ticks"); // the step of the stock's price band (30 Dec 2026; it was 5 paise for every stock)
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 const pct = (a, b) => (num(a) && num(b) && b !== 0 ? ((a - b) / b) * 100 : null);
 const dateOf = (ms) => new Date(ms + IST).toISOString().slice(0, 10);

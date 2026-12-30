@@ -88,9 +88,9 @@ test("open interest against the price, in a trader's words; the daily levels; a 
   days[29] = { ...days[29], h: 104, l: 98, c: 102 };
   const lv = basicLevels(days);
   assert.deepEqual([lv.high, lv.low, lv.close], [104, 98, 102]);
-  assert.equal(lv.pivot, 101.35); // (104 + 98 + 102) / 3, on NSE's 5-paise tick
-  assert.equal(lv.r1, 104.65);
-  assert.equal(lv.s1, 98.65);
+  assert.equal(lv.pivot, 101.33); // (104 + 98 + 102) / 3, on the step of a stock under 250 rupees (a paisa)
+  assert.equal(lv.r1, 104.67);
+  assert.equal(lv.s1, 98.67);
   assert.deepEqual([lv.high20, lv.low20], [110, 90]);
   assert.equal(basicLevels(days.slice(0, 10)), null);
   // a stock that moves twice the market every session has a beta of 2

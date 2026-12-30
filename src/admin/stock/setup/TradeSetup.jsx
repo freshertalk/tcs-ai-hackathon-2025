@@ -10,19 +10,19 @@ import Skeleton from "../../ux/Skeleton";
 import { PageBar, PageHead, PagePart, usePageTab } from "../../ux/PageKit";
 import "./setup.css";
 import PageAi, { usePageReview } from "../review/PageAi";
-import { SetupInsights } from "../review/Insights";
+import SetupInsights from "../review/insights/Setup";
 import SensexNow from "../SensexNow";
 
-// The Journal's anatomy (23 Nov 2026): the head card, the sticky bar with the morning's headline readings, and the
-// readings in tabs — with "All 15" first, because this is a checklist read top to bottom before the open. Every part
-// stays mounted behind its tab.
+// The Journal's anatomy (23 Nov 2026): the head card, the sticky bar with the morning's headline readings, and the readings in tabs.
+// 30 Dec 2026: the first tab is what a trader acts on (the lean with its record, the levels nearest the price, the stocks that stand
+// out); the fifteen readings in full are one press away. It was one page of 3,700 px on a phone, with VIX, PCR and the flows three times.
 const PARTS = [
-  { id: "all", label: "All 15", tip: "Every reading on one page, as a checklist." },
-  { id: "levels", label: "Levels", tip: "1–2: pivots from the last session beside the option walls." },
-  { id: "options", label: "Options", tip: "3–6: where call and put writers are building and leaving." },
-  { id: "flows", label: "Flows · PCR · VIX", tip: "7–9: FII/DII cash flows, the put-call ratio and India VIX." },
-  { id: "builds", label: "Build-ups", tip: "10–13: every F&O stock's near-month future." },
-  { id: "delivery", label: "Delivery & ban", tip: "14–15: high delivery and the F&O ban list." },
+  { id: "all", label: "Overview", tip: "The lean and its record, both indices against their levels, and the stocks that stand out." },
+  { id: "levels", label: "Levels", tip: "Pivots from the last session beside the option walls." },
+  { id: "options", label: "Options", tip: "Where call and put writers are building and leaving." },
+  { id: "flows", label: "Flows · PCR · VIX", tip: "FII/DII cash flows, the put-call ratio and India VIX." },
+  { id: "builds", label: "Build-ups", tip: "Every F&O stock's near-month future." },
+  { id: "delivery", label: "Delivery & ban", tip: "High delivery and the F&O ban list." },
 ];
 const PART_IDS = PARTS.map((p) => p.id);
 
@@ -72,6 +72,17 @@ function Levels({ x }) {
   );
 }
 
+/** "26500 (42.0 L) · 26400 (9.0 L)": a strike and its figure stay on one line. */
+const strikes = (list, words) =>
+  list.length
+    ? list.map((o, i) => (
+        <React.Fragment key={o.strike}>
+          {i ? " · " : ""}
+          <span className="ts-nb">{`${o.strike} (${words(o)})`}</span>
+        </React.Fragment>
+      ))
+    : null;
+
 function OptionSide({ title, x }) {
   return (
     <div className="ts-opt">
@@ -82,11 +93,11 @@ function OptionSide({ title, x }) {
         <>
           <dl>
             <dt>Most OI</dt>
-            <dd>{x.maxOi.map((o) => `${o.strike} (${lakh(o.oi)})`).join(" · ") || "—"}</dd>
+            <dd>{strikes(x.maxOi, (o) => lakh(o.oi)) || "—"}</dd>
             <dt>Most added</dt>
-            <dd>{x.changeKnown ? x.maxAdded.map((o) => `${o.strike} (+${lakh(o.oiChange)})`).join(" · ") || "none" : "from the next reading"}</dd>
+            <dd>{x.changeKnown ? strikes(x.maxAdded, (o) => `+${lakh(o.oiChange)}`) || "none" : "from the next reading"}</dd>
             <dt>Most shed</dt>
-            <dd>{x.changeKnown ? x.maxShed.map((o) => `${o.strike} (${lakh(o.oiChange)})`).join(" · ") || "none" : "from the next reading"}</dd>
+            <dd>{x.changeKnown ? strikes(x.maxShed, (o) => lakh(o.oiChange)) || "none" : "from the next reading"}</dd>
           </dl>
           <small className="ts-dim">expiry {x.expiry}</small>
         </>
@@ -188,6 +199,12 @@ function GlanceIndex({ title, x }) {
   );
 }
 
+/** What the lean has been worth from the open, in a few words. */
+function recordWords(r) {
+  if (!r || !r.called) return "Not measured yet";
+  return `${r.proven ? "Proven" : "Not proven"}: right ${r.right} of ${r.called} from the open`;
+}
+
 /** The first-sight panel: what to know before the open, in one row. */
 function Glance({ d, lean, leanCls }) {
   const b = d.build || d.prevBuild;
@@ -205,6 +222,7 @@ function Glance({ d, lean, leanCls }) {
         <span className="ts-meter" aria-hidden="true">
           <i style={{ left: `${Math.max(0, Math.min(100, 50 + (lean.score || 0) / 2))}%` }} />
         </span>
+        <span className="ts-dim">{recordWords(d.record)}</span>
       </div>
       <GlanceIndex title="NIFTY 50" x={d.nifty} />
       <SensexNow as="tile" className="ts-g" />
@@ -342,8 +360,6 @@ export default function TradeSetup({ onOpen }) {
           { label: "Lean score", value: sgn(lean.score, 0), tone: lean.score >= 12 ? "up" : lean.score <= -12 ? "down" : "" },
           { label: "India VIX", value: d.vix ? inr(d.vix.last) : null, tone: d.vix && d.vix.last >= 20 ? "warn" : "" },
           { label: "PCR NIFTY", value: d.pcr ? d.pcr.nifty : null },
-          { label: "FII cash", value: d.flows && d.flows.fii ? crore(d.flows.fii.net) : null, tone: d.flows && d.flows.fii ? (d.flows.fii.net > 0 ? "up" : d.flows.fii.net < 0 ? "down" : "") : "", more: true },
-          { label: "F&O ban", value: d.ban ? `${d.ban.symbols.length} stock${d.ban.symbols.length === 1 ? "" : "s"}` : null, more: true },
         ]}
         tabs={PARTS}
         tab={part}
@@ -356,40 +372,37 @@ export default function TradeSetup({ onOpen }) {
       <section className={`sr-card ts ts-lean ${leanCls}`} aria-labelledby="ts-h" data-jump="Setup lean">
         <div className="sr-card__head">
           <div>
-            <h2 id="ts-h">Setup lean</h2>
+            <h2 id="ts-h">Why {lean.label ? lean.label.toLowerCase() : "no lean yet"}</h2>
             <p>
-              The six readings weighed into one lean · updated {stamp(d.asOf)}
+              {lean.readings ?? lean.votes.length} of {lean.of || 6} readings in, each from −1 (bearish) to +1 (bullish) · {stamp(d.asOf)}
             </p>
           </div>
         </div>
-        <div className="ts-leanrow">
-          <div className="ts-leanbox">
-            <small>Setup lean</small>
-            <b>{lean.label || "—"}</b>
-            <span>
-              score {sgn(lean.score, 0)} · {Math.round((lean.agreement || 0) * 100)}% of the weight agrees · {lean.readings ?? lean.votes.length} of {lean.of || 6} readings in
-            </span>
-          </div>
-          <ul className="ts-votes">
-            {lean.votes.map((v) => (
-              <li key={v.id}>
-                <span className={tone(v.vote)}>{sgn(v.vote)}</span>
-                <span>{v.why}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
+        <ul className="ts-votes">
+          {lean.votes.map((v) => (
+            <li key={v.id}>
+              <span className={tone(v.vote)}>{sgn(v.vote)}</span>
+              <span>{v.why}</span>
+            </li>
+          ))}
+        </ul>
         <p className="ts-dim">
-          Record: {rec.called ? `the 9:14 lean was right on ${rec.right} of ${rec.called} called sessions (${Math.round(rec.hitRate * 100)}%)` : "scored from the first session it is written down (9:14, against NIFTY's close)"}. {rec.rule}
+          <b>Record.</b>{" "}
+          {rec.called
+            ? `From the open to the close NIFTY went the lean's way on ${rec.right} of ${rec.called} called sessions (${Math.round(rec.hitRate * 100)}%), ${sgn(rec.avgPct)}% on average${rec.proven ? "" : ": not proven, so no reason for a trade by itself"}.${rec.fromClose && rec.fromClose.called ? ` Counted from the previous close, with a gap nobody can trade any more, ${rec.fromClose.right} of ${rec.fromClose.called}.` : ""}`
+            : "Scored from the first session it is written down before the open."}
         </p>
       </section>
+      {/* 28 Nov 2026: the readings in charts, and the AI's review of them */}
+      <SetupInsights d={d} onPick={onOpen} />
+      <PageAi page="setup" title="AI review of the setup" data={review} onDone={reloadReview} onOpen={onOpen} />
       </PagePart>
 
-      <PagePart id="levels" tab={part} all="all">
+      <PagePart id="levels" tab={part}>
       <section className="sr-card ts" aria-labelledby="ts-lv" data-jump="Key levels">
         <div className="sr-card__head">
           <div>
-            <h2 id="ts-lv">1–2 · Key levels</h2>
+            <h2 id="ts-lv">Key levels</h2>
             <p>Floor-trader pivots from the last finished session, beside the option walls</p>
           </div>
         </div>
@@ -406,11 +419,11 @@ export default function TradeSetup({ onOpen }) {
       </section>
       </PagePart>
 
-      <PagePart id="options" tab={part} all="all">
+      <PagePart id="options" tab={part}>
       <section className="sr-card ts" aria-labelledby="ts-op" data-jump="Options">
         <div className="sr-card__head">
           <div>
-            <h2 id="ts-op">3–6 · Options data</h2>
+            <h2 id="ts-op">Options data</h2>
             <p>Where call and put writers are building and leaving (open interest, and its change since the last session)</p>
           </div>
         </div>
@@ -423,11 +436,11 @@ export default function TradeSetup({ onOpen }) {
       </section>
       </PagePart>
 
-      <PagePart id="flows" tab={part} all="all">
+      <PagePart id="flows" tab={part}>
       <section className="sr-card ts" aria-labelledby="ts-mk" data-jump="Flows, PCR, VIX">
         <div className="sr-card__head">
           <div>
-            <h2 id="ts-mk">7–9 · Funds flow, put-call ratio, India VIX</h2>
+            <h2 id="ts-mk">Funds flow, put-call ratio, India VIX</h2>
           </div>
         </div>
         <div className="ts-tiles">
@@ -457,11 +470,11 @@ export default function TradeSetup({ onOpen }) {
       </section>
       </PagePart>
 
-      <PagePart id="builds" tab={part} all="all">
+      <PagePart id="builds" tab={part}>
       <section className="sr-card ts" aria-labelledby="ts-bu" data-jump="Build-ups">
         <div className="sr-card__head">
           <div>
-            <h2 id="ts-bu">10–13 · Futures build-ups</h2>
+            <h2 id="ts-bu">Futures build-ups</h2>
             <p>{d.buildBasis ? `Every F&O stock's near-month future: ${which === "now" && d.build ? d.buildBasis : "the last finished session against the one before"}` : "Every F&O stock's near-month future"}</p>
           </div>
           <div className="ts-switch" role="group" aria-label="Which build-ups">
@@ -477,12 +490,12 @@ export default function TradeSetup({ onOpen }) {
       </section>
       </PagePart>
 
-      <PagePart id="delivery" tab={part} all="all">
+      <PagePart id="delivery" tab={part}>
       <div className="ts-two">
         <section className="sr-card ts" aria-labelledby="ts-dl" data-jump="High delivery">
           <div className="sr-card__head">
             <div>
-              <h2 id="ts-dl">14 · High delivery</h2>
+              <h2 id="ts-dl">High delivery</h2>
               <p>F&amp;O stocks whose delivered share was well above their own average{d.deliveryAsOf ? ` · ${d.deliveryAsOf}` : ""}</p>
             </div>
           </div>
@@ -520,7 +533,7 @@ export default function TradeSetup({ onOpen }) {
         <section className="sr-card ts" aria-labelledby="ts-bn" data-jump="F&O ban">
           <div className="sr-card__head">
             <div>
-              <h2 id="ts-bn">15 · Stocks in the F&amp;O ban</h2>
+              <h2 id="ts-bn">Stocks in the F&amp;O ban</h2>
               <p>{d.ban ? `For trade date ${d.ban.date} (NSE)` : "Read from NSE from 8 AM"}</p>
             </div>
           </div>
@@ -537,13 +550,13 @@ export default function TradeSetup({ onOpen }) {
         </section>
       </div>
       </PagePart>
-      {/* 28 Nov 2026: the readings in charts, and the AI's review of them */}
-      <SetupInsights d={d} onPick={onOpen} />
-      <PageAi page="setup" title="AI review of the setup" data={review} onDone={reloadReview} onOpen={onOpen} />
-      <p className="hc__foot ts-foot">
-        {d.rule}
-        {errs.length ? ` Not read at the last try: ${errs.map(([k, v]) => `${k} (${v})`).join("; ")} — the last good reading is shown.` : ""}
-      </p>
+      {errs.length > 0 && <p className="ts-dim ts-foot">Not read at the last try: {errs.map(([k, v]) => `${k} (${v})`).join("; ")} — the last good reading is shown.</p>}
+      <details className="tr-fold ts-foot">
+        <summary>How each reading is worked out</summary>
+        <p className="ts-dim">
+          {d.rule} {rec.rule}
+        </p>
+      </details>
     </>
   );
 }

@@ -12,7 +12,7 @@ import { useNextSession } from "../NextSession";
 import { useExchangeNow } from "../clock/exchangeClock";
 import { PageBar, PageHead, PagePart, usePageTab } from "../ux/PageKit";
 import PageAi, { usePageReview } from "./review/PageAi";
-import { CalendarInsights } from "./review/Insights";
+import CalendarInsights from "./review/insights/Calendar";
 import PrintCalendar from "./calendar-print/PrintCalendar";
 
 const PARTS = [

@@ -62,7 +62,7 @@ const median = (xs) => {
   const m = Math.floor(a.length / 2);
   return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
 };
-const onTick = (x) => (num(x) ? r2(Math.round(x / 0.05) * 0.05) : null);
+const { onBand: onTick } = require("../market/ticks"); // the step of the stock's price band
 
 /* --------------------------------------------------------------------------------- the questions */
 

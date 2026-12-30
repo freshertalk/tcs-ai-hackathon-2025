@@ -358,10 +358,10 @@ signed-in person with the Stock workspace sees it; "Trade Analysis", "Positions"
 
 **First screen.** From the top: a head card with "Risk per trade" (a rupee box) and a radio group All / Favourable /
 A and B only (`Advisor.jsx:777-792`); a sticky bar with five figures (`:795-808`); then, if the board has rows,
-"Best readings today" (up to three cards), the charts panel `AdvisorInsights` and the AI review `PageAi` (`:814-818`);
-a one-line tally of proven / promising / unproven / no-edge counts (`:820-841`); the board (table, or cards on a
-phone or under 1,280 px, `:849-890`); on a wide monitor (`SPLIT`) a side panel with the picked stock's full reading
-(`:893-912`); finally the pooled record, the forward record and a folded "How to read this" (`:914-920`).
+"Best readings today" (up to three cards), the AI review `PageAi`; a one-line tally of proven / promising /
+unproven / no-edge counts; the board (table, or cards on a phone or under 1,280 px); on a wide monitor (`SPLIT`) a side
+panel with the picked stock's full reading. Since 30 December 2026 the pooled and the forward record are the tab
+"Record", the method is the tab "How to read", and the charts that drew the board a second time are gone.
 
 **What it reads and how it refreshes.**
 
@@ -829,7 +829,7 @@ of the pooled record (inferred from "your watchlist" wording; the server keeps t
 - Internal modules used heavily: `../../api` (`api`, `peek`), `../../visible` (`everyVisible`), `../../live`
   (`useTopics`, `onTopics`, `useLive`), `../analyzer/liveTicks` (`useLiveTicks`, `useTick`, `TickContext`),
   `../trade/TradeContext` (`useTrade`, `openTicket`), `../../ux/PageKit` (`PageHead`, `PageBar`, `PagePart`,
-  `SectionHead`, `usePageTab`), `../review/PageAi`, `../review/Insights`, `../review/charts`, `../../DatePicker`,
+  `SectionHead`, `usePageTab`), `../review/PageAi`, `../review/insights/`, `../review/charts`, `../../DatePicker`,
   `../../dialog/DialogProvider`, `../../live/prices`.
 - Browser APIs: `EventSource` (`LiveBoard.jsx:485-487`), `ResizeObserver` (`charts.jsx:36`), `localStorage`, `Audio`
   through `chime` (outside scope), `Intl` via `toLocaleString("en-IN")`.

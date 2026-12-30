@@ -9,7 +9,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { api } from "../../api";
 import { everyVisible } from "../../visible";
 import { Analyst, RecordDonut } from "../trade/StockResearch";
-import { StockInsights } from "./Insights";
+import StockInsights from "./insights/Stock";
 import "./review.css";
 
 export function useDeskReview(symbol) {

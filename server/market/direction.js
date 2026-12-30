@@ -26,8 +26,7 @@
 const isNum = (x) => typeof x === "number" && Number.isFinite(x);
 const r2 = (x) => (isNum(x) ? Math.round(x * 100) / 100 : null);
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
-const TICK = 0.05;
-const onTick = (x) => r2(Math.round(x / TICK) * TICK);
+const { onBand: onTick } = require("./ticks"); // the step of the stock's price band
 
 function lens(id, name, weight) {
   return { id, name, weight, score: 0, view: "neutral", evidence: [], available: true };

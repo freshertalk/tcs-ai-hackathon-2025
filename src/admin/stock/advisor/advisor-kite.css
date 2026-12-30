@@ -393,15 +393,6 @@
 .adm .tm-page[data-view="advisor"] .av-recs > .an-card {
   padding: 16px 18px;
 }
-@media (min-width: 1100px) and (max-width: 1599.98px) {
-  .adm .tm-page[data-view="advisor"] .av-recs {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    align-items: start;
-  }
-  .adm .tm-page[data-view="advisor"] .av-recs > .av-method {
-    grid-column: 1 / -1;
-  }
-}
 
 /* ---------------------------------------------------------------- narrower screens */
 @media (max-width: 760px) {
@@ -437,7 +428,7 @@
 
 /* beside the selected stock (1600px and wider) the board is narrower: it takes a little more of the width, and its captions
    wrap rather than scroll sideways */
-@media (min-width: 1600px) and (max-width: 2299.98px) {
+@media (min-width: 1600px) {
   .adm .tm-page[data-view="advisor"] .av--split {
     grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr);
   }

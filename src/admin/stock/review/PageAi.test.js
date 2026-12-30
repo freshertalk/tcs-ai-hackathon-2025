@@ -1,7 +1,11 @@
 import React from "react";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import PageAi from "./PageAi";
-import { AdvisorInsights, ScreenerInsights } from "./Insights";
+import ScreenerInsights from "./insights/Screener";
+import SetupInsights from "./insights/Setup";
+import PositionsInsights from "./insights/Positions";
+import CalendarInsights from "./insights/Calendar";
+import StockInsights from "./insights/Stock";
 
 const mockApi = jest.fn(() => Promise.resolve({}));
 jest.mock("../../api", () => ({ api: (...a) => mockApi(...a) }));
@@ -36,20 +40,20 @@ test("the review shows the AI's picks, repeats with counts, and a paid model run
   expect(mockApi).toHaveBeenCalledWith("/api/admin/review/advisor/ai", { method: "POST", body: { index: "", provider: "anthropic", model: "c1" } });
 });
 
-test("the charts count grades, breadth and RSI from the board", () => {
-  const best = (grade, side, kind) => ({ grade, side, kind, winPct: 60, expR: 0.4, n: 30 });
-  render(<AdvisorInsights rows={[{ symbol: "A1", available: true, best: best("A", "long", "day") }, { symbol: "B1", available: true, best: best("B", "short", "swing") }, { symbol: "N1", available: true, best: null }]} />);
-  expect(screen.getByRole("img", { name: /Grades today: A · proven 1, B · promising 1, No edge 1/ })).toBeTruthy();
+test("the charts count breadth and RSI from the board", () => {
   render(<ScreenerInsights breadth={{ advances: 3, declines: 1, unchanged: 0 }} rows={[{ symbol: "X", changePct: 1.2, rsi: 72, vsVwapPct: 0.4 }, { symbol: "Y", changePct: -0.8, rsi: 25, vsVwapPct: -0.2 }]} />);
   expect(screen.getByRole("img", { name: /Breadth: Advancing 3, Declining 1/ })).toBeTruthy();
   expect(screen.getByRole("img", { name: /RSI spread: < 30 1, .*≥ 70 1/ })).toBeTruthy();
 });
 
 test("the setup and book charts: build-ups, flows, the P&L by position and holdings by value", () => {
-  const { SetupInsights, PositionsInsights } = require("./Insights");
-  render(<SetupInsights d={{ lean: { label: "Mildly up", votes: [{ id: "nifty", label: "NIFTY vs pivot", vote: 0.5, why: "above" }] }, build: { counts: { "long build-up": 30, "short covering": 10, "short build-up": 5, "long unwinding": 5 }, lists: {} }, flows: { fii: { net: -1200 }, dii: { net: 900 } }, delivery: [], ban: { symbols: ["GAMMA"] } }} />);
-  expect(screen.getByText(/80% of F&O futures building up or covering · 1 in the F&O ban/)).toBeTruthy();
-  expect(screen.getByText("−₹1,200 cr")).toBeTruthy();
+  const setup = { build: { counts: {}, lists: { "long build-up": [{ symbol: "ALFA", changePct: 2.1, oiChangePct: 9.4 }], "short build-up": [{ symbol: "GAMMA", changePct: -1.8, oiChangePct: 6.2 }] } }, delivery: [{ symbol: "BETA", delivPct: 68.2, vsAvg: 1.6, changePct: 1.1 }], ban: { symbols: ["GAMMA"] } };
+  const { container: cs, unmount: us } = render(<SetupInsights d={setup} />);
+  expect(cs.textContent).toMatch(/ALFA\+2\.10% · OI \+9\.4%GAMMA−1\.80% · OI \+6\.2% · in the F&O ban/);
+  expect(cs.textContent).toMatch(/BETA68\.2% · 1\.6×/);
+  us();
+  // nothing stands out: no empty card
+  expect(render(<SetupInsights d={{ build: null, delivery: [] }} />).container.innerHTML).toBe("");
   render(<PositionsInsights positions={[{ symbol: "A", product: "MIS", quantity: 5, pnl: 400 }, { symbol: "B", product: "CNC", quantity: -2, pnl: -150 }]} holdings={[{ symbol: "H", current: 1000, pnlPct: 5 }]} />);
   expect(screen.getByText("+₹400")).toBeTruthy();
   expect(screen.getByRole("img", { name: /Holdings by value: H 100/ })).toBeTruthy();
@@ -58,7 +62,6 @@ test("the setup and book charts: build-ups, flows, the P&L by position and holdi
 });
 
 test("the Calendar charts: the next expiry on each exchange, holidays ahead, and your results by kind of day", () => {
-  const { CalendarInsights } = require("./Insights");
   const cal = {
     today: "2026-11-28",
     expiries: [{ date: "2026-12-01", kind: "weekly", exchange: "NSE", daysLeft: 3 }, { date: "2026-12-04", kind: "weekly", exchange: "BSE", daysLeft: 6 }, { date: "2026-12-29", kind: "monthly", exchange: "NSE", daysLeft: 31 }],
@@ -75,7 +78,6 @@ test("the Calendar charts: the next expiry on each exchange, holidays ahead, and
 });
 
 test("the Desk's stock charts: score by group, setups, nearest levels, momentum and the event days ahead", () => {
-  const { StockInsights } = require("./Insights");
   const a = {
     score: { value: 34, label: "Bullish", factors: [{ group: "Trend", points: 20, max: 30 }, { group: "Momentum", points: -5, max: 30 }] },
     levels: { atr: { pctOfPrice: 1.8 }, supports: [{ price: 95, touches: 3 }], resistances: [{ price: 110, touches: 2 }], week52: { positionPct: 64 } },

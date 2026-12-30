@@ -23,6 +23,7 @@
 
 const { forecastOpen, walkForward, learnFrom, lessonsOf, emptyLearning, LEARN_RULES, usBefore, usMove, cueFix } = require("./market/openfc");
 const { buildOutlook } = require("./market/outlook");
+const { onStep } = require("./market/ticks");
 
 const IST = 5.5 * 3600 * 1000;
 const COLLECTION = "open_forecasts";
@@ -380,7 +381,7 @@ class OpenForecast {
       predicted: r.predicted,
       band: { low: r.band.low, high: r.band.high, halfPct: r2(r.band.halfPct) },
       usualMissPct: r.usualMissPct,
-      experts: Object.fromEntries(Object.entries(r.experts || {}).map(([k, v]) => [k, { gapPct: r2(v), price: num(v) ? Math.round(r.prevClose * (1 + v / 100) * 20) / 20 : null, weight: r.weights && num(r.weights[k]) ? Math.round(r.weights[k] * 100) : 0, missPct: r.expertMiss && num(r.expertMiss[k]) ? r2(r.expertMiss[k]) : null }])),
+      experts: Object.fromEntries(Object.entries(r.experts || {}).map(([k, v]) => [k, { gapPct: r2(v), price: num(v) ? onStep(r.prevClose * (1 + v / 100), { index: Boolean(r.isIndex) }) : null, weight: r.weights && num(r.weights[k]) ? Math.round(r.weights[k] * 100) : 0, missPct: r.expertMiss && num(r.expertMiss[k]) ? r2(r.expertMiss[k]) : null }])),
       bias: r2(r.bias),
       dividend: r.dividend ? { rs: r.dividend.rs, pct: r2(r.dividend.pct) } : null,
       cue: r.cue ? { gapPct: r2(r.cue.gapPct), usedPct: r2(r.cue.usedPct), source: r.cue.source, basis: r.cue.basis } : null,

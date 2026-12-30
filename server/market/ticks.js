@@ -17,4 +17,13 @@ function onBand(x) {
   const t = bandTick(x);
   return Math.round(Math.round(x / t) * t * 100) / 100;
 }
-module.exports = { bandTick, onBand };
+/** The step of a price that may not be an NSE stock's: an index, a future and an option are quoted in 5 paise at any price. */
+function stepOf(price, { exchange = "NSE", index = false } = {}) {
+  return index || !/^(NSE|BSE)$/i.test(exchange || "NSE") ? 0.05 : bandTick(price);
+}
+const onStep = (x, what) => {
+  if (typeof x !== "number" || !Number.isFinite(x)) return null;
+  const t = stepOf(x, what);
+  return Math.round(Math.round(x / t) * t * 100) / 100;
+};
+module.exports = { bandTick, onBand, stepOf, onStep };

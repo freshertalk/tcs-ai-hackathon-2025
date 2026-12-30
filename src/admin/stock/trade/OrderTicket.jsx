@@ -145,6 +145,8 @@ export default function OrderTicket({ prefill, enabled, connected, limits, onClo
   const failed = check ? check.checks.filter((c) => !c.ok && c.id !== "switch") : [];
   // 27 Dec 2026: the Loss Shield's verdict when it ALLOWS the order, in the server's own words: what it could lose at the
   // stop, of what one trade may lose. (A refusal is among the failed checks above, with the size that fits.)
+  // 30 Dec 2026: the server puts a price on the stock's own step before it is sent; when that moves it, say so before the press
+  const stepNote = check ? check.checks.find((c) => c.id === "step") : null;
   const shielded = check && check.shield && check.shield.ok && check.shield.risk ? check.checks.find((c) => c.id === "shield") : null;
 
   const send = async () => {
@@ -350,6 +352,7 @@ export default function OrderTicket({ prefill, enabled, connected, limits, onClo
                 </div>
               </dl>
             )}
+            {stepNote && <p className="tr-note">{stepNote.text}</p>}
             {shielded && <p className="tr-note">{shielded.text}</p>}
             {failed.map((c) => (
               <p key={c.id} className="tr-note is-warn">
@@ -380,6 +383,7 @@ export default function OrderTicket({ prefill, enabled, connected, limits, onClo
                 {check.available !== null ? ` · available ${inr(check.available)}` : ""}
               </p>
             )}
+            {stepNote && <p className="tr-note">{stepNote.text}</p>}
             {shielded && <p className="tr-note">{shielded.text}</p>}
             {failed.map((c) => (
               <p key={c.id} className="tr-note is-warn">

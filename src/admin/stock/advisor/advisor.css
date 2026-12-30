@@ -751,9 +751,6 @@
 .av-recs > .an-card {
   margin-top: 0 !important;
 }
-.av-recs > .av-method {
-  grid-column: 1 / -1;
-}
 .av-board {
   margin-top: 0 !important;
 }
@@ -761,46 +758,14 @@
   margin: 0;
 }
 
-/* the method: one line until opened */
-.av-method > summary {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 12px;
-  cursor: pointer;
-  list-style: none;
-  font-size: var(--t-base);
-}
-.av-method > summary::-webkit-details-marker {
-  display: none;
-}
-.av-method > summary::before {
-  content: "▸";
-  color: var(--ink-3);
-  font-size: var(--t-small);
-}
-.av-method[open] > summary::before {
-  content: "▾";
-}
-.av-method > summary span {
-  font-size: var(--t-small);
-  color: var(--ink-3);
-}
-.av-method[open] > summary {
-  margin-bottom: 10px;
-}
-
 /* ---- wide: the board on the left, the picked stock beside it */
 .av--split {
   grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
-  grid-template-areas: "main side" "recs side";
+  grid-template-areas: "main side";
   align-items: start;
 }
 .av--split .av-main {
   grid-area: main;
-}
-.av--split .av-recs {
-  grid-area: recs;
 }
 .av--split .av-side {
   grid-area: side;
@@ -849,23 +814,6 @@
   position: static;
   max-width: none;
   padding: 4px 0 0;
-}
-@media (min-width: 2300px) {
-  /* a very wide monitor: board, reading and the two records, all at once */
-  .av--split {
-    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) minmax(0, 0.85fr);
-    grid-template-areas: "main side recs";
-  }
-  .av--split .av-recs {
-    grid-template-columns: 1fr;
-    position: sticky;
-    top: calc(var(--tm-top, 46px) + 8px);
-    max-height: calc(100vh - var(--tm-top, 46px) - 16px);
-    overflow-y: auto;
-  }
-  .av--split .av-sides {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
 
 /* ---- phone: a card per stock */
@@ -938,6 +886,19 @@
   font-size: var(--t-small);
   color: var(--ink-3);
   line-height: 1.7;
+}
+/* nothing to act on: the name, the price and why, on one line */
+.av-cd--slim {
+  padding-block: 7px !important;
+}
+.av-cd--slim .av-cd__top {
+  align-items: center;
+}
+.av-cd--slim .av-cd__top > span:first-child {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
 }
 .av-cd__nums {
   display: grid;
@@ -1071,16 +1032,10 @@
     justify-content: flex-start;
   }
 }
-/* what stays on screen beside the board (the selected stock; the records on a very wide monitor) sits under the row of
+/* what stays on screen beside the board (the selected stock) sits under the row of
    jumps (or the goal strip, whichever is taller — both stick at the top bar's edge) and the page bar below it */
 @media (min-width: 761px) {
   .adm .tm .av--split .av-side {
-    top: calc(var(--tm-top, 46px) + max(var(--pj-h, 0px), var(--dg-h, 0px)) + var(--wk-bar-h, 8px));
-    max-height: calc(100vh - var(--tm-top, 46px) - max(var(--pj-h, 0px), var(--dg-h, 0px)) - var(--wk-bar-h, 8px) - 8px);
-  }
-}
-@media (min-width: 2300px) {
-  .adm .tm .av--split .av-recs {
     top: calc(var(--tm-top, 46px) + max(var(--pj-h, 0px), var(--dg-h, 0px)) + var(--wk-bar-h, 8px));
     max-height: calc(100vh - var(--tm-top, 46px) - max(var(--pj-h, 0px), var(--dg-h, 0px)) - var(--wk-bar-h, 8px) - 8px);
   }

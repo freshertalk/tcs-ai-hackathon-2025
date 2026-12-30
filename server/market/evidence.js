@@ -64,10 +64,11 @@ const TIERS = ["strong", "clear", "slight"];
 
 const num = (x) => typeof x === "number" && Number.isFinite(x);
 const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
+const { onBand } = require("./ticks"); // the step of the stock's price band
 const r4 = (x) => (num(x) ? Math.round(x * 10000) / 10000 : null);
 const clip = (x, a) => (x > a ? a : x < -a ? -a : x);
 const sgn = (x) => (x > 0 ? 1 : x < 0 ? -1 : 0);
-const px = (x) => (num(x) ? (Math.round(x * 20) / 20).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—");
+const px = (x) => (num(x) ? onBand(x).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—");
 const pc0 = (p) => `${Math.round(p * 100)}%`;
 const qty = (n) => (num(n) ? Math.round(n).toLocaleString("en-IN") : "—");
 const sp = (x, d = 2) => (num(x) ? `${x > 0 ? "+" : ""}${x.toFixed(d)}%` : "—");
@@ -1123,7 +1124,7 @@ function levelsOf(P) {
   ];
   return list
     .filter(([, p]) => num(p) && p > 0)
-    .map(([name, p]) => ({ name, price: Math.round(p * 20) / 20, side: p >= last ? "above" : "below", awayPct: r2((p / last - 1) * 100), moves: r2((p / last - 1) / P.sigma) }))
+    .map(([name, p]) => ({ name, price: onBand(p), side: p >= last ? "above" : "below", awayPct: r2((p / last - 1) * 100), moves: r2((p / last - 1) / P.sigma) }))
     .sort((a, b) => b.price - a.price);
 }
 

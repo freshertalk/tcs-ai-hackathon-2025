@@ -1443,7 +1443,7 @@ class MarketService {
       } catch (_) {
         edge = null;
       }
-      out = buildOutlook({ candles: d.candles, forming, edge });
+      out = buildOutlook({ candles: d.candles, forming, edge, index: symbol === INDEX_SYMBOL || symbol in INDEX_TOKENS });
     }
     let options = null;
     if (this.mode() === "kite") {

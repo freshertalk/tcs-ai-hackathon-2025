@@ -30,7 +30,7 @@ import { Attention, HoldingGlance, MarginBar, OrderStats, PositionGlance, Positi
 import { attention, bookNumbers, holdingInsights, marginUse, minutesTo, orderAway, orderStats, posKey, roomToday } from "./positionMath";
 import "./trade.css";
 import PageAi, { usePageReview } from "../review/PageAi";
-import { PositionsInsights } from "../review/Insights";
+import PositionsInsights from "../review/insights/Positions";
 import ExitGuardCard from "../../exitguard/ExitGuardCard";
 import RiskGuardianCard from "../../riskguardian/RiskGuardian";
 
