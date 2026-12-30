@@ -205,3 +205,11 @@ The Desk of one stock was 6,439 px high on a laptop and 12,516 px on a phone, be
 
 - **Positions.** Order of the page: what needs attention, one panel per open position, the day in one block, the table, then the goal beside the Loss Shield, the two guards, the coach and the review. The day's figures stood on it three times; the third is gone. How the Loss Shield measures, the Exit Guard's settings (while it is on) and "The stock today" (on a phone) open on a press. Stop, entry, now and target are one row on a phone as well.
 - **Now.** The open positions stand above the market tiles. On a phone each stock of the board is two lines (price and VWAP; the next 15 and 5 minutes) with the early call under them when there is one, instead of a table to push sideways: 3,967 → 2,132 px with a full board. Of the automatic systems only those that need the owner are open, the others fold.
+
+## 13. The holidays of 2027, and a calendar that opens on the coming days (30 December 2026, evening)
+
+- **What was missing.** The server read NSE's list every weekday, and NSE's address still gave 2026 only. From 1 January every weekday of 2027 would have counted as a trading day: on 26 January the switch would have turned on, the learners would have waited for a session that never came, and the January expiry would have been a day out wherever the exchange's contract list was not at hand. The ten weekday closures of NSE's circular CMTR/78111 (22 December 2026) are in the table now; NSE's own list still replaces it when it comes.
+- **A year nobody has listed** is no longer "no holidays at all": the four national days, Maharashtra Day, Christmas and Good Friday (worked out) are closed in every year, and the year is still said to be unlisted. The health check warns from 24 December when next year's list is not in.
+- **Calendar** opens on the coming days (the next expiry of each exchange, the holidays ahead); expiries, holidays, clocks and the printed calendar are tabs, one press away: 6,426 → 1,126 px on a phone. A holiday is one line, those at weekends share one.
+- **AI Engine** opens on what the engine does now; the long read is its last tab. Features not used today are one line instead of twenty rows of zeros.
+- **One sign on a button.** Words that bring their own ("+ Add a brain", "Word ⤓") no longer get a second icon.

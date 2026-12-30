@@ -298,48 +298,6 @@
   display: grid;
   gap: 14px;
 }
-.eng-live__hero {
-  display: grid;
-  grid-template-columns: 74px minmax(0, 1fr);
-  gap: 16px;
-  align-items: center;
-}
-.eng-live__core {
-  position: relative;
-  width: 64px;
-  height: 64px;
-}
-.eng-live__core span {
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  border: 2px solid color-mix(in srgb, var(--accent) 70%, transparent);
-  animation: eng-ring 2.4s ease-out infinite;
-}
-.eng-live__core span:nth-child(2) {
-  animation-delay: 0.8s;
-}
-.eng-live__core span:nth-child(3) {
-  inset: 22px;
-  border: 0;
-  background: radial-gradient(circle, #f3d58c, var(--accent));
-  animation: eng-beat 1.6s ease-in-out infinite;
-}
-@keyframes eng-ring {
-  from {
-    transform: scale(0.35);
-    opacity: 1;
-  }
-  to {
-    transform: scale(1);
-    opacity: 0;
-  }
-}
-@keyframes eng-beat {
-  50% {
-    transform: scale(1.18);
-  }
-}
 .eng-live__chips {
   display: flex;
   flex-wrap: wrap;
@@ -439,9 +397,6 @@
   color: var(--ink-3);
   font-weight: 600;
 }
-.eng-live__table tr.is-idle {
-  color: var(--ink-3);
-}
 .eng-live__table .is-bad,
 .eng-live__recent li.is-bad > span:first-child {
   color: var(--down);
@@ -455,9 +410,6 @@
   color: var(--ink-2);
 }
 @media (max-width: 600px) {
-  .eng-live__hero {
-    grid-template-columns: minmax(0, 1fr);
-  }
   .eng-live__lanes > div {
     grid-template-columns: minmax(0, 1fr) auto;
   }
@@ -467,10 +419,39 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .eng-live__core span,
   .eng-live__dot,
   .eng-live__run li,
   .eng-live__recent li {
     animation: none;
   }
+}
+.eng-map > summary {
+  cursor: pointer;
+}
+.eng-map small {
+  color: var(--ink-3);
+  font-size: var(--t-small);
+}
+.eng-map ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+  gap: 0 24px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.eng-map li {
+  display: grid;
+  align-content: start;
+  gap: 1px;
+  padding: 7px 0;
+  border-top: 1px solid var(--line);
+  font-size: var(--t-small);
+}
+.eng-map li > span {
+  color: var(--ink-2);
+}
+/* a closed fold is its one line: as a grid its hidden part still took the gap */
+details.eng-card {
+  display: block;
 }

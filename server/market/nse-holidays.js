@@ -6,8 +6,10 @@
 // December). Weekends are never trading days, except an announced special session (the Union Budget day when it falls
 // on a weekend). A day the market is shut for everything but the Muhurat hour is treated as closed.
 //
-// A year that is not in the table is treated as "no holidays known": weekdays are trading days and `known` says so, so
-// a caller can be honest about it instead of confident.
+// A year nobody has listed yet (30 Dec 2026: 2027 was missing two days before it began, and 26 January would have been
+// taken for a trading day) still has closures that never change: the four national days, Maharashtra Day, Christmas and
+// Good Friday. Those are closed in every year; the rest of such a year's weekdays count as trading days, and `known`
+// stays false, so a caller can be honest about it instead of confident.
 //
 // NSE's OWN LIST (23 Nov 2026): the holiday service (holidays/nse-service.js) reads NSE's official trading-holiday list
 // every few hours and hands it here with setOfficial(). A year NSE has published is then read from NSE's list; the table
@@ -36,6 +38,28 @@ const CLOSED = {
     "2026-11-10": "Diwali — Balipratipada",
     "2026-11-24": "Prakash Gurpurb Sri Guru Nanak Dev",
     "2026-12-25": "Christmas",
+  },
+  // NSE circular NSE/CMTR/78111 of 22 December 2026 (BSE notice 20261222-8 of the same day): ten weekdays, nine at weekends
+  2027: {
+    "2027-01-26": "Republic Day",
+    "2027-03-06": "Mahashivratri",
+    "2027-03-10": "Id-Ul-Fitr (Ramadan Eid)",
+    "2027-03-22": "Holi",
+    "2027-03-26": "Good Friday",
+    "2027-04-14": "Dr. Baba Saheb Ambedkar Jayanti",
+    "2027-04-15": "Shri Ram Navami",
+    "2027-04-19": "Shri Mahavir Jayanti",
+    "2027-05-01": "Maharashtra Day",
+    "2027-05-17": "Bakri Id",
+    "2027-06-16": "Muharram",
+    "2027-08-15": "Independence Day",
+    "2027-09-04": "Ganesh Chaturthi",
+    "2027-10-02": "Mahatma Gandhi Jayanti",
+    "2027-10-09": "Dussehra",
+    "2027-10-29": "Diwali Laxmi Pujan (Muhurat trading only)",
+    "2027-10-30": "Diwali — Balipratipada",
+    "2027-11-14": "Prakash Gurpurb Sri Guru Nanak Dev",
+    "2027-12-25": "Christmas",
   },
 };
 const SPECIAL = { "2026-02-01": "Union Budget — special trading session" };
@@ -73,8 +97,34 @@ function setOfficial(years) {
 const officialLists = () => Object.fromEntries(Object.entries(OFFICIAL).map(([y, map]) => [y, Object.entries(map).map(([date, name]) => ({ date, name }))]));
 /** Is this year read from NSE's own list (true) or from the table (false)? */
 const isOfficial = (date) => Boolean(OFFICIAL[yearOf(date)]);
+// Good Friday: two days before Easter Sunday (the Gregorian computus)
+function goodFriday(year) {
+  const a = year % 19;
+  const b = Math.floor(year / 100);
+  const c = year % 100;
+  const h = (19 * a + b - Math.floor(b / 4) - Math.floor((b - Math.floor((b + 8) / 25) + 1) / 3) + 15) % 30;
+  const l = (32 + 2 * (b % 4) + 2 * Math.floor(c / 4) - h - (c % 4)) % 7;
+  const m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const n = h + l - 7 * m + 114;
+  return iso(Date.UTC(year, Math.floor(n / 31) - 1, (n % 31) + 1) - 2 * DAY);
+}
+const certain = {}; // by year, worked out once
+/** The closures that need no list: the same every year. */
+function certainClosures(year) {
+  if (!certain[year]) {
+    certain[year] = {
+      [`${year}-01-26`]: "Republic Day",
+      [goodFriday(year)]: "Good Friday",
+      [`${year}-05-01`]: "Maharashtra Day",
+      [`${year}-08-15`]: "Independence Day",
+      [`${year}-10-02`]: "Mahatma Gandhi Jayanti",
+      [`${year}-12-25`]: "Christmas",
+    };
+  }
+  return certain[year];
+}
 /** The closures in force for a year, and where they come from. */
-const closedFor = (year) => (OFFICIAL[year] ? OFFICIAL[year] : CLOSED[year] || null);
+const closedFor = (year) => OFFICIAL[year] || CLOSED[year] || (year >= 1990 && year <= 2100 ? certainClosures(year) : null);
 const sourceOf = (year) => (OFFICIAL[year] ? "nse" : CLOSED[year] ? "table" : "none");
 /** The table's own closures for a year (for the comparison with NSE's list). */
 const localClosed = (year) => ({ ...(CLOSED[year] || {}) });
@@ -117,4 +167,4 @@ function lastTradingDayOfMonth(date) {
   return iso(t);
 }
 
-module.exports = { isTradingDay, nextTradingDay, prevTradingDay, holidayName, closuresBetween, lastTradingDayOfMonth, known, isWeekend, SPECIAL, setOfficial, officialLists, isOfficial, sourceOf, localClosed };
+module.exports = { certainClosures, isTradingDay, nextTradingDay, prevTradingDay, holidayName, closuresBetween, lastTradingDayOfMonth, known, isWeekend, SPECIAL, setOfficial, officialLists, isOfficial, sourceOf, localClosed };

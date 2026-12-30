@@ -1,6 +1,7 @@
 // The Calendar workspace in the Journal's anatomy (23 Nov 2026): the head card, the sticky bar (the next trading day,
-// the next holiday, NSE's time, whether the holiday list is NSE's own) and the parts in tabs — with "Everything" first,
-// as the page was one long sheet before. The parts are the same components as before, kept mounted behind their tabs.
+// the next holiday, NSE's time, whether the holiday list is NSE's own) and the parts in tabs. The first tab is the coming
+// days only: the next expiries, the holidays ahead and your own results by kind of day (30 Dec 2026 — it was everything
+// on one sheet, 6,400 px on a phone). The other parts are the same components as before, one press away.
 
 import React from "react";
 import WorldClock from "./WorldClock";
@@ -15,12 +16,12 @@ import { CalendarInsights } from "./review/Insights";
 import PrintCalendar from "./calendar-print/PrintCalendar";
 
 const PARTS = [
-  { id: "all", label: "Everything", tip: "The clocks, the expiries and the holidays on one page." },
-  // 28 Nov 2026: the printable calendar — one page a month or the year on one page, saved as PDF, PNG or JPG, or printed
-  { id: "print", label: "Print calendar", tip: "A personal NSE trading calendar: one page a month or the whole year; print it or save it as PDF, PNG or JPG." },
-  { id: "clocks", label: "Clocks & converter", tip: "Six live clocks on exchange time and a time-zone converter." },
+  { id: "all", label: "Coming days", tip: "The next expiries, the holidays ahead and how you did on such days." },
   { id: "expiry", label: "Expiries", tip: "Every weekly and monthly NSE and BSE expiry, from the exchanges' own contract lists." },
   { id: "holidays", label: "Holidays", tip: "BSE / NSE holidays (NSE's own list) and NASDAQ holidays." },
+  { id: "clocks", label: "Clocks & converter", tip: "Six live clocks on exchange time and a time-zone converter." },
+  // 28 Nov 2026: the printable calendar — one page a month or the year on one page, saved as PDF, PNG or JPG, or printed
+  { id: "print", label: "Print", tip: "A personal NSE trading calendar: one page a month or the whole year; print it or save it as PDF, PNG or JPG." },
 ];
 const PART_IDS = PARTS.map((p) => p.id);
 
@@ -41,14 +42,14 @@ export default function CalendarView() {
     <>
       <PageHead
         title="Calendar"
-        text="Exchange time, the next trading day, every derivatives expiry and the holiday lists — read from the exchanges themselves and kept current by the server. The charts and the AI's plan for the coming days come first."
+        text="The next trading day, every expiry and the holiday lists, read from the exchanges themselves and kept current by the server."
       />
       <PageBar
         label={d ? d.next.label : "…"}
         labelTitle="Next trading day"
         kpis={[
           { label: "NSE time (IST)", value: <NseTime />, tip: "NSE's time, kept in step with India's time servers — not this computer's clock." },
-          { label: "Opens", value: d ? `${d.next.openClock}` : null },
+          { label: "Market opens", value: d ? `${d.next.short}, ${d.next.openClock}` : null },
           { label: "Next holiday", value: later ? `${later.short} · ${later.name}` : d ? "none listed" : null, more: true },
           { label: "Holiday list", value: d ? (d.verify.status === "match" ? "NSE ✓" : d.verify.status === "differs" ? "NSE (differs)" : "built-in") : null, tone: d && d.verify.status === "differs" ? "warn" : "", more: true, tip: d ? d.verify.text : undefined },
         ]}
@@ -64,15 +65,15 @@ export default function CalendarView() {
       <PagePart id="print" tab={part}>
         <PrintCalendar />
       </PagePart>
-      <PagePart id="clocks" tab={part} all="all">
+      <PagePart id="clocks" tab={part}>
         <WorldClock />
         <TimeConverter />
       </PagePart>
-      <PagePart id="expiry" tab={part} all="all">
+      <PagePart id="expiry" tab={part}>
         {/* every weekly and monthly derivatives expiry, from the exchanges' own contract lists (server/expiry.js) */}
         <ExpiryCalendar />
       </PagePart>
-      <PagePart id="holidays" tab={part} all="all">
+      <PagePart id="holidays" tab={part}>
         <div className="sr-two">
           <HolidayCalendar market="india" />
           <HolidayCalendar market="nasdaq" />

@@ -144,14 +144,17 @@ test("to the end of the year — and from 24 December to the end of the next, by
   const next = b.rows.filter((r) => r.date >= "2027-01-01");
   assert.equal(next.length, 52);
   assert.equal(next.filter((r) => r.kind === "monthly").length, 12);
-  // the January monthly is already the exchange's own date: Monday the 25th (Tuesday is Republic Day), though the desk holds no 2027 holiday list
+  // the January monthly is already the exchange's own date: Monday the 25th (Tuesday is Republic Day), as the holiday list says too
   const jan = next.find((r) => r.kind === "monthly");
   assert.deepEqual([jan.date, jan.day, jan.status, jan.moved, jan.uncertain], ["2027-01-25", "Monday", "listed", true, false]);
-  assert.match(jan.why, /the exchange lists this contract for Monday, not the usual Tuesday/);
-  // a date the exchange has not listed yet, in a year whose holidays the desk does not hold, says it may move
+  assert.match(jan.why, /Republic Day/);
+  // a date the exchange has not listed yet, in a year whose holidays are known, is taken as it is
   const feb = next.find((r) => r.date === "2027-02-23");
-  assert.deepEqual([feb.kind, feb.status, feb.uncertain], ["monthly", "scheduled", true]);
+  assert.deepEqual([feb.kind, feb.status, feb.uncertain], ["monthly", "scheduled", false]);
   assert.deepEqual(next.find((r) => r.date === "2027-03-30").status, "listed", "a quarterly contract the exchange lists far ahead is that month's own date");
+  // a year nobody has listed: such a date says it may still move
+  const far = X.build({ exchange: "NSE", parsed: X.parseList(csv(NFO())), today: "2027-12-24", from: "2027-12-24", until: "2028-02-29", cal }).rows.find((r) => r.date >= "2028-02-01");
+  assert.deepEqual([far.status, far.uncertain], ["scheduled", true]);
   // before the last week, what the exchange already lists for next year is offered as a line, not a calendar
   assert.deepEqual(X.beyond(X.parseList(csv(NFO())), "NSE", "2026-12-31"), [{ exchange: "NSE", date: "2027-01-25", day: "Monday", kind: "monthly" }]);
   assert.deepEqual(X.beyond(X.parseList(csv(BFO(), "BFO")), "BSE", "2026-12-31").map((x) => [x.date, x.kind]), [["2027-01-07", "weekly"], ["2027-01-28", "monthly"]]);
@@ -315,12 +318,12 @@ test("in the last week of December the next year is there by itself", async () =
   clock.ms = Date.parse("2026-12-24T04:00:00Z");
   await service.tickOnce(); // a new day: the calendar is worked out again though no read is due
   const v = service.view();
-  assert.deepEqual([v.until, v.nextYear, v.holidaysKnown], ["2027-12-31", true, false]);
+  assert.deepEqual([v.until, v.nextYear, v.holidaysKnown], ["2027-12-31", true, true]);
   assert.match(v.note, /the calendar now runs to the end of 2027/);
   assert.deepEqual(v.ahead, []);
   const next = v.exchanges[0].rows.filter((r) => r.date >= "2027-01-01");
   assert.equal(next.length, 52);
-  assert.deepEqual([next[0].date, next[0].status, next[0].uncertain], ["2027-01-05", "scheduled", true]);
+  assert.deepEqual([next[0].date, next[0].status, next[0].uncertain], ["2027-01-05", "scheduled", false]);
   assert.equal(next.find((r) => r.kind === "monthly").date, "2027-01-25");
   assert.equal(v.exchanges[1].rows.filter((r) => r.date >= "2027-01-01").length, 52);
 });

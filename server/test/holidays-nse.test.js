@@ -101,7 +101,8 @@ test("setOfficial: a year NSE published is read from NSE's list; the table stays
   added["2026"] = [...added["2026"], { date: "2026-12-31", weekday: "Thursday", name: "Test closure", kind: "closed", note: "" }];
   cal.setOfficial(added);
   assert.equal(cal.isTradingDay("2026-12-31"), false);
-  assert.equal(cal.sourceOf(2027), "none");
+  assert.equal(cal.sourceOf(2027), "table");
+  assert.equal(cal.sourceOf(2028), "none");
 
   cal.setOfficial(null);
   assert.equal(cal.sourceOf(2026), "table");
@@ -264,9 +265,25 @@ test("the Budget Sunday special session counts as a trading day; Saturday before
 });
 
 test("a year with no list says so instead of guessing", () => {
-  const r = nextSession({ now: ist("2026-12-31T16:00") });
-  assert.equal(r.next.date, "2027-01-01", "weekdays are assumed open in an unpublished year");
+  const r = nextSession({ now: ist("2027-12-31T16:00") });
+  assert.equal(r.next.date, "2028-01-03", "weekdays are assumed open in an unpublished year");
   assert.equal(r.calendar.known, false);
+});
+
+test("a year with no list still closes on the days that never change", () => {
+  assert.deepEqual(Object.keys(cal.certainClosures(2028)), ["2028-01-26", "2028-04-14", "2028-05-01", "2028-08-15", "2028-10-02", "2028-12-25"]);
+  assert.equal(cal.isTradingDay("2028-01-26"), false);
+  assert.equal(cal.nextTradingDay("2028-01-25"), "2028-01-27");
+  assert.equal(cal.known("2028-01-26"), false, "and the year is still said to be unlisted");
+  // Good Friday, worked out: the years the exchange did list
+  assert.deepEqual([2024, 2025, 2026, 2027].map((y) => Object.keys(cal.certainClosures(y))[1]), ["2024-03-29", "2025-04-18", "2026-04-03", "2027-03-26"]);
+  for (const y of [2026, 2027]) for (const d of Object.keys(cal.certainClosures(y))) assert.ok(cal.localClosed(y)[d], `${d} is in the list of ${y}`);
+});
+
+test("2027: ten weekday closures, as in NSE's circular of 22 December 2026", () => {
+  const shut = Object.keys(cal.localClosed(2027)).filter((d) => !cal.isWeekend(d));
+  assert.deepEqual(shut, ["2027-01-26", "2027-03-10", "2027-03-22", "2027-03-26", "2027-04-14", "2027-04-15", "2027-04-19", "2027-05-17", "2027-06-16", "2027-10-29"]);
+  assert.equal(cal.nextTradingDay("2026-12-31"), "2027-01-01");
 });
 
 /* ------------------------------------------- the daily check (owner's rule, 23 Nov 2026) */

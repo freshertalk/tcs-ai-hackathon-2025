@@ -57,7 +57,7 @@ test("the setup and book charts: build-ups, flows, the P&L by position and holdi
   expect(render(<PositionsInsights positions={[{ symbol: "A", product: "MIS", quantity: 5, pnl: 0 }]} />).container.innerHTML).toBe("");
 });
 
-test("the Calendar charts: expiries by kind and exchange, holidays ahead, and your results by kind of day", () => {
+test("the Calendar charts: the next expiry on each exchange, holidays ahead, and your results by kind of day", () => {
   const { CalendarInsights } = require("./Insights");
   const cal = {
     today: "2026-11-28",
@@ -66,7 +66,8 @@ test("the Calendar charts: expiries by kind and exchange, holidays ahead, and yo
     stats: { byType: { monthly: { trades: 2, wins: 1, days: 2, net: -400, perTrade: -200, winPct: 50 }, weekly: { trades: 0 }, normal: { trades: 4, wins: 3, days: 3, net: 900, perTrade: 225, winPct: 75 } }, byWeekday: [{ day: "Monday", trades: 3, winPct: 67 }] },
   };
   render(<CalendarInsights cal={cal} />);
-  expect(screen.getByRole("img", { name: /Expiries by kind: Weekly 2, Monthly 1/ })).toBeTruthy();
+  expect(screen.getByText(/3 expiries on 3 days · 1 exchange holiday in 30 days/)).toBeTruthy();
+  expect(screen.getByText("NSE monthly")).toBeTruthy();
   expect(screen.getByText("Christmas")).toBeTruthy();
   expect(screen.getByText("−₹200 a trade")).toBeTruthy();
   expect(screen.getByText("+₹900")).toBeTruthy();

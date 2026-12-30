@@ -180,27 +180,21 @@ function IndiaManualSource({ today, feed, button, year }) {
   const fresh = indiaFreshness(today);
   return (
     <>
-      {feed && (
-        <SourceStrip tone="warn" action={button}>
-          <b>NSE’s own list {feed.lastSuccessAt ? `does not carry ${year} yet` : "has not been read yet"}</b>
-          {feed.lastError ? (
-            <>
-              {" "}
-              (the last check failed: <i>{feed.lastError}</i>)
-            </>
-          ) : null}
-          . The server checks it every six hours and switches to it by itself; until then the table below is used.
-        </SourceStrip>
-      )}
-      <SourceStrip tone="idle">
-        <b>Checked by hand</b> on {formatDate(INDIA_META.verifiedOn, { day: "numeric", month: "short", year: "numeric" })}{" "}
-        against {INDIA_META.basis}.{" "}
+      <SourceStrip tone="idle" action={feed ? button : undefined}>
+        <b>Checked by hand</b> on {formatDate(INDIA_META.verifiedOn, { day: "numeric", month: "short", year: "numeric" })} against {INDIA_META.basis}.{" "}
         {feed ? (
-          <>It is the fallback while NSE’s own list is not in for this year.</>
-        ) : (
           <>
-            <b>Not updated automatically</b> — the exchanges publish it only on pages that block automated requests.
+            NSE’s own list {feed.lastSuccessAt ? `does not carry ${year} yet` : "has not been read yet"}
+            {feed.lastError ? (
+              <>
+                {" "}
+                (the last check failed: <i>{feed.lastError}</i>)
+              </>
+            ) : null}
+            ; the server switches to it by itself.
           </>
+        ) : (
+          <b>Not updated automatically.</b>
         )}
       </SourceStrip>
       {fresh.state === "stale" && (
@@ -241,16 +235,12 @@ export default function HolidayCalendar({ market }) {
   const entries = useMemo(() => allOfYear.filter((e) => e.date >= today), [allOfYear, today]);
   const gone = allOfYear.length - entries.length;
   const next = useMemo(() => nextClosure(entries, today), [entries, today]);
-  const closures = weekdayClosures(entries);
-  const weekendOnes = entries.filter((e) => e.kind === "closed" && isWeekend(e.date)).length;
+  // the Muhurat day has an hour of trading and no normal session: it counts as a day the market is shut
+  const closures = [...weekdayClosures(entries), ...entries.filter((e) => e.kind === "special" && /muhurat/i.test(e.name) && !isWeekend(e.date))];
 
-  // group by month, keeping order
-  const groups = [];
-  for (const e of entries) {
-    const key = monthOf(e.date);
-    if (!groups.length || groups[groups.length - 1].key !== key) groups.push({ key, rows: [] });
-    groups[groups.length - 1].rows.push(e);
-  }
+  // a closure on a weekend costs no trading day: named in one line under the list, not a row each
+  const rows = entries.filter((e) => !(e.kind === "closed" && isWeekend(e.date)));
+  const atWeekends = entries.filter((e) => e.kind === "closed" && isWeekend(e.date));
 
   return (
     <section className="sr-card" id={m.id} aria-labelledby={`${m.id}-h`}>
@@ -285,11 +275,6 @@ export default function HolidayCalendar({ market }) {
             <span>
               <b>{closures.length}</b> closed weekday{closures.length === 1 ? "" : "s"} {year === thisYear ? "left" : "ahead"}
             </span>
-            {weekendOnes > 0 && (
-              <span>
-                <b>{weekendOnes}</b> more on weekends
-              </span>
-            )}
             {gone > 0 && (
               <span className="hc__gone" data-tip="Holidays earlier this year are hidden: only the ones still to come are listed.">
                 {gone} already passed, hidden
@@ -309,46 +294,32 @@ export default function HolidayCalendar({ market }) {
             {year === thisYear && !next && <span className="hc__next">No more closures this year</span>}
           </div>
 
-          {groups.map((g) => (
-            <div key={g.key} className="hc__month">
-              <h3>{g.key}</h3>
-              <ul className="hc__list">
-                {g.rows.map((e) => {
-                  const weekend = isWeekend(e.date);
-                  const isNext = next && e.date === next.date && year === thisYear;
-                  return (
-                    <li
-                      key={`${e.date}-${e.name}`}
-                      className={`hc__row hc__row--${e.kind} ${isNext ? "is-next" : ""}`}
-                    >
-                      <time dateTime={e.date} className="hc__date">
-                        <b>{Number(e.date.slice(8))}</b>
-                        <span>{formatDate(e.date, { weekday: "short" })}</span>
-                      </time>
-                      <span className="hc__what">
-                        <span className="hc__name">{e.name}</span>
-                        {(e.note || (weekend && e.kind === "closed")) && (
-                          <small>
-                            {e.note}
-                            {weekend && e.kind === "closed" && !e.note ? "Falls on a weekend — no trading day lost" : ""}
-                          </small>
-                        )}
-                      </span>
-                      <span className="hc__tags">
-                        {isNext && <i className="hc__pill hc__pill--next">Next</i>}
-                        {e.tag && <i className="hc__pill hc__pill--tag">{e.tag}</i>}
-                        {e.kind === "closed" && (
-                          <i className={`hc__pill ${weekend ? "hc__pill--weekend" : "hc__pill--closed"}`}>
-                            {weekend ? "Weekend" : "Closed"}
-                          </i>
-                        )}
-                      </span>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          ))}
+          <ul className="hc__list">
+            {rows.map((e) => {
+              const isNext = next && e.date === next.date && year === thisYear;
+              return (
+                <li key={`${e.date}-${e.name}`} className={`hc__row hc__row--${e.kind} ${isNext ? "is-next" : ""}`}>
+                  <time dateTime={e.date} className="hc__date">
+                    <b>{formatDate(e.date, { day: "numeric", month: "short" })}</b>
+                    <span>{formatDate(e.date, { weekday: "short" })}</span>
+                  </time>
+                  <span className="hc__what">
+                    <span className="hc__name">{e.name}</span>
+                    {e.note && <small>{e.note}</small>}
+                  </span>
+                  <span className="hc__tags">
+                    {isNext && <i className="hc__pill hc__pill--next">Next</i>}
+                    {e.tag && <i className="hc__pill hc__pill--tag">{e.tag}</i>}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+          {atWeekends.length > 0 && (
+            <p className="hc__weekend">
+              On a weekend, no trading day lost: {atWeekends.map((e) => `${e.name} (${formatDate(e.date, { day: "numeric", month: "short" })})`).join(" · ")}
+            </p>
+          )}
         </>
       )}
 

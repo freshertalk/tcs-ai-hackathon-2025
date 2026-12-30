@@ -65,10 +65,10 @@ export function KnowledgeBase() {
         <div>
           <h2>The knowledge base</h2>
           <p>
-            {all ? `${all.count} topics in ${all.areas.length} areas` : "Loading…"} — the Indian market and its rules, orders, costs and taxes, every major indicator, price action and patterns, volume and open interest, strategies, risk, psychology, testing, macro and sectors, fundamentals, and the documented methods of well-known traders and investors.
+            {all ? `${all.count} topics in ${all.areas.length} areas` : "Loading…"}. Every AI feature gets the part that matters to its job; TradeAI answers questions such as “what is open interest?” straight from it, free.
           </p>
           <p className="kb-dim">
-            Every AI feature is given the part that matters to its job with each request; TradeAI searches it for each question and answers questions like &ldquo;what is open interest?&rdquo; straight from it, free. Written from widely published practice, the exchanges&rsquo; and SEBI&rsquo;s rules and the authors&rsquo; own books; rules and rates change — check the exchange or broker before relying on a figure. Where the desk&rsquo;s own measured records differ, the measurement wins.
+            Rules and rates change: check the exchange or your broker before relying on a figure. Where the desk&rsquo;s own measured record differs, the measurement wins.
           </p>
         </div>
         <label className="kb-search">

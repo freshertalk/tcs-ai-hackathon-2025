@@ -188,6 +188,34 @@ const INDIA = {
     { date: "2026-11-24", name: "Prakash Gurpurb Sri Guru Nanak Dev" },
     { date: "2026-12-25", name: "Christmas" },
   ],
+  // NSE circular NSE/CMTR/78111 of 22 Dec 2026, BSE notice 20261222-8: ten weekday holidays, nine more at weekends
+  2027: [
+    { date: "2027-01-26", name: "Republic Day" },
+    { date: "2027-03-06", name: "Mahashivratri" },
+    { date: "2027-03-10", name: "Id-Ul-Fitr (Ramadan Eid)" },
+    { date: "2027-03-22", name: "Holi" },
+    { date: "2027-03-26", name: "Good Friday" },
+    { date: "2027-04-14", name: "Dr. Baba Saheb Ambedkar Jayanti" },
+    { date: "2027-04-15", name: "Shri Ram Navami" },
+    { date: "2027-04-19", name: "Shri Mahavir Jayanti" },
+    { date: "2027-05-01", name: "Maharashtra Day" },
+    { date: "2027-05-17", name: "Bakri Id" },
+    { date: "2027-06-16", name: "Muharram" },
+    { date: "2027-08-15", name: "Independence Day" },
+    { date: "2027-09-04", name: "Ganesh Chaturthi" },
+    { date: "2027-10-02", name: "Mahatma Gandhi Jayanti" },
+    { date: "2027-10-09", name: "Dussehra" },
+    {
+      date: "2027-10-29",
+      name: "Diwali Laxmi Pujan — Muhurat trading",
+      kind: "special",
+      tag: "Special session",
+      note: "Market is closed for the day, with a special Muhurat session; timings are set by the exchanges",
+    },
+    { date: "2027-10-30", name: "Diwali — Balipratipada" },
+    { date: "2027-11-14", name: "Prakash Gurpurb Sri Guru Nanak Dev" },
+    { date: "2027-12-25", name: "Christmas" },
+  ],
 };
 
 export const INDIA_YEARS = Object.keys(INDIA).map(Number);
@@ -249,8 +277,8 @@ export function resolveNasdaq(year, official) {
 // automated requests, so there is no permitted way to sync it. This says when it was
 // last compared with the exchange's own list, and warns when it is probably out of date.
 export const INDIA_META = {
-  verifiedOn: "2026-11-12",
-  basis: "NSE's published trading-holiday list for the equity segment (20 entries, identical to this table)",
+  verifiedOn: "2026-12-30",
+  basis: "NSE's trading-holiday circulars for the equity segment (2026, and CMTR/78111 for 2027)",
 };
 
 /**

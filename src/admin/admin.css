@@ -693,11 +693,10 @@
   color: var(--accent);
   font-weight: 400;
 }
-.hc__month h3 {
-  margin: 16px 0 6px;
-  font-size: var(--t-small);
-  font-weight: 600;
+.hc__weekend {
+  margin: 8px 0 0;
   color: var(--ink-3);
+  font-size: var(--t-small);
 }
 .hc__list {
   list-style: none;
@@ -707,20 +706,19 @@
 }
 .hc__row {
   display: grid;
-  grid-template-columns: 52px minmax(0, 1fr) auto;
+  grid-template-columns: 92px minmax(0, 1fr) auto;
   gap: 12px;
-  align-items: center;
-  padding: 10px 6px;
+  align-items: baseline;
+  padding: 7px 6px;
   border-bottom: 1px solid var(--line);
 }
 .hc__date {
-  display: grid;
-  justify-items: center;
-  line-height: 1.15;
+  display: flex;
+  gap: 7px;
+  align-items: baseline;
 }
 .hc__date b {
-  font-size: var(--t-title);
-  font-weight: 400;
+  font-weight: 600;
 }
 .hc__date span {
   font-size: var(--t-small);
@@ -754,14 +752,6 @@
   text-transform: uppercase;
   white-space: nowrap;
 }
-.hc__pill--closed {
-  background: #fdecea;
-  color: #8a2418;
-}
-.hc__pill--weekend {
-  background: var(--surface-2);
-  color: var(--ink-3);
-}
 .hc__pill--tag {
   background: var(--accent-soft);
   color: var(--accent);
@@ -771,7 +761,7 @@
   color: var(--on-accent);
 }
 .hc__row--special .hc__date b {
-  color: #1c6b41;
+  color: var(--up-ink, var(--up));
 }
 .hc__row--early .hc__date b {
   color: var(--accent-2);
@@ -799,11 +789,15 @@
 }
 @media (max-width: 560px) {
   .hc__row {
-    grid-template-columns: 44px minmax(0, 1fr);
+    grid-template-columns: 84px minmax(0, 1fr);
+    gap: 2px 8px;
   }
   .hc__tags {
     grid-column: 2;
     justify-content: flex-start;
+  }
+  .hc__tags:empty {
+    display: none;
   }
 }
 

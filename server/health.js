@@ -150,19 +150,23 @@ async function buildHealth(ctx, { secure = false, host = "", owner = true } = {}
   });
   await check("holidays", "Market data", "Holiday calendars", () => {
     const n = ctx.holidays ? ctx.holidays.snapshot().nasdaq : null;
-    let india = "NSE/BSE list is checked by hand (2026)";
+    let india = "NSE/BSE list is checked by hand";
     // NSE's own list (23 Nov 2026): read every six hours; the trading-day rules use it once a copy is in.
     const nse = ctx.nseHolidays ? ctx.nseHolidays.snapshot() : null;
     if (nse) {
       const years = Object.keys(nse.years || {});
       const differs = (nse.verify || []).filter((v) => v.status === "differs").map((v) => v.year);
-      if (!years.length) india = `NSE's own list not read yet${nse.lastError ? ` (${nse.lastError})` : ""}; the built-in 2026 table is in use`;
+      if (!years.length) india = `NSE's own list not read yet${nse.lastError ? ` (${nse.lastError})` : ""}; the built-in table is in use`;
       else india = `NSE ${years.join(", ")} read from NSE ${ago(nse.lastSuccessAt, now)}${nse.lastError ? ` (the last check failed: ${nse.lastError}; the last good copy is kept)` : ""}${differs.length ? ` · NSE's list differs from the built-in table for ${differs.join(", ")} (NSE's is used)` : " · matches the built-in table"}`;
       if (nse.lastError && !years.length && !n) return { status: "warn", detail: india };
     }
+    // the exchanges publish next year's list in the second half of December: from the 24th a missing one is said
+    const ist = new Date(now + 5.5 * 3600 * 1000);
+    const next = ist.getUTCFullYear() + 1;
+    if (ist.getUTCMonth() === 11 && ist.getUTCDate() >= 24 && !NH.known(`${next}-06-15`)) return { status: "warn", detail: `The ${next} trading-holiday list is not in yet: until it is, only the closures that never change are known for ${next}. ${india}.` };
     if (!n) return { status: "ok", detail: india };
     if (n.lastError) return { status: "warn", detail: `NASDAQ: the last check failed (${n.lastError}); the last good copy is kept. ${india}.` };
-    return { status: "ok", detail: `NASDAQ checked ${ago(n.lastSuccessAt, now)}. ${india}; add 2027 in December.` };
+    return { status: "ok", detail: `NASDAQ checked ${ago(n.lastSuccessAt, now)}. ${india}.` };
   });
 
   // exchange time (23 Nov 2026): how far this server's clock is from true time, as the time servers say

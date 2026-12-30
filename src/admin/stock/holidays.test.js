@@ -227,10 +227,11 @@ describe("India list freshness warning", () => {
   });
 
   test("from 1 December, a missing next-year list is flagged", () => {
-    expect(indiaFreshness("2026-11-30").state).toBe("ok");
-    const d = indiaFreshness("2026-12-01");
+    expect(indiaFreshness("2026-12-30").state).toBe("ok"); // 2027 is in the table
+    expect(indiaFreshness("2027-11-30").state).toBe("ok");
+    const d = indiaFreshness("2027-12-01");
     expect(d.state).toBe("stale");
-    expect(d.text).toMatch(/2027/);
+    expect(d.text).toMatch(/2028/);
   });
 
   test("a year with no list at all is flagged", () => {

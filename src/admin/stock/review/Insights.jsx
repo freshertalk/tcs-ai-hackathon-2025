@@ -249,11 +249,9 @@ const KIND_WORDS = { monthly: "Monthly expiry", weekly: "Weekly expiry", normal:
 const shortDate = (iso) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-IN", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" });
 /** cal: { today, expiries: [{date, kind, exchange, what, daysLeft}], holidays: [{date, name, daysAway}], stats (owner only) } */
 export function CalendarInsights({ cal }) {
-  const keep = useState(() => holdHeight("calendar-insights", 1500, [1140, 560]))[0];
+  const keep = useState(() => holdHeight("calendar-insights", 1500, [420, 240]))[0];
   if (!cal) return <div ref={keep} />; // its place is kept while it is read, so the page does not jump
   const ex = cal.expiries || [];
-  const weekly = ex.filter((x) => x.kind === "weekly").length;
-  const nse = ex.filter((x) => x.exchange === "NSE").length;
   const nextOf = (exchange, kind) => ex.find((x) => x.exchange === exchange && x.kind === kind);
   const nexts = ["NSE", "BSE"].flatMap((e) => ["weekly", "monthly"].map((k) => nextOf(e, k)).filter(Boolean));
   const dates = [...new Set(ex.map((x) => x.date))];
@@ -273,12 +271,7 @@ export function CalendarInsights({ cal }) {
           <h4>Next expiry on each exchange (days left)</h4>
           <Bars rows={nexts.map((x) => ({ key: `${x.exchange}${x.kind}`, label: `${x.exchange} ${x.kind}`, value: Math.max(0.3, x.daysLeft), cls: x.kind === "monthly" ? "is-k2" : "is-b", words: `${shortDate(x.date)} · ${x.daysLeft === 0 ? "today" : `${x.daysLeft} d`}`, note: `${x.what || `${x.exchange} ${x.kind} expiry`} on ${shortDate(x.date)} — ${x.daysLeft} days left` }))} empty="The expiry list is being read." />
         </div>
-        <div className="rv-tile">
-          <h4>Expiries ahead (30 days and the next monthly)</h4>
-          <Donut label="Expiries by kind" centre={ex.length} sub="expiries" parts={[{ id: "w", label: "Weekly", value: weekly, cls: "is-b" }, { id: "m", label: "Monthly", value: ex.length - weekly, cls: "is-k2" }]} size={112} />
-          <Donut label="Expiries by exchange" centre={`${ex.length ? Math.round((nse / ex.length) * 100) : 0}%`} sub="NSE" parts={[{ id: "nse", label: "NSE", value: nse, cls: "is-c" }, { id: "bse", label: "BSE", value: ex.length - nse, cls: "is-swing" }]} size={112} />
-        </div>
-        <div className="rv-tile">
+        <div className="rv-tile rv-tile--wide">
           <h4>Exchange holidays ahead</h4>
           {(cal.holidays || []).length ? (
             <ul className="rv-days">

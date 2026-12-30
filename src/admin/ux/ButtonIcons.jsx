@@ -40,6 +40,7 @@ export function iconFor(text) {
   const t = String(text || "").replace(/\s+/g, " ").trim();
   if (t.length < 2 || t.length > 48) return "";
   if (/^[^a-z0-9+]+$/i.test(t)) return ""; // a symbol only (×, ?, ☾, ‹, ›)
+  if (/^[+↻✎✓✕×←↑↓⤓✦★☆]|[⤓↓↻→↗]$/.test(t)) return ""; // the words bring their own sign: one is enough
   for (const [re, ico] of RULES) if (re.test(t)) return ico;
   return "";
 }

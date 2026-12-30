@@ -31,6 +31,9 @@ const PARTS = [
   { id: "brains", title: "Brains and instructions" },
 ];
 const CHAPTERS = [...AI, ...ENGINE].map((c, i) => ({ ...c, no: String(i + 1) }));
+// the same half sentence stands behind a dozen features: said once above the list, a few words on the line
+const HELD = " — only on a click: the automatic part is held back unless AI credit protection is lifted";
+const startedBy = (t) => (String(t).endsWith(HELD) ? `${t.slice(0, -HELD.length)} (on a click only *)` : t);
 const when = (iso) => (iso ? new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
 
 /* ------------------------------------------------------------------------------- brains */
@@ -297,29 +300,21 @@ function Brains({ data, setData }) {
           ))}
         </div>
       </section>
-      <section className="eng-card">
-        <h3>Which brains reach which feature</h3>
-        <div className="doc-table" role="region" tabIndex={0} aria-label="Brains by feature">
-          <table>
-            <thead>
-              <tr>
-                <th>Feature</th>
-                <th>Started by</th>
-                <th>Brains it receives now</th>
-              </tr>
-            </thead>
-            <tbody>
-              {features.map((f) => (
-                <tr key={f.id}>
-                  <td data-label="Feature">{f.name}</td>
-                  <td data-label="Started by">{f.trigger}</td>
-                  <td data-label="Brains">{f.brains.length ? f.brains.map((id) => (brains.find((b) => b.id === id) || {}).title).join(" · ") : "—"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
+      <details className="eng-card eng-map">
+        <summary>
+          <b>Which brains reach which feature</b> <small>{features.length} features, and what starts each</small>
+        </summary>
+        <ul>
+          {features.map((f) => (
+            <li key={f.id}>
+              <b>{f.name}</b>
+              <span>{startedBy(f.trigger)}</span>
+              {f.brains.length > 0 && <small>Brains: {f.brains.map((id) => (brains.find((b) => b.id === id) || {}).title).join(" · ")}</small>}
+            </li>
+          ))}
+        </ul>
+        {features.some((f) => f.trigger.endsWith(HELD)) && <p className="eng-dim">* The automatic part is held back until AI credit protection is lifted.</p>}
+      </details>
     </div>
   );
 }
@@ -330,11 +325,11 @@ function Instructions({ engine }) {
   if (!engine) return <Loading label="Reading the instructions…" />;
   return (
     <div className="eng-ins">
-      <p className="eng-dim">What each feature sends the AI right now, word for word — its own instructions, then the brains that are added to it. The data (the brief) follows these in each request.</p>
+      <p className="eng-dim">What each feature sends the AI right now, word for word: its own instructions, then the brains added to it. The data follows these in each request. (* the automatic part is held back until AI credit protection is lifted)</p>
       {engine.features.map((f) => (
         <details key={f.id} className="eng-card eng-ins__f">
           <summary>
-            <b>{f.name}</b> <small>{f.trigger}</small>
+            <b>{f.name}</b> <small>{startedBy(f.trigger)}</small>
           </summary>
           {f.prompts.map((p) => (
             <div key={p.label}>
@@ -437,16 +432,11 @@ function LiveEngine() {
   const idle = d.today.features.filter((f) => f.calls === 0);
   return (
     <div className="eng-live">
-      <section className="eng-card eng-live__hero">
-        <div className="eng-live__core" aria-hidden="true">
-          <span />
-          <span />
-          <span />
-        </div>
+      <section className="eng-card">
         <div>
           <h3>One engine, every feature</h3>
           <p className="eng-dim">
-            Every AI feature — strategist, co-pilot, decision, research, coach, reviews, debrief, AI Live / AI Research, TradeAI, Social Media, WhatsApp and the brains — reaches the default model through this one engine. Each request carries the same brains and trading-skills rules, and requests that share a key queue fairly, so many features can use the model at the same time.
+            All {d.today.features.length} AI features reach the default model through this one engine, with the same brains and trading-skills rules. Requests that share a key wait their turn.
           </p>
           <div className="eng-live__chips">
             <span>
@@ -505,6 +495,7 @@ function LiveEngine() {
 
       <section className="eng-card">
         <h3>Today ({d.today.date || "no calls yet"})</h3>
+        {used.length > 0 && (
         <div className="eng-live__tablewrap">
           <table className="eng-live__table">
             <thead>
@@ -520,8 +511,8 @@ function LiveEngine() {
               </tr>
             </thead>
             <tbody>
-              {[...used, ...idle].map((f) => (
-                <tr key={f.id} className={f.calls ? "" : "is-idle"}>
+              {used.map((f) => (
+                <tr key={f.id}>
                   <td>
                     <b>{f.name}</b>
                   </td>
@@ -529,7 +520,7 @@ function LiveEngine() {
                   <td>{f.calls}</td>
                   <td className={f.failed ? "is-bad" : ""}>{f.failed}</td>
                   <td>{f.avgSec !== null ? `${f.avgSec}s` : "—"}</td>
-                  <td>{f.calls ? `${fmtTok(f.input)} / ${fmtTok(f.output)}` : "—"}</td>
+                  <td>{fmtTok(f.input)} / {fmtTok(f.output)}</td>
                   <td className="eng-live__models">{Object.entries(f.models).map(([m, n]) => `${m} ×${n}`).join(", ") || "—"}</td>
                   <td>{when(f.last) || "—"}</td>
                 </tr>
@@ -537,6 +528,12 @@ function LiveEngine() {
             </tbody>
           </table>
         </div>
+        )}
+        {idle.length > 0 && (
+          <p className="eng-dim">
+            {used.length ? "Not asked today" : "None of the features has asked a model today"}: {idle.map((f) => f.name).join(" · ")}
+          </p>
+        )}
       </section>
 
       {d.recent.length > 0 && (
@@ -566,7 +563,7 @@ function LiveEngine() {
 export default function AiEngine() {
   const { user } = useAuth() || {};
   const isSuper = Boolean(user && user.role === "superadmin");
-  const [tab, setTab] = useState("doc");
+  const [tab, setTab] = useState("live"); // what the AI does now comes first; the long read is the last tab
   const [brains, setBrains] = useState(null);
   const [engine, setEngine] = useState(null);
   const [err, setErr] = useState("");
@@ -613,7 +610,6 @@ export default function AiEngine() {
   const word = () => downloadDocx(`${BRAND.name}-AI-Engine.docx`, { title: `${BRAND.name} — AI Engine`, subtitle: "Every AI feature, rule and condition — and the owner’s AI brains", parts: PARTS, chapters: CHAPTERS, appendix });
 
   const tabs = [
-    { id: "doc", label: "How the AI works" },
     { id: "live", label: "Live engine" },
     { id: "kb", label: "Knowledge base" },
     ...(isSuper
@@ -623,6 +619,7 @@ export default function AiEngine() {
           { id: "skills", label: "Skills file" },
         ]
       : []),
+    { id: "doc", label: "How the AI works" },
   ];
 
   // the Journal's anatomy (23 Nov 2026): the head card, and the sticky bar with the page's sections as its tabs and the
@@ -631,7 +628,6 @@ export default function AiEngine() {
   const brainsOn = brains ? brains.brains.filter((b) => b.enabled !== false).length : 0;
   const lead = brains && brains.team ? brains.team.lead : null;
   const kpis = [
-    { label: "Chapters", value: String(CHAPTERS.length), tip: "The chapters of How the AI works — all of them in the Word file." },
     ...(isSuper
       ? [
           { label: "Brains on", value: brains ? `${brainsOn} of ${brains.brains.length}` : "—", tip: "Brains switched on reach the features they belong to from the next request; a switched-off brain is kept but sent nowhere." },
