@@ -272,6 +272,23 @@ test("30 Dec 2026: the lean's record is counted from NIFTY's open, the earlier d
   assert.equal(asked, was + 1);
 });
 
+test("30 Dec 2026: a weekend or a holiday writes no lean, and the ones written before are dropped", async () => {
+  const w = world();
+  w.market.daily = async () => ({ candles: [] });
+  const docs = new FileDocs(fs.mkdtempSync(path.join(os.tmpdir(), "vpt-setup-")));
+  const row = (date, more) => ({ date, score: 40, label: "Bullish", at: new Date(at(date, "09:14")).toISOString(), ...more });
+  docs.write("market/setup-ledger.json", { days: [row("2026-11-20", { fromOpenPct: 0.5, rightFromOpen: true }), row("2026-11-21"), row("2026-11-22")] });
+  const open = new Set(["2026-11-20", "2026-11-23"]);
+  const svc = new TradeSetup({ market: w.market, docs, fetchImpl: w.fetchImpl, now: () => w.now, log: quiet, isTradingDay: (d) => open.has(d) });
+  w.setNow(at("2026-11-22", "09:12"));
+  await svc._recordLean();
+  const dates = () => docs.read("market/setup-ledger.json", null).days.map((d) => d.date);
+  assert.deepEqual(dates(), ["2026-11-20"], "Saturday and Sunday are gone, and Sunday is not written again");
+  w.setNow(at("2026-11-23", "09:12"));
+  await svc._recordLean();
+  assert.deepEqual(dates(), ["2026-11-20", "2026-11-23"]);
+});
+
 test("30 Dec 2026: the build-ups are worked out once per reading of the board, however many stocks ask", async () => {
   const w = world();
   const svc = new TradeSetup({ market: w.market, delivery: w.delivery, docs: null, fetchImpl: w.fetchImpl, now: () => w.now, log: quiet, isTradingDay: () => true });

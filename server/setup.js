@@ -323,8 +323,12 @@ class TradeSetup {
     const today = istDate(now);
     const min = minuteOf(now);
     const L = this._ledger();
+    // a weekend or a holiday has no open to be right about: such days were written until 30 Dec 2026 and looked for ever after
+    const kept = L.days.filter((d) => d.fromOpenPct !== undefined || this.isTradingDay(d.date));
+    let changed = kept.length < L.days.length;
+    L.days = kept;
     let day = L.days.find((d) => d.date === today);
-    if (!day && min >= 9 * 60 + 10 && min < 9 * 60 + 15) {
+    if (!day && this.isTradingDay(today) && min >= 9 * 60 + 10 && min < 9 * 60 + 15) {
       const { lean } = this._leanNow();
       day = { date: today, score: lean.score, label: lean.label, agreement: lean.agreement, at: iso(now) };
       L.days = [...L.days, day].slice(-250);
@@ -332,10 +336,13 @@ class TradeSetup {
     }
     // every finished day without its move from the open (the days before 30 Dec 2026 are filled in the same way)
     const open = L.days.filter((d) => d.fromOpenPct === undefined && (d.date < today || (d.date === today && min >= 15 * 60 + 35)));
-    if (!open.length || this.now() < (this._scoreAgain || 0)) return;
+    if (!open.length || this.now() < (this._scoreAgain || 0)) {
+      if (changed && this.docs) this.docs.write(LEDGER, L);
+      return;
+    }
     const d = await this.market.daily("NIFTY 50");
     const c = (d && d.candles) || [];
-    let changed = false;
+    let scored = false;
     for (const x of open) {
       const i = c.findIndex((k) => k.t === x.date);
       if (i <= 0 || !(c[i].o > 0)) continue;
@@ -348,10 +355,10 @@ class TradeSetup {
       x.right = called ? Math.sign(x.score) === Math.sign(x.changePct) : null;
       x.fromOpenPct = r2(((k.c - k.o) / k.o) * 100);
       x.rightFromOpen = called ? Math.sign(x.score) === Math.sign(x.fromOpenPct) : null;
-      changed = true;
+      scored = true;
     }
-    if (changed && this.docs) this.docs.write(LEDGER, L);
-    if (!changed) this._scoreAgain = this.now() + 30 * MIN; // a day the history does not hold: not asked for again every minute
+    if ((changed || scored) && this.docs) this.docs.write(LEDGER, L);
+    if (!scored) this._scoreAgain = this.now() + 30 * MIN; // a day the history does not hold: not asked for again every minute
   }
   record() {
     const all = this._ledger().days;

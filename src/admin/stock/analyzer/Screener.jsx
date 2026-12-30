@@ -10,6 +10,8 @@ import { Alert, Loading } from "../../ui";
 import { clock, compact, day, inr, isNum, num, pct, when } from "./format";
 import "./analyzer.css";
 import MarketBoard from "./MarketBoard";
+import { useSensex } from "../SensexNow";
+import { PHONE, useMedia } from "../terminal/useMedia";
 import CustomScan from "./CustomScan";
 import { everyVisible } from "../../visible";
 import { Flash, liveRow, useLivePrices } from "../../live/prices";
@@ -97,6 +99,9 @@ export default function Screener({ onOpen }) {
   const [error, setError] = useState("");
   const [result, setResult] = useState(null);
   const [part, setPart] = usePageTab("screener", PART_IDS);
+  const [board, setBoard] = useState(null); // the market board's last reading: its headline figures stand in the page's bar
+  const sensex = useSensex();
+  const phone = useMedia(PHONE);
 
   const loadStatus = useCallback(
     () =>
@@ -165,6 +170,10 @@ export default function Screener({ onOpen }) {
   // the bar's figures, from what the page already holds: the stock list's state and the last RSI search
   const listed = status && isNum(status.symbols) ? status.symbols - (isNum(status.funds) ? status.funds : 0) : null;
   const found = result && result.ready ? result : null;
+  const br = board && board.ready ? board.breadth : null;
+  const nifty = board && board.nifty;
+  const side = (x) => (x > 0 ? "up" : x < 0 ? "down" : "");
+  const listOk = Boolean(status && status.ready && !running);
 
   return (
     <div className="scr">
@@ -173,17 +182,21 @@ export default function Screener({ onOpen }) {
         text="The market board for any NSE index, a custom scanner, and every Nifty 500 stock whose RSI is where you ask, right now. Select a stock to open it on the trading desk."
       />
       <PageBar
-        label={status && status.scope && status.scope.index ? status.scope.index : "NIFTY 500"}
-        labelTitle="Universe"
+        label={board && board.index ? board.index.name : "NIFTY 500"}
+        labelTitle="Index"
         kpis={[
+          { label: "NIFTY 50", value: nifty && isNum(nifty.last) ? `${phone ? "" : `${num(nifty.last, 2)} · `}${pct(nifty.changePct)}` : null, tone: nifty ? side(nifty.changePct) : "", tip: "The market your trade swims in: a long against a falling NIFTY needs a better reason." },
+          { label: "SENSEX", value: sensex && isNum(sensex.last) ? `${num(sensex.last, 2)} · ${pct(sensex.changePct)}` : null, tone: sensex ? side(sensex.changePct) : "", more: true, tip: "BSE's 30-share index, now." },
+          { label: "Up · down", value: br ? `${num(br.advances, 0)} · ${num(br.declines, 0)}` : null, tone: br ? side(br.advances - br.declines) : "", tip: "Stocks of the index shown that are up and down today." },
           {
             label: "Stock list",
             value: !status ? null : running ? `downloading ${num(status.job.done, 0)} of ${num(status.job.total, 0)}` : status.ready ? `${num(listed, 0)} stocks` : "not downloaded",
-            tone: status && (running || !status.ready) ? "warn" : "",
+            tone: status && !listOk ? "warn" : "",
+            more: listOk,
             tip: "The stocks whose daily history the server holds for the RSI search and the scanner.",
           },
-          { label: "Daily closes to", value: status && status.through ? day(status.through) : null, tip: "The newest completed daily close in the stored history; today’s live price is added as the newest bar." },
-          { label: "RSI search", value: found ? `${num(found.matched, 0)} of ${num(found.considered, 0)}` : busy ? "searching…" : "none yet", tip: found ? `RSI(${found.period}) ${found.words}` : "Your last RSI search: how many stocks matched, of those considered." },
+          { label: "Daily closes to", value: status && status.through ? day(status.through) : null, more: true, tip: "The newest completed daily close in the stored history; today’s live price is added as the newest bar." },
+          ...(found || busy ? [{ label: "RSI search", value: found ? `${num(found.matched, 0)} of ${num(found.considered, 0)}` : "searching…", more: true, tip: found ? `RSI(${found.period}) ${found.words}` : "How many stocks match, of those considered." }] : []),
           { label: "Zerodha", value: status ? (status.connected ? "connected" : "not connected") : null, tone: status && !status.connected ? "warn" : "", more: true, tip: "The stock list and every price come from Zerodha." },
         ]}
         tabs={PARTS.map((p) => (p.id === "rsi" && found ? { ...p, count: found.matched } : p))}
@@ -195,7 +208,7 @@ export default function Screener({ onOpen }) {
         tabsLabel="Screener tools"
       />
       <PagePart id="board" tab={part}>
-        <MarketBoard onOpen={onOpen} />
+        <MarketBoard onOpen={onOpen} onBoard={setBoard} />
       </PagePart>
       <PagePart id="scan" tab={part}>
         <CustomScan onOpen={onOpen} />

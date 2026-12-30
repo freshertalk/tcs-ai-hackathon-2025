@@ -5,6 +5,10 @@
 // Live while the market trades (refreshed every 15 seconds); the last session's figures when it
 // is closed. Prices, VWAP and volume come from Zerodha's quotes; RSI and the 52-week range from
 // the screener's stored daily history with the live price as the newest bar.
+//
+// 30 Dec 2026: the stocks come first. The price, the change, the side of VWAP and how busy a stock is are the first columns (they
+// were the sixth to the sixteenth); on a phone each stock is two lines and the list is chosen from a menu, where eleven tabs took
+// five lines; the board as a heatmap, in 3D and in charts are views of it, one press away, instead of standing one under the other.
 
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import PageAi, { usePageReview } from "../review/PageAi";
@@ -15,9 +19,9 @@ import { day, inr, isNum, num, when } from "./format";
 import "./board.css";
 import { everyVisible } from "../../visible";
 import { useLiveTicks } from "./liveTicks";
-import SensexNow from "../SensexNow";
 import { adminPath } from "../../paths";
 import { canvasOk } from "../../motion/engine";
+import { PHONE, useMedia } from "../terminal/useMedia";
 
 const Skyline = lazy(() => import("../../motion/scenes").then((m) => ({ default: m.Skyline })));
 
@@ -35,28 +39,6 @@ const TABS = [
   { id: "all", label: "All", tip: "Every stock in the index, A to Z.", test: () => true, sort: ["symbol", 1] },
 ];
 
-// NSE's columns, in NSE's order, then the desk's own: RSI, VWAP, how busy and the day's range
-const COLS = [
-  { id: "symbol", label: "Symbol", num: false },
-  { id: "open", label: "Open" },
-  { id: "high", label: "High" },
-  { id: "low", label: "Low" },
-  { id: "prevClose", label: "Prev. close" },
-  { id: "last", label: "LTP" },
-  { id: "change", label: "Change" },
-  { id: "changePct", label: "% Change" },
-  { id: "volume", label: "Volume" },
-  { id: "turnoverCr", label: "Value" },
-  { id: "high52", label: "52 week high" },
-  { id: "low52", label: "52 week low" },
-  { id: "rsi", label: "RSI (14)" },
-  { id: "vwap", label: "VWAP" },
-  { id: "vsVwapPct", label: "vs VWAP" },
-  { id: "relTurnover", label: "× usual" },
-  { id: "range", label: "Day range", sortable: false },
-  { id: "fromHigh52Pct", label: "From 52w high" },
-  { id: "ai", label: "AI", sortable: false },
-];
 const SHORT = { long: "▲ Long", short: "▼ Short", wait: "Wait", "long-bias": "▲ Up", "short-bias": "▼ Down", neutral: "Neutral" };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const INDEX_KEY = "vpt.board.index";
@@ -72,28 +54,94 @@ const pctText = (x) => (isNum(x) ? `${x > 0 ? "+" : ""}${x.toFixed(2)}%` : "—"
 const tone = (x) => (isNum(x) ? (x > 0 ? "is-up" : x < 0 ? "is-down" : "") : "");
 const vol = (v) => (!isNum(v) ? "—" : v >= 1e7 ? `${(v / 1e7).toFixed(2)} Cr` : v >= 1e5 ? `${(v / 1e5).toFixed(2)} L` : v >= 1e3 ? `${(v / 1e3).toFixed(1)} K` : String(v));
 
-function RsiCell({ r }) {
-  if (!isNum(r.rsi)) return <td className="is-num mb-dim">—</td>;
-  const band = r.rsi >= 70 ? "mb-rsi--hot" : r.rsi <= 30 ? "mb-rsi--cold" : "";
-  const arrow = isNum(r.rsiPrev) ? (r.rsi > r.rsiPrev ? "↑" : r.rsi < r.rsiPrev ? "↓" : "") : "";
+const signed = (x) => (isNum(x) ? `${x > 0 ? "+" : ""}${num(x, 2)}` : "—");
+const rsiTone = (r) => (r.rsi >= 70 ? "mb-rsi--hot" : r.rsi <= 30 ? "mb-rsi--cold" : "");
+const rsiArrow = (r) => (isNum(r.rsiPrev) ? (r.rsi > r.rsiPrev ? "↑" : r.rsi < r.rsiPrev ? "↓" : "") : "");
+const rsiTip = (r) => (isNum(r.rsi) ? `RSI ${r.rsi}${isNum(r.rsiPrev) ? ` (yesterday ${r.rsiPrev})` : ""}${r.rsi >= 70 ? " — overbought" : r.rsi <= 30 ? " — oversold" : ""}` : undefined);
+
+/** Where the price stands between the day's low and its high. */
+function Range({ r }) {
+  if (!isNum(r.high) || !isNum(r.low) || r.high <= r.low) return <span className="mb-dim">—</span>;
+  const at = Math.max(0, Math.min(100, ((r.last - r.low) / (r.high - r.low)) * 100));
   return (
-    <td className={`is-num mb-rsi ${band}`} data-tip={`RSI ${r.rsi}${isNum(r.rsiPrev) ? ` (yesterday ${r.rsiPrev})` : ""}${r.rsi >= 70 ? " — overbought" : r.rsi <= 30 ? " — oversold" : ""}`}>
-      {num(r.rsi, 1)} {arrow}
-    </td>
+    <span className="mb-range" data-tip={`Low ${inr(r.low)} · high ${inr(r.high)} · now ${inr(r.last)}`}>
+      <i style={{ left: `${at}%` }} />
+    </span>
   );
 }
 
-function Range({ r }) {
-  if (!isNum(r.high) || !isNum(r.low) || r.high <= r.low) return <td className="mb-dim">—</td>;
-  const at = Math.max(0, Math.min(100, ((r.last - r.low) / (r.high - r.low)) * 100));
-  return (
-    <td data-tip={`Low ${inr(r.low)} · high ${inr(r.high)} · now ${inr(r.last)}`}>
-      <span className="mb-range">
-        <i style={{ left: `${at}%` }} />
+/** What the AI said of a stock in this visit. */
+function AiChips({ res }) {
+  if (!res) return <span className="mb-dim">—</span>;
+  return ["live", "research"].map((k) => {
+    const x = res[k];
+    if (!x) return null;
+    return (
+      <span key={k} className={`mb-aichip mb-aichip--${/^long/.test(x.call) ? "up" : /^short/.test(x.call) ? "down" : x.lean}`} data-tip={`${k === "live" ? "AI Live (next 30 min)" : "AI Research (next session)"}: ${x.agreement}% agree, ${x.mode === "ensemble" ? `${x.n} AI analysts + the desk's arithmetic` : "desk's arithmetic only"}`}>
+        {k === "live" ? "L" : "R"} {SHORT[x.call] || x.call} {x.agreement}%
       </span>
-    </td>
+    );
+  });
+}
+
+const yearTip = (r) => (isNum(r.high52) && isNum(r.low52) ? `52 weeks: low ${inr(r.low52)} · high ${inr(r.high52)}` : undefined);
+
+// what an intraday trader reads first, then NSE's own columns
+const COLS = [
+  { id: "symbol", label: "Symbol", num: false },
+  { id: "last", label: "LTP", index: true, cell: (r) => <b>{num(r.last, 2)}</b> },
+  { id: "changePct", label: "% Change", index: true, cell: (r) => <span className={`mb-chip mb-pct ${tone(r.changePct)}`}>{pctText(r.changePct)}</span> },
+  { id: "change", label: "Change", index: true, cls: (r) => tone(r.change), cell: (r) => signed(r.change) },
+  { id: "vsVwapPct", label: "vs VWAP", cls: (r) => tone(r.vsVwapPct), cell: (r) => pctText(r.vsVwapPct) },
+  { id: "relTurnover", label: "× usual", cls: (r) => (r.relTurnover >= 1.5 ? "is-up" : ""), cell: (r) => (isNum(r.relTurnover) ? `${num(r.relTurnover, 1)}×` : "—") },
+  { id: "range", label: "Day range", index: true, sortable: false, cell: (r) => <Range r={r} /> },
+  { id: "rsi", label: "RSI (14)", cls: (r) => `mb-rsi ${rsiTone(r)}`, tip: rsiTip, cell: (r) => (isNum(r.rsi) ? `${num(r.rsi, 1)} ${rsiArrow(r)}` : "—") },
+  { id: "turnoverCr", label: "Value", cell: (r) => (isNum(r.turnoverCr) ? `${num(r.turnoverCr, 2)} Cr` : "—") },
+  { id: "volume", label: "Volume", cell: (r) => vol(r.volume) },
+  { id: "open", label: "Open", index: true },
+  { id: "high", label: "High", index: true },
+  { id: "low", label: "Low", index: true },
+  { id: "prevClose", label: "Prev. close", index: true },
+  { id: "vwap", label: "VWAP" },
+  { id: "fromHigh52Pct", label: "From 52w high", tip: yearTip, cell: (r) => pctText(r.fromHigh52Pct) },
+  { id: "fromLow52Pct", label: "From 52w low", tip: yearTip, cell: (r) => pctText(r.fromLow52Pct) },
+];
+const Cell = ({ c, r }) => (
+  <td className={`${c.sortable === false ? "" : "is-num"} ${c.cls ? c.cls(r) : ""}`.trim()} data-tip={c.tip ? c.tip(r) : undefined}>
+    {c.cell ? c.cell(r) : num(r[c.id], 2)}
+  </td>
+);
+
+/** One stock on a phone: two lines, the price and the change first, then what an intraday trade turns on. */
+function StockLine({ r, onOpen, res }) {
+  return (
+    <li>
+      <button type="button" className="mb-ln" onClick={() => onOpen && onOpen(r.symbol)} aria-label={`${r.symbol}, ${num(r.last, 2)}, ${pctText(r.changePct)}. Open on the desk`}>
+        <b className="mb-ln__s">{r.symbol}</b>
+        <b className="mb-ln__p">{num(r.last, 2)}</b>
+        <span className={`mb-chip mb-pct ${tone(r.changePct)}`}>{pctText(r.changePct)}</span>
+        <small className="mb-ln__w">
+          <span>
+            VWAP <b className={tone(r.vsVwapPct)}>{pctText(r.vsVwapPct)}</b>
+          </span>
+          {isNum(r.relTurnover) && (
+            <span>
+              <b className={r.relTurnover >= 1.5 ? "is-up" : ""}>{num(r.relTurnover, 1)}×</b> usual
+            </span>
+          )}
+          {isNum(r.rsi) && (
+            <span>
+              RSI <b className={rsiTone(r)}>{num(r.rsi, 0)}</b> {rsiArrow(r)}
+            </span>
+          )}
+          {res && <AiChips res={res} />}
+        </small>
+        <Range r={r} />
+      </button>
+    </li>
   );
 }
+const FIRST = 12; // stocks a phone shows before "Show all"
 
 /** The board as a heatmap: one tile per stock, its size by value traded, its colour by the day's change. */
 function Heatmap({ rows, onOpen }) {
@@ -112,7 +160,7 @@ function Heatmap({ rows, onOpen }) {
             type="button"
             role="listitem"
             className="mb-heat__t"
-            style={{ flexGrow: Math.max(1, Math.round(size * 12)), flexBasis: `${Math.round(70 + size * 150)}px`, background: c === 0 ? "var(--surface-2)" : `color-mix(in srgb, ${c > 0 ? "var(--up)" : "var(--down)"} ${Math.round(18 + a * 62)}%, var(--surface))` }}
+            style={{ flexGrow: Math.max(1, Math.round(size * 12)), flexBasis: `calc(70px + ${size.toFixed(2)} * var(--mb-heat, 150px))`, background: c === 0 ? "var(--surface-2)" : `color-mix(in srgb, ${c > 0 ? "var(--up)" : "var(--down)"} ${Math.round(18 + a * 62)}%, var(--surface))` }}
             onClick={() => onOpen && onOpen(r.symbol)}
             data-tip={`${r.symbol}: ${c > 0 ? "+" : ""}${num(c, 2)}% · ₹${num(r.last, 2)} · value ₹${num(r.turnoverCr, 1)} Cr`}
           >
@@ -129,15 +177,25 @@ function Heatmap({ rows, onOpen }) {
 }
 
 const VIEW_KEY = "vpt.board.view";
+const VIEWS = [
+  { id: "table", label: "List", tip: "Every stock with its price, change, VWAP, turnover, RSI and range." },
+  { id: "heat", label: "Heatmap", tip: "One tile per stock: its size is the value traded, its colour the change today." },
+  { id: "sky", label: "3D", tip: "The biggest moves of the group as towers." },
+  { id: "charts", label: "Charts", tip: "Breadth, VWAP, RSI, leaders and laggards, and the heaviest trading." },
+];
 const storedView = () => {
   try {
-    return window.localStorage.getItem(VIEW_KEY) === "heat" ? "heat" : "table";
+    const v = window.localStorage.getItem(VIEW_KEY);
+    return VIEWS.some((x) => x.id === v) ? v : "table";
   } catch (_) {
     return "table";
   }
 };
 
-export default function MarketBoard({ onOpen }) {
+/** @param onBoard  called with each reading of the board: the page's bar shows its headline figures */
+export default function MarketBoard({ onOpen, onBoard }) {
+  const phone = useMedia(PHONE);
+  const [every, setEvery] = useState(false); // a phone's list opened in full
   const [view, setViewState] = useState(storedView);
   const setView = (v) => {
     setViewState(v);
@@ -174,9 +232,10 @@ export default function MarketBoard({ onOpen }) {
         if (mine !== seq.current) return;
         setB(d);
         setErr("");
+        if (onBoard) onBoard(d);
       })
       .catch((e) => mine === seq.current && setErr(e.message));
-  }, [index]);
+  }, [index, onBoard]);
   // leaving the page ends the AI's round too: it would go on asking about stocks nobody is looking at
   useEffect(() => () => {
     stopAi.current = true;
@@ -225,6 +284,7 @@ export default function MarketBoard({ onOpen }) {
   const pick = (id) => {
     setTab(id);
     setSort(null);
+    setEvery(false);
     try {
       window.sessionStorage.setItem("vpt.board.tab", id);
     } catch (_) {
@@ -301,67 +361,163 @@ export default function MarketBoard({ onOpen }) {
     );
   };
 
+  const vwapKnown = rowsAll.filter((r) => isNum(r.vsVwapPct));
+  const moves = rowsAll.filter((r) => isNum(r.changePct));
+  const average = moves.length ? moves.reduce((n, r) => n + r.changePct, 0) / moves.length : null;
+  const views = VIEWS.filter((v) => v.id !== "sky" || canvasOk());
+  const shownView = views.some((v) => v.id === view) ? view : "table";
+  const aiShown = Object.keys(aiRes).length > 0;
+  const open = (sym) => onOpen && onOpen(sym);
+  const list = phone && !every ? rows.slice(0, FIRST) : rows;
+  const tools = (
+    <>
+      <input className="mb-find" value={q} onChange={(e) => setQ(e.target.value)} placeholder={phone ? "Filter" : "Filter by symbol or name"} aria-label="Filter the board" spellCheck="false" />
+      <span className="mb-view" role="group" aria-label="View">
+        {views.map((v) => (
+          <button key={v.id} type="button" aria-pressed={shownView === v.id} onClick={() => setView(v.id)} data-tip={v.tip}>
+            {v.label}
+          </button>
+        ))}
+      </span>
+    </>
+  );
+
   return (
     <section className="an-card mb">
       <header className="mb-head">
-        <div>
-          <h3>
-            Market board
-            <select className="mb-index" value={ix ? ix.id : index} onChange={(e) => chooseIndex(e.target.value)} aria-label="Index">
-              {groups.map((g) => (
-                <optgroup key={g} label={g}>
-                  {b.indices
-                    .filter((x) => x.group === g)
-                    .map((x) => (
-                      <option key={x.id} value={x.id}>
-                        {x.name} ({x.count})
-                      </option>
-                    ))}
-                </optgroup>
-              ))}
-            </select>
-            <span className={`mb-live ${b.live ? "is-on" : ""}`}>{b.live ? "● Live" : "Market closed"}</span>
-          </h3>
-          <p className="vd-note">
-            {b.live ? `${ticks.state === "live" ? "Prices live on the tick stream · other columns" : "Refreshed"} every 15 s · ${when(b.at)}` : `Last session${b.session ? ` · ${day(b.session)}` : ""} — closing figures`} · {b.quoted} of {b.covered} stocks priced
-            {b.withRsi < b.quoted ? ` · RSI for ${b.withRsi} (the rest after the history download)` : ""}
-          </p>
-        </div>
+        <h3>
+          <span className="mb-head__t">Market board</span>
+          <select className="mb-index" value={ix ? ix.id : index} onChange={(e) => chooseIndex(e.target.value)} aria-label="Index">
+            {groups.map((g) => (
+              <optgroup key={g} label={g}>
+                {b.indices
+                  .filter((x) => x.group === g)
+                  .map((x) => (
+                    <option key={x.id} value={x.id}>
+                      {x.name} ({x.count})
+                    </option>
+                  ))}
+              </optgroup>
+            ))}
+          </select>
+          <span className={`mb-live ${b.live ? "is-on" : ""}`} data-tip={b.live ? `${ticks.state === "live" ? "Prices move with Zerodha's ticks; the other columns are read" : "Read"} every 15 seconds, last at ${when(b.at)}.` : "The figures are the last session's, at its close."}>
+            {b.live ? "● Live" : `Closed${b.session ? ` · figures of ${day(b.session)}` : ""}`}
+          </span>
+        </h3>
         <div className="mb-breadth" data-tip={`${br.advances} up · ${br.declines} down · ${br.unchanged} unchanged`}>
-          {b.nifty && (
-            <span className={tone(b.nifty.changePct)}>
-              NIFTY 50 {num(b.nifty.last, 2)} ({pctText(b.nifty.changePct)})
-            </span>
-          )}
-          <SensexNow price />
           <span className="mb-bar" aria-hidden="true">
             <i className="is-up" style={{ width: `${(br.advances / total) * 100}%` }} />
             <i className="is-down" style={{ width: `${(br.declines / total) * 100}%` }} />
           </span>
           <small>
-            <b className="is-up">{br.advances}</b> advances · <b className="is-down">{br.declines}</b> declines · {br.unchanged} unchanged
+            <b className="is-up">{br.advances}</b> up · <b className="is-down">{br.declines}</b> down{br.unchanged ? ` · ${br.unchanged} unchanged` : ""}
+            {vwapKnown.length > 0 && ` · ${vwapKnown.filter((r) => r.vsVwapPct > 0).length} of ${vwapKnown.length} above VWAP`}
+            {isNum(average) && (
+              <>
+                {" "}
+                · average <b className={tone(average)}>{pctText(average)}</b>
+              </>
+            )}
           </small>
         </div>
+        {!phone && <div className="mb-tools">{tools}</div>}
       </header>
+      {(b.quoted < b.covered || b.withRsi < b.quoted) && (
+        <p className="vd-note">
+          {[b.quoted < b.covered ? `${b.quoted} of ${b.covered} stocks priced` : "", b.withRsi < b.quoted ? `RSI for ${b.withRsi} (the rest after the history download)` : ""].filter(Boolean).join(" · ")}
+        </p>
+      )}
 
       {err && <Alert>{`The board could not be read just now, so the figures below are from ${when(b.at)}. ${err}`}</Alert>}
 
-      <div className="mb-tabs" role="tablist" aria-label="Board">
-        {TABS.map((t) => (
-          <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => pick(t.id)} data-tip={t.tip} className={t.id === "gainers" ? "is-g" : t.id === "losers" ? "is-l" : ""}>
-            {t.label} <small>{counts[t.id]}</small>
-          </button>
-        ))}
-        <input className="mb-find" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter by symbol or name" aria-label="Filter the board" spellCheck="false" />
-        <span className="mb-view" role="group" aria-label="View">
-          <button type="button" aria-pressed={view === "table"} onClick={() => setView("table")}>
-            Table
-          </button>
-          <button type="button" aria-pressed={view === "heat"} onClick={() => setView("heat")} data-tip="One tile per stock: its size is the value traded, its colour the change today.">
-            Heatmap
-          </button>
-        </span>
+      <div className="mb-bar2">
+        {phone ? (
+          <select className="mb-pick" value={tab} onChange={(e) => pick(e.target.value)} aria-label="Which stocks">
+            {TABS.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.label} ({counts[t.id]})
+              </option>
+            ))}
+          </select>
+        ) : (
+          <div className="mb-tabs" role="tablist" aria-label="Board">
+            {TABS.map((t) => (
+              <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => pick(t.id)} data-tip={t.tip} className={t.id === "gainers" ? "is-g" : t.id === "losers" ? "is-l" : ""}>
+                {t.label} <small>{counts[t.id]}</small>
+              </button>
+            ))}
+          </div>
+        )}
+        {phone && tools}
       </div>
+
+      {shownView === "charts" ? (
+        <ScreenerInsights rows={rowsAll} breadth={br} indexName={ix ? ix.name : ""} onPick={onOpen} />
+      ) : shownView === "sky" ? (
+        <Suspense fallback={<Loading label="Drawing the board…" />}>
+          <Skyline bare items={rowsAll} hrefOf={(s) => `${adminPath("/stock-report")}?s=${encodeURIComponent(s)}`} what="The board in 3D" />
+        </Suspense>
+      ) : rows.length === 0 ? (
+        <p className="vd-note">No stock fits “{def.label}” right now.</p>
+      ) : shownView === "heat" ? (
+        <Heatmap rows={rows} onOpen={onOpen} />
+      ) : phone ? (
+        <>
+          <ul className="mb-list" aria-label={def.label}>
+            {list.map((r) => (
+              <StockLine key={r.symbol} r={r} onOpen={onOpen} res={aiRes[r.symbol]} />
+            ))}
+          </ul>
+          {rows.length > list.length && (
+            <button type="button" data-ico="none" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={() => setEvery(true)}>
+              Show all {rows.length}
+            </button>
+          )}
+        </>
+      ) : (
+        <div className="mb-scroll">
+          <table className="an-table mb-table">
+            <thead>
+              <tr>
+                <th scope="col" className="is-num">#</th>
+                {COLS.map(head)}
+                {aiShown && <th scope="col">AI</th>}
+              </tr>
+            </thead>
+            <tbody>
+              {ix && ix.available && (
+                <tr className="mb-ixrow">
+                  <td className="is-num mb-dim" />
+                  <th scope="row" className="mb-sym">
+                    <b>{ix.name}</b>
+                  </th>
+                  {COLS.slice(1).map((c) => (c.index ? <Cell key={c.id} c={c} r={ix} /> : <td key={c.id} />))}
+                  {aiShown && <td />}
+                </tr>
+              )}
+              {rows.map((r, i) => (
+                <tr key={r.symbol} onClick={() => open(r.symbol)} className={onOpen ? "is-link" : ""} title={`${r.name || r.symbol}${onOpen ? " · open on the desk" : ""}`}>
+                  <td className="is-num mb-dim">{i + 1}</td>
+                  <th scope="row" className="mb-sym">
+                    <b>{r.symbol}</b>
+                  </th>
+                  {COLS.slice(1).map((c) => (
+                    <Cell key={c.id} c={c} r={r} />
+                  ))}
+                  {aiShown && (
+                    <td className="mb-aicell">
+                      <AiChips res={aiRes[r.symbol]} />
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {/* 28 Nov 2026: the AI's review of the index (NVIDIA's free models by themselves; a paid model on a press) */}
+      <PageAi page="screener" title={`AI review · ${ix ? ix.name : "the index"}`} index={ix ? ix.id : index} data={review} onDone={reloadReview} onOpen={onOpen} />
 
       <div className="mb-ai-bar">
         <span className="mb-ai-bar__t" data-tip="Each stock is read by the default AI model together with the desk's own arithmetic, one stock after another. Each stock counts as one of today's AI runs (a limit on the AI Live / Research settings). Nothing starts until you press a button.">
@@ -392,109 +548,13 @@ export default function MarketBoard({ onOpen }) {
         )}
         {ai.error && <span className="mb-ai-bar__e">{ai.error}</span>}
       </div>
-
-      {rows.length === 0 ? (
-        <p className="vd-note">No stock fits “{def.label}” right now.</p>
-      ) : view === "heat" ? (
-        <Heatmap rows={rows} onOpen={onOpen} />
-      ) : (
-        <div className="mb-scroll">
-          <table className="an-table mb-table">
-            <thead>
-              <tr>
-                <th scope="col" className="is-num">#</th>
-                {COLS.map(head)}
-              </tr>
-            </thead>
-            <tbody>
-              {ix && ix.available && (
-                <tr className="mb-ixrow">
-                  <td className="is-num mb-dim" />
-                  <th scope="row" className="mb-sym">
-                    <span>
-                      <b>{ix.name}</b>
-                      <small>the index</small>
-                    </span>
-                  </th>
-                  <td className="is-num">{num(ix.open, 2)}</td>
-                  <td className="is-num">{num(ix.high, 2)}</td>
-                  <td className="is-num">{num(ix.low, 2)}</td>
-                  <td className="is-num">{num(ix.prevClose, 2)}</td>
-                  <td className="is-num">
-                    <b>{num(ix.last, 2)}</b>
-                  </td>
-                  <td className={`is-num ${tone(ix.change)}`}>{isNum(ix.change) ? `${ix.change > 0 ? "+" : ""}${num(ix.change, 2)}` : "—"}</td>
-                  <td className={`is-num mb-pct ${tone(ix.changePct)}`}>{pctText(ix.changePct)}</td>
-                  <td colSpan={COLS.length - 8} className="mb-dim">
-                    {br.advances} advances · {br.declines} declines · {br.unchanged} unchanged
-                  </td>
-                </tr>
-              )}
-              {rows.map((r, i) => (
-                <tr key={r.symbol} onClick={() => onOpen && onOpen(r.symbol)} className={onOpen ? "is-link" : ""} title={onOpen ? `Open ${r.symbol} on the desk` : undefined}>
-                  <td className="is-num mb-dim">{i + 1}</td>
-                  <th scope="row" className="mb-sym">
-                    <span>
-                      <b>{r.symbol}</b>
-                      {r.name && <small>{r.name}</small>}
-                    </span>
-                  </th>
-                  <td className="is-num">{num(r.open, 2)}</td>
-                  <td className="is-num">{num(r.high, 2)}</td>
-                  <td className="is-num">{num(r.low, 2)}</td>
-                  <td className="is-num">{num(r.prevClose, 2)}</td>
-                  <td className="is-num">
-                    <b>{num(r.last, 2)}</b>
-                  </td>
-                  <td className="is-num">
-                    <span className={`mb-chip ${tone(r.change)}`}>{isNum(r.change) ? `${r.change > 0 ? "+" : ""}${num(r.change, 2)}` : "—"}</span>
-                  </td>
-                  <td className="is-num">
-                    <span className={`mb-chip mb-pct ${tone(r.changePct)}`}>{isNum(r.changePct) ? num(r.changePct, 2) : "—"}</span>
-                  </td>
-                  <td className="is-num">{vol(r.volume)}</td>
-                  <td className="is-num">{isNum(r.turnoverCr) ? `${num(r.turnoverCr, 2)} Cr` : "—"}</td>
-                  <td className="is-num">{num(r.high52, 2)}</td>
-                  <td className="is-num">{num(r.low52, 2)}</td>
-                  <RsiCell r={r} />
-                  <td className="is-num">{num(r.vwap, 2)}</td>
-                  <td className={`is-num ${tone(r.vsVwapPct)}`}>{pctText(r.vsVwapPct)}</td>
-                  <td className={`is-num ${r.relTurnover >= 1.5 ? "is-up" : ""}`}>{isNum(r.relTurnover) ? `${num(r.relTurnover, 1)}×` : "—"}</td>
-                  <Range r={r} />
-                  <td className={`is-num ${tone(r.fromHigh52Pct)}`}>{pctText(r.fromHigh52Pct)}</td>
-                  <td className="mb-aicell">
-                    {aiRes[r.symbol] ? (
-                      ["live", "research"].map((k) =>
-                        aiRes[r.symbol][k] ? (
-                          <span key={k} className={`mb-aichip mb-aichip--${/^long/.test(aiRes[r.symbol][k].call) ? "up" : /^short/.test(aiRes[r.symbol][k].call) ? "down" : aiRes[r.symbol][k].lean}`} data-tip={`${k === "live" ? "AI Live (next 30 min)" : "AI Research (next session)"}: ${aiRes[r.symbol][k].agreement}% agree, ${aiRes[r.symbol][k].mode === "ensemble" ? `${aiRes[r.symbol][k].n} AI analysts + the desk's arithmetic` : "desk's arithmetic only"}`}>
-                            {k === "live" ? "L" : "R"} {SHORT[aiRes[r.symbol][k].call] || aiRes[r.symbol][k].call} {aiRes[r.symbol][k].agreement}%
-                          </span>
-                        ) : null
-                      )
-                    ) : (
-                      <span className="mb-dim">—</span>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      {/* 29 Dec 2026: the stocks come first; the pictures of them and the AI's review stand under the table */}
-      {/* 28 Nov 2026: the index in charts, and the AI's review of it (NVIDIA's free models by themselves; a paid model on a press) */}
-      {canvasOk() && rowsAll.length > 1 && (
-        <Suspense fallback={null}>
-          <Skyline items={rowsAll} hrefOf={(s) => `${adminPath("/stock-report")}?s=${encodeURIComponent(s)}`} title={`${ix ? ix.name : "The board"} in 3D`} what="The board in 3D" />
-        </Suspense>
-      )}
-      <ScreenerInsights rows={rowsAll} breadth={br} indexName={ix ? ix.name : ""} onPick={onOpen} />
-      <PageAi page="screener" title={`AI review · ${ix ? ix.name : "the index"}`} index={ix ? ix.id : index} data={review} onDone={reloadReview} onOpen={onOpen} />
-      <p className="vd-note">
-        Prices, VWAP (the exchange’s average traded price) and volume from Zerodha · RSI is the daily 14-period RSI with today’s price as the newest bar · “× usual” is today’s value traded
-        against the stock’s 20-day average day · 52-week range on daily closes plus today’s high and low. Select a row to open the stock on the desk. A list of movers is not a
-        recommendation.
-      </p>
+      <details className="mb-how">
+        <summary>What the columns mean</summary>
+        <p className="vd-note">
+          Prices, VWAP (the exchange’s average traded price) and volume from Zerodha · RSI is the daily 14-period RSI with today’s price as the newest bar · “× usual” is today’s value traded against the
+          stock’s 20-day average day · 52-week range on daily closes plus today’s high and low. Select a stock to open it on the desk. A list of movers is not a recommendation.
+        </p>
+      </details>
     </section>
   );
 }

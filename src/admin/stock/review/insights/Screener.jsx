@@ -46,22 +46,28 @@ export default function ScreenerInsights({ rows, breadth, indexName, onPick }) {
             ]}
           />
         </div>
-        <div className="rv-tile">
-          <h4>Against VWAP</h4>
-          <Donut label="Against VWAP" centre={above} sub="above VWAP" parts={[{ id: "above", label: "Above VWAP", value: above, cls: "is-long" }, { id: "below", label: "Below VWAP", value: vw.length - above, cls: "is-short" }]} />
-        </div>
-        <div className="rv-tile">
-          <h4>RSI spread ({rsi.length} stocks)</h4>
-          <Histogram label="RSI spread" buckets={RSI_BUCKETS.map((b) => ({ key: b.key, label: b.label, value: rsi.filter((r) => b.test(r.rsi)).length, cls: b.cls }))} />
-        </div>
+        {vw.length > 0 && (
+          <div className="rv-tile">
+            <h4>Against VWAP</h4>
+            <Donut label="Against VWAP" centre={above} sub="above VWAP" parts={[{ id: "above", label: "Above VWAP", value: above, cls: "is-long" }, { id: "below", label: "Below VWAP", value: vw.length - above, cls: "is-short" }]} />
+          </div>
+        )}
+        {rsi.length > 0 && (
+          <div className="rv-tile">
+            <h4>RSI spread ({rsi.length} stocks)</h4>
+            <Histogram label="RSI spread" buckets={RSI_BUCKETS.map((b) => ({ key: b.key, label: b.label, value: rsi.filter((r) => b.test(r.rsi)).length, cls: b.cls }))} />
+          </div>
+        )}
         <div className="rv-tile rv-tile--wide">
           <h4>Leaders and laggards today</h4>
           <Bars signed onPick={onPick} rows={[...tops, ...bottoms].map((r) => ({ key: r.symbol, label: r.symbol, value: r.changePct, words: pc(r.changePct), note: `${r.symbol} ${pc(r.changePct)}${fin(r.rsi) ? ` · RSI ${r.rsi.toFixed(0)}` : ""}` }))} empty="No prices yet." />
         </div>
-        <div className="rv-tile rv-tile--wide">
-          <h4>Heaviest trading against normal (today's value ÷ 20-day average)</h4>
-          <Bars onPick={onPick} rows={heavy.map((r) => ({ key: r.symbol, label: r.symbol, value: r.relTurnover, cls: r.changePct >= 0 ? "is-up" : "is-down", words: `${r.relTurnover.toFixed(1)}× · ${pc(r.changePct, 1)}`, note: `${r.symbol}: ${r.relTurnover.toFixed(1)}× its usual value traded` }))} empty="Turnover against normal needs the stored history." />
-        </div>
+        {heavy.length > 0 && (
+          <div className="rv-tile rv-tile--wide">
+            <h4>Heaviest trading against normal (today's value ÷ 20-day average)</h4>
+            <Bars onPick={onPick} rows={heavy.map((r) => ({ key: r.symbol, label: r.symbol, value: r.relTurnover, cls: r.changePct >= 0 ? "is-up" : "is-down", words: `${r.relTurnover.toFixed(1)}× · ${pc(r.changePct, 1)}`, note: `${r.symbol}: ${r.relTurnover.toFixed(1)}× its usual value traded` }))} />
+          </div>
+        )}
       </div>
     </section>
   );
