@@ -3,15 +3,15 @@
   "source": {
     "serverIntervals": 60,
     "serverTimeouts": 73,
-    "serverRoutes": 557,
+    "serverRoutes": 558,
     "clientPollers": 109,
     "clientIntervals": 35,
-    "cssFiles": 122,
-    "cssLines": 75200
+    "cssFiles": 123,
+    "cssLines": 75600
   },
   "build": {
-    "jsAllKb": 1480,
-    "cssAllKb": 207,
+    "jsAllKb": 1496,
+    "cssAllKb": 209,
     "jsMainKb": 92,
     "cssMainKb": 18.5,
     "jsLargestChunkKb": 182,

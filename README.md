@@ -115,6 +115,24 @@ Indian drawing on a plane that sways among stars, inside the ring of the 27 naks
 degrees at birth; the grahas hover over their houses and are named in turn; a drag turns it. **सपाट चित्र** shows the plain
 drawings (kept per device), and paper always gets them. Life's strengths stand as pillars over their rows.
 
+**नामकरण, अंक ज्योतिष, नाम सुधार (2026-12-30; `server/naam.js`, `server/jyotish/naam.js`, `server/jyotish/ank.js`,
+`src/admin/naam/`).** Three pages of their own under Personal, beside the Kundali and not tabs of it, in Hindi, superadmins
+only: `/vdesk/naamkaran`, `/vdesk/ank-jyotish`, `/vdesk/naam-sudhar`. One route, `POST /api/admin/naam/:kind` (`naamkaran`,
+`ank`, `sudhar`), answers by rule and **keeps nothing**: no record, no file, no AI model, so a child's birth details go
+nowhere. **नामकरण** takes a birth (date, time, place; the time may be unknown) and finds the Moon's nakshatra and quarter with
+the Kundali's own astronomy; the quarter's syllable from the avakahada chakra is the name's first sound. Names from a
+built-in list (`jyotish/naam-list.js`, about 750 with meanings: a chosen set, not a complete one) come in three rings, the
+birth quarter's, the nakshatra's other quarters, the rest of the rashi; each carries its numerology number against the
+child's birth numbers, a name in mind is tested, and days for the ceremony are listed (the 11th and 12th day, then days by
+nakshatra, weekday, tithi and tara; traditions differ on the nakshatra list, and the family's purohit decides the hour).
+**अंक ज्योतिष** takes a name in Latin letters and a birth date: मूलांक, भाग्यांक, the name's Chaldean number letter by letter
+and how it sits with the two (friendship of the numbers' planets, and Cheiro's compound numbers), the Pythagorean, soul and
+outer numbers, the Lo Shu grid, what suits, and the personal year, months and nine years ahead. **नाम सुधार** weighs the
+present spelling the same way and tries the changes people really make (a letter doubled, i for ee, an h at the end), one
+or two at a time, keeping only spellings that are said the same and weigh better, plus single letters that could be added
+beside the name. All three say plainly that numerology is a belief, not a promise, and that changing a name on documents
+is a legal process and the person's own choice.
+
 **Expenses (2026-11-20; `server/expenses.js`, `src/admin/expenses/`).** The owner's expense tracker, under Personal on
 /me, superadmins only (one shared ledger). An entry is a day, an amount, one of 52 categories in 8 groups, a few words,
 a way of paying and a note; routes `GET|POST /api/admin/expenses`, `PUT|DELETE /api/admin/expenses/:id`; one record per

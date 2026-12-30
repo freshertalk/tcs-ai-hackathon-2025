@@ -294,6 +294,7 @@ export function Orb({ value, max = 100, tone = "mid", label = "", about = "" }) 
 }
 
 /** The circle of the nakshatras with two birth Moons on it, turning slowly: how far apart the two stand. */
+/** The zodiac's ring with one Moon on it (a birth), or two (a match). */
 export function MoonRing({ a, b }) {
   return (
     <div className="kd-sky kd-sky--ring" aria-hidden="true">
@@ -301,7 +302,7 @@ export function MoonRing({ a, b }) {
       <i className="kd-sky__stars kd-sky__stars--b" />
       <div className="kd-sky__space">
         <div className="kd-sky__tilt">
-          <Ring moons={[{ lon: a, c: "#ffd56b" }, { lon: b, c: "#f4b9e8" }]} />
+          <Ring moons={[{ lon: a, c: "#ffd56b" }, ...(Number.isFinite(b) ? [{ lon: b, c: "#f4b9e8" }] : [])]} />
         </div>
       </div>
     </div>

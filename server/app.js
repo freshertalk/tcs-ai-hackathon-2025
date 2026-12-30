@@ -59,6 +59,7 @@ const { homeBrief } = require("./home-brief");
 const { WatchBoard } = require("./watchboard");
 const { Temple, mountTemple } = require("./temple");
 const { Kundali, mountKundali } = require("./kundali");
+const { mountNaam } = require("./naam");
 const { Expenses, mountExpenses } = require("./expenses");
 const { ExpenseReview } = require("./expense-review");
 const { Loans, mountLoans } = require("./loans");
@@ -1295,6 +1296,8 @@ function createApp(opts = {}) {
   // the owner's Kundali: his birth chart, its reading and the papers it comes from — superadmins only (server/kundali.js)
   const kundali = opts.kundali || new Kundali({ docs, dir: dataDir, ai, now: opts.now });
   mountKundali(app, { kundali, requireSuper, limiter, audit });
+  // beside it, three pages of their own: a child's naming, numerology and name correction, by rule, nothing kept (server/naam.js)
+  mountNaam(app, { requireSuper, limiter, now: opts.now });
   // the owner's expense ledger, beside it under "Personal" on /vdesk — superadmins only (server/expenses.js)
   const expenses = opts.expenses || new Expenses({ docs, now: opts.now });
   mountExpenses(app, { expenses, review: new ExpenseReview({ docs, ai, expenses, now: opts.now }), requireSuper, limiter });

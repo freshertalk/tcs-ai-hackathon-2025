@@ -6,7 +6,7 @@ import { api } from "./api";
 import { ADMIN_BASE } from "./paths";
 
 // the private pages that exist today (AdminApp's routes, without the sign-in and reset doors)
-export const KNOWN_PAGES = ["", "/stock-report", "/tradeai", "/social", "/ai", "/account", "/admins", "/email", "/google", "/analytics", "/kundali", "/expenses", "/loans", "/academy"].map((p) => `${ADMIN_BASE}${p}`);
+export const KNOWN_PAGES = ["", "/stock-report", "/tradeai", "/social", "/ai", "/account", "/admins", "/email", "/google", "/analytics", "/kundali", "/naamkaran", "/ank-jyotish", "/naam-sudhar", "/expenses", "/loans", "/academy"].map((p) => `${ADMIN_BASE}${p}`);
 
 const nice = (key) => {
   const [page, tab] = key.split("#");

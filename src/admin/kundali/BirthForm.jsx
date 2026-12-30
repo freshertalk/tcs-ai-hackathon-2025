@@ -172,6 +172,63 @@ function PlaceSearch({ value, onPick, onType, credit, children }) {
   );
 }
 
+/**
+ * The birth place: found in the list, or typed by hand with its latitude, longitude and clock. `onChange` gets the place
+ * ({ name, lat, lon, zone }) or null while there is none. Used by the Kundali's form and by the pages beside it (नामकरण).
+ */
+export function PlacePick({ value, onChange, credit = "" }) {
+  const id = useId();
+  const [hand, setHand] = useState(null); // { name, lat, lon, zone } while the place is typed by hand
+  const listed = useRef(value);
+  const byHand = (h) => {
+    setHand(h);
+    onChange(h.lat !== "" && h.lon !== "" ? { name: h.name || "जन्म स्थान", lat: Number(h.lat), lon: Number(h.lon), zone: h.zone } : null);
+  };
+  const swap = (
+    <button
+      type="button"
+      className="kd-link"
+      onClick={() => {
+        if (hand) {
+          setHand(null);
+          onChange(listed.current);
+        } else {
+          listed.current = value;
+          setHand({ name: value ? value.name : "", lat: value ? String(value.lat) : "", lon: value ? String(value.lon) : "", zone: value ? value.zone : "Asia/Kolkata" });
+        }
+      }}
+    >
+      {hand ? "सूची से चुनें" : "स्थान सूची में नहीं है? अक्षांश–देशांतर भरें"}
+    </button>
+  );
+  if (!hand) {
+    return (
+      <PlaceSearch value={value} credit={credit} onPick={(p) => onChange({ name: p.name, lat: p.lat, lon: p.lon, zone: p.zone })} onType={() => onChange(null)}>
+        {swap}
+      </PlaceSearch>
+    );
+  }
+  return (
+    <div className="kd-field kd-field--all">
+      <span id={`${id}p`}>जन्म स्थान स्वयं भरें</span>
+      <div className="kd-hand" role="group" aria-labelledby={`${id}p`}>
+        <input aria-label="स्थान का नाम" placeholder="स्थान का नाम" value={hand.name} onChange={(e) => byHand({ ...hand, name: e.target.value })} />
+        <input aria-label="अक्षांश" placeholder="अक्षांश 25.3167" inputMode="decimal" value={hand.lat} onChange={(e) => byHand({ ...hand, lat: e.target.value.replace(/[^\d.-]/g, "") })} />
+        <input aria-label="देशांतर" placeholder="देशांतर 83.0104" inputMode="decimal" value={hand.lon} onChange={(e) => byHand({ ...hand, lon: e.target.value.replace(/[^\d.-]/g, "") })} />
+        <select aria-label="समय क्षेत्र" value={hand.zone} onChange={(e) => byHand({ ...hand, zone: e.target.value })}>
+          {[...new Set([hand.zone, ...ZONES])].map((z) => (
+            <option key={z} value={z}>
+              {z === "Asia/Kolkata" || z === "Asia/Calcutta" ? "भारतीय समय" : z}
+            </option>
+          ))}
+        </select>
+      </div>
+      <small className="kd-field__help">दक्षिण अक्षांश और पश्चिम देशांतर ऋण (−) में लिखें।</small>
+      {swap}
+    </div>
+  );
+}
+
 const startOf = (input, year) => {
   const t = input && input.time ? input.time.split(":").map(Number) : null;
   return {
@@ -201,7 +258,6 @@ export default function BirthForm({ options = {}, ai, edit = null, onDone, onCan
   const id = useId();
   const today = useMemo(() => todayYmd(), []);
   const [v, setV] = useState(() => startOf(edit && edit.input, today[0]));
-  const [hand, setHand] = useState(null); // { name, lat, lon, zone } while the place is typed by hand
   const [write, setWrite] = useState(Boolean(ai && ai.provider));
   const [pick, setPick] = useState(() => firstPick(ai));
   const [busy, setBusy] = useState(false);
@@ -214,7 +270,7 @@ export default function BirthForm({ options = {}, ai, edit = null, onDone, onCan
   const time = v.kind !== "unknown" && h24 !== null && v.mm !== "" ? `${two(h24)}:${two(v.mm)}` : "";
   const ymd = v.y && v.m && v.d ? [Number(v.y), Number(v.m), Number(v.d)] : null;
   const day = ymd ? weekday(ymd) : "";
-  const place = hand ? (hand.lat !== "" && hand.lon !== "" ? { ...hand, name: hand.name || "जन्म स्थान", lat: Number(hand.lat), lon: Number(hand.lon) } : null) : v.place;
+  const place = v.place;
   const ready = v.name.trim() && v.gender && day && (v.kind === "unknown" || time) && place;
 
   const submit = async (e) => {
@@ -242,11 +298,6 @@ export default function BirthForm({ options = {}, ai, edit = null, onDone, onCan
     return undefined;
   };
 
-  const swap = (
-    <button type="button" className="kd-link" onClick={() => setHand(hand ? null : { name: v.place ? v.place.name : "", lat: v.place ? String(v.place.lat) : "", lon: v.place ? String(v.place.lon) : "", zone: v.place ? v.place.zone : "Asia/Kolkata" })}>
-      {hand ? "सूची से चुनें" : "स्थान सूची में नहीं है? अक्षांश–देशांतर भरें"}
-    </button>
-  );
   const toggle = (c) => set({ concerns: v.concerns.includes(c) ? v.concerns.filter((x) => x !== c) : [...v.concerns, c].slice(-8) });
   return (
     <form className="kd-form" onSubmit={submit} noValidate>
@@ -318,29 +369,7 @@ export default function BirthForm({ options = {}, ai, edit = null, onDone, onCan
               </div>
             </div>
           )}
-          {hand ? (
-            <div className="kd-field kd-field--all">
-              <span id={`${id}p`}>जन्म स्थान स्वयं भरें</span>
-              <div className="kd-hand" role="group" aria-labelledby={`${id}p`}>
-                <input aria-label="स्थान का नाम" placeholder="स्थान का नाम" value={hand.name} onChange={(e) => setHand({ ...hand, name: e.target.value })} />
-                <input aria-label="अक्षांश" placeholder="अक्षांश 25.3167" inputMode="decimal" value={hand.lat} onChange={(e) => setHand({ ...hand, lat: e.target.value.replace(/[^\d.-]/g, "") })} />
-                <input aria-label="देशांतर" placeholder="देशांतर 83.0104" inputMode="decimal" value={hand.lon} onChange={(e) => setHand({ ...hand, lon: e.target.value.replace(/[^\d.-]/g, "") })} />
-                <select aria-label="समय क्षेत्र" value={hand.zone} onChange={(e) => setHand({ ...hand, zone: e.target.value })}>
-                  {[...new Set([hand.zone, ...ZONES])].map((z) => (
-                    <option key={z} value={z}>
-                      {z === "Asia/Kolkata" || z === "Asia/Calcutta" ? "भारतीय समय" : z}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <small className="kd-field__help">दक्षिण अक्षांश और पश्चिम देशांतर ऋण (−) में लिखें।</small>
-              {swap}
-            </div>
-          ) : (
-            <PlaceSearch value={v.place} credit={options.places ? `स्थान सूची: ${options.places}` : ""} onPick={(p) => set({ place: { name: p.name, lat: p.lat, lon: p.lon, zone: p.zone } })} onType={() => set({ place: null })}>
-              {swap}
-            </PlaceSearch>
-          )}
+          <PlacePick value={v.place} credit={options.places ? `स्थान सूची: ${options.places}` : ""} onChange={(place) => set({ place })} />
         </div>
         {(day || time) && (
           <p className="kd-form__echo" role="status">

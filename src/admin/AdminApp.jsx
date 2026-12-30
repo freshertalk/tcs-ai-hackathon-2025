@@ -86,6 +86,11 @@ const Social = lazyPage(() => import("./social/Social"), { name: "Social" });
 // the personal and learning pages load only when opened (phase 7, 4 Dec 2026): the trading pages no longer download them
 const SniperHost = lazy(() => import("./sniper/SniperHost"));
 const Kundali = lazy(() => import("./kundali/Kundali"));
+// three pages beside the Kundali, each on its own (30 Dec 2026): a child's name, numerology, a name's spelling
+const naamPage = (name) => lazy(() => import("./naam/pages").then((m) => ({ default: m[name] })));
+const Naamkaran = naamPage("Naamkaran");
+const AnkJyotish = naamPage("AnkJyotish");
+const NaamSudhar = naamPage("NaamSudhar");
 const Expenses = lazy(() => import("./expenses/Expenses"));
 const LoansPage = lazy(() => import("./loans/LoansPage"));
 const Academy = lazy(() => import("./academy/Academy"));
@@ -319,6 +324,10 @@ export default function AdminApp() {
           <Route path={`${ADMIN_BASE}/social`} element={<Gate><OnDemand><Social /></OnDemand></Gate>} />
           {/* the owner's birth chart, in Hindi: superadmins only (the server refuses everyone else too) */}
           <Route path={`${ADMIN_BASE}/kundali`} element={<Gate superOnly><OnDemand><Kundali /></OnDemand></Gate>} />
+          {/* beside the Kundali, not inside it: नामकरण, अंक ज्योतिष, नाम सुधार (by rule; nothing typed there is kept) */}
+          <Route path={`${ADMIN_BASE}/naamkaran`} element={<Gate superOnly><OnDemand><Naamkaran /></OnDemand></Gate>} />
+          <Route path={`${ADMIN_BASE}/ank-jyotish`} element={<Gate superOnly><OnDemand><AnkJyotish /></OnDemand></Gate>} />
+          <Route path={`${ADMIN_BASE}/naam-sudhar`} element={<Gate superOnly><OnDemand><NaamSudhar /></OnDemand></Gate>} />
           {/* the owner's expense tracker: superadmins only, as the Kundali is */}
           <Route path={`${ADMIN_BASE}/expenses`} element={<Gate superOnly><OnDemand><Expenses /></OnDemand></Gate>} />
           {/* the loan book on its own page, under Personal beside Expenses (29 Nov 2026) */}

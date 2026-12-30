@@ -116,6 +116,11 @@ test("Personal holds the Kundali tile, in Hindi, and the Expenses tile, each ope
   expect(tile.getAttribute("rel")).toBe("noopener noreferrer");
   expect(tile.getAttribute("lang")).toBe("hi");
   expect(tile.textContent).toMatch(/लग्न, ग्रह, दशा, योग, शुभ रंग और उपाय/);
+  // the three pages beside the Kundali: each its own tile, in Hindi, in a new tab
+  for (const [name, href] of [["नामकरण", "/vdesk/naamkaran"], ["अंक ज्योतिष", "/vdesk/ank-jyotish"], ["नाम सुधार", "/vdesk/naam-sudhar"]]) {
+    const a = screen.getByText(name).closest("a");
+    expect([a.getAttribute("href"), a.getAttribute("target"), a.getAttribute("rel"), a.getAttribute("lang")]).toEqual([href, "_blank", "noopener noreferrer", "hi"]);
+  }
   unmount();
 
   // an admin has no Personal block and no way in to either

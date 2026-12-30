@@ -1,0 +1,582 @@
+/* ==========================================================================
+   नामकरण · अंक ज्योतिष · नाम सुधार: the three pages beside the Kundali (src/admin/naam). They wear the Kundali page's
+   stylesheet (the bar, the form, the cards, the globe); only what is theirs alone is here. Every colour is a token of
+   the private area, so the pages follow dark and light. Devanagari is never letter-spaced and no word is broken.
+   The prefix is "nj" (naam, jyotish): "nm" is the trading desk's Next moves (stock/analyzer/nextmoves.css).
+   ========================================================================== */
+.nj .nj-nav a {
+  flex: none;
+  padding: 2px 13px 3px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  color: var(--ink-2);
+  font-family: var(--f-hi, serif);
+  font-size: 0.92rem;
+  font-weight: 600;
+  line-height: 1.7;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: color var(--mo-2) var(--mo-ease), border-color var(--mo-2) var(--mo-ease), background-color var(--mo-2) var(--mo-ease);
+}
+.nj .nj-nav a:hover {
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+.nj .nj-nav a[aria-current="page"] {
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  background: var(--accent-soft);
+  box-shadow: 0 6px 14px -10px var(--accent);
+  color: var(--accent);
+  font-weight: 700;
+}
+.nj-nav a:focus-visible,
+.nj-name:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.nj-answer {
+  scroll-margin-top: 112px;
+}
+.nj .kd-form__grid.nj-three {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+}
+.nj .kd-tiles.nj-auto,
+.nj .kd-tiles.nj-three {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+}
+.nj .kd-tiles.nj-two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-bottom: 12px;
+}
+.nj-h3 {
+  margin-top: 4px !important;
+}
+.nj-go {
+  font-weight: 600;
+}
+.nj-notes ul,
+.nj-lines,
+.nj-changes,
+.nj-rows {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.nj-notes li,
+.nj-lines li,
+.nj-changes li {
+  position: relative;
+  padding-left: 16px;
+  color: var(--ink-2);
+}
+.nj-notes li::before,
+.nj-lines li::before,
+.nj-changes li::before {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 0.72em;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.nj-lines {
+  margin-block: 8px;
+}
+.nj-total {
+  margin-top: 10px !important;
+  font-weight: 600;
+}
+.nj .nj-total b {
+  color: var(--accent);
+  font-size: 1.15rem;
+}
+
+/* ------------------------------------------------------------------ नामकरण: the syllable, struck like a coin */
+.nj-hero.kd-hero {
+  align-items: center;
+}
+.nj-akshar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 20px;
+  align-items: center;
+}
+.nj-akshar__say {
+  display: grid;
+  flex: 1 1 260px;
+  gap: 2px;
+  min-width: 0;
+}
+.nj-coins {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: 100%;
+  perspective: 620px;
+}
+.nj-coin {
+  display: grid;
+  place-items: center;
+  width: clamp(96px, 17vw, 132px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle at 32% 26%, color-mix(in srgb, #fff 62%, var(--accent)) 0%, var(--accent) 46%, color-mix(in srgb, var(--accent) 62%, #05070f) 100%);
+  box-shadow: inset 0 0 0 4px color-mix(in srgb, #fff 26%, transparent), inset 0 -10px 18px -8px color-mix(in srgb, #000 55%, transparent), 0 6px 0 color-mix(in srgb, var(--accent) 50%, #05070f),
+    0 22px 30px -18px color-mix(in srgb, #000 80%, transparent);
+  color: var(--on-accent, #fff);
+}
+.nj .nj-coin b {
+  font-size: clamp(2.3rem, 6vw, 3.3rem);
+  font-weight: 800;
+  line-height: 1.5;
+  text-shadow: 0 2px 0 color-mix(in srgb, #000 28%, transparent);
+}
+.nj-coins--many .nj-coin {
+  width: clamp(54px, 13vw, 72px);
+  box-shadow: inset 0 0 0 3px color-mix(in srgb, #fff 26%, transparent), 0 4px 0 color-mix(in srgb, var(--accent) 50%, #05070f), 0 14px 18px -12px color-mix(in srgb, #000 80%, transparent);
+}
+.nj .nj-coins--many .nj-coin b {
+  font-size: clamp(1.3rem, 4vw, 1.7rem);
+}
+.nj-idea {
+  border-left: 4px solid var(--accent);
+}
+.nj-idea p + p,
+.nj-idea p + ul {
+  margin-top: 6px;
+}
+.nj-idea .kd-chip,
+.nj-name .kd-chip,
+.nj-total .kd-chip,
+.nj-option .kd-chip,
+.nj-rows .kd-chip,
+.nj-hero .kd-chip {
+  margin-left: 0;
+}
+.nj-only {
+  justify-self: start;
+  max-width: 100%;
+}
+.nj-ring {
+  display: grid;
+  gap: 10px;
+}
+.nj-ring--pada,
+.nj-ring--day {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+}
+.nj-syl {
+  display: grid;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line-2);
+}
+.nj-syl__head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  align-items: center;
+}
+.nj-syl__head small {
+  color: var(--ink-3);
+  font-size: var(--t-mid);
+}
+.nj-syl__a {
+  display: grid;
+  flex: none;
+  place-items: center;
+  min-width: 2.5em;
+  height: 2.5em;
+  padding-inline: 6px;
+  border-radius: 12px;
+  background: linear-gradient(160deg, var(--accent), color-mix(in srgb, var(--accent) 62%, #05070f));
+  box-shadow: 0 3px 0 color-mix(in srgb, var(--accent) 48%, #05070f);
+  color: var(--on-accent, #fff);
+  font-family: var(--f-hi, serif);
+  font-size: 1.06rem;
+  font-weight: 800;
+}
+.nj-names {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 212px), 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.nj-name {
+  display: grid;
+  align-content: start;
+  gap: 0;
+  justify-items: start;
+  padding: 8px 12px 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--paper) 55%, var(--surface));
+  transition: transform var(--mo-2) var(--mo-ease), border-color var(--mo-2) var(--mo-ease), box-shadow var(--mo-2) var(--mo-ease);
+}
+.nj-name:hover {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+  box-shadow: 0 14px 22px -18px color-mix(in srgb, #000 75%, transparent);
+  transform: translateY(-2px);
+}
+.nj .nj-name b {
+  font-size: 1.12rem;
+  line-height: 1.6;
+}
+.nj-name__en {
+  color: var(--ink-2);
+  font-size: var(--t-mid);
+  font-weight: 600;
+}
+.nj-name small {
+  margin-bottom: 6px;
+  color: var(--ink-3);
+  font-size: var(--t-mid);
+  line-height: 1.6;
+}
+.nj-syl__none {
+  color: var(--ink-3);
+}
+
+/* ------------------------------------------------------------------ a name letter by letter: raised tiles */
+.nj-letters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 22px;
+  perspective: 700px;
+}
+.nj-word {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+}
+.nj-tile {
+  display: grid;
+  justify-items: center;
+  width: 2.25em;
+  padding: 3px 0 2px;
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--line));
+  border-radius: 9px;
+  background: linear-gradient(180deg, var(--surface), color-mix(in srgb, var(--accent) 9%, var(--surface)));
+  box-shadow: 0 3px 0 color-mix(in srgb, var(--accent) 34%, var(--line)), 0 10px 14px -10px color-mix(in srgb, #000 70%, transparent);
+  transform: rotateX(14deg);
+  transform-origin: 50% 100%;
+}
+.nj .nj-tile b {
+  font-family: var(--f-ui, system-ui, sans-serif);
+  font-size: 1.05rem;
+  font-weight: 800;
+  line-height: 1.35;
+}
+.nj-tile i {
+  color: var(--accent);
+  font-size: 0.82rem;
+  font-style: normal;
+  font-variant-numeric: lining-nums tabular-nums;
+  font-weight: 700;
+  line-height: 1.3;
+}
+.nj-word__sum {
+  margin-left: 4px;
+  color: var(--ink-2);
+  font-weight: 700;
+}
+
+/* ------------------------------------------------------------------ अंक ज्योतिष */
+.nj-hero--ank.kd-hero {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.nj-orbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  align-items: center;
+  justify-content: center;
+}
+.nj-orbs figure {
+  display: grid;
+  gap: 4px;
+  justify-items: center;
+  margin: 0;
+  text-align: center;
+}
+.nj-orbs .kd-orb {
+  width: clamp(88px, 24vw, 124px);
+}
+.nj-orbs .kd-orb__n b {
+  font-size: 30cqw;
+}
+.nj-orbs figcaption {
+  display: grid;
+  line-height: 1.5;
+}
+.nj-orbs figcaption small {
+  color: var(--ink-3);
+  font-size: var(--t-mid);
+}
+.nj-orbs__to {
+  color: var(--ink-3);
+  font-size: 1.5rem;
+}
+.nj-num {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+}
+.nj-num header {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.nj-num header h3 {
+  margin: 0;
+}
+.nj-num__n,
+.nj-rows__n,
+.nj-option__rank {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2.7em;
+  height: 2.7em;
+  border-radius: 14px;
+  background: linear-gradient(160deg, var(--accent), color-mix(in srgb, var(--accent) 60%, #05070f));
+  box-shadow: 0 4px 0 color-mix(in srgb, var(--accent) 46%, #05070f), 0 14px 18px -14px color-mix(in srgb, #000 80%, transparent);
+  color: var(--on-accent, #fff);
+  font-size: 1.3rem;
+  font-weight: 800;
+}
+.nj-rows li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+  color: var(--ink-2);
+}
+.nj .nj-rows b {
+  color: var(--ink);
+}
+.nj-rows .kd-chip {
+  margin-top: 3px;
+}
+.nj-rows__n {
+  width: 2em;
+  height: 2em;
+  border-radius: 10px;
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--accent) 46%, #05070f);
+  font-size: 1rem;
+}
+.nj-swatches {
+  display: flex;
+  gap: 5px;
+  margin-top: 4px;
+}
+.nj-swatches i {
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--line-2);
+  border-radius: 50%;
+}
+/* the Lo Shu square: a board seen from above its near edge, the numbers the date holds standing up from it */
+.nj-board {
+  display: grid;
+  place-items: center;
+  padding: 10px 0 26px;
+  perspective: 760px;
+}
+.nj-board__grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 9px;
+  width: min(100%, 300px);
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--paper) 70%, var(--surface));
+  box-shadow: 0 30px 34px -26px color-mix(in srgb, #000 80%, transparent);
+  transform: rotateX(34deg) rotateZ(-5deg);
+  transform-style: preserve-3d;
+}
+.nj-cell {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  border: 1px dashed var(--line-2);
+  border-radius: 12px;
+  color: var(--ink-3);
+}
+.nj .nj-cell b {
+  font-size: clamp(1rem, 4.4vw, 1.35rem);
+  font-variant-numeric: lining-nums tabular-nums;
+  font-weight: 800;
+  line-height: 1.2;
+}
+.nj-cell.is-off b {
+  opacity: 0.55;
+}
+.nj-cell.is-on {
+  --h: calc(var(--c) * 5px);
+  border: 1px solid color-mix(in srgb, var(--accent) 60%, transparent);
+  background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 88%, #fff), var(--accent));
+  box-shadow: 0 var(--h) 0 color-mix(in srgb, var(--accent) 52%, #05070f), 0 calc(var(--h) + 12px) 14px -8px color-mix(in srgb, #000 70%, transparent);
+  color: var(--on-accent, #fff);
+  transform: translate3d(0, calc(var(--h) * -1), calc(var(--c) * 8px));
+}
+.nj-months {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+  gap: 6px;
+  margin: 12px 0 8px;
+  padding: 0;
+  list-style: none;
+}
+.nj-month {
+  display: grid;
+  justify-items: center;
+  padding: 6px 4px 7px;
+  border: 1px solid var(--line);
+  border-bottom: 3px solid var(--line-2);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--paper) 55%, var(--surface));
+  line-height: 1.5;
+  text-align: center;
+}
+.nj-month small,
+.nj-month span {
+  color: var(--ink-3);
+  font-size: var(--t-small);
+}
+.nj .nj-month b {
+  font-size: 1.15rem;
+}
+.nj-month--strong {
+  border-bottom-color: var(--up);
+}
+.nj-month--low {
+  border-bottom-color: var(--warn);
+}
+.nj-month.is-now {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: 0 10px 18px -14px var(--accent);
+}
+
+/* ------------------------------------------------------------------ नाम सुधार */
+.nj-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.nj-option {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+}
+.nj-option header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: center;
+}
+.nj-option header h3 {
+  flex: 1 1 8em;
+  margin: 0;
+  font-family: var(--f-ui, system-ui, sans-serif);
+  font-size: 1.12rem;
+}
+.nj-option__rank {
+  width: 1.9em;
+  height: 1.9em;
+  border-radius: 10px;
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--accent) 46%, #05070f);
+  font-size: 0.95rem;
+}
+.nj-option:first-child {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+}
+
+@media (max-width: 1000px) {
+  .nj-hero--ank.kd-hero {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 720px) {
+  .nj .kd-tiles.nj-auto,
+  .nj .kd-tiles.nj-three {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .nj-months {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .nj-month span {
+    display: none;
+  }
+  .nj-tile {
+    width: 2em;
+  }
+  .nj-board__grid {
+    width: min(80%, 280px);
+  }
+  .nj .nj-nav a {
+    padding-inline: 11px;
+  }
+}
+/* motion: the coin turns a little, the tiles rise in, the board sways; none of it for someone who asked for less */
+@media screen and (prefers-reduced-motion: no-preference) {
+  .nj-coin {
+    animation: nj-coin 7s ease-in-out infinite alternate;
+    animation-delay: calc(var(--i, 0) * -0.9s);
+  }
+  .nj-tile {
+    animation: nj-rise 0.5s var(--mo-ease, ease) backwards;
+    animation-delay: calc(var(--i, 0) * 45ms);
+  }
+  .nj-board__grid {
+    animation: nj-sway 11s ease-in-out infinite alternate;
+  }
+}
+@keyframes nj-coin {
+  from {
+    transform: rotateY(-24deg) rotateX(6deg);
+  }
+  to {
+    transform: rotateY(24deg) rotateX(-4deg);
+  }
+}
+@keyframes nj-rise {
+  from {
+    opacity: 0;
+    transform: rotateX(70deg) translateY(10px);
+  }
+}
+@keyframes nj-sway {
+  from {
+    transform: rotateX(34deg) rotateZ(-7deg);
+  }
+  to {
+    transform: rotateX(30deg) rotateZ(7deg);
+  }
+}
+@media print {
+  .nj-nav,
+  .nj .kd-form,
+  .nj-only {
+    display: none !important;
+  }
+  .nj-board__grid,
+  .nj-tile,
+  .nj-cell.is-on {
+    box-shadow: none;
+    transform: none;
+  }
+}

@@ -401,6 +401,37 @@ export default function Dashboard() {
                 </span>
                 <IconArrow />
               </a>
+              {/* beside the Kundali, each a page of its own (30 Dec 2026) */}
+              <a className="hm-kundali" href={adminPath("/naamkaran")} target="_blank" rel="noopener noreferrer" lang="hi" data-tip="A child's name from the birth details, in Hindi: the syllable of the Moon's nakshatra and quarter, names under it, and days for the naming ceremony. Worked out by rule; nothing typed is kept. Superadmins only. Opens in a new tab.">
+                <span className="hm-kundali__mark" aria-hidden="true">
+                  अ
+                </span>
+                <span className="hm-kundali__text">
+                  <b>नामकरण</b>
+                  <small>शिशु के जन्म से नाम का अक्षर, नामों के सुझाव और संस्कार के शुभ दिन</small>
+                </span>
+                <IconArrow />
+              </a>
+              <a className="hm-kundali" href={adminPath("/ank-jyotish")} target="_blank" rel="noopener noreferrer" lang="hi" data-tip="Numerology, in Hindi: the birth numbers, the name's number letter by letter, the Lo Shu grid, what suits, and the personal years. Worked out by rule; nothing typed is kept. Superadmins only. Opens in a new tab.">
+                <span className="hm-kundali__mark" aria-hidden="true">
+                  ९
+                </span>
+                <span className="hm-kundali__text">
+                  <b>अंक ज्योतिष</b>
+                  <small>मूलांक, भाग्यांक, नामांक, लो शू ग्रिड और आने वाले वर्ष</small>
+                </span>
+                <IconArrow />
+              </a>
+              <a className="hm-kundali" href={adminPath("/naam-sudhar")} target="_blank" rel="noopener noreferrer" lang="hi" data-tip="Name correction, in Hindi: how the present spelling sits with the birth numbers, and spellings said the same that sit better. Worked out by rule; nothing typed is kept. Superadmins only. Opens in a new tab.">
+                <span className="hm-kundali__mark" aria-hidden="true">
+                  Aa
+                </span>
+                <span className="hm-kundali__text">
+                  <b>नाम सुधार</b>
+                  <small>अभी की वर्तनी की जाँच और उच्चारण वही रखते हुए बेहतर वर्तनियाँ</small>
+                </span>
+                <IconArrow />
+              </a>
               <a
                 className="hm-kundali hm-kundali--expenses"
                 href={adminPath("/expenses")}
