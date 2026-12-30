@@ -25,6 +25,7 @@ const H = require("./market/horizon");
 const B = require("./market/boost"); // the decision trees: the forecaster's nonlinear stage (22 Nov 2026)
 const N = require("./market/nowcast"); // the live-price update between bar closes (8 Dec 2026)
 const { sessions, msOf } = require("./robot/history");
+const { levelled } = require("./robot/rescale");
 
 const IST = 5.5 * 3600 * 1000;
 const COLLECTION = "horizon_forecasts";
@@ -266,7 +267,7 @@ class Horizon {
   /** [[date, bars]] oldest first, whole sessions, from the stored history. */
   _days(symbol) {
     const h = this._historyStore();
-    const bars = h ? h.bars(symbol) : [];
+    const bars = h ? levelled(h.bars(symbol)) : []; // 30 Dec 2026: no average, no "yesterday's close" across a jump nothing explains
     return [...sessions(bars).entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1));
   }
 

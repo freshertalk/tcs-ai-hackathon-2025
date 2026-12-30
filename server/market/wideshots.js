@@ -17,6 +17,7 @@
 // Pure: no clock, no network, no record, no AI, no order.
 
 const { sessions } = require("../robot/history");
+const { levelled } = require("../robot/rescale");
 const { exitMinFor } = require("./session");
 const { pOfT, cutOf, rng } = require("./bench");
 
@@ -341,7 +342,7 @@ async function worldOf({ symbols, bars, cost, slipPct = RULE.slipPct, step = nul
   const all = new Set();
   let stocks = 0;
   for (const symbol of symbols) {
-    const days = daysOf(bars(symbol));
+    const days = daysOf(levelled(bars(symbol)));
     if (days.length > LOOK) stocks += 1;
     for (let k = LOOK; k < days.length; k += 1)
       for (let ti = 0; ti < TIMES.length; ti += 1) {
@@ -382,7 +383,7 @@ async function worldOf({ symbols, bars, cost, slipPct = RULE.slipPct, step = nul
       (by.get(p.x.symbol) || by.set(p.x.symbol, []).get(p.x.symbol)).push(p);
     }
     for (const [symbol, list] of by) {
-      const days = new Map(daysOf(bars(symbol)).map((d) => [d.date, d]));
+      const days = new Map(daysOf(levelled(bars(symbol))).map((d) => [d.date, d]));
       for (const p of list) {
         const day = days.get(p.x.date);
         VARIANTS.forEach((v, i) => {

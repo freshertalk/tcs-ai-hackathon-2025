@@ -120,7 +120,7 @@ test("the switches: stops on, calls off until proven or switched on; WhatsApp fo
 test("wired into the app: the watchlist's own calls, the stream's prices and the open positions can be read", async () => {
   const d = await bootDay();
   try {
-    const { callWatch, market } = d.made;
+    const { callWatch, market, notifier } = d.made;
     d.setTime("10:30");
     await market.instruments();
     const calls = await callWatch.calls();
@@ -129,6 +129,12 @@ test("wired into the app: the watchlist's own calls, the stream's prices and the
     assert.equal(callWatch.prices("SBIN", 0), null, "no stream here");
     assert.equal(callWatch.wanted("calls"), false);
     assert.equal(callWatch.wanted("stops"), false, "no phone is set up");
+    // the record in the message is the one every screen shows, and an unproven one keeps the switch off
+    assert.match(callWatch.callWord(), /^(lost|made) \d.*% each after charges \([\d,]+ calls, \d+ sessions\)$/);
+    assert.equal(notifier.callsProven(), false);
+    market.callTrust = () => ({ sessions: 60, calls: 9000, net: 0.08, t: 4 });
+    assert.equal(callWatch.callWord(), "made 0.08% each after charges (9,000 calls, 60 sessions)");
+    assert.equal(notifier.callsProven(), true);
   } finally {
     await d.close();
   }

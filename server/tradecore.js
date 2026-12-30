@@ -305,6 +305,8 @@ class TradeCore {
   async _event(symbol) {
     try {
       const tags = this.setup && typeof this.setup.forStock === "function" ? this.setup.forStock(symbol) : null;
+      // NSE's surveillance lists (30 Dec 2026): the brokers mostly allow no intraday trade there, and the desk's own lists leave these stocks out
+      if (tags && tags.surveillance) return { level: "block", text: tags.surveillance.text };
       if (tags && tags.banned) return { level: "caution", text: "In the F&O ban today: moves can be sharp and one-sided." };
     } catch (_) {
       /* no setup reading */

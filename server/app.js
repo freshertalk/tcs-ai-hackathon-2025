@@ -68,6 +68,8 @@ const { LoanDesk } = require("./ai/loandesk");
 const { Notifier, mountNotify } = require("./notify");
 const { AlertWatch, nseOpen } = require("./alert-watch");
 const { CallWatch } = require("./call-watch");
+const { standing } = require("./market/standing");
+const { BUILT_IN: CALL_RECORD } = require("./market/callproof");
 const { OpsWatch } = require("./ops-watch");
 const { DisciplineWatch } = require("./discipline-watch");
 const { LiveBook } = require("./trading/livebook");
@@ -4098,6 +4100,10 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       return flight.board().positions.filter((p) => p.advice && p.advice.metrics).map((p) => ({ key: p.key, symbol: p.symbol, side: p.side, last: p.advice.metrics.last, stop: p.advice.stop, risk: Math.abs(p.avg - p.advice.stop) }));
     },
   });
+  // what such calls have measured, in the words every screen uses (market/standing.js); "calls" turns itself on only when that is proven
+  const liveStanding = () => standing((market.callTrust && market.callTrust()) || CALL_RECORD);
+  callWatch.callWord = () => liveStanding().text.replace(/^such calls (have )?/, "");
+  notifier.callsProven = () => liveStanding().act;
   if (Array.isArray(alertWatch.beside) && opts.callWatch !== false && !underTest) alertWatch.beside.push(() => callWatch.look().catch(() => {}));
   warmup.alert = (a) => {
     if (opsWatching && /^kite-login-premarket:/.test(String(a.id))) return; // said at 8:30, 8:50 and 9:10 by the watch above
@@ -4470,6 +4476,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     deskNews,
     exitGuard,
     callWatch,
+    notifier,
     riskGuardian,
     rgCalibrator,
     sniper,

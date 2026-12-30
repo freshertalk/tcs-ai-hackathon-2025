@@ -548,3 +548,14 @@ test("30 Dec 2026: a card taken after the day's first call of its kind has ended
   fs.rmSync(s.dir, { recursive: true, force: true });
   fs.rmSync(t2.dir, { recursive: true, force: true });
 });
+
+test("30 Dec 2026: a stock on NSE's surveillance list is no day trade, and the card says which list", async () => {
+  const orb = { id: "orb", name: SU.NAMES.orb, side: "long", entry: 500.2, stop: 497.2, target: 504.7 };
+  const s = stand({ setups: [orb] });
+  s.core.setup = { forStock: () => ({ surveillance: { list: "ASM", stage: "II", text: "On NSE's surveillance list ASM (stage II): higher margin, and mostly no intraday (MIS) at the broker.", since: null } }) };
+  const c = await s.core.card("SBIN", { trading: s.trading });
+  assert.equal(c.grade, "none");
+  assert.match(c.headline, /surveillance list ASM/);
+  assert.equal(c.ticket, null);
+  fs.rmSync(s.dir, { recursive: true, force: true });
+});
