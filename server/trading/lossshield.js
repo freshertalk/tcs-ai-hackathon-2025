@@ -27,6 +27,11 @@
 //   tradesPerDay    (28 Dec 2026) this many new intraday (MIS) positions in a day, then no more until tomorrow
 //   costPct         (28 Dec 2026) an intraday share entry whose charges are this share of what it risks at its stop is refused: a
 //                   year of real history showed charges taking 0.4 of the risk of every trade with a close stop
+//   sectorMax       (30 Dec 2026) this many open intraday positions the same way in one sector (market/sectors.js), then no more:
+//                   five longs in five banks are one bet, whatever the number of positions says
+//   sectorLossPct   (30 Dec 2026) the most the positions one way in one sector may lose together at their stops, % of capital
+//   corrMax         (30 Dec 2026) no third position the same way in a stock whose daily returns move with one already open by this
+//                   much or more (correlation of the last 60 sessions): it catches what the sector table does not
 //   circuitPct      no short this close under the upper circuit, no long this close above the lower one
 //
 // PURE ARITHMETIC: nothing here can reach Zerodha, a record or a clock. The trading service supplies the numbers.
@@ -60,10 +65,14 @@ const DEFAULTS = {
   circuitPct: 2,
   tradesPerDay: 3,
   costPct: 25,
+  sectorMax: 2,
+  sectorLossPct: 1.5, // two trades of one sector at their full 1% each would be the whole of the day's limit
+  corrMax: 0.7,
   exits: true, // the closing popups during a trade (the Exit Guard sends them; an order goes only on the owner's press)
 };
-const RANGE = { capital: [0, 1e9], dayLossPct: [0, 10], weekLossPct: [0, 25], tradeLossPct: [0, 5], assumedStopPct: [0.25, 10], streak: [0, 10], coolMin: [5, 240], circuitPct: [0, 10], tradesPerDay: [0, 50], costPct: [0, 100] };
-const WHOLE = new Set(["capital", "streak", "coolMin", "tradesPerDay"]);
+const RANGE = { capital: [0, 1e9], dayLossPct: [0, 10], weekLossPct: [0, 25], tradeLossPct: [0, 5], assumedStopPct: [0.25, 10], streak: [0, 10], coolMin: [5, 240], circuitPct: [0, 10], tradesPerDay: [0, 50], costPct: [0, 100], sectorMax: [0, 20], sectorLossPct: [0, 10], corrMax: [0, 0.95] };
+const WHOLE = new Set(["capital", "streak", "coolMin", "tradesPerDay", "sectorMax"]);
+const ALIKE_FROM = 2; // corrMax speaks from the third position the same way: two that move together are still two
 
 /** Settings as they may be saved: unknown keys dropped, every figure inside its limits. */
 function clean(input, base = DEFAULTS) {
@@ -89,6 +98,7 @@ function loosens(cur, next) {
   if (cur.afterCharges && !next.afterCharges) return true;
   const wider = (a, b) => a > 0 && (b === 0 || b > a); // a limit that grew, or was switched off
   if (wider(cur.dayLossPct, next.dayLossPct) || wider(cur.weekLossPct, next.weekLossPct) || wider(cur.tradeLossPct, next.tradeLossPct) || wider(cur.streak, next.streak) || wider(cur.tradesPerDay, next.tradesPerDay) || wider(cur.costPct, next.costPct)) return true;
+  if (wider(cur.sectorMax, next.sectorMax) || wider(cur.sectorLossPct, next.sectorLossPct) || wider(cur.corrMax, next.corrMax)) return true;
   if (cur.circuitPct > 0 && next.circuitPct < cur.circuitPct) return true;
   if (next.assumedStopPct < cur.assumedStopPct) return true; // a closer assumed stop lets a larger order through
   if (next.coolMin < cur.coolMin) return true;
@@ -145,6 +155,7 @@ function standing({ cfg, capital, dayPnl = 0, weekPnl = null, trips = [], openNo
     day: { limit: dayLimit, loss: dayLoss, left: dayLimit ? r2(Math.max(0, dayLimit - dayLoss)) : null, pnl: num(dayPnl) ? r2(dayPnl) : 0 },
     week: { limit: weekLimit, loss: weekLoss, left: weekLimit && weekLoss !== null ? r2(Math.max(0, weekLimit - weekLoss)) : null, pnl: num(weekPnl) ? r2(weekPnl) : null },
     trade: { cap: lim(cfg.tradeLossPct) },
+    sector: { cap: lim(cfg.sectorLossPct) },
     streak: streakOf(trips, now, cfg),
     trades: { count: taken, limit: cfg.tradesPerDay, full: cfg.tradesPerDay > 0 && taken >= cfg.tradesPerDay },
     lock: live,
@@ -161,13 +172,15 @@ function standing({ cfg, capital, dayPnl = 0, weekPnl = null, trips = [], openNo
  *   reduces: true when it closes or reduces what is held,
  *   position: the open position in this symbol and product, or null: { quantity, average, last },
  *   quote: { last, upperCircuit, lowerCircuit } or null,
- *   open: { loss, none, waiting } what the open positions and waiting entries can still lose at their stops, and the intraday
- *         entries (exchange:symbol:product) not filled yet, or null,
+ *   open: { loss, none, waiting, legs } what the open positions and waiting entries can still lose at their stops, the intraday
+ *         entries (exchange:symbol:product) not filled yet, and each of them on its own: { key, symbol, side, loss }; or null,
+ *   sectorOf: (symbol) → the sector, or "Other" when the table does not know the stock,
+ *   alike: { symbol: correlation of its daily returns with this stock's } for the open legs, where it could be read,
  *   charges: rupees for the round trip of an intraday share order out at its named stop, or null (not measured),
  * }
  * @returns { ok, code, message, checks: [{ id, ok, text }], risk: { loss, distance, named, allowed, maxQty } | null }
  */
-function judge({ cfg, st, order, reduces = false, position = null, quote = null, open = null, charges = null }) {
+function judge({ cfg, st, order, reduces = false, position = null, quote = null, open = null, charges = null, sectorOf = null, alike = null }) {
   const checks = [];
   const done = (ok, code = "", message = "", risk = null) => ({ ok, code, message, checks, risk });
   if (!cfg.enabled) return done(true);
@@ -201,6 +214,24 @@ function judge({ cfg, st, order, reduces = false, position = null, quote = null,
     yes("trades", `Trade ${n + 1} of the ${cfg.tradesPerDay} you allow in a day.`);
   }
 
+  /* 2c · the same bet again: the positions already open the same way, this stock's own left out (an addition is not a new position) */
+  const mineKey = `${order.exchange}:${order.symbol}:${order.product}`;
+  const same = order.product !== "CNC" ? ((open && open.legs) || []).filter((l) => l.side === order.side) : [];
+  const others = same.filter((l) => l.key !== mineKey);
+  const way = buy ? "long" : "short";
+  const sector = typeof sectorOf === "function" ? sectorOf(order.symbol) : "Other";
+  const mates = sector && sector !== "Other" ? others.filter((l) => sectorOf(l.symbol) === sector) : [];
+  const adds = same.length > others.length;
+  if (cfg.sectorMax > 0 && !adds && mates.length >= cfg.sectorMax)
+    return no("sector", "shield_sector", `you are already ${way} in ${mates.length} ${sector} ${mates.length === 1 ? "stock" : "stocks"} (${mates.map((l) => l.symbol).join(", ")}), and your limit is ${cfg.sectorMax}. Stocks of one sector mostly move together, so another ${way} there makes the same bet larger; it is not a new one. Take one in another sector, or close one of these first.`);
+  if (cfg.corrMax > 0 && !adds && others.length >= ALIKE_FROM && alike) {
+    const twin = others.map((l) => ({ symbol: l.symbol, c: alike[l.symbol] })).filter((x) => num(x.c)).sort((a, b) => b.c - a.c)[0];
+    if (twin && twin.c >= cfg.corrMax)
+      return no("alike", "shield_alike", `you already have ${others.length} positions ${way}, and ${sym} moves with ${twin.symbol}, one of them: their daily moves over 60 sessions match by ${twin.c.toFixed(2)} (1 is always together; your limit is ${cfg.corrMax}). A third ${way} that moves with one you hold makes that bet larger. Take one that moves on its own, or close ${twin.symbol} first.`);
+  }
+  if (!adds && mates.length) yes("sector", `Your ${way} number ${mates.length + 1} in ${sector}${cfg.sectorMax > 0 ? `, of the ${cfg.sectorMax} you allow` : ""}.`);
+  if (!adds && cfg.corrMax > 0 && others.length >= ALIKE_FROM) yes("alike", alike && others.some((l) => num(alike[l.symbol])) ? "It does not move closely with a position you already have this way." : "Its daily prices could not be read just now, so how closely it moves with your open positions is not checked.");
+
   /* 3 · adding to a loser */
   if (cfg.noAddToLoser && position && num(position.quantity) && position.quantity !== 0 && (position.quantity > 0) === buy && num(position.average) && position.average > 0 && num(position.last) && position.last > 0) {
     const against = position.quantity > 0 ? position.average - position.last : position.last - position.average;
@@ -231,13 +262,22 @@ function judge({ cfg, st, order, reduces = false, position = null, quote = null,
   }
   const held = open && num(open.loss) && open.loss > 0 && num(st.day.left) ? open.loss : 0;
   const room = num(st.day.left) ? Math.max(0, st.day.left - held) : null;
-  const caps = [st.trade.cap, room].filter((x) => num(x));
+  // the room left in its sector, the same way, once another stock of it is open: what those, and what is already held of this one, can
+  // lose at their stops (one stock on its own is held by the trade's and the day's limits)
+  const secHeld = mates.length ? r2(same.filter((l) => sectorOf(l.symbol) === sector).reduce((a, l) => a + (num(l.loss) ? l.loss : 0), 0)) : 0;
+  const secRoom = secHeld > 0 && st.sector && num(st.sector.cap) ? Math.max(0, st.sector.cap - secHeld) : null;
+  const caps = [st.trade.cap, room, secRoom].filter((x) => num(x));
   if (!px || !caps.length) {
     yes("loss", !px ? "No price to measure the loss at the stop against." : st.capital ? "No limit is set for one trade." : "Your capital could not be read from Zerodha yet, so the loss at the stop is not measured.");
     return done(true);
   }
   const allowed = Math.min(...caps);
-  const which = num(st.trade.cap) && st.trade.cap <= allowed ? `your limit for one trade (${cfg.tradeLossPct}% of capital)` : held
+  const which =
+    num(secRoom) && secRoom <= allowed
+      ? `what is left of your limit for ${sector} stocks, all ${way} (${rs(st.sector.cap)}, ${cfg.sectorLossPct}% of capital; those you have can still lose ${rs(secHeld)})`
+      : num(st.trade.cap) && st.trade.cap <= allowed
+      ? `your limit for one trade (${cfg.tradeLossPct}% of capital)`
+      : held
       ? `what is left of today's limit once your open positions reach their stops (they can still lose ${rs(held)}${open.none && open.none.length ? `; ${open.none.join(", ")} ${open.none.length === 1 ? "has" : "have"} no stop, so ${cfg.assumedStopPct}% is assumed` : ""})`
       : "what is left of today's limit";
   const named = num(order.stop) && order.stop > 0 && (buy ? order.stop < px : order.stop > px);
@@ -264,4 +304,4 @@ function judge({ cfg, st, order, reduces = false, position = null, quote = null,
   return done(true, "", "", risk);
 }
 
-module.exports = { DEFAULTS, RANGE, MIN_STOP_PCT, clean, loosens, lockLive, streakOf, standing, judge, istDay, weekStart };
+module.exports = { DEFAULTS, RANGE, MIN_STOP_PCT, ALIKE_FROM, clean, loosens, lockLive, streakOf, standing, judge, istDay, weekStart };

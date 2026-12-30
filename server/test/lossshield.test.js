@@ -237,3 +237,55 @@ test("28 Dec 2026: an entry whose charges eat its risk is refused, with the stop
   assert.equal(S.judge({ cfg: cfg({ costPct: 0 }), st, order: order({ stop: 998 }), charges: 80 }).ok, true);
   assert.equal(S.loosens(cfg(), cfg({ costPct: 40 })), true);
 });
+
+const { sectorOf } = require("../market/sectors");
+const leg = (symbol, side = "BUY", loss = 1000) => ({ key: `NSE:${symbol}:MIS`, symbol, side, loss });
+
+test("30 Dec 2026: a third position the same way in one sector is refused; the other way, another sector, delivery and a way out are not", () => {
+  const st = standing();
+  const ask = (o, legs, over = {}) => S.judge({ cfg: cfg(over), st, order: order({ product: "MIS", stop: 995, quantity: 10, ...o }), open: { loss: 0, waiting: [], legs }, sectorOf });
+  const two = [leg("HDFCBANK"), leg("ICICIBANK")];
+  const no = ask({}, two);
+  assert.equal(no.code, "shield_sector");
+  assert.match(no.message, /already long in 2 Banks stocks \(HDFCBANK, ICICIBANK\), and your limit is 2\./);
+  assert.equal(ask({}, [leg("HDFCBANK")]).ok, true);
+  assert.equal(ask({ side: "SELL", stop: 1005 }, two).ok, true, "a short is not the same bet");
+  assert.equal(ask({ symbol: "MARUTI" }, two).ok, true);
+  assert.equal(ask({ symbol: "NOTINTABLE" }, [leg("ALSOUNKNOWN"), leg("UNKNOWN2")]).ok, true, "stocks the table does not know are not one sector");
+  assert.equal(ask({ product: "CNC" }, two).ok, true);
+  assert.equal(ask({ symbol: "HDFCBANK" }, two).ok, true, "adding to one of them is not a new position");
+  assert.equal(S.judge({ cfg: cfg(), st: null, order: order({ product: "MIS" }), reduces: true, open: { legs: two }, sectorOf }).ok, true, "a way out is never blocked");
+  assert.equal(ask({}, [...two, leg("AXISBANK")], { sectorMax: 0 }).code, "", "0 switches it off");
+  assert.equal(ask({}, two, { sectorMax: 3 }).ok, true);
+});
+
+test("30 Dec 2026: what one sector can lose at its stops, the same way, is capped, and the size that fits is said", () => {
+  const st = standing(); // 1.5% of 5,00,000 = 7,500
+  assert.equal(st.sector.cap, 7500);
+  const ask = (o, legs, over) => S.judge({ cfg: cfg(over), st, order: order({ product: "MIS", stop: 990, ...o }), open: { loss: 0, waiting: [], legs }, sectorOf });
+  const no = ask({ quantity: 400 }, [leg("HDFCBANK", "BUY", 5000)]);
+  assert.equal(no.code, "shield_loss");
+  assert.equal(no.risk.maxQty, 250);
+  assert.match(no.message, /what is left of your limit for Banks stocks, all long \(₹7,500, 1\.5% of capital; those you have can still lose ₹5,000\): ₹2,500\. 250 or fewer would fit/);
+  assert.equal(ask({ quantity: 250 }, [leg("HDFCBANK", "BUY", 5000)]).ok, true);
+  assert.equal(ask({ quantity: 400 }, [leg("HDFCBANK", "SELL", 5000)]).ok, true);
+  assert.equal(ask({ quantity: 250 }, [leg("HDFCBANK", "BUY", 3000), leg("SBIN", "BUY", 3000)]).ok, false, "what is already held of the same stock counts too");
+  assert.equal(ask({ quantity: 400 }, [leg("SBIN", "BUY", 5000)]).ok, true, "one stock on its own is the trade's and the day's business");
+});
+
+test("30 Dec 2026: a third position the same way in a stock that moves with one already open is refused", () => {
+  const st = standing();
+  const ask = (alike, legs = [leg("RELIANCE"), leg("TCS")], over = {}, o = {}) => S.judge({ cfg: cfg(over), st, order: order({ product: "MIS", stop: 995, quantity: 10, ...o }), open: { loss: 0, waiting: [], legs }, sectorOf, alike });
+  const no = ask({ RELIANCE: 0.74, TCS: 0.2 });
+  assert.equal(no.code, "shield_alike");
+  assert.match(no.message, /SBIN moves with RELIANCE, one of them: their daily moves over 60 sessions match by 0\.74/);
+  assert.equal(ask({ RELIANCE: 0.69, TCS: 0.2 }).ok, true);
+  assert.equal(ask({ RELIANCE: 0.9 }, [leg("RELIANCE")]).ok, true, "the second is allowed");
+  assert.equal(ask({ RELIANCE: 0.9 }, [leg("RELIANCE", "SELL"), leg("TCS")]).ok, true, "the other way does not count");
+  assert.equal(ask({ RELIANCE: 0.9 }, undefined, { corrMax: 0 }).ok, true);
+  const blind = ask(null);
+  assert.equal(blind.ok, true);
+  assert.ok(blind.checks.some((c) => /could not be read/.test(c.text)), "what cannot be read is said, not guessed");
+  for (const k of [{ sectorMax: 3 }, { sectorMax: 0 }, { sectorLossPct: 2 }, { corrMax: 0.8 }, { corrMax: 0 }]) assert.equal(S.loosens(cfg(), cfg(k)), true, JSON.stringify(k));
+  assert.equal(S.loosens(cfg(), cfg({ sectorMax: 1, sectorLossPct: 1, corrMax: 0.5 })), false);
+});

@@ -218,3 +218,21 @@ test("28 Dec 2026: the trades of the day are counted against their limit, and bo
   expect(mockCalls[0].body.tradesPerDay).toBe("2");
   expect(mockCalls[0].body.costPct).toBe(0);
 });
+
+test("30 Dec 2026: the sector's limits are said in words and can be set; a blank one is off and named", async () => {
+  const c = { ...config, tradesPerDay: 3, costPct: 25, sectorMax: 2, sectorLossPct: 1.5, corrMax: 0.7 };
+  const say = jest.fn();
+  mockAnswer = { config: { ...c, sectorMax: 1, corrMax: 0 } };
+  render(<LossShield data={data({ config: c })} say={say} />);
+  const text = () => screen.getByRole("region", { name: "Loss Shield" }).textContent;
+  expect(text()).toContain("At most 2 intraday positions the same way in one sector, losing 1.5% of capital at most together at their stops.");
+  expect(text()).toContain("No third position the same way in a stock whose daily moves match one you hold by 0.7 or more");
+  fireEvent.click(screen.getByRole("button", { name: "Limits" }));
+  fireEvent.change(screen.getByLabelText(/Positions allowed the same way in one sector/), { target: { value: "1" } });
+  fireEvent.change(screen.getByLabelText(/No third position that moves with one you hold/), { target: { value: "" } });
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Save limits" }));
+  });
+  expect([mockCalls[0].body.sectorMax, mockCalls[0].body.corrMax, mockCalls[0].body.sectorLossPct]).toEqual(["1", 0, 1.5]);
+  expect(say.mock.calls[0][0]).toContain("Switched off (0): stocks that move together.");
+});

@@ -32,6 +32,8 @@ const { withPriority } = require("../kite-governor"); // 6 Dec 2026: this loop's
 const risk = require("./risk");
 const discipline = require("./discipline");
 const shield = require("./lossshield"); // 27 Dec 2026: hard stops on new risk, on by default
+const { sectorOf } = require("../market/sectors");
+const { correlation } = require("../risk-gate");
 const { greenDays } = require("./greendays");
 const { TradeJournal, excursion, EXC_V, chargeParts } = require("./journal");
 const { chargesOf } = require("../riskguardian/limits");
@@ -695,14 +697,19 @@ class TradingService {
   /**
    * What is open can still lose at its stops, with the entries still waiting and those sent a moment ago (28 Dec 2026: three
    * orders sent together used to pass where one of their size was refused). A stop resting at Zerodha counts first, then the
-   * one named with the entry, then the assumed distance. Delivery is left out. @returns { loss, none: [symbols without a stop] }
+   * one named with the entry, then the assumed distance. Delivery is left out. @returns { loss, none: [symbols without a stop],
+   * waiting: [keys not filled yet], legs: [{ key, symbol, side, loss }] } — legs: each on its own, for the sector rule (30 Dec 2026)
    */
   async _openRisk(cfg, except = "", cap = null) {
     const [pos, book] = await Promise.all([this.positions().catch(() => null), this.orders().catch(() => [])]);
     const named = this._shieldStops();
     const by = new Map();
     const none = new Set();
-    const add = (key, x) => by.set(key, (by.get(key) || 0) + Math.max(0, x));
+    const sides = new Map();
+    const add = (key, x, side) => {
+      by.set(key, (by.get(key) || 0) + Math.max(0, x));
+      sides.set(key, side);
+    };
     const live = (book || []).filter((o) => LIVE.has(o.status) && o.product !== "CNC" && this._pendingOf(o) > 0);
     const held = new Map();
     for (const p of (pos && pos.net) || []) {
@@ -715,11 +722,12 @@ class TradingService {
       const mine = named[key] && (named[key].side === "BUY") === long ? named[key].stop : null;
       const stop = rest ? rest.trigger : mine;
       const size = Math.abs(p.quantity) * (p.multiplier > 0 ? p.multiplier : 1);
-      if (stop) add(key, (long ? last - stop : stop - last) * size);
+      const side = long ? "BUY" : "SELL";
+      if (stop) add(key, (long ? last - stop : stop - last) * size, side);
       else {
         // no stop at all: the assumed distance, but no more than one trade's cap, where the closing popup comes anyway
         none.add(p.symbol);
-        add(key, Math.min((last * cfg.assumedStopPct * size) / 100, cap > 0 ? cap : Infinity));
+        add(key, Math.min((last * cfg.assumedStopPct * size) / 100, cap > 0 ? cap : Infinity), side);
       }
     }
     for (const o of live) {
@@ -730,17 +738,20 @@ class TradingService {
       if (!(px > 0)) continue;
       const stop = named[key] && named[key].side === o.side ? named[key].stop : null;
       if (!stop) none.add(o.symbol);
-      add(key, (stop ? Math.abs(px - stop) : (px * cfg.assumedStopPct) / 100) * this._pendingOf(o));
+      add(key, (stop ? Math.abs(px - stop) : (px * cfg.assumedStopPct) / 100) * this._pendingOf(o), o.side);
     }
     // an entry sent in the last seconds that neither view shows yet
     const now = this.now();
     this._entries = this._entries.filter((e) => Math.abs(now - e.at) < 10000 && /* a clock set back must not hold them for ever */ e.id !== except);
     const fresh = new Map();
-    for (const e of this._entries) fresh.set(e.key, (fresh.get(e.key) || 0) + e.risk);
+    for (const e of this._entries) {
+      fresh.set(e.key, (fresh.get(e.key) || 0) + e.risk);
+      if (!sides.has(e.key)) sides.set(e.key, e.side);
+    }
     for (const [key, x] of fresh) if (!by.has(key)) by.set(key, x);
     // intraday entries not filled yet: they count towards the trades of the day
     const waiting = [...by.keys()].filter((k) => !held.has(k) && k.endsWith(":MIS"));
-    return { loss: round2([...by.values()].reduce((a, x) => a + x, 0)), none: [...none], waiting };
+    return { loss: round2([...by.values()].reduce((a, x) => a + x, 0)), none: [...none], waiting, legs: [...by].map(([key, x]) => ({ key, symbol: key.split(":")[1], side: sides.get(key), loss: round2(x) })) };
   }
 
   _shieldRemember(order, stop, orderId = "") {
@@ -788,8 +799,10 @@ class TradingService {
     if (!view.price && order.trigger > 0) view.price = order.trigger;
     if (!view.price) view.price = await this._pxFor(order, refPrice).catch(() => null);
     const counts = cfg.countOpen && st.day && st.day.limit;
-    const read = counts || cfg.tradesPerDay > 0 ? await this._openRisk(cfg, except, st.trade.cap).catch(() => null) : null;
-    const open = read && (counts ? read : { waiting: read.waiting });
+    const alone = !(cfg.sectorMax > 0 || cfg.sectorLossPct > 0 || cfg.corrMax > 0) || order.product === "CNC";
+    const read = counts || cfg.tradesPerDay > 0 || !alone ? await this._openRisk(cfg, except, st.trade.cap).catch(() => null) : null;
+    const open = read && (counts ? read : { waiting: read.waiting, legs: read.legs });
+    const alike = alone || !read ? null : await this._alike(cfg, view, read.legs);
     // the round trip's charges, out at the named stop: an intraday share order only (28 Dec 2026)
     const charges = order.product === "MIS" && (order.exchange === "NSE" || order.exchange === "BSE") && view.price > 0 && view.stop > 0 ? roundTrip(order.exchange, view.price, view.stop, order.quantity, order.side === "BUY") : null;
     const held = (st.net || []).find((p) => p.exchange === order.exchange && p.symbol === order.symbol && p.product === order.product && p.quantity !== 0) || null;
@@ -802,7 +815,35 @@ class TradingService {
       }
     }
     const last = quote && quote.last > 0 ? quote.last : held && held.last > 0 ? held.last : null;
-    return shield.judge({ cfg, st, order: view, reduces: false, open, position: held ? { quantity: held.quantity, average: held.average, last } : null, quote, charges });
+    return shield.judge({ cfg, st, order: view, reduces: false, open, position: held ? { quantity: held.quantity, average: held.average, last } : null, quote, charges, sectorOf, alike });
+  }
+
+  /**
+   * How far this stock's daily returns move with those of the positions open the same way: { symbol: correlation }. Asked only from
+   * the third position on, from the stored daily candles, and never for long: what cannot be read in time is not judged.
+   */
+  async _alike(cfg, order, legs) {
+    const others = [...new Set(legs.filter((l) => l.side === order.side && l.symbol !== order.symbol).map((l) => l.symbol))];
+    if (!(cfg.corrMax > 0) || others.length < shield.ALIKE_FROM || !this.market || typeof this.market.daily !== "function") return null;
+    const closes = async (s) => new Map((((await this.market.daily(s)) || {}).candles || []).slice(-90).map((c) => [String(c.t).slice(0, 10), c.c]));
+    const out = {};
+    try {
+      await deadline(
+        (async () => {
+          const mine = await closes(order.symbol);
+          for (const s of others) {
+            const its = await closes(s);
+            const days = [...mine.keys()].filter((d) => its.has(d)); // the same sessions of both, whatever either is missing
+            out[s] = correlation(days.map((d) => mine.get(d)), days.map((d) => its.get(d)));
+          }
+        })(),
+        2500,
+        "the daily closes"
+      );
+    } catch (_) {
+      /* those read so far */
+    }
+    return out;
   }
 
   /**
@@ -820,7 +861,7 @@ class TradingService {
       res = await ask(qty);
     }
     const last = res.checks.length ? res.checks[res.checks.length - 1].text : "";
-    return { ok: res.ok, qty, text: res.ok ? last : res.message, standing: !res.ok && ["shield_day", "shield_week", "shield_cool", "shield_trades"].includes(res.code) };
+    return { ok: res.ok, qty, text: res.ok ? last : res.message, standing: !res.ok && ["shield_day", "shield_week", "shield_cool", "shield_trades", "shield_sector", "shield_alike"].includes(res.code) };
   }
 
   /** Throws when the Loss Shield refuses an order that would add risk. */
@@ -1580,7 +1621,7 @@ class TradingService {
         if (input.reduceOnly === true && r && r.orderId) this._closer(r.orderId, { key: `${order.exchange}:${order.symbol}:${order.product}`, side: order.side });
         // the stop named with an entry is remembered for the day: the Exit Guard asks to close when the price reaches it
         if (shielded && shielded.risk && shielded.risk.named && num(input.stop) > 0) this._shieldRemember(order, num(input.stop), r && r.orderId);
-        if (shielded && shielded.risk) this._entries.push({ at: startedAt, key: `${order.exchange}:${order.symbol}:${order.product}`, id: String((r && r.orderId) || ""), risk: shielded.risk.loss });
+        if (shielded && shielded.risk) this._entries.push({ at: startedAt, key: `${order.exchange}:${order.symbol}:${order.product}`, id: String((r && r.orderId) || ""), side: order.side, risk: shielded.risk.loss });
         return { ...r, variety: order.variety, ...(stepped ? { stepped } : {}) };
       };
       return input.reduceOnly === true ? this._oneAtATime(`${order.exchange}:${order.symbol}:${order.product}`, send) : send();
