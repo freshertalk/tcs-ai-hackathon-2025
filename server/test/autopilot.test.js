@@ -656,3 +656,17 @@ test("settings are the owner's, cleaned, and the board shows the day: events, th
   assert.equal((await s.ap.board({ withAccount: false })).proposals.length, 0);
   assert.deepEqual((await s.ap.board({ withAccount: false })).settings, { on: true }, "an admin who is not the owner sees no capital");
 });
+
+test("30 Dec 2026: the outlook is graded once a day after the close, and a restart does not grade it again", async () => {
+  const s = desk();
+  s.clock.t = istMs(DAY, "16:00");
+  let runs = 0;
+  const grade = s.ap.recalibrate.bind(s.ap);
+  s.ap.recalibrate = () => ((runs += 1), grade());
+  await s.ap.tick();
+  assert.equal(runs, 1);
+  s.ap._calibAt = 0; // as a new process begins
+  s.ap._cal = null;
+  await s.ap.tick();
+  assert.equal(runs, 1, "graded a moment ago, by the server that was here before");
+});

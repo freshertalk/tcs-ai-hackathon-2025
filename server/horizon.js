@@ -592,7 +592,6 @@ class Horizon {
   async _learnDays(m, stocks) {
     const job = this._job;
     const newDates = new Set();
-    const per = new Map();
     // 8 Dec 2026: never past the session most stocks already hold — a date learned half-downloaded is marked done for good
     let cap = "";
     try {
@@ -601,11 +600,7 @@ class Horizon {
     } catch (_) {
       cap = "";
     }
-    for (const s of stocks) {
-      const days = this._days(s);
-      per.set(s, days.length);
-      for (const [date] of days) if (date > m.lastDate && (!cap || date <= cap)) newDates.add(date);
-    }
+    for (const date of await this.storedDates(m.lastDate)) if (!cap || date <= cap) newDates.add(date);
     const dates = [...newDates].sort();
     if (!dates.length) {
       job.phase = "nothing new";
@@ -897,9 +892,17 @@ class Horizon {
   }
 
   /** Every session the stored history holds, oldest first (the early calls learn from the same sessions). */
-  storedDates() {
+  async storedDates(after = "") {
     const set = new Set();
-    for (const s of this._stocks()) for (const [date] of this._days(s)) set.add(date);
+    const h = this._historyStore();
+    for (const s of this._stocks()) {
+      // 30 Dec 2026: a stock whose stored bars end before what is asked for is not unpacked, and the server takes a breath after each
+      // one that is: a hundred of them in one go held every page's answer for three seconds, each evening and at every start
+      const rec = after && h.record(s);
+      if (rec && rec.to && rec.to <= after) continue;
+      for (const [date] of this._days(s)) if (date > after) set.add(date);
+      await tick();
+    }
     return [...set].sort();
   }
 

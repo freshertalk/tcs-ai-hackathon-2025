@@ -26,7 +26,7 @@
 /* ------------------------------------------------------------------ nothing jumps while a page loads
    the page keeps a screen's height until its content is there, so what stands under it starts below the fold */
 .adm .adm-main,
-.adm .tm .an__grid--one > .an__main {
+.adm .tm .an__grid--one > .an__main:not(:has(.dkp)) {
   min-height: calc(100dvh - var(--tm-top, 65px));
 }
 

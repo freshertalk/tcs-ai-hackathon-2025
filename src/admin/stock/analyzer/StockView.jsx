@@ -42,6 +42,7 @@ import AheadCard, { useAhead } from "./AheadCard";
 import EvidenceCard from "./EvidenceCard";
 import DeskReview, { useDeskReview } from "../review/DeskReview";
 import { callLabel as oddsLabel } from "../advisor/advisorMath";
+import { DeskPart, DeskPartsBar, useDeskParts } from "./DeskParts";
 import { everyVisible } from "../../visible";
 import { glide } from "../../motion/flow";
 
@@ -352,6 +353,7 @@ export default function StockView({ symbol, quote, quoteOld = null, status, stre
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [symbol]);
   const fcRef = useRef(null);
+  const parts = useDeskParts(); // a phone shows the Desk one part at a time
   const cockpit = useCockpit(useWide(FIT));
   // every tick is checked against the call's levels the instant it arrives; a break re-reads the call at once
   const wireEvents = useTripwires(symbol, verdict.state.data, {
@@ -437,12 +439,15 @@ export default function StockView({ symbol, quote, quoteOld = null, status, stre
   // a link in the first-sight panel opens its analysis tab and brings the tabs into view
   // 11 Dec 2026: the same forecasts for every followed stock sit lower on the Desk
   const allCasts = () => {
+    if (parts.phone) return parts.show("market");
     const el = typeof document !== "undefined" ? document.getElementById("dk-casts") : null;
     if (el && el.scrollIntoView) el.scrollIntoView({ behavior: glide(), block: "start" });
+    return undefined;
   };
   const openTab = (id) => {
     setTab(id);
-    if (top.current && top.current.scrollIntoView) top.current.scrollIntoView({ block: "start", behavior: glide() });
+    if (parts.phone) parts.show("more");
+    else if (top.current && top.current.scrollIntoView) top.current.scrollIntoView({ block: "start", behavior: glide() });
   };
   // the whole verdict: beside the chart on a wide screen, else its own tab
   const showVerdict = () => {
@@ -453,8 +458,7 @@ export default function StockView({ symbol, quote, quoteOld = null, status, stre
   };
   const sizeThis = (entry, stop) => {
     setSeed({ entry, stop, at: Date.now() });
-    setTab("size");
-    if (top.current) top.current.scrollIntoView({ block: "start", behavior: glide() });
+    openTab("size");
   };
 
   if (state.loading) return <Loading label={`Loading ${symbol}…`} />;
@@ -519,6 +523,7 @@ export default function StockView({ symbol, quote, quoteOld = null, status, stre
       book={live ? <OrderBook symbol={symbol} streaming={streaming} marketHours={Boolean(status.marketHours)} quote={quote} /> : null}
     />
   );
+  const keyLevels = <KeyLevels symbol={symbol} a={a} v={vd} quote={quote} price={px} prevClose={pc} high={dayHigh} low={dayLow} onAll={() => openTab("levels")} />;
   const tabs = wide ? TABS : [{ id: "verdict", label: "Verdict" }, ...TABS];
 
   return (
@@ -537,8 +542,10 @@ export default function StockView({ symbol, quote, quoteOld = null, status, stre
               const frame = cockpit.element();
               const now = cast.data && cast.data.available && frame ? frame.querySelector(".nm") : null;
               if (!now) setBehind(true);
+              if (parts.phone) return parts.show(now ? "plan" : "more");
               const el = now || fcRef.current;
               if (el && el.scrollIntoView) el.scrollIntoView({ block: "center", behavior: glide() });
+              return undefined;
             }}
           />
         }
@@ -552,10 +559,7 @@ export default function StockView({ symbol, quote, quoteOld = null, status, stre
         odds={
           <OddsChip
             symbol={symbol}
-            onOpen={() => {
-              setTab("behaviour");
-              if (top.current && top.current.scrollIntoView) top.current.scrollIntoView({ block: "start" });
-            }}
+            onOpen={() => openTab("behaviour")}
           />
         }
         sub={
@@ -600,6 +604,8 @@ export default function StockView({ symbol, quote, quoteOld = null, status, stre
           under the price: the live call with its plan, the next 5 and 15 minutes (from the price now), and the call read
           against the forecast — "before you act". The chart follows it; the day's figures follow the chart. */}
       {/* 27 Dec 2026: the Desk in five steps, open above the plan on a first visit only; after "Got it" it lives at the foot */}
+      <DeskPartsBar />
+      <DeskPart id="plan">
       <DeskGuide place="top" />
       <NextMoves
         symbol={symbol}
@@ -614,8 +620,10 @@ export default function StockView({ symbol, quote, quoteOld = null, status, stre
         }
         aside={hasPlan ? null : <BeforeYouAct day={dayCall} cast={cast.data} price={px} squareOff={morning && morning.squareOff} />}
       />
+      </DeskPart>
 
       {/* 29 Dec 2026: the chart stands beside the clear picture on a wide screen and right under it on a narrow one */}
+      <DeskPart id="chart">
       <div className="sv__low">
         <section className="an-card sv__chart" aria-label="Chart">
           <div className="sv__chartbar">
@@ -681,17 +689,23 @@ export default function StockView({ symbol, quote, quoteOld = null, status, stre
             <p className="adm-small">Today’s daily bar is unfinished: setups are judged on the close and can appear or disappear until 3:30 PM.</p>
           )}
         </section>
+        {/* 30 Dec 2026: on a wide screen the levels stand under the chart, beside the plan: that room was empty */}
+        {wide && keyLevels}
       </div>
+      </DeskPart>
 
+      <DeskPart id="levels">
       {/* 27 Dec 2026: the readings (RSI, VWAP, ATR, order book, circuit limits) and every level above and below the price,
           nearest first, in one view after the chart. The figures after the chart no longer repeat the levels. */}
-      <KeyLevels symbol={symbol} a={a} v={vd} quote={quote} price={px} prevClose={pc} high={dayHigh} low={dayLow} onAll={() => openTab("levels")} />
+      {!wide && keyLevels}
 
       {wide && panel}
 
       {/* the day's figures (the first-sight panel of 27 Nov 2026, without its call strip: that leads the decision row now) */}
       <DeskGlance a={a} v={vd} intraday={intraday} quote={quote} price={px} prevClose={pc} high={dayHigh} low={dayLow} setupsOn={on} onTab={openTab} onVerdict={showVerdict} morning={morning} parts="figures" levels={false} />
+      </DeskPart>
 
+      <DeskPart id="news">
       {/* 27 Dec 2026: News & events — the exchange's filings and today's headlines at once, the AI's read on need or on a press */}
       <NewsEvents symbol={symbol} marketOpen={Boolean(status && status.marketHours)} />
 
@@ -699,7 +713,9 @@ export default function StockView({ symbol, quote, quoteOld = null, status, stre
       <div className="sv__top">
         <AiBrain symbol={symbol} live={live} marketHours={Boolean(status.marketHours)} foldable />
       </div>
+      </DeskPart>
 
+      <DeskPart id="more">
       <div className="sv__body" ref={top}>
         <div className="sv__tabs" role="tablist" aria-label="Analysis sections">
           {tabs.map((t) => (
@@ -788,8 +804,11 @@ export default function StockView({ symbol, quote, quoteOld = null, status, stre
           )}
         </div>
       </div>
+      </DeskPart>
     </div>
-      <DeskGuide place="foot" />
+      <DeskPart id="more">
+        <DeskGuide place="foot" />
+      </DeskPart>
     </>
   );
 }

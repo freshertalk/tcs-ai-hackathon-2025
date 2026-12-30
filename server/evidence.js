@@ -247,7 +247,7 @@ class Evidence {
 
   async _train() {
     const job = this._job;
-    const dates = this.horizon.storedDates();
+    const dates = await this.horizon.storedDates();
     if (dates.length < 40) throw new EvidenceError(`Only ${dates.length} stored sessions: the evidence desk needs at least 40 to learn from.`, "short_history", 409);
     const cut = dates[Math.floor(dates.length * 0.75)];
     const newest = dates[dates.length - 1];
@@ -378,7 +378,7 @@ class Evidence {
     const job = this._job;
     // 8 Dec 2026: never past the session nine stocks in ten hold (the forecaster's storedTo), so a half-downloaded evening is not marked learned
     const capTo = typeof this.horizon.learnCap === "function" ? this.horizon.learnCap() || "" : "";
-    const dates = this.horizon.storedDates().filter((d) => d > m.lastDate && (!capTo || d <= capTo));
+    const dates = (await this.horizon.storedDates(m.lastDate)).filter((d) => !capTo || d <= capTo);
     if (!dates.length) {
       job.phase = "nothing new";
       return { days: 0 };

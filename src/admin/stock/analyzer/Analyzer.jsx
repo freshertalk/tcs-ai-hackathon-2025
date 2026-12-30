@@ -17,6 +17,7 @@ import DayBoard from "./DayBoard";
 import { FollowedCasts } from "./NextMoves";
 import { SymbolSearch } from "./Watchlist";
 import StockView from "./StockView";
+import { DeskPart, DeskPartsProvider, useDeskParts } from "./DeskParts";
 import ErrorBoundary from "./ErrorBoundary";
 import MarketStrip from "./MarketStrip";
 import { TickContext, useLiveTicks } from "./liveTicks";
@@ -30,12 +31,15 @@ import "./desk4.css"; // the Kite desk (27 Nov 2026): loaded last, it settles th
 import { everyVisible } from "../../visible";
 
 const SYMBOL_RE = /^[A-Z0-9][A-Z0-9&._ -]{0,24}$/;
-const onPhone = () => typeof window.matchMedia === "function" && window.matchMedia("(max-width: 760px)").matches;
-const showPart = (selector) => {
-  const el = document.querySelector(`.an.dk ${selector}`);
-  if (el && el.scrollIntoView) el.scrollIntoView({ block: "start" });
-};
 export default function Analyzer() {
+  return (
+    <DeskPartsProvider>
+      <Desk />
+    </DeskPartsProvider>
+  );
+}
+function Desk() {
+  const { show, phone } = useDeskParts();
   const [params, setParams] = useSearchParams();
   const openWatchlist = () => {
     const next = new URLSearchParams(params);
@@ -152,8 +156,11 @@ export default function Analyzer() {
   const pick = (symbol) => {
     if (!symbols.includes(symbol)) setAdhoc(symbol);
     setSelected(symbol);
-    // on a phone the day board stands under the stock: picking from it brings the stock into view
-    if (onPhone()) setTimeout(() => showPart(".an__main"), 60);
+  };
+  // on a phone the followed stocks and the day board are the Desk's last part: picking from it opens the stock's plan
+  const pickHere = (symbol) => {
+    pick(symbol);
+    show("plan");
   };
   // a stock opened from outside the Desk while it is on screen — the command palette, the
   // Advisor, a link — arrives through the address bar
@@ -336,21 +343,26 @@ export default function Analyzer() {
               </section>
             )}
           </div>
+          <DeskPart id="market">
           {/* 11 Dec 2026, the owner: the next 5 and 15 minutes for every followed stock (newest per stock; a name opens it) */}
-          {mode === "kite" && <FollowedCasts onPick={pick} current={selected} />}
+          {mode === "kite" && <FollowedCasts onPick={pickHere} current={selected} />}
           {/* what a day trader needs before looking at any one stock (session, market, radar, checklist): across the full
               width under the stock, so it never pushes the chart down */}
-          <div id="dk-board" hidden={!board}>
-            {board && <DayBoard status={status} quotes={merged} symbols={symbols} onPick={pick} />}
+          <div id="dk-board" hidden={!board && !phone}>
+            {(board || phone) && <DayBoard status={status} quotes={merged} symbols={symbols} onPick={pickHere} />}
           </div>
+          </DeskPart>
         </div>
       )}
 
-      <footer className="an__disc">
-        <b>For your own study — not investment advice.</b> This tool does arithmetic on market prices; it does not know your finances, upcoming
+      <details className="an__disc" open={!phone}>
+        <summary>
+          <b>For your own study — not investment advice.</b>
+        </summary>
+        This tool does arithmetic on market prices; it does not know your finances, upcoming
         results, news or corporate actions, and it is not a SEBI-registered adviser. No method wins every time: trades can and do lose money, and a
         gap can lose more than the planned stop. Check every number against your broker before acting, and decide for yourself.
-      </footer>
+      </details>
     </div>
     </TickContext.Provider>
   );

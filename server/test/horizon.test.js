@@ -249,6 +249,16 @@ test("the service trains on the stored history, forecasts 15+ minutes ahead, sco
   assert.equal(board.days.length, 1);
   assert.ok(board.days[0].h15.n > 500 && board.days[0].h15.dirAcc > 0.5, `the day was tested out of sample on every stock: ${JSON.stringify(board.days[0].h15)}`);
   assert.equal((await svc.learnDays({ trigger: "test" })).days, 0, "nothing new: nothing to learn");
+  // 30 Dec 2026: with the store saying how far each stock reaches, "nothing new" is known without unpacking a year of bars
+  const [record, bars] = [history.record, history.bars];
+  let unpacked = 0;
+  history.record = (x) => ({ ...record(x), to: after.lastDate });
+  history.bars = (x) => ((unpacked += 1), bars(x));
+  assert.deepEqual(await svc.storedDates(after.lastDate), []);
+  assert.equal(unpacked, 0);
+  history.record = record;
+  assert.equal((await svc.storedDates()).pop(), after.lastDate);
+  history.bars = bars;
 
   // for the market recorder: the newest stored session, and every stock's rows on a session with the model's own call beside each
   assert.equal(svc.storedTo(), lastBefore);

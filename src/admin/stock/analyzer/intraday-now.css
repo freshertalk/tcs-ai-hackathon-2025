@@ -244,13 +244,12 @@
       "notes notes notes"
       "guide guide guide"
       "now low low"
-      "levels levels levels"
       "glance glance rail"
       "news news rail"
       "top top rail"
       "body body rail"
       "fc fc rail";
-    grid-template-rows: auto auto auto auto auto auto auto auto auto 1fr;
+    grid-template-rows: auto auto auto auto auto auto auto auto 1fr;
   }
   /* 27 Dec 2026: the guide, the key levels and the news have places of their own. Without one, the grid dropped each
      into whatever cell was free: the key levels landed in the narrow rail column, its names broken letter by letter. */
@@ -258,15 +257,10 @@
     grid-area: guide;
     margin-top: 12px;
   }
-  /* the chart stays in view beside the picture and the plan while those are read */
-  .adm .tm .an.dk4 .sv--cockpit.sv--now > .sv__low > .sv__chart {
-    align-self: start;
-    position: sticky;
-    top: calc(var(--tm-top) + var(--dk-head) + 12px);
-  }
-  .adm .tm .an.dk4 .sv--cockpit.sv--now > .kl {
-    grid-area: levels;
-    margin-top: 12px;
+  /* the chart, and the levels under it: together about as tall as the picture and the plan beside them */
+  .adm .tm .an.dk4 .sv--cockpit.sv--now > .sv__low {
+    align-content: start;
+    gap: 12px;
   }
   .adm .tm .an.dk4 .sv--cockpit.sv--now > .nw {
     grid-area: news;
@@ -506,7 +500,8 @@
     min-height: 44px;
   }
   .tp__nums {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px 10px;
   }
 }
 
@@ -817,6 +812,15 @@
   .pc__row {
     padding: 1px 0;
   }
+  .pc__row dd {
+    display: grid;
+    grid-template-columns: 84px minmax(0, 1fr);
+  }
+  .pc__side > summary {
+    font-size: 13px;
+    color: var(--ink-2);
+    cursor: pointer;
+  }
 }
 
 /* ---- Key levels, one view (KeyLevels.jsx, 27 Dec 2026): the readings, then every level above and below the price ---- */
@@ -996,13 +1000,16 @@
   font-size: 12px;
   color: var(--ink-3);
 }
-@media (max-width: 1023px) {
+@media (max-width: 1023px), (min-width: 1280px) {
   .kl__grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .kl__gauges {
     grid-column: 1 / -1;
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .kl__g {
+    padding: 5px 10px;
   }
 }
 @media (max-width: 599px) {

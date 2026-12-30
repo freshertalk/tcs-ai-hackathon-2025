@@ -22,7 +22,7 @@ const { onBand } = require("./market/ticks");
 const { regimeOf, scriptFor, buildScenarios, evaluate, openingRange } = require("./market/scenarios");
 const { sessionFor, squareOffAt } = require("./market/session");
 const { autoEvents, cleanCustom, fromCustom, eventsOn, upcoming, expiriesFrom } = require("./market/events");
-const { calibrate, sentenceFor } = require("./market/calibrate");
+const { gradeStock, summarise, sentenceFor } = require("./market/calibrate");
 const { gate, cleanSettings, correlation, DEFAULTS } = require("./risk-gate");
 const { noteAt: expiryNote } = require("./market/expiryday");
 const nse = require("./market/nse-holidays");
@@ -540,16 +540,17 @@ class Autopilot {
   /** Grade the outlook on a year of the followed stocks' history (arithmetic only; a second or two). */
   async recalibrate() {
     const symbols = [...new Set([...this.universe(), "NIFTY 50"])].slice(0, 30);
-    const series = [];
+    const rows = [];
     for (const symbol of symbols) {
       try {
         const d = await this.market.daily(symbol);
-        if (d && d.candles) series.push({ symbol, daily: d.candles });
+        if (d && d.candles) rows.push(...gradeStock({ symbol, daily: d.candles }));
       } catch (_) {
         /* one stock's failure does not stop the rest */
       }
+      await new Promise((r) => setImmediate(r)); // 30 Dec 2026: thirty stocks in one go held every page for two seconds
     }
-    const cal = { ...calibrate(series), at: new Date(this.now()).toISOString() };
+    const cal = { ...summarise(rows), at: new Date(this.now()).toISOString() };
     this._cal = cal;
     this.docs.write(CALIB, cal);
     this.relearn();
@@ -609,6 +610,11 @@ class Autopilot {
       if (minute >= sessionFor(today).squareOffMin && minute < 17 * 60) await this.grade();
     }
     // after the close, once a day: how good has the research been?
+    if (!this._calibAt) {
+      // a server that has just started does not grade again what it graded an hour ago
+      const was = this.calibration();
+      this._calibAt = (was && was.available && Date.parse(was.at)) || 0;
+    }
     if ((minute >= 15 * 60 + 45 || !trading) && now - this._calibAt >= 12 * 3600000 && live) {
       this._calibAt = now;
       await this.recalibrate();

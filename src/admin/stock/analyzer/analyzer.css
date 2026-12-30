@@ -1895,7 +1895,21 @@
 }
 .vd-horizons b {
   font-size: var(--t-lead);
-  overflow-wrap: anywhere;
+}
+@media (max-width: 760px) {
+  .vd-horizons {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+  .vd-horizons li {
+    grid-template-columns: minmax(0, 1fr) auto 84px;
+    align-items: baseline;
+    gap: 8px;
+    padding: 5px 10px;
+  }
+  .vd-horizons li > span {
+    text-align: right;
+  }
 }
 .vd-horizons span {
   font-size: var(--t-small);

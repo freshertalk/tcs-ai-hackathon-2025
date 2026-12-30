@@ -4,11 +4,13 @@
 // what the Desk already holds; this draws it. No request of its own, no AI, no order.
 import React from "react";
 import { inr, isNum, pct } from "./format";
+import { PHONE, useMedia } from "../terminal/useMedia";
 
 const STATE = { "in play": "In play now", waits: "Waiting", past: "Price ran past it" };
 const DIR = { 1: ["▲", "up"], "-1": ["▼", "down"], 0: ["◆", "flat"] };
 
-function Plan({ p }) {
+/** @param line  the side that is not in play, on a phone: one line that opens (30 Dec 2026) */
+function Plan({ p, line = false }) {
   const long = p.side === "long";
   const [a, b] = p.targets;
   const row = (k, v, note, t) => (
@@ -21,22 +23,37 @@ function Plan({ p }) {
     </div>
   );
   const odds = (t) => (isNum(t.first) ? `${t.first} in 100 before the stop` : "");
-  return (
-    <section className={`pc__side pc__side--${long ? "buy" : "sell"}${p.state === "in play" ? " is-on" : ""}`} aria-label={long ? "The buy" : "The sell"}>
-      <h4>
-        {long ? "▲ Buy" : "▼ Sell"} <span>{STATE[p.state] || ""}</span>
-      </h4>
+  const name = long ? "▲ Buy" : "▼ Sell";
+  const box = { className: `pc__side pc__side--${long ? "buy" : "sell"}${p.state === "in play" ? " is-on" : ""}`, "aria-label": long ? "The buy" : "The sell" };
+  const rows = (
       <dl>
         {row("In", inr(p.entry), p.state === "past" ? "passed, and the call does not agree: do not chase" : `${p.how}${isNum(p.chance) ? `, reached ${p.chance} in 100 from here` : ""}`)}
         {row("Stop", inr(p.stop), `${p.riskPct}% away`, "down")}
         {row("Target 1", inr(a.price), odds(a), "up")}
         {row("Target 2", inr(b.price), odds(b), "up")}
       </dl>
+  );
+  if (line)
+    return (
+      <details {...box}>
+        <summary>
+          <b>{name}</b> {p.state === "past" ? "ran past" : "waits at"} <b>{inr(p.entry)}</b>, stop {inr(p.stop)}
+        </summary>
+        {rows}
+      </details>
+    );
+  return (
+    <section {...box}>
+      <h4>
+        {name} <span>{STATE[p.state] || ""}</span>
+      </h4>
+      {rows}
     </section>
   );
 }
 
 export default function Picture({ picture: p, score = null, onVerdict }) {
+  const phone = useMedia(PHONE);
   const sides = [p.buy, p.sell].filter(Boolean);
   // the side in play is read first
   if (sides.length === 2 && sides[1].state === "in play") sides.reverse();
@@ -60,7 +77,7 @@ export default function Picture({ picture: p, score = null, onVerdict }) {
       {sides.length > 0 && (
         <div className="pc__sides">
           {sides.map((x) => (
-            <Plan key={x.side} p={x} />
+            <Plan key={x.side} p={x} line={phone && x.state !== "in play" && sides[0].state === "in play"} />
           ))}
         </div>
       )}

@@ -4,6 +4,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import Picture from "./Picture";
 import { Learned } from "../../home/BenchPanel";
 import { ladderOf, levelsOf } from "./KeyLevels";
+import * as media from "../terminal/useMedia";
 
 const side = (s, state) => ({ side: s, state, entry: 801.5, stop: 808.4, how: "after a 5-minute close below it", riskPct: 0.86, chance: state === "waits" ? 19 : null, targets: [{ price: 794.6, first: 15 }, { price: 787.7, first: 2 }] });
 const picture = { say: "All 6 readings point down. The sell is in play.", signs: [{ name: "Week", dir: -1, text: "down" }, { name: "Volume", dir: null, text: "1.1× the usual by now" }], buy: side("long", "waits"), sell: side("short", "in play"), likely: { low: 798.93, high: 819.42 }, trust: { sessions: 59, calls: 19001, hit1: 34, chance1: 30, net: -0.04 } };
@@ -17,6 +18,19 @@ test("the side in play comes first; each price has its odds; nothing is blank", 
   expect(text).not.toMatch(/undefined|null|NaN/);
   fireEvent.click(screen.getByRole("button", { name: "Full verdict" }));
   expect(open).toHaveBeenCalled();
+});
+
+test("30 Dec 2026: on a phone the side that waits is one line that opens; with no side in play both are shown", () => {
+  const phone = jest.spyOn(media, "useMedia").mockReturnValue(true);
+  const { container, unmount } = render(<Picture picture={picture} />);
+  expect(container.querySelector("section.pc__side--sell")).toBeTruthy();
+  const fold = container.querySelector("details.pc__side--buy");
+  expect(fold.querySelector("summary").textContent).toBe("▲ Buy waits at ₹801.50, stop ₹808.40");
+  expect(fold.textContent).toContain("reached 19 in 100 from here");
+  unmount();
+  const both = render(<Picture picture={{ ...picture, sell: side("short", "waits") }} />);
+  expect(both.container.querySelectorAll("section.pc__side")).toHaveLength(2);
+  phone.mockRestore();
 });
 
 test("after the close there are no sides and no odds, only what is known", () => {

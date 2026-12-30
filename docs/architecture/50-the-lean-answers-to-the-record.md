@@ -222,3 +222,17 @@ The Desk of one stock was 6,439 px high on a laptop and 12,516 px on a phone, be
 - **Trade setup** opens on an overview (the lean with its record, the stocks that stand out, the AI's review); levels, options, flows, build-ups and delivery each have a tab: 3,746 → 2,186 px on a phone.
 - **Advisor**: the board first; a stock with nothing to act on is one line; of one grade the day trades stand before the swings; the records and the method are tabs. Four charts that drew the board a second time are gone: 3,309 → 1,027 px on a phone.
 - **The open tab is always on the screen** of a phone (`PageKit`), and the glance charts are one small file for each page (`review/insights/`).
+
+## 15. The Screener and the Desk, and two places where the server stood still (30 Dec 2026, evening)
+
+- **Screener.** Price, change, side of VWAP, turnover against usual, day range and RSI are the first columns of the market board. A phone
+  chooses the list from a menu and shows twelve stocks on two lines each; heatmap, 3D and charts are views of the board. 2,721 → 1,635 px.
+- **Desk on a phone** (`src/admin/stock/analyzer/DeskParts.jsx`). The stock, its price and its call stay on top; the rest is six parts: Plan,
+  Chart, Levels, News, Details, Market. A part is mounted when it is first opened and its readings wait while it is hidden. 8,358 → 2,259 px.
+  On a phone the side that waits is one line that opens.
+- **Desk on a wide screen.** The key levels stand under the chart, beside the plan (that room was empty). 3,989 → 3,555 px.
+- **The event loop.** The live error log named the holders: `horizon._learnDays` unpacked every stock's year of bars in one go (3.4 s, each
+  evening and after every start, even with nothing to learn), and `calibrate` graded thirty stocks in one go (2 s, after every start). Now the
+  first skips stocks whose bars end before what is asked for, both take a breath after each stock, and a restart does not grade again what was
+  graded within twelve hours.
+- **The setup's record** takes no lean on a weekend or a holiday and drops the ones it took.

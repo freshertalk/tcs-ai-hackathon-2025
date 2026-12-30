@@ -851,6 +851,37 @@
   }
 }
 
+/* a phone shows the Desk one part at a time (DeskParts.jsx) */
+.dkp {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.adm .tm .an.dk4 .an__grid > .dkp {
+  order: 2;
+}
+.dkp-top {
+  position: absolute;
+  scroll-margin-top: calc(var(--tm-top, 60px) + 2px);
+}
+.wk-tabs.dkp-bar {
+  position: sticky;
+  top: var(--tm-top, 60px);
+  z-index: 30;
+  flex-wrap: nowrap;
+  justify-content: space-between;
+  gap: 0;
+  padding: 0 4px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.wk-tabs.dkp-bar button {
+  flex: 1 1 auto;
+  min-height: 40px;
+  padding: 0 4px;
+}
+
 /* the narrowest cockpit: the price bar stays on two short lines at most */
 @media (min-width: 1280px) and (max-width: 1439.98px) {
   .adm .tm .an.dk4 .sv__head > .sv__ticker {

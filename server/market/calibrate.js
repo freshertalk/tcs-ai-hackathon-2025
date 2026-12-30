@@ -43,19 +43,26 @@ const bucketOf = (score) => (BUCKETS.find((b) => b.test(score)) || BUCKETS[3]).i
  * @param series  [{ symbol, daily: [{ t, o, h, l, c }] oldest first }]
  * @param opts    { lookback: sessions per stock to grade (default 220), minHistory: bars before the first graded session (default 80) }
  */
-function calibrate(series, { lookback = 220, minHistory = 80 } = {}) {
+function calibrate(series, opts) {
+  return summarise((series || []).flatMap((s) => gradeStock(s, opts)));
+}
+
+/** One stock's graded sessions: the slow half. A server that has pages to answer takes a breath after each stock (server/autopilot.js). */
+function gradeStock({ symbol, daily }, { lookback = 220, minHistory = 80 } = {}) {
   const rows = [];
-  for (const { symbol, daily } of series || []) {
-    if (!Array.isArray(daily) || daily.length < minHistory + 5) continue;
-    const from = Math.max(minHistory, daily.length - 1 - lookback);
-    for (let i = from; i < daily.length - 1; i += 1) {
-      const o = buildOutlook({ candles: daily.slice(0, i + 1), forming: false });
-      if (!o || !o.available) continue;
-      const next = daily[i + 1];
-      const cc = (next.c / daily[i].c - 1) * 100; // the next close against this close
-      rows.push({ symbol, date: String(next.t).slice(0, 10), score: o.score, comps: o.components.map((c) => ({ id: c.id, vote: c.vote })), cc });
-    }
+  if (!Array.isArray(daily) || daily.length < minHistory + 5) return rows;
+  for (let i = Math.max(minHistory, daily.length - 1 - lookback); i < daily.length - 1; i += 1) {
+    const o = buildOutlook({ candles: daily.slice(0, i + 1), forming: false });
+    if (!o || !o.available) continue;
+    const next = daily[i + 1];
+    const cc = (next.c / daily[i].c - 1) * 100; // the next close against this close
+    rows.push({ symbol, date: String(next.t).slice(0, 10), score: o.score, comps: o.components.map((c) => ({ id: c.id, vote: c.vote })), cc });
   }
+  return rows;
+}
+
+/** What the graded sessions of all stocks say. */
+function summarise(rows) {
   const n = rows.length;
   if (n < 60) return { available: false, reason: `Only ${n} graded sessions: too few to say how reliable the outlook is.`, n };
 
@@ -108,4 +115,4 @@ function sentenceFor(cal, score) {
   return `When the outlook's lean was ${b.label} (${b.n} past sessions across ${cal.overall.stocks} stocks), the next session closed higher ${b.upPct}% of the time, ${b.avgPct >= 0 ? "+" : ""}${b.avgPct}% on average; any next session closes higher ${cal.overall.baseUpPct}% of the time.`;
 }
 
-module.exports = { calibrate, sentenceFor, bucketOf, BUCKETS };
+module.exports = { calibrate, gradeStock, summarise, sentenceFor, bucketOf, BUCKETS };
