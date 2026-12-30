@@ -73,9 +73,9 @@ test("the one exception has its own block: the AI read of a stock you open, with
   render(page());
   await settle();
   const text = () => document.querySelector(".ais-open").textContent;
-  expect(document.querySelector(".ais-spend").textContent).toMatch(/The one exception you asked for is described below: a stock you open on the Desk\./);
-  expect(text()).toMatch(/On — the one exception, at your instruction\. When you open a stock on the Desk during market hours and its readings are undecided or in conflict/);
-  expect(text()).toMatch(/Never on a timer and never for a stock nobody opened\. At most 40 a day, and one read per stock every 15 minutes\./);
+  expect(document.querySelector(".ais-spend").textContent).toMatch(/only when you press an AI button, and for a stock you open on the Desk \(below\)\./);
+  expect(text()).toMatch(/On\. In market hours, when you open a stock on the Desk and its readings are undecided or in conflict/);
+  expect(text()).toMatch(/reads its evidence board once\. At most 40 a day, one per stock every 15 minutes\./);
   expect(text()).toMatch(/Used today: 6 of 40\. Checked 15 minutes later, its reads were right 60% of 20 times\./);
   // the owner turns it off: one deliberate request, and the card says so
   await act(async () => {
@@ -91,7 +91,7 @@ test("someone who is not the owner sees the rule for opened stocks but cannot ch
   render(page("admin"));
   await settle();
   const text = document.querySelector(".ais-open").textContent;
-  expect(text).toMatch(/When anyone signed in opens a stock on the Desk during market hours the AI reads that stock's whole evidence board once/);
+  expect(text).toMatch(/when anyone signed in opens a stock on the Desk, the AI reads its evidence board once/);
   expect(text).toMatch(/No read has been checked yet\. No AI model is set up, so nothing is asked\./);
   expect(screen.queryByLabelText("When a stock is opened")).toBeNull();
 });

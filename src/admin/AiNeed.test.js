@@ -30,7 +30,7 @@ test("27 Dec 2026: the need-based AI card says when the AI is asked, shows today
   render(<AiNeed />);
   await flush();
   const card = screen.getByRole("region", { name: "Paid AI when it is needed" });
-  expect(card.textContent).toContain("only when the readings call for a second opinion");
+  expect(card.textContent).toContain("only when a second opinion is needed");
   expect(card.textContent).toContain("There is no daily cap unless you set one below.");
   expect(card.textContent).toContain("$0.06 estimated for 3 requests (2 by itself, 1 on a press, 3 web searches)");
   expect(card.textContent).toContain("1 used a model whose price is not on file");

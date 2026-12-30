@@ -76,8 +76,7 @@ export default function AiNeed() {
         </p>
       ) : (
         <p className="ais-note">
-          <b>On.</b> For a stock you have open on the Desk (or hold), the AI is asked by itself <b>only when the readings call for a second opinion</b>: the engines disagree on a call that would otherwise be taken, an event raises the risk, or the stock is moving
-          unusually. One request per stock every {s.gapMin} minutes, never twice for the same facts. There is no daily cap unless you set one below.
+          <b>On.</b> For a stock you have open or hold, the AI is asked <b>only when a second opinion is needed</b>: the engines disagree on a call, an event raises the risk, or the stock moves unusually. One request per stock every {s.gapMin} minutes, never twice for the same facts. There is no daily cap unless you set one below.
           {!d.configured ? " No paid model is set up, so nothing paid is asked." : ""}
         </p>
       )}
@@ -147,7 +146,7 @@ export default function AiNeed() {
           )}
         </div>
       )}
-      <p className="ais-note ais-need__rule">Costs are estimates in US dollars at list prices, as the AI companies bill. The AI answers take, wait or avoid: it never places, changes or cancels an order.</p>
+      <p className="ais-note ais-need__rule">Costs are estimates in US dollars at list prices. The AI answers take, wait or avoid: it never places, changes or cancels an order.</p>
       {err && <Alert>{err}</Alert>}
     </section>
   );

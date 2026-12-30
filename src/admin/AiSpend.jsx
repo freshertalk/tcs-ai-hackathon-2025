@@ -55,8 +55,7 @@ export default function AiSpend() {
       <h2 id="ais-spend">AI credit protection</h2>
       {d.enforced && !d.auto ? (
         <p className="ais-note">
-          <b>On.</b> The AI company is asked <b>only when you press an AI button</b> — AI Live, AI Research, Ask now, a TradeAI question, Write the debrief and the like. Nothing runs on a timer, on a page being opened, or by itself: the morning research writes its notes without the AI, the news digest uses the free rules, the after-close reviews wait for a button, and Go live asks nothing until you press Ask now.
-          {d.open && d.open.mode && d.open.mode !== "off" ? " The one exception you asked for is described below: a stock you open on the Desk." : ""}
+          <b>On.</b> The AI company is asked <b>only when you press an AI button</b>{d.open && d.open.mode && d.open.mode !== "off" ? ", and for a stock you open on the Desk (below)" : ""}. Nothing runs on a timer or by itself.
         </p>
       ) : d.enforced ? (
         <p className="ais-note">
@@ -103,8 +102,7 @@ export default function AiSpend() {
             </p>
           ) : (
             <p className="ais-note">
-              <b>On — the one exception, at your instruction.</b> When {d.open.everyone ? "anyone signed in opens" : "you open"} a stock on the Desk during market hours{" "}
-              {d.open.mode === "always" ? "the AI reads that stock's whole evidence board once" : "and its readings are undecided or in conflict (no clear lean, an unproven lean, a warned reversal, unusual volume, or a position of yours in it), the AI reads that stock's whole evidence board once"}. Never on a timer and never for a stock nobody opened. At most <b>{d.open.perDay}</b> a day, and one read per stock every <b>{d.open.gapMin}</b> minutes.
+              <b>On.</b> In market hours, when {d.open.everyone ? "anyone signed in opens" : "you open"} a stock on the Desk{d.open.mode === "always" ? "" : " and its readings are undecided or in conflict"}, the AI reads its evidence board once. At most <b>{d.open.perDay}</b> a day, one per stock every <b>{d.open.gapMin}</b> minutes.
             </p>
           )}
           <p className="ais-note">

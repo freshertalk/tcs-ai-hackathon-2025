@@ -381,7 +381,7 @@ export default function Vinaypedia() {
           <h2>
             Vinaypedia <small>Vinay’s own learning</small>
           </h2>
-          <p>Every intraday topic in one place: the desk’s library, fresh rules from NSE, SEBI and Zerodha read by the desk itself, lessons the AI writes when you ask, and what you learnt yourself.</p>
+          <p>Every intraday topic in one place: the library, new rules from NSE, SEBI and Zerodha, AI lessons when you ask, and your own.</p>
           <ul className="vp-stats" aria-label="What is here">
             <li>
               <b>{d.library.length}</b> library pages in {d.areas.length - 1} areas
@@ -411,7 +411,7 @@ export default function Vinaypedia() {
       <div className="vp-bar">
         <label className="vp-search">
           <span className="adm-sr">Search Vinaypedia</span>
-          <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search everything: VWAP, margin, expiry, revenge trading…" />
+          <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search: VWAP, margin, expiry…" />
         </label>
         <div className="sv__ranges vp-filter" role="group" aria-label="Show">
           {FILTERS.map(([id, label]) => (

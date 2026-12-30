@@ -522,10 +522,11 @@
   display: grid;
   gap: 4px;
   width: 100%;
-  min-height: 64px;
-  padding: 10px 12px;
+  min-height: 48px;
+  align-content: center;
+  padding: 7px 12px;
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: 8px;
   background: var(--surface);
   color: var(--ink);
   font: inherit;
@@ -696,6 +697,31 @@
   gap: 8px;
 }
 @media (max-width: 640px) {
+  .vp-head {
+    gap: 8px;
+  }
+  .vp-head__txt {
+    flex-basis: 100%;
+  }
+  /* the counts as one run of text, not five pills */
+  .vp-stats {
+    gap: 0 12px;
+    margin-top: 6px;
+  }
+  .vp-stats li {
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+  .vp-areas {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .vp-areacard {
+    height: 100%;
+    gap: 1px;
+    padding: 6px 10px;
+  }
   .vp-modal {
     place-items: end stretch;
     padding: 0;
