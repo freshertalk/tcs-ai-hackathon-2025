@@ -250,7 +250,8 @@ test("the size of the move is calibrated on the record: moves the outcomes do no
   const model = B.emptyModel();
   assert.equal(B.betaOf(model.h["5"]), 1, "no record: the move is shown as forecast");
   // 300 forecast moves of ±0.2 that the outcomes ignore (they go ±0.1 whatever was forecast)
-  for (let i = 0; i < 300; i += 1) B.learn(model, { key: "5", h: 1, nowPrice: 100, sigmaPct: 0.2, preds: { still: 100 }, raw: i % 2 ? 100.2 : 99.8, shown: {} }, i % 4 < 2 ? 100.1 : 99.9, "2026-12-01");
+  const day = (i) => `2026-12-${String(1 + Math.floor(i / 60)).padStart(2, "0")}`; // sixty checks a session, five sessions
+  for (let i = 0; i < 300; i += 1) B.learn(model, { key: "5", h: 1, nowPrice: 100, sigmaPct: 0.2, preds: { still: 100 }, raw: i % 2 ? 100.2 : 99.8, shown: {} }, i % 4 < 2 ? 100.1 : 99.9, day(i));
   const beta = B.betaOf(model.h["5"]);
   assert.ok(beta < 0.4, `the moves told nothing, so little of a move is kept (${beta})`);
   assert.equal(B.summaryOf(model, "5").moveKept, beta);
@@ -259,16 +260,18 @@ test("the size of the move is calibrated on the record: moves the outcomes do no
   const kept = B.combine(cands, { a: 1 }, { nowPrice: 100, beta });
   assert.equal(full.price, 100.4);
   assert.ok(kept.price < 100.2 && kept.price >= 100, `the shown move shrinks toward the price now (${kept.price})`);
-  assert.ok(kept.pUp < full.pUp && kept.pUp > 0.5, "and the lean with it");
+  assert.ok(kept.pUp < full.pUp && kept.pUp >= 0.5, "and the lean with it (all the way to 50% where nothing is kept)");
+  const half = B.combine(cands, { a: 1 }, { nowPrice: 100, beta: 0.5 });
+  assert.ok(half.pUp < full.pUp && half.pUp > 0.5 && half.price === 100.2, "half of the move, and a smaller lean");
   assert.equal(B.weightsOf(model, "5", cands, false).beta, beta);
   // outcomes that follow the forecast moves: all of the move is kept
   const good = B.emptyModel();
-  for (let i = 0; i < 300; i += 1) B.learn(good, { key: "5", h: 1, nowPrice: 100, sigmaPct: 0.2, preds: { still: 100 }, raw: i % 2 ? 100.2 : 99.8, shown: {} }, i % 2 ? 100.2 : 99.8, "2026-12-01");
+  for (let i = 0; i < 300; i += 1) B.learn(good, { key: "5", h: 1, nowPrice: 100, sigmaPct: 0.2, preds: { still: 100 }, raw: i % 2 ? 100.2 : 99.8, shown: {} }, i % 2 ? 100.2 : 99.8, day(i));
   assert.ok(Math.abs(B.betaOf(good.h["5"]) - 1) < 0.01);
-  // outcomes that run twice as far: a move is never stretched by more than a quarter
+  // outcomes that run twice as far: a move is never stretched (30 Dec 2026: it was, by up to a quarter)
   const far = B.emptyModel();
-  for (let i = 0; i < 300; i += 1) B.learn(far, { key: "5", h: 1, nowPrice: 100, sigmaPct: 0.2, preds: { still: 100 }, raw: i % 2 ? 100.1 : 99.9, shown: {} }, i % 2 ? 100.2 : 99.8, "2026-12-01");
-  assert.equal(B.betaOf(far.h["5"]), 1.25);
+  for (let i = 0; i < 300; i += 1) B.learn(far, { key: "5", h: 1, nowPrice: 100, sigmaPct: 0.2, preds: { still: 100 }, raw: i % 2 ? 100.1 : 99.9, shown: {} }, i % 2 ? 100.2 : 99.8, day(i));
+  assert.equal(B.betaOf(far.h["5"]), 1);
   // a record kept before 15 Dec 2026 has none of the new counters: it gets them and keeps its checks
   const old = B.emptyModel();
   delete old.h["5"].mz;
@@ -453,4 +456,38 @@ test("30 Dec 2026: the service states no lean the record holds back, says on wha
   assert.equal(r5.leanLately[free.tier].calls, 101, "…but the lean it would have stated was judged (and was right)");
   assert.ok(r5.leanLately[free.tier].right > 0.4);
   assert.match(v.checkRule, /not stated until its record shows 53% again/);
+});
+
+test("30 Dec 2026: how much of a move is kept is judged on sessions, not on the last hours' checks", () => {
+  // thirty stocks at one bar miss together. Each session: 100 checks whose outcomes follow the forecast by `share` that day
+  const rec = (i, x = {}) => ({ key: "15", h: 3, nowPrice: 100, sigmaPct: 0.2, preds: { still: 100 }, raw: i % 2 ? 100.1 : 99.9, shown: {}, ...x });
+  const play = (shares) => {
+    const m = B.emptyModel();
+    shares.forEach((sh, k) => {
+      for (let i = 0; i < 100; i += 1) B.learn(m, rec(i), 100 + (i % 2 ? 0.1 : -0.1) * sh, `2026-12-${String(k + 1).padStart(2, "0")}`);
+    });
+    return B.betaOf(m.h["15"]);
+  };
+  // one bad session, or two, decide nothing (it read 0 after three hours of one)
+  assert.equal(play([-1.5]), 1);
+  assert.equal(play([-1.5, -1.5]), 1);
+  // sessions that disagree wildly leave it near 1; sessions that agree move it to what they say
+  assert.ok(play([3, -2, 3.5, -3]) > 0.7, `${play([3, -2, 3.5, -3])}`);
+  const agreed = play([0.45, 0.55, 0.5, 0.52, 0.48]);
+  assert.ok(Math.abs(agreed - 0.5) < 0.02, `${agreed}`);
+  assert.equal(play([-0.2, 0.1, -0.1, 0, -0.3, -0.1]), 0, "moves the outcomes never follow are not shown");
+  // seven sessions that follow it in full and one strong one today: today does not take over
+  assert.ok(play([1, 1.1, 0.9, 1, 1, 1.1, 0.9, 6]) <= 1);
+
+  // a model saved before this day has no sessions: they are counted once from the forecasts still kept
+  const old = B.emptyModel();
+  old.h["15"].mz = { dd: 1, dy: 5, n: 8188 };
+  const kept = [];
+  for (let k = 0; k < 6; k += 1) for (let i = 0; i < 100; i += 1) kept.push(rec(i, { date: `2026-12-${String(k + 1).padStart(2, "0")}`, settled: true, actual: 100 + (i % 2 ? 0.1 : -0.1) * (0.5 + 0.02 * (k % 3)) }));
+  kept.push(rec(1, { date: "2026-12-07", settled: false }), rec(1, { date: "2026-12-07", settled: true, void: true }));
+  assert.equal(B.seedShares(old, kept), 600);
+  assert.ok(Math.abs(B.betaOf(old.h["15"]) - 0.52) < 0.02);
+  const s = B.summaryOf(old, "15");
+  assert.deepEqual([s.moveChecks, s.moveSessions], [600, 6]);
+  assert.equal(B.seedShares(old, kept), 0, "once");
 });

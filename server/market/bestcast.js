@@ -66,7 +66,14 @@ const FLOOR = 1e-4;
 // 15 Dec 2026
 const LIVE_OF = { forecaster: "update", consensus: "consensusUpdated" }; // a bar-close forecast and its twin from the price now
 const HARM = { checks: 60, worse: 1.04 }; // the twin gives way only when measured to miss clearly more (2% in root mean square)
-const MZ_N = 100; // how many checks the "moves are right-sized" prior is worth
+// 30 Dec 2026: how much of a forecast move the outcomes follow is judged on SESSIONS. It was a fading record of about 500 checks,
+// a third of one session (thirty stocks are checked at every bar and move together), so it answered to the last market-wide swing:
+// that afternoon it stood at 0 for 5 minutes (nothing kept) and at 1.25 for 15 (every move stretched by a quarter). On made-up
+// markets it sat at one of its two limits half of the time whatever the truth was, and missed more than this in all eight.
+const MZ_DAYS = 20; // sessions kept
+const MZ_MIN_DAYS = 3; // until then a move is shown as forecast
+const MZ_DAY_CHECKS = 30; // a session counts once it has this many checks
+const MZ_PRIOR = 0.5; // how far from 1 the share may well be before anything is measured (one standard deviation)
 const PHASES = ["early", "middle", "late"]; // thirds of the 5-minute bar in which a forecast was made
 const Z70 = 1.04; // a 70% band is ±1.04 standard deviations
 // 30 Dec 2026: THE LEAN ANSWERS TO THE RECORD TOO. After seven live sessions the stated leans had been right LESS often than a coin
@@ -143,7 +150,8 @@ function emptyModel() {
 function ensure(hz) {
   if (!hz) return hz;
   if (!hz.comb.lead) hz.comb.lead = { sse: 0, w: 0 };
-  if (!hz.mz) hz.mz = { dd: 0, dy: 0, n: 0 };
+  if (!hz.mz) hz.mz = { n: 0 };
+  if (!Array.isArray(hz.mz.days)) hz.mz = { n: hz.mz.n || 0, days: [] }; // [{ d: session, dd, dy, n }], oldest first
   if (!hz.leanDays) hz.leanDays = {};
   if (!hz.leanSh) {
     // 30 Dec 2026: the fading record starts from the stated record so far (at most 300 calls of each strength)
@@ -287,14 +295,52 @@ function learnedOf(hz, cands) {
 
 /**
  * The size of the move, calibrated (Mincer & Zarnowitz 1969): how much of a forecast move the outcomes have really followed
- * (their regression on the forecast move, through the origin), pulled toward 1 until the record is long. Between 0 (the
- * forecast moves told nothing: "no change" is shown) and 1.25.
+ * (their regression on the forecast move, through the origin, over the kept sessions). Its error is measured from how the
+ * sessions differ, and it is pulled toward 1 by that much. Between 0 (the forecast moves told nothing: "no change" is shown)
+ * and 1 (a move is never stretched).
  */
 function betaOf(hz) {
-  const z = hz && hz.mz;
-  if (!z || !(z.n >= 30) || !(z.dd > 0)) return 1;
-  const lam = z.n / (z.n + MZ_N);
-  return r4(clamp(1 + lam * (z.dy / z.dd - 1), 0, 1.25));
+  const days = ((hz && hz.mz && hz.mz.days) || []).filter((x) => x.n >= MZ_DAY_CHECKS && x.dd > 0);
+  const k = days.length;
+  if (k < MZ_MIN_DAYS) return 1;
+  const dd = days.reduce((a, x) => a + x.dd, 0);
+  const share = days.reduce((a, x) => a + x.dy, 0) / dd;
+  const err = Math.sqrt((days.reduce((a, x) => a + (x.dy - share * x.dd) ** 2, 0) * k) / (k - 1)) / dd;
+  const lam = MZ_PRIOR ** 2 / (MZ_PRIOR ** 2 + err ** 2);
+  return r4(clamp(1 + lam * (share - 1), 0, 1));
+}
+/** One checked forecast into its session's sums: the move forecast from the price now, and the move that came (in usual moves). */
+function intoShare(hz, rec, actual, date) {
+  if (!num(rec.raw) || !date) return false;
+  const m = (p) => clamp(missOf(p, actual, rec.nowPrice, rec.sigmaPct, rec.h || 1), -8, 8);
+  const y = -m(rec.nowPrice);
+  const d = m(rec.raw) + y;
+  const days = hz.mz.days;
+  let day = days.find((x) => x.d === date);
+  if (!day) {
+    day = { d: date, dd: 0, dy: 0, n: 0 };
+    days.push(day);
+    days.sort((a, b) => (a.d < b.d ? -1 : 1));
+    if (days.length > MZ_DAYS) days.splice(0, days.length - MZ_DAYS);
+  }
+  day.dd += d * d;
+  day.dy += d * y;
+  day.n += 1;
+  hz.mz.n += 1;
+  return true;
+}
+/** A model from before 30 Dec 2026 has no sessions: they are counted from the forecasts still kept, each with what came. */
+function seedShares(model, recs) {
+  let n = 0;
+  for (const key of KEYS) {
+    const hz = ensure(model.h[key]);
+    if (!hz || hz.mz.seeded) continue;
+    hz.mz.seeded = true;
+    if (hz.mz.days.length) continue;
+    hz.mz.n = 0;
+    for (const r of recs) if (r && r.key === key && r.settled && num(r.actual) && r.actual > 0 && num(r.nowPrice) && num(r.sigmaPct) && r.sigmaPct > 0 && intoShare(hz, r, r.actual, r.date)) n += 1;
+  }
+  return n;
 }
 
 const sessionsOf = (hz) => (hz.days || []).length;
@@ -470,13 +516,7 @@ function learn(model, rec, actual, date) {
     hz.comb.lead.sse = hz.comb.lead.sse * FADE + e * e;
     hz.comb.lead.w = hz.comb.lead.w * FADE + 1;
   }
-  if (num(rec.raw)) {
-    const d = m(rec.raw) - m(rec.nowPrice); // the forecast move from the price now, in usual moves
-    const y = -m(rec.nowPrice); // …and the move that came
-    hz.mz.dd = hz.mz.dd * FADE + d * d;
-    hz.mz.dy = hz.mz.dy * FADE + d * y;
-    hz.mz.n += 1;
-  }
+  intoShare(hz, rec, actual, date);
   const s = rec.shown || {};
   const ph = hz.ph[rec.ph === 1 || rec.ph === 2 ? rec.ph : 0];
   if (num(s.price)) {
@@ -580,8 +620,9 @@ function summaryOf(model, key) {
     // the record by third of the 5-minute bar the forecast was made in
     moveKept: betaOf(hz),
     moveChecks: hz.mz.n,
+    moveSessions: hz.mz.days.filter((x) => x.n >= MZ_DAY_CHECKS).length,
     byPhase: hz.ph.map((q, i) => ({ phase: PHASES[i], checks: q.n, skill: q.n >= 20 && q.still > 0 ? r4(1 - Math.sqrt(q.sse / q.still)) : null, bandHeld: q.band >= 20 ? r4(q.inside / q.band) : null })),
   };
 }
 
-module.exports = { CANDS, NAMES, KEYS, LEAD, FADE, PRIOR_N, PROOF, TARGET, LIVE_OF, HARM, MZ_N, PHASES, TIERS, LEAN_FADE, HOLD, leanRateOf, heldOf, stated, emptyModel, emptyHorizon, ensure, candidatesOf, priorOf, leadOf, mixable, learnedOf, betaOf, provenOf, leanProvenOf, weightsOf, combine, carry, scaleOf, learn, summaryOf, missOf, phi, probit };
+module.exports = { CANDS, NAMES, KEYS, LEAD, FADE, PRIOR_N, PROOF, TARGET, LIVE_OF, HARM, MZ_DAYS, MZ_MIN_DAYS, seedShares, PHASES, TIERS, LEAN_FADE, HOLD, leanRateOf, heldOf, stated, emptyModel, emptyHorizon, ensure, candidatesOf, priorOf, leadOf, mixable, learnedOf, betaOf, provenOf, leanProvenOf, weightsOf, combine, carry, scaleOf, learn, summaryOf, missOf, phi, probit };

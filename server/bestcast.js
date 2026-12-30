@@ -89,6 +89,7 @@ class Bestcast {
     if (!this._model) {
       const m = this.docs.read(MODEL, null);
       this._model = m && m.version === 1 && m.h && m.h["5"] && m.h["15"] ? m : B.emptyModel();
+      if (B.seedShares(this._model, [...this._recs().values()])) this._saveModel(); // once: the sessions of the kept forecasts
     }
     return this._model;
   }

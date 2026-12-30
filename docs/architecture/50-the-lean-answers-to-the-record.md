@@ -117,3 +117,22 @@ These are candidate causes of the leans in section 1, not a proven one. The hold
 | A shipped "hold" exit rule could not be followed live | None is shipped; to be done before one is |
 | `chooseCore` demotes on the whole record as well as the recent one | On purpose; the comment said otherwise and was corrected |
 | The volume curves (`dayShare`, `CUM_SHARE`) | Assumed shapes, not measured ones |
+
+## 6. The same afternoon: two more
+
+**How much of a move is shown (`server/market/bestcast.js` `betaOf`).** The shown price keeps the share of the forecast move that the outcomes have really followed. That share was read from a fading record worth about 500 checks: a third of one session, with thirty stocks checked at every bar and moving together. On the afternoon of 30 December it stood at 0 for 5 minutes (nothing of a move kept) and at its upper limit of 1.25 for 15 (every move stretched by a quarter).
+
+It is now counted by session (20 kept, three at least), its error is measured from how the sessions differ, and it is pulled toward 1 by that much; a move is never stretched. Measured before it was changed, on made-up markets of 25 sessions and 30 stocks that move together:
+
+| Outcomes follow the forecast by | 5 min: old | 5 min: new | 15 min: old | 15 min: new |
+| --- | --- | --- | --- | --- |
+| 0 | −0.140% | −0.005% | −0.120% | −0.008% |
+| 0.5 | 0.010% | 0.107% | 0.068% | 0.116% |
+| 1 | 0.352% | 0.468% | 0.373% | 0.477% |
+| 1.5 | 0.888% | 0.934% | 0.892% | 0.948% |
+
+(How much less the shown price misses than "no change".) The old share sat at one of its two limits between 43% and 65% of the time, whatever the truth was. The gain is small, as the moves themselves are; it is a made-up market, so the live record has the last word. A saved model counts its sessions once from the ten days of forecasts still kept.
+
+**The command screen's board (`server/evidence.js` `nowBoard`).** After a restart it took 13.6 s, four times at once: every page built its own board, one stock after the other, and a slow board was out of date the moment it was ready because its ten seconds were counted from its start. Pages now share the board being built, four stocks are read at a time, and after 2.5 s the rows that are ready are shown; the rest fill in when the live hub says so. An open page keeps the readings it already shows until the new ones come.
+
+**What the stricter tests of section 5 said on the first live day:** of 327 stocks none keeps a correction of its own, and the news mood, over 319 stock-days in 23 sessions, leans the wrong way if anything (t = −1.87). Both had been adding to the forecasts.

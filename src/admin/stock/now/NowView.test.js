@@ -14,7 +14,7 @@ import { api } from "../../api";
 // eslint-disable-next-line import/first
 import { everyVisible } from "../../visible";
 // eslint-disable-next-line import/first
-import NowView from "./NowView";
+import NowView, { keepRows } from "./NowView";
 
 const lean = (side, p, proven, tier = "clear") => ({ lean: side, tier: side === "none" ? "none" : tier, p: side === "none" ? null : p, pUp: side === "up" ? p : 0.36, pDown: side === "down" ? p : 0.33, usualUp: 0.38, usualDown: 0.37, proven, at: "2026-11-20T05:55:00.000Z" });
 const row = (symbol, c15, over = {}) => ({ symbol, available: true, last: 1000, changePct: 0.5, asOf: "2026-11-20T05:40:00.000Z", calls: { 5: lean("none"), 15: c15 }, forecaster: { pUp: 0.55, pct: 0.03 }, up: 4, down: 1, speaking: 5, top: [{ name: "Pullback to VWAP in a trend", state: 1 }], vsVwapPct: 0.21, volumeX: 1.4, early: null, ...over });
@@ -140,4 +140,14 @@ test("when it cannot be read at all, the reason is shown instead of an empty pag
   api.mockRejectedValue(new Error("Session expired. Sign in again."));
   render(<NowView />);
   await waitFor(() => expect(screen.getByText("Session expired. Sign in again.")).toBeTruthy());
+});
+
+test("a board still being read keeps the rows the page already had, and says so on the rest", () => {
+  const old = { rows: [{ symbol: "AAA", available: true, asOf: "10:35" }, { symbol: "BBB", available: false, reason: "late bars" }] };
+  const part = { partial: true, rows: [{ symbol: "AAA", available: false, pending: true, reason: "Being read now" }, { symbol: "BBB", available: false, pending: true, reason: "Being read now" }, { symbol: "CCC", available: true, asOf: "10:40" }] };
+  expect(keepRows(old, part).rows.map((r) => [r.symbol, r.available, r.asOf || r.reason])).toEqual([["AAA", true, "10:35"], ["BBB", false, "Being read now"], ["CCC", true, "10:40"]]);
+  // a stock that really has no reading now is not covered by an old one, and a whole board is taken as it is
+  const whole = { rows: [{ symbol: "AAA", available: false, reason: "No trades" }] };
+  expect(keepRows(old, whole)).toBe(whole);
+  expect(keepRows(null, part)).toBe(part);
 });

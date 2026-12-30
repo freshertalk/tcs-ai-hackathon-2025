@@ -701,6 +701,49 @@ test("the service measures the techniques on the stored history, makes the call,
   assert.ok(nowB.trained && nowB.liveCalls[3] && nowB.ai.perDay === 40 && nowB.checked === 2);
   assert.equal(await ev.nowBoard(["T00", "T01", "T99"]), nowB, "within ten seconds the same board is served again");
 
+  // 30 Dec 2026: pages that ask together share one board; a slow one answers with what is ready and says when the rest is there
+  {
+    const compute = ev._compute;
+    let reads = 0;
+    let atOnce = 0;
+    let most = 0;
+    let open = null;
+    const gate = new Promise((r) => (open = r));
+    ev._compute = async function slow(s, o) {
+      reads += 1;
+      atOnce += 1;
+      most = Math.max(most, atOnce);
+      try {
+        if (s === "T01") await gate; // this stock's history is slow to come
+        return await compute.call(this, s, o);
+      } finally {
+        atOnce -= 1;
+      }
+    };
+    ev._nowHit = null;
+    ev.nowWaitMs = 400;
+    const rev = ev.fingerprint();
+    const awake = setInterval(() => {}, 50); // the wait's own clock never keeps a process alive
+    const [p1, p2] = await Promise.all([ev.nowBoard(["T00", "T01", "T99"]), ev.nowBoard(["T00", "T01", "T99"])]);
+    assert.equal(reads, 3, "two pages, one board: each stock is read once (it was once a page)");
+    assert.equal(most, 3, "and side by side, not one after the other");
+    for (const p of [p1, p2]) {
+      assert.equal(p.partial, true);
+      assert.deepEqual(p.rows.map((r) => [r.symbol, r.available, Boolean(r.pending)]), [["T00", true, false], ["T01", false, true], ["T99", false, false]]);
+      assert.match(p.rows[1].reason, /Being read now/);
+    }
+    assert.equal(ev.fingerprint(), rev, "nothing to tell the page yet");
+    const job = ev._nowJob;
+    open();
+    await job.promise;
+    clearInterval(awake);
+    assert.notEqual(ev.fingerprint(), rev, "the rest is there: the live hub tells the page");
+    const whole = await ev.nowBoard(["T00", "T01", "T99"]);
+    assert.deepEqual(whole.rows.map((r) => [r.symbol, r.available]), [["T00", true], ["T01", true], ["T99", false]]);
+    assert.ok(!whole.partial && reads === 3 && ev._nowJob === null, "served from the finished board, not built again");
+    ev._compute = compute;
+  }
+
   // the evening: a new stored session is called with the model as it stood, checked, then learned
   assert.equal(ev.pending().learn, false, "nothing new is stored");
   for (const s of w.stocks) w.history.append(s.symbol, w.all[120], w.dayOf(s.symbol, 120)[1]);

@@ -24,7 +24,10 @@ const H = require("./market/horizon");
 const E = require("./market/evidence");
 const { sameBar, settled } = require("./market/session");
 const { sectorOf } = require("./market/sectors");
-const { guardedTick, barTimer } = require("./heal");
+const { guardedTick, barTimer, deadline } = require("./heal");
+
+const NOW_WAIT_MS = 2500; // the command screen's board: the longest a page waits for it
+const NOW_AT_ONCE = 4; // stocks read at a time (Zerodha answers three history requests a second)
 
 const IST = 5.5 * 3600 * 1000;
 const MODEL = "market/evidence-model.json";
@@ -148,7 +151,9 @@ class Evidence {
     this._aiBusy = new Set();
     this._ledNow = null;
     this._late = null;
-    this._nowHit = null;
+    this._nowHit = null; // the command screen's last board { key, at (begun), doneAt, v }
+    this._nowJob = null; // …and the one being built
+    this.nowWaitMs = NOW_WAIT_MS;
     this.lastError = "";
   }
 
@@ -918,19 +923,47 @@ class Evidence {
     const list = [...new Set((symbols || []).map((s) => String(s || "").toUpperCase()))].filter((s) => SYMBOL_RE.test(s)).slice(0, 40);
     const now = this.now();
     const key = list.join(",");
-    if (this._nowHit && this._nowHit.key === key && now - this._nowHit.at < 10000 && sameBar(this._nowHit.at, now)) return this._nowLive(this._nowHit.v);
+    const hit = this._nowHit;
+    if (hit && hit.key === key && now - hit.doneAt < 10000 && sameBar(hit.at, now)) return this._nowLive(hit.v);
+    // 30 Dec 2026: after a restart the board took 13.6 s, four times at once. Every page asking built its own, one stock after the
+    // other; and its ten seconds were counted from when it was begun, so a slow one was out of date the moment it was ready and
+    // the next request began again. Now whoever asks joins the board being built (never one of an earlier bar), four stocks are
+    // read at a time, and nobody waits longer than NOW_WAIT_MS: the rows that are ready are shown, the rest say they are being
+    // read, and the page is told when the whole board is there.
+    let job = this._nowJob;
+    if (!job || job.key !== key || !sameBar(job.at, now)) {
+      job = { key, at: now, rows: new Array(list.length).fill(null), early: false };
+      job.promise = this._buildNow(list, job).finally(() => {
+        if (this._nowJob === job) this._nowJob = null;
+      });
+      job.promise.catch(() => {}); // a caller that left early must not turn a failure into an unhandled one
+      this._nowJob = job;
+    }
+    try {
+      return this._nowLive(await deadline(job.promise, this.nowWaitMs, "the command screen's board"));
+    } catch (err) {
+      if (err.code !== "deadline") throw err; // the read itself failed: said as before
+    }
+    job.early = true;
+    const rows = list.map((s, i) => job.rows[i] || { symbol: s, last: null, changePct: null, available: false, pending: true, reason: "Being read now: this row fills in by itself in a few seconds." });
+    return this._nowLive({ ...this._nowFrame(job.at, rows), partial: true });
+  }
+
+  /** What stands around the rows. */
+  _nowFrame(at, rows) {
+    return { at: iso(at), trained: Boolean(this._usable()), rows, liveCalls: this._liveTally(), checked: this._live().n, ai: this.aiStatus() };
+  }
+
+  /** Read every row of the board, NOW_AT_ONCE at a time, into job.rows (in the list's order). */
+  async _buildNow(list, job) {
     const pre = await this._quotes(list.map((s) => `NSE:${s}`));
-    const rows = [];
     const brief = (x, end) => (x ? { lean: x.side > 0 ? "up" : x.side < 0 ? "down" : "none", tier: x.tier || "none", p: x.side > 0 ? x.pUp : x.side < 0 ? x.pDown : null, pUp: x.pUp, pDown: x.pDown, usualUp: x.usualUp, usualDown: x.usualDown, proven: x.proven, at: iso(end + x.h * E.BAR) } : null);
-    for (const s of list) {
+    const rowOf = async (s) => {
       const q = pre[`NSE:${s}`] || null;
       const base = { symbol: s, last: q && num(q.last) ? q.last : null, changePct: q && num(q.changePct) ? r2(q.changePct) : null };
       try {
         const c = await this._compute(s, { full: false, pre });
-        if (!c.read) {
-          rows.push({ ...base, available: false, reason: c.reason || "No reading." });
-          continue;
-        }
+        if (!c.read) return { ...base, available: false, reason: c.reason || "No reading." };
         this._keep(s, c);
         const end = c.inp.fc.anchor.end;
         const speaking = c.read.said.length + c.live.rows.filter((r) => r.state).length;
@@ -943,7 +976,7 @@ class Evidence {
           early = null;
         }
         const i = c.read.P.n - 1;
-        rows.push({
+        return {
           ...base,
           last: base.last !== null ? base.last : c.L.last,
           available: true,
@@ -957,15 +990,26 @@ class Evidence {
           vsVwapPct: r2((c.read.P.c[i] / c.read.P.vwap[i] - 1) * 100),
           volumeX: r2(c.read.P.rvol[i]),
           early,
-        });
+        };
       } catch (err) {
-        rows.push({ ...base, available: false, reason: err.message || "No reading." });
+        return { ...base, available: false, reason: err.message || "No reading." };
       }
-    }
+    };
+    let next = 0;
+    const worker = async () => {
+      while (next < list.length) {
+        const i = next;
+        next += 1;
+        job.rows[i] = await rowOf(list[i]);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(NOW_AT_ONCE, list.length) }, worker));
     this._flush();
-    const v = { at: iso(now), trained: Boolean(this._usable()), rows, liveCalls: this._liveTally(), checked: this._live().n, ai: this.aiStatus() };
-    this._nowHit = { key, at: now, v };
-    return this._nowLive(v);
+    const v = this._nowFrame(job.at, job.rows);
+    // a board begun before the bar's end may finish after the next bar's: it never takes that one's place
+    if (!this._nowHit || this._nowHit.at <= job.at) this._nowHit = { key: job.key, at: job.at, doneAt: this.now(), v };
+    if (job.early) this._rev += 1; // a page was shown a part of it: the live hub tells it the rest is there
+    return v;
   }
 
   /** The board with the streamed price of the moment on each row (the readings are kept for ten seconds, a price never is). */

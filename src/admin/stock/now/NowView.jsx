@@ -97,6 +97,16 @@ const weight = (r) => {
   return (c && c.lean !== "none" ? (c.proven ? 2 : 1) : 0) + edge + (r.early && r.early.tone === "warn" ? 0.05 : 0);
 };
 
+/**
+ * A board that is still being read (partial) says so on the rows it has not reached. Where the page already shows a reading of
+ * that stock, the reading stays until the new one comes: at each new 5-minute bar the rows would otherwise go blank and fill again.
+ */
+export function keepRows(old, d) {
+  if (!d || !d.partial || !old || !Array.isArray(old.rows)) return d;
+  const had = new Map(old.rows.filter((r) => r.available).map((r) => [r.symbol, r]));
+  return { ...d, rows: d.rows.map((r) => (r.pending && had.get(r.symbol)) || r) };
+}
+
 export default function NowView({ onOpen }) {
   const [s, setS] = useState(() => {
     const seen = peek(URL, 60000);
@@ -107,7 +117,7 @@ export default function NowView({ onOpen }) {
     let alive = true;
     const read = () =>
       api(URL)
-        .then((d) => alive && setS({ loading: false, d, error: "" }))
+        .then((d) => alive && setS((p) => ({ loading: false, d: keepRows(p.d, d), error: "" })))
         .catch((e) => alive && setS((p) => ({ loading: false, d: p.d, error: e.message })));
     read();
     const stop = everyVisible(read, 20000, { topics: TOPICS });
