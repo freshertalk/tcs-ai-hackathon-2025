@@ -490,7 +490,7 @@ test("an open position: \"when should I exit?\" is answered at once from the exi
   const r = await ai.tradeai.answer("When should I exit SBIN?", { owner: true });
   assert.deepEqual([r.meta.tier, r.meta.intent, calls.length, plans.length], ["instant", "exit", 0, 0]);
   assert.match(r.answer, /\*\*SBIN long 40 @ ₹800\.00 — HOLD\*\* · exit pressure 12\/100/);
-  assert.match(r.answer, /Now \*\*₹806\.00\*\*: \*\*\+₹240\*\* \(\+0\.75%\), best \+₹288 at 10:20, 17% given back · 62 min in, 250 to the 3:15 square-off\./);
+  assert.match(r.answer, /Now \*\*₹806\.00\*\*: \*\*\+₹240\*\* \(\+0\.75%\), best \+₹288 at 10:20, 17% given back · 62 min in, 250 to the square-off\./);
   assert.match(r.answer, /\| \*\*Take profit at\*\* \| \*\*₹809\.40\*\* \|/);
   assert.match(r.answer, /\| \*\*Stop\*\* \| \*\*₹803\.10\*\* \| trailing stop — only ever moved towards the price \|/);
   assert.match(r.answer, /\| AI target 1 \| ₹809\.40 \| R1 \+ Previous day's high · limit ₹809\.20 · 1\.2R · reach 48% · levels like it held 64% of 22 tests \|/);

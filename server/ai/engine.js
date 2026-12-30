@@ -23,6 +23,7 @@ const crypto = require("node:crypto");
 const { makeClient, providerOf, isFree } = require("./providers");
 const { featureOf, FEATURES } = require("./brains");
 const { withOutsideRule, WEB_RULE } = require("./contract");
+const { withHours } = require("./hours");
 const { AiError } = require("./client");
 const { countedCost } = require("./prices");
 
@@ -146,6 +147,7 @@ class Engine {
     const w = Object.create(client);
     const compose = brains && !client.__brains;
     w.__engine = true;
+    const clock = () => (typeof this.ai.now === "function" ? this.ai.now() : Date.now());
     w.__brains = Boolean(client.__brains || brains);
     const pid = providerId || client.provider || "anthropic";
     const run = async (kind, args, fn) => {
@@ -182,6 +184,9 @@ class Engine {
       const sent = compose && this.ai.brains ? { ...a, system: this.ai.brains.compose(a.system || "") + (typeof this.ai.brains.knowledgeFor === "function" ? this.ai.brains.knowledgeFor(a.system || "") : "") } : { ...a };
       // text written by others is marked where the prompt is built; the sentence that says what it is goes with it from here
       sent.system = withOutsideRule(sent.system, sent.user);
+      // the square-off time of the day, from the desk's table (ai/hours.js)
+      sent.system = withHours(sent.system, clock());
+      sent.user = withHours(sent.user, clock());
       const kind = featureOf(a.system || "") || (EXTRA.get(a.system || "") || {}).id || feature;
       if (STEADY.has(kind) && sent.temperature === undefined) sent.temperature = LOW;
       const key = this._key([pid, model || client.model || "", sent.system || "", sent.user || "", sent.schema || null, (sent.images || []).map((i) => crypto.createHash("sha256").update(String(i.data || "")).digest("hex"))]);
@@ -216,7 +221,7 @@ class Engine {
         this.inflight.delete(key);
       }
     };
-    if (typeof client.search === "function") w.search = (args = {}) => run("search", args, (a) => client.search({ ...a, system: `${a.system || ""}\n\n${WEB_RULE}` }));
+    if (typeof client.search === "function") w.search = (args = {}) => run("search", args, (a) => client.search({ ...a, system: `${withHours(a.system || "", clock())}\n\n${WEB_RULE}` }));
     // 5 Dec 2026, Chat Trade: one round of a tool-using conversation. Through the same guard, lane and board as every request,
     // but never cached or shared (each round answers a live conversation) and never given brains (its instructions are frozen
     // for the whole conversation).

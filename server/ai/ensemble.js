@@ -91,7 +91,7 @@ How to work:
 
 const LIVE_SYSTEM = `${COMMON}
 
-Task — LIVE: decide where this stock is more likely to go over the NEXT 15 TO 30 MINUTES, using the live snapshot: price against VWAP, the last 15 and 30 minutes, volume, RSI, structure, the opening range, candle patterns, the order book if present, and the desk's live call. Entries are valid only between 9:30 AM and 2:45 PM IST; everything is closed before the 3:15 PM square-off. Keep the stop between about 0.12 and 0.8 times the daily ATR from the entry. "expected_low" and "expected_high" are the range you expect over the next 30 minutes.`;
+Task — LIVE: decide where this stock is more likely to go over the NEXT 15 TO 30 MINUTES, using the live snapshot: price against VWAP, the last 15 and 30 minutes, volume, RSI, structure, the opening range, candle patterns, the order book if present, and the desk's live call. Entries are valid only between 9:30 AM and 2:45 PM IST; everything is closed before the {{square-off}} square-off. Keep the stop between about 0.12 and 0.8 times the daily ATR from the entry. "expected_low" and "expected_high" are the range you expect over the next 30 minutes.`;
 
 const RESEARCH_SYSTEM = `${COMMON}
 

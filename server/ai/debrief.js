@@ -16,6 +16,7 @@
 const crypto = require("crypto");
 
 const { AiError } = require("./client");
+const { clockOf, exitMinFor } = require("../market/session");
 
 const IST = 5.5 * 3600 * 1000;
 const KEEP = 30;
@@ -171,7 +172,7 @@ class Debrief {
       session: date,
       sessionComplete: sc.complete,
       howTheReplayWorks:
-        "At each 5-minute close the rule engine is asked for its call with only what was known then (daily picture as of the previous close; no market-direction, tick or order-book inputs). A change to 'in play' opens one simulated trade at that close: the stop is checked first, then the 1R target; the opposite call closes it; otherwise it is closed at the 3:15 PM square-off. One trade at a time per stock.",
+        `At each 5-minute close the rule engine is asked for its call with only what was known then (daily picture as of the previous close; no market-direction, tick or order-book inputs). A change to 'in play' opens one simulated trade at that close: the stop is checked first, then the 1R target; the opposite call closes it; otherwise it is closed at ${clockOf(exitMinFor(date))}, just before the broker's square-off. One trade at a time per stock.`,
       assumedCostPctPerRoundTrip: sc.costPct,
       totals: sc.totals,
       everyFinishedCallInOrder: sc.curve.map((p) => ({ endedAt: p.t, symbol: p.symbol, side: p.side, how: p.why, netR: p.netR, runningTotalR: p.total })),
