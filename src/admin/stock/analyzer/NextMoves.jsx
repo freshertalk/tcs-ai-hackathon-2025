@@ -37,7 +37,7 @@ export function leanWords(h) {
 const sentence = (t) => (/[.!?]$/.test(t) ? t : `${t}.`);
 
 export function recordWords(r) {
-  if (!r || !r.checks) return "Not checked yet on this desk: its record starts with the first session it sees.";
+  if (!r || !r.checks) return "Not checked yet on this desk: its record starts with the first session it sees";
   const bits = [`${r.checks.toLocaleString("en-IN")} checks over ${r.sessions} session${r.sessions === 1 ? "" : "s"}`];
   if (r.leanCalls) bits.push(`leans right ${pc(r.leanRight)} of ${r.leanCalls.toLocaleString("en-IN")}`);
   if (r.leanHeld && r.leanHeld.length) bits.push(r.leanHeld.length >= 3 ? "leans held back" : `${r.leanHeld.join(" and ")} leans held back`);

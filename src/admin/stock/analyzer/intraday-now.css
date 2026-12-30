@@ -247,13 +247,12 @@
       "guide guide guide"
       "now low low"
       "levels levels levels"
-      "news news rail"
       "glance glance rail"
-      "review review rail"
+      "news news rail"
       "top top rail"
       "body body rail"
       "fc fc rail";
-    grid-template-rows: auto auto auto auto auto auto auto auto auto auto 1fr;
+    grid-template-rows: auto auto auto auto auto auto auto auto auto 1fr;
   }
   /* 27 Dec 2026: the guide, the key levels and the news have places of their own. Without one, the grid dropped each
      into whatever cell was free: the key levels landed in the narrow rail column, its names broken letter by letter. */
@@ -792,9 +791,33 @@
   gap: 4px 18px;
   align-items: baseline;
 }
+/* what the call has been worth, right under what it says */
+.pc__trust {
+  padding: 5px 10px;
+  border-left: 3px solid var(--line-2);
+  background: var(--surface);
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.pc__trust.is-cost {
+  border-left-color: var(--warn);
+}
 @media (max-width: 599px) {
+  .pc {
+    padding: 10px 12px;
+  }
+  .pc__say {
+    font-size: 15px;
+  }
+  .pc__signs {
+    gap: 2px 14px;
+  }
   .pc__sides {
+    gap: 8px;
     grid-template-columns: minmax(0, 1fr);
+  }
+  .pc__row {
+    padding: 1px 0;
   }
 }
 
@@ -989,6 +1012,9 @@
     grid-template-columns: minmax(0, 1fr);
   }
   .kl__gauges {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .kl__g {
+    padding: 5px 8px;
   }
 }

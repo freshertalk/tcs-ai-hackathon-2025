@@ -3,6 +3,8 @@
 // stock; the AI analyst is the same one as Research → Stock research (server/stock-research.js), so a reading written on either
 // page shows on both: NVIDIA's free models read the stock by themselves once per session phase, a paid model only on a press.
 // Below the analyst, your record on the stock with its repeated mistakes (owner only).
+// 30 Dec 2026: a tab of the Desk ("At a glance"). It is still read when a stock is opened, because that read is what starts the free
+// analyst; the Desk holds it (useDeskReview) and only its drawing waits for the tab.
 import React, { useCallback, useEffect, useState } from "react";
 import { api } from "../../api";
 import { everyVisible } from "../../visible";
@@ -10,7 +12,7 @@ import { Analyst, RecordDonut } from "../trade/StockResearch";
 import { StockInsights } from "./Insights";
 import "./review.css";
 
-export default function DeskReview({ symbol, a, price }) {
+export function useDeskReview(symbol) {
   const [d, setD] = useState(null);
   const load = useCallback(
     () =>
@@ -30,6 +32,10 @@ export default function DeskReview({ symbol, a, price }) {
     const id = setInterval(load, 8000);
     return () => clearInterval(id);
   }, [running, load]);
+  return { d, load };
+}
+
+export default function DeskReview({ symbol, a, price, review: { d, load } }) {
   const h = d && d.history;
   return (
     <div className="rv-desk">

@@ -118,7 +118,7 @@ const PeriodTable = React.memo(function PeriodTable({ rows, by, label }) {
 });
 
 /**
- * The Desk's history, at the bottom of the page: the last 30 sessions of the open stock, and under them every daily bar the
+ * The Desk's history, in the History tab: the last 30 sessions of the open stock, and under them every daily bar the
  * desk holds for it (up to ten years), as sessions, months or years. Read-only; the bars are the ones the analysis already uses.
  */
 // redrawn when its own figures change, not with every price of the stock above it

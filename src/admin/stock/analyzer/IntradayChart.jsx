@@ -50,7 +50,7 @@ function levelsFor(tape, call, fast) {
   return out;
 }
 
-export default function IntradayChart({ tape, call, last, compactView = false, fast = null }) {
+export default function IntradayChart({ tape, call, last, fast = null }) {
   const box = useRef(null);
   const [W, setW] = useState(900);
   const [vh, setVh] = useState(() => (typeof window !== "undefined" ? window.innerHeight : 800));
@@ -75,7 +75,7 @@ export default function IntradayChart({ tape, call, last, compactView = false, f
   }, []);
 
   const narrow = W < 560;
-  const H_PRICE = compactView || narrow ? 230 : Math.max(320, Math.min(560, vh - 520));
+  const H_PRICE = narrow ? 230 : Math.max(320, Math.min(560, vh - 520));
   const H_VOL = narrow ? 36 : 54;
   const H = PAD.t + H_PRICE + 10 + H_VOL + PAD.b;
   const all = tape.bars;

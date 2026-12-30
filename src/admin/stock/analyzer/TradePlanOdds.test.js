@@ -7,7 +7,7 @@ test("the plan's odds are said in whole words, with the set-up's own record and 
   const o = { target: 23, stop: 59, neither: 18, costRs: 86, setup: { n: 2499, hitPct: 39, usualPct: 37 } };
   expect(oddsText(o)).toMatch(/about 23 reach the target first, 59 the stop, and 18 neither/);
   expect(oddsText(o)).toMatch(/39 times in 100 over 2,499 replayed trades, against 37 by chance/);
-  expect(oddsText(o)).toMatch(/₹86 each/);
+  expect(oddsText(o)).toMatch(/costs about ₹86 each time/);
   expect(oddsText({ ...o, setup: null, costRs: null })).not.toMatch(/undefined|null|NaN|₹/);
   expect(oddsText({ ...o, need: 27 })).toMatch(/must come first about 27 times/);
   expect(oddsText({ ...o, need: 95 })).toMatch(/cannot pay/);

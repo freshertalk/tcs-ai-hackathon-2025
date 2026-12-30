@@ -40,13 +40,14 @@ import { tradeChecks } from "./intradayChecks";
 import { useExchangeNow } from "../../clock/exchangeClock";
 import AheadCard, { useAhead } from "./AheadCard";
 import EvidenceCard from "./EvidenceCard";
-import DeskReview from "../review/DeskReview";
+import DeskReview, { useDeskReview } from "../review/DeskReview";
 import { callLabel as oddsLabel } from "../advisor/advisorMath";
 import { everyVisible } from "../../visible";
 import { glide } from "../../motion/flow";
 
 const TABS = [
   { id: "overview", label: "Reading" },
+  { id: "glance", label: "At a glance" },
   { id: "behaviour", label: "Behaviour & AI" },
   { id: "setups", label: "Setups" },
   { id: "levels", label: "Levels" },
@@ -325,6 +326,7 @@ export default function StockView({ symbol, quote, quoteOld = null, status, stre
   const [seed, setSeed] = useState(null);
   const [chartMode, setChartMode] = useState(storedChart); // null = pick for me
   const verdict = useVerdict(symbol, status);
+  const review = useDeskReview(symbol);
   // the engines behind the forecast (consensus, forecaster, early calls, evidence desk) sit folded under the analysis; the
   // choice is remembered. 27 Dec 2026: while folded they are not mounted and nothing is read for them — the Desk's combined
   // forecast already carries their weight, so a folded Desk asks the server about ten times a minute less.
@@ -513,7 +515,6 @@ export default function StockView({ symbol, quote, quoteOld = null, status, stre
       alerts={verdict.alerts}
       onToggleAlerts={verdict.toggleAlerts}
       onSize={sizeThis}
-      chart={!wide && tape ? <IntradayChart tape={tape} call={dayCall} last={px} compactView /> : null}
       copilot={live ? <Copilot symbol={symbol} co={copilot} /> : null}
       book={live ? <OrderBook symbol={symbol} streaming={streaming} marketHours={Boolean(status.marketHours)} quote={quote} /> : null}
     />
@@ -688,14 +689,11 @@ export default function StockView({ symbol, quote, quoteOld = null, status, stre
 
       {wide && panel}
 
-      {/* 27 Dec 2026: News & events — the exchange's filings and today's headlines at once, the AI's read on need or on a press */}
-      <NewsEvents symbol={symbol} marketOpen={Boolean(status && status.marketHours)} />
-
       {/* the day's figures (the first-sight panel of 27 Nov 2026, without its call strip: that leads the decision row now) */}
       <DeskGlance a={a} v={vd} intraday={intraday} quote={quote} price={px} prevClose={pc} high={dayHigh} low={dayLow} setupsOn={on} onTab={openTab} onVerdict={showVerdict} morning={morning} parts="figures" levels={false} />
 
-      {/* 28 Nov 2026: the stock in charts, the AI analyst (NVIDIA free by itself, a paid model on a press) and your record on it */}
-      <DeskReview symbol={symbol} a={a} price={px} />
+      {/* 27 Dec 2026: News & events — the exchange's filings and today's headlines at once, the AI's read on need or on a press */}
+      <NewsEvents symbol={symbol} marketOpen={Boolean(status && status.marketHours)} />
 
       {/* the AI strip (AI Live, AI Research, the next session, the plan, the predicted open…) */}
       <div className="sv__top">
@@ -723,6 +721,8 @@ export default function StockView({ symbol, quote, quoteOld = null, status, stre
         <div role="tabpanel" key={tab} id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
           {tab === "verdict" && !wide && panel}
           {tab === "overview" && <ScoreCard score={a.score} cautions={a.cautions} />}
+          {/* 28 Nov 2026: the stock in charts, the AI analyst (NVIDIA free by itself, a paid model on a press) and your record on it */}
+          {tab === "glance" && <DeskReview symbol={symbol} a={a} price={px} review={review} />}
           {tab === "setups" && <Setups setups={a.setups} bearish={a.bearish} patterns={a.patterns} fullHistory={a.fullHistory} onSize={sizeThis} />}
           {tab === "levels" && <Levels levels={a.levels} last={px} intraday={intraday} />}
           {tab === "indicators" && <Indicators ind={a.indicators} liquidity={a.liquidity} volatilityPct={a.volatilityPct} />}
@@ -739,7 +739,13 @@ export default function StockView({ symbol, quote, quoteOld = null, status, stre
           )}
           {tab === "ai" && <AiPanel symbol={symbol} onSize={sizeThis} />}
           {tab === "backtest" && <BacktestPanel symbol={symbol} />}
-          {tab === "history" && <History a={a} symbol={symbol} />}
+          {/* returns and years, then the last 30 sessions and every daily bar held for this stock */}
+          {tab === "history" && (
+            <>
+              <History a={a} symbol={symbol} />
+              <SessionHistory symbol={symbol} live={live} marketHours={Boolean(status.marketHours)} />
+            </>
+          )}
           {tab === "behaviour" && <Behaviour symbol={symbol} />}
         </div>
       </div>
@@ -783,9 +789,6 @@ export default function StockView({ symbol, quote, quoteOld = null, status, stre
         </div>
       </div>
     </div>
-      {/* the bottom of the Desk, outside the grid so the sticky verdict panel can never slide over it:
-          the last 30 sessions, and every daily bar held for this stock */}
-      <SessionHistory symbol={symbol} live={live} marketHours={Boolean(status.marketHours)} />
       <DeskGuide place="foot" />
     </>
   );

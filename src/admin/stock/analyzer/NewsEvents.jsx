@@ -171,7 +171,10 @@ export default function NewsEvents({ symbol, marketOpen = true }) {
       )}
       {askErr && <p className="nw__err">{askErr}</p>}
 
-      {/* free, at once */}
+      {/* free, at once; with neither a filing nor a headline one line says so */}
+      {!d.official.length && !d.headlines.length && !d.headlinesLoading ? (
+        <p className="nw__quiet">Nothing filed on this stock in the last 7 days. No headline on this company today.</p>
+      ) : (
       <div className="nw__cols">
         <div>
           <h4>From the exchange</h4>
@@ -216,6 +219,7 @@ export default function NewsEvents({ symbol, marketOpen = true }) {
           )}
         </div>
       </div>
+      )}
 
       {(hidden > 0 || all) && (
         <button type="button" className="bya__more" aria-expanded={all} onClick={() => setAll((x) => !x)}>
@@ -223,9 +227,9 @@ export default function NewsEvents({ symbol, marketOpen = true }) {
         </button>
       )}
       <small className="nw__foot">
-        {off.length ? `${off.map((c) => `${c.label}: ${c.note}`).join(" ")} ` : "All sources are connected. "}
+        {off.length ? <span data-tip={off.map((c) => `${c.label}: ${c.note}`).join(" ")}>Not connected: {off.map((c) => c.label).join(", ")}. </span> : "All sources are connected. "}
         {d.record && d.record.n ? `${d.record.note} ` : ""}
-        Headlines belong to their publishers; open the link for the full story. Not advice.
+        Headlines belong to their publishers. Not advice.
       </small>
     </section>
   );

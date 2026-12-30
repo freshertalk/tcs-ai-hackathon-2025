@@ -538,7 +538,7 @@
 /* four across beside the watchlist */
 @media (min-width: 1280px) {
   .adm .tm .an.dk4 .dg {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 @media (min-width: 1280px) and (max-width: 1599.98px) {
@@ -786,11 +786,26 @@
 }
 /* a tablet's watch list: three to a row at most, so a price always fits its box */
 @media (max-width: 760px) {
-  /* the market's line: two to a row */
+  /* the market's line: two to a row, a figure and its change each (the change in points and the bars are for wider screens) */
   .adm .tm .an.dk4 .mk__row {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 4px 0;
+    align-items: center;
+    gap: 2px 0;
+  }
+  .adm .tm .an.dk4 .mk__row :is(.mkv-tide, .mkv-move, .mk__pts) {
+    display: none;
+  }
+  .adm .tm .an.dk4 .mk__row > .gm-chip {
+    justify-self: start;
+    margin: 0;
+    padding: 4px 8px;
+    min-height: 0;
+    white-space: nowrap;
+  }
+  /* all is well: the bottom bar has the Watchlist, the top bar says it is live, and the stock comes first */
+  .adm .tm.tm--bnav .an.dk4 > .an__desk.is-fine {
+    display: none;
   }
   .adm .tm .an.dk4 .mk__chips {
     display: contents;
@@ -804,18 +819,39 @@
     justify-self: end;
   }
 }
-/* on its own line (a phone) the price needs no dividing line */
+/* a phone: the name and the price on one line, the call and what goes with it under them */
 @media (max-width: 760px) {
+  .adm .tm .an.dk4 .sv__head > .sv__ticker {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: none;
+    gap: 6px 10px;
+  }
+  .adm .tm .an.dk4 .sv__head :is(.sv__tk-id, .sv__px, .sv__tk-call, .sv__trade) {
+    grid-area: auto;
+  }
+  .adm .tm .an.dk4 .sv__head .sv__meta:not(:has(.sv__add)) {
+    display: none;
+  }
   .adm .tm .an.dk4 .sv__head .sv__px {
-    flex: 1 1 100%;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0 8px;
     padding-left: 0;
     border-left: 0;
   }
+  .adm .tm .an.dk4 .sv__head .sv__px b {
+    font-size: 1.5rem;
+    font-weight: 400;
+  }
   .adm .tm .an.dk4 .sv__head .sv__tk-call {
-    grid-template-columns: auto minmax(0, 1fr);
+    display: flex;
+    flex-wrap: wrap;
+    grid-column: 1 / -1;
     align-items: center;
-    gap: 4px 8px;
-    justify-items: start;
+    justify-content: flex-start;
+    gap: 4px 12px;
     margin: 0;
     text-align: left;
   }
@@ -824,9 +860,6 @@
     overflow: visible;
     text-overflow: clip;
     white-space: normal;
-  }
-  .adm .tm .an.dk4 .sv__head .sv__tk-call .mc-mis {
-    grid-column: 1 / -1;
   }
 }
 
@@ -1076,9 +1109,6 @@
   .adm .tm .an.dk4 .mc-fig:nth-child(odd) {
     padding-left: 0;
     border-left: 0;
-  }
-  .adm .tm .an.dk4 .sv__head .sv__tk-call .mc-mis {
-    justify-self: start;
   }
   .adm .tm .an.dk4 .mc-mis {
     white-space: normal;

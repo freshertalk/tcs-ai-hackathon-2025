@@ -43,6 +43,12 @@ export default function Picture({ picture: p, score = null, onVerdict }) {
   return (
     <section className="pc" aria-label="One clear picture">
       <p className="pc__say">{p.say}</p>
+      {sides.length > 0 && p.trust && (
+        <p className={`pc__trust${p.trust.net > 0 ? "" : " is-cost"}`} data-tip="The live call replayed on NIFTY 100 stocks, in at the next 5-minute bar, after charges, no slippage. Counted again every evening. docs/architecture/48.">
+          <b>{p.trust.net > 0 ? `Such calls made ${pct(p.trust.net)} each after charges` : `Such calls lost ${Math.abs(p.trust.net).toFixed(2)}% each after charges`}</b>: target 1 first {p.trust.hit1} times in 100, {p.trust.chance1} by chance ({p.trust.calls.toLocaleString("en-IN")} calls, {p.trust.sessions} sessions).
+          {p.trust.net > 0 ? "" : " Act only with a reason of your own."}
+        </p>
+      )}
       <ul className="pc__signs" aria-label="Which way each reading points">
         {p.signs.map((s) => (
           <li key={s.name} className={s.dir === null ? undefined : `is-${DIR[s.dir][1]}`}>
@@ -57,12 +63,6 @@ export default function Picture({ picture: p, score = null, onVerdict }) {
             <Plan key={x.side} p={x} />
           ))}
         </div>
-      )}
-      {sides.length > 0 && p.trust && (
-        <p className="pc__foot" data-tip="The live call replayed on NIFTY 100 stocks, in at the next 5-minute bar, after charges, no slippage. Counted again every evening. docs/architecture/48.">
-          How far to trust it: over {p.trust.sessions} sessions and {p.trust.calls.toLocaleString("en-IN")} calls, target 1 came before the stop {p.trust.hit1} times in 100, against {p.trust.chance1} by chance.{" "}
-          {p.trust.net > 0 ? `After charges a call made ${pct(p.trust.net)} on average.` : `After charges a call lost ${Math.abs(p.trust.net).toFixed(2)}% on average, so it needs a reason of its own.`}
-        </p>
       )}
       <p className="pc__foot">
         {p.likely ? (

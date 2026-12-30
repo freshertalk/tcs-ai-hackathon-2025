@@ -1942,11 +1942,6 @@
 .vd-horizons .is-short b {
   color: var(--down-ink);
 }
-@media (max-width: 520px) {
-  .vd-horizons {
-    grid-template-columns: 1fr;
-  }
-}
 
 /* movement tiles */
 .vd-tiles {

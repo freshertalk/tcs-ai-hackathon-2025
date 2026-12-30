@@ -153,7 +153,7 @@ function CallStrip({ day, next, ready, onVerdict }) {
  */
 export default function DeskGlance({ a, v, intraday, quote, price, prevClose, high, low, setupsOn = [], onTab, onVerdict, morning = null, parts = "all", levels = true }) {
   // `levels` (27 Dec 2026): false where the Desk shows Key levels in one view above the chart (KeyLevels.jsx) — the
-  // figures then do not repeat them
+  // figures then do not repeat them; nor, since 30 Dec 2026, the six readings that view shows (RSI, VWAP, ATR, book, circuits)
   // `parts` (15 Dec 2026, the Desk in intraday order): "call" = only the live call's strip (it leads the decision row above
   // the chart), "figures" = only the day's figures (they follow the chart), "all" = both, as before
   const [seg, setSeg] = useState("today");
@@ -232,10 +232,10 @@ export default function DeskGlance({ a, v, intraday, quote, price, prevClose, hi
         <Line k="Open" v={inr(open)} note={isNum(gap) ? `gap ${pct(gap)}` : ""} />
         <Line k="Prev close" v={inr(prevClose)} />
         <Range k="Day range" tip="Today’s low and high, and where the price sits between them." low={low} high={high} at={dayAt} label={dayAt === null ? "" : `The price is ${Math.round(dayAt)}% of the way from today’s low to today’s high`} />
-        <Line k="VWAP" tip="The average price of every share traded today, weighted by volume. Above it, buyers are ahead." v={inr(vwap)} t={isNum(vsVwap) ? tone(vsVwap) : ""} note={isNum(vsVwap) ? `price ${pct(vsVwap)}` : ""} />
+        {levels && <Line k="VWAP" tip="The average price of every share traded today, weighted by volume. Above it, buyers are ahead." v={inr(vwap)} t={isNum(vsVwap) ? tone(vsVwap) : ""} note={isNum(vsVwap) ? `price ${pct(vsVwap)}` : ""} />}
         <Line k="Volume" tip="Shares traded today, and how that compares with a normal day of the last 20." v={compact(volume)} note={isNum(relVol) ? `${num(relVol, 1)}× avg` : ""} />
-        <Line k="Waiting buy / sell" tip={`Of all the shares waiting in the order book right now, the part waiting to buy and the part waiting to sell.${buyShare === null ? "" : ` ${compact(bids)} to buy, ${compact(asks)} to sell.`}`} v={buyShare === null ? "—" : `${buyShare}% / ${100 - buyShare}%`} />
-        <Line k="Circuit limits" tip="The exchange’s lowest and highest allowed price today." v={isNum(lower) && isNum(upper) ? `${num(lower)} – ${num(upper)}` : "—"} />
+        {levels && <Line k="Waiting buy / sell" tip={`Of all the shares waiting in the order book right now, the part waiting to buy and the part waiting to sell.${buyShare === null ? "" : ` ${compact(bids)} to buy, ${compact(asks)} to sell.`}`} v={buyShare === null ? "—" : `${buyShare}% / ${100 - buyShare}%`} />}
+        {levels && <Line k="Circuit limits" tip="The exchange’s lowest and highest allowed price today." v={isNum(lower) && isNum(upper) ? `${num(lower)} – ${num(upper)}` : "—"} />}
       </Group>
 
       <Group id="trend" title="Trend" action="Reading" onAction={() => onTab("overview")} actionTip="Open the technical reading, factor by factor." seg={seg}>
@@ -258,6 +258,16 @@ export default function DeskGlance({ a, v, intraday, quote, price, prevClose, hi
         <Line k="Swing" tip="The daily-chart verdict, for days to weeks." v={ok ? v.stance : "—"} t={ok ? (v.direction === "bullish" ? "up" : v.direction === "bearish" ? "down" : "") : ""} note={ok && isNum(v.composite) ? `score ${plus(v.composite)}` : ""} />
         <Line k="Long term" tip={`The primary trend, for months to years.${lt && lt.available ? ` ${lt.stance}: ${lt.met} of ${lt.total} checks are met.` : ""}`} v={lt && lt.available ? (lt.trend === "up" ? "Uptrend" : lt.trend === "down" ? "Downtrend" : "No clear trend") : "—"} t={lt && lt.available ? (lt.trend === "up" ? "up" : lt.trend === "down" ? "down" : "") : ""} note={lt && lt.available ? `${lt.met} of ${lt.total}` : ""} />
         <Line k="Daily reading" tip="The technical score of the daily chart, −100 to +100." v={`${a.score.value > 0 ? "+" : ""}${a.score.value} · ${a.score.label}`} />
+      </Group>
+
+      <Group id="momentum" title="Momentum" action="Indicators" onAction={() => onTab("indicators")} actionTip="Open every indicator." seg={seg}>
+        {levels && <Line k="RSI daily (14)" tip="Strength of the recent moves, 0 to 100. Over 70 is stretched up, under 30 stretched down." v={isNum(ind.rsi14) ? num(ind.rsi14, 0) : "—"} note={rsiWord(ind.rsi14)} />}
+        {levels && <Line k="RSI 5-min" v={isNum(m.rsi5) ? num(m.rsi5, 0) : "—"} note={rsiWord(m.rsi5)} />}
+        <Line k="Last 15 / 30 min" v={isNum(m.m15Pct) || isNum(m.m30Pct) ? `${pct(m.m15Pct)} / ${pct(m.m30Pct)}` : "—"} t={isNum(m.m15Pct) ? tone(m.m15Pct) : ""} />
+        <Line k="MACD" tip="Momentum on the daily chart: the MACD line against its signal line." v={isNum(ind.macdHist) ? (ind.macdHist >= 0 ? "Above signal" : "Below signal") : "—"} t={isNum(ind.macdHist) ? tone(ind.macdHist) : ""} note={isNum(ind.macdHist) ? plus(Math.round(ind.macdHist * 100) / 100) : ""} />
+        <Line k="ADX" tip="How strong the daily trend is, whichever way. 25 or more is a trend." v={isNum(ind.adx) ? num(ind.adx, 0) : "—"} note={isNum(ind.adx) ? `${ind.adx >= 25 ? "trending" : "weak trend"}${isNum(ind.plusDI) && isNum(ind.minusDI) ? ` · ${ind.plusDI >= ind.minusDI ? "up" : "down"}` : ""}` : ""} />
+        {levels && <Line k="ATR" tip="The stock’s usual range in a day, from the last 14 sessions." v={inr(atr)} note={isNum(atrPct) ? `${num(atrPct)}%` : ""} />}
+        {levels && <Line k="Range used today" tip="Today’s high to low, as a part of a usual day’s range (ATR). Past 100% the day has already moved more than usual." v={isNum(used) ? `${used}%` : "—"} t={isNum(used) && used >= 150 ? "down" : ""} />}
         <div className="dg-line">
           <dt data-tip="Rule-based setups that have triggered on the latest close.">Setups on</dt>
           <dd>
@@ -267,16 +277,6 @@ export default function DeskGlance({ a, v, intraday, quote, price, prevClose, hi
           </dd>
         </div>
         <Line k="vs Nifty, 1 month" tip="How much more (or less) the stock has returned than the Nifty 50, in percentage points." v={rel && isNum(rel.m1) ? `${plus(Math.round(rel.m1 * 10) / 10)} pts` : "—"} t={rel && isNum(rel.m1) ? tone(rel.m1) : ""} note={rel && isNum(rel.m3) ? `3M ${plus(Math.round(rel.m3 * 10) / 10)}` : ""} />
-      </Group>
-
-      <Group id="momentum" title="Momentum" action="Indicators" onAction={() => onTab("indicators")} actionTip="Open every indicator." seg={seg}>
-        <Line k="RSI daily (14)" tip="Strength of the recent moves, 0 to 100. Over 70 is stretched up, under 30 stretched down." v={isNum(ind.rsi14) ? num(ind.rsi14, 0) : "—"} note={rsiWord(ind.rsi14)} />
-        <Line k="RSI 5-min" v={isNum(m.rsi5) ? num(m.rsi5, 0) : "—"} note={rsiWord(m.rsi5)} />
-        <Line k="Last 15 / 30 min" v={isNum(m.m15Pct) || isNum(m.m30Pct) ? `${pct(m.m15Pct)} / ${pct(m.m30Pct)}` : "—"} t={isNum(m.m15Pct) ? tone(m.m15Pct) : ""} />
-        <Line k="MACD" tip="Momentum on the daily chart: the MACD line against its signal line." v={isNum(ind.macdHist) ? (ind.macdHist >= 0 ? "Above signal" : "Below signal") : "—"} t={isNum(ind.macdHist) ? tone(ind.macdHist) : ""} note={isNum(ind.macdHist) ? plus(Math.round(ind.macdHist * 100) / 100) : ""} />
-        <Line k="ADX" tip="How strong the daily trend is, whichever way. 25 or more is a trend." v={isNum(ind.adx) ? num(ind.adx, 0) : "—"} note={isNum(ind.adx) ? `${ind.adx >= 25 ? "trending" : "weak trend"}${isNum(ind.plusDI) && isNum(ind.minusDI) ? ` · ${ind.plusDI >= ind.minusDI ? "up" : "down"}` : ""}` : ""} />
-        <Line k="ATR" tip="The stock’s usual range in a day, from the last 14 sessions." v={inr(atr)} note={isNum(atrPct) ? `${num(atrPct)}%` : ""} />
-        <Line k="Range used today" tip="Today’s high to low, as a part of a usual day’s range (ATR). Past 100% the day has already moved more than usual." v={isNum(used) ? `${used}%` : "—"} t={isNum(used) && used >= 150 ? "down" : ""} />
         <Line k="Expected range" tip="Yesterday’s close, one ATR down and up." v={isNum(expLow) && isNum(expHigh) ? `${num(expLow)} – ${num(expHigh)}` : "—"} />
       </Group>
 

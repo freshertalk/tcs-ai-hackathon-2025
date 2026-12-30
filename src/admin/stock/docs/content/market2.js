@@ -235,7 +235,7 @@ export const MARKET_VIEWS = [
         "**Top:** the connection panel, the market strip, an “Analyze any stock” box and a live-status line (market hours or closed, how prices arrive, last update). A footer reminds you that this is for your own study, not investment advice, that the owner is not a SEBI-registered adviser, and to check every number against your broker.",
         "**Stock header:** the symbol, an Odds chip (the measured-odds read), the live-call chip with its score and phase (and “⚠ weakening”), the price flashing on every tick, trade buttons (for the account owner; grey while the trading switch is off) and a meta line.",
         "**Stats row:** Open, High, Low, Previous close, Volume, daily reading, setups on, circuit limits.",
-        "**Tabs:** Overview, Behaviour & AI, Setups, Levels, Indicators, AI strategist, Position size, Backtest and History — plus the Verdict tab on narrower screens.",
+        "**Tabs:** Reading, At a glance (the stock in charts, the AI analyst and your record on it), Behaviour & AI, Setups, Levels, Indicators, AI strategist, Position size, Backtest and History (returns, the last 30 sessions and every daily bar) — plus the Verdict tab on narrower screens.",
         "An error in one stock’s view never takes down the rest of the page.",
       ] },
     ],

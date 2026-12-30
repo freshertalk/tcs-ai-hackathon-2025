@@ -698,15 +698,6 @@
   .ab-btn {
     padding: 8px 10px;
   }
-  .ab-minis {
-    flex: 1;
-  }
-  .ab-mini-btn {
-    flex: 1;
-  }
-  .ab-mini {
-    width: 100%;
-  }
   .ab-plans {
     grid-template-columns: minmax(0, 1fr);
   }

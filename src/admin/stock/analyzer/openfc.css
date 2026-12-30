@@ -137,10 +137,15 @@
 /* On a narrow screen the chip row wraps onto several lines (desk.css). The opening price is what a trader looks
    for first before the bell, so its two blocks lead the row there. */
 @media (max-width: 760px) {
+  .an.dk .ab-minis {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .an.dk .ab-minis .ab-mini {
+    min-width: 0;
+    padding: 3px 8px;
+  }
   .an.dk .ab-minis .ab-mini-btn:has(.of-mini) {
     order: -1;
-  }
-  .of-mini {
-    min-width: 150px;
   }
 }

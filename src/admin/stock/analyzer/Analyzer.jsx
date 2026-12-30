@@ -242,7 +242,7 @@ export default function Analyzer() {
   return (
     <TickContext.Provider value={live.store}>
     <div className={`an dk dk4 ${mode === "demo" ? "an--demo" : ""}`}>
-      <div className="an__desk">
+      <div className={`an__desk${mode === "kite" && !old && !quoteError ? " is-fine" : ""}`}>
         {/* the connection: one very small button; its words, buttons and setup are in the dialog it opens */}
         <ConnectPanel status={status} flash={flash.current || null} onStatus={applyStatus} startOpen={mode === "none" && !status.kite.configured} />
         {mode !== "none" && (

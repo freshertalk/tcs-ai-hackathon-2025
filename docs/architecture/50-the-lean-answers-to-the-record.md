@@ -174,3 +174,14 @@ What they learn is the same to the last digit. If the forecaster is trained agai
 - **Opening forecast.** The share of the forecast gap (section 3) was only learned after the next scored open, so the first forecast after the deploy would still have been made without it. A stored lesson now carries the rules it was learned by (`LEARN_RULES` in `market/openfc.js`); one learned by older rules is read again before the next forecast.
 - **"Not now" is not a failure.** A job that waits for the owner's download hours or the training guard is logged as put off and asked again after five minutes. It used to be an error with a pause of half an hour that doubled.
 - **The report says what the advice has been worth** (`server/advice-report.js`): every engine after costs, on the stored year and on what it published live. It holds nothing of what the owner traded.
+
+## 9. The Desk: first decide, then study (30 December 2026, evening)
+
+The Desk of one stock was 6,439 px high on a laptop and 12,516 px on a phone, because the same figures stood on it two and three times. Now 3,850 and 8,148:
+
+- **Phone.** The stock, its price, the call and the square-off time come right under the market's line (the call used to begin 572 px down). The row with the connection and the Watchlist button shows only when something is wrong; the bottom bar has the rest.
+- **What such calls have been worth** (after charges, with the chance figure beside it) stands directly under what the call says, not at the foot of the panel.
+- **Once each.** RSI, VWAP, ATR, the waiting orders and the circuits are in Key levels, so the day's figures no longer repeat them. The stock in charts with the AI analyst is the tab *At a glance*; the last 30 sessions and every daily bar are in the tab *History*.
+- **News** with nothing to show takes one line, not two empty columns.
+
+`useDeskReview` stays with the Desk, not with the tab: its first read is what starts the free analyst.

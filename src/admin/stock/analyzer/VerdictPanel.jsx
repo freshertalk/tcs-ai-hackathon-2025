@@ -592,7 +592,7 @@ function RailJumps({ sig }) {
   );
 }
 
-export default function VerdictPanel({ status, vs, onRefresh, onSize, log = [], events = [], alerts = false, onToggleAlerts = null, chart = null, copilot = null, book = null, className = "" }) {
+export default function VerdictPanel({ status, vs, onRefresh, onSize, log = [], events = [], alerts = false, onToggleAlerts = null, copilot = null, book = null, className = "" }) {
   const state = vs;
   const live = status.mode === "kite";
   const v = state.data;
@@ -640,7 +640,6 @@ export default function VerdictPanel({ status, vs, onRefresh, onSize, log = [], 
       {outdated && <p className="adm-alert adm-alert--error">{OLD_SERVER}</p>}
       <LiveCall d={d} onSize={onSize} fallback={i} />
       {copilot}
-      {chart}
       {book}
       {d.available && <CallLog log={log} events={events} alerts={alerts} onToggleAlerts={onToggleAlerts} />}
 

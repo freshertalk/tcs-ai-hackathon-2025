@@ -79,8 +79,8 @@ test("the details give the reasons, the readings and the record — the model's 
 
 test("the MIS square-off time is shown, with a countdown in its last hour", () => {
   render(<MisChip sq={sq} />);
-  const chip = screen.getByText(/MIS auto square-off/);
-  expect(chip.textContent).toMatch(/MIS auto square-off 3:12 PM · in 22 min/);
+  const chip = screen.getByText(/MIS square-off/);
+  expect(chip.textContent).toMatch(/MIS square-off 3:12 PM · in 22 min/);
   expect(chip.getAttribute("data-tip")).toMatch(/automatically at 3:12 PM/);
 });
 

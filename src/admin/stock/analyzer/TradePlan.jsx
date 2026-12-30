@@ -66,8 +66,8 @@ function Num({ k, v, sub, tone }) {
 export function oddsText(o) {
   if (!o || !isNum(o.target)) return "";
   const own = o.setup ? ` This set-up reached its targets ${o.setup.hitPct} times in 100 over ${o.setup.n.toLocaleString("en-IN")} replayed trades, against ${o.setup.usualPct} by chance.` : "";
-  const pays = !isNum(o.need) ? "" : o.need > 100 - (o.neither || 0) ? " After costs it cannot pay at these odds." : o.need > o.target ? ` To pay for its costs the target must come first about ${o.need} times: take it only if you have a real reason to expect that.` : "";
-  return `Out of 100 trades with this stop and target, about ${o.target} reach the target first, ${o.stop} the stop, and ${o.neither} neither by the square-off.${pays}${own} Without an edge such a trade loses its costs over time${isNum(o.costRs) && o.costRs > 0 ? `, about ${rupees(o.costRs)} each` : ""}.`;
+  const pays = !isNum(o.need) ? "" : o.need > 100 - (o.neither || 0) ? " After costs it cannot pay at these odds." : o.need > o.target ? ` To pay for its costs the target must come first about ${o.need} times.` : "";
+  return `Of 100 such trades about ${o.target} reach the target first, ${o.stop} the stop, and ${o.neither} neither by the square-off.${pays}${own}${isNum(o.costRs) && o.costRs > 0 ? ` Without an edge it costs about ${rupees(o.costRs)} each time.` : ""}`;
 }
 
 /**

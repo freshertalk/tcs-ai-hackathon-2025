@@ -44,7 +44,7 @@ export function useMorning(symbol, enabled = true) {
   return m;
 }
 
-/** "MIS auto square-off 3:12 PM", with a countdown in the last hour. */
+/** "MIS square-off 3:12 PM", with a countdown in the last hour. */
 export function MisChip({ sq, className = "" }) {
   const now = useExchangeNow(15000);
   if (!sq || !sq.clock) return null;
@@ -56,7 +56,7 @@ export function MisChip({ sq, className = "" }) {
   const past = wk && isNum(left) && left <= 0 && min < 15 * 60 + 30;
   return (
     <span className={`mc-mis ${soon ? "is-soon" : ""} ${past ? "is-past" : ""} ${className}`.trim()} data-tip={sq.note}>
-      <span aria-hidden="true">⏱</span> MIS auto square-off <b>{sq.clock}</b>
+      <span aria-hidden="true">⏱</span> MIS square-off <b>{sq.clock}</b>
       {soon && <em> · in {left} min</em>}
       {past && <em> · done for today</em>}
     </span>

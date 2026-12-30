@@ -74,7 +74,8 @@ test("27 Dec 2026: filings, the event flag and today's headlines are there at on
   // an address that is not a web address is never a link
   expect(screen.queryByRole("link", { name: "Acme Steel shares jump 3%" })).toBeNull();
   expect(card.textContent).toContain("Some Blog · Other site");
-  expect(card.textContent).toContain("X (Twitter): not connected (add your own X API key on the Social Media page)");
+  expect(card.textContent).toContain("Not connected: X (Twitter)");
+  expect(card.querySelector(".nw__foot [data-tip]").dataset.tip).toContain("X (Twitter): not connected (add your own X API key on the Social Media page)");
 });
 
 test("one button asks the AI; its read shows each item with its source, credibility, direction and whether it is new, with the time and the cost", async () => {
