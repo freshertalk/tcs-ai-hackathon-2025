@@ -7,6 +7,8 @@
 //              synthetic series stand in, named as such.
 //   ANALYSIS   market/indices.js: years, months, the seasonality of each calendar month, patterns, the
 //              desk's projection for the month and the year, and its walk-forward record.
+//   5 MINUTES  (30 Dec 2026) the 5-minute bars of NIFTY 50, BANK NIFTY, India VIX and the sector indices, a year and more, topped
+//              up in the evening with the stocks' own (`bars5`): what a learner sets a stock's bars against.
 //   LEDGER     every projection is frozen when it is made and scored when its period ends
 //              (indices/ledger.json): the desk's projection for each month and year (made from the data up
 //              to the end of the period before, so recording it late cannot use what happened since) and
@@ -22,6 +24,8 @@
 
 const { analyze, compare, scoreRows, MODEL } = require("./market/indices");
 const demo = require("./market/demo");
+const { SECTORS } = require("./market/context");
+const { WideHistory } = require("./widehistory");
 const { wantAi } = require("./ai/spend"); // an automatic AI wish becomes an ask the owner can allow (23 Nov 2026)
 
 const IST = 5.5 * 3600 * 1000;
@@ -29,6 +33,9 @@ const INDICES = {
   NIFTY: { id: "NIFTY", name: "NIFTY 50", exchange: "NSE" },
   SENSEX: { id: "SENSEX", name: "SENSEX", exchange: "BSE" },
 };
+// the indices whose 5-minute bars are kept, by the exchange's own names: the market, its fear, and the sectors the desk shows
+const FIVE = ["NIFTY 50", "NIFTY BANK", "INDIA VIX", ...SECTORS.map(([key]) => key.slice(4)), "NIFTY MEDIA"];
+const ALSO = { NIFTY: "NIFTY 50", BANKNIFTY: "NIFTY BANK", "BANK NIFTY": "NIFTY BANK", VIX: "INDIA VIX" };
 const candlesDoc = (id) => `indices/candles-${id}.json`;
 const LEDGER = "indices/ledger.json";
 const SETTINGS = "indices/settings.json";
@@ -64,7 +71,8 @@ class IndexHistory {
    * @param market the MarketService (indexDaily, mode, marketForecast, social)
    * @param ai     the AiService (ai.indexAi), optional
    */
-  constructor({ market, ai = null, docs, now = () => Date.now(), log = console }) {
+  constructor({ market, ai = null, docs, now = () => Date.now(), log = console, gapMs = 450 }) {
+    this.five = new WideHistory({ docs, market, universe: () => FIVE, now, log, gapMs, shelf: "index_history", index: "market/index-five.json", name: "index-history" });
     this.market = market;
     this.ai = ai;
     this.docs = docs;
@@ -94,6 +102,17 @@ class IndexHistory {
     const today = istDate(this.now());
     d.ai = d.ai && d.ai.day === today ? { day: today, n: d.ai.n + 1 } : { day: today, n: 1 };
     this.docs.write(SETTINGS, d);
+  }
+
+  /* ----------------------------------------------------------------------------- 5-minute bars */
+  /** An index's stored 5-minute bars, oldest first: [{ t, o, h, l, c, v: 0 }]; [] for one that is not kept. @param name "NIFTY IT", "INDIA VIX"… */
+  bars5(name) {
+    const x = String(name || "").trim().toUpperCase();
+    return this.five.bars(ALSO[x] || x);
+  }
+  /** How many indices are behind the last session (0 while they are being read). */
+  behind5() {
+    return this._mode() !== "kite" || this.five.running() ? 0 : this.five.needs().length;
   }
 
   /* ----------------------------------------------------------------------------- history */
@@ -528,4 +547,4 @@ class IndexHistory {
   }
 }
 
-module.exports = { IndexHistory, IndexError, INDICES, MODEL };
+module.exports = { IndexHistory, IndexError, INDICES, FIVE, MODEL };

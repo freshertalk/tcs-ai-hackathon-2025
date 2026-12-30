@@ -10,7 +10,7 @@ const os = require("node:os");
 const path = require("node:path");
 
 const I = require("../market/indices");
-const { IndexHistory } = require("../index-history");
+const { IndexHistory, FIVE } = require("../index-history");
 const { FileDocs } = require("../docs");
 
 /** A plain series: every weekday from `from`, with a chosen close for some days and a gentle drift otherwise. */
@@ -318,4 +318,57 @@ test("by itself: after the close the day is read and recorded; the AI's month pr
   assert.ok(b.thisCalendarMonthInHistory.years >= 17);
   assert.ok(b.deskProjection.month.range68.length === 2);
   assert.equal(b.aiProjection.month.by, "Claude Sonnet 5.5");
+});
+
+test("the 5-minute bars of the market, its fear index and the sectors are kept and topped up, and read by name (30 Dec 2026)", async () => {
+  const IST = 5.5 * 3600000;
+  const clock = { ms: Date.parse("2026-12-29T18:00:00+05:30") };
+  const kept = new Map();
+  const cold = new Map();
+  const docs = { read: (n, d) => kept.get(n) || d, write: (n, v) => kept.set(n, JSON.parse(JSON.stringify(v))), coldPut: async (s, id, v) => void cold.set(`${s}/${id}`, v), coldGet: async (s, id) => cold.get(`${s}/${id}`) || null };
+  let asked = 0;
+  const market = {
+    mode: () => "kite",
+    instruments: async () => [],
+    _instrument: async (s) => {
+      if (s === "NIFTY MEDIA") throw Object.assign(new Error("not in the list"), { code: "unknown_symbol" });
+      return { t: FIVE.indexOf(s) };
+    },
+    _call: (fn) =>
+      fn({
+        historical: async (token, interval, from, to) => {
+          assert.equal(interval, "5minute");
+          asked += 1;
+          const out = [];
+          for (let d = Math.floor((from.getTime() + IST) / 86400000) * 86400000; d <= to.getTime() + IST; d += 86400000) {
+            const dow = new Date(d).getUTCDay();
+            if (dow === 0 || dow === 6) continue;
+            for (let k = 0; k < 75; k += 1) {
+              const t = d - IST + (555 + k * 5) * 60000;
+              if (t >= from.getTime() && t <= to.getTime()) out.push({ t, o: 1000 + token, h: 1001 + token, l: 999 + token, c: 1000 + token, v: 0 });
+            }
+          }
+          return out;
+        },
+      }),
+  };
+  const ix = new IndexHistory({ market, docs, now: () => clock.ms, log: { log() {}, error() {} }, gapMs: 0 });
+  assert.ok(["NIFTY 50", "NIFTY BANK", "INDIA VIX", "NIFTY IT", "NIFTY AUTO", "NIFTY PHARMA", "NIFTY FMCG", "NIFTY METAL", "NIFTY ENERGY", "NIFTY REALTY", "NIFTY PSU BANK", "NIFTY FIN SERVICE"].every((n) => FIVE.includes(n)));
+  assert.equal(ix.behind5(), FIVE.length);
+  assert.deepEqual(await ix.bars5("NIFTY IT"), []);
+  await ix.five.sync();
+  assert.equal(ix.behind5(), 0, "an index Zerodha does not list is not asked for again that day");
+  const it = await ix.bars5("nifty it");
+  assert.equal(it[0].o, 1000 + FIVE.indexOf("NIFTY IT"));
+  assert.ok(it.length > 250 * 75, "a year");
+  assert.equal((await ix.bars5("BANKNIFTY"))[0].o, 1000 + FIVE.indexOf("NIFTY BANK"));
+  assert.ok([...cold.keys()].every((k) => k.startsWith("index_history/")), "a shelf of their own");
+  // the next evening: one request an index
+  clock.ms += 86400000;
+  asked = 0;
+  await ix.five.sync();
+  assert.equal(asked, FIVE.length - 1);
+  assert.equal((await ix.bars5("INDIA VIX")).length, it.length + 75);
+  market.mode = () => "none";
+  assert.equal(ix.behind5(), 0, "without Zerodha it is not due");
 });

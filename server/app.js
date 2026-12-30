@@ -3192,7 +3192,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   app.get(`${CT}/audit`, requireSuper, limiter(60, 60 * 1000), ctWrap(async (req) => chatTrade.audit(Number(req.query.limit) || 200)));
 
   // 8 Dec 2026: the NIFTY 100 history knows NSE's holidays (a weekday holiday is no session to download)
-  for (const h of [robot.history, wideHistory]) if (h && !h.isTradingDay) h.isTradingDay = (d) => nseCalendar.isTradingDay(d);
+  for (const h of [robot.history, wideHistory, indices.five]) if (h && !h.isTradingDay) h.isTradingDay = (d) => nseCalendar.isTradingDay(d);
   /** 8 Dec 2026: a duty's reason as it would be with Zerodha connected — shown as "blocked: waits for the Zerodha login". */
   const kiteBlocked = (due) => () => {
     if (kiteOn()) return "";
@@ -3235,14 +3235,21 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
         {
           id: "history",
           name: "NIFTY 100 history (5-minute bars)",
-          what: "Tops up the stored year of 5-minute bars the paper robot and the forecaster learn from.",
+          what: "Tops up the stored year of 5-minute bars the paper robot and the forecaster learn from, and those of NIFTY 50, BANK NIFTY, India VIX and the sector indices.",
           quietOnly: true,
           due: () => {
             if (!robot.history || !kiteOn() || robot.history.status().running) return "";
             const n = robot.history.needs().length;
-            return n ? `${n} stock${n === 1 ? "" : "s"} not up to date` : "";
+            const x = indices.behind5 ? indices.behind5() : 0;
+            return [n ? `${n} stock${n === 1 ? "" : "s"}` : "", x ? `${x} ${x === 1 ? "index" : "indices"}` : ""].filter(Boolean).join(" and ") + (n || x ? " not up to date" : "");
           },
-          run: () => robot.history.sync({ trigger: "the supervisor" }),
+          run: async () => {
+            // the indices after the stocks, and also on an evening when the stocks could not be read (30 Dec 2026)
+            const stocks = robot.history.needs().length ? await robot.history.sync({ trigger: "the supervisor" }).catch((err) => err) : null;
+            if (indices.behind5 && indices.behind5()) await indices.five.sync({ trigger: "the supervisor" });
+            if (stocks instanceof Error) throw stocks;
+            return stocks;
+          },
         },
         {
           id: "forecaster-train",

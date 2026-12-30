@@ -48,7 +48,8 @@ class WideHistory {
    * @param base      () → the NIFTY 100 store (robot/history.js HistoryStore) or null
    * @param baseSymbols () → the symbols that store keeps
    */
-  constructor({ docs, market, universe, base = () => null, baseSymbols = () => [], now = () => Date.now(), log = console, gapMs = 450, isTradingDay = null }) {
+  constructor({ docs, market, universe, base = () => null, baseSymbols = () => [], now = () => Date.now(), log = console, gapMs = 450, isTradingDay = null, shelf = SHELF, index = INDEX, name = "wide-history" }) {
+    Object.assign(this, { shelf, index, name }); // 30 Dec 2026: the indices' bars are a second copy of this store (index-history.js)
     this.isTradingDay = isTradingDay; // 30 Dec 2026: the exchange calendar (app.js sets it), as the NIFTY 100 store has: a holiday is no session to read 400 stocks for
     this.docs = docs;
     this.market = market;
@@ -62,19 +63,20 @@ class WideHistory {
     this.lastError = "";
     this.filledAt = null; // when the last run that saved something finished (ms)
     this._tries = new Map(); // symbol → { n, at }
+    this._unknown = new Map(); // symbol → the date Zerodha's list did not have it: not asked again that day
     this._idx = null;
   }
 
   _index() {
     if (!this._idx) {
-      const saved = this.docs && typeof this.docs.read === "function" ? this.docs.read(INDEX, null) : null;
+      const saved = this.docs && typeof this.docs.read === "function" ? this.docs.read(this.index, null) : null;
       this._idx = saved && saved.stocks && typeof saved.stocks === "object" ? saved : { stocks: {} };
     }
     return this._idx;
   }
 
   _saveIndex() {
-    if (this.docs && typeof this.docs.write === "function") this.docs.write(INDEX, this._index());
+    if (this.docs && typeof this.docs.write === "function") this.docs.write(this.index, this._index());
   }
 
   _all() {
@@ -107,7 +109,7 @@ class WideHistory {
       return b && typeof b.bars === "function" ? b.bars(sym) : [];
     }
     if (!this.docs || typeof this.docs.coldGet !== "function") return [];
-    const rec = await this.docs.coldGet(SHELF, idOf(sym));
+    const rec = await this.docs.coldGet(this.shelf, idOf(sym));
     return rec && rec.symbol === sym ? H.unpack(rec) : [];
   }
 
@@ -142,6 +144,7 @@ class WideHistory {
     const again = new Set(H.againNow(own.filter((s) => idx[s]).map((s) => ({ symbol: s, ...idx[s] })), H.dateOf(this.now())).map((r) => r.symbol));
     for (const s of own) {
       const r = idx[s];
+      if (this._unknown.get(s) === H.dateOf(this.now())) continue;
       const t = this._tries.get(s);
       if (t && t.n >= 3 && this.now() - t.at < 60 * 60000) continue;
       if (t && this.now() - t.at < 10 * 60000) continue;
@@ -235,7 +238,7 @@ class WideHistory {
       this.job.current = x.symbol;
       try {
         const id = idOf(x.symbol);
-        const kept = await this.docs.coldGet(SHELF, id);
+        const kept = await this.docs.coldGet(this.shelf, id);
         const old = kept && kept.symbol === x.symbol ? H.unpack(kept) : [];
         // a record the index had lost (a restart before the index was saved) is topped up, not downloaded again
         const deep = old.length > 0 && (kept.from <= deepEdge || kept.shallow);
@@ -245,7 +248,7 @@ class WideHistory {
         const fresh = await this._read(x.symbol, from, now);
         if (!fresh.length && x.mode === "again") throw new Error("Zerodha gave no bars");
         const same = await align(old, fresh, { dayClose: (date) => H.dayClose(this.market, x.symbol, date) });
-        if (same.ratio !== 1) this.log.log(`[wide-history] ${x.symbol} is on a new scale (× ${Math.round(same.ratio * 1e4) / 1e4}): the older bars follow`);
+        if (same.ratio !== 1) this.log.log(`[${this.name}] ${x.symbol} is on a new scale (× ${Math.round(same.ratio * 1e4) / 1e4}): the older bars follow`);
         const bars = H.merge(same.bars, fresh, { keepDays: KEEP_DAYS, now });
         const note = noteOf(kept && kept.symbol === x.symbol ? kept : null, bars, { again: same.again, ratio: same.ratio, full: year || !lastT, today: H.dateOf(now) });
         const sess = H.sessions(bars);
@@ -253,7 +256,7 @@ class WideHistory {
         // a stock that only has a short history (a recent listing) is not asked for a year again
         const shallow = Boolean((kept && kept.shallow) || (year && fresh.length > 0 && p.from > deepEdge));
         const at = new Date(now).toISOString();
-        await this.docs.coldPut(SHELF, id, { symbol: x.symbol, ...p, sessions: sess.size, asOf: expected, shallow, at, ...note });
+        await this.docs.coldPut(this.shelf, id, { symbol: x.symbol, ...p, sessions: sess.size, asOf: expected, shallow, at, ...note });
         idx[x.symbol] = { from: p.from, to: p.to, n: p.n, sessions: sess.size, asOf: expected, shallow, kb: Math.round((p.z.length * 0.75) / 1024), at, ...note };
         this._tries.delete(x.symbol);
         saved += 1;
@@ -265,6 +268,7 @@ class WideHistory {
       } catch (err) {
         const t = this._tries.get(x.symbol) || { n: 0, at: 0 };
         this._tries.set(x.symbol, { n: t.n + 1, at: this.now() });
+        if (err && err.code === "unknown_symbol") this._unknown.set(x.symbol, H.dateOf(this.now()));
         const msg = String(err && err.message ? err.message : err).slice(0, 80);
         failed.push({ symbol: x.symbol, error: msg });
         this.job.failed += 1;
@@ -281,7 +285,7 @@ class WideHistory {
     if (!failed.length) this.lastError = "";
     if (saved) {
       this.filledAt = this.now();
-      this.log.log(`[wide-history] ${saved} stock${saved === 1 ? "" : "s"} saved${failed.length ? `, ${failed.length} failed` : ""}`);
+      this.log.log(`[${this.name}] ${saved} stock${saved === 1 ? "" : "s"} saved${failed.length ? `, ${failed.length} failed` : ""}`);
     }
     if (this.job.error || (todo.length && saved === 0)) throw new Error(this.job.error || "No stock's 5-minute history could be read from Zerodha.");
     return { stocks: saved, failed };
