@@ -7,8 +7,10 @@
 //   HOW    from the owner's own Zerodha connection, 90 days a request, newest first; a stock is saved after every few requests, so
 //          an interrupted download carries on where it stopped. Once a stock is complete it is only extended, from the one-year
 //          store, without asking Zerodha again
-//   LIMIT  today's NIFTY 100 is not the list of five years ago: stocks that fell out are missing, which flatters the past. The
-//          forward test on paper (market/proof.js) is there for that reason too
+//   LIMIT  today's NIFTY 100 is not the list of five years ago: stocks that fell out are missing, which flatters the past. Since
+//          30 Dec 2026 the search reads a stock only on the days it was a member, or traded enough at that time (server/members.js),
+//          which takes out today's members that were small then; it cannot bring back those that left. The forward test on paper
+//          (market/proof.js) is there for that reason too
 //
 // It can be downloaded again, so it stays out of the backups. Reads the market only: no order, no AI.
 

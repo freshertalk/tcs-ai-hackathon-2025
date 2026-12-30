@@ -455,6 +455,7 @@ function Method({ d }) {
         <Reading k="Learned" v={m && m.at ? `${dayWords(m.at.slice(0, 10), false)}, ${clock(m.at)}` : "not yet"} />
       </dl>
       <ul className="mt-notes">
+        <li>Past sessions are measured on the stocks in the index today. Those that have since dropped out are missing, so the past looks better than it was.</li>
         <li>The move is the day's range, high to low, as a share of the open. The lean is open to close. Neither is a target or a stop.</li>
         <li>"Up above" and "Down below" are the last session's high and low: reference levels to watch, not signals.</li>
         <li>Open interest and the morning's cues are shown as reasons and saved every session. The model does not use them yet: they have no history here to be tested on.</li>

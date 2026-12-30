@@ -186,6 +186,7 @@ export default function Setups({ v }) {
             {q.available
               ? `Searched ${q.stocks} stocks over ${n(q.sessions)} sessions (${q.from} to ${q.to}). ${n(q.positive)} of ${n(q.fair)} combinations with enough trades ended above zero after costs. The best one scores ${q.bestT}; luck alone reaches ${q.luck95} in 1 of 20 tries. ${q.passed ? `${q.passed} passed on sessions kept aside for the test.` : "None passed the test for luck."}`
               : q.reason}
+            {q.caution ? ` ${q.caution}` : ""}
           </p>
         )}
         {v.history && v.history.stocks < v.history.wanted && <p className="sn-note">Older history: {v.history.stocks} of {v.history.wanted} stocks downloaded{v.history.running ? ", running now" : ""}. More history makes the test for luck stricter and fairer.</p>}

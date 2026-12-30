@@ -458,6 +458,7 @@ function Learning({ d }) {
         </p>
       )}
       <ul>
+        <li>Past sessions are measured on the stocks in the index today. Those that have since dropped out are missing, so the past looks better than it was.</li>
         <li>{d.rules.eligible}</li>
         <li>{d.rules.call}</li>
         <li>{d.rules.check}</li>

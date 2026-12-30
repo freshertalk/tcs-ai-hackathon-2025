@@ -513,6 +513,11 @@ const ENTRIES = [
   [["Data sheet"], "The desk’s raw numbers for the stock: indicators, levels, setups, backtests and the multi-time-frame view.", ".rs"],
   [["AI notes"], "Have the AI write a research note per stock and a summary. Off, you get the data sheets only.", ".rs"],
   [["Open on desk"], "Open this stock on the trading desk.", ".rs"],
+  [["Lists disagree: leave it"], "One of the desk’s lists has this stock long and another has it short. It loses its rank on all of them."],
+  [["Watch only"], "The record behind this side has not proven a profit after costs over 20 sessions or more. See what it does; it is no reason to trade."],
+  [["Its own record"], "What this list’s earlier picks made after costs, counted by whole sessions. It decides how strongly the list is worded."],
+  [["Later days"], "The set-up’s result on sessions that had no part in choosing it. Only these can prove it.", ".sx-lab"],
+  [["Earlier days"], "The sessions that chose the set-up. A good figure here proves nothing: it was picked for being good.", ".sx-lab"],
 
   /* ---- Advisor: measured odds */
   [["Advisor"], "Your watchlist read by measured odds: what followed the past days most like today, whether such calls held up when tested forward, and a plan sized for your risk."],

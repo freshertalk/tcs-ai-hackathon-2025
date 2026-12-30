@@ -51,7 +51,7 @@ export default function OneList({ one, onOpen }) {
               <tr key={x.symbol}>
                 <th scope="row">{x.rank}</th>
                 <td>
-                  <button type="button" className="sd-sym" onClick={() => onOpen && onOpen(x.symbol)}>
+                  <button type="button" className="sd-sym" style={{ overflowWrap: "normal" }} onClick={() => onOpen && onOpen(x.symbol)}>
                     {x.symbol}
                   </button>
                 </td>
