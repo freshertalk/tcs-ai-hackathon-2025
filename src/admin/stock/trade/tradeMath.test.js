@@ -72,7 +72,7 @@ describe("planning the exit", () => {
   });
 
   test("the protecting stop is the opposite side, same product and size, stop-market at the stop", () => {
-    expect(stopTicket({ symbol: "SBIN", exchange: "NSE", side: "BUY", product: "MIS", quantity: 66 }, 785)).toEqual({ symbol: "SBIN", exchange: "NSE", side: "SELL", product: "MIS", type: "SL-M", quantity: 66, trigger: 785 });
+    expect(stopTicket({ symbol: "SBIN", exchange: "NSE", side: "BUY", product: "MIS", quantity: 66 }, 785)).toEqual({ symbol: "SBIN", exchange: "NSE", side: "SELL", product: "MIS", type: "SL-M", quantity: 66, trigger: 785, closes: true });
     expect(stopTicket({ symbol: "SBIN", side: "SELL", product: "MIS", quantity: 10 }, 810).side).toBe("BUY");
     expect(stopTicket({ symbol: "SBIN", side: "BUY", product: "MIS", quantity: 10 }, "")).toBeNull();
     expect(stopTicket(null, 100)).toBeNull();

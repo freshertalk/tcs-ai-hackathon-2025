@@ -5,6 +5,7 @@
 import React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import OrderTicket from "./OrderTicket";
+import { bookStore } from "./liveBook";
 
 const mockApi = jest.fn();
 jest.mock("../../api", () => ({ api: (...a) => mockApi(...a) }));
@@ -163,4 +164,72 @@ test("a stop-market entry is sized from its trigger, where it fills, not from th
   await flush();
   expect(document.body.textContent).toMatch(/\b200\b/); // 1,000 over 5 a share; measured from 98 it said 333
   expect(document.body.textContent).not.toMatch(/\b333\b/);
+});
+
+/* ---- 30 Dec 2026: a stop-loss with an entry is the default choice */
+
+const entryDesk = (over = {}) => mockApi.mockImplementation((url) => Promise.resolve(/quotes/.test(url) ? { quotes: { SBIN: { last: 800 } } } : /preview/.test(url) ? { ok: true, checks: [], nudges: [], margin: 1, available: 5, stopHint: { price: 784, from: "2% from the price, the distance the Loss Shield assumes" }, ...over } : { orderId: "7" }));
+const timed = async (fn) => {
+  jest.useFakeTimers();
+  try {
+    await fn();
+  } finally {
+    jest.useRealTimers();
+  }
+};
+const buy = () => screen.getByRole("button", { name: "Buy" });
+
+test("an intraday entry opens with a stop filled in and said where it is from; the stop typed by hand is never replaced", () =>
+  timed(async () => {
+    entryDesk();
+    open({ symbol: "SBIN", side: "BUY", quantity: 10 });
+    await flush();
+    expect(screen.getByLabelText("With a stop-loss").checked).toBe(true);
+    expect(buy().disabled).toBe(true); // no stop yet and none declined
+    expect(document.body.textContent).toContain("Name your stop-loss price, or choose to enter without one.");
+    await afterCheck();
+    expect(screen.getByLabelText("Stop").value).toBe("784");
+    expect(document.body.textContent).toContain("Stop filled in: 2% from the price, the distance the Loss Shield assumes.");
+    expect(buy().disabled).toBe(false);
+    fireEvent.change(screen.getByLabelText("Stop"), { target: { value: "790" } });
+    fireEvent.click(screen.getByLabelText("Limit"));
+    fireEvent.change(screen.getByLabelText("Price"), { target: { value: "799" } });
+    await afterCheck();
+    expect(screen.getByLabelText("Stop").value).toBe("790");
+    fireEvent.click(buy());
+    expect(document.body.textContent).toContain("one press on “Place the stop” sends it");
+    fireEvent.click(screen.getByRole("button", { name: "Yes, place buy order" }));
+    await flush();
+    const sent = calls(/trading\/orders/, "POST");
+    expect(sent).toHaveLength(1); // the entry only: no stop is ever sent by the ticket itself
+    expect(sent[0].stop).toBe(790);
+  }));
+
+test("going without a stop is a choice, and is said before the press", () =>
+  timed(async () => {
+    entryDesk();
+    open({ symbol: "SBIN", side: "BUY", quantity: 10 });
+    await flush();
+    await afterCheck();
+    fireEvent.click(screen.getByLabelText("Without one"));
+    expect(document.body.textContent).toContain("nothing at the exchange limits the loss until you place one");
+    fireEvent.click(buy());
+    expect(document.body.textContent).toContain("No stop-loss goes with this entry.");
+    fireEvent.click(screen.getByRole("button", { name: "Yes, place buy order" }));
+    await flush();
+    expect(calls(/trading\/orders/, "POST")[0].stop).toBeUndefined();
+  }));
+
+test("an order that closes is never asked for a stop: a stop order itself, or one against what the live book holds", async () => {
+  const { unmount } = open({ symbol: "SBIN", side: "SELL", product: "MIS", type: "SL-M", quantity: 10, trigger: 790, closes: true });
+  await flush();
+  expect(screen.queryByLabelText("Without one")).toBeNull();
+  expect(screen.getByRole("button", { name: "Sell" }).disabled).toBe(false);
+  unmount();
+  bookStore.set({ available: true, positions: [{ symbol: "SBIN", exchange: "NSE", product: "MIS", quantity: 10 }] });
+  open({ symbol: "SBIN", side: "SELL", quantity: 10 });
+  await flush();
+  expect(screen.queryByLabelText("Without one")).toBeNull();
+  expect(screen.getByRole("button", { name: "Sell" }).disabled).toBe(false);
+  act(() => bookStore.set(null));
 });

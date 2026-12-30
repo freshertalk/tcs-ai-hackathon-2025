@@ -15,7 +15,8 @@ import OrderTicket from "./OrderTicket";
 import SoftToast from "../../SoftToast";
 import { GOAL_KEY, noticeKey, orderKey, snack } from "../../ux/snack";
 import { chime, useDailyGoal } from "./DailyGoal";
-import { stopTicket } from "./tradeMath";
+import { lostAnswer, newRef, stopTicket } from "./tradeMath";
+import { inr } from "../analyzer/format";
 import { bookStore, pulseOf } from "./liveBook";
 import { everyVisible } from "../../visible";
 import "./trade.css";
@@ -37,9 +38,12 @@ export function TradeProvider({ children }) {
   const [version, setVersion] = useState(0); // goes up whenever the account may have changed
   const [toast, setToast] = useState(null);
   const [pulse, setPulse] = useState(null); // { pnl, open, at } — the day's positions, for the top bar
-  // an entry placed with a planned stop: once it fills, the stop-loss order is OFFERED here —
-  // a ticket to confirm, never an order sent by itself
-  const [follow, setFollow] = useState(null);
+  // entries whose stop-loss is not at the exchange: once one fills, its stop is OFFERED here and goes on one press, never by
+  // itself. 30 Dec 2026: also for an entry with no stop named (the server says a price), and for one this page did not send
+  // itself (another tab, WhatsApp, before a reload): the server tells every page of the fill.
+  const [follows, setFollows] = useState([]);
+  const drop = useCallback((id) => setFollows((l) => l.filter((f) => f.orderId !== id)), []);
+  const keep = useCallback((f) => setFollows((l) => [...l.filter((x) => x.orderId !== f.orderId), { ...l.find((x) => x.orderId === f.orderId), ...f }].slice(-10)), []);
   // 28 Dec 2026: a market order can fill before Zerodha's answer to it reaches this page. The last word on each order is kept, so
   // a fill that came first is not waited for a second time.
   const seen = useRef(new Map());
@@ -150,6 +154,13 @@ export function TradeProvider({ children }) {
         if (!n) return;
         // 9 Dec 2026: a tab that slept overnight is sent what it missed; an earlier day's notes are not shown (today's only)
         if (n.at && !isExchangeToday(n.at)) return;
+        // an entry filled and its stop is not at the exchange: the strip below says it, with the press that sends the stop. One told
+        // again to a tab that slept is an ordinary note: that position may be closed by now.
+        if (n.entry && Date.now() - Date.parse(n.at) < 120000) {
+          const { orderId, stop, from, named, ...entry } = n.entry;
+          keep({ orderId, entry, stop, from, named, filled: true });
+          return;
+        }
         // one popup with the critical alert that keeps it (28 Dec 2026)
         snack(n.text || n.title, { title: n.text ? n.title : "", key: noticeKey(n.title), tone: n.level === "danger" ? "error" : n.level === "warn" ? "warn" : n.level === "ok" ? "ok" : "info" });
         let muted = false;
@@ -179,7 +190,17 @@ export function TradeProvider({ children }) {
         if (u.id) seen.current.set(u.id, u.status);
         if (seen.current.size > 100) seen.current.delete(seen.current.keys().next().value);
         setVersion((v) => v + 1);
-        setFollow((f) => (f && u.id && f.orderId === u.id ? (u.status === "COMPLETE" ? { ...f, filled: true } : u.status === "REJECTED" || u.status === "CANCELLED" ? null : f) : f));
+        setFollows((l) =>
+          l
+            .map((f) => {
+              if (!u.id || f.orderId !== u.id) return f;
+              if (u.status === "COMPLETE") return { ...f, filled: true };
+              if (u.status !== "REJECTED" && u.status !== "CANCELLED") return f;
+              return u.filled > 0 ? { ...f, filled: true, entry: { ...f.entry, quantity: u.filled } } : null; // what filled before it was cancelled is held
+            })
+            // a stop now rests for it, or it was closed: nothing is left to offer
+            .filter((f) => f && !(f.filled && u.symbol === f.entry.symbol && u.side && u.side !== f.entry.side && ["TRIGGER PENDING", "COMPLETE"].includes(u.status)))
+        );
         if (["COMPLETE", "REJECTED", "CANCELLED"].includes(u.status)) {
           // "sent", "filled" and the critical alert of one order are one popup: the newest words take its place
           const what = `${u.side} ${u.quantity} ${u.symbol}`;
@@ -191,7 +212,7 @@ export function TradeProvider({ children }) {
       }
     });
     return () => es.close();
-  }, [allowed, takeBook, pushGoal]);
+  }, [allowed, takeBook, pushGoal, keep]);
 
   const setSwitch = useCallback(
     async (on) => {
@@ -226,6 +247,7 @@ export function TradeProvider({ children }) {
     [allowed, owner, status, refresh, setSwitch, version, say, pulse, goal, reloadGoal]
   );
 
+  const follow = follows.find((f) => f.filled) || follows[0] || null; // one at a time: a filled one first
   return (
     <TradeContext.Provider value={value}>
       {children}
@@ -243,7 +265,9 @@ export function TradeProvider({ children }) {
             const done = seen.current.get(String(r.orderId || ""));
             // its fill or rejection may already be on the screen: "sent" must not write over it
             if (!["COMPLETE", "REJECTED", "CANCELLED"].includes(done)) snack(`${t.side} ${t.quantity} ${t.symbol} (order ${r.orderId}). Check the Orders tab for its status.`, { title: "Order sent to Zerodha", key: orderKey(r.orderId), tone: "ok" });
-            if (plan && plan.stop && !["REJECTED", "CANCELLED"].includes(done)) setFollow({ orderId: String(r.orderId || ""), entry: { symbol: t.symbol, exchange: t.exchange, side: t.side, product: t.product, quantity: Number(t.quantity) }, stop: plan.stop, target: plan.target, filled: done === "COMPLETE" });
+            const bare = r.bare ? r.bare.stop || {} : null; // the server: an entry, and no stop was named with it
+            if (((plan && plan.stop) || bare) && !["REJECTED", "CANCELLED"].includes(done))
+              keep({ orderId: String(r.orderId || ""), entry: { symbol: t.symbol, exchange: t.exchange, side: t.side, product: t.product, quantity: Number(t.quantity) }, named: Boolean(plan && plan.stop), stop: plan && plan.stop ? plan.stop : bare.price || null, from: bare ? bare.from : "", target: plan ? plan.target : null, ...(done === "COMPLETE" ? { filled: true } : {}) });
           }}
         />
       )}
@@ -260,40 +284,85 @@ export function TradeProvider({ children }) {
         />
       )}
       {value && follow && !ticket && (
-        <div className="tr-follow" role="status" aria-live="polite">
-          <p>
-            <b>{follow.filled ? "Entry filled." : "Entry sent."}</b> Your plan has a stop at ₹{follow.stop}
-            {follow.target ? ` and a target at ₹${follow.target}` : ""}: {follow.entry.side === "BUY" ? "sell" : "buy"} {follow.entry.quantity} {follow.entry.symbol}, stop-market.
-            {!follow.filled && <small>Waiting for the fill — a stop placed before the entry fills can open a position the other way.</small>}
-          </p>
-          <span>
-            <button
-              type="button"
-              className="tr-btn tr-btn--exit"
-              disabled={!follow.filled}
-              onClick={() => {
-                setTicket({ ...stopTicket(follow.entry, follow.stop), note: `Stop-loss for your ${follow.entry.side === "BUY" ? "buy" : "sell"} of ${follow.entry.quantity} ${follow.entry.symbol}. A stop order lasts for today only.`, key: Date.now() });
-                setFollow(null);
-              }}
-              data-tip="Open the stop-loss order as a ticket. Nothing is sent until you confirm it."
-            >
-              Place the stop…
-            </button>
-            {!follow.filled && (
-              <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={() => setFollow((f) => f && { ...f, filled: true })} data-tip="Use this if the Orders tab shows the entry as COMPLETE and this bar has not caught up.">
-                It has filled
-              </button>
-            )}
-            <button type="button" className="tr-follow__x" aria-label="Dismiss" onClick={() => setFollow(null)}>
-              ×
-            </button>
-          </span>
-        </div>
+        <StopOffer
+          key={follow.orderId}
+          follow={follow}
+          more={follows.length - 1}
+          can={value.enabled && value.connected}
+          onClose={() => drop(follow.orderId)}
+          onFilled={() => keep({ orderId: follow.orderId, filled: true })}
+          onPlaced={(r) => {
+            drop(follow.orderId);
+            setVersion((v) => v + 1);
+            snack(`Stop-loss for ${follow.entry.quantity} ${follow.entry.symbol} at ${inr(follow.stop)} (order ${r.orderId}). It lasts for today only.`, { title: "Stop sent to Zerodha", key: orderKey(r.orderId), tone: "ok" });
+          }}
+          onChange={() => {
+            setTicket({ ...stopTicket(follow.entry, follow.stop || 1), ...(follow.stop ? {} : { trigger: undefined }), note: `Stop-loss for your ${follow.entry.side === "BUY" ? "buy" : "sell"} of ${follow.entry.quantity} ${follow.entry.symbol}. A stop order lasts for today only.`, key: Date.now() });
+            drop(follow.orderId);
+          }}
+        />
       )}
       <SoftToast show={Boolean(value && toast)} kind={toast ? toast.kind : "ok"} stamp={toast ? toast.at : null} onClose={() => setToast(null)}>
         <p>{toast ? toast.text : ""}</p>
       </SoftToast>
     </TradeContext.Provider>
+  );
+}
+
+/**
+ * The stop of an entry, one press from the exchange (30 Dec 2026). The press is the confirmation: it says the quantity, the stock and
+ * the price it sends. The order goes the way every order goes, marked reduceOnly: the server refuses it when it would close more than is held.
+ */
+function StopOffer({ follow, more, can, onClose, onFilled, onPlaced, onChange }) {
+  const { entry, stop, from, named, target, filled } = follow;
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const ref = useRef(newRef());
+  const send = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const { closes, ...order } = stopTicket(entry, stop);
+      onPlaced(await api("/api/admin/trading/orders", { method: "POST", body: { ...order, reduceOnly: closes, validity: "DAY", variety: "regular", confirm: true, clientRef: ref.current } }));
+    } catch (e) {
+      // with no clear answer the reference is kept; and the server counts a stop that already rests, so a second one is refused
+      if (!lostAnswer(e)) ref.current = newRef();
+      setError(lostAnswer(e) ? `${e.message} Look for the stop in the Orders tab before pressing again.` : e.message);
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="tr-follow" role="status" aria-live="polite">
+      <p>
+        <b>{filled ? "Entry filled." : "Entry sent."}</b> {named ? `Your plan has a stop at ${inr(stop)}${target ? ` and a target at ${inr(target)}` : ""}` : <b className="is-down">No stop-loss goes with it</b>}: {entry.side === "BUY" ? "sell" : "buy"} {entry.quantity} {entry.symbol}
+        {stop ? ` if the price reaches ${inr(stop)}` : ""}.{!named && stop && from ? ` That is ${from}.` : ""}
+        {!filled && <small>Waiting for the fill — a stop placed before the entry fills can open a position the other way.</small>}
+        {error && (
+          <small className="is-down" role="alert">
+            {error}
+          </small>
+        )}
+        {more > 0 && <small>{more} more to follow.</small>}
+      </p>
+      <span>
+        {stop ? (
+          <button type="button" className="tr-btn tr-btn--exit" disabled={!filled || !can || busy} onClick={send} data-tip={can ? "Sends the stop-loss order to Zerodha now: this press is the confirmation. It lasts for today only." : "Turn trading on to place a stop from here."}>
+            {busy ? "Sending…" : "Place the stop"}
+          </button>
+        ) : null}
+        <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" disabled={!filled || busy} onClick={onChange} data-tip="Open the stop-loss order as a ticket, to change its price or quantity. Nothing is sent until you confirm it.">
+          {stop ? "Change…" : "Place the stop…"}
+        </button>
+        {!filled && (
+          <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={onFilled} data-tip="Use this if the Orders tab shows the entry as COMPLETE and this bar has not caught up.">
+            It has filled
+          </button>
+        )}
+        <button type="button" className="tr-follow__x" aria-label="Dismiss" onClick={onClose}>
+          ×
+        </button>
+      </span>
+    </div>
   );
 }
 

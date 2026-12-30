@@ -1726,7 +1726,8 @@
 .tr-plan__sum b.is-up {
   color: var(--up);
 }
-.tr-plan__sum b.is-down {
+.tr-plan__sum b.is-down,
+.tr-follow .is-down {
   color: var(--down);
 }
 .tr-plan__sum .adm-btn {

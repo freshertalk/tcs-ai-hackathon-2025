@@ -133,6 +133,7 @@ class TradingService {
     this.sweepAuto = false; // set by startSweeper(): sweep a moment after each fill or cancel Zerodha reports
     this.lease = null; // the trading lease (server/trading/lease.js): only its holder sweeps
     this._updates = []; // the latest order updates from Zerodha's stream
+    this._opened = new Map(); // 30 Dec 2026: order id → an intraday entry whose stop is not at the exchange yet (see _tellOpened)
     // 6 Dec 2026 (real-time rebuild): reads shared for a second between pages; any order update or write clears them
     this.readCache = new ReadCache({ now: this.now });
     this._listeners = new Set();
@@ -154,6 +155,7 @@ class TradingService {
         this._updates.length = Math.min(this._updates.length, 50);
         for (const fn of this._listeners) fn(u);
         if (u.status === "REJECTED" && !(u.filled > 0)) this._shieldRejected(u.id);
+        this._tellOpened(u);
         if (u.filled > 0 || u.status === "COMPLETE" || u.status === "CANCELLED" || u.status === "REJECTED") this._sweepSoon();
       });
     }
@@ -923,12 +925,12 @@ class TradingService {
     });
   }
 
-  /** A note for every open page (a popup): { level: info | warn | danger, title, text, symbol? }. */
+  /** A note for every open page (a popup): { level: info | warn | danger, title, text, symbol? }; `kind` and `entry` with _tellOpened's. */
   notice(n = {}) {
     const title = String(n.title || "").slice(0, 120);
     const text = String(n.text || "").slice(0, 400);
     if (!title && !text) return;
-    const notice = { level: ["info", "warn", "danger", "ok"].includes(n.level) ? n.level : "info", title, text, symbol: n.symbol ? String(n.symbol).slice(0, 25) : "", at: new Date(this.now()).toISOString() };
+    const notice = { level: ["info", "warn", "danger", "ok"].includes(n.level) ? n.level : "info", title, text, symbol: n.symbol ? String(n.symbol).slice(0, 25) : "", at: new Date(this.now()).toISOString(), ...(n.entry ? { kind: n.kind, entry: n.entry } : {}) };
     this._number("notice", notice);
     this._pushOut({ type: "notice", notice });
     if (typeof this.onNotice === "function") {
@@ -1423,6 +1425,57 @@ class TradingService {
     }
   }
 
+  /**
+   * 30 Dec 2026: a stop-loss price to offer with an intraday share entry: the desk's own plan for this stock and side when it has one
+   * (`planStop`, hung by the app), else as far from the price as the Loss Shield assumes when no stop is named. It is an offer on the
+   * page: nothing is sent with it. @returns { price, from } | null
+   */
+  async _stopHint(order, px) {
+    if (order.product !== "MIS" || (order.exchange !== "NSE" && order.exchange !== "BSE") || !(px > 0)) return null;
+    const away = (x) => ((order.side === "BUY" ? px - x : x - px) / px) * 100;
+    const pct = this._shield().assumedStopPct;
+    let plan = null;
+    try {
+      plan = typeof this.planStop === "function" ? num(this.planStop(order.symbol, order.side)) : null;
+    } catch (_) {
+      plan = null;
+    }
+    const own = plan > 0 && away(plan) >= 0.2 && away(plan) <= 5;
+    const form = { trigger_price: String(round2(own ? plan : px * (1 + ((order.side === "BUY" ? -1 : 1) * pct) / 100))) };
+    await this._onStep({ exchange: order.exchange, symbol: order.symbol, side: order.side === "BUY" ? "SELL" : "BUY" }, form);
+    return { price: num(form.trigger_price), from: own ? "the desk's plan for this stock" : `${pct}% from the price, the distance the Loss Shield assumes` };
+  }
+
+  /**
+   * 30 Dec 2026: an intraday share entry went. Its stop is an order of its own, for the owner's own press after the fill: one resting
+   * before it could open a position the other way. So every open page is told when it fills, with the stop to place, and an entry with
+   * no stop named is said plainly and kept as a critical alert. Chat Trade places the stop it was given itself, and is left out.
+   */
+  async _noteOpened(r, order, input, px) {
+    if (!r || !r.orderId || order.product !== "MIS" || (order.exchange !== "NSE" && order.exchange !== "BSE")) return null;
+    const named = num(input.stop) > 0;
+    if (named && input[INTERNAL] === true) return null;
+    const hint = named ? { price: round2(num(input.stop)), from: "your plan" } : await this._stopHint(order, px).catch(() => null);
+    const id = String(r.orderId);
+    this._opened.set(id, { exchange: order.exchange, symbol: order.symbol, side: order.side, product: order.product, named, stop: hint });
+    if (this._opened.size > 50) this._opened.delete(this._opened.keys().next().value);
+    const u = this._updates.find((x) => x.id === id && ["COMPLETE", "CANCELLED", "REJECTED"].includes(x.status)); // told before Zerodha's own answer
+    if (u) this._tellOpened(u);
+    return named ? null : { stop: hint };
+  }
+
+  _tellOpened(u) {
+    const e = this._opened.get(u.id);
+    if (!e || !["COMPLETE", "CANCELLED", "REJECTED"].includes(u.status)) return;
+    this._opened.delete(u.id);
+    const quantity = u.filled > 0 ? u.filled : u.status === "COMPLETE" ? u.quantity : 0;
+    if (!(quantity > 0)) return;
+    const at = u.average > 0 ? ` at ₹${u.average}` : "";
+    const entry = { orderId: u.id, exchange: e.exchange, symbol: e.symbol, side: e.side, product: e.product, quantity, stop: e.stop ? e.stop.price : null, from: e.stop ? e.stop.from : "", named: e.named };
+    if (e.named) this.notice({ kind: "stop-due", entry, level: "info", symbol: e.symbol, title: `${e.symbol}: filled, place the stop`, text: `${quantity} filled${at}. Your stop at ₹${e.stop.price} is not at the exchange yet: “Place the stop” sends it.` });
+    else this.notice({ kind: "no-stop", entry, level: "warn", symbol: e.symbol, title: `${e.symbol} is open with no stop-loss`, text: `${quantity} filled${at}, and no stop was named with the entry: nothing limits the loss at the exchange.${e.stop ? ` A stop at ₹${e.stop.price} is ${e.stop.from}.` : ""} “Place the stop” on the page sends one, or use Positions.` });
+  }
+
   /** Did this write fail without a definite answer from Zerodha? (then it may have gone through) */
   _uncertain(err) {
     if (!err || err instanceof TradingError) return false;
@@ -1502,6 +1555,8 @@ class TradingService {
     }
     out.ok = out.checks.every((c) => c.ok);
     out.nudges = await this._nudges(order, out, refPrice).catch(() => []);
+    // 30 Dec 2026: the stop-loss the ticket offers with an entry
+    if (!out.reduces) out.stopHint = await this._stopHint(order, order.price || order.trigger || refPrice).catch(() => null);
     return out;
   }
 
@@ -1622,7 +1677,8 @@ class TradingService {
         // the stop named with an entry is remembered for the day: the Exit Guard asks to close when the price reaches it
         if (shielded && shielded.risk && shielded.risk.named && num(input.stop) > 0) this._shieldRemember(order, num(input.stop), r && r.orderId);
         if (shielded && shielded.risk) this._entries.push({ at: startedAt, key: `${order.exchange}:${order.symbol}:${order.product}`, id: String((r && r.orderId) || ""), side: order.side, risk: shielded.risk.loss });
-        return { ...r, variety: order.variety, ...(stepped ? { stepped } : {}) };
+        const bare = opens ? await this._noteOpened(r, order, input, order.price || order.trigger || num(input.refPrice) || last).catch(() => null) : null;
+        return { ...r, variety: order.variety, ...(stepped ? { stepped } : {}), ...(bare ? { bare } : {}) };
       };
       return input.reduceOnly === true ? this._oneAtATime(`${order.exchange}:${order.symbol}:${order.product}`, send) : send();
     };

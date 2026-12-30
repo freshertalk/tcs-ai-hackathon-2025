@@ -1715,6 +1715,11 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     };
     journalCapture.after = () => realFeedback.refresh();
   }
+  // the stop-loss a ticket offers with an entry: the desk's own plan, when its newest card is on that side
+  trading.planStop = (s, side) => {
+    const c = tradeCore.lastCard(s, 10 * 60000);
+    return c && c.plan && c.plan.side === (side === "BUY" ? "long" : "short") ? c.plan.stop : null;
+  };
   if (opts.journalCapture !== false) journalCapture.start();
   mountTrading(app, { trading, ai, requireSuper, requireTrader, limiter, capture: journalCapture });
 
@@ -4034,7 +4039,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   const critical = opts.critical || new CriticalAlerts({ docs: store.docs, now: opts.now, log: opts.log || console, flags, metrics, publish: () => live.publish("critical", "alert") });
   // the guardians' and the exit coach's popups (trading.notice): the ones that warn or alarm are kept
   trading.onNotice = (n) => {
-    if (n && (n.level === "danger" || n.level === "warn")) critical.add({ kind: "notice", level: n.level, title: n.title, body: n.text, symbol: n.symbol });
+    if (n && (n.level === "danger" || n.level === "warn")) critical.add({ ...(n.kind === "no-stop" ? { id: `no-stop:${n.entry.orderId}`, kind: "no-stop" } : { kind: "notice" }), level: n.level, title: n.title, body: n.text, symbol: n.symbol });
   };
   // Zerodha's order updates on the market socket: rejections and stop-loss fills (and, quieter, other fills)
   if (market.ticker && typeof market.ticker.on === "function") {

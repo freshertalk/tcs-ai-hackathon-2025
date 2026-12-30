@@ -8,7 +8,9 @@
 // Two things a broker's ticket does not do for you:
 //   • the exit plan — a stop, a target and the money you accept losing give the quantity, the
 //     rupees at risk and the reward-to-risk ratio before you buy. The stop is not sent with
-//     the order: once the entry fills, the terminal offers the stop-loss order to confirm.
+//     the order: resting before the entry fills it could open a position the other way. Once the
+//     entry fills, one press sends it. 30 Dec 2026: with an intraday share entry the stop is the
+//     default: a price is filled in, and going without one is a choice made here in words.
 //   • the pre-trade check — the margin and the charges by Zerodha's own calculator, what is
 //     available, and whether your per-order limits and the risk guard would let it through.
 
@@ -17,6 +19,7 @@ import { api } from "../../api";
 import { inr, isNum, num } from "../analyzer/format";
 import { CASH, describe, lostAnswer, newRef, planNumbers, sizeForRisk, ticketProblem } from "./tradeMath";
 import { useLivePrices } from "../../live/prices";
+import { bookStore } from "./liveBook";
 
 const TYPES = [
   { id: "MARKET", label: "Market" },
@@ -47,6 +50,8 @@ export default function OrderTicket({ prefill, enabled, connected, limits, onClo
     risk: given && isNum(given.risk) ? String(given.risk) : "",
   }));
   const [planOpen, setPlanOpen] = useState(Boolean(given));
+  const [bare, setBare] = useState(false); // "no stop-loss with this entry", chosen by hand
+  const [offer, setOffer] = useState(null); // the stop the server offers: { price, from, for }
   const [check, setCheck] = useState(null); // the pre-trade check, or null while there is none
   const [ltp, setLtp] = useState(isNum(prefill.ltp) ? prefill.ltp : null);
   const [step, setStep] = useState("edit"); // edit → confirm → sending
@@ -107,13 +112,20 @@ export default function OrderTicket({ prefill, enabled, connected, limits, onClo
   const overLimit = limits && ((value && value > limits.maxValue) || Number(t.quantity) > limits.maxQty);
   const blocked = !enabled ? "Trading is switched OFF. Turn it on in Positions & orders to place orders." : !connected ? "Zerodha is not connected. Log in to Kite on the Trading desk." : "";
   const words = useMemo(() => describe(t), [t]);
-  const pn = planOpen ? planNumbers({ side: t.side, entry: px, stop: plan.stop, target: plan.target, quantity: t.quantity }) : null;
-  const sized = planOpen ? sizeForRisk(plan.risk, px, plan.stop) : 0;
-  const planOut = planOpen && Number(plan.stop) > 0 && pn && !pn.problem ? { stop: Number(plan.stop), target: Number(plan.target) > 0 ? Number(plan.target) : null } : null;
+  // an intraday share order that opens or adds: its exit plan is always open, and needs a stop or the choice to go without
+  // (a way out is known at once from the live book, and never asked for a stop; the server's check says it again)
+  const held = ((bookStore.get() || {}).positions || []).find((p) => p.symbol === t.symbol && p.exchange === t.exchange && p.product === t.product);
+  const closing = check ? check.reduces : Boolean(held && (held.quantity > 0) === (t.side === "SELL") && Math.abs(held.quantity) >= Number(t.quantity) && held.quantity !== 0);
+  const entering = t.product === "MIS" && CASH.has(t.exchange) && !prefill.closes && !closing;
+  const planning = entering ? !bare : planOpen;
+  const pn = planning ? planNumbers({ side: t.side, entry: px, stop: plan.stop, target: plan.target, quantity: t.quantity }) : null;
+  const sized = planning ? sizeForRisk(plan.risk, px, plan.stop) : 0;
+  const planOut = planning && Number(plan.stop) > 0 && pn && !pn.problem ? { stop: Number(plan.stop), target: Number(plan.target) > 0 ? Number(plan.target) : null } : null;
 
   // 27 Dec 2026: the stop named in the exit plan goes with the check and with the order. It is not an order: the Loss Shield
   // measures what the trade can lose at it, and the Exit Guard asks to close when the price reaches it.
   const planStop = planOut ? planOut.stop : null;
+  const noStop = entering && !bare && !planStop && !problem ? (pn && pn.problem) || "Name your stop-loss price, or choose to enter without one." : "";
   // the pre-trade check, a moment after the ticket stops changing
   const checkBody = useMemo(() => {
     if (problem || !connected) return null;
@@ -124,6 +136,7 @@ export default function OrderTicket({ prefill, enabled, connected, limits, onClo
     if (planStop) b.stop = planStop;
     return b;
   }, [problem, connected, t, planStop]);
+  const offerFor = [t.exchange, t.symbol, t.side, t.type, t.price, t.trigger].join("|");
   const ltpNow = useRef(ltp);
   ltpNow.current = ltp;
   useEffect(() => {
@@ -134,14 +147,28 @@ export default function OrderTicket({ prefill, enabled, connected, limits, onClo
     let alive = true;
     const id = setTimeout(() => {
       api("/api/admin/trading/preview", { method: "POST", body: { ...checkBody, refPrice: ltpNow.current || undefined } })
-        .then((d) => alive && setCheck(d))
+        .then((d) => {
+          if (!alive) return;
+          setCheck(d);
+          if (d && d.stopHint) setOffer({ ...d.stopHint, for: offerFor });
+        })
         .catch(() => alive && setCheck(null));
     }, 350);
     return () => {
       alive = false;
       clearTimeout(id);
     };
-  }, [checkBody]);
+  }, [checkBody, offerFor]);
+  // the offered stop fills the empty field, and follows the side and the price of the order until the field is typed in
+  const filled = useRef(null);
+  useEffect(() => {
+    if (!offer || offer.for !== offerFor || (filled.current && filled.current.for === offer.for)) return;
+    setPlan((p) => {
+      if (p.stop !== "" && !(filled.current && filled.current.text === p.stop)) return p;
+      filled.current = { for: offer.for, text: String(offer.price) };
+      return { ...p, stop: String(offer.price) };
+    });
+  }, [offer, offerFor]);
   const failed = check ? check.checks.filter((c) => !c.ok && c.id !== "switch") : [];
   // 27 Dec 2026: the Loss Shield's verdict when it ALLOWS the order, in the server's own words: what it could lose at the
   // stop, of what one trade may lose. (A refusal is among the failed checks above, with the size that fits.)
@@ -181,7 +208,7 @@ export default function OrderTicket({ prefill, enabled, connected, limits, onClo
         className={`tr-ticket tr-ticket--${t.side.toLowerCase()}`}
         onSubmit={(e) => {
           e.preventDefault();
-          if (step === "edit" && !problem && !blocked) setStep("confirm");
+          if (step === "edit" && !problem && !blocked && !noStop) setStep("confirm");
         }}
       >
         <header className="tr-ticket__head">
@@ -287,12 +314,25 @@ export default function OrderTicket({ prefill, enabled, connected, limits, onClo
               </div>
             )}
 
-            <button type="button" className="tr-more" aria-expanded={planOpen} onClick={() => setPlanOpen((p) => !p)} data-tip="Decide the exit before the entry: a stop, a target, and the money you accept losing. The ticket then shows the rupees at risk, the reward-to-risk ratio and the quantity that fits your risk.">
-              {planOpen ? "Hide the exit plan" : "Plan the exit: stop, target, size by risk"}
-            </button>
-            {planOpen && (
+            {entering ? (
+              <div className="tr-row" role="radiogroup" aria-label="Stop-loss">
+                {[[false, "With a stop-loss", "The usual choice. When the entry fills, one press sends the stop-loss order to Zerodha."], [true, "Without one", "Nothing at the exchange then limits what this trade can lose."]].map(([v, label, tip]) => (
+                  <label key={label} className="tr-radio" data-tip={tip}>
+                    <input type="radio" name="tr-stop" checked={bare === v} onChange={() => setBare(v)} />
+                    {label}
+                  </label>
+                ))}
+              </div>
+            ) : (
+              <button type="button" className="tr-more" aria-expanded={planOpen} onClick={() => setPlanOpen((p) => !p)} data-tip="Decide the exit before the entry: a stop, a target, and the money you accept losing. The ticket then shows the rupees at risk, the reward-to-risk ratio and the quantity that fits your risk.">
+                {planOpen ? "Hide the exit plan" : "Plan the exit: stop, target, size by risk"}
+              </button>
+            )}
+            {entering && bare && <p className="tr-note is-warn">No stop-loss goes with this entry: nothing at the exchange limits the loss until you place one.</p>}
+            {planning && (
               <div className="tr-plan">
                 {given && given.source && <p className="tr-plan__src">{given.source}</p>}
+                {offer && filled.current && plan.stop === filled.current.text && <p className="tr-plan__src">Stop filled in: {offer.from}. Put your own level when you have one.</p>}
                 <div className="tr-grid">
                   <label className="tr-field">
                     <span>Stop</span>
@@ -332,7 +372,7 @@ export default function OrderTicket({ prefill, enabled, connected, limits, onClo
                   )}
                 </div>
                 {pn && pn.problem && <p className="tr-note is-warn">{pn.problem}</p>}
-                <p className="vd-note">The stop and target are not sent with this order. When the entry fills, the terminal offers the stop-loss order for you to confirm.</p>
+                <p className="vd-note">{entering ? "The stop is not sent with this order: before the fill it could open a position the other way. When the entry fills, one press on “Place the stop” sends it." : "The stop and target are not sent with this order. When it fills, one press on “Place the stop” sends the stop-loss order."}</p>
               </div>
             )}
 
@@ -366,9 +406,9 @@ export default function OrderTicket({ prefill, enabled, connected, limits, onClo
               </p>
             ))}
 
-            {(problem || blocked || (overLimit && !check) || error) && (
+            {(problem || blocked || (overLimit && !check) || error || noStop) && (
               <p className={`tr-note ${error || blocked ? "is-bad" : "is-warn"}`} role="alert">
-                {error || blocked || problem || `Over your per-order limit (${limits.maxQty} shares / ₹${num(limits.maxValue, 0)}). The server will refuse it unless it only closes an existing position.`}
+                {error || blocked || problem || noStop || `Over your per-order limit (${limits.maxQty} shares / ₹${num(limits.maxValue, 0)}). The server will refuse it unless it only closes an existing position.`}
               </p>
             )}
           </div>
@@ -403,9 +443,10 @@ export default function OrderTicket({ prefill, enabled, connected, limits, onClo
                     ; target {inr(planOut.target)} — about <b className="is-up">+{inr(pn.reward)}</b>
                   </>
                 ) : null}
-                . The stop is offered as a separate order once this one fills.
+                . The stop is a separate order: once this one fills, one press on “Place the stop” sends it.
               </p>
             )}
+            {entering && !planOut && <p className="tr-note is-warn">No stop-loss goes with this entry. Once it fills, “Place the stop” sends one with one press.</p>}
             <p className="tr-note is-warn">This sends a real order to your Zerodha account. Check the Orders tab afterwards: an order being accepted does not mean it was filled.</p>
           </div>
         )}
@@ -414,7 +455,7 @@ export default function OrderTicket({ prefill, enabled, connected, limits, onClo
           <small>{value ? <>Approx. {inr(value)}</> : " "}</small>
           <span>
             {step === "edit" ? (
-              <button type="submit" className={`tr-btn tr-btn--${t.side === "BUY" ? "buy" : "sell"} tr-btn--lg`} disabled={Boolean(problem || blocked)}>
+              <button type="submit" className={`tr-btn tr-btn--${t.side === "BUY" ? "buy" : "sell"} tr-btn--lg`} disabled={Boolean(problem || blocked || noStop)}>
                 {t.side === "BUY" ? "Buy" : "Sell"}
               </button>
             ) : step === "unknown" ? (

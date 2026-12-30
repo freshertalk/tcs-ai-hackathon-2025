@@ -6,7 +6,15 @@ import { TradeProvider, useTrade } from "./TradeContext";
 
 const mockHandlers = {};
 let mockPlaced = null;
-jest.mock("../../api", () => ({ api: () => Promise.resolve({ enabled: true, connected: true, limits: {} }) }));
+const mockSent = [];
+let mockAnswer = null;
+jest.mock("../../api", () => ({
+  api: (url, o) => {
+    if (!/trading\/orders/.test(url)) return Promise.resolve({ enabled: true, connected: true, limits: {} });
+    mockSent.push(o.body);
+    return mockAnswer instanceof Error ? Promise.reject(mockAnswer) : Promise.resolve(mockAnswer);
+  },
+}));
 jest.mock("../../auth", () => ({ useAuth: () => ({ user: { role: "superadmin" } }) }));
 jest.mock("../../visible", () => ({ everyVisible: () => () => {} }));
 jest.mock("../../transport", () => ({ openStream: () => ({ addEventListener: (k, fn) => (mockHandlers[k] = fn), close: () => {} }) }));
@@ -21,11 +29,15 @@ const Open = () => {
   return t ? <button onClick={() => t.openTicket({ symbol: "SBIN", side: "BUY" })}>buy</button> : null;
 };
 const update = (id, status) => act(async () => mockHandlers.order({ data: JSON.stringify({ update: { id, status } }) }));
-const place = async (id) => {
+const place = async (id, plan = { stop: 792 }, more = {}) => {
   await act(async () => fireEvent.click(screen.getByText("buy")));
-  await act(async () => mockPlaced({ orderId: id }, { symbol: "SBIN", exchange: "NSE", side: "BUY", product: "MIS", quantity: 10 }, { stop: 792 }));
+  await act(async () => mockPlaced({ orderId: id, ...more }, { symbol: "SBIN", exchange: "NSE", side: "BUY", product: "MIS", quantity: 10 }, plan));
 };
+const bar = () => document.querySelector(".tr-follow");
+const press = () => act(async () => fireEvent.click(screen.getByRole("button", { name: "Place the stop" })));
 beforeEach(async () => {
+  mockSent.length = 0;
+  mockAnswer = { orderId: "s1" };
   global.EventSource = function EventSource() {};
   await act(async () => {
     render(
@@ -53,4 +65,42 @@ test("refused before the answer came: no stop is offered for a position that doe
   await update("3", "REJECTED");
   await place("3");
   expect(document.querySelector(".tr-follow")).toBeNull();
+});
+
+test("30 Dec 2026: once it has filled, one press sends the stop; nothing goes before the press or before the fill", async () => {
+  await place("4");
+  expect(screen.getByRole("button", { name: "Place the stop" }).disabled).toBe(true);
+  await update("4", "COMPLETE");
+  expect(mockSent).toHaveLength(0);
+  await press();
+  expect(mockSent).toHaveLength(1);
+  expect(mockSent[0]).toMatchObject({ symbol: "SBIN", exchange: "NSE", side: "SELL", product: "MIS", type: "SL-M", quantity: 10, trigger: 792, reduceOnly: true, confirm: true });
+  expect(mockSent[0].clientRef).toBeTruthy();
+  expect(bar()).toBeNull();
+});
+
+test("30 Dec 2026: an entry with no stop is said plainly, with the stop the server offers one press away; a refusal stays on the strip", async () => {
+  await place("5", null, { bare: { stop: { price: 784, from: "2% from the price, the distance the Loss Shield assumes" } } });
+  expect(bar().textContent).toContain("No stop-loss goes with it: sell 10 SBIN if the price reaches ₹784.00. That is 2% from the price");
+  await update("5", "COMPLETE");
+  mockAnswer = Object.assign(new Error("Not sent: the position is closed."), { status: 409, code: "would_open" });
+  await press();
+  expect(bar().textContent).toContain("Not sent: the position is closed.");
+});
+
+test("30 Dec 2026: the server's word of a fill brings the strip to every page; a stop that rests, or a close, takes it away", async () => {
+  const notice = (at) => act(async () => mockHandlers.notice({ data: JSON.stringify({ notice: { level: "warn", kind: "no-stop", title: "INFY is open with no stop-loss", text: "x", symbol: "INFY", at, entry: { orderId: "9", exchange: "NSE", symbol: "INFY", side: "SELL", product: "MIS", quantity: 4, stop: 1530, from: "x", named: false } } }) }));
+  await notice(new Date(Date.now() - 10 * 60000).toISOString());
+  expect(bar()).toBeNull(); // told late, to a tab that slept: the position may be gone
+  await notice(new Date().toISOString());
+  expect(bar().textContent).toContain("Entry filled. No stop-loss goes with it: buy 4 INFY");
+  await act(async () => mockHandlers.order({ data: JSON.stringify({ update: { id: "10", status: "TRIGGER PENDING", symbol: "INFY", side: "BUY" } }) }));
+  expect(bar()).toBeNull();
+});
+
+test("30 Dec 2026: what filled before the rest was cancelled is still offered a stop, for that quantity", async () => {
+  await place("6");
+  await act(async () => mockHandlers.order({ data: JSON.stringify({ update: { id: "6", status: "CANCELLED", filled: 4, quantity: 10, symbol: "SBIN", side: "BUY" } }) }));
+  await press();
+  expect(mockSent[0].quantity).toBe(4);
 });

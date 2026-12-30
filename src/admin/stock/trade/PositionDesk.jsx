@@ -482,6 +482,7 @@ function PositionPanel({ p, ltp, quote, orders, coach, reading, squareOff, canTr
       side: long ? "SELL" : "BUY",
       product: p.product,
       type: "SL-M",
+      closes: true,
       quantity: uncovered,
       trigger: stopTrigger,
       ltp,
