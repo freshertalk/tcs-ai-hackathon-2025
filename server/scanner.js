@@ -6,7 +6,9 @@
 //             NIFTY 50 index are kept on the live stream (Zerodha's WebSocket: price, VWAP, volume, the day's
 //             range, the order book). Each stock's 5-minute bars of the last few sessions are read once from
 //             Zerodha's history — one stock at a time, well inside its limit of three a second — and again
-//             every twenty minutes to correct any drift; today's bars are then built from the ticks.
+//             every twenty minutes to correct any drift; today's bars are then built from the ticks, with the day's high and
+//             low that every tick carries, so an extreme traded between two ticks is not lost. After a break in the stream the
+//             stocks that matter first (followed, with a call open, eligible) are read again before the others.
 //   READ      every two seconds the stocks that moved are read by market/scan.js: the readings (VWAP, EMA 9/21,
 //             Supertrend, MACD, RSI, ADX, ATR, Bollinger, the opening range, yesterday's levels and the
 //             pivots, volume against the usual, strength against the NIFTY, the order book), the score, the
@@ -40,6 +42,7 @@ const READ_MS = 2000;
 const SEED_GAP_MS = 400;
 const RESYNC_MS = 20 * 60000;
 const GAP_MS = 60000;
+const HOLE_MS = 5000; // a finished bar is asked for this long after it ended: Zerodha needs a moment to have it whole
 const SAVE_MS = 60000;
 const AI_GAP_MS = 10 * 60000;
 const FROM_MIN = 540; // 9:00 IST: the buffer is filled before the open
@@ -279,7 +282,44 @@ class Scanner extends EventEmitter {
     const sym = this.byToken.get(t.token);
     if (!sym) return;
     const st = sym === NIFTY.symbol ? this.nifty : this.states.get(sym);
-    if (st) S.addTick(st, t, this.now());
+    if (!st) return;
+    const was = st.tick;
+    S.addTick(st, t, this.now());
+    this._extreme(st, was);
+  }
+
+  /**
+   * Zerodha sends about one tick a second: a high or low traded between two of them is in no tick's price, but it moves the day's high
+   * or low, which every tick carries (30 Dec 2026). When both ticks are in one bar the extreme is that bar's. When a bar ended between
+   * them nobody can say whose it was: the stock's bars are read from history next, instead of at the twenty-minute re-read.
+   */
+  _extreme(st, was) {
+    const bar = st.forming;
+    const t = st.tick;
+    if (!bar || !was || !t || t === was || S.istDate(was.at) !== S.istDate(t.at)) return;
+    const high = num(t.high) && num(was.high) && t.high > was.high && t.high > bar.h;
+    const low = num(t.low) && num(was.low) && t.low < was.low && t.low < bar.l;
+    if (!high && !low) return;
+    // before the session's first bar there is no other bar it could belong to
+    if (S.bucket(was.at) !== bar.t && S.istMin(bar.t) !== S.OPEN_MIN) {
+      if (!st.holeAt) st.holeAt = this.now();
+      return;
+    }
+    if (high) bar.h = t.high;
+    if (low) bar.l = t.low;
+  }
+
+  /** The stocks whose bars matter most: followed by the owner, with a call open, or eligible now. */
+  _first() {
+    const out = new Set();
+    try {
+      for (const s of this.market.watchlist ? this.market.watchlist() : []) out.add(s);
+    } catch (_) {
+      /* no list: the others in their order */
+    }
+    for (const c of (this.rec && this.rec.calls) || []) if (!c.outcome) out.add(c.symbol);
+    for (const [s, r] of this.rows) if (r && r.eligible) out.add(s);
+    return out;
   }
 
   /**
@@ -308,8 +348,13 @@ class Scanner extends EventEmitter {
   async _seedNext() {
     if (this.seeding) return; // one history read at a time, whoever asks
     const now = this.now();
-    const all = [this.nifty, ...this.states.values()];
-    let st = all.find((x) => !x.seededAt);
+    let all = [this.nifty, ...this.states.values()];
+    const wants = (x) => !x.seededAt || (x.holeAt && now - x.holeAt >= HOLE_MS);
+    if (all.some(wants)) {
+      const first = this._first();
+      all = [this.nifty, ...[...this.states.values()].sort((a, b) => first.has(b.symbol) - first.has(a.symbol))];
+    }
+    let st = all.find(wants);
     if (!st) {
       const old = all.filter((x) => now - x.seededAt >= RESYNC_MS).sort((a, b) => a.seededAt - b.seededAt)[0];
       // a re-read every twelve seconds at most: the buffer is full, there is no hurry
@@ -318,6 +363,7 @@ class Scanner extends EventEmitter {
     }
     this.seeding = true;
     this.lastSeedAt = now;
+    st.holeAt = 0;
     try {
       const to = new Date(now);
       const from = new Date(now - 33 * 86400000); // 21 sessions and the holidays between (the set-ups look back 20 sessions)

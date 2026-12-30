@@ -6,7 +6,11 @@
 //               p   last price                 v   the day's volume so far        a   the day's average price (VWAP)
 //               b   quantity waiting to buy    s   quantity waiting to sell       (the whole order book, both sides)
 //               fp  the near-month future      fv  its volume                     oi  its open interest (contracts)
-//             A reading that was missed is null; nothing is invented or filled in.
+//             and, since 30 Dec 2026, from the five best bids and offers (columns a day recorded before it does not have):
+//               sp  the spread                 i1  best bid against best offer    i5  the same over five levels, −1 to 1
+//               wm  the middle price weighted by the quantity on both sides, against the plain middle (above it: buyers lean)
+//             A reading that was missed is null; nothing is invented or filled in. `sec` is the second of the minute each reading
+//             came back in, `extra` a few readings of the pre-open and of the closing auction.
 //   WHY       the 15-minute forecaster learns from a year of 5-minute price bars. Bars do not say who is waiting to buy
 //             and to sell, nor what the futures' open interest is doing, and no archive of those exists: they can only be
 //             learned from once they have been recorded. This is where they are recorded.
@@ -29,6 +33,7 @@
 //   basis    the change in the future's premium over the stock in fifteen minutes (in steps of 0.05%)
 
 const zlib = require("zlib");
+const { sessionFor } = require("./session");
 
 const IST = 5.5 * 3600 * 1000;
 const OPEN_MIN = 9 * 60 + 15;
@@ -36,7 +41,10 @@ const SLOTS = 376; // 9:15 … 15:30, one a minute
 const FIELDS = ["p", "v", "a", "b", "s", "fp", "fv", "oi"];
 const FLOW = ["imb", "dImb", "imbAvg", "imbRel", "mktImb", "oi15", "oiDay", "build", "cover", "basis"];
 const F = FLOW.length;
-const VERSION = 1;
+const BOOK = { sp: 10, i1: 100, i5: 100, wm: 10 }; // from the order book, kept as whole numbers: bps × 10, share × 100
+const STEP = { p: 100, a: 100, fp: 100, v: 1, fv: 1, oi: 1 }; // stored as the change since the reading before it: a third smaller
+const PRE = [9 * 60 + 1, 9 * 60 + 3, 9 * 60 + 5, 9 * 60 + 7, 9 * 60 + 8]; // the minutes the pre-open is read in
+const VERSION = 2; // 1: whole numbers in every column; 2 (30 Dec 2026): the changes (STEP)
 const LAMBDA = 0.01; // ridge strength per row: these are small effects, so the weights are held close to zero
 const MIN_ROWS = 3000; // fewer rows than this and no weights are fitted at all
 
@@ -53,6 +61,20 @@ const slotOf = (ms) => {
   const s = minOf(ms) - OPEN_MIN;
   return s >= 0 && s < SLOTS ? s : -1;
 };
+/**
+ * The newest reading taken before a moment (30 Dec 2026). The reading of minute 9:20 is taken some seconds after 9:20:00: for the bar
+ * that ended then it is the future. That bar is given the reading of 9:19.
+ */
+const readBefore = (day, ms) => {
+  const slot = slotOf(ms);
+  const took = slot >= 0 && day.sec ? day.sec[slot] : null;
+  return num(took) && took < (ms % 60000) / 1000 ? slot : slot - 1;
+};
+/** The minutes of a date in which the auctions are read: the pre-open's, and the closing auction's where it comes after 3:30 PM. */
+function auctionMinutes(date) {
+  const a = sessionFor(date, { cas: true }).auction;
+  return { pre: PRE, post: a && a[0] >= OPEN_MIN + SLOTS ? [a[0], a[0] + 2, a[0] + 4, a[0] + 6, a[1]] : [] };
+}
 const clockOf = (slot) => {
   const m = OPEN_MIN + slot;
   return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
@@ -72,7 +94,35 @@ function emptyDay(date, symbols, fut = {}) {
     first: null,
     last: null,
     slotsTaken: new Array(SLOTS).fill(0),
+    sec: new Array(SLOTS).fill(null),
+    failed: 0, // readings that did not come back
+    extra: null, // { at: [minute of the day], cols: { SYM: { p, v, b, s } } }: the auctions
   };
+}
+
+/** What the five best bids and offers say. @param depth { b: [[price, qty, orders]], a: [...] } @returns null without a book */
+function bookOf(depth) {
+  const side = (list) => (list || []).filter((l) => l[0] > 0 && l[1] > 0).slice(0, 5);
+  const [b, a] = [side(depth && depth.b), side(depth && depth.a)];
+  if (!b.length && !a.length) return null;
+  const qty = (list) => list.reduce((t, l) => t + l[1], 0);
+  const lean = (x, y) => (x - y) / (x + y);
+  const out = { sp: null, i1: lean(b.length ? b[0][1] : 0, a.length ? a[0][1] : 0), i5: lean(qty(b), qty(a)), wm: null };
+  if (!b.length || !a.length || a[0][0] < b[0][0]) return out; // one side empty (at a price band), or crossed
+  const mid = (b[0][0] + a[0][0]) / 2;
+  const avg = (list) => list.reduce((t, l) => t + l[0] * l[1], 0) / qty(list);
+  out.sp = ((a[0][0] - b[0][0]) / mid) * 1e4;
+  out.wm = (((avg(b) * qty(a) + avg(a) * qty(b)) / (qty(a) + qty(b)) - mid) / mid) * 1e4;
+  return out;
+}
+
+/** The order book's readings at or just before a slot: { spreadBps, imb1, imb5, midBps } (null where it was not read or not recorded). */
+function bookAt(col, slot, back = 2) {
+  const v = (f) => {
+    const x = col && col[f] ? at(col[f], slot, back) : null;
+    return x === null ? null : x / BOOK[f];
+  };
+  return { spreadBps: v("sp"), imb1: v("i1"), imb5: v("i5"), midBps: v("wm") };
 }
 
 /** A stock that joins during the day (the watchlist changed, a future appeared) gets empty columns. */
@@ -83,10 +133,11 @@ function addSymbol(day, symbol) {
 }
 
 /**
- * Write one minute's readings. @param eq { SYM: { last, volume, avgPrice, buyQty, sellQty } }  @param fu { SYM: { last, volume, oi } }
+ * Write one minute's readings. @param eq { SYM: { last, volume, avgPrice, buyQty, sellQty, depth } }  @param fu { SYM: { last, volume, oi } }
+ * @param sec  the second of that minute the answer came back in, rounded up
  * @returns how many stocks had a price
  */
-function putSnapshot(day, slot, eq, fu = {}, atIso = null) {
+function putSnapshot(day, slot, eq, fu = {}, atIso = null, sec = null) {
   if (slot < 0 || slot >= SLOTS) return 0;
   let n = 0;
   const pos = (x) => (num(x) && x > 0 ? x : null);
@@ -99,6 +150,11 @@ function putSnapshot(day, slot, eq, fu = {}, atIso = null) {
       c.a[slot] = pos(q.avgPrice) ? r2(q.avgPrice) : null;
       c.b[slot] = num(q.buyQty) ? Math.round(q.buyQty) : null;
       c.s[slot] = num(q.sellQty) ? Math.round(q.sellQty) : null;
+      const k = q.depth ? bookOf(q.depth) : null;
+      for (const f of k ? Object.keys(BOOK) : []) {
+        if (!c[f]) c[f] = new Array(SLOTS).fill(null);
+        c[f][slot] = num(k[f]) ? Math.round(clip(k[f], 999) * BOOK[f]) || 0 : null;
+      }
       n += 1;
     }
     const f = fu[sym];
@@ -111,6 +167,7 @@ function putSnapshot(day, slot, eq, fu = {}, atIso = null) {
   if (n) {
     if (!day.slotsTaken[slot]) day.taken += 1;
     day.slotsTaken[slot] = 1;
+    if (day.sec) day.sec[slot] = num(sec) ? sec : null;
     if (atIso) {
       if (!day.first) day.first = atIso;
       day.last = atIso;
@@ -119,10 +176,73 @@ function putSnapshot(day, slot, eq, fu = {}, atIso = null) {
   return n;
 }
 
-/** A day → the record that is stored: its columns compressed (about a megabyte for a hundred stocks). */
-function packDay(day) {
-  const body = { cols: day.cols, slotsTaken: day.slotsTaken };
+/** One reading of an auction. @param min the minute of the day it was taken in @returns how many stocks had a price */
+function putAuction(day, min, eq) {
+  const x = day.extra || { at: [], cols: {} };
+  const k = x.at.length;
+  let n = 0;
+  for (const sym of day.symbols) {
+    const q = eq[sym];
+    if (!q || !num(q.last) || q.last <= 0) continue;
+    const c = x.cols[sym] || (x.cols[sym] = { p: [], v: [], b: [], s: [] });
+    const put = (f, v) => {
+      while (c[f].length < k) c[f].push(null);
+      c[f][k] = num(v) ? v : null;
+    };
+    put("p", r2(q.last));
+    put("v", q.volume);
+    put("b", q.buyQty);
+    put("s", q.sellQty);
+    n += 1;
+  }
+  if (n) {
+    x.at.push(min);
+    day.extra = x;
+  }
+  return n;
+}
+
+/** A stock's auction readings, oldest first: [{ min, p, v, b, s }]. */
+function auctionOf(day, symbol, part = "pre") {
+  const c = day && day.extra ? day.extra.cols[symbol] : null;
+  if (!c) return [];
+  return day.extra.at.map((min, k) => ({ min, p: c.p[k] ?? null, v: c.v[k] ?? null, b: c.b[k] ?? null, s: c.s[k] ?? null })).filter((x) => x.p !== null && (part === "pre") === x.min < OPEN_MIN);
+}
+
+/** The minutes from 9:15 to `upTo` (a slot) that were not read: { n, of, spans: [["10:42", "10:44"]] }. */
+function gapsOf(day, upTo = SLOTS - 1) {
+  const spans = [];
+  let n = 0;
+  for (let i = 0; i <= upTo && i < SLOTS; i += 1) {
+    if (day.slotsTaken[i]) continue;
+    n += 1;
+    if (i && !day.slotsTaken[i - 1]) spans[spans.length - 1][1] = clockOf(i);
+    else spans.push([clockOf(i), clockOf(i)]);
+  }
+  return { n, of: Math.min(SLOTS, upTo + 1), spans };
+}
+
+const changes = (list, k) => {
+  let was = 0;
+  return list.map((x) => {
+    if (!num(x)) return null;
+    const now = Math.round(x * k);
+    const d = now - was;
+    was = now;
+    return d;
+  });
+};
+const whole = (list, k) => {
+  let sum = 0;
+  return list.map((x) => (x === null ? null : (sum += x) / k));
+};
+const stepped = (cols, fn) => Object.fromEntries(Object.entries(cols).map(([s, c]) => [s, Object.fromEntries(Object.entries(c).map(([f, list]) => [f, STEP[f] ? fn(list, STEP[f]) : list]))]));
+
+/** A day → the record that is stored: its columns compressed (about a megabyte for a hundred stocks). @param upTo the last slot that has passed */
+function packDay(day, { upTo = SLOTS - 1 } = {}) {
+  const body = { cols: stepped(day.cols, changes), slotsTaken: day.slotsTaken, sec: day.sec, extra: day.extra || null };
   return {
+    gaps: { ...gapsOf(day, upTo), failed: day.failed || 0 },
     id: day.date,
     date: day.date,
     version: VERSION,
@@ -143,26 +263,34 @@ function unpackDay(rec) {
     date: rec.date,
     symbols: rec.symbols || Object.keys(body.cols),
     fut: rec.fut || {},
-    cols: body.cols,
+    cols: rec.version >= 2 ? stepped(body.cols, whole) : body.cols,
     taken: rec.taken || 0,
     first: rec.first || null,
     last: rec.last || null,
     slotsTaken: body.slotsTaken || new Array(SLOTS).fill(0),
+    sec: body.sec || new Array(SLOTS).fill(null),
+    failed: (rec.gaps && rec.gaps.failed) || 0,
+    extra: body.extra || null,
   };
 }
 
 /** The day as rows of a spreadsheet: one line per stock per minute that was read. */
 function dayCsv(day) {
-  const out = ["date,time,symbol,price,day_volume,avg_price,buy_qty_waiting,sell_qty_waiting,future,future_price,future_volume,open_interest"];
+  const out = ["date,time,symbol,price,day_volume,avg_price,buy_qty_waiting,sell_qty_waiting,future,future_price,future_volume,open_interest,spread_bps,best_level_imbalance,five_level_imbalance,weighted_mid_bps"];
   const cell = (x) => (x === null || x === undefined ? "" : String(x));
   for (const sym of day.symbols) {
     const c = day.cols[sym];
+    const name = /[",\n]/.test(sym) ? `"${sym.replace(/"/g, '""')}"` : sym;
+    const auction = (part) => {
+      for (const x of auctionOf(day, sym, part)) out.push([day.date, clockOf(x.min - OPEN_MIN), name, cell(x.p), cell(x.v), "", cell(x.b), cell(x.s), day.fut[sym] || "", "", "", "", "", "", "", ""].join(","));
+    };
+    auction("pre");
     for (let i = 0; i < SLOTS; i += 1) {
       if (c.p[i] === null && c.fp[i] === null) continue;
-      out.push(
-        [day.date, clockOf(i), /[",\n]/.test(sym) ? `"${sym.replace(/"/g, '""')}"` : sym, cell(c.p[i]), cell(c.v[i]), cell(c.a[i]), cell(c.b[i]), cell(c.s[i]), day.fut[sym] || "", cell(c.fp[i]), cell(c.fv[i]), cell(c.oi[i])].join(","),
-      );
+      const k = bookAt(c, i, 0);
+      out.push([day.date, clockOf(i), name, cell(c.p[i]), cell(c.v[i]), cell(c.a[i]), cell(c.b[i]), cell(c.s[i]), day.fut[sym] || "", cell(c.fp[i]), cell(c.fv[i]), cell(c.oi[i]), cell(k.spreadBps), cell(k.imb1), cell(k.imb5), cell(k.midBps)].join(","));
     }
+    auction("post");
   }
   return `${out.join("\n")}\n`;
 }
@@ -400,6 +528,13 @@ module.exports = {
   emptyDay,
   addSymbol,
   putSnapshot,
+  putAuction,
+  auctionOf,
+  auctionMinutes,
+  readBefore,
+  bookOf,
+  bookAt,
+  gapsOf,
   packDay,
   unpackDay,
   dayCsv,

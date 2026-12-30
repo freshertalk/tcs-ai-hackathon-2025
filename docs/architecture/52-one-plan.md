@@ -12,7 +12,7 @@ alone were as large as the whole risk.
 | **Targets** | where a strong run from here ends at this time of this day: 0.8 and 1.2 of the reach (`market/wall.js`). The first is touched on about one day in seven, the second on one in twenty. Most trades end at the square-off, and the screens say so |
 | **Worth it** | the first target pays at least 1.5 times the risk (what the owner's risk gate has always asked), and at least the risk itself after costs |
 | **No trade: wide** | the stop this idea needs is so far away that even a strong run earns less than 1.5 times what it risks; a pullback may still pay |
-| **No trade: late** | even the smallest sound stop risks more than a strong run from here would earn |
+| **No trade: late** | with even the smallest sound stop, a strong run from here earns less than 1.5 times the risk |
 | **No trade: quiet** | that was so at 9:30 already: the stock moves too little in a day |
 
 The live call, the picture, the set-ups, the live scanner, the short-term call, Stocks of the Day, the next session's plan, the autopilot's opening-range scenario, the
@@ -36,7 +36,7 @@ the live call, because its record is still a loss (docs 51).
 
 ## What follows from it
 
-- Afternoons have far fewer trades. On a stock with a normal day of 2%, the rule stops new entries about 11:25 AM; on one of 3%, about 12:40 PM; on one of 1.5%, before 10 AM.
+- Afternoons have far fewer trades. On a stock with a normal day of 2%, the rule stops new entries about 10:30 AM; on one of 2.5% or more, about 11:30 AM; one of 1.5% or less offers no day trade.
 - Records measured under the old plans are not mixed with the new ones: the evening lab, the call's own record, the bench and the robot's level study each carry the rule's
   version and start again when it changes.
 - Two levels that a stock clears in one move (its opening range and yesterday's high) are one proposal in the autopilot, not two.

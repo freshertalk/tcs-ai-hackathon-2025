@@ -215,6 +215,14 @@ test("after the close: the list for the next session — ranked, with reasons, p
   assert.equal(view.record.sessions, 0);
 });
 
+test("a stock under the exchange's surveillance is not ranked, whatever its score (30 Dec 2026)", async () => {
+  const { svc } = boot();
+  svc.flagOf = (s) => (s === "UPA" ? { text: "On NSE's surveillance list ASM." } : null);
+  const v = await svc.build();
+  assert.ok(![...v.list, ...v.onDeck].some((x) => x.symbol === "UPA"));
+  assert.ok(v.list.some((x) => x.symbol === "DNA"));
+});
+
 test("in the session: re-ranked from quotes and the engines, the daily part read once, rank moves and new names marked", async () => {
   const { svc, calls, clock } = boot({ time: "2026-11-13T10:00:00+05:30" });
   const first = await svc.build();

@@ -23,6 +23,7 @@
 
 const M = require("./market/morning");
 const { sessions: historySessions } = require("./robot/history");
+const { levelled } = require("./robot/rescale");
 const { sessionFor } = require("./market/session");
 const PLAN = require("./market/planner");
 
@@ -76,7 +77,7 @@ class MorningError extends Error {
 
 /** The fit itself: every stored morning of `symbols` → { model (null = too little history), sessions, rows }. */
 function fitFrom(store, symbols, now) {
-  const rows = M.rowsFrom(symbols, (s) => store.bars(s), (bars) => historySessions(bars));
+  const rows = M.rowsFrom(symbols, (s) => levelled(store.bars(s)), (bars) => historySessions(bars));
   return { model: M.train(rows, { now }), sessions: rows.dates.length, rows: rows.n };
 }
 

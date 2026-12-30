@@ -26,6 +26,7 @@ const SAVE_MS = 5 * 60000;
 const KEEP_SESSIONS = 500;
 const KEEP_CLOSES = 400;
 const STOCK_EVERY = 5; // minutes
+const TRIES = 3; // a minute whose reading failed is asked for again, ten seconds apart (30 Dec 2026)
 const IST = 5.5 * 3600 * 1000;
 const SYMBOL_RE = /^[A-Z0-9][A-Z0-9&._-]{0,24}$/;
 
@@ -107,7 +108,7 @@ class OptionRecorder {
     return raw;
   }
 
-  /** One round: the indices always, the stocks on every fifth minute. @returns chains recorded */
+  /** One round: the indices always, the stocks on every fifth minute; kept under the minute it came back in. @returns chains recorded */
   async round(slot) {
     const day = this.day;
     if (!day) return 0;
@@ -119,6 +120,7 @@ class OptionRecorder {
       list = await this.market.derivatives();
     } catch (err) {
       this.stats.failed += 1;
+      day.failed = (day.failed || 0) + 1;
       this.lastError = `contract list: ${err && err.message ? err.message : err}`;
       return 0;
     }
@@ -142,19 +144,28 @@ class OptionRecorder {
       }
       const raw = await this._quotes(plans.flatMap(({ plan }) => OT.keysOf(plan)));
       let n = 0;
-      const at = iso(started);
-      for (const { plan, sp } of plans) if (OT.put(day, plan, slot, OT.reading(plan, sp, raw, started), at)) n += 1;
+      const got = this.now(); // 30 Dec 2026: a request can wait half a minute for its turn; what it brings is true when it comes
+      const at = iso(got);
+      const then = T.slotOf(got);
+      if (then >= 0) for (const { plan, sp } of plans) if (OT.put(day, plan, then, OT.reading(plan, sp, raw, got), at)) n += 1;
       if (n) {
+        this._slot = then;
+        if (!day.slots) day.slots = [...new Set(Object.values(day.chains).flatMap((c) => c.rows.map((r) => r.slot)))];
+        if (!day.slots.includes(then)) day.slots.push(then);
         this._dirty = true;
         this.stats.rounds += 1;
         this.stats.lastAt = at;
         this.stats.lastChains = n;
-        this.stats.lastMs = this.now() - started;
+        this.stats.lastMs = got - started;
         this.lastError = "";
-      } else this.stats.failed += 1;
+      } else {
+        this.stats.failed += 1;
+        day.failed = (day.failed || 0) + 1;
+      }
       return n;
     } catch (err) {
       this.stats.failed += 1;
+      day.failed = (day.failed || 0) + 1;
       this.lastError = `${iso(this.now())} ${err && err.message ? err.message : err}`;
       return 0;
     }
@@ -177,10 +188,12 @@ class OptionRecorder {
   async _save() {
     const day = this.day;
     if (!day || !day.taken || typeof this.docs.coldPut !== "function") return;
+    const slot = istDate(this.now()) === day.date ? T.slotOf(this.now()) : -1;
+    day.missed = Math.max(0, (slot >= 0 ? slot + 1 : T.SLOTS) - (day.slots || []).length); // minutes of the session with no reading
     const rec = await OT.packAsync(day);
     // one attempt: the minute's reading must not wait for a database that is away; the session stays marked unsaved and the next tick tries again
     await this.docs.coldPut(COLD, day.date, rec, { most: 1 });
-    this._index().days[day.date] = { date: day.date, taken: day.taken, chains: rec.chains, bytes: rec.z.length, first: day.first, last: day.last };
+    this._index().days[day.date] = { date: day.date, taken: day.taken, chains: rec.chains, bytes: rec.z.length, first: day.first, last: day.last, missed: day.missed };
     this._saveIndex();
     // the closing summary per underlying, for the IV percentile
     const closes = this.docs.read(DAYS, {}) || {};
@@ -216,8 +229,9 @@ class OptionRecorder {
       if (open && this._connected()) {
         if (!this.day || this.day.date !== date) await this._open(date);
         if (slot !== this._slot) {
-          this._slot = slot;
-          await this.round(slot);
+          if (!this._try || this._try.slot !== slot) this._try = { slot, n: 0 };
+          this._try.n += 1;
+          if (this._try.n <= TRIES) await this.round(slot);
         }
         if (this._dirty && (now - this._savedAt >= SAVE_MS || slot >= T.SLOTS - 1)) await this._save();
       } else if (this.day) {
@@ -297,7 +311,7 @@ class OptionRecorder {
       what: "NIFTY and BANK NIFTY option chains every minute (ATM ± 12 strikes), and every F&O stock in the NIFTY 100 and the watchlist every 5 minutes (ATM ± 5): prices, open interest, volume, the futures' OI, and the chain's summary (PCR, max pain, ATM IV, skew, straddle, walls).",
       today,
       stored: { sessions: days.length, kb },
-      days: days.slice(0, 60).map((d) => ({ date: d.date, readings: d.taken, chains: d.chains, kb: Math.round((d.bytes || 0) / 1024) })),
+      days: days.slice(0, 60).map((d) => ({ date: d.date, readings: d.taken, chains: d.chains, missed: num(d.missed) ? d.missed : null, kb: Math.round((d.bytes || 0) / 1024) })),
       stats: { ...this.stats },
       lastError: this.lastError,
     };

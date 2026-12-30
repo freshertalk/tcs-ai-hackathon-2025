@@ -146,6 +146,7 @@ class MorningTen {
     this.groups = groups;
     this.pickId = pickId;
     this.docs = docs;
+    this.flagOf = null; // (symbol) → { text } for a stock under the exchange's surveillance (market/surveillance.js), set by app.js
     this.oiWorth = null; // (label) → what it has been worth the next day (server/oistudy.js), set by app.js
     this.market = market;
     this.daily = daily;
@@ -247,6 +248,11 @@ class MorningTen {
     } catch (_) {
       return null;
     }
+  }
+
+  /** The ranked stocks that may be picked: those under the exchange's surveillance are left out (30 Dec 2026). */
+  _open(ranked) {
+    return this.flagOf ? ranked.filter((x) => !this.flagOf(x.symbol)) : ranked;
   }
 
   /**
@@ -499,7 +505,7 @@ class MorningTen {
           evs = null;
         }
       }
-      const g = await this._groupLists(rank.list, new Map(data.stocks.map((x) => [x.symbol, x])), rec.picks, { bench: this.bench(), market: this._marketMoves(data.stocks), evs, session: rec.session, leanProven: Boolean(m.model.d && m.model.d.leads) });
+      const g = await this._groupLists(this._open(rank.list), new Map(data.stocks.map((x) => [x.symbol, x])), rec.picks, { bench: this.bench(), market: this._marketMoves(data.stocks), evs, session: rec.session, leanProven: Boolean(m.model.d && m.model.d.leads) });
       if (!g) return rec;
       const now = this.list(rec.session) || rec; // re-read: the 8 AM publish may have added the cues meanwhile
       now.groups = g.groups;
@@ -558,7 +564,8 @@ class MorningTen {
     const bySym = new Map(data.stocks.map((s) => [s.symbol, s]));
     // the model ranks every stock it learned from (the NIFTY 500); the ten are chosen only from the NIFTY 100
     const allowed = this._pickable();
-    const pool = allowed ? rank.list.filter((x) => allowed.has(x.symbol)) : rank.list;
+    const open = this._open(rank.list);
+    const pool = allowed ? open.filter((x) => allowed.has(x.symbol)) : open;
     if (allowed && !pool.length) throw new Error(`None of the ${this.pickName} stocks could be ranked: their daily history is not stored yet.`);
     // the first ten, no more than three from one sector; the next five are kept as reserves
     const perSector = new Map();
@@ -611,7 +618,7 @@ class MorningTen {
     // 8 Dec 2026: the same ranking cut to each stock group (NIFTY 50, NIFTY 200, NIFTY IT …), prepared now so that choosing a
     // group on the page needs no work during market hours
     try {
-      const g = await this._groupLists(rank.list, bySym, picks, { bench, market, evs, session, leanProven: Boolean(m.model.d && m.model.d.leads) });
+      const g = await this._groupLists(open, bySym, picks, { bench, market, evs, session, leanProven: Boolean(m.model.d && m.model.d.leads) });
       if (g) {
         rec.groups = g.groups;
         rec.details = g.details;
@@ -785,6 +792,22 @@ class MorningTen {
     return rec;
   }
 
+  /** NSE names the next day's surveillance stocks in the evening, often after the draft was made: a draft that holds one is made again,
+   * and if that fails it goes out without them. */
+  async _withoutFlagged(rec, trigger, today) {
+    const flagged = (list) => list.filter((s) => this.flagOf && this.flagOf(s));
+    if (!flagged([...rec.picks.map((p) => p.symbol), ...Object.keys(rec.details || {})]).length) return rec;
+    this.job.step = "preparing again (a stock came under surveillance)";
+    try {
+      return await this.prepare({ trigger, forSession: today });
+    } catch (err) {
+      this.log.error(`[ten] ${err && err.message ? err.message : err}`);
+      const keep = (x) => !flagged([x.symbol || x]).length;
+      const groups = rec.groups && Object.fromEntries(Object.entries(rec.groups).map(([id, g]) => [id, { ...g, symbols: g.symbols.filter(keep) }]));
+      return { ...rec, picks: rec.picks.filter(keep).map((p, i) => ({ ...p, rank: i + 1 })), ...(groups ? { groups } : {}) };
+    }
+  }
+
   /**
    * Publish today's list with the morning's cues. If the evening run was missed, the list is prepared now from what is
    * stored. @returns the published list, or null on a day without a session
@@ -801,7 +824,7 @@ class MorningTen {
         const loaded = await this._load({ shapes: true });
         if (!this.record() || !this.record().available) await this.learn({ trigger, loaded });
         rec = await this.prepare({ trigger, loaded, forSession: today });
-      }
+      } else if (rec.stage === "draft") rec = await this._withoutFlagged(rec, trigger, today);
       const cues = await this._cues();
       this._applyCues(rec, cues);
       rec.stage = "final";

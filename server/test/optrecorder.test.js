@@ -152,3 +152,39 @@ test("IV percentile: where today's ATM IV ranks among earlier closes", () => {
   assert.equal(OT.ivPercentile(closes, 50), 100);
   assert.equal(OT.ivPercentile(closes.slice(0, 10), 25), null);
 });
+
+test("a round that fails is asked for again in its minute; a late answer belongs to the minute it came in; missing minutes are counted (30 Dec 2026)", async () => {
+  const clock = { ms: at("09:15") + 1000 };
+  const market = fakeMarket(clock, { NIFTY: 26010, BANKNIFTY: 59020, INFY: 1602 });
+  const docs = memDocs();
+  const rec = new OptionRecorder({ market, docs, now: () => clock.ms, log: { error() {} } });
+  const real = market._call;
+  let fail = true;
+  let wait = 0;
+  market._call = async (fn) => {
+    clock.ms += wait;
+    if (fail) throw new Error("no answer");
+    return real(fn);
+  };
+  await rec.tickOnce();
+  assert.equal(rec.day.taken, 0);
+  fail = false;
+  clock.ms += 10000;
+  await rec.tickOnce();
+  assert.deepEqual(
+    rec.day.chains.NIFTY.rows.map((r) => r.slot),
+    [0]
+  );
+  wait = 20000; // two requests: asked at 9:16:30, complete at 9:17:10
+  clock.ms = at("09:16") + 30000;
+  await rec.tickOnce();
+  assert.deepEqual(
+    rec.day.chains.NIFTY.rows.map((r) => r.slot),
+    [0, 2]
+  );
+  await rec.stop();
+  const kept = OT.unpack(await docs.coldGet("option_tape", "2026-12-04"));
+  assert.equal(kept.missed, 1);
+  assert.equal(kept.failed, 1);
+  assert.equal(rec.status().days[0].missed, 1);
+});

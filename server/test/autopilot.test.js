@@ -572,6 +572,40 @@ test("the risk guard's lock stops proposals; a results day for the stock cuts th
   assert.deepEqual(await h.ap.watch(), { watched: 0 }, "no Zerodha: nothing to watch");
 });
 
+test("a stock's results day is known from the companies' own filings, without typing it; a date the owner typed stays (30 Dec 2026)", async () => {
+  const t = desk();
+  const out = { at: null };
+  const next = dayAfter(DAY);
+  t.ap.filed = () => [
+    { symbol: "ABC", date: DAY, title: "Financial Results", results: true, outAt: out.at },
+    { symbol: "XYZ", date: DAY, title: "Fund Raising", results: false, outAt: null },
+    { symbol: "LMN", date: next, title: "Financial Results/Dividend", results: true, outAt: null },
+  ];
+  t.clock.t = istMs(DAY, "10:00");
+  const on = async (sym, date = DAY) => ev.eventsOn((await t.ap.events({ days: 5, symbols: [sym] })).filter((e) => e.kind === "custom"), date, sym);
+  const a = await on("ABC");
+  assert.deepEqual([a.top, a.avoidNew, a.sizeFactor, a.events[0].source], ["Results", false, 0.5, "filing"], "the hour is not known: a smaller size, not a closed day");
+  const x = await on("XYZ");
+  assert.deepEqual([x.top, x.avoidNew, x.sizeFactor, x.noOvernight], ["Board meeting", false, 0.75, false]);
+  assert.match(x.events[0].advice, /outcome can move the stock at any minute.*Fund Raising/);
+  const l = await on("LMN");
+  assert.deepEqual([l.top, l.noOvernight, l.avoidNew], ["Results", true, false], "results tomorrow: nothing carried over tonight");
+  assert.deepEqual((await on("SBIN")).events, []);
+  assert.equal((await t.ap.events({ days: 5 })).filter((e) => e.source === "filing").length, 3, "without a name: every stock's");
+  out.at = istMs(DAY, "10:20");
+  assert.deepEqual([(await on("ABC")).sizeFactor, (await on("ABC")).top], [0.5, "Results out at 10:20"]);
+  // the owner's own entry for the same stock and day is the one that counts
+  t.ap.addEvent({ date: DAY, kind: "results", symbols: ["ABC"], time: "15:45" }, "owner");
+  const both = await on("ABC");
+  assert.deepEqual(both.events.map((e) => e.source), ["yours"]);
+  assert.equal(both.avoidNew, true);
+  assert.match(both.events[0].advice, /Results today at 15:45 IST/);
+  t.ap.filed = () => {
+    throw new Error("not read");
+  };
+  assert.equal((await on("LMN")).events.length, 0);
+});
+
 test("every proposal is graded on the minute bars to its stop, its target or 3:15, in R after costs — and the record is kept", async () => {
   const s = desk();
   await s.ap.tick();

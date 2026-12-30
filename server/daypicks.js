@@ -20,6 +20,7 @@ const D = require("./market/daypicks");
 const WALL = require("./market/wall");
 const RACE = require("./market/race");
 const { msOf } = require("./robot/history");
+const { levelled } = require("./robot/rescale");
 const SNAP = require("./market/index-snapshots.json");
 const { cleanGroup } = require("./market/groups");
 
@@ -120,6 +121,7 @@ class DayPicks {
     this.universeFn = universe;
     this.setup = setup;
     this.oiWorth = null; // (label) → what it has been worth for the rest of the day (server/oistudy.js), set by app.js
+    this.flagOf = null; // (symbol) → { text } for a stock under the exchange's surveillance (market/surveillance.js), set by app.js
     this.consensus = consensus;
     this.guard = guard;
     this.playbook = playbook;
@@ -442,7 +444,8 @@ class DayPicks {
   _item(symbol, r, q, model) {
     const live = this._liveContext(symbol, q);
     const circuit = (num(q.upperCircuit) && q.upperCircuit > 0 && q.last >= q.upperCircuit * 0.995) || (num(q.lowerCircuit) && q.lowerCircuit > 0 && q.last <= q.lowerCircuit * 1.005);
-    const el = D.eligible(r, { circuit });
+    const flag = this.flagOf ? this.flagOf(symbol) : null; // one with a call earlier today is still read
+    const el = flag ? { ok: false, why: flag.text } : D.eligible(r, { circuit });
     const best = D.bestSide(r, live);
     const levels = D.levelsFor(r);
     const plan = D.planFor(r, best.side, levels);
@@ -543,6 +546,7 @@ class DayPicks {
       const mkt = this._market();
       const pre = [];
       for (const s of this.universe()) {
+        if (this.flagOf && this.flagOf(s)) continue;
         const sc = this._preScore(s, stats[s], this.quotes[s], slot);
         if (sc !== null) pre.push({ symbol: s, sc });
       }
@@ -778,7 +782,7 @@ class DayPicks {
     const proxy = new Map();
     const stocks = [];
     for (const s of symbols) {
-      const bars = store.bars(s);
+      const bars = levelled(store.bars(s) || []);
       if (bars && bars.length > 75 * 20) {
         D.addToMarket(proxy, D.analyse(bars));
         stocks.push(s);
@@ -792,7 +796,7 @@ class DayPicks {
     job.total = stocks.length;
     let samples = [];
     for (const s of stocks) {
-      samples = samples.concat(D.replayStock(s, store.bars(s), proxy));
+      samples = samples.concat(D.replayStock(s, levelled(store.bars(s)), proxy));
       job.done += 1;
       await tick();
     }
@@ -903,7 +907,7 @@ class DayPicks {
     const extra = [];
     let used = 0;
     for (const s of own) {
-      const bars = await shelf.bars(s);
+      const bars = levelled((await shelf.bars(s)) || []);
       if (bars && bars.length > 75 * 20) {
         const xs = D.replayStock(s, bars, proxy).filter(keep);
         if (xs.length) {

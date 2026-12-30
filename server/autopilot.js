@@ -21,7 +21,7 @@ const { stopFill } = require("./market/since");
 const { onBand } = require("./market/ticks");
 const { regimeOf, scriptFor, buildScenarios, evaluate, openingRange } = require("./market/scenarios");
 const { sessionFor, squareOffAt } = require("./market/session");
-const { autoEvents, cleanCustom, fromCustom, eventsOn, upcoming, expiriesFrom } = require("./market/events");
+const { autoEvents, cleanCustom, filedEvents, fromCustom, eventsOn, upcoming, expiriesFrom } = require("./market/events");
 const { gradeStock, summarise, sentenceFor } = require("./market/calibrate");
 const { gate, cleanSettings, correlation, DEFAULTS } = require("./risk-gate");
 const { noteAt: expiryNote } = require("./market/expiryday");
@@ -88,6 +88,7 @@ class Autopilot {
     this._cal = null;
     this._learn = null;
     this._nfo = null;
+    this.filed = null; // () → the companies' board meetings (server/filings.js meetings()), set by app.js
   }
 
   /* ----------------------------------------------------------------------------------------- settings */
@@ -115,6 +116,14 @@ class Autopilot {
   customEvents() {
     return ((this.docs.read(EVENTS, null) || {}).items || []).filter((e) => e && e.date);
   }
+  /** The results days and board meetings the companies announced, in the same shape (market/events.js filedEvents). */
+  filedEvents() {
+    try {
+      return this.filed ? filedEvents(this.filed(), { typed: this.customEvents() }) : [];
+    } catch (_) {
+      return [];
+    }
+  }
   addEvent(input, by = "") {
     const c = cleanCustom(input);
     if (c.error) throw new AutopilotError(c.error, "invalid");
@@ -141,12 +150,13 @@ class Autopilot {
     }
   }
 
-  /** Every event from today for `days` days: the automatic ones and the owner's. */
+  /** Every event from today for `days` days: the automatic ones, the owner's, and the companies' own (of `symbols` when some are named). */
   async events({ days = 30, symbols = [] } = {}) {
     const today = istDate(this.now());
     const auto = autoEvents({ today, days, expiries: await this._expiries(today, symbols) });
     const mine = this.customEvents().filter((c) => c.date >= today).map((c) => fromCustom(c, today));
-    return [...auto, ...mine];
+    const filed = this.filedEvents().filter((c) => c.date >= today && (!symbols.length || symbols.includes(c.symbols[0]))).map((c) => fromCustom(c, today));
+    return [...auto, ...mine, ...filed];
   }
 
   /* ---------------------------------------------------------------------------------------- the universe */

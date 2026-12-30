@@ -93,7 +93,7 @@ test("an exchange filing reaches the plan: a board meeting today is shown on the
   const infy = r.seen.find((x) => x.at === "10:30" && x.symbol === "INFY");
   const sbin = r.seen.find((x) => x.at === "10:30" && x.symbol === "SBIN");
   assert.equal(infy.grade, "C", JSON.stringify(infy));
-  assert.ok(infy.caps.some((c) => /Board meeting today/.test(c)), JSON.stringify(infy.caps));
+  assert.ok(infy.caps.some((c) => /Results today: smaller size, or stand aside/.test(c)), JSON.stringify(infy.caps)); // since 30 Dec 2026 from the event calendar
   assert.notEqual(sbin.grade, "C", "the other stock is untouched");
   const panel = r.news.INFY;
   assert.equal(panel.flag.level, "caution");

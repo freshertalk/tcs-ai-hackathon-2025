@@ -230,6 +230,27 @@ test("the service: morning history, the minute tape, the scan's list with plans 
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test("a stock under the exchange's surveillance is not listed; one with a call earlier today is still read (30 Dec 2026)", async () => {
+  const f = fake();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-dp-"));
+  const svc = new DayPicks({ market: f.market, docs: new FileDocs(dir), universe: () => f.uni, now: f.now, gapMs: 0, log: { log() {}, error() {} } });
+  svc.flagOf = (s) => (s === "ALPHA" ? { text: "On NSE's surveillance list ASM." } : null);
+  await svc.prepare();
+  await svc.sample();
+  const snap = await svc.scan();
+  assert.ok(snap.list.some((x) => x.symbol === "BETA"));
+  assert.ok(![...snap.list, ...snap.watch].some((x) => x.symbol === "ALPHA"));
+  // the list came out after its call was made
+  svc.flagOf = null;
+  await svc.scan();
+  assert.ok(svc.calls().some((c) => c.symbol === "ALPHA"));
+  svc.flagOf = (s) => (s === "ALPHA" ? { text: "On NSE's surveillance list ASM." } : null);
+  const later = await svc.scan();
+  assert.equal(later.counts.read, snap.counts.read + 1);
+  assert.ok(!later.list.some((x) => x.symbol === "ALPHA"));
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test("without the stored history there is nothing to train on: a plain refusal", async () => {
   const svc = new DayPicks({ market: { mode: () => "kite" }, docs: new FileDocs(fs.mkdtempSync(path.join(os.tmpdir(), "vpt-dp-"))), universe: () => [], now: () => at("2026-11-30", "16:00") });
   await assert.rejects(svc.train(), /no stored history/);

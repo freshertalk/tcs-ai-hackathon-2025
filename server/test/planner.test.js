@@ -11,7 +11,12 @@ const { pictureOf } = require("../market/picture");
 const near = (a, b, eps) => Math.abs(a - b) <= eps;
 
 test("one cost: the desk's rates are the journal's own, for any size, and slippage is counted on both legs", () => {
-  for (const [entry, exit, qty] of [[500, 505, 200], [2000, 1990, 50], [101.5, 101.2, 5000], [3300, 3350, 1]]) {
+  for (const [entry, exit, qty] of [
+    [500, 505, 200],
+    [2000, 1990, 50],
+    [101.5, 101.2, 5000],
+    [3300, 3350, 1],
+  ]) {
     assert.ok(near(COSTS.chargesRs(entry * qty, exit * qty), costOf(entry, exit, qty, true), 0.01), `${entry} → ${exit} × ${qty}`);
   }
   assert.ok(near(COSTS.roundTripPct(), 0.123, 0.002), `${COSTS.roundTripPct()}% at ₹1 lakh`);
@@ -43,7 +48,10 @@ test("the stop is where the idea is wrong, and never inside the day's noise or t
 test("the targets are where a strong run ends, they come nearer as the day goes on, and then there is no trade", () => {
   const at = (min) => P.planOf({ side: "long", entry: 1000, stop: 990, atr: 25, min });
   const goes = [570, 600, 660, 720].map((m) => at(m).targets[0] - 1000);
-  assert.ok(goes.every((g, i) => i === 0 || g < goes[i - 1]), goes.join(" "));
+  assert.ok(
+    goes.every((g, i) => i === 0 || g < goes[i - 1]),
+    goes.join(" ")
+  );
   assert.equal(at(570).ok, true);
   assert.deepEqual([at(840).ok, at(840).why], [false, "late"]);
   assert.match(P.whyNot(at(840)), /too little of the day is left/i);

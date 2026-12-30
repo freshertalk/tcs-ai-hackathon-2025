@@ -324,7 +324,9 @@ class Filings {
       }
     }
     const cut = now - KEEP_MS;
-    rec.items = rec.items.filter((i) => i.at >= cut || (i.day && i.day >= istDate(now))).sort((a, b) => b.at - a.at).slice(0, KEEP_ITEMS);
+    // a date still to come (a results day filed two weeks before) is never pushed out by the newer filings (30 Dec 2026)
+    const ahead = (i) => Boolean(i.day) && i.day >= istDate(now);
+    rec.items = rec.items.filter((i) => i.at >= cut || ahead(i)).sort((a, b) => b.at - a.at).filter((i, k) => k < KEEP_ITEMS || ahead(i));
     rec.polledAt = now;
     this._save();
     if (added) this.log.log(`[filings] ${added} new exchange filing${added === 1 ? "" : "s"}`);
@@ -369,6 +371,29 @@ class Filings {
   /** The symbols with a filing of that kind for that day: "action" (ex-dates) or "board" (board meetings, results among them). */
   onDay(kind, date) {
     return [...new Set(this._load().items.filter((i) => i.kind === kind && i.day === date && i.sym).map((i) => i.sym))].sort();
+  }
+
+  /**
+   * The board meetings from today on, one a stock and day, for the event calendar (market/events.js filedEvents, 30 Dec 2026).
+   * @returns [{ symbol, date, title, results, outAt }] `results`: called to approve results; `outAt`: when today's were filed (ms), or null
+   */
+  meetings() {
+    const today = istDate(this.now());
+    const key = `${this._rev}|${today}`;
+    if (this._meet && this._meet.key === key) return this._meet.list;
+    const by = new Map();
+    const out = new Map();
+    for (const i of this._load().items) {
+      if (!i.sym) continue;
+      if (i.kind === "board" && i.day >= today) {
+        const k = `${i.sym}|${i.day}`;
+        const m = by.get(k) || by.set(k, { symbol: i.sym, date: i.day, title: i.title, results: false, outAt: null }).get(k);
+        if (/result/i.test(i.title)) Object.assign(m, { results: true, title: i.title });
+      } else if (istDate(i.at) === today && (i.kind === "result" || (i.kind === "announcement" && /outcome of board meeting|financial results?\b.*update/i.test(i.title)))) out.set(i.sym, Math.min(i.at, out.get(i.sym) || Infinity));
+    }
+    for (const m of by.values()) if (m.date === today && m.results) m.outAt = out.get(m.symbol) || null;
+    this._meet = { key, list: [...by.values()] };
+    return this._meet.list;
   }
 
   status() {

@@ -47,6 +47,7 @@ const weekday = (ms) => {
   return d >= 1 && d <= 5;
 };
 const { sleep } = require("./heal");
+const { TODAYS } = require("./market/indexlist");
 
 class SetupLabError extends Error {
   constructor(message, code = "invalid", status = 400) {
@@ -148,6 +149,22 @@ class SetupLab {
     if (typeof this.market.instruments === "function") await this.market.instruments();
     const to = new Date(this.now());
     const from = new Date(this.now() - DAYS * 86400000);
+    // 30 Dec 2026: a stock counts on the days it was in the NIFTY 100. One that has left since is read too, one that has just joined is
+    // not given the weeks before; as far back as the dated lists reach
+    const lists = !this.fixedUniverse && this.market.indexList && typeof this.market.indexList.membersOn === "function" ? this.market.indexList : null;
+    if (lists) {
+      uni = [...new Set([...uni, ...lists.membersSince(istDate(from.getTime()))])];
+      this.job.total = uni.length;
+    }
+    const wasIn = new Map();
+    const member = (symbol, date) => {
+      if (!lists) return true;
+      if (!wasIn.has(date)) {
+        const m = lists.membersOn(date);
+        wasIn.set(date, m.known ? new Set(m.symbols) : null);
+      }
+      return !wasIn.get(date) || wasIn.get(date).has(symbol);
+    };
     const trades = [];
     const days = new Set();
     let stocks = 0;
@@ -164,7 +181,7 @@ class SetupLab {
         if (whole.length > 200) {
           stocks += 1;
           for (const b of whole) days.add(istDate(b.t));
-          for (const t of SU.backtest(whole, { symbol, cost: costOf })) trades.push(t);
+          for (const t of SU.backtest(whole, { symbol, cost: costOf })) if (member(symbol, t.date)) trades.push(t);
         }
       } catch (err) {
         failed.push({ symbol, error: String(err && err.message ? err.message : err).slice(0, 80) });
@@ -184,6 +201,7 @@ class SetupLab {
       stocks,
       trades: trades.length,
       failed: failed.slice(0, 20),
+      membership: lists && sorted.length ? lists.membership(sorted[0]) : TODAYS, // which stocks were measured: "as of each day" or "today's list"
       basis: "NIFTY 100, 5-minute bars, the signal at a bar's close, entry at the next bar's open, out at the stop (first when both fall in one bar), the target or the last bar before the broker's square-off (3:15 PM until July 2026, 3:10 PM since), one trade per set-up, side and stock a day, Zerodha-style intraday charges on ₹1 lakh and 0.02% slippage on each market order taken off",
       summary,
       // the best and worst stocks for each set-up are not kept: thirty sessions per stock are too few to rank stocks

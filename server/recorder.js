@@ -6,6 +6,8 @@
 //            every stock on the watchlist (price, the day's volume, the average price, the quantity waiting to buy and to
 //            sell), each one's near-month future (price, volume, OPEN INTEREST), and NIFTY 50, BANK NIFTY and India VIX.
 //            One request a minute is far inside Zerodha's limit, so the desk is never slowed by it.
+//            A minute whose reading failed is asked for again; the ones that stay missing are counted in the day's record. The
+//            pre-open (9:01 to 9:08) and the closing auction (3:31 to 3:40 PM) are read five times each (30 Dec 2026).
 //   KEEPS    one record per session (server/market/tapeflow.js: columns, compressed, about a megabyte) in the store's
 //            "cold" shelf (docs.coldPut): in the database, NOT in memory, so years of sessions cost nothing to hold.
 //            A small index (market/tape-index.json) says which sessions are stored. A restart during the session reads
@@ -36,6 +38,8 @@ const MAX_STOCKS = 240; // with their futures: under the 500 instruments one quo
 const CHUNK = 480;
 const SAVE_MS = 5 * 60000;
 const KEEP_SESSIONS = 500; // about two years
+const TRIES = 3; // a minute whose reading failed is asked for again, ten seconds apart
+const LEARNED = 2; // 30 Dec 2026: the evidence before it was gathered with readings taken seconds AFTER the bar they were set against
 const MIN_TAKEN = 60; // a session with fewer minutes than this read is not learned from
 const MIN_EVIDENCE = 20000; // forecasts scored out of sample before the readings may be used
 const MIN_GAIN = 0.002;
@@ -123,9 +127,11 @@ class Recorder {
   }
 
   model() {
-    if (!this._model)
-      this._model = this.docs.read(MODEL, null) || {
-        version: T.VERSION,
+    if (!this._model) {
+      const kept = this.docs.read(MODEL, null);
+      // an older record's evidence had seen a few seconds of the outcome: every recorded session is learned again, fairly
+      this._model = (kept && kept.version === LEARNED && kept) || {
+        version: LEARNED,
         features: T.FLOW,
         K: HORIZONS.length,
         sums: null,
@@ -143,6 +149,7 @@ class Recorder {
         history: [],
         at: null,
       };
+    }
     return this._model;
   }
 
@@ -183,6 +190,7 @@ class Recorder {
         bytes: r.bytes || (rec.z || "").length,
         first: rec.first || null,
         last: rec.last || null,
+        ...(rec.gaps ? { missed: rec.gaps.n } : {}),
       };
       changed = true;
     }
@@ -232,6 +240,7 @@ class Recorder {
       }
     } catch (err) {
       this.lastError = `futures list: ${err && err.message ? err.message : err}`;
+      return map; // asked for again at the next reading (30 Dec 2026: one failure in the morning left the whole day without open interest)
     }
     this._futFor = { date, map, n: symbols.length };
     return map;
@@ -255,15 +264,36 @@ class Recorder {
     this.day = day;
     this._mkt = null;
     this._slot = -1;
+    this._auction = day.extra ? day.extra.at[day.extra.at.length - 1] : 0;
     this._dirty = false;
     return day;
   }
 
-  /** One minute's reading of everything. @returns how many stocks answered */
-  async snapshot(slot) {
+  /** The pre-open or the closing auction, for every stock: one request. @returns how many stocks answered */
+  async auction() {
+    const day = this.day;
+    try {
+      const raw = await this.market._call((k) => k.quotes(day.symbols.map((s) => `NSE:${s}`)));
+      const min = minuteOfDay(this.now());
+      const n = T.putAuction(day, min, Object.fromEntries(day.symbols.map((s) => [s, (raw || {})[`NSE:${s}`]])));
+      if (n) {
+        this._auction = min;
+        this._dirty = true;
+      }
+      return n;
+    } catch (err) {
+      this.stats.failed += 1;
+      this.lastError = `${iso(this.now())} ${err && err.message ? err.message : err}`;
+      return 0;
+    }
+  }
+
+  /** One minute's reading of everything, kept under the minute the answer came back in. @returns how many stocks answered */
+  async snapshot() {
     const day = this.day;
     if (!day) return 0;
     const started = this.now();
+    if (!this._futFor || this._futFor.date !== day.date) Object.assign(day.fut, await this._futures(day.date, day.symbols));
     const keys = [];
     const eqKey = new Map();
     const fuKey = new Map();
@@ -287,26 +317,36 @@ class Recorder {
       }
     } catch (err) {
       this.stats.failed += 1;
+      day.failed += 1;
       this.lastError = `${iso(this.now())} ${err && err.message ? err.message : err}`;
       return 0;
     }
-    const n = T.putSnapshot(day, slot, eq, fu, iso(started));
+    // 30 Dec 2026: the time of a reading is when it came back. A request can wait up to half a minute for its turn at Zerodha, and
+    // was written down under the minute it was asked in: prices of 9:21 stood under 9:20.
+    const got = this.now();
+    const slot = T.slotOf(got);
+    const n = slot < 0 ? 0 : T.putSnapshot(day, slot, eq, fu, iso(got), Math.min(59, Math.ceil((got % 60000) / 1000)));
     if (n) {
+      this._slot = slot;
       this._dirty = true;
       this._mkt = null;
       this.stats.snapshots += 1;
-      this.stats.lastAt = iso(started);
+      this.stats.lastAt = iso(got);
       this.stats.lastStocks = n;
-      this.stats.lastMs = this.now() - started;
+      this.stats.lastMs = got - started;
       this.lastError = "";
-    } else this.stats.failed += 1;
+    } else {
+      this.stats.failed += 1;
+      day.failed += 1;
+    }
     return n;
   }
 
   async _save() {
     const day = this.day;
-    if (!day || !day.taken || typeof this.docs.coldPut !== "function") return;
-    const rec = T.packDay(day);
+    if (!day || !(day.taken || day.extra) || typeof this.docs.coldPut !== "function") return;
+    const slot = istDate(this.now()) === day.date ? T.slotOf(this.now()) : -1;
+    const rec = T.packDay(day, { upTo: slot >= 0 ? slot : day.taken ? T.SLOTS - 1 : -1 });
     // one attempt: the minute's reading must not wait for a database that is away; the session stays marked unsaved and the next tick tries again
     await this.docs.coldPut(COLD, day.date, rec, { most: 1 });
     this._index().days[day.date] = {
@@ -317,6 +357,7 @@ class Recorder {
       bytes: rec.z.length,
       first: day.first,
       last: day.last,
+      missed: rec.gaps.n,
     };
     this._saveIndex();
     this._dirty = false;
@@ -371,16 +412,16 @@ class Recorder {
       const now = this.now();
       const date = istDate(now);
       const slot = T.slotOf(now);
-      const open = this.isTradingDay(date) && slot >= 0;
+      const min = minuteOfDay(now);
+      const { pre, post } = T.auctionMinutes(date);
+      const open = this.isTradingDay(date) && (slot >= 0 || pre.includes(min) || post.includes(min));
       if (open && this._connected()) {
         if (!this.day || this.day.date !== date) await this._open(date);
-        if (slot !== this._slot) {
-          this._slot = slot;
-          await this.snapshot(slot);
-        }
+        if (min !== (slot >= 0 ? this._slot + T.OPEN_MIN : this._auction) && this._mayTry(min)) await (slot >= 0 ? this.snapshot() : this.auction());
         if (this._dirty && (now - this._savedAt >= SAVE_MS || slot >= T.SLOTS - 1)) await this._save();
       } else if (this.day) {
-        if (this._dirty) await this._save();
+        const more = this.day.date === date && min < (post[post.length - 1] || 0) && now - this._savedAt < SAVE_MS;
+        if (this._dirty && !more) await this._save();
         if (this.day.date !== date) {
           this.day = null;
           this._slot = -1;
@@ -390,6 +431,13 @@ class Recorder {
     } finally {
       this._busy = false;
     }
+  }
+
+  /** A minute is asked for up to three times: at once, and ten and twenty seconds later while it has not come. */
+  _mayTry(min) {
+    if (!this._try || this._try.min !== min) this._try = { min, n: 0 };
+    this._try.n += 1;
+    return this._try.n <= TRIES;
   }
 
   start() {
@@ -425,7 +473,7 @@ class Recorder {
   tiltFor(symbol, endMs) {
     const day = this.day;
     if (!day || day.date !== istDate(endMs)) return null;
-    const slot = T.slotOf(endMs);
+    const slot = T.readBefore(day, endMs); // never a reading taken after the bar's end
     if (slot < 0) return null;
     const mkt = this._marketNow(slot);
     const z = T.featuresAt(day, symbol, slot, mkt);
@@ -555,7 +603,7 @@ class Recorder {
         await this.horizon.replay([date], (sym, d, rows) => {
           for (const row of rows) {
             if (!row.p || !row.y) continue;
-            const z = T.featuresAt(day, sym, T.slotOf(row.t + 5 * 60000), mkt);
+            const z = T.featuresAt(day, sym, T.readBefore(day, row.t + 5 * 60000), mkt);
             if (!z) continue;
             const res = new Float64Array(K);
             let ok = true;
@@ -702,12 +750,15 @@ class Recorder {
       state,
       detail,
       at: iso(now),
-      what: "Every minute, 9:15 to 15:30: price, volume, average price, the quantity waiting to buy and to sell, and the near-month future's price, volume and open interest — for every NIFTY 100 stock, your watchlist, NIFTY 50, BANK NIFTY and India VIX.",
+      what: "Every minute, 9:15 to 15:30: price, volume, average price, the quantity waiting to buy and to sell, the five best bids and offers in short, and the near-month future's price, volume and open interest — for every NIFTY 100 stock, your watchlist, NIFTY 50, BANK NIFTY and India VIX.",
       today: d
         ? {
             date: d.date,
             taken: d.taken,
-            expected: slot >= 0 ? slot + 1 : T.SLOTS,
+            expected: slot >= 0 ? slot + 1 : min < T.OPEN_MIN ? 0 : T.SLOTS,
+            missed: T.gapsOf(d, slot >= 0 ? slot - 1 : min < T.OPEN_MIN ? -1 : T.SLOTS - 1).spans, // this minute may still come
+            failed: d.failed,
+            auctions: d.extra ? d.extra.at.map((x) => T.clockOf(x - T.OPEN_MIN)) : [],
             stocks: d.symbols.length - INDEXES.length,
             futures: Object.keys(d.fut).length,
             first: d.first,
@@ -728,6 +779,7 @@ class Recorder {
         .map((x) => ({
           date: x.date,
           taken: x.taken,
+          missed: num(x.missed) ? x.missed : null,
           stocks: x.symbols,
           futures: x.futures,
           kb: Math.round((x.bytes || 0) / 1024),

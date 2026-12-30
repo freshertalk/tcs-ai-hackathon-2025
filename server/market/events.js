@@ -1,11 +1,13 @@
 "use strict";
 // The event calendar: what is coming that moves prices, what it usually does to a trade, and what to do about it.
 //
-// Two kinds of event, one list:
+// Three kinds of event, one list:
 //   AUTOMATIC   worked out from data the desk already has — F&O expiries (from the NFO contract list Zerodha
 //               supplies), exchange holidays and the session before one, special sessions, the month's last session
 //   YOURS       entered by the owner: a company's results date, an RBI policy day, the US Fed, the Budget, anything
 //               (Zerodha has no results calendar; nobody knows your stock's date better than the announcement)
+//   FILED       (30 Dec 2026) the board meetings the companies announced to NSE (server/filings.js), results among them, so a stock
+//               with results today or tomorrow is known without being typed. A date you typed for the same stock and day stays
 //
 // Every event carries what a careful trader does about it, as a size factor (1 = normal, 0.5 = half) and flags
 // (no overnight positions, no new trades around the announcement). The advice is conservative and general: it
@@ -97,6 +99,20 @@ function cleanCustom(input = {}) {
   return { date, kind, title, symbols, time, impact, note: clean(input.note, 240) };
 }
 
+/**
+ * The companies' own dates, in the shape of the owner's events. @param meetings filings.meetings(): [{ symbol, date, title, results, outAt }]
+ * @param typed the owner's events. @returns records for fromCustom: kind "results" or "board"
+ */
+function filedEvents(meetings, { typed = [] } = {}) {
+  const mine = new Set(typed.filter((c) => c.kind === "results").flatMap((c) => c.symbols.map((s) => `${s}|${c.date}`)));
+  return (meetings || [])
+    .filter((m) => !(m.results && mine.has(`${m.symbol}|${m.date}`)))
+    .map((m) => {
+      const out = m.results && m.outAt ? new Date(m.outAt + 5.5 * 3600000).toISOString().slice(11, 16) : "";
+      return { id: `filed|${m.symbol}|${m.date}`, date: m.date, kind: m.results ? "results" : "board", title: out ? `Results out at ${out}` : m.results ? "Results" : "Board meeting", symbols: [m.symbol], time: "", impact: m.results ? "high" : "medium", note: m.results ? "" : clean(m.title, 120), filed: true, out };
+    });
+}
+
 /** A custom event turned into a calendar event with its advice. */
 function fromCustom(c, today) {
   const stock = c.symbols.length > 0;
@@ -112,13 +128,19 @@ function fromCustom(c, today) {
     sizeFactor = away <= 0 ? 0.5 : away === 1 ? 0.7 : 0.9;
     noOvernight = away === 0 || away === 1;
     advice = away < 0 ? "The results are out: the stock may still be repricing for days. Let the first reaction settle before trading it; use the gap's low and high as the levels." : away === 0 ? `Results today${at}. The stock can gap sharply when they land. Do not carry a leveraged position through the announcement unless it is the plan and sized for the gap; after them, wait for the first reaction to settle.` : away === 1 ? `Results tomorrow${at}. A position held overnight faces the gap: square off intraday positions, and size anything positional for a move much larger than a normal day.` : `Results on ${c.date}${at}: positions held into the date carry event risk. Decide before then whether to hold through it.`;
-    avoidNew = away === 0;
+    // a filing names the day, not the hour: it asks for a smaller size (the trade plan holds such a stock at grade C), where a date you
+    // typed yourself keeps new trades out
+    avoidNew = away === 0 && !c.filed;
+    if (c.out && away === 0) advice = `The results came out at ${c.out} IST. Let the first reaction settle, trade smaller, and use the reaction's high and low as the levels.`;
+  } else if (c.kind === "board") {
+    sizeFactor = away === 0 ? 0.75 : 1;
+    advice = `Board meeting${away === 0 ? " today" : ` on ${c.date}`}: its outcome can move the stock at any minute. Trade a little smaller (about ×0.75) and keep the stop in.`;
   } else {
     sizeFactor = away === 0 ? 0.6 : away === 1 ? 0.85 : 1;
     avoidNew = away === 0;
     advice = `${CUSTOM_KINDS[c.kind] || "Event"}${away === 0 ? ` today${at}` : ` on ${c.date}${at}`}: prices can move sharply and spreads widen when it lands. ${away === 0 ? "No new trades in the 15 minutes either side of it; trade smaller (about ×0.6) and keep stops in." : "Plan to be smaller or flat going into it."}`;
   }
-  return ev(c.date, "custom", c.title, { id: c.id || `custom|${c.date}|${c.title}`, impact: c.impact, scope, sizeFactor, noOvernight, avoidNew, advice: `${advice}${note}`.trim(), source: "yours", sub: c.kind, time: c.time, note: c.note });
+  return ev(c.date, "custom", c.title, { id: c.id || `custom|${c.date}|${c.title}`, impact: c.impact, scope, sizeFactor, noOvernight, avoidNew, advice: `${advice}${note}`.trim(), source: c.filed ? "filing" : "yours", sub: c.kind, time: c.time, note: c.note });
 }
 
 const applies = (e, symbol) => Boolean(e.scope.market) || (symbol && e.scope.symbols && e.scope.symbols.includes(symbol));
@@ -150,4 +172,4 @@ function upcoming(events, today, { symbol = null, days = 14 } = {}) {
     .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : IMPACT[b.impact] - IMPACT[a.impact]));
 }
 
-module.exports = { expiriesFrom, autoEvents, cleanCustom, fromCustom, eventsOn, upcoming, CUSTOM_KINDS, INDEXES };
+module.exports = { expiriesFrom, autoEvents, cleanCustom, filedEvents, fromCustom, eventsOn, upcoming, CUSTOM_KINDS, INDEXES };

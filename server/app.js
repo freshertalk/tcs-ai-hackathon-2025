@@ -114,6 +114,7 @@ const { groupsOf, cleanGroup } = require("./market/groups");
 const { MorningAI } = require("./morning-ai");
 const { Consensus } = require("./consensus");
 const { Bestcast } = require("./bestcast"); // 11 Dec 2026: the Desk's combined 5- and 15-minute forecast
+const { Surveillance } = require("./market/surveillance");
 const { TradeSetup } = require("./setup");
 const { MemoryGovernor } = require("./memory");
 const { DeliveryStore } = require("./market/delivery");
@@ -1926,13 +1927,18 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     opts.delivery ||
     new DeliveryStore({ dir: dataDir, fetchImpl: opts.deliveryFetch !== undefined ? opts.deliveryFetch : underTest || opts.marketFetch ? null : globalThis.fetch, now: opts.now, log: opts.log || console, isTradingDay: (d) => nseCalendar.isTradingDay(d) });
   if (!underTest && opts.deliveryWatch !== false) delivery.start();
+  // NSE's surveillance lists, ASM and GSM (server/market/surveillance.js, 30 Dec 2026), read on the trade setup's clock: the three
+  // selectors leave those stocks out, and `setup.forStock(symbol).surveillance` carries the flag to whoever asks about one stock.
+  const setupFetch = opts.setupFetch !== undefined ? opts.setupFetch : underTest || opts.marketFetch ? async () => ({ ok: false, status: 0 }) : null;
+  const surveillance = opts.surveillance || new Surveillance({ docs: store.docs, fetchImpl: setupFetch || ((...a) => globalThis.fetch(...a)), now: opts.now, log: opts.log || console, isTradingDay: (d) => nseCalendar.isTradingDay(d) });
+  picks.flagOf = (symbol) => surveillance.flagOf(symbol);
   // The trade setup (server/setup.js, 23 Nov 2026): the fifteen morning readings — NIFTY and BANKNIFTY levels, their option
   // writing, PCR, VIX, FII/DII flows, every F&O stock's build-up, high delivery and the F&O ban — kept fresh BY ITSELF from Zerodha
   // and NSE's public files, with a market lean that is recorded and scored. No AI, no button. It feeds the consensus refiner,
   // TradeAI and the dossier.
   const setup =
     opts.setup ||
-    new TradeSetup({ market, delivery, docs: store.docs, playbook: ai.playbook, fetchImpl: opts.setupFetch !== undefined ? opts.setupFetch : underTest || opts.marketFetch ? async () => ({ ok: false, status: 0 }) : null, now: opts.now, log: opts.log || console, isTradingDay: (d) => nseCalendar.isTradingDay(d) });
+    new TradeSetup({ market, delivery, surveillance, docs: store.docs, playbook: ai.playbook, fetchImpl: setupFetch, now: opts.now, log: opts.log || console, isTradingDay: (d) => nseCalendar.isTradingDay(d) });
   if (market.ticker && opts.horizonWatch !== false && opts.alertWatch !== false && opts.setupWatch !== false) setup.start();
   consensus.setup = setup;
   // the Watchlist page (29 Nov 2026): every figure for the open watchlist in one read (server/watchboard.js)
@@ -1970,6 +1976,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   const daypicks =
     opts.daypicks ||
     new DayPicks({ market, docs: store.docs, history: () => robot.history, historySymbols: () => robot.universe(), wide: () => (opts.daypicksWide === false ? null : wideHistory), groups: () => groupsOf(market.indexList), setup, consensus, guard: trainGuard, playbook: ai.playbook, isTradingDay: (d) => nseCalendar.isTradingDay(d), now: opts.now, log: opts.log || console, gapMs: opts.daypicksGapMs });
+  daypicks.flagOf = (symbol) => surveillance.flagOf(symbol);
   if (market.ticker && opts.daypicksWatch !== false && opts.alertWatch !== false) daypicks.start();
   const dpWrap = (fn) => async (req, res) => {
     try {
@@ -2141,7 +2148,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     dossier: (symbol) => researchOf(symbol),
     events: () => {
       const ex = expiryCal.view();
-      return { expiries: (ex.exchanges || []).flatMap((e) => (e.rows || []).map((r) => ({ date: r.date, kind: r.kind, exchange: e.id }))), custom: autopilot.customEvents() };
+      return { expiries: (ex.exchanges || []).flatMap((e) => (e.rows || []).map((r) => ({ date: r.date, kind: r.kind, exchange: e.id }))), custom: [...autopilot.customEvents(), ...(autopilot.filedEvents ? autopilot.filedEvents() : [])] };
     },
     history: (symbol) => stockHistory({ rows: typeof store.docs.items === "function" ? store.docs.items("analysis_outcomes") : [], symbol }),
     now: opts.now,
@@ -2744,6 +2751,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   // what "long build-up" and its three siblings have been worth, measured on every stock future's own history (28 Dec 2026)
   const oiStudy = opts.oiStudy || new OiStudy({ market, docs: store.docs, now: opts.now, log: opts.log || console });
   daypicks.oiWorth = (kind) => oiStudy.worth(kind, "today");
+  morningTen.flagOf = (symbol) => surveillance.flagOf(symbol);
   morningTen.oiWorth = (kind) => oiStudy.worth(kind, "next");
   // its own clock publishes at 8:00 AM whatever the supervisor is busy with; the supervisor's duty below is the catch-up
   if (opts.tenWatch !== false && opts.alertWatch !== false && !underTest) morningTen.start();
@@ -2918,6 +2926,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   // flag feeds the trade plan's grade; its lean is checked against the price 30 minutes later.
   const outsideFetch = (given) => (given !== undefined ? given : underTest || opts.marketFetch ? null : globalThis.fetch);
   const filings = opts.filings || new Filings({ docs: store.docs, fetchImpl: outsideFetch(opts.filingsFetch), hold: downloadHold, now: opts.now, log: opts.log || console });
+  autopilot.filed = () => filings.meetings(); // 30 Dec 2026: a stock's results day is known without typing it (market/events.js)
   openForecast.dividendOn = (symbol, date) => filings.dividendOn(symbol, date); // 28 Dec 2026: the opening forecast takes an ex-dividend drop off
   if (filings.fetch && opts.filingsWatch !== false && opts.alertWatch !== false && !underTest) filings.start();
   const deskNews =
@@ -3194,7 +3203,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   app.get(`${CT}/audit`, requireSuper, limiter(60, 60 * 1000), ctWrap(async (req) => chatTrade.audit(Number(req.query.limit) || 200)));
 
   // 8 Dec 2026: the NIFTY 100 history knows NSE's holidays (a weekday holiday is no session to download)
-  if (robot.history && !robot.history.isTradingDay) robot.history.isTradingDay = (d) => nseCalendar.isTradingDay(d);
+  for (const h of [robot.history, wideHistory, indices.five]) if (h && !h.isTradingDay) h.isTradingDay = (d) => nseCalendar.isTradingDay(d);
   /** 8 Dec 2026: a duty's reason as it would be with Zerodha connected — shown as "blocked: waits for the Zerodha login". */
   const kiteBlocked = (due) => () => {
     if (kiteOn()) return "";
@@ -3237,14 +3246,21 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
         {
           id: "history",
           name: "NIFTY 100 history (5-minute bars)",
-          what: "Tops up the stored year of 5-minute bars the paper robot and the forecaster learn from.",
+          what: "Tops up the stored year of 5-minute bars the paper robot and the forecaster learn from, and those of NIFTY 50, BANK NIFTY, India VIX and the sector indices.",
           quietOnly: true,
           due: () => {
             if (!robot.history || !kiteOn() || robot.history.status().running) return "";
             const n = robot.history.needs().length;
-            return n ? `${n} stock${n === 1 ? "" : "s"} not up to date` : "";
+            const x = indices.behind5 ? indices.behind5() : 0;
+            return [n ? `${n} stock${n === 1 ? "" : "s"}` : "", x ? `${x} ${x === 1 ? "index" : "indices"}` : ""].filter(Boolean).join(" and ") + (n || x ? " not up to date" : "");
           },
-          run: () => robot.history.sync({ trigger: "the supervisor" }),
+          run: async () => {
+            // the indices after the stocks, and also on an evening when the stocks could not be read (30 Dec 2026)
+            const stocks = robot.history.needs().length ? await robot.history.sync({ trigger: "the supervisor" }).catch((err) => err) : null;
+            if (indices.behind5 && indices.behind5()) await indices.five.sync({ trigger: "the supervisor" });
+            if (stocks instanceof Error) throw stocks;
+            return stocks;
+          },
         },
         {
           id: "forecaster-train",

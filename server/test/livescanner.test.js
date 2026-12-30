@@ -284,3 +284,58 @@ test("30 Dec 2026: a stock whose ticks stop loses its call: its row is read once
   r.sc.readAll();
   assert.equal(r.sc.rows.get("DNCO").f.at, readAt);
 });
+
+test("30 Dec 2026: a high or low traded between two ticks is the bar's; when a bar ended between them the stock is read from history", async () => {
+  const r = rig();
+  await fill(r);
+  const st = r.sc.states.get("UPCO");
+  const last = st.tick.last;
+  const tick = (over) => r.sc._tick({ token: 11, last, volume: 1500100, high: st.tick.high, low: st.tick.low, at: r.sc.now(), ...over });
+  // a spike and a dip between two ticks of one bar
+  r.step(1000);
+  tick({ high: last + 9, low: last - 40 });
+  assert.deepEqual([st.forming.h, st.forming.l, st.forming.c], [last + 9, last - 40, last]);
+  // the day's high of an earlier bar is not this bar's
+  r.step(5 * 60000);
+  tick({});
+  const bar = st.forming;
+  assert.deepEqual([bar.h, bar.l], [last, last]);
+  // a new day's high that came while the bar changed: whose it was is not known
+  r.step(5 * 60000);
+  tick({ high: last + 12 });
+  assert.equal(st.forming.h, last);
+  assert.ok(st.holeAt);
+  const n = r.market.historyCalls;
+  await r.sc._seedNext();
+  assert.equal(r.market.historyCalls, n, "not at once: Zerodha needs a moment to have the bar whole");
+  r.step(5000);
+  await r.sc._seedNext();
+  assert.equal(r.market.historyCalls, n + 1);
+  assert.equal(st.seededAt, r.sc.now());
+  assert.equal(st.holeAt, 0);
+  // the first tick of a day compares with nothing: yesterday's range is not today's
+  r.step(at("2026-11-17", "09:15") + 1000 - r.sc.now());
+  tick({ high: last + 50, low: last - 90 });
+  assert.deepEqual([st.forming.h, st.forming.l], [last, last]);
+});
+
+test("30 Dec 2026: after a break in the stream the stocks that matter are read again first", async () => {
+  const r = rig();
+  const asked = [];
+  const call = r.market._call.bind(r.market);
+  r.market._call = (fn) => call((k) => fn({ historical: (token, ...a) => (asked.push(token), k.historical(token, ...a)) }));
+  await fill(r);
+  r.sc.rec.calls = [];
+  for (const row of r.sc.rows.values()) row.eligible = false;
+  r.market.watchlist = () => ["FLATCO", "ELSEWHERE"];
+  r.sc.rows.get("DNCO").eligible = true;
+  asked.length = 0;
+  r.sc._stream("down");
+  r.step(3 * 60000);
+  r.sc._stream("live");
+  for (let i = 0; i < 4; i += 1) {
+    r.step(500);
+    await r.sc._seedNext();
+  }
+  assert.deepEqual(asked, [256265, 22, 33, 11], "the index, the eligible and the followed one, then the rest");
+});

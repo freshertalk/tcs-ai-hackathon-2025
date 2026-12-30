@@ -111,6 +111,35 @@ test("open interest against the price, in a trader's words; the daily levels; a 
   assert.ok(rs.some((s) => /trend as it stands: up \(4 of 5 readings\), for 12 sessions/.test(s)));
 });
 
+test("a stock under the exchange's surveillance is not in the ten; one named after the draft was made leaves it at 8:00 AM (30 Dec 2026)", async () => {
+  const b = boot();
+  const flagged = new Set();
+  b.ten.flagOf = (s) => (flagged.has(s) ? { text: "On NSE's surveillance list ASM." } : null);
+  b.ten.groups = () => [{ id: "all", name: "All", group: "g", symbols: b.symbols }];
+  await b.ten.night({ trigger: "a test" });
+  const first = b.ten.list(MON).picks[0].symbol;
+  flagged.add(first);
+  b.state.now = at(MON, "08:00");
+  const rec = await b.ten.publish();
+  assert.equal(rec.stage, "final");
+  assert.equal(rec.picks.length, 10, "the next one moves up");
+  assert.ok(!rec.picks.some((p) => p.symbol === first) && !rec.groups.all.symbols.includes(first));
+  // published: a name that comes later in the day does not change the day's list
+  flagged.add(rec.picks[0].symbol);
+  assert.equal((await b.ten.publish()).picks.length, 10);
+  // and when the list cannot be made again, it goes out without the stock
+  const c = boot();
+  await c.ten.night({ trigger: "a test" });
+  const bad = c.ten.list(MON).picks[0].symbol;
+  c.ten.flagOf = (s) => (s === bad ? { text: "x" } : null);
+  c.ten.prepare = async () => {
+    throw new Error("no bars");
+  };
+  c.state.now = at(MON, "08:00");
+  const nine = await c.ten.publish();
+  assert.deepEqual([nine.picks.length, nine.picks[0].rank, nine.picks.some((p) => p.symbol === bad)], [9, 1, false]);
+});
+
 test("the ten are chosen only from the NIFTY 100, while the model still learns from every stock of the universe", async () => {
   // the "NIFTY 100" here: twenty of the quieter stocks and two of the far-moving banks
   const hundred = ["SBIN", "AXISBANK", ...Array.from({ length: 20 }, (_, j) => `S${j}`)];
