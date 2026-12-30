@@ -15,6 +15,7 @@
 // desk's order fills whatever the model leaves out. Text only: no timers here, and nothing can place an order.
 
 const { askDefault, team } = require("./mixture");
+const { markPicks } = require("./grounded");
 
 const SYSTEM = `You are the senior intraday trader reviewing a live scanner on a private NSE (India) desk. The desk reads every NIFTY 100 stock from the broker's live stream, every two seconds, on 5-minute bars: VWAP and the distance from it in ATRs, EMA 9 against EMA 21, Supertrend (10, 3), the MACD histogram, RSI (14), ADX (14) with +DI/−DI, ATR, Bollinger %B and the squeeze, the opening range (9:15–9:30) and its break, yesterday's high, low and close, the floor pivots and the CPR, volume against the usual at this time of day, strength against the NIFTY, and the order book's bids against offers. Each reading votes up or down with a weight: the score (−100…+100), the agreement (the share of the evidence that agrees), a lean for the next 15–30 minutes, and rules that make a stock ELIGIBLE for an intraday trade now (the entry window 9:30–14:45, a clear score with most evidence agreeing, the right side of VWAP, a trend or an opening-range break, live volume, liquidity, not stretched, room to the next level, a counter-trend trade only on stronger evidence). Each eligible stock has a plan: entry at the price, a stop behind the nearest structure, targets at 1.5R and 2.5R.
 
@@ -68,7 +69,7 @@ class ScanReviewer {
   async review(input, { fresh = false } = {}) {
     const r = await askDefault(this.ai, { system: SYSTEM, user: `The live scanner's candidates and the market:\n${JSON.stringify(input)}\n\nYour view?`, schema: SCHEMA, maxTokens: 4000, effort: "low", timeoutSec: 75, fresh, subject: { none: true } });
     if (!r.data) return null;
-    const d = r.data;
+    const d = markPicks(r.data, input); // a price or a success rate that was not sent is marked as such (30 Dec 2026)
     return {
       picks: (Array.isArray(d.picks) ? d.picks : []).slice(0, 20).map((p) => ({ symbol: str(p && p.symbol, 24).toUpperCase(), keep: Boolean(p && p.keep), thesis: str(p && p.thesis, 300), risk: str(p && p.risk, 240), confidence: ["low", "medium", "high"].includes(p && p.confidence) ? p.confidence : "low" })),
       summary: str(d.summary, 400),

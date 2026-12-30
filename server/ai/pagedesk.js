@@ -12,6 +12,7 @@
 const { providerOf, isFree, COMPANY_ORDER } = require("./providers");
 const { AiError } = require("./client");
 const { tag, askInTurn } = require("./engine");
+const { fitText, markAll, contextOf } = require("./grounded");
 
 const FREE = "nvidia";
 const TIMEOUT = 150000;
@@ -84,12 +85,13 @@ class PageDesk {
       const back = pid === FREE ? this.ai._settings().aiFreeBackup : null;
       if (back && this.ai.validModel(pid, back)) models.push(back);
     }
-    const request = { system, user: `THE PAGE'S FIGURES (data):\n${JSON.stringify(figures).slice(0, 60000)}`, schema: SCHEMA, maxTokens: 3500, effort: "high" };
+    const request = { system, user: `THE PAGE'S FIGURES (data):\n${fitText(figures, 60000)}`, schema: SCHEMA, maxTokens: 3500, effort: "high" };
     // the company's models in turn, through the engine's one loop (phase 5)
     let last = null;
     try {
       const { r, model: m } = await askInTurn(this.ai.engine, { providerId: pid, apiKey: this.ai._key(pid), timeoutMs: TIMEOUT }, models, request, { feature: `review-${page}`, brains: false });
-      return { data: r.data, provider: pid, company: providerOf(pid).name, model: r.servedBy || r.model || m, free: Boolean(isFree(pid)) };
+      // a success rate the page never gave is marked as such (30 Dec 2026, grounded.js)
+      return { data: markAll(r.data, contextOf(figures), { prices: false }).answer, provider: pid, company: providerOf(pid).name, model: r.servedBy || r.model || m, free: Boolean(isFree(pid)) };
     } catch (err) {
       last = err;
     }

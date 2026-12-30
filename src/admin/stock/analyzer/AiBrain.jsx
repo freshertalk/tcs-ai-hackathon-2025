@@ -231,6 +231,7 @@ function Analysts({ rows, running }) {
                 ) : (
                   <>
                     <p>{r.summary}</p>
+                    {r.planNote && <p className="ab-dim">{r.planNote}</p>}
                     {isNum(r.low) && isNum(r.high) && (
                       <p className="ab-dim">
                         Expects {inr(r.low)} – {inr(r.high)}.

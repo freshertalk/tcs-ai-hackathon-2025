@@ -13,6 +13,7 @@
 const { providerOf, isFree, COMPANY_ORDER } = require("./providers");
 const { AiError } = require("./client");
 const { tag, askInTurn } = require("./engine");
+const { fitText } = require("./grounded");
 
 const FREE = "nvidia";
 const TIMEOUT = 150000;
@@ -88,7 +89,7 @@ class RetroDesk {
       const back = pid === FREE ? this.ai._settings().aiFreeBackup : null;
       if (back && this.ai.validModel(pid, back)) models.push(back);
     }
-    const request = { system: SYSTEM, user: `THE RETROSPECTIVE'S FIGURES (worked out by the journal):\n${JSON.stringify(figures).slice(0, 60000)}`, schema: SCHEMA, maxTokens: 4500, effort: "high" };
+    const request = { system: SYSTEM, user: `THE RETROSPECTIVE'S FIGURES (worked out by the journal):\n${fitText(figures, 60000)}`, schema: SCHEMA, maxTokens: 4500, effort: "high" };
     // the company's models in turn, through the engine's one loop (phase 5)
     let last = null;
     try {

@@ -34,6 +34,7 @@ const { buildDirection } = require("../market/direction");
 const { buildOutlook } = require("../market/outlook");
 const { sheet } = require("./research");
 const { barStart } = require("../market/intraday");
+const G = require("./grounded");
 const KC = require("../market/situation");
 
 const SETTINGS_DEFAULT = { usePaid: true, paidDailyCap: 40, deadlineSec: 90 };
@@ -187,6 +188,24 @@ function consensusPlan(sideName, enginePlan, votes) {
   const risk = Math.abs(entry - stop);
   const long = sideName === "long";
   return { side: sideName, entry, stop, targets: [tgt, onTick(long ? entry + 2 * risk : entry - 2 * risk)].sort((a, b) => (long ? a - b : b - a)), riskPerShare: r2(risk), riskPct: r2((risk / entry) * 100), rewardToRisk: r2(Math.abs(tgt - entry) / risk), source: "consensus", n: mine.length };
+}
+
+/** What is wrong with the prices of a vote's plans, against what the analyst was sent. */
+const sideProblems = (v, side, sent) => (v[side].take ? G.planProblems({ side, entry: v[side].entry, stop: v[side].stop, targets: [v[side].target] }, sent) : []);
+function voteProblems(data, sent) {
+  const v = cleanVote(data);
+  return ["long", "short"].flatMap((side) => sideProblems(v, side, sent));
+}
+
+/** A vote without the plans that failed, without levels that were not sent, and with unknown figures marked. */
+function groundedVote(v, problems, sent) {
+  const out = { ...v, levels: v.levels.filter((x) => G.wasSent(x, sent)) };
+  if (problems.length) {
+    for (const side of ["long", "short"]) if (sideProblems(v, side, sent).length) out[side] = { take: false };
+    out.planNote = G.PLAN_NOTE;
+  }
+  for (const k of ["summary", "reasons", "risks", "change"]) if (out[k]) out[k] = G.markAll(out[k], sent).answer;
+  return out;
 }
 
 /** Plain arithmetic for a next-session plan (checkPlan's clock rules belong to the live session only). */
@@ -658,6 +677,7 @@ class Ensemble {
     if (analysts.length) {
       const brief = live ? await this._liveBrief(symbol, det) : await this._researchBrief(symbol, det, job.withAccount !== false);
       const user = `${live ? "Live" : "Next-session"} snapshot for ${symbol}:\n\n${JSON.stringify(brief)}\n\n---\n\nGive your reading.`;
+      const sent = G.contextOf(brief, { last: det.last, atr: live ? det.stats && det.stats.dailyAtr : det.range && det.range.atr, circuit: live ? det.circuit : null });
       const system = live ? LIVE_SYSTEM : RESEARCH_SYSTEM;
       const schema = live ? LIVE_SCHEMA : RESEARCH_SCHEMA;
       const sec = roster.settings.deadlineSec;
@@ -674,10 +694,11 @@ class Ensemble {
           const spec = { providerId: a.provider, apiKey: ai._key(a.provider), model: a.model, timeoutMs: Math.max(sec, 90) * 1000, repair: false };
           // through the AI Engine: the owner's brains for AI Live / AI Research, and the shared lane
           const client = ai.engine ? ai.engine.client(spec) : ai.brains ? ai.brains.wrap(makeClient({ ...spec, fetchImpl: ai.fetch })) : makeClient({ ...spec, fetchImpl: ai.fetch });
-          const r = await client.ask({ system, user, schema, maxTokens: 3500, effort: "low" });
-          const v = { ...cleanVote(r.data), id: a.id, name: a.name, company: a.company, lead: true, usage: r.usage, cached: Boolean(r.cached), ms: Date.now() - t0 };
+          // 30 Dec 2026 (server/ai/grounded.js): its prices must be ones it was given and in order; asked once more with the reasons, then left out
+          const { answer: r, problems } = await G.askTwice((more) => client.ask({ system, user: user + more, schema, maxTokens: 3500, effort: "low" }), (x) => voteProblems(x.data, sent));
+          const v = { ...groundedVote(cleanVote(r.data), problems, sent), id: a.id, name: a.name, company: a.company, lead: true, usage: r.usage, cached: Boolean(r.cached), ms: Date.now() - t0 };
           votes.push(v);
-          job.analysts[i] = { ...job.analysts[i], status: "answered", bias: v.bias, confidence: v.confidence, summary: v.summary, reasons: v.reasons, risks: v.risks, change: v.change, low: v.low, high: v.high, long: v.long, short: v.short, levels: v.levels, gap: v.gap, ms: v.ms, usage: v.usage };
+          job.analysts[i] = { ...job.analysts[i], status: "answered", bias: v.bias, confidence: v.confidence, summary: v.summary, reasons: v.reasons, risks: v.risks, change: v.change, low: v.low, high: v.high, long: v.long, short: v.short, ...(v.planNote ? { planNote: v.planNote } : {}), levels: v.levels, gap: v.gap, ms: v.ms, usage: v.usage };
           break;
         } catch (err) {
           job.analysts[i] = { ...job.analysts[i], status: "failed", error: err && err.message ? err.message : "failed", ms: Date.now() - t0 };
@@ -821,4 +842,4 @@ class Ensemble {
 require("./brains").register("ensemble-live", LIVE_SYSTEM, "AI Live analysts");
 require("./brains").register("ensemble-research", RESEARCH_SYSTEM, "AI Research analysts");
 
-module.exports = { Ensemble, combine, weigh, cleanVote, consensusPlan, sanePlan, judge, weightFromRecord, LIVE_SCHEMA, RESEARCH_SCHEMA, LIVE_SYSTEM, RESEARCH_SYSTEM };
+module.exports = { Ensemble, combine, weigh, cleanVote, consensusPlan, sanePlan, judge, weightFromRecord, voteProblems, groundedVote, LIVE_SCHEMA, RESEARCH_SCHEMA, LIVE_SYSTEM, RESEARCH_SYSTEM };

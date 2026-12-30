@@ -117,6 +117,7 @@ function DecisionCard({ symbol }) {
             </dl>
           )}
           {d.plan && d.plan.checks.filter((c) => !c.ok).map((c) => <p key={c.name} className="tr-note is-bad">{c.name}: {c.detail}</p>)}
+          {d.planNote && <p className="vd-note">{d.planNote}</p>}
           {d.levelNotes && <p className="vd-note">{d.levelNotes}</p>}
           <div className="rs-cols">
             <div>

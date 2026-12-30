@@ -37,6 +37,8 @@ const { DeskAgent } = require("./agent");
 const { AttachStore, promptBlock } = require("./attach");
 const { canSee } = require("./providers");
 const { deskVerdict } = require("./verdict");
+const G = require("./grounded");
+const { fitText } = G;
 const LINGO = require("./lingo"); // 11 Dec 2026: Hindi and Hinglish read for routing; names of companies read as symbols
 
 const MAX_Q = 4000; // characters of a question (it was 1500 before files could be attached)
@@ -167,6 +169,18 @@ const SNAP_PARTS = {
 const RESEARCH_WORDS = /\b(research|analy[sz]|deep|in.?depth|detailed|everything about|full picture|all data|thorough)\b/i;
 // a question about getting in now: the tape and the level map of the stock go with it (free, read beside everything else)
 const ENTRYISH = /\b(buy|sell|short|long|enter|entry|breakout|break.?down|momentum|scalp|order book|right now|good time)\b/i;
+
+/** An answer as it may be shown (server/ai/grounded.js): the failed plan's sentences taken out, unknown figures marked. */
+function grounded(ai, problems, ctx, wrong) {
+  const out = { ...ai };
+  if (problems.length) {
+    out.answer = G.withoutPlanLines(ai.answer).text;
+    out.actions = ai.actions.filter((a) => !wrong({ answer: a.text }).length);
+    out.forecast = { ...ai.forecast, scenarios: ai.forecast.scenarios.filter((x) => !wrong({ answer: x }).length) };
+    if (!out.answer.includes(G.PLAN_NOTE)) out.answer = `${out.answer}\n\n${G.PLAN_NOTE}`;
+  }
+  return { ...out, answer: G.markText(out.answer, ctx).text, actions: G.markAll(out.actions, ctx, { skip: ["kind"] }).answer, forecast: { ...out.forecast, scenarios: G.markAll(out.forecast.scenarios, ctx).answer } };
+}
 
 class TradeAI {
   constructor(ai) {
@@ -1157,22 +1171,27 @@ class TradeAI {
     const ordered = { asOf: data.asOf, plan: data.plan };
     for (const k of first) ordered[k] = data[k];
     for (const k of Object.keys(data)) if (ordered[k] === undefined) ordered[k] = data[k];
-    let json = JSON.stringify(ordered);
-    const cap = Math.min(tier.data, Math.max(MAX_DATA, level.tier.data || 0));
-    if (json.length > cap) json = `${json.slice(0, cap)}…(cut)`;
+    // 30 Dec 2026: data that does not fit loses whole sections, and the model is told which (it used to be cut in mid-number)
+    const json = fitText(ordered, Math.min(tier.data, Math.max(MAX_DATA, level.tier.data || 0)));
     const user = `${rules ? `THE DESK'S TRADING RULES (the skills file every AI feature reads, first part):\n${rules}\n\n` : ""}${convo ? `The conversation so far:\n${convo}\n\n` : ""}${filesBlock ? `${filesBlock}\n\n` : ""}${sightNote ? `NOTE: ${sightNote}\n\n` : ""}${images.length && !sightNote ? `The trader attached ${images.length} image${images.length === 1 ? "" : "s"} (below): read ${images.length === 1 ? "it" : "them"} with the data.\n\n` : ""}${who && who.first ? `The trader's first name is ${who.first}: use it once, naturally, in the first line. Positions, funds and orders in the DATA are ${who.first}'s own.\n\n` : ""}${lang === "hi" ? "LANGUAGE: the trader wrote in Hindi. Write the whole answer (the answer, the actions and the follow-up questions) in simple Hindi in Devanagari; keep stock symbols, numbers and common market words (stop-loss, target, VWAP, RSI) as they are.\n\n" : lang === "hinglish" ? "LANGUAGE: the trader wrote in Hinglish (Hindi in Latin letters, mixed with English). Write the whole answer (the answer, the actions and the follow-up questions) the same way, simple and natural; keep stock symbols and numbers as they are.\n\n" : ""}DATA (gathered now):\n${json}\n\nThe trader asks: ${q}`;
     // what this answer is about, for the shared research: the first stock of the question — or nothing
     const s0 = (plan.named || plan.symbols)[0] || "";
     const lastOf = s0 ? (data[`position_${s0}`] && data[`position_${s0}`].numbers ? data[`position_${s0}`].numbers.last : data[`stock_${s0}`] && data[`stock_${s0}`].quote ? data[`stock_${s0}`].quote.last : null) : null;
-    const r = askModels.length ? await askOne(this.ai, askModels, { ...(images.length && !sightNote ? { images: images.map((i) => ({ mediaType: i.mediaType, data: i.data })) } : {}), system: SYSTEM, user, schema: SCHEMA, maxTokens: tier.maxTokens, effort: level.effort, timeoutSec: tier.timeoutSec, onStep, fresh, subject: s0 ? { symbol: s0, last: lastOf } : { none: true } }) : { data: null, by: [], mergedBy: null, tried: [], fallback: false, usage: { input: 0, output: 0 } };
+    // 30 Dec 2026 (server/ai/grounded.js): the prices of a plan must be ones that were read, and in order; a plan that fails is
+    // asked for once more with the reasons, then taken out of the answer
+    const ctx = G.contextOf([data, q, convo, rules, filesBlock], { last: lastOf });
+    const held = Boolean(s0 && (data[`position_${s0}`] || (Array.isArray(data.positions) && data.positions.some((p) => p.symbol === s0))));
+    const wrong = (d) => (lastOf && (plan.named || plan.symbols).length === 1 ? G.textPlanProblems([d.answer, ...(d.actions || []).map((a) => a && a.text), ...((d.forecast && d.forecast.scenarios) || [])].join("\n"), ctx, { ordered: !held }) : []);
+    const ask = (more) => askOne(this.ai, askModels, { ...(images.length && !sightNote ? { images: images.map((i) => ({ mediaType: i.mediaType, data: i.data })) } : {}), system: SYSTEM, user: user + more, schema: SCHEMA, maxTokens: tier.maxTokens, effort: level.effort, timeoutSec: tier.timeoutSec, onStep, fresh, subject: s0 ? { symbol: s0, last: lastOf } : { none: true } });
+    const { answer: r, problems, asked } = askModels.length ? await G.askTwice(ask, (x) => (x.data ? wrong(x.data) : [])) : { answer: { data: null, by: [], mergedBy: null, tried: [], fallback: false, usage: { input: 0, output: 0 } }, problems: [], asked: 0 };
     tm.modelMs = Date.now() - tmod;
     const tried = [...ag.tried, ...(r.tried || [])];
     this._learn(tried);
-    if (tried.some((t) => t.ok && !t.cached)) this._countPaid();
+    if (tried.some((t) => t.ok && !t.cached)) for (let i = 0; i < Math.max(1, asked); i += 1) this._countPaid();
     const usage = { input: (r.usage ? r.usage.input : 0) + ag.usage.input, output: (r.usage ? r.usage.output : 0) + ag.usage.output };
     const st = this.settings();
     const why = models.length ? "The AI model did not answer just now" : !st.usePaid ? "TradeAI's AI model is switched off (TradeAI settings)" : st.paidToday >= st.paidDailyCap ? `Today's limit of ${st.paidDailyCap} model answers is reached (TradeAI settings)` : "No AI key is saved — the default model is Claude Sonnet 5.5; save the Anthropic key on the AI page";
-    const ai = r.data ? this._clean(r.data) : this.fallbackAnswer(q, data, why);
+    const ai = r.data ? grounded(this._clean(r.data), problems, ctx, wrong) : this.fallbackAnswer(q, data, why);
     // the desk's card beside the model's words (5 Dec 2026): the same engines the rest of DrishtiAI shows, drawn by the page
     let deskCard = null;
     try {

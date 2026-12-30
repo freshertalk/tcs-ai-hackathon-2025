@@ -14,9 +14,9 @@ const { AiService } = require("../ai/service");
 
 const KEYS = { anthropic: "sk-ant-api03-TESTONLYtestonlyTESTONLY1234567890abcd", openai: "sk-TESTONLYtestonlyTESTONLY1234567890abcd" };
 const json = (status, obj) => new Response(JSON.stringify(obj), { status, headers: { "content-type": "application/json" } });
-const REPLY = (by) => ({ answer: `${by}: SBIN looks firm.`, datapoints: [{ label: "VWAP", value: "803.2" }], actions: [{ kind: "corrective", text: "Keep the stop at 799." }], forecast: { lean: "up", horizon: "next 30 minutes", scenarios: ["Above 809: 813"] }, confidence: "medium", followups: ["What if it breaks 799?"] });
+const REPLY = (by) => ({ answer: `${by}: SBIN looks firm.`, datapoints: [{ label: "VWAP", value: "803.2" }], actions: [{ kind: "corrective", text: "Keep the stop at 803.2." }], forecast: { lean: "up", horizon: "next 30 minutes", scenarios: ["Above 809: 813"] }, confidence: "medium", followups: ["What if it breaks 799?"] });
 
-function boot({ fail = {}, steps = [] } = {}) {
+function boot({ fail = {}, steps = [], reply = REPLY } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-tai-"));
   const calls = []; // the answers asked of a model
   const plans = []; // the agent's planning steps (ai/agent.js), answered from `steps` in order
@@ -34,7 +34,7 @@ function boot({ fail = {}, steps = [] } = {}) {
       }
       calls.push({ company: "anthropic", model: body.model, maxTokens: body.max_tokens, effort: body.output_config && body.output_config.effort, user: body.messages[0].content });
       if (fail.anthropic) return json(400, { type: "error", error: { type: "invalid_request_error", message: "down" } });
-      return json(200, { id: "m", type: "message", role: "assistant", model: body.model, content: [{ type: "text", text: JSON.stringify(REPLY(body.model)) }], stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 500, output_tokens: 120 } });
+      return json(200, { id: "m", type: "message", role: "assistant", model: body.model, content: [{ type: "text", text: JSON.stringify(reply(body.model)) }], stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 500, output_tokens: 120 } });
     }
     if (u.includes("api.openai.com")) {
       // the fallback company (OpenAI-style chat completions)
@@ -46,7 +46,7 @@ function boot({ fail = {}, steps = [] } = {}) {
       }
       calls.push({ company: "openai", model: body.model, user: user.content });
       if (fail.openai) return json(400, { error: { message: "down" } });
-      return json(200, { model: body.model, choices: [{ message: { role: "assistant", content: JSON.stringify(REPLY(body.model)) }, finish_reason: "stop" }], usage: { prompt_tokens: 500, completion_tokens: 120 } });
+      return json(200, { model: body.model, choices: [{ message: { role: "assistant", content: JSON.stringify(reply(body.model)) }, finish_reason: "stop" }], usage: { prompt_tokens: 500, completion_tokens: 120 } });
     }
     return json(404, {});
   };
@@ -79,6 +79,17 @@ function boot({ fail = {}, steps = [] } = {}) {
   };
   return { ai, calls, plans };
 }
+
+test("a plan whose prices were never read is asked for once more, then left out with one plain sentence (30 Dec 2026)", async () => {
+  const made = (by) => ({ ...REPLY(by), answer: "SBIN is firm above VWAP.\n- Buy above 806, stop 770, target 850.\nIt wins 80% of the time.", actions: [{ kind: "proactive", text: "Buy with a stop at 770." }, { kind: "watch", text: "Watch 812." }], forecast: { lean: "up", horizon: "today", scenarios: [] } });
+  const { ai, calls } = boot({ reply: made });
+  ai.setSettings({ provider: "anthropic", apiKey: KEYS.anthropic });
+  const r = await ai.tradeai.answer("Should I buy SBIN here?", { owner: false });
+  assert.equal(calls.length, 2, "asked once more, never a third time");
+  assert.match(calls[1].user, /its plan did not pass:\n- the stop 770 is not a price in the data/);
+  assert.equal(r.answer, "SBIN is firm above VWAP.\nIt wins 80% (not in the data) of the time.\n\nIts stop and target did not match the prices it was given, so they are not shown.");
+  assert.deepEqual(r.actions.map((a) => a.text), ["Watch 812."]);
+});
 
 test("the plan finds the stocks and the data a question needs", async () => {
   const { ai } = boot();

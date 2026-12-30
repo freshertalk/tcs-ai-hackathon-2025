@@ -13,6 +13,7 @@
 const { providerOf, isFree, COMPANY_ORDER } = require("./providers");
 const { AiError } = require("./client");
 const { tag, askInTurn } = require("./engine");
+const G = require("./grounded");
 
 const FREE = "nvidia";
 const TIMEOUT = 150000;
@@ -43,6 +44,34 @@ const SCHEMA = obj({
   checklist: list(str),
 });
 tag(SYSTEM, "stock-research", "Research · one stock");
+
+const MAX_DATA = 60000;
+// what must reach the model when the dossier is too long: the price, the plan and the levels before the background
+const ORDER = ["symbol", "asOf", "quote", "session", "daily", "consensus", "forecaster", "events", "yourRecord", "earlyCalls", "evidence", "market", "delivery", "setup", "news", "habits", "world"];
+
+/** What the answer's prices are checked against (30 Dec 2026, server/ai/grounded.js). */
+function checkedAgainst(sections) {
+  const q = sections.quote || {};
+  const last = typeof q.last === "number" ? q.last : null;
+  const atrPct = sections.daily && typeof sections.daily.atrPct === "number" ? sections.daily.atrPct : null;
+  return G.contextOf(sections, { last, atr: last && atrPct ? (last * atrPct) / 100 : null, circuit: q.upperCircuit && q.lowerCircuit ? { upper: q.upperCircuit, lower: q.lowerCircuit } : null });
+}
+const planProblems = (d, ctx) => (d && d.plan && ctx.last ? ["long", "short"].flatMap((side) => G.textPlanProblems(d.plan[side], ctx, { side })) : []);
+
+/** The answer as it may be shown: no plan that failed, no level that was not sent, unknown figures marked. */
+function shown(d, ctx) {
+  if (!d || typeof d !== "object") return d;
+  const out = { ...d };
+  if (d.plan && ctx.last) {
+    const bad = ["long", "short"].filter((side) => G.textPlanProblems(d.plan[side], ctx, { side }).length);
+    if (bad.length) {
+      out.plan = { ...d.plan, ...Object.fromEntries(bad.map((side) => [side, "not shown"])) };
+      out.planNote = G.PLAN_NOTE;
+    }
+  }
+  if (Array.isArray(d.levels) && ctx.last) out.levels = d.levels.filter((l) => l && G.plainNumbers(l.price).every((n) => G.wasSent(n.v, ctx)));
+  return G.markAll(out, ctx, { skip: ["stance", "conviction", "kind", "price", "planNote"] }).answer;
+}
 
 class StockDesk {
   constructor({ ai }) {
@@ -76,12 +105,24 @@ class StockDesk {
       const back = pid === FREE ? this.ai._settings().aiFreeBackup : null;
       if (back && this.ai.validModel(pid, back)) models.push(back);
     }
-    const request = { system: SYSTEM, user: `THE DESK'S RESEARCH ON THIS STOCK (data):\n${JSON.stringify(figures).slice(0, 60000)}`, schema: SCHEMA, maxTokens: 4000, effort: "high" };
+    // the dossier's own parts, the events and the record side by side, so that what does not fit is left out whole
+    const { dossier, ...rest } = figures || {};
+    const sections = { ...(dossier && typeof dossier === "object" ? dossier : {}), ...rest };
+    const ctx = checkedAgainst(sections);
+    const request = { system: SYSTEM, user: `THE DESK'S RESEARCH ON THIS STOCK (data):\n${G.fitText(sections, MAX_DATA, ORDER)}`, schema: SCHEMA, maxTokens: 4000, effort: "high" };
     // the company's models in turn, through the engine's one loop (phase 5)
     let last = null;
     try {
-      const { r, model: m } = await askInTurn(this.ai.engine, { providerId: pid, apiKey: this.ai._key(pid), timeoutMs: TIMEOUT }, models, request, { feature: "stock-research", brains: false });
-      return { data: r.data, provider: pid, company: providerOf(pid).name, model: r.servedBy || r.model || m, free: Boolean(isFree(pid)) };
+      let m = "";
+      const { answer: r } = await G.askTwice(
+        async (more) => {
+          const x = await askInTurn(this.ai.engine, { providerId: pid, apiKey: this.ai._key(pid), timeoutMs: TIMEOUT }, models, more ? { ...request, user: request.user + more } : request, { feature: "stock-research", brains: false });
+          m = x.model;
+          return x.r;
+        },
+        (x) => planProblems(x.data, ctx)
+      );
+      return { data: shown(r.data, ctx), provider: pid, company: providerOf(pid).name, model: r.servedBy || r.model || m, free: Boolean(isFree(pid)) };
     } catch (err) {
       last = err;
     }

@@ -15,6 +15,7 @@
 // at the time, so its record can be looked at later. It advises; it never places an order.
 
 const crypto = require("crypto");
+const G = require("./grounded");
 
 const NAME = "ai/decisions.json";
 const KEEP = 200;
@@ -124,18 +125,23 @@ class Decision {
       const odds = typeof this.ai.market.edge === "function" ? this.ai.market.edge(symbol).catch(() => null) : null;
       const [{ brief, verdict }, profile, edge] = await Promise.all([this.ai.brief(symbol), this.ai.market.behaviour(symbol), odds]);
       const user = `Trading-skills file:\n\n${this.ai.playbook.read()}\n\n---\n\nTODAY for ${symbol}:\n\n${JSON.stringify(brief)}\n\n---\n\nITS HABITS (behaviour profile, past year of daily bars):\n\n${JSON.stringify(slimProfile(profile))}\n\n---\n\nMEASURED ODDS (similar past days, and the forward test of such calls on this stock):\n\n${JSON.stringify(slimEdge(edge))}\n\n---\n\nGive the decision for ${symbol}.`;
-      const answer = await client.ask({ system: DECISION_SYSTEM, user, schema: DECISION_SCHEMA, effort: "medium", maxTokens: 12000 });
-      const d = answer.data;
+      const day = verdict.day || {};
+      const ctx = { last: verdict.last, atr: verdict.movement.atr, circuit: verdict.circuit, session: day.session || null };
+      // the model names no kind of entry: beyond the price it is a break, back from it a pullback (a break used to fail as "not at market")
+      const kindOf = (x) => (Math.abs(x.entry - ctx.last) <= 0.15 * ctx.atr ? "at_market" : x.entry > ctx.last === (x.decision === "buy") ? "breakout" : "pullback");
+      const checked = (x) =>
+        x.decision === "buy" || x.decision === "sell"
+          ? this.checkPlan({ horizon: x.decision === "sell" || x.horizon !== "swing" ? "intraday" : "swing", action: x.decision === "buy" ? "long" : "short", entry_type: kindOf(x), entry: x.entry, stop: x.stop, targets: x.targets, rationale: x.thesis, invalidation: x.invalidation }, ctx)
+          : null;
+      // 30 Dec 2026 (server/ai/grounded.js): the plan's prices go through the strategist's mechanical checks and must be prices
+      // that were sent; a plan that fails is asked for once more with the reasons, and is not shown when it fails again
+      const sent = G.contextOf({ brief, profile: slimProfile(profile), edge: slimEdge(edge) }, ctx);
+      const { answer, problems } = await G.askTwice((more) => client.ask({ system: DECISION_SYSTEM, user: user + more, schema: DECISION_SCHEMA, effort: "medium", maxTokens: 12000 }), (a) => G.checkedPlanProblems(checked(a.data), sent));
+      const d = G.markAll(answer.data, sent, { skip: ["decision", "horizon", "heading", "confidence"] }).answer;
       const decision = ["buy", "sell", "hold", "wait", "avoid"].includes(d.decision) ? d.decision : "wait";
       const horizon = d.horizon === "swing" ? "swing" : "intraday";
-      // the plan's prices go through the strategist's mechanical checks
-      let plan = null;
-      if (decision === "buy" || decision === "sell") {
-        const day = verdict.day || {};
-        const ctx = { last: verdict.last, atr: verdict.movement.atr, circuit: verdict.circuit, session: day.session || null };
-        const c = this.checkPlan({ horizon: decision === "sell" ? "intraday" : horizon, action: decision === "buy" ? "long" : "short", entry_type: "at_market", entry: d.entry, stop: d.stop, targets: d.targets, rationale: d.thesis, invalidation: d.invalidation }, ctx);
-        plan = { side: c.plan.side, entry: c.plan.entry, stop: c.plan.stop, targets: c.plan.targets, checks: c.checks, checkStatus: c.status, notes: c.notes };
-      }
+      const c = checked(answer.data);
+      const plan = c && !problems.length ? { side: c.plan.side, entry: c.plan.entry, stop: c.plan.stop, targets: c.plan.targets, checks: c.checks, checkStatus: c.status, notes: c.notes } : null;
       const out = {
         id: crypto.randomBytes(6).toString("hex"),
         at: new Date(this.ai.now()).toISOString(),
@@ -154,7 +160,8 @@ class Decision {
         odds: edge && edge.available ? { asOf: edge.asOf, best: edge.best, warning: edge.warning } : null,
         conflicts: list(d.conflicts, 4, 400),
         plan,
-        levelNotes: str(d.level_notes, 500),
+        ...(problems.length ? { planNote: G.PLAN_NOTE } : {}),
+        levelNotes: problems.length ? "" : str(d.level_notes, 500),
         invalidation: str(d.invalidation, 400),
         watch: list(d.watch, 4, 300),
         engine: { intraday: verdict.day && verdict.day.available ? verdict.day.state : null, swing: verdict.direction },

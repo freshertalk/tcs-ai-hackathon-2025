@@ -19,6 +19,7 @@
 // the map before anything is shown, and scores each set after the close.
 
 const { askDefault, team } = require("./mixture");
+const G = require("./grounded");
 
 const SYSTEM = `You are the exit advisor on a private NSE (India) intraday trading desk. One trader holds ONE open intraday (MIS) position; you are asked, at this moment, whether to keep it. The trader decides and acts; you never place orders. Intraday positions are squared off by Zerodha at 3:25 PM in every stock (every stock trades to 3:30 PM; the closing auction starts at 3:31 PM; the snapshot's minutes to the square-off already count to it).
 
@@ -80,6 +81,25 @@ const price = (x) => (typeof x === "number" && Number.isFinite(x) && x > 0 ? Mat
 
 const subjectOf = (snapshot) => (snapshot && snapshot.position ? { symbol: snapshot.position.symbol, last: snapshot.position.last } : null);
 
+/**
+ * What is wrong with the prices of an exit opinion (30 Dec 2026, server/ai/grounded.js): the stop belongs on the losing side of
+ * the last price and no further away than the coach's, and both prices must be ones that were sent.
+ */
+function exitProblems(d, snapshot, ctx) {
+  const pos = (snapshot && snapshot.position) || {};
+  const coach = snapshot && snapshot.deskExitCoach ? snapshot.deskExitCoach.stop : null;
+  const out = [];
+  const stop = price(d && d.stop);
+  const exit = price(d && d.exit_price);
+  const long = pos.side !== "short";
+  if (stop && pos.last) {
+    if (long ? stop >= pos.last : stop <= pos.last) out.push(`the stop ${stop} is on the wrong side of the last price ${pos.last} for a ${long ? "long" : "short"}`);
+    else if (typeof coach === "number" && (long ? stop < coach * 0.9995 : stop > coach * 1.0005)) out.push(`the stop ${stop} is further from the price than the coach's stop ${coach}`);
+  }
+  for (const [name, v] of [["stop", stop], ["exit price", exit]]) if (v && !G.wasSent(v, ctx)) out.push(`the ${name} ${v} is not a price in the data`);
+  return out;
+}
+
 class ExitAdvisor {
   constructor(ai) {
     this.ai = ai;
@@ -94,15 +114,17 @@ class ExitAdvisor {
    * @returns { action, exitPrice, stop, confidence, reason, watch, by, cached } or null when no model answered
    */
   async advise(snapshot, { fresh = false } = {}) {
-    const r = await askDefault(this.ai, { system: SYSTEM, user: `The position now:\n${JSON.stringify(snapshot)}\n\nKeep it, or leave?`, schema: SCHEMA, maxTokens: 3000, effort: "low", timeoutSec: 45, fresh, subject: subjectOf(snapshot) });
+    const ctx = G.contextOf(snapshot, { last: snapshot && snapshot.position ? snapshot.position.last : null });
+    const ask = (more) => askDefault(this.ai, { system: SYSTEM, user: `The position now:\n${JSON.stringify(snapshot)}\n\nKeep it, or leave?${more}`, schema: SCHEMA, maxTokens: 3000, effort: "low", timeoutSec: 45, fresh, subject: subjectOf(snapshot) });
+    const { answer: r, problems } = await G.askTwice(ask, (a) => (a.data ? exitProblems(a.data, snapshot, ctx) : []));
     if (!r.data) return null;
-    const d = r.data;
+    const d = { ...r.data, ...(problems.length ? { exit_price: null, stop: null } : {}), reason: G.markText(r.data.reason, ctx).text, watch: G.markText(r.data.watch, ctx).text };
     return {
       action: ["hold", "tighten", "book-part", "exit-now"].includes(d.action) ? d.action : "hold",
       exitPrice: price(d.exit_price),
       stop: price(d.stop),
       confidence: ["low", "medium", "high"].includes(d.confidence) ? d.confidence : "low",
-      reason: str(d.reason, 400),
+      reason: problems.length ? `${str(d.reason, 400)} ${G.PLAN_NOTE}` : str(d.reason, 400),
       watch: str(d.watch, 240),
       by: r.by[0] || "AI",
       cached: (r.tried || []).some((t) => t.ok && t.cached),
@@ -137,4 +159,4 @@ class ExitAdvisor {
 require("./brains").register("exit", SYSTEM, "Exit advisor (Execution Lab)");
 require("./brains").register("exit-levels", LEVELS_SYSTEM, "Exit levels research (Execution Lab)");
 
-module.exports = { ExitAdvisor, SYSTEM, SCHEMA, LEVELS_SYSTEM, LEVELS_SCHEMA };
+module.exports = { ExitAdvisor, SYSTEM, SCHEMA, LEVELS_SYSTEM, LEVELS_SCHEMA, exitProblems };

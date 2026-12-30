@@ -15,6 +15,7 @@
 const crypto = require("crypto");
 const { AiError } = require("./client");
 const { buildDirection } = require("../market/direction");
+const G = require("./grounded");
 
 const KEEP = 20;
 const MAX_STOCKS = 12;
@@ -231,10 +232,14 @@ class Research {
         if (client) {
           job.step = "analysis";
           const user = `Trading-skills file:\n\n${ai.playbook.read()}\n\n---\n\n${job.phase === "pre" ? "PRE-MARKET" : "POST-MARKET"} research for ${symbol}. Data sheet:\n\n${JSON.stringify(brief)}\n\n---\n\nThe desk's own multi-lens direction (arithmetic on the readings, including the forward-tested measured odds) — agree or disagree with it, and say why:\n\n${JSON.stringify(row.direction)}\n\n---\n\nWrite the research note for ${symbol}.`;
-          const answer = await client.ask({ system: RESEARCH_SYSTEM, user, schema: RESEARCH_SCHEMA, effort: "medium", maxTokens: 12000 });
-          const d = answer.data;
+          // 30 Dec 2026: its levels and triggers must be prices that were sent (server/ai/grounded.js)
+          const sent = G.contextOf({ brief, direction: row.direction }, { last: verdict.last, atr: verdict.movement ? verdict.movement.atr : null, circuit: job.phase === "pre" ? verdict.circuit : null });
+          const triggers = (x) => ["long", "short"].flatMap((side) => G.textPlanProblems((x.plan || {})[`${side}_trigger`], sent, { side }));
+          const { answer, problems } = await G.askTwice((more) => client.ask({ system: RESEARCH_SYSTEM, user: user + more, schema: RESEARCH_SCHEMA, effort: "medium", maxTokens: 12000 }), (a) => triggers(a.data));
+          const d = G.markAll(answer.data, sent, { skip: ["bias", "conviction"] }).answer;
           const kl = d.key_levels || {};
-          const pl = d.plan || {};
+          const pl = problems.length ? { ...(d.plan || {}), long_trigger: "", short_trigger: "" } : d.plan || {};
+          const sentOnly = (xs) => nums(xs, 4).filter((v) => G.wasSent(v, sent));
           row.note = {
             bias: ["bullish", "bearish", "neutral"].includes(d.bias) ? d.bias : "neutral",
             conviction: ["low", "medium", "high"].includes(d.conviction) ? d.conviction : "low",
@@ -242,12 +247,13 @@ class Research {
             trend: str(d.trend, 700),
             momentum: str(d.momentum, 700),
             volume: str(d.volume_and_volatility, 700),
-            levels: { resistances: nums(kl.resistances, 4), supports: nums(kl.supports, 4), pivot: Number(kl.pivot) > 0 ? Number(kl.pivot) : null, note: str(kl.note, 500) },
+            levels: { resistances: sentOnly(kl.resistances), supports: sentOnly(kl.supports), pivot: Number(kl.pivot) > 0 && G.wasSent(Number(kl.pivot), sent) ? Number(kl.pivot) : null, note: str(kl.note, 500) },
             scenarios: (Array.isArray(d.scenarios) ? d.scenarios : []).slice(0, 4).map((s) => ({ if: str(s.if, 300), then: str(s.then, 300) })),
             setups: list(d.setups_to_watch, 5, 300),
             news: str(d.news_read, 600),
             risks: list(d.risks, 5, 300),
             plan: { long: str(pl.long_trigger, 300), short: str(pl.short_trigger, 300), invalidation: str(pl.invalidation, 300), standAside: str(pl.stand_aside_if, 300) },
+            ...(problems.length ? { planNote: G.PLAN_NOTE } : {}),
             checklist: list(d.checklist, 5, 200),
             usage: answer.usage,
           };

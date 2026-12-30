@@ -182,6 +182,7 @@ function StockNote({ row, onOpen, first = false }) {
           </div>
         </dl>
       )}
+      {n && n.planNote && <p className="vd-note">{n.planNote}</p>}
       {n && (
         <details className="rs-sec">
           <summary>

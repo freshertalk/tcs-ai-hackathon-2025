@@ -436,6 +436,7 @@ export function Analyst({ ai, symbol, onDone }) {
                   <dd>{r.plan && r.plan.standAside}</dd>
                 </div>
               </dl>
+              {r.planNote && <p className="rx-dim">{r.planNote}</p>}
             </div>
             <div>
               <h4>Levels that matter</h4>
