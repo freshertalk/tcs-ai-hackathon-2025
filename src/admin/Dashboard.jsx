@@ -215,6 +215,9 @@ function Workspaces({ user, hidden = [] }) {
   );
 }
 
+/** A phone: the long list of choices about the page's own look starts folded there (30 Dec 2026), its bar says what is inside. */
+const onPhone = () => typeof window.matchMedia === "function" && Boolean((window.matchMedia("(max-width: 640px)") || {}).matches);
+
 export default function Dashboard() {
   const { user, emailReady } = useAuth();
   const [s, setS] = useState(null);
@@ -495,7 +498,7 @@ export default function Dashboard() {
             </section>
           </Fold>
 
-          <Fold id="customize" title="Customize" note="what this page and the terminal show">
+          <Fold id="customize" title="Customize" note="what this page and the terminal show" startClosed={onPhone()}>
             <CustomizeCard />
           </Fold>
         </HomePart>

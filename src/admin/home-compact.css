@@ -230,6 +230,35 @@
   .adm .hm.hm--kite.hm--soft.hm--compact {
     --hs-gap: 6px;
   }
+  /* a system card on a phone: its name and state on one line, what it says under them */
+  .adm .hm.hm--compact .hm-sys__row {
+    gap: 6px;
+  }
+  .adm .hm.hm--compact .hm-sys__tile > button {
+    align-items: center;
+    gap: 10px;
+    padding: 7px 12px;
+  }
+  .adm .hm.hm--compact .hm-sys__ico {
+    width: 30px;
+    height: 30px;
+    margin-top: 0;
+  }
+  .adm .hm.hm--compact .hm-sys__txt {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 8px;
+  }
+  .adm .hm.hm--compact .hm-sys__v {
+    font-size: var(--t-base);
+  }
+  .adm .hm.hm--compact .hm-sys__txt small {
+    flex: 1 0 100%;
+  }
+  .adm .hm.hm--compact .hm-sets__grid {
+    gap: 6px;
+  }
   /* the next trading day: its date and times, the countdown, today's state and the next day off; the calendar's own check is
      said here only when it does not match */
   .adm .hm.hm--kite.hm--soft.hm--compact .ns--main {
