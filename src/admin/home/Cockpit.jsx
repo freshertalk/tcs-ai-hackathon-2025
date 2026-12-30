@@ -6,7 +6,7 @@
 //   YOUR MONEY    today's P&L with the net after charges, the daily goal, the loss room left, open positions and whether
 //                 each has a stop, the margin free, the trading switch — the SAME account object the Account block further
 //                 down shows, so no figure can differ on one screen
-//   A LOOK NOW    the first of what needs a look (no stop-loss, a square-off near, the risk guard)
+//   WHAT TO DO    first of all, in three lines at most (doNow.js, 30 Dec 2026): what needs a look, then what this hour is for
 //   THE WAYS IN   the workspaces a trading day uses, one press away
 // and, under the indices, IN PLAY: the followed stocks with a trade in play by the Desk's own live call, the strongest first,
 // with the entry, stop and target — the same calls and scores the Watchlist and the Desk show (server/watchboard.js inPlay).
@@ -16,6 +16,7 @@ import React from "react";
 import { useExchangeNow } from "../clock/exchangeClock";
 import { countdown } from "../NextSession";
 import { moneyTiles, railOf } from "./sessionRail";
+import { stepsOf } from "./doNow";
 import { num, percent, price, tone } from "./homeData";
 import { signed } from "../stock/analyzer/format";
 import { istTime } from "./MarketPanels";
@@ -50,14 +51,15 @@ function Rail({ rail }) {
 /**
  * @param ns        the next-session answer (useNextSession) — the session rail reads its times and phases
  * @param account   homeData.accountNumbers(...) or null; `status` the trading status; `mine` may this person see an account
+ * @param inPlay    the watchlist's live calls, and `links` { desk(symbol), positions, review }: for what to do now
  * @param launch    [{ label, href }] the workspaces to open from here
  */
-export function Cockpit({ ns, mine = false, status = null, account = null, accountError = "", launch = [], deskHref }) {
+export function Cockpit({ ns, mine = false, status = null, account = null, accountError = "", launch = [], deskHref, inPlay = null, links = {} }) {
   const now = useExchangeNow(15000);
   const rail = railOf(ns && ns.data, now);
   const connected = Boolean(status && status.connected);
   const tiles = mine && connected ? moneyTiles(account, status) : [];
-  const attn = (mine && connected && account && account.attention) || [];
+  const steps = stepsOf({ rail, mine, status, account: mine && connected ? account : null, inPlay, links });
   if (!rail && !mine && !launch.length) return null;
   const running = rail && rail.state === "running";
   return (
@@ -71,6 +73,16 @@ export function Cockpit({ ns, mine = false, status = null, account = null, accou
           </span>
         )}
       </header>
+      {steps.length > 0 && (
+        <ol className="ck-attn" aria-label="What to do now">
+          {steps.map((x) => (
+            <li key={x.id} className={`is-${x.level}`}>
+              <i aria-hidden="true">{x.level === "danger" ? "!" : x.level === "go" ? "→" : "•"}</i>
+              <span>{x.href ? <a href={x.href} target="_blank" rel="noopener noreferrer">{x.text}</a> : x.text}</span>
+            </li>
+          ))}
+        </ol>
+      )}
       {/* outside the session the card of the next trading day, just above, has its date, its times and the countdown */}
       {running && (
         <div className="ck-when">
@@ -108,17 +120,6 @@ export function Cockpit({ ns, mine = false, status = null, account = null, accou
               )}
             </li>
           ))}
-        </ul>
-      )}
-      {attn.length > 0 && (
-        <ul className="ck-attn" aria-label="Needs a look now">
-          {attn.slice(0, 2).map((a) => (
-            <li key={a.id} className={`is-${a.level}`}>
-              <i aria-hidden="true">{a.level === "danger" ? "!" : "•"}</i>
-              <span>{a.text}</span>
-            </li>
-          ))}
-          {attn.length > 2 && <li className="is-more">and {plural(attn.length - 2, "more")} under Your account</li>}
         </ul>
       )}
       {launch.length > 0 && (

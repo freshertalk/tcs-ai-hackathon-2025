@@ -23,3 +23,6 @@ On three years of hourly bars of the same stocks (412 sessions ranked at 11:15, 
 
 ## The kind of day
 The forecaster now knows two kinds of day it cannot read from a chart: a stock's results day (from the exchange's board-meeting list) and the monthly expiry. It says so on the card, and counts apart how its band held on them. On 46 sessions the band held 70% on expiry and 71% on days of high India VIX, against 73% on the rest: the difference is small, so the band itself was not changed.
+
+## What was measured and not added
+Sector strength, India VIX and the Bank Nifty were tried as inputs of the short forecaster too (99 stocks, 30 unseen sessions of 5-minute bars). At 15 minutes the squared miss against "no change" went from −0.05% to −0.05% with the sector and to −0.40% with VIX and the Bank Nifty; at 60 minutes from −0.03% to −0.05% and −0.48%. Inputs that make a forecast worse are not added because they sound right. The ranking above, which looks hours ahead and only at stocks against each other, does read the sector and the kind of day.

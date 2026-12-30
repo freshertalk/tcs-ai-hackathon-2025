@@ -79,9 +79,9 @@ test("while the day runs: the phase now, what comes next by the clock, the day a
   expect(tiles.querySelector(".is-risk").classList.contains("is-danger")).toBe(true);
   // the tiles are your own money: inside a zone that "Hide amounts" stars
   expect(tiles.classList.contains("ck-money")).toBe(true);
-  // the first two of what needs a look, and how many more
-  const attn = within(band).getByRole("list", { name: "Needs a look now" });
-  expect([...attn.querySelectorAll("li")].map((li) => li.textContent)).toEqual(["!No stop-loss order in today’s order book for TATASTEEL.", "•80% of today’s loss limit is used.", "and 1 more under Your account"]);
+  // what to do now: the two most urgent of what needs a look (the rest are under Your account)
+  const attn = within(band).getByRole("list", { name: "What to do now" });
+  expect([...attn.querySelectorAll("li")].map((li) => li.textContent)).toEqual(["!No stop-loss order in today’s order book for TATASTEEL.", "•80% of today’s loss limit is used."]);
   // the ways in open in their own tab
   const ways = within(band).getByRole("navigation", { name: "Open a trading workspace" });
   expect([...ways.querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href"), a.target])).toEqual([

@@ -109,11 +109,10 @@ function sayOf({ day, buy, sell, signs, blind, shut, next, opensToday, stand }) 
   const on = day.state === "long" ? buy : day.state === "short" ? sell : null;
   if (on && on.state === "in play") {
     const long = on.side === "long";
-    const [a, b] = on.targets;
-    const odds = num(a.first) ? ` The first target comes before the stop about ${a.first} times in 100${b && num(b.first) ? `, the second ${b.first}` : ""}; most such trades end at the square-off.` : "";
-    // 30 Dec 2026: it said "in play" whatever such calls had been worth; the record decides (market/standing.js)
-    if (!stand.act) return `${lean}. The ${long ? "buy" : "sell"} side has triggered near ${fx(on.entry)}. Watch it, do not enter on this alone: ${stand.text}. The idea is wrong ${long ? "below" : "above"} ${fx(on.stop)}.${odds}`;
-    return `${lean}. The ${long ? "buy" : "sell"} is in play near ${fx(on.entry)}: wrong ${long ? "below" : "above"} ${fx(on.stop)}.${odds}`;
+    // 30 Dec 2026: it said "in play" whatever such calls had been worth; the record decides (market/standing.js). Its figures and the
+    // targets' odds stand under this sentence, once: said here as well, the sentence was eight lines on a phone
+    if (!stand.act) return `${lean}. The ${long ? "buy" : "sell"} side has triggered near ${fx(on.entry)}. Watch only: such calls ${stand.proof === "losing" ? "have lost money" : "are not proven to pay"} after charges. Wrong ${long ? "below" : "above"} ${fx(on.stop)}.`;
+    return `${lean}. The ${long ? "buy" : "sell"} is in play near ${fx(on.entry)}: wrong ${long ? "below" : "above"} ${fx(on.stop)}.`;
   }
   const wait = day.plan && day.plan.side === "long" ? buy : day.plan && day.plan.side === "short" ? sell : null;
   if (wait) return `${lean}. Wait: ${wait.side === "long" ? "buy" : "sell"} at ${fx(wait.entry)} ${wait.how}${num(wait.chance) ? `, reached about ${wait.chance} times in 100 from here` : ""}. No trade before that.`;

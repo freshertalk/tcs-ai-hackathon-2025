@@ -282,8 +282,8 @@ export default function TradePlan({ symbol, state, extra = [] }) {
 
       <small className="tp__foot">
         {d.record && d.record.setup ? `${d.setup ? d.setup.name : d.losing && d.losing.id !== "level" ? d.losing.name : "Level breaks"}: ${rLine(d.record.setup)}. ` : grade !== "none" ? "No settled calls of this kind yet: its record builds as the desk runs. " : ""}
-        {d.stand && watch ? `Not proven yet: ${d.stand.text}. ` : d.setup && d.setup.proof !== "proven" ? "Not proven on your server yet. " : ""}
-        A count of evidence, not a promise and not advice.
+        {d.stand && watch ? "" : d.setup && d.setup.proof !== "proven" ? "Not proven on your server yet. " : ""}
+        A reading, not a promise and not advice.
       </small>
     </section>
   );

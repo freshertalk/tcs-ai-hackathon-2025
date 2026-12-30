@@ -202,8 +202,7 @@ function CallLog({ log, events = [], alerts, onToggleAlerts }) {
       </div>
       {rows.length === 0 ? (
         <p className="vd-note">
-          Nothing yet. Every tick is checked against VWAP, the two triggers, the previous day’s high and low, and — in a trade — the stop and targets. A break is listed here the
-          instant it happens{alerts ? ", with a sound for the stop, a target or a trigger" : ""}, and the call is read again at once.
+          Nothing yet. A break of VWAP, a trigger, yesterday’s high or low, a stop or a target is listed here the instant it happens{alerts ? ", with a sound" : ""}.
         </p>
       ) : (
         <ol>
@@ -785,11 +784,7 @@ export default function VerdictPanel({ status, vs, onRefresh, onSize, log = [], 
         </div>
       </div>
 
-      <p className="vd__foot">
-        A mechanical reading of price, volume, the clock and — while the stream is live — the five best levels of the order book, applied the same
-        way every time. It follows the tape; it does not predict it, and a call can flip within minutes. It cannot see news, results or your
-        finances, it will be wrong some of the time, and it is not investment advice. The decision — and the order — are yours.
-      </p>
+      <p className="vd__foot">It follows the tape, it does not predict it: a call can flip within minutes. News, results and your finances are not in it.</p>
     </section>
   );
 }

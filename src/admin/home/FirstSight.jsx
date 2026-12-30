@@ -115,7 +115,7 @@ export default function FirstSight({ own, show, statusLine = null, ns = null, la
   const blocks = {
     cockpit: cockpit && (
       <Fold key="cockpit" id="cockpit" title="Trading now" jump="">
-        <Cockpit ns={ns} mine={mine} status={acct.status} account={account} accountError={acct.errors.summary || acct.errors.status || ""} launch={launch} deskHref={terminal("")} />
+        <Cockpit ns={ns} mine={mine} status={acct.status} account={account} accountError={acct.errors.summary || acct.errors.status || ""} launch={launch} deskHref={terminal("")} inPlay={inPlay.data} links={{ desk: deskOf, positions: terminal("account"), review: terminal("debrief") }} />
       </Fold>
     ),
     indices: market && (

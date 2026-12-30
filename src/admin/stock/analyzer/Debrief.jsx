@@ -384,7 +384,7 @@ export default function Debrief({ onOpen = null }) {
         }
       >
         <div className="db-filters">
-          <span className="db-filters__k" id="db-cost">
+          <span className="db-filters__k" id="db-cost" data-tip="Of the position’s value: brokerage, STT, exchange fees, GST and stamp duty together. An assumption: your contract note is the truth, and slippage is extra.">
             Assumed cost of a round trip
           </span>
           <div className="sv__ranges" role="group" aria-labelledby="db-cost">
@@ -397,7 +397,6 @@ export default function Debrief({ onOpen = null }) {
           <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={load} disabled={card.loading}>
             {card.loading ? "Replaying…" : "Refresh"}
           </button>
-          <small>of the position’s value: brokerage, STT, exchange fees, GST and stamp duty together. An assumption — your contract note is the truth, and slippage is extra.</small>
         </div>
 
         <Alert>{card.error}</Alert>
@@ -419,18 +418,14 @@ export default function Debrief({ onOpen = null }) {
             )}
             <dl className="vd-tiles db-tiles">
               <Tile k="Calls made" v={t.calls} sub={`on ${t.stocks} stock${t.stocks === 1 ? "" : "s"}${t.open ? ` · ${t.open} still open` : ""}`} />
-              <Tile k="✓ Reached target" v={t.target} sub="made what they risked (+1 R)" />
-              <Tile k="✕ Stopped out" v={t.stop} sub="lost what they risked (−1 R or worse)" />
+              <Tile k="✓ Reached target" v={t.target} sub="+1 R: made what they risked" />
+              <Tile k="✕ Stopped out" v={t.stop} sub="−1 R: lost what they risked" />
               <Tile k="◦ Closed at the square-off" v={t.squareOff + t.flip} sub="neither stop nor target" />
               <Tile k="Before costs" v={fmtR(t.grossR)} t={rTone(t.grossR)} />
               <Tile k="Costs" v={fmtR(-t.costR)} sub={`at ${data.costPct}% a round trip`} />
               <Tile k="After costs" v={fmtR(t.netR)} t={rTone(t.netR)} sub="all finished calls together" />
               <Tile k="Deepest dip on the way" v={fmtR(t.deepestDipR)} sub="the running total, from its high" />
             </dl>
-            <p className="vd-note">
-              <b>R</b> is the amount risked on one call — the distance from its entry to its stop. +1 R means a call made as much as it risked; −1 R means it lost what it risked. Adding R
-              across calls assumes the same money was risked on each.
-            </p>
           </div>
         )}
       </PageHead>
@@ -460,7 +455,7 @@ export default function Debrief({ onOpen = null }) {
           <header className="an-card__head">
             <div>
               <h3>Running total, after costs</h3>
-              <p>Every finished call across the watchlist, in the order it ended. Each step is one call; the line is where the day stood, in R.</p>
+              <p>Each step is one finished call, in R (the amount risked on it).</p>
             </div>
           </header>
           <RunningTotal curve={data.curve} />

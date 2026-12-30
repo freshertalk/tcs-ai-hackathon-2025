@@ -30,8 +30,8 @@ test("in play, run past, too late, before 9:30 and after the close: each says wh
   const on = pictureOf({ day: dayOf({ state: "long", plan }), next, last: 809.11 });
   assert.ok(on.buy.state === "in play" && on.buy.entry === 809.11 && on.buy.chance === null);
   // 30 Dec 2026: the record decides the words. The built-in record loses after charges, so it says watch; a proven one says "in play"
-  assert.match(on.say, /The buy side has triggered near ₹809\.11\. Watch it, do not enter on this alone: such calls lost 0\.05% each after charges \(9,915 calls, 59 sessions\)\. The idea is wrong below ₹801\.05\. The first target comes before the stop about \d+ times in 100/);
-  assert.match(on.say, /most such trades end at the square-off\./, "the targets are a strong day's: said, not hidden");
+  assert.match(on.say, /The buy side has triggered near ₹809\.11\. Watch only: such calls have lost money after charges\. Wrong below ₹801\.05\.$/);
+  assert.ok(on.buy.targets[0].first > 0, "how often each target comes first is said beside it, once");
   assert.deepEqual(on.buy.targets.map((t) => t.price), [823.35, 830.45], "the call's own targets, not worked out again");
   assert.deepEqual([on.trust.proof, on.trust.act], ["losing", false]);
   const sure = pictureOf({ day: dayOf({ state: "long", plan }), next, last: 809.11, trust: { ...BUILT_IN, net: 0.08, t: 3.4 } });

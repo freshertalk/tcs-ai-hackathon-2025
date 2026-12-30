@@ -461,3 +461,21 @@
     grid-template-columns: 1fr;
   }
 }
+/* the mail server's fields, behind one line once they work */
+.sg-fold > summary {
+  cursor: pointer;
+}
+.sg-fold > summary h2 {
+  display: inline;
+}
+.sg-fold[open] > summary {
+  margin-bottom: 10px;
+}
+@media (max-width: 640px) {
+  .sg-opts {
+    gap: 6px;
+  }
+  .sg-opt {
+    padding: 8px 10px;
+  }
+}

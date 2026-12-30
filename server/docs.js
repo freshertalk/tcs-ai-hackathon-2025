@@ -63,6 +63,21 @@ const freeze = (v) => {
 /** peek() of a store that has it, read() of one that has not (a test's stand-in). */
 const peek = (docs, name, fallback = null) => (typeof docs.peek === "function" ? docs.peek(name, fallback) : docs.read(name, fallback));
 
+/** Roughly how many characters a value would take written out, from a spread sample of its parts: cheap on the biggest record. */
+function roughSize(v, depth = 0) {
+  if (typeof v === "string") return v.length + 2;
+  if (v === null || typeof v !== "object") return 6;
+  if (depth > 8) return 20;
+  const keys = Array.isArray(v) ? null : Object.keys(v);
+  const n = keys ? keys.length : v.length;
+  const most = depth ? 6 : 40;
+  const step = Math.max(1, Math.floor(n / most));
+  let sum = 0;
+  let seen = 0;
+  for (let i = 0; i < n && seen < most; i += step, seen += 1) sum += keys ? keys[i].length + 3 + roughSize(v[keys[i]], depth + 1) : 1 + roughSize(v[i], depth + 1);
+  return 2 + (seen ? (sum / seen) * n : 0);
+}
+
 class FileDocs {
   constructor(dir) {
     this.dir = dir;
@@ -499,6 +514,14 @@ class MongoDocs {
     return clone((this._tails.get(name) || []).slice(-n));
   }
 
+  /** The largest records held in memory, by name: [{ name, n, mb }] (their written size, estimated; in memory they take two to four times as much). */
+  sizes({ over = 1, most = 25 } = {}) {
+    const all = [];
+    for (const [name, m] of this._items) all.push({ name, n: m.size, mb: roughSize([...m.values()]) / 1048576 });
+    for (const [name, v] of this._cache) all.push({ name, n: 1, mb: roughSize(v) / 1048576 });
+    return all.filter((x) => x.mb >= over).sort((a, z) => z.mb - a.mb).slice(0, most).map((x) => ({ ...x, mb: Math.round(x.mb * 10) / 10 }));
+  }
+
   /** Every item of a collection, from memory (the objects themselves: read them, do not change them). */
   items(name) {
     return [...(this._items.get(name) || new Map()).values()];
@@ -635,4 +658,4 @@ async function openDocs({ env = process.env, dir, log = console } = {}) {
   return docs;
 }
 
-module.exports = { peek, FileDocs, MongoDocs, openDocs, RECORDS, LOGS, COLLECTIONS, COLD, OWN };
+module.exports = { roughSize, peek, FileDocs, MongoDocs, openDocs, RECORDS, LOGS, COLLECTIONS, COLD, OWN };

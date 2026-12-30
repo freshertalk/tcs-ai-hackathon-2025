@@ -243,3 +243,16 @@ test("peek gives the record without a copy: MongoDB's own value, the file store'
   assert.throws(() => (seen.big[1].x = 3), TypeError, "a caller that changes what it only looks at fails in the tests");
   assert.deepEqual(peek({ read: (n, d) => d }, "z.json", 7), 7);
 });
+
+test("the largest records in memory are named, with their size about right, without writing them out", () => {
+  const { roughSize } = require("../docs");
+  const rows = Array.from({ length: 5000 }, (_, i) => ({ id: `r${i}`, at: "2026-12-30T10:00:00.000Z", price: 1234.5, note: "x".repeat(200), list: [1, 2, 3] }));
+  const real = JSON.stringify(rows).length;
+  const said = roughSize(rows);
+  assert.ok(said > real * 0.8 && said < real * 1.25, `${said} for ${real}`);
+  for (const v of [null, undefined, 5, "", [], {}, [[]], { a: null }]) assert.ok(roughSize(v) >= 0);
+  const m = new MongoDocs({ db: { collection: () => ({}) }, log: quiet });
+  m._items.set("big", new Map(rows.map((r) => [r.id, r])));
+  m._items.set("small", new Map([["a", { id: "a" }]]));
+  assert.deepEqual(m.sizes().map((x) => [x.name, x.n]), [["big", 5000]]);
+});

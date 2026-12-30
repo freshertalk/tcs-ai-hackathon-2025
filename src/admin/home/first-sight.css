@@ -1065,7 +1065,7 @@
 .adm .hm.hm--kite .ck-tile.is-danger .ck-meter i {
   background: var(--down);
 }
-/* what needs a look */
+/* what to do now */
 .adm .hm.hm--kite .ck-attn {
   display: grid;
   gap: 5px;
@@ -1090,12 +1090,14 @@
   background: var(--down-bg);
   color: var(--down-ink);
 }
-.adm .hm.hm--kite .ck-attn li.is-more {
-  padding: 0 2px;
-  border: 0;
+.adm .hm.hm--kite .ck-attn li.is-info,
+.adm .hm.hm--kite .ck-attn li.is-go {
+  border-color: var(--line);
   background: none;
-  color: var(--ink-2);
-  font-size: var(--t-small);
+  color: var(--ink);
+}
+.adm .hm.hm--kite .ck-attn a {
+  color: inherit;
 }
 .adm .hm.hm--kite .ck-attn i {
   flex: none;

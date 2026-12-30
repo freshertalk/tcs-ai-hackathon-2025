@@ -114,8 +114,7 @@ export default function EmailSettings() {
     <Shell crumb="Email & sign-in" narrow>
       <h1 className="adm-h1">Email &amp; sign-in</h1>
       <p className="adm-lead">
-        How people get in. Google and email lead to the <b>same person</b>: one mailbox is one user, however they arrive, and only people you
-        have added under Admin users can sign in at all. Mail goes out through your own mail server.
+        One mailbox is one person, however they arrive. Only people added under Admin users can sign in.
       </p>
 
       {!s && !msg.text && <Loading />}
@@ -138,23 +137,26 @@ export default function EmailSettings() {
               <label className="sg-opt">
                 <input type="checkbox" checked={signIn.google} onChange={flip("google")} />
                 <b>Google</b>
-                <small>The “Sign in with Google” button (set its credentials under Google sign-in).</small>
+                <small>Its credentials are under Google sign-in.</small>
               </label>
               <label className="sg-opt">
                 <input type="checkbox" checked={signIn.password} onChange={flip("password")} />
                 <b>Email and password</b>
-                <small>People choose a password from an emailed link; five wrong tries lock the address for 15 minutes.</small>
+                <small>Chosen from an emailed link. Five wrong tries lock the address for 15 minutes.</small>
               </label>
               <label className="sg-opt">
                 <input type="checkbox" checked={signIn.code} onChange={flip("code")} />
                 <b>Emailed code</b>
-                <small>A 6-digit code sent to the person's inbox, valid 10 minutes, used once. Needs the mail server below.</small>
+                <small>6 digits, valid 10 minutes, used once. Needs the mail server.</small>
               </label>
             </div>
           </section>
 
-          <section className="adm-card">
-            <h2>Mail server (SMTP)</h2>
+          {/* set once: with the mail server working, its nine fields wait behind one line (30 Dec 2026) */}
+          <details className="adm-card sg-fold" open={!s.emailReady}>
+            <summary>
+              <h2>Mail server and site address</h2>
+            </summary>
             {s.smtp.source === "environment" && <Alert kind="info">These values come from the server's environment (SMTP_HOST …). Saving here overrides them.</Alert>}
             <p className="adm-small">
               Quick fill:{" "}
@@ -191,15 +193,10 @@ export default function EmailSettings() {
                 <input id="sm-name" value={form.fromName} onChange={set("fromName")} placeholder="DrishtiAI" />
               </Field>
             </div>
-          </section>
-
-          <section className="adm-card">
-            <h2>Site address used in emailed links</h2>
-            <Field id="sm-url" label="Address" hint={s.publicUrlInUse ? `Links currently point to ${s.publicUrlInUse}.` : "Not set: links cannot be sent from the live site until this is filled in."}>
+            <Field id="sm-url" label="Site address used in emailed links" hint={s.publicUrlInUse ? `Links currently point to ${s.publicUrlInUse}.` : "Not set: links cannot be sent from the live site until this is filled in."}>
               <input id="sm-url" value={publicUrl} onChange={(e) => setPublicUrl(e.target.value)} placeholder="https://vinaytiwari.org" spellCheck="false" autoCapitalize="none" />
             </Field>
-            <p className="adm-small">Always the real address of this site, never taken from a visitor's request, so nobody can make a link that points somewhere else.</p>
-          </section>
+          </details>
 
           <Alert kind={msg.kind === "ok" ? "ok" : "error"}>{msg.text}</Alert>
           <div className="adm-actions">
