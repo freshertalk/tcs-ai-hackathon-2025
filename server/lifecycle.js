@@ -124,11 +124,14 @@ function lastStop(file) {
 /**
  * Was this stop asked for while memory was fine (a deploy, a restart by hand), and made at or after `since` (ms)? The memory governor
  * (memory.js) and pm2's limit send the same signals, so both the heap and the resident size must be below the governor's "tight" 72%.
+ * It must also be the stop of the very process that was running at `since`: a job lost to memory in one process must not be excused by a
+ * deploy of the next one.
  */
 function plainStop(stop, since = 0, { limitMB = memoryLimitMB() || 1024, heapLimitMB = require("node:v8").getHeapStatistics().heap_size_limit / 1048576 } = {}) {
   const at = stop && stop.at ? Date.parse(stop.at) : NaN;
   const fits = (used, limit) => Number.isFinite(used) && used < limit * 0.72;
-  return Number.isFinite(at) && at >= since && /SIGINT|SIGTERM|shutdown/.test(String(stop.signal)) && fits(stop.rssMB, limitMB) && fits(stop.heapMB, heapLimitMB);
+  const born = at - Number(stop && stop.upS) * 1000; // when that process started (whole seconds, so 2 s of room below)
+  return Number.isFinite(at) && at >= since && born <= since + 2000 && /SIGINT|SIGTERM|shutdown/.test(String(stop.signal)) && fits(stop.rssMB, limitMB) && fits(stop.heapMB, heapLimitMB);
 }
 
 /** pm2's memory limit for this app in MB (pm2 passes max_memory_restart in bytes), or null when not run by pm2 with one. */

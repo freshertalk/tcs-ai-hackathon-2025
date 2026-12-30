@@ -1830,7 +1830,9 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   if (ownerHours) hours.setCalendar((d) => nseCalendar.isTradingDay(d));
   const heavyHold = (t) => (ownerHours ? hours.heavyHold(t) : "");
   const downloadHold = (t) => (ownerHours ? hours.downloadHold(t) : "");
-  const trainGuard = opts.trainGuard !== undefined ? opts.trainGuard : process.env.NODE_TEST_CONTEXT ? null : new TrainGuard({ docs: store.docs, now: opts.now, log: opts.log || console, hold: heavyHold, downloadHold });
+  // a deploy or a restart by hand is no fault of the job it cuts short (the supervisor and the training guard both ask this)
+  const stoppedPlainly = (since) => plainStop(lastStop(path.join(dataDir, "last-stop.json")), since);
+  const trainGuard = opts.trainGuard !== undefined ? opts.trainGuard : process.env.NODE_TEST_CONTEXT ? null : new TrainGuard({ docs: store.docs, now: opts.now, log: opts.log || console, hold: heavyHold, downloadHold, stoppedPlainly });
   if (ownerHours && robot && !robot.heavyHold) robot.heavyHold = heavyHold;
   const horizon =
     opts.horizon ||
@@ -3217,7 +3219,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       // nothing in the first 5 minutes after a start (none under the test runner unless a test asks)
       graceMs: opts.supervisorGraceMs !== undefined ? opts.supervisorGraceMs : process.env.NODE_TEST_CONTEXT ? 0 : 5 * 60000,
       isTradingDay: (d) => nseCalendar.isTradingDay(d),
-      stoppedPlainly: (since) => plainStop(lastStop(path.join(dataDir, "last-stop.json")), since), // a deploy is no fault of the duty it cut short
+      stoppedPlainly,
       ...(ownerHours ? { quietFrom: hours.HEAVY_FROM, quietTo: hours.HEAVY_TO } : {}), // 8 Dec 2026: the owner's 7:45 AM
       duties: [
         {

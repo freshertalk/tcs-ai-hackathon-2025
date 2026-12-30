@@ -166,6 +166,62 @@ test("the supervisor: a duty the server died during is counted as failed and pau
   assert.equal(rec.died, 0);
 });
 
+const isoAt = (ms) => new Date(ms).toISOString();
+const NOT_PLAIN = [
+  { at: isoAt(T0 + 20000), signal: "SIGINT", rssMB: 900, heapMB: 300, upS: 600 }, // pm2's memory limit
+  { at: isoAt(T0 + 20000), signal: "SIGTERM", rssMB: 600, heapMB: 720, upS: 600 }, // the memory governor: the heap
+  { at: isoAt(T0 - 60000), signal: "SIGINT", rssMB: 420, heapMB: 260, upS: 600 }, // an old stop: this one was killed without a word
+  { at: isoAt(T0 + 50000), signal: "SIGINT", rssMB: 420, heapMB: 260, upS: 30 }, // a deploy of the process after the one that was lost
+  { at: isoAt(T0 + 20000), signal: "SIGINT", rssMB: 420, heapMB: 260 }, // how long it ran is not known
+  null,
+];
+
+test("30 Dec 2026: the training guard excuses a run a deploy cut short, twice in a row at most, and never one lost to memory", () => {
+  const lims = { limitMB: 1024, heapLimitMB: 800 };
+  const plain = (ms) => ({ at: isoAt(ms), signal: "SIGINT", rssMB: 420, heapMB: 260, upS: 600 });
+  let now = T0;
+  const start = (dir, stop) => new TrainGuard({ docs: new FileDocs(dir), now: () => now, startedAt: now - 5 * MIN, log: quiet, stoppedPlainly: (since) => lifecycle.plainStop(stop, since, lims) });
+
+  const dir = tmp();
+  let g = start(dir, null);
+  g.begin("bench-run", "the supervisor");
+  // the deploy: the next process may start it again as soon as its own grace is over
+  now += MIN;
+  g = start(dir, plain(now - 10000));
+  assert.equal(g.wait("bench-run", "the supervisor"), "");
+  assert.deepEqual(g.troubles(), [], "the health check has nothing to report");
+  assert.match(g.record("bench-run").error, /cut short by a restart/);
+  // a second deploy is excused as well, a third is not: the pause comes back, so this can never be a loop
+  for (const excused of [true, false]) {
+    g.begin("bench-run", "the supervisor");
+    now += MIN;
+    g = start(dir, plain(now - 10000));
+    assert.equal(g.wait("bench-run", "the supervisor") === "", excused);
+  }
+  assert.equal(g.troubles()[0].died, 1);
+  now += 31 * MIN;
+  g.begin("bench-run", "the supervisor");
+  assert.equal(g.record("bench-run").died, 1);
+  // a deploy in between neither adds to the runs lost in a row nor clears them; a finished run clears both
+  now += MIN;
+  g = start(dir, plain(now - 10000));
+  g.begin("bench-run", "the supervisor");
+  assert.deepEqual([g.record("bench-run").died, g.record("bench-run").cut], [1, 1]);
+  g.end("bench-run");
+  assert.deepEqual([g.record("bench-run").died, g.record("bench-run").cut], [0, 0]);
+
+  for (const stop of NOT_PLAIN) {
+    now = T0;
+    const d = tmp();
+    start(d, null).begin("horizon-train", "itself");
+    now = T0 + 2 * MIN;
+    assert.match(start(d, stop).wait("horizon-train", "itself"), /never finished/, JSON.stringify(stop));
+    // …nor is it excused later, by a deploy of the process that came after it
+    now = T0 + 4 * MIN;
+    assert.match(start(d, { ...plain(now - 10000), upS: 100 }).wait("horizon-train", "itself"), /never finished/, JSON.stringify(stop));
+  }
+});
+
 test("30 Dec 2026: a duty cut short by a deploy starts again at once; one lost to memory still waits", async () => {
   const start = async (dir) => {
     const s1 = new Supervisor({ docs: new FileDocs(dir), duties: [{ id: "lab", name: "Set-up lab", what: "", due: () => "behind", run: () => new Promise(() => {}) }], now: () => T0, log: quiet });
@@ -177,15 +233,21 @@ test("30 Dec 2026: a duty cut short by a deploy starts again at once; one lost t
     const lims = { limitMB: 1024, heapLimitMB: 800 };
     return new Supervisor({ docs: new FileDocs(dir), duties: [{ id: "lab", name: "Set-up lab", what: "", due: () => (done ? "" : "behind"), run: async () => (done = true) }], now: () => T0 + MIN, log: quiet, stoppedPlainly: (since) => lifecycle.plainStop(stop, since, lims) });
   };
-  const at = (ms) => new Date(ms).toISOString();
   const deploy = tmp();
   await start(deploy);
-  const s2 = after(deploy, { at: at(T0 + 20000), signal: "SIGINT", rssMB: 420, heapMB: 260 });
+  const s2 = after(deploy, { at: isoAt(T0 + 20000), signal: "SIGINT", rssMB: 420, heapMB: 260, upS: 600 });
   assert.equal(s2.status().events[0].kind, "interrupted");
   assert.notEqual(s2.status().duties[0].state, "failed");
   assert.equal(await s2.tick(), "lab", "no pause: it was not the duty's fault");
-  // the same signal for memory (the heap or the resident size), a stop from before the duty began, and no stop at all: as before
-  for (const stop of [{ at: at(T0 + 20000), signal: "SIGINT", rssMB: 900, heapMB: 300 }, { at: at(T0 + 20000), signal: "SIGTERM", rssMB: 600, heapMB: 720 }, { at: at(T0 - 60000), signal: "SIGINT", rssMB: 420, heapMB: 260 }, null]) {
+  // three deploys in a row: excused twice, then the pause comes back
+  const many = tmp();
+  for (const state of ["behind", "behind", "failed"]) {
+    await start(many);
+    assert.equal(after(many, { at: isoAt(T0 + 20000), signal: "SIGINT", rssMB: 420, heapMB: 260, upS: 600 }).status().duties[0].state, state);
+  }
+  // the same signal for memory (the heap or the resident size), a stop from before the duty began, the stop of a later process, and
+  // no stop at all: as before
+  for (const stop of NOT_PLAIN) {
     const dir = tmp();
     await start(dir);
     const s = after(dir, stop);

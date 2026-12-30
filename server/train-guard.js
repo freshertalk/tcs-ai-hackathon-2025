@@ -12,9 +12,12 @@
 //              - after an attempt that began and never ended (the server stopped during it — most likely for memory): for
 //                30 minutes after the first such stop, then 1 h, 2 h, 4 h … up to a day, so a job that cannot fit is tried
 //                now and then, never in a loop.
+//            30 Dec 2026: unless that stop was a plain restart (a deploy, a restart by hand, with memory far from its limit): then
+//            the run is closed as "cut short" and may start again after the grace. The process that starts next decides it, once,
+//            and at most twice in a row for one job (server/lifecycle.js plainStop).
 //            A training the owner starts by hand is never refused (he asked), but it is recorded the same way.
-//   RECORD   automation/train-guard.json: { [id]: { startedAt, endedAt, trigger, ok, error, died } } — `died` counts the
-//            attempts in a row that never ended. Shown on the site health check.
+//   RECORD   automation/train-guard.json: { [id]: { startedAt, endedAt, trigger, ok, error, died, cut } } — `died` counts the
+//            attempts in a row that never ended, `cut` those in a row a plain restart cut short. Shown on the site health check.
 //
 // It decides nothing else: the services keep their own rules for when to train; this only adds "not now".
 
@@ -22,6 +25,7 @@ const NAME = "automation/train-guard.json";
 const GRACE_MS = 5 * 60000;
 const BASE_MS = 30 * 60000;
 const MAX_MS = 24 * 3600000;
+const MAX_CUTS = 2; // plain restarts in a row a job is excused for
 const MANUAL = new Set(["you asked", "manual"]);
 // 30 Dec 2026: a run that never ended is a trouble while it waits and for two days after its pause is over. Past that, nothing
 // has found the job due again (its work was done another way), and the warning only hides the ones that matter: on 30 Dec the
@@ -38,8 +42,9 @@ class TrainGuard {
    * @param docs       the record store (read / write)
    * @param startedAt  when this server process started (ms); the grace counts from it
    * @param graceMs    how long after a start automatic training waits (5 minutes)
+   * @param stoppedPlainly  (since ms) => true when the process that was running then was asked to stop with memory to spare
    */
-  constructor({ docs, now = () => Date.now(), startedAt = null, graceMs = GRACE_MS, baseMs = BASE_MS, maxMs = MAX_MS, log = console, hold = null, downloadHold = null, downloadIds = DOWNLOAD_IDS } = {}) {
+  constructor({ docs, now = () => Date.now(), startedAt = null, graceMs = GRACE_MS, baseMs = BASE_MS, maxMs = MAX_MS, log = console, hold = null, downloadHold = null, downloadIds = DOWNLOAD_IDS, stoppedPlainly = null } = {}) {
     // 8 Dec 2026 (additive): the owner's hours (market/hours.js). hold(now) → why heavy work waits now ("" = it may run);
     // downloadHold(now) the same for the jobs in downloadIds, which download history first. None by default (tests, tools).
     this.hold = hold;
@@ -54,6 +59,20 @@ class TrainGuard {
     this.log = log;
     this._live = new Set(); // ids running in THIS process (an unended record of one of these did not die)
     this._told = new Set(); // ids whose "never finished" has been logged by this process
+    if (typeof stoppedPlainly === "function") this._excuse(stoppedPlainly);
+  }
+
+  /** At the start: a run the last process left unended because of a plain restart is closed as cut short, not taken for dead. */
+  _excuse(stoppedPlainly) {
+    try {
+      for (const [id, r] of Object.entries(this._all())) {
+        if (!r || !r.startedAt || ended(r) || (Number(r.cut) || 0) >= MAX_CUTS || !stoppedPlainly(Date.parse(r.startedAt))) continue;
+        this._put(id, { ...r, endedAt: iso(this.now()), ok: false, error: "cut short by a restart of the server", cut: (Number(r.cut) || 0) + 1 });
+        this.log.log(`[train-guard] ${id}: a restart of the server cut its run of ${r.startedAt} short; it may start again`);
+      }
+    } catch (err) {
+      this.log.error(`[train-guard] could not look at the last stop: ${err && err.message ? err.message : err}`);
+    }
   }
 
   _all() {
@@ -108,16 +127,19 @@ class TrainGuard {
   begin(id, trigger = "itself") {
     const prev = this.record(id);
     // the one before began and never ended (and is not running here): one more stop in a row
-    const died = prev && prev.startedAt && !ended(prev) && !this._live.has(id) ? (Number(prev.died) || 0) + 1 : 0;
+    const lost = prev && prev.startedAt && !ended(prev) && !this._live.has(id);
+    // a run that was cut short neither adds to the stops in a row nor clears them (only a run that ends does)
+    const died = lost ? (Number(prev.died) || 0) + 1 : (prev && Number(prev.died)) || 0;
+    const cut = lost ? 0 : (prev && Number(prev.cut)) || 0;
     this._live.add(id);
-    this._put(id, { startedAt: iso(this.now()), endedAt: null, trigger: String(trigger), ok: null, error: "", died });
+    this._put(id, { startedAt: iso(this.now()), endedAt: null, trigger: String(trigger), ok: null, error: "", died, cut });
   }
 
   /** Record that `id` ended (well or with an error: either way the process lived through it). */
   end(id, { ok = true, error = "" } = {}) {
     this._live.delete(id);
     const prev = this.record(id) || {};
-    this._put(id, { ...prev, endedAt: iso(this.now()), ok: Boolean(ok), error: String(error || "").slice(0, 200), died: 0 });
+    this._put(id, { ...prev, endedAt: iso(this.now()), ok: Boolean(ok), error: String(error || "").slice(0, 200), died: 0, cut: 0 });
   }
 
   /** Wrap a running job: begun now, ended when the promise settles. Returns the same promise. */

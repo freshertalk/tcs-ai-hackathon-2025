@@ -97,14 +97,15 @@ class Supervisor {
       found = true;
       const d = this.duties.find((x) => x.id === id) || { id, name: id };
       // 30 Dec 2026: a deploy or a restart by hand is no fault of the duty: it runs again at once, and nothing is held against it.
-      // (Every one was put down to memory, with a pause that doubled.)
+      // (Every one was put down to memory, with a pause that doubled.) At most twice in a row, so this can never become a loop.
       let plain = false;
       try {
-        plain = Boolean(this.stoppedPlainly && this.stoppedPlainly(Date.parse(rec.inFlight)));
+        plain = Boolean((rec.cut || 0) < 2 && this.stoppedPlainly && this.stoppedPlainly(Date.parse(rec.inFlight)));
       } catch (_) {
         plain = false;
       }
       if (plain) {
+        rec.cut = (rec.cut || 0) + 1;
         rec.lastRunAt = null;
         rec.gap = 0;
         rec.lastError = "";
@@ -228,6 +229,7 @@ class Supervisor {
     rec.lastMs = this.now() - started;
     rec.inFlight = null;
     if (!error) rec.died = 0;
+    rec.cut = 0; // it ended: well or not, no restart cut it short
     this._event({ id: d.id, name: d.name, kind: error ? "failed" : still ? "partial" : "done", reason, error, ms: rec.lastMs });
     } finally {
       // whatever happened above, the supervisor is free for the next duty
