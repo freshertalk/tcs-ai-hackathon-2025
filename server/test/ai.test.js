@@ -457,7 +457,9 @@ test("a strategy: the brief sent, the request shape, the checks applied, the jou
   // the same request again within a minute is not paid for twice
   const again = await s.request("POST", "/api/admin/ai/strategy/SBIN", { cookie: s.admin, body: { horizon: "both" } });
   assert.equal(again.json.repeated, true);
-  assert.equal(s.claude.requests.length, 1);
+  // 30 Dec 2026: the nonsense plan was asked for once more with the reason (the fake had no second answer, so the first stands)
+  assert.equal(s.claude.requests.length, 2);
+  assert.match(s.claude.requests[1].body.messages[0].content, /its plan did not pass:\n- swing: stop is on the losing side of the entry/);
 
   const j = (await s.request("GET", "/api/admin/ai/journal?symbol=SBIN", { cookie: s.admin })).json;
   assert.equal(j.entries.length, 1);
@@ -1257,7 +1259,7 @@ test("every AI company gets the same instructions, the same brief and the same c
     ])
   );
   // every company, faked: each answers the same plan in its own wire format, and we keep what it was sent
-  const seen = [];
+  let seen = [];
   s.made.ai.fetch = async (url, init) => {
     const u = String(url);
     const body = JSON.parse(init.body);
@@ -1284,7 +1286,9 @@ test("every AI company gets the same instructions, the same brief and the same c
     assert.equal(r.json.provider, p.id);
     results.push(r.json);
   }
-  assert.equal(seen.length, PROVIDERS.length);
+  assert.equal(seen.length, 2 * PROVIDERS.length, "each is asked once more about the plan that did not pass (30 Dec 2026)");
+  assert.ok(seen.every((x, i) => i % 2 === 0 || /its plan did not pass/.test(x.user)));
+  seen = seen.filter((_, i) => i % 2 === 0);
   for (const [i, x] of seen.entries()) {
     assert.ok(x.system.startsWith(SYSTEM), `${PROVIDERS[i].id} gets the same analysis rules`);
     // the brief's record of earlier plans grows as each company answers; everything else is identical

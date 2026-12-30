@@ -45,6 +45,7 @@ const { Research } = require("./research");
 const { Review } = require("./review");
 const { Decision } = require("./decision");
 const { Ensemble } = require("./ensemble");
+const G = require("./grounded");
 const { DayReview } = require("./dayreview");
 const { LearnWriter } = require("./learnai");
 require("../academy/prompts"); // Market Academy's writing instructions: registered with the brains like every other feature's
@@ -1158,16 +1159,24 @@ class AiService {
     const want = h === "both" ? "an intraday plan and a swing plan" : `${h === "intraday" ? "an intraday" : "a swing"} plan only`;
     const user = `Trading-skills file:\n\n${this.playbook.read()}\n\n---\n\nBrief for ${symbol}:\n\n${JSON.stringify(brief)}\n\n---\n\nBuild the strategy for ${symbol}. Give ${want}.`;
 
-    const answer = await client.ask({ system: SYSTEM, user, schema: STRATEGY_SCHEMA });
-    const d = answer.data;
     const day = verdict.day || {};
     const ctx = { last: verdict.last, atr: verdict.movement.atr, circuit: verdict.circuit, session: day.session || null };
     const wanted = h === "both" ? ["intraday", "swing"] : [h];
-    const plans = (Array.isArray(d.plans) ? d.plans : [])
-      .filter((p) => p && wanted.includes(p.horizon))
-      .slice(0, 2)
-      .map((p) => {
-        const c = checkPlan(p, ctx);
+    // 30 Dec 2026 (server/ai/grounded.js): the prices must also be ones that were in the brief. A plan that fails is asked for
+    // once more with the reasons; one that fails again stays in the journal as rejected, as every rejected plan does.
+    const sent = G.contextOf(brief, ctx);
+    const checked = (p) => {
+      const c = checkPlan(p, ctx);
+      if (c.status !== "passed") return c;
+      const bad = G.planProblems(c.plan, p.horizon === "swing" ? { ...sent, band: null } : sent);
+      return bad.length ? { ...c, status: "rejected", checks: [...c.checks, { name: "Its prices are in the data it was given", ok: false, detail: bad.join("; ") }] } : c;
+    };
+    const plansOf = (x) => (Array.isArray(x.plans) ? x.plans : []).filter((p) => p && wanted.includes(p.horizon)).slice(0, 2);
+    const failedOn = (c) => c.checks.filter((x) => !x.ok && x.name !== "Inside the day's entry window").map((x) => `${c.plan.horizon}: ${x.name.toLowerCase()}: ${x.detail}`);
+    const { answer } = await G.askTwice((more) => client.ask({ system: SYSTEM, user: user + more, schema: STRATEGY_SCHEMA }), (a) => plansOf(a.data).flatMap((p) => failedOn(checked(p))));
+    const d = G.markAll(answer.data, sent, { skip: ["stance", "confidence", "skills_used", "plans"] }).answer;
+    const plans = plansOf(d).map((p) => {
+        const c = checked(p);
         // where the fixed rules and the model disagree, say so rather than hide it
         const engineSide = p.horizon === "intraday" ? (day.available ? day.side : null) : verdict.direction === "bullish" ? "long" : verdict.direction === "bearish" ? "avoid" : "none";
         if (c.plan.side && engineSide && engineSide !== "none" && engineSide !== c.plan.side) c.notes.push(`The rule-based engine reads this horizon differently (${engineSide === "avoid" ? "no longs" : engineSide}). Two methods disagreeing is a reason for smaller size or no trade.`);
