@@ -96,3 +96,18 @@ test("30 Dec 2026: what such calls have been worth stands above the list, by sid
   expect(within(screen.getByRole("article", { name: "ALPHA long" })).getByText(/LONG · watch only/)).toBeTruthy();
   expect(within(screen.getByRole("article", { name: "BETA short" })).queryByText(/watch only/)).toBeNull();
 });
+
+test("30 Dec 2026: the three lists told as one: a stock they disagree on has no rank and says leave it; each list shows its own record", () => {
+  const agree = { status: "agree", side: "long", act: false, text: "LONG on 2 of 3 lists; watch only: none of them is proven to make money." };
+  const split = { status: "disagree", side: null, act: false, text: "Lists disagree: leave it (Stocks of the Day short, Ten at 8 AM long)." };
+  const list = [{ ...DATA.snap.list[0], agree }, { ...DATA.snap.list[1], rank: null, agree: split }];
+  const oneList = { of: 3, text: "1 stock is on more than one list the same way; the lists disagree on BETA: leave it.", split: ["BETA"], lists: [{ id: "day", name: "Stocks of the Day", n: 2, text: "43% of 320 picks made money, −0.049R each after costs, 22 days: has lost money" }], shortlist: [{ rank: 1, symbol: "ALPHA", ...agree }] };
+  render(<DayPicks data={{ ...DATA, snap: { ...DATA.snap, list }, oneList }} error="" reload={() => {}} />);
+  const beta = screen.getByRole("article", { name: "BETA short" });
+  expect(beta.querySelector(".sd-rank").textContent).toBe("–");
+  expect(beta.querySelector(".sd-side").textContent).toMatch(/SHORT · lists disagree/);
+  expect(beta.className).toMatch(/is-watch/);
+  expect(within(beta).getByText(split.text)).toBeTruthy();
+  expect(within(screen.getByRole("article", { name: "ALPHA long" })).getByText(agree.text)).toBeTruthy();
+  expect(screen.getByText(/has lost money$/).closest("tr").textContent).toMatch(/^Stocks of the Day \(2\)43%/);
+});

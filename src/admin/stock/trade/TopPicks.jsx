@@ -18,6 +18,7 @@ import { everyVisible } from "../../visible";
 import { Flash, liveRow, useLivePrices } from "../../live/prices";
 import SensexNow from "../SensexNow";
 import { usePartGate } from "../../ux/partGate";
+import OneList, { AgreeLine, disagrees } from "./OneList";
 
 const SIDE = { long: { word: "LONG", icon: "▲", cls: "is-up" }, short: { word: "SHORT", icon: "▼", cls: "is-down" } };
 const PHASE = { pre: "Before the open", live: "In the session", post: "After the close" };
@@ -71,7 +72,7 @@ function Row({ x, open, onToggle, onOpen }) {
     <>
       <tr className={open ? "is-open" : ""} onClick={onToggle} tabIndex={0} aria-expanded={open} onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onToggle())}>
         <th scope="row">
-          <span className="t10-rank">{x.rank}</span> <Move m={x.move} />
+          <span className="t10-rank">{x.rank || "–"}</span> <Move m={x.move} />
         </th>
         <td>
           <b>{x.symbol}</b>
@@ -81,6 +82,7 @@ function Row({ x, open, onToggle, onOpen }) {
           <span className={`t10-side ${S.cls}`}>
             <i aria-hidden="true">{S.icon}</i> {S.word}
           </span>
+          {disagrees(x) && <small className="t10-sector">lists disagree: leave it</small>}
         </td>
         <td>
           <span className="t10-score" role="img" aria-label={`score ${x.score} of 99`}>
@@ -99,6 +101,7 @@ function Row({ x, open, onToggle, onOpen }) {
           <td colSpan={7}>
             <div className="t10-detail__grid">
               <div>
+                <AgreeLine agree={x.agree} />
                 <h5>Why {S.word.toLowerCase()}</h5>
                 <ul>
                   {x.reasons.map((r) => (
@@ -349,6 +352,7 @@ export function TopPicks({ onOpen }) {
               {s.ai.dropped && s.ai.dropped.length > 0 && <span className="t10-dim"> Left off: {s.ai.dropped.map((d) => `${d.symbol} (${d.why})`).join("; ")}.</span>}
             </p>
           )}
+          <OneList one={v.oneList} onOpen={onOpen} />
           <div className="t10-scroll">
             <table className="t10-table">
               <thead>

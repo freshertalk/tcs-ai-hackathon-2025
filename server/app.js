@@ -84,6 +84,7 @@ const { LongHistory } = require("./longhistory");
 const { WideHistory } = require("./widehistory");
 const { MorningTen } = require("./morningten");
 const { Members } = require("./members");
+const { OneList } = require("./onelist");
 const INDEX_SNAP = require("./market/index-snapshots.json");
 const { Usage } = require("./usage");
 const { PaperRobot } = require("./robot/service");
@@ -2763,6 +2764,9 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   daypicks.oiWorth = (kind) => oiStudy.worth(kind, "today");
   morningTen.flagOf = (symbol) => surveillance.flagOf(symbol);
   morningTen.oiWorth = (kind) => oiStudy.worth(kind, "next");
+  // the three lists that pick stocks for a day, read as one: a stock has one status on every page, and where they disagree it has no rank
+  const oneList = new OneList({ sources: [daypicks, morningTen, picks], session: () => morningTen.target(), now: opts.now, log: opts.log || console });
+  for (const s of [daypicks, morningTen, picks]) s.oneList = oneList;
   // its own clock publishes at 8:00 AM whatever the supervisor is busy with; the supervisor's duty below is the catch-up
   if (opts.tenWatch !== false && opts.alertWatch !== false && !underTest) morningTen.start();
   live.watch("ten", () => morningTen.fingerprint());

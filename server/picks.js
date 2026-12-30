@@ -29,6 +29,9 @@
 // It reads the market. It never trades. It lives outside server/ai (which holds no timers).
 
 const P = require("./market/picks");
+const O = require("./market/onelist");
+const COSTS = require("./market/costs");
+const { markWith } = require("./onelist");
 const { wantAi } = require("./ai/spend"); // an automatic AI wish becomes an ask the owner can allow (23 Nov 2026)
 
 const IST = 5.5 * 3600 * 1000;
@@ -102,6 +105,7 @@ class TopPicks {
     this._liveAt = 0;
     this._aiBusy = false;
     this.progress = null;
+    this.oneList = null; // server/onelist.js: what the other two lists say of a stock, set by app.js
   }
 
   /* ---------------------------------------------------------------------------- settings */
@@ -685,14 +689,27 @@ class TopPicks {
     return { ...snap, history: d ? d.snaps.filter((x) => x.session === snap.session).slice(-40) : [] };
   }
 
+  /** This list and its record for the one list (server/onelist.js): each scored pick from the open to the close, less a round trip's costs. */
+  asList(session) {
+    const snap = this._latest();
+    if (!snap || snap.session !== session) return null;
+    const done = [];
+    for (const l of (this.docs.read(RECORD, null) || { lists: [] }).lists) for (const r of (l.result && l.result.rows) || []) done.push({ date: l.session, side: r.side, net: r.movePct - COSTS.roundTripPct() });
+    const of = (f) => O.recordOf(done.filter(f), "%");
+    return { id: "top", name: "Top 10", rows: snap.list.map((x) => ({ symbol: x.symbol, side: x.side, rank: x.rank })), record: { all: of(() => true), long: of((x) => x.side === "long"), short: of((x) => x.side === "short") } };
+  }
+
   /** What the Research tab shows. */
   view() {
-    const snap = this._latest();
+    const last = this._latest();
+    const marked = last ? markWith(this.oneList, last.list, last.session) : null;
+    const snap = last ? { ...last, list: marked.rows } : last;
     const p = this.phaseOf();
     return {
       phase: p,
       snap: snap ? this._view(snap) : null,
       stale: Boolean(snap && snap.session !== p.session),
+      oneList: marked ? marked.one : null,
       running: Boolean(this.running),
       progress: this.progress,
       record: this.record(),
@@ -705,15 +722,18 @@ class TopPicks {
 
   /** A short reading for TradeAI's agent. */
   brief() {
-    const snap = this._latest();
-    if (!snap) return { available: false, reason: "No Top 10 has been made yet." };
+    const last = this._latest();
+    if (!last) return { available: false, reason: "No Top 10 has been made yet." };
+    const marked = markWith(this.oneList, last.list, last.session);
+    const snap = { ...last, list: marked.rows };
     const r = this.record();
     return {
       available: true,
       madeAt: `${snap.clock} IST`,
       phase: snap.phase,
       forSession: snap.session,
-      list: snap.list.map((x) => ({ rank: x.rank, symbol: x.symbol, side: x.side, score: x.score, sector: x.sector, last: x.last, changePct: x.changePct, plan: x.plan, reasons: x.reasons.slice(0, 4), against: x.against, ai: x.ai || null })),
+      threeLists: marked.one ? marked.one.text : null,
+      list: snap.list.map((x) => ({ rank: x.rank, symbol: x.symbol, side: x.side, ...(x.agree ? { allLists: x.agree.text } : {}), score: x.score, sector: x.sector, last: x.last, changePct: x.changePct, plan: x.plan, reasons: x.reasons.slice(0, 4), against: x.against, ai: x.ai || null })),
       left: snap.left,
       market: snap.context,
       ai: snap.ai && !snap.ai.failed ? { by: snap.ai.by, at: snap.ai.clock, summary: snap.ai.summary } : null,

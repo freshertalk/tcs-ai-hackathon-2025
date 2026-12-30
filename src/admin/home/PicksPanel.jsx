@@ -76,6 +76,7 @@ export default function PicksPanel({ picks, error, live = {}, deskOf, allHref })
           <p className="fs-note">
             {picks.asOf ? `Listed ${istTime(picks.asOf)} IST from the NIFTY 500. ` : ""}
             Strength is the desk’s rule score.
+            {(picks.split || []).length > 0 ? ` Left out, because the desk’s lists disagree on the side: ${picks.split.join(", ")}.` : ""}
           </p>
         </>
       ) : picks.candidates.length ? (

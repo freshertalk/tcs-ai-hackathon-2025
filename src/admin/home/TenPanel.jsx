@@ -19,9 +19,9 @@ const TREND = { up: "uptrend", down: "downtrend", sideways: "sideways" };
 function Row({ p, deskOf }) {
   const lean = p.lean === "up" || p.lean === "down" ? p.lean : "";
   return (
-    <li className={`fs-ten__row ${lean ? `is-${lean}` : ""}`} aria-label={`${p.rank}. ${p.symbol}`}>
+    <li className={`fs-ten__row ${lean ? `is-${lean}` : ""}`} aria-label={`${p.rank ? `${p.rank}. ` : ""}${p.symbol}`}>
       <div className="fs-ten__top">
-        <span className="fs-ten__rank">{p.rank}</span>
+        <span className="fs-ten__rank">{p.rank || "–"}</span>
         <a href={deskOf(p.symbol)} target="_blank" rel="noopener noreferrer">
           {p.symbol}
         </a>
@@ -31,6 +31,7 @@ function Row({ p, deskOf }) {
         <span className={lean ? `is-${lean}` : ""}>{lean ? `${lean === "up" ? "▲ leans up" : "▼ leans down"}${p.leanProven ? "" : " (not proven)"}` : "no lean"}</span>
         {p.trend ? ` · ${TREND[p.trend] || p.trend}` : ""}
         {num(p.usualRangePct) ? ` · usual ${wide(p.usualRangePct)}` : ""}
+        {p.agree && p.agree.status === "disagree" ? <b> · the lists disagree: leave it</b> : null}
       </p>
       <dl className="fs-ten__plan">
         <div className="is-up">

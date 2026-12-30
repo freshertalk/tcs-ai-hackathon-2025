@@ -14,6 +14,7 @@ import "./morning-ten.css";
 import GroupPicker, { useGroupChoice } from "../../ux/GroupPicker";
 import PageAi, { usePageReview } from "../review/PageAi";
 import "../review/review.css";
+import OneList, { AgreeLine } from "../trade/OneList";
 
 const URL = "/api/admin/ten";
 
@@ -137,9 +138,9 @@ function TenCard({ p, max, onOpen }) {
   const t = p.trend;
   const share = (x) => `${Math.max(2, Math.min(100, ((isNum(x) ? x : 0) / (max || 1)) * 100)).toFixed(1)}%`;
   return (
-    <article className={`mt-card ${lean ? `is-${lean}` : "is-flat"}`} aria-label={`${p.rank}. ${p.symbol}`}>
+    <article className={`mt-card ${lean ? `is-${lean}` : "is-flat"}`} aria-label={`${p.rank ? `${p.rank}. ` : ""}${p.symbol}`}>
       <header className="mt-card__head">
-        <span className="mt-rank">{p.rank}</span>
+        <span className="mt-rank">{p.rank || "–"}</span>
         <div className="mt-card__id">
           <button type="button" className="mt-sym" onClick={() => onOpen && onOpen(p.symbol)} data-tip="Open on the Desk">
             {p.symbol}
@@ -154,6 +155,7 @@ function TenCard({ p, max, onOpen }) {
           </span>
         </div>
       </header>
+      <AgreeLine agree={p.agree} className="mt-dim" />
 
       <div className="mt-move">
         <div className="mt-move__fig">
@@ -538,6 +540,7 @@ export default function MorningTen({ data, error, reload, onOpen, group = "", se
       {l ? (
         <>
           <Cues list={l} phase={d.phase} />
+          <OneList one={d.oneList} onOpen={onOpen} />
           <section className="mt-list" aria-label="The ten" data-jump="The ten">
             {l.picks.map((p) => (
               <TenCard key={p.symbol} p={p} max={max} onOpen={onOpen} />

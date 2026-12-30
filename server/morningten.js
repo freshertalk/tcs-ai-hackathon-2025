@@ -32,6 +32,9 @@ const H = require("./robot/history");
 const { sectorOf } = require("./market/sectors");
 const { eventsOn } = require("./market/events");
 const G = require("./market/groups");
+const O = require("./market/onelist");
+const COSTS = require("./market/costs");
+const { markWith } = require("./onelist");
 
 const VERSION = "ten-v1";
 const MODEL = "market/inplay-model.json";
@@ -146,6 +149,7 @@ class MorningTen {
     this.groups = groups;
     this.pickId = pickId;
     this.docs = docs;
+    this.oneList = null; // server/onelist.js: what the other two lists say of a stock, set by app.js
     this.flagOf = null; // (symbol) → { text } for a stock under the exchange's surveillance (market/surveillance.js), set by app.js
     this.oiWorth = null; // (label) → what it has been worth the next day (server/oistudy.js), set by app.js
     this.market = market;
@@ -919,6 +923,20 @@ class MorningTen {
     };
   }
 
+  /** This list and the record of its leans for the one list (server/onelist.js): only a pick with a lean says a side. */
+  asList(session) {
+    const rec = this.list(session);
+    if (!rec) return null;
+    const sideOf = (p) => (p.lean === "up" ? "long" : p.lean === "down" ? "short" : null);
+    const rows = rec.picks.map((p) => ({ symbol: p.symbol, side: sideOf(p), rank: p.rank }));
+    for (const p of Object.values(rec.details || {})) rows.push({ symbol: p.symbol, side: sideOf(p), more: true });
+    const done = [];
+    for (const l of this._lists())
+      if (l.outcome) for (const p of l.picks) if (p.outcome && sideOf(p) && num(p.outcome.ocPct)) done.push({ date: l.session, side: sideOf(p), net: (p.lean === "up" ? 1 : -1) * p.outcome.ocPct - COSTS.roundTripPct() });
+    const of = (f) => O.recordOf(done.filter(f), "%");
+    return { id: "ten", name: "Ten at 8 AM", rows, record: { all: of(() => true), long: of((x) => x.side === "long"), short: of((x) => x.side === "short") } };
+  }
+
   view({ group = "" } = {}) {
     const now = this.now();
     const today = istDate(now);
@@ -927,7 +945,9 @@ class MorningTen {
     // 8 Dec 2026: a chosen stock group shows its own ten from the same list (the default group is the list itself)
     const gid = G.cleanGroup(group);
     const gp = full && gid && gid !== this.pickId ? this.groupPicks(full, gid) : null;
-    const rec = gp ? { ...full, picks: gp.picks, reserves: [], group: { id: gp.id, name: gp.name, members: gp.members, ranked: gp.ranked } } : full;
+    const own = gp ? { ...full, picks: gp.picks, reserves: [], group: { id: gp.id, name: gp.name, members: gp.members, ranked: gp.ranked } } : full;
+    const marked = own ? markWith(this.oneList, own.picks, session) : null; // the kept record stays as it was published
+    const rec = own ? { ...own, picks: marked.rows } : own;
     const m = this.record();
     const trading = this.isTradingDay(today);
     const min = istMin(now);
@@ -948,6 +968,7 @@ class MorningTen {
       publishAt: "8:00 AM",
       list: rec,
       group: { chosen: gp ? gp.id : this.pickId, missing: Boolean(full && gid && gid !== this.pickId && !gp), choices: this.groupChoices(full) },
+      oneList: marked ? marked.one : null,
       why: rec ? "" : this.lastError || (m && m.available ? `The list for ${session} is prepared in the evening, once the day's histories are in, and published at 8:00 AM.` : "Not learned yet: the first evening run needs the NIFTY 500's daily history, which fills itself while Zerodha is connected."),
       record: this.summary(),
       model: m ? { at: m.at, available: Boolean(m.available), reason: m.reason || "", from: m.from || null, to: m.to || null, firstScored: m.firstScored || null, scored: m.scored || 0, stocks: m.stocks || 0, shapeSessions: m.shapeSessions || 0, rules: m.rules || null, rows: m.rows || [], ms: m.ms } : null,
@@ -965,7 +986,8 @@ class MorningTen {
     const full = this.list(session);
     const gid = G.cleanGroup(group);
     const gp = full && gid && gid !== this.pickId ? this.groupPicks(full, gid) : null;
-    const rec = gp ? { ...full, picks: gp.picks } : full;
+    const marked = full ? markWith(this.oneList, gp ? gp.picks : full.picks, session) : null;
+    const rec = full ? { ...full, picks: marked.rows } : full;
     const m = this.record();
     const s = this.summary();
     return {
@@ -982,7 +1004,7 @@ class MorningTen {
       choices: this.groupChoices(full),
       proven: rec ? rec.proven : null,
       picks: rec
-        ? rec.picks.map((p) => ({ rank: p.rank, symbol: p.symbol, sector: p.sector, close: p.close, expRangePct: p.expRangePct, usualRangePct: p.usualRangePct, lean: p.lean, leanProven: Boolean(p.leanProven), trend: p.trend ? p.trend.state : null, upAbove: p.plan ? p.plan.upAbove : null, downBelow: p.plan ? p.plan.downBelow : null, expOpen: p.expOpen ? p.expOpen.price : null }))
+        ? rec.picks.map((p) => ({ rank: p.rank, symbol: p.symbol, sector: p.sector, close: p.close, expRangePct: p.expRangePct, usualRangePct: p.usualRangePct, lean: p.lean, leanProven: Boolean(p.leanProven), ...(p.agree ? { agree: { status: p.agree.status, text: p.agree.text } } : {}), trend: p.trend ? p.trend.state : null, upAbove: p.plan ? p.plan.upAbove : null, downBelow: p.plan ? p.plan.downBelow : null, expOpen: p.expOpen ? p.expOpen.price : null }))
         : [],
       why: rec ? "" : this.lastError || (m && m.available ? `The list for ${session} is prepared in the evening and published at 8:00 AM.` : "Not learned yet: the first evening run needs the NIFTY 500's daily history, which fills itself while Zerodha is connected."),
       record: s.sessions ? { sessions: s.sessions, rangePct: s.rangePct, allRangePct: s.allRangePct, leanCalls: s.leanCalls, leanRightPct: s.leanRightPct } : null,
