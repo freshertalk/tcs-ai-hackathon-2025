@@ -36,11 +36,11 @@ function Setups({ list }) {
     <ul className="sx-sus">
       {list.map((su) => {
         const e = su.edge;
-        const t = !e || e.n < 30 ? "flat" : e.avgR > 0 ? "up" : "down";
+        const t = e && e.proof === "proven" ? "up" : e && e.proof === "losing" ? "down" : "flat"; // coloured only when proven (server/market/labproof.js)
         return (
-          <li key={`${su.id}:${su.side}`} className={`sx-su is-${t}`} data-tip={`${su.name} (${su.side}): ${su.why}. ${e ? `Measured on this desk: ${e.n} trades, ${e.winPct}% won, ${e.avgR > 0 ? "+" : ""}${e.avgR}R a trade after costs${e.n < 30 ? " — too few to count yet" : ""}.` : "Not yet measured on this desk (the set-up lab runs each evening)."}`}>
+          <li key={`${su.id}:${su.side}`} className={`sx-su is-${t}`} data-tip={`${su.name} (${su.side}): ${su.why}. ${e ? `On this desk ${e.words || "not proven"}.${t === "flat" ? " It does not move the score." : ""}` : "Not yet measured on this desk (the set-up lab runs each evening)."}`}>
             {su.side === "long" ? "▲" : "▼"} {SETUP_SHORT[su.id] || su.name}
-            <small>{e ? `${e.avgR > 0 ? "+" : ""}${e.avgR}R · ${e.n}` : "unmeasured"}</small>
+            <small>{t === "up" ? "pays" : t === "down" ? "loses" : e ? "not proven" : "unmeasured"}</small>
           </li>
         );
       })}

@@ -36,6 +36,7 @@ const I = require("./indicators");
 const { dailyFeatures } = require("./picks");
 const PLAN = require("./planner");
 const SU = require("./setups");
+const LP = require("./labproof");
 const { dayShare } = require("./session");
 const KC = require("./situation");
 
@@ -368,22 +369,15 @@ function votes(f, market = null, edges = null) {
   if (num(f.bbPctB)) add("bollinger", 4, f.squeeze && (f.bbPctB > 1 || f.bbPctB < 0) ? (f.bbPctB > 1 ? 1 : -1) : (f.bbPctB - 0.5) * 1.2, `Bollinger %B ${f.bbPctB}${f.squeeze ? " out of a squeeze" : ""}`);
   if (f.dailyTrend === 1 || f.dailyTrend === -1) add("daily", 4, f.dailyTrend, `daily trend ${f.dailyTrend === 1 ? "up (above the 20- and 50-day averages)" : "down (below the 20- and 50-day averages)"}`);
   if (market && num(market.score)) add("market", 6, market.score / 60, `the market leans ${market.score > 10 ? "up" : market.score < -10 ? "down" : "nowhere"} (${sg(market.score, 0)})`);
-  // a classic set-up on the last closed bar (market/setups.js), counted by what it has MEASURED on this
-  // desk after costs (server/setuplab.js): a set-up that has paid adds weight its way, one that has lost
-  // money votes against itself, one not yet measured counts a little
-  if (Array.isArray(f.setups) && f.setups.length) {
-    let best = null;
-    for (const su of f.setups) {
-      const e = edges ? edges[`${su.id}:${su.side}`] || null : null;
-      const ef = SU.edgeFactor(e);
-      const sign = su.side === "long" ? 1 : -1;
-      const v = ef === null ? sign * 0.5 * (su.quality || 0.5) : ef > 0 ? sign * (0.4 + 0.6 * ef) : sign * ef;
-      const rec = ef === null ? "not yet measured on this desk" : `on this desk ${e.avgR > 0 ? "+" : ""}${e.avgR}R a trade after costs over ${e.n} trades (${e.winPct}% won)`;
-      const cand = { v, w: ef === null ? 6 : 12, why: `${su.name} ${su.side} — ${su.why}; ${rec}` };
-      if (!best || Math.abs(cand.v) * cand.w > Math.abs(best.v) * best.w) best = cand;
-    }
-    if (best) add("setup", best.w, best.v, best.why);
+  // a classic set-up on the last closed bar (market/setups.js) votes only when the lab has proven that it pays, on sessions that did
+  // not choose it (30 Dec 2026). An unproven one is shown on the row and moves nothing: not even as a vote of 0, whose weight would
+  // pull the average down. One proven to lose lowers its own side's score instead (score(), below)
+  let best = null;
+  for (const su of f.setups || []) {
+    const e = edges ? edges[`${su.id}:${su.side}`] : null;
+    if (e && e.proof === "proven" && e.avgR > 0 && (!best || e.avgR > best.e.avgR)) best = { su, e };
   }
+  if (best) add("setup", 12, (best.su.side === "long" ? 1 : -1) * (0.4 + 0.6 * Math.min(1, best.e.avgR / 0.25)), `${best.su.name} ${best.su.side} — ${best.su.why}; ${LP.words(best.e)}`);
   // the knowledge base read against these numbers (market/situation.js): only the context the readings
   // above do not already weigh — a stretch from VWAP, RSI against the trend's strength, the volume behind
   // a break, a gap that fades, a chase, a leader in a weak market, a price band
@@ -401,11 +395,20 @@ function score(f, market = null, edges = null) {
   const strong = vs.reduce((a, x) => a + x.w * Math.abs(x.v), 0);
   const agree = strong ? vs.filter((x) => Math.sign(x.v) === sign).reduce((a, x) => a + x.w * Math.abs(x.v), 0) / strong : 0;
   const by = (x) => -x.w * Math.abs(x.v);
+  // a set-up behind this side that has been proven to lose money: the score falls, and never rises or turns
+  const side = sign > 0 ? "long" : "short";
+  const behind = (f.setups || []).filter((su) => su.side === side).map((su) => ({ su, e: (edges && edges[`${su.id}:${su.side}`]) || null }));
+  const bad = behind.some((x) => x.e && x.e.proof === "proven") ? null : behind.filter((x) => SU.edgeFactor(x.e) < 1).sort((a, b) => SU.edgeFactor(a.e) - SU.edgeFactor(b.e))[0];
+  const factor = bad ? SU.edgeFactor(bad.e) : 1;
   return {
-    score: Math.round(s),
+    score: Math.round(s * factor),
+    ...(bad ? { factor } : {}),
     agree: r2(agree),
     reasons: vs.filter((x) => Math.sign(x.v) === sign && Math.abs(x.v) >= 0.15).sort((a, b) => by(a) - by(b)).map((x) => ({ id: x.id, text: x.why, weight: Math.round(x.w * Math.abs(x.v) * 10) / 10 })),
-    against: vs.filter((x) => Math.sign(x.v) === -sign && Math.abs(x.v) >= 0.15).sort((a, b) => by(a) - by(b)).map((x) => ({ id: x.id, text: x.why, weight: Math.round(x.w * Math.abs(x.v) * 10) / 10 })),
+    against: [
+      ...(bad ? [{ id: "setup", text: `${bad.su.name} ${side} ${LP.words(bad.e)}; the score is lowered to ${Math.round(factor * 100)}%`, weight: 12 }] : []),
+      ...vs.filter((x) => Math.sign(x.v) === -sign && Math.abs(x.v) >= 0.15).sort((a, b) => by(a) - by(b)).map((x) => ({ id: x.id, text: x.why, weight: Math.round(x.w * Math.abs(x.v) * 10) / 10 })),
+    ],
     votes: Object.fromEntries(vs.map((x) => [x.id, r2(x.v)])),
   };
 }

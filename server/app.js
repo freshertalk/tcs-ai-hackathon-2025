@@ -83,6 +83,7 @@ const { CallCards } = require("./callcard");
 const { LongHistory } = require("./longhistory");
 const { WideHistory } = require("./widehistory");
 const { MorningTen } = require("./morningten");
+const { Members } = require("./members");
 const INDEX_SNAP = require("./market/index-snapshots.json");
 const { Usage } = require("./usage");
 const { PaperRobot } = require("./robot/service");
@@ -2752,6 +2753,11 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       now: opts.now,
       log: opts.log || console,
     });
+  // which stocks a study may look at on which day (server/members.js, 30 Dec 2026): the dated index lists, and for the months before
+  // them the most traded stocks of that month, ranked on the daily bars above
+  const members = opts.membersService || new Members({ docs: store.docs, indexList: () => market.indexList, daily: (symbol) => daily500.days(symbol), universe: nifty500, now: opts.now, log: opts.log || console });
+  Object.assign(setupLab, { members, stored: (symbol) => wideHistory.bars(symbol) });
+  bench.members = members;
   // what "long build-up" and its three siblings have been worth, measured on every stock future's own history (28 Dec 2026)
   const oiStudy = opts.oiStudy || new OiStudy({ market, docs: store.docs, now: opts.now, log: opts.log || console });
   daypicks.oiWorth = (kind) => oiStudy.worth(kind, "today");
@@ -3148,6 +3154,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       now: opts.now,
       log: opts.log || console,
     });
+  if (!opts.setupFactory) factory.members = members; // each past day on the stocks that counted that day
   // a filled entry whose stop is not at Zerodha: said on every page and on the phone, whoever sent the entry (chat or sniper)
   chatTrade.onTrouble = (x) => {
     critical.add({ id: `no-stop:${x.cardId}`, kind: "no-stop", level: "danger", symbol: x.symbol, paper: x.simulated, title: `${x.symbol} has no stop-loss`, body: x.text });

@@ -1,7 +1,7 @@
 // The set-up lab on the Research tab: every classic intraday set-up measured on the NIFTY 100's recent
 // sessions after costs (server/setuplab.js), and the desk's knowledge base (server/market/knowledge.js)
-// that describes them. What has paid here weighs each set-up in the live scanner; what has lost argues
-// against it. A record of the past, not a promise.
+// that describes them. The earlier sessions choose, the later ones measure (server/market/labproof.js): only what is proven there moves
+// the live scanner's score. A record of the past, not a promise.
 
 import React, { useEffect, useState } from "react";
 import { api } from "../../api";
@@ -13,6 +13,9 @@ import { KnowledgeBase } from "../engine/KnowledgeBase";
 import { usePartGate } from "../../ux/partGate";
 
 const sg = (x) => (typeof x === "number" ? `${x > 0 ? "+" : ""}${x}R` : "—");
+const PROOF = { proven: ["Pays", "is-up"], losing: ["Loses", "is-down"] };
+/** A set-up's average on one part of the sessions, with how much is behind it. */
+const Part = ({ x }) => (x && x.n ? <span data-tip={`${x.n} trades on ${x.days} sessions, ${x.winPct}% won`}>{sg(x.avgR)} <small>{x.days} days</small></span> : "—");
 
 export function SetupLab() {
   const gate = usePartGate(); // a hidden page tab stops asking (phase 7, P1)
@@ -94,41 +97,37 @@ export function SetupLab() {
               <tr>
                 <th scope="col">Set-up</th>
                 <th scope="col">Side</th>
-                <th scope="col" className="is-num">
-                  Trades
+                <th scope="col">Proven</th>
+                <th scope="col" className="is-num" data-tip="The average result per trade in R (1R = the money at risk), after charges and slippage, on the later sessions. They had no part in choosing.">
+                  Later days
                 </th>
-                <th scope="col" className="is-num">
-                  Won
+                <th scope="col" className="is-num sx-hide-sm" data-tip="The same on the earlier sessions, which chose what to ask. A good figure here proves nothing.">
+                  Earlier days
                 </th>
-                <th scope="col" className="is-num" data-tip="The average result per trade in R (1R = the money at risk), after intraday charges.">
-                  Avg after costs
-                </th>
-                <th scope="col" className="is-num sx-hide-sm" data-tip="What the charges took from each trade, in R.">
-                  Costs
-                </th>
-                <th scope="col" className="sx-hide-sm">
-                  Best time
+                <th scope="col" className="is-num sx-hide-sm" data-tip="The last 30 sessions or so: what is happening lately, not a proof.">
+                  Lately
                 </th>
               </tr>
             </thead>
             <tbody>
               {rows.map((r) => {
-                const best = (r.hours || []).filter((h) => h.n >= 10).sort((a, z) => z.avgR - a.avgR)[0];
-                const few = r.n < 30;
+                const [word, tone] = PROOF[r.proof] || ["Not proven", ""];
                 return (
-                  <tr key={r.key} className={few ? "is-few" : ""}>
+                  <tr key={r.key} className={tone ? "" : "is-few"}>
                     <th scope="row">{r.name}</th>
                     <td className={r.side === "long" ? "is-up" : "is-down"}>{r.side === "long" ? "▲ long" : "▼ short"}</td>
-                    <td className="is-num">
-                      {r.n}
-                      {few && <small> too few</small>}
+                    <td className={tone} data-tip={r.words}>
+                      {word}
                     </td>
-                    <td className="is-num">{r.winPct}%</td>
-                    <td className={`is-num ${few ? "" : r.avgR > 0 ? "is-up" : r.avgR < 0 ? "is-down" : ""}`}>
-                      <b>{sg(r.avgR)}</b>
+                    <td className={`is-num ${tone}`}>
+                      <Part x={r.later} />
                     </td>
-                    <td className="is-num sx-hide-sm">{sg(r.avgCostR)}</td>
-                    <td className="sx-hide-sm">{best ? `${best.label} (${sg(best.avgR)})` : "—"}</td>
+                    <td className="is-num sx-hide-sm">
+                      <Part x={r.earlier} />
+                    </td>
+                    <td className="is-num sx-hide-sm" data-tip={`${r.n} trades, ${r.winPct}% won; costs took ${sg(r.avgCostR)} from each`}>
+                      {sg(r.avgR)}
+                    </td>
                   </tr>
                 );
               })}
@@ -136,7 +135,7 @@ export function SetupLab() {
           </table>
         </div>
       )}
-      {lab && lab.available && <p className="sx-foot">How it is measured: {lab.basis}. A set-up needs 30 trades before its record counts in the live scanner; what has paid adds weight its way, what has lost argues against it. Thirty sessions is a short history: a record of the recent past, not a promise.</p>}
+      {lab && lab.available && <p className="sx-foot">{lab.proof ? `${lab.proof.text} ` : ""}Only a proven set-up moves the live scanner's score: one that pays adds weight its way, one that loses lowers its own side. How it is measured: {lab.basis}. {lab.proof && lab.proof.membership}</p>}
 
       <button type="button" className="sx-more" aria-expanded={kb} onClick={() => setKb((v) => !v)}>
         {kb ? "Hide the desk's knowledge base" : `The desk's knowledge base — what the AI is taught${d && d.knowledge && d.knowledge.count ? ` (${d.knowledge.count} topics)` : ""}`}

@@ -30,6 +30,7 @@
 
 const { EventEmitter } = require("node:events");
 const S = require("./market/scan");
+const LP = require("./market/labproof");
 const NH = require("./market/nse-holidays");
 const SNAP = require("./market/index-snapshots.json");
 const KB = require("./market/knowledge");
@@ -116,7 +117,7 @@ class Scanner extends EventEmitter {
   /** One set-up with what it has measured on this desk (or null when not measured yet). */
   _withEdge(su, edges) {
     const e = edges ? edges[`${su.id}:${su.side}`] : null;
-    return { ...su, edge: e && e.n ? { n: e.n, winPct: e.winPct, avgR: e.avgR } : null };
+    return { ...su, edge: e && e.n ? { n: e.n, days: e.days || null, winPct: e.winPct, avgR: e.avgR, proof: e.proof || "not proven", words: LP.words(e) } : null };
   }
 
   /* ------------------------------------------------------------------ settings */
@@ -519,7 +520,7 @@ class Scanner extends EventEmitter {
       reasons: r.reasons.slice(0, 6).map((x) => x.text),
       against: r.against.slice(0, 4).map((x) => x.text),
       blocks: r.blocks,
-      setups: (r.f.setups || []).map((su) => this._withEdge(su, this._edges())).map((su) => ({ setup: su.name, side: su.side, why: su.why, measured: su.edge ? `${su.edge.avgR}R a trade after costs over ${su.edge.n} trades (${su.edge.winPct}% won)` : "not yet measured" })),
+      setups: (r.f.setups || []).map((su) => this._withEdge(su, this._edges())).map((su) => ({ setup: su.name, side: su.side, why: su.why, measured: LP.words(su.edge) })),
       data: { last: f.last, chgPct: f.chgPct, vwap: f.vwap, vsVwapAtr: f.vsVwapAtr, rsi: f.rsi, adx: f.adx, macdHist: f.macdHist, supertrend: f.supertrend, orb: f.orb, relVol: f.relVol, rsNifty: f.rsNifty, bookBuyPct: f.bookBuyPct, atrPct: f.atrPct, pdh: f.pdh, pdl: f.pdl, dailyTrend: f.dailyTrend, turnoverCr: f.turnoverCr },
       // the knowledge base's checks on this stock now (market/situation.js): which rules agree, which argue against
       knowledge: f.knowledge && f.knowledge.notes.length ? { vote: f.knowledge.vote, checks: f.knowledge.notes.slice(0, 7).map((n) => `[${n.stance}${n.side === "both" ? "" : ` ${n.side}`}] ${n.text} (${n.title})`) } : null,

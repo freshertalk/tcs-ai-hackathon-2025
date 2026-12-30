@@ -8,7 +8,7 @@ const assert = require("node:assert/strict");
 const SU = require("../market/setups");
 const KB = require("../market/knowledge");
 const S = require("../market/scan");
-const { SetupLab, SECTION } = require("../setuplab");
+const { SetupLab, SECTION, PROOF } = require("../setuplab");
 
 const at = (date, m) => Date.parse(`${date}T${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}:00+05:30`);
 /** Quiet sessions: a gentle wave around 100, 1,000 shares a bar. `wave` sizes the day: about twice it, in %. */
@@ -96,7 +96,7 @@ test("a 2% gap up that falls back under its open and VWAP is a gap-fade short", 
   assert.ok(fade.stop > fade.entry);
 });
 
-test("the summary by set-up and side, and how much a record counts: nothing below 30 trades, shrunk toward zero above", () => {
+test("the summary by set-up and side; a record moves the score only when it is proven to lose (30 Dec 2026)", () => {
   const mk = (id, side, R, min = 600) => ({ id, side, R, grossR: R + 0.1, costR: 0.1, how: R > 0 ? "target" : "stop", min });
   const trades = [...Array.from({ length: 40 }, (_, k) => mk("orb", "long", k % 2 ? 1.4 : -1.1)), ...Array.from({ length: 10 }, () => mk("gap-fade", "short", -1.1, 700))];
   const sum = SU.summarize(trades);
@@ -105,10 +105,12 @@ test("the summary by set-up and side, and how much a record counts: nothing belo
   assert.equal(orb.winPct, 50);
   assert.equal(orb.avgR, 0.15);
   assert.equal(orb.hours[0].n, 40, "by time of day");
-  assert.equal(SU.edgeFactor(sum.rows.find((r) => r.key === "gap-fade:short")), null, "10 trades are too few to count");
-  const ef = SU.edgeFactor(orb);
-  assert.ok(ef > 0 && ef < 0.6, `shrunk: ${ef}`);
-  assert.ok(SU.edgeFactor({ n: 600, avgR: -0.3 }) < -0.8);
+  assert.equal(SU.edgeFactor(orb), 1, "forty good trades are not a proof");
+  assert.equal(SU.edgeFactor({ n: 600, avgR: -0.3 }), 1, "nor is a loss on the sessions that chose it");
+  assert.equal(SU.edgeFactor({ n: 600, avgR: 0.3, proof: "proven" }), 1, "a winner votes; it does not multiply");
+  assert.equal(SU.edgeFactor({ n: 600, avgR: -0.15, proof: "losing" }), 0.7);
+  assert.equal(SU.edgeFactor({ n: 600, avgR: -2, proof: "losing" }), 0.5, "never under half");
+  assert.equal(SU.edgeFactor(null), 1);
 });
 
 test("the knowledge base: the topics that matter now, kept short, and every coded set-up described", () => {
@@ -127,18 +129,24 @@ test("the knowledge base: the topics that matter now, kept short, and every code
   assert.doesNotMatch(JSON.stringify(all), /guaranteed? (profit|return)|sure.?shot|sure profit|always wins/i);
 });
 
-test("a measured record weighs the set-up in the live score: paid → its way with more weight, lost → against it", () => {
-  const f = { last: 101.6, atr5: 0.5, setups: [{ id: "orb", name: "Opening-range breakout", side: "long", quality: 0.8, why: "closed above the range" }] };
-  const unmeasured = S.votes(f).find((v) => v.id === "setup");
-  assert.equal(unmeasured.w, 6);
-  assert.ok(unmeasured.v > 0);
-  assert.match(unmeasured.why, /not yet measured/);
-  const paid = S.votes(f, null, { "orb:long": { n: 400, winPct: 48, avgR: 0.2 } }).find((v) => v.id === "setup");
-  assert.equal(paid.w, 12);
-  assert.ok(paid.v > unmeasured.v);
-  assert.match(paid.why, /\+0\.2R a trade after costs over 400 trades/);
-  const lost = S.votes(f, null, { "orb:long": { n: 400, winPct: 30, avgR: -0.2 } }).find((v) => v.id === "setup");
-  assert.ok(lost.v < 0, "a set-up that has lost money here argues against its own side");
+test("nothing unproven moves the live score; proven to pay votes its way, proven to lose only lowers its own side (30 Dec 2026)", () => {
+  const f = { last: 101.6, vwap: 101.4, atr5: 0.5, ema9: 101.3, ema21: 101.2, vsVwapPct: 0.2, rsi: 58, setups: [{ id: "orb", name: "Opening-range breakout", side: "long", quality: 0.8, why: "closed above the range" }] };
+  const bare = S.score({ ...f, setups: [] });
+  assert.ok(bare.score > 0);
+  const edge = (x) => ({ "orb:long": { n: 400, days: 60, winPct: 48, ...x } });
+  // unmeasured, or measured but not proven either way: exactly the score without the set-up, digit for digit
+  for (const e of [null, edge({ avgR: 0.4, proof: "not proven" }), edge({ avgR: -0.4, proof: "not proven" }), edge({ avgR: 0.4 })]) assert.deepEqual(S.score(f, null, e), bare);
+  const paid = S.votes(f, null, edge({ avgR: 0.2, proof: "proven" })).find((v) => v.id === "setup");
+  assert.ok(paid.w === 12 && paid.v > 0.8);
+  assert.match(paid.why, /has paid here: \+0\.2R a trade after costs, 48% won \(400 trades, 60 later sessions\)/);
+  // a proven loser: lower on its own side, with the reason; never a vote for the other side
+  const lost = S.score(f, null, edge({ avgR: -0.2, proof: "losing" }));
+  assert.ok(Math.abs(lost.score - bare.score * 0.6) <= 1);
+  assert.ok(lost.score > 0 && lost.score < bare.score);
+  assert.equal(lost.votes.setup, undefined);
+  assert.match(lost.against[0].text, /has lost money here.*lowered to 60%/);
+  const down = { ...f, last: 101.2, vwap: 101.4, ema9: 101.1, vsVwapPct: -0.2, rsi: 42 };
+  assert.deepEqual(S.score(down, null, edge({ avgR: -0.2, proof: "losing" })), S.score({ ...down, setups: [] }), "against its side it says nothing");
 });
 
 test("the set-up lab: reads each stock's history, measures after costs, saves, and writes the lesson into the skills file", async () => {
@@ -166,12 +174,18 @@ test("the set-up lab: reads each stock's history, measures after costs, saves, a
   assert.equal(v.available, true);
   assert.ok(v.trades > 0 && v.sessions >= 4 && v.stocks === 24);
   assert.match(v.basis, /next bar's open/);
-  const e = lab.edges();
-  assert.ok(e["orb:long"] && e["orb:long"].n >= 16);
+  assert.equal(lab.edges(), null, "a handful of sessions prove nothing, so nothing reaches the live score");
+  assert.ok(v.summary.rows.every((r) => r.proof === "not proven" && /not yet measured/.test(r.words)));
+  assert.match(v.proof.text, /Nothing is proven yet/);
   assert.equal(lab.brief().available, true);
+  assert.ok(lab.brief().setups.every((x) => x.standing === "not proven"));
   // the lesson in the trading-skills file (only set-ups with 30 trades or more are written)
   assert.ok(sections.length <= 1);
-  if (sections.length) assert.equal(sections[0][0], SECTION);
+  if (sections.length) {
+    assert.equal(sections[0][0], SECTION);
+    assert.match(sections[0][1], /No set-up is proven to pay/);
+    assert.doesNotMatch(sections[0][1], /Has paid/);
+  }
   // evening: once a day by itself; not again the same day; not without Zerodha
   calls = 0;
   await lab.tick();
@@ -373,20 +387,50 @@ test("the lab counts a stock on the days it was in the index, and says which sto
     _call: async (fn) => fn({ historical: async (tok) => (read.push(tok), orbDay().map((b) => ({ ...b }))) }),
     indexList: {
       list: () => ["STAYS", "JOINS"],
-      membersSince: () => ["STAYS", "JOINS", "LEFT"],
-      membersOn: () => (joined.known ? { known: true, symbols: ["STAYS", "LEFT"] } : { known: false, symbols: ["STAYS", "JOINS"] }),
-      membership: () => (joined.known ? "as of each day" : "today's list"),
+      dated: () => (joined.known ? [{ from: "2026-01-01", symbols: ["STAYS", "LEFT"] }] : [{ from: "2026-12-30", symbols: ["STAYS", "JOINS"] }]),
     },
   };
   const docs = { m: new Map(), read(k, d) { return this.m.has(k) ? JSON.parse(this.m.get(k)) : d; }, write(k, v) { this.m.set(k, JSON.stringify(v)); } };
   const lab = new SetupLab({ market, docs, now: () => Date.parse("2026-11-13T11:00:00Z"), log: { log() {}, error() {} }, gapMs: 0 });
   await lab.run();
   const all = lab.view();
-  assert.deepEqual(read, ["STAYS", "JOINS", "LEFT"]);
+  assert.deepEqual(read, ["STAYS", "JOINS"]);
   assert.equal(all.membership, "today's list");
+  assert.match(all.caution, /the past looks better than it was/);
   joined.known = true;
   await lab.run();
+  assert.deepEqual(read.slice(2), ["STAYS", "JOINS", "LEFT"], "the one that has left is read too");
   const fair = lab.view();
   assert.equal(fair.membership, "as of each day");
-  assert.equal(fair.trades, (all.trades / 3) * 2, "the stock that joined later has no trades from before");
+  assert.equal(fair.trades, all.trades, "two stocks on each day: the stock that joined later has no trades from before");
+});
+
+test("a year of stored bars starts the proof record, a stock only on its days, and the evenings add to it (30 Dec 2026)", async () => {
+  // seventy weekdays of the same quiet session but the last of each week, which breaks its opening range
+  const dates = [];
+  for (let ms = Date.parse("2026-08-03T00:00:00Z"); dates.length < 70; ms += 86400000) if (![0, 6].includes(new Date(ms).getUTCDay())) dates.push(new Date(ms).toISOString().slice(0, 10));
+  const day = orbDay().filter((b) => b.t >= at(T, 0));
+  const year = dates.flatMap((d, i) => (i % 5 === 4 ? day.map((b) => ({ ...b, t: b.t - at(T, 0) + at(d, 0) })) : quiet([d], 0.8)));
+  const last = dates[dates.length - 1];
+  const market = { mode: () => "kite", kiteState: () => ({ connected: true }), _instrument: async (s) => ({ t: s }), _call: async (fn) => fn({ historical: async () => year.slice(-75 * 25) }) };
+  const docs = { m: new Map(), read(k, d) { return this.m.has(k) ? JSON.parse(this.m.get(k)) : d; }, write(k, v) { this.m.set(k, JSON.stringify(v)); } };
+  const A = require("../market/asof");
+  const plain = { dated: [{ from: "2026-01-01", symbols: ["AAA", "LEFT"] }, { from: dates[40], symbols: ["AAA", "NEW"] }] };
+  const asked = [];
+  let nowMs = at(last, 960);
+  const lab = new SetupLab({ market, docs, now: () => nowMs, log: { log() {}, error() {} }, gapMs: 0, members: { refresh: async () => {}, view: () => A.asOf(plain) }, stored: async (s) => (asked.push(s), year.filter((b) => b.t < at(last, 0))) });
+  lab.universe = () => ["AAA", "NEW"];
+  await lab.run();
+  const p = docs.read(PROOF, null);
+  assert.deepEqual(asked, ["AAA", "NEW", "LEFT"]);
+  assert.equal(Object.keys(p.days).length, 60, "the first ten sessions are the warm-up; today came from Zerodha");
+  assert.ok(p.days[last] && Object.values(p.days).every((d) => d.s === 2), "two stocks counted on every day");
+  assert.equal(p.choice.cut, dates[10 + 36]);
+  assert.equal(p.answer.sessions, 24);
+  assert.ok(p.choice.tries >= 1 && p.answer.look === 1);
+  // the next evening: one session more, no second look yet, and the year is not read again
+  nowMs += 86400000;
+  await lab.run();
+  assert.equal(asked.length, 3);
+  assert.equal(docs.read(PROOF, null).answer.look, 1);
 });

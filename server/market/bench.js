@@ -451,13 +451,16 @@ const STACK_RULES = { minTrades: 40, minAvgR: 0.05 };
  * fields the simulator reads, so it can be kept for every stock between pass 2 and pass 3 without much memory.
  */
 const slim = (s) => ({ i: s.i, side: s.side, stop: s.stop, target: s.target, rr: s.rr, hold: s.hold || null, key: s.key, engine: s.engine, tag: s.tag });
-function prepare(bars, proxy = null) {
+/** @param member  (date) → does the stock count that day (market/asof.js); without it every day counts */
+function prepare(bars, proxy = null, { member = null } = {}) {
   const F = frame(bars);
   if (F.n < 200) return { F, n: F.n };
   const X = TE.readings(F.b);
-  const { P, signals: su } = setupSignals(F.b);
-  const dp = proxy ? daypickSignals(F.b, proxy) : null;
-  const ed = TE.signals(F.b, { X });
+  const { P, signals } = setupSignals(F.b);
+  const keep = (list) => (member ? list.filter((s) => member(F.day[s.i])) : list);
+  const su = keep(signals);
+  const dp = proxy ? keep(daypickSignals(F.b, proxy)) : null;
+  const ed = keep(TE.signals(F.b, { X }));
   const comp = [];
   const tag = (id, list) => {
     for (const s of list) comp.push(slim({ ...s, engine: id, tag: TE.regimeOf(X, s.i), key: `${id}|${s.side}` }));
@@ -465,7 +468,7 @@ function prepare(bars, proxy = null) {
   for (const id of Object.keys(SU.NAMES)) tag(`setup:${id}`, su.filter((s) => s.id === id));
   if (dp) tag("daypicks", dp);
   for (const id of Object.keys(TE.SETUPS)) tag(`edge:${id}`, ed.filter((s) => s.id === id));
-  return { F, X, P, n: F.n, su, dp, ed, comp };
+  return { F, X, P, n: F.n, su, dp, ed, comp, keep };
 }
 
 function benchStock(accs, symbol, bars, { proxy = null, cost = roughCost, seeds = RULES.seeds, prep = null } = {}) {
@@ -483,7 +486,7 @@ function benchStock(accs, symbol, bars, { proxy = null, cost = roughCost, seeds 
   run("setups", su);
   for (const id of Object.keys(SU.NAMES)) run(`setup:${id}`, su.filter((s) => s.id === id));
   if (P.dp) run("daypicks", P.dp);
-  run("naive", naiveSignals(F));
+  run("naive", P.keep(naiveSignals(F)));
   run("edge:all", ed);
   for (const id of Object.keys(TE.SETUPS)) run(`edge:${id}`, ed.filter((s) => s.id === id));
   return accs;
