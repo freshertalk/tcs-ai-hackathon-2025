@@ -88,6 +88,7 @@ class Recorder {
     this.isTradingDay = isTradingDay;
     this.now = now;
     this.log = log;
+    this.apart = null; // server/learn-job.js flow(): the evening's learning in a process of its own (30 Dec 2026); null = here
     this.timer = null;
     this.day = null; // today's readings, in memory while the session runs
     this._mkt = null; // { slot, v }: the market's own imbalance, worked out once a minute
@@ -344,9 +345,14 @@ class Recorder {
   /** A stored session (today's from memory), or null. */
   async dayOf(date) {
     if (this.day && this.day.date === date) return this.day;
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date)) || typeof this.docs.coldGet !== "function") return null;
-    const rec = await this.docs.coldGet(COLD, date);
+    const rec = await this.packedDay(date);
     return rec ? T.unpackDay(rec) : null;
+  }
+
+  /** A stored session as it is kept (packed), or null. */
+  async packedDay(date) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date)) || typeof this.docs.coldGet !== "function") return null;
+    return (await this.docs.coldGet(COLD, date)) || null;
   }
 
   async csv(date) {
@@ -506,6 +512,26 @@ class Recorder {
 
   async _learn(dates) {
     const job = this._job;
+    const r = typeof this.apart === "function" ? await this.apart(this, dates) : await this._work(dates);
+    if (!r) {
+      job.phase = "put off: the forecaster was trained again meanwhile";
+      return { days: 0, reason: job.phase };
+    }
+    if (r.done !== undefined) Object.assign(job, { done: r.done, rows: r.rows });
+    const { m, learned } = r;
+    const g = this._gain(m)[K3];
+    this._saveModel(m);
+    if (learned) this._teach(m, dates);
+    job.phase = "done";
+    this.log.log(
+      `[recorder] learned ${learned} recorded session(s) to ${m.lastDate}: order book and open interest ${m.on ? "IN USE" : "not in use"} (${m.evidence.n} forecasts scored, gain at 15 min ${g === null ? "—" : `${(g * 100).toFixed(2)}%`})`,
+    );
+    return { days: learned, to: m.lastDate, on: m.on };
+  }
+
+  /** The arithmetic of a run: nothing is saved here. @returns { m: the new record, learned: sessions } */
+  async _work(dates) {
+    const job = this._job;
     const m = JSON.parse(JSON.stringify(this.model()));
     const K = HORIZONS.length;
     const sums = T.Sums.from(m.sums, K);
@@ -582,13 +608,7 @@ class Recorder {
     m.at = iso(this.now());
     m.evidence.se0 = m.evidence.se0.map((v) => Math.round(v * 100) / 100);
     m.evidence.se1 = m.evidence.se1.map((v) => Math.round(v * 100) / 100);
-    this._saveModel(m);
-    if (learned) this._teach(m, dates);
-    job.phase = "done";
-    this.log.log(
-      `[recorder] learned ${learned} recorded session(s) to ${m.lastDate}: order book and open interest ${m.on ? "IN USE" : "not in use"} (${m.evidence.n} forecasts scored, gain at 15 min ${gain[K3] === null ? "—" : `${(gain[K3] * 100).toFixed(2)}%`})`,
-    );
-    return { days: learned, to: m.lastDate, on: m.on };
+    return { m, learned };
   }
 
   /** The readings that carry the most weight at 15 minutes, in words. */

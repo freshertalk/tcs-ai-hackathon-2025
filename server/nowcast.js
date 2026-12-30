@@ -36,6 +36,7 @@ class Nowcast {
     this.horizon = horizon;
     this.now = now;
     this.log = log;
+    this.apart = null; // server/learn-job.js live(): the learning in a process of its own (30 Dec 2026); null = here
     this._model = null;
     this._job = null;
     this._rev = 0;
@@ -145,6 +146,24 @@ class Nowcast {
 
   async _learn(dates) {
     const job = this._job;
+    const r = typeof this.apart === "function" ? await this.apart(this, dates) : await this._work(dates);
+    if (!r) {
+      job.phase = "put off: the forecaster was trained again meanwhile";
+      return { days: 0, reason: job.phase };
+    }
+    if (r.done !== undefined) Object.assign(job, { done: r.done, rows: r.rows });
+    const { m, learned } = r;
+    this._save(m);
+    job.phase = "done";
+    const s = N.summary(m);
+    const pct = (x) => (x === null || x === undefined ? "—" : `${x.toFixed(1)}%`);
+    this.log.log(`[nowcast] replayed ${learned} recorded session(s) to ${m.lastDate || "—"}: live-price update ${s.leads ? "LEADS" : "does not lead"} (${s.mode}); miss cut at 5–10 min ${pct(s.short.gainPct)}, at 15–30 min ${pct(s.long.gainPct)}, over ${s.short.n.toLocaleString("en-IN")} + ${s.long.n.toLocaleString("en-IN")} scored forecasts`);
+    return { days: learned, to: m.lastDate, leads: s.leads };
+  }
+
+  /** The arithmetic of a run: nothing is saved here. @returns { m: the new record, learned: sessions } */
+  async _work(dates) {
+    const job = this._job;
     const rec = this._rec();
     let m = JSON.parse(JSON.stringify(this.model()));
     const sdOf = this._sdFn();
@@ -190,12 +209,7 @@ class Nowcast {
       job.rows += sess.rows;
       this._rev += 1;
     }
-    this._save(m);
-    job.phase = "done";
-    const s = N.summary(m);
-    const pct = (x) => (x === null || x === undefined ? "—" : `${x.toFixed(1)}%`);
-    this.log.log(`[nowcast] replayed ${learned} recorded session(s) to ${m.lastDate || "—"}: live-price update ${s.leads ? "LEADS" : "does not lead"} (${s.mode}); miss cut at 5–10 min ${pct(s.short.gainPct)}, at 15–30 min ${pct(s.long.gainPct)}, over ${s.short.n.toLocaleString("en-IN")} + ${s.long.n.toLocaleString("en-IN")} scored forecasts`);
-    return { days: learned, to: m.lastDate, leads: s.leads };
+    return { m, learned };
   }
 
   status() {

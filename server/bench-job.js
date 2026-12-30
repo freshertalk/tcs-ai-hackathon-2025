@@ -10,10 +10,9 @@
 //          to write, "done". The very same Bench runs there on these, so the record is the same as from a run inside the server.
 //   TOUCHES nothing itself: it opens no database and no file, and asks nobody anything. The server writes the records it sends, and
 //          only the three the bench keeps. An AI question about the grade is put by the server afterwards, as before.
-//   ENDS   with the server: when the channel closes (a deploy, a restart), so does it.
+//   ENDS   with the server: when the channel closes (a deploy, a restart), so does it (apart.js, which runs the process).
 
-const { spawn } = require("child_process");
-const { deadline } = require("./heal");
+const { runBeside, serve, barsPart, HandedStore } = require("./apart");
 const FB = require("./market/forecastbench");
 const NH = require("./market/nse-holidays");
 const EXP = require("./market/expiryday");
@@ -26,7 +25,6 @@ const HEAP_MB = 2048;
 const JOB_MS = 45 * 60000;
 const AT_ONCE = 200; // kept forecasts to a line
 const WIDE = 450; // as many NIFTY 500 stocks as the bench tries (bench.js _dailyLong)
-const pause = () => new Promise((r) => setImmediate(r));
 const quietly = (fn, other) => {
   try {
     return fn();
@@ -42,12 +40,7 @@ async function* parts(bench, h, uni) {
   const docs = {};
   for (const name of [DOC, SB.DOC, LAB.DOC, SLIP]) docs[name] = quietly(() => bench.docs.read(name, null), null);
   yield { k: "start", at: bench.now(), trigger: bench.job.trigger, where: bench.where, uni, store: Boolean(h), lab: Boolean(bench.lab), docs, holidays: NH.officialLists(), expiries: EXP.learned() };
-  if (h)
-    for (const s of uni) {
-      // the store's own packed record when it has one (a string already: nothing to work out here)
-      const rec = typeof h.record === "function" ? h.record(s) : null;
-      yield rec && rec.z ? { k: "bars", s, z: rec.z } : { k: "bars", s, bars: h.bars(s) || [] };
-    }
+  if (h) for (const s of uni) yield barsPart(h, s);
   const have = new Set();
   if (typeof bench.long === "function")
     for (const s of uni) {
@@ -75,13 +68,8 @@ async function* parts(bench, h, uni) {
  * @returns the bench's record
  */
 async function runApart(bench, h, uni, { heapMB = HEAP_MB, maxMs = JOB_MS, file = __filename } = {}) {
-  const p = spawn(process.execPath, [`--max-old-space-size=${heapMB}`, file], { stdio: ["pipe", "ignore", "pipe", "ipc"], windowsHide: true });
-  let said = "";
-  let over = false;
   let learned = false;
   let rec = null;
-  p.stderr.on("data", (x) => (said = (said + x).slice(-2000)));
-  p.stdin.on("error", () => {}); // it ended while it was being written to: "close" below says so
   const write = {
     [DOC]: (v) => {
       rec = v;
@@ -96,38 +84,11 @@ async function runApart(bench, h, uni, { heapMB = HEAP_MB, maxMs = JOB_MS, file 
       if (bench.lab) bench.lab.adopt(v);
     },
   };
-  const done = new Promise((resolve, reject) => {
-    p.on("message", (m) => {
-      try {
-        if (m.k === "job") Object.assign(bench.job, m.job);
-        else if (m.k === "log") bench.log[m.level === "error" ? "error" : "log"](m.text);
-        else if (m.k === "write" && write[m.name]) write[m.name](m.v);
-        else if (m.k === "failed") reject(new Error(m.message));
-        else if (m.k === "done") resolve();
-      } catch (err) {
-        reject(err);
-      }
-    });
-    p.on("error", reject);
-    p.on("close", (code, signal) => {
-      over = true;
-      const line = said.split("\n").find((l) => /FATAL|Error/.test(l)) || said.trim().split("\n").pop() || "";
-      reject(new Error(`the bench's own process ended early (${signal || `code ${code}`})${line ? `: ${line.trim().slice(0, 160)}` : ""}`));
-    });
-  });
-  const feed = async () => {
-    for await (const m of parts(bench, h, uni)) {
-      if (over) return;
-      if (!p.stdin.write(`${JSON.stringify(m)}\n`)) await Promise.race([new Promise((r) => p.stdin.once("drain", r)), done]);
-      await pause(); // whoever waits goes first
-    }
-    p.stdin.end();
+  const on = {
+    job: (m) => Object.assign(bench.job, m.job),
+    write: (m) => Object.hasOwn(write, m.name) && write[m.name](m.v),
   };
-  try {
-    await deadline(Promise.all([feed(), done]), maxMs, "the bench");
-  } finally {
-    if (!over) p.kill("SIGKILL"); // it has said all it had to say, or it hangs
-  }
+  await runBeside({ file, parts: parts(bench, h, uni), on, log: bench.log, label: "the bench", heapMB, maxMs });
   if (!rec) throw new Error("the bench's own process sent no record");
   if (learned && bench.lab) {
     try {
@@ -141,23 +102,20 @@ async function runApart(bench, h, uni, { heapMB = HEAP_MB, maxMs = JOB_MS, file 
 
 /* ------------------------------------------------------------------- in the bench's own process */
 
-/** @param lines an async iterator of JSON lines   @param send (message) → void */
-async function work(lines, send) {
+/** @param messages what parts() yields   @param send (message) → void */
+async function work(messages, send, log) {
   const { Bench } = require("./bench");
-  const { unpack } = require("./robot/history");
-  const bars = new Map();
+  const bars = new HandedStore();
   const long = new Map();
   const wide = new Map();
   const items = new Map();
   let start = null;
   let t0 = 0;
-  for await (const line of lines) {
-    if (!line) continue;
-    const m = JSON.parse(line);
+  for await (const m of messages) {
     if (m.k === "start") {
       start = m;
       t0 = Date.now();
-    } else if (m.k === "bars") bars.set(m.s, m);
+    } else if (m.k === "bars") bars.take(m);
     else if (m.k === "long") long.set(m.s, m.days);
     else if (m.k === "wide") wide.set(m.s, m.days);
     else if (m.k === "items") items.set(m.c, (items.get(m.c) || []).concat(m.list));
@@ -174,12 +132,7 @@ async function work(lines, send) {
     },
     items: (name) => items.get(name) || [],
   };
-  const log = { log: (text) => send({ k: "log", level: "log", text }), error: (text) => send({ k: "log", level: "error", text }) };
   const now = () => start.at + (Date.now() - t0);
-  const barsOf = (s) => {
-    const m = bars.get(s);
-    return !m ? [] : m.z ? unpack(m) : m.bars;
-  };
   const b = new Bench({
     docs,
     now,
@@ -200,25 +153,12 @@ async function work(lines, send) {
     if (say !== told) send({ k: "job", job: JSON.parse((told = say)) });
   }, 500);
   try {
-    await b._run(start.store ? { bars: barsOf } : null, start.uni);
+    await b._run(start.store ? bars : null, start.uni);
   } finally {
     clearInterval(tell);
   }
 }
 
-if (require.main === module) {
-  quietly(() => require("os").setPriority(10)); // the desk comes first
-  let ending = false;
-  process.on("disconnect", () => process.exit(ending ? 0 : 1)); // the server is gone: nobody waits for this any more
-  const send = (m) => process.connected && process.send(m);
-  const finish = (m) => {
-    ending = true;
-    if (process.connected) process.send(m, () => process.disconnect());
-  };
-  work(require("readline").createInterface({ input: process.stdin, crlfDelay: Infinity }), send).then(
-    () => finish({ k: "done" }),
-    (err) => finish({ k: "failed", message: err && err.message ? err.message : String(err) })
-  );
-}
+if (require.main === module) serve(work);
 
 module.exports = { runApart, work, parts, DOC, HEAP_MB };

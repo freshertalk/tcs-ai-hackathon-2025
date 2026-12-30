@@ -885,6 +885,12 @@ class Horizon {
     return seen;
   }
 
+  /** What replay() works from, for a learner that replays in a process of its own (server/learn-job.js); null without a model. */
+  replayNeeds() {
+    const model = this._usable();
+    return model ? { model, store: this._historyStore(), stocks: this._stocks() } : null;
+  }
+
   /** How many stocks the stored history holds. */
   storedStocks() {
     return this._stocks().length;

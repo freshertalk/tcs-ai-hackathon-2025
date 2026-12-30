@@ -74,6 +74,12 @@ class MorningError extends Error {
   }
 }
 
+/** The fit itself: every stored morning of `symbols` → { model (null = too little history), sessions, rows }. */
+function fitFrom(store, symbols, now) {
+  const rows = M.rowsFrom(symbols, (s) => store.bars(s), (bars) => historySessions(bars));
+  return { model: M.train(rows, { now }), sessions: rows.dates.length, rows: rows.n };
+}
+
 class Morning {
   /**
    * @param market        the MarketService (daily bars, quotes, the 5-minute tape, the market forecast, the NFO list) — reads only
@@ -97,6 +103,7 @@ class Morning {
     this.isTradingDay = isTradingDay;
     this.now = now;
     this.log = log;
+    this.apart = null; // server/learn-job.js morning(): the fit in a process of its own (30 Dec 2026); null = here
     this.timer = null;
     this._map = null;
     this._model = undefined;
@@ -213,9 +220,9 @@ class Morning {
           return false;
         }
       });
-      const rows = M.rowsFrom(symbols, (s) => store.bars(s), (bars) => historySessions(bars));
-      const model = M.train(rows, { now: this.now() });
-      if (!model) throw new MorningError(`Too little stored history to learn from: ${rows.dates.length} sessions and ${rows.n} stock-sessions (60 sessions and 500 are needed).`, "too_little", 409);
+      const fit = typeof this.apart === "function" ? await this.apart(this, store, symbols) : fitFrom(store, symbols, this.now());
+      const model = fit.model;
+      if (!model) throw new MorningError(`Too little stored history to learn from: ${fit.sessions} sessions and ${fit.rows} stock-sessions (60 sessions and 500 are needed).`, "too_little", 409);
       model.soft = this._softFit(model);
       this.docs.write(MODEL, model);
       this._model = model;
@@ -223,7 +230,7 @@ class Morning {
       this._lastError = "";
       this._teach();
       this.log.log(`[morning] learned from ${model.sessions} sessions of ${model.stocks} stocks (${model.rows} stock-sessions); tested on the newest ${model.testSessions}`);
-      return { ok: true, ...this.status() };
+      return { ok: true, ...this.status(), busy: false }; // it is done: this run is only cleared a moment later
     })();
     const tracked = this.guard ? this.guard.track("morning-train", trigger, run) : run;
     this._training = tracked
@@ -1027,4 +1034,4 @@ function planOf({ side, open, first30, dayLv, at945, stage, k }) {
 const RULE =
   "A ridge regression per 5-minute mark (the open, 9:20 … 9:40), fitted on the NIFTY 100's stored year of 5-minute bars: the previous sessions (range, last day's move and close, last hour, 5- and 20-day trend, 20-day average, high and low, volume), the gap and the market's gap, and from 9:15 the session so far (move, range, place in it, volume against its usual first minutes, VWAP, the market's move). It predicts the price 15 minutes on and at 9:45, the half-hour's high and low, and the day's high, low and close, in units of the stock's daily range. Tested on the newest fifth of the sessions, never seen by the fit; refitted every evening. Futures build-up, the auction's order imbalance, the setup and world leans and the order book enter through a correction learned from the desk's own scored calls, switched on only once both halves of the sessions say it helps. Before 9:08 the open is itself a forecast. Not a promise; not advice.";
 
-module.exports = { Morning, MorningError, COLLECTION, MODEL, SECTION, slotOfClock };
+module.exports = { Morning, fitFrom, MorningError, COLLECTION, MODEL, SECTION, slotOfClock };

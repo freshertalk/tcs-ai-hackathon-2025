@@ -154,4 +154,17 @@ It now runs in a process of its own (`server/bench-job.js`). The server hands ov
 | Peak memory of the server's process | 2,059 MB | 543 MB |
 | The three records | | identical |
 
-NSE's own holiday list and expiry dates go along, so both read the same calendar. If the process runs out of memory, hangs (45 minutes) or cannot start, only that run fails and the supervisor tries again later; when the server stops, it stops too. The log and the health check now name the background job a blocked moment fell in. The other evening learners still work inside the server; three of them take seven to eight seconds each.
+NSE's own holiday list and expiry dates go along, so both read the same calendar. If the process runs out of memory, hangs (45 minutes) or cannot start, only that run fails and the supervisor tries again later; when the server stops, it stops too. The log and the health check now name the background job a blocked moment fell in. 
+### Three evening learners as well
+
+`server/learn-job.js` does the same for the morning call, the order book and open interest, and the live-price update. `server/apart.js` runs such a process for both files. The server hands over the packed bars, the forecaster's model and the recorded minutes; the learner's own code works on them there; the server alone writes what comes back.
+
+Measured on made-up data (100 stocks, 270 sessions, two recorded days):
+
+| Learner | Longest hold inside the server | Longest hold beside it |
+|---|---|---|
+| Morning call | 4,022 ms, in one piece | 6 ms |
+| Order book and open interest | 37 ms at a time, for 7 s | 12 ms |
+| Live-price update | 31 ms at a time, for 7 s | 4 ms |
+
+What they learn is the same to the last digit. If the forecaster is trained again while one of the last two runs, nothing is kept and the sessions wait for the next run. The other evening jobs still work inside the server.
