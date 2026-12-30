@@ -3,7 +3,7 @@
 // a full disk, a failed evening of learning: each used to stand on a page nobody had open, and was found by its consequences.
 //
 //   WHEN    on a trading day from 7:00 AM to 11:00 PM; one look every 15 seconds, on the price alerts' timer (alert-watch.js)
-//   WHAT    the Zerodha login at 8:30, 8:50 and 9:10; the live prices; saves; free disk; learning and backups; the recorder
+//   WHAT    the exchange itself, when nothing trades on a presumed trading day; the Zerodha login at 8:30, 8:50 and 9:10; the live prices; saves; free disk; learning and backups; the recorder
 //   HOW OFTEN  once when it begins and once when it is over; one that comes and goes is told at most every 30 minutes
 //   WHERE   `tell` (app.js): the bell in the app, Telegram and WhatsApp when they are set up, and e-mail when it is
 //
@@ -44,9 +44,11 @@ class OpsWatch {
         const s = fs.statfsSync(dataDir);
         return s.bavail * s.bsize;
       });
+    this.index = null; // { day, traded, at }: has NIFTY 50 moved since 9:15, by its own quote? traded is null when it could not be read
     this.seenFrom = 0; // the first look of this session with stocks asked for: a stream that never spoke is counted from here
     // each check: undefined = cannot be said now, "" = in order, else what is wrong. `hold`: it must last this long before it is told
     this.checks = [
+      { id: "closed", title: "The exchange looks closed", over: "The exchange is trading", level: "warn", read: (t, m) => this._closed(t, m) },
       { id: "feed", title: "Live prices have stopped", over: "Live prices are back", level: "danger", read: (t, m) => this._feed(t, m) },
       { id: "recorder", title: "The market is not being recorded", over: "The market is being recorded again", level: "warn", hold: RECORDER_MS, read: (t, m) => this._recorder(t, m) },
       { id: "save", title: "A record could not be saved", over: "Everything is saved again", level: "danger", hold: MIN, read: () => this._save() },
@@ -129,6 +131,37 @@ class OpsWatch {
     return m >= OPEN && m < CLOSE && Boolean(this.market) && this.market.mode() === "kite";
   }
 
+  /**
+   * A closure no calendar knew (30 Dec 2026): not one price on the stream since 9:15, and NIFTY 50's own quote still stands at
+   * the last session's time. Only said: nothing is switched off by it, and the first price takes it back.
+   * "ask" while the quote is on its way, "closed", or "" (it trades, or it cannot be known)
+   */
+  _exchange(t, m) {
+    const tk = this.market && this.market.ticker;
+    const day = istDate(t);
+    if (!tk || !this._live(m) || typeof this.market.quotes !== "function" || (tk.tickAt || 0) >= Date.parse(`${day}T09:15:00+05:30`)) return "";
+    if (!this.index || this.index.day !== day || t - this.index.at >= MIN) {
+      const was = this.index && this.index.day === day ? this.index : null;
+      const mine = (this.index = { day, at: t, traded: was ? was.traded : undefined });
+      Promise.resolve()
+        .then(() => this.market.quotes(["NIFTY 50"]))
+        .then((r) => {
+          const when = String((r.quotes["NIFTY 50"] || {}).time || "");
+          mine.traded = when ? when.slice(0, 10) === day && when.slice(11, 16) >= "09:15" : null;
+        })
+        .catch(() => (mine.traded = null));
+    }
+    if (this.index.traded === undefined) return "ask";
+    return this.index.traded === false ? "closed" : "";
+  }
+
+  _closed(t, m) {
+    if (!this._live(m)) return undefined;
+    const shut = m >= OPEN + 5 && this._exchange(t, m) === "closed";
+    this.market.looksClosed = shut ? istDate(t) : "";
+    return shut ? "Nothing has traded since 9:15 and NIFTY 50 still stands at its last session, though the calendar has a trading day today. Look at nseindia.com. The desk goes on by itself when prices move." : "";
+  }
+
   /** No tick on the stream for 30 seconds while stocks are asked for. */
   _feed(t, m) {
     const tk = this.market && this.market.ticker;
@@ -139,6 +172,7 @@ class OpsWatch {
     if (!this.seenFrom || istDate(this.seenFrom) !== istDate(t)) this.seenFrom = t;
     const quiet = t - Math.max(tk.tickAt || 0, this.seenFrom);
     if (quiet < SILENT_MS) return "";
+    if (tk.state !== "denied" && this._exchange(t, m)) return undefined; // the exchange itself is silent, or that is being asked
     if (tk.state === "denied") return `Zerodha refused the stream. Open ${this.page} and log in to Kite again.`;
     return `No price has come in for ${ago(quiet)}. What the screen shows is old: use Kite until prices move again. The desk reconnects by itself.`;
   }

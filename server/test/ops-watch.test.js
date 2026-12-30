@@ -33,7 +33,7 @@ function desk(over = {}) {
   w.make = () =>
     new OpsWatch({
       docs: w.docs,
-      market: { kiteState: () => w.kite, mode: () => (w.kite.connected ? "kite" : "none"), ticker: w.ticker },
+      market: (w.market = { kiteState: () => w.kite, mode: () => (w.kite.connected ? "kite" : "none"), ticker: w.ticker, ...(w.quotes ? { quotes: w.quotes } : {}) }),
       recorder: { status: () => w.rec },
       supervisor: { status: () => ({ duties: w.duties }) },
       freeBytes: () => w.free,
@@ -197,4 +197,43 @@ test("the switch for these messages holds for Telegram and WhatsApp, and an olde
   assert.equal(phone.length, 1);
   assert.equal(n.set({ kinds: { alerts: false, risk: true, dayReport: true } }).kinds.ops, false);
   assert.equal(n.status().kinds.alerts, false);
+});
+
+test("a closure no calendar knew is said at 9:20 instead of a broken stream, and taken back by the first price", async () => {
+  let time = "2026-12-29 15:30:00";
+  const w = desk({ t: at("09:14:00"), quotes: async () => ({ quotes: { "NIFTY 50": { last: 26000, time } } }) });
+  w.ticker.tickAt = at("15:29:59", "2026-12-29");
+  const step = async (until, how) => {
+    // one look at a time: the quote's answer comes between two looks
+    const from = w.told.length;
+    while (w.t <= until) await w.run(w.t, how);
+    return w.told.slice(from).map((x) => `${x.over ? "over" : x.level}: ${x.title}`);
+  };
+  assert.deepEqual(await step(at("09:19:45"), { ticks: false }), []);
+  assert.equal(w.market.looksClosed, "");
+  assert.deepEqual(await step(at("09:21:00"), { ticks: false }), ["warn: The exchange looks closed"]);
+  assert.equal(w.market.looksClosed, "2026-12-30");
+  assert.match(w.told[0].body, /NIFTY 50 still stands at its last session/);
+  assert.deepEqual(await step(at("09:45:00")), ["over: The exchange is trading"]);
+  assert.equal(w.market.looksClosed, "");
+  // the exchange trades and only our stream is silent: that is what is said, and at once
+  time = "2026-12-30 09:15:40";
+  const v = desk({ t: at("09:15:00"), quotes: async () => ({ quotes: { "NIFTY 50": { last: 26000, time } } }) });
+  while (v.t <= at("09:16:30")) await v.run(v.t, { ticks: false });
+  assert.deepEqual(
+    v.told.map((x) => x.title),
+    ["Live prices have stopped"]
+  );
+  // Zerodha does not answer at all: it cannot be known, so the stream's silence is told
+  const u = desk({
+    t: at("09:15:00"),
+    quotes: async () => {
+      throw new Error("no answer");
+    },
+  });
+  while (u.t <= at("09:22:00")) await u.run(u.t, { ticks: false });
+  assert.deepEqual(
+    u.told.map((x) => x.title),
+    ["Live prices have stopped"]
+  );
 });

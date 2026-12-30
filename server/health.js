@@ -141,6 +141,7 @@ async function buildHealth(ctx, { secure = false, host = "", owner = true } = {}
       const from = Math.max(t.tickAt || t.firstAt || 0, Date.parse(`${today}T09:15:00+05:30`));
       const age = Math.max(0, Math.round((now - from) / 1000));
       const quiet = t.status ? t.status().silent || 0 : 0;
+      if (market.looksClosed === today) return { status: "warn", detail: "The exchange looks closed: nothing has traded since 9:15 and NIFTY 50 still stands at its last session." };
       if (age > 20) return { status: age > 60 ? "error" : "warn", detail: `No price has come in for ${age < 120 ? `${age} s` : `${Math.round(age / 60)} min`}${s === "live" ? ", though the connection is open" : "; it is reconnecting by itself"}.`, hint: age > 60 ? "Check that Kite works; if it does, log in to Kite again on the Desk." : undefined };
       if (s === "live") return { status: "ok", detail: `Prices are streaming: the newest came ${age} s ago.${quiet ? ` ${quiet} instrument${quiet === 1 ? " is" : "s are"} silent and read from Zerodha instead.` : ""}` };
     }
@@ -185,6 +186,8 @@ async function buildHealth(ctx, { secure = false, host = "", owner = true } = {}
     const ist = new Date(now + 5.5 * 3600 * 1000);
     const next = ist.getUTCFullYear() + 1;
     if (ist.getUTCMonth() === 11 && ist.getUTCDate() >= 24 && !NH.known(`${next}-06-15`)) return { status: "warn", detail: `The ${next} trading-holiday list is not in yet: until it is, only the closures that never change are known for ${next}. ${india}.` };
+    const muhurat = NH.muhuratWithoutHours(today);
+    if (muhurat) return { status: "warn", detail: `The hours of the Muhurat session on ${muhurat} are not entered yet: until they are, the desk takes that day for shut. ${india}.`, hint: "Enter them from the exchange's circular in server/market/nse-holidays.js (HOURS)." };
     if (!n) return { status: "ok", detail: india };
     // the American list is a courtesy (its calendar page): it never makes an NSE desk's check yellow
     if (n.lastError) return { status: "ok", detail: `${india}. The American list could not be checked (${n.lastError}): the copy already here is used.` };

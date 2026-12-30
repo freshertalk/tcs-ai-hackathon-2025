@@ -4235,7 +4235,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   app.get("/api/admin/live/status", requireSuper, (req, res) => res.json(live.status()));
   live.watch("market", () => {
     const k = market.kiteState();
-    return [market.mode(), k.connected, k.user, k.expiresAt, k.answering, Boolean(market.ticker && market.ticker.isLive())];
+    return [market.mode(), k.connected, k.user, k.expiresAt, k.answering, Boolean(market.ticker && market.ticker.isLive()), market.looksClosed || ""];
   });
   live.watch("trading", () => {
     const s = trading.status();

@@ -1,6 +1,6 @@
 "use strict";
 const { BRAND } = require("./brand");
-const { isTradingDay } = require("./market/nse-holidays");
+const { isOpenAt } = require("./market/nse-holidays");
 const { clockAt } = require("./market/session");
 // Price alerts that fire with no page open.
 //
@@ -23,12 +23,8 @@ const UNSENT = "market/alerts-unsent.json";
 const STREAM = { mode: "quote", priority: "watchlist" };
 const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
 
-/** 9:15 AM to 3:30 PM IST on a trading day of NSE's calendar. */
-function nseOpen(ms) {
-  const d = new Date(ms + IST);
-  const m = d.getUTCHours() * 60 + d.getUTCMinutes();
-  return m >= 555 && m < 930 && isTradingDay(istDate(ms));
-}
+/** 9:15 AM to 3:30 PM IST on a trading day of NSE's calendar; a special session's own hours. */
+const nseOpen = isOpenAt;
 
 const rs = (x) => `₹${Number(x).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 const reached = (a, price) => price > 0 && (a.dir === "above" ? price >= a.price : price <= a.price);

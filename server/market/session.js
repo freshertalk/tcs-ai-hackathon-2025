@@ -23,6 +23,8 @@
 // "cas" = the stock has a closing auction = it is in the F&O list. When that is not known, assume it is: the earlier time.
 // Pure: no clock, no network.
 
+const { HOURS } = require("./nse-holidays");
+
 const IST = 5.5 * 3600 * 1000;
 const OPEN_MIN = 9 * 60 + 15;
 const m = (h, min) => h * 60 + min;
@@ -58,6 +60,10 @@ function regimeFor(date) {
 function sessionFor(date, { cas = true } = {}) {
   const r = regimeFor(date);
   const k = cas ? "cas" : "other";
+  const h = HOURS[date]; // a Muhurat session: the circular's hours, with no closing auction
+  if (h && h.squareOff) {
+    return { regime: "special", cas: Boolean(cas), closeMin: h.to, closeSlot: Math.round((h.to - h.from) / 5), squareOffMin: h.squareOff, closeClock: clockOf(h.to), squareOffClock: clockOf(h.squareOff), auction: null, unconfirmed: "" };
+  }
   return {
     regime: r.id,
     cas: Boolean(cas),

@@ -42,6 +42,9 @@ test("the live stream is judged by its newest price, not by its connection", asy
   ticker.state = "live";
   ticker.firstAt = t - 70000;
   assert.equal((await get(ctx, "stream")).status, "error");
+  market.looksClosed = "2026-12-30";
+  assert.match((await look(4000)).detail, /The exchange looks closed/);
+  market.looksClosed = "";
   t = at("09:15:10");
   assert.equal((await look(600)).status, "ok", "the session has only begun");
   t = at("16:00:00");

@@ -252,7 +252,7 @@ function Desk() {
             {mode === "kite" ? (
               <>
                 <i className={streaming && !old && !silent ? "is-on" : ""} aria-hidden="true" />
-                {status.marketHours ? "Market hours" : "Market closed"} · {old ? "prices are not live" : feed}
+                {status.looksClosed ? "The exchange looks closed today" : status.marketHours ? "Market hours" : "Market closed"} · {old ? "prices are not live" : feed}
                 {!streaming && quotes.at ? ` · last ${clock(quotes.at)}` : ""}
                 {quoteError ? ` · ${quoteError}` : ""}
               </>

@@ -6,7 +6,7 @@
 //
 // A failed or nonsensical fetch NEVER overwrites good data: the last good copy
 // stays, and the failure is recorded so the page can say so. The first refresh
-// runs at start-up and then every few hours, so a change at the source shows up
+// runs at start-up and then twice a day, so a change at the source shows up
 // here without anyone touching anything.
 
 const fs = require("fs");
@@ -117,19 +117,21 @@ class HolidayService {
       s.lastError = "";
       if (!same) this.log.log(`[holidays] Nasdaq Trader ${year}: ${prev ? "CHANGED at the source — " + describe(prev.entries, entries) : "first copy stored"}`);
     } catch (err) {
+      const was = s.lastError;
       s.lastError = String(err.message || err).slice(0, 200);
-      this.log.warn(`[holidays] could not refresh from Nasdaq Trader: ${s.lastError} (keeping the last good copy)`);
+      // said once, not at every try (30 Dec 2026): the page and Site health show it as long as it lasts
+      if (s.lastError !== was) this.log.warn(`[holidays] could not refresh from Nasdaq Trader: ${s.lastError} (keeping the last good copy)`);
     }
     this._save();
     return this.snapshot();
   }
 
   /**
-   * Refresh now, then every `everyMs`. The timer never keeps the process alive.
+   * Refresh now, then every `everyMs`: twice a day (30 Dec 2026; the list changes about once a year). The timer never keeps the process alive.
    * 30 Dec 2026: a restart asks only when the last question is older than `everyMs`: each deploy asked again at once, and a source that
    * does not answer this server wrote 19 identical lines in a day.
    */
-  start(everyMs = 6 * 60 * 60 * 1000) {
+  start(everyMs = 12 * 60 * 60 * 1000) {
     const last = Date.parse(this.state.nasdaq.lastAttemptAt || "") || 0;
     if (this.now() - last >= everyMs) this.refresh({ force: true }).catch(() => {});
     this._timer = setInterval(() => this.refresh({ force: true }).catch(() => {}), everyMs);

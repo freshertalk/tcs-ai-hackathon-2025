@@ -1838,7 +1838,7 @@ is off and every other feature works unchanged. Code: `server/ai/`.
   records on the page are the measure, and they say when the sample is too small to mean anything.
 
 - **NASDAQ — synced automatically from the official source.** The server reads Nasdaq Trader's
-  published schedule (`nasdaqtrader.com/trader.aspx?id=Calendar`) at start-up and every 6 hours,
+  published schedule (`nasdaqtrader.com/trader.aspx?id=Calendar`) at start-up and twice a day,
   parses it strictly, and stores the last good copy in `server/data/holidays.json`. If the exchange
   changes its list, the page follows on the next check (the server log prints what changed). A failed
   fetch, an outage or a page that no longer parses never overwrites good data; the page says so. Years

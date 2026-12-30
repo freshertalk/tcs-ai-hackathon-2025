@@ -49,7 +49,7 @@ const ANCHOR_DOC = "market/gift-anchor.json";
 const GIFT_KEY = "NSEIX:GIFT NIFTY";
 const NIFTY_KEY = "NSE:NIFTY 50";
 const OI_DOC = "market/oi-snapshots.json";
-const { isTradingDay, prevTradingDay } = require("./nse-holidays");
+const { isTradingDay, prevTradingDay, isOpenAt } = require("./nse-holidays");
 /** The trading session today's quotes describe: before 9:15 (and on a day the exchange is shut) it is the last one's. */
 function sessionDay(ms) {
   const d = new Date(ms + 5.5 * 3600 * 1000);
@@ -137,7 +137,7 @@ function overlay(hit, tick, own, now) {
 function isMarketHours(ms) {
   const d = new Date(ms + IST);
   const mins = d.getUTCHours() * 60 + d.getUTCMinutes();
-  return mins >= 9 * 60 && mins <= 16 * 60 && isTradingDay(d.toISOString().slice(0, 10));
+  return isOpenAt(ms) || (mins >= 9 * 60 && mins <= 16 * 60 && isTradingDay(d.toISOString().slice(0, 10)));
 }
 
 /**
@@ -278,6 +278,7 @@ class MarketService {
       demoAllowed: this.allowDemo,
       kite: this.kiteState(),
       marketHours: isMarketHours(this.now()),
+      looksClosed: this.looksClosed === istDate(this.now()), // a presumed trading day on which nothing trades (server/ops-watch.js)
       today: istDate(this.now()),
       indexName: this.mode() === "demo" ? "Demo index" : INDEX_SYMBOL,
     };

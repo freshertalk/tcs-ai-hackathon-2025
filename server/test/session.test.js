@@ -116,3 +116,28 @@ test("a simulated trade is closed at the last 5-minute bar before the broker's s
   const { exitMinFor, clockOf } = S;
   assert.equal(clockOf(exitMinFor("2026-11-23")), "3:10 PM");
 });
+
+test("a special session has hours: a Muhurat day is open in the circular's hours only, and shut until they are entered", async () => {
+  const NH = require("../market/nse-holidays");
+  const { nseOpen } = require("../alert-watch");
+  const { buildHealth } = require("../health");
+  const day = "2027-10-29";
+  const when = (hm) => Date.parse(`${day}T${hm}:00+05:30`);
+  assert.deepEqual(NH.hoursOf("2026-02-01"), { from: 555, to: 930 }, "the Budget Sunday");
+  assert.equal(NH.hoursOf(day), null);
+  assert.equal(nseOpen(when("18:30")), false);
+  assert.equal(NH.muhuratWithoutHours("2027-10-21"), "");
+  assert.equal(NH.muhuratWithoutHours("2027-10-22"), day);
+  const said = async () => (await buildHealth({ now: () => when("10:00") - 3 * 86400000, docs: { kind: "files", write() {}, read: () => null } })).checks.find((c) => c.id === "holidays");
+  assert.match((await said()).detail, /The hours of the Muhurat session on 2027-10-29 are not entered yet/);
+  NH.HOURS[day] = { from: 18 * 60, to: 19 * 60, squareOff: 18 * 60 + 50 };
+  try {
+    assert.deepEqual([nseOpen(when("11:00")), nseOpen(when("17:59")), nseOpen(when("18:00")), nseOpen(when("18:59")), nseOpen(when("19:00"))], [false, false, true, true, false]);
+    assert.equal(NH.isTradingDay(day), false, "it is still no ordinary trading day");
+    const s = S.sessionFor(day);
+    assert.deepEqual([s.closeClock, s.squareOffClock, s.auction], ["7:00 PM", "6:50 PM", null]);
+    assert.doesNotMatch((await said()).detail, /Muhurat/);
+  } finally {
+    delete NH.HOURS[day];
+  }
+});

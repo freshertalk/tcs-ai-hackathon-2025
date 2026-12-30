@@ -14,7 +14,7 @@
 //   prices are integers in paise (÷100), currency segments use more decimals
 
 const { EventEmitter } = require("events");
-const { isTradingDay } = require("./nse-holidays");
+const { hoursOf, isOpenAt } = require("./nse-holidays");
 
 const ENDPOINT = "wss://ws.kite.trade";
 const SEG_CDS = 3;
@@ -177,13 +177,12 @@ const QUICK_GAP_MS = 4000; // the usual pause between two ticks of an instrument
 const QUICK_TICKS = 10; // …known after so many
 const MUTE_MS = 45000; // not one price from anything for this long: the stream is not working, whatever is asked for
 const MUTE_MAX_MS = 300000; // a reconnect that brought nothing is tried again after 40 s, 80 s … at most this
-const sessionStart = (ms) => Math.floor((ms + 19800000) / 86400000) * 86400000 - 19800000 + 555 * 60000;
-/** 09:15–15:30 IST on a trading day: the hours in which an index's price moves every second. */
-const inSession = (ms) => {
-  const d = new Date(ms + 19800000);
-  const m = d.getUTCHours() * 60 + d.getUTCMinutes();
-  return m >= 555 && m < 930 && isTradingDay(d.toISOString().slice(0, 10));
+const sessionStart = (ms) => {
+  const day = Math.floor((ms + 19800000) / 86400000) * 86400000;
+  return day - 19800000 + (hoursOf(new Date(day).toISOString().slice(0, 10)) || { from: 555 }).from * 60000;
 };
+/** 09:15–15:30 IST on a trading day (a special session: its own hours): when an index's price moves every second. */
+const inSession = isOpenAt;
 const PRIORITY = { position: 0, order: 1, page: 2, watchlist: 3, universe: 4 };
 const MODES = ["full", "quote", "ltp"]; // heaviest first
 const plannerOn = () => {

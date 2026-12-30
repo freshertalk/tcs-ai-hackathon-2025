@@ -52,7 +52,7 @@ async function main() {
   const { app, setupToken, holidays, nseHolidays, exchangeClock, recorder, optionRecorder, tradingLease } = made;
 
   const server = app.listen(PORT, HOST, () => {
-    // fetch the exchanges' official holiday data now, then every 6 hours
+    // fetch the exchanges' official holiday data now, then twice a day
     holidays.start();
     // NSE's own trading-holiday list, once a weekday after the 3:30 PM close (the trading-day rules read it). NSE_HOLIDAY_SYNC=off in
     // server/.env stops the automatic reads (the last good copy, else the built-in table, stays in use).
