@@ -32,6 +32,7 @@ const data = {
   delivery: [{ symbol: "HDFCBANK", delivPct: 68.2, vsAvg: 1.6, changePct: 1.1 }],
   deliveryAsOf: "2026-11-20",
   ban: { date: "2026-11-23", symbols: ["MANAPPURAM"] },
+  surveillance: { read: false, text: "GSM: list not read", asm: { at: "2026-11-23T02:00:00.000Z", stocks: 212 }, gsm: null, error: "" },
   lean: { score: 34, label: "Bullish", agreement: 0.8, votes: [{ id: "flows", vote: 0.6, why: "FIIs bought ₹10,308 cr" }] },
   record: { called: 10, right: 4, hitRate: 0.4, avgPct: -0.06, t: -0.5, proven: false, need: 40, fromClose: { called: 12, right: 8 }, last: [], rule: "The rule." },
   times: {},
@@ -64,6 +65,7 @@ test("the fifteen readings and the lean, each in its own section; a stock opens 
   const ban = screen.getByRole("list", { name: "Stocks in the F&O ban" });
   expect(ban.textContent).toMatch(/BANMANAPPURAM/);
   expect(ban.textContent).toMatch(/F&O: reduce only · Cash: open/);
+  expect(container.textContent).toMatch(/Under the exchange's surveillance: ASM 212 stocks \(read .*\) GSM: list not read\./); // 30 Dec 2026
   // the first-sight panel: the lean, both indices against their levels, the flows, the breadth and the ban
   fireEvent.click(screen.getByRole("tab", { name: "Overview" }));
   const glance = screen.getByRole("region", { name: "At a glance" });

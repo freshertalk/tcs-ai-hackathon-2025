@@ -97,6 +97,7 @@ class TopPicks {
     this.feat = null; // { day, stage: "pre"|"post", map: { SYM: dailyFeatures } } — the daily part, read once a day
     this.plans = new Map(); // symbol → { day, plan } — the intraday plans of the day
     this.running = null;
+    this.flagOf = null; // (symbol) → { text } for a stock under the exchange's surveillance (market/surveillance.js), set by app.js
     this.timer = null;
     this._liveAt = 0;
     this._aiBusy = false;
@@ -310,6 +311,8 @@ class TopPicks {
       const lf = live ? P.liveFeatures(quotes[u.symbol], df, { minutesIn: mins }) : null;
       const sector = u.sector ? { name: u.sector.name, vsNiftyPct: live && num(ctx.sectors[u.sector.kite]) && ctx.nifty && num(ctx.nifty.changePct) ? ctx.sectors[u.sector.kite] - ctx.nifty.changePct : null } : null;
       const s = df ? P.score(df, lf, { niftyRet20: ctx.nifty ? ctx.nifty.ret20 : null, niftyChangePct: ctx.nifty ? ctx.nifty.changePct : null, world: ctx.world, tide: ctx.tide, sector, news: this._news(u.symbol), live, minutesIn: live ? mins : null }) : null;
+      const flag = s && this.flagOf ? this.flagOf(u.symbol) : null;
+      if (flag) s.excluded = flag.text;
       return { symbol: u.symbol, sector: u.sector ? u.sector.name : null, df, lf, s };
     });
     const scored = rows.filter((r) => r.s);

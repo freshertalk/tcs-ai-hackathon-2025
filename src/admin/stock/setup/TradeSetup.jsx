@@ -547,6 +547,16 @@ export default function TradeSetup({ onOpen }) {
             <p className="ts-dim">Not read yet.</p>
           )}
           <p className="ts-dim ts-ban__note">A stock enters the ban when its open interest crosses 95% of the market-wide limit (MWPL). Until it falls under 80%, no new F&amp;O positions: only trades that reduce open interest. Buying and selling the shares themselves (cash, MIS or CNC) is not affected.</p>
+          {d.surveillance && (
+            <p className="ts-dim ts-ban__note">
+              Under the exchange's surveillance:{" "}
+              {[["ASM", d.surveillance.asm], ["GSM", d.surveillance.gsm]]
+                .filter(([, l]) => l)
+                .map(([name, l]) => `${name} ${l.stocks} stocks (read ${stamp(l.at)})`)
+                .join(", ")}
+              {d.surveillance.text ? ` ${d.surveillance.text}.` : "."} They have higher margins and are mostly not open to intraday trading, so the desk's lists of stocks to trade leave them out.
+            </p>
+          )}
         </section>
       </div>
       </PagePart>

@@ -112,6 +112,7 @@ const { groupsOf, cleanGroup } = require("./market/groups");
 const { MorningAI } = require("./morning-ai");
 const { Consensus } = require("./consensus");
 const { Bestcast } = require("./bestcast"); // 11 Dec 2026: the Desk's combined 5- and 15-minute forecast
+const { Surveillance } = require("./market/surveillance");
 const { TradeSetup } = require("./setup");
 const { MemoryGovernor } = require("./memory");
 const { DeliveryStore } = require("./market/delivery");
@@ -1924,13 +1925,18 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     opts.delivery ||
     new DeliveryStore({ dir: dataDir, fetchImpl: opts.deliveryFetch !== undefined ? opts.deliveryFetch : underTest || opts.marketFetch ? null : globalThis.fetch, now: opts.now, log: opts.log || console, isTradingDay: (d) => nseCalendar.isTradingDay(d) });
   if (!underTest && opts.deliveryWatch !== false) delivery.start();
+  // NSE's surveillance lists, ASM and GSM (server/market/surveillance.js, 30 Dec 2026), read on the trade setup's clock: the three
+  // selectors leave those stocks out, and `setup.forStock(symbol).surveillance` carries the flag to whoever asks about one stock.
+  const setupFetch = opts.setupFetch !== undefined ? opts.setupFetch : underTest || opts.marketFetch ? async () => ({ ok: false, status: 0 }) : null;
+  const surveillance = opts.surveillance || new Surveillance({ docs: store.docs, fetchImpl: setupFetch || ((...a) => globalThis.fetch(...a)), now: opts.now, log: opts.log || console, isTradingDay: (d) => nseCalendar.isTradingDay(d) });
+  picks.flagOf = (symbol) => surveillance.flagOf(symbol);
   // The trade setup (server/setup.js, 23 Nov 2026): the fifteen morning readings — NIFTY and BANKNIFTY levels, their option
   // writing, PCR, VIX, FII/DII flows, every F&O stock's build-up, high delivery and the F&O ban — kept fresh BY ITSELF from Zerodha
   // and NSE's public files, with a market lean that is recorded and scored. No AI, no button. It feeds the consensus refiner,
   // TradeAI and the dossier.
   const setup =
     opts.setup ||
-    new TradeSetup({ market, delivery, docs: store.docs, playbook: ai.playbook, fetchImpl: opts.setupFetch !== undefined ? opts.setupFetch : underTest || opts.marketFetch ? async () => ({ ok: false, status: 0 }) : null, now: opts.now, log: opts.log || console, isTradingDay: (d) => nseCalendar.isTradingDay(d) });
+    new TradeSetup({ market, delivery, surveillance, docs: store.docs, playbook: ai.playbook, fetchImpl: setupFetch, now: opts.now, log: opts.log || console, isTradingDay: (d) => nseCalendar.isTradingDay(d) });
   if (market.ticker && opts.horizonWatch !== false && opts.alertWatch !== false && opts.setupWatch !== false) setup.start();
   consensus.setup = setup;
   // the Watchlist page (29 Nov 2026): every figure for the open watchlist in one read (server/watchboard.js)
@@ -1968,6 +1974,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   const daypicks =
     opts.daypicks ||
     new DayPicks({ market, docs: store.docs, history: () => robot.history, historySymbols: () => robot.universe(), wide: () => (opts.daypicksWide === false ? null : wideHistory), groups: () => groupsOf(market.indexList), setup, consensus, guard: trainGuard, playbook: ai.playbook, isTradingDay: (d) => nseCalendar.isTradingDay(d), now: opts.now, log: opts.log || console, gapMs: opts.daypicksGapMs });
+  daypicks.flagOf = (symbol) => surveillance.flagOf(symbol);
   if (market.ticker && opts.daypicksWatch !== false && opts.alertWatch !== false) daypicks.start();
   const dpWrap = (fn) => async (req, res) => {
     try {
@@ -2742,6 +2749,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   // what "long build-up" and its three siblings have been worth, measured on every stock future's own history (28 Dec 2026)
   const oiStudy = opts.oiStudy || new OiStudy({ market, docs: store.docs, now: opts.now, log: opts.log || console });
   daypicks.oiWorth = (kind) => oiStudy.worth(kind, "today");
+  morningTen.flagOf = (symbol) => surveillance.flagOf(symbol);
   morningTen.oiWorth = (kind) => oiStudy.worth(kind, "next");
   // its own clock publishes at 8:00 AM whatever the supervisor is busy with; the supervisor's duty below is the catch-up
   if (opts.tenWatch !== false && opts.alertWatch !== false && !underTest) morningTen.start();

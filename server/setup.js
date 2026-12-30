@@ -9,6 +9,7 @@
 //                  last session's close, as the exchanges' own reports do.
 //   FROM NSE       the F&O ban list (nsearchives, every morning) and the FII/DII cash-market report (www.nseindia.com's public
 //                  report, after the close); delivery comes from the desk's delivery files (market/delivery.js).
+//                  The ASM and GSM surveillance lists (market/surveillance.js) are read on this clock too, morning and evening.
 //   WHEN           every 30 seconds it looks at what is due: during the session the futures board and the option chains every
 //                  two minutes and VIX every minute; the ban list from 8 AM until today's is out; the funds flow every half
 //                  hour outside the session; the futures' daily OI once a day. A failed read keeps the last good one and says so.
@@ -53,10 +54,12 @@ class TradeSetup {
    * @param market    the MarketService (daily, optionChain, context, futuresBoard, futureDaily, mode) — reads only
    * @param delivery  the DeliveryStore (high delivery) — optional
    * @param fetchImpl fetch for NSE's public files (tests give a fake)
+   * @param surveillance the ASM and GSM lists (market/surveillance.js) — optional
    */
-  constructor({ market, delivery = null, docs, playbook = null, fetchImpl = null, now = () => Date.now(), log = console, isTradingDay = weekday }) {
+  constructor({ market, delivery = null, surveillance = null, docs, playbook = null, fetchImpl = null, now = () => Date.now(), log = console, isTradingDay = weekday }) {
     this.market = market;
     this.delivery = delivery;
+    this.surveillance = surveillance;
     this.docs = docs;
     this.playbook = playbook;
     this.fetch = fetchImpl || ((...a) => globalThis.fetch(...a));
@@ -263,6 +266,7 @@ class TradeSetup {
       delivery: (st.delivery && st.delivery.list) || [],
       deliveryAsOf: st.delivery ? st.delivery.asOf : null,
       ban: this._banToday(),
+      surveillance: this.surveillance ? this.surveillance.status() : null,
       lean,
       record: this.record(),
       times: st.times || {},
@@ -294,10 +298,11 @@ class TradeSetup {
     };
   }
 
-  /** One stock's tags (its build-up now and last session, the ban, high delivery). */
+  /** One stock's tags (its build-up now and last session, the ban, high delivery, the exchange's surveillance: null or { list, stage, text, since }). */
   forStock(symbol) {
     const { live, prev } = this._builds();
-    return S.stockTags(symbol, { build: this._inSession(this.now()) ? live : null, prevBuild: prev, ban: this._banToday(), delivery: (this.state.delivery && this.state.delivery.list) || [] });
+    const tags = S.stockTags(symbol, { build: this._inSession(this.now()) ? live : null, prevBuild: prev, ban: this._banToday(), delivery: (this.state.delivery && this.state.delivery.list) || [] });
+    return { ...tags, surveillance: this.surveillance ? this.surveillance.flagOf(symbol) : null };
   }
 
   /** The market's lean now, −1…+1 (the refiner's input). */
@@ -412,6 +417,7 @@ class TradeSetup {
       if (kite && this._isDue("chains", on ? 2 * MIN : 60 * MIN)) tasks.push(run("chains", () => this._chains()));
       if (kite && this._isDue("board", on ? 2 * MIN : 60 * MIN)) tasks.push(run("board", () => this._board()));
       if (min >= 8 * 60 && this._isDue("ban", (this.state.ban && this.state.ban.date === istDate(now)) ? 120 * MIN : 15 * MIN)) tasks.push(run("ban", () => this._ban()));
+      if (this.surveillance && this.surveillance.due(now) && this._isDue("surveillance", 15 * MIN)) tasks.push(run("surveillance", () => this.surveillance.refresh().then(() => delete this.errors.surveillance)));
       if (this._isDue("flows", on ? 120 * MIN : 30 * MIN)) tasks.push(run("flows", () => this._flows()));
       await Promise.all(tasks);
       // the futures' daily OI needs the board first (once a day; it takes a minute or two at Kite's history pace)
