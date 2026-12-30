@@ -493,6 +493,7 @@ function createApp(opts = {}) {
   // a tradebook import: the Day book saves the new days, and the lab replays the recent ones, at once (not on the next hourly sweep)
   trading.onJournalImport = async () => {
     for (let i = 0; i < 25; i += 1) if (!(await analysis.backfill()).length) break; // 20 days a round, until none is missing
+    for (let i = 0; i < 25; i += 1) if (!(await analysis.refresh()).length) break; // …and the saved days the import changed
     await analysis.labBackfill({ max: 10 });
     await analysis.snapshotBackfill({ max: 10 });
   };

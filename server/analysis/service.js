@@ -70,6 +70,11 @@ class AnalysisError extends Error {
   }
 }
 
+/** A day's margin as it was kept, in the shape the broker gives it: a day built again keeps what was read when it closed. */
+const fundsOf = (m) => (m && m.source === "kite" ? { available: { opening: m.opening, live: m.available }, used: { debits: m.used }, net: m.net } : null);
+/** What the journal says of a day, in one line: another line means the day's saved report is out of date. */
+const sigOf = (d) => `${d.trades}|${d.gross}|${d.charges}|${d.net}`;
+
 class DayAnalysis {
   /**
    * @param source  { closedTrips(date), funds(), positions(), market() } — each may reject; the report says what it could not read
@@ -181,6 +186,7 @@ class DayAnalysis {
       formerOverrides: old ? old.formerOverrides || old.overrides || null : null,
       // a margin read earlier the same day is kept when the broker cannot be read again
       margin: day.margin || (old ? old.margin : null),
+      market: day.market || (old ? old.market : null),
       notes: old && old.notes ? old.notes : { text: "", rating: null, lessons: [], mood: "" },
       ai: old ? old.ai || null : null,
       readNotes: notes,
@@ -319,6 +325,45 @@ class DayAnalysis {
     }
     if (saved.length) this.log.log(`[analysis] saved ${saved.length} missed day(s) by itself: ${saved.join(", ")}`);
     return saved;
+  }
+
+  /**
+   * Saved days whose trades or charges have changed in the journal since (an import that added trades, a correction, a rule put
+   * right) are built again from it (30 Dec 2026: only missing days were, so the Day book and the Journal could disagree for good).
+   * What was read at that day's close, the notes and the AI's write-up stay. Newest first, `max` a round. @returns the dates
+   */
+  async refresh({ max = SWEEP_MAX } = {}) {
+    if (!this.source || typeof this.source.journalDays !== "function") return [];
+    const today = istParts(this.now()).date;
+    const saved = this._doc().days;
+    const dates = Object.keys(saved).filter((d) => d < today).sort();
+    if (!dates.length) return [];
+    let rows;
+    try {
+      rows = await this.source.journalDays(dates[0], dates[dates.length - 1]);
+    } catch (_) {
+      return [];
+    }
+    const changed = (rows || []).filter((r) => saved[r.date] && r.trades && saved[r.date].src !== sigOf(r)).sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, max);
+    const done = [];
+    for (const r of changed) {
+      const trips = (await this._read(() => this.source.closedTrips(r.date, { stored: true }), "The trades", [])) || [];
+      if (!trips.length) continue; // not readable now: the saved report stays
+      const doc = this._doc();
+      const old = doc.days[r.date];
+      if (!old) continue;
+      const history = Object.values(doc.days).filter((d) => d.date !== r.date).map((d) => ({ date: d.date, summary: d.summary }));
+      const open = old.summary ? old.summary.openPositions : null;
+      const day = buildDay({ date: r.date, trips, funds: fundsOf(old.margin), market: old.market || null, history, openPositions: open === 0 ? [] : null });
+      day.summary.openPositions = open ?? null;
+      const other = JSON.stringify(old.summary) !== JSON.stringify(day.summary);
+      doc.days[r.date] = other ? { ...old, ...day, margin: old.margin || day.margin, edited: Boolean(old.edited), src: sigOf(r) } : { ...old, src: sigOf(r) };
+      this._save(doc);
+      if (other) done.push(r.date);
+      await new Promise((res) => setImmediate(res)); // the desk's requests come in between
+    }
+    if (done.length) this.log.log(`[analysis] ${done.length} saved day(s) built again: the journal has changed since: ${done.join(", ")}`);
+    return changed.map((r) => r.date);
   }
 
   /* ------------------------------------------------------------- the Execution Lab */
@@ -611,6 +656,7 @@ class DayAnalysis {
     if (this.now() - (this._sweptAt || 0) >= SWEEP_MS) {
       this._sweptAt = this.now();
       await this.backfill();
+      await this.refresh();
       await this.labBackfill();
       await this.snapshotBackfill();
     }

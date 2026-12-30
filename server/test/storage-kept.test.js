@@ -204,6 +204,7 @@ test("two pieces of work on one record do not take each other's back: the day bo
   const { DayAnalysis } = require("../analysis/service");
   const now = Date.parse("2026-12-30T15:50:00+05:30"); // a Wednesday, after the close
   const a = new DayAnalysis({ docs: new FileDocs(tmp()), source: {}, now: () => now, log: quiet });
+  a.refresh = async () => {};
   a.backfill = async () => {
     const d = a._doc();
     d.days["2026-12-29"] = { date: "2026-12-29" };
@@ -235,4 +236,37 @@ test("two pieces of work on one record do not take each other's back: the day bo
   assert.equal(await e.score(), 1);
   assert.equal(state.tally.engine.right, 2);
   assert.equal(state.tally.final.right, 2);
+});
+
+test("a saved day whose trades changed in the journal is built again, once, and keeps its notes, margin and market", async () => {
+  const { DayAnalysis } = require("../analysis/service");
+  const D = "2026-12-29";
+  const at = (hm) => Date.parse(`${D}T${hm}:00+05:30`);
+  const trip = (symbol, pnl) => ({ key: symbol, symbol, side: "long", qty: 10, entryAt: at("10:00"), exitAt: at("10:30"), entryAvg: 100, exitAvg: 100 + pnl / 10, pnl, charges: 5, parts: { brokerage: 5 }, net: pnl - 5, holdMin: 30, product: "MIS", intraday: true });
+  let trips = [trip("SBIN", 100)];
+  let now = at("15:50");
+  const source = {
+    closedTrips: async () => trips,
+    funds: async () => ({ available: { opening: 50000, live: 50095, cash: 50095 }, used: { debits: 0 }, net: 50095 }),
+    positions: async () => [],
+    market: async () => ({ niftyChangePct: 0.4 }),
+    journalDays: () => [{ date: D, trades: trips.length, gross: trips.reduce((a, t) => a + t.pnl, 0), charges: 5 * trips.length, net: trips.reduce((a, t) => a + t.net, 0) }],
+  };
+  const a = new DayAnalysis({ docs: new FileDocs(tmp()), source, now: () => now, log: quiet });
+  await a.capture(D, { by: "manual" });
+  await a.edit(D, { notes: { text: "kept" } });
+  now += 24 * 3600000;
+  const before = a.get(D);
+  await a.refresh();
+  assert.deepEqual(a.get(D).summary, before.summary, "nothing changed: only marked as looked at");
+  assert.deepEqual(await a.refresh(), []);
+  trips = [trip("SBIN", 100), trip("TCS", -300)]; // a later import had one more trade
+  assert.deepEqual(await a.refresh(), [D]);
+  const d = a.get(D);
+  assert.deepEqual([d.summary.trades, d.summary.net], [2, -210]);
+  assert.deepEqual([d.notes.text, d.margin.opening, d.market.niftyChangePct, d.summary.openPositions], ["kept", 50000, 0.4, 0]);
+  assert.deepEqual(await a.refresh(), []);
+  trips = []; // the journal could not be read: the report is not emptied
+  assert.deepEqual(await a.refresh(), []);
+  assert.equal(a.get(D).summary.trades, 2);
 });
