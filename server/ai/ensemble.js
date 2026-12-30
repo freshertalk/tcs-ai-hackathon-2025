@@ -37,10 +37,11 @@ const { sheet } = require("./research");
 const { barStart } = require("../market/intraday");
 const G = require("./grounded");
 const { tell, trackOf, planOf, costPct } = require("./opinions");
+const { onArrival, gone } = require("./arrival");
 const KC = require("../market/situation");
 const { nextTradingDay } = require("../market/nse-holidays");
 
-const SETTINGS_DEFAULT = { usePaid: true, paidDailyCap: 40, deadlineSec: 90 };
+const SETTINGS_DEFAULT = { usePaid: true, paidDailyCap: 40, deadlineSec: 60 };
 const NAME = "ai/ensemble.json";
 const LAST = "ai/ensemble-last.json";
 const MAX_PREDS = 400;
@@ -239,7 +240,7 @@ function sanePlan(plan, last, atr) {
  * @param kind     "live" | "research"
  * @param det      pulse (live) or outlook (research), available
  * @param votes    cleaned analyst votes
- * @param ctx      { last, atr, circuit, session, checkPlan }
+ * @param ctx      { last, atr, circuit, session, checkPlan, now: the price when the answer landed, if that took long }
  */
 function combine({ kind, det, votes, weights = {}, ctx }) {
   const live = kind === "live";
@@ -257,6 +258,8 @@ function combine({ kind, det, votes, weights = {}, ctx }) {
       verdict = ctx.checkPlan({ horizon: "intraday", action: sd, entry_type: "at_market", entry: p.entry, stop: p.stop, targets: p.targets, rationale: "", invalidation: "" }, { last: ctx.last, atr: ctx.atr, circuit: ctx.circuit, session: ctx.session });
       verdict = { ok: verdict.status === "passed", checks: verdict.checks };
     } else verdict = sanePlan({ ...p, side: sd }, ctx.last, ctx.atr);
+    const why = live && ctx.now ? gone({ ...p, side: sd }, ctx.last, ctx.now) : "";
+    if (why) verdict = { ok: false, checks: [...verdict.checks, { name: "Its entry is still ahead", ok: false, detail: why }] };
     plans[sd] = { ...p, side: sd, checks: verdict.checks, checkStatus: verdict.ok ? "passed" : "rejected" };
   }
   // the desk's own engine must not be on the other side of the call
@@ -371,7 +374,8 @@ class Ensemble {
     return {
       usePaid: s.usePaid !== false, // "use the AI model" (every model is paid now)
       paidDailyCap: Number.isFinite(Number(s.paidDailyCap)) && s.paidDailyCap !== null && s.paidDailyCap !== undefined ? clamp(Math.round(Number(s.paidDailyCap)), 0, 500) : SETTINGS_DEFAULT.paidDailyCap,
-      deadlineSec: clamp(Math.round(Number(s.deadlineSec)) || SETTINGS_DEFAULT.deadlineSec, 20, 180),
+      // no choice saved: a minute while the market trades, two otherwise (AiService.screenLimitMs)
+      deadlineSec: clamp(Math.round(Number(s.deadlineSec)) || (typeof this.ai.screenLimitMs === "function" ? Math.min(120, this.ai.screenLimitMs() / 1000) : SETTINGS_DEFAULT.deadlineSec), 20, 180),
     };
   }
 
@@ -385,6 +389,8 @@ class Ensemble {
       if (!Number.isFinite(v) || v < lo || v > hi) throw new AiError(`"${k}" must be between ${lo} and ${hi}.`, "invalid", 400);
       next[k] = Math.round(v);
     }
+    const had = this.ai.store.data.settings.aiEnsemble || {};
+    if (patch.deadlineSec === undefined && !Number(had.deadlineSec)) delete next.deadlineSec; // the default moves with the clock: not saved as a choice
     this.ai.store.update((d) => {
       d.settings.aiEnsemble = next;
     });
@@ -728,7 +734,7 @@ class Ensemble {
     } else if (lead && lead.search) {
       this._step(job, "web", `Web research by ${lead.name}`, "running");
       try {
-        const spec = { providerId: lead.provider, apiKey: ai._key(lead.provider), model: lead.model, timeoutMs: 150000 };
+        const spec = { providerId: lead.provider, apiKey: ai._key(lead.provider), model: lead.model, timeoutMs: 120000 };
         const lc = ai.engine ? ai.engine.client(spec) : makeClient({ ...spec, fetchImpl: ai.fetch });
         const via = { searcher: lc, shaper: lc };
         const [n, w] = await Promise.allSettled([ai.news(symbol, { via }), ai.worldBrief({ via })]);
@@ -746,10 +752,12 @@ class Ensemble {
 
     /* 3. every analyst, in parallel, on the identical brief */
     let votes = [];
+    let askedAt = null;
     if (analysts.length) {
       const brief = live ? await this._liveBrief(symbol, det) : await this._researchBrief(symbol, det, job.withAccount !== false);
       const user = `${live ? "Live" : "Next-session"} snapshot for ${symbol}:\n\n${JSON.stringify(brief)}\n\n---\n\nGive your reading.`;
       const sent = G.contextOf(brief, { last: det.last, atr: live ? det.stats && det.stats.dailyAtr : det.range && det.range.atr, circuit: live ? det.circuit : null });
+      askedAt = ai.now();
       const system = live ? LIVE_SYSTEM : RESEARCH_SYSTEM;
       const schema = live ? LIVE_SCHEMA : RESEARCH_SCHEMA;
       const sec = roster.settings.deadlineSec;
@@ -760,10 +768,10 @@ class Ensemble {
       const i = 0;
       for (let k = 0; k < queue.length; k += 1) {
         const a = queue[k];
-        job.analysts[i] = { ...job.analysts[i], id: a.id, name: a.name, company: a.company, status: "reading", ...(k ? { fallbackFrom: queue[0].name } : {}) };
+        job.analysts[i] = { ...job.analysts[i], id: a.id, name: a.name, company: a.company, status: "reading", ...(k ? { fallbackFrom: queue[0].name } : typeof ai.whoAnswered === "function" && ai.whoAnswered(a.provider) ? { fallbackFrom: ai.defaultModel().name } : {}) };
         const t0 = Date.now();
         try {
-          const spec = { providerId: a.provider, apiKey: ai._key(a.provider), model: a.model, timeoutMs: Math.max(sec, 90) * 1000, repair: false };
+          const spec = { providerId: a.provider, apiKey: ai._key(a.provider), model: a.model, timeoutMs: sec * 1000, repair: false };
           // through the AI Engine: the owner's brains for AI Live / AI Research, and the shared lane
           const client = ai.engine ? ai.engine.client(spec) : ai.brains ? ai.brains.wrap(makeClient({ ...spec, fetchImpl: ai.fetch })) : makeClient({ ...spec, fetchImpl: ai.fetch });
           // 30 Dec 2026 (server/ai/grounded.js): its prices must be ones it was given and in order; asked once more with the reasons, then left out
@@ -793,8 +801,9 @@ class Ensemble {
     const ctx = live
       ? { last: det.last, atr: det.stats ? det.stats.dailyAtr : null, circuit: det.circuit || null, session: det.session || null, checkPlan: this.checkPlan }
       : { last: det.last, atr: det.range ? det.range.atr : null, circuit: null, session: null, checkPlan: this.checkPlan };
-    const final = combine({ kind, det, votes, weights, ctx });
-    final.notes.unshift(...notes);
+    const late = live && votes.length ? await onArrival(ai, { symbol, askedAt, last: det.last }) : null;
+    const final = combine({ kind, det, votes, weights, ctx: { ...ctx, now: late ? late.last : null } });
+    final.notes.unshift(...(late ? [late.note] : []), ...notes);
     const tokens = (xs) => xs.reduce((s, v) => ({ inputTokens: s.inputTokens + ((v.usage && v.usage.inputTokens) || 0), outputTokens: s.outputTokens + ((v.usage && v.usage.outputTokens) || 0) }), { inputTokens: 0, outputTokens: 0 });
     const result = {
       id: job.id,

@@ -17,6 +17,7 @@
 const crypto = require("crypto");
 const G = require("./grounded");
 const { tell, trackOf, planOf } = require("./opinions");
+const { onArrival, gone, goneNote } = require("./arrival");
 
 const NAME = "ai/decisions.json";
 const KEEP = 200;
@@ -125,6 +126,7 @@ class Decision {
       // the measured odds are an extra: without them the decision is made as before
       const odds = typeof this.ai.market.edge === "function" ? this.ai.market.edge(symbol).catch(() => null) : null;
       const [{ brief, verdict }, profile, edge] = await Promise.all([this.ai.brief(symbol), this.ai.market.behaviour(symbol), odds]);
+      const askedAt = this.ai.now();
       const user = `Trading-skills file:\n\n${this.ai.playbook.read()}\n\n---\n\nTODAY for ${symbol}:\n\n${JSON.stringify(brief)}\n\n---\n\nITS HABITS (behaviour profile, past year of daily bars):\n\n${JSON.stringify(slimProfile(profile))}\n\n---\n\nMEASURED ODDS (similar past days, and the forward test of such calls on this stock):\n\n${JSON.stringify(slimEdge(edge))}\n\n---\n\nGive the decision for ${symbol}.`;
       const day = verdict.day || {};
       const ctx = { last: verdict.last, atr: verdict.movement.atr, circuit: verdict.circuit, session: day.session || null };
@@ -142,7 +144,10 @@ class Decision {
       const decision = ["buy", "sell", "hold", "wait", "avoid"].includes(d.decision) ? d.decision : "wait";
       const horizon = d.horizon === "swing" ? "swing" : "intraday";
       const c = checked(answer.data);
-      const plan = c && !problems.length ? { side: c.plan.side, entry: c.plan.entry, stop: c.plan.stop, targets: c.plan.targets, checks: c.checks, checkStatus: c.status, notes: c.notes } : null;
+      // a slow answer is held against the price as it is now (server/ai/arrival.js)
+      const late = await onArrival(this.ai, { symbol, askedAt, last: verdict.last });
+      const past = c && late && !problems.length ? gone(c.plan, verdict.last, late.last) : "";
+      const plan = c && !problems.length && !past ? { side: c.plan.side, entry: c.plan.entry, stop: c.plan.stop, targets: c.plan.targets, checks: c.checks, checkStatus: c.status, notes: c.notes } : null;
       const out = {
         id: crypto.randomBytes(6).toString("hex"),
         at: new Date(this.ai.now()).toISOString(),
@@ -162,8 +167,10 @@ class Decision {
         odds: edge && edge.available ? { asOf: edge.asOf, best: edge.best, warning: edge.warning } : null,
         conflicts: list(d.conflicts, 4, 400),
         plan,
-        ...(problems.length ? { planNote: G.PLAN_NOTE } : {}),
-        levelNotes: problems.length ? "" : str(d.level_notes, 500),
+        ...(problems.length ? { planNote: G.PLAN_NOTE } : past ? { planNote: goneNote(past) } : {}),
+        ...(late ? { moved: late.note } : {}),
+        ...(answer.note ? { answeredBy: answer.note } : {}),
+        levelNotes: problems.length || past ? "" : str(d.level_notes, 500),
         invalidation: str(d.invalidation, 400),
         watch: list(d.watch, 4, 300),
         engine: { intraday: verdict.day && verdict.day.available ? verdict.day.state : null, swing: verdict.direction },

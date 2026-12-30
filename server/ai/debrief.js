@@ -186,7 +186,7 @@ class Debrief {
 
   /** Write the debrief for the latest session, if the key is set. */
   async build({ refresh = false, costPct } = {}) {
-    const client = this.ai._client(); // fails here, before anything is replayed, when no key is set
+    const client = this.ai._client(undefined, { job: true }); // fails here, before anything is replayed, when no key is set
     if (this._busy) return this._busy;
     this._busy = this._build(client, refresh, costPct).finally(() => {
       this._busy = null;

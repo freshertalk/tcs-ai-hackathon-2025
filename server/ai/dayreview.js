@@ -45,7 +45,7 @@ class DayReview {
 
   /** @param day  a Trade Analysis day report (analysis/day.js) */
   async write(day) {
-    const client = this.ai._client(); // no key → a clear error before anything is sent
+    const client = this.ai._client(undefined, { job: true }); // no key → a clear error before anything is sent
     const facts = {
       date: day.date,
       weekday: day.weekday,

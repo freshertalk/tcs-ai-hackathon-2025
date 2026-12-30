@@ -284,7 +284,7 @@ export const AI = [
         "**The default model** (Claude Sonnet 5.5 unless another is picked on the AI page) is the one AI analyst. If it fails and the AI page’s **fallback** is on, the other companies with a saved key are tried one at a time; the analyst row then says “fallback for …”.",
         "**The checkbox “The default AI model”** (on by default; disabled when no key is saved) switches the analyst on or off. Off, every run is the desk’s own arithmetic.",
         "A default model whose company cannot search (DeepSeek, Kimi) skips the web step and still analyses.",
-        "**Settings (the ⚙ gear, saved at once):** **AI runs a day** at most (default **40**, 0–500; a run counts only when a model actually answered; at the cap the analyst sits out and the desk’s arithmetic answers) and the wait for the model (default **90 seconds**, 20–180; at least 90 is used).",
+        "**Settings (the ⚙ gear, saved at once):** **AI runs a day** at most (default **40**, 0–500; a run counts only when a model actually answered; at the cap the analyst sits out and the desk’s arithmetic answers) and the wait for the model (20–180 seconds; until you choose, **60 seconds** while the market trades and 120 otherwise).",
       ] },
       { logic: {
         title: "What one run does",

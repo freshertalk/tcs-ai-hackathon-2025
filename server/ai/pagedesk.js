@@ -16,6 +16,7 @@ const { fitText, markAll, contextOf } = require("./grounded");
 
 const FREE = "nvidia";
 const TIMEOUT = 150000;
+const limitOf = (ai) => Math.min(TIMEOUT, typeof ai.screenLimitMs === "function" ? ai.screenLimitMs() : TIMEOUT); // someone may be waiting for it on screen
 const str = { type: "string" };
 const obj = (properties) => ({ type: "object", additionalProperties: false, required: Object.keys(properties), properties });
 const list = (items) => ({ type: "array", items });
@@ -89,7 +90,7 @@ class PageDesk {
     // the company's models in turn, through the engine's one loop (phase 5)
     let last = null;
     try {
-      const { r, model: m } = await askInTurn(this.ai.engine, { providerId: pid, apiKey: this.ai._key(pid), timeoutMs: TIMEOUT }, models, request, { feature: `review-${page}`, brains: false });
+      const { r, model: m } = await askInTurn(this.ai.engine, { providerId: pid, apiKey: this.ai._key(pid), timeoutMs: limitOf(this.ai) }, models, request, { feature: `review-${page}`, brains: false });
       // a success rate the page never gave is marked as such (30 Dec 2026, grounded.js)
       return { data: markAll(r.data, contextOf(figures), { prices: false }).answer, provider: pid, company: providerOf(pid).name, model: r.servedBy || r.model || m, free: Boolean(isFree(pid)) };
     } catch (err) {

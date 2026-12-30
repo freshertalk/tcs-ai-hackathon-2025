@@ -199,7 +199,7 @@ class Research {
       }
     }
     const stocks = [];
-    const client = job.withAi ? ai._client() : null;
+    const client = job.withAi ? ai._client(undefined, { job: true }) : null; // a report runs in the background
     // the market's state, once for the whole job: one of the lenses of every direction
     let tide = null;
     try {

@@ -51,7 +51,7 @@ async function askOne(ai, candidates, opts) {
       usage.cacheRead += u.cacheReadTokens || u.cache_read_input_tokens || 0;
       if (typeof ai.noteOk === "function") ai.noteOk(a);
       tried.push({ id: a.id, name: a.name, ok: true, ms: Date.now() - t0, ...(r.cached ? { cached: true } : {}) });
-      return { data: r.data, by: [a.name], spec: a, mergedBy: null, answers: tried, tried, fallback: i > 0, usage };
+      return { data: r.data, by: [a.name], spec: a, note: typeof ai.whoAnswered === "function" ? ai.whoAnswered(a.provider) : "", mergedBy: null, answers: tried, tried, fallback: i > 0, usage };
     } catch (err) {
       if (typeof ai.noteFailure === "function") ai.noteFailure(a, err);
       tried.push({ id: a.id, name: a.name, ok: false, ms: Date.now() - t0, error: err && err.message ? err.message.slice(0, 160) : "failed" });
@@ -67,7 +67,7 @@ async function askOne(ai, candidates, opts) {
  */
 async function askDefault(ai, opts) {
   const t = team(ai);
-  const sec = opts.timeoutSec || t.settings.deadlineSec || 90;
+  const sec = opts.timeoutSec || t.settings.deadlineSec || 60;
   const r = await askOne(ai, t.models, { maxTokens: 3000, ...opts, timeoutSec: sec });
   return { ...r, all: r.data ? [{ name: r.by[0], data: r.data }] : [] };
 }

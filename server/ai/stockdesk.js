@@ -15,9 +15,11 @@ const { AiError } = require("./client");
 const { tag, askInTurn } = require("./engine");
 const G = require("./grounded");
 const { tell, trackOf } = require("./opinions");
+const { onArrival, gone, goneNote } = require("./arrival");
 
 const FREE = "nvidia";
 const TIMEOUT = 150000;
+const limitOf = (ai) => Math.min(TIMEOUT, typeof ai.screenLimitMs === "function" ? ai.screenLimitMs() : TIMEOUT); // someone may be waiting for it on screen
 const str = { type: "string" };
 const obj = (properties) => ({ type: "object", additionalProperties: false, required: Object.keys(properties), properties });
 const list = (items) => ({ type: "array", items });
@@ -74,6 +76,18 @@ function shown(d, ctx) {
   return G.markAll(out, ctx, { skip: ["stance", "conviction", "kind", "price", "planNote"] }).answer;
 }
 
+/** A slow answer at the price now: how far it moved, and no plan whose entry is gone (server/ai/arrival.js). */
+function arrived(d, was, late) {
+  if (!late || !d || !d.plan) return d;
+  const out = { ...d, moved: late.note };
+  for (const side of ["long", "short"]) {
+    const p = G.planInText(d.plan[side]);
+    const why = gone({ side, entry: p.entry, stop: p.stop }, was, late.last);
+    if (why) Object.assign(out, { plan: { ...out.plan, [side]: "not shown" }, planNote: goneNote(why) });
+  }
+  return out;
+}
+
 class StockDesk {
   constructor({ ai }) {
     this.ai = ai;
@@ -126,18 +140,20 @@ class StockDesk {
     const request = { system: SYSTEM, user: `THE DESK'S RESEARCH ON THIS STOCK (data):\n${G.fitText(sections, MAX_DATA, ORDER)}`, schema: SCHEMA, maxTokens: 4000, effort: "high" };
     // the company's models in turn, through the engine's one loop (phase 5)
     let last = null;
+    const askedAt = typeof this.ai.now === "function" ? this.ai.now() : 0;
     try {
       let m = "";
       const { answer: r } = await G.askTwice(
         async (more) => {
-          const x = await askInTurn(this.ai.engine, { providerId: pid, apiKey: this.ai._key(pid), timeoutMs: TIMEOUT }, models, more ? { ...request, user: request.user + more } : request, { feature: "stock-research", brains: false });
+          const x = await askInTurn(this.ai.engine, { providerId: pid, apiKey: this.ai._key(pid), timeoutMs: limitOf(this.ai) }, models, more ? { ...request, user: request.user + more } : request, { feature: "stock-research", brains: false });
           m = x.model;
           return x.r;
         },
         (x) => planProblems(x.data, ctx)
       );
       const by = r.askedOf || `${pid}|${m}`;
-      const data = shown(r.data, ctx);
+      const late = await onArrival(this.ai, { symbol: sections.symbol, askedAt, last: ctx.last });
+      const data = arrived(shown(r.data, ctx), ctx.last, late);
       this._tell(data, sections, by);
       return { data, by, provider: pid, company: providerOf(pid).name, model: r.servedBy || r.model || m, free: Boolean(isFree(pid)) };
     } catch (err) {

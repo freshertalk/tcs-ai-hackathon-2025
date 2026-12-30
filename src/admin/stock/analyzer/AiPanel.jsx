@@ -116,6 +116,8 @@ function Strategy({ e, onSize, aiNow }) {
         </span>
       </p>
       <p className="vd-headline">{e.summary}</p>
+      {e.moved && <p className="vd-note">{e.moved}</p>}
+      {e.answeredBy && <p className="vd-note">{e.answeredBy}</p>}
       {e.context && (e.context.stale || !e.context.live) && (
         <p className="adm-alert adm-alert--error">This was built without a live price ({e.context.stale ? "saved data" : "last close"}). Re-check every level before using it.</p>
       )}

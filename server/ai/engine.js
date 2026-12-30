@@ -111,8 +111,10 @@ class Engine {
    *                brains: false for the requests that write brains themselves }
    */
   client(spec, opts = {}) {
-    const raw = makeClient({ fetchImpl: this.ai.fetch, ...spec });
-    return this.wrap(raw, { ...opts, providerId: spec.providerId, model: spec.model });
+    // no limit given: a minute on screen while the market trades, two otherwise (AiService.screenLimitMs)
+    const limit = !spec.timeoutMs && typeof this.ai.screenLimitMs === "function" ? { timeoutMs: this.ai.screenLimitMs() } : {};
+    const raw = makeClient({ fetchImpl: this.ai.fetch, ...spec, ...limit });
+    return this.wrap(raw, { ...opts, providerId: spec.providerId, model: spec.model, apiKey: spec.apiKey });
   }
 
   /**
@@ -128,7 +130,7 @@ class Engine {
   }
 
   /** Any client, sent through the engine: brains on the way out, a lane, and the board. */
-  wrap(client, { feature = null, brains = true, providerId = null, model = null } = {}) {
+  wrap(client, { feature = null, brains = true, providerId = null, model = null, apiKey = null } = {}) {
     if (!client || client.__engine) return client;
     const w = Object.create(client);
     const compose = brains && !client.__brains;
@@ -150,9 +152,11 @@ class Engine {
         entry.startedAt = Date.now();
         const r = await fn(args || {});
         this._done(entry, true, r && r.usage);
+        if (apiKey && typeof this.ai.noteKey === "function") this.ai.noteKey({ provider: pid, model, apiKey });
         return r;
       } catch (err) {
         this._done(entry, false, null, err);
+        if (apiKey && typeof this.ai.noteKey === "function") this.ai.noteKey({ provider: pid, model, apiKey }, err);
         throw err;
       } finally {
         if (release) release();

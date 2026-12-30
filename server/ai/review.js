@@ -61,7 +61,7 @@ class Review {
   /** @param stats  journal stats; trips  closed round trips (plain data) */
   async build({ stats, trips, range }) {
     if (this._busy) return this._busy;
-    const client = this.ai._client();
+    const client = this.ai._client(undefined, { job: true });
     this._busy = (async () => {
       const slim = (g) => (g || []).map((x) => ({ key: x.key, trades: x.trades, winRatePct: x.winRate, net: x.net, avg: x.avg }));
       const day = (ms) => new Date(ms + IST).toISOString().slice(0, 16).replace("T", " ");

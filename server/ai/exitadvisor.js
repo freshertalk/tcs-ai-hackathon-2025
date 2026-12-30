@@ -21,6 +21,7 @@
 const { askDefault, team } = require("./mixture");
 const G = require("./grounded");
 const { tell } = require("./opinions");
+const { onArrival } = require("./arrival");
 
 const SYSTEM = `You are the exit advisor on a private NSE (India) intraday trading desk. One trader holds ONE open intraday (MIS) position; you are asked, at this moment, whether to keep it. The trader decides and acts; you never place orders. Intraday positions are squared off by Zerodha at 3:25 PM in every stock (every stock trades to 3:30 PM; the closing auction starts at 3:31 PM; the snapshot's minutes to the square-off already count to it).
 
@@ -116,6 +117,7 @@ class ExitAdvisor {
    */
   async advise(snapshot, { fresh = false } = {}) {
     const ctx = G.contextOf(snapshot, { last: snapshot && snapshot.position ? snapshot.position.last : null });
+    const askedAt = this.ai.now ? this.ai.now() : 0;
     const ask = (more) => askDefault(this.ai, { system: SYSTEM, user: `The position now:\n${JSON.stringify(snapshot)}\n\nKeep it, or leave?${more}`, schema: SCHEMA, maxTokens: 3000, effort: "low", timeoutSec: 45, fresh, subject: subjectOf(snapshot) });
     const { answer: r, problems } = await G.askTwice(ask, (a) => (a.data ? exitProblems(a.data, snapshot, ctx) : []));
     if (!r.data) return null;
@@ -125,13 +127,14 @@ class ExitAdvisor {
     const coach = String((snapshot && snapshot.deskExitCoach && snapshot.deskExitCoach.signal) || "");
     const out = /exit|book/i.test(String(r.data.action));
     if (r.spec) tell(this.ai, { feature: "exit", by: r.spec.id, symbol: pos.symbol, price: pos.last, minutes: 30, side: out ? "avoid" : pos.side, engine: /exit|book/i.test(coach) ? null : { side: pos.side } });
+    const late = await onArrival(this.ai, { symbol: pos.symbol, askedAt, last: pos.last });
     const d = { ...r.data, ...(problems.length ? { exit_price: null, stop: null } : {}), reason: G.markText(r.data.reason, ctx).text, watch: G.markText(r.data.watch, ctx).text };
     return {
       action: ["hold", "tighten", "book-part", "exit-now"].includes(d.action) ? d.action : "hold",
       exitPrice: price(d.exit_price),
       stop: price(d.stop),
       confidence: ["low", "medium", "high"].includes(d.confidence) ? d.confidence : "low",
-      reason: problems.length ? `${str(d.reason, 400)} ${G.PLAN_NOTE}` : str(d.reason, 400),
+      reason: [str(d.reason, 400), problems.length ? G.PLAN_NOTE : "", late ? late.note : ""].filter(Boolean).join(" "),
       watch: str(d.watch, 240),
       by: r.by[0] || "AI",
       cached: (r.tried || []).some((t) => t.ok && t.cached),

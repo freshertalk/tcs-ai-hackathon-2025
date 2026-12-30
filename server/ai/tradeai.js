@@ -40,6 +40,7 @@ const { deskVerdict } = require("./verdict");
 const G = require("./grounded");
 const { fitText } = G;
 const { tell, trackOf } = require("./opinions");
+const { onArrival, gone, goneNote } = require("./arrival");
 const LINGO = require("./lingo"); // 11 Dec 2026: Hindi and Hinglish read for routing; names of companies read as symbols
 
 const MAX_Q = 4000; // characters of a question (it was 1500 before files could be attached)
@@ -1165,6 +1166,7 @@ class TradeAI {
     }
     onRoute({ ...route, model: askModels[0] ? askModels[0].name : null, effort: level.effort, steps: level.steps });
     const tmod = Date.now();
+    const askedAt = this.ai.now();
     // the agent: the model names what else it needs and the desk reads it, as many steps as the level gives
     const ag = await this.agent.run(q, { data, used, models, level, owner, history, onStep, fresh }).catch(() => ({ steps: [], usage: { input: 0, output: 0 }, tried: [] }));
     // the position, the tape, the levels and the shared research go first: a long answer is cut from the end
@@ -1183,7 +1185,9 @@ class TradeAI {
     const ctx = G.contextOf([data, q, convo, rules, filesBlock], { last: lastOf });
     const held = Boolean(s0 && (data[`position_${s0}`] || (Array.isArray(data.positions) && data.positions.some((p) => p.symbol === s0))));
     const wrong = (d) => (lastOf && (plan.named || plan.symbols).length === 1 ? G.textPlanProblems([d.answer, ...(d.actions || []).map((a) => a && a.text), ...((d.forecast && d.forecast.scenarios) || [])].join("\n"), ctx, { ordered: !held }) : []);
-    const ask = (more) => askOne(this.ai, askModels, { ...(images.length && !sightNote ? { images: images.map((i) => ({ mediaType: i.mediaType, data: i.data })) } : {}), system: SYSTEM, user: user + more, schema: SCHEMA, maxTokens: tier.maxTokens, effort: level.effort, timeoutSec: tier.timeoutSec, onStep, fresh, subject: s0 ? { symbol: s0, last: lastOf } : { none: true } });
+    // a thinking level the trader chose keeps its own time; otherwise a minute while the market trades (AiService.screenLimitMs)
+    const limitSec = typeof this.ai.screenLimitMs === "function" ? this.ai.screenLimitMs() / 1000 : tier.timeoutSec;
+    const ask = (more) => askOne(this.ai, askModels, { ...(images.length && !sightNote ? { images: images.map((i) => ({ mediaType: i.mediaType, data: i.data })) } : {}), system: SYSTEM, user: user + more, schema: SCHEMA, maxTokens: tier.maxTokens, effort: level.effort, timeoutSec: level.tier.timeoutSec || Math.min(tier.timeoutSec, limitSec), onStep, fresh, subject: s0 ? { symbol: s0, last: lastOf } : { none: true } });
     const { answer: r, problems, asked } = askModels.length ? await G.askTwice(ask, (x) => (x.data ? wrong(x.data) : [])) : { answer: { data: null, by: [], mergedBy: null, tried: [], fallback: false, usage: { input: 0, output: 0 } }, problems: [], asked: 0 };
     tm.modelMs = Date.now() - tmod;
     const tried = [...ag.tried, ...(r.tried || [])];
@@ -1193,6 +1197,13 @@ class TradeAI {
     const st = this.settings();
     const why = models.length ? "The AI model did not answer just now" : !st.usePaid ? "TradeAI's AI model is switched off (TradeAI settings)" : st.paidToday >= st.paidDailyCap ? `Today's limit of ${st.paidDailyCap} model answers is reached (TradeAI settings)` : "No AI key is saved — the default model is Claude Sonnet 5.5; save the Anthropic key on the AI page";
     const ai = r.data ? grounded(this._clean(r.data), problems, ctx, wrong) : this.fallbackAnswer(q, data, why);
+    // a slow answer is held against the price as it is now (server/ai/arrival.js)
+    const late = r.data && lastOf && (plan.named || plan.symbols).length === 1 ? await onArrival(this.ai, { symbol: s0, askedAt, last: lastOf }) : null;
+    if (late) {
+      const p = G.planInText(ai.answer);
+      const past = held || !p.entry || !p.stop ? "" : gone({ side: p.stop < p.entry ? "long" : "short", entry: p.entry, stop: p.stop }, lastOf, late.last);
+      ai.answer = `${late.note}${past ? ` ${goneNote(past)}` : ""}\n\n${past ? G.withoutPlanLines(ai.answer).text : ai.answer}`;
+    }
     // 30 Dec 2026: a lean on one stock is written down and followed after costs every evening (server/ai/opinions.js)
     const way = r.data && s0 && (plan.named || plan.symbols).length === 1 ? { up: "long", down: "short" }[ai.forecast.lean] : null;
     if (way && !(r.tried || []).some((t) => t.ok && t.cached)) {
@@ -1209,7 +1220,7 @@ class TradeAI {
     } catch (_) {
       deskCard = null;
     }
-    const out = { ...ai, ...(deskCard ? { desk: deskCard } : {}), related: this.related(q, ai, data, plan), meta: { ...(track && track.helps === false ? { track: track.text } : {}), used, symbols: plan.symbols, tools: plan.tools, by: r.by, mergedBy: r.mergedBy, fallback: r.fallback, models: r.tried, usage, engineOnly: !r.data, tier: route.tier, intent: route.intent || null, why: route.why, effort: level.effort, agent: { steps: ag.steps, allowed: level.steps }, picked: this._pick(model) ? models[0].name : null, timing: tm, ms: Date.now() - t0 } };
+    const out = { ...ai, ...(deskCard ? { desk: deskCard } : {}), related: this.related(q, ai, data, plan), meta: { ...(track && track.helps === false ? { track: track.text } : {}), ...(r.note ? { answeredBy: r.note } : {}), used, symbols: plan.symbols, tools: plan.tools, by: r.by, mergedBy: r.mergedBy, fallback: r.fallback, models: r.tried, usage, engineOnly: !r.data, tier: route.tier, intent: route.intent || null, why: route.why, effort: level.effort, agent: { steps: ag.steps, allowed: level.steps }, picked: this._pick(model) ? models[0].name : null, timing: tm, ms: Date.now() - t0 } };
     if (r.data && !hasFiles) {
       this._reuse.set(ckey, { at: this.ai.now(), dkey, reply: out });
       if (this._reuse.size > 200) this._reuse.delete(this._reuse.keys().next().value);

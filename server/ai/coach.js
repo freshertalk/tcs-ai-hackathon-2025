@@ -201,6 +201,7 @@ class Coach {
         risk: str(d.risk_note, 800),
         caveat: str(d.caveat, 400),
         counts: { positions: positions.length, holdings: holdingRows.length },
+        ...(answer.note ? { answeredBy: answer.note } : {}),
         usage: answer.usage,
       };
       const all = [out, ...this._all()].slice(0, KEEP);
