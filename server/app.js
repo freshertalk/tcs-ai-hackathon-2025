@@ -1988,6 +1988,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     opts.daypicks ||
     new DayPicks({ market, docs: store.docs, history: () => robot.history, historySymbols: () => robot.universe(), wide: () => (opts.daypicksWide === false ? null : wideHistory), groups: () => groupsOf(market.indexList), setup, consensus, guard: trainGuard, playbook: ai.playbook, isTradingDay: (d) => nseCalendar.isTradingDay(d), now: opts.now, log: opts.log || console, gapMs: opts.daypicksGapMs });
   daypicks.flagOf = (symbol) => surveillance.flagOf(symbol);
+  daypicks.indexBars = () => indices.bars5("NIFTY 50");
   if (market.ticker && opts.daypicksWatch !== false && opts.alertWatch !== false) daypicks.start();
   const dpWrap = (fn) => async (req, res) => {
     try {

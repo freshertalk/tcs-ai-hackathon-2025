@@ -239,7 +239,7 @@ const WORD = { loses: "lost money", earns: "made money", unproven: "not proven",
 function Worth({ d }) {
   const list = shownSnap(d) ? d.snap.list : [];
   const longs = list.filter((x) => x.side === "long").length;
-  const { total, longs: L, shorts: S } = d.record;
+  const { total, longs: L, shorts: S, beyond: B } = d.record;
   const past = d.model && d.model.evaluation && d.model.evaluation.topRules;
   const lost = Boolean(past && past.n >= 100 && past.avgR < 0);
   const side = (name, r) => ({ k: `${name}, last 20 sessions`, v: r && r.n ? rWords(r.avgR) : "—", cls: r && r.n ? tone(r.avgR) : "", note: r && r.n ? `${r.n} calls · ${WORD[r.word] || `${r.winPct}% made money`}` : "no checked call yet" });
@@ -248,6 +248,8 @@ function Worth({ d }) {
     { k: "Past sessions, replayed", v: past && past.n ? rWords(past.avgR) : "Not trained", cls: past && past.n ? tone(past.avgR) : "", note: past && past.n ? `a call after costs · ${past.n.toLocaleString("en-IN")} calls` : "after the history download" },
     side("Longs", L),
     side("Shorts", S),
+    // 30 Dec 2026: longs that lose and shorts that win over the same falling weeks are the market, not the picking
+    ...(B && B.n ? [{ k: "Beyond NIFTY's own move", v: `${B.avgPct > 0 ? "+" : B.avgPct < 0 ? "−" : ""}${Math.abs(B.avgPct).toFixed(2)}%`, cls: tone(B.avgPct), note: `a call before costs · better than NIFTY ${B.beatPct}% of ${B.n}${isNum(B.t) && Math.abs(B.t) < 2 ? " · chance explains it" : ""}` }] : []),
     { k: "Right after 15 minutes", v: isNum(total.up15Pct) ? `${total.up15Pct}%` : "—", note: isNum(total.up5Pct) ? `after 5 minutes ${total.up5Pct}%` : "measured from the first call" },
   ];
   return (

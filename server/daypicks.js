@@ -114,6 +114,7 @@ class DayPicks {
     // 8 Dec 2026 (additive): () → the NIFTY 500 5-minute shelf (widehistory.js: own() and async bars()), or null
     this.wide = typeof wide === "function" ? wide : () => wide;
     this.wideMax = wideMax;
+    this.indexBars = null; // async () → NIFTY 50's stored 5-minute bars (server/index-history.js), set by app.js
     this.market = market;
     this.docs = docs;
     this.history = history;
@@ -717,6 +718,22 @@ class DayPicks {
     });
   }
 
+  /**
+   * NIFTY's own move while each settled call was open, once NIFTY's bars of that day are stored (the evening's top-up): a list is only
+   * good at picking if its calls do better than the market they were made in (30 Dec 2026). Looked for at most every 15 minutes.
+   */
+  async besideMarket() {
+    const now = this.now();
+    if (!this.indexBars || (this._besideAt && now - this._besideAt < 15 * 60000)) return 0;
+    const due = this._settled(60).filter((c) => c.outcome.market === undefined && num(c.outcome.exit) && num(c.outcome.minutes));
+    if (!due.length) return 0;
+    this._besideAt = now;
+    const bars = (await this.indexBars()) || [];
+    const done = due.map((c) => ({ ...c, outcome: { ...c.outcome, market: D.marketOver(bars, c.at, c.outcome.minutes) } })).filter((c) => num(c.outcome.market));
+    this._saveCalls(done);
+    return done.length;
+  }
+
   /* ----------------------------------------------------------------------------- learning */
   _settled(days = 120) {
     const edge = istDate(this.now() - days * DAY);
@@ -960,6 +977,7 @@ class DayPicks {
       longs: D.sideRecord(flat.filter((x) => x.side > 0)),
       shorts: D.sideRecord(flat.filter((x) => x.side < 0)),
       bands: D.byBand(flat),
+      beyond: D.beyondMarket(keep.map((c) => ({ date: c.date, side: c.side, movePct: num(c.outcome.exit) && c.entry > 0 ? (c.outcome.exit / c.entry - 1) * 100 : null, market: c.outcome.market }))),
       forecast5: fc("fc5"),
       forecast15: fc("fc15"),
       results: ["target", "stop", "time"].map((id) => ({ id, n: flat.filter((x) => x.result === id).length })),
@@ -1103,7 +1121,7 @@ class DayPicks {
     const l = this._latest();
     const m = this.model();
     const calls = this.calls();
-    return [l ? l.at : "", calls.length, calls.filter((c) => c.outcome).length, calls.filter((c) => c.live && c.live.hit).length, m ? m.trainedAt : "", this.job && !this.job.finishedAt ? `${this.job.kind}${this.job.done}` : ""].join("|");
+    return [l ? l.at : "", calls.length, calls.filter((c) => c.outcome).length, calls.filter((c) => c.outcome && num(c.outcome.market)).length, calls.filter((c) => c.live && c.live.hit).length, m ? m.trainedAt : "", this.job && !this.job.finishedAt ? `${this.job.kind}${this.job.done}` : ""].join("|");
   }
 
   /* ----------------------------------------------------------------------------- the clock */
@@ -1120,6 +1138,7 @@ class DayPicks {
       }
       if (p.id === "post" && m >= SETTLE_FROM) await safe(this.settle());
     } else if (this._connected()) await safe(this.settle());
+    if (p.id !== "open") await safe(this.besideMarket());
     // learn once a day after the close; the first time (no model yet), at once — but never while the market is open
     const model = this.model();
     const due = model ? p.id === "post" && m >= LEARN_FROM && istDate(Date.parse(model.trainedAt)) < p.date : p.id !== "open";

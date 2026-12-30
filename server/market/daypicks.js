@@ -721,6 +721,41 @@ function sideRecord(list) {
   const word = s.n < 60 || days < 12 || t === null ? "early" : t <= -2 ? "loses" : t >= 3 && days >= 20 ? "earns" : "unproven";
   return { ...s, days, t: t === null ? null : r2(t), word };
 }
+/**
+ * What NIFTY 50 itself did while a call was open, % (30 Dec 2026): longs that lose and shorts that win over the same falling weeks are
+ * the market's direction, not the picking. @param bars NIFTY's 5-minute bars in time order @returns null when they do not cover it
+ */
+function marketOver(bars, at, minutes) {
+  const until = at + Math.max(1, minutes) * 60000;
+  if (!bars.length || !num(minutes) || until > bars[bars.length - 1].t + BAR) return null;
+  let lo = 0;
+  let hi = bars.length;
+  while (lo < hi) {
+    const m = (lo + hi) >> 1;
+    if (bars[m].t + BAR <= at) lo = m + 1;
+    else hi = m;
+  }
+  const from = bars[lo]; // the bar in which the call was made
+  if (!from || from.t > at + BAR) return null;
+  let z = lo;
+  while (z + 1 < bars.length && bars[z + 1].t < until) z += 1;
+  // inside the first bar its open and close stand for the call's own minute
+  const part = Math.max(0, Math.min(1, (at - from.t) / BAR));
+  const start = from.o + (from.c - from.o) * part;
+  return start > 0 ? r3((bars[z].c / start - 1) * 100) : null;
+}
+/** What the calls made beyond the market's own move, before costs, judged by whole sessions. @param list [{ date, side, movePct, market }] */
+function beyondMarket(list) {
+  const xs = list.filter((x) => num(x.movePct) && num(x.market)).map((x) => ({ date: x.date, x: x.side * (x.movePct - x.market) }));
+  const n = xs.length;
+  if (!n) return { n: 0, days: 0, avgPct: null, beatPct: null, t: null };
+  const avg = xs.reduce((a, x) => a + x.x, 0) / n;
+  const by = new Map();
+  for (const x of xs) by.set(x.date, (by.get(x.date) || 0) + x.x - avg);
+  const days = by.size;
+  const error = days > 1 ? Math.sqrt((days / (days - 1)) * [...by.values()].reduce((a, d) => a + d * d, 0)) / n : 0;
+  return { n, days, avgPct: r3(avg), beatPct: Math.round((xs.filter((x) => x.x > 0).length / n) * 100), t: error > 1e-9 ? r2(avg / error) : null };
+}
 const BANDS = [
   { id: "a", label: "Strong (70+)", min: 70, max: 101 },
   { id: "b", label: "Clear (55–69)", min: 55, max: 70 },
@@ -785,6 +820,8 @@ const LEAD_DAYS = 30;
 const PROOF = 2; // the rule a stored model was judged by; an older one is not taken as proven until it is learned again
 
 module.exports = {
+  marketOver,
+  beyondMarket,
   PROOF,
   ELIGIBLE,
   MIN_CALL,

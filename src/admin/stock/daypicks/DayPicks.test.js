@@ -85,7 +85,7 @@ test("28 Dec 2026: a pick from a strength band that lost money after costs says 
 
 test("30 Dec 2026: what such calls have been worth stands above the list, by side; a losing side's picks are to watch only", () => {
   const list = [{ ...DATA.snap.list[1], rank: 1, watch: false }, { ...DATA.snap.list[0], rank: 2, watch: true }];
-  const record = { ...DATA.record, longs: { n: 222, winPct: 37, avgR: -0.196, days: 16, t: -2.4, word: "loses" }, shorts: { n: 98, winPct: 57, avgR: 0.283, days: 16, t: 1.7, word: "unproven" } };
+  const record = { ...DATA.record, longs: { n: 222, winPct: 37, avgR: -0.196, days: 16, t: -2.4, word: "loses" }, shorts: { n: 98, winPct: 57, avgR: 0.283, days: 16, t: 1.7, word: "unproven" }, beyond: { n: 320, days: 16, avgPct: -0.031, beatPct: 47, t: -0.8 } };
   const model = { ...DATA.model, evaluation: { ...DATA.model.evaluation, topRules: { n: 1200, winPct: 40, avgR: -0.18, up15Pct: 49 } } };
   render(<DayPicks data={{ ...DATA, snap: { ...DATA.snap, list }, record, model }} error="" reload={() => {}} />);
   const worth = screen.getByRole("region", { name: "What such calls have been worth" });
@@ -93,6 +93,7 @@ test("30 Dec 2026: what such calls have been worth stands above the list, by sid
   expect(within(worth).getByText("Past sessions, replayed").closest("li").textContent).toMatch(/−0\.18Ra call after costs · 1,200 calls/);
   expect(within(worth).getByText("Longs, last 20 sessions").closest("li").textContent).toMatch(/−0\.20R222 calls · lost money/);
   expect(within(worth).getByText("Shorts, last 20 sessions").closest("li").textContent).toMatch(/\+0\.28R98 calls · not proven/);
+  expect(within(worth).getByText("Beyond NIFTY's own move").closest("li").textContent).toMatch(/−0\.03%a call before costs · better than NIFTY 47% of 320 · chance explains it/);
   expect(within(screen.getByRole("article", { name: "ALPHA long" })).getByText(/LONG · watch only/)).toBeTruthy();
   expect(within(screen.getByRole("article", { name: "BETA short" })).queryByText(/watch only/)).toBeNull();
 });

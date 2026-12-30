@@ -491,3 +491,30 @@ test("30 Dec 2026: a side's record is judged by whole sessions: one bad day is n
   assert.equal(D.sideRecord(calls(() => 0.3).map((c, i) => ({ ...c, netR: 0.3 + (i % 3) * 0.1 }))).word, "unproven");
   assert.equal(D.sideRecord([]).word, "early");
 });
+
+test("what the calls made beyond the market: NIFTY's own move over the same minutes is taken out, and whole sessions are counted", async () => {
+  const t0 = Date.parse("2026-12-28T10:00:00+05:30");
+  const bars = Array.from({ length: 12 }, (_, i) => ({ t: t0 + i * 300000, o: 100 + i, h: 101 + i, l: 100 + i, c: 101 + i, v: 0 }));
+  assert.equal(D.marketOver(bars, t0, 30), 6, "six bars of one point from 100");
+  assert.equal(D.marketOver(bars, t0 + 150000, 2), 0.498, "half a bar in");
+  assert.equal(D.marketOver(bars, t0, 90), null, "the bars end before the call did");
+  assert.equal(D.marketOver(bars, t0 - 86400000, 30), null);
+  assert.equal(D.marketOver([], t0, 30), null);
+  // a long that rose less than the market chose badly; a short in a rising market that lost less than it chose well
+  const list = ["2026-12-28", "2026-12-29"].flatMap((date) => [{ date, side: 1, movePct: 0.4, market: 0.6 }, { date, side: -1, movePct: 0.2, market: 0.6 }, { date, side: 1, movePct: 1, market: undefined }]);
+  assert.deepEqual(D.beyondMarket(list), { n: 4, days: 2, avgPct: 0.1, beatPct: 50, t: null });
+  assert.equal(D.beyondMarket([]).n, 0);
+  // the service adds it once NIFTY's bars are stored, and looks again only a quarter of an hour later
+  const docs = new FileDocs(fs.mkdtempSync(path.join(os.tmpdir(), "vpt-dpb-")));
+  let clock = t0 + 6 * 3600000;
+  let reads = 0;
+  const svc = new DayPicks({ market: {}, docs, now: () => clock, gapMs: 0, log: { log() {}, error() {} } });
+  docs.putItems("daypick_calls", [{ id: "a", date: "2026-12-28", symbol: "A", side: 1, at: t0, entry: 200, stop: 198, target: 210, score: 60, outcome: { result: "time", exit: 214, netR: 6, win: true, minutes: 30 } }]);
+  svc.indexBars = async () => ((reads += 1), reads === 1 ? [] : bars);
+  assert.equal(await svc.besideMarket(), 0);
+  assert.equal(await svc.besideMarket(), 0);
+  assert.equal(reads, 1);
+  clock += 16 * 60000;
+  assert.equal(await svc.besideMarket(), 1);
+  assert.deepEqual(svc.record().beyond, { n: 1, days: 1, avgPct: 1, beatPct: 100, t: null });
+});
