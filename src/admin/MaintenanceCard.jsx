@@ -95,7 +95,7 @@ export default function MaintenanceCard() {
       <ul className="mnt__list">
         <li>
           <b>Deploy</b>
-          <span>{dep ? DEPLOY[dep.state] : "not read"}</span>
+          <span>{!dep ? "not read" : dep.state === "waiting" && /goes live at/.test(dep.text) ? "A newer version is waiting" : DEPLOY[dep.state]}</span>
           <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" disabled={Boolean(busy) || !dep || ["deploying", "asked", "current", "timer-off"].includes(dep.state)} onClick={deployNow}>
             Deploy now
           </button>

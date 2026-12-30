@@ -7,9 +7,11 @@
 #
 # The server asks GitHub; GitHub never gets a key to this server.
 #   - nothing new ............... silent
-#   - a new commit .............. runs stock-deploy (same steps, same lock, same safety as by hand), at any hour. Until
-#     28 Dec 2026 it waited Mon–Fri 8:30–15:45 IST; the owner asked for every finished change to go live at once.
-#     A change to the server's own code restarts it for some seconds; the site's files alone restart nothing.
+#   - a new commit .............. runs stock-deploy (same steps, same lock, same safety as by hand)
+#   - … that restarts the server, Mon–Fri 8:55 AM – 3:40 PM IST: waits until 3:40 PM (30 Dec 2026: a restart cuts the live
+#     prices, the guards and the recorder for some seconds, each time). It goes live at once all the same when the Deploy
+#     button is pressed, or when the newest commit's message has a line of its own that says:  Deploy: now
+#     The site's files alone restart nothing: they go live at any hour.
 #   - it failed ................. tried once more, then left alone until a newer commit arrives
 # A failed build leaves the running site as it was. stock-deploy typed by hand works at any hour, as before.
 
@@ -43,6 +45,18 @@ main() {
   # is what was last deployed the wanted commit, or newer?
   current() { [ -n "$have" ] && git merge-base --is-ancestor "$want" "$have" 2> /dev/null; }
 
+  # in the market's hours, and the server's own code (or how it is run) changed since the last deploy? The tests under server/
+  # restart nothing. What changed is unknown: it counts as the server's.
+  holds() {
+    [ -n "$have" ] || return 1
+    local day hm files
+    read -r day hm < <(TZ=IST-5:30 date -d "@${AUTO_DEPLOY_NOW:-$(date +%s)}" '+%u %H%M')
+    [ "$day" -le 5 ] && [ "$hm" -ge 855 ] 2> /dev/null && [ "$hm" -lt 1540 ] || return 1
+    if grep -qiE '^deploy: *now[[:space:]]*$' <<< "$(git log -1 --format=%B "$want")"; then return 1; fi
+    files="$(git -c core.quotePath=false diff --name-only "$have" "$want" 2> /dev/null)" || return 0
+    [ -n "$(grep -E '^(server|deploy)/' <<< "$files" | grep -Ev '^server/test/')" ]
+  }
+
   local tried="" times=0
   if [ -f "$state_dir/tried" ]; then read -r tried times < "$state_dir/tried" || true; fi
   case "$times" in '' | *[!0-9]*) times=0 ;; esac
@@ -51,6 +65,7 @@ main() {
   if [ "$status_only" = 1 ]; then
     if current; then log "up to date: $(git log -1 --format='%h %s' "$want")"
     elif [ "$times" -ge 2 ]; then log "FAILED twice, waiting for a newer commit: $(git log -1 --format='%h %s' "$want")"
+    elif holds; then log "goes live at 3:40 PM (server code changed), or now with  stock-deploy: $(git log -1 --format='%h %s' "$want")"
     else log "will be deployed within 2 minutes: $(git log -1 --format='%h %s' "$want")"; fi
     return 0
   fi
@@ -66,6 +81,10 @@ main() {
   [ -e "$asked" ] && times=0
   if [ "$times" -ge 2 ]; then
     touch "$app_dir/.git/auto-deploy-state" 2> /dev/null || true # keeps the reason that is written there
+    return 0
+  fi
+  if [ ! -e "$asked" ] && holds; then
+    tell waiting "$title goes live at 3:40 PM (server code changed); press Deploy to do it now"
     return 0
   fi
   # a deploy is running (by hand, or the last one of ours). An hour-old lock was left behind: stock-deploy clears it.

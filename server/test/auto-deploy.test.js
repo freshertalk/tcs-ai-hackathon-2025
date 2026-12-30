@@ -58,12 +58,51 @@ test("a push is deployed once, then it is silent", { skip }, (t) => {
   assert.equal(s.runs(), 2);
 });
 
-test("market hours do not hold a push back", { skip }, (t) => {
+test("in market hours: the site's files go live at once, the server's own code waits until 3:40 PM", { skip }, (t) => {
   const s = setup(t);
-  const at = ist("2026-12-28T11:30"); // a Monday
-  assert.match(s.auto(at, "--status").out, /within 2 minutes/);
-  assert.match(s.auto(at).out, /done/);
-  assert.equal(s.runs(), 1);
+  const at = (hm, day = "2026-12-28") => ist(`${day}T${hm}`); // a Monday
+  const file = (name) => {
+    fs.mkdirSync(path.dirname(path.join(s.root, "dev", name)), { recursive: true });
+    fs.appendFileSync(path.join(s.root, "dev", name), "x\n");
+  };
+  assert.match(s.auto(at("11:30")).out, /done/, "a server that was never deployed does not wait");
+  file("src/a.jsx");
+  file("server/test/a.test.js");
+  s.push("the page only");
+  assert.match(s.auto(at("11:30"), "--status").out, /within 2 minutes/);
+  assert.match(s.auto(at("11:30")).out, /done/);
+  assert.equal(s.runs(), 2);
+
+  file("server/a.js");
+  s.push("the server");
+  assert.match(s.auto(at("08:55"), "--status").out, /goes live at 3:40 PM/);
+  for (const hm of ["08:55", "11:30", "15:39"]) assert.equal(s.auto(at(hm)).out, "", hm);
+  assert.equal(s.runs(), 2);
+  const st = D.status(s.vps);
+  assert.equal(st.state, "waiting");
+  assert.match(st.text, /^\w+ the server goes live at 3:40 PM \(server code changed\); press Deploy to do it now$/);
+  // a page change on top does not take the server's change along
+  file("src/a.jsx");
+  s.push("the page again");
+  assert.equal(s.auto(at("11:32")).out, "");
+  assert.match(s.auto(at("15:40")).out, /deploying \w+ the page again[\s\S]*done/);
+
+  // the three ways to have it at once, and the hours that hold nothing
+  file("server/a.js");
+  s.push("pressed");
+  assert.equal(s.auto(at("11:30")).out, "");
+  assert.equal(D.request(s.vps).state, "asked");
+  assert.match(s.auto(at("11:32")).out, /done/);
+  file("deploy/note");
+  s.push("the message says so\n\nDeploy: now\nCo-Authored-By: t <t@example.com>");
+  assert.match(s.auto(at("11:30")).out, /done/);
+  file("server/a.js");
+  s.push("Deploy: now is only spoken of here: no line of its own");
+  assert.equal(s.auto(at("11:30")).out, "");
+  assert.match(s.auto(at("08:54")).out, /done/);
+  file("server/a.js");
+  s.push("a Saturday");
+  assert.match(s.auto(at("11:30", "2026-12-26")).out, /done/);
 });
 
 test("a failing commit is tried twice, not for ever; a newer one is tried again", { skip }, (t) => {
