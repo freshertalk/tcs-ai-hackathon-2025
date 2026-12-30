@@ -29,6 +29,10 @@ class DailyCheck {
   view() {
     return this.docs.read(DOC, null) || { morning: null, evening: null, past: [] };
   }
+  /** The last evening's verdict on one forecast's promise (market/promises.js judge), or null. */
+  promise(id) {
+    return ((this.view().evening || {}).rows || []).find((r) => r.id === id) || null;
+  }
   /** This morning's report in short, for the Desk: { ready, missing: [text], notes }, or null before it is made. */
   today() {
     const m = this.view().morning;

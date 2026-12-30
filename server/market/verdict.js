@@ -18,6 +18,8 @@
 
 const I = require("./indicators");
 const { liveCall, openingRange } = require("./intraday");
+const { withStanding } = require("./standing");
+const { BUILT_IN } = require("./callproof");
 const WALL = require("./wall");
 const { pictureOf } = require("./picture");
 const { isTradingDay } = require("./nse-holidays");
@@ -428,8 +430,9 @@ function buildVerdict({ analysis: a, candles, quote = null, intradayBars = null,
   const completed = inProgress ? candles.slice(0, -1) : candles;
   const vols = completed.slice(-20).map((c) => c.v).filter((x) => num(x) && x > 0);
   const avgVolume = vols.length ? vols.reduce((s, x) => s + x, 0) / vols.length : null;
+  // 30 Dec 2026: the call says "in play" only while its own record is proven; until then the same reading says "watch only" (market/standing.js)
   const day = num(nowMs)
-    ? liveCall({ bars: intradayBars, prior: priorBars, quote, atr, done, pivots: pv, circuit, nowMs, dailyDirection: direction, avgVolume, market, micro, fast })
+    ? withStanding(liveCall({ bars: intradayBars, prior: priorBars, quote, atr, done, pivots: pv, circuit, nowMs, dailyDirection: direction, avgVolume, market, micro, fast }), trust || BUILT_IN)
     : { available: false, reason: "No clock was supplied, so there is no live call.", session: null };
   // how far one side usually still goes today from here, for the odds of a plan (market/race.js); the market's own state is not known here
   if (day.available && day.movement && live) {

@@ -129,7 +129,7 @@ class CallCards {
     const bars = await this.bars(sym);
     const bench = this.bench();
     const days = bench && bench.trend && bench.trend.available ? await this.long(sym, bars) : null;
-    const card = CC.compose({ symbol: sym, bars, days, bench, now });
+    const card = CC.compose({ symbol: sym, bars, days, bench, now, wider: this.wider ? this.wider() : 1 });
     if (this._cache.size > 200) this._cache.clear();
     this._cache.set(sym, { at: now, card });
     try {

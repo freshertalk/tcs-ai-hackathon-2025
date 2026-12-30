@@ -1,7 +1,7 @@
 // ONE READING, ONE SET OF WORDS (11 Dec 2026, the owner: "make sure in both these screens the highlighted score should be
 // correct and similar"). The Watchlist's DrishtiAI cell and the Desk's head say the same two things about a stock, in the same
 // words and with the same figures:
-//   · the live intraday call ("▲ LONG in play", live score +78) while the session runs, and
+//   · the live intraday call ("▲ LONG · watch", or "in play" once such calls are proven; live score +78) while the session runs, and
 //   · the daily chart's technical score and its word ("▼ Strongly bearish", score -85).
 // Both figures come from the server (market/service.js: one daily reading per stock per minute, the same for every page;
 // verdict.day for the live call). Nothing is worked out here: these are the words and the marks only.
@@ -12,12 +12,21 @@ const LIVE_WORD = { long: "LONG", short: "SHORT", "wait-long": "WAIT", "wait-sho
 const LIVE_MARK = { long: "▲", short: "▼", "wait-long": "▲", "wait-short": "▼", wait: "◆", "no-trade": "■" };
 const LIVE_TONE = { long: "bullish", short: "bearish", "wait-long": "wait", "wait-short": "wait", wait: "wait", "no-trade": "wait" };
 
+/** 30 Dec 2026: the record decides the words (server/market/standing.js): "in play" only while such calls have made money after charges. */
+export const proven = (live) => !(live && live.stand && live.stand.act === false);
+/** "such calls lost 0.04% each after charges (…)", or "". */
+export const recordOf = (live) => (live && live.stand && live.stand.text) || "";
+
+/** "Buy" and "Sell" are said for a proven call; an unproven one names only the side. */
+export const sideWord = (side, act) => (side === "short" ? (act ? "Sell" : "Short") : act ? "Buy" : "Long");
+
 /** The live intraday call in the Desk's words: { chip: "▲ LONG in play", tone: "bullish"|"bearish"|"wait", inPlay } or null. */
 export function liveWords(live) {
   if (!live || !live.available || !LIVE_WORD[live.state]) return null;
   const inPlay = live.state === "long" || live.state === "short";
   const side = live.side && live.side !== "none" ? ` · ${live.side} side` : "";
-  return { chip: `${LIVE_MARK[live.state]} ${LIVE_WORD[live.state]}${inPlay ? " in play" : side}`, tone: LIVE_TONE[live.state], inPlay };
+  const act = proven(live);
+  return { chip: `${LIVE_MARK[live.state]} ${LIVE_WORD[live.state]}${inPlay ? (act ? " in play" : " · watch") : side}`, tone: LIVE_TONE[live.state], inPlay, act: inPlay && act };
 }
 
 /** "bullish" | "bearish" | "neutral" from the daily score (±20 is where it starts to lean), or null without a score. */

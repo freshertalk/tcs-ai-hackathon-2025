@@ -1,4 +1,5 @@
-import { dailyView, dailyWords, liveWords } from "./reading";
+import { dailyView, dailyWords, liveWords, recordOf, sideWord } from "./reading";
+import { callLabel } from "./useVerdict";
 
 // 11 Dec 2026, the owner: "in both these screens the highlighted score should be correct and similar". The Watchlist's cell
 // and the Desk's head take their words from here, so they cannot drift apart.
@@ -15,11 +16,21 @@ test("the daily reading: the desk's word, its mark and the score written one way
 });
 
 test("the live call: the Desk's words, and nothing when there is no call", () => {
-  expect(liveWords({ available: true, state: "long", side: "long" })).toEqual({ chip: "▲ LONG in play", tone: "bullish", inPlay: true });
+  expect(liveWords({ available: true, state: "long", side: "long" })).toEqual({ chip: "▲ LONG in play", tone: "bullish", inPlay: true, act: true });
   expect(liveWords({ available: true, state: "short", side: "short" }).chip).toBe("▼ SHORT in play");
-  expect(liveWords({ available: true, state: "wait-short", side: "short" })).toEqual({ chip: "▼ WAIT · short side", tone: "wait", inPlay: false });
+  expect(liveWords({ available: true, state: "wait-short", side: "short" })).toEqual({ chip: "▼ WAIT · short side", tone: "wait", inPlay: false, act: false });
   expect(liveWords({ available: true, state: "wait", side: "none" }).chip).toBe("◆ WAIT");
   expect(liveWords({ available: true, state: "no-trade", side: "none" }).chip).toBe("■ NO TRADE");
   expect(liveWords({ available: false, reason: "Market closed" })).toBeNull();
   expect(liveWords(null)).toBeNull();
+});
+
+test("30 Dec 2026: a call whose record has not made money after charges says watch, not in play, and names no buy or sell", () => {
+  const stand = { proof: "losing", act: false, text: "such calls lost 0.04% each after charges (19,001 calls, 59 sessions)" };
+  expect(liveWords({ available: true, state: "long", side: "long", stand })).toEqual({ chip: "▲ LONG · watch", tone: "bullish", inPlay: true, act: false });
+  expect(liveWords({ available: true, state: "wait-long", side: "long", stand }).chip).toBe("▲ WAIT · long side");
+  expect(recordOf({ stand })).toBe(stand.text);
+  expect([sideWord("long", true), sideWord("short", true), sideWord("long", false), sideWord("short", false)]).toEqual(["Buy", "Sell", "Long", "Short"]);
+  expect(callLabel({ available: true, state: "short", stand })).toBe("SHORT · watch");
+  expect(callLabel({ available: true, state: "short", stand: { act: true } })).toBe("SHORT in play");
 });

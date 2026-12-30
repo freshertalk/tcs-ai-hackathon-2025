@@ -18,7 +18,7 @@ const NEED = 60; // earlier sessions a stock must have
 const KEEP = 60; // sessions the figure is made of
 const MIN_DAYS = 20; // fewer than this and the built-in figure stands
 /** Measured on 100 stocks, 60 sessions to 24 December 2026: shown until the server has its own. */
-const BUILT_IN = { sessions: 59, calls: 19001, hit1: 34, chance1: 30, hit2: 14, chance2: 11, net: -0.04, own: false };
+const BUILT_IN = { sessions: 59, calls: 19001, hit1: 34, chance1: 30, hit2: 14, chance2: 11, net: -0.04, t: null, own: false };
 const num = (x) => typeof x === "number" && Number.isFinite(x);
 const iso = (ms) => `${new Date(ms + IST).toISOString().slice(0, 19)}+0530`;
 const minOf = (ms) => Math.floor(((ms + IST) % 86400000) / 60000);
@@ -114,14 +114,23 @@ function add(day, calls) {
 /** Which sessions tonight's run should replay: the newest ones not counted yet. @param days { date: sums } */
 const missing = (days, dates, limit) => dates.slice(-KEEP).filter((d) => !days[d]).slice(-limit);
 
-/** The figure the Desk shows. @returns the shape of BUILT_IN */
+/** The average over its own error, the calls of one day counted as one (they share that day's market). @param rows [[calls, …, net sum]] */
+function tOf(rows) {
+  const n = rows.reduce((a, d) => a + d[0], 0);
+  const mean = rows.reduce((a, d) => a + d[5], 0) / n;
+  const g = rows.length;
+  const e = g > 1 ? Math.sqrt((rows.reduce((a, d) => a + (d[5] - mean * d[0]) ** 2, 0) * g) / (g - 1)) / n : 0;
+  return e > 1e-12 ? Math.round((mean / e) * 100) / 100 : null;
+}
+
+/** The figure the Desk shows, and the words its calls may use (market/standing.js). @returns the shape of BUILT_IN */
 function trustOf(days) {
   const rows = Object.keys(days || {}).sort().slice(-KEEP).map((d) => days[d]).filter((d) => Array.isArray(d) && d[0] > 0);
   if (rows.length < MIN_DAYS) return BUILT_IN;
   const t = rows.reduce((a, d) => a.map((x, i) => x + d[i]), [0, 0, 0, 0, 0, 0]);
   const pct = (i, by = 100) => Math.round((t[i] / t[0]) * by);
   if (!t.every(num)) return BUILT_IN;
-  return { sessions: rows.length, calls: t[0], hit1: pct(1), chance1: pct(2, 1), hit2: pct(3), chance2: pct(4, 1), net: Math.round((t[5] / t[0]) * 100) / 100 || 0, own: true };
+  return { sessions: rows.length, calls: t[0], hit1: pct(1), chance1: pct(2, 1), hit2: pct(3), chance2: pct(4, 1), net: Math.round((t[5] / t[0]) * 100) / 100 || 0, t: tOf(rows), own: true };
 }
 
 module.exports = { baseOf, callsOf, add, missing, trustOf, BUILT_IN, KEEP, MIN_DAYS };

@@ -44,7 +44,7 @@ import { useLiveBook } from "../trade/liveBook";
 import { heldIn } from "../trade/HeldHere";
 import { openPnl } from "../trade/positionMath";
 import { viewOf } from "./view";
-import { dailyWords, liveWords } from "../analyzer/reading";
+import { dailyWords, liveWords, proven, recordOf, sideWord } from "../analyzer/reading";
 import IndexRow, { INDEX_COLUMNS, indexFigures } from "./IndexRow";
 import "./watchlist.css";
 import { canvasOk } from "../../motion/engine";
@@ -69,6 +69,7 @@ const remembered = () => {
   }
 };
 const isNum = (x) => typeof x === "number" && Number.isFinite(x);
+const OLD_SEC = 90; // 30 Dec 2026: a live call older than this says its age (a long list is read one stock after another)
 const VIEW_KEY = "vpt.wl.view";
 const rememberedView = () => {
   try {
@@ -83,8 +84,8 @@ const FILTERS = [
   ["up", "▲ Up", "today", (f) => f.change > 0],
   ["down", "▼ Down", "today", (f) => f.change < 0],
   ["aboveVwap", "Above VWAP", "today", (f) => isNum(f.vsVwap) && f.vsVwap > 0],
-  ["long", "▲ Long in play", "live", (f) => f.liveState === "long"],
-  ["short", "▼ Short in play", "live", (f) => f.liveState === "short"],
+  ["long", "▲ Long now", "live", (f) => f.liveState === "long"],
+  ["short", "▼ Short now", "live", (f) => f.liveState === "short"],
   ["bullish", "Bullish", "daily", (f) => f.view === "bullish"],
   ["bearish", "Bearish", "daily", (f) => f.view === "bearish"],
   ["neutral", "Neutral", "daily", (f) => f.view === "neutral"],
@@ -93,8 +94,8 @@ const FILTER_TIPS = {
   up: "Stocks above yesterday's close.",
   down: "Stocks below yesterday's close.",
   aboveVwap: "Stocks trading above today's average traded price (VWAP): buyers have had the better of the day so far.",
-  long: "Stocks where the Desk's live intraday call is LONG in play now.",
-  short: "Stocks where the Desk's live intraday call is SHORT in play now.",
+  long: "Stocks where the Desk's live intraday call has triggered on the long side now.",
+  short: "Stocks where the Desk's live intraday call has triggered on the short side now.",
   bullish: "Daily technical score +20 or more.",
   bearish: "Daily technical score −20 or less.",
   neutral: "Daily technical score between −20 and +20.",
@@ -108,7 +109,7 @@ const TRADE_COLUMNS = [
   ["relVolume", "Volume · flow"],
   ["rsi", "RSI"],
   ["cast15", "Next 15 · 5 min"],
-  ["liveScore", "Act on"],
+  ["liveScore", "Levels now"],
   ["score", "DrishtiAI"],
 ];
 const COLUMNS = [
@@ -239,10 +240,13 @@ function ViewCell({ row, f, today, flags }) {
     <Cell label="DrishtiAI" className="wb-view">
       {lw ? (
         <>
-          <span className={`wb-chip is-${lw.tone}`} data-tip={`The Desk's live intraday call — the same as at the top of the Desk: ${row.live.headline || ""}${isNum(row.live.score) ? ` (score ${signed(row.live.score, 0)}${isNum(row.live.threshold) ? `, needs ±${row.live.threshold}` : ""})` : ""}. Read from today's 5-minute tape, refreshed about every minute. A reading, not advice.`}>
+          <span className={`wb-chip is-${lw.tone}`} data-tip={`The Desk's live intraday call — the same as at the top of the Desk: ${row.live.headline || ""}${isNum(row.live.score) ? ` (score ${signed(row.live.score, 0)}${isNum(row.live.threshold) ? `, needs ±${row.live.threshold}` : ""})` : ""}. ${lw.inPlay && !lw.act ? `Watch only: ${recordOf(row.live)}. ` : ""}Read from today's 5-minute tape, one stock after another: a long list takes a few minutes to go round.`}>
             {lw.chip}
           </span>
-          <small>{isNum(row.live.score) ? `live score ${signed(row.live.score, 0)}` : "live call"}</small>
+          <small>
+            {isNum(row.live.score) ? `live score ${signed(row.live.score, 0)}` : "live call"}
+            {isNum(row.live.ageSec) && row.live.ageSec >= OLD_SEC ? `, ${Math.round(row.live.ageSec / 60)} min old` : ""}
+          </small>
           {dw ? (
             <small className="wb-daily" data-tip={`The daily chart's technical score ${dw.score} of ±100 — the Desk's "Daily" line, on the same daily bars and the same minute's reading. It is the bigger picture; the live call above is today's tape.${flags.length ? ` ${flags.join(" · ")}` : ""}`}>
               Daily: {dw.word} {dw.score}
@@ -442,11 +446,11 @@ function TradeRow({ row, nifty, onRemove, drag = null }) {
           </span>
         )}
       </Cell>
-      <Cell label="Act on" className="wb-act">
+      <Cell label="Levels now" className="wb-act">
         {plan ? (
-          <span data-tip={`From the Desk's live call (${row.live.headline || ""}): the entry, the stop-loss and the first target it works with${isNum(plan.riskPct) ? `; the stop is ${plan.riskPct}% away` : ""}. A reading, not advice; B and S open the order ticket with it; an order is sent only when you confirm.`}>
+          <span data-tip={`From the Desk's live call (${row.live.headline || ""}): the entry, the stop-loss and the first target it works with${isNum(plan.riskPct) ? `; the stop is ${plan.riskPct}% away` : ""}. ${proven(row.live) ? "" : `Watch only: ${recordOf(row.live)}. `}B and S open the order ticket with it; an order is sent only when you confirm.`}>
             <span>
-              <i className={`is-${plan.side === "short" ? "down" : "up"}`}>{plan.side === "short" ? "Sell" : "Buy"}</i> {figure(plan.entry)} <em>SL {figure(plan.stop)}</em>
+              <i className={`is-${plan.side === "short" ? "down" : "up"}`}>{sideWord(plan.side, proven(row.live))}</i> {figure(plan.entry)} <em>SL {figure(plan.stop)}</em>
             </span>
             <small>
               {isNum(plan.target) ? `Target ${figure(plan.target)}${plan.targetLabel ? ` (${plan.targetLabel})` : ""}` : ""}
@@ -1030,7 +1034,7 @@ export default function WatchlistPage() {
         </div>
         <p className="wb-note">
           Your own groups and NSE’s indices: drag a stock or a group to reorder it; press Desk for everything about a stock. DrishtiAI’s view is the desk’s daily technical score — the same score and word the Desk shows, set once a minute for every page — with the Desk’s live intraday call above it while the market is open; arithmetic on prices, not advice and not a promise.{" "}
-          {trade ? "“Act on” and “Next 15 · 5 min” are the Desk’s own live call and forecast, shown here so you need not open each stock; “All figures” has the 52-week range, circuit limits, delivery and open interest. " : ""}
+          {trade ? "“Levels now” and “Next 15 · 5 min” are the Desk’s own live call and forecast, shown here so you need not open each stock; “All figures” has the 52-week range, circuit limits, delivery and open interest. " : ""}
           {indices
             ? "The dollar (USD/INR), crude, gold and silver are the nearest futures on Zerodha (CDS and MCX), and GIFT NIFTY is the future at GIFT City; a contract lives a few months, so it has no 52-week range or yearly move. India VIX measures expected swings: higher means more fear, not a direction."
             : "Delivery is NSE’s published file (after the close). Open interest is the nearest month’s future; stocks without futures show none."}

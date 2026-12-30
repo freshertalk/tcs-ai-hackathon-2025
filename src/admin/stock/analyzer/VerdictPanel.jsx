@@ -12,6 +12,7 @@ import React from "react";
 import { Loading } from "../../ui";
 import { clock, compact, day, inr, isNum, num, pct } from "./format";
 import FastRead from "./FastRead";
+import { proven } from "./reading";
 import { useExchangeNow } from "../../clock/exchangeClock";
 import { glide } from "../../motion/flow";
 
@@ -118,7 +119,7 @@ function LiveCall({ d, onSize, fallback }) {
 
       {p ? (
         <dl className="vd-live__plan">
-          <Row k={p.side === "long" ? `Buy ${p.entryNote}` : `Sell ${p.entryNote}`} strong>
+          <Row k={`${proven(d) ? (p.side === "long" ? "Buy" : "Sell") : p.side === "long" ? "Long" : "Short"} ${p.entryNote}`} strong>
             {inr(p.entry)}
           </Row>
           <Row k="Stop-loss" strong>
@@ -627,7 +628,7 @@ export default function VerdictPanel({ status, vs, onRefresh, onSize, log = [], 
   const i = v.intraday;
   const m = v.movement;
   const inPlay = d.available && (d.state === "long" || d.state === "short");
-  const dayWord = !d.available ? "Off" : inPlay ? `${STATE_WORD[d.state]} in play` : `${STATE_WORD[d.state]}${d.side !== "none" ? ` · ${d.side} side` : ""}`;
+  const dayWord = !d.available ? "Off" : inPlay ? `${STATE_WORD[d.state]}${proven(d) ? " in play" : " · watch"}` : `${STATE_WORD[d.state]}${d.side !== "none" ? ` · ${d.side} side` : ""}`;
   const dayTone = d.available ? STATE_TONE[d.state] : "off";
   const ltTone = !lt.available ? "off" : lt.trend === "up" ? "long" : lt.trend === "down" ? "short" : "flat";
   const swTone = v.direction === "bullish" ? "long" : v.direction === "bearish" ? "short" : "flat";

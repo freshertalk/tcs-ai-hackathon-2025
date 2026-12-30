@@ -1486,6 +1486,10 @@ class TradingService {
         const v = await Promise.race([this.market.verdict(order.symbol), new Promise((r) => setTimeout(() => r(null), 2500))]);
         const st = v && v.day && v.day.available ? v.day.state : "";
         const buy = order.side === "BUY";
+        const stand = v && v.day && v.day.stand;
+        // 30 Dec 2026: the record of what the desk calls stands on the ticket itself, before the press, and not only on the Desk
+        if (order.product === "MIS" && !out.reduces && stand && st === (buy ? "long" : "short")) say(stand.act ? "info" : "warn", `The desk's own record: ${stand.text}.${stand.act ? "" : " Not proven: take it on paper, or with the smallest size."}`);
+        else if (order.product === "MIS" && !out.reduces && st && !(buy ? /short/ : /long/).test(st)) say("warn", `The desk sees no entry on this side now: ${v.day.headline}.`);
         if (st && ((buy && /short/.test(st)) || (!buy && /long/.test(st)))) say("warn", `The desk's live call reads the other way (${v.day.headline || st}). Two methods disagreeing is a reason for a smaller size or no trade.`);
       } catch (_) {
         /* no live call: no nudge */

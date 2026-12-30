@@ -4,7 +4,8 @@
 // A range that says "70%" makes a promise that can be checked: it must hold about 70 times in 100. Every evening the last 20 sessions
 // of each are read from its evening scoring (the 99% range's is a replay on stored bars). Stocks of one day move together, so the DAY is counted, not the call.
 //   kept      within reach of its promise, or no proof that it is not
-//   broken    under it by more than a tolerance, and by more than twice the days' own error: do not lean on it now
+//   broken    under it by more than a tolerance, and by more than twice the days' own error: it says so on the forecast itself, and a range
+//             that does not widen itself every evening is widened (30 Dec 2026)
 //   too wide  held far more than promised: safe, but looser than it could be
 // Pure: no clock, no network, no record.
 
@@ -40,4 +41,15 @@ function byDay(rows) {
   return [...m].map(([date, [n, k]]) => ({ date, n, held: (k / n) * 100 }));
 }
 
-module.exports = { RULE, judge, byDay };
+/** How many standard errors hold p% of a bell curve (Winitzki's inverse error function): 1.04 for 70%, 2.58 for 99%. */
+function widthOf(p) {
+  const x = Math.min(99.9, Math.max(5, p)) / 100;
+  const l = Math.log(1 - x * x);
+  const a = 2 / (Math.PI * 0.147) + l / 2;
+  return Math.SQRT2 * Math.sqrt(Math.sqrt(a * a - l / 0.147) - a);
+}
+
+/** By how much a range that broke its promise is widened until it keeps it again: 1 for the rest, never over 1.6. @param row judge(…) */
+const stretchOf = (row) => (row && row.verdict === "broken" && num(row.held) ? Math.round(Math.min(1.6, Math.max(1, widthOf(row.promise) / widthOf(row.held))) * 100) / 100 : 1);
+
+module.exports = { RULE, judge, byDay, widthOf, stretchOf };

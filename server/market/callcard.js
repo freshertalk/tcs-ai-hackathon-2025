@@ -126,8 +126,16 @@ function intraday(raw, bench) {
   };
 }
 
+/** The next session's ranges made wider about their middle while they hold less than they promise (market/promises.js, 30 Dec 2026). */
+function widen(f, by) {
+  if (!f || f.h !== 1 || !(by > 1)) return f;
+  const out = { ...f };
+  for (const k of ["low68", "high68", "low90", "high90"]) if (num(f[k]) && num(f.mid)) out[k] = r2(f.mid + (f[k] - f.mid) * by);
+  return out;
+}
+
 /** Next session, week, month: dailyfc's ranges, with entry, stop and targets read off them. @param tf trend-v1's forecasts now, or null */
-function daily(bars, bench, tf = null) {
+function daily(bars, bench, tf = null, wider = 1) {
   const model = bench && bench.daily && bench.daily.model;
   if (!model) return [];
   const days = DF.dailyOf(bars);
@@ -142,7 +150,7 @@ function daily(bars, bench, tf = null) {
   return fc1.map((f1) => {
     const v3 = tf && tLeads(f1.id) ? (tf.horizons || []).find((x) => x.id === f1.id) || null : null;
     const v2 = !v3 && leads(f1.id) ? fc2.find((x) => x.id === f1.id) : null;
-    const f = v3 || v2 || f1;
+    const f = widen(v3 || v2 || f1, wider);
     const dir = side(f.pUp);
     const said = v3 ? benchSays(bench, `trend:${f.id}`, { daily: true, set: "trend" }) : v2 ? benchSays(bench, `daily2:${f.id}`, { daily: true, set: "daily2" }) : benchSays(bench, `daily:${f.id}`, { daily: true });
     const lead = v3 || v2;
@@ -208,7 +216,7 @@ function trendBlock(tf, bench, hasLong) {
  * @param days  the stock's long daily bars, oldest first (the last one may be today's so far), or null
  * @param bench the saved bench record (or null)
  */
-function compose({ symbol, bars, days = null, bench = null, now = Date.now() }) {
+function compose({ symbol, bars, days = null, bench = null, now = Date.now(), wider = 1 }) {
   const ok = (bars || []).filter((b) => b && num(b.t) && num(b.c));
   if (ok.length < 80) return { symbol, version: VERSION, available: false, reason: "Too little price history for this stock yet.", horizons: [] };
   // trend-v1 reads the long daily bars; a fault there never costs the card
@@ -218,7 +226,7 @@ function compose({ symbol, bars, days = null, bench = null, now = Date.now() }) 
   } catch (_) {
     tf = null;
   }
-  const horizons = [intraday(ok, bench), ...daily(ok, bench, tf)].filter(Boolean);
+  const horizons = [intraday(ok, bench), ...daily(ok, bench, tf, wider)].filter(Boolean);
   let trend = null;
   try {
     trend = trendBlock(tf, bench, Boolean(days && days.length));

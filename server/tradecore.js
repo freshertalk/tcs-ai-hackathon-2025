@@ -379,6 +379,7 @@ class TradeCore {
       detail: b.day.detail,
       setup: b.setup,
       losing: b.losing,
+      stand: b.day.stand,
       tide: b.tide,
       withDaily: b.day.withDaily === "with" ? true : b.day.withDaily === "against" ? false : undefined,
       volumePace: b.day.movement.volumePace,
@@ -404,6 +405,7 @@ class TradeCore {
     Object.assign(out, {
       ...grade,
       state: b.day.state,
+      stand: b.day.stand || null, // the live call's own record, in words (market/standing.js)
       side: plan ? plan.side : b.day.side,
       last: b.last,
       // the readings behind the checks, as numbers (the need test and the AI's brief read them; nothing of the account is here)
@@ -433,7 +435,8 @@ class TradeCore {
               price: plan.entry,
               tick: plan.tickSize, // the stock's own price step: the ticket's fields step by it and accept the plan's prices
               plan: { stop: plan.stop, target: plan.target, risk: size.riskRs, source: "core" },
-              note: `Trade plan, grade ${grade.grade}${b.setup ? ` · ${b.setup.name}` : ""}: stop ${T.px(plan.stop)}, target ${T.px(plan.target)}, risk ${T.rs(size.riskRs)}.`,
+              proven: grade.action === "enter",
+              note: `Trade plan, grade ${grade.grade}${grade.action === "enter" ? "" : ", not proven"}${b.setup ? ` · ${b.setup.name}` : ""}: stop ${T.px(plan.stop)}, target ${T.px(plan.target)}, risk ${T.rs(size.riskRs)}.`,
             }
           : null,
     });

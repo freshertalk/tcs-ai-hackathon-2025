@@ -1289,6 +1289,11 @@ class Horizon {
       record = null;
     }
     const circuit = live && (live.upper || live.lower) ? { upper: live.upper, lower: live.lower } : null;
+    // 30 Dec 2026: a range that has lately held less than it promises says so here, on the forecast, and not only in Site health
+    for (const [id, name] of [["f15", "15-minute"], ["f30", "30-minute"]]) {
+      const p = typeof this.promise === "function" ? this.promise(id) : null;
+      if (p && p.verdict === "broken") out.notes.push(`The ${name} range held ${p.held}% of the time over the last ${p.days} sessions, not the ${p.promise}% it promises: read it as wider than drawn.`);
+    }
     if (live && live.upper && live.price >= live.upper - 0.001) out.notes.push(`At its upper price band (₹${live.upper}): it cannot trade higher today, so no forecast goes above it.`);
     if (live && live.lower && live.price <= live.lower + 0.001) out.notes.push(`At its lower price band (₹${live.lower}): it cannot trade lower today, so no forecast goes below it.`);
     let upd = null;

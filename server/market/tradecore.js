@@ -258,6 +258,7 @@ function needOf(m, neither) {
  *   state        the live call's state ("long" | "short" | "wait-long" | "wait-short" | "wait" | "no-trade")
  *   detail       the live call's own sentence (shown when there is no confirmation)
  *   setup        the core set-up that fired on this side ({ id, name, proof }) or null
+ *   stand        what the live call's own record allows ({ act }, market/standing.js)
  *   tide         the market's lean, −100…+100
  *   withDaily    the daily trend agrees with the side
  *   volumePace   volume so far against the usual by this time (1 = usual)
@@ -279,7 +280,7 @@ function needOf(m, neither) {
  *   quoteAgeSec  seconds since the last price
  *   ai           { action: "take"|"wait"|"avoid", why } — the paid AI's answer, when one was needed and came
  *   gate         the risk gate's result ({ allowed, reasons })
- * @returns { grade: "A"|"B"|"C"|"none", action: "enter"|"wait"|"stand-aside", score, max, headline, checks: [{ id, ok, text }], caps: [text] }
+ * @returns { grade: "A"|"B"|"C"|"none", action: "enter"|"watch"|"wait"|"stand-aside", score, max, headline, checks: [{ id, ok, text }], caps: [text] }
  */
 function gradeOf(f = {}) {
   const side = f.state === "long" || f.state === "short" ? f.state : null;
@@ -317,7 +318,8 @@ function gradeOf(f = {}) {
   if (num(f.costR) && f.costR >= COST_FLOOR) return none(`The charges alone are ${Math.round(f.costR * 100)}% of what this trade risks: the stop is too close for the trade to pay for itself.`);
 
   // the set-up
-  if (f.setup) add("setup", 20, 1, `${f.setup.name} (${f.setup.proof === "proven" ? "proven" : "not proven yet"})`);
+  // 30 Dec 2026: only a proven set-up earns the 20. An unproven one had them in full, a fifth of the grade for a name
+  if (f.setup) add("setup", 20, f.setup.proof === "proven" ? 1 : 0, f.setup.proof === "proven" ? `${f.setup.name}: proven` : `${f.setup.name}: not proven yet, so it earns no credit`);
   else add("setup", 20, 0, "No named set-up behind the call: a level break alone");
   // the market
   if (num(f.tide)) {
@@ -368,7 +370,9 @@ function gradeOf(f = {}) {
   else if (f.ai && f.ai.action === "wait") cap("B", `The AI says wait${f.ai.why ? `: ${f.ai.why}` : "."}`);
 
   const word = { A: "everything lines up", B: "most checks agree", C: "weak: small size or pass" }[grade];
-  return { grade, action: "enter", score, max, headline: `${long ? "Long" : "Short"}, grade ${grade}: ${word}.`, checks, caps };
+  // "enter" is said only for what has made money here after costs, clear of chance: a proven set-up, or the live call once its record is
+  const act = Boolean((f.setup && f.setup.proof === "proven") || (f.stand && f.stand.act));
+  return { grade, action: act ? "enter" : "watch", score, max, headline: `${long ? "Long" : "Short"}, grade ${grade}: ${word}.${act ? "" : " Watch or paper only: nothing proven is behind it yet."}`, checks, caps };
 }
 
 /* ------------------------------------------------------------------------------------- the gate's extras */

@@ -3,6 +3,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { pictureOf, withOptions } = require("../market/picture");
+const { BUILT_IN } = require("../market/callproof");
 const { bootDay } = require("../perf/day");
 
 const next = { long: { entry: 805.65, stop: 798.75 }, short: { entry: 801.5, stop: 808.4 }, forSession: "today" };
@@ -28,7 +29,11 @@ test("in play, run past, too late, before 9:30 and after the close: each says wh
   const plan = { side: "long", entry: 809.11, stop: 804.05, entryNote: "at the current price" };
   const on = pictureOf({ day: dayOf({ state: "long", plan }), next, last: 809.11 });
   assert.ok(on.buy.state === "in play" && on.buy.entry === 809.11 && on.buy.chance === null);
-  assert.match(on.say, /The buy is in play near ₹809\.11: wrong below ₹804\.05\. The first target comes before the stop about \d+ times in 100/);
+  // 30 Dec 2026: the record decides the words. The built-in record loses after charges, so it says watch; a proven one says "in play"
+  assert.match(on.say, /The buy side has triggered near ₹809\.11\. Watch it, do not enter on this alone: such calls lost 0\.04% each after charges \(19,001 calls, 59 sessions\)\. The idea is wrong below ₹804\.05\. The first target comes before the stop about \d+ times in 100/);
+  assert.deepEqual([on.trust.proof, on.trust.act], ["losing", false]);
+  const sure = pictureOf({ day: dayOf({ state: "long", plan }), next, last: 809.11, trust: { ...BUILT_IN, net: 0.08, t: 3.4 } });
+  assert.match(sure.say, /The buy is in play near ₹809\.11: wrong below ₹804\.05\./);
   assert.equal(pictureOf({ day: dayOf(), next, last: 809 }).buy.state, "past", "past the trigger without the call: not a buy");
   const wait = pictureOf({ day: dayOf({ state: "wait-long", plan: { side: "long", entry: 800, stop: 796, entryNote: "on a pullback" } }), next, last: 803 });
   assert.match(wait.say, /Wait: buy at ₹800\.00 on a pullback, reached about \d+ times in 100/);

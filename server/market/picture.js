@@ -17,6 +17,7 @@ const WALL = require("./wall");
 const RACE = require("./race");
 const { onBand } = require("./ticks");
 const { BUILT_IN } = require("./callproof");
+const { standing } = require("./standing");
 
 const num = (x) => typeof x === "number" && Number.isFinite(x);
 const r2 = (x) => Math.round(x * 100) / 100;
@@ -76,7 +77,7 @@ const BLIND = {
   other: "No live reading right now, so no trade from here. The market is open: this fills in by itself when Zerodha answers.",
 };
 
-function sayOf({ day, buy, sell, signs, blind, shut, next, opensToday }) {
+function sayOf({ day, buy, sell, signs, blind, shut, next, opensToday, stand }) {
   const up = signs.filter((s) => s.dir === 1).length;
   const down = signs.filter((s) => s.dir === -1).length;
   const all = signs.filter((s) => s.dir !== null).length;
@@ -102,6 +103,8 @@ function sayOf({ day, buy, sell, signs, blind, shut, next, opensToday }) {
     const long = on.side === "long";
     const [a, b] = on.targets;
     const odds = num(a.first) ? ` The first target comes before the stop about ${a.first} times in 100, the second ${b.first}.` : "";
+    // 30 Dec 2026: it said "in play" whatever such calls had been worth; the record decides (market/standing.js)
+    if (!stand.act) return `${lean}. The ${long ? "buy" : "sell"} side has triggered near ${fx(on.entry)}. Watch it, do not enter on this alone: ${stand.text}. The idea is wrong ${long ? "below" : "above"} ${fx(on.stop)}.${odds}`;
     return `${lean}. The ${long ? "buy" : "sell"} is in play near ${fx(on.entry)}: wrong ${long ? "below" : "above"} ${fx(on.stop)}.${odds}`;
   }
   const wait = day.plan && day.plan.side === "long" ? buy : day.plan && day.plan.side === "short" ? sell : null;
@@ -134,7 +137,8 @@ function pictureOf({ day = null, next = null, frames = [], ladder = [], last = n
   const m = (live && day.movement) || {};
   const likely =
     reach && num(last) ? { low: r2(Math.min(num(m.dayLow) ? m.dayLow : last, last * Math.exp(-TENTH * near))), high: r2(Math.max(num(m.dayHigh) ? m.dayHigh : last, last * Math.exp(TENTH * near))) } : null;
-  return { say: sayOf({ day, buy, sell, signs, blind, shut, next, opensToday }), signs, buy, sell, likely, trust, ladder: reach ? ladder.map((r) => (r.kind === "price" ? r : { ...r, chance: WALL.touchPct(last, r.price, near) })) : ladder };
+  const stand = standing(trust);
+  return { say: sayOf({ day, buy, sell, signs, blind, shut, next, opensToday, stand }), signs, buy, sell, likely, trust: { ...trust, proof: stand.proof, act: stand.act }, ladder: reach ? ladder.map((r) => (r.kind === "price" ? r : { ...r, chance: WALL.touchPct(last, r.price, near) })) : ladder };
 }
 
 /**

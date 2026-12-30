@@ -60,7 +60,10 @@ test("each session is counted once, the newest first; the figure is the server's
   const days = Object.fromEntries(first.map((d) => [d, [10, 4, 300, 1, 100, -0.5]]));
   assert.deepEqual(C.missing(days, dates, 8), dates.slice(52, 60));
   assert.deepEqual(C.missing(Object.fromEntries(dates.map((d) => [d, []])), dates, 8), []);
-  assert.deepEqual(C.trustOf(days), { sessions: 20, calls: 200, hit1: 40, chance1: 30, hit2: 10, chance2: 10, net: -0.05, own: true });
+  assert.deepEqual(C.trustOf(days), { sessions: 20, calls: 200, hit1: 40, chance1: 30, hit2: 10, chance2: 10, net: -0.05, t: null, own: true });
+  // the average over its own error, a day counted as one: twenty equal days have no error; two kinds of day do
+  const mixed = Object.fromEntries(first.map((d, i) => [d, [10, 4, 300, 1, 100, i % 2 ? 2 : -1]]));
+  assert.deepEqual([C.trustOf(mixed).net, C.trustOf(mixed).t], [0.05, 1.45]);
   assert.equal(C.trustOf({}), C.BUILT_IN);
   assert.equal(C.trustOf(Object.fromEntries(first.slice(0, 19).map((d) => [d, days[d]]))), C.BUILT_IN);
   assert.deepEqual(C.add([1, 1, 30, 0, 10, 0.2], [{ hit: [1, 1], odds: [40, 12], net: -0.1 }]), [2, 2, 70, 1, 22, 0.1]);

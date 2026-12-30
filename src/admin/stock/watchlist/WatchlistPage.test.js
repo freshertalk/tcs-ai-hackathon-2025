@@ -182,7 +182,7 @@ test("11 Dec 2026: the trading view shows what a day trader acts on, from the De
   for (let i = 0; i < 4; i += 1) await act(async () => Promise.resolve());
   expect(document.querySelector(".wb-table").className).toContain("is-trade");
   const head = [...document.querySelectorAll(".wb-table thead th button")].map((b) => b.textContent);
-  expect(head).toEqual(["Stock", "Price · change", "Today’s range", "vs VWAP", "Volume · flow", "RSI", "Next 15 · 5 min", "Act on", "DrishtiAI"]);
+  expect(head).toEqual(["Stock", "Price · change", "Today’s range", "vs VWAP", "Volume · flow", "RSI", "Next 15 · 5 min", "Levels now", "DrishtiAI"]);
   const [a, b] = document.querySelectorAll(".wb-table tbody tr");
   const cell = (tr, c) => tr.querySelector(`.${c}`).textContent.replace(/\s+/g, " ").trim();
   expect(cell(a, "wb-ltp")).toBe("110.00+10.00 (+10.00%)");
@@ -205,10 +205,10 @@ test("11 Dec 2026: the trading view shows what a day trader acts on, from the De
   expect(b.className).not.toContain("is-play");
   // the counts are the filters; pressing one again shows everything
   const chip = (name) => screen.getByRole("button", { name });
-  expect([chip(/^▲ Up 1/), chip(/^▼ Down 1/), chip(/^Above VWAP 1/), chip(/^▲ Long in play 1/), chip(/^▼ Short in play 0/), chip(/^Bullish 1/), chip(/^Bearish 1/)].length).toBe(7);
-  fireEvent.click(chip(/^▲ Long in play 1/));
+  expect([chip(/^▲ Up 1/), chip(/^▼ Down 1/), chip(/^Above VWAP 1/), chip(/^▲ Long now 1/), chip(/^▼ Short now 0/), chip(/^Bullish 1/), chip(/^Bearish 1/)].length).toBe(7);
+  fireEvent.click(chip(/^▲ Long now 1/));
   expect([...document.querySelectorAll(".wb-table tbody tr th b")].map((x) => x.textContent)).toEqual(["ALPHA"]);
-  fireEvent.click(chip(/^▲ Long in play 1/));
+  fireEvent.click(chip(/^▲ Long now 1/));
   expect(document.querySelectorAll(".wb-table tbody tr").length).toBe(2);
   // every figure can still order the table: the ones that are not a trading column are listed after them
   const options = [...screen.getByRole("combobox", { name: "Order by" }).querySelectorAll("option")].map((o) => o.textContent);

@@ -108,8 +108,10 @@ const ENTRIES = [
   /* ------------------------------------------------------------ the live call */
   [["Desk verdict"], "One mechanical reading of this stock on three horizons — today, days to weeks, and months to years — with every level it is based on."],
   [["Live intraday call"], "What today’s tape says right now, read again every two seconds in market hours: long, short, wait or no trade — with entry, stop and targets."],
-  [["LONG in play"], "The conditions for a long are met now: above VWAP and the opening range, confirmed by a 5-minute close."],
-  [["SHORT in play"], "The conditions for a short are met now: below VWAP and the opening range, confirmed by a 5-minute close."],
+  [["LONG in play"], "The conditions for a long are met now: above VWAP and the opening range, confirmed by a 5-minute close. Said only while such calls have made money after charges."],
+  [["SHORT in play"], "The conditions for a short are met now: below VWAP and the opening range, confirmed by a 5-minute close. Said only while such calls have made money after charges."],
+  [["LONG · watch"], "The conditions for a long are met now, but such calls have not made money after charges so far. Watch it or take it on paper; do not enter on this alone."],
+  [["SHORT · watch"], "The conditions for a short are met now, but such calls have not made money after charges so far. Watch it or take it on paper; do not enter on this alone."],
   [["WAIT · long side"], "The tape leans up, but the trigger has not confirmed. No entry yet."],
   [["WAIT · short side"], "The tape leans down, but the trigger has not confirmed. No entry yet."],
   [["WAIT · no edge"], "The score is too weak either way. The disciplined trade is no trade."],

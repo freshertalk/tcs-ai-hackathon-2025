@@ -4,13 +4,14 @@
 // what the Desk already holds; this draws it. No request of its own, no AI, no order.
 import React from "react";
 import { inr, isNum, pct } from "./format";
+import { sideWord } from "./reading";
 import { PHONE, useMedia } from "../terminal/useMedia";
 
-const STATE = { "in play": "In play now", waits: "Waiting", past: "Price ran past it" };
+const STATE = { "in play": "In play now", watch: "Triggered: watch only", waits: "Waiting", past: "Price ran past it" };
 const DIR = { 1: ["▲", "up"], "-1": ["▼", "down"], 0: ["◆", "flat"] };
 
 /** @param line  the side that is not in play, on a phone: one line that opens (30 Dec 2026) */
-function Plan({ p, line = false }) {
+function Plan({ p, act = true, line = false }) {
   const long = p.side === "long";
   const [a, b] = p.targets;
   const row = (k, v, note, t) => (
@@ -23,7 +24,7 @@ function Plan({ p, line = false }) {
     </div>
   );
   const odds = (t) => (isNum(t.first) ? `${t.first} in 100 before the stop` : "");
-  const name = long ? "▲ Buy" : "▼ Sell";
+  const name = `${long ? "▲" : "▼"} ${sideWord(p.side, act)}`;
   const box = { className: `pc__side pc__side--${long ? "buy" : "sell"}${p.state === "in play" ? " is-on" : ""}`, "aria-label": long ? "The buy" : "The sell" };
   const rows = (
       <dl>
@@ -45,7 +46,7 @@ function Plan({ p, line = false }) {
   return (
     <section {...box}>
       <h4>
-        {name} <span>{STATE[p.state] || ""}</span>
+        {name} <span>{STATE[p.state === "in play" && !act ? "watch" : p.state] || ""}</span>
       </h4>
       {rows}
     </section>
@@ -63,7 +64,7 @@ export default function Picture({ picture: p, score = null, onVerdict }) {
       {sides.length > 0 && p.trust && (
         <p className={`pc__trust${p.trust.net > 0 ? "" : " is-cost"}`} data-tip="The live call replayed on NIFTY 100 stocks, in at the next 5-minute bar, after charges, no slippage. Counted again every evening. docs/architecture/48.">
           <b>{p.trust.net > 0 ? `Such calls made ${pct(p.trust.net)} each after charges` : `Such calls lost ${Math.abs(p.trust.net).toFixed(2)}% each after charges`}</b>: target 1 first {p.trust.hit1} times in 100, {p.trust.chance1} by chance ({p.trust.calls.toLocaleString("en-IN")} calls, {p.trust.sessions} sessions).
-          {p.trust.net > 0 ? "" : " Act only with a reason of your own."}
+          {p.trust.act === false ? " Not proven: watch, or take it on paper." : p.trust.net > 0 ? "" : " Act only with a reason of your own."}
         </p>
       )}
       <ul className="pc__signs" aria-label="Which way each reading points">
@@ -77,7 +78,7 @@ export default function Picture({ picture: p, score = null, onVerdict }) {
       {sides.length > 0 && (
         <div className="pc__sides">
           {sides.map((x) => (
-            <Plan key={x.side} p={x} line={phone && x.state !== "in play" && sides[0].state === "in play"} />
+            <Plan key={x.side} p={x} act={!p.trust || p.trust.act !== false} line={phone && x.state !== "in play" && sides[0].state === "in play"} />
           ))}
         </div>
       )}

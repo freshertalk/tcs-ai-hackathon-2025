@@ -70,7 +70,7 @@ function actOn(d) {
 /** What a row shows of a live call (market.verdict → day). */
 function liveOut(d, now) {
   return d && d.available
-    ? { available: true, state: d.state, side: d.side, headline: d.headline, score: num(d.score) ? d.score : null, threshold: num(d.threshold) ? d.threshold : null, ...actOn(d), at: new Date(now).toISOString() }
+    ? { available: true, state: d.state, side: d.side, headline: d.headline, stand: d.stand || null, score: num(d.score) ? d.score : null, threshold: num(d.threshold) ? d.threshold : null, ...actOn(d), at: new Date(now).toISOString() }
     : { available: false, reason: (d && d.reason) || "No live call now.", at: new Date(now).toISOString() };
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -453,7 +453,7 @@ class WatchBoard {
     // 29 Dec 2026: a call that could not be read again is not left standing with its entry, stop and target as if it were now's
     const age = live && live.available ? this.now() - Date.parse(live.at) : 0;
     if (age > ((kept && kept.every) || LIVE_MS) + CALL_LATE_MS) return { available: false, reason: `The last live call is ${Math.floor(age / 60000)} minutes old and could not be read again.`, at: live.at };
-    return live;
+    return live && age > 0 ? { ...live, ageSec: Math.round(age / 1000) } : live; // 30 Dec 2026: a long list is read slowly, so a row says how old its call is
   }
 
   /**

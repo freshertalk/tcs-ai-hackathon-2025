@@ -213,7 +213,7 @@ export default function Paper() {
         }
         text={
           <>
-            The desk’s own live call, followed with paper money: a fresh <b>Long / Short — in play</b> call at a 5-minute close is entered at that close, with the call’s stop and first target,
+            The desk’s own live call, followed with paper money: a freshly triggered <b>Long or Short</b> call at a 5-minute close is entered at that close, with the call’s stop and first target,
             and closed on the opposite call or at the square-off — the same engine and rules as the Desk and the Debrief. <b>No order is ever sent.</b>
           </>
         }

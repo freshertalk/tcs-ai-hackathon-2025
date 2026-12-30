@@ -51,3 +51,10 @@ test("the desk says each night how far off its chances were and what it correcte
   expect(text({ scale: 1, days: 20, highBy: -0.4, wasHighBy: -0.4 })).toContain("needs no correction: over the newest 20 sessions it was within 0.4 points");
   expect(text(null)).not.toContain("The chance of reaching");
 });
+
+test("30 Dec 2026: an unproven call names the side and says watch only, never Buy or Sell", () => {
+  const { container } = render(<Picture picture={{ ...picture, trust: { ...picture.trust, proof: "losing", act: false } }} />);
+  expect(container.querySelector(".pc__side--sell h4").textContent).toBe("▼ Short Triggered: watch only");
+  expect(container.textContent).toContain("Not proven: watch, or take it on paper.");
+  expect(container.textContent).not.toMatch(/▼ Sell|▲ Buy|In play now/);
+});

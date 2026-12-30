@@ -5,12 +5,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, peek } from "../../api";
 import { everyVisible } from "../../visible";
+import { proven } from "./reading";
 
 const ALERT_KEY = "vpt.desk.alerts";
 const WORD = { long: "LONG in play", short: "SHORT in play", "wait-long": "WAIT · long side", "wait-short": "WAIT · short side", wait: "WAIT · no edge", "no-trade": "NO TRADE" };
 
-/** A short label for a live call: "LONG in play", "WAIT · short side", "Off". */
-export const callLabel = (day) => (day && day.available ? WORD[day.state] || day.state : "Off");
+/** A short label for a live call: "LONG in play" with a proven record, else "LONG · watch"; "WAIT · short side"; "Off". */
+export const callLabel = (day) => (!day || !day.available ? "Off" : !proven(day) && (day.state === "long" || day.state === "short") ? `${day.state.toUpperCase()} · watch` : WORD[day.state] || day.state);
 export const callTone = (day) => (!day || !day.available ? "off" : day.side === "long" ? "long" : day.side === "short" ? "short" : day.state === "no-trade" ? "off" : "flat");
 export const callActive = (day) => Boolean(day && day.available && (day.state === "long" || day.state === "short"));
 

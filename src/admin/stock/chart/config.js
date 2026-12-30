@@ -1,5 +1,6 @@
 // What the chart can show: chart types, indicators (on the price or in a pane of their own)
 // and drawing tools. Kept apart from the component so the menus and the drawing code agree.
+import { sideWord } from "../analyzer/reading";
 
 export const CHART_TYPES = [
   { id: "candles", label: "Candles" },
@@ -67,13 +68,14 @@ export function callLines(picture) {
   const sides = picture ? [picture.buy, picture.sell].filter(Boolean) : [];
   const ok = (x) => typeof x === "number" && Number.isFinite(x);
   const on = sides.find((x) => x.state === "in play");
+  const act = !(picture && picture.trust && picture.trust.act === false); // an unproven call names the side, not "Buy" (30 Dec 2026)
   const out = on
     ? [
-        { kind: "in", title: on.side === "long" ? "Buy" : "Sell", price: on.entry },
+        { kind: "in", title: sideWord(on.side, act), price: on.entry },
         { kind: "stop", title: "Stop", price: on.stop },
         ...(on.targets || []).slice(0, 2).map((t, i) => ({ kind: "target", title: `Target ${i + 1}`, price: t.price })),
       ]
-    : sides.filter((x) => x.state === "waits").map((x) => ({ kind: "wait", title: x.side === "long" ? "Buy above" : "Sell below", price: x.entry }));
+    : sides.filter((x) => x.state === "waits").map((x) => ({ kind: "wait", title: `${sideWord(x.side, act)} ${x.side === "long" ? "above" : "below"}`, price: x.entry }));
   return out.filter((x) => ok(x.price));
 }
 

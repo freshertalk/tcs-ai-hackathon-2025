@@ -8,7 +8,7 @@ export const LIVE = [
     id: "livecall",
     part: "live",
     title: "The Live Intraday Call",
-    intro: "One same-day answer for the stock you have open, re-read every 2 seconds: LONG in play, SHORT in play, WAIT, or NO TRADE — with the score behind it and the plan.",
+    intro: "One same-day answer for the stock you have open, re-read every 2 seconds: LONG, SHORT, WAIT, or NO TRADE, with the score behind it and the plan. LONG and SHORT say “in play” only while such calls are proven to make money after charges; until then they say “watch”.",
     blocks: [
       { p: "The live call **follows price; it does not predict it**. It appears at the top of the Desk verdict, as the “Intraday · today” tile, as plan lines on the chart, in the Debrief replay, in the Live Pulse and as input to the AI co-pilot. The badge uses the words **LONG**, **SHORT**, **WAIT** and **NO TRADE**. It works only while the market is open (9:15 to 3:30 PM IST) and needs Zerodha." },
       { h: "The trading day, phase by phase" },

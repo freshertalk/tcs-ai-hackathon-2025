@@ -133,7 +133,7 @@ const { DeskNews } = require("./desknews");
 const { tradeNeed } = require("./ai/need");
 const { eventsOn: coreEventsOn } = require("./market/events");
 const { DailyCheck } = require("./dailycheck"); // 28 Dec 2026: "ready to trade?" at 8:50 AM, "did the forecasts keep their promises?" at 7 PM
-const { byDay } = require("./market/promises");
+const { byDay, stretchOf } = require("./market/promises");
 const { isMonthlyExpiry, NOTE: EXPIRY_NOTE, learn: learnExpiries } = require("./market/expiryday");
 const { OiStudy } = require("./oistudy"); // 28 Dec 2026: what the futures' open interest labels have been worth
 const { SetupFactory } = require("./setupfactory"); // 28 Dec 2026: set-ups searched, proved on paper and dropped by themselves
@@ -3670,6 +3670,8 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       ];
     },
   });
+  horizon.promise = (id) => dailyCheck.promise(id);
+  callcards.wider = () => stretchOf(dailyCheck.promise("day"));
   // 8 Dec 2026: the owner's hours on the modules that download on their own clocks (minute bars after the close, the set-up
   // lab's 5-minute history, NSE's delivery files): from 3:45 PM on a trading day, never in market hours
   if (ownerHours) for (const x of [learn, setupLab, delivery]) if (x && !x.downloadHold) x.downloadHold = downloadHold;

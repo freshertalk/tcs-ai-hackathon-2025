@@ -124,6 +124,8 @@ export default function TradePlan({ symbol, state, extra = [] }) {
   const more = ordered.length - shown.length;
   const gateNotes = d.gate ? (d.gate.reasons || []).filter((r) => r.level !== "ok") : [];
   const canAct = grade !== "none" && d.ticket;
+  // 30 Dec 2026: nothing proven behind it → paper is the main button and the real order the quiet one
+  const watch = d.action === "watch";
   const taken = took && took.id === d.callId ? took.text : "";
 
   const review = () => {
@@ -159,7 +161,12 @@ export default function TradePlan({ symbol, state, extra = [] }) {
         </div>
         {canAct && (
           <div className="tp__act">
-            {live ? (
+            {live && watch && (
+              <button type="button" className="adm-btn adm-btn--ghost tp__go" onClick={review} data-tip="Nothing proven is behind this plan yet. This opens the order ticket ready-filled; nothing is sent until you confirm it there.">
+                Review order
+              </button>
+            )}
+            {live && !watch ? (
               <button type="button" className={`adm-btn adm-btn--primary tp__go tp__go--${long ? "buy" : "sell"}`} onClick={review} data-tip="Opens the order ticket ready-filled with this plan. Nothing is sent until you confirm it there.">
                 Review {long ? "buy" : "sell"} order
               </button>
@@ -174,7 +181,7 @@ export default function TradePlan({ symbol, state, extra = [] }) {
 
       {plan && (
         <dl className="tp__nums">
-          <Num k={long ? "Buy at" : "Sell at"} v={inr(plan.entry)} sub={d.setup ? d.setup.name : d.losing && d.losing.id !== "level" ? d.losing.name : "Level break"} />
+          <Num k={watch ? (long ? "Long at" : "Short at") : long ? "Buy at" : "Sell at"} v={inr(plan.entry)} sub={d.setup ? d.setup.name : d.losing && d.losing.id !== "level" ? d.losing.name : "Level break"} />
           <Num k="Stop" v={inr(plan.stop)} sub={`${plan.riskPct}% away`} tone="down" />
           <Num k="Target" v={inr(plan.target)} sub={size && isNum(size.rrAfterCosts) ? `${size.rrAfterCosts}× the risk after charges` : `${plan.rr}× the risk`} tone="up" />
           {size ? (
@@ -275,7 +282,7 @@ export default function TradePlan({ symbol, state, extra = [] }) {
 
       <small className="tp__foot">
         {d.record && d.record.setup ? `${d.setup ? d.setup.name : d.losing && d.losing.id !== "level" ? d.losing.name : "Level breaks"}: ${rLine(d.record.setup)}. ` : grade !== "none" ? "No settled calls of this kind yet: its record builds as the desk runs. " : ""}
-        {d.setup && d.setup.proof !== "proven" ? "Not proven on your server yet. " : ""}
+        {d.stand && watch ? `Not proven yet: ${d.stand.text}. ` : d.setup && d.setup.proof !== "proven" ? "Not proven on your server yet. " : ""}
         A count of evidence, not a promise and not advice.
       </small>
     </section>

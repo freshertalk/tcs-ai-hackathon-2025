@@ -19,7 +19,7 @@ import { moneyTiles, railOf } from "./sessionRail";
 import { num, percent, price, tone } from "./homeData";
 import { signed } from "../stock/analyzer/format";
 import { istTime } from "./MarketPanels";
-import { dailyWords, liveWords } from "../stock/analyzer/reading";
+import { dailyWords, liveWords, proven, recordOf, sideWord } from "../stock/analyzer/reading";
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many || `${one}s`}`;
 
@@ -145,7 +145,7 @@ const actWords = (live) => {
   if (p)
     return (
       <>
-        <i className={p.side === "short" ? "is-down" : "is-up"}>{p.side === "short" ? "Sell" : "Buy"}</i> {price(p.entry)} <span className="ipl-sep">·</span> SL {price(p.stop)}
+        <i className={p.side === "short" ? "is-down" : "is-up"}>{sideWord(p.side, proven(live))}</i> {price(p.entry)} <span className="ipl-sep">·</span> SL {price(p.stop)}
         {num(p.target) ? (
           <>
             {" "}
@@ -235,11 +235,14 @@ export function InPlay({ data, error = "", deskOf, watchlistHref, deskHref }) {
   const c = (data && data.counts) || {};
   const live = data && data.session === "live";
   const daily = data && data.session === "daily";
+  // 30 Dec 2026: "in play" only while such calls are proven to make money after charges; until then the list says watch, and why
+  const first = live ? [...data.inPlay, ...data.waiting].map((r) => r.live).find((x) => x && x.stand) : null;
+  const act = proven(first);
   const more = data && data.followed > data.read ? ` The first ${data.read} of your ${data.followed} followed stocks are read.` : "";
   return (
     <section className="fs-box ipl" aria-labelledby="ipl-h" data-jump="In play">
       <header className="fs-box__head ipl-head">
-        <h2 id="ipl-h">{daily ? "For the next session" : "In play on your watchlist"}</h2>
+        <h2 id="ipl-h">{daily ? "For the next session" : act ? "In play on your watchlist" : "Your watchlist now"}</h2>
         {live && (
           <span className="ipl-counts" aria-label="The live calls on your watchlist now">
             <span className="is-up">▲ {c.long} long</span>
@@ -256,7 +259,7 @@ export function InPlay({ data, error = "", deskOf, watchlistHref, deskHref }) {
         <p className="fs-dim">{error ? `What is in play could not be read: ${error}` : "Reading the live calls on your watchlist…"}</p>
       ) : live ? (
         <div className="ipl-cols">
-          <List title="In play now" note="the strongest first" rows={data.inPlay} Row={LiveRow} deskOf={deskOf} none={`No trade is in play now: ${plural(c.waitLong + c.waitShort, "stock")} waiting for a trigger, ${c.flat} with no trade.`} />
+          <List title={act ? "In play now" : "Triggered now, watch only"} note={act ? "the strongest first" : "not proven"} rows={data.inPlay} Row={LiveRow} deskOf={deskOf} none={`${act ? "No trade is in play now" : "Nothing has triggered now"}: ${plural(c.waitLong + c.waitShort, "stock")} waiting for a trigger, ${c.flat} with no trade.`} />
           <List title="Waiting for a trigger" note="turns long or short only beyond these prices" rows={data.waiting} Row={LiveRow} deskOf={deskOf} none="No stock is waiting on a side now." />
         </div>
       ) : daily ? (
@@ -288,7 +291,7 @@ export function InPlay({ data, error = "", deskOf, watchlistHref, deskHref }) {
       )}
       {data && (live || daily) && (
         <p className="ipl-foot">
-          {live ? "The Desk’s own live call for each stock you follow, with the prices it works with." : "No live call runs outside the session: these are the daily chart’s scores, the same the Watchlist and the Desk show."} A reading, not advice; no order is placed from here.
+          {live ? `The Desk’s own live call for each stock you follow, with the prices it works with.${act || !first ? "" : ` Not proven: ${recordOf(first)}.`}` : "No live call runs outside the session: these are the daily chart’s scores, the same the Watchlist and the Desk show."} A reading, not advice; no order is placed from here.
           {more}
           {data.at ? ` Read ${istTime(data.at)} IST.` : ""}
           {error ? " The latest reading failed; this is the last one." : ""}
