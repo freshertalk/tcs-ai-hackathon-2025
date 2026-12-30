@@ -7,6 +7,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const zlib = require("node:zlib");
 
 const T = require("../market/tapeflow");
 const { Recorder, MIN_EVIDENCE } = require("../recorder");
@@ -120,7 +121,7 @@ test("the readings: imbalance, its change, the market's own, and the four open-i
   assert.equal(back.taken, 31);
   const lines = T.dayCsv(day).trim().split("\n");
   assert.equal(lines.length, 1 + 13 * 31);
-  assert.match(lines[1], /^2026-11-19,09:15,AAA,100,0,100,3000,1000,,100\.5,5,10000$/);
+  assert.match(lines[1], /^2026-11-19,09:15,AAA,100,0,100,3000,1000,,100\.5,5,10000,,,,$/);
   assert.equal(T.slotOf(at("2026-11-19", "09:15")), 0);
   assert.equal(T.slotOf(at("2026-11-19", "15:30")), 375);
   assert.equal(T.slotOf(at("2026-11-19", "15:31")), -1);
@@ -170,7 +171,8 @@ test("it records by itself: one request a minute for every stock, future and ind
   assert.equal(rec.status().today.taken, 8);
   assert.equal(rec.day.cols.STK0.p[0], 100.1, "the first minute is still there");
   assert.equal(rec.day.cols.STK0.oi[10], 5000);
-  const flow = rec.tiltFor("STK0", at("2026-11-19", "09:25"));
+  assert.equal(rec.tiltFor("STK0", at("2026-11-19", "09:25")), null, "the reading of 9:25:05 is the future of a bar that ended at 9:25:00");
+  const flow = rec.tiltFor("STK0", at("2026-11-19", "09:26"));
   assert.equal(flow.read.buyShare, 0.5);
   assert.equal(flow.on, false, "nothing is used before it is proven");
   assert.equal(flow.tilts, null);
@@ -189,8 +191,8 @@ test("it records by itself: one request a minute for every stock, future and ind
   await rec.tickOnce();
   assert.equal(rec.status().state, "closed");
   const csv = await rec.csv("2026-11-19");
-  assert.match(csv.split("\n")[0], /^date,time,symbol,price,day_volume,avg_price,buy_qty_waiting,sell_qty_waiting,future,future_price,future_volume,open_interest$/);
-  assert.ok(csv.includes("2026-11-19,09:15,STK0,100.1,1000,100,1000,1000,STK026NOVFUT,101,900,5000"));
+  assert.match(csv.split("\n")[0], /^date,time,symbol,price,day_volume,avg_price,buy_qty_waiting,sell_qty_waiting,future,future_price,future_volume,open_interest,spread_bps,best_level_imbalance,five_level_imbalance,weighted_mid_bps$/);
+  assert.ok(csv.includes("2026-11-19,09:15,STK0,100.1,1000,100,1000,1000,STK026NOVFUT,101,900,5000,,,,"));
   assert.equal(await rec.csv("2026-11-18"), null);
 
   // a weekend: nothing is read even when connected
@@ -266,7 +268,7 @@ test("it learns what the order book adds — scored before it is learned, and us
           for (let rep = 0; rep < 40; rep += 1) {
             for (let bar = 1; bar < 70; bar += 1) {
               const t = at(date, "09:15") + bar * 5 * 60000;
-              const l = lean(date, i, bar * 5 + 5);
+              const l = lean(date, i, bar * 5 + 4); // the book of the bar's last minute; the one after its end is never asked
               const y = new Float64Array(11).fill(0);
               for (let k = 0; k < 5; k += 1) y[k] = 0.4 * l + rnd();
               rows.push({ t, s: bar, y, p: new Float64Array(11) });
@@ -406,4 +408,148 @@ test("too little recorded, or no forecaster: nothing is learned and nothing is c
   assert.equal(waits.model().lastDate, "", "nothing was marked as done");
   ready = true;
   assert.deepEqual(waits.pendingDates(), ["2026-11-12"], "it is learned as soon as the forecaster can make a call again");
+});
+
+/* ------------------------------------------------------------------- 30 Dec 2026: what is recorded, and when it was true */
+
+const DEPTH = { b: [[100, 300, 4], [99.95, 100, 2], [99.9, 100, 1], [99.85, 100, 1], [99.8, 400, 3]], a: [[100.1, 100, 2], [100.15, 100, 1], [100.2, 50, 1], [100.25, 50, 1], [100.3, 200, 2]] };
+
+test("the five best levels: spread, both imbalances and the weighted middle, kept small and read back; an older day still opens", () => {
+  const b = T.bookOf(DEPTH);
+  assert.ok(Math.abs(b.sp - (0.1 / 100.05) * 1e4) < 1e-9);
+  assert.equal(b.i1, 0.5);
+  assert.ok(Math.abs(b.i5 - (1000 - 500) / 1500) < 1e-12);
+  // the average bid is 99.89 (1000 shares), the average offer 100.215 (500): the middle, weighted by the other side's quantity
+  assert.ok(Math.abs(b.wm - (((99.89 * 500 + 100.215 * 1000) / 1500 - 100.05) / 100.05) * 1e4) < 1e-6);
+  assert.equal(T.bookOf(null), null);
+  assert.equal(T.bookOf({ b: [[0, 0, 0]], a: [] }), null, "an index has no book");
+  assert.deepEqual(T.bookOf({ b: [[100, 10, 1]], a: [] }), { sp: null, i1: 1, i5: 1, wm: null }, "at the upper band there is no offer");
+
+  const day = T.emptyDay("2026-12-30", ["AAA", "IDX"]);
+  for (let slot = 0; slot < 10; slot += 1) if (slot !== 4) T.putSnapshot(day, slot, { AAA: { last: 100.05 + slot * 0.05, volume: 1000 * slot, avgPrice: 100, buyQty: 5, sellQty: 5, depth: DEPTH }, IDX: { last: 26000.15 } }, { AAA: { last: 100.4, volume: 7, oi: 5000 - slot } }, "x", 7);
+  assert.equal(day.cols.IDX.sp, undefined, "nothing is kept for what has no book");
+  const rec = JSON.parse(JSON.stringify(T.packDay(day, { upTo: 9 })));
+  assert.deepEqual(rec.gaps, { n: 1, of: 10, spans: [["09:19", "09:19"]], failed: 0 });
+  const back = T.unpackDay(rec);
+  assert.deepEqual(back.cols, day.cols, "to the paisa and the share, the missing minute still missing");
+  assert.deepEqual(T.bookAt(back.cols.AAA, 9), { spreadBps: 10, imb1: 0.5, imb5: 0.33, midBps: 5.7 });
+  assert.match(T.dayCsv(back).split("\n")[1], /,10,0\.5,0\.33,5\.7$/);
+  // a day as it was stored before: no book, no seconds, plain numbers in every column
+  const { sp, i1, i5, wm, ...plain } = day.cols.AAA;
+  const old = T.unpackDay({ date: "2026-12-29", version: 1, symbols: ["AAA"], fut: {}, taken: 9, z: zlib.gzipSync(Buffer.from(JSON.stringify({ cols: { AAA: plain }, slotsTaken: day.slotsTaken }))).toString("base64") });
+  assert.deepEqual(old.cols.AAA, plain);
+  assert.deepEqual(T.bookAt(old.cols.AAA, 9), { spreadBps: null, imb1: null, imb5: null, midBps: null });
+  assert.equal(T.readBefore(old, at("2026-12-29", "09:20")), 4);
+  assert.deepEqual(T.auctionOf(old, "AAA"), []);
+});
+
+test("a bar never sees a reading taken after its end", () => {
+  const day = T.emptyDay("2026-12-30", ["AAA"]);
+  T.putSnapshot(day, 5, { AAA: { last: 1 } }, {}, "x", 8);
+  assert.equal(T.readBefore(day, at("2026-12-30", "09:20")), 4, "9:20:08 is the future of the bar that ended at 9:20:00");
+  assert.equal(T.readBefore(day, at("2026-12-30", "09:20") + 20000), 5, "at 9:20:20 it has been read");
+  assert.equal(T.readBefore(day, at("2026-12-30", "09:20") + 5000), 4);
+  assert.equal(T.readBefore(day, at("2026-12-30", "15:30")), 374);
+  assert.equal(T.readBefore(day, at("2026-12-30", "09:15")), -1);
+});
+
+test("a minute that fails is asked for again, three times at most; a late answer belongs to the minute it came in; the gaps are kept", async () => {
+  const docs = new FileDocs(tmp());
+  const market = fakeMarket();
+  let now = at("2026-11-19", "09:15") + 2000;
+  let fail = false;
+  let wait = 0;
+  let asked = 0;
+  const real = market._call;
+  market._call = async (fn) => {
+    asked += 1;
+    now += wait;
+    if (fail) throw new Error("Zerodha is not answering");
+    return real(fn);
+  };
+  const rec = new Recorder({ market, docs, universe: () => STOCKS, now: () => now, log: quiet });
+  await rec.tickOnce();
+  assert.equal(rec.day.sec[0], 2);
+  now = at("2026-11-19", "09:16") + 2000;
+  fail = true;
+  await rec.tickOnce();
+  assert.equal(rec.day.slotsTaken[1], 0);
+  now += 10000;
+  fail = false;
+  await rec.tickOnce();
+  assert.equal(rec.day.slotsTaken[1], 1, "read in the same minute after all");
+  // two minutes that never answer: three requests each, no more
+  fail = true;
+  asked = 0;
+  for (let i = 0; i < 12; i += 1) {
+    now = at("2026-11-19", "09:17") + i * 10000 + 1000;
+    await rec.tickOnce();
+  }
+  assert.equal(asked, 6);
+  // asked at 9:19:50, answered at 9:20:15
+  fail = false;
+  wait = 25000;
+  now = at("2026-11-19", "09:19") + 50000;
+  await rec.tickOnce();
+  assert.equal(rec.day.slotsTaken[4], 0);
+  assert.equal(rec.day.slotsTaken[5], 1);
+  assert.equal(rec.day.sec[5], 15);
+  wait = 0;
+  asked = 0;
+  now = at("2026-11-19", "09:20") + 20000;
+  await rec.tickOnce();
+  assert.equal(asked, 0, "9:20 has its reading");
+  assert.deepEqual(rec.status().today.missed, [["09:17", "09:19"]]);
+  assert.equal(rec.status().today.failed, 7);
+  await rec.stop();
+  const kept = await docs.coldGet("market_tape", "2026-11-19");
+  assert.deepEqual(kept.gaps, { n: 3, of: 6, spans: [["09:17", "09:19"]], failed: 7 });
+  assert.equal(rec.status().days[0].missed, 3);
+});
+
+test("the pre-open and the closing auction are read a few times, the futures list again when it failed", async () => {
+  const docs = new FileDocs(tmp());
+  const market = fakeMarket();
+  const D = "2026-12-30"; // the closing auction from 3:31 PM: the rules since 7 December 2026
+  const list = market.derivatives;
+  let refused = 1;
+  market.derivatives = async () => {
+    if (refused-- > 0) throw new Error("busy");
+    return (await list()).map((c) => ({ ...c, e: "2027-01-28" }));
+  };
+  let now = at(D, "08:59");
+  const mk = () => new Recorder({ market, docs, universe: () => STOCKS, now: () => now, log: quiet });
+  let rec = mk();
+  const walk = async (from, to) => {
+    for (now = at(D, from) + 1000; now < at(D, to); now += 10000) await rec.tickOnce();
+  };
+  await walk("08:59", "09:15");
+  assert.equal(market.calls, 5, "9:01, 9:03, 9:05, 9:07 and 9:08");
+  assert.ok(market.lastKeys.every((k) => k.startsWith("NSE:")));
+  assert.equal(rec.status().today.taken, 0);
+  await rec.stop();
+  rec = mk(); // a restart at 9:15 keeps the pre-open
+  await walk("09:15", "09:17");
+  assert.equal(rec.day.taken, 2);
+  assert.ok(Object.keys(rec.day.fut).length > 10, "the futures came on the second asking");
+  market.calls = 100;
+  await walk("15:29", "15:45");
+  assert.equal(market.calls, 100 + 2 + 5, "15:29, 15:30, and five of the closing auction");
+  assert.deepEqual(rec.status().today.auctions, ["09:01", "09:03", "09:05", "09:07", "09:08", "15:31", "15:33", "15:35", "15:37", "15:40"]);
+  const kept = T.unpackDay(await docs.coldGet("market_tape", D));
+  assert.equal(T.auctionOf(kept, "STK0").length, 5);
+  assert.equal(T.auctionOf(kept, "STK0")[0].p, 100.1);
+  assert.deepEqual(T.auctionOf(kept, "STK0", "post").map((x) => x.min), [931, 933, 935, 937, 940]);
+  const csv = T.dayCsv(kept).split("\n").filter((l) => l.includes(",STK0,"));
+  assert.match(csv[0], /,09:01,STK0,/);
+  assert.match(csv[csv.length - 1], /,15:40,STK0,/);
+  assert.deepEqual(T.auctionMinutes("2026-10-01").post, [], "the August rules held the auction inside the session's hours");
+});
+
+test("evidence gathered with readings from after the bar is not kept: every recorded session is learned again", () => {
+  const docs = new FileDocs(tmp());
+  docs.write("market/flow-model.json", { version: 1, W: [[1]], on: true, lastDate: "2026-12-29", evidence: { n: 99999, se0: [1, 1, 1, 1, 1], se1: [0, 0, 0, 0, 0] } });
+  const rec = new Recorder({ market: fakeMarket(), docs, universe: () => STOCKS, now: () => at("2026-12-30", "18:00"), log: quiet });
+  assert.equal(rec.model().on, false);
+  assert.equal(rec.model().lastDate, "");
 });
