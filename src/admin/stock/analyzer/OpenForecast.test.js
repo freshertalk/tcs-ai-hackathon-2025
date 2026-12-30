@@ -176,3 +176,11 @@ test("the record and what was learned are shown once forecasts have been scored"
   expect(all).toMatch(/Getting better\? Its miss was 0\.36% in the older half of the record and 0\.27% in the newer half/);
   expect(all).toMatch(/The forecast was ₹0\.60 high/);
 });
+
+test("30 Dec 2026: a record worse than assuming no gap says so", async () => {
+  mockApi.mockResolvedValue(view({ phase: "open", final: true, current: scored(), learning: { scored: 141, stats: { n: 141, days: 19, maePct: 0.55, flatMaePct: 0.49, betterPct: -12, insidePct: 74, directionPct: 66, directionN: 107, trend: null }, weights: { flat: 0.54, index: 0.15, pattern: 0.16, signals: 0.15 }, cue: { biasPct: 0, missPct: null, n: 0 }, bandScale: 1, softWorth: 0.6, own: null, updatedAt: null } }));
+  render(<Strip />);
+  await settle();
+  await userEvent.click(screen.getByRole("button", { name: "Show the opening-price forecast" }));
+  expect(document.querySelector(".of").textContent).toMatch(/12% worse than that: background only, no reason for a trade/);
+});

@@ -242,7 +242,9 @@ export function OpenForecastPane({ symbol, fc }) {
           <ul className="of-notes">
             <li>
               <b>{st.n}</b> forecasts scored over <b>{st.days}</b> sessions, all stocks: average miss <b>{st.maePct}%</b> of the price — assuming “it opens at the previous close” would have missed by {st.flatMaePct}%
-              {st.betterPct > 0 ? ` (${st.betterPct}% better)` : ""}. {st.insidePct}% of opens fell inside the band (the aim is about 70%).
+              {st.betterPct > 0 ? ` (${st.betterPct}% better)` : ""}.{" "}
+              {st.betterPct < 0 && <b>So far it has done {Math.abs(st.betterPct)}% worse than that: background only, no reason for a trade. </b>}
+              {st.insidePct}% of opens fell inside the band (the aim is about 70%).
             </li>
             {isNum(st.directionPct) && st.directionN >= 5 && (
               <li>
