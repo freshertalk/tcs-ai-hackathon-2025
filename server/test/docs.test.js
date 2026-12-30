@@ -145,7 +145,7 @@ test("a failed database write is logged, kept in memory, and does not stop later
   m.write("ai/news.json", { a: 2 });
   await m.flush();
   assert.match(errors[0], /connection reset/);
-  assert.match(m.lastError, /ai\/news.json/);
+  assert.equal(m.lastError, "", "it was saved after all: nothing to show any more");
   assert.deepEqual(m.read("ai/news.json"), { a: 2 });
   assert.deepEqual(fake.rows("docs").find((r) => r._id === "ai/news.json").v, { a: 2 });
 });

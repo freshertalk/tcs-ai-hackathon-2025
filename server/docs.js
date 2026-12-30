@@ -285,6 +285,9 @@ class MongoDocs {
     this._pending = new Set();
     this._latestDoc = new Map(); // name → the newest value waiting to be saved (a burst of saves of one record becomes one)
     this._waitingDoc = new Set(); // names with a save queued that has not started yet
+    this._failing = new Map(); // what the database has not taken yet: record (or list) → { since, error }
+    this._hurry = new Set(); // pauses between two tries, cut short by flush()
+    this._removals = new Map(); // name → how often it was removed: a save queued before a removal never writes what came after it
     this.lastError = "";
   }
 
@@ -353,17 +356,52 @@ class MongoDocs {
   async _try(name, job, most = Infinity) {
     for (let n = 1; ; n += 1) {
       try {
-        return await job();
+        const out = await job();
+        this._saved(name);
+        return out;
       } catch (err) {
         if (n >= Math.min(most, passing(err) ? Infinity : 3)) throw err;
         if (n === 1) this._note(name, err, "trying again");
-        await sleep(Math.min(60000, this.retryMs * 2 ** Math.min(n - 1, 10)));
+        await this._pause(n);
       }
     }
   }
+
+  /** The pause before try n + 1: 0.5 s, 1 s, 2 s … a minute. While somebody waits in flush() (a stop, a backup) it is short. */
+  async _pause(n) {
+    if (this._flushing) return sleep(Math.min(250, this.retryMs));
+    let go;
+    const cut = new Promise((r) => (go = r));
+    this._hurry.add(go);
+    await Promise.race([sleep(Math.min(60000, this.retryMs * 2 ** Math.min(n - 1, 10))), cut]);
+    return this._hurry.delete(go);
+  }
+
   _note(name, err, then = "") {
+    this._failing.set(name, { since: (this._failing.get(name) || {}).since || Date.now(), error: err.message });
     this.lastError = `${new Date().toISOString()} ${name}: ${err.message}`;
     this.log.error(`[db] could not save ${name}: ${err.message}${then ? `; ${then}` : ""}`);
+  }
+
+  /** A save went through: the trouble with this record is over, and with the last one of them the store has no error to show. */
+  _saved(name) {
+    if (this._failing.delete(name)) this.log.log(`[db] ${name} is saved now`);
+    if (!this._failing.size) this.lastError = "";
+  }
+
+  /** What the database has not taken yet: { names, since, error }, or null when everything is saved. */
+  unsaved() {
+    if (!this._failing.size) return null;
+    const list = [...this._failing.values()];
+    return { names: [...this._failing.keys()], since: Math.min(...list.map((x) => x.since)), error: list[list.length - 1].error };
+  }
+
+  /** Does the database itself take and give back a record? (read() answers from memory: it would pass with the database gone.) */
+  async probe(at = new Date().toISOString()) {
+    const id = "health/probe.json";
+    await this.docs.updateOne({ _id: id }, { $set: { v: { at }, at: new Date() } }, { upsert: true, maxTimeMS: 5000 });
+    const [row] = await this.docs.find({ _id: id }).limit(1).toArray();
+    return Boolean(row && row.v && row.v.at === at);
   }
 
   _queue(name, job) {
@@ -386,27 +424,30 @@ class MongoDocs {
     // writes to one record are merged while they wait: only the newest value is saved, so a slow database never holds a growing
     // pile of copies of the same record (each a full clone)
     this._latestDoc.set(name, v);
-    this._saveLatest(name, 0);
+    this._saveLatest(name);
   }
 
-  /** Queue the save of a record's newest value (once while one waits); a failed save is tried again up to twice. */
-  _saveLatest(name, tries) {
+  /**
+   * Queue the save of a record's newest value (once while one waits). It is tried until the database takes it (30 Dec 2026: after
+   * three tries the value was dropped, and a restart brought the old one back). One value per record waits: a newer one takes its place.
+   */
+  _saveLatest(name) {
     if (this._waitingDoc.has(name)) return;
     this._waitingDoc.add(name);
+    const born = this._removals.get(name);
     this._queue(name, async () => {
+      if (this._removals.get(name) !== born) return; // removed meanwhile: a newer save, if any, comes after the removal
       this._waitingDoc.delete(name);
-      if (!this._latestDoc.has(name)) return null; // removed meanwhile, or a newer save already took it
-      const cur = this._latestDoc.get(name);
-      this._latestDoc.delete(name);
-      try {
-        return await this.docs.updateOne({ _id: name }, { $set: { v: cur, at: new Date() } }, { upsert: true, maxTimeMS: 20000 });
-      } catch (err) {
-        // the value is not lost: unless a newer one is already waiting, it is put back and tried again (at most twice)
-        if (tries < 2 && !this._latestDoc.has(name) && this._cache.has(name)) {
-          this._latestDoc.set(name, cur);
-          this._saveLatest(name, tries + 1);
+      for (let n = 1; this._latestDoc.has(name) && this._removals.get(name) === born; n += 1) {
+        const cur = this._latestDoc.get(name);
+        try {
+          await this.docs.updateOne({ _id: name }, { $set: { v: cur, at: new Date() } }, { upsert: true, maxTimeMS: 20000 });
+          if (this._latestDoc.get(name) === cur) this._latestDoc.delete(name);
+          this._saved(name);
+        } catch (err) {
+          if (n === 1 || n % 10 === 0) this._note(name, err, "trying again");
+          await this._pause(n);
         }
-        throw err;
       }
     });
   }
@@ -415,7 +456,8 @@ class MongoDocs {
     this._latestDoc.delete(name);
     this._waitingDoc.delete(name);
     this._cache.delete(name);
-    this._queue(name, () => this.docs.deleteOne({ _id: name }));
+    this._removals.set(name, (this._removals.get(name) || 0) + 1);
+    this._queue(name, () => this._try(name, () => this.docs.deleteOne({ _id: name })));
   }
 
   append(name, entry) {
@@ -510,7 +552,7 @@ class MongoDocs {
 
   async coldRemove(name, ids) {
     const col = this._cold(name);
-    for (const id of (ids || []).map(String)) await this._queue(`cold:${name}:${id}`, () => col.deleteOne({ _id: id }));
+    for (const id of (ids || []).map(String)) await this._queue(`cold:${name}:${id}`, () => this._try(`cold:${name}:${id}`, () => col.deleteOne({ _id: id }), 6));
   }
 
   /** Every record kept here, one entry at a time: the documents, the whole of each log, every list and every big record. `light`: documents and logs only. */
@@ -542,18 +584,24 @@ class MongoDocs {
   /** Every write reaches the database — or, after `timeoutMs`, it gives up waiting (a stalled database cannot hang a backup or a stop). */
   async flush({ timeoutMs = 20000 } = {}) {
     const until = Date.now() + timeoutMs;
-    while (this._pending.size) {
-      const left = until - Date.now();
-      if (left <= 0) {
-        this.lastError = `${new Date().toISOString()} flush: ${this._pending.size} save(s) still waiting after ${Math.round(timeoutMs / 1000)} s`;
-        this.log.error(`[db] ${this._pending.size} save(s) still waiting after ${Math.round(timeoutMs / 1000)} s; carrying on`);
-        return false;
+    this._flushing = (this._flushing || 0) + 1;
+    for (const go of this._hurry) go(); // a save waiting out a pause is tried now
+    try {
+      while (this._pending.size) {
+        const left = until - Date.now();
+        if (left <= 0) {
+          this.lastError = `${new Date().toISOString()} flush: ${this._pending.size} save(s) still waiting after ${Math.round(timeoutMs / 1000)} s`;
+          this.log.error(`[db] ${this._pending.size} save(s) still waiting after ${Math.round(timeoutMs / 1000)} s; carrying on`);
+          return false;
+        }
+        let timer;
+        await Promise.race([Promise.all([...this._pending]), new Promise((r) => (timer = setTimeout(r, left)))]);
+        clearTimeout(timer);
       }
-      let timer;
-      await Promise.race([Promise.all([...this._pending]), new Promise((r) => (timer = setTimeout(r, left)))]);
-      clearTimeout(timer);
+      return true;
+    } finally {
+      this._flushing -= 1;
     }
-    return true;
   }
 
   async close() {

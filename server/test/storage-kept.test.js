@@ -72,6 +72,8 @@ test("a log line, list items and a recorded session wait for a database that is 
   const fake = fakeDb();
   const m = await open(fake);
   fake.down(5);
+  let said = "";
+  m.log = { log() {}, error: (e) => (said += e) };
   m.append("trading/audit", { at: "2026-12-30T05:00:00Z", action: "place" });
   m.putItems("journal_fills", [{ id: "a", qty: 5 }]);
   const cold = m.coldPut("market_tape", "2026-12-30", { taken: 9 });
@@ -80,7 +82,8 @@ test("a log line, list items and a recorded session wait for a database that is 
   assert.deepEqual(fake.rows("logs").map((r) => r.v.action), ["place"]);
   assert.deepEqual(fake.rows("journal_fills").map((r) => r.qty), [5]);
   assert.deepEqual(fake.rows("cold_market_tape").map((r) => r.v), [{ taken: 9 }]);
-  assert.match(m.lastError, /closed/, "and the System page can say it happened");
+  assert.match(said, /closed/, "the log says it happened");
+  assert.equal(m.lastError, "", "and once all is saved there is no error to show");
   // saved, but the answer was lost: asked again, the database says the line is there already
   const col = fake.db.collection("logs");
   let lost = true;
@@ -89,6 +92,53 @@ test("a log line, list items and a recorded session wait for a database that is 
   m.append("trading/audit", { at: "2026-12-30T05:01:00Z", action: "exit" });
   await m.flush();
   assert.equal(fake.rows("logs").length, 2);
+});
+
+test("a record waits for the database as long as it takes, the newest value only, and the trouble is over when it is saved", async () => {
+  const fake = fakeDb();
+  const m = await open(fake);
+  const tries = [];
+  const real = m.docs.updateOne;
+  m.docs = { ...m.docs, updateOne: async (q, u) => (tries.push(u.$set.v.n), real(q, u)) };
+  fake.down(30); // three tries used to be the end of it
+  for (let n = 1; n <= 4; n += 1) m.write("trading/limits.json", { n });
+  await new Promise((r) => setTimeout(r, 5));
+  assert.deepEqual(m.unsaved().names, ["trading/limits.json"]);
+  assert.ok(m.unsaved().since > 0);
+  assert.match(m.lastError, /trading\/limits\.json: connection 3/);
+  assert.equal(m._latestDoc.size, 1, "one value waits, however many were written");
+  m.write("trading/limits.json", { n: 5 });
+  assert.equal(await m.flush(), true, "a stop tries at once instead of waiting out the pause");
+  assert.deepEqual(fake.rows("docs").map((r) => r.v), [{ n: 5 }]);
+  assert.equal(tries.at(-1), 5);
+  assert.deepEqual([m.unsaved(), m.lastError, m._latestDoc.size], [null, "", 0]);
+});
+
+test("a record removed and written again while the database was away ends as it was written", async () => {
+  const fake = fakeDb();
+  const m = await open(fake);
+  fake.down(3);
+  m.write("a.json", { n: 1 });
+  await new Promise((r) => setTimeout(r, 1));
+  m.remove("a.json");
+  m.write("a.json", { n: 2 });
+  assert.equal(await m.flush(), true);
+  assert.deepEqual(fake.rows("docs").map((r) => r.v), [{ n: 2 }]);
+  m.write("a.json", { n: 3 });
+  m.remove("a.json");
+  assert.equal(await m.flush(), true);
+  assert.deepEqual(fake.rows("docs"), []);
+});
+
+test("the check of the database asks the database, not the copy in memory", async () => {
+  const fake = fakeDb();
+  const m = await open(fake);
+  assert.equal(await m.probe("2026-12-30T05:00:00Z"), true);
+  m.docs = { ...m.docs, updateOne: async () => ({}) }; // takes it and keeps nothing
+  assert.equal(await m.probe("2026-12-30T05:00:01Z"), false);
+  fake.down(1);
+  m.docs = fake.db.collection("docs");
+  await assert.rejects(m.probe(), /closed/);
 });
 
 test("a big record that could not be saved says so; one the database refuses is not tried for ever", async () => {
