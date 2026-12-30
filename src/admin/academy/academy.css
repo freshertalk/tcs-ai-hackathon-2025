@@ -168,7 +168,7 @@
   gap: 12px;
   margin-bottom: 12px;
 }
-.adm .acd .acd-cards > .an-card {
+.adm.adm.adm .acd .acd-cards > .an-card {
   display: grid;
   align-content: start;
   justify-items: start;
@@ -211,7 +211,7 @@
   padding: 0;
   list-style: none;
 }
-.adm .acd .acd-module {
+.adm.adm.adm .acd .acd-module {
   margin: 0 0 10px;
   padding: 0;
   scroll-margin-top: 170px;
@@ -223,7 +223,7 @@
   gap: 12px;
   width: 100%;
   height: auto;
-  padding: 14px 16px;
+  padding: 8px 14px;
   border: 0;
   background: none;
   color: var(--ink);
@@ -235,8 +235,8 @@
 .acd-module__n {
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: 28px;
+  height: 28px;
   border-radius: 50%;
   background: var(--accent-soft);
   color: var(--ink);
@@ -339,15 +339,27 @@
 }
 @media (max-width: 560px) {
   .adm .acd .acd-chapters button {
-    grid-template-columns: 2.6em minmax(0, 1fr);
-    padding: 10px 12px;
-  }
-  .acd-chapters button .acd-state {
-    grid-column: 2;
+    grid-template-columns: 2.4em minmax(0, 1fr) auto;
+    padding: 9px 12px;
   }
   .adm .acd .acd-module__head {
     gap: 10px;
-    padding: 12px;
+    padding: 8px 12px;
+  }
+  /* a phone: what to do now in one row, a closed module is its name and how much of it is read, a chapter its name */
+  .adm .acd .acd-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .adm .acd .acd-cards > :nth-child(3) {
+    grid-column: 1 / -1;
+  }
+  .adm.adm.adm .acd .acd-module {
+    margin-bottom: 6px;
+  }
+  .adm .acd .acd-module:not(.is-open) :is(.acd-module__txt > small, .acd-meter),
+  .acd-chapters li:has(+ li) .acd-chapters__txt small {
+    display: none;
   }
 }
 

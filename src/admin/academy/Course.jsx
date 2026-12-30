@@ -51,9 +51,9 @@ export default function Course({ d, nav, openModule }) {
             Open revision
           </button>
         </section>
-        <section className="an-card acd-card">
-          <small>Weak topics</small>
-          {d.weak.length ? (
+        {d.weak.length > 0 && (
+          <section className="an-card acd-card">
+            <small>Weak topics</small>
             <ul>
               {d.weak.slice(0, 3).map((w) => (
                 <li key={w.chapter}>
@@ -64,10 +64,8 @@ export default function Course({ d, nav, openModule }) {
                 </li>
               ))}
             </ul>
-          ) : (
-            <p>They appear here after you answer questions.</p>
-          )}
-        </section>
+          </section>
+        )}
       </div>
 
       {(nothing || isWriting(d.job)) && (
@@ -91,7 +89,7 @@ export default function Course({ d, nav, openModule }) {
         {d.modules.map((m) => {
           const isOpen = open.has(m.id);
           return (
-            <li key={m.id} className="an-card acd-module" id={`acd-m${m.id}`}>
+            <li key={m.id} className={`an-card acd-module${isOpen ? " is-open" : ""}`} id={`acd-m${m.id}`}>
               <button type="button" className="acd-module__head" aria-expanded={isOpen} onClick={() => toggle(m.id)}>
                 <span className="acd-module__n" aria-hidden="true">
                   {m.id}
@@ -123,9 +121,7 @@ export default function Course({ d, nav, openModule }) {
                         <span className="acd-num">{c.number}</span>
                         <span className="acd-chapters__txt">
                           <b>{c.title}</b>
-                          <small>
-                            {c.kind === "scenarios" ? `${c.scenarios} hypothetical scenarios` : c.subs.map((s) => `${s.number} ${s.title}`).join(" · ")}
-                          </small>
+                          <small>{c.kind === "scenarios" ? `${c.scenarios} hypothetical scenarios` : c.subs.map((s) => `${s.number} ${s.title}`).join(" · ")}</small>
                         </span>
                         <span className={`acd-state ${c.read ? "is-read" : c.written.ready === c.written.total ? "is-ready" : c.written.ready ? "is-part" : ""}`}>
                           {c.bookmarked ? "★ " : ""}
