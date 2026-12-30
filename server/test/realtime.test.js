@@ -201,9 +201,18 @@ test("critical alerts from Zerodha's order updates: rejected and stop-loss fills
   const rej = alertForOrder({ order_id: "1", status: "REJECTED", tradingsymbol: "SBIN", transaction_type: "BUY", quantity: 10, status_message: "Insufficient funds" });
   assert.equal(rej.kind, "rejected");
   assert.match(rej.body, /Insufficient funds/);
-  const sl = alertForOrder({ order_id: "2", status: "COMPLETE", order_type: "SL-M", tradingsymbol: "TCS", transaction_type: "SELL", filled_quantity: 5, average_price: 3500 });
+  const order = { order_id: "2", status: "COMPLETE", order_type: "SL-M", tradingsymbol: "TCS", transaction_type: "SELL", filled_quantity: 5, average_price: 3500 };
+  const sl = alertForOrder(order, "long");
   assert.equal(sl.kind, "stop-hit");
   assert.equal(sl.level, "danger");
+  assert.equal(alertForOrder({ ...order, transaction_type: "BUY" }, "short").kind, "stop-hit");
+  // a stop order that OPENS a trade ("sell below the day's low"), or one with nothing held, is no stop-loss
+  for (const held of ["", "short"]) {
+    const entry = alertForOrder(order, held);
+    assert.equal(entry.kind, "fill");
+    assert.match(entry.title, /TCS: stop order filled, sold 5/);
+    assert.equal(entry.notify, true, "it is still told");
+  }
   const fill = alertForOrder({ order_id: "3", status: "COMPLETE", order_type: "MARKET", tradingsymbol: "TCS", transaction_type: "BUY", filled_quantity: 5, average_price: 3500 });
   assert.equal(fill.kind, "fill");
   assert.equal(fill.notify, false);
@@ -471,11 +480,12 @@ test("end to end: hidden, frozen and offline tabs catch up exactly; the trading 
     assert.deepEqual(replayed.map((e) => (e.update ? `${e.update.id}:${e.update.status}` : `notice:${e.notice.title}`)), ["E2E1:COMPLETE", "E2E2:REJECTED", "notice:Risk Guardian: test notice"]);
     assert.ok(replayed.every((e) => e.replay === true));
 
-    // those became critical alerts: stop hit, rejection, the danger notice — read by number, marked seen once for every tab
+    // those became critical alerts: the stop order's fill (nothing was held, so no "stop hit"), rejection, the danger notice — read by number, marked seen once for every tab
     const crit = await s.req("GET", "/api/admin/alerts/critical?after=0", { cookie: s.admin });
     assert.equal(crit.status, 200);
     const kinds = crit.json.items.map((x) => x.kind);
-    for (const k of ["stop-hit", "rejected", "notice"]) assert.ok(kinds.includes(k), `${k} in ${kinds}`);
+    for (const k of ["fill", "rejected", "notice"]) assert.ok(kinds.includes(k), `${k} in ${kinds}`);
+    assert.ok(crit.json.items.some((x) => x.id === "order:E2E1:COMPLETE"));
     const top = crit.json.seq;
     const seen = await s.req("POST", "/api/admin/alerts/critical/seen", { cookie: s.admin, body: { seq: top } });
     assert.equal(seen.json.seen, top);

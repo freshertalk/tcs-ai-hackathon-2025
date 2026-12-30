@@ -16,6 +16,7 @@ const { indicesView, INDEX_LIST } = require("./watchindices");
 
 const SLOW_MS = 60000;
 const FUT_MS = 3000;
+const RETRY_MS = 60000; // a history that could not be read (or was an old copy) is asked for again
 const PAGE = 50;
 const WAIT_MS = 2500;
 const DOC = "market/watchgroups.json";
@@ -227,7 +228,9 @@ class WatchBoard {
   _history(symbol, token = null) {
     const day = new Date(this.now() + IST).toISOString().slice(0, 10);
     const hit = this._candles.get(symbol);
-    if (hit && hit.day === day) return Promise.resolve();
+    // 30 Dec 2026: only a good read is kept for the day. A read that failed, or an old copy handed out because Zerodha was not
+    // logged in yet (the page opened at 8:50, the login at 9:05), used to stand until the next day; it is tried again in a minute.
+    if (hit && hit.day === day && !(hit.until && this.now() >= hit.until)) return Promise.resolve();
     if (this._queue.has(symbol)) return this._queue.get(symbol);
     const job = (this._chain = this._chain.then(async () => {
       try {
@@ -237,11 +240,13 @@ class WatchBoard {
         // as the fallback when the saved history cannot be had.
         const lite = async () => (typeof this.market.historyLite === "function" ? this.market.historyLite(symbol) : (await this.market.daily(symbol)).candles);
         let candles;
+        let old = false;
         if (token) {
           candles = (await this.market._call((k) => k.historical(token, "day", new Date(this.now() - 420 * 86400000), new Date(this.now())))).map((c) => ({ ...c, t: String(c.t).slice(0, 10) }));
         } else if (typeof this.market.daily === "function") {
           try {
             const d = await this.market.daily(symbol);
+            old = Boolean(d && d.stale);
             candles = d && Array.isArray(d.candles) && d.candles.length ? d.candles : await lite();
           } catch (_) {
             candles = await lite();
@@ -250,9 +255,9 @@ class WatchBoard {
           candles = await lite();
         }
         if (this._candles.size > 700) this._candles.clear();
-        this._candles.set(symbol, { day, candles: candles || [] });
+        this._candles.set(symbol, { day, candles: candles || [], until: old || !(candles && candles.length) ? this.now() + RETRY_MS : 0 });
       } catch (_) {
-        this._candles.set(symbol, { day, candles: [] });
+        this._candles.set(symbol, { day, candles: hit ? hit.candles : [], until: this.now() + RETRY_MS });
       } finally {
         this._queue.delete(symbol);
       }

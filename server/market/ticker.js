@@ -14,6 +14,7 @@
 //   prices are integers in paise (÷100), currency segments use more decimals
 
 const { EventEmitter } = require("events");
+const { isTradingDay } = require("./nse-holidays");
 
 const ENDPOINT = "wss://ws.kite.trade";
 const SEG_CDS = 3;
@@ -79,18 +80,19 @@ function parsePacket(p) {
     };
     const bids = side(64);
     const asks = side(124);
-    if (bids.length) {
-      t.bid = bids[0][0];
-      t.bidQty = bids[0][1];
-    }
-    if (asks.length) {
-      t.ask = asks[0][0];
-      t.askQty = asks[0][1];
-    }
-    // depth as [price, quantity, count] rows, best first
-    if (bids.length || asks.length) t.depth = { b: bids, a: asks };
+    // depth as [price, quantity, count] rows, best first. A side with nobody on it is EMPTY (null), not "as it was" (30 Dec 2026:
+    // locked at the lower circuit, the last bid stayed on and an exit was priced at a buyer who had left)
+    Object.assign(t, bookOf({ b: bids, a: asks }));
   }
   return t;
+}
+
+/** The touch and the five levels as a tick carries them; null on a side that is empty or not known. */
+function bookOf(depth) {
+  const top = (side) => (depth && Array.isArray(depth[side]) && depth[side][0] && depth[side][0][0] > 0 ? depth[side][0] : null);
+  const b = top("b");
+  const a = top("a");
+  return { bid: b ? b[0] : null, bidQty: b ? b[1] : null, ask: a ? a[0] : null, askQty: a ? a[1] : null, depth: b || a ? depth : null };
 }
 
 /** One binary WebSocket message → the ticks inside it. Heartbeats (1 byte) and junk give []. */
@@ -167,6 +169,13 @@ function encodeTicks(ticks) {
 // streamed in the lightest mode anyone needs: "full" (184 bytes: depth, exchange time, OI — what every page and the guards use),
 // "quote" (44 bytes: price, OHLC, volume, buy/sell totals — the screener universe), "ltp" (8 bytes: the price alone).
 const CAP_PER_CONNECTION = 3000;
+const MUTE_MS = 45000;
+/** 09:15–15:30 IST on a trading day: the hours in which an index's price moves every second. */
+const inSession = (ms) => {
+  const d = new Date(ms + 19800000);
+  const m = d.getUTCHours() * 60 + d.getUTCMinutes();
+  return m >= 555 && m < 930 && isTradingDay(d.toISOString().slice(0, 10));
+};
 const PRIORITY = { position: 0, order: 1, page: 2, watchlist: 3, universe: 4 };
 const MODES = ["full", "quote", "ltp"]; // heaviest first
 const plannerOn = () => {
@@ -342,6 +351,14 @@ class KiteTicker extends EventEmitter {
     return this.state === "live";
   }
 
+  /** Heartbeats but no prices, in the session, with an index asked for (an index moves every second): the stream is not working. */
+  _mute() {
+    const now = this.now();
+    if (now - (this.lastTicksAt || now) <= MUTE_MS || !inSession(now)) return false;
+    for (const t of this.refs.keys()) if ((t & 0xff) === SEG_INDEX) return true;
+    return false;
+  }
+
   /** The latest tick for a token — only while the stream is live, so a stale price is never served as current. */
   get(token) {
     return this.state === "live" ? this.ticks.get(token) || null : null;
@@ -354,7 +371,8 @@ class KiteTicker extends EventEmitter {
   correct(token, quote, at) {
     const old = this.ticks.get(token);
     if (this.state !== "live" || !old || !(quote.last > 0)) return;
-    const merged = { ...old, last: quote.last, at, polled: true };
+    // …with the book of the same moment, or none: the old bid beside the new price hid a loss from the Loss Shield (30 Dec 2026)
+    const merged = { ...old, ...bookOf(quote.depth), last: quote.last, at, polled: true };
     for (const k of ["volume", "open", "high", "low", "avgPrice"]) if (quote[k] > 0) merged[k] = quote[k];
     this.ticks.set(token, merged);
     this._safeEmit("tick", merged);
@@ -459,15 +477,17 @@ class KiteTicker extends EventEmitter {
 
     ws.on("open", () => {
       if (this.ws !== ws) return;
-      this.attempt = 0;
       this.lastMessageAt = this.now();
+      this.lastTicksAt = this.now();
       this._set("live");
       this.active.clear();
       if (plannerOn()) this._reconcile();
       else this._ask([...this.refs.keys()]);
       // a connection that goes quiet (no ticks and no heartbeat) is dead even if it never closes
       this._watchTimer = setInterval(() => {
-        if (this.ws === ws && this.now() - this.lastMessageAt > this.staleMs) this._retry("no data from Zerodha — reconnecting");
+        if (this.ws !== ws) return;
+        if (this.now() - this.lastMessageAt > this.staleMs) this._retry("no data from Zerodha — reconnecting");
+        else if (this._mute()) this._retry("only heartbeats from Zerodha, no prices — reconnecting");
       }, Math.max(50, Math.min(5000, this.staleMs / 3)));
       if (this._watchTimer.unref) this._watchTimer.unref();
     });
@@ -475,6 +495,7 @@ class KiteTicker extends EventEmitter {
     ws.on("message", (data, isBinary) => {
       if (this.ws !== ws) return;
       this.lastMessageAt = this.now();
+      this.attempt = 0; // the connection works. (Not at "open": accepted and closed at once, it was tried again every second for ever)
       if (isBinary === false || !Buffer.isBuffer(data)) {
         // text frames are not market data: JSON notes such as {"type":"order","data":{…}}
         let note = null;
@@ -486,9 +507,12 @@ class KiteTicker extends EventEmitter {
         if (note && typeof note.type === "string") this.emit("text", note);
         return;
       }
-      for (const t of parseTicks(data)) {
+      const ticks = parseTicks(data);
+      if (ticks.length) this.lastTicksAt = this.lastMessageAt;
+      for (const t of ticks) {
         if (!this.refs.has(t.token)) continue;
-        const merged = { ...(this.ticks.get(t.token) || {}), ...t, at: this.lastMessageAt, polled: false };
+        // a packet without the order book (a lighter mode) does not carry the last one along
+        const merged = { ...(this.ticks.get(t.token) || {}), ...("depth" in t || t.index ? null : bookOf(null)), ...t, at: this.lastMessageAt, polled: false };
         this.ticks.set(t.token, merged);
         // a short trail of recent prices, for reading how fast the tape is moving
         let tr = this.trail.get(t.token);

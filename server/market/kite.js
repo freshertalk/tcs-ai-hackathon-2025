@@ -257,7 +257,7 @@ class KiteClient {
         }
         batch.all = [...all];
       }
-      return this.fetch(`${API}${quotePath(batch.all)}`, { headers: this._headers(), signal: AbortSignal.timeout(15000) });
+      return this.fetch(`${API}${quotePath(batch.all)}`, { headers: this._headers(), signal: AbortSignal.timeout(8000) });
     };
     this.governor
       .run("quote", send, { drop: () => me.sent })

@@ -115,7 +115,9 @@ function coach(pos, bars, tick, opts = {}) {
       if (s * (best - mem.peak) > 0) Object.assign(mem, { peak: best, peakAt: b.t });
       if (s * (worst - mem.trough) < 0) Object.assign(mem, { trough: worst, troughAt: b.t });
     }
-    mem.seeded = true;
+    // 30 Dec 2026: rebuilt only when there were bars to rebuild from. One failed read after a restart used to count as done, so the
+    // best price since the entry, and the trailing stop that hangs from it, were lost for the rest of the trade.
+    mem.seeded = bars.length > 0;
   }
   const hiNow = opts.bar ? (s > 0 ? opts.bar.h : opts.bar.l) : last;
   const loNow = opts.bar ? (s > 0 ? opts.bar.l : opts.bar.h) : last;
@@ -134,7 +136,8 @@ function coach(pos, bars, tick, opts = {}) {
   /* ---- the stock's own step: the trail distance from its one-minute ranges */
   const recent = done.slice(-20);
   const avgRange = recent.length ? recent.reduce((a, b) => a + (b.h - b.l), 0) / recent.length : e * 0.001;
-  const unit = clamp(avgRange * 2.5, e * 0.0025, e * 0.008);
+  // with no bars at all the stock's step is not known: the widest one, so a guess never says EXIT NOW inside its ordinary noise
+  const unit = bars.length ? clamp(avgRange * 2.5, e * 0.0025, e * 0.008) : e * 0.008;
 
   /* ---- the coach's own stop: first stop → break-even → trailing */
   const costPct = num(opts.costPct) ? opts.costPct : breakEvenPct(pos); // 28 Dec 2026: was a flat 0.06%, below the real charges of an order under about ₹2.5 lakh
@@ -247,7 +250,8 @@ function coach(pos, bars, tick, opts = {}) {
 
   /* ---- the levels */
   const levels = (opts.levels || []).filter((l) => num(l.price) && l.price > 0);
-  const ahead = levels.filter((l) => s * (l.price - last) > last * 0.0005 && Math.abs(l.price - last) / last <= 0.02).sort((a, b) => Math.abs(a.price - last) - Math.abs(b.price - last))[0] || null;
+  const nearby = levels.filter((l) => s * (l.price - last) > last * 0.0005 && Math.abs(l.price - last) / last <= 0.02).sort((a, b) => Math.abs(a.price - last) - Math.abs(b.price - last));
+  const ahead = nearby[0] || null;
   if (ahead && (Math.abs(ahead.price - last) / last) * 100 <= 0.15 && gainPct > 0) add("level", 6, `At ${ahead.label} ${rs(ahead.price)}: a level where the price can pause or turn.`);
 
   /* ---- the forecast: the next 15–30 minutes, the market, the world, the news, the day */
@@ -268,9 +272,11 @@ function coach(pos, bars, tick, opts = {}) {
   /* ---- the word */
   const pressure = hard ? 100 : clamp(Math.round(parts.reduce((a, p) => a + p.pts, 0)), 0, 99);
   let state;
+  // a part is booked only for a gain that is still a gain after this order's own charges (30 Dec 2026: any gain above nothing would do)
+  const paid = gainPct > costPct;
   if (hard) state = "exit-now";
   else if (gainPct < 0) state = pressure >= 55 ? "exit-now" : pressure >= 25 ? "tighten" : "hold";
-  else state = pressure >= 70 ? "exit-now" : pressure >= 45 ? "book-part" : pressure >= 25 ? "tighten" : "hold";
+  else state = pressure >= 70 ? "exit-now" : pressure >= 45 && paid ? "book-part" : pressure >= 25 ? "tighten" : "hold";
   // steady: it steps up at once, but steps down only after a while (a minute; three after EXIT NOW)
   // and only once the pressure is clearly under the line it crossed — no flicker around a threshold
   // 7 Dec 2026: what made it rise is remembered (mem.why), so a word that is being KEPT says why, instead of borrowing a reason
@@ -281,7 +287,7 @@ function coach(pos, bars, tick, opts = {}) {
     const floor = { tighten: 25, "book-part": 45, "exit-now": gainPct < 0 ? 55 : 70 }[mem.state] || 0;
     const waited = now - mem.stateAt >= (mem.state === "exit-now" ? 180000 : 60000);
     if (!waited || pressure > floor - 8) {
-      state = mem.state;
+      state = mem.state === "book-part" && !paid ? "tighten" : mem.state;
       kept = true;
     }
   }
@@ -296,17 +302,23 @@ function coach(pos, bars, tick, opts = {}) {
       stopKind = "tightened stop";
     }
   }
-  if (!num(mem.trail) || s * (stop - mem.trail) > 0) Object.assign(mem, { trail: stop, trailKind: stopKind });
+  if (mem.seeded && (!num(mem.trail) || s * (stop - mem.trail) > 0)) Object.assign(mem, { trail: stop, trailKind: stopKind });
   const step = stepOf(last, pos);
   const bid = num(tick && tick.bid) ? tick.bid : null;
   const ask = num(tick && tick.ask) ? tick.ask : null;
   const touch = s > 0 ? bid : ask; // what a market order would get
   const wide = num(bid) && num(ask) && ask - bid >= Math.max(3 * step, last * 0.0005) - 1e-9;
   const pulseEdge = pulse && pulse.window ? (s > 0 ? pulse.window.high : pulse.window.low) : null;
-  let target = ahead ? ahead.price : null;
-  if (wallAhead) target = wallAhead.price - s * step;
-  if (!num(target) && num(pulseEdge) && s * (pulseEdge - last) > 0) target = pulseEdge;
-  if (!num(target)) target = last + s * unit * 2;
+  // 30 Dec 2026: a place to take profit is one that pays. The nearest level ahead was named whatever it left: long 50 at ₹1,000 with a
+  // pivot at ₹1,000.70, "the next place to take profit" lost ₹18 after charges. Now it is the nearest one past the entry and its costs.
+  const floor = e * (1 + (s * (costPct + 0.04)) / 100);
+  const pays = (x) => num(x) && s * (x - floor) >= 0;
+  const goalAt = nearby.find((l) => pays(l.price)) || null;
+  const wallStop = wallAhead ? wallAhead.price - s * step : null;
+  const atWall = pays(wallStop) && (!goalAt || s * (wallStop - goalAt.price) < 0);
+  let target = atWall ? wallStop : goalAt ? goalAt.price : null;
+  if (!num(target) && num(pulseEdge) && s * (pulseEdge - last) > 0 && pays(pulseEdge)) target = pulseEdge;
+  if (!num(target)) target = s * (last + s * unit * 2 - floor) > 0 ? last + s * unit * 2 : floor;
   target = onTick(target);
   let exit;
   if (state === "exit-now") {
@@ -316,7 +328,7 @@ function coach(pos, bars, tick, opts = {}) {
     const half = Math.max(1, Math.floor(qty / 2));
     exit = { price: onTick(num(touch) ? touch : last), qty: half, how: "market", limit: null, note: `Book ${half} of ${qty} near ${rs(onTick(num(touch) ? touch : last))}; trail the rest at ${rs(stop)}.` };
   } else {
-    exit = { price: target, qty, how: "limit", limit: target, note: `The next place to take profit is ${rs(target)}${ahead ? ` (${ahead.label})` : wallAhead ? " (just before the wall of orders)" : ""}; the stop is ${rs(stop)}.` };
+    exit = { price: target, qty, how: "limit", limit: target, note: `The next place to take profit is ${rs(target)}${atWall ? " (just before the wall of orders)" : goalAt ? ` (${goalAt.label})` : ""}; the stop is ${rs(stop)}.` };
   }
 
   const exitReasons = parts.slice().sort((a, b) => b.pts - a.pts).map((p) => p.text);

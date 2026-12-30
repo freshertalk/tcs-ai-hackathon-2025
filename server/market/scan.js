@@ -97,19 +97,37 @@ function newState(symbol, token = null) {
 /**
  * Seed a stock's buffer with Zerodha's 5-minute bars (the last few sessions, today's so far). A bar still
  * forming becomes the forming bar; ticks carry on from it.
+ *
+ * 30 Dec 2026: from the bar that was forming when the history was ASKED for, the history and the stream each hold a part. They are
+ * put together (its open, both ranges, the later close, the larger volume). Before, whichever was there first stood alone: after a
+ * restart at 10:03:50 the 10:00 bar was the stream's last 70 seconds, and a restart at 9:28 made the opening range's high ₹8 too low.
+ * @param asked  when the request was sent (the answer may come in the next bar)
  */
-function seed(st, bars, now) {
+function seed(st, bars, now, asked = now) {
   const rows = (bars || [])
     .map((b) => ({ t: msOf(b.t), o: b.o, h: b.h, l: b.l, c: b.c, v: num(b.v) ? b.v : 0 }))
     .filter((b) => num(b.t) && num(b.c) && b.c > 0)
     .sort((a, b) => a.t - b.t);
   const cur = bucket(now);
-  const done = rows.filter((b) => b.t < cur);
+  const edge = Math.min(bucket(asked), cur); // from here on the history is not the whole bar
+  const both = (h, x) => ({ t: h.t, o: h.o, h: Math.max(h.h, x.h), l: Math.min(h.l, x.l), c: x.c, v: Math.max(h.v || 0, x.v || 0) });
+  const own = new Map(st.bars.filter((b) => b.t >= edge).map((b) => [b.t, b]));
+  if (st.forming && st.forming.t >= edge && st.forming.t < cur) own.set(st.forming.t, st.forming);
+  const done = rows.filter((b) => b.t < cur).map((b) => {
+    const x = own.get(b.t);
+    own.delete(b.t);
+    return x ? both(b, x) : b;
+  });
+  for (const x of own.values()) if (x.t < cur) done.push({ t: x.t, o: x.o, h: x.h, l: x.l, c: x.c, v: x.v || 0 }); // finished since the request
+  done.sort((a, b) => a.t - b.t);
   const forming = rows.find((b) => b.t === cur) || null;
-  // keep what came from the stream for the current bar if it is already further along
   st.bars = done.slice(-MAX_BARS);
-  if (forming && !(st.forming && st.forming.t === cur)) st.forming = { ...forming, v0: null };
-  else if (st.forming && st.forming.t < cur) st.forming = null;
+  const live = st.forming && st.forming.t === cur ? st.forming : null;
+  if (forming && live) {
+    const m = both(forming, live);
+    st.forming = { ...m, v0: num(st.prevVol) && num(live.v0) ? st.prevVol - m.v : null };
+  } else if (forming) st.forming = { ...forming, v0: null };
+  else if (!live) st.forming = null;
   st.seededAt = now;
   st.dirty = true;
   return st;

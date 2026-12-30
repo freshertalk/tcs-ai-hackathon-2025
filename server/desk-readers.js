@@ -18,6 +18,7 @@
 // Every function only reads. None can place, change or cancel an order.
 
 const { tapeRead } = require("./market/tape");
+const { bookNow } = require("./market/flow");
 const { levelMap } = require("./trading/exitlevels");
 
 const IST = 5.5 * 3600 * 1000;
@@ -110,7 +111,7 @@ function makeDeskReaders({ market, flight, analysis = null, learn = null, now = 
       let flow = null;
       try {
         const token = typeof market._token === "function" ? market._token(symbol) : null;
-        flow = token && market.flow ? market.flow.snapshot(token) : null;
+        flow = bookNow(market, token, t);
       } catch (_) {
         flow = null;
       }

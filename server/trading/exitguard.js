@@ -28,6 +28,7 @@ const { EventEmitter } = require("node:events");
 const crypto = require("node:crypto");
 const { LIVE } = require("./service");
 const R = require("./exitguard-rules");
+const { bookNow } = require("../market/flow");
 const { withPriority } = require("../kite-governor"); // 6 Dec 2026: this loop's Zerodha calls go first (the "trade" lane)
 const { nseOpen } = require("../alert-watch");
 const { squareOffAt } = require("../market/session");
@@ -192,8 +193,8 @@ class ExitGuard extends EventEmitter {
 
   _flow(slot) {
     try {
-      const f = slot && slot.token && this.market && this.market.flow ? this.market.flow.snapshot(slot.token) : null;
-      return f && f.available ? { pressure: f.pressure, deltaRatio60Pct: f.deltaRatio60Pct } : null;
+      const f = slot ? bookNow(this.market, slot.token, this.now()) : null;
+      return f ? { pressure: f.pressure, deltaRatio60Pct: f.deltaRatio60Pct } : null;
     } catch (_) {
       return null;
     }

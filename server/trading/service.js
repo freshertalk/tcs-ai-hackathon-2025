@@ -957,12 +957,21 @@ class TradingService {
     return this._broker;
   }
 
-  async _call(fn) {
+  /** The login in use right now, as one text (never logged): two of them differ when the owner logged in again in between. */
+  _login() {
+    const auth = this.market.kiteAuth();
+    return auth ? `${auth.apiKey}:${auth.accessToken}` : "";
+  }
+
+  async _call(fn, again = true) {
+    const used = this._login();
     try {
       return await fn(this._client());
     } catch (err) {
       if (err instanceof KiteError && err.tokenExpired) {
-        this.market.forgetSession();
+        const cur = this._login();
+        if (cur && cur !== used && again) return this._call(fn, false); // a late refusal of the login before this one
+        if (cur === used) this.market.forgetSession();
         this._broker = null;
         throw new TradingError("The Kite session has expired. Log in to Kite again.", "not_connected", 409);
       }
@@ -1312,6 +1321,7 @@ class TradingService {
   }
 
   async _send(by, action, order, fn) {
+    const used = this._login();
     try {
       const r = await fn();
       if (r && r.orderId) {
@@ -1324,8 +1334,10 @@ class TradingService {
     } catch (err) {
       this._audit(by, action, order, { ok: false, error: err.message });
       if (err instanceof KiteError && err.tokenExpired) {
-        this.market.forgetSession();
         this._broker = null;
+        const cur = this._login();
+        if (cur && cur !== used) throw new TradingError("The Kite login was renewed while this was on its way, and Zerodha refused the old one. Nothing was sent: press again.", "kite_refused", 409);
+        this.market.forgetSession();
         throw new TradingError("The Kite session has expired. Log in to Kite again.", "not_connected", 409);
       }
       // 6 Dec 2026 (the in-depth test): a write whose answer never came back — Zerodha's gateway timing out (NetworkException,

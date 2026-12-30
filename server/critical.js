@@ -123,9 +123,11 @@ class CriticalAlerts {
 
 /**
  * An order update from Zerodha's stream → a critical alert, or null for the ones that are not (OPEN, TRIGGER PENDING…).
- * A stop-loss order that completes is a stop hit; a rejected order always tells; other fills are kept quieter (level ok).
+ * A stop order that completes AND closes what is held is a stop hit; a rejected order always tells; other fills are kept quieter.
+ * @param held  "long" | "short" when a position in this stock was open when the order filled, else "" (30 Dec 2026: "buy above ₹812" is
+ *              a stop order too, and its fill was announced as "stop-loss hit" the moment the trade began)
  */
-function alertForOrder(o) {
+function alertForOrder(o, held = "") {
   if (!o || !o.order_id) return null;
   const st = String(o.status || "").toUpperCase();
   const sym = String(o.tradingsymbol || "");
@@ -134,7 +136,10 @@ function alertForOrder(o) {
   const avg = Number(o.average_price) || 0;
   const type = String(o.order_type || "").toUpperCase();
   if (st === "REJECTED") return { id: `order:${o.order_id}:REJECTED`, kind: "rejected", level: "danger", symbol: sym, title: `${sym}: order rejected`, body: `${side} ${Number(o.quantity) || 0} ${sym} was rejected by Zerodha${o.status_message ? `: ${String(o.status_message).slice(0, 200)}` : "."}` };
-  if (st === "COMPLETE" && (type === "SL" || type === "SL-M")) return { id: `order:${o.order_id}:COMPLETE`, kind: "stop-hit", level: "danger", symbol: sym, title: `${sym}: stop-loss hit`, body: `${side} ${qty} ${sym} filled at ₹${avg.toFixed(2)} (stop order).` };
+  const stop = type === "SL" || type === "SL-M";
+  const closes = (held === "long" && side === "SELL") || (held === "short" && side === "BUY");
+  if (st === "COMPLETE" && stop && !closes) return { id: `order:${o.order_id}:COMPLETE`, kind: "fill", level: "warn", symbol: sym, title: `${sym}: stop order filled, ${side === "SELL" ? "sold" : "bought"} ${qty}`, body: `${side} ${qty} ${sym} filled at ₹${avg.toFixed(2)} when its trigger price was reached.`, notify: true };
+  if (st === "COMPLETE" && stop) return { id: `order:${o.order_id}:COMPLETE`, kind: "stop-hit", level: "danger", symbol: sym, title: `${sym}: stop-loss hit`, body: `${side} ${qty} ${sym} filled at ₹${avg.toFixed(2)} (stop order).` };
   if (st === "COMPLETE") return { id: `order:${o.order_id}:COMPLETE`, kind: "fill", level: "ok", symbol: sym, title: `${sym}: ${side === "SELL" ? "sold" : "bought"} ${qty}`, body: `${side} ${qty} ${sym} filled at ₹${avg.toFixed(2)}.`, notify: false };
   return null;
 }

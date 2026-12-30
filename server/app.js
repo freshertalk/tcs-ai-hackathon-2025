@@ -3970,7 +3970,8 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   if (market.ticker && typeof market.ticker.on === "function") {
     market.ticker.on("text", (m) => {
       if (!m || m.type !== "order" || !m.data) return;
-      const a = alertForOrder(m.data);
+      const open = flight && flight.slots ? [...flight.slots.values()].find((x) => x.symbol === m.data.tradingsymbol && (!m.data.product || x.product === m.data.product)) : null;
+      const a = alertForOrder(m.data, open ? open.side : "");
       if (a) critical.add(a);
       sniper.noteOrder(m.data); // what a stop's fill cost against its trigger
     });

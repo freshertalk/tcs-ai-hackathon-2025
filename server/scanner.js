@@ -39,6 +39,7 @@ const LOOP_MS = 1000;
 const READ_MS = 2000;
 const SEED_GAP_MS = 400;
 const RESYNC_MS = 20 * 60000;
+const GAP_MS = 60000;
 const SAVE_MS = 60000;
 const AI_GAP_MS = 10 * 60000;
 const FROM_MIN = 540; // 9:00 IST: the buffer is filled before the open
@@ -96,6 +97,8 @@ class Scanner extends EventEmitter {
     this._shared = "";
     this._view = null;
     this._onTick = (t) => this._tick(t);
+    this._downAt = 0;
+    this._onState = (s) => this._stream(s && s.state);
     this.edges = null; // () => each set-up's measured record (server/setuplab.js), set by the app
   }
 
@@ -179,7 +182,10 @@ class Scanner extends EventEmitter {
   /* --------------------------------------------------------------------- running */
   start() {
     if (this.timers.length) return;
-    if (this.market.ticker) this.market.ticker.on("tick", this._onTick);
+    if (this.market.ticker) {
+      this.market.ticker.on("tick", this._onTick);
+      this.market.ticker.on("state", this._onState);
+    }
     const t = setInterval(() => this.loop().catch((err) => this.log.error(`[scanner] ${err.message}`)), LOOP_MS);
     if (t.unref) t.unref();
     this.timers.push(t);
@@ -188,7 +194,10 @@ class Scanner extends EventEmitter {
   stop() {
     this.timers.forEach((t) => clearInterval(t));
     this.timers = [];
-    if (this.market.ticker) this.market.ticker.off("tick", this._onTick);
+    if (this.market.ticker) {
+      this.market.ticker.off("tick", this._onTick);
+      this.market.ticker.off("state", this._onState);
+    }
     this._hold([]);
     this._save(true);
   }
@@ -273,6 +282,28 @@ class Scanner extends EventEmitter {
     if (st) S.addTick(st, t, this.now());
   }
 
+  /**
+   * The stream went away or came back. After more than a minute away (30 Dec 2026) every buffer has a hole: what traded meanwhile
+   * came in one lump with the first tick and made that 5-minute bar look like a burst of volume. The running totals start again, and
+   * every stock's bars are read from Zerodha's history again, which knows the minutes that were missed.
+   */
+  _stream(state) {
+    const now = this.now();
+    if (state !== "live") {
+      if (!this._downAt) this._downAt = now;
+      return;
+    }
+    const away = this._downAt ? now - this._downAt : 0;
+    this._downAt = 0;
+    if (away <= GAP_MS) return;
+    for (const st of [this.nifty, ...this.states.values()]) {
+      if (!st) continue;
+      st.prevVol = null;
+      if (st.forming) st.forming.v0 = null;
+      st.seededAt = 0;
+    }
+  }
+
   /** The next stock whose bars have never been read, or the oldest past its re-read time. One at a time. */
   async _seedNext() {
     if (this.seeding) return; // one history read at a time, whoever asks
@@ -291,7 +322,7 @@ class Scanner extends EventEmitter {
       const to = new Date(now);
       const from = new Date(now - 33 * 86400000); // 21 sessions and the holidays between (the set-ups look back 20 sessions)
       const bars = await this.market._call((k) => k.historical(st.token, "5minute", from, to));
-      S.seed(st, bars, this.now());
+      S.seed(st, bars, this.now(), now);
       // 30 Dec 2026: "yesterday" is read again on every new day. It was read once for the life of the process, so from the second
       // session the server stayed up, every row's previous high, low and close, its pivots, its 20-day volume and its daily trend
       // were a day older each morning (the server restarts only when something is deployed).

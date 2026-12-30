@@ -24,6 +24,8 @@ const { bandTick } = require("./ticks");
 const IST = 5.5 * 3600 * 1000;
 const WEIGHTS = [1, 0.8, 0.6, 0.4, 0.2]; // nearer levels matter more
 const FEATURES = 8;
+const FRESH_MS = 60000; // a book older than this is not "now"
+const GAP_MS = 90000; // a silence longer than this is a hole in the tape (the stream was away)
 
 const num = (x) => typeof x === "number" && Number.isFinite(x);
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
@@ -135,6 +137,12 @@ class FlowEngine {
     return st ? st.snap : null;
   }
 
+  /** The reading only while it is one of this minute; an older book is no reading of the present. */
+  fresh(token, now) {
+    const snap = this.snapshot(token);
+    return snap && snap.available && !(now - snap.at > FRESH_MS) ? snap : null;
+  }
+
   _state(token, now) {
     const day = istDate(now);
     let st = this.state.get(token);
@@ -151,6 +159,10 @@ class FlowEngine {
     const st = this._state(token, now);
 
     /* ---- trades: sign each burst of volume by where it traded */
+    // 30 Dec 2026: after a hole in the tape everything that traded meanwhile arrives with the first tick. It was signed as ONE trade
+    // ("100% buyers in the last minute"), and the book of before was compared with the book of now. Both start again instead.
+    if (st.prevAt && now - st.prevAt > GAP_MS) Object.assign(st, { prev: null, book: null, sign: 0, mids: [], pending: [] });
+    st.prevAt = now;
     const prev = st.prev;
     if (prev && num(tick.volume) && num(prev.volume) && tick.volume > prev.volume && num(tick.last)) {
       const dv = tick.volume - prev.volume;
@@ -320,4 +332,13 @@ class FlowEngine {
   }
 }
 
-module.exports = { FlowEngine, bookStats };
+/** The order book of this minute for a token, or null: the stream must be up and its last book fresh. */
+function bookNow(market, token, now) {
+  if (!token || !market || !market.flow) return null;
+  if (market.ticker && typeof market.ticker.isLive === "function" && !market.ticker.isLive()) return null;
+  if (typeof market.flow.fresh === "function") return market.flow.fresh(token, now);
+  const snap = market.flow.snapshot(token);
+  return snap && snap.available ? snap : null;
+}
+
+module.exports = { FlowEngine, bookStats, bookNow };

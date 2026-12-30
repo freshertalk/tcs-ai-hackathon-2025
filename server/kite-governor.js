@@ -70,7 +70,8 @@ function currentDisplay() {
 }
 
 const LIMITS = {
-  quote: { perSecond: 1, inFlight: 1 },
+  // 30 Dec 2026: one more may be on its way for the "trade" lane: a hung page quote held up an exit's own quote for 15 seconds
+  quote: { perSecond: 1, inFlight: 1, tradeExtra: 1 },
   historical: { perSecond: 3, inFlight: 3 },
   other: { perSecond: 10, inFlight: 5 },
   order: { perSecond: 10, perMinute: 400, perDay: 5000, inFlight: 5 },
@@ -193,7 +194,7 @@ class KiteGovernor {
         job.resolve(undefined);
         continue;
       }
-      if (b.inFlight >= b.lim.inFlight) return; // a finishing call pumps again
+      if (b.inFlight >= b.lim.inFlight + (job.lane === "trade" ? b.lim.tradeExtra || 0 : 0)) return; // a finishing call pumps again
       const t = this.now();
       if (t - job.at > this.maxWaitMs && job.lane !== "trade") {
         this._shift(b);

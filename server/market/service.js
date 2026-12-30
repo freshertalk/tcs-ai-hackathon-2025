@@ -118,6 +118,17 @@ function tickQuote(t) {
   return q;
 }
 
+/**
+ * A streamed tick over the last polled quote. While a stock streams it is polled every 30 seconds only, so the polled ORDER BOOK is
+ * up to 30 seconds old: beside a live price it priced an exit at an offer that was long gone (a sell limit at ₹799.55 with the bid
+ * at ₹795.95, found 30 Dec 2026). The book is the stream's own; the polled one only while it is a few seconds old, or none.
+ */
+function overlay(hit, tick, own, now) {
+  const { bid, ask, bidQty, askQty, depth, ...q } = hit.q;
+  void bid, ask, bidQty, askQty;
+  return { ...q, ...tick, depth: (own && own.depth) || (now - hit.at <= 5000 ? depth : null) || null };
+}
+
 /** 09:00–16:00 IST on a trading day by NSE's list (28 Dec 2026, finding N8: a holiday counted as an open market). */
 function isMarketHours(ms) {
   const d = new Date(ms + IST);
@@ -384,12 +395,21 @@ class MarketService {
   }
 
   /** Run a Kite call; if the day's token has died, forget it so the page asks for a fresh login. */
-  async _call(fn) {
+  async _call(fn, again = true) {
+    let used = null;
     try {
-      return await fn(this._kite());
+      used = this._kite();
+      return await fn(used);
     } catch (err) {
       if (err instanceof KiteError && err.tokenExpired) {
-        this.forgetSession();
+        // 30 Dec 2026: a late refusal of the login BEFORE this one says nothing about this one. It used to wipe a fresh login a
+        // second after it was made (requests sent under the old one were still on their way). It is asked once more instead.
+        const on = this.kiteState().connected;
+        if (on && this._kite() !== used) {
+          if (again) return this._call(fn, false);
+          throw new MarketError("The Kite login was just renewed. Ask again.", "busy", 503);
+        }
+        if (on) this.forgetSession();
         throw new MarketError("The Kite session has expired. Log in to Kite again.", "not_connected", 409);
       }
       throw err;
@@ -829,7 +849,7 @@ class MarketService {
       const hit = this._quoteAt.get(s);
       const tick = this._liveQuote(s);
       // a streamed tick is newer than any polled quote; the poll still supplies what the stream lacks
-      if (hit && hit.q) quotes[s] = tick ? { ...hit.q, ...tick } : hit.q;
+      if (hit && hit.q) quotes[s] = tick ? overlay(hit, tick, this.ticker.get(this._token(s)), now) : hit.q;
       else if (tick) quotes[s] = tick;
       if (tick) streamed = true;
       if (hit && hit.at < oldest) oldest = hit.at;
@@ -907,8 +927,7 @@ class MarketService {
   flowSnapshot(symbol) {
     if (!this.ticker || !this.ticker.isLive()) return null;
     const token = this._token(symbol);
-    const snap = token ? this.flow.snapshot(token) : null;
-    return snap && snap.available ? snap : null;
+    return token ? this.flow.fresh(token, this.now()) : null;
   }
 
   /** The price of this moment without asking Zerodha: the stream's, else a quote read in the last minute; null when neither. */

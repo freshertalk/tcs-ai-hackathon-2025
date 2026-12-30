@@ -34,6 +34,7 @@
 const { EventEmitter } = require("node:events");
 const { coach, newMemory, RANK } = require("./trading/exitcoach");
 const { breakEvenPct } = require("./trading/exitguard-rules");
+const { bookNow } = require("./market/flow");
 const { levelMap, verify, track, settle, record, fiveMinute } = require("./trading/exitlevels");
 const { nseOpen } = require("./alert-watch");
 const { squareOffAt } = require("./market/session");
@@ -79,6 +80,12 @@ class FlightError extends Error {
     this.status = status;
   }
 }
+
+/** The last word written down for a flight (it survives a restart with the record); null when none was. */
+const lastWord = (flight) => {
+  const ev = flight && Array.isArray(flight.events) ? [...flight.events].reverse().find((e) => e.kind === "signal" && e.state) : null;
+  return ev ? ev.state : null;
+};
 
 class FlightDeck extends EventEmitter {
   /**
@@ -441,7 +448,7 @@ class FlightDeck extends EventEmitter {
     slot.tick = { last: tick.last, bid: num(tick.bid) ? tick.bid : null, ask: num(tick.ask) ? tick.ask : null, vwap: num(tick.avgPrice) ? tick.avgPrice : null, volume: num(tick.volume) ? tick.volume : null };
     let flow = null;
     try {
-      flow = slot.token && this.market.flow ? this.market.flow.snapshot(slot.token) : null;
+      flow = bookNow(this.market, slot.token, now); // 30 Dec 2026: with the stream down the last book kept arguing for an exit
     } catch (_) {
       flow = null;
     }
@@ -467,7 +474,8 @@ class FlightDeck extends EventEmitter {
         .catch(() => {});
     }
     if (slot.ev && now - slot.ev.got < 6 * 60000 && slot.ev.lean !== "none" && slot.ev.proven) (slot.ev.against ? a.reasons.exit : a.reasons.hold).push(slot.ev.text);
-    const prev = slot.advice ? slot.advice.state : null;
+    // the word before this look; at the first look after a restart, the last one written down (30 Dec 2026)
+    const prev = slot.advice ? slot.advice.state : lastWord(slot.flight);
     slot.memory = a.memory;
     const { memory, parts, ...advice } = a;
     void memory;
@@ -475,7 +483,9 @@ class FlightDeck extends EventEmitter {
     slot.advice = advice;
     if (a.state !== prev) {
       this._event(slot, "signal", { state: a.state, pressure: a.pressure, price: a.metrics.last, text: a.headline });
-      if (prev !== null && RANK[a.state] > RANK[prev]) this._escalated(slot, a);
+      // a position whose FIRST reading is already EXIT NOW is told like any other: it used to count as "no step up", so after a
+      // restart below the stop the board said EXIT NOW and neither the popup nor the phone did
+      if (RANK[a.state] > RANK[prev || "hold"]) this._escalated(slot, a);
     }
     let levelMoved = false;
     if (set) {

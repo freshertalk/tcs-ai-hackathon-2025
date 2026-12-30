@@ -335,5 +335,5 @@ test("market depth: five levels a side, each with its price, quantity and number
   // a book with only one side (a stock locked at its circuit)
   const [locked] = parseTicks(encodeTicks([{ token: INFY, last: 110, prevClose: 100, depth: { b: [[110, 90000, 300]], a: [] } }]));
   assert.deepEqual(locked.depth, { b: [[110, 90000, 300]], a: [] });
-  assert.equal(locked.ask, undefined);
+  assert.equal(locked.ask, null, "nobody on that side: empty, not the last one kept (30 Dec 2026)");
 });
