@@ -1,0 +1,55 @@
+# Every push is checked by a computer that is not the one it was written on (30 December 2026): the server's tests, the pages' tests,
+# the build and its budgets. It needs no secret and changes nothing: the server still deploys by itself from main, as before.
+name: checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TZ: Asia/Kolkata
+
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: server
+      - run: npm test
+        working-directory: server
+
+  pages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: node scripts/page-styles.js --check
+      - run: node scripts/budget.js
+      - run: npm test -- --watchAll=false --maxWorkers=2
+        env:
+          CI: "true"
+          LC_ALL: en_IN.UTF-8
+      - run: npm run build
+        env:
+          CI: "false"
+          GENERATE_SOURCEMAP: "false"
