@@ -665,6 +665,75 @@ const dot = (w, x) => {
 /* ============================================================================ measuring a model on rows it has not seen */
 
 const BINS = [0.5, 0.55, 0.6, 0.7, 0.8, 1.01];
+/* ---- the chance of touching a level (30 Dec 2026) ----
+   The screen says "72% to touch the pivot within 30 minutes". The number came from the forecast high's spread as if misses were
+   bell-shaped, and nothing ever compared it with what happened. Now every learned row is asked at five distances on each side,
+   the answers are sorted by the chance stated, and the chance shown is what such a statement has been worth. */
+const TOUCH_Z = [0.5, 1, 1.5, 2.2, 3.2]; // how far the level stands, in the stock's usual 5-minute moves
+const TOUCH_BINS = 10;
+const TOUCH_MIN = 400; // rows behind a step before it is believed
+/** Per horizon of REACH, per side (0 above, 1 below), per tenth of stated chance: [rows, sum of the chances stated, touched]. */
+const emptyTouch = () => REACH.map(() => [0, 1].map(() => Array.from({ length: TOUCH_BINS }, () => [0, 0, 0])));
+/** The chance that the high (side 0) reaches z usual moves above, or the low (side 1) z below. @param z signed, in σ */
+function touchP(p, k, side, z, sd) {
+  const i = HORIZONS.length + (side ? REACH.length : 0) + k;
+  return side ? phi((z - Math.min(p[i], 0)) / sd) : 1 - phi((z - Math.max(p[i], 0)) / sd);
+}
+function touchAdd(touch, p, row, resSd, scale) {
+  for (let k = 0; k < REACH.length; k += 1) {
+    for (let side = 0; side < 2; side += 1) {
+      const i = HORIZONS.length + (side ? REACH.length : 0) + k;
+      const sd = resSd[i][row.bucket] * scale;
+      if (!(sd > 0)) continue;
+      for (const far of TOUCH_Z) {
+        const z = side ? -far : far;
+        const said = touchP(p, k, side, z, sd);
+        const c = touch[k][side][Math.min(TOUCH_BINS - 1, Math.floor(said * TOUCH_BINS))];
+        c[0] += 1;
+        c[1] += said;
+        c[2] += (side ? row.y[i] <= z : row.y[i] >= z) ? 1 : 0;
+      }
+    }
+  }
+}
+/** Older evidence fades, the new is added. */
+function touchMerge(old, add, keep = 0.97) {
+  return add.map((sides, k) => sides.map((bins, s) => bins.map((c, b) => c.map((v, j) => r2((old && old[k] ? old[k][s][b][j] : 0) * keep + v)))));
+}
+/** Steps from stated to real, never falling as the stated chance grows (pooled where neighbours disagree). null without evidence. */
+function touchSteps(bins) {
+  const st = bins.filter((c) => c[0] >= TOUCH_MIN).map((c) => ({ n: c[0], said: c[1] / c[0], real: c[2] / c[0] }));
+  if (!st.length) return null;
+  for (let i = 1; i < st.length; i += 1) {
+    if (st[i].real >= st[i - 1].real) continue;
+    const [a, b] = [st[i - 1], st[i]];
+    const n = a.n + b.n;
+    st.splice(i - 1, 2, { n, said: (a.said * a.n + b.said * b.n) / n, real: (a.real * a.n + b.real * b.n) / n });
+    i = Math.max(0, i - 2);
+  }
+  return [{ said: 0, real: 0 }, ...st, { said: 1, real: 1 }];
+}
+const stepsOf = new WeakMap();
+/** What a stated chance has been worth. */
+function touchReal(touch, k, side, said) {
+  if (!touch || !touch[k]) return said;
+  const bins = touch[k][side];
+  if (!stepsOf.has(bins)) stepsOf.set(bins, touchSteps(bins));
+  const st = stepsOf.get(bins);
+  if (!st) return said;
+  const j = Math.max(1, st.findIndex((x) => x.said >= said));
+  const [a, b] = [st[j - 1], st[j]];
+  return b.said > a.said ? a.real + ((said - a.said) / (b.said - a.said)) * (b.real - a.real) : b.real;
+}
+/** The table for a report: for 15 and 30 minutes, what was said and what came. */
+function touchTable(touch) {
+  return [3, 6].map((h) => {
+    const k = REACH.indexOf(h);
+    const bins = Array.from({ length: TOUCH_BINS }, (_, b) => [0, 1].reduce((a, s) => a.map((v, j) => v + touch[k][s][b][j]), [0, 0, 0])).filter((c) => c[0] >= TOUCH_MIN);
+    return { minutes: h * 5, bins: bins.map((c) => ({ n: Math.round(c[0]), said: r2(c[1] / c[0]), touched: r2(c[2] / c[0]) })) };
+  });
+}
+
 const emptyEval = () => ({
   n: new Float64Array(HORIZONS.length),
   hit: new Float64Array(HORIZONS.length),
@@ -681,6 +750,7 @@ const emptyEval = () => ({
   held: HORIZONS.map(() => PARTS.map(() => [0, 0])), // [n, inside the band] by part of the day
   pp: new Float64Array(T),
   pa: new Float64Array(T),
+  touch: emptyTouch(), // the stated chance of touching a level, against how often one was touched
 });
 
 /* ---- the time-of-day experts: a challenger to the one pooled model, adopted only as far as the evidence supports ----
@@ -848,6 +918,7 @@ function scoreRows(ev, W, rows, { resSd = null, z70 = null, slope = null, bandSc
         }
       }
     }
+    if (resSd && liveP) touchAdd(ev.touch, p, row, resSd, bandScale);
   }
   return ev;
 }
@@ -1007,8 +1078,11 @@ function forecastFrom(rawBars, ctx, model, { bias = 0, tilt = 0, tilts = null, l
       const r = reach[h];
       if (!r) continue;
       if (Math.abs(z) < 1e-9) out[`p${h * 5}`] = 1;
-      else if (z > 0) out[`p${h * 5}`] = r4(Math.max(0, Math.min(1, 1 - phi((z - Math.max(p[HORIZONS.length + REACH.indexOf(h)], 0)) / r.up.sd))));
-      else out[`p${h * 5}`] = r4(Math.max(0, Math.min(1, phi((z - Math.min(p[HORIZONS.length + REACH.length + REACH.indexOf(h)], 0)) / r.down.sd))));
+      else {
+        const k = REACH.indexOf(h);
+        const side = z > 0 ? 0 : 1;
+        out[`p${h * 5}`] = r4(Math.max(0, Math.min(1, touchReal(model.touch, k, side, touchP(p, k, side, z, side ? r.down.sd : r.up.sd)))));
+      }
     }
     touch.push(out);
   }
@@ -1088,23 +1162,26 @@ function settle(rec, rawBars) {
 }
 
 /**
- * Was a forecast right? One rule, stated on the screen:
- *   a call that LEANS (55% or more one way) is correct when the price went that way;
- *   a call with no lean is correct when the price ended inside its band.
+ * Was a forecast right? Two questions, answered apart (30 Dec 2026):
+ *   THE SIDE   only a call that LEANS (55% or more one way) named one; it is right when the price ended on that side, and a price
+ *              that ended exactly where it began was no such move: wrong;
+ *   THE BAND   did the price end inside it? Asked of every forecast.
+ * A call without a lean used to count as "correct" whenever the price ended inside a band made to hold seven in ten outcomes: most
+ * calls have no lean, so the screen said "14 of 20 correct" of a forecaster that is right about the side one time in two.
  * @param f the forecast for a horizon { price, low, high, pct, pUp }   @param a what happened (from settle)
  */
 function verdictOf(f, a) {
   if (!f || !a) return null;
   const p = Math.max(f.pUp, 1 - f.pUp);
   const lean = p >= NO_EDGE;
-  const flat = a.right === null || a.right === undefined; // the price ended exactly where it started: no direction to judge
-  const basis = lean && !flat ? "direction" : "band";
-  const ok = basis === "direction" ? Boolean(a.right) : Boolean(a.inBand);
+  const flat = a.right === null || a.right === undefined; // the price ended exactly where it started
+  const basis = lean ? "direction" : "none";
+  const ok = lean ? Boolean(a.right) : null;
   return { ok, basis, side: lean ? (f.pUp >= 0.5 ? "up" : "down") : null, p: r4(p), right: flat ? null : Boolean(a.right), inBand: Boolean(a.inBand), forecast: f.price, low: f.low, high: f.high, actual: a.price, missPct: a.miss, movePct: a.pct };
 }
 
 module.exports = {
-  BAR, OPEN_MIN, SESSION_BARS, HORIZONS, REACH, TARGETS, FEATURES, D, T, MAXH, DECAY_DAY, LAMBDA, BUCKETS, MIN_ROWS, NO_EDGE, BINS,
+  BAR, OPEN_MIN, SESSION_BARS, HORIZONS, REACH, TARGETS, FEATURES, D, T, MAXH, DECAY_DAY, LAMBDA, BUCKETS, MIN_ROWS, NO_EDGE, BINS, TOUCH_MIN, emptyTouch, touchMerge, touchReal, touchTable,
   phi, cleanBars, slotOf, minOf, daysBetween, tIndex, closeOf,
   buildProfile, marketFromStocks, marketFromBars, dayRows, dayStat, priorContext,
   Stats, fit, solve, dot,

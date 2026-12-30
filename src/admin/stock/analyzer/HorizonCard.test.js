@@ -96,8 +96,8 @@ test("a 5-minute call beside the 15-minute one, and the check: each forecast con
     headline5: { minutesAhead: 4, at: "2026-11-17T05:40:00.000Z", h: 1, price: 1083.4, pct: 0.08, low: 1082, high: 1084.8, pUp: 0.58, sdPct: 0.1, call: { word: "LEANS UP", side: "up", p: 0.58, grade: "C" } },
     checks: {
       rule: "A call that leans (55% or more one way) is CORRECT when the price went that way by its time; a call with no lean is CORRECT when the price ended inside its band.",
-      h5: { minutes: 5, last: check(5, true), recent: [], n: 20, ok: 13, pct: 0.65, all: { n: 480, ok: 290, pct: 0.6042 } },
-      h15: { minutes: 15, last: check(15, false), recent: [], n: 20, ok: 11, pct: 0.55, all: { n: 480, ok: 271, pct: 0.5646 } },
+      h5: { minutes: 5, last: check(5, true), recent: [], n: 9, ok: 6, pct: 0.67, band: { n: 20, ok: 14, pct: 0.7 }, all: { n: 480, ok: 290, pct: 0.6042 } },
+      h15: { minutes: 15, last: check(15, false), recent: [], n: 7, ok: 3, pct: 0.43, band: { n: 20, ok: 13, pct: 0.65 }, all: { n: 480, ok: 271, pct: 0.5646 } },
       learned: { at: "2026-11-17T05:30:00.000Z", n: 41, b5: [0.01, 0.012], b15: [-0.02, -0.031], text: "Learned from the last check (right or wrong, every check counts): SBIN's own correction for 5 minutes moved +0.010σ → +0.012σ, for 15 minutes moved −0.020σ → −0.031σ — from 41 checked forecasts of this stock." },
     },
     history: [{ at: "2026-11-17T05:30:00.000Z", price: 1080, forecast: 1081.2, actual: 1079.8, missPct: 0.13, inBand: true, right: false, pUp: 0.61, v5: check(5, true), v15: check(15, false) }],
@@ -113,16 +113,16 @@ test("a 5-minute call beside the 15-minute one, and the check: each forecast con
   expect(five).toContain("(4 min ahead)");
   expect(five).toContain("chance higher 58%");
   // the check: one correct, one wrong, each with what was said and what happened
-  const box = screen.getByRole("group", { name: "The check: was each forecast correct?" });
+  const box = screen.getByRole("group", { name: "The check: was each forecast right?" });
   expect(box.querySelectorAll(".hz-v--ok")).toHaveLength(1);
   expect(box.querySelectorAll(".hz-v--no")).toHaveLength(1);
-  expect(box.textContent).toContain("✓ Correct");
+  expect(box.textContent).toContain("✓ Right");
   expect(box.textContent).toContain("✗ Wrong");
   expect(box.textContent).toContain("it said UP (61%): 1,080.00 → 1,081.20");
   expect(box.textContent).toContain("It was 1,079.80 (−0.02%), inside its band");
-  expect(box.textContent).toContain("last 20: 13 correct (65%)");
-  expect(box.textContent).toContain("last 20: 11 correct (55%)");
-  expect(box.textContent).toContain("every stock: 271 of 480 (56%)");
+  expect(box.textContent).toContain("last 20: side right 6 of 9 · inside the band 14");
+  expect(box.textContent).toContain("last 20: side right 3 of 7 · inside the band 13");
+  expect(box.textContent).toContain("every stock: side right 271 of 480 (56%)");
   expect(box.textContent).toContain("Learned from the last check (right or wrong, every check counts)");
   expect(box.textContent).toContain("A call that leans (55% or more one way) is CORRECT");
   // the reasons say which way each one pushes
@@ -139,7 +139,7 @@ test("before anything has been checked the check says so, and an older server's 
   const none = { minutes: 5, last: null, recent: [], n: 0, ok: 0, pct: null, all: { n: 0, ok: 0, pct: null } };
   api.mockResolvedValue({ ...view, checks: { rule: "The rule.", h5: none, h15: { ...none, minutes: 15 }, learned: null } });
   render(<HorizonCard symbol="SBIN" />);
-  const box = await screen.findByRole("group", { name: "The check: was each forecast correct?" });
+  const box = await screen.findByRole("group", { name: "The check: was each forecast right?" });
   expect(box.querySelectorAll(".hz-v--wait")).toHaveLength(2);
   expect(box.textContent).toContain("no forecast of this stock has reached its time yet");
   expect(screen.queryByLabelText("The 5-minute forecast")).toBeNull();
@@ -199,7 +199,7 @@ test("the price bar's forecast chips: both calls and the check's count; the card
   const opened = jest.fn();
   const { container, unmount } = render(<ForecastChips state={{ data }} onOpen={opened} />);
   const chips = [...container.querySelectorAll(".fc-chip")].map((c) => `${c.className.replace("fc-chip", "").trim()}|${c.textContent}`);
-  expect(chips).toEqual(["is-down|5m▼ 58%", "is-up|15m▲ 66%", "fc-chip--check|check13/20"]);
+  expect(chips).toEqual(["is-down|5m▼ 58%", "is-up|15m▲ 66%", "fc-chip--check|side right13/20"]);
   fireEvent.click(screen.getByRole("button"));
   expect(opened).toHaveBeenCalled();
   unmount();

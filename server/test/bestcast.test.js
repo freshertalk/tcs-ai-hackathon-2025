@@ -82,19 +82,19 @@ test("weights follow the measured misses, shrunk toward the prior; they lead onl
   // made-up history: the live update is the sharpest, 'no change' next, the consensus the worst
   let day = 0;
   for (let i = 0; i < 400; i += 1) {
-    if (i % 100 === 0) day += 1;
+    if (i % 40 === 0) day += 1;
     const actual = 100.4 + (i % 2 ? 0.05 : -0.05);
     const rec = { key: "5", h: 1, nowPrice: 100.4, sigmaPct: 0.2, preds: { still: 100.4, forecaster: 100.1, update: actual + 0.01, consensus: 100.0, consensusUpdated: 100.35 }, prior: 100.0, learned: actual + 0.02, shown: { price: 100.0, low: 99.6, high: 100.4, lean: "down", tier: "slight" } };
-    B.learn(model, rec, actual, `2026-12-0${day}`);
+    B.learn(model, rec, actual, `2026-12-${String(day).padStart(2, "0")}`);
   }
   const w = B.weightsOf(model, "5", c.cands, false);
   assert.ok(w.learned.update > w.learned.forecaster && w.learned.update > w.learned.consensus, "the sharpest forecast weighs most");
   assert.ok(w.learned.consensus < 0.6, "the prior's pull fades as the evidence grows");
-  assert.equal(w.leads, true, "400 checks over 4 sessions, missing far less than the prior: proven");
+  assert.equal(w.leads, true, "400 checks over 10 sessions, missing far less than the prior: proven");
   assert.deepEqual(w.used, w.learned);
   const s = B.summaryOf(model, "5");
   assert.equal(s.checks, 400);
-  assert.equal(s.sessions, 4);
+  assert.equal(s.sessions, 10);
   assert.equal(s.learnedLeads, true);
   assert.ok(s.skill < 0, "what was SHOWN (the consensus) missed more than 'no change': said, not hidden");
   assert.equal(s.leanCalls, 400);

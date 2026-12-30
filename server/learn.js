@@ -49,7 +49,8 @@ class LearnWatch {
    * @param trading  the TradingService (the journal's trades of the day), optional
    * @param playbook the trading-skills file, optional
    */
-  constructor({ market, docs, flight = null, trading = null, playbook = null, now = () => Date.now(), log = console }) {
+  constructor({ market, docs, flight = null, trading = null, playbook = null, isTradingDay = weekday, now = () => Date.now(), log = console }) {
+    this.isTradingDay = isTradingDay;
     this.market = market;
     this.docs = docs;
     this.flight = flight;
@@ -201,7 +202,7 @@ class LearnWatch {
     const base = Date.parse(`${today}T00:00:00Z`);
     for (let i = includeToday ? 0 : 1; i <= 21; i += 1) {
       const d = new Date(base - i * 86400000).toISOString().slice(0, 10);
-      if (weekday(d) && ix.days[d] === undefined) out.push(d);
+      if (this.isTradingDay(d) && ix.days[d] === undefined) out.push(d);
     }
     return out;
   }
@@ -228,10 +229,10 @@ class LearnWatch {
   async _run({ force }) {
     const now = this.now();
     const today = istDate(now);
-    const over = minuteOfDay(now) >= 15 * 60 + 40 || !weekday(today);
-    const missing = this._missing(today, { includeToday: over && weekday(today) });
+    const over = minuteOfDay(now) >= 15 * 60 + 40 || !this.isTradingDay(today);
+    const missing = this._missing(today, { includeToday: over && this.isTradingDay(today) });
     // today (once the session is over, or again when asked), then at most three earlier days not yet seen
-    const due = [...(over && weekday(today) && (force || missing.includes(today)) ? [today] : []), ...missing.filter((d) => d !== today).slice(0, BACKFILL)];
+    const due = [...(over && this.isTradingDay(today) && (force || missing.includes(today)) ? [today] : []), ...missing.filter((d) => d !== today).slice(0, BACKFILL)];
     const studied = [];
     for (const d of due) studied.push(await this.studyDate(d));
     const { summary, lessons: written } = this.rebuild();
@@ -247,7 +248,7 @@ class LearnWatch {
   async tick() {
     const now = this.now();
     const today = istDate(now);
-    if (!weekday(today) || minuteOfDay(now) < 15 * 60 + 40) return;
+    if (!this.isTradingDay(today) || minuteOfDay(now) < 15 * 60 + 40) return;
     // 8 Dec 2026: the owner's hours (set by the app): minute bars are downloaded from 3:45 PM
     if (typeof this.downloadHold === "function" && this.downloadHold(now)) return;
     if (now - this._tryAt < 10 * 60000) return;

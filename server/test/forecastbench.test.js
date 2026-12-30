@@ -12,6 +12,8 @@ const B = require("../market/bench");
 const { Bench } = require("../bench");
 const { FileDocs } = require("../docs");
 
+const r1of = (x) => Math.round(x * 1000) / 10;
+
 /** Weekday dates from a start. */
 function dates(n, from = "2026-08-03") {
   const out = [];
@@ -38,6 +40,10 @@ test("one set of definitions: no lean is not judged, a flat move is not judged b
   assert.equal(c.judged, 2);
   assert.equal(c.hitPct, 50);
   assert.equal(c.bandN, 4);
+  // 30 Dec 2026: every leaning call is charged a round trip, the flat one too
+  const cost = require("../market/costs").roundTripPct();
+  assert.ok(Math.abs(c.netPct - ((0.2 - 0.2 + 0.01) / 3 - cost)) < 0.0011, `after charges ${c.netPct}`);
+  assert.equal(c.paidPct, r1of(0.2 > cost ? 1 / 3 : 0), "the share that made anything after charges");
   assert.equal(c.bandPct, 75);
   // the Brier score uses every stated chance on a move that was not flat (3 calls: 0.7→up, 0.3→up, 0.52→down)
   assert.equal(c.brierN, 3);

@@ -48,6 +48,7 @@ async function replayed(kind, me, rec, dates, opts) {
     yield { k: "start", kind, at: me.now(), stocks: needs.stocks, dates, own: me.model(), days: Object.fromEntries(rec.recordedDates().filter((d) => dates.includes(d.date)).map((d) => [d.date, d])) };
     for (const [key, v] of Object.entries(needs.model)) yield { k: "model", key, v };
     for (const s of needs.stocks) yield barsPart(needs.store, s);
+    yield { k: "index", bars: await needs.index(new Set(dates)) };
     for (const date of dates) yield* sessionParts(rec, date);
     yield { k: "go" };
   }
@@ -71,6 +72,7 @@ async function work(messages, send, log) {
   const store = new HandedStore();
   const model = {};
   const tapes = new Map();
+  let index = [];
   let start = null;
   let t0 = 0;
   for await (const m of messages) {
@@ -79,6 +81,7 @@ async function work(messages, send, log) {
       t0 = Date.now();
     } else if (m.k === "bars") store.take(m);
     else if (m.k === "model") model[m.key] = m.v;
+    else if (m.k === "index") index = m.bars;
     else if (m.k === "tape") tapes.set(m.date, m.rec);
     else if (m.k === "day") tapes.set(m.date, { day: { ...m.head, cols: {} } });
     else if (m.k === "cols") Object.assign(tapes.get(m.date).day.cols, m.cols);
@@ -93,7 +96,7 @@ async function work(messages, send, log) {
   const { Nowcast } = require("./nowcast");
   const { unpackDay } = require("./market/tapeflow");
   const docs = { read: (name, other) => other, items: () => [], write: () => {}, putItems: () => {} }; // the server writes, not this
-  const horizon = new Horizon({ market: {}, docs, history: () => store, universe: () => start.stocks, now, log });
+  const horizon = new Horizon({ market: {}, docs, history: () => store, universe: () => start.stocks, index: { bars: async () => index }, now, log });
   horizon._model = model;
   const dayOf = async (date) => {
     const t = tapes.get(date);

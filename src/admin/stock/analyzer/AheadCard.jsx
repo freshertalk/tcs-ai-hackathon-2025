@@ -196,7 +196,7 @@ function Check({ record, symbol, single = false }) {
       )}
       {record.trend && record.trend[3] && record.trend[3].n > 0 && (
         <p className="hz-dim">
-          Trend calls (the forecaster’s): {record.trend[1].ok} of {record.trend[1].n} correct at 5 minutes, {record.trend[3].ok} of {record.trend[3].n} at 15.
+          Trend calls (the forecaster’s): side right {record.trend[1].ok} of {record.trend[1].n} at 5 minutes, {record.trend[3].ok} of {record.trend[3].n} at 15.
         </p>
       )}
     </div>

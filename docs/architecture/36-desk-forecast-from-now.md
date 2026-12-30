@@ -50,7 +50,7 @@ each reading was scored against what the made-up market then did. A made-up mark
    quotes call for the followed stocks, never more than 2.5 seconds, never fails the page.
 7. **One number on the Desk** — see section 5.
 
-What still decides who leads is unchanged: the learned weights lead only after 150 checks over 3 sessions and only while
+What still decides who leads is unchanged: the learned weights lead only after 150 checks over 10 sessions and only while
 they miss at least 2% less than what would lead otherwise (the baseline is now the better of the prior and the carried
 forecast, so the bar is higher than before).
 

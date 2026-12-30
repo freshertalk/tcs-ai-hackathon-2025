@@ -106,8 +106,9 @@ function measureFollow(nifty, us, { minMove = 0.5 } = {}) {
  * @param world    the world brief (web search by the paid model), or null
  * @param options  the Nifty's option chain read (options.js), or null
  * @param history  overseas daily closes { spx, ixic, dax, n225 } or null
+ * @param record   how the kept morning leans turned out (server/worldlean.js): a lean is firm only when its record is proven
  */
-function buildMarketForecast({ phase = "pre", nifty = null, kite = {}, tide = null, global = null, world = null, options = null, history = null, nextSession = null, social = null, giftGap = null } = {}) {
+function buildMarketForecast({ phase = "pre", nifty = null, kite = {}, tide = null, global = null, world = null, options = null, history = null, nextSession = null, social = null, giftGap = null, record = null } = {}) {
   // one table of every cue, the provider's numbers first, the world brief filling gaps
   const rows = new Map();
   const put = (id, row) => {
@@ -181,7 +182,8 @@ function buildMarketForecast({ phase = "pre", nifty = null, kite = {}, tide = nu
   const agreeW = side ? votes.filter((v) => Math.sign(v.vote) === side && Math.abs(v.vote) >= 0.1).reduce((a, v) => a + v.weight, 0) : 0;
   const agreement = wsum ? Math.round((agreeW / wsum) * 100) : 0;
   const word = score >= 20 ? "up" : score <= -20 ? "down" : "sideways";
-  const firm = Math.abs(score) >= 20 && agreement >= 60;
+  const agreed = Math.abs(score) >= 20 && agreement >= 60; // the cues agree; whether the day follows them is for the record to say
+  const firm = agreed && (!record || record.proven);
 
   // the measured follow: the Nifty's opens against the S&P 500's previous session
   const follow = history && history.spx && nifty && nifty.daily ? measureFollow(nifty.daily, history.spx) : null;
@@ -248,7 +250,9 @@ function buildMarketForecast({ phase = "pre", nifty = null, kite = {}, tide = nu
   if (follow && num(follow.r2) && follow.r2 < 0.15) cautions.push(`Overnight US moves explained only ${Math.round(follow.r2 * 100)}% of the Nifty's opening gaps over ${follow.days} days: GIFT Nifty and the morning's own news matter more.`);
 
   const forWhen = live ? "the rest of today's session" : nextSession ? `the session on ${nextSession}` : "the next session";
-  const headline = live
+  const headline = agreed && !firm
+    ? `${live ? "" : open ? `NSE likely to see ${open.label}; ` : ""}the cues for ${live ? "the rest of today" : "the day"} lean ${word.toUpperCase()} (${agreement}% agree), a lean not proven yet`.replace(/^t/, "T")
+    : live
     ? firm
       ? `The rest of today leans ${word.toUpperCase()} (${agreement}% of the cues agree)`
       : `No firm lean for the rest of today (${agreement}% agree)`
@@ -263,7 +267,7 @@ function buildMarketForecast({ phase = "pre", nifty = null, kite = {}, tide = nu
     phase,
     for: forWhen,
     headline,
-    lean: { score, word, agreement, firm },
+    lean: { score, word, agreement, firm, ...(record ? { record } : {}) },
     open,
     range,
     votes: votes.sort((a, b) => Math.abs(b.vote * b.weight) - Math.abs(a.vote * a.weight)),

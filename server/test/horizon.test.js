@@ -203,7 +203,7 @@ test("the service trains on the stored history, forecasts 15+ minutes ahead, sco
   assert.ok(Date.parse(view.headline5.at) < Date.parse(view.headline.at), "it is for an earlier time than the 15-minute call");
   assert.ok(["UP", "DOWN", "LEANS UP", "LEANS DOWN", "NO CLEAR LEAN"].includes(view.headline5.call.word));
   assert.ok(Array.isArray(view.why5));
-  assert.match(view.checks.rule, /leans \(55% or more one way\) is CORRECT when the price went that way/);
+  assert.match(view.checks.rule, /leans \(55% or more one way\) is RIGHT when the price ended that way; a call without a lean named no side/);
   assert.equal(view.checks.h15.n, 0, "nothing has been checked yet");
   assert.equal(view.checks.learned, null);
 
@@ -216,10 +216,10 @@ test("the service trains on the stored history, forecasts 15+ minutes ahead, sco
   assert.ok(again.history[0].actual != null && again.history[0].forecast != null);
   // the check: every kept forecast is confirmed correct or not, at 5 and at 15 minutes, by the one stated rule
   for (const side of [again.checks.h5, again.checks.h15]) {
-    assert.ok(side.n >= 1 && side.ok <= side.n && side.last && typeof side.last.ok === "boolean", JSON.stringify(side));
-    assert.ok(["direction", "band"].includes(side.last.basis));
+    assert.ok(side.band.n >= 1 && side.ok <= side.n && side.n <= side.band.n && side.last, JSON.stringify(side));
+    assert.ok(["direction", "none"].includes(side.last.basis));
     assert.ok(Number.isFinite(side.last.forecast) && Number.isFinite(side.last.actual) && Number.isFinite(side.last.from));
-    assert.equal(side.last.ok, side.last.basis === "direction" ? side.last.right : side.last.inBand, "the verdict follows the rule");
+    assert.equal(side.last.ok, side.last.basis === "direction" ? Boolean(side.last.right) : null, "the verdict follows the rule");
     assert.ok(side.all.n >= side.n, "and the count over every stock followed is kept too");
   }
   assert.equal(again.checks.h5.minutes, 5);
@@ -538,11 +538,12 @@ test("the 5-minute headline, the stock's own correction per horizon, and the one
   assert.deepEqual([H.verdictOf(f(0.62), a(100.6, true, false)).ok, H.verdictOf(f(0.62), a(100.6, true, false)).basis], [true, "direction"]);
   assert.equal(H.verdictOf(f(0.62), a(99.95, false, true)).ok, false, "inside the band, but it said up and the price fell: wrong");
   assert.equal(H.verdictOf(f(0.38), a(99.7, true, false)).side, "down");
-  // a call with no lean is judged on its band
-  assert.deepEqual([H.verdictOf(f(0.52), a(100.1, true, true)).ok, H.verdictOf(f(0.52), a(100.1, true, true)).basis], [true, "band"]);
-  assert.equal(H.verdictOf(f(0.52), a(101, true, false)).ok, false);
-  // a price that ended exactly where it was has no direction to judge: the band decides
-  assert.equal(H.verdictOf(f(0.7), a(100, null, true)).basis, "band");
+  // 30 Dec 2026: a call with no lean named no side, so it is neither right nor wrong; its band is counted apart
+  const none = H.verdictOf(f(0.52), a(100.1, true, true));
+  assert.deepEqual([none.ok, none.basis, none.side, none.inBand], [null, "none", null, true]);
+  assert.deepEqual([H.verdictOf(f(0.52), a(101, true, false)).ok, H.verdictOf(f(0.52), a(101, true, false)).inBand], [null, false]);
+  // a price that ended exactly where it was did not go the way the call said
+  assert.deepEqual([H.verdictOf(f(0.7), a(100, null, true)).ok, H.verdictOf(f(0.7), a(100, null, true)).basis], [false, "direction"]);
   assert.equal(H.verdictOf(f(0.7), null), null, "not checked before its time");
   assert.equal(H.verdictOf(null, a(100, true, true)), null);
 });

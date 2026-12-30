@@ -107,7 +107,7 @@ test("the check is on the card: how often a warned reversal really came, for thi
   const lines = screen.getAllByText(/Reversal warning, 15 min:/).map((b) => b.closest("li").textContent);
   expect(lines[0]).toMatch(/said 4 times: it turned 2 \(50%; usual 29%\)/);
   expect(lines[1]).toMatch(/said 22 times: it turned 9 \(41%; usual 29%\)/);
-  expect(screen.getByText(/Trend calls \(the forecaster’s\): 19 of 30 correct at 5 minutes, 17 of 30 at 15/)).toBeTruthy();
+  expect(screen.getByText(/Trend calls \(the forecaster’s\): side right 19 of 30 at 5 minutes, 17 of 30 at 15/)).toBeTruthy();
   // details: the measured record per call, and which calls are used
   expect(screen.queryByText(/Measured on sessions the model had not seen/)).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Details" }));

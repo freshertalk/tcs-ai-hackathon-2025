@@ -149,10 +149,10 @@ test("training with the honest recipe: split by session, a fair sample, per-hori
   const out2 = await svc2.train({ trigger: "test" });
   const m2 = svc2.model();
   assert.equal(m2.recipe, H.RECIPE);
-  assert.equal(out2.validation.split, "by session");
+  assert.equal(out2.validation.split, "by session, the earlier half chooses");
   assert.equal(out2.validation.scales, "point in time");
   assert.ok(out2.validation.chooseSessions > 0 && out2.validation.measureSessions > 0);
-  assert.ok(Math.abs(out2.validation.chooseSessions - out2.validation.measureSessions) <= 1, "the unseen sessions alternate between the halves");
+  assert.ok(Math.abs(out2.validation.chooseSessions - out2.validation.measureSessions) <= 1, "half of the unseen sessions choose, the later half measures");
   assert.ok(out2.validation.choose > 1000 && out2.validation.measure > 1000);
   assert.deepEqual(m2.bandK, [1, 1, 1, 1, 1]);
   assert.ok(m2.bandT.length === 5 && m2.bandT.every((r) => r.length === H.PARTS.length && r.every((v) => v >= 0.6 && v <= 2.2)), "a width for each part of the day");
@@ -407,4 +407,81 @@ test("the band has its own width for each part of the day: learned from unseen r
   day.held[0][5] = [20, 2];
   const n = H.bandTStep(H.HORIZONS.map(() => H.PARTS.map(() => 1)), day);
   assert.ok(n[0][0] > 1.1 && n[0][4] < 1 && n[0][5] === 1);
+});
+
+/* --------------------------------------------------------------------------- 30 Dec 2026: one market series, and what a stated chance is worth */
+test("the market in learning is the index the live forecast reads: its stored sessions first, the stocks' average only for a session it lacks", async () => {
+  const dates = weekdays("2026-01-05", 70);
+  const w = world(dates, 14, { seed: 23 });
+  const index = [];
+  for (const d of dates.slice(3)) {
+    let p = 25000;
+    for (let i = 0; i < 75; i += 1) {
+      const o = p;
+      p *= 1 + w.mkt.get(d)[i];
+      index.push({ t: openMs(d) + i * 300000, o, h: Math.max(o, p), l: Math.min(o, p), c: p, v: 0 });
+    }
+  }
+  const store = { on: false };
+  const names = w.stocks.map((s) => s.symbol);
+  const svc = new Horizon({
+    market: { mode: () => "off" },
+    docs: mkdocs(),
+    history: () => fakeHistory(w.stocks),
+    universe: () => names,
+    index: { bars: async () => (store.on ? index : []), sessions: () => (store.on ? dates.length - 3 : 0) },
+    now: () => Date.parse("2026-06-01T12:00:00Z"),
+    log: quiet,
+  });
+  const before = await svc._marketMoves(names);
+  assert.equal(before.share, 0);
+  store.on = true;
+  const after = await svc._marketMoves(names);
+  assert.ok(Math.abs(after.share - 67 / 70) < 1e-9);
+  assert.ok(Math.abs(after.mkt.get(dates[10])[20] - w.mkt.get(dates[10])[20]) < 1e-9, "the index's own move");
+  assert.deepEqual(after.mkt.get(dates[0]), before.mkt.get(dates[0]), "a session the index lacks: the average");
+  assert.notEqual(before.mkt.get(dates[10])[20], after.mkt.get(dates[10])[20]);
+  // with every wanted session in the index no stock is opened at all
+  const real = svc._days;
+  let opened = 0;
+  svc._days = (s) => ((opened += 1), real.call(svc, s));
+  assert.equal((await svc._marketMoves(names, new Set([dates[20], dates[21]]))).share, 1);
+  assert.equal(opened, 0);
+  svc._days = real;
+  // a model taught on the average is taught once more when the index's year has come, and not again after that
+  await svc.train({ trigger: "test" });
+  const m = svc.model();
+  const h = fakeHistory(w.stocks);
+  assert.equal(m.market, "NIFTY 50");
+  assert.equal(svc._indexCame(m, h), false);
+  assert.equal(svc._indexCame({ ...m, market: "average" }, h), true);
+  store.on = false;
+  assert.equal(svc._indexCame({ ...m, market: "average" }, h), false, "not before it is there");
+  // the chance of touching a level was measured on the sessions that chose nothing
+  const table = H.touchTable(m.touch);
+  assert.ok(table[0].minutes === 15 && table[0].bins.length >= 4, JSON.stringify(table));
+});
+
+test("a stated chance of touching a level becomes what such a statement has been worth, and never falls as the stated chance grows", () => {
+  const touch = H.emptyTouch();
+  const bins = touch[0][0];
+  // said 35%, came 20%; said 45%, came 18% (a wobble: the two are pooled); said 75%, came 60%; said 95%: too few to believe
+  bins[3] = [1000, 350, 200];
+  bins[4] = [1000, 450, 180];
+  bins[7] = [1000, 750, 600];
+  bins[9] = [50, 47, 1];
+  const real = (p) => H.touchReal(touch, 0, 0, p);
+  assert.ok(Math.abs(real(0.4) - 0.19) < 0.001);
+  assert.ok(Math.abs(real(0.75) - 0.6) < 0.001);
+  assert.deepEqual([real(0), real(1)], [0, 1]);
+  let last = -1;
+  for (let p = 0; p <= 1.0001; p += 0.01) {
+    const r = real(Math.min(1, p));
+    assert.ok(r >= last - 1e-9, `${p}: ${r} after ${last}`);
+    last = r;
+  }
+  assert.equal(H.touchReal(touch, 0, 1, 0.4), 0.4, "nothing measured on the other side: as stated");
+  assert.equal(H.touchReal(null, 0, 0, 0.4), 0.4);
+  // older evidence fades, the new is added
+  assert.deepEqual(H.touchMerge(touch, touch)[0][0][3], [1970, 689.5, 394]);
 });

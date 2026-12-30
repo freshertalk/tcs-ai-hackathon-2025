@@ -166,15 +166,24 @@ function NowcastLine({ r, leads }) {
   );
 }
 
-/** Correct or wrong, as a small badge (or "not yet" while the forecast's time has not come). */
+/** Was the side right? A small badge; a forecast that named no side is neither right nor wrong ("not yet" while its time has not come). */
 function Verdict({ v }) {
   if (!v) return <span className="hz-v hz-v--wait">not yet</span>;
+  if (v.ok === null)
+    return (
+      <span className="hz-v hz-v--wait" data-tip="It leaned to neither side, so there is no side to be right about. Its band is counted apart.">
+        no side named
+      </span>
+    );
   return (
-    <span className={`hz-v hz-v--${v.ok ? "ok" : "no"}`} data-tip={v.basis === "direction" ? "It leaned one way, so it is judged on the direction the price took." : "It had no lean, so it is judged on whether the price ended inside its band."}>
-      {v.ok ? "✓ Correct" : "✗ Wrong"}
+    <span className={`hz-v hz-v--${v.ok ? "ok" : "no"}`} data-tip="It leaned one way, so it is judged on the side the price ended on.">
+      {v.ok ? "✓ Right" : "✗ Wrong"}
     </span>
   );
 }
+
+/** Whether the move it expects would pay for a trade, in one short line. */
+const costLine = (h) => (h && h.cost && !h.cost.covered ? `${sgn(h.pct)} does not cover the ${h.cost.pct.toFixed(2)}% a round trip costs` : "");
 
 const said = (v) => (v.side ? `${v.side === "up" ? "UP" : "DOWN"} (${pc(v.p)})` : "no clear lean");
 
@@ -194,26 +203,26 @@ function CheckSide({ s, compact }) {
       ) : (
         <span>no forecast of this stock has reached its time yet</span>
       )}
-      {s.n > 0 && (
-        <i>
-          last {s.n}: {s.ok} correct ({pc(s.pct)})
+      {s.band && s.band.n > 0 && (
+        <i data-tip="The band is made to hold about 70 of 100 outcomes: near 70% it is as wide as it says.">
+          last {s.band.n}: {s.n ? `side right ${s.ok} of ${s.n}` : "no side named"} · inside the band {s.band.ok}
         </i>
       )}
       {s.all && s.all.n > s.n && (
-        <i data-tip="Every forecast kept for every stock followed, over the last 45 days.">
-          every stock: {s.all.ok.toLocaleString("en-IN")} of {s.all.n.toLocaleString("en-IN")} ({pc(s.all.pct)})
+        <i data-tip="Every forecast that named a side, for every stock followed, over the last 45 days. A coin is right half the time.">
+          every stock: side right {s.all.ok.toLocaleString("en-IN")} of {s.all.n.toLocaleString("en-IN")} ({pc(s.all.pct)})
         </i>
       )}
     </li>
   );
 }
 
-/** The check: every forecast kept is confirmed correct or wrong when its time comes — and learned from either way. */
+/** The check: every forecast kept is held against what happened when its time comes, and learned from either way. */
 function Checks({ c, compact }) {
   if (!c || !c.h5 || !c.h15) return null;
   return (
-    <div className="hz-check" role="group" aria-label="The check: was each forecast correct?">
-      <h4 data-tip={c.rule}>The check: was it correct?</h4>
+    <div className="hz-check" role="group" aria-label="The check: was each forecast right?">
+      <h4 data-tip={c.rule}>The check: was it right?</h4>
       <ul>
         <CheckSide s={c.h5} compact={compact} />
         <CheckSide s={c.h15} compact={compact} />
@@ -394,13 +403,13 @@ export function ForecastChips({ state, onOpen, ahead = null, cast = null }) {
       type="button"
       className="sv__fc"
       onClick={onOpen}
-      data-tip={`The forecast: the 5-minute call for ${d.headline5 ? clock(d.headline5.at) : "—"} and the 15-minute call for ${clock(d.headline.at)} (${inr(d.headline.price)}, ${sgn(d.headline.pct)}). The arrow is the side it leans to, the number the chance it gives that side.${k && k.n ? ` Of this stock's last ${k.n} checked 15-minute forecasts, ${k.ok} were correct.` : ""} ${early ? ` Early call: ${ah.read}` : ""} Press for the full forecast and the check.`}
+      data-tip={`The forecast: the 5-minute call for ${d.headline5 ? clock(d.headline5.at) : "—"} and the 15-minute call for ${clock(d.headline.at)} (${inr(d.headline.price)}, ${sgn(d.headline.pct)}). The arrow is the side it leans to, the number the chance it gives that side.${costLine(d.headline) ? ` Too small to trade: ${costLine(d.headline)}.` : ""}${k && k.n ? ` Of this stock's last ${k.band ? k.band.n : 20} checked 15-minute forecasts, ${k.n} named a side and ${k.ok} of those were right.` : ""} ${early ? ` Early call: ${ah.read}` : ""} Press for the full forecast and the check.`}
     >
       {chip("5m", d.headline5)}
       {chip("15m", d.headline)}
       {k && k.n > 0 && (
         <span className="fc-chip fc-chip--check">
-          <small>check</small>
+          <small>side right</small>
           <b>
             {k.ok}/{k.n}
           </b>
@@ -506,7 +515,7 @@ export default function HorizonCard({ symbol, enabled = true, compact = false, s
                 <div className="hz-box" data-tip={head.basis === "live" ? "The chance that the price is higher at that time than the price traded now." : "The model's chance that the price is higher at that time than now."}>
                   <small>Chance higher</small>
                   <b>{pc(head.pUp)}</b>
-                  <span>{call && call.grade !== "none" ? `grade ${call.grade}` : "no edge"}</span>
+                  <span data-tip={costLine(head)}>{call && call.grade !== "none" ? (costLine(head) ? "too small to trade" : `grade ${call.grade}`) : "no edge"}</span>
                 </div>
               </div>
               {head5 && (
@@ -519,7 +528,7 @@ export default function HorizonCard({ symbol, enabled = true, compact = false, s
                     band {num(head5.low)} – {num(head5.high)}
                   </span>
                   <span>chance higher {pc(head5.pUp)}</span>
-                  <span>{call5 && call5.grade !== "none" ? `grade ${call5.grade}` : "no edge"}</span>
+                  <span data-tip={costLine(head5)}>{call5 && call5.grade !== "none" ? (costLine(head5) ? "too small to trade" : `grade ${call5.grade}`) : "no edge"}</span>
                 </p>
               )}
               {d.levels && d.levels.length > 0 && (

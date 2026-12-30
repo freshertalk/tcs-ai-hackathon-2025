@@ -218,7 +218,8 @@ function score(df, lf, ctx = {}) {
     }
   }
   // context
-  if (ctx.world && num(ctx.world.score) && Math.abs(ctx.world.score) >= 10) {
+  // 30 Dec 2026: a lean whose record does not beat chance adds nothing (server/worldlean.js)
+  if (ctx.world && ctx.world.proven !== false && num(ctx.world.score) && Math.abs(ctx.world.score) >= 10) {
     const pts = Math.round(clamp(Math.abs(ctx.world.score) * (ctx.world.firm ? 0.1 : 0.06), 0, 8));
     if (pts) add(ctx.world.score > 0 ? "long" : "short", "world", pts, `The NSE forecast from the world (GIFT Nifty, the US, Asia) leans ${ctx.world.word || (ctx.world.score > 0 ? "up" : "down")}${ctx.world.firm ? ", firmly" : ""}.`);
   }

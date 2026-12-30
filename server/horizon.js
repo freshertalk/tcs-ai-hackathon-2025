@@ -21,6 +21,7 @@
 // It reads the market. It never trades and asks no AI model (it uses an AI read that already exists, when there is
 // one). A forecast is a probability and a range: it is measured, never promised.
 
+const COSTS = require("./market/costs");
 const H = require("./market/horizon");
 const B = require("./market/boost"); // the decision trees: the forecaster's nonlinear stage (22 Nov 2026)
 const N = require("./market/nowcast"); // the live-price update between bar closes (8 Dec 2026)
@@ -34,6 +35,7 @@ const MODEL = "market/horizon-model.json";
 const LEARNING = "horizon_learning"; // one record per training and per evening: what was chosen and what was learned
 const SECTION = "## What the desk has measured about the next 15 minutes (written by itself after every evening's learning)";
 const INDEX = "NIFTY 50";
+const INDEX_BARS = 60; // a session of the index with fewer 5-minute bars than this is not used in learning
 const SYMBOL_RE = /^[A-Z0-9][A-Z0-9&._ -]{0,24}$/;
 const OPEN_FROM = 9 * 60 + 20;
 const OPEN_TO = 15 * 60 + 30;
@@ -109,7 +111,7 @@ function capOf(st) {
  * explained variance lower by more than 0.02 and direction lower by more than one point. Returns the reason, or "".
  */
 function keepOldModel(old, neu) {
-  if (!old || !old.W || !neu || old.version !== neu.version || (old.recipe || 1) !== (neu.recipe || 1) || old.boost === undefined) return "";
+  if (!old || !old.W || !neu || old.version !== neu.version || (old.recipe || 1) !== (neu.recipe || 1) || (old.market || "average") !== (neu.market || "average") || old.boost === undefined) return "";
   const at15 = (m) => ((m.validation && m.validation.horizons) || []).find((x) => x.h === 3) || null;
   const a = at15(old);
   const b = at15(neu);
@@ -173,7 +175,15 @@ const WHY = {
   vwSide: ["the last closes held above VWAP", "the last closes held below VWAP"],
   sqz: ["a rise out of a quiet stretch", "a fall out of a quiet stretch"],
 };
-const CHECK_RULE = "A call that leans (55% or more one way) is CORRECT when the price went that way by its time; a call with no lean is CORRECT when the price ended inside its band. Every forecast kept is checked this way, 5 and 15 minutes after it was made.";
+const CHECK_RULE = "Two questions, asked of every forecast kept, 5 and 15 minutes after it was made. The side: a call that leans (55% or more one way) is RIGHT when the price ended that way; a call without a lean named no side and counts for nothing here. The band: did the price end inside it (it is made to hold about 70 in 100).";
+const GRADE_CALLS = 300; // live calls of one strength, from…
+const GRADE_DAYS = 5; // …this many sessions, before their record speaks instead of the test on past sessions
+
+/** 30 Dec 2026: what the forecast move is worth after a round trip's charges and slippage (market/costs.js), as every plan counts them. */
+function costOf(pct) {
+  const need = COSTS.roundTripPct();
+  return { pct: need, covered: num(pct) && Math.abs(pct) > need };
+}
 
 /** The slot after a session's last bar, when the session ran into the afternoon; otherwise the usual 75 (3:30 PM). */
 function closeSlotOf(rawBars) {
@@ -189,11 +199,15 @@ class Horizon {
    * @param history   () => the paper robot's HistoryStore (bars(symbol), record(symbol), status(), needs(), sync())
    * @param universe  () => the NIFTY 100's symbols
    * @param ai        the AiService, optional (its last live read for a stock; no model is asked)
+   * @param index     NIFTY 50's stored 5-minute bars, optional (server/index-history.js): the market's series in learning is then
+   *                  the one the live forecast reads
    * @param flow      the market recorder (or () => it), optional: tiltFor(symbol, barEndMs) → the order book and open
    *                  interest recorded at that minute and the correction they have earned (server/recorder.js)
    */
-  constructor({ market, docs, history, universe, ai = null, playbook = null, flow = null, guard = null, now = () => Date.now(), log = console }) {
+  constructor({ market, docs, history, universe, ai = null, playbook = null, flow = null, guard = null, index = null, isTradingDay = weekday, now = () => Date.now(), log = console }) {
     this.flow = flow;
+    this.index = index; // { bars: async () => NIFTY 50's stored 5-minute bars, sessions: () => how many sessions they cover }, optional
+    this.isTradingDay = isTradingDay;
     // automatic training / learning never right after a start, and never again at once after a run the server did not live
     // through (server/train-guard.js — the 502 loop of 21 Nov 2026); optional: without it, nothing changes
     this.guard = guard;
@@ -328,6 +342,59 @@ class Horizon {
     return ctx;
   }
 
+  /* --------------------------------------------------------------------------- the market's own moves, in learning */
+  /** NIFTY 50's stored sessions as 5-minute returns: Map date → Float64Array(75); empty without a store. @param want only these dates */
+  async _indexMoves(want = null) {
+    const out = new Map();
+    let bars = [];
+    try {
+      bars = this.index && typeof this.index.bars === "function" ? (await this.index.bars()) || [] : [];
+    } catch (err) {
+      this.log.error(`[horizon] ${INDEX}'s stored bars could not be read: ${err.message}`);
+    }
+    for (const [date, raw] of sessions(bars)) if ((!want || want.has(date)) && H.cleanBars(raw).length >= INDEX_BARS) out.set(date, H.marketFromBars(raw));
+    return out;
+  }
+
+  /**
+   * The market's 5-minute returns by date, for learning. 30 Dec 2026: these are NIFTY 50's own bars, the very series the live forecast
+   * reads. The weights used to be fitted on the average of the stocks and then multiplied by the index's moves: two series that agree
+   * only 0.91 after 9:30 and 0.82 in the first quarter of an hour. A session the index's store does not hold (its year is downloaded
+   * the first evening) still takes the stocks' average.
+   * @returns { mkt: Map date → Float64Array(75), share: the part of the sessions that came from the index }
+   */
+  async _marketMoves(stocks, want = null, each = () => {}) {
+    const mkt = await this._indexMoves(want);
+    if (want && [...want].every((d) => mkt.has(d))) return { mkt, share: 1 }; // the stocks need not be opened for it
+    const acc = new Map();
+    const seen = new Set();
+    for (const s of stocks) {
+      for (const [date, raw] of this._days(s)) {
+        if (want && !want.has(date)) continue;
+        seen.add(date);
+        if (mkt.has(date)) continue;
+        const bars = H.cleanBars(raw);
+        let a = acc.get(date);
+        if (!a) acc.set(date, (a = { s: new Float64Array(H.SESSION_BARS), c: new Float64Array(H.SESSION_BARS) }));
+        for (let i = 0; i < bars.length; i += 1) {
+          const prev = i ? bars[i - 1].c : bars[i].o;
+          a.s[bars[i].s] += (bars[i].c - prev) / prev;
+          a.c[bars[i].s] += 1;
+        }
+      }
+      each();
+      await tick();
+    }
+    for (const date of [...mkt.keys()]) if (!seen.has(date)) mkt.delete(date); // a session no stock holds teaches nothing
+    const share = seen.size ? mkt.size / seen.size : 0;
+    for (const [date, a] of acc) {
+      const v = new Float64Array(H.SESSION_BARS);
+      for (let i = 0; i < H.SESSION_BARS; i += 1) v[i] = a.c[i] >= 10 ? a.s[i] / a.c[i] : NaN;
+      mkt.set(date, v);
+    }
+    return { mkt, share };
+  }
+
   /* --------------------------------------------------------------------------- training from the whole history */
   jobView() {
     return this._job ? { ...this._job } : null;
@@ -360,29 +427,8 @@ class Horizon {
   async _train(stocks, recipe = H.RECIPE, trigger = "manual") {
     const job = this._job;
     const honest = recipe >= 2; // recipe 2 (8 Dec 2026): point-in-time scales, a split by session, a fair sample, per-horizon calibration
-    // pass A: the market's own 5-minute moves (an average of the stocks), date by date
-    const mktAcc = new Map();
-    for (const s of stocks) {
-      const days = this._days(s);
-      for (const [date, raw] of days) {
-        const bars = H.cleanBars(raw);
-        let m = mktAcc.get(date);
-        if (!m) mktAcc.set(date, (m = { s: new Float64Array(H.SESSION_BARS), c: new Float64Array(H.SESSION_BARS) }));
-        for (let i = 0; i < bars.length; i += 1) {
-          const prev = i ? bars[i - 1].c : bars[i].o;
-          m.s[bars[i].s] += (bars[i].c - prev) / prev;
-          m.c[bars[i].s] += 1;
-        }
-      }
-      job.done += 1;
-      await tick();
-    }
-    const mkt = new Map();
-    for (const [date, m] of mktAcc) {
-      const a = new Float64Array(H.SESSION_BARS);
-      for (let i = 0; i < H.SESSION_BARS; i += 1) a[i] = m.c[i] >= 10 ? m.s[i] / m.c[i] : NaN;
-      mkt.set(date, a);
-    }
+    // pass A: the market's own 5-minute moves, date by date
+    const { mkt, share } = await this._marketMoves(stocks, null, () => (job.done += 1));
     const dates = [...mkt.keys()].sort();
     if (dates.length < 40) throw new HorizonError(`Only ${dates.length} stored sessions: the model needs at least 40 to learn from.`, "short_history", 409);
     const cut = dates[Math.floor(dates.length * 0.75)];
@@ -390,7 +436,9 @@ class Horizon {
     // recipe 2: the unseen sessions alternate between the half that CHOOSES and the half that only MEASURES, whole sessions
     // at a time (rows of one session move together: halves made of alternate rows of the same sessions are not independent)
     const valDates = dates.filter((d) => d > cut);
-    const pickDate = new Set(valDates.filter((_, i) => i % 2 === 0));
+    // 30 Dec 2026: the earlier half chooses and the later half measures. Alternate days shared the same weeks, so what suited those
+    // weeks was chosen and then confirmed by its neighbours; live, a choice always meets days that come after it.
+    const pickDate = new Set(valDates.slice(0, Math.ceil(valDates.length / 2)));
     const valSample = honest ? new B.Reservoir(160000, 11) : null; // a fair sample of every unseen row, not the first stocks' rows
     // pass B: every stock's rows
     job.phase = "learning";
@@ -533,13 +581,15 @@ class Horizon {
       slope: Array.from(slope, (v) => Math.round(v * 1000) / 1000),
       bandScale: 1,
       recipe,
+      market: share >= 0.9 ? INDEX : "average", // which series the market's inputs were learned from
       ...(bandT ? { bandT } : {}),
       ...(honest ? { bandK, temp, tempEv: { n: tempEv.n, ll: tempEv.ll.map((r) => r.map((v) => r2(v))) } } : {}),
       profiles,
       seg,
       live: old && old.live ? old.live : { bias: {}, tilt: {}, n: 0 },
-      validation: { from: dates.find((d) => d > cut) || null, to: newest, trainTo: cut, sessions: dates.length, stocks: Object.keys(profiles).length, examples: valRows.length, horizons: H.summariseEval(used), pooled: pooledOnly.map((x) => ({ h: x.h, skill: x.skill, dirAcc: x.dirAcc })), ...(honest ? { recipe, split: "by session", scales: "point in time", choose: pick.length, measure: judge.length, chooseSessions: pickDate.size, measureSessions: valDates.length - pickDate.size } : { recipe }) },
+      validation: { from: dates.find((d) => d > cut) || null, to: newest, trainTo: cut, sessions: dates.length, stocks: Object.keys(profiles).length, examples: valRows.length, horizons: H.summariseEval(used), pooled: pooledOnly.map((x) => ({ h: x.h, skill: x.skill, dirAcc: x.dirAcc })), ...(honest ? { recipe, split: "by session, the earlier half chooses", scales: "point in time", choose: pick.length, measure: judge.length, chooseSessions: pickDate.size, measureSessions: valDates.length - pickDate.size } : { recipe }) },
       learned: { days: 0, lastAt: null },
+      touch: H.touchMerge(null, used.touch), // what a stated chance of touching a level has been worth
       rows: train.n,
       boost,
     };
@@ -609,27 +659,7 @@ class Horizon {
     }
     const newest = dates[dates.length - 1];
     // the market's moves on the new dates
-    const mktAcc = new Map();
-    for (const s of stocks) {
-      for (const [date, raw] of this._days(s)) {
-        if (date <= m.lastDate || !newDates.has(date)) continue;
-        const bars = H.cleanBars(raw);
-        let a = mktAcc.get(date);
-        if (!a) mktAcc.set(date, (a = { s: new Float64Array(H.SESSION_BARS), c: new Float64Array(H.SESSION_BARS) }));
-        for (let i = 0; i < bars.length; i += 1) {
-          const prev = i ? bars[i - 1].c : bars[i].o;
-          a.s[bars[i].s] += (bars[i].c - prev) / prev;
-          a.c[bars[i].s] += 1;
-        }
-      }
-      await tick();
-    }
-    const mkt = new Map();
-    for (const [date, a] of mktAcc) {
-      const v = new Float64Array(H.SESSION_BARS);
-      for (let i = 0; i < H.SESSION_BARS; i += 1) v[i] = a.c[i] >= 10 ? a.s[i] / a.c[i] : NaN;
-      mkt.set(date, v);
-    }
+    const { mkt } = await this._marketMoves(stocks, newDates);
     const stats = H.Stats.from(m.stats);
     const gapDecay = H.DECAY_DAY ** Math.max(1, H.daysBetween(m.lastDate, newest));
     stats.scale(gapDecay);
@@ -679,7 +709,7 @@ class Horizon {
           H.scoreRows(one, W, rows, { resSd: m.resSd, z70: m.z70, slope: m.slope, bandScale: m.bandScale, keepZ: false, segs, scales });
           H.scoreRows(evs.get(date), W, rows, { resSd: m.resSd, z70: m.z70, slope: m.slope, bandScale: m.bandScale, keepZ: false, segs, scales });
           if (perK) {
-            H.scoreRows(evsK.get(date), W, rows, { resSd: m.resSd, z70: m.z70, slope: m.slope, bandK: m.bandK, bandT: m.bandT, temp: m.temp, liveP: true, keepZ: false, segs, scales });
+            H.scoreRows(evsK.get(date), W, rows, { resSd: m.resSd, z70: m.z70, slope: m.slope, bandScale: m.bandScale, bandK: m.bandK, bandT: m.bandT, temp: m.temp, liveP: true, keepZ: false, segs, scales });
             tempEv = H.tempEvidence(tempEv, W, rows, { resSd: m.resSd, bandK: m.bandK, bandT: m.bandT, slope: m.slope, segs, scales });
           }
           if (hasTrees) guard = B.guardAdd(guard, m.boost, rows, (row) => H.predictRow(W, row.x, m.slope, H.segFor(segs, row.s), scales && row.sym ? scales[row.sym] || 1 : 1));
@@ -767,6 +797,7 @@ class Horizon {
     m.slope = Array.from(slope, (v) => Math.round(v * 1000) / 1000);
     m.bandScale = r4(bandScale);
     if (perK) m.bandK = bandK.map(r4);
+    if (perK) for (const date of dates) if (counts.get(date)) m.touch = H.touchMerge(m.touch, evsK.get(date).touch);
     if (bandT) m.bandT = bandT;
     if (tempEv) {
       m.tempEv = { n: tempEv.n, ll: tempEv.ll.map((r) => r.map((v) => r2(v))) };
@@ -835,27 +866,7 @@ class Horizon {
     if (!m) return 0;
     const want = new Set(dates);
     const stocks = this._stocks();
-    const mktAcc = new Map();
-    for (const s of stocks) {
-      for (const [date, raw] of this._days(s)) {
-        if (!want.has(date)) continue;
-        const bars = H.cleanBars(raw);
-        let a = mktAcc.get(date);
-        if (!a) mktAcc.set(date, (a = { s: new Float64Array(H.SESSION_BARS), c: new Float64Array(H.SESSION_BARS) }));
-        for (let i = 0; i < bars.length; i += 1) {
-          const prev = i ? bars[i - 1].c : bars[i].o;
-          a.s[bars[i].s] += (bars[i].c - prev) / prev;
-          a.c[bars[i].s] += 1;
-        }
-      }
-      await tick();
-    }
-    const mkt = new Map();
-    for (const [date, a] of mktAcc) {
-      const v = new Float64Array(H.SESSION_BARS);
-      for (let i = 0; i < H.SESSION_BARS; i += 1) v[i] = a.c[i] >= 10 ? a.s[i] / a.c[i] : NaN;
-      mkt.set(date, v);
-    }
+    const { mkt } = await this._marketMoves(stocks, want);
     const scales = m.stockCal && m.stockCal.on ? m.stockCal.recs || {} : null;
     let seen = 0;
     for (const s of stocks) {
@@ -884,7 +895,7 @@ class Horizon {
   /** What replay() works from, for a learner that replays in a process of its own (server/learn-job.js); null without a model. */
   replayNeeds() {
     const model = this._usable();
-    return model ? { model, store: this._historyStore(), stocks: this._stocks() } : null;
+    return model ? { model, store: this._historyStore(), stocks: this._stocks(), index: async (dates) => (this.index ? (await this.index.bars()).filter((b) => dates.has(istDate(b.t))) : []) } : null;
   }
 
   /** How many stocks the stored history holds. */
@@ -968,9 +979,10 @@ class Horizon {
     return day && day.slice();
   }
 
-  /** The check's totals over every stock followed: { 1: { n, ok }, 3: { n, ok } } (5 and 15 minutes). */
+  /** The check's totals over every stock followed, at 5 and at 15 minutes: { n: calls that leaned, ok: right, checked, inBand }. */
   checkTotals() {
-    return this._tallyAll();
+    const all = this._tallyAll();
+    return Object.fromEntries([1, 3].map((h) => [h, { n: all[h].n, ok: all[h].ok, checked: all[h].checked, inBand: all[h].inBand }]));
   }
 
   /** The stocks followed live: the watchlist and the ones looked at in the last three hours. */
@@ -1047,7 +1059,7 @@ class Horizon {
     if (!this._connected()) return { reason: "The 15-minute forecast needs live prices: connect Zerodha." };
     const now = this.now();
     const today = istDate(now);
-    if (!weekday(today)) return { reason: "The market is shut today; forecasts resume on the next trading day at 9:20.", closed: true };
+    if (!this.isTradingDay(today)) return { reason: "The market is shut today; forecasts resume on the next trading day at 9:20.", closed: true };
     const { today: bars0, prior } = await this._todayBars(symbol);
     const done = bars0.filter((b) => b.t + H.BAR <= now + 1000);
     const min = minuteOfDay(now);
@@ -1187,23 +1199,24 @@ class Horizon {
         const head = H.headline(r.fc, now);
         const call = H.callOf(head);
         const k = head ? H.HORIZONS.indexOf(head.h) : -1;
-        const grade = k >= 0 && m.validation ? this._gradeLine(m.validation.horizons[k], call) : null;
+        const grade = k >= 0 && m.validation ? this._gradeLine(m.validation.horizons[k], call, head.h) : null;
         // the 5-minute call: the first bar end at least 2½ minutes away (so always 2½ to 7½ minutes ahead)
         const head5 = H.headline(r.fc, now, 2.5);
         const call5 = H.callOf(head5);
         const k5 = head5 ? H.HORIZONS.indexOf(head5.h) : -1;
-        const grade5 = k5 >= 0 && m.validation ? this._gradeLine(m.validation.horizons[k5], call5) : null;
+        const grade5 = k5 >= 0 && m.validation ? this._gradeLine(m.validation.horizons[k5], call5, head5.h) : null;
         this._keep(symbol, r, now);
         this._flush();
         part = {
           available: Boolean(head),
+          studied: Boolean((m.profiles || {})[symbol]),
           reason: head ? "" : "The session is too close to its end for a 15-minute forecast.",
           closed: false,
           asOf: iso(now),
           anchor: { at: iso(r.fc.anchor.end), price: r.fc.anchor.price },
           sigmaPct: r.fc.sigma,
-          headline: head ? { minutesAhead: head.minutesAhead, at: iso(head.at), h: head.h, price: head.price, pct: head.pct, low: head.low, high: head.high, pUp: head.pUp, sdPct: head.sd, call, reach: head.reach ? { minutes: head.reach.minutes, up: head.reach.up, down: head.reach.down } : null, grade } : null,
-          headline5: head5 ? { minutesAhead: Math.max(1, Math.round((head5.at - now) / 60000)), at: iso(head5.at), h: head5.h, price: head5.price, pct: head5.pct, low: head5.low, high: head5.high, pUp: head5.pUp, sdPct: head5.sd, call: call5, grade: grade5 } : null,
+          headline: head ? { minutesAhead: head.minutesAhead, at: iso(head.at), h: head.h, price: head.price, pct: head.pct, low: head.low, high: head.high, pUp: head.pUp, sdPct: head.sd, call, reach: head.reach ? { minutes: head.reach.minutes, up: head.reach.up, down: head.reach.down } : null, grade, cost: costOf(head.pct) } : null,
+          headline5: head5 ? { minutesAhead: Math.max(1, Math.round((head5.at - now) / 60000)), at: iso(head5.at), h: head5.h, price: head5.price, pct: head5.pct, low: head5.low, high: head5.high, pUp: head5.pUp, sdPct: head5.sd, call: call5, grade: grade5, cost: costOf(head5.pct) } : null,
           horizons: Object.values(r.fc.horizons).map((x) => ({ minutes: x.minutes, at: iso(x.at), price: x.price, pct: x.pct, low: x.low, high: x.high, pUp: x.pUp })),
           reach: Object.values(r.fc.reach).map((x) => ({ minutes: x.minutes, up: x.up, down: x.down })),
           levels: r.fc.levels,
@@ -1216,6 +1229,7 @@ class Horizon {
           // reliability notes (8 Dec 2026): what the forecast could not see, said plainly
           notes: [
             ...(r.marketMissing ? ["NIFTY 50's 5-minute bars were not available just now, so the market's own move is left out of this forecast."] : []),
+            ...((m.profiles || {})[symbol] ? [] : [`The forecaster has not studied this stock (it learns from the ${Object.keys(m.profiles || {}).length || 100} stocks it stores): its usual moves are guessed from the last few sessions, and its record on other stocks does not vouch for this one.`]),
             ...(r.late ? ["The newest 5-minute bar has not arrived from Zerodha yet: this forecast starts from the bar before it."] : []),
           ],
         };
@@ -1340,6 +1354,7 @@ class Horizon {
         call,
         reach: hd.reach ? { minutes: hd.reach.minutes, up: hd.reach.up, down: hd.reach.down } : null,
         grade: this._gradeLineNow(record && record[group], call),
+        cost: costOf(hd.pct),
         basis: "live",
         from: { price: upd.price, at: iso(upd.at) },
       };
@@ -1378,8 +1393,12 @@ class Horizon {
     };
   }
 
-  _gradeLine(sum, call) {
+  _gradeLine(sum, call, h = null) {
     if (!sum || !call || !call.p) return null;
+    // 30 Dec 2026: the live record first. The test on past sessions is of the model alone; what the screen shows also carries the
+    // stock's own correction, the news, the order book and the trees, and only the live calls were made with all of it.
+    const live = h ? this._tallyAll()[h].bins.find((b) => call.p >= b.lo && call.p < (b.hi >= 1 ? 1.0001 : b.hi)) : null;
+    if (live && live.calls >= GRADE_CALLS && live.days >= GRADE_DAYS) return { statedP: call.p, calls: live.calls, acc: live.acc, from: "live", text: `Forecasts shown live that leaned this strongly (${Math.round(live.lo * 100)}–${Math.round(live.hi * 100)}%) were right about the side ${Math.round(live.acc * 100)}% of the time (${live.calls.toLocaleString("en-IN")} calls, ${live.days} sessions).` };
     const bin = (sum.bins || []).find((b) => call.p >= b.lo && call.p < (b.hi >= 1 ? 1.0001 : b.hi));
     if (!bin || !bin.calls) return { statedP: call.p, calls: 0, acc: null, text: "It made almost no call this strong on the sessions it was tested on, so its record cannot say how reliable one is: treat it as unproven." };
     return { statedP: call.p, calls: bin.calls, acc: bin.acc, text: `When the model leaned this strongly (${Math.round(bin.lo * 100)}–${Math.round(bin.hi * 100)}%) on sessions it had not seen, it was right ${Math.round(bin.acc * 100)}% of the time (${bin.calls.toLocaleString("en-IN")} calls).` };
@@ -1415,6 +1434,8 @@ class Horizon {
       contest: this._contest(m),
       trees: B.summaryOf(m.boost, H.TARGETS),
       stockScales: m.stockCal ? { on: Boolean(m.stockCal.on), stocks: Object.keys(m.stockCal.recs || {}).length, gainPct: m.stockCal.se && m.stockCal.se[0] > 0 ? r2(((m.stockCal.se[0] - m.stockCal.se[1]) / m.stockCal.se[0]) * 100) : 0 } : null,
+      market: m.market || "average",
+      touch: m.touch ? H.touchTable(m.touch) : null,
       lessons: this._lessons(m),
       // 30 Dec 2026: how many stocks carry a correction of their own, and whether each reading's tilt passed its test, so the
       // effect of the stricter tests can be read off the live record (they were not in any report)
@@ -1585,18 +1606,30 @@ class Horizon {
 
   /** The check's totals over every stock followed (kept until the record changes). */
   _tallyAll() {
-    if (this._tally && this._tally.rev === (this._rev || 0)) return this._tally.v;
-    const v = { 1: { n: 0, ok: 0 }, 3: { n: 0, ok: 0 } };
+    if (this._tally && this._tally.rev === (this._checkedRev || 0)) return this._tally.v; // only a check changes it, not each forecast kept
+    const v = {};
+    for (const h of H.HORIZONS) v[h] = { n: 0, ok: 0, checked: 0, inBand: 0, bins: H.BINS.slice(0, -1).map((lo, b) => ({ lo, hi: Math.min(1, H.BINS[b + 1]), calls: 0, right: 0, days: new Set() })) };
     for (const r of this._recs().values()) {
       if (!r.settled || !r.actual) continue;
-      for (const h of [1, 3]) {
+      for (const h of H.HORIZONS) {
         const x = H.verdictOf((r.horizons || {})[h], r.actual[h]);
         if (!x) continue;
-        v[h].n += 1;
-        if (x.ok) v[h].ok += 1;
+        const t = v[h];
+        t.checked += 1;
+        if (x.inBand) t.inBand += 1;
+        if (!x.side) continue;
+        t.n += 1;
+        if (x.ok) t.ok += 1;
+        const b = t.bins.find((c) => x.p >= c.lo && x.p < (c.hi >= 1 ? 1.0001 : c.hi));
+        if (b) {
+          b.calls += 1;
+          b.right += x.ok ? 1 : 0;
+          b.days.add(r.date);
+        }
       }
     }
-    this._tally = { rev: this._rev || 0, v };
+    for (const t of Object.values(v)) for (const b of t.bins) Object.assign(b, { days: b.days.size, acc: b.calls ? r4(b.right / b.calls) : null });
+    this._tally = { rev: this._checkedRev || 0, v };
     return v;
   }
 
@@ -1610,8 +1643,21 @@ class Horizon {
     const side = (h) => {
       const list = mine.map((r) => this._check(r, h)).filter(Boolean);
       const l20 = list.slice(0, 20);
-      const ok = l20.filter((x) => x.ok).length;
-      return { minutes: h * 5, last: list[0] || null, recent: list.slice(0, 8), n: l20.length, ok, pct: l20.length ? r4(ok / l20.length) : null, all: { n: all[h].n, ok: all[h].ok, pct: all[h].n ? r4(all[h].ok / all[h].n) : null } };
+      const leaned = l20.filter((x) => x.side);
+      const ok = leaned.filter((x) => x.ok).length;
+      const inBand = l20.filter((x) => x.inBand).length;
+      const t = all[h];
+      return {
+        minutes: h * 5,
+        last: list[0] || null,
+        recent: list.slice(0, 8),
+        // of the last twenty: how many named a side, how many of those were right, and how many ended inside the band
+        n: leaned.length,
+        ok,
+        pct: leaned.length ? r4(ok / leaned.length) : null,
+        band: { n: l20.length, ok: inBand, pct: l20.length ? r4(inBand / l20.length) : null },
+        all: { n: t.n, ok: t.ok, pct: t.n ? r4(t.ok / t.n) : null, band: { n: t.checked, ok: t.inBand, pct: t.checked ? r4(t.inBand / t.checked) : null } },
+      };
     };
     const taught = mine.find((r) => r.learned);
     let learned = null;
@@ -1677,6 +1723,7 @@ class Horizon {
     }
     if (scored) {
       this._rev = (this._rev || 0) + 1;
+      this._checkedRev = (this._checkedRev || 0) + 1;
       this._learnLive();
       // what each check taught: the stock's own correction before and after it (kept with the forecast)
       const m1 = this._usable();
@@ -1686,8 +1733,8 @@ class Horizon {
         const b = is[r.symbol] || {};
         r.learned = { n: b.n || 0, b5: [a.b1 || 0, b.b1 || 0], b15: [a.bias || 0, b.bias || 0] };
       }
-      const ok15 = just.filter((r) => (H.verdictOf(r.horizons[3], r.actual[3]) || {}).ok).length;
-      this.log.log(`[horizon] ${scored} forecasts checked (${ok15} correct at 15 minutes) and learned from`);
+      const at15 = just.map((r) => H.verdictOf(r.horizons[3], r.actual[3])).filter((x) => x && x.side);
+      this.log.log(`[horizon] ${scored} forecasts checked (at 15 minutes ${at15.length} named a side, ${at15.filter((x) => x.ok).length} right) and learned from`);
     }
     this._prune();
     this._flush();
@@ -1698,6 +1745,7 @@ class Horizon {
     const cut = istDate(this.now() - KEEP_DAYS * 86400000);
     const old = [...this._recs().values()].filter((r) => r.date < cut).map((r) => r.id);
     if (old.length) {
+      this._checkedRev = (this._checkedRev || 0) + 1;
       old.forEach((id) => this._recs().delete(id));
       this.docs.removeItems(COLLECTION, old);
     }
@@ -1922,7 +1970,7 @@ class Horizon {
     const min = minuteOfDay(now);
     const live = this._connected();
     const slot = `${today}|${Math.floor(min / 5)}`;
-    if (live && weekday(today) && min >= OPEN_FROM && min <= OPEN_TO && this._usable() && slot !== this._sweepSlot && now % H.BAR >= 10000) {
+    if (live && this.isTradingDay(today) && min >= OPEN_FROM && min <= OPEN_TO && this._usable() && slot !== this._sweepSlot && now % H.BAR >= 10000) {
       this._sweepSlot = slot;
       const n = await this.sweep();
       if (n && min % 30 < 5) this.log.log(`[horizon] ${n} forecasts kept for ${today} ${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`);
@@ -1932,7 +1980,7 @@ class Horizon {
       await this.score();
     }
     // the evening: the day's bars are in the history → forecast it with the morning's model, score that, learn it
-    if (weekday(today) && min >= LEARN_FROM && this._dailyAt !== today && this._usable() && !(this._job && !this._job.finishedAt) && !(this.guard && this.guard.wait("horizon-learn", "itself"))) {
+    if (this.isTradingDay(today) && min >= LEARN_FROM && this._dailyAt !== today && this._usable() && !(this._job && !this._job.finishedAt) && !(this.guard && this.guard.wait("horizon-learn", "itself"))) {
       const h = this._historyStore();
       if (h) {
         this._dailyAt = today;
@@ -1952,7 +2000,7 @@ class Horizon {
       const h = this._historyStore();
       // `m.boost === undefined`: a model trained before the decision trees existed — trained again once, so it gets them
       // `recipe` older than H.RECIPE (8 Dec 2026): trained again once with the honest recipe; the old model serves meanwhile
-      if ((!m || !m.W || m.version !== H.MODEL_VERSION || old || m.boost === undefined || (m.W && m.version === H.MODEL_VERSION && (m.recipe || 1) < H.RECIPE)) && h) {
+      if ((!m || !m.W || m.version !== H.MODEL_VERSION || old || m.boost === undefined || (m.W && m.version === H.MODEL_VERSION && (m.recipe || 1) < H.RECIPE) || this._indexCame(m, h)) && h) {
         const st = h.status();
         if (st.stocks >= 30 && st.sessions >= 60) {
           this._tryAt = now;
@@ -1960,6 +2008,13 @@ class Horizon {
         }
       }
     }
+  }
+
+  /** The index's year has arrived since a model was trained without it: it is trained once more, on the series it reads live. */
+  _indexCame(m, h) {
+    if (!m || !m.W || m.market === INDEX || !this.index || typeof this.index.sessions !== "function") return false;
+    const st = h.status();
+    return st.sessions >= 60 && this.index.sessions() >= st.sessions * 0.95;
   }
 
   start() {

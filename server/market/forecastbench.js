@@ -23,12 +23,14 @@
 //
 // Pure: it reads records handed to it; no clock, network, AI or order.
 
+const COST_PCT = require("./costs").roundTripPct();
 const FLAT_PCT = 0.05;
 const RULES = {
   version: 1,
   lean: "Each engine's own lean, as its screen showed it; a call with no lean is not judged.",
   flatPct: FLAT_PCT,
-  flat: `A move under ${FLAT_PCT}% of the price either way is flat: not judged, but counted.`,
+  flat: `A move under ${FLAT_PCT}% of the price either way is flat: not judged for the side, but counted, and charged like any other in the result after charges.`,
+  net: `After charges: the move on the called side less ${COST_PCT}% for a round trip, flat moves included.`,
   hit: "A leaning call whose price moved its way by more than the flat threshold.",
   probability: "Brier score on the judged moves, against always saying that sample's own share of rises.",
   band: "The share of outcomes inside a band meant to hold about 70% of them.",
@@ -55,7 +57,7 @@ function wilson(k, n) {
 /* ============================================================ day sums */
 
 // eN/eAbs/eSq: the error of a predicted move (MAE, RMSE), and rwAbs/rwSq the random walk's (it predicts no move) — 4 Dec 2026
-const emptyDay = () => ({ n: 0, leaning: 0, flat: 0, judged: 0, hits: 0, pN: 0, pSum: 0, ups: 0, bN: 0, bIn: 0, eN: 0, eAbs: 0, eSq: 0, rwAbs: 0, rwSq: 0, bins: BINS.map(() => [0, 0]) });
+const emptyDay = () => ({ n: 0, leaning: 0, flat: 0, judged: 0, hits: 0, pN: 0, pSum: 0, ups: 0, bN: 0, bIn: 0, eN: 0, eAbs: 0, eSq: 0, rwAbs: 0, rwSq: 0, net: 0, paid: 0, bins: BINS.map(() => [0, 0]) });
 function newAcc() {
   return { days: new Map(), stocks: new Set() };
 }
@@ -86,6 +88,10 @@ function addCall(acc, c) {
   const up = c.movePct > 0 ? 1 : 0;
   if (c.lean === "up" || c.lean === "down") {
     d.leaning += 1;
+    // 30 Dec 2026: what the call was worth after a round trip's charges, flat moves and all: a call that moves nothing still costs
+    const net = (c.lean === "up" ? c.movePct : -c.movePct) - COST_PCT;
+    d.net += net;
+    if (net > 0) d.paid += 1;
     if (flat) d.flat += 1;
     else {
       d.judged += 1;
@@ -116,14 +122,16 @@ function core(acc, { from = null, to = null } = {}) {
   const dates = [...acc.days.keys()].filter((d) => (!from || d >= from) && (!to || d < to)).sort();
   const T = emptyDay();
   const perDay = [];
+  const nets = [];
   for (const date of dates) {
     const d = acc.days.get(date);
-    for (const k of ["n", "leaning", "flat", "judged", "hits", "pN", "pSum", "ups", "bN", "bIn", "eN", "eAbs", "eSq", "rwAbs", "rwSq"]) T[k] += d[k] || 0;
+    for (const k of ["n", "leaning", "flat", "judged", "hits", "pN", "pSum", "ups", "bN", "bIn", "eN", "eAbs", "eSq", "rwAbs", "rwSq", "net", "paid"]) T[k] += d[k] || 0;
     d.bins.forEach((b, i) => {
       T.bins[i][0] += b[0];
       T.bins[i][1] += b[1];
     });
     if (d.judged) perDay.push(d.hits - d.judged / 2);
+    if (d.leaning) nets.push(d.net / d.leaning);
   }
   if (!T.n) return { n: 0 };
   const D = perDay.length;
@@ -144,6 +152,10 @@ function core(acc, { from = null, to = null } = {}) {
     hitPct: T.judged ? r1((T.hits / T.judged) * 100) : null,
     hitRange: wilson(T.hits, T.judged),
     t: r2(t),
+    // after charges: % of the price a leaning call made on average, its t over the sessions, and the share that made anything
+    netPct: T.leaning ? r3(T.net / T.leaning) : null,
+    netT: r2(tOf(nets)),
+    paidPct: T.leaning ? r1((T.paid / T.leaning) * 100) : null,
     brier: r3(brier),
     brierSkill: num(brier) && base > 0 ? r3(1 - brier / base) : null,
     brierN: T.pN,
@@ -158,6 +170,14 @@ function core(acc, { from = null, to = null } = {}) {
     rmseSkill: T.eN && T.rwSq > 0 ? r3(1 - Math.sqrt(T.eSq / T.rwSq)) : null,
     calibration: BINS.map(([a, z], i) => ({ from: a, to: Math.min(z, 1), n: T.bins[i][0], hitPct: T.bins[i][0] ? r1((T.bins[i][1] / T.bins[i][0]) * 100) : null })).filter((b) => b.n),
   };
+}
+
+function tOf(list) {
+  const n = list.length;
+  if (n < 2) return null;
+  const m = list.reduce((a, x) => a + x, 0) / n;
+  const sd = Math.sqrt(list.reduce((a, x) => a + (x - m) ** 2, 0) / (n - 1));
+  return sd > 0 ? m / (sd / Math.sqrt(n)) : null;
 }
 
 function cutOf(dates, split = RULES.split) {
@@ -184,7 +204,7 @@ function judge(acc, { cut = null } = {}) {
   else if (!(earlier.hitPct > 50 && latest.hitPct > 50)) why = "Above half overall, but not in both the earlier and the latest part.";
   else {
     verdict = "beats a coin";
-    why = `${all.hitPct}% right on ${all.judged} judged calls over ${all.sessions} sessions (95% range ${all.hitRange[0]}–${all.hitRange[1]}%), t ${all.t}, above half in both parts. A measured past, not a promise.`;
+    why = `${all.hitPct}% right on ${all.judged} judged calls over ${all.sessions} sessions (95% range ${all.hitRange[0]}–${all.hitRange[1]}%), t ${all.t}, above half in both parts. A measured past, not a promise.${all.netPct > 0 && all.netT >= P.t ? ` After charges such a call made ${all.netPct}%.` : ` It still does not pay: after charges such a call made ${all.netPct}% on average.`}`;
   }
   let band = null;
   if (all.bandN >= 200) band = all.bandPct < 60 ? "too narrow: fewer outcomes inside than the 70% it promises" : all.bandPct > 80 ? "too wide: more outcomes inside than the 70% it promises" : "about as wide as it promises";

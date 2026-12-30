@@ -130,7 +130,7 @@ export default function BenchPanel() {
         {fc.length > 0 && (
           <article aria-label="Forecasts">
             <h3>Forecasts, scored on their kept live calls</h3>
-            <Rows rows={fc} figure={(r) => (r.judged ? `${r.judged} calls · ${r.hitPct}% right` : "no calls judged")} />
+            <Rows rows={fc} figure={(r) => (r.judged ? `${r.judged} calls · ${r.hitPct}% right${r.netPct == null ? "" : ` · ${r.netPct > 0 ? "+" : ""}${r.netPct}% each after charges`}` : "no calls judged")} />
           </article>
         )}
         {lev && (

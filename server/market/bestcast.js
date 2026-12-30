@@ -20,7 +20,7 @@
 //   - the band is the forecasts' bands, weighted, re-centred and scaled by adaptive conformal calibration (Gibbs & Candès 2021)
 //     so a 70% band holds about 70% of outcomes on this desk.
 //
-// HONESTY. The learned weights lead only after 150 checks over 3 sessions AND only while the learned combination misses at
+// HONESTY. The learned weights lead only after 150 checks over 10 sessions AND only while the learned combination misses at
 // least 2% less than the prior combination on the same forecasts; until then the prior leads and both are scored. Every check
 // is in the stock's usual moves (percent miss ÷ (σ · √bars)), pooled across stocks, so a quiet and a wild stock count alike.
 // Nothing here promises accuracy: the screen shows how often the forecast has really been right.
@@ -56,7 +56,7 @@ const KEYS = ["5", "15"];
 const LEAD = { 5: 2.5, 15: 15 }; // the target: the first 5-minute bar end at least this many minutes away (as the forecaster's own headlines)
 const FADE = 0.998; // each new check: older misses keep 99.8% of their weight (half-life ≈ 350 checks)
 const PRIOR_N = 300; // how many checks the prior is worth when learned weights are mixed with it
-const PROOF = { checks: 150, sessions: 3, gain: 0.02 };
+const PROOF = { checks: 150, sessions: 10, gain: 0.02 }; // 10 sessions (30 Dec 2026; it was 3): thirty stocks checked together are one piece of evidence
 const TARGET = 0.7; // the band aims to hold 70% of outcomes
 // 28 Dec 2026: 0.04 → 0.005. Thirty stocks are checked at the same moment and miss together, so at 0.04 one market-wide swing moved the band
 // by a third and the next quiet bars moved it back: over ten real days the 15-minute band ran between 0.57 and 2.07 times its proper width,

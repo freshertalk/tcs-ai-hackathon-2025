@@ -1847,7 +1847,7 @@ class MarketService {
     } catch (_) {
       social = null;
     }
-    const f = buildMarketForecast({ phase, nifty, kite, tide: ctx && ctx.tide, global, world, options, history, nextSession, social, giftGap });
+    const f = buildMarketForecast({ phase, nifty, kite, tide: ctx && ctx.tide, global, world, options, history, nextSession, social, giftGap, record: this.leanRecord ? this.leanRecord() : null });
     const out = { ...f, at: new Date(now).toISOString(), feed: this.global ? { configured: this.global.configured(), stale: Boolean(feed && feed.stale), error: feed && (feed.error || (!feed.available && feed.reason)) ? feed.error || feed.reason : "" } : { configured: false } };
     this._fcAt = { key, at: now, out };
     return out;

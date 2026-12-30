@@ -148,6 +148,7 @@ const nseCalendar = require("./market/nse-holidays");
 const hours = require("./market/hours"); // 8 Dec 2026: the owner's hours (no heavy work 7:45 AM–3:35 PM, downloads from 3:45 PM)
 const { makeDeskReaders } = require("./desk-readers");
 const { IndexHistory, IndexError } = require("./index-history");
+const { WorldLean } = require("./worldlean");
 const { TopPicks, PicksError } = require("./picks");
 const { JournalCapture } = require("./journal-capture");
 const { WhatsAppService, mountWhatsApp } = require("./whatsapp");
@@ -1501,7 +1502,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   if (opts.flightWatch !== false && opts.alertWatch !== false) flight.start();
   // the level learner: after every close the day's tests of each level are counted (server/learn.js);
   // the flight deck's level map and TradeAI read its record. Arithmetic only — it asks no model.
-  const learn = opts.learn || new LearnWatch({ market, docs: store.docs, flight, trading, playbook: ai.playbook, now: opts.now, log: opts.log || console });
+  const learn = opts.learn || new LearnWatch({ market, docs: store.docs, flight, trading, playbook: ai.playbook, isTradingDay: (d) => nseCalendar.isTradingDay(d), now: opts.now, log: opts.log || console });
   flight.learn = learn;
   if (opts.learnWatch !== false && opts.alertWatch !== false) learn.start();
   // the opening-price forecast (server/open-forecast.js): made before every open, scored at 9:16, learned from.
@@ -1842,7 +1843,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   if (ownerHours && robot && !robot.heavyHold) robot.heavyHold = heavyHold;
   const horizon =
     opts.horizon ||
-    new Horizon({ market, docs: store.docs, history: () => robot.history, universe: () => robot.universe(), ai, playbook: ai.playbook, guard: trainGuard, now: opts.now, log: opts.log || console });
+    new Horizon({ market, docs: store.docs, history: () => robot.history, universe: () => robot.universe(), ai, playbook: ai.playbook, guard: trainGuard, index: { bars: () => indices.bars5("NIFTY"), sessions: () => ((indices.five && indices.five.entry("NIFTY 50")) || {}).sessions || 0 }, isTradingDay: (d) => nseCalendar.isTradingDay(d), now: opts.now, log: opts.log || console });
   if (market.ticker && opts.horizonWatch !== false && opts.alertWatch !== false) horizon.start();
   const hWrap = (fn) => async (req, res) => {
     try {
@@ -4072,6 +4073,10 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   });
   const opsWatching = Array.isArray(alertWatch.beside) && opts.opsWatch !== false && !underTest;
   if (opsWatching) alertWatch.beside.push(() => opsWatch.look());
+  // the pre-market lean, kept before each open and checked after each close (server/worldlean.js): it weighs nothing until it is proven
+  const worldLean = opts.worldLean || new WorldLean({ forecast: () => market.marketForecast(), daily: (id, o) => market.indexDaily(id, o), docs: store.docs, isTradingDay: (d) => nseCalendar.isTradingDay(d), now: opts.now, log: opts.log || console });
+  market.leanRecord = () => worldLean.record();
+  if (Array.isArray(alertWatch.beside) && opts.worldLean !== false && !underTest) alertWatch.beside.push(() => worldLean.look());
   // for the trader away from the screen (server/call-watch.js): a call that turned, a trigger touched, a position near its stop
   const callWatch = opts.callWatch || new CallWatch({
     docs: store.docs,
@@ -4477,6 +4482,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     exitGuard,
     callWatch,
     notifier,
+    worldLean,
     riskGuardian,
     rgCalibrator,
     sniper,

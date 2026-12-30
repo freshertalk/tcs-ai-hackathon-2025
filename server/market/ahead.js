@@ -49,7 +49,7 @@ const CAL_PRIOR = 25; // a bin is pulled to the usual rate until it holds many m
 const MIN_CAL = 1500;
 const MIN_PROOF = 5000; // unseen examples before a call may be called proven
 const MIN_SIDED = 300; // warned calls before their side may be called measured
-const MIN_DAYS = 5; // …from this many sessions at least
+const MIN_DAYS = 10; // …from this many sessions at least (30 Dec 2026: it was 5, one week of one kind of market)
 const MIN_SKILL = 0.004; // …and it must miss at least 0.4% less (Brier) than "always say the usual rate"
 const DECAY_DAY = H.DECAY_DAY;
 

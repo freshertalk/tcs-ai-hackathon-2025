@@ -228,7 +228,7 @@ class TopPicks {
     await Promise.all([
       (typeof m.marketForecast === "function" ? m.marketForecast() : Promise.resolve(null))
         .then((f) => {
-          if (f && f.available && f.lean) ctx.world = { score: f.lean.score, word: f.lean.word, firm: Boolean(f.lean.firm), headline: f.headline || "" };
+          if (f && f.available && f.lean) ctx.world = { score: f.lean.score, word: f.lean.word, firm: Boolean(f.lean.firm), ...(f.lean.record ? { proven: Boolean(f.lean.record.proven) } : {}), headline: f.headline || "" };
         })
         .catch(() => {}),
       live && typeof m.context === "function"

@@ -230,22 +230,22 @@ test("proof counts whole sessions: one good day proves nothing, and a side is na
   };
   // a turn follows the high score in every session (about 60 times in 100), a carry-on never does
   const good = (d, i) => [i % 2 && i % 20 < 12 - 2 * (d % 2) ? 1 : 0, 0];
-  const many = fill(A.emptyEv(2), 8, good);
-  assert.equal(many.days[0], 8);
-  assert.equal(many.n[0], 20000, "every bar is counted once");
+  const many = fill(A.emptyEv(2), 12, good);
+  assert.equal(many.days[0], 12);
+  assert.equal(many.n[0], 30000, "every bar is counted once");
   assert.equal(A.provenOf(many, 0), true);
-  const few = fill(A.emptyEv(2), 4, good);
-  assert.equal(A.provenOf(few, 0), false, "four sessions are not enough, however many bars they hold");
+  const few = fill(A.emptyEv(2), 8, good);
+  assert.equal(A.provenOf(few, 0), false, "eight sessions are not enough, however many bars they hold");
   // the same total gain, all of it from one session: luck is not told from skill
-  const one = fill(A.emptyEv(2), 8, (d, i) => (d === 0 ? [i % 2, 0] : [i % 20 < 7 ? 1 : 0, 0]));
+  const one = fill(A.emptyEv(2), 12, (d, i) => (d === 0 ? [i % 2, 0] : [i % 20 < 7 ? 1 : 0, 0]));
   assert.equal(A.provenOf(one, 0), false);
   // warned turns that come no more often than carry-ons name no side
   assert.equal(A.sidedOf(many, 0), true);
-  const both = fill(A.emptyEv(2), 8, (d, i) => { const y = good(d, i)[0]; return [y, y]; });
+  const both = fill(A.emptyEv(2), 12, (d, i) => { const y = good(d, i)[0]; return [y, y]; });
   assert.equal(A.sidedOf(both, 0), false);
   // records join without losing the spread; one kept before 28 Dec 2026 has none to give
-  const joined = A.evMerge(fill(A.emptyEv(2), 4, good), fill(A.emptyEv(2), 4, good));
-  assert.equal(joined.days[0], 8);
+  const joined = A.evMerge(fill(A.emptyEv(2), 8, good), fill(A.emptyEv(2), 8, good));
+  assert.equal(joined.days[0], 16);
   const old = A.emptyEv(2);
   delete old.sq;
   assert.equal(A.sidedOf(old, 0), null);

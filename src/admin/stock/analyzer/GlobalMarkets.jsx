@@ -167,6 +167,7 @@ export default function GlobalMarkets({ fc }) {
             For {f.for} · lean {f.lean.score > 0 ? "+" : ""}
             {f.lean.score} · {f.lean.agreement}% of the cues agree · read {new Date(f.at).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" })}
           </p>
+          {f.lean.record && <p>{f.lean.record.text}</p>}
         </div>
       </div>
 
