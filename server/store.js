@@ -36,19 +36,22 @@ class Store {
   _shape(raw) {
     const base = EMPTY();
     if (!raw || typeof raw !== "object") return base;
-    return {
+    const market = raw.market && typeof raw.market === "object" ? raw.market : {};
+    const out = {
+      // 30 Dec 2026: what this list does not name is kept as it is. The record used to be cut down to the names below at every
+      // start, so what was added to it later (the named watchlists, the sign-outs) was gone after each restart, and for good
+      // with the next save.
+      ...raw,
       settings: { ...base.settings, ...(raw.settings || {}) },
       admins: Array.isArray(raw.admins) ? raw.admins : [],
       users: raw.users && typeof raw.users === "object" ? raw.users : {},
       audit: Array.isArray(raw.audit) ? raw.audit : [],
       requests: Array.isArray(raw.requests) ? raw.requests : [],
-      market: {
-        watchlist: raw.market && Array.isArray(raw.market.watchlist) ? raw.market.watchlist : [],
-        demo: Boolean(raw.market && raw.market.demo),
-      },
-      // the trading switch and its limits: kept across restarts (the trading service fills in defaults)
-      ...(raw.trading && typeof raw.trading === "object" ? { trading: raw.trading } : {}),
+      market: { ...market, watchlist: Array.isArray(market.watchlist) ? market.watchlist : [], demo: Boolean(market.demo) },
     };
+    // the trading switch and its limits: kept across restarts (the trading service fills in defaults)
+    if (!raw.trading || typeof raw.trading !== "object") delete out.trading;
+    return out;
   }
 
   /** Run a mutation, then persist. The callback edits `data` in place. */

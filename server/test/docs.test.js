@@ -170,6 +170,35 @@ test("the trading switch, limits and audit log live in the database across a res
   assert.deepEqual(t2.audit().map((a) => a.action), ["limits", "switch-on"]);
 });
 
+test("the main record survives a restart whole: the named watchlists, the open list, the sign-outs and anything added later", () => {
+  const dir = tmp("vpt-store-");
+  const s1 = new Store(dir);
+  const lists = [{ id: "main", name: "Main", symbols: ["SBIN", "TCS"] }, { id: "l1", name: "Banks", symbols: ["HDFCBANK"] }];
+  s1.update((d) => {
+    d.market.watchlist = ["HDFCBANK"];
+    d.market.lists = lists;
+    d.market.activeList = "l1";
+    d.signedOut = [{ h: "abc", until: 9e12 }];
+    d.somethingNew = { a: 1 };
+  });
+  const s2 = new Store(dir);
+  assert.deepEqual(s2.data.market, { watchlist: ["HDFCBANK"], demo: false, lists, activeList: "l1" });
+  assert.deepEqual(s2.data.signedOut, [{ h: "abc", until: 9e12 }]);
+  assert.deepEqual(s2.data.somethingNew, { a: 1 });
+  // …and the next save does not lose them either
+  s2.update((d) => (d.settings.publicUrl = "https://example.com"));
+  assert.deepEqual(new Store(dir).data.market.lists, lists);
+  assert.deepEqual(new Store(dir).data.signedOut.length, 1);
+  // a damaged field still becomes its empty self
+  s2.update((d) => {
+    d.admins = "x";
+    d.market = "y";
+    d.trading = 5;
+  });
+  const s3 = new Store(dir);
+  assert.deepEqual([s3.data.admins, s3.data.market, "trading" in s3.data], [[], { watchlist: [], demo: false }, false]);
+});
+
 test("without MONGO_URI the server keeps using files", async () => {
   const d = await openDocs({ env: {}, dir: tmp("vpt-docs-o-"), log: quiet });
   assert.equal(d.kind, "files");
