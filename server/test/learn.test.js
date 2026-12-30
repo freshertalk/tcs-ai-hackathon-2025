@@ -10,7 +10,7 @@ const os = require("node:os");
 const path = require("node:path");
 
 const { tapeRead, rsi, bollinger, fold } = require("../market/tape");
-const { studyDay, summarize, holdOf, table, lessons, rate } = require("../trading/levellearn");
+const { studyDay, summarize, holdOf, table, lessons, rate, moneyOf, tradeAt, VERSION } = require("../trading/levellearn");
 const { levelMap } = require("../trading/exitlevels");
 const { LearnWatch, SECTION } = require("../learn");
 const { SharedResearch, digest } = require("../ai/shared");
@@ -113,10 +113,68 @@ test("the days added up: how often each kind of level held, for the stock and fo
   assert.deepEqual(table(more, "SBIN").find((r) => r.source === "prev-high").own, { n: 40, pct: 50 });
   const text = lessons(sum, { aiLevels: "The AI's exit levels on this desk: 7 of 12." });
   assert.match(text[0], /^Measured by the desk on 10 trading days \(2026-11-01 to 2026-11-10\), 2 stocks, \d+ tests of a level\./);
-  assert.ok(text.some((l) => /^The previous day's high held on 50% of 40 tests\.$/.test(l)));
+  assert.ok(text.some((l) => /^The previous day's high held on 50% of 40 tests; what a trade from it makes is not counted yet\.$/.test(l)));
+  assert.match(text[1], /^No kind of level is shown to make money after charges yet: a level is a place for a stop or a target, not a reason to enter\.$/);
   assert.ok(text.some((l) => /The previous day's high holds more often the first 45 minutes \(100% of 20\) than 10:00–11:30 \(0% of 20\)\./.test(l)));
   assert.equal(text[text.length - 1], "The AI's exit levels on this desk: 7 of 12.");
   assert.deepEqual(lessons(summarize([]), {}), []);
+});
+
+/** Fifteen sessions with a range of 4 around 100: the usual range the plan needs. */
+const RANGE = Array.from({ length: 15 }, (_, i) => ({ t: `2026-10-${String(i + 10).padStart(2, "0")}`, o: 100, h: 102, l: 98, c: 100 }));
+/** A day from f(minute): flat candles 0.02 either side. */
+const pathDay = (f, date = D) => Array.from({ length: 375 }, (_, i) => ({ t: at(date, "09:15") + i * 60000, o: f(i), h: Math.max(f(i), f(i + 1)) + 0.02, l: Math.min(f(i), f(i + 1)) - 0.02, c: f(i + 1), v: 1000 }));
+
+test("30 Dec 2026: each test is traded back from the level with the desk's one plan, after charges — holding alone is not money", () => {
+  const how = { unit: 0.4, atr: 4, out: 925 };
+  // tested from below at 9:45, then it falls: the target is touched
+  const down = pathDay((i) => (i <= 30 ? 101 + i / 20 : Math.max(97, 102.5 - (i - 30) / 25)));
+  const won = tradeAt(down, 30, 102.5, 1, how);
+  assert.ok(won.g > 2 && won.sides === 1, "the target is a limit order");
+  // the same test, then it drifts back through the level: the stop, at the plan's own distance and not a few paise
+  const up = pathDay((i) => (i <= 30 ? 101 + i / 20 : 102.5 + (i - 30) / 25));
+  const lost = tradeAt(up, 30, 102.5, 1, how);
+  assert.ok(lost.g < -1.3 && lost.g > -1.7 && lost.sides === 2, `0.35 of the day's range and the charges (${lost.g})`);
+  // it gives way one step (held), then nothing: charges make it a loss
+  const flat = pathDay((i) => (i <= 30 ? 101 + i / 20 : i <= 40 ? 102.5 - (i - 30) / 20 : Math.min(102.5, 102 + (i - 40) / 100)));
+  const dull = tradeAt(flat, 30, 102.5, 1, how);
+  assert.ok(dull.g < 0 && dull.g > -0.2);
+  // no trade: too late in the day, closed beyond the level already, no usual range known
+  assert.equal(tradeAt(down, 340, 98, 1, how), null);
+  assert.equal(tradeAt(up, 45, 102.5, 1, how), null);
+  assert.equal(tradeAt(down, 30, 102.5, 1, { ...how, atr: null }), null);
+  const s = studyDay(dayBars(), [...RANGE, ...DAILY], { date: D });
+  const n = s.touches.filter((t) => t.trade).length;
+  assert.ok(n > 0 && n < s.touches.length);
+  assert.equal(Object.values(s.money).reduce((a, m) => a + m[0], 0), n);
+});
+
+test("30 Dec 2026: a kind of level is good only on money, counted by whole sessions; the slippage of today is taken off every day", () => {
+  const COSTS = require("../market/costs");
+  const counts = { "s|vwap|held": 30, "s|vwap|broke": 10, "s|round|held": 10, "s|round|broke": 30 };
+  const day = (i, vwap, round) => ({ date: `2026-0${1 + Math.floor(i / 28)}-${String((i % 28) + 1).padStart(2, "0")}`, symbols: { SBIN: { counts, money: { vwap: [4, vwap(i) * 4, 8], round: [2, round(i) * 2, 4] } } } });
+  const days = Array.from({ length: 30 }, (_, i) => day(i, (k) => -0.02 + (k % 3) * 0.01, (k) => 0.3 + (k % 3) * 0.02));
+  const sum = summarize(days);
+  const vwap = moneyOf(sum, "vwap");
+  assert.deepEqual([vwap.n, vwap.sessions, vwap.net, vwap.proof], [120, 30, -0.05, "losing"], "it holds on 75% of its tests and loses money");
+  assert.equal(vwap.text, "trades from it lost 0.05% each after charges (120 trades, 30 sessions)");
+  assert.equal(holdOf(sum, "SBIN", ["vwap"]).money.proof, "losing");
+  const round = table(sum).find((r) => r.source === "round");
+  assert.deepEqual([round.pct, round.money.proof], [25, "proven"]);
+  const text = lessons(sum);
+  assert.match(text[1], /^Worth a trade on this record, after charges: A round number \(trades from it made 0\.28% each after charges/);
+  assert.ok(text.some((l) => /^VWAP held on 75% of 1200 tests; trades from it lost 0\.05% each/.test(l)));
+  // one large session is one session, however many trades it had
+  const lucky = summarize([day(0, () => 0, () => 0.1), { ...day(1, () => 0, () => 0), symbols: { SBIN: { counts, money: { round: [500, 500, 1000] } } } }]);
+  assert.equal(moneyOf(lucky, "round").proof, "not proven");
+  assert.match(moneyOf(lucky, "round").text, /not proven yet$/);
+  assert.equal(moneyOf(summarize([]), "vwap").proof, "not proven");
+  try {
+    COSTS.useSlip(0.05);
+    assert.equal(moneyOf(summarize(days), "vwap").net, -0.11);
+  } finally {
+    COSTS.useSlip(null);
+  }
 });
 
 function learnBoot({ time = "15:45", mode = "kite", failing = false } = {}) {
@@ -173,6 +231,19 @@ test("after the close the desk studies the day by itself, catches up on the days
   clock.ms += 5 * 60000;
   await w.tick();
   assert.equal(w.status().days, 7, "not before ten minutes have passed");
+  // 30 Dec 2026: days studied before the money was counted are studied again, three a run; one whose bars are gone keeps its counts
+  const ix = docs.read("learn/index.json", null);
+  assert.equal(ix.version[D], VERSION);
+  docs.write("learn/index.json", { ...ix, version: { ...ix.version, "2026-11-12": 1, "2026-11-11": undefined } });
+  assert.deepEqual(w._missing(D, { includeToday: true }).includes("2026-11-12"), false);
+  assert.deepEqual(w._missing(D, { includeToday: true, again: true }).slice(0, 2), ["2026-11-12", "2026-11-11"]);
+  const whole = w.market.minuteBarsBetween;
+  w.market.minuteBarsBetween = async () => [];
+  await w.studyDate("2026-11-12");
+  w.market.minuteBarsBetween = whole;
+  assert.equal(docs.read("learn/index.json", null).days["2026-11-12"], 2);
+  assert.equal(docs.read("learn/index.json", null).version["2026-11-12"], VERSION);
+  assert.ok(docs.read("learn/levels/2026-11-12.json", null).symbols.SBIN);
   // Study now studies today again
   const again = await w.run({ force: true });
   assert.equal(again.by, "asked");

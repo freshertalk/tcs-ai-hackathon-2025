@@ -706,7 +706,7 @@ class FlightDeck extends EventEmitter {
         ...(await this._withEvidence(this._snapshot(slot), slot)),
         minutesLeftToSquareOff: map.minutesLeft,
         oneMinuteMoveRupees: map.sigma1,
-        levelMap: map.anchors.map((x) => ({ id: x.id, price: x.price, what: x.label, strength: x.strength, touchesToday: x.touches, awayPct: x.awayPct, touchOddsPct: x.touchPct, ...(x.held ? { heldPct: x.held.pct, heldOfTests: x.held.n } : {}) })),
+        levelMap: map.anchors.map((x) => ({ id: x.id, price: x.price, what: x.label, strength: x.strength, touchesToday: x.touches, awayPct: x.awayPct, touchOddsPct: x.touchPct, ...(x.held ? { heldPct: x.held.pct, heldOfTests: x.held.n, ...(x.held.money ? { afterCharges: x.held.money.text } : {}) } : {}) })),
         // what the desk's other AI features have already found on this stock (paid for once, read by all)
         sessionIn5MinuteBars: { columns: ["time", "open", "high", "low", "close", "volume"], rows: fiveMinute(slot.ctx.bars).slice(-75).map((b) => [clock(b.t), b.o, b.h, b.l, b.c, b.v]) },
         previousDays: { columns: ["date", "open", "high", "low", "close"], rows: slot.daily.filter((c) => c.t < istDate(now)).slice(-5).map((c) => [c.t, c.o, c.h, c.l, c.c]) },

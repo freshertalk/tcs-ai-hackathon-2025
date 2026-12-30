@@ -15,6 +15,7 @@ import { adminPath } from "../../paths";
 import { everyVisible } from "../../visible";
 
 const px = (x) => (typeof x === "number" ? x.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—");
+const PROOF = { proven: { word: "Proven", cls: "is-up" }, losing: { word: "Loses", cls: "is-down" }, "not proven": { word: "Not proven yet", cls: "" } };
 const FACT = { entry: "entry", stop: "stop", stopLoss: "stop", stop_loss: "stop", target: "target", target1: "target 1", target2: "target 2", exit_price: "exit", exitPrice: "exit", support: "support", resistance: "resistance", invalidation: "invalid below/above" };
 
 function Finding({ f, showSymbol }) {
@@ -83,13 +84,16 @@ function Learned({ symbol, isOwner }) {
             {d.days} trading day{d.days === 1 ? "" : "s"} ({d.from} to {d.to}) · {d.stocks} stocks · {d.tests.toLocaleString("en-IN")} tests of a level. Studied by itself after every close — no AI model is asked.
           </p>
           <table className="shr-table">
-            <caption className="shr-sr">How often each kind of level held when the price tested it</caption>
+            <caption className="shr-sr">How often each kind of level held when the price tested it, and what a trade back from it made after charges</caption>
             <thead>
               <tr>
                 <th scope="col">Kind of level</th>
                 <th scope="col">Held</th>
                 <th scope="col" className="is-num">
                   Tests
+                </th>
+                <th scope="col" className="is-num" data-tip="Each test traded back from the level with the desk's one rule for the stop and the target, out by the square-off, after charges and slippage. Proven: 20 sessions or more, and an average three times its margin of error.">
+                  A trade from it
                 </th>
                 {symbol && (
                   <th scope="col" className="is-num">
@@ -113,6 +117,16 @@ function Learned({ symbol, isOwner }) {
                     )}
                   </td>
                   <td className="is-num">{r.n}</td>
+                  <td className="is-num">
+                    {r.money && r.money.n ? (
+                      <span data-tip={`${r.money.n} trades over ${r.money.sessions} sessions, all stocks`}>
+                        {r.money.net > 0 ? "+" : r.money.net < 0 ? "−" : ""}
+                        {Math.abs(r.money.net).toFixed(2)}% <small className={PROOF[r.money.proof].cls}>{PROOF[r.money.proof].word}</small>
+                      </span>
+                    ) : (
+                      "—"
+                    )}
+                  </td>
                   {symbol && <td className="is-num">{r.own ? `${r.own.pct}% of ${r.own.n}` : "—"}</td>}
                 </tr>
               ))}
