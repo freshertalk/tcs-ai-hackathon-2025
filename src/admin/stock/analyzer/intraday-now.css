@@ -237,19 +237,40 @@
 @media (min-width: 1280px) {
   .adm .tm .an.dk4 .sv--cockpit.sv--now {
     /* 29 Dec 2026: the clear picture and the chart side by side on the first screen. Three columns: the picture ends where the
-       first does, the chart takes the other two, and from the news down the rail has the third */
+       first does, the chart takes the other two. 30 Dec 2026: what followed them is one part at a time (DeskParts.jsx) */
     grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr) clamp(340px, 25vw, 470px);
     grid-template-areas:
       "head head head"
       "notes notes notes"
       "guide guide guide"
       "now low low"
-      "glance glance rail"
-      "news news rail"
-      "top top rail"
-      "body body rail"
-      "fc fc rail";
-    grid-template-rows: auto auto auto auto auto auto auto auto 1fr;
+      "bar bar bar"
+      "part part part";
+    grid-template-rows: auto;
+  }
+  .sv--now > .dkp-bar--low {
+    grid-area: bar;
+    margin-top: 14px;
+  }
+  .sv--now > .dkl {
+    grid-area: part;
+    margin-top: 12px;
+  }
+  /* the day's figures and the news beside the whole verdict */
+  .sv--now > .dkl--levels {
+    grid-template-columns: minmax(0, 1fr) clamp(380px, 34vw, 600px);
+    grid-template-areas:
+      "day rail"
+      "news rail";
+    grid-template-rows: auto 1fr;
+    align-items: start;
+    gap: 12px 14px;
+  }
+  .dkl--levels > .dg {
+    grid-area: day;
+  }
+  .dkl--levels > .nw {
+    grid-area: news;
   }
   /* 27 Dec 2026: the guide, the key levels and the news have places of their own. Without one, the grid dropped each
      into whatever cell was free: the key levels landed in the narrow rail column, its names broken letter by letter. */
@@ -262,17 +283,9 @@
     align-content: start;
     gap: 12px;
   }
-  .adm .tm .an.dk4 .sv--cockpit.sv--now > .nw {
-    grid-area: news;
-    margin-top: 16px;
-  }
   .adm .tm .an.dk4 .sv--cockpit.sv--now > .nm {
     grid-area: now;
     margin-top: 12px;
-  }
-  .adm .tm .an.dk4 .sv--cockpit.sv--now > .dg {
-    grid-area: glance;
-    margin-top: 16px;
   }
 }
 

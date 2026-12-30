@@ -73,7 +73,6 @@ hands one stock to `StockView` (reader 14's file) which mounts every card.
 |---|---|---|
 | `status` (connection, mode, `marketHours`, `watchlist`, `kite.configured`) | `peek("/api/admin/market/status")` — the last answer kept in memory for 5 minutes | `Analyzer.jsx:53`, `src/admin/api.js:15` |
 | `error` | `""` | `Analyzer.jsx:54` |
-| `board` (day board open or folded) | `localStorage["vpt.desk.board"] !== "closed"` | `Analyzer.jsx:56-62` |
 | `symbols` (watchlist) | `status.watchlist` from the peeked status, else `[]` | `Analyzer.jsx:72-75` |
 | `selected` (open stock) | `?s=` from the URL if it matches `SYMBOL_RE` `/^[A-Z0-9][A-Z0-9&._ -]{0,24}$/` | `Analyzer.jsx:31`, `:46-50`, `:76` |
 | `adhoc` (open stock that is not on the watchlist) | same URL symbol | `Analyzer.jsx:78` |
@@ -562,7 +561,6 @@ once per **800 ms** (`GAP`, `visible.js:13`) — a burst of events becomes one c
   `AheadBoard`, `HorizonBoard`, `EvidenceBoard` by the Research pages; `ConsensusCard`, `HorizonCard`, `EvidenceCard`, `AheadCard`, `AiBrain` also by Research and Stock research.
 - Desk tabs that mount files of this half (the tab list itself is in `StockView.jsx`): "AI strategist" → `AiPanel`; "Backtest" → `BacktestPanel`; "Behaviour & AI" → `Behaviour`.
   Always-on cards on the Desk: `DeskGlance`, `AiBrain` (foldable), `Copilot`, `ConsensusCard`, `HorizonCard`, `EvidenceCard`, `AheadCard`, `FastRead` (inside `VerdictPanel`), `DayBoard` (under the watchlist,
-  fold in `localStorage["vpt.desk.board"]`).
 - URL parameters read or written: `s`, `view`, `kite`, `reason` (see 3.1).
 
 ### 4.2 Component tree (this half)
@@ -577,7 +575,6 @@ once per **800 ms** (`GAP`, `visible.js:13`) — a burst of events becomes one c
 | Key / context | Kind | Written by | Meaning |
 |---|---|---|---|
 | `TickContext` (`liveTicks.js:193`) | React context | provided by `Analyzer.jsx:239` with `live.store` | the tick store for `useTick`, `useTripwires`, `useTabTitle` |
-| `vpt.desk.board` | `localStorage` | `Analyzer.jsx:58-66` | day board `closed`/`open` (default open) |
 | `vpt.desk.alerts` | `localStorage` | `useVerdict.js:9`, `:114` | `1`/`0` sound + notification on call change and urgent tripwires |
 | `vpt.desk.theme` | `localStorage` | `theme.js:7`, `:33` | `dark` (default) / `light`; attribute `data-desk` on `.adm` |
 | `vpt.desk.brain` | `localStorage` | `AiBrain.jsx:472-501` | AI strip `open`/`closed` (default closed) |

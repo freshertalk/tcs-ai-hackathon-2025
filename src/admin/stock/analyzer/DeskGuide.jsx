@@ -89,7 +89,7 @@ export default function DeskGuide({ place = "top" }) {
           <button type="button" className="adm-btn adm-btn--primary" onClick={gotIt}>
             Got it
           </button>
-          <small>This guide stays at the foot of the Desk.</small>
+          <small>This guide stays folded under Technicals (Details on a phone).</small>
         </p>
       ) : null}
     </details>

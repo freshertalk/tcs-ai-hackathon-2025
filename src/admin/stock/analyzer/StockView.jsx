@@ -437,25 +437,14 @@ export default function StockView({ symbol, quote, quoteOld = null, status, stre
     remeasure();
   }, [remeasure, chartMode, state.loading, wide, Boolean(a && a.stale), Boolean(verdict.state.data)]); // eslint-disable-line react-hooks/exhaustive-deps
   // a link in the first-sight panel opens its analysis tab and brings the tabs into view
-  // 11 Dec 2026: the same forecasts for every followed stock sit lower on the Desk
-  const allCasts = () => {
-    if (parts.phone) return parts.show("market");
-    const el = typeof document !== "undefined" ? document.getElementById("dk-casts") : null;
-    if (el && el.scrollIntoView) el.scrollIntoView({ behavior: glide(), block: "start" });
-    return undefined;
-  };
+  // 11 Dec 2026: the same forecasts for every followed stock sit in the Desk's market part
+  const allCasts = () => parts.show("market");
   const openTab = (id) => {
     setTab(id);
-    if (parts.phone) parts.show("more");
-    else if (top.current && top.current.scrollIntoView) top.current.scrollIntoView({ block: "start", behavior: glide() });
+    parts.show("more");
   };
-  // the whole verdict: beside the chart on a wide screen, else its own tab
-  const showVerdict = () => {
-    if (!wide) return openTab("verdict");
-    const rail = cockpit.element() && cockpit.element().querySelector(".sv__rail");
-    if (rail && rail.scrollIntoView) rail.scrollIntoView({ block: "start", behavior: glide() });
-    return undefined;
-  };
+  // the whole verdict: under the chart on a wide screen, else its own tab
+  const showVerdict = () => (wide ? parts.show("levels") : openTab("verdict"));
   const sizeThis = (entry, stop) => {
     setSeed({ entry, stop, at: Date.now() });
     openTab("size");
@@ -524,6 +513,8 @@ export default function StockView({ symbol, quote, quoteOld = null, status, stre
     />
   );
   const keyLevels = <KeyLevels symbol={symbol} a={a} v={vd} quote={quote} price={px} prevClose={pc} high={dayHigh} low={dayLow} onAll={() => openTab("levels")} />;
+  // 27 Dec 2026: News & events — the exchange's filings and today's headlines at once, the AI's read on need or on a press
+  const news = <NewsEvents symbol={symbol} marketOpen={Boolean(status && status.marketHours)} />;
   const tabs = wide ? TABS : [{ id: "verdict", label: "Verdict" }, ...TABS];
 
   return (
@@ -542,9 +533,8 @@ export default function StockView({ symbol, quote, quoteOld = null, status, stre
               const frame = cockpit.element();
               const now = cast.data && cast.data.available && frame ? frame.querySelector(".nm") : null;
               if (!now) setBehind(true);
-              if (parts.phone) return parts.show(now ? "plan" : "more");
-              const el = now || fcRef.current;
-              if (el && el.scrollIntoView) el.scrollIntoView({ block: "center", behavior: glide() });
+              if (parts.phone || !now) return parts.show(now ? "plan" : "more");
+              if (now.scrollIntoView) now.scrollIntoView({ block: "center", behavior: glide() });
               return undefined;
             }}
           />
@@ -694,6 +684,7 @@ export default function StockView({ symbol, quote, quoteOld = null, status, stre
       </div>
       </DeskPart>
 
+      <DeskPartsBar low />
       <DeskPart id="levels">
       {/* 27 Dec 2026: the readings (RSI, VWAP, ATR, order book, circuit limits) and every level above and below the price,
           nearest first, in one view after the chart. The figures after the chart no longer repeat the levels. */}
@@ -703,15 +694,15 @@ export default function StockView({ symbol, quote, quoteOld = null, status, stre
 
       {/* the day's figures (the first-sight panel of 27 Nov 2026, without its call strip: that leads the decision row now) */}
       <DeskGlance a={a} v={vd} intraday={intraday} quote={quote} price={px} prevClose={pc} high={dayHigh} low={dayLow} setupsOn={on} onTab={openTab} onVerdict={showVerdict} morning={morning} parts="figures" levels={false} />
+      {!parts.phone && news}
       </DeskPart>
 
       <DeskPart id="news">
-      {/* 27 Dec 2026: News & events — the exchange's filings and today's headlines at once, the AI's read on need or on a press */}
-      <NewsEvents symbol={symbol} marketOpen={Boolean(status && status.marketHours)} />
+      {parts.phone && news}
 
       {/* the AI strip (AI Live, AI Research, the next session, the plan, the predicted open…) */}
       <div className="sv__top">
-        <AiBrain symbol={symbol} live={live} marketHours={Boolean(status.marketHours)} foldable />
+        <AiBrain symbol={symbol} live={live} marketHours={Boolean(status.marketHours)} foldable={parts.phone} />
       </div>
       </DeskPart>
 

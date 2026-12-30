@@ -58,6 +58,8 @@ CSS files (all 22 in the folder): see section 3.13.
 9. Outside the grid: `SessionHistory` (`:629`). After the whole `StockView`, `Analyzer.jsx:334` places the foldable day board `DayBoard`, then a disclaimer footer.
 On the page above the stock, `Analyzer.jsx:241-277` puts a toolbar (connect button, stock search, status line, Watchlist and Day-board buttons) and the `MarketStrip`.
 
+**Since 30 Dec 2026** what stands under the chart on a wide screen is one part at a time (`DeskParts.jsx`, `DeskPartsBar low`): "Verdict & news" (the day's figures, the news, the verdict rail beside them), "AI" (`AiBrain`, open), "Technicals" (the tab block, "Behind the forecast", the guide) and "Market" (the followed stocks' next minutes and the day board). A part is made on its first opening and its readings wait while it is hidden. The Desk went from 3,555 px to about 2,100 px at 1440 px wide.
+
 **Measurement.** `useCockpit` (`:94-161`) writes the head's height to the CSS variable `--dk-head`, the grid's top offset to `--dk-grid-top`, and sets the chart height as `clamp(380, window.innerHeight − dock height − plot top − 14, 640)` when the screen is at least 1101 px wide (`:70`, `:114-117`). It uses a 40 ms timer, not an animation frame (`:124`), plus a `ResizeObserver` on the head, the positions dock `.tm-dock`, `.an__desk`, `.mk` and `.dg`.
 
 **Which price leads.** `px = streamed quote.last` if the quote came from the stream, else the verdict's live `last` if `quoteLive`, else the polled quote, else the last daily bar (`:387-396`). Change and percent are recomputed in the browser from `prevClose`: `px − pc` and `(px − pc)/pc × 100` (`:397-399`). The Ticker separately reads the tick directly and flashes for 700 ms on each change (`:207-226`).

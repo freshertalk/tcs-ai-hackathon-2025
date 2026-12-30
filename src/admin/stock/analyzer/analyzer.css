@@ -1264,12 +1264,6 @@
   margin-top: 0;
 }
 @media (min-width: 1280px) {
-  .sv--desk .sv__top {
-    grid-area: top;
-  }
-  .sv--desk .sv__body {
-    grid-area: body;
-  }
   .sv--desk .sv__low {
     grid-area: low;
   }

@@ -184,7 +184,7 @@
   /* the day's figures: one line of label–value pairs, no boxes */
 
   /* ---- the stock column under the head */
-  .tm .an.dk .sv--cockpit > .sv__top {
+  .tm .an.dk .sv--cockpit .sv__top {
     gap: 8px;
   }
   .tm .an.dk .sv--cockpit > .sv__low {
@@ -192,7 +192,7 @@
     gap: 8px;
     min-width: 0;
   }
-  .tm .an.dk .sv--cockpit > .sv__body {
+  .tm .an.dk .sv--cockpit .sv__body {
     scroll-margin-top: calc(var(--tm-top) + var(--dk-head) + 14px);
   }
   .tm .an.dk .sv__fcwrap {
@@ -237,13 +237,13 @@
   }
 
   /* ---- the rail: under the head, the full height, its jumps always at the top */
-  .tm .an.dk .sv--cockpit > .sv__rail {
+  .tm .an.dk .sv--cockpit .sv__rail {
     padding-top: 0;
   }
-  .tm .an.dk .sv--cockpit > .sv__rail > .vd__top {
+  .tm .an.dk .sv--cockpit .sv__rail > .vd__top {
     padding-top: 12px;
   }
-  .tm .an.dk .sv--cockpit > .sv__rail > .vd-jumps {
+  .tm .an.dk .sv--cockpit .sv__rail > .vd-jumps {
     position: sticky;
     top: 0;
     z-index: 4;
@@ -252,7 +252,7 @@
     border-bottom: 1px solid var(--line);
     background: var(--surface);
   }
-  .tm .an.dk .sv--cockpit > .sv__rail [data-jump] {
+  .tm .an.dk .sv--cockpit .sv__rail [data-jump] {
     scroll-margin-top: 48px;
   }
 }
@@ -276,7 +276,7 @@
 
 /* the detail tabs (Reading, Setups, Levels…) stay under the head while you read a long panel, so the next one is a press away */
 @media (min-width: 1280px) and (min-height: 701px) {
-  .tm .an.dk .sv--cockpit > .sv__body > .sv__tabs {
+  .tm .an.dk .sv--cockpit .sv__body > .sv__tabs {
     position: sticky;
     top: calc(var(--tm-top) + var(--dk-head) + 10px);
     z-index: 12;

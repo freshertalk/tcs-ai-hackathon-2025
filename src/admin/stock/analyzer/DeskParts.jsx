@@ -2,7 +2,10 @@
 //
 // One under the other the Desk was ten screens long on a phone: the chart was two screens down, the levels four. Now the stock, its price
 // and its call stay at the top and the rest is one press away. A part is mounted the first time it is opened and stays; while it is
-// hidden its readings wait (ux/partGate.js). On a wider screen nothing of this exists: the children are returned as they are.
+// hidden its readings wait (ux/partGate.js).
+//
+// On a wider screen the call, the plan, the chart and the levels are always there; what stood under them, four screens long, is
+// four parts behind one row: the verdict with the day and the news, the AI, the technicals, the market.
 import React, { createContext, useCallback, useContext, useMemo, useRef } from "react";
 import { PagePart, usePageTab } from "../../ux/PageKit";
 import { PHONE, useMedia } from "../terminal/useMedia";
@@ -15,38 +18,47 @@ export const DESK_PARTS = [
   { id: "more", label: "Details" },
   { id: "market", label: "Market" },
 ];
+export const LOW_PARTS = [
+  { id: "levels", label: "Verdict & news" },
+  { id: "news", label: "AI" },
+  { id: "more", label: "Technicals" },
+  { id: "market", label: "Market" },
+];
 const IDS = DESK_PARTS.map((p) => p.id);
-const Ctx = createContext({ phone: false, part: "plan", show: () => {} });
+const LOW_IDS = LOW_PARTS.map((p) => p.id);
+const Ctx = createContext({ phone: false, part: "levels", show: () => {} });
 export const useDeskParts = () => useContext(Ctx);
 
 export function DeskPartsProvider({ children }) {
   const phone = useMedia(PHONE);
-  const [part, setPart] = usePageTab("desk", IDS);
-  /** Opens a part; when the page has been scrolled past the row of parts, the part's beginning comes into view. */
+  const [part, setPart] = usePageTab(phone ? "desk" : "desk-low", phone ? IDS : LOW_IDS);
+  /** Opens a part; when its beginning is out of sight (or, under the chart, only just in sight), it comes into view. */
   const show = useCallback(
     (id) => {
       setPart(id);
       if (typeof document === "undefined") return;
       setTimeout(() => {
         const at = document.querySelector(".dkp-top");
-        if (at && at.scrollIntoView && at.getBoundingClientRect().top < 60) at.scrollIntoView({ block: "start" });
+        if (!at || !at.scrollIntoView) return;
+        const y = at.getBoundingClientRect().top;
+        if (y < 60 || (!phone && y > window.innerHeight * 0.55)) at.scrollIntoView({ block: "start" });
       }, 0);
     },
-    [setPart]
+    [setPart, phone]
   );
   const value = useMemo(() => ({ phone, part, show }), [phone, part, show]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
-/** The row of parts, under the stock's head. */
-export function DeskPartsBar() {
+/** The row of parts: under the stock's head on a phone, under the chart (`low`) on a wider screen. */
+export function DeskPartsBar({ low = false }) {
   const { phone, part, show } = useDeskParts();
-  if (!phone) return null;
+  if (phone === low) return null;
   return (
     <>
       <span className="dkp-top" aria-hidden="true" />
-      <nav className="wk-tabs dkp-bar" role="tablist" aria-label="Parts of the Desk">
-        {DESK_PARTS.map((p) => (
+      <nav className={`wk-tabs dkp-bar ${low ? "dkp-bar--low" : ""}`.trim()} role="tablist" aria-label="Parts of the Desk">
+        {(low ? LOW_PARTS : DESK_PARTS).map((p) => (
           <button key={p.id} type="button" role="tab" aria-selected={part === p.id} onClick={() => show(p.id)}>
             {p.label}
           </button>
@@ -60,9 +72,9 @@ export function DeskPart({ id, children }) {
   const { phone, part } = useDeskParts();
   const seen = useRef(false);
   if (part === id) seen.current = true;
-  if (!phone) return children;
+  if (!phone && !LOW_IDS.includes(id)) return children;
   return (
-    <PagePart id={id} tab={part} className="dkp">
+    <PagePart id={id} tab={part} className={phone ? "dkp" : `dkl dkl--${id}`}>
       {seen.current ? children : null}
     </PagePart>
   );

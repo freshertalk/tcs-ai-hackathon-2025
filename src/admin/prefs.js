@@ -6,7 +6,7 @@
 //     size onto the page's root font size (every size here is in rem, so everything scales together); prefs.css
 //     turns those into colours and spacing for both themes
 //   · dark or light is the same switch as the one in every header: changing either changes both
-//   · the Desk's start (day board, positions dock, chart) is written to the keys the Desk already reads on this
+//   · the Desk's start (positions dock, chart) is written to the keys the Desk already reads on this
 //     device — at once when you change it here, and on a device that has no choice of its own yet
 // The last known preferences are kept in this browser too, so the page is drawn right before the server answers.
 // A preference shows, hides and arranges; it can never give a person a workspace their role does not allow.
@@ -26,13 +26,13 @@ export const DEFAULT_PREFS = Object.freeze({
   privacy: false, // hide amounts with ***** on every page (privacy.jsx)
   nav: { order: [], hidden: [] },
   start: "analyzer",
-  desk: { board: true, dock: "auto", chart: "pro" },
+  desk: { dock: "auto", chart: "pro" },
   home: { status: true, today: true, workspaces: true, market: true, account: true, briefing: true, picks: true, analytics: true, bench: true, cockpit: true },
 });
 const KEY = "vpt.prefs";
 const TEXT_SIZE = { small: "93.75%", normal: "", large: "106.25%", larger: "112.5%" };
 // the keys the Desk reads for itself (Analyzer.jsx, StockReport.jsx, StockView.jsx)
-const DESK_KEYS = { board: "vpt.desk.board", dock: "vpt.terminal.dock", chart: "vpt.desk.chart" };
+const DESK_KEYS = { dock: "vpt.terminal.dock", chart: "vpt.desk.chart" };
 
 const lsGet = (k) => {
   try {
@@ -101,7 +101,6 @@ export function applyLook(prefs) {
 /** The Desk's start, into the keys the Desk reads. `force`: you chose it just now; otherwise only where this device has no choice yet. */
 export function applyDesk(prefs, force = false) {
   const d = fillPrefs(prefs).desk;
-  if (force || lsGet(DESK_KEYS.board) === null) lsSet(DESK_KEYS.board, d.board ? "open" : "closed");
   if (force || lsGet(DESK_KEYS.dock) === null) lsSet(DESK_KEYS.dock, d.dock === "auto" ? null : d.dock);
   if (force || lsGet(DESK_KEYS.chart) === null) lsSet(DESK_KEYS.chart, d.chart);
 }
@@ -113,7 +112,7 @@ function fromDevice() {
   const chart = lsGet(DESK_KEYS.chart);
   return {
     theme: theme === "light" ? "light" : "dark",
-    desk: { board: lsGet(DESK_KEYS.board) !== "closed", dock: dock === "open" || dock === "closed" ? dock : "auto", chart: ["pro", "m1", "m5", "daily"].includes(chart) ? chart : "pro" },
+    desk: { dock: dock === "open" || dock === "closed" ? dock : "auto", chart: ["pro", "m1", "m5", "daily"].includes(chart) ? chart : "pro" },
   };
 }
 

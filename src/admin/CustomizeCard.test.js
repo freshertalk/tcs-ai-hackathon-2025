@@ -87,8 +87,6 @@ test("a person sees only the workspaces their role allows; their own Zerodha acc
 
 test("the Desk's start is saved and applied to this device at once; “Put everything back” asks first", async () => {
   render(<CustomizeCard />);
-  fireEvent.click(screen.getByRole("checkbox", { name: "Open when the Desk opens" }));
-  expect(mockSave).toHaveBeenLastCalledWith({ desk: { board: false } }, { desk: true });
   fireEvent.click(within(screen.getByRole("group", { name: "Positions dock" })).getByRole("button", { name: "Closed" }));
   expect(mockSave).toHaveBeenLastCalledWith({ desk: { dock: "closed" } }, { desk: true });
   // (13 Dec 2026: "Status row" and "Today" left /vdesk with their sections, so they have no switch any more)

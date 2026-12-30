@@ -121,7 +121,7 @@ function MarketCard({ ctx }) {
               <div title="India VIX: the market’s expected swing. Higher means wider moves, so smaller size and wider stops.">
                 <dt>India VIX</dt>
                 <dd>
-                  {num(ctx.vix.last)} <em className={isNum(ctx.vix.changePct) && ctx.vix.changePct > 0 ? "is-down" : "is-up"}>{pct(ctx.vix.changePct)}</em>
+                  {num(ctx.vix.last)} <em className={isNum(ctx.vix.changePct) && ctx.vix.changePct < 0 ? "is-down" : "is-up"}>{pct(ctx.vix.changePct)}</em>
                 </dd>
               </div>
             )}

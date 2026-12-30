@@ -57,23 +57,6 @@ function Desk() {
   // and corrected a moment later by the fresh read below
   const [status, setStatus] = useState(() => peek("/api/admin/market/status"));
   const [error, setError] = useState("");
-  // the day board can be folded away; the choice is remembered on this device
-  const [board, setBoard] = useState(() => {
-    try {
-      return window.localStorage.getItem("vpt.desk.board") !== "closed";
-    } catch (_) {
-      return true;
-    }
-  });
-  const toggleBoard = () =>
-    setBoard((b) => {
-      try {
-        window.localStorage.setItem("vpt.desk.board", b ? "closed" : "open");
-      } catch (_) {
-        /* private mode: the choice lasts for this visit */
-      }
-      return !b;
-    });
   const [symbols, setSymbols] = useState(() => {
     const seenBefore = peek("/api/admin/market/status");
     return seenBefore && Array.isArray(seenBefore.watchlist) ? seenBefore.watchlist : [];
@@ -160,7 +143,8 @@ function Desk() {
   // on a phone the followed stocks and the day board are the Desk's last part: picking from it opens the stock's plan
   const pickHere = (symbol) => {
     pick(symbol);
-    show("plan");
+    show("plan"); // a wider screen has no such part: its plan is at the top, always
+    if (!phone && typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "instant" });
   };
   // a stock opened from outside the Desk while it is on screen — the command palette, the
   // Advisor, a link — arrives through the address bar
@@ -278,8 +262,8 @@ function Desk() {
           <button type="button" className="dk-fold" onClick={openWatchlist} data-tip="Your watchlist, on its own page.">
             <span aria-hidden="true">☰</span> Watchlist
           </button>
-          <button type="button" className="dk-fold" onClick={toggleBoard} aria-expanded={board} aria-controls="dk-board" data-tip="Show or hide the day board (session, market, radar, checklist) under the stock. The Desk remembers your choice on this device.">
-            <span aria-hidden="true">{board ? "▴" : "▾"}</span> Day board
+          <button type="button" className="dk-fold" onClick={() => show("market")} data-tip="The followed stocks' next minutes, the session, the market, the radar and your checklist before a trade.">
+            <span aria-hidden="true">▾</span> Day board
           </button>
           </>
         )}
@@ -348,14 +332,14 @@ function Desk() {
           {mode === "kite" && <FollowedCasts onPick={pickHere} current={selected} />}
           {/* what a day trader needs before looking at any one stock (session, market, radar, checklist): across the full
               width under the stock, so it never pushes the chart down */}
-          <div id="dk-board" hidden={!board && !phone}>
-            {(board || phone) && <DayBoard status={status} quotes={merged} symbols={symbols} onPick={pickHere} />}
+          <div id="dk-board">
+            <DayBoard status={status} quotes={merged} symbols={symbols} onPick={pickHere} />
           </div>
           </DeskPart>
         </div>
       )}
 
-      <details className="an__disc" open={!phone}>
+      <details className="an__disc">
         <summary>
           <b>For your own study — not investment advice.</b>
         </summary>

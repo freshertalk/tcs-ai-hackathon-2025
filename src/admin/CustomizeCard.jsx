@@ -190,9 +190,6 @@ export default function CustomizeCard() {
 
         <div className="cz-box">
           <h3>The Desk</h3>
-          <Row label="Day board">
-            <Check label="Open when the Desk opens" checked={prefs.desk.board} onChange={(board) => save({ desk: { board } }, { desk: true })} tip="Session, market, radar and your checklist, under the watchlist." />
-          </Row>
           <Row label="Positions dock">
             <Seg label="Positions dock" value={prefs.desk.dock} onPick={(dock) => save({ desk: { dock } }, { desk: true })} options={DOCKS} />
           </Row>

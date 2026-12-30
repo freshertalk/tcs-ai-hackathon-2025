@@ -26,6 +26,32 @@ test("a wide screen has no row of parts and shows everything", () => {
   expect(container.innerHTML).toBe("<p>the plan</p><p>the chart</p>");
 });
 
+test("on a wide screen what stands under the chart is one part at a time, and a hidden one is not made", () => {
+  jest.spyOn(media, "useMedia").mockReturnValue(false);
+  render(
+    <DeskPartsProvider>
+      <DeskPartsBar />
+      <DeskPart id="chart">
+        <p>the chart</p>
+      </DeskPart>
+      <DeskPartsBar low />
+      <DeskPart id="levels">
+        <p>the verdict</p>
+      </DeskPart>
+      <DeskPart id="market">
+        <p>the market</p>
+      </DeskPart>
+    </DeskPartsProvider>
+  );
+  expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Verdict & news", "AI", "Technicals", "Market"]);
+  expect(screen.getByText("the verdict")).toBeTruthy();
+  expect(screen.queryByText("the market")).toBeNull();
+  fireEvent.click(screen.getByRole("tab", { name: "Market" }));
+  expect(screen.getByText("the market").closest("[data-part]").hidden).toBe(false);
+  expect(screen.getByText("the verdict").closest("[data-part]").hidden).toBe(true);
+  expect(screen.getByText("the chart")).toBeTruthy();
+});
+
 test("a phone shows the plan first; the chart is made on the first press and kept after it", () => {
   jest.spyOn(media, "useMedia").mockReturnValue(true);
   render(<Desk />);
