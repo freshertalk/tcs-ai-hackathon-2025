@@ -378,6 +378,9 @@
   cursor: pointer;
 }
 .tr-ticket__foot {
+  position: sticky; /* Buy, Sell and Cancel stay in sight on a long ticket */
+  bottom: 0;
+  z-index: 1;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
