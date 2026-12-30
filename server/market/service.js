@@ -103,7 +103,8 @@ const isNum = (x) => typeof x === "number" && Number.isFinite(x);
 
 /** A streamed tick in the same shape as a REST quote, so either can be used anywhere. */
 function tickQuote(t) {
-  const q = { last: t.last, streamed: true };
+  const q = { last: t.last, streamed: !t.polled };
+  if (t.at) q.asOf = new Date(t.at).toISOString(); // when this price came in, not when it is shown (30 Dec 2026)
   if (isNum(t.prevClose) && t.prevClose > 0) {
     q.prevClose = t.prevClose;
     q.change = t.last - t.prevClose;
@@ -126,7 +127,9 @@ function tickQuote(t) {
 function overlay(hit, tick, own, now) {
   const { bid, ask, bidQty, askQty, depth, ...q } = hit.q;
   void bid, ask, bidQty, askQty;
-  return { ...q, ...tick, depth: (own && own.depth) || (now - hit.at <= 5000 ? depth : null) || null };
+  // the poll found the same price later than the stream last spoke of it: it is as fresh as the poll
+  const asOf = hit.q.last === tick.last && own && hit.at > own.at ? new Date(hit.at).toISOString() : tick.asOf;
+  return { ...q, ...tick, asOf, depth: (own && own.depth) || (now - hit.at <= 5000 ? depth : null) || null };
 }
 
 /** 09:00–16:00 IST on a trading day by NSE's list (28 Dec 2026, finding N8: a holiday counted as an open market). */
@@ -204,6 +207,7 @@ class MarketService {
       this.ticker.on("tick", (t) => {
         if (this._focus.has(t.token)) this.flow.update(t.token, t, t.at);
       });
+      this.ticker.on("silent", (tokens) => this._reread(tokens).catch(() => {}));
     }
     this._ctx = null; // { at, data }: the market context, shared for a few seconds
     // the screener's NSE index lists (indexlist.js): the board shows any of them, the RSI search the Nifty 500
@@ -808,7 +812,7 @@ class MarketService {
     const fresh = (s) => {
       const hit = this._quoteAt.get(s);
       // while ticks are streaming, polling is only needed for what the stream lacks (circuit limits)
-      return hit && now - hit.at < (this._liveQuote(s) ? 30000 : 2500) ? hit : null;
+      return hit && now - hit.at < (this._liveQuote(s) && !this._quietNow(s) ? 30000 : 2500) ? hit : null;
     };
     const need = list.filter((s) => !fresh(s));
     if (need.length) {
@@ -843,7 +847,7 @@ class MarketService {
       }
     }
     const quotes = {};
-    let oldest = now;
+    let oldest = "";
     let streamed = false;
     for (const s of list) {
       const hit = this._quoteAt.get(s);
@@ -851,10 +855,13 @@ class MarketService {
       // a streamed tick is newer than any polled quote; the poll still supplies what the stream lacks
       if (hit && hit.q) quotes[s] = tick ? overlay(hit, tick, this.ticker.get(this._token(s)), now) : hit.q;
       else if (tick) quotes[s] = tick;
-      if (tick) streamed = true;
-      if (hit && hit.at < oldest) oldest = hit.at;
+      if (!quotes[s]) continue;
+      // each price carries its own age, and the answer that of its oldest price (it said "now" for all while anything streamed)
+      if (!tick) quotes[s] = { ...quotes[s], asOf: new Date(hit.at).toISOString() };
+      else streamed = true;
+      if (!oldest || quotes[s].asOf < oldest) oldest = quotes[s].asOf;
     }
-    return { quotes, live: true, streaming: streamed, at: new Date(streamed ? now : oldest).toISOString() };
+    return { quotes, live: true, streaming: streamed, at: oldest || new Date(now).toISOString() };
   }
 
   /* ------------------------------------------------------------ live stream */
@@ -954,6 +961,33 @@ class MarketService {
   _stalled(symbol, t) {
     const polled = this._quoteAt ? this._quoteAt.get(symbol) : null;
     return Boolean(polled && polled.q && isNum(polled.q.last) && polled.q.last !== t.last && isNum(t.at) && polled.at - t.at > 2000);
+  }
+
+  /** Is the stream silent for this one stock, though it usually speaks every few seconds? (market/ticker.js) */
+  _quietNow(symbol) {
+    const token = this._token(symbol);
+    return Boolean(token && this.ticker && this.ticker.silent(token));
+  }
+
+  /**
+   * Stocks the stream has gone silent on while it goes on for others (30 Dec 2026): their quotes are read from Zerodha at once,
+   * all in one request and at most every 10 seconds, and go out to the pages and the guards as these stocks' ticks.
+   */
+  async _reread(tokens) {
+    const now = this.now();
+    if (this.mode() !== "kite" || now - (this._rereadAt || 0) < 10000) return;
+    this._rereadAt = now;
+    const wanted = new Set(tokens);
+    const list = (this._instruments && this._instruments.list) || [];
+    const symbols = [...list.filter((it) => wanted.has(it.t)).map((it) => it.s), ...(wanted.has(SENSEX.t) ? [SENSEX.s] : [])].slice(0, 400);
+    if (!symbols.length) return;
+    const raw = await this._call((k) => k.quotes(symbols.map(quoteKey)));
+    for (const s of symbols) {
+      const q = raw[quoteKey(s)];
+      if (!q) continue;
+      this._quoteAt.set(s, { at: now, q });
+      this.ticker.correct(this._token(s), q, now);
+    }
   }
 
   /** After a read of quotes: a stock whose stream has gone silent gets its newer price sent down the stream (ticker.correct). */

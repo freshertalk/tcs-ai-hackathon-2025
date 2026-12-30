@@ -161,7 +161,8 @@ function encodeTicks(ticks) {
 /**
  * States:  off (no session) · idle (session, nobody listening) · connecting · live ·
  *          down (lost, retrying) · denied (Zerodha refused the session — no retry until it changes)
- * Events:  "tick" (the latest merged tick for a token), "state" ({ state, reason })
+ * Events:  "tick" (the latest merged tick for a token), "state" ({ state, reason }),
+ *          "silent" (tokens that usually speak every few seconds and have said nothing for 20, while others go on)
  */
 // 6 Dec 2026 (real-time rebuild, switch "tickPlanner"): Zerodha allows 3,000 instruments on one connection (3 connections per
 // API key). Every subscription now says what it needs and how much it matters; when more is asked than fits, the least important
@@ -169,7 +170,14 @@ function encodeTicks(ticks) {
 // streamed in the lightest mode anyone needs: "full" (184 bytes: depth, exchange time, OI — what every page and the guards use),
 // "quote" (44 bytes: price, OHLC, volume, buy/sell totals — the screener universe), "ltp" (8 bytes: the price alone).
 const CAP_PER_CONNECTION = 3000;
-const MUTE_MS = 45000;
+// 30 Dec 2026: a stream that has gone silent must not look live. An instrument is watched by its own pace: one that spoke every few
+// seconds and has said nothing for 20 is silent (an index always counts as quick). A stock nobody trades is never called silent.
+const SILENT_MS = 20000;
+const QUICK_GAP_MS = 4000; // the usual pause between two ticks of an instrument that counts as quick
+const QUICK_TICKS = 10; // …known after so many
+const MUTE_MS = 45000; // not one price from anything for this long: the stream is not working, whatever is asked for
+const MUTE_MAX_MS = 300000; // a reconnect that brought nothing is tried again after 40 s, 80 s … at most this
+const sessionStart = (ms) => Math.floor((ms + 19800000) / 86400000) * 86400000 - 19800000 + 555 * 60000;
 /** 09:15–15:30 IST on a trading day: the hours in which an index's price moves every second. */
 const inSession = (ms) => {
   const d = new Date(ms + 19800000);
@@ -207,6 +215,9 @@ class KiteTicker extends EventEmitter {
     this.refs = new Map(); // token → how many listeners want it
     this.ticks = new Map(); // token → latest merged tick
     this.trail = new Map(); // token → [[ms, price], …]: about one point a second, a few minutes deep
+    this.pace = new Map(); // token → { n, gap, at }: ticks heard, the usual pause between two, the last one (kept through a reconnect)
+    this.openedAt = 0;
+    this.mutes = 0; // reconnects in a row because the stream was silent
     // the planner (6 Dec 2026): token → { full, quote, ltp, pri: [counts by priority] }; what is subscribed at Zerodha and how
     this.need = new Map();
     this.active = new Map(); // token → mode sent to Zerodha
@@ -284,9 +295,10 @@ class KiteTicker extends EventEmitter {
 
   /** For Site health: what is streamed, in which modes, and what had to be parked. */
   status() {
+    const s = this.state === "live" ? this.silence() : { quick: 0, silent: [] };
     const byMode = { full: 0, quote: 0, ltp: 0 };
     for (const m of this.active.values()) byMode[m] += 1;
-    return { state: this.state, planner: plannerOn(), wanted: this.refs.size, subscribed: plannerOn() ? this.active.size : this.state === "live" ? this.refs.size : 0, parked: this.parked || 0, cap: this.cap, byMode, connections: this.ws ? 1 : 0, maxConnections: 3 };
+    return { state: this.state, planner: plannerOn(), wanted: this.refs.size, subscribed: plannerOn() ? this.active.size : this.state === "live" ? this.refs.size : 0, parked: this.parked || 0, cap: this.cap, byMode, connections: this.ws ? 1 : 0, maxConnections: 3, quick: s.quick, silent: s.silent.length, lastTickAt: this.tickAt ? new Date(this.tickAt).toISOString() : null };
   }
 
   /** Give (or take away) the session. A changed session drops the socket and starts again. */
@@ -297,6 +309,7 @@ class KiteTicker extends EventEmitter {
     this.creds = next;
     this.denied = false;
     this.attempt = 0;
+    this.mutes = 0;
     this._drop();
     if (next && this.refs.size) this._connect();
     else this._set(next ? "idle" : "off");
@@ -331,6 +344,7 @@ class KiteTicker extends EventEmitter {
       } else this.refs.set(t, n);
     }
     gone.forEach((t) => {
+      this.pace.delete(t);
       this.ticks.delete(t);
       this.trail.delete(t);
     });
@@ -352,12 +366,43 @@ class KiteTicker extends EventEmitter {
     return this.state === "live";
   }
 
-  /** Heartbeats but no prices, in the session, with an index asked for (an index moves every second): the stream is not working. */
-  _mute() {
+  /** Is this instrument usually quick, and silent now? Only in the session, counted from its first second and from the connection's. */
+  silent(token, now = this.now()) {
+    const p = this.pace.get(token);
+    const quick = (token & 0xff) === SEG_INDEX || Boolean(p && p.n >= QUICK_TICKS && p.gap <= QUICK_GAP_MS);
+    return quick && this.state === "live" && inSession(now) && now - Math.max((p && p.at) || 0, this.openedAt, sessionStart(now)) > SILENT_MS;
+  }
+
+  /** The quick instruments asked for, and those of them that are silent. */
+  silence() {
     const now = this.now();
-    if (now - (this.lastTicksAt || now) <= MUTE_MS || !inSession(now)) return false;
-    for (const t of this.refs.keys()) if ((t & 0xff) === SEG_INDEX) return true;
-    return false;
+    const quick = [...this.refs.keys()].filter((t) => {
+      const p = this.pace.get(t);
+      return (t & 0xff) === SEG_INDEX || (p && p.n >= QUICK_TICKS && p.gap <= QUICK_GAP_MS);
+    });
+    return { quick: quick.length, silent: quick.filter((t) => this.silent(t, now)) };
+  }
+
+  /** Heartbeats but no prices in the session: most of the quick instruments are silent, or nothing at all has spoken for longer. */
+  _mute({ quick, silent }) {
+    const now = this.now();
+    if (!inSession(now)) return false;
+    const from = Math.max(this.openedAt, sessionStart(now));
+    if (now - from <= Math.min(MUTE_MAX_MS, SILENT_MS * 2 ** this.mutes)) return false; // give a new connection its time
+    return silent.length * 2 > quick || now - Math.max(this.lastTicksAt || 0, from) > MUTE_MS;
+  }
+
+  /** One look at a live connection, every few seconds: dead, silent, or silent for some instruments only ("silent": their tokens). */
+  _look() {
+    if (this.now() - this.lastMessageAt > this.staleMs) return this._retry("no data from Zerodha — reconnecting");
+    const s = this.silence();
+    if (this._mute(s)) {
+      this.mutes += 1;
+      return this._retry("only heartbeats from Zerodha, no prices — reconnecting");
+    }
+    if (s.silent.length) this._safeEmit("silent", s.silent);
+    else if (this.now() - this.openedAt > 2 * 60000) this.mutes = 0; // prices have been coming in: the next silence is a new one
+    return undefined;
   }
 
   /** The latest tick for a token — only while the stream is live, so a stale price is never served as current. */
@@ -371,7 +416,7 @@ class KiteTicker extends EventEmitter {
    */
   correct(token, quote, at) {
     const old = this.ticks.get(token);
-    if (this.state !== "live" || !old || !(quote.last > 0)) return;
+    if (this.state !== "live" || !old || !(quote.last > 0) || at < old.at) return;
     // …with the book of the same moment, or none: the old bid beside the new price hid a loss from the Loss Shield (30 Dec 2026)
     const merged = { ...old, ...bookOf(quote.depth), last: quote.last, at, polled: true };
     for (const k of ["volume", "open", "high", "low", "avgPrice"]) if (quote[k] > 0) merged[k] = quote[k];
@@ -479,7 +524,7 @@ class KiteTicker extends EventEmitter {
     ws.on("open", () => {
       if (this.ws !== ws) return;
       this.lastMessageAt = this.now();
-      this.lastTicksAt = this.now();
+      this.openedAt = this.lastTicksAt = this.now();
       this._set("live");
       this.active.clear();
       if (plannerOn()) this._reconcile();
@@ -487,8 +532,7 @@ class KiteTicker extends EventEmitter {
       // a connection that goes quiet (no ticks and no heartbeat) is dead even if it never closes
       this._watchTimer = setInterval(() => {
         if (this.ws !== ws) return;
-        if (this.now() - this.lastMessageAt > this.staleMs) this._retry("no data from Zerodha — reconnecting");
-        else if (this._mute()) this._retry("only heartbeats from Zerodha, no prices — reconnecting");
+        this._look();
       }, Math.max(50, Math.min(5000, this.staleMs / 3)));
       if (this._watchTimer.unref) this._watchTimer.unref();
     });
@@ -515,6 +559,11 @@ class KiteTicker extends EventEmitter {
         // a packet without the order book (a lighter mode) does not carry the last one along
         const merged = { ...(this.ticks.get(t.token) || {}), ...("depth" in t || t.index ? null : bookOf(null)), ...t, at: this.lastMessageAt, polled: false };
         this.ticks.set(t.token, merged);
+        const p = this.pace.get(t.token) || { n: 0, gap: 0, at: 0 };
+        if (p.at) p.gap = p.n < 2 ? merged.at - p.at : p.gap * 0.8 + Math.min(60000, merged.at - p.at) * 0.2;
+        p.n += 1;
+        p.at = merged.at;
+        this.pace.set(t.token, p);
         // a short trail of recent prices, for reading how fast the tape is moving
         let tr = this.trail.get(t.token);
         if (!tr) this.trail.set(t.token, (tr = []));
