@@ -72,7 +72,7 @@ class IndexHistory {
    * @param ai     the AiService (ai.indexAi), optional
    */
   constructor({ market, ai = null, docs, now = () => Date.now(), log = console, gapMs = 450 }) {
-    this.five = new WideHistory({ docs, market, universe: () => FIVE, now, log, gapMs, shelf: "index_history", index: "market/index-five.json", name: "index-history" });
+    this.five = new WideHistory({ docs, market, universe: () => FIVE, now, log, gapMs, shelf: "index_history", index: "market/index-five.json", name: "index-history", splits: false });
     this.market = market;
     this.ai = ai;
     this.docs = docs;

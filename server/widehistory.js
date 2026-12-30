@@ -48,8 +48,8 @@ class WideHistory {
    * @param base      () → the NIFTY 100 store (robot/history.js HistoryStore) or null
    * @param baseSymbols () → the symbols that store keeps
    */
-  constructor({ docs, market, universe, base = () => null, baseSymbols = () => [], now = () => Date.now(), log = console, gapMs = 450, isTradingDay = null, shelf = SHELF, index = INDEX, name = "wide-history" }) {
-    Object.assign(this, { shelf, index, name }); // 30 Dec 2026: the indices' bars are a second copy of this store (index-history.js)
+  constructor({ docs, market, universe, base = () => null, baseSymbols = () => [], now = () => Date.now(), log = console, gapMs = 450, isTradingDay = null, shelf = SHELF, index = INDEX, name = "wide-history", splits = true }) {
+    Object.assign(this, { shelf, index, name, splits }); // 30 Dec 2026: the indices' bars are a second copy of this store (index-history.js)
     this.isTradingDay = isTradingDay; // 30 Dec 2026: the exchange calendar (app.js sets it), as the NIFTY 100 store has: a holiday is no session to read 400 stocks for
     this.docs = docs;
     this.market = market;
@@ -248,10 +248,11 @@ class WideHistory {
         const from = year || !lastT ? now - YEAR_DAYS * DAY : Math.max(now - YEAR_DAYS * DAY, Math.min(now - TOPUP_DAYS * DAY, lastT - 2 * DAY));
         const fresh = await this._read(x.symbol, from, now);
         if (!fresh.length && x.mode === "again") throw new Error("Zerodha gave no bars");
-        const same = await align(old, fresh, { dayClose: (date) => H.dayClose(this.market, x.symbol, date) });
+        // an index has no split, and India VIX does move by a quarter in a night
+        const same = !this.splits ? { bars: old, ratio: 1, again: "" } : await align(old, fresh, { dayClose: (date) => H.dayClose(this.market, x.symbol, date) });
         if (same.ratio !== 1) this.log.log(`[${this.name}] ${x.symbol} is on a new scale (× ${Math.round(same.ratio * 1e4) / 1e4}): the older bars follow`);
         const bars = H.merge(same.bars, fresh, { keepDays: KEEP_DAYS, now });
-        const note = noteOf(kept && kept.symbol === x.symbol ? kept : null, bars, { again: same.again, ratio: same.ratio, full: year || !lastT, today: H.dateOf(now) });
+        const note = !this.splits ? {} : noteOf(kept && kept.symbol === x.symbol ? kept : null, bars, { again: same.again, ratio: same.ratio, full: year || !lastT, today: H.dateOf(now) });
         const sess = H.sessions(bars);
         const p = H.pack(bars);
         // a stock that only has a short history (a recent listing) is not asked for a year again

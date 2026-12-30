@@ -345,7 +345,8 @@ test("the 5-minute bars of the market, its fear index and the sectors are kept a
             if (dow === 0 || dow === 6) continue;
             for (let k = 0; k < 75; k += 1) {
               const t = d - IST + (555 + k * 5) * 60000;
-              if (t >= from.getTime() && t <= to.getTime()) out.push({ t, o: 1000 + token, h: 1001 + token, l: 999 + token, c: 1000 + token, v: 0 });
+              const up = token === FIVE.indexOf("INDIA VIX") && t >= Date.parse("2026-12-30T00:00:00+05:30") ? 600 : 0; // VIX a half higher overnight
+              if (t >= from.getTime() && t <= to.getTime()) out.push({ t, o: 1000 + token + up, h: 1001 + token + up, l: 999 + token + up, c: 1000 + token + up, v: 0 });
             }
           }
           return out;
@@ -368,7 +369,10 @@ test("the 5-minute bars of the market, its fear index and the sectors are kept a
   asked = 0;
   await ix.five.sync();
   assert.equal(asked, FIVE.length - 1);
-  assert.equal((await ix.bars5("INDIA VIX")).length, it.length + 75);
+  const vix = await ix.bars5("INDIA VIX");
+  assert.equal(vix.length, it.length + 75);
+  assert.deepEqual([vix[0].o, vix[vix.length - 1].o], [1000 + FIVE.indexOf("INDIA VIX"), 1600 + FIVE.indexOf("INDIA VIX")]);
+  assert.equal(ix.behind5(), 0, "a jump in VIX is no split: it is not read again for a year");
   market.mode = () => "none";
   assert.equal(ix.behind5(), 0, "without Zerodha it is not due");
 });
