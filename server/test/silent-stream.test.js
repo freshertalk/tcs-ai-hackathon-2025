@@ -74,6 +74,15 @@ test("most of them silent: a new connection, with longer and longer pauses while
   s.tk.close();
 });
 
+test("only a stock nobody trades is asked for: a new connection now and then, further and further apart", async () => {
+  const s = await streamOf([THIN], at("10:00:00"));
+  await s.run(at("10:30:00"), []);
+  const n = s.WS.sockets.length;
+  assert.ok(n >= 6 && n <= 11, `${n} connections in half an hour`);
+  assert.deepEqual(s.asked, []);
+  s.tk.close();
+});
+
 test("the first second of the session, the pre-open and a holiday are no silence", async () => {
   const s = await streamOf([NIFTY, A], at("09:07:00"));
   await s.run(at("09:08:00"), [NIFTY, A]);

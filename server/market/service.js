@@ -20,7 +20,7 @@ const { EventEmitter } = require("events");
 const path = require("path");
 
 const { KiteClient, KiteError, loginUrl, exchangeToken } = require("./kite");
-const { shared, governors } = require("../kite-governor");
+const { shared, governors, withPriority } = require("../kite-governor");
 const { peek } = require("../docs");
 const { analyze, summarize, withToday } = require("./analyze");
 const { runBacktest } = require("./backtest");
@@ -983,7 +983,7 @@ class MarketService {
     const list = (this._instruments && this._instruments.list) || [];
     const symbols = [...list.filter((it) => wanted.has(it.t)).map((it) => it.s), ...(wanted.has(SENSEX.t) ? [SENSEX.s] : [])].slice(0, 400);
     if (!symbols.length) return;
-    const raw = await this._call((k) => k.quotes(symbols.map(quoteKey)));
+    const raw = await withPriority("interactive", () => this._call((k) => k.quotes(symbols.map(quoteKey))));
     for (const s of symbols) {
       const q = raw[quoteKey(s)];
       if (!q) continue;

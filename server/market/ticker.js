@@ -400,7 +400,7 @@ class KiteTicker extends EventEmitter {
       return this._retry("only heartbeats from Zerodha, no prices — reconnecting");
     }
     if (s.silent.length) this._safeEmit("silent", s.silent);
-    else if (this.now() - this.openedAt > 2 * 60000) this.mutes = 0; // prices have been coming in: the next silence is a new one
+    else if (this.now() - this.openedAt > 2 * 60000 && this.now() - this.lastTicksAt < MUTE_MS) this.mutes = 0; // prices have been coming in: the next silence is a new one
     return undefined;
   }
 

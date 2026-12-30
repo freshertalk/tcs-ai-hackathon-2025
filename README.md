@@ -285,6 +285,12 @@ what is new on `main` (fast-forward only). Changes not yet committed, or commits
 waits and says so in `.git\laptop-sync.log`. `-Uninstall` removes it. When a package file changed, run `npm ci` and
 `npm run server:install` before starting the site there (the log says so).
 
+**What the desk tells by itself (30 Dec 2026).** On the price alerts' own 15-second timer: the desk's troubles
+(`server/ops-watch.js`: no Zerodha login at 8:30, 8:50 and 9:10, no live prices for 30 s, a closure nobody announced, a save the
+database did not take, under 3 GB of disk, learning or a backup that did not finish, no recording; once when it begins and once when it
+is over), and the trader's messages (`server/call-watch.js`: a position within a quarter of its risk from its stop; a watchlist call that
+turned long or short or a trigger touched, off until switched on). Settings → *Alerts on your phone* has a switch for each kind.
+
 **Staying up — what restarts what.** Three layers, each catching what the one before cannot:
 
 | Trouble | What notices | What happens |
@@ -1330,8 +1336,8 @@ independently (server, database write/read, disk, HTTPS, sign-in, Zerodha, strea
 default model & fallbacks, brains, research, trading, analysis, paper, Telegram, WhatsApp, Mandir) as ok / warn / error / off with a sentence
 and a hint; the card under Settings re-checks every minute.
 
-**Advisor tools from the comparison with other products (2026-11-15).** Price alerts checked on the server every 15 s in
-market hours (`server/alert-watch.js`) with Telegram messages (`server/notify.js`; token encrypted; also the risk-guard lock
+**Advisor tools from the comparison with other products (2026-11-15).** Price alerts watched on the server in market
+hours, on the live prices and by the day's high and low every 15 s (`server/alert-watch.js`), with Telegram messages (`server/notify.js`; token encrypted; also the risk-guard lock
 and the 3:45 PM report); a custom scanner over the Nifty 500 (`server/market/scanner.js`, saved scans in `market/scans.json`);
 up to 10 named watchlists (the open one is "the watchlist"); a heatmap view of the market board; seasonality on the History
 tab (`server/market/seasonality.js`); and nudges on the order ticket (breakeven after charges, circuits, far limits, the entry
