@@ -1113,8 +1113,12 @@
 /* the trading view's card (below a laptop): tighter, and the cells that explain themselves carry no caption */
 @media (max-width: 1199.98px) {
   .adm .wb-table.is-trade tbody tr {
-    gap: 8px;
-    padding: 10px 12px;
+    gap: 3px 8px;
+    padding: 8px 12px;
+  }
+  .adm .wb-table.is-trade tbody tr > :is(th, td) {
+    padding-top: 3px;
+    padding-bottom: 3px;
   }
   .adm .wb-table.is-trade tbody tr > :is(.wb-ltp, .wb-range, .wb-view)[data-label]::before {
     content: none;

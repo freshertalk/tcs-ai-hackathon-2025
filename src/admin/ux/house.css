@@ -518,6 +518,9 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 8px 10px;
   }
+  .adm.adm .wk-bar__kpis[data-n="4"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr)); /* four figures: two and two, not three and one */
+  }
   .adm.adm .wk-bar__kpis > div {
     padding: 0;
     border: 0;
@@ -688,10 +691,13 @@
   gap: 4px;
   margin-right: 6px;
 }
-/* an odd last tile takes the row, on a phone */
+/* the last tiles fill their row of three, on a phone */
 @media (max-width: 559.98px) {
-  .adm .nw-tiles > :last-child:nth-child(odd) {
+  .adm .nw-tiles > :last-child:nth-child(3n + 1) {
     grid-column: 1 / -1;
+  }
+  .adm .nw-tiles > :last-child:nth-child(3n + 2) {
+    grid-column: span 2;
   }
 }
 /* the lucky words need room: the search gives way first */
@@ -707,6 +713,9 @@
 @media (max-width: 1199.98px) {
   .adm .wb-table tbody tr > .wb-stock {
     padding-right: 76px;
+  }
+  .adm .wb-table tbody tr:has(.tr-bs) > .wb-stock {
+    padding-right: 108px; /* B and S stand beside Desk since: the name ran under them */
   }
   .adm .wb-stock small {
     overflow-wrap: anywhere;

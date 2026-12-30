@@ -158,7 +158,7 @@ export function PageBar({
             </Label>
           )}
           {kpis.length > 0 && (
-            <dl className="wk-bar__kpis">
+            <dl className="wk-bar__kpis" data-n={kpis.filter((k) => !k.more).length}>
               {kpis.map((k) => (
                 <div key={k.label} className={`${toneClass(k.tone)} ${k.more ? "wk-bar__more" : ""}`.trim()} data-tip={k.tip}>
                   <dt>{k.label}</dt>
