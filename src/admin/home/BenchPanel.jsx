@@ -118,6 +118,7 @@ export default function BenchPanel() {
           {d.from && d.to ? ` on ${d.sessions} sessions (${day(d.from)} – ${day(d.to)})` : ""} · {proven} of {trade.length + fc.length} proven · one fill rule, one cost, judged on
           the earlier and the latest part separately. A measured past, not a promise.
         </p>
+        {d.caution && <p>{d.caution}</p>}
       </header>
       <div className="fs-bench__grid">
         <Learned d={d.learned} touch={d.wall && d.wall.touch} />

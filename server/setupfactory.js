@@ -436,7 +436,7 @@ class SetupFactory {
       running: this.running(),
       error: this.lastError,
       due: this.behind(),
-      search: q ? { at: q.at, available: q.available, reason: q.reason || "", tried: q.tried, fair: q.fair || 0, positive: q.positive || 0, sessions: q.sessions, stocks: q.stocks, from: q.from, to: q.to, bestT: q.bestT ?? null, luck95: q.luck ? q.luck.all95 : null, passed: (q.passed || []).length } : null,
+      search: q ? { at: q.at, available: q.available, reason: q.reason || "", tried: q.tried, fair: q.fair || 0, positive: q.positive || 0, sessions: q.sessions, stocks: q.stocks, from: q.from, to: q.to, bestT: q.bestT ?? null, luck95: q.luck ? q.luck.all95 : null, passed: (q.passed || []).length, caution: q.caution || "" } : null,
       history: this.deep(),
       setups: [...(s.entries || [])].sort((a, z) => order[a.stage] - order[z.stage] || ((a.changed || a.since || "") < (z.changed || z.since || "") ? 1 : -1)).slice(0, 12).map((e) => ({ id: e.id, name: e.name, group: e.group, stage: e.stage, why: e.why, next: e.next ?? null, since: e.since, past: e.past, now: P.score(e.days) })),
       picks: s.live && s.live.date === today ? s.live.picks : [],

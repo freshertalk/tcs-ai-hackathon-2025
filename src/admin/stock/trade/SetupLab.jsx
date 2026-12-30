@@ -66,7 +66,7 @@ export function SetupLab() {
           )}
         </div>
         {owner && (
-          <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={runNow} disabled={running} data-tip="Measure every set-up again now on the NIFTY 100's last ~30 sessions (about a minute; it reads Zerodha's history one stock at a time). It also runs by itself each weekday evening.">
+          <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={runNow} disabled={running} data-tip="Measure the newest sessions now (about a minute; it reads one stock at a time). It also runs by itself each weekday evening.">
             {running ? `Measuring… ${job ? `${job.done}/${job.total}` : ""}` : "Run now"}
           </button>
         )}
