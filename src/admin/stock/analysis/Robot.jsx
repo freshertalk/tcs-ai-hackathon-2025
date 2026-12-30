@@ -532,10 +532,10 @@ function VersusYou({ days, summary }) {
 
 /* --------------------------------------------------------------------------------- learning */
 
-const STATE = { open: "Open", corrected: "Corrected", fixed: "Fixed", relapse: "Back after its fix", reverted: "Fix undone", quiet: "Quiet" };
-const STATE_TONE = { open: "warn", corrected: "flat", fixed: "good", relapse: "bad", reverted: "bad", quiet: "good" };
-const COR = { active: "Being measured", kept: "Measured: kept", reverted: "Measured: undone", vetoed: "Vetoed by the AI" };
-const COR_TONE = { active: "warn", kept: "good", reverted: "bad", vetoed: "flat" };
+const STATE = { open: "Open", corrected: "Corrected", fixed: "Fixed", relapse: "Back after its fix", reverted: "Fix undone", trial: "Fix on trial", quiet: "Quiet" };
+const STATE_TONE = { open: "warn", corrected: "flat", fixed: "good", relapse: "bad", reverted: "bad", trial: "flat", quiet: "good" };
+const COR = { trial: "On trial, not in use", active: "In use, being measured", kept: "Measured: kept", reverted: "Undone", dropped: "Trial failed", vetoed: "Vetoed by the AI" };
+const COR_TONE = { trial: "flat", active: "warn", kept: "good", reverted: "bad", dropped: "flat", vetoed: "flat" };
 
 function Graduation({ g }) {
   const pct = Math.min(100, Math.round((g.studied / g.target) * 100));
@@ -578,6 +578,7 @@ export function Learning() {
   const job = l.job && !l.job.finishedAt ? l.job : null;
   const last = l.curve.length ? l.curve[l.curve.length - 1].date : null;
   const sk = l.skill;
+  const waiting = Object.fromEntries((l.waiting || []).map((x) => [x.key, x.text]));
   const evald = sk.series.filter((x) => x.evaluated && typeof x.avgR === "number");
   return (
     <>
@@ -589,7 +590,7 @@ export function Learning() {
           {job ? `Studying… ${job.done} of ${job.total}${job.current ? ` (${job.current})` : ""}` : "Study the NIFTY 100 now"}
         </button>
         {last && (
-          <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" disabled={busy === "improve"} onClick={() => run("improve", "/api/admin/robot/improve", { date: last })} data-tip="Count the mistakes and correct the rulebook where the evidence calls for it (it does this by itself after every close).">
+          <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" disabled={busy === "improve"} onClick={() => run("improve", "/api/admin/robot/improve", { date: last })} data-tip="Count the mistakes and look at every correction again (it does this by itself after every close).">
             Review {shortDay(last)} again
           </button>
         )}
@@ -653,7 +654,7 @@ export function Learning() {
                       <Chip tone={STATE_TONE[m.state]}>{STATE[m.state] || m.state}</Chip>
                     </td>
                     <td className="snp-what">
-                      <small>{m.correction ? `${m.correction.summary} (${shortDay(m.correction.date)})` : "none yet"}</small>
+                      <small>{m.correction ? `${m.correction.summary} (${shortDay(m.correction.date)}${m.correction.status === "trial" ? ", not in use yet" : ""})` : waiting[m.id] || "none"}</small>
                     </td>
                   </tr>
                 ))}
@@ -665,10 +666,10 @@ export function Learning() {
       <section className="ta-card ta-wide">
         <header className="ta-card__h">
           <h3>Corrections it has made to its own rulebook</h3>
-          <small>one change at a time, each measured five sessions later</small>
+          <small>one change at a time: measured, tried on later sessions, and undone when it does not help</small>
         </header>
         {!l.corrections.length ? (
-          <p className="ta-empty">None yet. A mistake has to happen at least three times in 15 sessions, and on a fifth of the trades, before the robot changes a rule.</p>
+          <p className="ta-empty">None yet. A change goes on trial only when it would have gained on 20 trades over 8 sessions, by twice its margin of error and after charges.</p>
         ) : (
           <ul className="rbt-cors">
             {l.corrections.map((c) => (
@@ -680,7 +681,7 @@ export function Learning() {
                   {c.result && (
                     <small className="rbt-cors__r">
                       {" "}
-                      Since: {c.result.n} trades averaged {sgR(c.result.avgR)} against {sgR(c.result.baseline)} before{c.result.note ? ` (${c.result.note})` : ""}.
+                      {c.result.text || `Since: ${c.result.n} trades averaged ${sgR(c.result.avgR)} against ${sgR(c.result.baseline)} before${c.result.note ? ` (${c.result.note})` : ""}.`}
                     </small>
                   )}
                 </span>

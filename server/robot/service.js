@@ -18,9 +18,9 @@
 //   COMPARE   from 3:50 PM the day is set against the trader's actual trades (compare.js): the stocks both
 //             traded, the advisor's calls the trader skipped, the trader's trades the robot did not take and
 //             why, the trader's habits and the rule that answers each. Kept in the robot_days table.
-//   IMPROVE   after the comparison its mistakes are counted (improve.js) and, where one has happened often
-//             enough, ONE change to its rulebook is made with the evidence; each change is measured five
-//             sessions later and undone if the trades since average worse. With an AI model saved, the AI
+//   IMPROVE   after the comparison its mistakes are counted (improve.js). A change to its rulebook is put on trial only when
+//             it gains on 20 trades over 8 sessions by twice its error, goes in only when it gains on later sessions
+//             too, and is taken out by itself when it is not shown to help (30 Dec 2026). With an AI model saved, the AI
 //             Engine reads the day once and may veto a proposed change by id (robotai.js); it cannot invent
 //             one or move a number.
 //   STUDY     from 4 PM it reads the NIFTY 100's 5-minute bars, trades every level's first test of every
@@ -65,6 +65,7 @@ const KEEP_DAYS = 90;
 const STUDY_DAYS_FIRST = 45; // calendar days of 5-minute history on the first run: about 30 sessions
 const STUDY_DAYS_DAILY = 9;
 const SESSIONS_TARGET = 15;
+const MAX_SHADOW = 6; // calls its corrections kept out that are followed at one time
 const num = (x) => typeof x === "number" && Number.isFinite(x);
 const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
 const istParts = (ms) => {
@@ -132,6 +133,8 @@ class PaperRobot {
       rules: E.clampRules(d.rules || {}),
       corrections: Array.isArray(d.corrections) ? d.corrections : [],
       open: Array.isArray(d.open) ? d.open : [],
+      shadow: Array.isArray(d.shadow) ? d.shadow : [], // calls only its own corrections kept out, followed but never counted as trades
+      waiting: Array.isArray(d.waiting) ? d.waiting : [], // changes looked at last evening that are not proven
       finished: d.finished && typeof d.finished === "object" ? d.finished : {},
       backfilled: Boolean(d.backfilled),
       notes: Array.isArray(d.notes) ? d.notes : [],
@@ -229,7 +232,8 @@ class PaperRobot {
 
   resetRules() {
     this.s.rules = E.clampRules({ capital: this.s.rules.capital, riskPct: DEFAULT_RISK(this.s.rules) });
-    for (const c of this.s.corrections) if (c.status === "active") c.status = "reverted";
+    for (const c of this.s.corrections) if (["active", "kept", "trial"].includes(c.status)) c.status = c.status === "trial" ? "dropped" : "reverted";
+    this.s.shadow = [];
     this._note("The rulebook was set back to its starting values.");
     this._save();
     return this.rules();
@@ -316,6 +320,7 @@ class PaperRobot {
         if (f.length < MAX_FRAMES) f.push([now, pos.last, r2(this._unreal(pos)), row ? Math.round(row.score || 0) : null]);
       }
     }
+    this._runShadow(now, rules);
     // take the advisor's calls
     if (this.s.on) {
       let picks = [];
@@ -332,24 +337,12 @@ class PaperRobot {
         let g = E.gate(pick, rules, ctx);
         if (!g.ok) {
           if (pick && pick.eligible) this._decide(rec, now, { symbol: pick.symbol, side: pick.side, action: "skip", why: g.why, score: Math.round(Math.abs(pick.score || 0)) });
+          this._followSkipped(pick, rules, ctx, book, now);
           continue;
         }
         // the Level Book's word on the kind of level it is entering at
-        let level = null;
-        try {
-          const d = this.feed.detail ? this.feed.detail(pick.symbol) : null;
-          const f = d && d.f ? d.f : null;
-          const price = this.feed.priceOf(pick.symbol);
-          const near = f ? L.nearestLevel(f, num(price) ? price : pick.plan.entry, f.atr5) : null;
-          if (near) {
-            const play = (pick.side === "long") === near.below ? "bounce" : "break";
-            const e = book ? L.edge(book, pick.symbol, near.kind, play, pick.side) : null;
-            level = { kind: near.kind, name: L.KINDS[near.kind], play, level: near.level, ev: e ? e.ev : null, hit: e ? e.hit : null, n: e ? e.pooledN : null };
-            ctx.levelEdge = e;
-          }
-        } catch (_) {
-          /* the Level Book is only an extra check */
-        }
+        const { level, edge } = this._levelAt(pick, book);
+        ctx.levelEdge = edge;
         g = E.gate(pick, rules, ctx);
         if (!g.ok) {
           this._decide(rec, now, { symbol: pick.symbol, side: pick.side, action: "skip", why: g.why, score: Math.round(Math.abs(pick.score || 0)) });
@@ -373,6 +366,58 @@ class PaperRobot {
     }
     this._watch(now);
     if (this._dirty) this._save(false);
+  }
+
+  /** The level a pick is entering at, and the Level Book's edge there: { level, edge }, each null when there is none. */
+  _levelAt(pick, book) {
+    try {
+      const d = this.feed.detail ? this.feed.detail(pick.symbol) : null;
+      const f = d && d.f ? d.f : null;
+      const price = this.feed.priceOf(pick.symbol);
+      const near = f ? L.nearestLevel(f, num(price) ? price : pick.plan.entry, f.atr5) : null;
+      if (near) {
+        const play = (pick.side === "long") === near.below ? "bounce" : "break";
+        const e = book ? L.edge(book, pick.symbol, near.kind, play, pick.side) : null;
+        return { level: { kind: near.kind, name: L.KINDS[near.kind], play, level: near.level, ev: e ? e.ev : null, hit: e ? e.hit : null, n: e ? e.pooledN : null }, edge: e };
+      }
+    } catch (_) {
+      /* the Level Book is only an extra check */
+    }
+    return { level: null, edge: null };
+  }
+
+  /**
+   * 30 Dec 2026: a call that only its own corrections kept out. It is followed to its exit like a trade, on the correction's account and
+   * never in the book: what it would have made is the only way to know whether the correction helps (improve.js, CHECK).
+   */
+  _followSkipped(pick, rules, ctx, book, now) {
+    if (!pick || !pick.eligible || !pick.plan || this.s.shadow.length >= MAX_SHADOW || this.s.shadow.some((p) => p.symbol === pick.symbol)) return;
+    const u = I.unfiltered(rules, this.s.corrections);
+    if (!u.mine.length || now - ((this._shadowAt || {})[pick.symbol] || 0) < rules.cooldownMin * 60000) return;
+    if (!E.gate(pick, u.rules, { ...ctx, levelEdge: this._levelAt(pick, book).edge }).ok) return;
+    const by = u.mine.filter((c) => !E.gate(pick, E.clampRules(I.applyChanges(u.rules, c.changes)), ctx).ok).map((c) => c.id);
+    const pos = by.length ? E.openPosition(pick, u.rules, { now, id: `skipped:${ctx.date}:${pick.symbol}:${now}`, lean: ctx.lean }) : null;
+    if (!pos) return;
+    this.s.shadow.push({ ...pos, last: pos.entryAvg, by });
+    this._dirty = true;
+  }
+
+  _runShadow(now, rules, closeAt = null) {
+    const today = istParts(now).date;
+    if (this.s.shadow.some((p) => p.date !== today)) this.s.shadow = this.s.shadow.filter((p) => p.date === today); // left by a stop in another session: no price of that day to end it at
+    for (const pos of [...this.s.shadow]) {
+      const price = this.feed.priceOf(pos.symbol);
+      if (num(price)) pos.last = price;
+      const row = this.feed.rowOf ? this.feed.rowOf(pos.symbol) : null;
+      const flip = Boolean(row && row.eligible && row.side && row.side !== pos.side && Math.abs(row.score || 0) >= rules.minScore);
+      E.step(pos, num(closeAt) ? pos.last : price, num(closeAt) ? closeAt : now, rules, { flip });
+      if (pos.status !== "closed") continue;
+      this.s.shadow = this.s.shadow.filter((p) => p !== pos);
+      this._shadowAt = { ...this._shadowAt, [pos.symbol]: pos.exitAt };
+      const netR = E.finish(pos).netR;
+      for (const c of this.s.corrections) if (pos.by.includes(c.id)) c.shadow = [...(c.shadow || []), { date: pos.date, symbol: pos.symbol, side: pos.side, netR }].slice(-300);
+      this._dirty = true;
+    }
   }
 
   _frame(rec, pos, now) {
@@ -422,6 +467,7 @@ class PaperRobot {
       E.step(pos, price, Math.max(now, squareOffAt(Date.parse(`${pos.date}T05:00:00Z`))), this.s.rules, {}); // at or after that day's square-off
       if (pos.status === "closed") this._land(pos, now);
     }
+    if (this.s.shadow.length) this._runShadow(now, this.s.rules, Math.max(now, squareOffAt(Date.parse(`${this.s.shadow[0].date}T05:00:00Z`))));
   }
 
   /* ----------------------------------------------------------------------------- the book */
@@ -486,24 +532,26 @@ class PaperRobot {
   }
 
   /**
-   * Count the robot's mistakes and correct the rulebook where the evidence calls for it; ask the AI to
-   * review the day and veto a change if it finds a reason in the data.
+   * Count the robot's mistakes, look at every correction again and put the changes that are proven so far on trial (improve.js);
+   * ask the AI to review the day and veto a change if it finds a reason in the data.
    */
   async improveDay(date, { by = "manual" } = {}) {
     const trades = this._tbl(TRADES);
     const dates = this._tbl(DAYS).map((x) => x.id);
     const today = date;
-    // first, the corrections that are due for their check
-    const ev = I.evaluate(this.s.corrections, trades, today, dates);
+    const barsOf = this._barsOf();
+    // first, the corrections already made: out of the rulebook when they do not help, into it when their trial is passed
+    const ev = I.evaluate({ corrections: this.s.corrections, trades, today, dates, rules: this.s.rules, barsOf });
     let rules = this.s.rules;
-    const reverted = [];
-    for (const u of ev.reverts) {
-      rules = E.clampRules(I.revertChanges(rules, u.changes));
-      reverted.push(u);
-    }
+    const reverted = ev.reverts;
+    const applied = ev.starts;
+    for (const u of reverted) rules = E.clampRules(I.revertChanges(rules, u.changes));
+    for (const u of applied) rules = E.clampRules(I.applyChanges(rules, u.changes));
     this.s.corrections = ev.corrections;
     // then the new ones
-    let proposals = I.propose({ trades, rules, corrections: this.s.corrections, today, dates });
+    const weighed = I.candidates({ trades, rules, corrections: this.s.corrections, dates, barsOf });
+    const proposals = I.propose({ weighed, today });
+    this.s.waiting = weighed.filter((x) => !x.ok).map((x) => ({ key: x.key, summary: x.summary, text: x.text }));
     let aiNote = null;
     if (this.s.withAi && (!this.ai || !this.ai.guard || this.ai.guard.autoAllowed() || this.ai.guard.clicked()) && this.ai && this.ai.robotCoach && typeof this.ai.configured === "function" && this.ai.configured() && (proposals.length || trades.some((t) => t.date === date))) {
       try {
@@ -514,28 +562,41 @@ class PaperRobot {
     }
     const vetoes = aiNote && !aiNote.failed ? aiNote.vetoes || [] : [];
     const vetoed = proposals.filter((p) => vetoes.some((v) => v.id === p.id)).map((p) => ({ ...p, status: "vetoed", vetoWhy: (vetoes.find((v) => v.id === p.id) || {}).why || "" }));
-    const applied = [];
-    for (const p of proposals) {
-      if (vetoed.some((v) => v.id === p.id)) continue;
-      rules = E.clampRules(I.applyChanges(rules, p.changes));
-      const c = { ...p, status: "active", appliedAt: new Date(this.now()).toISOString() };
-      this.s.corrections.push(c);
-      applied.push(c);
-    }
-    this.s.corrections.push(...vetoed);
+    const trials = proposals.filter((p) => !vetoed.some((v) => v.id === p.id)).map((p) => ({ ...p, status: "trial" }));
+    this.s.corrections.push(...trials, ...vetoed);
     this.s.corrections = this.s.corrections.slice(-300);
     this.s.rules = rules;
     const mine = trades.filter((t) => t.date === date);
     const row = this._tbl(DAYS).find((x) => x.id === date) || { id: date, date };
-    this._put(DAYS, [{ ...row, improved: { at: new Date(this.now()).toISOString(), by, applied: applied.map((c) => ({ id: c.id, title: c.title, summary: c.summary, why: c.why })), vetoed: vetoed.map((c) => ({ id: c.id, title: c.title, why: c.vetoWhy })), reverted: reverted.map((c) => ({ id: c.id, title: c.title, result: c.result })), ai: aiNote }, summary: { trades: mine.length, net: r2(mine.reduce((a, t) => a + (t.net || 0), 0)), bad: mine.filter((t) => t.outcome && t.outcome.tone === "bad").length } }]);
+    this._put(DAYS, [{ ...row, improved: { at: new Date(this.now()).toISOString(), by, applied: applied.map((c) => ({ id: c.id, title: c.title, summary: c.summary, why: c.why })), trials: trials.map((c) => ({ id: c.id, title: c.title, summary: c.summary, why: c.why })), vetoed: vetoed.map((c) => ({ id: c.id, title: c.title, why: c.vetoWhy })), reverted: reverted.map((c) => ({ id: c.id, title: c.title, result: c.result })), ai: aiNote }, summary: { trades: mine.length, net: r2(mine.reduce((a, t) => a + (t.net || 0), 0)), bad: mine.filter((t) => t.outcome && t.outcome.tone === "bad").length } }]);
     if (aiNote && !aiNote.failed) {
       this.s.notes = [{ date, at: new Date(this.now()).toISOString(), ...aiNote }, ...this.s.notes].slice(0, 30);
     }
-    for (const c of applied) this._note(`Correction: ${c.summary}. ${c.why}`);
-    for (const c of reverted) this._note(`Undone: ${c.summary} — the trades since averaged ${c.result.avgR}R against ${c.result.baseline}R before.`);
+    for (const c of trials) this._note(`On trial, not in use yet: ${c.summary}. ${c.why}`);
+    for (const c of applied) this._note(`Correction in use: ${c.summary}. ${c.result.text}`);
+    for (const c of reverted) this._note(`Undone: ${c.summary}. ${c.result.text}`);
     this._save();
     this._lessons();
-    return { applied, vetoed, reverted, proposals, ai: aiNote };
+    return { applied, trials, vetoed, reverted, proposals, ai: aiNote };
+  }
+
+  /** (trade) → the stored 5-minute bars of its session, or null: each stock's record is opened once for one evening's look. */
+  _barsOf() {
+    const seen = new Map();
+    return (t) => {
+      if (!this.history) return null;
+      if (!seen.has(t.symbol)) {
+        let days = null;
+        try {
+          days = this.history.record(t.symbol) ? wholeSessions(this.history.bars(t.symbol)) : null;
+        } catch (_) {
+          days = null; // unreadable: this stock's trades are not weighed
+        }
+        seen.set(t.symbol, days);
+      }
+      const days = seen.get(t.symbol);
+      return (days && days.get(t.date)) || null;
+    };
   }
 
   _coachInput(date, trades, proposals) {
@@ -562,7 +623,8 @@ class PaperRobot {
     const active = this.s.corrections.filter((c) => c.status === "active" || c.status === "kept").slice(-6);
     const lines = [];
     lines.push(`Paper trades the advisor's calls with play money: ${trades.length} finished, ${trades.length ? r2(trades.reduce((a, t) => a + t.netR, 0) / trades.length) : 0}R a trade after costs.`);
-    for (const c of active) lines.push(`- Corrected ${c.date}: ${c.summary} (${c.why})${c.status === "kept" ? " — measured, kept" : ""}.`);
+    for (const c of active) lines.push(`- Corrected ${c.date}: ${c.summary} (${c.why})${c.status === "kept" ? " — measured in use, kept" : " — in use, not proven yet"}.`);
+    for (const c of this.s.corrections.filter((x) => x.status === "trial").slice(-3)) lines.push(`- On trial since ${c.date}, not in use: ${c.summary}.`);
     const rejected = this.s.corrections.filter((c) => c.status === "reverted").slice(-3);
     for (const c of rejected) lines.push(`- Tried and undone ${c.date}: ${c.summary} — it did not help.`);
     try {
@@ -942,7 +1004,8 @@ class PaperRobot {
       sessions: dates.length,
       curve: I.progress(trades),
       mistakes: I.register(trades, this.s.corrections, dates),
-      corrections: this.s.corrections.slice().reverse().slice(0, 40),
+      corrections: this.s.corrections.slice().reverse().slice(0, 40).map(({ shadow, ...c }) => c),
+      waiting: this.s.waiting,
       rules: this.rules(),
       notes: this.s.notes.slice(0, 5),
       skill: { series, graduation: grad, studied: study.length, live: study.filter((r) => r.source === "live").length, backfilled: study.filter((r) => r.source !== "live").length, from: study.length ? study[0].date : null, to: study.length ? study[study.length - 1].date : null },
