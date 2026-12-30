@@ -95,10 +95,10 @@ function gateAt({ paid = true, verdict = null } = {}) {
   return { gate, clock, trips, dir };
 }
 
-test("the gate: on by default with no daily cap; one off switch; a cool-down per stock; never twice for the same facts", () => {
+test("the gate: on by default with a limit of $3 a day; one off switch; a cool-down per stock; never twice for the same facts", () => {
   const { gate, clock, dir } = gateAt();
   const s = gate.settings();
-  assert.deepEqual({ on: s.on, limitUsd: s.limitUsd, limitCalls: s.limitCalls, gapMin: s.gapMin }, { on: true, limitUsd: null, limitCalls: null, gapMin: 15 });
+  assert.deepEqual({ on: s.on, limitUsd: s.limitUsd, limitCalls: s.limitCalls, gapMin: s.gapMin }, { on: true, limitUsd: 3, limitCalls: null, gapMin: 15 });
   assert.equal(gate.may("decision", "SBIN", "k1").ok, true);
   assert.equal(gate.open(), false, "nothing is held open until a request begins");
   assert.equal(gate.begin("decision", "SBIN", "k1"), true);
@@ -123,9 +123,9 @@ test("the gate: no paid model, the owner's optional limits, and the pause when t
   const { gate, dir } = gateAt();
   const paidCall = { kind: "decision", symbol: "SBIN", why: "x", auto: true, provider: "anthropic", model: "claude-sonnet-5-5", usage: { input: 100000, output: 10000 } };
   gate.note(paidCall); // $0.30
-  assert.equal(gate.may("decision", "INFY").ok, true, "no limit unless the owner sets one");
+  assert.equal(gate.may("decision", "INFY").ok, true, "$0.30 is under the limit a new desk starts with");
   gate.setSettings({ limitUsd: 0.25 }, "owner");
-  assert.match(gate.may("decision", "INFY").why, /limit of \$0\.25 a day/);
+  assert.match(gate.may("decision", "INFY").why, /Today's limit of \$0\.25 for paid AI is reached/);
   gate.setSettings({ limitUsd: null, limitCalls: 1 }, "owner");
   assert.match(gate.may("decision", "INFY").why, /limit of 1 automatic requests/);
   gate.setSettings({ limitCalls: "" }, "owner");

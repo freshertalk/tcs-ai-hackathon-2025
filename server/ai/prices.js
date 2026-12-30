@@ -40,4 +40,17 @@ function costOf({ provider = "", model = "", usage = {} } = {}) {
   return { usd: Math.round(usd * 10000) / 10000, priced: true, free: false };
 }
 
-module.exports = { PRICES, SEARCH_USD, priceOf, costOf };
+/**
+ * What a request counts against the day's limit (30 Dec 2026): its estimated cost, or — when the model's price is not on file — the
+ * same tokens at the dearest price on file. A limit that left those requests out would be no limit.
+ * @returns { usd, assumed: true when the price was not on file }
+ */
+function countedCost({ provider = "", model = "", usage = {} } = {}) {
+  const c = costOf({ provider, model, usage });
+  if (c.priced) return { usd: c.usd, assumed: false };
+  const top = Object.values(PRICES).reduce((a, p) => (p[1] > a[1] ? p : a), [0, 0, 0]);
+  const usd = ((usage.input || 0) * top[0] + (usage.output || 0) * top[1] + (usage.cacheRead || 0) * top[2]) / 1e6 + (usage.searches || 0) * Math.max(...Object.values(SEARCH_USD));
+  return { usd: Math.round(usd * 10000) / 10000, assumed: true };
+}
+
+module.exports = { countedCost, PRICES, SEARCH_USD, priceOf, costOf };

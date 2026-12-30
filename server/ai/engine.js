@@ -23,6 +23,8 @@ const crypto = require("node:crypto");
 const { makeClient, providerOf, isFree } = require("./providers");
 const { featureOf, FEATURES } = require("./brains");
 const { withOutsideRule, WEB_RULE } = require("./contract");
+const { AiError } = require("./client");
+const { countedCost } = require("./prices");
 
 const NAME = "ai/engine.json";
 const LANES = { anthropic: 6, nvidia: 3 }; // calls in flight per key; the free NVIDIA models have a low rate limit; every other key: DEFAULT_LANE
@@ -32,6 +34,10 @@ const RECENT = 40;
 // where its company takes one (providers.js), and never to Claude, whose models refuse any but their own.
 const STEADY = new Set(["strategist", "decision", "ensemble-live", "ensemble-research", "tradedecision", "exit", "exit-levels", "picks", "scanner", "coach", "copilot", "stock-research", "research"]);
 const LOW = 0.1;
+// 30 Dec 2026: the day's money limit (ai/need.js) covers every paid request for trading. These are not trading: they neither
+// count towards it nor are stopped by it (the Kundali and name pages keep their own choice of company).
+const NOT_TRADING = new Set(["academy", "vinaypedia", "loans", "brains-team"]);
+const forTrading = (feature) => !NOT_TRADING.has(feature) && !/^(kundali|naam|numerology)/.test(feature);
 const CACHE_MS = 15 * 60000; // an identical request within this reuses the answer already paid for
 const CACHE_MAX = 300;
 
@@ -148,6 +154,7 @@ class Engine {
       const feat = featureOf(system) || (extra && extra.id) || feature || "other";
       // AI credit protection: a request nobody asked for goes no further (the answer already held, above, is still served)
       if (this.ai.guard) this.ai.guard.check(nameOf(feat), { free: isFree(pid) });
+      if (!isFree(pid)) this._withinLimit(feat);
       const id = ++this.seq;
       const entry = { id, feature: feat, model: model || client.model || "", provider: pid, kind, queuedAt: Date.now(), startedAt: null };
       this.running.set(id, entry);
@@ -217,6 +224,22 @@ class Engine {
     return w;
   }
 
+  /* ------------------------------------------------------------------------------ the day's money */
+  /** What paid AI for trading has cost today, in US dollars (an estimate; `assumed` is the part whose price is not on file). */
+  paidToday() {
+    const now = this.ai.now ? this.ai.now() : Date.now();
+    const p = this.day.date === istDate(now) && this.day.paid ? this.day.paid : { usd: 0, assumed: 0, calls: 0 };
+    return { ...p };
+  }
+  /** Throws when today's limit is reached. The answers already held are still served: they cost nothing. */
+  _withinLimit(feature) {
+    const limit = typeof this.ai.paidLimit === "function" ? this.ai.paidLimit() : null;
+    if (!(limit > 0) || !forTrading(feature)) return;
+    const used = this.paidToday().usd;
+    if (used < limit) return;
+    throw new AiError(`Today's limit for paid AI is reached: about $${used.toFixed(2)} of $${limit} used. The desk's own reading needs no AI and still stands, and a free model can still be asked. The limit can be changed on the AI page.`, "daily_limit", 429);
+  }
+
   /* ------------------------------------------------------------------------------ board */
   _done(entry, ok, usage, err) {
     const now = this.ai.now ? this.ai.now() : Date.now();
@@ -230,6 +253,12 @@ class Engine {
     if (usage) {
       g.input += usage.input_tokens || usage.inputTokens || usage.prompt_tokens || 0;
       g.output += usage.output_tokens || usage.outputTokens || usage.completion_tokens || 0;
+      if (!isFree(entry.provider) && forTrading(entry.feature)) {
+        const c = countedCost({ provider: entry.provider, model: entry.model, usage: { input: usage.inputTokens, output: usage.outputTokens, cacheRead: usage.cacheReadTokens, searches: usage.searches } });
+        const p = this.day.paid || { usd: 0, assumed: 0, calls: 0 };
+        const r4 = (x) => Math.round(x * 10000) / 10000;
+        this.day.paid = { usd: r4(p.usd + c.usd), assumed: r4(p.assumed + (c.assumed ? c.usd : 0)), calls: p.calls + 1 };
+      }
     }
     g.ms += ms;
     g.waitMs += waitMs;

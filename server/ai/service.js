@@ -517,7 +517,13 @@ class AiService {
     const first = this._provider();
     if (!pid || pid === first || !providerOf(pid)) return "";
     const name = providerOf(first).name;
-    return `Answered by ${providerOf(pid).name}: ${this.keyRefused(first) ? `${name} refused its key (change or test it on the AI page).` : `${name} did not answer.`}`;
+    return `Answered by ${providerOf(pid).name}: ${this.keyRefused(first) ? `${name} refused its key (change or test it on the AI page).` : this.limitReached() ? "today's limit for paid AI is reached." : `${name} did not answer.`}`;
+  }
+
+  /** Has paid AI for trading used up today's limit (ai/need.js settings, counted by ai/engine.js)? */
+  limitReached() {
+    const limit = typeof this.paidLimit === "function" ? this.paidLimit() : null;
+    return limit > 0 && this.engine.paidToday().usd >= limit;
   }
 
   /** How long an answer may take, in ms: what a person waits for, or a background job. */

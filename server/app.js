@@ -2893,11 +2893,14 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
         const calls = tradeCore.calls({ days: 200 }).filter((c) => c.ai && c.date >= from);
         return aiVerdict(tradeCoreMath.review(calls).byAi);
       },
+      // every paid request for trading counts, a press too (server/ai/engine.js)
+      spent: ai.engine && typeof ai.engine.paidToday === "function" ? () => ai.engine.paidToday() : null,
       onTrip: (why) => critical.add({ id: `ai-breaker:${Date.now()}`, kind: "notice", level: "warn", title: "Need-based AI stopped itself", body: `${why} Nothing automatic will be asked until you press Resume on the AI page.` }),
       now: opts.now,
       log: opts.log || console,
     });
   ai.guard.needAllowed = () => needGate.open();
+  ai.paidLimit = () => needGate.settings().limitUsd; // the day's money limit, held by the engine for every paid trading request (30 Dec 2026)
   app.locals.needCovers = () => needGate.settings().on && tradeDecider.ready();
   // The trade decision (server/ai/tradedecision.js): take, wait or avoid for the trading core's plan, asked by itself only for
   // a stock a superadmin has open (or holds) when the need test says so, or on anyone's press. It can only lower a grade.

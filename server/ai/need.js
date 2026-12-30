@@ -12,8 +12,9 @@
 //   THE GATE        what keeps "need basis" from becoming a bill:
 //                   · ONE off switch                       · a cool-down per stock and kind (15 minutes unless changed)
 //                   · never twice for the same facts       · a breaker: more than 8 automatic requests in 10 minutes stops
-//                   · an OPTIONAL limit the owner may set    everything automatic until the owner presses Resume
-//                     (dollars or requests a day; none by default — there is no fixed daily cap)
+//                   · an OPTIONAL limit on requests a day    everything automatic until the owner presses Resume
+//                   · A DAY'S LIMIT IN DOLLARS (30 Dec 2026): US$3 unless the owner changes or empties it. It covers every paid
+//                     request for trading, presses too (counted by ai/engine.js); then the desk's own answer or a free model stands
 //                   · a pause when the AI's answers have not separated winners from losers on the record
 //                   and THE METER: every request of today with what it was for, its tokens, searches, time and estimated cost
 //
@@ -24,7 +25,7 @@ const { costOf } = require("./prices");
 
 const NAME = "ai/need.json";
 const IST = 5.5 * 3600 * 1000;
-const DEFAULTS = { on: true, gapMin: 15, limitUsd: null, limitCalls: null };
+const DEFAULTS = { on: true, gapMin: 15, limitUsd: 3, limitCalls: null };
 const BREAKER = { windowMs: 10 * 60000, max: 8 };
 const KEEP_ITEMS = 300;
 const KEEP_DAYS = 30;
@@ -111,12 +112,14 @@ class NeedGate {
    * @param docs     the record store
    * @param paidOk   () => boolean — is a paid model set up?
    * @param verdict  () => aiVerdict(...) — has the AI helped on the record? (optional)
+   * @param spent    () => { usd, assumed } — what all paid AI for trading has cost today (ai/engine.js); optional: this meter's own
    * @param onTrip   (why) => void — tell the owner the breaker has stopped the automatic AI (optional)
    */
-  constructor({ docs, paidOk = () => true, verdict = null, onTrip = null, now = () => Date.now(), log = console }) {
+  constructor({ docs, paidOk = () => true, verdict = null, spent = null, onTrip = null, now = () => Date.now(), log = console }) {
     this.docs = docs;
     this.paidOk = paidOk;
     this.verdict = verdict;
+    this.spent = spent;
     this.onTrip = onTrip;
     this.now = now;
     this.log = log;
@@ -150,7 +153,15 @@ class NeedGate {
   }
 
   settings() {
-    return { ...DEFAULTS, ...this._load().settings };
+    const s = { ...DEFAULTS, ...this._load().settings };
+    // settings saved before 30 Dec 2026 hold "no limit" because that was the default, not because the owner chose it
+    if (s.limitUsd === null && !s.limitChosen) s.limitUsd = DEFAULTS.limitUsd;
+    return s;
+  }
+  /** What counts towards the day's limit so far. */
+  used() {
+    if (typeof this.spent === "function") return this.spent();
+    return { usd: sumUsd(this._load().day.items.filter((i) => !i.free)), assumed: 0 };
   }
   setSettings(patch = {}, by = "") {
     const cur = this.settings();
@@ -159,6 +170,7 @@ class NeedGate {
       on: patch.on === undefined ? cur.on : Boolean(patch.on),
       gapMin: patch.gapMin === undefined || !(Number(patch.gapMin) >= 5) ? cur.gapMin : Math.min(240, Math.round(Number(patch.gapMin))),
       limitUsd: patch.limitUsd === undefined ? cur.limitUsd : lim(patch.limitUsd, 10000),
+      limitChosen: Boolean(cur.limitChosen) || patch.limitUsd !== undefined,
       limitCalls: patch.limitCalls === undefined ? cur.limitCalls : lim(patch.limitCalls, 100000) === null ? null : Math.round(lim(patch.limitCalls, 100000)),
       by,
       at: new Date(this.now()).toISOString(),
@@ -190,7 +202,7 @@ class NeedGate {
     if (r.breaker.tripped) return { ok: false, why: `Stopped by the breaker: ${r.breaker.why} Press Resume to start it again.` };
     const paid = r.day.items.filter((i) => i.auto && !i.free);
     if (num(s.limitCalls) && paid.length >= s.limitCalls) return { ok: false, why: `Your limit of ${s.limitCalls} automatic requests a day is reached.` };
-    if (num(s.limitUsd) && sumUsd(paid) >= s.limitUsd) return { ok: false, why: `Your limit of $${s.limitUsd} a day is reached.` };
+    if (num(s.limitUsd) && this.used().usd >= s.limitUsd) return { ok: false, why: `Today's limit of $${s.limitUsd} for paid AI is reached.` };
     const last = this._last.get(`${kind}|${symbol}`);
     if (last && now - last.at < s.gapMin * 60000) return { ok: false, why: `Asked ${Math.max(1, Math.round((now - last.at) / 60000))} min ago: one request per stock every ${s.gapMin} minutes.` };
     if (last && key && last.key === key && now - last.at < 60 * 60000) return { ok: false, why: "Nothing has changed since the last answer." };
@@ -282,6 +294,7 @@ class NeedGate {
       settings: this.settings(),
       configured: Boolean(this.paidOk()),
       breaker: r.breaker,
+      limit: { usd: this.settings().limitUsd, used: this.used().usd, assumed: this.used().assumed, reached: num(this.settings().limitUsd) && this.used().usd >= this.settings().limitUsd },
       today: {
         date: r.day.date,
         calls: items.length,
