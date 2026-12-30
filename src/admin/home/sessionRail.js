@@ -107,11 +107,12 @@ export function moneyTiles(account, status) {
     out.push({ id: "goal", k: "Daily goal", v: `${Math.round(p)}%`, tone: p >= 100 ? "is-up" : "", sub: `of the ${whole(g.target)} target`, meter: p, level: "", tip: "How much of today’s target is in hand, as the daily goal counts it (before charges). The goal is set on the Positions page." });
   }
   const r = account.room;
-  if (r && r.locked) out.push({ id: "risk", k: "Risk guard", v: "Locked", tone: "is-down", sub: r.reason || "New trades are refused today.", level: "danger", tip: "The risk guard has locked today: new trades from this site are refused." });
+  if (r && r.locked) out.push({ id: "risk", k: "New trades", v: "Locked", tone: "is-down", sub: r.reason || "New trades are refused today.", level: "danger", tip: "A limit of yours was reached: new trades from this site are refused. Closing what you hold always works." });
   else if (r && r.on && num(r.loss)) {
     const used = num(r.lossUsedPct) ? r.lossUsedPct : 0;
-    out.push({ id: "risk", k: "Loss room left", v: whole(r.loss), tone: "", sub: `${Math.round(used)}% of today’s loss limit used`, meter: used, level: used >= 75 ? "danger" : used >= 50 ? "warn" : "", tip: "How much more today’s P&L may fall before the risk guard’s daily loss limit is reached." });
-  } else if (r) out.push({ id: "risk", k: "Daily loss limit", v: "Not set", tone: "", sub: "set it under Risk on Positions", level: "", tip: "No daily loss limit is on. The risk guard on the Positions page can refuse new trades once a loss you choose is reached." });
+    out.push({ id: "risk", k: "Loss room left", v: whole(r.loss), tone: "", sub: num(r.limit) ? `of ${whole(r.limit)} for today` : `${Math.round(used)}% of today’s loss limit used`, meter: used, level: used >= 75 ? "danger" : used >= 50 ? "warn" : "", tip: "How much more today may lose before new trades stop: the nearer of the Loss Shield’s limit and the risk guard’s." });
+  } else if (r && r.on) out.push({ id: "risk", k: "Daily loss limit", v: "On", tone: "", sub: r.shield ? "the Loss Shield, once Zerodha gives today’s capital" : "no limit in rupees is set", level: "", tip: "Your limits are on the Risk tab of the Positions page. The server enforces them on every order from this site." });
+  else if (r) out.push({ id: "risk", k: "Daily loss limit", v: "Not set", tone: "", sub: "set it under Risk on Positions", level: "warn", tip: "No daily loss limit is on. The Loss Shield, on the Risk tab of the Positions page, refuses new trades once a loss you choose is reached." });
   if (n) {
     const bare = (n.noStop || []).length;
     const part = (n.partStop || []).length;

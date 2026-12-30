@@ -449,34 +449,6 @@
 .tm .tm-page {
   max-width: none;
 }
-/* Positions: the switch beside the risk guard, the table beside the coach */
-@media (min-width: 1400px) {
-  .tm-page > .tr {
-    grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
-    align-items: start;
-  }
-  .tm-page > .tr > * {
-    grid-column: 1 / -1;
-  }
-  .tm-page > .tr > .tr-switchbar {
-    grid-column: 1;
-  }
-  .tm-page > .tr > .rg {
-    grid-column: 2;
-    margin-top: 0;
-    align-self: stretch;
-  }
-  .tm-page > .tr > .tr-card:has(+ .tr-coach) {
-    grid-column: 1;
-  }
-  .tm-page > .tr > .tr-coach {
-    grid-column: 2;
-  }
-  .tm-page > .tr > .tr-card,
-  .tm-page > .tr > .tr-coach {
-    margin-top: 0;
-  }
-}
 /* Journal: curve, calendar and the breakdowns share the width; the trade list gets the rest */
 @media (min-width: 1500px) {
   .tm-page > .jr {
@@ -595,24 +567,12 @@
   .tm .tr-tabs {
     flex-wrap: nowrap;
   }
-  /* the switch on its own line, then the two buttons side by side, then one line of words */
+  /* the switch and Exit all side by side, then the words */
   .tm .tr-switchbar__main {
-    display: grid;
-    grid-template-columns: 1fr;
     gap: 6px;
   }
   .tm .tr-switchbar__actions {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 6px;
-    margin: 0;
-    order: 2;
-  }
-  .tm .tr-switchbar__actions > * {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    margin-left: auto;
   }
   .tm .rg__head {
     flex-wrap: nowrap;

@@ -21,10 +21,15 @@
 /* ------------------------------------------------------------------ the first-sight panel: one hairline row */
 .pd-glance {
   display: grid;
-  grid-template-columns: minmax(0, 1.25fr) repeat(5, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1.25fr) repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  overflow: hidden;
   border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--surface);
+  border-radius: 12px;
+  background: var(--line);
+}
+.pd-glance.is-open {
+  grid-template-columns: minmax(0, 1.25fr) repeat(4, minmax(0, 1fr));
 }
 .pd-glance.is-up {
   box-shadow: inset 3px 0 0 var(--up);
@@ -37,11 +42,8 @@
   align-content: start;
   gap: 3px;
   min-width: 0;
-  padding: 11px 14px;
-  border-left: 1px solid var(--line);
-}
-.pd-g:first-child {
-  border-left: 0;
+  padding: 10px 14px;
+  background: var(--surface);
 }
 .pd-g > small {
   color: var(--ink-3);
@@ -92,32 +94,44 @@
 .pd-pairs .pd-net-k {
   color: var(--ink-2);
 }
+.pd-link {
+  justify-self: start;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: var(--t-small);
+  font-weight: 600;
+  cursor: pointer;
+}
 @media (max-width: 1360px) {
-  .pd-glance {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+  .pd-glance.is-open {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
   }
-  .pd-g:nth-child(4) {
-    border-left: 0;
+  .pd-glance.is-open > .pd-g {
+    grid-column: span 2;
   }
-  .pd-g:nth-child(n + 4) {
-    border-top: 1px solid var(--line);
+  .pd-glance.is-open > .pd-g:nth-child(-n + 2) {
+    grid-column: span 3;
   }
 }
 @media (max-width: 640px) {
-  .pd-glance {
+  .pd-glance,
+  .pd-glance.is-open {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+  .pd-glance.is-open > .pd-g:nth-child(n) {
+    grid-column: auto;
+  }
   .pd-g {
-    padding: 9px 12px;
+    padding: 8px 12px;
   }
-  .pd-g:nth-child(odd) {
-    border-left: 0;
+  .pd-glance:not(.is-open) > .pd-g--main {
+    grid-column: 1 / -1;
   }
-  .pd-g:nth-child(4) {
-    border-left: 1px solid var(--line);
-  }
-  .pd-g:nth-child(n + 3) {
-    border-top: 1px solid var(--line);
+  .pd-glance.is-open > .pd-g:nth-child(5) {
+    grid-column: 1 / -1;
   }
 }
 
@@ -332,6 +346,20 @@
   }
   .pd-pos__act {
     justify-content: flex-start;
+  }
+}
+/* a phone: the money and Exit on one line; adding to the position is in the table below */
+@media (max-width: 600px) {
+  .pd-pos__head {
+    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1fr) auto;
+    gap: 6px 10px;
+    padding: 8px 12px;
+  }
+  .pd-pos__head .pd-pos__act {
+    grid-column: auto;
+  }
+  .pd-pos__act > :not(.tr-btn--exit) {
+    display: none;
   }
 }
 
@@ -592,6 +620,18 @@
 .pd-draft {
   justify-self: start;
 }
+@media (max-width: 600px) {
+  .tr-since {
+    display: none;
+  }
+  .pd-box--levels:has(> .pd-draft) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+  .pd-box--levels:has(> .pd-draft) > :not(.pd-draft, .pd-risk:nth-last-child(2)) {
+    grid-column: 1 / -1;
+  }
+}
 
 /* the stock's own day */
 .pd-range__track {
@@ -744,11 +784,6 @@
 .adm .tm .tm-page[data-view="account"] .wk-head .wk-head__titles p {
   max-width: none;
 }
-/* the older wide layout put the switch beside the risk guard; the guard now sits below the account, so both run full width */
-.adm .tm-page[data-view="account"] > .tr > .tr-switchbar,
-.adm .tm-page[data-view="account"] > .tr > .rg {
-  grid-column: 1 / -1;
-}
 .adm .tm-page[data-view="account"] .tr > .tr-switchbar {
   padding: 8px 14px;
   border-radius: 6px;
@@ -795,7 +830,7 @@
     white-space: normal;
   }
   .adm .tm-page[data-view="account"] .tr-table--pos td.tr-actions > * {
-    margin: 2px 0;
+    margin: 2px 4px 2px 0;
   }
 }
 @media (max-width: 600px) {
@@ -809,6 +844,10 @@
   }
   .adm .tm .tm-page[data-view="account"] .tr-table--pos td.tr-actions {
     min-width: 74px;
+  }
+  /* Exit is on the position's own card, above */
+  .adm .tm .tm-page[data-view="account"] .tr-table--pos td.tr-actions .tr-btn--exit {
+    display: none;
   }
 }
 

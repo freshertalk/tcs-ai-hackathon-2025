@@ -97,19 +97,13 @@ function Meter({ value, level = "", label }) {
   );
 }
 
-export function PositionGlance({ numbers: n, dayPnl, charges = null, margin, room, goal, mis }) {
+export function PositionGlance({ numbers: n, dayPnl, charges = null, margin, room, goal, mis, onRisk = null }) {
   const now = useExchangeNow(15000);
   const first = mis[0] || null; // the earliest square-off among the open MIS positions
   const left = first ? minutesTo(first.min, now) : null;
   return (
-    <section className={`pd-glance ${dayPnl > 0 ? "is-up" : dayPnl < 0 ? "is-down" : ""}`} aria-label="Positions at a glance">
-      <Cell
-        title="Today’s P&L"
-        value={signed(dayPnl)}
-        valueClass={cls(dayPnl)}
-        tip={`Today’s profit or loss on every position, open and closed (the day’s M2M, by Zerodha’s own formula), before brokerage and charges.${charges ? ` ${chargesTip(charges)}` : ""}`}
-        className="pd-g--main"
-      >
+    <section className={`pd-glance ${n.open ? "is-open" : ""} ${dayPnl > 0 ? "is-up" : dayPnl < 0 ? "is-down" : ""}`} aria-label="Positions at a glance">
+      <Cell title="Today’s P&L" value={signed(dayPnl)} valueClass={cls(dayPnl)} tip={`Today’s profit or loss on every position, open and closed (the day’s M2M, by Zerodha’s own formula), before brokerage and charges.${charges ? ` ${chargesTip(charges)}` : ""}`} className="pd-g--main">
         <span className="pd-pairs">
           <em>Booked</em> <strong className={cls(n.booked)}>{signed(n.booked)}</strong>
           <em>Open</em> <strong className={cls(n.unrealised)}>{signed(n.unrealised)}</strong>
@@ -139,71 +133,43 @@ export function PositionGlance({ numbers: n, dayPnl, charges = null, margin, roo
         </span>
       </Cell>
 
-      <Cell title="Open positions" value={n.open} tip="Open now, how they lean, and their value at the live price.">
-        <span>
-          {n.longs} long · {n.shorts} short{n.open ? ` · ${n.winners} in profit, ${n.losers} in loss` : ""}
-        </span>
-        {n.open > 0 && (
-          <span className="pd-pairs">
-            <em>Long value</em> <strong>{rupees(n.longValue)}</strong>
-            <em>Short value</em> <strong>{rupees(n.shortValue)}</strong>
-          </span>
-        )}
-        <span className="pd-note">
-          {Object.entries(n.byProduct)
-            .map(([k, v]) => `${k} ${v}`)
-            .join(" · ") || "nothing open"}
-          {n.closed ? ` · ${n.closed} closed today` : ""}
-        </span>
-      </Cell>
-
       <Cell
-        title="Stop-loss cover"
-        value={n.open && !n.unread ? `${n.covered} of ${n.open}` : "—"}
-        valueClass={n.noStop.length ? "is-down" : n.partStop.length || n.unread ? "is-warn" : n.open ? "is-up" : ""}
-        tip="How many open positions have a stop-loss order (SL or SL-M) for their full quantity waiting in today’s order book. GTT triggers are not part of the order book, so they are not counted."
-      >
-        <span>{!n.open ? "no open position" : n.unread ? "the order book could not be read: check in Kite" : n.noStop.length ? `No stop: ${n.noStop.join(", ")}` : n.partStop.length ? `Part only: ${n.partStop.join(", ")}` : "every position has a stop order"}</span>
-        {n.open > 0 && n.giveBack > 0 && (
-          <span className="pd-pairs">
-            <em>If the stops fill</em> <strong className="is-down">−{rupees(n.giveBack)}</strong>
-          </span>
-        )}
-        <span className="pd-note">order book only, not GTT</span>
-      </Cell>
-
-      <Cell title="Margin available" value={margin ? rupees(margin.free) : "—"} tip="Equity margin free for new trades, and how much of it is in use, as Zerodha reports them.">
-        {margin ? (
-          <>
-            <Meter value={margin.pct} level={margin.pct >= 80 ? "is-danger" : margin.pct >= 60 ? "is-warn" : ""} label="Share of the equity margin in use" />
-            <span>
-              {rupees(margin.used)} used · {share(margin.pct)}
-            </span>
-          </>
-        ) : (
-          <span>not read</span>
-        )}
-      </Cell>
-
-      <Cell
-        title="Today’s limits"
-        value={room.locked ? "Locked" : room.on ? (isNum(room.loss) ? rupees(room.loss) : "Guard on") : "Guard off"}
-        valueClass={room.locked ? "is-down" : isNum(room.lossUsedPct) && room.lossUsedPct >= 75 ? "is-warn" : ""}
-        tip="Room left under your risk guard’s rules (set below), and today’s goal. The server enforces the rules."
+        title="May still lose today"
+        value={room.locked ? "Locked" : isNum(room.loss) ? rupees(room.loss) : room.on ? "Limits on" : "No limit"}
+        valueClass={room.locked ? "is-down" : !room.on || (isNum(room.lossUsedPct) && room.lossUsedPct >= 75) ? "is-warn" : ""}
+        tip="The room left before new trades stop for the day: the nearer of the Loss Shield’s limit (after charges) and your risk guard’s. The server enforces both; closing a position always works. The limits are on the Risk tab."
       >
         {room.locked ? (
           <span>new trades refused; exits work</span>
         ) : (
           <>
-            {room.on && isNum(room.loss) && (
-              <>
-                <Meter value={room.lossUsedPct} level={room.lossUsedPct >= 75 ? "is-danger" : ""} label="Share of today’s loss limit used" />
-                <span>loss room left before the day locks</span>
-              </>
-            )}
+            {isNum(room.loss) && <Meter value={room.lossUsedPct} level={room.lossUsedPct >= 75 ? "is-danger" : room.lossUsedPct >= 50 ? "is-warn" : ""} label="Share of today’s loss limit used" />}
             <span>
-              {[isNum(room.orders) ? `${room.orders} orders left` : `${room.done} orders done`, isNum(room.open) ? `${room.open} new symbols left` : ""].filter(Boolean).join(" · ")}
+              {isNum(room.limit) ? (
+                <>
+                  of <span>{rupees(room.limit)}</span> for the day
+                </>
+              ) : room.on ? (
+                "in rupees once Zerodha gives today’s capital"
+              ) : (
+                "nothing stops a bad day yet"
+              )}
             </span>
+            {(isNum(room.trade) || isNum(room.trades)) && (
+              <span className="pd-pairs">
+                {isNum(room.trade) && (
+                  <>
+                    <em>One trade</em> <strong>{rupees(room.trade)}</strong>
+                  </>
+                )}
+                {isNum(room.trades) && (
+                  <>
+                    <em>Trades a day</em> <strong>{room.trades}</strong>
+                  </>
+                )}
+              </span>
+            )}
+            {(isNum(room.orders) || isNum(room.open)) && <span>{[isNum(room.orders) ? `${room.orders} orders left` : "", isNum(room.open) ? `${room.open} new symbols left` : ""].filter(Boolean).join(" · ")}</span>}
           </>
         )}
         {goal && goal.available && goal.enabled !== false && goal.target > 0 && (
@@ -211,24 +177,74 @@ export function PositionGlance({ numbers: n, dayPnl, charges = null, margin, roo
             goal {rupees(goal.target)} · {isNum(goal.progressPct) ? share(goal.progressPct) : "—"} reached
           </span>
         )}
-      </Cell>
-
-      <Cell
-        title="MIS square-off"
-        value={first ? first.clock : "—"}
-        valueClass={isNum(left) && left > 0 && left <= 30 ? "is-down" : ""}
-        tip={first ? first.note : "When Zerodha closes intraday (MIS) positions by itself. Shown when one is open."}
-        className="pd-g--sq"
-      >
-        {first ? (
-          <>
-            <span>{!isNum(left) ? "next trading day" : left > 0 ? (left > 90 ? `in ${Math.floor(left / 60)} h ${left % 60} min` : `in ${left} min`) : "passed for today"}</span>
-            <span className="pd-note">{mis.map((m) => (m.clock === first.clock ? m.symbol : `${m.symbol} ${m.clock}`)).join(", ")}</span>
-          </>
-        ) : (
-          <span>no MIS stock position open</span>
+        {onRisk && (
+          <button type="button" className="pd-link" onClick={onRisk}>
+            {room.on ? "Limits and guards" : "Set a limit"}
+          </button>
         )}
       </Cell>
+
+      {/* the stops, the exposure and the square-off belong to an open position; with none open, what a new trade could use */}
+      {n.open > 0 ? (
+        <>
+          <Cell title="Open positions" value={n.open} tip="Open now, how they lean, and their value at the live price.">
+            <span>
+              {n.longs} long · {n.shorts} short{n.open ? ` · ${n.winners} in profit, ${n.losers} in loss` : ""}
+            </span>
+            {n.open > 0 && (
+              <span className="pd-pairs">
+                <em>Long value</em> <strong>{rupees(n.longValue)}</strong>
+                <em>Short value</em> <strong>{rupees(n.shortValue)}</strong>
+              </span>
+            )}
+            <span className="pd-note">
+              {Object.entries(n.byProduct)
+                .map(([k, v]) => `${k} ${v}`)
+                .join(" · ") || "nothing open"}
+              {n.closed ? ` · ${n.closed} closed today` : ""}
+            </span>
+          </Cell>
+
+          <Cell
+            title="Stop-loss cover"
+            value={n.open && !n.unread ? `${n.covered} of ${n.open}` : "—"}
+            valueClass={n.noStop.length ? "is-down" : n.partStop.length || n.unread ? "is-warn" : n.open ? "is-up" : ""}
+            tip="How many open positions have a stop-loss order (SL or SL-M) for their full quantity waiting in today’s order book. GTT triggers are not part of the order book, so they are not counted."
+          >
+            <span>{!n.open ? "no open position" : n.unread ? "the order book could not be read: check in Kite" : n.noStop.length ? `No stop: ${n.noStop.join(", ")}` : n.partStop.length ? `Part only: ${n.partStop.join(", ")}` : "every position has a stop order"}</span>
+            {n.open > 0 && n.giveBack > 0 && (
+              <span className="pd-pairs">
+                <em>If the stops fill</em> <strong className="is-down">−{rupees(n.giveBack)}</strong>
+              </span>
+            )}
+            <span className="pd-note">order book only, not GTT</span>
+          </Cell>
+
+          <Cell title="MIS square-off" value={first ? first.clock : "—"} valueClass={isNum(left) && left > 0 && left <= 30 ? "is-down" : ""} tip={first ? first.note : "When Zerodha closes intraday (MIS) positions by itself. Shown when one is open."} className="pd-g--sq">
+            {first ? (
+              <>
+                <span>{!isNum(left) ? "next trading day" : left > 0 ? (left > 90 ? `in ${Math.floor(left / 60)} h ${left % 60} min` : `in ${left} min`) : "passed for today"}</span>
+                <span className="pd-note">{mis.map((m) => (m.clock === first.clock ? m.symbol : `${m.symbol} ${m.clock}`)).join(", ")}</span>
+              </>
+            ) : (
+              <span>no MIS stock position open</span>
+            )}
+          </Cell>
+        </>
+      ) : (
+        <Cell title="Margin available" value={margin ? rupees(margin.free) : "—"} tip="Equity margin free for new trades, and how much of it is in use, as Zerodha reports them.">
+          {margin ? (
+            <>
+              <Meter value={margin.pct} level={margin.pct >= 80 ? "is-danger" : margin.pct >= 60 ? "is-warn" : ""} label="Share of the equity margin in use" />
+              <span>
+                {rupees(margin.used)} used · {share(margin.pct)}
+              </span>
+            </>
+          ) : (
+            <span>not read</span>
+          )}
+        </Cell>
+      )}
     </section>
   );
 }
@@ -289,10 +305,10 @@ function Ladder({ p, ltp, stop, target, unread }) {
         {mark(ltp, gain >= 0 ? "now-up" : "now-down")}
       </div>
       <dl className="pd-lad__keys">
-        {fig(stop && stop.from === "coach" ? "Coach stop" : "Stop-loss", stop && stop.price, stop ? `${away(stop.price)}${stop.from === "coach" ? (unread ? "" : " · no order") : " · order in book"}` : unread ? "not read" : "no stop order", "stop")}
+        {fig(stop && stop.from === "coach" ? "Coach stop" : "Stop-loss", stop && stop.price, stop ? `${away(stop.price)}${stop.from === "coach" ? (unread ? "" : " · no order") : " · order in book"}` : unread ? "not read" : "no order", "stop")}
         {fig("Entry (avg)", p.average, away(p.average), "entry")}
         {fig("Now", ltp, isNum(positionDayChange(p, ltp)) ? `${pct(positionDayChange(p, ltp))} today` : "", "now")}
-        {fig(target && target.from === "coach" ? "Coach target" : "Target", target && target.price, target ? `${away(target.price)}${target.from === "coach" ? (unread ? "" : " · no order") : " · order in book"}` : unread ? "not read" : "no target order", "target")}
+        {fig(target && target.from === "coach" ? "Coach target" : "Target", target && target.price, target ? `${away(target.price)}${target.from === "coach" ? (unread ? "" : " · no order") : " · order in book"}` : unread ? "not read" : "no order", "target")}
       </dl>
     </div>
   );
@@ -311,9 +327,7 @@ function Tape({ ltp, q }) {
   const vsVwap = awayPct(ltp, q.avgPrice);
   return (
     <details className="pd-box" open={open}>
-      <summary>
-        The stock today{isNum(vsVwap) ? <small> · {pct(vsVwap)} from VWAP</small> : null}
-      </summary>
+      <summary>The stock today{isNum(vsVwap) ? <small> · {pct(vsVwap)} from VWAP</small> : null}</summary>
       {range && (
         <div className="pd-range" role="img" aria-label={`Day range ${num(q.low)} to ${num(q.high)}, now ${num(ltp)}`}>
           <div className="pd-range__track">
@@ -432,7 +446,12 @@ function Trade({ coach, reading }) {
               <dt>Live Pulse</dt>
               <dd>
                 {m.pulse.lean}
-                {isNum(m.pulse.low) && isNum(m.pulse.high) ? <small> {num(m.pulse.low)} – {num(m.pulse.high)}</small> : null}
+                {isNum(m.pulse.low) && isNum(m.pulse.high) ? (
+                  <small>
+                    {" "}
+                    {num(m.pulse.low)} – {num(m.pulse.high)}
+                  </small>
+                ) : null}
               </dd>
             </>
           )}
@@ -505,7 +524,14 @@ function PositionPanel({ p, ltp, quote, orders, coach, reading, squareOff, canTr
           </span>
         </div>
         <div className="pd-pos__act">
-          <button type="button" className="tr-btn tr-btn--exit" disabled={!canTrade} onClick={() => onExit(p, ltp)} aria-label={`Exit ${p.symbol}`} data-tip={canTrade ? `Close this position with a ${long ? "sell" : "buy"} order. You pick the quantity and confirm.` : "Turn trading on to exit from here."}>
+          <button
+            type="button"
+            className="tr-btn tr-btn--exit"
+            disabled={!canTrade}
+            onClick={() => onExit(p, ltp)}
+            aria-label={`Exit ${p.symbol}`}
+            data-tip={canTrade ? `Close this position with a ${long ? "sell" : "buy"} order. You pick the quantity and confirm.` : "Turn trading on to exit from here."}
+          >
             Exit
           </button>
           <TradeButtons symbol={p.symbol} exchange={p.exchange} product={p.product} small />
@@ -527,9 +553,11 @@ function PositionPanel({ p, ltp, quote, orders, coach, reading, squareOff, canTr
                 If the stop fills at {num(guard.stop.price)}, this position’s P&amp;L would be <b className={cls(positionPnl(p, guard.stop.price))}>{signed(positionPnl(p, guard.stop.price))}</b>
                 {guard.state === "partial" ? " (as if for the whole quantity; only part is covered)" : ""}. Slippage and charges come on top.
               </>
+            ) : guard.state === "unknown" ? (
+              <>Today’s order book could not be read just now, so a stop order may be there without showing here. Check in Kite.</>
             ) : (
-              guard.state === "unknown" ? <>Today’s order book could not be read just now, so a stop order may be there without showing here. Check in Kite.</> : <>
-                Nothing in today’s order book closes this position if the price turns. A GTT, if you set one in Kite, is not read here.
+              <>
+                Nothing closes this if the price turns. A GTT set in Kite is not read here.
                 {advice && advice.stop ? ` At the coach’s stop the P&L would be ${signed(positionPnl(p, advice.stop))}.` : ""}
               </>
             )}
@@ -540,7 +568,13 @@ function PositionPanel({ p, ltp, quote, orders, coach, reading, squareOff, canTr
             </p>
           )}
           {uncovered > 0 && guard.state !== "unknown" && trade && (
-            <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm pd-draft" disabled={!canTrade} onClick={draftStop} data-tip={canTrade ? "Open a stop-market order ticket for the uncovered quantity. You set or check the trigger and confirm; nothing is sent by itself." : "Turn trading on to place a stop from here."}>
+            <button
+              type="button"
+              className="adm-btn adm-btn--ghost adm-btn--sm pd-draft"
+              disabled={!canTrade}
+              onClick={draftStop}
+              data-tip={canTrade ? "Open a stop-market order ticket for the uncovered quantity. You set or check the trigger and confirm; nothing is sent by itself." : "Turn trading on to place a stop from here."}
+            >
               Draft a stop order…
             </button>
           )}
@@ -583,15 +617,13 @@ export function PositionMonitor({ positions, orders, priceOf, quoteOf, coach, ev
 function Strip({ label, items }) {
   return (
     <section className="pd-strip" aria-label={label}>
-      {items
-        .filter(Boolean)
-        .map(([k, v, note, t]) => (
-          <div key={k}>
-            <small>{k}</small>
-            <b className={t || ""}>{v}</b>
-            {note ? <span>{note}</span> : null}
-          </div>
-        ))}
+      {items.filter(Boolean).map(([k, v, note, t]) => (
+        <div key={k}>
+          <small>{k}</small>
+          <b className={t || ""}>{v}</b>
+          {note ? <span>{note}</span> : null}
+        </div>
+      ))}
     </section>
   );
 }
@@ -625,7 +657,14 @@ export function HoldingGlance({ x, total: t }) {
       label="Holdings at a glance"
       items={[
         ["Stocks", x.count, `${x.inProfit} in profit · ${x.inLoss} in loss`],
-        t && ["Total P&L", signed(t.holdPnl), <>{pct(t.holdPnlPct)} on {rupees(t.invested)}</>, cls(t.holdPnl)],
+        t && [
+          "Total P&L",
+          signed(t.holdPnl),
+          <>
+            {pct(t.holdPnlPct)} on {rupees(t.invested)}
+          </>,
+          cls(t.holdPnl),
+        ],
         t && ["Day’s P&L", signed(t.holdDay), <>worth {rupees(t.current)} now</>, cls(t.holdDay)],
         item("Best today", x.bestToday, "dayPct"),
         x.worstToday && item("Worst today", x.worstToday, "dayPct"),

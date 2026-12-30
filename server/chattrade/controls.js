@@ -96,7 +96,7 @@ function prepareTrailing(input, f) {
   const tight = input.tightness;
   if (!(tight in TIGHT)) return refusal("bad_setting", "Choose tighter, standard or looser.");
   if (!g) return refusal("guardian_missing", "The Risk Guardian is not available here, so nothing trails a stop by itself. I can place a fixed stop-loss order, or move one: say the price.");
-  if (g.mode === "off") return refusal("guardian_off", "Nothing trails stops right now: the Risk Guardian is Off. It is switched to Paper or Live by you, on Positions → Risk Guardian. From here I can place a fixed stop-loss order or move an existing stop: say the price.");
+  if (g.mode === "off") return refusal("guardian_off", "Nothing trails stops right now: the Risk Guardian is Off. It is switched to Paper or Live by you, on Positions → Risk → Risk Guardian. From here I can place a fixed stop-loss order or move an existing stop: say the price.");
   const tracked = g.positions || [];
   let symbols;
   if (input.symbol) {
@@ -124,7 +124,7 @@ function prepareTrailing(input, f) {
   if (!changes) return refusal("no_change", `${list(symbols)} ${symbols.length === 1 ? "is" : "are"} already trailed ${tight === "standard" ? "at the Guardian's own distance" : tight}. Nothing to change.`);
   const flags = [];
   const notes = ["The Guardian works the distance out from the stock's own noise; it moves a stop only in your favour, never away."];
-  if (g.mode === "paper") flags.push({ level: "warn", text: "The Risk Guardian is in PAPER: it works each stop out and records it, and nothing rests at Zerodha. Live is switched on by you, on Positions → Risk Guardian." });
+  if (g.mode === "paper") flags.push({ level: "warn", text: "The Risk Guardian is in PAPER: it works each stop out and records it, and nothing rests at Zerodha. Live is switched on by you, on Positions → Risk → Risk Guardian." });
   if (g.mode === "live" && !g.tradingOn) flags.push({ level: "warn", text: "The Trading switch is OFF: the Guardian cannot place or move a stop until it is ON." });
   const title = `TRAIL ${list(symbols, 4)} ${tight === "standard" ? "AT THE USUAL DISTANCE" : tight.toUpperCase()}`;
   return card({ control: { type: "trailing", tightness: tight, set }, title, lines, flags, notes, full: tight === "looser" && g.mode === "live", why: tight === "looser" && g.mode === "live" ? ["it gives live stops more room"] : [], link: { label: "Risk Guardian", href: "/vdesk/stock-report?view=account" } }, f);

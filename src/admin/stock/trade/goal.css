@@ -74,6 +74,7 @@
 /* ---------------------------------------------------------------- the card */
 .dg {
   display: grid;
+  align-content: start;
   gap: 12px;
   border-left: 4px solid var(--line-2);
 }

@@ -136,6 +136,7 @@ test("L8: orders sent at the same moment share the room that is left, and open r
   const s = await desk(t);
   const st = await s.t.shieldStatus();
   assert.ok(st.day.left > 0 && st.trade.cap > 0);
+  assert.deepEqual(s.t.status().shieldDay, { day: st.day.limit, trade: st.trade.cap }, "the pages read the same rupees with the plain status");
   // each risks about 0.9 of one trade's cap: the day's limit is two caps, so the third cannot fit
   const quantity = Math.floor((st.trade.cap * 0.9) / 25);
   const one = () => s.place({ quantity, stop: 775 }).then(() => "sent", (e) => e.code);

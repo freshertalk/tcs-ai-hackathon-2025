@@ -44,13 +44,16 @@ const TABS = [
   { id: "orders", label: "Orders" },
   { id: "funds", label: "Funds" },
 ];
+// 30 Dec 2026: the full page's own two. Every guard stood under every tab, so the page was seven phone screens with nothing open.
+const PAGE_TABS = [...TABS, { id: "risk", label: "Risk" }, { id: "review", label: "Review" }];
 const TAB_KEY = "vpt.trade.tab";
 const ACTION = { hold: "Hold", tighten_stop: "Tighten stop", trim: "Trim", exit: "Exit", add: "Add", wait: "Wait", review: "Review" };
 
-const storedTab = () => {
+const storedTab = (tabs) => {
   try {
-    const v = window.localStorage.getItem(TAB_KEY);
-    return TABS.some((t) => t.id === v) ? v : "positions";
+    const asked = new URLSearchParams(window.location.search).get("part"); // a link to one part of the page
+    const v = tabs === PAGE_TABS && asked ? asked : window.localStorage.getItem(TAB_KEY);
+    return tabs.some((t) => t.id === v) ? v : "positions";
   } catch (_) {
     return "positions";
   }
@@ -103,6 +106,11 @@ function SwitchBar({ trade, status, onExitAll }) {
     }
   };
 
+  const limitsButton = (
+    <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={() => setLimits(limits ? null : { maxQty: status ? status.limits.maxQty : 5000, maxValue: status ? status.limits.maxValue : 500000 })} data-tip="A guard against a fat finger: an order above these is refused, unless it only closes something you already hold.">
+      Order limits{status ? `: ${num(status.limits.maxQty, 0)} qty · ₹${num(status.limits.maxValue, 0)}` : ""}
+    </button>
+  );
   return (
     <section className={`tr-switchbar ${on ? "is-on" : "is-off"}`} aria-label="Trading switch">
       <div className="tr-switchbar__main">
@@ -121,38 +129,29 @@ function SwitchBar({ trade, status, onExitAll }) {
         <p>
           {on ? (
             <>
-              <b>Orders go to your Zerodha account.</b> Turned on {status.changedAt ? when(status.changedAt) : ""}. Turn it off when you are done.
+              <b>Orders go to your Zerodha account.</b> <span className="tr-since">On since {status.changedAt ? when(status.changedAt) : "now"}.</span>
             </>
           ) : (
-            <>Buy and sell buttons are disabled. Your positions, holdings, orders and funds can still be viewed.</>
+            <>No order can be sent from this site; everything can still be read.</>
           )}
         </p>
         <div className="tr-switchbar__actions">
-          <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={() => setLimits(limits ? null : { maxQty: status ? status.limits.maxQty : 5000, maxValue: status ? status.limits.maxValue : 500000 })} data-tip="A guard against a fat finger: an order above these is refused, unless it only closes something you already hold.">
-            Order limits{status ? `: ${num(status.limits.maxQty, 0)} qty · ₹${num(status.limits.maxValue, 0)}` : ""}
-          </button>
+          {!auto && limitsButton}
           <button type="button" className="tr-btn tr-btn--danger" disabled={!on || !(status && status.connected)} onClick={onExitAll} data-tip="Emergency square-off: exits every open position at market (with market protection), and can cancel all pending orders first.">
             Exit all positions
           </button>
         </div>
       </div>
       {auto && (
-        <div className="tr-auto">
+        <details className="tr-auto">
+          <summary>{auto.enabled ? auto.words : "The schedule is off: the switch moves only when you press it."}</summary>
+          {limitsButton}
           <label className="tr-auto__toggle">
             <input type="checkbox" checked={auto.enabled} onChange={(e) => setAuto(e.target.checked)} />
             <span>Automatic</span>
           </label>
-          <p>
-            {auto.enabled ? (
-              <>
-                {auto.words}
-                {auto.today && auto.today.trading === false ? " No NSE session today." : ""} When it turns OFF, orders from this site (exits and cancels too) are refused until you turn it on again; Kite itself still works.
-              </>
-            ) : (
-              <>The schedule is off: the switch moves only when you press it.</>
-            )}
-          </p>
-        </div>
+          {auto.enabled && <p>{auto.today && auto.today.trading === false ? "No NSE session today. " : ""}When it turns OFF, orders from this site (exits and cancels too) are refused until you turn it on again; Kite itself still works.</p>}
+        </details>
       )}
       {asking && (
         <div className="tr-ask" role="alertdialog" aria-label="Turn trading on?">
@@ -410,7 +409,7 @@ function CoachPanel({ canExit, onExit, positions }) {
  */
 export default function Account({ compact = false, onOpen }) {
   const trade = useTrade();
-  const [tab, setTabState] = useState(storedTab);
+  const [tab, setTabState] = useState(() => storedTab(compact ? TABS : PAGE_TABS));
   const [state, setState] = useState({ loading: true, data: null, error: "" });
   const [dialog, setDialog] = useState(null); // { kind, item }
   const [audit, setAudit] = useState(null);
@@ -424,6 +423,7 @@ export default function Account({ compact = false, onOpen }) {
   );
   const setTab = (id) => {
     setTabState(id);
+    if (!TABS.some((t) => t.id === id)) return; // the guards and the review are visited, not lived in: the page opens on the account
     try {
       window.localStorage.setItem(TAB_KEY, id);
     } catch (_) {
@@ -535,7 +535,8 @@ export default function Account({ compact = false, onOpen }) {
   // the first-sight figures, from what is already on the page
   const numbers = bookNumbers(positions, bookUnread ? null : orders, priceOf);
   const margin = marginUse(equity);
-  const room = roomToday({ rules: status && status.risk, lock: status && status.riskLock, dayPnl, orders, positions });
+  const st = status || {};
+  const room = roomToday({ rules: st.risk, lock: st.riskLock, shield: st.shield, shieldLock: st.shieldLock, shieldDay: st.shieldDay, charges: dayCharges && dayCharges.orders ? dayCharges.orders.total : null, dayPnl, orders, positions });
   const stats = orderStats(orders, trades);
   const squareOff = (d && d.squareOff) || {};
   const mis = positions
@@ -549,7 +550,7 @@ export default function Account({ compact = false, onOpen }) {
 
   // with a position open, the position is read first and the day's tiles after it: the bar above already has the P&L and the margin
   const posFirst = !compact && tab === "positions" && numbers.open > 0;
-  const glance = !compact && d ? <PositionGlance numbers={numbers} dayPnl={dayPnl} charges={dayCharges} margin={margin} room={room} goal={trade.goal} mis={mis} /> : null;
+  const glance = !compact && d && tab === "positions" ? <PositionGlance numbers={numbers} dayPnl={dayPnl} charges={dayCharges} margin={margin} room={room} goal={trade.goal} mis={mis} onRisk={() => setTab("risk")} /> : null;
   return (
     <TickContext.Provider value={live.store}>
       {!compact && (
@@ -571,10 +572,10 @@ export default function Account({ compact = false, onOpen }) {
                 : []),
               { label: "Open positions", value: d ? tot.open : null },
               { label: "Margin available", value: equity ? money(equity.net) : null, tip: "Equity margin available for new trades, as Zerodha reports it." },
-              { label: "Trading", value: status ? (tradingOn ? "ON" : "OFF") : null, tone: tradingOn ? "warn" : "", tip: tradingOn ? "The trading switch is ON: Buy, Sell, Exit, Modify and Cancel send real orders to your Zerodha account." : "The trading switch is OFF: Buy, Sell, Exit, Modify and Cancel are greyed out and the server refuses them." },
+              { label: "Trading", value: status ? (tradingOn ? "ON" : "OFF") : null, tone: tradingOn ? "warn" : "", tip: tradingOn ? "The trading switch is ON: Buy, Sell, Exit, Modify and Cancel send real orders to your Zerodha account." : "The trading switch is OFF: Buy, Sell, Exit, Modify and Cancel are greyed out and the server refuses them.", more: true },
               { label: "Open orders", value: d && !bookUnread ? openOrders.length : null, more: true },
             ]}
-            tabs={d ? TABS.map((x) => ({ ...x, count: x.id === "positions" ? tot.open : x.id === "holdings" ? holdings.length : x.id === "orders" ? openOrders.length : 0 })) : null}
+            tabs={d ? PAGE_TABS.map((x) => ({ ...x, count: x.id === "positions" ? tot.open : x.id === "holdings" ? holdings.length : x.id === "orders" ? openOrders.length : 0 })) : null}
             tab={tab}
             onTab={setTab}
             updatedAt={d ? d.at : null}
@@ -963,17 +964,20 @@ export default function Account({ compact = false, onOpen }) {
                     ["Realised P&L", f.used.m2mRealised, "Profit or loss booked today (the day's realised M2M)."],
                     ["Unrealised P&L", f.used.m2mUnrealised, "Profit or loss on open positions (the day's unrealised M2M)."],
                   ];
+                  const shown = rows.filter(([, v], i) => i < 4 || v !== 0); // the first four always; the rest only when there is something in them
+                  const zero = rows.filter((r) => !shown.includes(r)).map(([k]) => k);
                   return (
                     <div key={seg} className="an-card tr-card">
                       <SectionHead title={seg === "equity" ? "Equity" : "Commodity"} />
                       <dl className="tr-fundlist">
-                        {rows.map(([k, v, tip]) => (
+                        {shown.map(([k, v, tip]) => (
                           <div key={k} data-tip={tip}>
                             <dt>{k}</dt>
                             <dd>{money(v)}</dd>
                           </div>
                         ))}
                       </dl>
+                      {zero.length > 0 && <p className="vd-note">At ₹0: {zero.join(", ")}.</p>}
                     </div>
                   );
                 })}
@@ -984,22 +988,24 @@ export default function Account({ compact = false, onOpen }) {
           </>
         )}
 
-        {/* 30 Dec 2026: under the positions stands what may still be lost today, then the guards; the coach, the charts and the
-            log of this site follow. The band that said the P&L and the margin a third time is gone. */}
-        {!compact && (
-          <div className="tr-pair">
-            {trade.goal && <DailyGoalCard goal={trade.goal} onSaved={trade.reloadGoal} />}
-            <div>
-              <RiskGuard trade={trade} version={version} />
+        {/* the guards, on their own tab: what may still be lost today, then each guard */}
+        {!compact && tab === "risk" && (
+          <>
+            <div className="tr-pair">
+              {trade.goal && <DailyGoalCard goal={trade.goal} onSaved={trade.reloadGoal} />}
+              <div>
+                <RiskGuard trade={trade} version={version} />
+              </div>
             </div>
-          </div>
+            <RiskGuardianCard />
+            <ExitGuardCard />
+          </>
         )}
-        {!compact && <RiskGuardianCard />}
-        {!compact && <ExitGuardCard />}
-        {d && !compact && (
+        {/* reading the book: the coach, the charts, the AI's review and the log of this site */}
+        {d && !compact && tab === "review" && (
           <>
             {/* the AI coach reads the owner's account with the owner's AI credit: it is the owner's only */}
-            {tab === "positions" && trade.owner && <CoachPanel positions={positions} canExit={canTrade} onExit={(p) => setDialog({ kind: "exit", item: p, last: liveOf(p) ?? p.last })} />}
+            {trade.owner && <CoachPanel positions={positions} canExit={canTrade} onExit={(p) => setDialog({ kind: "exit", item: p, last: liveOf(p) ?? p.last })} />}
             <PositionsInsights
               positions={positions.map((p) => ({ symbol: p.symbol, product: p.product, quantity: p.quantity, pnl: positionPnl(p, priceOf(p)) }))}
               holdings={holdings.map((h) => ({ symbol: h.symbol, ...holdingNumbers(h, liveOf(h) ?? h.last) }))}
@@ -1024,11 +1030,10 @@ export default function Account({ compact = false, onOpen }) {
                 </ul>
               )}
             </details>
-            
           </>
         )}
 
-        {!compact && (
+        {!compact && tab === "review" && (
         <p className="vd-note tr-foot">
           Orders from here go through Zerodha’s Kite Connect API: they help when the Kite app or website is down, not when Zerodha’s own order system is. Zerodha accepts API orders only from the static IP registered on your Kite Connect app. If the API is down too, call Zerodha’s dealing desk to square off.
         </p>

@@ -124,9 +124,14 @@ class HolidayService {
     return this.snapshot();
   }
 
-  /** Refresh now, then every `everyMs`. The timer never keeps the process alive. */
+  /**
+   * Refresh now, then every `everyMs`. The timer never keeps the process alive.
+   * 30 Dec 2026: a restart asks only when the last question is older than `everyMs`: each deploy asked again at once, and a source that
+   * does not answer this server wrote 19 identical lines in a day.
+   */
   start(everyMs = 6 * 60 * 60 * 1000) {
-    this.refresh({ force: true }).catch(() => {});
+    const last = Date.parse(this.state.nasdaq.lastAttemptAt || "") || 0;
+    if (this.now() - last >= everyMs) this.refresh({ force: true }).catch(() => {});
     this._timer = setInterval(() => this.refresh({ force: true }).catch(() => {}), everyMs);
     if (this._timer.unref) this._timer.unref();
   }

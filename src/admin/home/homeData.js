@@ -80,7 +80,7 @@ export function accountNumbers(summary, quotes, now) {
   const numbers = summary.positions ? bookNumbers(positions, book, priceOf) : null;
   const margin = marginUse(equity);
   const stats = summary.orders ? orderStats(orders, trades) : null;
-  const room = roomToday({ rules: status.risk, lock: status.riskLock, dayPnl: numbers ? numbers.total : null, orders, positions });
+  const room = roomToday({ rules: status.risk, lock: status.riskLock, shield: status.shield, shieldLock: status.shieldLock, shieldDay: status.shieldDay, charges: summary.charges && summary.charges.orders ? summary.charges.orders.total : null, dayPnl: numbers ? numbers.total : null, orders, positions });
   const squareOff = summary.squareOff || {};
   const open = positions
     .filter((p) => p.quantity !== 0)

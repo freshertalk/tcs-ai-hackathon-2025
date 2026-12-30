@@ -9,7 +9,7 @@ const mockApi = jest.fn();
 jest.mock("../../api", () => ({ api: (...a) => mockApi(...a), peek: () => null }));
 const mockTrade = { status: { enabled: true, connected: true, limits: { maxQty: 10, maxValue: 1000 } }, enabled: true, connected: true, version: 1, owner: false, say: () => {}, openTicket: () => {}, goal: null };
 jest.mock("./TradeContext", () => ({ useTrade: () => mockTrade, TradeButtons: () => null }));
-jest.mock("./RiskGuard", () => () => null);
+jest.mock("./RiskGuard", () => () => "the risk guard is here");
 jest.mock("../../exitguard/ExitGuardCard", () => () => null);
 jest.mock("../../riskguardian/RiskGuardian", () => () => null);
 const mockAgain = [];
@@ -35,10 +35,22 @@ test("with a position open: what needs attention, the position with its Exit, th
   expect(document.body.textContent).toContain("Yes, sell 50 to exit");
 });
 
-test("with nothing open the day's tiles lead", async () => {
-  const { at } = await draw([]);
-  expect(at("Stop-loss cover")).toBeGreaterThan(0);
-  expect(at("No positions today.")).toBeGreaterThan(at("Stop-loss cover"));
+test("with nothing open: the day's money and what may still be lost lead; the stops of no position are not talked about", async () => {
+  const { at, text } = await draw([]);
+  expect(at("May still lose today")).toBeGreaterThan(0);
+  expect(at("No positions today.")).toBeGreaterThan(at("May still lose today"));
+  expect(text).not.toContain("Stop-loss cover");
+  expect(text).not.toContain("MIS square-off");
+});
+
+test("the guards are on the Risk tab, one press from the room left; the page itself opens on the account again", async () => {
+  await draw([]);
+  expect(document.body.textContent).not.toContain("the risk guard is here");
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Set a limit" })));
+  expect(screen.getByRole("tab", { name: "Risk" }).getAttribute("aria-selected")).toBe("true");
+  expect(document.body.textContent).toContain("the risk guard is here");
+  expect(document.body.textContent).not.toContain("May still lose today");
+  expect(window.localStorage.getItem("vpt.trade.tab")).not.toBe("risk");
 });
 
 test("an order book Zerodha did not give is said to be unread: never \"No stop-loss order\", never a stop to draft, never \"No open orders\"", async () => {
@@ -48,7 +60,7 @@ test("an order book Zerodha did not give is said to be unread: never \"No stop-l
   expect(text).not.toMatch(/Zerodha\s*Connected/);
   expect(text).not.toContain("No stop-loss order");
   expect(text).not.toContain("Draft a stop order");
-  expect(text).not.toMatch(/no stop order|no target order/);
+  expect(text).not.toMatch(/—no order/);
   await act(async () => fireEvent.click(screen.getByRole("tab", { name: /Orders/ })));
   expect(document.body.textContent).toContain("Could not be read just now");
   expect(document.body.textContent).not.toContain("No open orders");

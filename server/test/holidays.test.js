@@ -201,6 +201,35 @@ test("asks politely: identifies itself and only ever requests the one official U
   assert.match(seen[0].ua, /vinaytiwari\.org-holiday-sync/);
 });
 
+test("a restart does not ask again what was asked an hour ago", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-hol-"));
+  let t = Date.parse("2026-12-30T10:00:00Z");
+  let asked = 0;
+  const make = () =>
+    new HolidayService({
+      dir,
+      log: quiet,
+      now: () => t,
+      fetchImpl: async () => {
+        asked += 1;
+        throw new Error("The operation was aborted due to timeout");
+      },
+    });
+  const boot = async () => {
+    const svc = make();
+    svc.start();
+    await svc._inflight;
+    svc.stop();
+  };
+  await boot();
+  t += 3600 * 1000;
+  await boot();
+  assert.equal(asked, 1, "a failed question counts as asked");
+  t += 6 * 3600 * 1000;
+  await boot();
+  assert.equal(asked, 2);
+});
+
 test("a corrupt data file does not stop the service from starting", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-hol-"));
   fs.writeFileSync(path.join(dir, "holidays.json"), "{ not json");

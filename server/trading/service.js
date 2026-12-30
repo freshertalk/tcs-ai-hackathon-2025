@@ -181,6 +181,7 @@ class TradingService {
       riskLock: this._riskLock(),
       shield: this._shield(), // 27 Dec 2026: the Loss Shield's limits and its lock, if any (the live standing: shieldStatus())
       shieldLock: this._shieldLock(),
+      shieldDay: this._shieldLimits(), // 30 Dec 2026: the same limits in rupees, as far as today's capital is known
       auto: this.autoSwitch(), // 9 Dec 2026: the 9:15 AM ON / 3:15 PM OFF schedule
     };
   }
@@ -536,6 +537,13 @@ class TradingService {
     if (s.disciplineDay && s.disciplineDay.day === today && s.disciplineDay.base > 0) return s.disciplineDay.base;
     if (s.lossShieldDay && s.lossShieldDay.day === today && s.lossShieldDay.base > 0) return s.lossShieldDay.base;
     return null;
+  }
+
+  /** The most today, and one trade, may lose in rupees: { day, trade }, each null while the capital is not known or no limit is set. */
+  _shieldLimits() {
+    const cfg = this._shield();
+    const st = shield.standing({ cfg, capital: this._shieldCapital(), now: this.now() });
+    return cfg.enabled ? { day: st.day.limit, trade: st.trade.cap } : { day: null, trade: null };
   }
 
   async _shieldCapitalRead() {

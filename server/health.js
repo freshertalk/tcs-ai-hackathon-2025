@@ -165,7 +165,8 @@ async function buildHealth(ctx, { secure = false, host = "", owner = true } = {}
     const next = ist.getUTCFullYear() + 1;
     if (ist.getUTCMonth() === 11 && ist.getUTCDate() >= 24 && !NH.known(`${next}-06-15`)) return { status: "warn", detail: `The ${next} trading-holiday list is not in yet: until it is, only the closures that never change are known for ${next}. ${india}.` };
     if (!n) return { status: "ok", detail: india };
-    if (n.lastError) return { status: "warn", detail: `NASDAQ: the last check failed (${n.lastError}); the last good copy is kept. ${india}.` };
+    // the American list is a courtesy (its calendar page): it never makes an NSE desk's check yellow
+    if (n.lastError) return { status: "ok", detail: `${india}. The American list could not be checked (${n.lastError}): the copy already here is used.` };
     return { status: "ok", detail: `NASDAQ checked ${ago(n.lastSuccessAt, now)}. ${india}.` };
   });
 

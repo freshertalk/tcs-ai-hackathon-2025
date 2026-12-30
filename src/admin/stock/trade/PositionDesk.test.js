@@ -38,6 +38,12 @@ test("the headline numbers: booked and open apart, exposure by side, and what th
 test("limits, margin, orders, holdings and the countdown", () => {
   expect(roomToday({ rules: { enabled: true, dailyLoss: 1000, maxOrders: 5, maxOpen: 3 }, dayPnl: -800, orders: [{ status: "COMPLETE" }], positions: [long] })).toMatchObject({ loss: 200, lossUsedPct: 80, orders: 4, open: 2, locked: false });
   expect(roomToday({ rules: { enabled: false, dailyLoss: 1000 }, dayPnl: -800 }).loss).toBeNull();
+  // the Loss Shield counts too: after the charges already paid, and whichever limit leaves less room is the one shown
+  const shield = { enabled: true, afterCharges: true, tradesPerDay: 3 };
+  expect(roomToday({ rules: { enabled: false }, shield, shieldDay: { day: 10000, trade: 5000 }, charges: 200, dayPnl: -1800 })).toMatchObject({ on: true, by: "shield", limit: 10000, loss: 8000, lossUsedPct: 20, trade: 5000, trades: 3 });
+  expect(roomToday({ rules: { enabled: true, dailyLoss: 3000 }, shield, shieldDay: { day: 10000, trade: 5000 }, dayPnl: -1800 })).toMatchObject({ by: "guard", limit: 3000, loss: 1200, trade: 1200 });
+  expect(roomToday({ rules: {}, shield, shieldDay: { day: null, trade: null }, dayPnl: 0 })).toMatchObject({ on: true, loss: null });
+  expect(roomToday({ rules: {}, shield, shieldLock: { reason: "Today's loss reached your limit." }, dayPnl: 0 })).toMatchObject({ locked: true, reason: "Today's loss reached your limit." });
   expect(marginUse({ net: 60, used: { debits: 40 } }).pct).toBe(40);
   expect(orderAway({ trigger: 95, price: 0 }, 100)).toBeCloseTo(-5);
   expect(orderAway({ trigger: 0, price: 0 }, 100)).toBeNull();

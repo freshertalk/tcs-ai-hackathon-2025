@@ -778,7 +778,7 @@ class ChatTrade {
       chatOrders: mode === "live" ? "LIVE: a confirmed card goes to Zerodha" : "SIMULATED: the Trading switch is OFF, so cards fill on a paper book",
       killSwitchLocked: this._locked(),
       riskGuardian: g
-        ? { mode: g.mode, meaning: g.mode === "live" ? "it places and trails a real stop for every position by itself" : g.mode === "paper" ? "it works each stop out and records it; nothing rests at Zerodha" : "off: nothing is trailed", changedOn: "Positions → Risk Guardian, by the owner (not from chat)" }
+        ? { mode: g.mode, meaning: g.mode === "live" ? "it places and trails a real stop for every position by itself" : g.mode === "paper" ? "it works each stop out and records it; nothing rests at Zerodha" : "off: nothing is trailed", changedOn: "Positions → Risk → Risk Guardian, by the owner (not from chat)" }
         : { mode: "not available" },
       positions: [],
       unprotected: [],

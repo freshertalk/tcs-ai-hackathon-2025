@@ -72,13 +72,19 @@
   color: var(--ink-2);
 }
 /* 9 Dec 2026: the switch's schedule, under the switch */
-.tr-auto {
+.tr-auto[open] {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 6px 12px;
-  padding-top: 8px;
-  border-top: 1px solid var(--line-2);
+  gap: 6px 14px;
+  align-items: center;
+}
+.tr-auto[open] > :is(summary, p) {
+  flex: 1 0 100%;
+}
+.tr-auto > summary {
+  color: var(--ink-3);
+  font-size: var(--t-small);
+  cursor: pointer;
 }
 .tr-auto__toggle {
   display: inline-flex;
@@ -97,9 +103,7 @@
   accent-color: var(--accent, currentColor);
 }
 .tr-auto > p {
-  flex: 1 1 260px;
-  min-width: 0;
-  margin: 6px 0 0;
+  margin: 0;
   font-size: var(--t-sm, 12px);
   color: var(--ink-2);
   overflow-wrap: anywhere;
@@ -573,6 +577,8 @@
 .tr-fundlist {
   margin: 0;
   display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 0 28px;
 }
 .tr-fundlist > div {
   display: flex;

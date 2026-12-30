@@ -116,5 +116,10 @@ test("the money tiles come from the account the page already shows: the same fig
   const loose = moneyTiles({ numbers: { total: 0, booked: 0, unrealised: 0, open: 1, closed: 0, noStop: [], partStop: ["ITC"] }, room: { on: false }, trading: false }, null);
   expect(loose.find((t) => t.id === "risk").v).toBe("Not set");
   expect([loose.find((t) => t.id === "open").sub, loose.find((t) => t.id === "open").level]).toEqual(["1 only part covered by a stop", "warn"]);
+  // the Loss Shield is on: never "Not set", whether or not today's capital is known yet
+  const base = { numbers: null, trading: false };
+  const shielded = moneyTiles({ ...base, room: { on: true, shield: true, loss: 8000, limit: 10000, lossUsedPct: 20 } }, null).find((t) => t.id === "risk");
+  expect([shielded.k, shielded.v, shielded.sub]).toEqual(["Loss room left", "₹8,000", "of ₹10,000 for today"]);
+  expect(moneyTiles({ ...base, room: { on: true, shield: true, loss: null } }, null).find((t) => t.id === "risk").v).toBe("On");
   expect(moneyTiles(null, null)).toEqual([]);
 });

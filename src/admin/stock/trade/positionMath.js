@@ -101,20 +101,37 @@ export function bookNumbers(positions = [], orders = [], priceOf = (p) => p.last
 }
 
 /**
- * Today's room against the risk guard's rules, from the figures on screen (the server enforces the rules; this only shows
- * them). `null` for a rule that is not set.
+ * Today's room against the owner's limits, from the figures on screen (the server enforces them; this only shows them): the Loss
+ * Shield's (a share of the capital, on by default) and the risk guard's rules. Whichever leaves less room is the one shown, as it is
+ * the one that acts first. `null` for a rule that is not set.
+ * 30 Dec 2026: only the risk guard was read here, so the pages said "Guard off" and "Not set" while the Loss Shield was on.
  */
-export function roomToday({ rules, lock, dayPnl, orders = [], positions = [] }) {
+export function roomToday({ rules, lock: guardLock, shield = null, shieldLock = null, shieldDay = null, charges = null, dayPnl, orders = [], positions = [] }) {
   const r = rules || {};
   const on = Boolean(r.enabled);
+  const lock = guardLock || shieldLock;
+  const cover = Boolean(shield && shield.enabled);
+  const limits = [];
+  if (fin(dayPnl)) {
+    if (on && r.dailyLoss > 0) limits.push({ by: "guard", limit: r.dailyLoss, pnl: dayPnl });
+    // the shield counts the day after the charges of the orders already done, as the server does
+    if (cover && shieldDay && shieldDay.day > 0) limits.push({ by: "shield", limit: shieldDay.day, pnl: dayPnl - (shield.afterCharges && fin(charges) ? charges : 0) });
+  }
+  const tight = limits.map((x) => ({ ...x, left: Math.max(0, x.limit + Math.min(0, x.pnl)), used: Math.min(100, (Math.max(0, -x.pnl) / x.limit) * 100) })).sort((a, b) => a.left - b.left)[0] || null;
   const done = orders.filter((o) => o.status === "COMPLETE").length;
   const symbols = new Set(positions.filter((p) => p.quantity !== 0).map((p) => `${p.exchange}:${p.symbol}`)).size;
   return {
-    on,
+    on: on || cover,
+    guard: on,
+    shield: cover,
     locked: Boolean(lock),
     reason: lock ? lock.reason || "" : "",
-    loss: on && r.dailyLoss > 0 && fin(dayPnl) ? Math.max(0, r.dailyLoss + Math.min(0, dayPnl)) : null,
-    lossUsedPct: on && r.dailyLoss > 0 && fin(dayPnl) ? Math.min(100, (Math.max(0, -dayPnl) / r.dailyLoss) * 100) : null,
+    by: tight ? tight.by : null,
+    limit: tight ? tight.limit : null,
+    loss: tight ? tight.left : null,
+    lossUsedPct: tight ? tight.used : null,
+    trade: cover && shieldDay && shieldDay.trade > 0 ? Math.min(shieldDay.trade, tight ? tight.left : shieldDay.trade) : null, // the most one new trade may lose at its stop
+    trades: cover && shield.tradesPerDay > 0 ? shield.tradesPerDay : null, // intraday trades allowed in a day
     orders: on && r.maxOrders > 0 ? Math.max(0, r.maxOrders - done) : null,
     open: on && r.maxOpen > 0 ? Math.max(0, r.maxOpen - symbols) : null,
     done,
@@ -194,7 +211,7 @@ export function attention({ numbers, room, margin, stats, mis = [], coach = [] }
   if (numbers && numbers.noStop.length) add("no-stop", "danger", `No stop-loss order in today’s order book for ${numbers.noStop.join(", ")}.`);
   if (numbers && numbers.unread && numbers.open) add("orders-unread", "warn", "Today’s order book could not be read, so whether your positions have a stop-loss order is not known. Check in Kite.");
   if (numbers && numbers.partStop.length) add("part-stop", "warn", `The stop-loss order covers only part of the quantity in ${numbers.partStop.join(", ")}.`);
-  if (room && room.locked) add("locked", "danger", `The risk guard has locked today: new trades are refused. ${room.reason}`.trim());
+  if (room && room.locked) add("locked", "danger", `New trades are locked; closing what you hold works. ${room.reason}`.trim());
   else if (room && fin(room.lossUsedPct) && room.lossUsedPct >= 75) add("loss", "warn", `${Math.round(room.lossUsedPct)}% of today’s loss limit is used.`);
   if (margin && margin.pct >= 80) add("margin", "warn", `${Math.round(margin.pct)}% of the equity margin is in use.`);
   if (stats && stats.rejected) add("rejected", "warn", `${stats.rejected} order${stats.rejected === 1 ? " was" : "s were"} rejected today: the reason is on the Orders tab.`);

@@ -264,7 +264,7 @@ export const TRADING = [
           "**Or far enough:** one third of the run has been given back. Then no confirmation is needed.",
           "**Still a profit:** the exit at the live best bid (long) or best offer (short) leaves a net profit after every charge. If not, the Exit Guard stays silent: a position that is losing is the **Loss Shield’s** (the next chapter), which asks in the same popup.",
         ],
-        limits: "**Early**, **Balanced** and **Patient** (Positions → Exit Guard) change the figures only: Early needs 3 × R to arm, 0.8 × R of pullback and one confirmation; Patient needs 6 × R, 1.5 × R and three.",
+        limits: "**Early**, **Balanced** and **Patient** (Positions → Risk → Exit Guard) change the figures only: Early needs 3 × R to arm, 0.8 × R of pullback and one confirmation; Patient needs 6 × R, 1.5 × R and three.",
       } },
       { h: "The popup" },
       { p: "On every private page, bottom-right (a sheet at the bottom on a phone), with a sound: the stock, long or short, the quantity and your average; **what it would do** (sell or buy back, how many, at what limit price); the **net profit after charges**; the best price reached and when; the live price and the best bid or offer; the gross profit and how much has been given back; **every charge** (brokerage, STT, exchange charges, SEBI fee, GST, stamp duty) and their total; the lowest price it may sell at (the highest it may buy at, for a short); the first reason; and a countdown. The other reasons and the price rules (the floor it never crosses, how a small move is handled) open with one press inside the same card. Two buttons: **Approve exit** and **Not now**. It never takes the keyboard, and it folds to a small button so it does not sit on a chart." },
@@ -287,7 +287,7 @@ export const TRADING = [
       { h: "Not now, and its record" },
       { ul: [
         "**Not now** leaves that position alone for three minutes (a setting), or until it makes a new best and turns again. A proposal that is not answered expires after 90 seconds. A proposal is withdrawn by itself when the price goes on to a new best, when the exit would no longer be a profit, or when Trading is switched off.",
-        "Every proposal, answer, order and outcome is kept (Positions → Exit Guard → its record, and the audit log). **Fifteen minutes after each one ends the price is read again**, so the card can count how often exiting was right and how often waiting was — for the ones you approved and the ones you refused alike.",
+        "Every proposal, answer, order and outcome is kept (Positions → Risk → Exit Guard → its record, and the audit log). **Fifteen minutes after each one ends the price is read again**, so the card can count how often exiting was right and how often waiting was — for the ones you approved and the ones you refused alike.",
       ] },
       { warn: "No rule can promise a profit or the best price. The guard reads the last few minutes: it will sometimes propose an exit before a further run, and it cannot see a turn that comes with no warning. It was built and tested against a simulated Zerodha; judge it by its own record once it has run on live sessions." },
     ],
@@ -300,7 +300,7 @@ export const TRADING = [
     intro: "Heavy losses come from a few habits: a position too big for its stop, adding to a loser, the trade taken straight after a run of losses, a day that is allowed to go on falling, and a loss that is watched instead of closed. The Loss Shield refuses the first four before an order leaves this site, and for the fifth it asks you, in a popup with the closing order already set. It is **on from the start**, in real trading. It never sends an order by itself.",
     blocks: [
       { p: "It does two things, and only these two. **It refuses a new risk** that breaks one of your limits: the order is not sent, and the ticket says why and what size would fit. **It proposes a way out** of a losing position: a popup with one closing order prepared, sent only when you press **Approve exit**. It never blocks an exit, a stop-loss or a cancel, on any day and under any limit." },
-      { h: "What it refuses (Positions → Loss Shield)" },
+      { h: "What it refuses (Positions → Risk → Loss Shield)" },
       { logic: {
         title: "Before an order that opens or adds to a position",
         who: "The server (server/trading/lossshield.js), inside the same order path as every order: the ticket, Chat Trade and every other screen.",
@@ -423,7 +423,7 @@ export const TRADING = [
     title: "The Risk Guardian: a stop on every position, and limits around the day",
     intro: "For every open position it works out a stop from how that stock is moving right now, keeps it just outside the stock’s own normal pullbacks, and only ever moves it closer. Around the trades it guards the day with a profit floor and a loss limit, and the account with weekly, monthly and capital limits. It has three modes: Off, Paper and Live. It ships in Paper.",
     blocks: [
-      { p: "**Paper** works everything out, shows it and records it, and sends nothing to Zerodha. **Live** places, moves and cancels real stop orders and closes positions by itself. Only the owner can switch Live on (Positions → Risk Guardian), by typing GO LIVE, and only while Trading is ON and Zerodha is connected. That switch is your approval for those orders; the dialog lists each kind. It never opens a position and uses no AI model, so it costs no AI credit. The Exit Guard is separate and still asks before each exit it proposes." },
+      { p: "**Paper** works everything out, shows it and records it, and sends nothing to Zerodha. **Live** places, moves and cancels real stop orders and closes positions by itself. Only the owner can switch Live on (Positions → Risk → Risk Guardian), by typing GO LIVE, and only while Trading is ON and Zerodha is connected. That switch is your approval for those orders; the dialog lists each kind. It never opens a position and uses no AI model, so it costs no AI credit. The Exit Guard is separate and still asks before each exit it proposes." },
       { p: "**Trading ON is not Live (8 Dec 2026):** the Trading switch only lets orders go out from this site; the Risk Guardian stays in the mode you chose. In **Paper**, a position you open gets **no stop at Zerodha** — the card on Positions then says “N open positions have no stop at Zerodha” (with **Switch to Live** for the owner), and a popup says it once for each new position. Place a stop in Kite yourself, or switch to Live. In Live the first stop goes out within a second or two of the fill (the engine looks at once on every order update). If Zerodha refuses it because the server’s address is not on the Kite app’s **IP whitelist** (its static-IP rule), the alert says so: every order from the server is refused then, the exit after the deadline too, so protect the position in Kite and fix the whitelist at developers.kite.trade." },
       { h: "The stop" },
       { logic: {
