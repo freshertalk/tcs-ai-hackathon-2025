@@ -2698,6 +2698,16 @@ class MarketService {
     return { alert: a, first, alerts: this._alertList() };
   }
 
+  /** What became of a fired alert's phone message (server/alert-watch.js): taken, or given up with this reason. */
+  alertSent(id, error = "") {
+    const list = this._alertList();
+    const a = list.find((x) => x.id === String(id));
+    if (!a) return;
+    if (error) a.sendError = String(error).slice(0, 160);
+    else a.sentAt = new Date(this.now()).toISOString();
+    this._saveAlerts(list);
+  }
+
   /** Build the readings for these stocks one after another, in the background. */
   _edgeLearn(symbols) {
     if (!this._edgeQueue) this._edgeQueue = [];

@@ -90,10 +90,11 @@ class Notifier {
   }
 
   /** Send one message. Quietly does nothing when it is not set up, or that kind is switched off. */
-  async send(text, kind = "alerts") {
+  /** @param again a repeat of a message Telegram did not take: WhatsApp had its copy the first time */
+  async send(text, kind = "alerts", { again = false } = {}) {
     if (BOTH.has(kind) && !this.on(kind)) return { sent: false, reason: "switched_off" };
     // the same message to WhatsApp too, when WhatsApp Trading is on (server/whatsapp.js)
-    if (typeof this.also === "function" && kind !== "test") Promise.resolve().then(() => this.also(text, kind)).catch(() => {});
+    if (typeof this.also === "function" && kind !== "test" && !again) Promise.resolve().then(() => this.also(text, kind)).catch(() => {});
     const d = this._load();
     const token = this._token();
     if (!token || !d.chatId) return { sent: false, reason: "not_configured" };

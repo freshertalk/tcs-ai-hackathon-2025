@@ -1327,7 +1327,7 @@ ${s.trades || 0} trades, ${s.wins || 0} won · process score ${d.score === null 
 (${BRAND.name})`, "dayReport");
   };
   // price alerts checked on the server every 15 s in market hours, even with no page open
-  const alertWatch = opts.alertWatchService || new AlertWatch({ market, notifier, now: opts.now, log: opts.log || console });
+  const alertWatch = opts.alertWatchService || new AlertWatch({ market, notifier, docs: store.docs, now: opts.now, log: opts.log || console });
   if (opts.alertWatch !== false) alertWatch.start();
   app.get("/api/admin/market/alerts/watch", requireAdmin, (req, res) => res.json(alertWatch.status()));
   // the daily goal (target, stop, profit protection): reminders every 15 s in market hours, even with
@@ -4011,7 +4011,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       const r = fireWas(id, last);
       if (r && r.first && r.alert) {
         const a = r.alert;
-        critical.add({ id: `price:${id}:${a.firedAt || ""}`, kind: "price-alert", level: "warn", symbol: a.symbol, title: `${a.symbol}: price alert`, body: `${a.symbol} is at ₹${Number(last).toFixed(2)}, ${a.dir === "above" ? "at or above" : "at or below"} ₹${a.price}.${a.note ? ` ${String(a.note).slice(0, 200)}` : ""}` });
+        critical.add({ id: `price:${id}:${a.firedAt || ""}`, kind: "price-alert", level: "warn", symbol: a.symbol, title: `${a.symbol}: price alert`, body: `${a.symbol} reached ₹${Number(last).toFixed(2)}, ${a.dir === "above" ? "at or above" : "at or below"} ₹${a.price}.${a.note ? ` ${String(a.note).slice(0, 200)}` : ""}` });
       }
       return r;
     };

@@ -55,6 +55,8 @@ test("the NSE clock: weekdays 9:15 to 3:30 only", () => {
   assert.equal(nseOpen(at("2026-11-13T15:29:00")), true);
   assert.equal(nseOpen(at("2026-11-13T15:30:00")), false);
   assert.equal(nseOpen(at("2026-11-14T11:00:00")), false, "Saturday");
+  assert.equal(nseOpen(at("2026-12-25T11:00:00")), false, "Christmas, a Friday");
+  assert.equal(nseOpen(at("2026-02-01T11:00:00")), true, "the Budget Sunday");
 });
 
 test("a crossing fires once on the server, and the owner gets one Telegram message", async () => {
@@ -69,7 +71,10 @@ test("a crossing fires once on the server, and the owner gets one Telegram messa
   const market = fakeMarket(alerts, { SBIN: 801.5, INFY: 1450, TCS: 3990 });
   const w = new AlertWatch({ market, notifier: n, now: () => at("2026-11-13T10:30:00") });
   const fired = await w.tick();
-  assert.deepEqual(fired.map((a) => a.id), ["a1"]);
+  assert.deepEqual(
+    fired.map((a) => a.id),
+    ["a1"]
+  );
   assert.equal(alerts[0].firedPrice, 801.5);
   assert.equal(tg.sent.length, 1);
   assert.match(tg.sent[0].url, /api\.telegram\.org\/bot123456789:/);
@@ -91,6 +96,109 @@ test("outside market hours, without Zerodha, or with nothing waiting, nothing is
   assert.equal(reads, 0);
   const empty = fakeMarket([], {});
   assert.deepEqual(await new AlertWatch({ market: empty, now: () => at("2026-11-13T10:00:00") }).tick(), []);
+});
+
+test("a touch between two looks is not missed: the day's high and low tell it, and yesterday's are not taken for today's", async () => {
+  const told = [];
+  const quote = { SBIN: { last: 795, high: 803, low: 790, time: "2026-11-13 10:30:00" }, INFY: { last: 1450, high: 1460, low: 1440, time: "2026-11-12 15:29:59" } };
+  const alerts = [
+    { id: "day", symbol: "SBIN", dir: "above", price: 800, createdAt: "2026-11-13T04:50:00.000Z", firedAt: null }, // set at 10:20 today
+    { id: "old", symbol: "SBIN", dir: "below", price: 791, createdAt: "2026-11-12T04:50:00.000Z", firedAt: null },
+    { id: "yes", symbol: "INFY", dir: "above", price: 1455, createdAt: "2026-11-12T04:50:00.000Z", firedAt: null },
+  ];
+  const market = { ...fakeMarket(alerts, {}), quotes: async () => ({ quotes: quote }) };
+  let t = at("2026-11-13T10:30:00");
+  const w = new AlertWatch({ market, notifier: { send: async (x) => (told.push(x), { sent: true }) }, now: () => t });
+  assert.deepEqual(
+    (await w.tick()).map((a) => a.id),
+    ["old"],
+    "it waited since before the open: any trade of the day counts"
+  );
+  assert.match(told[0], /SBIN touched ₹790 — at or below ₹791 \(now ₹795\)\n\(.* · 10:30 AM · nothing was traded\)$/);
+  t += 15000;
+  assert.deepEqual(await w.tick(), [], "the day's high of 803 was made before this alert was set");
+  quote.SBIN = { ...quote.SBIN, high: 804.5 };
+  t += 15000;
+  assert.deepEqual(
+    (await w.tick()).map((a) => [a.id, a.firedPrice]),
+    [["day", 804.5]]
+  );
+  assert.equal(alerts[2].firedAt, null, "not traded yet today: that high is yesterday's");
+});
+
+test("the stream's own ticks fire an alert at once, and only its stocks are asked of the stream", async () => {
+  const { EventEmitter } = require("node:events");
+  const ticker = new EventEmitter();
+  const asked = new Set();
+  ticker.subscribe = (l) => l.forEach((x) => asked.add(x));
+  ticker.unsubscribe = (l) => l.forEach((x) => asked.delete(x));
+  const alerts = [{ id: "a1", symbol: "SBIN", dir: "above", price: 800, firedAt: null }];
+  const market = { ...fakeMarket(alerts, { SBIN: 799 }), ticker, events: new EventEmitter(), _token: (s) => ({ SBIN: 1, INFY: 2 })[s] };
+  const told = [];
+  let t = at("2026-11-13T10:30:00");
+  const w = new AlertWatch({ market, notifier: { send: async (x) => (told.push(x), { sent: true }) }, now: () => t, every: 1e6 });
+  w.start();
+  await w.tick();
+  assert.deepEqual([...asked], [1]);
+  ticker.emit("tick", { token: 1, last: 799.9 });
+  ticker.emit("tick", { token: 2, last: 900 });
+  assert.equal(alerts[0].firedAt, null);
+  ticker.emit("tick", { token: 1, last: 800.2 });
+  ticker.emit("tick", { token: 1, last: 800.4 });
+  assert.equal(alerts[0].firedPrice, 800.2);
+  await new Promise(setImmediate);
+  assert.equal(told.length, 1);
+  alerts.push({ id: "a2", symbol: "INFY", dir: "below", price: 1000, firedAt: null });
+  market.events.emit("alerts", { what: "added" });
+  await new Promise(setImmediate);
+  assert.deepEqual([...asked], [2], "a new alert is watched at once, a fired one no longer");
+  t = at("2026-11-13T15:30:01");
+  ticker.emit("tick", { token: 2, last: 900 });
+  assert.equal(alerts[1].firedAt, null, "the session is over");
+  w.stop();
+  assert.equal(asked.size, 0);
+});
+
+test("a message Telegram did not take is kept through a restart and tried again, five times at most; the alert says how it ended", async () => {
+  const docs = new FileDocs(fs.mkdtempSync(path.join(os.tmpdir(), "vpt-alerts-")));
+  const alerts = [{ id: "a1", symbol: "SBIN", dir: "above", price: 800, firedAt: null }];
+  const ends = [];
+  const market = { ...fakeMarket(alerts, { SBIN: 805 }), alertSent: (id, error) => ends.push([id, error]) };
+  let t = at("2026-11-13T15:29:50");
+  let up = false;
+  const sends = [];
+  const notifier = { send: async (x, kind, o) => (sends.push([t, o.again]), up ? { sent: true } : { sent: false, reason: "no network" }) };
+  const make = () => new AlertWatch({ market, notifier, docs, now: () => t, log: { log() {}, error() {} } });
+  let w = make();
+  await w.tick();
+  assert.equal(w.status().unsent, 1);
+  assert.ok(alerts[0].firedAt, "the app shows it whatever becomes of the message");
+  t += 5000;
+  await w.tick();
+  assert.equal(sends.length, 1, "not before 15 seconds");
+  w = make(); // the server was restarted
+  t += 10000;
+  up = true;
+  await w.tick();
+  assert.deepEqual(
+    sends.map((x) => x[1]),
+    [false, true],
+    "after the close too; WhatsApp is not sent a second copy"
+  );
+  assert.equal(w.status().unsent, 0);
+  assert.deepEqual(ends, [["a1", ""]]);
+  // five tries, further and further apart, then it is given up
+  up = false;
+  alerts.push({ id: "a2", symbol: "SBIN", dir: "above", price: 801, firedAt: null });
+  t = at("2026-11-16T10:00:00");
+  sends.length = 0;
+  for (let i = 0; i < 60; i += 1, t += 15000) await w.tick();
+  assert.deepEqual(
+    sends.map((x) => (x[0] - sends[0][0]) / 1000),
+    [0, 15, 45, 105, 225]
+  );
+  assert.deepEqual(ends[1], ["a2", "no network"]);
+  assert.equal(w.status().unsent, 0);
 });
 
 test("Telegram settings: the token is encrypted and never shown; bad input is refused; kinds can be switched off", async () => {

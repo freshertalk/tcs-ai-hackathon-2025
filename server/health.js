@@ -166,7 +166,8 @@ async function buildHealth(ctx, { secure = false, host = "", owner = true } = {}
     const waiting = market.alerts().alerts.filter((a) => !a.firedAt).length;
     if (!w.running) return { status: "warn", detail: `The watcher is stopped; ${waiting} alert(s) waiting are checked only while a terminal is open.` };
     if (w.error) return { status: "warn", detail: `Last look ${ago(w.at, now)} failed: ${w.error}` };
-    return { status: "ok", detail: `${waiting} waiting · checked every 15 s in market hours${w.at ? ` · last look ${ago(w.at, now)}` : ""}.` };
+    if (w.unsent) return { status: "warn", detail: `${w.unsent} alert message${w.unsent === 1 ? " has" : "s have"} not reached the phone yet and ${w.unsent === 1 ? "is" : "are"} tried again; the bell in the app shows them.` };
+    return { status: "ok", detail: `${waiting} waiting · watched on the live prices, and every 15 s by the day's high and low, in market hours${w.at ? ` · last look ${ago(w.at, now)}` : ""}.` };
   });
   await check("holidays", "Market data", "Holiday calendars", () => {
     const n = ctx.holidays ? ctx.holidays.snapshot().nasdaq : null;
