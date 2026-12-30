@@ -78,6 +78,8 @@ describe("the arithmetic", () => {
     // 30 Dec 2026: a side whose calls have lost money stands second
     expect(topPicks({ ...PICKS, record: { longs: { n: 200, avgR: -0.2, word: "loses" } } }).picks.map((x) => x.symbol)).toEqual(["BETA", "ALPHA"]);
     expect(topPicks({ ...PICKS, stale: true, candidates: [{ symbol: "GAMMA" }] })).toMatchObject({ picks: [], candidates: [{ symbol: "GAMMA" }] });
+    const split = { ...PICKS, snap: { ...PICKS.snap, list: PICKS.snap.list.map((x) => (x.symbol === "BETA" ? { ...x, rank: null, agree: { status: "disagree" } } : x)) } };
+    expect(topPicks(split)).toMatchObject({ picks: [{ symbol: "ALPHA" }], split: ["BETA"] }); // the lists disagree: not among the best
     expect(topPicks({})).toBeNull();
   });
 });

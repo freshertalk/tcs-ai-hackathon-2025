@@ -116,3 +116,26 @@ test("a list read before lists were dated is the first dated one (30 Dec 2026)",
     ["2026-12-30", false],
   ]);
 });
+
+test("who came and who left, and a copy in the database that outlives the disk (30 Dec 2026)", async () => {
+  const kept = {};
+  const docs = { read: (k, d) => (kept[k] ? JSON.parse(kept[k]) : d), write: (k, v) => (kept[k] = JSON.stringify(v)) };
+  let now = Date.parse("2026-11-14T05:00:00Z");
+  let text = csv(100);
+  const on = (dir) => new IndexList({ dir, docs: () => docs, now: () => now, log: { log() {} }, fetchImpl: async () => ({ ok: true, status: 200, text: async () => text }) });
+  const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "vpt-idx-"));
+  let list = on(tmp());
+  await list.refresh("nifty100");
+  assert.deepEqual(list.changes("nifty100"), [], "one list: nothing to compare it with");
+  now += 8 * 86400000;
+  text = csv(100, "New Co,X,NEWCO,EQ,INE9").replace(/Co 0,X,SYM0,EQ,INE0\r\n/, "");
+  await list.refresh("nifty100");
+  assert.deepEqual(list.changes("nifty100"), [{ date: "2026-11-22", added: ["NEWCO"], removed: ["SYM0"] }]);
+  // a new disk: the lists come back from the database, and the next one is added to them
+  now += 8 * 86400000;
+  text = csv(100);
+  list = on(tmp());
+  assert.equal(list.membersOn("2026-11-15").known, true);
+  await list.refresh("nifty100");
+  assert.deepEqual(JSON.parse(kept["market/members-nifty100.json"]).map((x) => x.from), ["2026-11-14", "2026-11-22", "2026-11-30"]);
+});

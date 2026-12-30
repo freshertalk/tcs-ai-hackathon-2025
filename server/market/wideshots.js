@@ -21,7 +21,7 @@ const { levelled } = require("../robot/rescale");
 const { exitMinFor } = require("./session");
 const { pOfT, cutOf, rng } = require("./bench");
 
-const VERSION = 2; // 2: four level ideas joined the ten, before any result had been seen
+const VERSION = 3; // 3: each day on the stocks that counted that day (market/asof.js); 2: four level ideas joined the ten, before any result had been seen
 const IST = 5.5 * 3600 * 1000;
 const OPEN = 555; // 9:15 AM
 const LOOK = 14; // sessions behind a "usual"
@@ -336,7 +336,7 @@ function candidates(idea, level, list) {
  * @param tail  true: also each stock's last sessions in short, which the live desk needs to read today
  */
 const MOST = Math.max(...PER_DAY);
-async function worldOf({ symbols, bars, cost, slipPct = RULE.slipPct, step = null, pause = async () => {}, tail = false }) {
+async function worldOf({ symbols, bars, cost, slipPct = RULE.slipPct, step = null, pause = async () => {}, tail = false, member = null }) {
   const byTime = new Map(); // "date|ti" → readings
   const tails = {};
   const all = new Set();
@@ -346,6 +346,9 @@ async function worldOf({ symbols, bars, cost, slipPct = RULE.slipPct, step = nul
     if (days.length > LOOK) stocks += 1;
     for (let k = LOOK; k < days.length; k += 1)
       for (let ti = 0; ti < TIMES.length; ti += 1) {
+        // a stock joins a day's comparison only on the days it counted: measured on today's NIFTY 100, five years back are five years of
+        // winners (30 Dec 2026)
+        if (member && !member(symbol, days[k].date)) break;
         const x = featuresAt(days, k, ti);
         if (!x) continue;
         const key = `${x.date}|${ti}`;

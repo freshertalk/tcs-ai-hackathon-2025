@@ -23,6 +23,8 @@ const { msOf } = require("./robot/history");
 const { levelled } = require("./robot/rescale");
 const SNAP = require("./market/index-snapshots.json");
 const { cleanGroup } = require("./market/groups");
+const O = require("./market/onelist");
+const { markWith } = require("./onelist");
 
 const IST = 5.5 * 3600 * 1000;
 const DAY = 86400000;
@@ -121,6 +123,7 @@ class DayPicks {
     this.historySymbols = historySymbols;
     this.universeFn = universe;
     this.setup = setup;
+    this.oneList = null; // server/onelist.js: what the other two lists say of a stock, set by app.js
     this.oiWorth = null; // (label) → what it has been worth for the rest of the day (server/oistudy.js), set by app.js
     this.flagOf = null; // (symbol) → { text } for a stock under the exchange's surveillance (market/surveillance.js), set by app.js
     this.consensus = consensus;
@@ -741,8 +744,9 @@ class DayPicks {
   }
 
   /**
-   * Each reason's weight follows how the calls carrying it really did: once 30 have, over 10 sessions or more, and only when the
-   * difference is beyond twice its own error by whole sessions (28 Dec 2026: one good day of many like calls moved a weight).
+   * Each reason's weight follows how the calls carrying it really did: once 30 have, over 20 sessions or more, and only when the
+   * difference is beyond three times its own error by whole sessions. (30 Dec 2026: at 10 sessions and twice the error, one of some
+   * twenty reasons moved the score by luck alone.)
    */
   _learnFactors() {
     const list = this._settled();
@@ -757,7 +761,7 @@ class DayPicks {
       const days = new Map();
       for (const c of xs) days.set(c.date, (days.get(c.date) || 0) + (c.outcome.netR - m));
       const error = Math.sqrt([...days.values()].reduce((a, x) => a + x * x, 0)) / xs.length;
-      if (days.size < 10 || Math.abs(m - avg) <= 2 * error) continue;
+      if (days.size < 20 || Math.abs(m - avg) <= 3 * error) continue;
       factors[t] = r2(Math.max(0.6, Math.min(1.4, 1 + (m - avg) * 0.8)));
     }
     const doc = this._learning();
@@ -988,6 +992,17 @@ class DayPicks {
     };
   }
 
+  /** This list and its record for the one list (server/onelist.js). Before its session's first scan: the stocks it says to watch. */
+  asList(session) {
+    const l = this._latest();
+    const scanned = Boolean(l && l.date === session);
+    const rows = (scanned ? l.list : this.candidates()).map((x, i) => ({ symbol: x.symbol, side: x.side, rank: i + 1 }));
+    if (scanned) for (const x of Object.values(l.extra || {})) rows.push({ symbol: x.symbol, side: x.side, more: true });
+    const settled = this._settled().map((c) => ({ date: c.date, net: c.outcome.netR, side: c.side }));
+    const of = (f) => O.recordOf(settled.filter(f), "R");
+    return { id: "day", name: "Stocks of the Day", rows, record: { all: of(() => true), long: of((c) => c.side > 0), short: of((c) => c.side < 0) } };
+  }
+
   /** One stock's own record. */
   _stockRecords(symbols) {
     const out = {};
@@ -1074,7 +1089,9 @@ class DayPicks {
     const record = this.record();
     const loses = { long: record.longs.word === "loses", short: record.shorts.word === "loses" };
     const ranked = (latest ? latest.list : []).map((x) => ({ ...x, watch: loses[x.side] })).sort((a, b) => a.watch - b.watch);
-    const listOf = ranked.map((x, i) => ({ ...x, rank: i + 1, record: records[x.symbol] || null, call: today.find((c) => c.symbol === x.symbol && (c.side > 0 ? "long" : "short") === x.side) || null }));
+    // the one list (30 Dec 2026): each stock with what the other two lists say; where they disagree it loses its rank
+    const marked = markWith(this.oneList, ranked, latest ? latest.date : null);
+    const listOf = marked.rows.map((x, i) => ({ ...x, rank: this.oneList ? x.rank : i + 1, record: records[x.symbol] || null, call: today.find((c) => c.symbol === x.symbol && (c.side > 0 ? "long" : "short") === x.side) || null }));
     return {
       phase: p,
       callsDate: today.length ? today[0].date : null,
@@ -1086,7 +1103,8 @@ class DayPicks {
       stale: Boolean(latest && latest.date !== p.date),
       snap: latest ? { ...latest, list: listOf.map(({ x, ...rest }) => rest) } : null,
       calls: today.map((c) => ({ id: c.id, symbol: c.symbol, side: sideWord(c.side), clock: c.clock, at: c.at, entry: c.entry, stop: c.stop, target: c.target, score: c.score, chance: c.chance, forecast: c.forecast, live: c.live, outcome: c.outcome, record: records[c.symbol] || null })),
-      candidates: p.id === "open" && fresh ? [] : this.candidates(gDef ? new Set(gDef.symbols) : null),
+      candidates: p.id === "open" && fresh ? [] : markWith(this.oneList, this.candidates(gDef ? new Set(gDef.symbols) : null)).rows,
+      oneList: marked.one,
       group: { chosen: gs ? gid : gDef ? gid : "nifty500", missing: Boolean(gDef && full && full.date === p.date && !gs), choices: this.groupChoices(full) },
       record,
       model: this._modelView(),
@@ -1108,7 +1126,8 @@ class DayPicks {
       phase: v.phase.label,
       asOf: s ? s.at : null,
       market: s ? s.market : null,
-      picks: s ? s.list.slice(0, 10).map((x) => ({ symbol: x.symbol, side: x.side, ...(x.watch ? { watchOnly: "this side's calls have lost money beyond chance" } : {}), score: x.score, chancePct: x.chanceProven ? x.chance : null, price: x.price, changePct: x.changePct, rsi: x.data.rsi, rvol: x.data.rvol, adx: x.data.adx, vsVwapPct: x.data.vsVwapPct, mom15Pct: x.data.mom15Pct, build: x.data.build, entry: x.plan.entry, stop: x.plan.stop, target: x.plan.target, wall: x.plan.wall, forecast15: x.forecast && x.forecast.h15 ? { lean: x.forecast.h15.lean, pUp: x.forecast.h15.pUp } : null, reasons: x.reasons.slice(0, 4).map((r) => r.text), against: x.against.slice(0, 3).map((r) => r.text), pastOnThisStock: x.record })) : [],
+      threeLists: v.oneList ? v.oneList.text : null,
+      picks: s ? s.list.slice(0, 10).map((x) => ({ symbol: x.symbol, side: x.side, ...(x.agree ? { allLists: x.agree.text } : {}), ...(x.watch ? { watchOnly: "this side's calls have lost money beyond chance" } : {}), score: x.score, chancePct: x.chanceProven ? x.chance : null, price: x.price, changePct: x.changePct, rsi: x.data.rsi, rvol: x.data.rvol, adx: x.data.adx, vsVwapPct: x.data.vsVwapPct, mom15Pct: x.data.mom15Pct, build: x.data.build, entry: x.plan.entry, stop: x.plan.stop, target: x.plan.target, wall: x.plan.wall, forecast15: x.forecast && x.forecast.h15 ? { lean: x.forecast.h15.lean, pUp: x.forecast.h15.pUp } : null, reasons: x.reasons.slice(0, 4).map((r) => r.text), against: x.against.slice(0, 3).map((r) => r.text), pastOnThisStock: x.record })) : [],
       watchBeforeOpen: v.candidates.slice(0, 10),
       callsToday: v.calls.map((c) => ({ symbol: c.symbol, side: c.side, at: c.clock, entry: c.entry, now: c.live ? c.live.last : null, result: c.outcome ? c.outcome.result : c.live && c.live.hit ? `${c.live.hit} (provisional)` : "open", netR: c.outcome ? c.outcome.netR : null })),
       record: { last20Sessions: v.record.total, longs: v.record.longs, shorts: v.record.shorts, forecast5RightPct: v.record.forecast5.rightPct, forecast15RightPct: v.record.forecast15.rightPct, replayByStrength: v.model ? v.model.bands : null },

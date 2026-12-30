@@ -157,8 +157,10 @@ function RecordTable({ rec }) {
         <thead>
           <tr>
             <th scope="col">Rules</th>
-            <th scope="col">Trades</th>
-            <th scope="col">Won</th>
+            <th scope="col">Days</th>
+            <th scope="col" data-tip="How many days made money, and how many the same rules make at a random level just as far away.">
+              Won
+            </th>
             <th scope="col">Avg R</th>
             <th scope="col">Total R</th>
             <th scope="col">Verdict</th>
@@ -169,7 +171,10 @@ function RecordTable({ rec }) {
             <tr key={label}>
               <th scope="row">{label}</th>
               <td>{s.trades}</td>
-              <td>{s.trades ? `${s.winRate}%` : "—"}</td>
+              <td data-tip={s.chance ? `It ${s.chance.text}.` : undefined}>
+                {s.trades ? `${s.winRate}%` : "—"}
+                {s.chance && <small> · random {Math.round((s.chance.random / s.trades) * 100)}%</small>}
+              </td>
               <td className={s.avgR > 0 ? "is-up" : s.avgR < 0 ? "is-down" : ""}>{s.trades ? `${s.avgR > 0 ? "+" : ""}${num(s.avgR, 2)}` : "—"}</td>
               <td>{s.trades ? `${s.totalR > 0 ? "+" : ""}${num(s.totalR, 1)}` : "—"}</td>
               <td>
@@ -188,7 +193,7 @@ function Habits({ h }) {
   const items = [
     ["A normal day", `${num(h.rangePct.median, 2)}% high to low`, `One day in five spans ${num(h.rangePct.high, 2)}% or more; a quiet one ${num(h.rangePct.low, 2)}% or less.`],
     ["Opening range (9:15–9:30)", `${num(o.medianPct, 2)}% tall`, o.note],
-    ["First break held", isNum(o.heldPct) ? `${o.heldPct}%` : "—", "Of the days the opening range broke, how often the first break was still beyond it at the close."],
+    ["First break held", isNum(o.heldPct) ? `${o.heldPct}%${o.chance ? ` · random ${Math.round((o.chance.random / o.broke) * 100)}%` : ""}` : "—", `Of the days the opening range broke, how often the first break was still beyond it at the close.${o.chance ? ` It ${o.chance.text}.` : ""}`],
     ["High or low in the first hour", `${h.firstHourExtremePct}%`, "How often the day's high or its low was set before 10:15."],
     ["Trend days", `${h.trendDayPct}%`, "Days that closed in the top or bottom fifth of their range — days that kept going one way."],
     ["VWAP side held", isNum(h.vwapHoldPct) ? `${h.vwapHoldPct}%` : "—", "How often the side of VWAP at 10:15 was the side at the close."],
@@ -240,7 +245,7 @@ export default function IntradayPlan({ symbol, data = null, onOpen = null }) {
     <div className="ip">
       <div className={`ip-call ip-call--${K.tone}`}>
         <div className="ip-call__top">
-          <span className="ip-call__word">{K.word}</span>
+          <span className="ip-call__word">{K.word + (d.proven === false && (d.kind === "long" || d.kind === "short") ? " side" : "")}</span>
           <div className="ip-call__titles">
             <span className="ip-call__for">
               Intraday plan · {symbol} · for {session ? formatDate(session, { weekday: "short", day: "numeric", month: "short" }) : "the next session"}
@@ -289,14 +294,20 @@ export default function IntradayPlan({ symbol, data = null, onOpen = null }) {
           {odds && odds.sessions >= 20 && (
             <small className="ip-tile__basis" data-tip="Of the past sessions after a chart that read the same way, how many closed above the day before. A count of the past, not a forecast.">
               after days like this: closed up {odds.closedUpPct}% of {odds.sessions}
+              {p.odds.any ? `, on any day ${p.odds.any.closedUpPct}%` : ""}
             </small>
           )}
         </div>
         <div className={`ip-tile ip-tile--${sideRec ? verdictTone(sideRec.verdict) : "flat"}`}>
           <span>{recLabel}</span>
           <b>{sideRec && sideRec.trades ? `${sideRec.winRate}% won` : "—"}</b>
-          <small>{sideRec && sideRec.trades ? `${sideRec.trades} trades · ${sideRec.avgR > 0 ? "+" : ""}${num(sideRec.avgR, 2)}R each after costs` : rec ? "no past trades under these rules" : "needs 5-minute history"}</small>
-          {sideRec && <small className="ip-tile__basis">{sideRec.verdict}</small>}
+          <small>{sideRec && sideRec.trades ? `${sideRec.trades} days · ${sideRec.avgR > 0 ? "+" : ""}${num(sideRec.avgR, 2)}R each after costs` : rec ? "no past trades under these rules" : "needs 5-minute history"}</small>
+          {sideRec && (
+            <small className="ip-tile__basis" data-tip={sideRec.chance ? `It ${sideRec.chance.text}.` : undefined}>
+              {sideRec.chance ? `random level ${Math.round((sideRec.chance.random / sideRec.trades) * 100)}% · ` : ""}
+              {sideRec.verdict}
+            </small>
+          )}
         </div>
       </div>
 

@@ -295,7 +295,7 @@ function deepen(first, eng = {}) {
     const rec = p.record || null;
     if (kind === "long" || kind === "short") {
       const lr = rec && rec.lean ? rec.lean[kind] : null;
-      add(kind, "plan", 10, `The intraday plan is ${kind.toUpperCase()}${lr && lr.trades ? ` (its rule won ${lr.winRate}% of ${lr.trades} past sessions)` : ""}.`);
+      add(kind, "plan", 10, `The intraday plan is ${kind.toUpperCase()}${lr && lr.trades ? ` (its rule ${lr.chance ? lr.chance.text : `won ${lr.winRate}% of ${lr.trades} past sessions`})` : ""}.`);
       const pl = p.plans && p.plans[kind];
       if (pl) plan = { kind, entry: r2(pl.entry), stop: r2(pl.stop), target: r2(pl.targets && pl.targets[0]), target2: r2(pl.targets && pl.targets[1]), record: lr && lr.trades ? { trades: lr.trades, winRate: lr.winRate, avgR: lr.avgR } : null, why: p.decision.why || p.decision.headline || "" };
     } else if (kind === "orb") {

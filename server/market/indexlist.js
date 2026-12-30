@@ -10,8 +10,10 @@
 // User-Agent naming this site; nothing pretends to be a browser.
 //
 // WHO WAS IN IT WHEN (30 Dec 2026): from the first read on, each list that differs from the one before it is kept with its date
-// (<id>-dated.json). `membersOn(date)` answers for a day in the past. Before the first dated list nobody knows: today's list is given
-// and said to be that. (Measuring last year on today's members flatters it: the stocks that fell out are missing.)
+// (<id>-dated.json). `membersOn(date)` answers for a day in the past, `changes()` says who came and who went. Before the first dated
+// list nobody knows: today's list is given and said to be that. (Measuring last year on today's members flatters it: the stocks that
+// fell out are missing; market/asof.js has the next best answer.) These lists cannot be downloaded again, so a copy goes into the
+// database (market/members-<id>.json), where the backup finds it.
 //
 // The RSI search and the stored daily history cover the Nifty 500 (RSI_INDEX); the market board
 // can show any index in the catalogue.
@@ -88,9 +90,21 @@ function parseIndexCsv(text, expected = null) {
   return list;
 }
 
+/** What changed from one dated list to the next, newest first: [{ date, added, removed }] (the first list has nothing before it). */
+function changesOf(dated) {
+  const out = [];
+  for (let i = 1; i < (dated || []).length; i += 1) {
+    const was = new Set(dated[i - 1].symbols);
+    const is = new Set(dated[i].symbols);
+    out.unshift({ date: dated[i].from, added: [...is].filter((s) => !was.has(s)).sort(), removed: [...was].filter((s) => !is.has(s)).sort() });
+  }
+  return out;
+}
+
 class IndexList {
   /** @param fetchImpl  null: never read from NSE (tests, simulators) — the copies are used */
-  constructor({ dir, fetchImpl = null, now = () => Date.now(), log = console }) {
+  constructor({ dir, fetchImpl = null, now = () => Date.now(), log = console, docs = () => null }) {
+    this.docs = docs; // () → the records' store (server/docs.js), or null
     this.dir = path.join(dir, "indices");
     this.fetch = fetchImpl;
     this.now = now;
@@ -123,9 +137,32 @@ class IndexList {
       } catch (_) {
         /* none kept yet */
       }
-      this._dated.set(id, Array.isArray(d) ? d.filter((x) => x && x.from && Array.isArray(x.symbols)) : []);
+      const good = (list) => (Array.isArray(list) ? list.filter((x) => x && x.from && Array.isArray(x.symbols)) : []);
+      const file = good(d);
+      const kept = good(this._copy(id));
+      // a new disk has only what was read since: the copy in the database reaches further back
+      this._dated.set(id, kept.length && (!file.length || kept[0].from < file[0].from) ? [...kept, ...file.filter((x) => x.from > kept[kept.length - 1].from)] : file);
     }
     return this._dated.get(id);
+  }
+
+  /** The dated lists as the database has them; with `v`, written there when they differ. */
+  _copy(id, v) {
+    try {
+      const docs = this.docs();
+      if (!docs) return null;
+      const name = `market/members-${id}.json`;
+      const has = docs.read(name, null);
+      if (v && v.length && JSON.stringify(has) !== JSON.stringify(v)) docs.write(name, v);
+      return has;
+    } catch (_) {
+      return null; // the file still has them
+    }
+  }
+
+  /** Who came into an index and who left, newest first: [{ date, added, removed }]. The date is the day the new list was first read. */
+  changes(id = "nifty100") {
+    return changesOf(this.dated(id));
   }
 
   /** Keeps a list that was read when it differs from the last one kept. */
@@ -229,6 +266,7 @@ class IndexList {
         if (old && !this.dated(id).length) this._keep(id, old.symbols, istDate(Date.parse(old.fetchedAt))); // the last one read before lists were dated
         this._write(`${id}.json`, { fetchedAt: new Date(this.now()).toISOString(), source: url, symbols });
         this._keep(id, symbols, istDate(this.now()));
+        this._copy(id, this.dated(id));
       } catch (err) {
         this.log.log(`[market] the ${c.name} list could not be read from NSE (${err.message}); keeping the last copy`);
       }

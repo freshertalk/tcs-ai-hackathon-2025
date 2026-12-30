@@ -10,7 +10,9 @@
 //              trend days against range days, whether the 10:15 side of VWAP holds to the close,
 //              how often gaps fill
 //   the record the plan's own rules replayed on every past session it has 5-minute bars for, each
-//              day planned only with the bars before it (no look-ahead), after costs, in R
+//              day planned only with the bars before it (no look-ahead), after costs, in R; at most one
+//              trade a session, so its trades are whole sessions. Beside it the same rules at a RANDOM level as
+//              far away (30 Dec 2026): a level that does no better than that is just a price
 //   the odds   after past days whose chart read the same way, how often the next session closed up
 //   the open   where it may open: GIFT Nifty's overnight move times this stock's measured
 //              sensitivity to the Nifty's gaps (when the cue is there), with a normal spread
@@ -179,6 +181,12 @@ function orbPlan(bars, dayR, start = startOf(bars)) {
   };
 }
 
+/** A record in one clause: the days, the days a random level gives, and the money. */
+function recordWords(s) {
+  const money = `averaging ${s.avgR >= 0 ? "+" : ""}${s.avgR}R a trade after costs${num(s.randomR) ? ` (the random level ${s.randomR >= 0 ? "+" : ""}${s.randomR}R)` : ""}`;
+  return `${s.chance ? s.chance.text : `made money on ${s.wins} of ${s.trades} days`}, ${money}: ${s.verdict}`;
+}
+
 /** Whichever side triggers first; a bar that triggers both is a whipsaw and is left alone. */
 function firstOf(a, b) {
   if (a && b) {
@@ -188,7 +196,30 @@ function firstOf(a, b) {
   return a || b || null;
 }
 
-function stats(list) {
+/** The chance of `x` or more out of `n` when each comes with probability `p`. */
+function luck(x, n, p) {
+  if (!(p > 0)) return x > 0 ? 0 : 1;
+  if (p >= 1) return 1;
+  let term = Math.exp(n * Math.log(1 - p)); // nobody
+  let below = 0;
+  for (let k = 0; k < x; k += 1) {
+    below += term;
+    term *= ((n - k) / (k + 1)) * (p / (1 - p));
+  }
+  return clamp(1 - below, 0, 1);
+}
+
+/** `x` of `n` beside what chance gives. @param share how often a random level did (0…1) @returns { random, p, better, text } */
+function besides(x, n, share, what) {
+  if (!n || !num(share)) return null;
+  const p = luck(x, n, share);
+  const better = n >= RELIABLE.days && p <= RELIABLE.luck;
+  const word = n < RELIABLE.days ? "too few days to tell" : better ? "better than chance" : "no better than chance";
+  return { random: Math.round(share * n), p: Math.round(p * 1000) / 1000, better, text: `${what} ${x} of ${n} days, a random level at this distance ${Math.round(share * n)} of ${n}: ${word}` };
+}
+
+/** @param list one trade a session   @param rand the same rules at random levels as far away, on the same sessions: [r, …] */
+function stats(list, rand = null) {
   const n = list.length;
   if (!n) return { trades: 0, verdict: "no trades" };
   const rs = list.map((t) => t.r);
@@ -199,17 +230,75 @@ function stats(list) {
   const gain = rs.filter((r) => r > 0).reduce((s, r) => s + r, 0);
   const loss = -rs.filter((r) => r < 0).reduce((s, r) => s + r, 0);
   const how = (h) => Math.round((list.filter((x) => x.how === h).length / n) * 100);
-  const verdict = n < 8 ? "too few to judge" : avg > 0 && n >= RELIABLE.trades && num(t) && t >= 2 ? "held up" : avg > 0 ? "positive, not proven" : "did not pay";
-  return { trades: n, wins, losses: n - wins, winRate: Math.round((wins / n) * 100), avgR: r2(avg), totalR: r2(rs.reduce((s, r) => s + r, 0)), profitFactor: loss > 0 ? r2(gain / loss) : null, t: r2(t), targetPct: how("target"), stopPct: how("stop"), timePct: how("time"), verdict };
+  const out = { trades: n, wins, losses: n - wins, winRate: Math.round((wins / n) * 100), avgR: r2(avg), totalR: r2(rs.reduce((s, r) => s + r, 0)), profitFactor: loss > 0 ? r2(gain / loss) : null, t: r2(t), targetPct: how("target"), stopPct: how("stop"), timePct: how("time") };
+  if (rand && rand.length) {
+    out.chance = besides(wins, n, rand.filter((r) => r > 0).length / rand.length, "made money on");
+    out.randomR = r2(mean(rand));
+  }
+  const few = n < RELIABLE.days;
+  out.verdict = reliable(out) ? "held up" : avg <= 0 && n >= POOR_DAYS ? "did not pay" : few ? "too few to judge" : out.chance && !out.chance.better ? "no better than chance" : "positive, not proven";
+  return out;
 }
 /**
- * A record good enough to plan a trade on. 28 Dec 2026: 20 trades, and a profit at least one and a half times its own error. It
- * was 8 trades at +0.05R, which a method that loses 0.1R a trade passed 15 to 31 times in 100 ("it has held up here"); now 3 at
- * most, and the plan says wait instead. `poor` stays quick: it only ever stops a trade.
+ * A record good enough to call a plan reliable, counted in whole sessions (30 Dec 2026).
+ *   days   30. A level that holds on 70 days in 100 where a random one holds on 50 is told from luck three times in four with 30
+ *          days, and only four times in ten with 20
+ *   t      the average after costs three times its own error, the bar of docs/architecture/51. It was 1.5, which a rule without any
+ *          edge passes 7 times in 100: with a hundred stocks and three rules each evening, twenty "held up" by luck alone. At 3 less than one does
+ *   luck   and it must make money on more days than the same rules at a random level as far away: under 5 chances in 100
+ * `poor` stays quick: it only ever stops a trade.
  */
-const RELIABLE = { trades: 20, avgR: 0.05, t: 1.5 };
-const reliable = (s) => Boolean(s && s.trades >= RELIABLE.trades && s.avgR >= RELIABLE.avgR && num(s.t) && s.t >= RELIABLE.t);
-const poor = (s) => s && s.trades >= 8 && s.avgR < 0;
+const RELIABLE = { days: 30, avgR: 0.05, t: 3, luck: 0.05 };
+const POOR_DAYS = 8;
+const reliable = (s) => Boolean(s && s.trades >= RELIABLE.days && s.avgR >= RELIABLE.avgR && num(s.t) && s.t >= RELIABLE.t && s.chance && s.chance.better && s.avgR > s.randomR);
+const poor = (s) => s && s.trades >= POOR_DAYS && s.avgR < 0;
+
+/**
+ * A plan's levels as distances from the price at 9:30, in days' ranges, and put back on another session: yesterday's levels of ANOTHER
+ * day. They lie as far away as the real ones usually do, and mean nothing on the day they are drawn on.
+ */
+const DRAWS = [7, 19, 31, 43, 61]; // sessions on, for each random level: fixed, so that the same history gives the same record
+const away = (pl, at, dayR) => ({ entry: (pl.entry - at) / dayR, stop: (pl.stop - at) / dayR, t1: (pl.targets[0] - at) / dayR, untilMin: pl.untilMin });
+const drawnAt = (x, at, dayR) => ({ entry: at + x.entry * dayR, stop: at + x.stop * dayR, targets: [at + x.t1 * dayR], untilMin: x.untilMin });
+function randomRecord(kept, costPct) {
+  const out = { long: [], short: [], first: [], orb: [], broke: 0, held: 0 };
+  const n = kept.length;
+  kept.forEach((k, i) => {
+    for (const step of DRAWS) {
+      const o = kept[(i + step) % n];
+      if (o === k) continue;
+      const one = (x, side) => play(k.bars, drawnAt(x, k.at, k.dayR), side, costPct, k.start);
+      const L = one(o.long, "long");
+      const S = one(o.short, "short");
+      const F = firstOf(L, S);
+      if (L && k.bucket === "up") out.long.push(L.r);
+      if (S && k.bucket === "down") out.short.push(S.r);
+      if (F) out.first.push(F.r);
+      const B = firstOf(one(o.orbLong, "long"), one(o.orbShort, "short"));
+      if (B) out.orb.push(B.r);
+      // and the opening range itself: one as wide and as far as another day's, around this day's 9:30 price
+      const b = firstBreak(k.bars, k.start, k.at + o.orH * k.dayR, k.at - o.orL * k.dayR);
+      if (b.side) {
+        out.broke += 1;
+        if (b.held) out.held += 1;
+      }
+    }
+  });
+  return out;
+}
+
+/** The first clean break of a range after 9:30, and whether the close was still beyond it. A bar that takes both sides is no break. */
+function firstBreak(bars, start, hi, lo) {
+  const c = bars[bars.length - 1].c;
+  for (let j = start; j < bars.length; j += 1) {
+    const up = bars[j].h > hi;
+    const down = bars[j].l < lo;
+    if (up && down) break;
+    if (up) return { side: "up", at: j, held: c > hi };
+    if (down) return { side: "down", at: j, held: c < lo };
+  }
+  return { side: null, at: -1, held: false };
+}
 
 /** The next trading day after a date, by NSE's own holiday list (28 Dec 2026, finding N7; it skipped weekends only). */
 const nextWeekday = (date) => require("./nse-holidays").nextTradingDay(date);
@@ -265,6 +354,10 @@ function buildIntradayPlan({ daily, forming = false, bars5 = [], outlook = null,
   for (const [b, rows] of Object.entries(cal)) {
     odds[b] = rows.length ? { sessions: rows.length, closedUpPct: Math.round((rows.filter((x) => x.ch > 0).length / rows.length) * 100), aboveOpenPct: Math.round((rows.filter((x) => x.fromOpen > 0).length / rows.length) * 100), avgPct: r2(mean(rows.map((x) => x.ch))) } : { sessions: 0 };
   }
+  // on any day at all: what the days that read the same have to beat
+  const anyDay = [...cal.up, ...cal.down, ...cal.flat];
+  const upAnyDay = anyDay.length ? anyDay.filter((x) => x.ch > 0).length / anyDay.length : null;
+  if (num(upAnyDay)) odds.any = { sessions: anyDay.length, closedUpPct: Math.round(upAnyDay * 100) };
   const nowLean = chartLean(done, k);
   const nowBucket = bucketOf(nowLean) || "flat";
 
@@ -291,7 +384,7 @@ function buildIntradayPlan({ daily, forming = false, bars5 = [], outlook = null,
     const lean = { long: [], short: [], all: [] };
     const both = [];
     const orb = [];
-    const recent = [];
+    const kept = []; // each session with its levels as distances, for the random ones
     for (const s of sessions) {
       const p = done[s.i - 1];
       const bars = s.bars;
@@ -324,29 +417,17 @@ function buildIntradayPlan({ daily, forming = false, bars5 = [], outlook = null,
       const orH = Math.max(...bars.slice(0, start).map((b) => b.h));
       const orL = Math.min(...bars.slice(0, start).map((b) => b.l));
       H.orPct.push(((orH - orL) / p.c) * 100);
-      let brk = null;
-      let after = -Infinity;
-      let below = Infinity;
-      for (let j = start; j < bars.length; j += 1) {
-        const b = bars[j];
-        if (!brk && b.h > orH && b.l < orL) break; // a whipsaw bar: no clean first break
-        if (!brk && b.h > orH) brk = "up";
-        else if (!brk && b.l < orL) brk = "down";
-        if (brk) {
-          after = Math.max(after, b.h);
-          below = Math.min(below, b.l);
-        }
-      }
-      if (brk === "up") {
+      const brk = firstBreak(bars, start, orH, orL);
+      const rest = brk.side ? bars.slice(brk.at) : [];
+      if (brk.held) H.held += 1;
+      if (brk.side === "up") {
         H.up += 1;
         H.broke += 1;
-        if (c > orH) H.held += 1;
-        if (orH > orL) H.runs.push((after - orH) / (orH - orL));
-      } else if (brk === "down") {
+        if (orH > orL) H.runs.push((Math.max(...rest.map((b) => b.h)) - orH) / (orH - orL));
+      } else if (brk.side === "down") {
         H.down += 1;
         H.broke += 1;
-        if (c < orL) H.held += 1;
-        if (orH > orL) H.runs.push((orL - below) / (orH - orL));
+        if (orH > orL) H.runs.push((orL - Math.min(...rest.map((b) => b.l))) / (orH - orL));
       } else H.none += 1;
       // the side of VWAP at 10:15 against the side at the close
       let pv = 0;
@@ -393,8 +474,12 @@ function buildIntradayPlan({ daily, forming = false, bars5 = [], outlook = null,
       const oS = play(bars, ob.short, "short", costPct, start);
       const of = firstOf(oL, oS);
       if (of) orb.push({ ...of, side: of === oL ? "long" : "short", d: s.d });
+      const at = bars[start].o;
+      kept.push({ bars, start, at, dayR: drs.rs, bucket: bk, long: away(pl.long, at, drs.rs), short: away(pl.short, at, drs.rs), orbLong: away(ob.long, at, drs.rs), orbShort: away(ob.short, at, drs.rs), orH: (orH - at) / drs.rs, orL: (at - orL) / drs.rs });
     }
+    const rand = randomRecord(kept, costPct);
     const n = sessions.length;
+    const orChance = rand.broke ? besides(H.held, H.broke, rand.held / rand.broke, "held on") : null;
     const share = (x, of = n) => (of ? Math.round((x / of) * 100) : null);
     habits = {
       sessions: n,
@@ -407,8 +492,11 @@ function buildIntradayPlan({ daily, forming = false, bars5 = [], outlook = null,
         downPct: share(H.down),
         nonePct: share(H.none),
         heldPct: share(H.held, H.broke),
+        held: H.held,
+        broke: H.broke,
+        chance: orChance,
         avgRun: r2(mean(H.runs)),
-        note: H.broke ? `The 9:15–9:30 range broke on ${share(H.broke)}% of days; the first break held to the close ${share(H.held, H.broke)}% of the time and ran on average ${r1(mean(H.runs))}× the range's height.` : "The opening range rarely broke cleanly.",
+        note: H.broke ? `The 9:15–9:30 range broke on ${share(H.broke)}% of days and ran on average ${r1(mean(H.runs))}× its height. The first break ${orChance ? `${orChance.text}` : `held to the close on ${H.held} of ${H.broke} days`}.` : "The opening range rarely broke cleanly.",
       },
       firstHourExtremePct: share(H.firstHour),
       highTime: { openPct: share(H.highT.open), midPct: share(H.highT.mid), latePct: share(H.highT.late) },
@@ -423,9 +511,9 @@ function buildIntradayPlan({ daily, forming = false, bars5 = [], outlook = null,
     record = {
       sessions: n,
       costPct,
-      lean: { ...stats(lean.all), long: stats(lean.long), short: stats(lean.short) },
-      both: { ...stats(both), long: stats(both.filter((t) => t.side === "long")), short: stats(both.filter((t) => t.side === "short")) },
-      orb: stats(orb),
+      lean: { ...stats(lean.all, [...rand.long, ...rand.short]), long: stats(lean.long, rand.long), short: stats(lean.short, rand.short) },
+      both: { ...stats(both, rand.first), long: stats(both.filter((t) => t.side === "long")), short: stats(both.filter((t) => t.side === "short")) },
+      orb: stats(orb, rand.orb),
       recent: tail(lean.all.length >= 6 ? lean.all : both),
       recentPolicy: lean.all.length >= 6 ? "lean" : "both",
       rule: `Every past session with 5-minute bars was planned with the daily bars up to the evening before only, by the same rules as tomorrow's plan, then played on that day's bars: an entry only after 9:30 and while a strong run still pays for the risk, out at the stop, at target 1 or before the broker's square-off; a bar that touches both the entry and the stop counts as a loss. "Followed the lean" takes the long only after an up-leaning chart and the short only after a down-leaning one. Results are in R (1R = the planned risk) after a ${costPct}% round-trip cost.`,
@@ -562,14 +650,17 @@ function buildIntradayPlan({ daily, forming = false, bars5 = [], outlook = null,
     else if (sideSign) reasonsAgainst.length < 3 && reasonsAgainst.push(line);
   }
   const oddsNow = odds[nowBucket];
-  if (oddsNow && oddsNow.sessions >= 20 && nowBucket !== "flat") {
-    const line = `After past days whose chart leaned ${nowBucket} like this one, the next session closed higher ${oddsNow.closedUpPct}% of the time (${oddsNow.sessions} sessions, average ${oddsNow.avgPct >= 0 ? "+" : ""}${oddsNow.avgPct}%).`;
-    const agrees = (nowBucket === "up" && oddsNow.closedUpPct >= 53) || (nowBucket === "down" && oddsNow.closedUpPct <= 47);
+  if (oddsNow && oddsNow.sessions >= RELIABLE.days && nowBucket !== "flat") {
+    const up = cal[nowBucket].filter((x) => x.ch > 0).length;
+    const m = oddsNow.sessions;
+    const went = nowBucket === "up" ? up : m - up;
+    const agrees = luck(went, m, nowBucket === "up" ? upAnyDay : 1 - upAnyDay) <= RELIABLE.luck;
+    const line = `After past days whose chart leaned ${nowBucket} like this one, the next session closed higher on ${up} of ${m} days; on any ${m} days it was ${Math.round(upAnyDay * m)}: ${agrees ? "better than chance" : "no better than chance"}.`;
     (agrees ? reasonsFor : reasonsAgainst).push(line);
   }
   if (sideRec && sideRec.trades) {
-    const line = `These exact ${side} rules, taken after a ${side === "long" ? "up" : "down"}-leaning chart, won ${sideRec.winRate}% of ${sideRec.trades} trades here, averaging ${sideRec.avgR >= 0 ? "+" : ""}${sideRec.avgR}R after costs — ${sideRec.verdict}.`;
-    (sideRec.avgR > 0 ? reasonsFor : reasonsAgainst).push(line);
+    const line = `These exact ${side} rules, taken after a ${side === "long" ? "up" : "down"}-leaning chart, ${recordWords(sideRec)}.`;
+    (reliable(sideRec) ? reasonsFor : reasonsAgainst).push(line);
   }
   if (split) reasonsAgainst.push(`The chart alone leans ${chartSide}, against the full outlook: the evidence is split.`);
   if (thin) reasonsAgainst.push(`Costs of ${costPct}% a round trip ask for a stop ${least ? `${least.riskPct}%` : "too far"} away, and a normal day's range here is ${r2(dr.pct)}%: it moves too little in a day for intraday to pay.`);
@@ -600,8 +691,10 @@ function buildIntradayPlan({ daily, forming = false, bars5 = [], outlook = null,
     if (sideSign && tone) (tone === sideSign ? reasonsFor : reasonsAgainst).push(line);
     else reasonsAgainst.push(`${line} Read it before trading.`);
   }
-  if (habits && habits.firstHourExtremePct >= 65) reasonsFor.push(`The day's high or low came in the first hour on ${habits.firstHourExtremePct}% of days: the opening hour usually decides the day here.`);
+  // 30 Dec 2026: "the opening hour usually decides the day here" is gone. The day's high or low falls in the first hour on most days of
+  // every stock, and it argues for no side. The share stays in the habits
 
+  const orbOk = reliable(orbRec) && habits && habits.openingRange.heldPct >= 55;
   const sym = (x) => (num(x) ? `₹${x.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "—");
   let kind;
   let why;
@@ -611,11 +704,11 @@ function buildIntradayPlan({ daily, forming = false, bars5 = [], outlook = null,
     why = "moves too little in a day to pay for intraday costs";
   } else if (side && !split && !poor(sideRec) && plan.ok) {
     kind = side;
-    why = reliable(sideRec) ? "the lean and the measured record agree" : sideRec && sideRec.trades ? "the lean is clear; the record is not yet proof" : "the lean is clear; no intraday record to check it against";
+    why = reliable(sideRec) ? "the lean and the measured record agree" : sideRec && sideRec.trades ? `the lean is clear; the record is no proof (${sideRec.chance && !sideRec.chance.better ? sideRec.chance.text : `${sideRec.avgR >= 0 ? "+" : ""}${sideRec.avgR}R a trade over ${sideRec.trades} days, too close to nothing`})` : "the lean is clear; no intraday record to check it against";
   } else if (side && poor(sideRec)) {
-    kind = reliable(orbRec) && habits && habits.openingRange.heldPct >= 55 ? "orb" : "wait";
-    why = `the lean says ${side}, but these rules lost money on this stock (${sideRec.avgR}R a trade over ${sideRec.trades})`;
-  } else if (reliable(orbRec) && habits && habits.openingRange.heldPct >= 55) {
+    kind = orbOk ? "orb" : "wait";
+    why = `the lean says ${side}, but these rules lost money on this stock (${sideRec.avgR}R a trade over ${sideRec.trades} days)`;
+  } else if (orbOk) {
     kind = "orb";
     why = split ? "the evidence is split, but the opening-range break has held up here" : "no clear lean, but the opening-range break has held up here";
   } else {
@@ -633,17 +726,17 @@ function buildIntradayPlan({ daily, forming = false, bars5 = [], outlook = null,
           : `The expected open (${sym(open.expected)}) is already ${kind === "long" ? "above" : "below"} the trigger by more than half the risk: if it opens there, the ${kind} trigger has been jumped.`,
       );
       if (past(kind === "long" ? open.low : open.high)) {
-        const orbOk = reliable(orbRec) && habits && habits.openingRange.heldPct >= 55;
         kind = orbOk ? "orb" : "wait";
         const jump = open.known ? "the stock opened beyond the trigger" : "the expected gap opens beyond the trigger";
         why = orbOk ? `${jump}, so the day's own first fifteen minutes set the levels — and that break has held up here` : `${jump}, and nothing else here has a measured edge — let the open settle`;
       } else gapRisk = true;
     }
   }
-  if (kind === "orb" && orbRec) reasonsFor.push(`The 9:15–9:30 break, traded with a stop at the other side, won ${orbRec.winRate}% of ${orbRec.trades} trades here, averaging ${orbRec.avgR >= 0 ? "+" : ""}${orbRec.avgR}R after costs — ${orbRec.verdict}.`);
+  if (kind === "orb" && orbRec) reasonsFor.push(`The 9:15–9:30 break, traded with a stop at the other side, ${recordWords(orbRec)}.`);
 
   const recEff = (s) => {
     if (!s || !s.trades) return 40;
+    if (s.avgR > 0 && !reliable(s)) return 50; // a gain that luck explains adds nothing
     const w = Math.min(1, s.trades / 20);
     return 50 * (1 - w) + clamp(50 + s.avgR * 120, 0, 100) * w;
   };
@@ -653,11 +746,14 @@ function buildIntradayPlan({ daily, forming = false, bars5 = [], outlook = null,
       : kind === "orb"
         ? Math.round(0.5 * (habits.openingRange.heldPct || 0) + 0.5 * recEff(orbRec))
         : null;
+  // the record decides the words (docs 51): without proof the same levels are something to watch
+  const proven = kind === "orb" || ((kind === "long" || kind === "short") && reliable(sideRec));
+  const watch = proven ? "" : ". Watch only: not proven on this stock";
   const headline =
     kind === "long"
-      ? `LONG above ${sym(plans.long.entry)} after 9:30 — stop ${sym(plans.long.stop)}, target ${sym(plans.long.targets[0])}`
+      ? `LONG above ${sym(plans.long.entry)} after 9:30 — stop ${sym(plans.long.stop)}, target ${sym(plans.long.targets[0])}${watch}`
       : kind === "short"
-        ? `SHORT below ${sym(plans.short.entry)} after 9:30 — stop ${sym(plans.short.stop)}, target ${sym(plans.short.targets[0])} (intraday only)`
+        ? `SHORT below ${sym(plans.short.entry)} after 9:30 — stop ${sym(plans.short.stop)}, target ${sym(plans.short.targets[0])} (intraday only)${watch}`
         : kind === "orb"
           ? "Trade the break of the 9:15–9:30 range, whichever side breaks first"
           : kind === "avoid"
@@ -698,7 +794,7 @@ function buildIntradayPlan({ daily, forming = false, bars5 = [], outlook = null,
     asOf: prev.t,
     nextSession,
     last: r2(prev.c),
-    decision: { kind, why, headline, strength, for: reasonsFor, against: reasonsAgainst, checklist },
+    decision: { kind, why, headline, proven, strength, for: reasonsFor, against: reasonsAgainst, checklist },
     lean: { call, score, agreement: out.agreement ?? null, headline: out.headline || null, chartScore: nowLean, chartBucket: nowBucket, split: Boolean(split) },
     odds: { now: nowBucket, ...odds },
     open,
@@ -720,4 +816,4 @@ function buildIntradayPlan({ daily, forming = false, bars5 = [], outlook = null,
   };
 }
 
-module.exports = { buildIntradayPlan, plansFor, play, orbPlan, nextWeekday, stats, reliable };
+module.exports = { buildIntradayPlan, plansFor, play, orbPlan, nextWeekday, stats, reliable, luck, besides, firstBreak, RELIABLE };

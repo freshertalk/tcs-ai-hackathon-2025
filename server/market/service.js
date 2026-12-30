@@ -213,7 +213,7 @@ class MarketService {
     this._ctx = null; // { at, data }: the market context, shared for a few seconds
     // the screener's NSE index lists (indexlist.js): the board shows any of them, the RSI search the Nifty 500
     // "all" (tests with a made-up exchange): every NSE stock and no index lists
-    this.indexList = screenerIndex === "all" ? null : new IndexList({ dir: this.dir, fetchImpl: indexFetch, now: this.now, log });
+    this.indexList = screenerIndex === "all" ? null : new IndexList({ dir: this.dir, fetchImpl: indexFetch, now: this.now, log, docs: () => this.store.docs || null });
     this.universe = new Universe({ dir: this.dir, market: this });
     this.openHint = null; // (symbol) => the learned opening forecast for the next session, when app.js wires one
     this.worldProvider = null; // () => the latest AI world brief in short form, when the AI service is present

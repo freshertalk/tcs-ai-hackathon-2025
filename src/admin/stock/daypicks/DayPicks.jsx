@@ -14,6 +14,7 @@ import "../review/review.css";
 import "./day-picks.css";
 import { usePartGate } from "../../ux/partGate";
 import GroupPicker, { useGroupChoice } from "../../ux/GroupPicker";
+import OneList, { AgreeLine, disagrees } from "../trade/OneList";
 
 const URL = "/api/admin/daypicks";
 
@@ -115,22 +116,24 @@ function PickCard({ x, live, onOpen }) {
   const past = x.band && x.band.past;
   const build = d.build;
   const fc = x.forecast || {};
+  const split = disagrees(x); // long here and short on another list: no rank, leave it
   const noEdge = "How often a target that far comes before a stop that near, for a call with no edge.";
   return (
-    <article className={`sd-card ${long ? "is-long" : "is-short"}${x.watch ? " is-watch" : ""}`} aria-label={`${x.symbol} ${x.side}`}>
+    <article className={`sd-card ${long ? "is-long" : "is-short"}${x.watch || split ? " is-watch" : ""}`} aria-label={`${x.symbol} ${x.side}`}>
       <header className="sd-card__head">
-        <span className="sd-rank">{x.rank}</span>
+        <span className="sd-rank">{x.rank || "–"}</span>
         <button type="button" className="sd-sym" onClick={() => onOpen && onOpen(x.symbol)} data-tip="Open on the Desk">
           {x.symbol}
         </button>
-        <span className={`sd-side ${x.watch ? "is-watch" : long ? "is-long" : "is-short"}`} data-tip={x.watch ? `The desk's ${x.side} calls of the last 20 sessions lost money beyond chance, so this one is to watch only.` : ""}>
+        <span className={`sd-side ${x.watch || split ? "is-watch": long ? "is-long" : "is-short"}`} data-tip={x.watch ? `The desk's ${x.side} calls of the last 20 sessions lost money beyond chance, so this one is to watch only.` : ""}>
           {long ? "LONG" : "SHORT"}
-          {x.watch ? " · watch only" : ""}
+          {split ? " · lists disagree" : x.watch ? " · watch only" : ""}
         </span>
         <span className="sd-card__px">
           <b>{price(px)}</b> <span className={tone(chg)}>{pct(chg)}</span>
         </span>
       </header>
+      <AgreeLine agree={x.agree} className="sd-dim" />
 
       <p className="sd-score" data-tip={past ? `Calls this strong on the newest quarter of the stored sessions: ${past.n} cases; the price was their way 15 minutes later ${past.up15Pct}% of the time.` : "The rules' score, 0 to 100."}>
         Strength <b>{x.score}</b>
@@ -390,6 +393,7 @@ function Candidates({ d, onOpen }) {
               {x.symbol}
             </button>
             <span className={`sd-side ${x.side === "long" ? "is-long" : "is-short"}`}>{x.side === "long" ? "LONG" : "SHORT"}</span>
+            {disagrees(x) && <span className="sd-dim">Lists disagree: leave it</span>}
             <span className="sd-cand__k">
               {price(x.close)} · range {num(x.atrPct, 1)}% a day · 5 days {pct(x.ret5, 1)}
               {isNum(x.nearPct) ? ` · ${x.nearPct <= 0 ? "beyond" : `${num(x.nearPct, 1)}% from`} its 20-day ${x.side === "long" ? "high" : "low"}` : ""}
@@ -539,6 +543,7 @@ export default function DayPicks({ data, error, reload, onOpen, group = "", setG
       </section>
 
       <Worth d={d} />
+      <OneList one={d.oneList} onOpen={onOpen} />
 
       {list.length > 0 ? (
         <section className="sd-list" aria-label="Today's candidates" data-jump="Picks">

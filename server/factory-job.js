@@ -3,7 +3,7 @@
 // the stored history, adds the newest sessions to every set-up on trial and, when asked, searches every combination again. If it
 // runs out of memory or hangs, only it ends; the site never notices.
 //
-//   node server/factory-job.js --in=<file> --out=<file>      in: { entries: [{ id, c, since }], search, flips }
+//   node server/factory-job.js --in=<file> --out=<file>      in: { entries: [{ id, c, since }], search, flips, who, rank }
 //
 // Reads the store and writes the one file it was given. No Zerodha request, no order, no AI. The file names stocks (their last
 // sessions, for tomorrow's live reading), so it stays on the server.
@@ -12,16 +12,18 @@ const fs = require("fs");
 const os = require("os");
 const W = require("./market/wideshots");
 const NP = require("./market/nightpair");
+const A = require("./market/asof");
 const DR = require("./market/dayrank");
 const { levelled } = require("./robot/rescale");
 
-async function work({ entries = [], search = false, flips, ex, rank = null }, { open, now = Date.now(), step = null }) {
+async function work({ entries = [], search = false, flips, ex, who = null, rank = null }, { open, now = Date.now(), step = null }) {
   const { costOf } = require("./setuplab");
   const h = await open({ deep: true });
   if (!h.rows.size) return { empty: true };
   const slipPct = h.slip && Number(h.slip.slipPct) > 0 ? Number(h.slip.slipPct) : undefined;
   const pause = () => new Promise((r) => setImmediate(r));
-  const world = await W.worldOf({ symbols: [...h.rows.keys()].sort(), bars: (s) => h.unpack(h.rows.get(s)), cost: costOf, slipPct, pause, step, tail: true });
+  const view = who ? A.asOf(who) : null; // which stocks count on which day
+  const world = await W.worldOf({ symbols: [...h.rows.keys()].sort(), bars: (s) => h.unpack(h.rows.get(s)), cost: costOf, slipPct, pause, step, tail: true, member: view && view.member });
   const fresh = {};
   for (const e of entries) fresh[e.id] = await W.forwardOf(world, e.c, e.since);
   // the overnight pair (market/nightpair.js): every session replayed, and what tomorrow's 9:20 needs
@@ -33,7 +35,7 @@ async function work({ entries = [], search = false, flips, ex, rank = null }, { 
     if (ranked) {
       // the learned ranking (market/dayrank.js): every session when it learns again, only the new ones otherwise
       const r = DR.rowsOf(s, days, costOf, { from: rank.learn ? "" : rank.scored || "" });
-      for (const x of r.rows) ranked.rows.push(x);
+      for (const x of r.rows) if (!view || view.member(s, x.date)) ranked.rows.push(x);
       if (r.tail) ranked.tail[s] = r.tail;
     }
     await pause();
@@ -42,6 +44,8 @@ async function work({ entries = [], search = false, flips, ex, rank = null }, { 
   const pair = { days: NP.replay(rows, ex), tail: NP.tailOf(rows, newest) };
   if (ranked) ranked.done = await rankWork(rank, ranked.rows, newest, { pause, step });
   const rec = search ? await W.measureWide({ world, cost: costOf, flips, now, where: "this server", pause, step }) : null;
+  const peopled = A.said(view, world.dates);
+  if (rec) Object.assign(rec, { membership: peopled.membership, caution: `${peopled.text} The stored bars are those of today's members only.` });
   return { at: new Date(now).toISOString(), newest, from: world.dates[0] || null, sessions: world.dates.length, stocks: world.stocks, fresh, search: rec, tails: world.tails, pair, rank: ranked && { ...ranked.done, tail: ranked.tail } };
 }
 

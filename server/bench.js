@@ -25,6 +25,7 @@
 //          scored again with one set of definitions (market/forecastbench.js), in the same record under `forecasts`.
 
 const B = require("./market/bench");
+const A = require("./market/asof");
 const FB = require("./market/forecastbench");
 const DF = require("./market/dailyfc");
 const DF2 = require("./market/dailyfc2");
@@ -73,6 +74,8 @@ class Bench {
     this.now = now;
     this.log = log;
     this.where = process.platform === "win32" ? "this PC's own history" : "the server's stored history";
+    this.members = null; // server/members.js: which stocks count on which day
+    this.who = null; // the same as plain data, in the bench's own process
     this.apart = null; // server/bench-job.js runApart: (bench, history, stocks) → the record, made in another process; null = here
     this.lab = null; // server/gradelab.js: learns from the replayed trades, once a run
     this.onShots = null; // (record) → void, after the odds are measured again
@@ -198,7 +201,18 @@ class Bench {
     }
   }
 
+  /** Which stocks count on which day (server/members.js, or what the server handed over), or null. */
+  _view() {
+    try {
+      const plain = this.who || (this.members ? this.members.plain() : null);
+      return plain ? A.asOf(plain) : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   async _run(h, uni) {
+    const view = this._view();
     const names = uni; // the trend layer reads the saved daily bars, with or without the 5-minute history
     if (!h) uni = [];
     const proxy = new Map();
@@ -239,7 +253,7 @@ class Bench {
       const bars = this._bars(h, symbol);
       if (bars.length >= 200) {
         // every engine's signals worked out once and shared by the three passes (4 Dec 2026)
-        const prep = B.prepare(bars, proxy);
+        const prep = B.prepare(bars, proxy, { member: view ? (date) => view.member(symbol, date) : null });
         B.benchStock(accs, symbol, bars, { proxy, cost: costOf, prep });
         B.tallyStock(tally, symbol, bars, { proxy, cost: costOf, prep });
         comps.set(symbol, prep.comp);
@@ -371,11 +385,19 @@ class Bench {
     this.job.current = "the forecasts";
     await pause();
     const forecasts = FB.report(FB.collect((name) => (typeof this.docs.items === "function" ? this.docs.items(name) : [])));
-    const rec = { at: new Date(this.now()).toISOString(), trigger: this.job.trigger, universe: "NIFTY 100 (today's members: stocks that left the index are not in the history)", stocks, calls, ...rep, daily: dailyOut, daily2: daily2Out, ...(dailyOut !== dailyRep || daily2Out !== daily2Rep ? { dailyYear: dailyRep, daily2Year: daily2Rep } : {}), dailyPick, levels, range, wall, trend, ...(trendAll ? { trendAll } : {}), trendPick, forecasts };
+    const rec = { at: new Date(this.now()).toISOString(), trigger: this.job.trigger, universe: "NIFTY 100", ...peopled(view, accs), stocks, calls, ...rep, daily: dailyOut, daily2: daily2Out, ...(dailyOut !== dailyRep || daily2Out !== daily2Rep ? { dailyYear: dailyRep, daily2Year: daily2Rep } : {}), dailyPick, levels, range, wall, trend, ...(trendAll ? { trendAll } : {}), trendPick, forecasts };
     this.docs.write(DOC, rec);
     this.log.log(`[bench] ${rep.rows.length} trading engines over ${rep.sessions} sessions of ${stocks} stocks; ${forecasts.rows.length} forecasts over ${forecasts.sessions} sessions`);
     return rec;
   }
+}
+
+/** Which stocks the trading engines were measured on, in the words every study uses (market/asof.js). */
+function peopled(view, accs) {
+  const dates = new Set();
+  for (const x of Object.values(accs)) for (const d of x.acc.days.keys()) dates.add(d);
+  const { membership, text } = A.said(view, [...dates]);
+  return { membership, caution: `${text} The stored bars are those of today's members only.`.trim() };
 }
 
 /**

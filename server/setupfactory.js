@@ -87,6 +87,7 @@ class SetupFactory {
    */
   constructor({ docs, scanner = null, newest, deep = () => null, before, isTradingDay = () => true, exOn = () => [], wide = null, quotes = null, tell = () => {}, publish = () => {}, job = runJob, now = () => Date.now(), log = console }) {
     Object.assign(this, { docs, scanner, newest, deep, before, isTradingDay, exOn, wide, quotes, tell, publish, job, now, log });
+    this.members = null; // server/members.js, set by the app
     this._run = null;
     this.lastError = "";
   }
@@ -145,7 +146,7 @@ class SetupFactory {
     const search = force === null ? Boolean(this.searchDue(s)) : Boolean(force);
     const alive = (s.entries || []).filter((e) => e.stage === "trial" || e.stage === "proven");
     try {
-      const r = await this.job({ entries: alive.map(({ id, c, since }) => ({ id, c, since })), search, ex: this._exDates(this.newest()), rank: this._rankAsk() });
+      const r = await this.job({ entries: alive.map(({ id, c, since }) => ({ id, c, since })), search, ex: this._exDates(this.newest()), who: await this._who(), rank: this._rankAsk() });
       if (!r || r.empty || !r.newest) throw new Error("there is no stored 5-minute history yet");
       const at = new Date(this.now()).toISOString();
       const old = this.state(); // the live half may have written while the job ran
@@ -176,6 +177,18 @@ class SetupFactory {
     } catch (err) {
       this.lastError = err && err.message ? err.message : String(err);
       throw err;
+    }
+  }
+
+  /** Which stocks count on which day (server/members.js), as plain data for the job; null: every stored stock on every day. */
+  async _who() {
+    if (!this.members) return null;
+    try {
+      await this.members.refresh();
+      return this.members.plain();
+    } catch (err) {
+      this.log.error(`[factory] the stocks of past months: ${err.message}`);
+      return null;
     }
   }
 

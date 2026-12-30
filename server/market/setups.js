@@ -508,12 +508,11 @@ function summarize(trades) {
 }
 
 /**
- * How much a set-up's measured record should count in the live score (−1…+1): its average R after
- * costs, scaled (0.25R a trade = full), and shrunk toward nothing while it has few trades.
+ * What a set-up's record does to the live score (30 Dec 2026): 1, nothing, unless the lab has PROVEN on sessions that did not choose it
+ * (market/labproof.js) that it loses money; then the score of its own side is lowered, by its loss a trade, to half at most.
  */
 function edgeFactor(e) {
-  if (!e || !num(e.avgR) || !(e.n >= 30)) return null;
-  return r2(clamp(e.avgR / 0.25, -1, 1) * (e.n / (e.n + 60)));
+  return e && e.proof === "losing" && num(e.avgR) && e.avgR < 0 ? r2(clamp(1 + e.avgR / 0.5, 0.5, 1)) : 1;
 }
 
 module.exports = { prep, detect, backtest, summarize, edgeFactor, roughCost, NAMES, HOURS, FROM, TO, EARLY, HOLD };
