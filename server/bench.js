@@ -37,6 +37,7 @@ const CP = require("./market/callproof"); // 29 Dec 2026: what the Desk's own li
 const WALL = require("./market/wall"); // 28 Dec 2026: the 99% range, checked nightly
 const TF = require("./market/trendfc");
 const { sessions: wholeSessions } = require("./robot/history");
+const { levelled } = require("./robot/rescale");
 const { costOf } = require("./setuplab");
 const SB = require("./shotbench");
 
@@ -163,7 +164,7 @@ class Bench {
 
   /** A stock's whole sessions, oldest first. */
   _bars(h, symbol) {
-    const all = h.bars(symbol) || [];
+    const all = levelled(h.bars(symbol) || []); // no average or trend runs across a jump nothing explains
     const keep = wholeSessions(all);
     const out = [];
     for (const d of [...keep.keys()].sort()) out.push(...keep.get(d));

@@ -3192,7 +3192,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   app.get(`${CT}/audit`, requireSuper, limiter(60, 60 * 1000), ctWrap(async (req) => chatTrade.audit(Number(req.query.limit) || 200)));
 
   // 8 Dec 2026: the NIFTY 100 history knows NSE's holidays (a weekday holiday is no session to download)
-  if (robot.history && !robot.history.isTradingDay) robot.history.isTradingDay = (d) => nseCalendar.isTradingDay(d);
+  for (const h of [robot.history, wideHistory]) if (h && !h.isTradingDay) h.isTradingDay = (d) => nseCalendar.isTradingDay(d);
   /** 8 Dec 2026: a duty's reason as it would be with Zerodha connected — shown as "blocked: waits for the Zerodha login". */
   const kiteBlocked = (due) => () => {
     if (kiteOn()) return "";

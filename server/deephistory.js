@@ -14,6 +14,7 @@
 
 const H = require("./robot/history");
 const { idOf } = require("./widehistory");
+const { onScaleOf } = require("./robot/rescale");
 
 const SHELF = "deep_history";
 const INDEX = "market/deep-history.json";
@@ -104,7 +105,9 @@ class DeepHistory {
       this.job.current = x.symbol;
       try {
         const kept = await this.docs.coldGet(SHELF, idOf(x.symbol));
-        let bars = H.merge(kept && kept.symbol === x.symbol ? H.unpack(kept) : [], this.base().bars(x.symbol), { keepDays: 0 });
+        // 30 Dec 2026: a split since the older bars were saved: they go on the scale of the one-year store first
+        const recent = this.base().bars(x.symbol);
+        let bars = H.merge(onScaleOf(kept && kept.symbol === x.symbol ? H.unpack(kept) : [], recent), recent, { keepDays: 0 });
         if (x.mode === "download") bars = await this._download(x.symbol, bars);
         else await this._save(x.symbol, bars, true);
         this._tries.delete(x.symbol);

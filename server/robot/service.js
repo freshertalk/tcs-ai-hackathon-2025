@@ -41,6 +41,7 @@ const I = require("./improve");
 const C = require("./compare");
 const P = require("./predict");
 const { HistoryStore, sessions: wholeSessions } = require("./history");
+const { levelled } = require("./rescale");
 const SNAP = require("../market/index-snapshots.json");
 
 const IST = 5.5 * 3600 * 1000;
@@ -755,23 +756,34 @@ class PaperRobot {
     await this.study({ trigger: "itself", universe: this.universe() }).catch((err) => {
       if (!(err && err.code === "busy")) throw err;
     });
-    this.learnPredictor();
+    await this.learnPredictor();
     this.s.learned = { at: new Date(this.now()).toISOString(), to: this.history.status().to };
     this._note(`Learned from ${this.history.status().sessions} sessions of the NIFTY 100 (history to ${this.s.learned.to}).`);
     this._save();
   }
 
   /** The predictor: samples from every stored session, walk-forward skill, tomorrow's ranking, the learning points. */
-  learnPredictor() {
+  async learnPredictor() {
     if (!this.history) return null;
-    const by = new Map();
+    // 30 Dec 2026: one stock at a time, the server breathing in between. A year of all hundred used to be opened, held and worked
+    // through in one go: some seconds in which nothing else was answered.
+    const samples = [];
+    const latest = {};
+    let lastDate = null;
+    let stocks = 0;
     for (const sym of this.universe()) {
       if (!this.history.record(sym)) continue;
-      const sess = wholeSessions(this.history.bars(sym));
-      if (sess.size >= 25) by.set(sym, sess);
+      const sess = wholeSessions(levelled(this.history.bars(sym)));
+      if (sess.size >= 25) {
+        const one = P.buildSamples(new Map([[sym, sess]]));
+        for (const s of one.samples) samples.push(s);
+        Object.assign(latest, one.latest);
+        if (one.lastDate && (!lastDate || one.lastDate > lastDate)) lastDate = one.lastDate;
+        stocks += 1;
+      }
+      await new Promise((r) => setImmediate(r));
     }
-    if (by.size < 10) return null;
-    const { samples, latest, lastDate } = P.buildSamples(by);
+    if (stocks < 10) return null;
     if (!lastDate || samples.length < 500) return null;
     const tr = P.train(samples);
     const before = this.docs.read(PRED, null);
@@ -781,7 +793,7 @@ class PaperRobot {
       at: new Date(this.now()).toISOString(),
       lastDate,
       nextDate: P.nextWeekday(lastDate),
-      stocks: by.size,
+      stocks,
       samples: samples.length,
       counts: tr.counts,
       series: tr.series,

@@ -17,10 +17,12 @@ const zlib = require("zlib");
 /** Only what is needed is read from MongoDB: the desk's other records never enter this process. */
 async function openHistory({ deep = false } = {}) {
   const { unpack, merge } = require("./robot/history");
+  const { onScaleOf } = require("./robot/rescale");
   // the older bars (deephistory.js), read beside the one-year store's and joined when a stock is asked for
   const joined = (old) => (r) => {
     const o = old.get(String(r.symbol || r.id || r._id));
-    return o ? merge(unpack(o), unpack(r), { keepDays: 0 }) : unpack(r);
+    const recent = unpack(r);
+    return o ? merge(onScaleOf(unpack(o), recent), recent, { keepDays: 0 }) : recent; // onScaleOf: a split since the older bars were saved (30 Dec 2026)
   };
   if (process.env.MONGO_URI) {
     const { MongoClient } = require("mongodb");

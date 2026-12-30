@@ -20,6 +20,7 @@ const D = require("./market/daypicks");
 const WALL = require("./market/wall");
 const RACE = require("./market/race");
 const { msOf } = require("./robot/history");
+const { levelled } = require("./robot/rescale");
 const SNAP = require("./market/index-snapshots.json");
 const { cleanGroup } = require("./market/groups");
 
@@ -778,7 +779,7 @@ class DayPicks {
     const proxy = new Map();
     const stocks = [];
     for (const s of symbols) {
-      const bars = store.bars(s);
+      const bars = levelled(store.bars(s) || []);
       if (bars && bars.length > 75 * 20) {
         D.addToMarket(proxy, D.analyse(bars));
         stocks.push(s);
@@ -792,7 +793,7 @@ class DayPicks {
     job.total = stocks.length;
     let samples = [];
     for (const s of stocks) {
-      samples = samples.concat(D.replayStock(s, store.bars(s), proxy));
+      samples = samples.concat(D.replayStock(s, levelled(store.bars(s)), proxy));
       job.done += 1;
       await tick();
     }
@@ -903,7 +904,7 @@ class DayPicks {
     const extra = [];
     let used = 0;
     for (const s of own) {
-      const bars = await shelf.bars(s);
+      const bars = levelled((await shelf.bars(s)) || []);
       if (bars && bars.length > 75 * 20) {
         const xs = D.replayStock(s, bars, proxy).filter(keep);
         if (xs.length) {

@@ -13,11 +13,14 @@
 //   KEEP     the last 400 calendar days; older bars are dropped as new ones arrive.
 //   TOP UP   every evening the last ten days are read again for each stock and merged by time, so a late
 //            correction or a missed day is filled in.
+//   SPLITS   (30 Dec 2026) the bars read again are compared with the stored ones: after a split or a bonus the older bars are
+//            put on the new scale, and the stock is read from the start again, a few a day (robot/rescale.js).
 //
 // The pure helpers (pack, unpack, merge, sessions) have no network, clock or database; the store takes the
 // MarketService's two reads and the docs. It reads the market only: it cannot place an order.
 
 const zlib = require("zlib");
+const { align, noteOf, jumpsOf } = require("./rescale");
 
 const IST = 5.5 * 3600 * 1000;
 const num = (x) => typeof x === "number" && Number.isFinite(x);
@@ -29,6 +32,7 @@ const YEAR_DAYS = 370; // how far back the first download reaches
 const WINDOW_DAYS = 90; // bars read per request (Zerodha allows 100 days of 5-minute bars)
 const TOPUP_DAYS = 10;
 const MIN_SESSION_BARS = 60; // a whole NSE session has 75 five-minute bars
+const AGAIN_A_DAY = 3; // stocks read from the start again on one date, after a split or an unexplained jump
 // (28 Dec 2026) the pause between two reads never keeps a finished process alive: a test file used to hang on it now and then
 const sleep = (ms) =>
   new Promise((r) => {
@@ -81,9 +85,17 @@ function merge(a, b, { keepDays = KEEP_DAYS, now = null } = {}) {
 /** Whole sessions: Map date → bars, the unfinished ones (too few bars) left out. */
 function sessions(bars, { minBars = MIN_SESSION_BARS } = {}) {
   const m = new Map();
+  let day = NaN;
+  let list = null;
   for (const b of bars) {
-    const d = dateOf(b.t);
-    (m.get(d) || m.set(d, []).get(d)).push(b);
+    const n = Math.floor((b.t + IST) / 86400000);
+    if (n !== day) {
+      // the date is written out once a session, not once a bar (30 Dec 2026)
+      day = n;
+      const d = dateOf(b.t);
+      list = m.get(d) || m.set(d, []).get(d);
+    }
+    list.push(b);
   }
   for (const [d, list] of m) if (list.length < minBars) m.delete(d);
   return m;
@@ -115,6 +127,53 @@ function fullTo(stocks, wanted) {
   return idx < 0 ? null : tos[idx];
 }
 
+/** The records that wait to be read from the start again, as many as today still allows. @param rows [{ symbol, again, fullOn }] */
+function againNow(rows, today) {
+  const done = rows.filter((r) => r.fullOn === today).length;
+  return rows.filter((r) => r.again && r.fullOn !== today).slice(0, Math.max(0, AGAIN_A_DAY - done));
+}
+
+/** A day's close as Zerodha gives it now (adjusted), 0 when it has none. One request. */
+async function dayClose(market, symbol, date) {
+  const it = await market._instrument(symbol);
+  const at = Date.parse(`${date}T00:00:00+05:30`);
+  const rows = await market._call((k) => k.historical(it.t, "day", new Date(at), new Date(at + 86400000 - 1000)));
+  const row = (rows || []).find((r) => (num(r.t) ? dateOf(r.t) : String(r.t).slice(0, 10)) === date);
+  return row && num(row.c) ? row.c : 0;
+}
+
+/**
+ * The last few stocks' bars, unpacked (30 Dec 2026). Opening a year of a stock takes 10 to 20 ms of the server's one thread, and one
+ * page could ask for the same stock several times. Bounded by stocks and by size; what nobody asked for in two minutes is let go at
+ * the next call. The lists are shared: a caller must not change them.
+ */
+class OpenBars {
+  constructor({ max = 24, maxBars = 375000, idleMs = 120000, now = () => Date.now() } = {}) {
+    Object.assign(this, { max, maxBars, idleMs, now, kept: new Map(), size: 0 }); // 375,000 bars are about 60 MB
+  }
+  _drop(id) {
+    const x = this.kept.get(id);
+    if (x) this.size -= x.bars.length;
+    this.kept.delete(id);
+  }
+  /** Lets go of what has not been asked for lately. */
+  cool() {
+    const now = this.now();
+    for (const [id, x] of this.kept) if (now - x.at > this.idleMs || now < x.at) this._drop(id);
+  }
+  get(rec) {
+    this.cool();
+    const hit = this.kept.get(rec.id);
+    const bars = hit && hit.z === rec.z ? hit.bars : unpack(rec);
+    this._drop(rec.id);
+    if (bars.length > this.maxBars) return bars;
+    this.kept.set(rec.id, { z: rec.z, bars, at: this.now() });
+    this.size += bars.length;
+    while (this.kept.size > this.max || this.size > this.maxBars) this._drop(this.kept.keys().next().value);
+    return bars;
+  }
+}
+
 class HistoryStore {
   /**
    * @param market    the MarketService: instruments(), _instrument(symbol), _call(fn) — reads only
@@ -131,6 +190,7 @@ class HistoryStore {
     this.job = null;
     this.lastError = "";
     this._tries = new Map(); // symbol → { n, at } (a stock that fails is tried again, a few times, ten minutes apart)
+    this._open = new OpenBars({ now: () => this.now() });
   }
 
   _tbl() {
@@ -141,12 +201,22 @@ class HistoryStore {
     return this._tbl().find((r) => r.id === symbol) || null;
   }
 
+  /** A stock's bars, oldest first. The list is shared between callers: copy it before changing anything in it. */
   bars(symbol) {
-    return unpack(this.record(symbol));
+    const rec = this.record(symbol);
+    return rec && rec.z ? this._open.get(rec) : [];
+  }
+
+  /** Nights with a move over 25% that no split or bonus explains: [{ date, pct }]. A learner leaves these sessions out. */
+  breaks(symbol) {
+    const rec = this.record(symbol);
+    if (!rec) return [];
+    return (rec.jumps || jumpsOf(this.bars(symbol))).map((j) => ({ date: j.date, pct: j.pct }));
   }
 
   /** What is stored and how far it reaches. */
   status() {
+    this._open.cool();
     const rows = this._tbl();
     const want = this.universe();
     const have = new Map(rows.map((r) => [r.id, r]));
@@ -173,6 +243,8 @@ class HistoryStore {
       asOf: expected,
       complete: want.length > 0 && stocks.length === want.length && current === want.length && deep >= Math.floor(want.length * 0.9),
       upToDate: want.length > 0 && current === want.length,
+      again: stocks.filter((r) => r.again).length, // waiting to be read from the start again (a split, a bonus, a jump)
+      jumps: stocks.reduce((a, r) => a + (r.jumps ? r.jumps.length : 0), 0),
       running: Boolean(this.job && !this.job.finishedAt),
       job: this.job ? { ...this.job } : null,
       error: this.lastError,
@@ -185,7 +257,9 @@ class HistoryStore {
     const expected = expectedSession(this.now(), this.isTradingDay);
     const deepEdge = dateOf(Date.parse(`${dateOf(this.now() - YEAR_DAYS * 86400000)}T00:00:00Z`) + 20 * 86400000);
     const out = [];
-    for (const s of this.universe()) {
+    const want = this.universe();
+    const again = new Set(againNow(want.map((s) => have.get(s)).filter(Boolean), dateOf(this.now())).map((r) => r.id));
+    for (const s of want) {
       const r = have.get(s);
       const t = this._tries.get(s);
       if (t && t.n >= 3 && this.now() - t.at < 60 * 60000) continue;
@@ -193,6 +267,7 @@ class HistoryStore {
       if (!r) out.push({ symbol: s, mode: "year" });
       else if (r.from > deepEdge && !r.shallow) out.push({ symbol: s, mode: "year" });
       else if (!r.asOf || r.asOf < expected) out.push({ symbol: s, mode: "topup" });
+      else if (again.has(s)) out.push({ symbol: s, mode: "again" });
     }
     return out;
   }
@@ -240,14 +315,19 @@ class HistoryStore {
         // year), as the wide store does — after an outage longer than ten days the hole used to stay for good
         const lastAt = old && old.to ? Date.parse(`${old.to}T00:00:00+05:30`) : NaN;
         const topFrom = Number.isFinite(lastAt) ? Math.max(now - YEAR_DAYS * 86400000, Math.min(now - TOPUP_DAYS * 86400000, lastAt - 2 * 86400000)) : now - TOPUP_DAYS * 86400000;
-        const from = x.mode === "year" || !old ? now - YEAR_DAYS * 86400000 : topFrom;
+        const full = x.mode !== "topup" || !old;
+        const from = full ? now - YEAR_DAYS * 86400000 : topFrom;
         const fresh = await this._read(x.symbol, from, now);
-        const bars = merge(old ? unpack(old) : [], fresh, { now });
+        if (!fresh.length && x.mode === "again") throw new Error("Zerodha gave no bars");
+        const same = await align(old ? unpack(old) : [], fresh, { dayClose: (date) => dayClose(this.market, x.symbol, date) });
+        if (same.ratio !== 1) this.log.log(`[robot] history: ${x.symbol} is on a new scale (× ${Math.round(same.ratio * 1e4) / 1e4}): the older bars follow`);
+        const bars = merge(same.bars, fresh, { now });
         const sess = sessions(bars);
         const p = pack(bars);
         // a stock that only has a short history (a recent listing) is not asked for a year again
-        const shallow = x.mode === "year" && fresh.length > 0 && p.from > dateOf(Date.parse(`${dateOf(now - YEAR_DAYS * 86400000)}T00:00:00Z`) + 20 * 86400000);
-        this.docs.putItems(TABLE, [{ id: x.symbol, symbol: x.symbol, ...p, sessions: sess.size, asOf: expected, shallow: Boolean(shallow), at: new Date(now).toISOString() }]);
+        // (30 Dec 2026: a top-up keeps that mark; it was lost, and every new listing was read for a whole year every evening)
+        const shallow = (old && old.shallow) || (x.mode === "year" && fresh.length > 0 && p.from > dateOf(Date.parse(`${dateOf(now - YEAR_DAYS * 86400000)}T00:00:00Z`) + 20 * 86400000));
+        this.docs.putItems(TABLE, [{ id: x.symbol, symbol: x.symbol, ...p, sessions: sess.size, asOf: expected, shallow: Boolean(shallow), at: new Date(now).toISOString(), ...noteOf(old, bars, { again: same.again, ratio: same.ratio, full, today: dateOf(now) }) }]);
         this._tries.delete(x.symbol);
         saved += 1;
       } catch (err) {
@@ -268,4 +348,4 @@ class HistoryStore {
   }
 }
 
-module.exports = { HistoryStore, fullTo, pack, unpack, merge, sessions, expectedSession, msOf, dateOf, TABLE, KEEP_DAYS, YEAR_DAYS };
+module.exports = { HistoryStore, OpenBars, againNow, dayClose, fullTo, pack, unpack, merge, sessions, expectedSession, msOf, dateOf, TABLE, KEEP_DAYS, YEAR_DAYS };

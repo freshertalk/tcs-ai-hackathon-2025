@@ -15,10 +15,13 @@
 //   READ     `bars(symbol)` answers for all 500: from the NIFTY 100 store for its stocks, from this shelf for the rest.
 //   GAPS     a stock that was away for a while (the server was off, Zerodha was not connected) is read again from two days
 //            before its last stored bar, not only the last ten days, so no hole is left behind.
+//   SPLITS   after a split or a bonus the older bars are put on the new scale, and the stock is read from the start again, a few a
+//            day (30 Dec 2026, robot/rescale.js).
 //
 // The bars come from the owner's own Zerodha connection; nothing is scraped. It reads the market only: no order, no AI.
 
 const H = require("./robot/history");
+const { align, noteOf, jumpsOf } = require("./robot/rescale");
 
 const SHELF = "wide_history";
 const INDEX = "market/wide-history.json";
@@ -45,7 +48,8 @@ class WideHistory {
    * @param base      () → the NIFTY 100 store (robot/history.js HistoryStore) or null
    * @param baseSymbols () → the symbols that store keeps
    */
-  constructor({ docs, market, universe, base = () => null, baseSymbols = () => [], now = () => Date.now(), log = console, gapMs = 450 }) {
+  constructor({ docs, market, universe, base = () => null, baseSymbols = () => [], now = () => Date.now(), log = console, gapMs = 450, isTradingDay = null }) {
+    this.isTradingDay = isTradingDay; // 30 Dec 2026: the exchange calendar (app.js sets it), as the NIFTY 100 store has: a holiday is no session to read 400 stocks for
     this.docs = docs;
     this.market = market;
     this.universe = universe;
@@ -107,6 +111,18 @@ class WideHistory {
     return rec && rec.symbol === sym ? H.unpack(rec) : [];
   }
 
+  /** Nights with a move over 25% that no split or bonus explains: [{ date, pct }]. A learner leaves these sessions out. */
+  async breaks(symbol) {
+    const sym = String(symbol || "").toUpperCase();
+    if (this._baseSet().has(sym)) {
+      const b = this.base();
+      return b && typeof b.breaks === "function" ? b.breaks(sym) : [];
+    }
+    const e = this.entry(sym);
+    if (!e) return [];
+    return (e.jumps || jumpsOf(await this.bars(sym))).map((j) => ({ date: j.date, pct: j.pct }));
+  }
+
   /** What the index says about one stock: { from, to, n, sessions, asOf } or null. */
   entry(symbol) {
     return this._index().stocks[String(symbol || "").toUpperCase()] || null;
@@ -119,10 +135,12 @@ class WideHistory {
   /** The stocks that still need reading, with how (a year, or a top-up). Reads the index only. */
   needs() {
     const idx = this._index().stocks;
-    const expected = H.expectedSession(this.now());
+    const expected = H.expectedSession(this.now(), this.isTradingDay);
     const deepEdge = this._deepEdge();
     const out = [];
-    for (const s of this.own()) {
+    const own = this.own();
+    const again = new Set(H.againNow(own.filter((s) => idx[s]).map((s) => ({ symbol: s, ...idx[s] })), H.dateOf(this.now())).map((r) => r.symbol));
+    for (const s of own) {
       const r = idx[s];
       const t = this._tries.get(s);
       if (t && t.n >= 3 && this.now() - t.at < 60 * 60000) continue;
@@ -130,6 +148,7 @@ class WideHistory {
       if (!r) out.push({ symbol: s, mode: "year" });
       else if (r.from > deepEdge && !r.shallow) out.push({ symbol: s, mode: "year" });
       else if (!r.asOf || r.asOf < expected) out.push({ symbol: s, mode: "topup" });
+      else if (again.has(s)) out.push({ symbol: s, mode: "again" });
     }
     return out;
   }
@@ -142,7 +161,7 @@ class WideHistory {
   status() {
     const idx = this._index().stocks;
     const own = this.own();
-    const expected = H.expectedSession(this.now());
+    const expected = H.expectedSession(this.now(), this.isTradingDay);
     const rows = own.map((s) => idx[s]).filter(Boolean);
     const current = rows.filter((r) => r.asOf && r.asOf >= expected).length;
     let base = 0;
@@ -165,6 +184,8 @@ class WideHistory {
       to: rows.length ? rows.map((r) => r.to).filter(Boolean).sort().pop() : null,
       asOf: expected,
       complete: own.length > 0 && rows.length === own.length && current === own.length,
+      again: rows.filter((r) => r.again).length, // waiting to be read from the start again (a split, a bonus, a jump)
+      jumps: rows.reduce((a, r) => a + (r.jumps ? r.jumps.length : 0), 0),
       running: this.running(),
       job: this.job ? { ...this.job } : null,
       error: this.lastError,
@@ -204,7 +225,7 @@ class WideHistory {
   async _sync(todo) {
     if (typeof this.market.instruments === "function") await this.market.instruments();
     const now = this.now();
-    const expected = H.expectedSession(now);
+    const expected = H.expectedSession(now, this.isTradingDay);
     const deepEdge = this._deepEdge();
     const idx = this._index().stocks;
     const failed = [];
@@ -218,18 +239,22 @@ class WideHistory {
         const old = kept && kept.symbol === x.symbol ? H.unpack(kept) : [];
         // a record the index had lost (a restart before the index was saved) is topped up, not downloaded again
         const deep = old.length > 0 && (kept.from <= deepEdge || kept.shallow);
-        const year = x.mode === "year" && !deep;
+        const year = x.mode === "again" || (x.mode === "year" && !deep);
         const lastT = old.length ? old[old.length - 1].t : 0;
         const from = year || !lastT ? now - YEAR_DAYS * DAY : Math.max(now - YEAR_DAYS * DAY, Math.min(now - TOPUP_DAYS * DAY, lastT - 2 * DAY));
         const fresh = await this._read(x.symbol, from, now);
-        const bars = H.merge(old, fresh, { keepDays: KEEP_DAYS, now });
+        if (!fresh.length && x.mode === "again") throw new Error("Zerodha gave no bars");
+        const same = await align(old, fresh, { dayClose: (date) => H.dayClose(this.market, x.symbol, date) });
+        if (same.ratio !== 1) this.log.log(`[wide-history] ${x.symbol} is on a new scale (× ${Math.round(same.ratio * 1e4) / 1e4}): the older bars follow`);
+        const bars = H.merge(same.bars, fresh, { keepDays: KEEP_DAYS, now });
+        const note = noteOf(kept && kept.symbol === x.symbol ? kept : null, bars, { again: same.again, ratio: same.ratio, full: year || !lastT, today: H.dateOf(now) });
         const sess = H.sessions(bars);
         const p = H.pack(bars);
         // a stock that only has a short history (a recent listing) is not asked for a year again
         const shallow = Boolean((kept && kept.shallow) || (year && fresh.length > 0 && p.from > deepEdge));
         const at = new Date(now).toISOString();
-        await this.docs.coldPut(SHELF, id, { symbol: x.symbol, ...p, sessions: sess.size, asOf: expected, shallow, at });
-        idx[x.symbol] = { from: p.from, to: p.to, n: p.n, sessions: sess.size, asOf: expected, shallow, kb: Math.round((p.z.length * 0.75) / 1024), at };
+        await this.docs.coldPut(SHELF, id, { symbol: x.symbol, ...p, sessions: sess.size, asOf: expected, shallow, at, ...note });
+        idx[x.symbol] = { from: p.from, to: p.to, n: p.n, sessions: sess.size, asOf: expected, shallow, kb: Math.round((p.z.length * 0.75) / 1024), at, ...note };
         this._tries.delete(x.symbol);
         saved += 1;
         unsaved += 1;
