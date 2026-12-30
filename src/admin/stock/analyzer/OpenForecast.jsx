@@ -259,7 +259,7 @@ export function OpenForecastPane({ symbol, fc }) {
                 Getting better? Its miss was {st.trend.earlierMaePct}% in the older half of the record and <b>{st.trend.laterMaePct}%</b> in the newer half.
               </li>
             )}
-            <li className="of-dim">Weights now: {Object.entries(L.weights || {}).map(([k, w]) => `${k} ${Math.round(w * 100)}%`).join(" · ")} · band ×{L.bandScale} · soft evidence ×{L.softWorth}. Updated {when(L.updatedAt)}.</li>
+            <li className="of-dim">Weights now: {Object.entries(L.weights || {}).map(([k, w]) => `${k} ${Math.round(w * 100)}%`).join(" · ")} · band ×{L.bandScale} · soft evidence ×{L.softWorth}{typeof L.gapShare === "number" && L.gapShare < 0.995 ? ` · ${Math.round(L.gapShare * 100)}% of the blended gap stated (the opens have followed that much of it)` : ""}. Updated {when(L.updatedAt)}.</li>
           </ul>
         ) : (
           <p className="ab-dim">Nothing has been scored yet. The first forecasts are scored at 9:16 on the next trading day; from then on every open adjusts the weights, this stock's own bias, the index cue's bias and the width of the band.</p>

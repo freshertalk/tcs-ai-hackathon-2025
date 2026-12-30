@@ -40,6 +40,7 @@ export function recordWords(r) {
   if (!r || !r.checks) return "Not checked yet on this desk: its record starts with the first session it sees.";
   const bits = [`${r.checks.toLocaleString("en-IN")} checks over ${r.sessions} session${r.sessions === 1 ? "" : "s"}`];
   if (r.leanCalls) bits.push(`leans right ${pc(r.leanRight)} of ${r.leanCalls.toLocaleString("en-IN")}`);
+  if (r.leanHeld && r.leanHeld.length) bits.push(r.leanHeld.length >= 3 ? "leans held back" : `${r.leanHeld.join(" and ")} leans held back`);
   if (r.bandChecks) bits.push(`band held ${pc(r.bandHeld)} (aim 70%)`);
   if (isNum(r.skill)) bits.push(r.skill >= 0 ? `missed ${pc(r.skill)} less than "no change"` : `missed ${pc(-r.skill)} more than "no change"`);
   return bits.join(" · ");
@@ -115,6 +116,11 @@ function Tile({ h }) {
       {h.tierRecord && (
         <span className="nm-tile__rec">
           A {h.tier} lean has been right {pc(h.tierRecord.right)} of {h.tierRecord.calls.toLocaleString("en-IN")} times here.
+        </span>
+      )}
+      {h.held && (
+        <span className="nm-tile__rec">
+          No lean is stated: {h.held.of === "all" ? "leans" : `${h.held.tier} leans`} have been right {pc(h.held.right)} of the last {h.held.calls.toLocaleString("en-IN")} here.
         </span>
       )}
       <span className="nm-tile__from">

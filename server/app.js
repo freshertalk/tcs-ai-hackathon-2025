@@ -758,7 +758,8 @@ function createApp(opts = {}) {
     const t0 = Date.now();
     res.on("finish", () => {
       const ms = Date.now() - t0;
-      if (ms >= 3000 && !/\/stream$/.test(req.path)) console.warn(`[slow] ${logSafe(req.method)} ${logSafe(req.baseUrl + req.path)} took ${(ms / 1000).toFixed(1)} s (${res.statusCode})`);
+      // 30 Dec 2026: an event stream stays open for as long as the page does: "GET /api/admin/live took 3434.2 s" is no slow answer
+      if (ms >= 3000 && !/\/stream$/.test(req.path) && !/^text\/event-stream/.test(String(res.getHeader("Content-Type") || ""))) console.warn(`[slow] ${logSafe(req.method)} ${logSafe(req.baseUrl + req.path)} took ${(ms / 1000).toFixed(1)} s (${res.statusCode})`);
     });
     next();
   });

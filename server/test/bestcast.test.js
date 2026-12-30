@@ -351,3 +351,106 @@ test("28 Dec 2026: a stated lean counts in a trade's grade only when it is right
   assert.equal(B.leanProvenOf(hz(Array.from({ length: 12 }, () => [20, 10]))), false);
   assert.equal(B.leanProvenOf({}), false);
 });
+
+test("30 Dec 2026: a strength of lean the record speaks against is held back, judged all the same, and comes back at 53%", () => {
+  const model = B.emptyModel();
+  const base = { key: "15", h: 3, nowPrice: 100, sigmaPct: 0.2, preds: { still: 100 }, prior: 100, learned: null };
+  const call = (tier, right, heldBack = false) =>
+    B.learn(model, { ...base, shown: { price: 100, low: 99.9, high: 100.1, lean: heldBack ? "none" : "up", tier: heldBack ? "none" : tier }, ...(heldBack ? { would: { lean: "up", tier } } : {}) }, right ? 100.2 : 99.8, "2026-12-29");
+  const lean = { price: 100.1, low: 99.9, high: 100.3, pct: 0.1, pUp: 0.56, lean: "up", tier: "slight" };
+  // too few calls: nothing is held, however bad
+  for (let i = 0; i < 40; i += 1) call("slight", i % 5 === 0);
+  assert.equal(B.heldOf(model, "15", "slight"), null);
+  assert.equal(B.stated(model, "15", lean).lean, "up");
+  assert.equal(B.stated(model, "15", lean).held, null);
+  // sixty and more, right four times in ten: held back; the forecast says no lean and a coin, its price and band stand
+  for (let i = 0; i < 60; i += 1) call("slight", i % 5 < 2);
+  const held = B.heldOf(model, "15", "slight");
+  assert.ok(held && held.of === "slight" && held.right < 0.5 && held.calls >= 60, JSON.stringify(held));
+  const st = B.stated(model, "15", lean);
+  assert.deepEqual([st.lean, st.tier, st.pUp, st.price, st.low, st.high], ["none", "none", 0.5, 100.1, 99.9, 100.3]);
+  assert.deepEqual(st.would, { lean: "up", tier: "slight", pUp: 0.56 });
+  assert.deepEqual(B.summaryOf(model, "15").leanHeld, ["slight", "clear", "strong"], "a strength with no record of its own goes by every strength together");
+  assert.equal(B.heldOf(model, "15", "clear").of, "all");
+  assert.equal(B.heldOf(model, "5", "slight"), null, "each horizon has its own record");
+  // "no lean" passes through untouched
+  assert.equal(B.stated(model, "15", { ...lean, lean: "none", tier: "none", pUp: 0.51 }).pUp, 0.51);
+  // held back, it is judged all the same: not on the record of stated leans, but on the fading one
+  const statedCalls = B.summaryOf(model, "15").leanCalls;
+  let n = 0;
+  while (B.heldOf(model, "15", "slight") && n < 400) {
+    call("slight", true, true);
+    n += 1;
+  }
+  assert.equal(B.summaryOf(model, "15").leanCalls, statedCalls);
+  assert.ok(n > 30 && n < 120, `it takes a run of right calls to come back (${n})`);
+  const back = B.summaryOf(model, "15").leanLately.slight;
+  assert.ok(back.right >= 0.53, `${back.right}`);
+  assert.equal(B.stated(model, "15", lean).lean, "up");
+  // …and a lean that is then right every other time does not flicker off again
+  for (let i = 0; i < 100; i += 1) call("slight", i % 2 === 1);
+  assert.equal(B.heldOf(model, "15", "slight"), null);
+});
+
+test("30 Dec 2026: a record kept before starts its fading record from the stated one", () => {
+  const model = B.emptyModel();
+  delete model.h["15"].leanSh;
+  delete model.h["15"].leanHold;
+  model.h["15"].leanBy = { slight: [670, 332], clear: [71, 25], strong: [0, 0] }; // the live record of 30 Dec 2026
+  const s = B.summaryOf(model, "15");
+  assert.deepEqual(s.leanHeld, ["slight", "clear", "strong"]);
+  assert.deepEqual([s.leanLately.slight.calls, s.leanLately.clear.calls, s.leanLately.strong.calls], [300, 71, 0]);
+  assert.equal(s.leanLately.clear.right, 0.3521);
+  // a good record holds nothing back; a strength with few calls of its own goes by all of them
+  const m2 = B.emptyModel();
+  delete m2.h["5"].leanSh;
+  m2.h["5"].leanBy = { slight: [200, 112], clear: [10, 3], strong: [0, 0] };
+  assert.deepEqual(B.summaryOf(m2, "5").leanHeld, []);
+});
+
+test("30 Dec 2026: the service states no lean the record holds back, says on what record, and goes on judging it", async () => {
+  const items = {};
+  const docs = {
+    files: {},
+    read(n, d) {
+      return this.files[n] ?? d;
+    },
+    write(n, v) {
+      this.files[n] = JSON.parse(JSON.stringify(v));
+    },
+    items: (c) => Object.values(items[c] || {}),
+    putItems(c, list) {
+      items[c] = items[c] || {};
+      for (const r of list) items[c][r.id] = JSON.parse(JSON.stringify(r));
+    },
+    removeItems() {},
+  };
+  let clock = T0;
+  const bars = [];
+  for (let s = 0; s < 14; s += 1) bars.push({ t: Date.parse("2026-12-11T09:15:00+05:30") + s * 300000, o: 100, h: 100.6, l: 99.8, c: s === 9 ? 100.5 : 100.2, v: 1000 });
+  const svc = new Bestcast({ horizon: { view: async () => hvOf(), watching: () => ["SBIN"], barsFor: async () => bars }, consensus: { view: async () => cvOf() }, market: { mode: () => "kite" }, docs, now: () => clock, log: { log() {}, error() {} } });
+  const free = (await svc.view("SBIN", { keep: false })).horizons[0];
+  assert.equal(free.lean, "up");
+  assert.equal(free.held, null);
+  // the record so far: leans of that strength right 40% of 100 calls
+  svc.model().h["5"].leanSh[free.tier] = [100, 40];
+  svc.model().h["5"].leanHold = { [free.tier]: true };
+  svc._cache.clear();
+  const v = await svc.view("SBIN");
+  const h5 = v.horizons[0];
+  assert.deepEqual([h5.lean, h5.tier, h5.pUp], ["none", "none", 0.5]);
+  assert.deepEqual(h5.held, { tier: free.tier, calls: 100, right: 0.4, of: free.tier });
+  assert.equal(h5.tierRecord, null);
+  assert.equal(h5.price, free.price, "the price forecast is the same");
+  assert.equal(svc.board().rows[0].h5.lean, "none");
+  const kept = Object.values(items.bestcast_calls).find((r) => r.key === "5");
+  assert.deepEqual(kept.would, { lean: "up", tier: free.tier });
+  assert.equal(kept.shown.lean, "none");
+  clock = Date.parse("2026-12-11T10:05:30+05:30");
+  assert.equal(await svc.score(), 1);
+  const r5 = svc.record()["5"];
+  assert.equal(r5.leanCalls, 0, "nothing was stated, so the stated record has no call");
+  assert.equal(r5.leanLately[free.tier].calls, 101, "…but the lean it would have stated was judged (and was right)");
+  assert.ok(r5.leanLately[free.tier].right > 0.4);
+  assert.match(v.checkRule, /not stated until its record shows 53% again/);
+});

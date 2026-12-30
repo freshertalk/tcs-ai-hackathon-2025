@@ -23,6 +23,10 @@ const GRACE_MS = 5 * 60000;
 const BASE_MS = 30 * 60000;
 const MAX_MS = 24 * 3600000;
 const MANUAL = new Set(["you asked", "manual"]);
+// 30 Dec 2026: a run that never ended is a trouble while it waits and for two days after its pause is over. Past that, nothing
+// has found the job due again (its work was done another way), and the warning only hides the ones that matter: on 30 Dec the
+// health check still said "ten groups did not finish 4 times in a row" about four runs of 8 Dec.
+const STALE_MS = 48 * 3600000;
 // jobs that download history before they learn (the forecaster's evening learning tops the NIFTY 100 store up first)
 const DOWNLOAD_IDS = ["horizon-learn"];
 
@@ -140,7 +144,8 @@ class TrainGuard {
         const died = (Number(r.died) || 0) + 1;
         const until = Date.parse(r.startedAt) + this.pauseAfter(died);
         return { id, startedAt: r.startedAt, died, until: Number.isFinite(until) ? iso(until) : null, waiting: Number.isFinite(until) && now < until };
-      });
+      })
+      .filter((t) => t.waiting || !t.until || now - Date.parse(t.until) < STALE_MS);
   }
 }
 

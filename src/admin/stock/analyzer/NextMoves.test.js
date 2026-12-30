@@ -152,3 +152,21 @@ test("before you act: the call's plan read against the forecast, with the square
   expect(minsToSquareOff({ min: 15 * 60 + 25 }, at("2026-12-19T15:05:00+05:30"))).toBeNull();
   expect(minsToSquareOff(null, at("2026-12-15T15:05:00+05:30"))).toBeNull();
 });
+
+test("30 Dec 2026: a lean the record holds back is not stated, and the tile says on what record", async () => {
+  const none = { lean: "none", tier: "none", pUp: 0.5, tierRecord: null };
+  mockApi.mockResolvedValue({ ...VIEW, horizons: [hz("5", { ...none, held: { tier: "clear", calls: 71, right: 0.35, of: "clear" } }), hz("15", { ...none, held: { tier: "slight", calls: 300, right: 0.48, of: "all" } })] });
+  render(<NextMoves symbol="SBIN" />);
+  await flush();
+  expect(screen.getByText(/No lean is stated: clear leans have been right 35% of the last 71 here/)).toBeTruthy();
+  expect(screen.getByText(/No lean is stated: leans have been right 48% of the last 300 here/)).toBeTruthy();
+  expect(screen.getAllByText(/No clear lean · rise 50%/)).toHaveLength(2);
+  expect(screen.queryByText(/more likely/)).toBeNull();
+});
+
+test("30 Dec 2026: the record line says which leans are held back", () => {
+  const r = { checks: 9305, sessions: 7, leanCalls: 741, leanRight: 0.4818, bandChecks: 0 };
+  expect(recordWords({ ...r, leanHeld: ["slight", "clear"] })).toBe("9,305 checks over 7 sessions · leans right 48% of 741 · slight and clear leans held back");
+  expect(recordWords({ ...r, leanHeld: ["slight", "clear", "strong"] })).toMatch(/· leans held back$/);
+  expect(recordWords({ ...r, leanHeld: [] })).not.toMatch(/held back/);
+});

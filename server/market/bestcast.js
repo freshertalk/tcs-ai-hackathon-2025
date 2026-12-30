@@ -69,6 +69,15 @@ const HARM = { checks: 60, worse: 1.04 }; // the twin gives way only when measur
 const MZ_N = 100; // how many checks the "moves are right-sized" prior is worth
 const PHASES = ["early", "middle", "late"]; // thirds of the 5-minute bar in which a forecast was made
 const Z70 = 1.04; // a 70% band is ±1.04 standard deviations
+// 30 Dec 2026: THE LEAN ANSWERS TO THE RECORD TOO. After seven live sessions the stated leans had been right LESS often than a coin
+// (15 minutes: 49.5% of 670 "slight" calls, 35% of 71 "clear" ones), and the screen went on stating them beside that record. The size
+// of the move was already calibrated on the record (MZ above); now so is the lean: every lean the arithmetic comes to is judged,
+// stated or not, on a record that fades (about 330 calls count), and while leans of that strength have been right less than half the
+// time they are HELD BACK: the forecast says "no lean". They come back once the record shows 53% (the gap stops a lean that is right
+// half the time from flickering on and off). A strength with fewer than 60 judged calls of its own goes by every strength together.
+const TIERS = ["slight", "clear", "strong"];
+const LEAN_FADE = 0.997;
+const HOLD = { calls: 60, below: 0.5, release: 0.53 };
 
 const num = (x) => typeof x === "number" && Number.isFinite(x);
 const r4 = (x) => (num(x) ? Math.round(x * 10000) / 10000 : null);
@@ -121,6 +130,8 @@ function emptyHorizon() {
     lean: { n: 0, right: 0 }, // stated leans judged on direction
     leanDays: {}, // 28 Dec 2026: the same by session, { date: [n, right] }, the last 60
     leanBy: { slight: [0, 0], clear: [0, 0], strong: [0, 0] },
+    leanSh: { slight: [0, 0], clear: [0, 0], strong: [0, 0] }, // 30 Dec 2026: every lean the arithmetic came to, stated or held back, faded: [calls, right]
+    leanHold: {}, // …and the strengths held back now
     still: { n: 0, sse: 0 }, // "no change", the yardstick
     shown: { n: 0, sse: 0, abs: 0 },
   };
@@ -134,6 +145,18 @@ function ensure(hz) {
   if (!hz.comb.lead) hz.comb.lead = { sse: 0, w: 0 };
   if (!hz.mz) hz.mz = { dd: 0, dy: 0, n: 0 };
   if (!hz.leanDays) hz.leanDays = {};
+  if (!hz.leanSh) {
+    // 30 Dec 2026: the fading record starts from the stated record so far (at most 300 calls of each strength)
+    hz.leanSh = Object.fromEntries(
+      TIERS.map((t) => {
+        const [n, right] = (hz.leanBy && hz.leanBy[t]) || [0, 0];
+        const m = Math.min(n, 300);
+        return [t, [m, n > 0 ? (right / n) * m : 0]];
+      })
+    );
+    hz.leanHold = {};
+    refreshHold(hz);
+  }
   if (!Array.isArray(hz.ph) || hz.ph.length !== PHASES.length) hz.ph = PHASES.map(() => ({ n: 0, sse: 0, still: 0, band: 0, inside: 0 }));
   // the band's scale per third of the bar (each starts from the scale learned so far)
   if (!Array.isArray(hz.scaleBy) || hz.scaleBy.length !== PHASES.length) hz.scaleBy = PHASES.map(() => (num(hz.scale) ? hz.scale : 1));
@@ -275,6 +298,44 @@ function betaOf(hz) {
 }
 
 const sessionsOf = (hz) => (hz.days || []).length;
+
+/** How often leans of this strength have been right lately: the strength's own record, or every strength together until it has one. */
+function leanRateOf(hz, tier) {
+  const sh = hz && hz.leanSh;
+  if (!sh || !sh[tier]) return null;
+  const own = sh[tier];
+  if (own[0] >= HOLD.calls) return { calls: Math.round(own[0]), right: r4(own[1] / own[0]), of: tier };
+  const n = TIERS.reduce((a, t) => a + sh[t][0], 0);
+  const right = TIERS.reduce((a, t) => a + sh[t][1], 0);
+  return n >= HOLD.calls ? { calls: Math.round(n), right: r4(right / n), of: "all" } : null;
+}
+/** Hold a strength back below half, let it out again at 53%; between the two it stays as it was. */
+function refreshHold(hz) {
+  for (const t of TIERS) {
+    const r = leanRateOf(hz, t);
+    if (!r) continue;
+    if (r.right < HOLD.below) hz.leanHold[t] = true;
+    else if (r.right >= HOLD.release) hz.leanHold[t] = false;
+  }
+}
+/** Is a lean of this strength held back now? null, or the record that holds it: { tier, calls, right, of }. */
+function heldOf(model, key, tier) {
+  const hz = ensure(model.h[key]);
+  if (!hz || !hz.leanHold[tier]) return null;
+  const r = leanRateOf(hz, tier);
+  return r ? { tier, ...r } : null;
+}
+/**
+ * The forecast as it is stated (30 Dec 2026): its lean stands unless the record holds leans of that strength back, and then the
+ * chance of a rise is the coin the record says it is. `would` keeps what the arithmetic came to, so it goes on being judged.
+ */
+function stated(model, key, shown) {
+  if (!shown) return shown;
+  if (shown.lean !== "up" && shown.lean !== "down") return { ...shown, held: null };
+  const held = heldOf(model, key, shown.tier);
+  if (!held) return { ...shown, held: null };
+  return { ...shown, lean: "none", tier: "none", pUp: 0.5, would: { lean: shown.lean, tier: shown.tier, pUp: shown.pUp }, held };
+}
 
 /**
  * Is the stated lean right more often than a coin, beyond luck? (28 Dec 2026) The stocks move together, so the calls of one session
@@ -464,6 +525,15 @@ function learn(model, rec, actual, date) {
       if (right) hz.leanBy[s.tier][1] += 1;
     }
   }
+  // 30 Dec 2026: …and every lean the arithmetic came to, stated or held back, on the fading record that decides whether leans of
+  // that strength are stated at all
+  const wl = rec.would && (rec.would.lean === "up" || rec.would.lean === "down") ? rec.would : s;
+  if ((wl.lean === "up" || wl.lean === "down") && actual !== rec.nowPrice && hz.leanSh[wl.tier]) {
+    const q = hz.leanSh[wl.tier];
+    q[0] = q[0] * LEAN_FADE + 1;
+    q[1] = q[1] * LEAN_FADE + ((wl.lean === "up" ? actual > rec.nowPrice : actual < rec.nowPrice) ? 1 : 0);
+    refreshHold(hz);
+  }
   hz.checks += 1;
   if (date && !hz.days.includes(date)) hz.days = [...hz.days, date].slice(-60);
   model.updatedAt = new Date().toISOString();
@@ -498,6 +568,9 @@ function summaryOf(model, key) {
     leanCalls: hz.lean.n,
     leanRight: hz.lean.n ? r4(hz.lean.right / hz.lean.n) : null,
     leanProven: leanProvenOf(hz),
+    // 30 Dec 2026: the strengths held back now, and how leans of each strength have done lately (stated or not)
+    leanHeld: TIERS.filter((t) => hz.leanHold[t]),
+    leanLately: Object.fromEntries(TIERS.map((t) => [t, { calls: Math.round(hz.leanSh[t][0]), right: hz.leanSh[t][0] >= 1 ? r4(hz.leanSh[t][1] / hz.leanSh[t][0]) : null }])),
     byTier: Object.fromEntries(Object.entries(hz.leanBy).map(([t, [n, right]]) => [t, { calls: n, right: n ? r4(right / n) : null }])),
     bandChecks: hz.band.n,
     bandHeld: hz.band.n ? r4(hz.band.inside / hz.band.n) : null,
@@ -511,4 +584,4 @@ function summaryOf(model, key) {
   };
 }
 
-module.exports = { CANDS, NAMES, KEYS, LEAD, FADE, PRIOR_N, PROOF, TARGET, LIVE_OF, HARM, MZ_N, PHASES, emptyModel, emptyHorizon, ensure, candidatesOf, priorOf, leadOf, mixable, learnedOf, betaOf, provenOf, leanProvenOf, weightsOf, combine, carry, scaleOf, learn, summaryOf, missOf, phi, probit };
+module.exports = { CANDS, NAMES, KEYS, LEAD, FADE, PRIOR_N, PROOF, TARGET, LIVE_OF, HARM, MZ_N, PHASES, TIERS, LEAN_FADE, HOLD, leanRateOf, heldOf, stated, emptyModel, emptyHorizon, ensure, candidatesOf, priorOf, leadOf, mixable, learnedOf, betaOf, provenOf, leanProvenOf, weightsOf, combine, carry, scaleOf, learn, summaryOf, missOf, phi, probit };

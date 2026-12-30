@@ -244,6 +244,7 @@ class OpenForecast {
       experts: f.experts,
       weights: f.weights,
       bias: f.bias,
+      blendPct: f.blendPct, // 30 Dec 2026: the blend before its share was taken (learnFrom measures that share on it)
       ...(f.dividend ? { dividend: f.dividend } : {}),
       cue: f.cue,
       tilt: f.tilt,
@@ -473,11 +474,12 @@ class OpenForecast {
         cue: { biasPct: r2(L.cueBias), missPct: r2(L.cueMae), n: L.cueN || 0 },
         bandScale: L.bandScale,
         softWorth: L.tiltK,
+        gapShare: num(L.gapSlope) ? L.gapSlope : 1, // 30 Dec 2026: the share of the blended gap that is stated
         own: own ? { n: own.n, biasPct: r2(own.bias), missPct: r2(own.mae) } : null,
         updatedAt: L.updatedAt,
       },
       rule:
-        "Four estimates are blended: it opens at the previous close; the expected index gap times this stock's measured sensitivity; a regression on what the stock and the index did yesterday; and that plus a tilt from the chart, the last AI research, the option chain and the news. The weights, this stock's own bias, the index cue's bias and the width of the band are learned from every scored forecast. The forecast is final at 9:00 (the opening auction); the real open is written beside it from 9:16. The band aims to hold about 70% of opens. An opening price depends on overnight news nobody has seen: this is the most probable price, not a promise.",
+        "Four estimates are blended: it opens at the previous close; the expected index gap times this stock's measured sensitivity; a regression on what the stock and the index did yesterday; and that plus a tilt from the chart, the last AI research, the option chain and the news. The weights, this stock's own bias, the index cue's bias, the width of the band and how much of the blended gap the opens have really followed (only that share is stated) are learned from every scored forecast. The forecast is final at 9:00 (the opening auction); the real open is written beside it from 9:16. The band aims to hold about 70% of opens. An opening price depends on overnight news nobody has seen: this is the most probable price, not a promise.",
       at: new Date(now).toISOString(),
     };
   }
@@ -494,7 +496,7 @@ class OpenForecast {
   board() {
     const L = this.learned();
     const scored = [...this._recs().values()].filter((r) => r.actual).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.symbol < b.symbol ? -1 : 1));
-    return { learning: { scored: L.n || 0, stats: L.stats || null, weights: L.weights, cue: { biasPct: r2(L.cueBias), missPct: r2(L.cueMae), n: L.cueN || 0 }, bandScale: L.bandScale, softWorth: L.tiltK, updatedAt: L.updatedAt }, lessons: lessonsOf(L), recent: scored.slice(0, 60).map((r) => this._pub(r)), waiting: [...this._recs().values()].filter((r) => !r.actual && !r.void).length };
+    return { learning: { scored: L.n || 0, stats: L.stats || null, weights: L.weights, cue: { biasPct: r2(L.cueBias), missPct: r2(L.cueMae), n: L.cueN || 0 }, bandScale: L.bandScale, softWorth: L.tiltK, gapShare: num(L.gapSlope) ? L.gapSlope : 1, updatedAt: L.updatedAt }, lessons: lessonsOf(L), recent: scored.slice(0, 60).map((r) => this._pub(r)), waiting: [...this._recs().values()].filter((r) => !r.actual && !r.void).length };
   }
 
   /* --------------------------------------------------------------------------- the clock */

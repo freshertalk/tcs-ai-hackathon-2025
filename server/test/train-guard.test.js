@@ -209,3 +209,22 @@ test("the health check says when the last restart was pm2's memory limit, and wh
   const calm = (await buildHealth({ now: () => now, docs, dataDir, trainGuard: guard })).checks.find((c) => c.id === "server");
   assert.doesNotMatch(calm.detail, /memory limit|did not finish/);
 });
+
+test("30 Dec 2026: a run that never ended stops being a trouble two days after its pause is over, if nothing has started it again", () => {
+  const docs = new FileDocs(tmp());
+  let now = Date.parse("2026-12-08T22:36:50Z");
+  const first = new TrainGuard({ docs, now: () => now, startedAt: now - 10 * MIN, log: quiet });
+  first.begin("ten-groups", "the supervisor"); // …and the server stops during it
+  const g = new TrainGuard({ docs, now: () => now, startedAt: now, log: quiet });
+  now += 10 * MIN;
+  assert.deepEqual(g.troubles().map((t) => [t.id, t.died, t.waiting]), [["ten-groups", 1, true]], "while it waits");
+  now += 24 * 60 * MIN;
+  assert.deepEqual(g.troubles().map((t) => [t.id, t.waiting]), [["ten-groups", false]], "free to run again, a day on: still said");
+  now = Date.parse("2026-12-30T05:57:00Z");
+  assert.deepEqual(g.troubles(), [], "three weeks on, the job has not been due since: no warning");
+  assert.equal(g.wait("ten-groups", "the supervisor"), "", "…and it may still run when it is due");
+  // dying again brings the trouble back
+  g.begin("ten-groups", "the supervisor");
+  const again = new TrainGuard({ docs, now: () => now, startedAt: now - 10 * MIN, log: quiet });
+  assert.deepEqual(again.troubles().map((t) => [t.id, t.died, t.waiting]), [["ten-groups", 2, true]]);
+});

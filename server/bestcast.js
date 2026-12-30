@@ -47,7 +47,7 @@ const pc = (p) => (num(p) ? `${Math.round(p * 100)}%` : "—");
 
 const RULE =
   "One forecast per stock for about 5 and about 15 minutes ahead, made from every forecast the desk already has for the same moment — the 15-minute forecaster (learned from about a million NIFTY 100 examples), its update with the live price, the consensus blend with its refiner (order book, today's volatility, conformal band) and the consensus moved by the live price — together with the plain baseline \"the price stays where it is\". Each is weighted by how little it has missed lately (inverse mean squared error, older misses fading); the learned weights are pulled toward what the desk already trusts until the evidence is large, and lead only once they have proved better. The chance of a rise is the same weighted pool of their chances; the band is theirs, re-centred and scaled until it holds about 70% of outcomes. Since 15 Dec 2026 the forecast always starts from the price traded NOW: what leads is carried onto the live price (the share of its move that the time left stands for), every chance of a rise is the chance of ending above the price now, a lean is never stated against the shown price, and the size of the forecast move is calibrated on the record — moves the outcomes did not follow shrink toward \"no change\".";
-const CHECK_RULE = "Every forecast is checked against the close of its target 5-minute bar: the miss in the stock's usual moves, whether the stated lean was right against the price at the moment of the call, and whether the band held. \"Skill\" is how much less it missed than simply saying \"no change\" on the same checks. The learned weights lead only after 150 checks over 3 sessions that show them missing at least 2% less than the prior.";
+const CHECK_RULE = "Every forecast is checked against the close of its target 5-minute bar: the miss in the stock's usual moves, whether the stated lean was right against the price at the moment of the call, and whether the band held. \"Skill\" is how much less it missed than simply saying \"no change\" on the same checks. The learned weights lead only after 150 checks over 3 sessions that show them missing at least 2% less than the prior. Since 30 Dec 2026 every lean the arithmetic comes to is judged, stated or not, and a strength of lean that has been right less than half the time lately is not stated until its record shows 53% again.";
 
 class BestcastError extends Error {
   constructor(message, code = "bestcast", status = 400) {
@@ -156,7 +156,8 @@ class Bestcast {
       const scale = B.scaleOf(model, key, Math.min(2, Math.floor((now % BAR) / 100000)));
       // 15 Dec 2026: `raw` is the combination as weighed; `shown` is the same with the size of its move calibrated on the record
       const raw = B.combine(c.cands, w.used, { scale, nowPrice: c.nowPrice, circuit });
-      const shown = B.combine(c.cands, w.used, { scale, nowPrice: c.nowPrice, circuit, beta: w.beta });
+      // 30 Dec 2026: …and stated: a lean the record speaks against is held back (`held` says on what record)
+      const shown = B.stated(model, key, B.combine(c.cands, w.used, { scale, nowPrice: c.nowPrice, circuit, beta: w.beta }));
       if (!shown) continue;
       const prior = B.combine(c.cands, w.prior, { scale, nowPrice: c.nowPrice });
       const lead = B.combine(c.cands, w.lead, { scale, nowPrice: c.nowPrice });
@@ -227,6 +228,7 @@ class Bestcast {
       raw: raw ? raw.price : null,
       ph,
       shown: { price: shown.price, low: shown.low, high: shown.high, lean: shown.lean, tier: shown.tier, pUp: shown.pUp },
+      ...(shown.would ? { would: { lean: shown.would.lean, tier: shown.would.tier } } : {}), // a lean held back is still judged
       settled: false,
     };
     recs.set(id, r);
@@ -397,7 +399,7 @@ class Bestcast {
     const line = (key) => {
       const s = B.summaryOf(this.model(), key);
       if (!s || !s.checks) return `- ${key} minutes: no forecast checked yet.`;
-      return `- ${key} minutes: ${s.checks} checks over ${s.sessions} sessions — skill against "no change" ${num(s.skill) ? `${Math.round(s.skill * 100)}%` : "—"}; stated leans right ${pc(s.leanRight)} (${s.leanCalls} calls); the 70% band held ${pc(s.bandHeld)}; ${s.learnedLeads ? "the LEARNED weights lead" : "the prior leads while the learned weights prove themselves"}.`;
+      return `- ${key} minutes: ${s.checks} checks over ${s.sessions} sessions — skill against "no change" ${num(s.skill) ? `${Math.round(s.skill * 100)}%` : "—"}; stated leans right ${pc(s.leanRight)} (${s.leanCalls} calls); the 70% band held ${pc(s.bandHeld)}; ${s.learnedLeads ? "the LEARNED weights lead" : "the prior leads while the learned weights prove themselves"}${s.leanHeld && s.leanHeld.length ? `; ${s.leanHeld.join(" and ")} leans are HELD BACK (right less than half the time lately), so no such lean is stated` : ""}.`;
     };
     try {
       this.playbook.setSection(SECTION, [`- ${RULE}`, line("5"), line("15"), "- Quote these forecasts with their record; a band edge is not a target and no forecast is a certainty."].join("\n"));

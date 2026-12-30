@@ -534,3 +534,35 @@ test("an ex-dividend morning: the drop is in the forecast and never learned as a
   assert.ok(Math.abs(a.bySymbol.ABC.bias - b.bySymbol.ABC.bias) < 0.001);
   assert.deepEqual(a.weights, b.weights);
 });
+
+test("30 Dec 2026: only the share of the forecast gap that the opens have followed is stated", () => {
+  const { nifty, stock } = history();
+  // sixty forecasts that were right about the direction and twice too large about the distance
+  const recs = [];
+  let d = "2026-06-01";
+  for (let i = 0; i < 60; i += 1) {
+    const called = ((i % 7) - 3) * 0.3;
+    recs.push(scoredRec("ABC", d, called, called / 2 + ((i % 3) - 1) * 0.02));
+    d = dayAfter(d);
+  }
+  const L = fc.learnFrom(recs);
+  assert.ok(L.gapSlope > 0.6 && L.gapSlope < 0.72, `half, pulled toward 1 by thirty forecasts' worth (${L.gapSlope})`);
+  const cue = { gapPct: 0.6, source: "market forecast" };
+  const before = fc.forecastOpen({ symbol: "ABC", daily: stock, nifty, cue });
+  const after = fc.forecastOpen({ symbol: "ABC", daily: stock, nifty, cue, learned: { ...fc.emptyLearning(), gapSlope: L.gapSlope } });
+  assert.equal(before.gapSlope, 1);
+  assert.equal(after.blendPct, before.blendPct, "the blend is the same");
+  assert.ok(Math.abs(after.gapPct - L.gapSlope * before.gapPct) < 0.001, `${after.gapPct} against ${before.gapPct}`);
+  assert.ok(after.predicted < before.predicted && after.predicted > after.prevClose, "nearer the previous close, on the same side");
+  assert.match(fc.lessonsOf(L).join(" "), /followed only about 6\d% of the forecast gap/);
+  // the share is measured on the blend, so a forecast already cut does not cut itself again
+  const cut = recs.map((r) => ({ ...r, blendPct: r.gapPct, gapPct: r.gapPct * 0.65 }));
+  assert.ok(Math.abs(fc.learnFrom(cut).gapSlope - L.gapSlope) < 0.001);
+  // forecasts that told nothing: "opens at the previous close" is stated
+  const none = fc.learnFrom(recs.map((r, i) => ({ ...r, actual: { ...r.actual, gapPct: (i % 2 ? 1 : -1) * 0.4 } })));
+  assert.ok(none.gapSlope < 0.4, `${none.gapSlope}`);
+  // right-sized forecasts keep all of it; a thin record changes nothing; the index is left to its own cue
+  assert.ok(fc.learnFrom(recs.map((r) => ({ ...r, actual: { ...r.actual, gapPct: r.gapPct } }))).gapSlope > 0.99);
+  assert.equal(fc.learnFrom(recs.slice(0, 20)).gapSlope, 1);
+  assert.equal(fc.forecastOpen({ symbol: "NIFTY 50", daily: nifty, cue, isIndex: true, learned: { ...fc.emptyLearning(), gapSlope: 0.3 } }).gapSlope, 1);
+});

@@ -229,7 +229,7 @@ function tiltOf(s = {}) {
 
 /** What has been learned so far, with the starting values for a desk that has learned nothing yet. */
 function emptyLearning() {
-  return { n: 0, weights: { ...PRIOR }, bySymbol: {}, cueBias: 0, cueMae: null, cueN: 0, bandScale: 1, tiltK: TILT_K, stats: null, updatedAt: null, cueSlope: 1 };
+  return { n: 0, weights: { ...PRIOR }, bySymbol: {}, cueBias: 0, cueMae: null, cueN: 0, bandScale: 1, tiltK: TILT_K, stats: null, updatedAt: null, cueSlope: 1, gapSlope: 1 };
 }
 
 /** The index cue as its own record says it should be read: its average error taken out, then its usual size corrected. */
@@ -292,7 +292,11 @@ function forecastOpen({ symbol, daily, nifty = null, cue = null, soft = {}, lear
   // 28 Dec 2026: on its ex-date a stock opens lower by most of the dividend, whatever the market does
   const payout = !isIndex && num(dividend) && dividend > 0 ? (dividend / x.prevClose) * 100 : 0;
   const exPct = payout > 0 && payout <= EX_MAX ? -EX_SHARE * payout : 0;
-  const gapPct = clamp(blended + bias, -GAP_CAP, GAP_CAP) + exPct;
+  // 30 Dec 2026: only the share of the blended gap that the opens have really followed is stated (learnFrom: gapSlope). After 141
+  // scored opens the forecast was missing 12% MORE than "it opens at the previous close" while calling the direction right 66% of
+  // the time: right about which way, too large about how far.
+  const gapSlope = !isIndex && num(L.gapSlope) ? clamp(L.gapSlope, 0, 1.2) : 1;
+  const gapPct = clamp(gapSlope * blended + bias, -GAP_CAP, GAP_CAP) + exPct;
 
   const sd = isIndex ? Math.max(num(L.cueMae) ? L.cueMae * 1.25 : ownSd, 0.12) : pat ? pat.sd : fit.sd;
   // without a cue for the index, its whole normal gap is unknown too: the band is the stock's own spread of opens
@@ -326,6 +330,8 @@ function forecastOpen({ symbol, daily, nifty = null, cue = null, soft = {}, lear
     experts: exp,
     weights: w,
     bias: r4(bias),
+    blendPct: r4(blended), // the blend before its share was taken and the stock's bias added
+    gapSlope: r4(gapSlope),
     ...(exPct ? { dividend: { rs: dividend, pct: r4(exPct) } } : {}),
     cue: { gapPct: r4(cueRaw), usedPct: r4(cueAdj), source: (cue && cue.source) || "none", basis: (cue && cue.basis) || "" },
     tilt,
@@ -427,6 +433,22 @@ function learnFrom(records, { now = Date.now() } = {}) {
   }
   L.expertMae = Object.fromEntries(Object.entries(mae).map(([k, v]) => [k, r4(v)]));
 
+  // 30 Dec 2026: how much of the blended gap the opens have really followed (Mincer & Zarnowitz 1969: the real gap regressed on
+  // the forecast gap, through the origin, each with the stock's own bias taken out), pulled toward 1 by thirty forecasts' worth.
+  // Between 0 (the blend told nothing: "opens at the previous close" is stated) and 1.2. A forecast kept before this had no
+  // `blendPct`: its gap less its bias is the blend.
+  const fol = recent
+    .map((r) => {
+      const b = num(r.bias) ? r.bias : 0;
+      return { x: num(r.blendPct) ? r.blendPct : r.gapPct - b, y: clamp(r.actual.gapPct - b, -GAP_CAP, GAP_CAP) };
+    })
+    .filter((q) => num(q.x) && num(q.y));
+  if (fol.length >= 30) {
+    const xx = fol.reduce((a, q) => a + q.x * q.x, 0);
+    const xy = fol.reduce((a, q) => a + q.x * q.y, 0);
+    if (xx > 0) L.gapSlope = r4(clamp((fol.length * clamp(xy / xx, 0, 1.2) + 30) / (fol.length + 30), 0, 1.2));
+  }
+
   // each stock: its own bias and usual miss (the last 20 scored)
   const by = new Map();
   for (const r of stocks) by.set(r.symbol, [...(by.get(r.symbol) || []), r]);
@@ -488,6 +510,7 @@ function lessonsOf(L) {
   out.push(`Opening-price forecasts scored so far: ${s.n} over ${s.days} sessions. Average miss ${s.maePct}% of the price (assuming "opens at the previous close" would have missed by ${s.flatMaePct}%); ${s.insidePct}% of opens fell inside the forecast band (the aim is about 70%).`);
   if (num(s.directionPct) && s.directionN >= 10) out.push(`When the forecast called a gap of 0.1% or more, the open went that way ${s.directionPct}% of the time (${s.directionN} cases). A forecast gap is a lean for the first minutes, not for the day.`);
   if (L.cueN >= 8 && num(L.cueMae)) out.push(`The index cue (GIFT Nifty and the overseas markets) has missed the Nifty's real opening gap by ${r2(L.cueMae)}% on average${Math.abs(L.cueBias) >= 0.03 ? `, reading ${L.cueBias > 0 ? "too high" : "too low"} by about ${r2(Math.abs(L.cueBias))}%` : ""}.`);
+  if (num(L.gapSlope) && L.gapSlope < 0.95) out.push(`The opens have followed only about ${Math.round(L.gapSlope * 100)}% of the forecast gap, so the forecast now states that share of it: it was right about which way more often than about how far.`);
   if (s.trend) out.push(`The forecast's miss was ${s.trend.earlierMaePct}% in the older half of its record and ${s.trend.laterMaePct}% in the newer half.`);
   const off = Object.entries(L.bySymbol || {}).filter(([, v]) => v.n >= 8 && Math.abs(v.bias) >= 0.1).sort((a, b) => Math.abs(b[1].bias) - Math.abs(a[1].bias)).slice(0, 5);
   if (off.length) out.push(`Stocks that keep opening away from their forecast: ${off.map(([k, v]) => `${k} ${v.bias > 0 ? "higher" : "lower"} by ~${r2(Math.abs(v.bias))}%`).join(", ")} — the forecast now allows for it.`);
