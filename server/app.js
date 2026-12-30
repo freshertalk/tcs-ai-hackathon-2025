@@ -2944,6 +2944,8 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   // ideas judged only on later sessions. The paid AI proposes some, on need, through the same gate
   const gradeLab = opts.gradeLab || new GradeLab({ docs: store.docs, ai, gate: needGate, now: opts.now, log: opts.log || console });
   bench.lab = gradeLab;
+  // the nightly measuring runs beside the server, not in it (30 Dec 2026); under the test runner only when a test asks
+  if (opts.benchApart !== undefined ? opts.benchApart : !process.env.NODE_TEST_CONTEXT) bench.apart = require("./bench-job").runApart;
   tradeCore.lab = gradeLab;
   daypicks.raceTable = () => gradeLab.table();
   market.raceTable = () => gradeLab.table();

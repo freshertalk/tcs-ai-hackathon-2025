@@ -140,3 +140,18 @@ It is now counted by session (20 kept, three at least), its error is measured fr
 **The Screener's daily closes (`server/market/universe.js`).** On 30 December the Nifty 500's stored closes still ended on the 24th. The RSI search can use closes one session old at most (the live quote brings the last one) and refuses older ones, but the job that reads them again waited until they were more than four calendar days old. It is now due as soon as they do not end on the last finished session. Two faults sat beside it: a download made while the market traded stored today's unfinished bar and then skipped the stock for the rest of the day, and a run most stocks failed in was written down as a finished one. The health check now says how the last download went. Why the run of the evening before did not bring the closes forward was not recorded, so it is not known; the next one will say.
 
 **A deploy is no fault of the job it cuts short (`server/supervisor.js`).** Every background job that was running when the server restarted was put down to memory, counted as failed and paused, longer each time. After a plain restart (asked for, with both the heap and the resident size below 72% of their limits: `plainStop` in `server/lifecycle.js`) it now starts again without a pause. A restart for memory, or a stop nobody asked for, is treated as before, so the training loop of November cannot come back. The training guard (`server/train-guard.js`: the bench, the forecaster, the early calls, the evidence desk and the others) kept its own record and still blamed memory; it now asks the same question. Both excuse a job at most twice in a row, and only when the stop on record is that of the very process the job ran in: a run lost to memory is not excused by a deploy that comes after it.
+
+## 7. The nightly bench beside the server, not in it (30 December 2026)
+
+The bench measures every engine on a hundred stocks for six minutes each evening. It ran inside the web server and gave way only between its steps. On made-up data of the real size (100 stocks, 270 sessions of 5-minute bars, ten years of daily bars, 400 more stocks) it held the server for more than 0.2 s over two hundred times, 2.7 s at worst; on the real server 5 s, and a page waited seven.
+
+It now runs in a process of its own (`server/bench-job.js`). The server hands over the stored bars one stock at a time and writes the three records that come back; the very same `Bench` does the work there, at a lower priority, with its own 2 GB of memory.
+
+| Same data, same code | Inside the server | Beside it |
+|---|---|---|
+| Longest the server was held | 2,720 ms | 91 ms |
+| Times over 200 ms | more than 200 | 0 |
+| Peak memory of the server's process | 2,059 MB | 543 MB |
+| The three records | | identical |
+
+NSE's own holiday list and expiry dates go along, so both read the same calendar. If the process runs out of memory, hangs (45 minutes) or cannot start, only that run fails and the supervisor tries again later; when the server stops, it stops too. The log and the health check now name the background job a blocked moment fell in. The other evening learners still work inside the server; three of them take seven to eight seconds each.

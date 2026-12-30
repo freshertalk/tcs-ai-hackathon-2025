@@ -208,7 +208,7 @@ function makeShutdown({ server = null, closers = [], log = console, exit = (c) =
  * hang is the watchdog's job.
  * @returns stop()
  */
-function watchStalls({ everyMs = 1000, warnMs = 2000, log = console, now = () => Date.now() } = {}) {
+function watchStalls({ everyMs = 1000, warnMs = 2000, log = console, now = () => Date.now(), during = () => "" } = {}) {
   let expected = now() + everyMs;
   const t = setInterval(() => {
     const at = now();
@@ -216,10 +216,16 @@ function watchStalls({ everyMs = 1000, warnMs = 2000, log = console, now = () =>
     expected = at + everyMs;
     if (late < warnMs) return;
     const day = istDate(at);
-    if (stats.stalls.date !== day) Object.assign(stats.stalls, { count: 0, maxMs: 0, maxAt: null, date: day });
+    if (stats.stalls.date !== day) Object.assign(stats.stalls, { count: 0, maxMs: 0, maxAt: null, maxIn: "", date: day });
     stats.stalls.count += 1;
-    if (late > stats.stalls.maxMs) Object.assign(stats.stalls, { maxMs: late, maxAt: new Date(at).toISOString() });
-    log.error(`[lifecycle] the event loop was blocked for ${(late / 1000).toFixed(1)} s`);
+    let job = ""; // the background job that was running (30 Dec 2026): without it nobody could say what to mend
+    try {
+      job = String(during() || "");
+    } catch (_) {
+      job = "";
+    }
+    if (late > stats.stalls.maxMs) Object.assign(stats.stalls, { maxMs: late, maxAt: new Date(at).toISOString(), maxIn: job });
+    log.error(`[lifecycle] the event loop was blocked for ${(late / 1000).toFixed(1)} s${job ? ` while ${job} ran` : ""}`);
   }, everyMs);
   if (t.unref) t.unref();
   return () => clearInterval(t);

@@ -69,6 +69,8 @@ function setOfficial(years) {
   OFFICIAL = next;
   return Object.keys(OFFICIAL).map(Number);
 }
+/** NSE's lists now in use, as setOfficial() takes them: for a process that works beside the server (bench-job.js). */
+const officialLists = () => Object.fromEntries(Object.entries(OFFICIAL).map(([y, map]) => [y, Object.entries(map).map(([date, name]) => ({ date, name }))]));
 /** Is this year read from NSE's own list (true) or from the table (false)? */
 const isOfficial = (date) => Boolean(OFFICIAL[yearOf(date)]);
 /** The closures in force for a year, and where they come from. */
@@ -115,4 +117,4 @@ function lastTradingDayOfMonth(date) {
   return iso(t);
 }
 
-module.exports = { isTradingDay, nextTradingDay, prevTradingDay, holidayName, closuresBetween, lastTradingDayOfMonth, known, isWeekend, SPECIAL, setOfficial, isOfficial, sourceOf, localClosed };
+module.exports = { isTradingDay, nextTradingDay, prevTradingDay, holidayName, closuresBetween, lastTradingDayOfMonth, known, isWeekend, SPECIAL, setOfficial, officialLists, isOfficial, sourceOf, localClosed };

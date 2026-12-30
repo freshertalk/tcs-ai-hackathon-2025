@@ -8,6 +8,8 @@
 //   HOW    two passes over the stocks, one at a time, yielding between them so the server stays responsive: the first
 //          builds the market's move (Stocks of the Day reads it), the second trades every engine and its coin.
 //          Only whole sessions are used (a session still being written today is left out).
+//          On the server the run is made in a process of its own (30 Dec 2026, server/bench-job.js): even with a pause between
+//          the steps, one step held every page and price for up to several seconds.
 //   KEEPS  one record, market/bench.json: the rules, the period, and each engine's figures and verdict. No trade list.
 //   DAILY  (4 Dec 2026) the next-day, week and month forecasts (market/dailyfc.js), fitted on the earlier 70% of sessions and
 //          scored on the latest 30% against a random walk; the record keeps the figures and a small model for today's calls.
@@ -70,6 +72,7 @@ class Bench {
     this.now = now;
     this.log = log;
     this.where = process.platform === "win32" ? "this PC's own history" : "the server's stored history";
+    this.apart = null; // server/bench-job.js runApart: (bench, history, stocks) → the record, made in another process; null = here
     this.lab = null; // server/gradelab.js: learns from the replayed trades, once a run
     this.onShots = null; // (record) → void, after the odds are measured again
     this.job = null; // { at, trigger, pass, total, done, current, error, finishedAt }
@@ -147,7 +150,7 @@ class Bench {
     const h = this._store(); // without it, only the forecast bench runs
     const uni = (this.universe() || []).slice(0, 120);
     this.job = { at: new Date(this.now()).toISOString(), trigger, pass: 1, total: uni.length, done: 0, current: "", error: "", finishedAt: null };
-    return this._run(h, uni)
+    return (typeof this.apart === "function" ? this.apart(this, h, uni) : this._run(h, uni))
       .catch((err) => {
         this.job.error = err && err.message ? err.message : String(err);
         this.log.error(`[bench] ${this.job.error}`);

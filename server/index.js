@@ -30,7 +30,8 @@ const STOP_FILE = path.join(DATA_DIR, "last-stop.json"); // how the last process
 // and the process exits — pm2 starts a clean one instead of letting it run on in an unknown state
 let flushDocs = null;
 installCrashHandlers({ crashFile: CRASH_FILE, beforeExit: () => (flushDocs ? flushDocs() : null) });
-watchStalls();
+let supervisor = null; // set below: names the background job a blocked moment fell in
+watchStalls({ during: () => (supervisor && supervisor.running ? supervisor.running.id : "") });
 
 async function main() {
   // MONGO_URI set → records live in MongoDB (database MONGO_DB, default "stock-trading");
@@ -44,6 +45,7 @@ async function main() {
   }
   flushDocs = () => docs.close();
   const made = createApp({ docs });
+  supervisor = made.supervisor || null;
   const { app, setupToken, holidays, nseHolidays, exchangeClock, recorder, optionRecorder, tradingLease } = made;
 
   const server = app.listen(PORT, HOST, () => {

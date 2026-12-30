@@ -34,6 +34,9 @@ function learn(dates) {
   for (const d of dates || []) if (/^\d{4}-\d{2}-\d{2}$/.test(d || "")) listed.set(d.slice(0, 7), d);
 }
 
+/** The dates learned so far, for a process that works beside the server (bench-job.js). */
+const learned = () => [...listed.values()];
+
 /** What a trader needs to know on the monthly expiry, from the open to the close; "" on every other day. */
 const NOTE = "Monthly expiry today: from 2:15 PM stocks have moved about 30% more than usual, the NIFTY about 50% more. Trade smaller, or be out before then.";
 const IST = 5.5 * 3600000;
@@ -42,4 +45,4 @@ const noteAt = (now) => {
   return min < 930 && isMonthlyExpiry(new Date(now + IST).toISOString().slice(0, 10)) ? NOTE : "";
 };
 
-module.exports = { NOTE, noteAt, REACH, byRule, isMonthlyExpiry, learn };
+module.exports = { NOTE, noteAt, REACH, byRule, isMonthlyExpiry, learn, learned };

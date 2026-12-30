@@ -80,6 +80,10 @@ class GradeLab {
     this._kept = rec;
     this.docs.write(DOC, rec);
   }
+  /** Take over the record of a night worked out in the bench's own process (server/bench-job.js). */
+  adopt(rec) {
+    if (rec && rec.version === G.VERSION) this._write(rec);
+  }
   /** The race's table in use: tonight's own when enough sessions were stored, else the shipped one. */
   table() {
     const r = this._rec().race;

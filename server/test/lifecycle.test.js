@@ -93,7 +93,9 @@ test("a closer that never finishes cannot hold a restart: the deadline exits wit
 
 test("a blocked event loop is noticed and kept for the health check", async () => {
   const before = stats.stalls.count;
-  const stop = watchStalls({ everyMs: 20, warnMs: 100, log: quiet });
+  const said = [];
+  stats.stalls.maxMs = 0;
+  const stop = watchStalls({ everyMs: 20, warnMs: 100, log: { log() {}, error: (m) => said.push(m) }, during: () => "bench" });
   await wait(40);
   const until = Date.now() + 250;
   while (Date.now() < until) {
@@ -103,6 +105,8 @@ test("a blocked event loop is noticed and kept for the health check", async () =
   stop();
   assert.ok(stats.stalls.count > before);
   assert.ok(stats.stalls.maxMs >= 100);
+  assert.match(said[0], /blocked for \d+\.\d s while bench ran/);
+  assert.equal(stats.stalls.maxIn, "bench");
 });
 
 test("pm2's facts come from its environment; none outside pm2", () => {
