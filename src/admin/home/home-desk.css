@@ -145,8 +145,8 @@
 }
 .adm .hm.hm--kite .fs-pick {
   display: grid;
-  gap: 8px;
-  padding: 11px 12px;
+  gap: 6px;
+  padding: 9px 11px;
   border: 1px solid var(--line);
   border-left: 3px solid var(--side);
   border-radius: 6px;
@@ -520,9 +520,6 @@
 @media (max-width: 559.98px) {
   .adm .hm.hm--kite :is(.fs-picks, .fs-brief .rv-ai) {
     padding: 14px 12px;
-  }
-  .adm .hm.hm--kite .fs-pick__plan {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .adm .hm.hm--kite .fs-an__card {
     padding: 14px 12px;

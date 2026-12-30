@@ -5,6 +5,8 @@ import React from "react";
 import { num, percent, price, tone } from "./homeData";
 import { istTime } from "./MarketPanels";
 
+const rOf = (x) => <b className={tone(x)}>{`${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(x).toFixed(2)}R`}</b>;
+
 const LEAN = { up: "▲ up", down: "▼ down", flat: "● flat" };
 
 function Pick({ p, live, deskOf }) {
@@ -14,7 +16,10 @@ function Pick({ p, live, deskOf }) {
   return (
     <li className={`fs-pick is-${p.side}`} aria-label={`${p.symbol} ${p.side}`}>
       <div className="fs-pick__top">
-        <span className="fs-pick__side">{p.side === "long" ? "Long" : "Short"}</span>
+        <span className="fs-pick__side">
+          {p.side === "long" ? "Long" : "Short"}
+          {p.watch ? " · watch" : ""}
+        </span>
         <a href={deskOf(p.symbol)} target="_blank" rel="noopener noreferrer">
           {p.symbol}
         </a>
@@ -100,7 +105,13 @@ export default function PicksPanel({ picks, error, live = {}, deskOf, allHref })
         <p className="fs-picks__rec">
           {picks.record ? (
             <>
-              Last 20 sessions: <b>{picks.record.n}</b> calls checked, <b>{Math.round(picks.record.winPct)}%</b> made money after costs, average <b className={tone(picks.record.avgR)}>{`${picks.record.avgR > 0 ? "+" : picks.record.avgR < 0 ? "−" : ""}${Math.abs(picks.record.avgR).toFixed(2)}R`}</b>
+              Last 20 sessions: <b>{picks.record.n}</b> calls checked, <b>{Math.round(picks.record.winPct)}%</b> made money after costs, average {rOf(picks.record.avgR)}
+              {picks.sides.map((s) => (
+                <React.Fragment key={s.name}>
+                  {" · "}
+                  {s.name} {rOf(s.avgR)} over {s.n}
+                </React.Fragment>
+              ))}
             </>
           ) : (
             "No call has been checked yet: the record grows with each session."

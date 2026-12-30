@@ -3,7 +3,7 @@
    text wraps (nothing is cut). */
 .sd {
   display: grid;
-  gap: 18px;
+  gap: 12px;
   min-width: 0;
 }
 .sd * {
@@ -118,68 +118,54 @@
   background: #df514c;
 }
 
-/* first sight: six tiles */
+/* what such calls have been worth: one strip above the list */
+.sd-worth {
+  display: grid;
+  gap: 10px;
+}
+.sd-worth.is-lost {
+  border-left: 4px solid var(--warn-line);
+}
+.sd-worth > p {
+  color: var(--ink-2);
+  font-size: var(--t-small);
+  line-height: 1.5;
+}
+.sd-worth > p b {
+  color: var(--ink);
+}
 .sd-tiles {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 10px 20px;
 }
 .sd-tiles li {
   display: grid;
   align-content: start;
-  gap: 4px;
-  padding: 12px 14px;
-  border: 1px solid var(--line);
-  border-top: 3px solid var(--t, var(--line-2));
-  border-radius: 8px;
-  background: var(--surface);
+  gap: 1px;
 }
-.sd-tiles small {
+.sd-tiles :is(small, span) {
   color: var(--ink-3);
   font-size: var(--t-tag);
-  text-transform: uppercase;
-  letter-spacing: 0.3px;
 }
 .sd-tiles b {
   color: var(--ink);
-  font-size: 22px;
+  font-size: var(--t-mid, 15px);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-}
-.sd-tiles span {
-  color: var(--ink-3);
-  font-size: var(--t-tag);
-}
-.sd-tiles .is-long {
-  --t: #4caf50;
-}
-.sd-tiles .is-short {
-  --t: #df514c;
-}
-.sd-tiles .is-blue {
-  --t: #387ed1;
-}
-.sd-tiles .is-teal {
-  --t: #0d9488;
-}
-.sd-tiles .is-purple {
-  --t: #8e44ad;
-}
-.sd-tiles .is-orange {
-  --t: #ef6c00;
 }
 
 /* the candidates */
 .sd-list {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 430px), 1fr));
-  gap: 16px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr));
+  gap: 12px;
   align-items: start;
 }
 .sd-card {
   display: grid;
-  gap: 12px;
-  padding: 16px 18px;
+  gap: 8px;
+  padding: 12px 14px;
   border: 1px solid var(--line);
   border-left: 4px solid #4caf50;
   border-radius: 10px;
@@ -188,29 +174,19 @@
 .sd-card.is-short {
   border-left-color: #df514c;
 }
+.sd-card.is-watch {
+  border-left-color: var(--line-2);
+}
 .sd-card__head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 12px;
+  gap: 4px 8px;
 }
 .sd-rank {
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  background: var(--surface-2);
-  color: var(--ink-2);
+  color: var(--ink-3);
   font-size: var(--t-tag);
   font-weight: 700;
-}
-.sd-card__id {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  flex: 1 1 160px;
 }
 .sd-sym {
   padding: 0;
@@ -228,46 +204,45 @@
 }
 .sd-side {
   padding: 1px 8px;
+  border: 1px solid var(--line-2);
   border-radius: 4px;
+  color: var(--ink);
   font-size: var(--t-tag);
   font-weight: 700;
   letter-spacing: 0.4px;
+  white-space: nowrap;
 }
 .sd-side.is-long {
-  border: 1px solid #4caf50;
+  border-color: #4caf50;
   background: color-mix(in srgb, #4caf50 12%, var(--surface));
-  color: var(--ink);
 }
 .sd-side.is-short {
-  border: 1px solid #df514c;
+  border-color: #df514c;
   background: color-mix(in srgb, #df514c 12%, var(--surface));
-  color: var(--ink);
+}
+.sd-side.is-watch {
+  color: var(--ink-2);
+  font-weight: 600;
+  letter-spacing: 0;
 }
 .sd-card__px {
-  display: grid;
-  justify-items: end;
   margin-left: auto;
+  color: var(--ink-2);
+  font-size: var(--t-small);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .sd-card__px b {
   color: var(--ink);
-  font-size: 18px;
-}
-.sd-card__px span {
-  font-size: var(--t-small);
+  font-size: var(--t-mid, 15px);
 }
 .sd-score {
-  display: grid;
-  gap: 5px;
-  color: var(--ink-2);
-  font-size: var(--t-small);
-}
-.sd-score b {
-  color: var(--ink);
-}
-.sd-score small,
-.sd-score__past {
   color: var(--ink-3);
+  font-size: var(--t-small);
+  line-height: 1.45;
+}
+.sd-score > b {
+  color: var(--ink);
 }
 .sd-meter {
   display: block;
@@ -282,17 +257,11 @@
   border-radius: 3px;
   background: #387ed1;
 }
-.sd-card.is-long .sd-meter i {
-  background: #4caf50;
-}
-.sd-card.is-short .sd-meter i {
-  background: #df514c;
-}
 .sd-plan {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
-  padding: 10px 12px;
+  gap: 6px 8px;
+  padding: 8px 10px;
   border-radius: 8px;
   background: var(--surface-2);
 }
@@ -305,63 +274,32 @@
   font-size: var(--t-small);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
 }
-.sd .sd-plan dd.is-up,
-.sd .sd-reads dd.is-up {
+.sd :is(.sd-plan, .sd-reads) dd.is-up {
   color: var(--up);
 }
-.sd .sd-plan dd.is-down,
-.sd .sd-reads dd.is-down {
+.sd :is(.sd-plan, .sd-reads) dd.is-down {
   color: var(--down);
 }
 .sd .sd-reads dd.is-warn {
   color: var(--warn-ink);
 }
 .sd-wall {
-  padding: 6px 10px;
-  border: 1px solid var(--warn-line);
-  border-radius: 6px;
-  background: var(--warn-bg);
   color: var(--warn-ink);
   font-size: var(--t-small);
-}
-.sd-fcs {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-.sd-fc {
-  display: grid;
-  padding: 5px 12px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-}
-.sd-fc small {
-  color: var(--ink-3);
-  font-size: var(--t-tag);
-}
-.sd-fc b {
-  color: var(--ink);
-  font-size: var(--t-small);
-}
-.sd .sd-fc.is-up b {
-  color: var(--up);
-}
-.sd .sd-fc.is-down b {
-  color: var(--down);
+  line-height: 1.45;
 }
 .sd-reads {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 10px 8px;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 6px 8px;
+  margin: 8px 0;
 }
 .sd-why {
   display: grid;
-  gap: 6px;
+  gap: 2px;
   font-size: var(--t-small);
-  line-height: 1.5;
+  line-height: 1.45;
 }
 .sd-why li {
   position: relative;
@@ -385,16 +323,14 @@
   font-size: var(--t-small);
   cursor: pointer;
 }
-.sd-levels__in ul {
-  display: grid;
-  gap: 0;
+.sd-levels[open] > .sd-why {
   margin-top: 6px;
 }
 .sd-levels__in li {
   display: grid;
   grid-template-columns: minmax(90px, auto) minmax(0, 1fr) auto;
   gap: 10px;
-  padding: 5px 0;
+  padding: 3px 0;
   border-bottom: 1px solid var(--line);
   color: var(--ink-2);
   font-size: var(--t-small);
@@ -409,7 +345,6 @@
 }
 .sd-levels__in li.is-now {
   background: var(--surface-2);
-  border-radius: 4px;
 }
 .sd-levels__in em {
   font-style: normal;
@@ -420,12 +355,10 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 6px 12px;
-  padding-top: 10px;
-  border-top: 1px solid var(--line);
+  gap: 4px 12px;
 }
 .sd-state {
-  padding: 3px 10px;
+  padding: 2px 8px;
   border-radius: 6px;
   background: var(--surface-2);
   color: var(--ink);
@@ -550,14 +483,12 @@
 }
 
 @media (max-width: 760px) {
-  .sd-card {
-    padding: 14px;
-  }
-  .sd-reads {
+  .sd-tiles {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .sd-plan {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px 4px;
+    padding: 8px;
   }
   .sd-top__acts .sd-btn {
     flex: 1 1 auto;
@@ -590,10 +521,5 @@
     content: attr(data-label);
     color: var(--ink-3);
     text-align: left;
-  }
-}
-@media (max-width: 1100px) and (min-width: 761px) {
-  .sd-reads {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }

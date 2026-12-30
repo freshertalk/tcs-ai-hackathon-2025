@@ -75,6 +75,8 @@ describe("the arithmetic", () => {
 
   test("today's picks: the best of each side; before the open the candidates", () => {
     expect(topPicks(PICKS).picks.map((x) => x.symbol)).toEqual(["ALPHA", "BETA"]);
+    // 30 Dec 2026: a side whose calls have lost money stands second
+    expect(topPicks({ ...PICKS, record: { longs: { n: 200, avgR: -0.2, word: "loses" } } }).picks.map((x) => x.symbol)).toEqual(["BETA", "ALPHA"]);
     expect(topPicks({ ...PICKS, stale: true, candidates: [{ symbol: "GAMMA" }] })).toMatchObject({ picks: [], candidates: [{ symbol: "GAMMA" }] });
     expect(topPicks({})).toBeNull();
   });

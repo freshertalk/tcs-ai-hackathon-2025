@@ -214,6 +214,15 @@ test("the service: morning history, the minute tape, the scan's list with plans 
   const v = svc.view();
   assert.equal(v.record.total.n, n);
   assert.equal(v.calls.length, n);
+  assert.deepEqual([v.record.longs.word, v.record.shorts.word], ["early", "early"], "one session proves nothing");
+  assert.ok(v.snap.list.every((x) => x.watch === false));
+  // 30 Dec 2026: longs that have lost beyond chance stand after the shorts, to watch only; the calls go on being recorded
+  svc._settled = () => weekdays(16, "2026-11-28").flatMap((date, i) => Array.from({ length: 6 }, (_, k) => ({ id: `${date}${k}`, date, symbol: "OLD", side: k < 4 ? 1 : -1, score: 80, outcome: { result: "stop", netR: k < 4 ? -0.4 - (i % 3) * 0.1 : i % 2 ? 0.6 : -0.5, win: false } })));
+  const w = svc.view();
+  assert.deepEqual([w.record.longs.word, w.record.longs.days, w.record.longs.n], ["loses", 16, 64]);
+  assert.deepEqual(w.snap.list.map((x) => [x.side, x.watch, x.rank]), w.snap.list.map((x, i) => [i < w.snap.list.filter((y) => y.side === "short").length ? "short" : "long", x.side === "long", i + 1]));
+  assert.ok(svc.brief().picks.find((x) => x.symbol === "ALPHA").watchOnly);
+  assert.equal("watchOnly" in svc.brief().picks.find((x) => x.symbol === "BETA"), false);
   assert.ok(v.snap.list.find((x) => x.symbol === "ALPHA").record.n === 1);
   const b = svc.brief();
   assert.ok(b.picks.length >= 2 && b.callsToday.length === n);
@@ -445,4 +454,18 @@ test("28 Dec 2026: the model leads only when its lead is beyond luck over whole 
   const f = dp._learnFactors();
   assert.equal("lucky" in f, false, "thirty calls of one day are one day");
   assert.ok(f.plain < 1);
+});
+
+test("30 Dec 2026: a side's record is judged by whole sessions: one bad day is not a habit, a small steady loss is", () => {
+  const days = weekdays(16, "2026-12-28");
+  const calls = (f) => days.flatMap((date, i) => Array.from({ length: 10 }, (_, k) => ({ date, netR: f(i, k), win: f(i, k) > 0, result: "time" })));
+  const oneDay = D.sideRecord(calls((i, k) => (i === 3 ? -5 : k % 2 ? 0.2 : -0.1)));
+  assert.ok(oneDay.avgR < -0.2);
+  assert.equal(oneDay.word, "unproven", "ten calls of one morning are one piece of evidence");
+  const steady = D.sideRecord(calls((i, k) => (k % 2 ? 0.8 : -1.1) + (i % 2 ? 0.05 : -0.05)));
+  assert.equal(steady.word, "loses");
+  assert.ok(steady.t < -2 && steady.days === 16);
+  // earning needs more: twenty sessions, three times its own error
+  assert.equal(D.sideRecord(calls(() => 0.3).map((c, i) => ({ ...c, netR: 0.3 + (i % 3) * 0.1 }))).word, "unproven");
+  assert.equal(D.sideRecord([]).word, "early");
 });

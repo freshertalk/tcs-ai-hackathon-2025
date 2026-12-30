@@ -946,15 +946,15 @@ class DayPicks {
     const settled = this._settled(60);
     const dates = [...new Set(settled.map((c) => c.date))].sort().slice(-RECORD_DAYS);
     const keep = settled.filter((c) => dates.includes(c.date));
-    const flat = keep.map((c) => ({ ...c.outcome, side: c.side, score: c.score }));
+    const flat = keep.map((c) => ({ ...c.outcome, side: c.side, score: c.score, date: c.date }));
     const fc = (k) => {
       const xs = keep.filter((c) => c.outcome[k] === true || c.outcome[k] === false);
       return { n: xs.length, rightPct: xs.length ? Math.round((xs.filter((c) => c.outcome[k]).length / xs.length) * 100) : null };
     };
     return {
       total: D.stats(flat),
-      longs: D.stats(flat.filter((x) => x.side > 0)),
-      shorts: D.stats(flat.filter((x) => x.side < 0)),
+      longs: D.sideRecord(flat.filter((x) => x.side > 0)),
+      shorts: D.sideRecord(flat.filter((x) => x.side < 0)),
       bands: D.byBand(flat),
       forecast5: fc("fc5"),
       forecast15: fc("fc15"),
@@ -1047,7 +1047,12 @@ class DayPicks {
     const today = this.calls().filter((c) => c.date === (fresh ? fresh.date : latest ? latest.date : p.date)).sort((a, b) => a.at - b.at);
     const symbols = [...new Set([...(latest ? latest.list.map((x) => x.symbol) : []), ...today.map((c) => c.symbol)])];
     const records = this._stockRecords(symbols);
-    const listOf = (latest ? latest.list : []).map((x) => ({ ...x, record: records[x.symbol] || null, call: today.find((c) => c.symbol === x.symbol && (c.side > 0 ? "long" : "short") === x.side) || null }));
+    // 30 Dec 2026: the record overrules the score. A side whose calls have lost money beyond chance stands after the other one, to
+    // watch only; its calls are still recorded, so it comes back by itself when its record does
+    const record = this.record();
+    const loses = { long: record.longs.word === "loses", short: record.shorts.word === "loses" };
+    const ranked = (latest ? latest.list : []).map((x) => ({ ...x, watch: loses[x.side] })).sort((a, b) => a.watch - b.watch);
+    const listOf = ranked.map((x, i) => ({ ...x, rank: i + 1, record: records[x.symbol] || null, call: today.find((c) => c.symbol === x.symbol && (c.side > 0 ? "long" : "short") === x.side) || null }));
     return {
       phase: p,
       callsDate: today.length ? today[0].date : null,
@@ -1061,7 +1066,7 @@ class DayPicks {
       calls: today.map((c) => ({ id: c.id, symbol: c.symbol, side: sideWord(c.side), clock: c.clock, at: c.at, entry: c.entry, stop: c.stop, target: c.target, score: c.score, chance: c.chance, forecast: c.forecast, live: c.live, outcome: c.outcome, record: records[c.symbol] || null })),
       candidates: p.id === "open" && fresh ? [] : this.candidates(gDef ? new Set(gDef.symbols) : null),
       group: { chosen: gs ? gid : gDef ? gid : "nifty500", missing: Boolean(gDef && full && full.date === p.date && !gs), choices: this.groupChoices(full) },
-      record: this.record(),
+      record,
       model: this._modelView(),
       learning: this._learning(),
       rules: {
@@ -1081,10 +1086,10 @@ class DayPicks {
       phase: v.phase.label,
       asOf: s ? s.at : null,
       market: s ? s.market : null,
-      picks: s ? s.list.slice(0, 10).map((x) => ({ symbol: x.symbol, side: x.side, score: x.score, chancePct: x.chanceProven ? x.chance : null, price: x.price, changePct: x.changePct, rsi: x.data.rsi, rvol: x.data.rvol, adx: x.data.adx, vsVwapPct: x.data.vsVwapPct, mom15Pct: x.data.mom15Pct, build: x.data.build, entry: x.plan.entry, stop: x.plan.stop, target: x.plan.target, wall: x.plan.wall, forecast15: x.forecast && x.forecast.h15 ? { lean: x.forecast.h15.lean, pUp: x.forecast.h15.pUp } : null, reasons: x.reasons.slice(0, 4).map((r) => r.text), against: x.against.slice(0, 3).map((r) => r.text), pastOnThisStock: x.record })) : [],
+      picks: s ? s.list.slice(0, 10).map((x) => ({ symbol: x.symbol, side: x.side, ...(x.watch ? { watchOnly: "this side's calls have lost money beyond chance" } : {}), score: x.score, chancePct: x.chanceProven ? x.chance : null, price: x.price, changePct: x.changePct, rsi: x.data.rsi, rvol: x.data.rvol, adx: x.data.adx, vsVwapPct: x.data.vsVwapPct, mom15Pct: x.data.mom15Pct, build: x.data.build, entry: x.plan.entry, stop: x.plan.stop, target: x.plan.target, wall: x.plan.wall, forecast15: x.forecast && x.forecast.h15 ? { lean: x.forecast.h15.lean, pUp: x.forecast.h15.pUp } : null, reasons: x.reasons.slice(0, 4).map((r) => r.text), against: x.against.slice(0, 3).map((r) => r.text), pastOnThisStock: x.record })) : [],
       watchBeforeOpen: v.candidates.slice(0, 10),
       callsToday: v.calls.map((c) => ({ symbol: c.symbol, side: c.side, at: c.clock, entry: c.entry, now: c.live ? c.live.last : null, result: c.outcome ? c.outcome.result : c.live && c.live.hit ? `${c.live.hit} (provisional)` : "open", netR: c.outcome ? c.outcome.netR : null })),
-      record: { last20Sessions: v.record.total, forecast5RightPct: v.record.forecast5.rightPct, forecast15RightPct: v.record.forecast15.rightPct, replayByStrength: v.model ? v.model.bands : null },
+      record: { last20Sessions: v.record.total, longs: v.record.longs, shorts: v.record.shorts, forecast5RightPct: v.record.forecast5.rightPct, forecast15RightPct: v.record.forecast15.rightPct, replayByStrength: v.model ? v.model.bands : null },
       modelProven: v.model ? v.model.proven : false,
       note: "The desk's ranked intraday candidates from the NIFTY 500 with their evidence and measured record. Not advice, never a promise.",
     };

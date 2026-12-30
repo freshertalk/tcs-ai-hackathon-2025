@@ -685,6 +685,28 @@ function stats(list) {
     stopPct: Math.round((list.filter((s) => s.result === "stop").length / n) * 100),
   };
 }
+/**
+ * What one side's calls have really been worth (30 Dec 2026), judged by whole sessions: the calls of one day share that day's
+ * market, so 20 calls of one morning are one piece of evidence (the ratio's error with each session as a cluster).
+ * @param list [{ date, netR, … }]
+ * @returns stats(list) + { days, t, word }: "loses" (beyond chance, at least 60 calls over 12 sessions), "earns" (three times its own
+ *          error over 20 sessions: the bar for advice that costs money is higher), "unproven", or "early" (too few to say)
+ */
+function sideRecord(list) {
+  const s = stats(list);
+  const by = new Map();
+  for (const x of list) {
+    const d = by.get(x.date) || by.set(x.date, { sum: 0, n: 0 }).get(x.date);
+    d.sum += x.netR || 0;
+    d.n += 1;
+  }
+  const days = by.size;
+  const avg = s.n ? list.reduce((a, x) => a + (x.netR || 0), 0) / s.n : 0;
+  const error = days > 1 ? Math.sqrt((days / (days - 1)) * [...by.values()].reduce((a, d) => a + (d.sum - avg * d.n) ** 2, 0)) / s.n : 0;
+  const t = error > 0 ? avg / error : null;
+  const word = s.n < 60 || days < 12 || t === null ? "early" : t <= -2 ? "loses" : t >= 3 && days >= 20 ? "earns" : "unproven";
+  return { ...s, days, t: t === null ? null : r2(t), word };
+}
 const BANDS = [
   { id: "a", label: "Strong (70+)", min: 70, max: 101 },
   { id: "b", label: "Clear (55–69)", min: 55, max: 70 },
@@ -780,6 +802,7 @@ module.exports = {
   predict,
   evaluate,
   stats,
+  sideRecord,
   byBand,
   bandOf,
   dateOf,

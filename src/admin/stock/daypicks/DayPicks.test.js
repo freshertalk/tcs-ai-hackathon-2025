@@ -49,7 +49,7 @@ test("first sight: breadth, counts, the record; each pick with its live price, p
   const onOpen = jest.fn();
   render(<DayPicks data={DATA} error="" reload={() => {}} onOpen={onOpen} />);
   expect(screen.getByText("300 up")).toBeTruthy();
-  expect(screen.getByText("Calls that made money").closest("li").textContent).toMatch(/58%/);
+  expect(screen.getByText("Listed now").closest("li").textContent).toMatch(/1 long · 1 short58% of 24 calls made money/);
   const card = screen.getByRole("article", { name: "ALPHA long" });
   expect(within(card).getAllByText("₹512.00")).toHaveLength(2); // the live tick (header and the level ladder), not the scan price
   expect(within(card).getByText("▲ up 61%")).toBeTruthy();
@@ -57,7 +57,7 @@ test("first sight: breadth, counts, the record; each pick with its live price, p
   expect(within(card).getByText(/Strong level before the target/)).toBeTruthy();
   expect(within(card).getByText(/Past calls on ALPHA: 3, 2 won/)).toBeTruthy();
   expect(within(card).getByText(/Called 10:05 · open \+1.75R/)).toBeTruthy(); // (512 − 505) ÷ 4
-  expect(within(card).getByText(/Past sessions:/)).toBeTruthy(); // the model is not proven, so the measured past is shown
+  expect(within(card).getByText(/such calls: 54% made money/)).toBeTruthy(); // the model is not proven, so the measured past is shown
   // the verified calls
   expect(screen.getByText(/Target hit · \+1.40R/)).toBeTruthy();
   expect(screen.getByText("✗ wrong")).toBeTruthy();
@@ -80,5 +80,19 @@ test("before the open: the candidates to watch, and no AI review when there is n
 test("28 Dec 2026: a pick from a strength band that lost money after costs says so on the card, not only in a tip", () => {
   const list = DATA.snap.list.map((x) => ({ ...x, band: { ...x.band, past: { n: 300, winPct: 44, avgR: -0.06, up15Pct: 50 } } }));
   const { container } = render(<DayPicks data={{ ...DATA, snap: { ...DATA.snap, list } }} error="" reload={() => {}} />);
-  expect(container.querySelector(".sd-score__past").textContent).toMatch(/44% of calls this strong made money, −0\.06R a call after costs: they lost on average, so skip it/);
+  expect(container.querySelector(".sd-score__past").textContent).toMatch(/44% made money, −0\.06R/);
+});
+
+test("30 Dec 2026: what such calls have been worth stands above the list, by side; a losing side's picks are to watch only", () => {
+  const list = [{ ...DATA.snap.list[1], rank: 1, watch: false }, { ...DATA.snap.list[0], rank: 2, watch: true }];
+  const record = { ...DATA.record, longs: { n: 222, winPct: 37, avgR: -0.196, days: 16, t: -2.4, word: "loses" }, shorts: { n: 98, winPct: 57, avgR: 0.283, days: 16, t: 1.7, word: "unproven" } };
+  const model = { ...DATA.model, evaluation: { ...DATA.model.evaluation, topRules: { n: 1200, winPct: 40, avgR: -0.18, up15Pct: 49 } } };
+  render(<DayPicks data={{ ...DATA, snap: { ...DATA.snap, list }, record, model }} error="" reload={() => {}} />);
+  const worth = screen.getByRole("region", { name: "What such calls have been worth" });
+  expect(worth.textContent).toMatch(/A list to watch, not to follow\./);
+  expect(within(worth).getByText("Past sessions, replayed").closest("li").textContent).toMatch(/−0\.18Ra call after costs · 1,200 calls/);
+  expect(within(worth).getByText("Longs, last 20 sessions").closest("li").textContent).toMatch(/−0\.20R222 calls · lost money/);
+  expect(within(worth).getByText("Shorts, last 20 sessions").closest("li").textContent).toMatch(/\+0\.28R98 calls · not proven/);
+  expect(within(screen.getByRole("article", { name: "ALPHA long" })).getByText(/LONG · watch only/)).toBeTruthy();
+  expect(within(screen.getByRole("article", { name: "BETA short" })).queryByText(/watch only/)).toBeNull();
 });

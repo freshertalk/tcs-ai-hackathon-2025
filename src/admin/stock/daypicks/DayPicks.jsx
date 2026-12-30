@@ -8,7 +8,7 @@ import { useAuth } from "../../auth";
 import { everyVisible } from "../../visible";
 import { useLiveTicks } from "../analyzer/liveTicks";
 import { inr, isNum, num, pct } from "../analyzer/format";
-import { Bars, Donut } from "../review/charts";
+import { Bars } from "../review/charts";
 import PageAi, { usePageReview } from "../review/PageAi";
 import "../review/review.css";
 import "./day-picks.css";
@@ -77,17 +77,13 @@ function CallState({ call, last }) {
   );
 }
 
-function Forecast({ label, f }) {
-  if (!f) return null;
+/** The 5 or 15-minute lean, as a reading: "▲ up 56%", or "no lean". */
+function leanOf(f) {
+  if (!f) return { v: "—" };
   const up = f.lean === "up";
-  const none = f.lean === "none" || !f.lean;
-  const p = isNum(f.pUp) ? Math.round((up || none ? f.pUp : 1 - f.pUp) * 100) : null;
-  return (
-    <span className={`sd-fc ${none ? "is-flat" : up ? "is-up" : "is-down"}`} data-tip={isNum(f.price) ? `About ${price(f.price)}${isNum(f.low) ? `, likely ${price(f.low)} – ${price(f.high)}` : ""}` : ""}>
-      <small>{label}</small>
-      <b>{none ? "no lean" : `${up ? "▲ up" : "▼ down"} ${p}%`}</b>
-    </span>
-  );
+  if (f.lean === "none" || !f.lean) return { v: "no lean" };
+  const p = isNum(f.pUp) ? Math.round((up ? f.pUp : 1 - f.pUp) * 100) : null;
+  return { v: `${up ? "▲ up" : "▼ down"} ${p}%`, cls: up ? "is-up" : "is-down", tip: isNum(f.price) ? `About ${price(f.price)}${isNum(f.low) ? `, likely ${price(f.low)} – ${price(f.high)}` : ""}` : "" };
 }
 
 function Reading({ k, v, cls = "", tip }) {
@@ -99,6 +95,16 @@ function Reading({ k, v, cls = "", tip }) {
   );
 }
 
+const Said = ({ list, cls }) =>
+  list.length > 0 && (
+    <ul className={cls}>
+      {list.map((r) => (
+        <li key={r.id}>{r.text}</li>
+      ))}
+    </ul>
+  );
+
+/** 30 Dec 2026: what decides first (the price, the plan, its odds, the lean, why and what is against it); the rest one press away. */
 function PickCard({ x, live, onOpen }) {
   const d = x.data;
   const long = x.side === "long";
@@ -108,128 +114,100 @@ function PickCard({ x, live, onOpen }) {
   const p = x.plan;
   const past = x.band && x.band.past;
   const build = d.build;
+  const fc = x.forecast || {};
+  const noEdge = "How often a target that far comes before a stop that near, for a call with no edge.";
   return (
-    <article className={`sd-card ${long ? "is-long" : "is-short"}`} aria-label={`${x.symbol} ${x.side}`}>
+    <article className={`sd-card ${long ? "is-long" : "is-short"}${x.watch ? " is-watch" : ""}`} aria-label={`${x.symbol} ${x.side}`}>
       <header className="sd-card__head">
         <span className="sd-rank">{x.rank}</span>
-        <div className="sd-card__id">
-          <button type="button" className="sd-sym" onClick={() => onOpen && onOpen(x.symbol)} data-tip="Open on the Desk">
-            {x.symbol}
-          </button>
-          <span className={`sd-side ${long ? "is-long" : "is-short"}`}>{long ? "LONG" : "SHORT"}</span>
-        </div>
-        <div className="sd-card__px">
-          <b>{price(px)}</b>
-          <span className={tone(chg)}>{pct(chg)}</span>
-        </div>
+        <button type="button" className="sd-sym" onClick={() => onOpen && onOpen(x.symbol)} data-tip="Open on the Desk">
+          {x.symbol}
+        </button>
+        <span className={`sd-side ${x.watch ? "is-watch" : long ? "is-long" : "is-short"}`} data-tip={x.watch ? `The desk's ${x.side} calls of the last 20 sessions lost money beyond chance, so this one is to watch only.` : ""}>
+          {long ? "LONG" : "SHORT"}
+          {x.watch ? " · watch only" : ""}
+        </span>
+        <span className="sd-card__px">
+          <b>{price(px)}</b> <span className={tone(chg)}>{pct(chg)}</span>
+        </span>
       </header>
 
-      <div className="sd-score" data-tip={past ? `Calls this strong on the newest quarter of the stored sessions: ${past.winPct}% made money after costs (${rWords(past.avgR)} a call, ${past.n} cases); the price was their way 15 minutes later ${past.up15Pct}% of the time.` : "The rules' score, 0 to 100."}>
-        <span>
-          Strength <b>{x.score}</b> <small>{x.band ? x.band.label : ""}</small>
-        </span>
-        <span className="sd-meter">
-          <i style={{ width: `${x.score}%` }} />
-        </span>
-        <span className="sd-score__past">
-          {x.chanceProven && (
-            <>
-              Model: <b>{x.chance}%</b> chance of profit.{" "}
-            </>
-          )}
-          {past ? (
-            <>
-              Past sessions: <b>{past.winPct}%</b> of calls this strong made money
-              {isNum(past.avgR) && (
-                <>
-                  , <b className={tone(past.avgR)}>{rWords(past.avgR)}</b> a call after costs{past.avgR < 0 ? ": they lost on average, so skip it unless you have your own reason" : ""}
-                </>
-              )}
-            </>
-          ) : x.chanceProven ? null : (
-            "Record still building"
-          )}
-        </span>
-      </div>
+      <p className="sd-score" data-tip={past ? `Calls this strong on the newest quarter of the stored sessions: ${past.n} cases; the price was their way 15 minutes later ${past.up15Pct}% of the time.` : "The rules' score, 0 to 100."}>
+        Strength <b>{x.score}</b>
+        {x.chanceProven && (
+          <>
+            {" "}
+            · model: <b>{x.chance}%</b> chance of profit
+          </>
+        )}
+        {past ? (
+          <span className="sd-score__past">
+            {" "}
+            · such calls: {past.winPct}% made money
+            {isNum(past.avgR) && (
+              <>
+                , <b className={tone(past.avgR)}>{rWords(past.avgR)}</b>
+              </>
+            )}
+          </span>
+        ) : x.chanceProven ? null : (
+          " · record still building"
+        )}
+      </p>
 
       <dl className="sd-plan">
         <Reading k="Entry" v={price(p.entry)} />
         <Reading k="Stop" v={price(p.stop)} cls="is-down" tip={`Risk ${p.riskPct}% a share`} />
         <Reading k="Target 1" v={price(p.target)} cls="is-up" tip="1.5 times the risk" />
         <Reading k="Target 2" v={price(p.target2)} cls="is-up" tip="2.5 times the risk" />
+        {p.odds && <Reading k="Stop first" v={`${p.odds.stop} in 100`} tip={noEdge} />}
+        {p.odds && <Reading k="Target 1 first" v={`${p.odds.target} in 100`} tip={noEdge} />}
+        <Reading k="Next 5 min" {...leanOf(fc.h5)} />
+        <Reading k="Next 15 min" {...leanOf(fc.h15)} />
       </dl>
-      {p.odds && (
-        <p className="sd-dim">
-          Realistic odds from here: target 1 before the stop about {p.odds.target} times in 100, target 2 about {p.odds.target2}; the stop first about {p.odds.stop}. This assumes no edge.
-        </p>
-      )}
       {p.wall && (
         <p className="sd-wall">
           Strong level before the target: {price(p.wall.price)} ({p.wall.names.join(", ")})
         </p>
       )}
 
-      {(x.forecast && (x.forecast.h5 || x.forecast.h15)) && (
-        <div className="sd-fcs">
-          <Forecast label="Next 5 min" f={x.forecast.h5} />
-          <Forecast label="Next 15 min" f={x.forecast.h15} />
-          {x.forecast.offForm && <small className="sd-dim">an unusual session: forecasts weigh less today</small>}
-        </div>
-      )}
-
-      <dl className="sd-reads">
-        <Reading k="RSI (5 min)" v={num(d.rsi, 0)} cls={isNum(d.rsi) ? (d.rsi > 80 || d.rsi < 20 ? "is-warn" : (d.rsi - 50) * s > 0 ? "is-up" : "is-down") : ""} />
-        <Reading k="MACD" v={isNum(d.macdHist) ? (d.macdHist > 0 ? "above signal" : "below signal") : "—"} cls={isNum(d.macdHist) ? (d.macdHist * s > 0 ? "is-up" : "is-down") : ""} />
-        <Reading k="ADX" v={num(d.adx, 0)} tip="25 or more: a trend worth following" />
-        <Reading k="Volume" v={isNum(d.rvol) ? `${d.rvol.toFixed(1)}× usual` : "—"} cls={d.rvol >= 1.3 ? "is-up" : ""} />
-        <Reading k="vs VWAP" v={pct(d.vsVwapPct)} cls={isNum(d.vsVwapPct) ? (d.vsVwapPct * s > 0 ? "is-up" : "is-down") : ""} tip={isNum(d.vwap) ? `VWAP ${price(d.vwap)}` : ""} />
-        <Reading k="15-min move" v={pct(d.mom15Pct)} cls={tone(d.mom15Pct)} />
-        <Reading k="From open" v={pct(d.fromOpenPct)} cls={tone(d.fromOpenPct)} />
-        <Reading k="Day range" v={isNum(d.rangeAtr) ? `${d.rangeAtr.toFixed(1)}× usual` : "—"} />
-        <Reading k="Futures OI" v={build ? `${build.kind}${isNum(build.oiChangePct) ? ` ${build.oiChangePct > 0 ? "+" : ""}${build.oiChangePct.toFixed(1)}%` : ""}` : "not in F&O"} />
-        <Reading k="Order book" v={isNum(d.buyShare) ? `${Math.round(d.buyShare * 100)}% buyers` : "—"} cls={isNum(d.buyShare) ? ((d.buyShare - 0.5) * s > 0 ? "is-up" : "is-down") : ""} />
-      </dl>
-
       <div className="sd-why">
-        <ul className="sd-why__for">
-          {x.reasons.slice(0, 4).map((r) => (
-            <li key={r.id}>{r.text}</li>
-          ))}
-        </ul>
-        {x.against.length > 0 && (
-          <ul className="sd-why__against">
-            {x.against.slice(0, 3).map((r) => (
-              <li key={r.id}>{r.text}</li>
-            ))}
-          </ul>
-        )}
+        <Said list={x.reasons.slice(0, 2)} cls="sd-why__for" />
+        <Said list={x.against.slice(0, 2)} cls="sd-why__against" />
       </div>
 
       <details className="sd-levels">
-        <summary>Levels around the price</summary>
-        <div className="sd-levels__in">
-          <ul>
-            {[...x.levels.above].reverse().map((l) => (
-              <li key={`a${l.price}`} className={l.strength >= 2 ? "is-strong" : ""}>
-                <b>{price(l.price)}</b>
-                <span>{l.names.join(" · ")}</span>
-                <em>{pct(l.awayPct)}</em>
-              </li>
-            ))}
-            <li className="is-now">
-              <b>{price(px)}</b>
-              <span>now</span>
-              <em />
-            </li>
-            {x.levels.below.map((l) => (
-              <li key={`b${l.price}`} className={l.strength >= 2 ? "is-strong" : ""}>
-                <b>{price(l.price)}</b>
-                <span>{l.names.join(" · ")}</span>
-                <em>{pct(l.awayPct)}</em>
-              </li>
-            ))}
-          </ul>
+        <summary>Readings, levels and more reasons</summary>
+        <div className="sd-why">
+          <Said list={x.reasons.slice(2, 5)} cls="sd-why__for" />
+          <Said list={x.against.slice(2, 4)} cls="sd-why__against" />
+          {fc.offForm && <p className="sd-dim">An unusual session: forecasts weigh less today.</p>}
         </div>
+        <dl className="sd-reads">
+          <Reading k="RSI (5 min)" v={num(d.rsi, 0)} cls={isNum(d.rsi) ? (d.rsi > 80 || d.rsi < 20 ? "is-warn" : (d.rsi - 50) * s > 0 ? "is-up" : "is-down") : ""} />
+          <Reading k="MACD" v={isNum(d.macdHist) ? (d.macdHist > 0 ? "above signal" : "below signal") : "—"} cls={isNum(d.macdHist) ? (d.macdHist * s > 0 ? "is-up" : "is-down") : ""} />
+          <Reading k="ADX" v={num(d.adx, 0)} tip="25 or more: a trend worth following" />
+          <Reading k="Volume" v={isNum(d.rvol) ? `${d.rvol.toFixed(1)}× usual` : "—"} cls={d.rvol >= 1.3 ? "is-up" : ""} />
+          <Reading k="vs VWAP" v={pct(d.vsVwapPct)} cls={isNum(d.vsVwapPct) ? (d.vsVwapPct * s > 0 ? "is-up" : "is-down") : ""} tip={isNum(d.vwap) ? `VWAP ${price(d.vwap)}` : ""} />
+          <Reading k="15-min move" v={pct(d.mom15Pct)} cls={tone(d.mom15Pct)} />
+          <Reading k="From open" v={pct(d.fromOpenPct)} cls={tone(d.fromOpenPct)} />
+          <Reading k="Day range" v={isNum(d.rangeAtr) ? `${d.rangeAtr.toFixed(1)}× usual` : "—"} />
+          <Reading k="Futures OI" v={build ? `${build.kind}${isNum(build.oiChangePct) ? ` ${build.oiChangePct > 0 ? "+" : ""}${build.oiChangePct.toFixed(1)}%` : ""}` : "not in F&O"} />
+          <Reading k="Order book" v={isNum(d.buyShare) ? `${Math.round(d.buyShare * 100)}% buyers` : "—"} cls={isNum(d.buyShare) ? ((d.buyShare - 0.5) * s > 0 ? "is-up" : "is-down") : ""} />
+        </dl>
+        <ul className="sd-levels__in">
+          {[...x.levels.above].reverse().map((l) => (
+            <Level key={`a${l.price}`} l={l} />
+          ))}
+          <li className="is-now">
+            <b>{price(px)}</b>
+            <span>now</span>
+            <em />
+          </li>
+          {x.levels.below.map((l) => (
+            <Level key={`b${l.price}`} l={l} />
+          ))}
+        </ul>
       </details>
 
       <footer className="sd-card__foot">
@@ -244,45 +222,51 @@ function PickCard({ x, live, onOpen }) {
   );
 }
 
+const Level = ({ l }) => (
+  <li className={l.strength >= 2 ? "is-strong" : ""}>
+    <b>{price(l.price)}</b>
+    <span>{l.names.join(" · ")}</span>
+    <em>{pct(l.awayPct)}</em>
+  </li>
+);
+
 /** The list to show: today's; outside market hours the latest one (labelled with its date) — never yesterday's during a session. */
 const shownSnap = (d) => (d && d.snap && !(d.stale && (d.phase.id === "pre" || d.phase.id === "open")) ? d.snap : null);
 
-function Tiles({ d }) {
+const WORD = { loses: "lost money", earns: "made money", unproven: "not proven", early: "too few to judge" };
+
+/** 30 Dec 2026: what such calls have been worth stands above the list, once, not on every card. */
+function Worth({ d }) {
   const list = shownSnap(d) ? d.snap.list : [];
   const longs = list.filter((x) => x.side === "long").length;
-  const r = d.record.total;
-  const m = d.model;
+  const { total, longs: L, shorts: S } = d.record;
+  const past = d.model && d.model.evaluation && d.model.evaluation.topRules;
+  const lost = Boolean(past && past.n >= 100 && past.avgR < 0);
+  const side = (name, r) => ({ k: `${name}, last 20 sessions`, v: r && r.n ? rWords(r.avgR) : "—", cls: r && r.n ? tone(r.avgR) : "", note: r && r.n ? `${r.n} calls · ${WORD[r.word] || `${r.winPct}% made money`}` : "no checked call yet" });
+  const rows = [
+    { k: "Listed now", v: `${longs} long · ${list.length - longs} short`, note: total.n ? `${total.winPct}% of ${total.n} calls made money` : "no checked call yet" },
+    { k: "Past sessions, replayed", v: past && past.n ? rWords(past.avgR) : "Not trained", cls: past && past.n ? tone(past.avgR) : "", note: past && past.n ? `a call after costs · ${past.n.toLocaleString("en-IN")} calls` : "after the history download" },
+    side("Longs", L),
+    side("Shorts", S),
+    { k: "Right after 15 minutes", v: isNum(total.up15Pct) ? `${total.up15Pct}%` : "—", note: isNum(total.up5Pct) ? `after 5 minutes ${total.up5Pct}%` : "measured from the first call" },
+  ];
   return (
-    <ul className="sd-tiles" aria-label="At a glance">
-      <li className="is-long">
-        <small>Long candidates</small>
-        <b>{longs}</b>
-      </li>
-      <li className="is-short">
-        <small>Short candidates</small>
-        <b>{list.length - longs}</b>
-      </li>
-      <li className="is-blue" data-tip="Of the calls checked in the last 20 sessions, how many made money after costs">
-        <small>Calls that made money</small>
-        <b>{r.n ? `${r.winPct}%` : "—"}</b>
-        <span>{r.n ? `${r.n} calls · ${rWords(r.avgR)} each` : "no checked call yet"}</span>
-      </li>
-      <li className="is-teal" data-tip="How often the price was the call's way 15 minutes after the call">
-        <small>Right after 15 minutes</small>
-        <b>{isNum(r.up15Pct) ? `${r.up15Pct}%` : "—"}</b>
-        <span>{isNum(r.up5Pct) ? `after 5 minutes ${r.up5Pct}%` : "measured from the first call"}</span>
-      </li>
-      <li className="is-purple" data-tip="When the desk's 15-minute forecast had a lean, how often it was right">
-        <small>15-min forecast right</small>
-        <b>{d.record.forecast15.n ? `${d.record.forecast15.rightPct}%` : "—"}</b>
-        <span>{d.record.forecast15.n ? `of ${d.record.forecast15.n} leans` : "no lean checked yet"}</span>
-      </li>
-      <li className="is-orange">
-        <small>Model</small>
-        <b>{m ? (m.proven ? "Leading" : "Rules lead") : "Not trained"}</b>
-        <span>{m ? `${m.samples.toLocaleString("en-IN")} past decisions` : "after the history download"}</span>
-      </li>
-    </ul>
+    <section className={`an-card sd-worth${lost ? " is-lost" : ""}`} aria-label="What such calls have been worth" data-jump="Record">
+      {lost && (
+        <p>
+          <b>A list to watch, not to follow.</b> On past sessions such calls lost money after costs on average: use it to see what is moving, and trade one only for a reason of your own.
+        </p>
+      )}
+      <ul className="sd-tiles">
+        {rows.map((r) => (
+          <li key={r.k}>
+            <small>{r.k}</small>
+            <b className={r.cls || ""}>{r.v}</b>
+            <span>{r.note}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -304,26 +288,16 @@ function Breadth({ market }) {
   );
 }
 
-function Charts({ d, onOpen }) {
-  const list = shownSnap(d) ? d.snap.list : [];
-  const longs = list.filter((x) => x.side === "long").length;
+function Charts({ d }) {
   const days = d.record.days || [];
   const bands = (d.model && d.model.bands) || [];
   return (
     <section className="an-card rv-ins sd-charts" aria-labelledby="sd-ch" data-jump="Charts">
       <header className="rv-ins__head">
-        <h3 id="sd-ch">The list and the record in charts</h3>
-        <p className="rv-dim">Hover a bar for its figures; tap a stock to open it.</p>
+        <h3 id="sd-ch">The record in charts</h3>
+        <p className="rv-dim">Hover a bar for its figures.</p>
       </header>
       <div className="rv-ins__grid">
-        <div className="rv-tile">
-          <h4>Long against short</h4>
-          <Donut label="Long against short" centre={list.length} sub="listed" parts={[{ id: "long", label: "Long", value: longs, cls: "is-long" }, { id: "short", label: "Short", value: list.length - longs, cls: "is-short" }]} />
-        </div>
-        <div className="rv-tile rv-tile--wide">
-          <h4>Strength of each candidate (short to the left)</h4>
-          <Bars signed onPick={onOpen} rows={list.map((x) => ({ key: x.symbol, label: x.symbol, value: x.side === "long" ? x.score : -x.score, words: `${x.score} · ${x.side}`, note: `${x.symbol}: ${x.side}, strength ${x.score}` }))} empty="No candidate yet." />
-        </div>
         <div className="rv-tile rv-tile--wide">
           <h4>Net result of the calls, day by day (in R, after costs)</h4>
           <Bars signed rows={days.slice(-12).map((x) => ({ key: x.date, label: dayWords(x.date), value: x.totalR, words: rWords(x.totalR), note: `${dayWords(x.date)}: ${x.wins} of ${x.n} calls made money` }))} empty="The first checked session appears here after its close." />
@@ -562,7 +536,7 @@ export default function DayPicks({ data, error, reload, onOpen, group = "", setG
         {s && <Breadth market={s.market} />}
       </section>
 
-      <Tiles d={d} />
+      <Worth d={d} />
 
       {list.length > 0 ? (
         <section className="sd-list" aria-label="Today's candidates" data-jump="Picks">
@@ -607,7 +581,7 @@ export default function DayPicks({ data, error, reload, onOpen, group = "", setG
       <Candidates d={d} onOpen={onOpen} />
       <CallsTable d={d} live={live} onOpen={onOpen} />
       {(list.length > 0 || (d.candidates || []).length > 0) && <PageAi page="daypicks" title="AI review" index={group || "nifty500"} data={review} onDone={reloadReview} onOpen={onOpen} />}
-      <Charts d={d} onOpen={onOpen} />
+      <Charts d={d} />
       <Learning d={d} />
       <p className="sd-foot">
         A ranked reading of market evidence with its measured record — not financial advice and not a promise. No method predicts every move, and past results do not guarantee profit: trade only with the stop, and size it so a loss is small. Nothing here places an order.
