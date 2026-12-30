@@ -66,7 +66,8 @@ const { Loans, mountLoans } = require("./loans");
 const { LoanIntake, mountLoanIntake } = require("./loan-intake");
 const { LoanDesk } = require("./ai/loandesk");
 const { Notifier, mountNotify } = require("./notify");
-const { AlertWatch } = require("./alert-watch");
+const { AlertWatch, nseOpen } = require("./alert-watch");
+const { CallWatch } = require("./call-watch");
 const { OpsWatch } = require("./ops-watch");
 const { DisciplineWatch } = require("./discipline-watch");
 const { LiveBook } = require("./trading/livebook");
@@ -1718,7 +1719,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   mountWhatsApp(app, { whatsapp, requireSuper, limiter });
   if (opts.whatsappAuto !== false) whatsapp.start();
   // price alerts, the risk-guard lock and the 3:45 PM report go to WhatsApp as well as Telegram
-  notifier.also = (text, kind) => (kind === "alerts" || kind === "risk" || kind === "dayReport" || kind === "ops" ? whatsapp.send(text, { kind }) : null);
+  notifier.also = (text, kind) => (kind === "alerts" || kind === "risk" || kind === "dayReport" || kind === "ops" || kind === "stops" || kind === "calls" ? whatsapp.send(text, { kind }) : null);
 
   /* --------------------------------------- the Indices page (server/index-history.js) */
   // NIFTY 50 and SENSEX year by year and month by month, the desk's and the AI's projections, and the
@@ -3897,6 +3898,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       sys("analysis", "Trade Analysis day snapshot", "3:45 PM every trading day", () => needs("on")),
       sys("alerts", "Price alerts", "Checked every 15 seconds in market hours, with no page open", () => needs(alertWatch.status().running ? "on" : "off")),
       sys("ops", "The desk's own troubles", "On trading days, 7 AM to 11 PM: the login (8:30, 8:50, 9:10), silent prices, saves, disk space, learning, backups and the recorder. Told once in the app, on the phone and by e-mail when those are set up", () => ({ state: opsWatching ? "on" : "off", detail: opsWatch.status().map((x) => x.title).join("; ") })),
+      sys("calls-phone", "Calls and stops on the phone", "Every 15 s in the session, when Telegram or WhatsApp is set up: a watchlist call that turned long or short, a trigger touched (off until switched on), a position within a quarter of its risk from its stop. At most one a stock in 20 minutes, 12 a day of each kind", () => ({ state: callWatch.wanted("stops") || callWatch.wanted("calls") ? "on" : "off", detail: `${(callWatch.d.n || {}).stops || 0} stop and ${(callWatch.d.n || {}).calls || 0} call messages on the last day used` })),
       sys("paper", "Paper trading (auto mode)", "Follows the desk's live call with play money by itself", () => ((typeof paper._state === "function" ? paper._state().auto : paper.status().auto) ? needs("on") : { state: "off", detail: "your switch, on the Paper page (play money only)" })),
       sys("vinaypedia", "Vinaypedia's official updates", "Every six hours: NSE circulars, SEBI, Zerodha Z-Connect and Varsity, RBI press releases — filed under the learning areas with no AI", () => {
         const st = learning.status();
@@ -4045,6 +4047,35 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   });
   const opsWatching = Array.isArray(alertWatch.beside) && opts.opsWatch !== false && !underTest;
   if (opsWatching) alertWatch.beside.push(() => opsWatch.look());
+  // for the trader away from the screen (server/call-watch.js): a call that turned, a trigger touched, a position near its stop
+  const callWatch = opts.callWatch || new CallWatch({
+    docs: store.docs,
+    isOpen: nseOpen,
+    now: opts.now,
+    log: opts.log || console,
+    wanted: (kind) => notifier.on(kind) && market.mode() === "kite" && (notifier.status().configured || (whatsapp.status().configured && whatsapp.status().enabled)),
+    send: (text, kind) => notifier.send(text, kind),
+    // the Watchlist's own calls, kept and refreshed at its own pace (one stock at a time) also while no page is open
+    calls: () => withPriority("background", async () => {
+      const list = market.watchlist().slice(0, 60);
+      const { quotes } = list.length ? await market.quotes(list) : { quotes: {} };
+      return Object.fromEntries(list.map((s) => {
+        watchboard._liveCall(s, quotes[s], list.length);
+        return [s, watchboard._liveShown(s)];
+      }));
+    }),
+    prices: (s, since) => {
+      const pts = market.ticker ? market.ticker.recent(market._token(s)).filter(([at]) => at >= since).map(([, p]) => p) : [];
+      return pts.length ? { last: pts[pts.length - 1], high: Math.max(...pts), low: Math.min(...pts) } : null;
+    },
+    // the stop resting at Zerodha when there is one, else the Risk Guardian's own; the exit coach's while the Risk Guardian is off
+    positions: () => {
+      const rg = riskGuardian.state();
+      if (rg.mode !== "off") return rg.positions.filter((p) => p.qty > 0).map((p) => ({ key: p.key, symbol: p.symbol, side: p.side, last: p.last, stop: (p.cover && p.cover.by !== "none" && p.cover.stop) || p.stop, risk: p.initialStop ? Math.abs(p.entry - p.initialStop) : 0 }));
+      return flight.board().positions.filter((p) => p.advice && p.advice.metrics).map((p) => ({ key: p.key, symbol: p.symbol, side: p.side, last: p.advice.metrics.last, stop: p.advice.stop, risk: Math.abs(p.avg - p.advice.stop) }));
+    },
+  });
+  if (Array.isArray(alertWatch.beside) && opts.callWatch !== false && !underTest) alertWatch.beside.push(() => callWatch.look().catch(() => {}));
   warmup.alert = (a) => {
     if (opsWatching && /^kite-login-premarket:/.test(String(a.id))) return; // said at 8:30, 8:50 and 9:10 by the watch above
     critical.add(a);
@@ -4414,6 +4445,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
     filings,
     deskNews,
     exitGuard,
+    callWatch,
     riskGuardian,
     rgCalibrator,
     sniper,

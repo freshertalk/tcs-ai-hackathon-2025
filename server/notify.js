@@ -10,9 +10,9 @@ const { BRAND } = require("./brand");
 // Nothing here can trade. Telegram receives only the text of the message.
 
 const NAME = "notify/settings.json";
-const KINDS = ["alerts", "risk", "dayReport", "ops"];
+const KINDS = ["alerts", "risk", "dayReport", "ops", "stops", "calls"];
 // 30 Dec 2026: these switches hold for WhatsApp too (the first three only ever ruled Telegram; WhatsApp has its own switch)
-const BOTH = new Set(["ops"]);
+const BOTH = new Set(["ops", "stops", "calls"]);
 
 class NotifyError extends Error {
   constructor(message, code = "invalid", status = 400) {
@@ -29,6 +29,7 @@ class Notifier {
     this.fetch = fetchImpl;
     this.now = now;
     this.log = log;
+    this.callsProven = () => false; // set by the app: are the live calls proven after costs?
   }
 
   _load() {
@@ -45,10 +46,11 @@ class Notifier {
     }
   }
 
-  /** Is this kind of message wanted? On until it is switched off. */
+  /** Is this kind of message wanted? On until it is switched off; the live calls only once proven, or when switched on. */
   on(kind) {
-    const k = this._load().kinds || {};
-    return k[kind] !== false;
+    const k = (this._load().kinds || {})[kind];
+    if (typeof k === "boolean") return k;
+    return kind !== "calls" || Boolean(this.callsProven());
   }
 
   /** What the page may see: never the token, only a hint. */
@@ -60,6 +62,7 @@ class Notifier {
       tokenHint: t ? `${t.slice(0, 4)}…${t.slice(-4)}` : "",
       chatId: d.chatId || "",
       kinds: Object.fromEntries(KINDS.map((k) => [k, this.on(k)])),
+      callsProven: Boolean(this.callsProven()),
       lastSent: d.lastSent || null,
       lastError: d.lastError || "",
     };

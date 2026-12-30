@@ -12,6 +12,8 @@ const KIND_TEXT = [
   ["risk", "Risk guard locks the day"],
   ["dayReport", "The 3:45 PM day report"],
   ["ops", "The desk needs you: login missing, prices stopped, a save or backup failed"],
+  ["stops", "An open position comes close to its stop"],
+  ["calls", "A watchlist stock's live call turns long or short, or its trigger is touched"],
 ];
 
 export default function NotifyCard() {
@@ -50,13 +52,15 @@ export default function NotifyCard() {
   };
 
   if (!st) return null;
+  // only what was changed here: a kind nobody touched keeps the server's own default
+  const changed = Object.fromEntries(Object.entries(kinds).filter(([k, v]) => !st.kinds || v !== st.kinds[k]));
   return (
     <section className="ntf" aria-labelledby="ntf-h">
       <header className="ntf__head">
         <div>
           <h3 id="ntf-h">Alerts on your phone (Telegram)</h3>
           <p>
-            Price alerts are now checked by the server every 15 seconds in market hours — even with no page open{watch ? (watch.running ? "" : " (the watcher is stopped on this server)") : ""}. With a Telegram bot set up, each one, the risk guard locking the day and the 3:45 PM report reach your phone.
+            Price alerts are watched by the server on the live prices in market hours — even with no page open{watch ? (watch.running ? "" : " (the watcher is stopped on this server)") : ""}. With a Telegram bot set up, each one, the risk guard locking the day and the 3:45 PM report reach your phone.
           </p>
         </div>
         <span className={`ntf__chip ${st.configured ? "is-on" : ""}`}>{st.configured ? "On" : "Not set up"}</span>
@@ -84,6 +88,7 @@ export default function NotifyCard() {
         {KIND_TEXT.map(([k, label]) => (
           <label key={k} className="mdr-check">
             <input type="checkbox" checked={kinds[k] !== false} onChange={(e) => setKinds({ ...kinds, [k]: e.target.checked })} /> {label}
+            {k === "calls" && !st.callsProven ? " (these calls are not proven after costs)" : ""}
           </label>
         ))}
       </div>
@@ -91,7 +96,7 @@ export default function NotifyCard() {
       {st.lastSent && <p className="mdr-dim">Last message sent {new Date(st.lastSent).toLocaleString("en-IN")}.</p>}
       <Alert kind={msg.kind === "ok" ? "ok" : "error"}>{msg.text}</Alert>
       <span className="mdr-actions">
-        <button type="button" className="adm-btn adm-btn--solid adm-btn--sm" disabled={Boolean(busy)} onClick={() => run("save", () => api("/api/admin/notify", { method: "PUT", body: { token, chatId: chat, kinds } }), "Saved.")}>
+        <button type="button" className="adm-btn adm-btn--solid adm-btn--sm" disabled={Boolean(busy)} onClick={() => run("save", () => api("/api/admin/notify", { method: "PUT", body: { token, chatId: chat, kinds: changed } }), "Saved.")}>
           {busy === "save" ? "Saving…" : "Save"}
         </button>
         <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" disabled={Boolean(busy) || !st.configured} onClick={() => run("test", () => api("/api/admin/notify/test", { method: "POST" }), "Sent — look in Telegram.")}>
