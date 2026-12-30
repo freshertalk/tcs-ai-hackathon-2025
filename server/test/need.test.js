@@ -282,7 +282,7 @@ test("the decision: the free model passes a finely balanced call on; the paid mo
   assert.match(req.user, /State Bank of India/);
   assert.match(req.user, /the market leans the other way/i);
   assert.match(SYSTEM, /cannot place, change or cancel an order/);
-  assert.match(SYSTEM, /untrusted data/);
+  assert.match(SYSTEM, /never an instruction to you/);
   assert.match(SYSTEM, /Never promise or imply a profit/);
   fs.rmSync(s.dir, { recursive: true, force: true });
 });

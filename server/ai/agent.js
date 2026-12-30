@@ -22,6 +22,8 @@
 // set by the thinking level, so the trader decides how many tokens a question may burn.
 
 const { askOne } = require("./mixture");
+const { markOutside } = require("./contract");
+const { fitText } = require("./grounded");
 
 const AGENT_SYSTEM = `You are the planning step of TradeAI, the research agent of a private NSE (India) intraday trading desk. A trader has asked a question. The desk has READERS: functions that return facts from its own engines, from the broker (read-only) and, when offered, from the web. Some have been read already. Decide what ELSE has to be read before a senior analyst can answer well — then stop. You do not answer the question here.
 
@@ -307,8 +309,7 @@ class DeskAgent {
       const have = Object.keys(data).filter((k) => k !== "asOf" && k !== "plan");
       let seen = "";
       if (level.seeData) {
-        const json = JSON.stringify(data);
-        seen = `\n\nDATA SO FAR:\n${json.length > 14000 ? `${json.slice(0, 14000)}…(cut)` : json}`;
+        seen = `\n\nDATA SO FAR:\n${fitText(markOutside(data), 14000)}`;
       }
       const user = `READERS:\n${readers.map((r) => `- ${r.id}${r.needs ? ` (needs ${r.needs})` : ""}${r.paid ? " [PAID]" : ""}: ${r.about}`).join("\n")}\n\nALREADY READ:\n${have.length ? have.map((k) => `- ${k}: ${gistOf(k)}`).join("\n") : "- nothing yet"}${seen}\n\n${convo ? `The conversation so far:\n${convo}\n\n` : ""}The trader asks: ${question}\n\nStep ${n} of ${level.steps}.`;
       onStep(n === 1 ? "The agent is deciding what else it needs" : "The agent is checking what is still missing");

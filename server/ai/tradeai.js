@@ -38,6 +38,7 @@ const { AttachStore, promptBlock } = require("./attach");
 const { canSee } = require("./providers");
 const { deskVerdict } = require("./verdict");
 const G = require("./grounded");
+const { markOutside } = require("./contract");
 const { fitText } = G;
 const { tell, trackOf } = require("./opinions");
 const { onArrival, gone, goneNote } = require("./arrival");
@@ -1175,7 +1176,7 @@ class TradeAI {
     for (const k of first) ordered[k] = data[k];
     for (const k of Object.keys(data)) if (ordered[k] === undefined) ordered[k] = data[k];
     // 30 Dec 2026: data that does not fit loses whole sections, and the model is told which (it used to be cut in mid-number)
-    const json = fitText(ordered, Math.min(tier.data, Math.max(MAX_DATA, level.tier.data || 0)));
+    const json = fitText(markOutside(ordered), Math.min(tier.data, Math.max(MAX_DATA, level.tier.data || 0)));
     const user = `${rules ? `THE DESK'S TRADING RULES (the skills file every AI feature reads, first part):\n${rules}\n\n` : ""}${convo ? `The conversation so far:\n${convo}\n\n` : ""}${filesBlock ? `${filesBlock}\n\n` : ""}${sightNote ? `NOTE: ${sightNote}\n\n` : ""}${images.length && !sightNote ? `The trader attached ${images.length} image${images.length === 1 ? "" : "s"} (below): read ${images.length === 1 ? "it" : "them"} with the data.\n\n` : ""}${who && who.first ? `The trader's first name is ${who.first}: use it once, naturally, in the first line. Positions, funds and orders in the DATA are ${who.first}'s own.\n\n` : ""}${lang === "hi" ? "LANGUAGE: the trader wrote in Hindi. Write the whole answer (the answer, the actions and the follow-up questions) in simple Hindi in Devanagari; keep stock symbols, numbers and common market words (stop-loss, target, VWAP, RSI) as they are.\n\n" : lang === "hinglish" ? "LANGUAGE: the trader wrote in Hinglish (Hindi in Latin letters, mixed with English). Write the whole answer (the answer, the actions and the follow-up questions) the same way, simple and natural; keep stock symbols and numbers as they are.\n\n" : ""}DATA (gathered now):\n${json}\n\nThe trader asks: ${q}`;
     // what this answer is about, for the shared research: the first stock of the question — or nothing
     const s0 = (plan.named || plan.symbols)[0] || "";

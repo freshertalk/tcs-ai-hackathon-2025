@@ -29,6 +29,7 @@
 
 const { readSource } = require("./social/feeds");
 const { askOne } = require("./ai/mixture");
+const { outsideText } = require("./ai/contract");
 const { tag } = require("./ai/engine");
 const { newsNeed } = require("./ai/need");
 const { costOf } = require("./ai/prices");
@@ -550,7 +551,7 @@ class DeskNews {
     const free = chain.filter((m) => m.free);
     const paid = chain.filter((m) => !m.free);
     const freeOk = free.length && (!auto || (guard && typeof guard.freeOk === "function" && guard.freeOk()));
-    const request = { system: SHAPE_SYSTEM, user: `The brief:\n\n${found.text}\n\nThe pages the search returned:\n${list || "(none)"}`, schema: SHAPE_SCHEMA, maxTokens: 3000, effort: "low", timeoutSec: 45, fresh: true, cache: true, subject: { symbol, last: move ? move.last : null } };
+    const request = { system: SHAPE_SYSTEM, user: `The brief:\n\n${outsideText(found.text)}\n\nThe pages the search returned:\n${list ? outsideText(list, 6000) : "(none)"}`, schema: SHAPE_SCHEMA, maxTokens: 3000, effort: "low", timeoutSec: 45, fresh: true, cache: true, subject: { symbol, last: move ? move.last : null } };
     let shaped = null;
     let usd = sNote.usd;
     const t1 = this.now();

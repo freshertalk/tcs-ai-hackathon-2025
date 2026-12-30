@@ -22,11 +22,16 @@
 const crypto = require("node:crypto");
 const { makeClient, providerOf, isFree } = require("./providers");
 const { featureOf, FEATURES } = require("./brains");
+const { withOutsideRule, WEB_RULE } = require("./contract");
 
 const NAME = "ai/engine.json";
 const LANES = { anthropic: 6, nvidia: 3 }; // calls in flight per key; the free NVIDIA models have a low rate limit; every other key: DEFAULT_LANE
 const DEFAULT_LANE = 6;
 const RECENT = 40;
+// 30 Dec 2026: the same figures should give the same reading. These features ask for a low temperature; each client sends it only
+// where its company takes one (providers.js), and never to Claude, whose models refuse any but their own.
+const STEADY = new Set(["strategist", "decision", "ensemble-live", "ensemble-research", "tradedecision", "exit", "exit-levels", "picks", "scanner", "coach", "copilot", "stock-research", "research"]);
+const LOW = 0.1;
 const CACHE_MS = 15 * 60000; // an identical request within this reuses the answer already paid for
 const CACHE_MAX = 300;
 
@@ -167,7 +172,11 @@ class Engine {
       // subject: { symbol, last, by } — what the request is about, for the shared research (never sent to the model)
       const { fresh = false, subject = null, ...a } = args || {};
       // the owner's brains and the desk's knowledge base for this feature go with every request
-      const sent = compose && this.ai.brains ? { ...a, system: this.ai.brains.compose(a.system || "") + (typeof this.ai.brains.knowledgeFor === "function" ? this.ai.brains.knowledgeFor(a.system || "") : "") } : a;
+      const sent = compose && this.ai.brains ? { ...a, system: this.ai.brains.compose(a.system || "") + (typeof this.ai.brains.knowledgeFor === "function" ? this.ai.brains.knowledgeFor(a.system || "") : "") } : { ...a };
+      // text written by others is marked where the prompt is built; the sentence that says what it is goes with it from here
+      sent.system = withOutsideRule(sent.system, sent.user);
+      const kind = featureOf(a.system || "") || (EXTRA.get(a.system || "") || {}).id || feature;
+      if (STEADY.has(kind) && sent.temperature === undefined) sent.temperature = LOW;
       const key = this._key([pid, model || client.model || "", sent.system || "", sent.user || "", sent.schema || null, (sent.images || []).map((i) => crypto.createHash("sha256").update(String(i.data || "")).digest("hex"))]);
       const now = Date.now();
       const hit = this.cache.get(key);
@@ -200,7 +209,7 @@ class Engine {
         this.inflight.delete(key);
       }
     };
-    if (typeof client.search === "function") w.search = (args = {}) => run("search", args, (a) => client.search(a));
+    if (typeof client.search === "function") w.search = (args = {}) => run("search", args, (a) => client.search({ ...a, system: `${a.system || ""}\n\n${WEB_RULE}` }));
     // 5 Dec 2026, Chat Trade: one round of a tool-using conversation. Through the same guard, lane and board as every request,
     // but never cached or shared (each round answers a live conversation) and never given brains (its instructions are frozen
     // for the whole conversation).

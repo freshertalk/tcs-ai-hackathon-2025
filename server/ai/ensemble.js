@@ -36,6 +36,7 @@ const { buildOutlook } = require("../market/outlook");
 const { sheet } = require("./research");
 const { barStart } = require("../market/intraday");
 const G = require("./grounded");
+const { markOutside } = require("./contract");
 const { tell, trackOf, planOf, costPct } = require("./opinions");
 const { onArrival, gone } = require("./arrival");
 const KC = require("../market/situation");
@@ -755,7 +756,7 @@ class Ensemble {
     let askedAt = null;
     if (analysts.length) {
       const brief = live ? await this._liveBrief(symbol, det) : await this._researchBrief(symbol, det, job.withAccount !== false);
-      const user = `${live ? "Live" : "Next-session"} snapshot for ${symbol}:\n\n${JSON.stringify(brief)}\n\n---\n\nGive your reading.`;
+      const user = `${live ? "Live" : "Next-session"} snapshot for ${symbol}:\n\n${JSON.stringify(markOutside(brief))}\n\n---\n\nGive your reading.`;
       const sent = G.contextOf(brief, { last: det.last, atr: live ? det.stats && det.stats.dailyAtr : det.range && det.range.atr, circuit: live ? det.circuit : null });
       askedAt = ai.now();
       const system = live ? LIVE_SYSTEM : RESEARCH_SYSTEM;

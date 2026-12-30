@@ -16,6 +16,7 @@ const crypto = require("crypto");
 const { AiError } = require("./client");
 const { buildDirection } = require("../market/direction");
 const G = require("./grounded");
+const { markOutside, outside } = require("./contract");
 const { tell, trackOf } = require("./opinions");
 
 const KEEP = 20;
@@ -233,7 +234,7 @@ class Research {
         row.direction = buildDirection({ sheet: row.sheet, edge, profile, market: tide });
         if (client) {
           job.step = "analysis";
-          const user = `Trading-skills file:\n\n${ai.playbook.read()}\n\n---\n\n${job.phase === "pre" ? "PRE-MARKET" : "POST-MARKET"} research for ${symbol}. Data sheet:\n\n${JSON.stringify(brief)}\n\n---\n\nThe desk's own multi-lens direction (arithmetic on the readings, including the forward-tested measured odds) — agree or disagree with it, and say why:\n\n${JSON.stringify(row.direction)}\n\n---\n\nWrite the research note for ${symbol}.`;
+          const user = `Trading-skills file:\n\n${ai.playbook.read()}\n\n---\n\n${job.phase === "pre" ? "PRE-MARKET" : "POST-MARKET"} research for ${symbol}. Data sheet:\n\n${JSON.stringify(markOutside(brief))}\n\n---\n\nThe desk's own multi-lens direction (arithmetic on the readings, including the forward-tested measured odds) — agree or disagree with it, and say why:\n\n${JSON.stringify(row.direction)}\n\n---\n\nWrite the research note for ${symbol}.`;
           // 30 Dec 2026: its levels and triggers must be prices that were sent (server/ai/grounded.js)
           const sent = G.contextOf({ brief, direction: row.direction }, { last: verdict.last, atr: verdict.movement ? verdict.movement.atr : null, circuit: job.phase === "pre" ? verdict.circuit : null });
           const triggers = (x) => ["long", "short"].flatMap((side) => G.textPlanProblems((x.plan || {})[`${side}_trigger`], sent, { side }));
@@ -284,7 +285,7 @@ class Research {
         } catch (_) {
           market = null;
         }
-        const facts = { phase: job.phase, market, world: ai.worldSummary() || null, stocks: noted.map((s) => ({ symbol: s.symbol, bias: s.note.bias, conviction: s.note.conviction, summary: s.note.summary, levels: s.note.levels, plan: s.note.plan, risks: s.note.risks })) };
+        const facts = { phase: job.phase, market, world: outside(ai.worldSummary() || null), stocks: noted.map((s) => ({ symbol: s.symbol, bias: s.note.bias, conviction: s.note.conviction, summary: s.note.summary, levels: s.note.levels, plan: s.note.plan, risks: s.note.risks })) };
         const a = await client.ask({ system: SUMMARY_SYSTEM, user: JSON.stringify(facts), schema: SUMMARY_SCHEMA, effort: "medium", maxTokens: 8000 });
         const d = a.data;
         const pair = (x) => (Array.isArray(x) ? x : []).slice(0, 6).map((y) => ({ symbol: str(y.symbol, 30), why: str(y.why, 400) }));

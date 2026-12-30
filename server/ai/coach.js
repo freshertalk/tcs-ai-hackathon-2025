@@ -11,6 +11,7 @@
 
 const crypto = require("crypto");
 const { AiError } = require("./client");
+const { markOutside } = require("./contract");
 const KC = require("../market/situation");
 
 /** The knowledge base's checks on a stock from its verdict, as short lines (null when none speaks). */
@@ -172,9 +173,9 @@ class Coach {
         openOrders: (account.orders || []).filter((o) => ["OPEN", "TRIGGER PENDING"].includes(o.status)).map((o) => ({ symbol: o.symbol, side: o.side, type: o.type, quantity: o.pending, price: o.price, trigger: o.trigger, product: o.product })).slice(0, 20),
         positions,
         holdings: holdingRows,
-        world: this.ai.worldSummary() || null,
+        worldToday: this.ai.worldSummary() || null,
       };
-      const answer = await client.ask({ system: COACH_SYSTEM, user: `Trading-skills file:\n\n${this.ai.playbook.read()}\n\n---\n\nThe book now:\n\n${JSON.stringify(facts)}\n\n---\n\nRead every open position, then the holdings.`, schema: COACH_SCHEMA, effort: "medium", maxTokens: 12000 });
+      const answer = await client.ask({ system: COACH_SYSTEM, user: `Trading-skills file:\n\n${this.ai.playbook.read()}\n\n---\n\nThe book now:\n\n${JSON.stringify(markOutside(facts))}\n\n---\n\nRead every open position, then the holdings.`, schema: COACH_SCHEMA, effort: "medium", maxTokens: 12000 });
       const d = answer.data;
       const bySym = new Map(positions.map((p) => [`${p.symbol}|${p.product}`, p]));
       const rows = (Array.isArray(d.positions) ? d.positions : []).slice(0, MAX_POS).map((x) => {

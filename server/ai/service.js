@@ -48,6 +48,7 @@ const { Review } = require("./review");
 const { Decision } = require("./decision");
 const { Ensemble } = require("./ensemble");
 const G = require("./grounded");
+const { markOutside, outsideText } = require("./contract");
 const { Opinions, tell, planOf } = require("./opinions");
 const { DayReview } = require("./dayreview");
 const { LearnWriter } = require("./learnai");
@@ -982,7 +983,7 @@ class AiService {
     const stamp = `${ist.toISOString().slice(0, 10)} ${ist.toISOString().slice(11, 16)}`;
     const weekday = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][ist.getUTCDay()];
     const found = await searcher.search({ system: WORLD_SYSTEM, user: `It is ${weekday} ${stamp} India time. Prepare the brief.` });
-    const shaped = await client.ask({ system: WORLD_SHAPE_SYSTEM, user: `Brief:\n\n${found.text}`, schema: WORLD_SCHEMA, maxTokens: 6000, effort: "low", fresh: refresh });
+    const shaped = await client.ask({ system: WORLD_SHAPE_SYSTEM, user: `Brief:\n\n${outsideText(found.text)}`, schema: WORLD_SCHEMA, maxTokens: 6000, effort: "low", fresh: refresh });
     const d = shaped.data;
     const str = (x, n) => String(x == null ? "" : x).slice(0, n);
     const out = {
@@ -1059,7 +1060,7 @@ class AiService {
     const moving = move ? ` The share is at ${move.last}, ${move.changePct >= 0 ? "up" : "down"} ${Math.abs(move.changePct).toFixed(2)}% against the previous close.` : "";
     const who = name && name.toUpperCase() !== symbol ? `${name} (NSE symbol ${symbol})` : `the company with NSE symbol ${symbol}`;
     const found = await searcher.search({ system: NEWS_SYSTEM, user: `Company: ${who}. It is ${weekday} ${stamp} India time.${moving} Check the news.`, maxUses: 5, maxTokens: 6000 });
-    const shaped = await client.ask({ system: NEWS_SHAPE_SYSTEM, user: `Brief:\n\n${found.text}`, schema: NEWS_SCHEMA, maxTokens: 4000, effort: "low", fresh: refresh });
+    const shaped = await client.ask({ system: NEWS_SHAPE_SYSTEM, user: `Brief:\n\n${outsideText(found.text)}`, schema: NEWS_SCHEMA, maxTokens: 4000, effort: "low", fresh: refresh });
     const d = shaped.data;
     const str = (x, n) => String(x == null ? "" : x).slice(0, n);
     const out = {
@@ -1236,7 +1237,7 @@ class AiService {
     const { brief, verdict } = await this.brief(symbol);
     const askedAt = this.now();
     const want = h === "both" ? "an intraday plan and a swing plan" : `${h === "intraday" ? "an intraday" : "a swing"} plan only`;
-    const user = `Trading-skills file:\n\n${this.playbook.read()}\n\n---\n\nBrief for ${symbol}:\n\n${JSON.stringify(brief)}\n\n---\n\nBuild the strategy for ${symbol}. Give ${want}.`;
+    const user = `Trading-skills file:\n\n${this.playbook.read()}\n\n---\n\nBrief for ${symbol}:\n\n${JSON.stringify(markOutside(brief))}\n\n---\n\nBuild the strategy for ${symbol}. Give ${want}.`;
 
     const day = verdict.day || {};
     const ctx = { last: verdict.last, atr: verdict.movement.atr, circuit: verdict.circuit, session: day.session || null };

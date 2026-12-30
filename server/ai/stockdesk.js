@@ -14,6 +14,7 @@ const { providerOf, isFree, COMPANY_ORDER } = require("./providers");
 const { AiError } = require("./client");
 const { tag, askInTurn } = require("./engine");
 const G = require("./grounded");
+const { markOutside } = require("./contract");
 const { tell, trackOf } = require("./opinions");
 const { onArrival, gone, goneNote } = require("./arrival");
 
@@ -137,7 +138,7 @@ class StockDesk {
     const { dossier, ...rest } = figures || {};
     const sections = { ...(dossier && typeof dossier === "object" ? dossier : {}), ...rest };
     const ctx = checkedAgainst(sections);
-    const request = { system: SYSTEM, user: `THE DESK'S RESEARCH ON THIS STOCK (data):\n${G.fitText(sections, MAX_DATA, ORDER)}`, schema: SCHEMA, maxTokens: 4000, effort: "high" };
+    const request = { system: SYSTEM, user: `THE DESK'S RESEARCH ON THIS STOCK (data):\n${G.fitText(markOutside(sections), MAX_DATA, ORDER)}`, schema: SCHEMA, maxTokens: 4000, effort: "high" };
     // the company's models in turn, through the engine's one loop (phase 5)
     let last = null;
     const askedAt = typeof this.ai.now === "function" ? this.ai.now() : 0;

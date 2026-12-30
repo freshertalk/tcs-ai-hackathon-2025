@@ -13,6 +13,7 @@ const { providerOf, isFree, COMPANY_ORDER } = require("./providers");
 const { AiError } = require("./client");
 const { tag, askInTurn } = require("./engine");
 const { fitText, markAll, contextOf } = require("./grounded");
+const { markOutside } = require("./contract");
 
 const FREE = "nvidia";
 const TIMEOUT = 150000;
@@ -86,7 +87,7 @@ class PageDesk {
       const back = pid === FREE ? this.ai._settings().aiFreeBackup : null;
       if (back && this.ai.validModel(pid, back)) models.push(back);
     }
-    const request = { system, user: `THE PAGE'S FIGURES (data):\n${fitText(figures, 60000)}`, schema: SCHEMA, maxTokens: 3500, effort: "high" };
+    const request = { system, user: `THE PAGE'S FIGURES (data):\n${fitText(markOutside(figures), 60000)}`, schema: SCHEMA, maxTokens: 3500, effort: "high" };
     // the company's models in turn, through the engine's one loop (phase 5)
     let last = null;
     try {

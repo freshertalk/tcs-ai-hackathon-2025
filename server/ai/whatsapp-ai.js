@@ -6,6 +6,7 @@
 // no broker.
 
 const { askDefault } = require("./mixture");
+const { markOutside } = require("./contract");
 
 const SYSTEM = `You read a day trader's OPEN POSITIONS on the NSE (India) for a short WhatsApp update they read on their phone while away from the desk. For each position you get the numbers: side, quantity, average, last price, P&L, volume, the share of buyers vs sellers in the order book, 5-minute RSI, VWAP, the desk's live call, the nearest support and resistance, and the session clock.
 
@@ -23,7 +24,7 @@ const SCHEMA = {
 
 /** Ask the default model for each position's action and note. */
 async function adviseAll(ai, facts) {
-  const r = await askDefault(ai, { system: SYSTEM, user: `Open positions and the market now:\n${JSON.stringify(facts)}\n\nGive the update.`, schema: SCHEMA, maxTokens: 2000, timeoutSec: 60 });
+  const r = await askDefault(ai, { system: SYSTEM, user: `Open positions and the market now:\n${JSON.stringify(markOutside(facts))}\n\nGive the update.`, schema: SCHEMA, maxTokens: 2000, timeoutSec: 60 });
   if (!r.data) return { ok: false, models: r.tried || [] };
   const out = {};
   for (const p of r.data.positions || []) {

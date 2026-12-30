@@ -20,6 +20,7 @@
 
 const { askDefault, team } = require("./mixture");
 const G = require("./grounded");
+const { markOutside } = require("./contract");
 const { tell } = require("./opinions");
 const { onArrival } = require("./arrival");
 
@@ -118,7 +119,7 @@ class ExitAdvisor {
   async advise(snapshot, { fresh = false } = {}) {
     const ctx = G.contextOf(snapshot, { last: snapshot && snapshot.position ? snapshot.position.last : null });
     const askedAt = this.ai.now ? this.ai.now() : 0;
-    const ask = (more) => askDefault(this.ai, { system: SYSTEM, user: `The position now:\n${JSON.stringify(snapshot)}\n\nKeep it, or leave?${more}`, schema: SCHEMA, maxTokens: 3000, effort: "low", timeoutSec: 45, fresh, subject: subjectOf(snapshot) });
+    const ask = (more) => askDefault(this.ai, { system: SYSTEM, user: `The position now:\n${JSON.stringify(markOutside(snapshot))}\n\nKeep it, or leave?${more}`, schema: SCHEMA, maxTokens: 3000, effort: "low", timeoutSec: 45, fresh, subject: subjectOf(snapshot) });
     const { answer: r, problems } = await G.askTwice(ask, (a) => (a.data ? exitProblems(a.data, snapshot, ctx) : []));
     if (!r.data) return null;
     // "hold" and "tighten" are followed as the position held on for thirty minutes, the other two as closing it now; beside it the
@@ -149,7 +150,7 @@ class ExitAdvisor {
    *            outlook, confidence, summary, by, cached } or null when no model answered
    */
   async research(snapshot, { fresh = false } = {}) {
-    const r = await askDefault(this.ai, { system: LEVELS_SYSTEM, user: `The position and the desk's level map now:\n${JSON.stringify(snapshot)}\n\nWhere should this trade be exited?`, schema: LEVELS_SCHEMA, maxTokens: 4000, effort: "medium", timeoutSec: 60, fresh, subject: subjectOf(snapshot) });
+    const r = await askDefault(this.ai, { system: LEVELS_SYSTEM, user: `The position and the desk's level map now:\n${JSON.stringify(markOutside(snapshot))}\n\nWhere should this trade be exited?`, schema: LEVELS_SCHEMA, maxTokens: 4000, effort: "medium", timeoutSec: 60, fresh, subject: subjectOf(snapshot) });
     if (!r.data) return null;
     const d = r.data;
     const one = (x) => (x && typeof x === "object" ? { anchor: str(x.anchor, 8), price: price(x.price), why: str(x.why, 240) } : null);

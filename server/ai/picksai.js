@@ -14,6 +14,7 @@
 
 const { askDefault, team } = require("./mixture");
 const { markPicks } = require("./grounded");
+const { markOutside } = require("./contract");
 const { tellPicks } = require("./opinions");
 
 const SYSTEM = `You are the research desk's reviewer on a private NSE (India) intraday trading desk. The desk has ranked its candidates for the session — stocks to trade long or short intraday (MIS: in and out the same session) — with arithmetic on each stock's daily history, its live quote and the desk's own engines (the live call, the measured odds of the day's set-ups, the intraday plan and its record, the Live Pulse), weighed with the NSE forecast from the world (GIFT Nifty, the US, Asia), the market's tide, sectors and the news. Your job is the senior trader's last look before the list goes out.
@@ -65,7 +66,7 @@ class PicksReviewer {
    * @returns { picks: [{ symbol, keep, thesis, risk, confidence }], summary, marketView, by, cached } or null
    */
   async review(input, { fresh = false } = {}) {
-    const r = await askDefault(this.ai, { system: SYSTEM, user: `The desk's candidates and the market:\n${JSON.stringify(input)}\n\nYour list?`, schema: SCHEMA, maxTokens: 5000, effort: "low", timeoutSec: 90, fresh, subject: { none: true } });
+    const r = await askDefault(this.ai, { system: SYSTEM, user: `The desk's candidates and the market:\n${JSON.stringify(markOutside(input))}\n\nYour list?`, schema: SCHEMA, maxTokens: 5000, effort: "low", timeoutSec: 90, fresh, subject: { none: true } });
     if (!r.data) return null;
     if (r.spec) tellPicks(this.ai, "picks", r.spec.id, r.data, input); // kept or dropped: followed against the desk's own list
     const d = markPicks(r.data, input); // a price or a success rate that was not sent is marked as such (30 Dec 2026)
