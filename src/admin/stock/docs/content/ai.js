@@ -310,9 +310,9 @@ export const AI = [
         who: "The server’s weighing step.",
         when: "After the analyst has answered or every model has failed.",
         steps: [
-          "Rows are the desk’s engine plus the AI analyst. **Engine weight 3**; its factor is its confidence ÷ 100, limited to 0.3–1.0. **Analyst weight** = its record weight (1 until enough record) × **1.5** (it has read the news); its factor from confidence: **low 0.5, medium 0.75, high 1.0** (missing = 0.5).",
+          "Rows are the desk’s engine plus the AI analyst. Both start level: **weight** = its record weight (1 until enough record) × **1.5**, so neither can call a side alone. The engine’s factor is its confidence ÷ 100, limited to 0.3–1.0; the analyst’s factor from confidence: **low 0.5, medium 0.75, high 1.0** (missing = 0.5).",
           "**Score** = round(sum of direction × factor × weight ÷ sum of weights × 100), with direction +1 up, −1 down, 0 sideways: −100 to +100.",
-          "**Agreement** = the share of total **weight** on the single most-weighted side, in percent (factors do not enter).",
+          "**Agreement** = the share of total **weight** on the single most-weighted side, in percent (factors do not enter). With no AI answer it is not given: one voice always agrees with itself.",
           "**Lean** = up if the score is at or above the lean threshold, down if at or below minus it. **Live:** lean 25, call 30, agreement 60. **Research:** lean 22, call 25, agreement 60.",
           "**Confidence** = agreement × (smaller of |score| and 60, ÷ 60) × 0.5 + agreement × 0.5, limited to 0–100.",
           "**Gates:** the engine’s own gates, plus: if the weighted lean is up while the engine leans down (or the reverse), “two methods disagreeing is a reason to stand aside.” Any gate shuts the call.",
@@ -336,13 +336,14 @@ export const AI = [
       { logic: {
         title: "How calls are scored and how each model earns weight",
         who: "The server — by arithmetic.",
-        when: "Only in live Zerodha mode, at most 8 predictions per pass, and **only when the AI Brain ⚙ panel is opened** — not on a timer.",
+        when: "Only in live Zerodha mode: every evening after the close, and when the AI Brain ⚙ panel is opened (at most 8 calls a pass).",
         steps: [
           "Every finished run is saved (newest 400) with each voter’s bias and the final call. A **live** call is scored against the price **30 minutes later**; a **next-session** call once that session has closed (close against the previous close).",
-          "A move smaller than **0.08%** (live) or **0.25%** (research) is **flat**. An up or down bias is right if price moved its way by at least that much, wrong if the other way. A **sideways** bias is right if the move is under the threshold, otherwise wrong (never flat).",
-          "A tally is kept per voter (the engine and each model that answered) and for the final call when it was not wait. **Weight from record:** weight is 1 until the analyst has **20 decided calls** (right plus wrong); then weight = 1 + (right ÷ decided − 0.5) × 1.5, limited to **0.4–1.6**. The engine’s weight stays fixed at 3.",
+          "An up or down bias is **right** only if price moved its way by more than a round trip costs (charges and slippage, about **0.12%**), otherwise wrong. A **sideways** bias is right if the move stayed within that cost (research: within **0.25%**).",
+          "A tally is kept per voter (the engine and each model that answered) and for the final call when it was not wait. **Weight from record:** weight is 1 until there are **20 scored calls**; then weight = 1 + (right ÷ scored − 0.5) × 1.5, limited to **0.4–1.6**, for the engine and the models alike. Calls of the last **60 days** count in full, older ones half.",
+          "**Every AI opinion after costs:** each buy, sell or leave-it given anywhere on the desk is followed after the close on 1-minute bars, after charges and slippage, beside the desk’s own call at that moment. From **30 opinions over 10 sessions** a model whose average is below doing nothing is shown as “has not helped so far” and its weight goes to 0.4.",
         ],
-        limits: "A flat outcome counts neither way. Scoring is lazy and small-sample; “too few” is shown until enough calls exist.",
+        limits: "“Too few” is shown until enough calls exist.",
       } },
       { h: "If something fails" },
       { ul: [

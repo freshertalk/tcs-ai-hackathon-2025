@@ -324,9 +324,11 @@ function Pane({ kind, floor, run, symbol }) {
             </div>
             <ScoreBar score={shown.score} label="Weighted lean" />
             <div className="ab-call__meta">
-              <span data-tip="How much of the weight sits on the winning side. Agreement is not a probability of profit.">
-                <b>{shown.agreement}%</b> agree
-              </span>
+              {isNum(shown.agreement) && (
+                <span data-tip={final ? "How much of the weight sits on the winning side. Agreement is not a probability of profit." : "How many of the desk’s own readings point the same way. Not a probability of profit."}>
+                  <b>{shown.agreement}%</b> {final ? "agree" : "of its readings agree"}
+                </span>
+              )}
               <span>
                 lean <b>{shown.score > 0 ? "+" : ""}{shown.score}</b>
               </span>
@@ -489,7 +491,6 @@ function Settings({ onClose }) {
                   <th scope="col">Analyst</th>
                   <th scope="col" className="is-num">Right</th>
                   <th scope="col" className="is-num">Wrong</th>
-                  <th scope="col" className="is-num">Flat</th>
                   <th scope="col" className="is-num">Accuracy</th>
                   <th scope="col" className="is-num">Weight</th>
                 </tr>
@@ -500,7 +501,6 @@ function Settings({ onClose }) {
                     <th scope="row">{r.name}</th>
                     <td className="is-num">{r.right}</td>
                     <td className="is-num">{r.wrong}</td>
-                    <td className="is-num">{r.flat}</td>
                     <td className="is-num">{r.accuracyPct === null ? "—" : `${r.accuracyPct}%`}</td>
                     <td className="is-num">{r.counted ? r.weight : "1 (too few)"}</td>
                   </tr>
@@ -510,7 +510,7 @@ function Settings({ onClose }) {
           </div>
           <p className="ab-dim">
             A live call is scored against the price 30 minutes later, a next-session call against that session’s close. An analyst’s say in the weighing rises or falls with its own record once it
-            has {s.record.minDecided} decided calls — until then every analyst counts the same. A flat outcome counts neither way.
+            has {s.record.minDecided} scored calls — until then every one counts the same. Right means the move paid for the charges and slippage. The last 60 days count in full, older calls half.
           </p>
         </>
       )}
@@ -625,7 +625,7 @@ export default function AiBrain({ symbol, live, marketHours, only = null, foldab
       <span className={`ab-mini ab-mini--${toneOf(s.call, s.lean)}`}>
         <small>{kind === "live" ? "Next 30 min" : "Next session"}</small>
         <b>{WORD[s.call] || s.call}</b>
-        <small>{s.agreement}%</small>
+        {isNum(s.agreement) && <small>{s.agreement}%</small>}
       </span>
     );
   };

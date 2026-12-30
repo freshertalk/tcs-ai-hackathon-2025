@@ -221,7 +221,7 @@ test("two pieces of work on one record do not take each other's back: the day bo
   const { Ensemble } = require("../ai/ensemble");
   const at = "2026-12-30T05:00:00.000Z";
   const pred = (id) => ({ id, kind: "live", symbol: "SBIN", at, date: "2026-12-30", price: 100, call: "long", votes: { engine: "up" }, names: { engine: "The desk's engine" }, scored: null });
-  let state = { day: {}, preds: [pred("p1")], tally: {} };
+  let state = { day: {}, preds: [pred("p1")], days: {}, names: {} };
   const e = Object.create(Ensemble.prototype);
   e._state = () => JSON.parse(JSON.stringify(state));
   e._save = (s) => (state = JSON.parse(JSON.stringify(s)));
@@ -232,10 +232,10 @@ test("two pieces of work on one record do not take each other's back: the day bo
   } } };
   assert.deepEqual(await Promise.all([e.score(), e.score()]), [1, 1], "the same run, not two");
   assert.deepEqual(state.preds.map((p) => [p.id, Boolean(p.scored)]), [["p1", true], ["p2", false]]);
-  assert.equal(state.tally.engine.right, 1);
+  assert.equal(state.days["2026-12-30"].engine.right, 1);
   assert.equal(await e.score(), 1);
-  assert.equal(state.tally.engine.right, 2);
-  assert.equal(state.tally.final.right, 2);
+  assert.equal(state.days["2026-12-30"].engine.right, 2);
+  assert.equal(state.days["2026-12-30"].final.right, 2);
 });
 
 test("a saved day whose trades changed in the journal is built again, once, and keeps its notes, margin and market", async () => {

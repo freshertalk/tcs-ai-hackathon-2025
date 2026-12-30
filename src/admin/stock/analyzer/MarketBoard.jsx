@@ -77,8 +77,8 @@ function AiChips({ res }) {
     const x = res[k];
     if (!x) return null;
     return (
-      <span key={k} className={`mb-aichip mb-aichip--${/^long/.test(x.call) ? "up" : /^short/.test(x.call) ? "down" : x.lean}`} data-tip={`${k === "live" ? "AI Live (next 30 min)" : "AI Research (next session)"}: ${x.agreement}% agree, ${x.mode === "ensemble" ? `${x.n} AI analysts + the desk's arithmetic` : "desk's arithmetic only"}`}>
-        {k === "live" ? "L" : "R"} {SHORT[x.call] || x.call} {x.agreement}%
+      <span key={k} className={`mb-aichip mb-aichip--${/^long/.test(x.call) ? "up" : /^short/.test(x.call) ? "down" : x.lean}`} data-tip={`${k === "live" ? "AI Live (next 30 min)" : "AI Research (next session)"}: ${x.agreement === null ? "" : `${x.agreement}% agree, `}${x.mode === "ensemble" ? `${x.n} AI analysts + the desk's arithmetic` : "desk's arithmetic only"}`}>
+        {k === "live" ? "L" : "R"} {SHORT[x.call] || x.call}{x.agreement === null ? "" : ` ${x.agreement}%`}
       </span>
     );
   });

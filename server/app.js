@@ -3379,9 +3379,15 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
           quietOnly: true,
           due: () => {
             const n = ai.opinions.due().length;
-            return n ? `${n} session${n === 1 ? "" : "s"} of AI opinions without a result` : "";
+            const calls = ai.ensemble.due().length;
+            if (n) return `${n} session${n === 1 ? "" : "s"} of AI opinions without a result`;
+            return calls ? `${calls} call${calls === 1 ? "" : "s"} of AI Live and AI Research without a result` : "";
           },
-          run: () => withPriority("background", () => ai.opinions.score()),
+          run: () =>
+            withPriority("background", async () => {
+              await ai.opinions.score();
+              await ai.ensemble.scoreAll();
+            }),
         },
         {
           id: "level-learner",
