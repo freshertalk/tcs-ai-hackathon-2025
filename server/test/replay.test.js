@@ -19,8 +19,8 @@ function history(n, lastDate, seed = 99) {
   let p = 80;
   for (let i = 0; i < n; i += 1) {
     const o = p;
-    p = p * (1 + (0.08 + (rnd() - 0.5) * 1.6) / 100);
-    out.push({ t: dayN(i), o, h: Math.max(o, p) * 1.004, l: Math.min(o, p) * 0.996, c: p, v: 400000 });
+    p = p * (1 + (0.08 + (rnd() - 0.5) * 3) / 100);
+    out.push({ t: dayN(i), o, h: Math.max(o, p) * 1.008, l: Math.min(o, p) * 0.992, c: p, v: 400000 });
   }
   // end exactly on lastDate
   const shift = (Date.parse(`${lastDate}T00:00:00Z`) - Date.parse(`${out[n - 1].t}T00:00:00Z`)) / 86400000;
@@ -86,13 +86,15 @@ test("each fresh 'in play' call becomes one trade: entered at that close, stop o
     assert.equal(t.entry, full.steps[k].price, "entered at the close where the call appeared");
     assert.ok(t.side === "long" ? t.stop < t.entry : t.stop > t.entry);
     assert.ok(near(t.riskPerShare, Math.abs(t.entry - t.stop)));
-    if (t.target !== null) assert.ok(near(Math.abs(t.target - t.entry), t.riskPerShare, 0.02), "the target is 1R away");
+    // 30 Dec 2026: the target is where a strong run ends, worth at least the risk after costs, and the stop is never inside the noise
+    assert.ok(Math.abs(t.target - t.entry) > t.riskPerShare, "the target pays more than the risk");
+    assert.ok(t.riskPerShare >= 0.34 * atr, `the stop is at least 0.35 of a normal day away (${t.riskPerShare} of ${atr})`);
     assert.ok(t.at >= prevExit, "one trade at a time");
     prevExit = t.exitAt;
     // the result, in multiples of the risk
     const dir = t.side === "long" ? 1 : -1;
     assert.ok(near(t.r, (dir * (t.exit - t.entry)) / Math.abs(t.entry - t.stop), 0.03), JSON.stringify(t));
-    if (t.why === "target") assert.ok(near(t.r, 1, 0.02));
+    if (t.why === "target") assert.ok(t.r > 1);
     if (t.why === "stop") assert.ok(t.r <= -0.98);
     if (t.why === "square-off") assert.equal(t.exitAt, "15:10"); // the last bar before the 3:12 PM square-off (since 3 August 2026)
     // costs: an assumed share of the position's value, expressed against the risk taken
@@ -169,7 +171,7 @@ test("stop before target: a bar that touches both counts as a stop, and a gap th
   const win = rerun((k, t) => [bar(k + 1, t.entry, Math.max(t.entry, t.target) + 0.01, Math.min(t.entry, t.target) - 0.01, t.target)]);
   assert.equal(win.why, "target");
   assert.equal(win.exit, win.target);
-  assert.ok(near(win.r, 1, 0.02));
+  assert.ok(near(win.r, Math.abs(win.target - win.entry) / win.riskPerShare, 0.02) && win.r > 1);
   assert.ok(win.netR < win.r, "and costs come off even a winner");
 });
 

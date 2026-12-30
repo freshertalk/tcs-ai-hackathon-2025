@@ -35,15 +35,18 @@
 // short-lived by their evidence, so they carry a TIME LIMIT (`hold`, in bars): out at that bar's close when neither
 // the stop nor the target came first — in the backtest and in the live record alike (market/tradecore.js settle).
 //
-// Each signal comes at a bar's close with a side, the entry (that close), a stop behind the structure
-// (kept between a quarter and 1.6 ATR away), a target (1.5R, or the natural one for the fades) and its
-// quality. The backtest enters at the NEXT bar's open, exits at the stop (first, if both fall in one bar),
+// Each signal comes at a bar's close with a side, the entry (that close), a stop behind the structure, a target and its quality.
+// The stop and the target are the one rule every engine asks (market/planner.js): the stop never inside a third of the day's
+// usual range, the target where a strong run from there ends (or the fade's natural one). A set-up that fires when
+// what is left of the day no longer pays for the risk is not a set-up. The backtest enters at the NEXT bar's open, exits at the stop (first, if both fall in one bar),
 // the target or 3:15 PM, one trade per set-up, side and stock a day, and counts the round trip's charges
 // on ₹1 lakh — the exact Zerodha-style calculation is handed in by server/setuplab.js (this folder may
 // not load the trading module); a rough 0.1% of turnover stands in when none is. Pure arithmetic: no AI,
 // no network, no timer, no order.
 
 const I = require("./indicators");
+const PLAN = require("./planner"); // 30 Dec 2026: one rule for every stop and target (docs 52)
+const COSTS = require("./costs");
 
 const IST = 5.5 * 3600 * 1000;
 const FROM = 570; // 9:30
@@ -264,22 +267,11 @@ function detect(P, i) {
   const add = (id, side, stop0, why, target0 = null, rrWanted = 1.5, hold = null) => {
     const long = side === "long";
     const entry = x.c;
-    let stop = stop0;
-    let risk = long ? entry - stop : stop - entry;
-    if (!num(risk) || risk < 0.25 * a) {
-      stop = long ? entry - 0.4 * a : entry + 0.4 * a;
-      risk = 0.4 * a;
-    }
-    if (risk > 1.6 * a) {
-      stop = long ? entry - 1.6 * a : entry + 1.6 * a;
-      risk = 1.6 * a;
-    }
-    let target = long ? entry + rrWanted * risk : entry - rrWanted * risk;
-    // the fades have a natural target (yesterday's close, VWAP): used when it is 1R to 3R away
-    if (num(target0)) {
-      const rr = (long ? target0 - entry : entry - target0) / risk;
-      if (rr >= 1 && rr <= 3) target = target0;
-    }
+    // a set-up held for minutes is given what a strong run makes in those minutes; the momentum ones aim at the further target
+    const p = PLAN.planOf({ side, entry, stop: stop0, atr: num(P.dAtr[i]) ? P.dAtr[i] : 7 * a, min: m, left: hold ? hold * 5 : null, natural: target0 });
+    if (!p || !p.ok || !p.targets.length) return;
+    const { stop, risk } = p;
+    const target = rrWanted > 2 && p.targets.length > 1 ? p.targets[1] : p.targets[0];
     const morning = (m >= EARLY && m < 690) || (m >= 810 && m < 870);
     const withTrend = long ? trendUp : trendDn;
     const vwapSide = long ? entry >= vw : entry <= vw;
@@ -426,7 +418,8 @@ function roughCost(entry, exit, qty) {
  * Every set-up on these bars, traded by the rules: next bar's open, stop first, target, or 3:15 PM.
  * @returns trades [{ symbol, id, side, date, min, how, R (after costs), grossR, costR }]
  */
-function backtest(bars, { symbol = "", notional = 100000, cost = roughCost } = {}) {
+function backtest(bars, { symbol = "", notional = 100000, cost = roughCost, slipPct = COSTS.SLIP_PCT } = {}) {
+  const slip = slipPct / 100; // what each market order gives away (30 Dec 2026: the lab counted charges alone)
   const P = prep(bars);
   const trades = [];
   const taken = new Set();
@@ -438,7 +431,8 @@ function backtest(bars, { symbol = "", notional = 100000, cost = roughCost } = {
       const j0 = i + 1;
       if (P.day[j0] !== P.day[i]) continue;
       const long = s.side === "long";
-      const entry = P.b[j0].o;
+      const sg = long ? 1 : -1;
+      const entry = P.b[j0].o * (1 + sg * slip);
       const risk = long ? entry - s.stop : s.stop - entry;
       if (!(risk > 0)) continue; // it opened through the stop: no trade
       const rr = s.rr || 1.5;
@@ -473,6 +467,7 @@ function backtest(bars, { symbol = "", notional = 100000, cost = roughCost } = {
         }
       }
       if (exit === null) exit = P.b[last].c;
+      if (how !== "target") exit *= 1 - sg * slip; // a target is a limit order; the stop and the clock are market orders
       const qty = Math.max(1, Math.floor(notional / entry));
       const gross = (long ? exit - entry : entry - exit) * qty;
       const paid = cost(entry, exit, qty, long);

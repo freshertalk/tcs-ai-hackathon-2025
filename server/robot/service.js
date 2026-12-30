@@ -36,6 +36,7 @@
 
 const E = require("./engine");
 const { squareOffAt } = require("../market/session");
+const COSTS = require("../market/costs");
 const L = require("./levels");
 const I = require("./improve");
 const C = require("./compare");
@@ -606,7 +607,8 @@ class PaperRobot {
   async _study(uni, days) {
     if (typeof this.market.instruments === "function") await this.market.instruments();
     const now = this.now();
-    const have = new Set(this._tbl(STUDY).map((r) => r.id));
+    // a session studied under another fill rule is studied again (30 Dec 2026: the stop was filled at its own price through a gap)
+    const have = new Set(this._tbl(STUDY).filter((r) => r.rule === L.RULE).map((r) => r.id));
     const todayDone = istParts(now).mins >= 15 * 60 + 35;
     const today = istParts(now).date;
     const bySession = new Map(); // date → { trials: {SYM: [..]}, lasts: {}, own: {} }
@@ -639,7 +641,7 @@ class PaperRobot {
           if (pd.length < 60 || have.has(d)) return;
           const prev = { h: Math.max(...pd.map((b) => b.h)), l: Math.min(...pd.map((b) => b.l)), c: pd[pd.length - 1].c };
           const atrPrev = L.meanRange(pd);
-          const r = L.studySession(day, prev, { costPct: 0.1, atr5: atrPrev });
+          const r = L.studySession(day, prev, { costPct: COSTS.roundTripPct(), atr5: atrPrev });
           const slot = bySession.get(d) || bySession.set(d, { trials: {}, lasts: {}, own: {} }).get(d);
           slot.trials[symbol] = r.trials;
           slot.lasts[symbol] = { h: prev.h, l: prev.l, c: prev.c, atr5: r2(atrPrev) };
@@ -656,7 +658,7 @@ class PaperRobot {
     for (const [date, slot] of bySession) {
       if (Object.keys(slot.trials).length < Math.min(10, Math.ceil(uni.length / 2))) continue; // a day most stocks lack is not a session
       const agg = L.aggregate(slot.trials);
-      rows.push({ id: date, date, source: date === today ? "live" : "backfill", at: new Date(now).toISOString(), stocks: Object.keys(slot.trials).length, tests: Object.values(slot.trials).reduce((a, t) => a + t.length, 0), pooled: agg.pooled, stock: agg.stock, lasts: slot.lasts, own: slot.own });
+      rows.push({ id: date, date, rule: L.RULE, source: date === today ? "live" : "backfill", at: new Date(now).toISOString(), stocks: Object.keys(slot.trials).length, tests: Object.values(slot.trials).reduce((a, t) => a + t.length, 0), pooled: agg.pooled, stock: agg.stock, lasts: slot.lasts, own: slot.own });
     }
     this._put(STUDY, rows);
     // the Level Book keeps its newest 120 sessions (each row holds the NIFTY 100's levels; older ones only grew memory)

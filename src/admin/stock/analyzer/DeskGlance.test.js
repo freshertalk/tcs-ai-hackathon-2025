@@ -34,7 +34,7 @@ const liveVerdict = {
     score: 95,
     threshold: 35,
     movement: { open: 1460.8, vwap: 1472.9, rsi5: 73, m15Pct: 0.18, m30Pct: 0.41, orHigh: 1463.97, orLow: 1460.52, rangeUsedPct: 103 },
-    plan: { side: "long", entry: 1472.95, entryNote: "on a pullback", stop: 1465.8, riskPct: 0.49, riskPerShare: 7.15, targets: [{ label: "1R", price: 1480.1 }, { label: "2R", price: 1487.25 }] },
+    plan: { side: "long", entry: 1472.95, entryNote: "on a pullback", stop: 1465.8, riskPct: 0.49, riskPerShare: 7.15, targets: [{ label: "1", price: 1480.1 }, { label: "2", price: 1487.25 }] },
   },
 };
 const quote = { upperCircuit: 1602.65, lowerCircuit: 1311.25, buyQty: 600, sellQty: 400, volume: 1323546, open: 1460.8 };
@@ -47,8 +47,8 @@ test("the live call stands across the top with the prices to act on", () => {
   expect(within(strip).getByText("Wait for a pullback")).toBeTruthy();
   expect(strip.textContent).toMatch(/Buy on a pullback₹1,472\.95/);
   expect(strip.textContent).toMatch(/Stop-loss₹1,465\.80/);
-  expect(strip.textContent).toMatch(/Target 1R₹1,480\.10/);
-  expect(strip.textContent).toMatch(/Target 2R₹1,487\.25/);
+  expect(strip.textContent).toMatch(/Target 1₹1,480\.10/);
+  expect(strip.textContent).toMatch(/Target 2₹1,487\.25/);
   expect(strip.textContent).toMatch(/Score\+95needs ±35/);
 });
 

@@ -168,7 +168,7 @@ test("11 Dec 2026: the trading view shows what a day trader acts on, from the De
   const alpha = {
     ...base,
     quote: { ...base.quote, avgPrice: 108, buyQty: 600, sellQty: 400 },
-    live: { available: true, state: "long", side: "long", headline: "Long — in play", score: 78, threshold: 35, rsi5: 71, plan: { side: "long", entry: 110, stop: 108.9, riskPct: 1, target: 111.1, targetLabel: "1R" } },
+    live: { available: true, state: "long", side: "long", headline: "Long — in play", score: 78, threshold: 35, rsi5: 71, plan: { side: "long", entry: 110, stop: 108.9, riskPct: 1, target: 111.1, targetLabel: "1" } },
     cast: { asOf: "2026-12-11T06:10:00.000Z", h5: { minutesAhead: 4, price: 110.55, pct: 0.5, pUp: 0.6, low: 110, high: 111, lean: "up", tier: "proven", passed: false }, h15: { minutesAhead: 14, price: 111.1, pct: 1, pUp: 0.62, low: 110.2, high: 112, lean: "up", tier: "proven", passed: false } },
   };
   const beta = { ...row("BETA", -40, 28), quote: { last: 99.5, prevClose: 100, open: 101, high: 112, low: 99, volume: 250000, avgPrice: 100.5, upperCircuit: 100.5, lowerCircuit: 90 }, live: { available: true, state: "wait", side: "none", headline: "Wait", score: -5, triggers: { long: 101.2, short: 98.9 } }, cast: null };
@@ -193,7 +193,7 @@ test("11 Dec 2026: the trading view shows what a day trader acts on, from the De
   expect(cell(a, "wb-rsi")).toBe("61.05m 71");
   // the forecast's change is measured from the price now (110.00), not from when it was made
   expect(cell(a, "wb-cast")).toBe("111.10 +1.00%5m 110.55 +0.50%");
-  expect(cell(a, "wb-act")).toBe("Buy 110.00 SL 108.90Target 111.10 (1R) · risk 1%");
+  expect(cell(a, "wb-act")).toBe("Buy 110.00 SL 108.90Target 111.10 · risk 1%");
   expect(a.className).toContain("is-play-long");
   // the same reading as the Desk's head: the live call leads, the daily score under it
   expect(a.querySelector(".wb-chip").textContent).toBe("▲ LONG in play");

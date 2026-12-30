@@ -290,7 +290,7 @@ test("the live call: the Watchlist shows the call the Desk made last for the sto
   const today = "2026-11-12";
   let now = Date.parse(`${today}T10:15:00+05:30`);
   let asked = 0;
-  const day = (score) => ({ available: true, state: "long", side: "long", headline: "Long — in play", score, threshold: 35, plan: { side: "long", entry: 100, stop: 99, riskPct: 1, targets: [{ label: "1R", price: 101 }] }, movement: { vwap: 99.6, rsi5: 61.4 } });
+  const day = (score) => ({ available: true, state: "long", side: "long", headline: "Long — in play", score, threshold: 35, plan: { side: "long", entry: 100, stop: 99, riskPct: 1, targets: [{ label: "1", price: 101 }] }, movement: { vwap: 99.6, rsi5: 61.4 } });
   let desk = null; // what the Desk's own poll made last
   const market = {
     mode: () => "kite",
@@ -315,7 +315,7 @@ test("the live call: the Watchlist shows the call the Desk made last for the sto
   const first = await row();
   // its own call, with the prices to act on and the Desk's forecast beside it
   assert.equal(first.live.score, 60);
-  assert.deepEqual(first.live.plan, { side: "long", entry: 100, stop: 99, riskPct: 1, target: 101, targetLabel: "1R" });
+  assert.deepEqual(first.live.plan, { side: "long", entry: 100, stop: 99, riskPct: 1, target: 101, targetLabel: "1" });
   assert.deepEqual([first.live.vwap, first.live.rsi5], [99.6, 61]);
   assert.deepEqual(first.cast, { asOf: "x", h5: { price: 100.2 }, h15: { price: 100.6 } });
   // 20 seconds on, the Desk (open on this stock) has made a newer call: the row shows that one, without asking again

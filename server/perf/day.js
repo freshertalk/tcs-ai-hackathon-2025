@@ -28,11 +28,15 @@ function rng(seed) {
   return () => (s = (s * 16807) % 2147483647) / 2147483647;
 }
 
+// how far the made-up stocks move in a normal day, against a quiet large company: about 2.9%. On a quieter one the desk's plan rule finds no day
+// trade after the first hour (docs/architecture/52-one-plan.md), and the day has nothing to show
+const LIVELY = 1.75;
+
 /**
  * One stock's session as 375 one-minute bars. `shape` gives the price as a share of the day's usual move at a few
  * times of day (minutes from 9:15); between them the price is drawn straight, with a little noise on top.
  */
-function session(prevClose, shape, { seed = 1, usualPct = 1.4, volume = 4000, noise = 0.03, wick = 0.01 } = {}) {
+function session(prevClose, shape, { seed = 1, usualPct = 1.4 * LIVELY, volume = 4000, noise = 0.03, wick = 0.01 } = {}) {
   const rand = rng(seed);
   const unit = (prevClose * usualPct) / 100;
   const px = (m) => {
@@ -119,15 +123,16 @@ async function bootDay({ extra = {}, port: wanted = 0, noise, wick, shapes = SHA
       if (w !== 0 && w !== 6) days.push(t);
     }
     let c = close;
+    const k = index ? 1 : LIVELY;
     const rows = [];
     for (let i = days.length - 1; i >= 0; i -= 1) {
-      const prev = c / (1 + drift + (rand() - 0.5) * 0.02);
-      rows.unshift({ t: days[i], o: r2(prev), h: r2(Math.max(prev, c) * 1.006), l: r2(Math.min(prev, c) * 0.994), c: r2(c), v: 9000000 + Math.floor(rand() * 4000000) });
+      const prev = c / (1 + drift + (rand() - 0.5) * 0.02 * k);
+      rows.unshift({ t: days[i], o: r2(prev), h: r2(Math.max(prev, c) * (1 + 0.006 * k)), l: r2(Math.min(prev, c) * (1 - 0.006 * k)), c: r2(c), v: 9000000 + Math.floor(rand() * 4000000) });
       c = prev;
     }
     daily.set(it.token, rows);
     const shape = shapes[symbol] || SHAPES[symbol] || [[0, 0.05], [120, 0.25], [375, 0.3]];
-    today.set(it.token, session(close, shape, { seed: n * 104729, usualPct: index ? 0.7 : 1.4, volume: index ? 0 : 24000, noise, wick }));
+    today.set(it.token, session(close, shape, { seed: n * 104729, usualPct: index ? 0.7 : 1.4 * LIVELY, volume: index ? 0 : 24000, noise, wick }));
     return it;
   };
   for (const [s, o] of Object.entries(STOCKS)) add(s, o.close, o);

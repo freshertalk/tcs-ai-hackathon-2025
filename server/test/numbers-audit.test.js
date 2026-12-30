@@ -138,7 +138,7 @@ test("N14: a stop the price gapped through is settled at the open it would have 
   const call = { side: "long", entry: 100, stop: 98, target: 106, riskPerShare: 2, at: 1000 };
   const out = T.settle(call, [{ t: 1000, o: 100, h: 100.5, l: 99.8, c: 100.2 }, { t: 61000, o: 96, h: 96.5, l: 95, c: 96 }]);
   assert.equal(out.how, "stop");
-  assert.equal(out.price, 96);
+  assert.equal(out.price, 95.98, "the open, less the slippage of a market exit");
 });
 
 test("N9: with a bar missing the opening range is still the bars before 9:30, not the first three bars", () => {

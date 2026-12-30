@@ -34,7 +34,7 @@ test("before the open, in the first 15 minutes, mid-morning, after 2:45 PM and i
 
     d.setTime("10:30");
     p = await desk();
-    assert.ok(p.buy && p.sell);
+    assert.ok(p.buy, "the side that broke out has its price; a side whose trade would not pay from here has none");
     live = await row();
     assert.equal(live.shut, undefined);
     assert.ok(live.plan || live.triggers);

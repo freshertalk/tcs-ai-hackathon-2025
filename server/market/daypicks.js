@@ -11,7 +11,7 @@
 //   RULES          a transparent score for each side, every point with its words and its number. Live-only readings (futures
 //                  open interest build-up, the order book, news, delivery, the F&O ban) add to it.
 //   PLAN           an entry, a stop sized by the stock's own 5-minute range (moved to a recent swing when that is close), two
-//                  targets at 1.5 and 2.5 times the risk, out by 3:10 PM. The level ladder merges VWAP, the day, the opening
+//                  the stop and the targets by the one rule (market/planner.js), out before the broker's square-off. The level ladder merges VWAP, the day, the opening
 //                  range, yesterday, the pivots, the 20-day extremes and round numbers; a level with several reasons is strong.
 //   OUTCOME        what happened after a call, from the bars: the stop or the target first (the stop when one bar holds both — the
 //                  cautious reading), else the time exit; the price 5 and 15 minutes later; net of an estimated round-trip cost.
@@ -23,12 +23,14 @@
 
 const I = require("./indicators");
 const { barsSince, stopFill } = require("./since");
+const PLAN = require("./planner"); // 30 Dec 2026: one rule for every stop and target (docs 52)
+const COSTS = require("./costs");
+const { exitMinFor } = require("./session");
 
 const IST = 5.5 * 3600 * 1000;
 const BAR = 5 * 60000;
 const OPEN_MIN = 9 * 60 + 15;
-const SQUARE_MIN = 15 * 60 + 10; // every call is out by 3:10 PM (MIS square-off is 3:12 PM since August 2026)
-const COST_PCT = 0.08; // an estimate of a round trip: brokerage, STT, exchange and stamp charges, and a little slippage
+const COST_PCT = COSTS.roundTripPct(); // a round trip on ₹1 lakh: the charges, and the slippage of two market orders (0.08 before 30 Dec 2026)
 const ELIGIBLE = { price: 50, turnoverCr: 50, atrPct: 1.5, moveAtr: 0.6, rvol: 1.0 };
 const MIN_CALL = 45; // the rule score a stock needs to become a call
 const MIN_MARGIN = 12; // and how far one side must be ahead of the other
@@ -364,7 +366,7 @@ function rules(r, side, live = null) {
     else if (r.trendDailyPct * s < -3) add("dailyTrend", -4, "Against the daily trend.");
   }
   if ((r.vsVwapPct || 0) * s > 4 * (r.atrPct5 || 0.2)) add("stretched", -8, "Far from VWAP: a pull back toward it is likely before more.");
-  if (r.slot >= 66) against.push({ id: "late", pts: 0, text: "Late in the day: little time for the target before the 3:10 PM exit." });
+  if (r.slot >= 66) against.push({ id: "late", pts: 0, text: "Late in the day: little time for the target before the square-off." });
   if (live) {
     const b = live.build || null;
     if (b && b.kind) {
@@ -447,10 +449,19 @@ function levelsFor(r) {
   };
 }
 
+/** The minute every open call is out by on that day: the last 5-minute mark before the broker's square-off (market/session.js). */
+const exitMemo = new Map();
+function exitOf(ms) {
+  const d = dateOf(ms);
+  if (!exitMemo.has(d)) exitMemo.set(d, exitMinFor(d));
+  return exitMemo.get(d);
+}
+
 /** Entry, stop, two targets, and what stands in the way. */
 function planFor(r, side, levels = levelsFor(r)) {
   const s = side;
   const px = r.price;
+  const min = OPEN_MIN + (num(r.slot) ? r.slot + 1 : 3) * 5;
   let risk = clamp(1.6 * r.atr, px * 0.0035, px * 0.018);
   const swing = s > 0 ? r.swingLow : r.swingHigh;
   if (num(swing)) {
@@ -458,10 +469,9 @@ function planFor(r, side, levels = levelsFor(r)) {
     if (d >= 0.8 * risk && d <= 1.4 * risk) risk = d;
   }
   const entry = r05(px);
-  const stop = r05(px - s * risk);
-  const r1x = Math.abs(entry - stop) || risk;
-  const target = r05(entry + s * 1.5 * r1x);
-  const target2 = r05(entry + s * 2.5 * r1x);
+  const p = PLAN.planOf({ side: s > 0 ? "long" : "short", entry, stop: entry - s * risk, atr: r.stats && num(r.stats.atr) && r.stats.atr > 0 ? r.stats.atr : 8 * r.atr, min: Math.max(min, PLAN.NEXT) });
+  const { stop, risk: r1x } = p;
+  const [target, target2] = p.targets;
   const wall = (s > 0 ? levels.above : levels.below).find((x) => x.strength >= 2 && (x.price - entry) * s > 0 && (target - x.price) * s > 0);
   return {
     entry,
@@ -469,16 +479,17 @@ function planFor(r, side, levels = levelsFor(r)) {
     target,
     target2,
     riskPct: r2((r1x / entry) * 100),
-    rr: 1.5,
+    rr: p.rr,
+    ok: p.ok, // false: what is left of the day does not pay for the risk, so it is no call
     wall: wall ? { price: wall.price, names: wall.names } : null,
-    exitBy: "3:10 PM",
+    exitBy: "the square-off",
   };
 }
 
 /* ================================================================ what happened */
 /**
  * What happened after a call, from the bars that came after it (their start time `t`, length `len` ms).
- * The stop and the target are checked bar by bar; a bar holding both counts as the stop. At 3:10 PM the call is closed.
+ * The stop and the target are checked bar by bar; a bar holding both counts as the stop. Before the broker's square-off the call is closed.
  * @returns { result: "target"|"stop"|"time"|"open", exit, grossR, netR, win, ret5, ret15, ret30, mfeR, maeR, minutes }
  */
 function outcome(bars, { side, entry, stop, target, at }, { len = BAR, costPct = COST_PCT, done = true } = {}) {
@@ -512,7 +523,7 @@ function outcome(bars, { side, entry, stop, target, at }, { len = BAR, costPct =
       end = b.t + len;
       break;
     }
-    if (minuteOfDay(b.t + len) >= SQUARE_MIN) {
+    if (minuteOfDay(b.t + len) >= exitOf(b.t)) {
       result = "time";
       exit = b.c;
       end = b.t + len;
@@ -581,7 +592,10 @@ function replayStock(symbol, bars, proxy, { from = null, minScore = 30 } = {}) {
         const best = bestSide(r);
         if (best.score < minScore) continue;
         const plan = planFor(r, best.side, { above: [], below: [] });
-        const o = outcome(bars.slice(i + 1, z + 1), { side: best.side, entry: plan.entry, stop: plan.stop, target: plan.target, at: r.at });
+        // 30 Dec 2026: the call is made at this bar's close, so the first price it can be taken at is the next bar's open
+        const entry = bars[i + 1].o;
+        if (!plan.ok || !((entry - plan.stop) * best.side > 0) || !((plan.target - entry) * best.side > 0)) continue;
+        const o = outcome(bars.slice(i + 1, z + 1), { side: best.side, entry, stop: plan.stop, target: plan.target, at: r.at });
         if (o.result === "open") continue;
         out.push({ date, slot, side: best.side, symbol, x: vector(r, best.side), score: best.score, netR: o.netR, win: o.win ? 1 : 0, ret5: o.ret5, ret15: o.ret15, result: o.result });
       }
@@ -777,7 +791,6 @@ module.exports = {
   MIN_MARGIN,
   DECIDE,
   COST_PCT,
-  SQUARE_MIN,
   FEATURES,
   BANDS,
   CUM_SHARE,

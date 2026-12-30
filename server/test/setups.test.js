@@ -11,13 +11,13 @@ const S = require("../market/scan");
 const { SetupLab, SECTION } = require("../setuplab");
 
 const at = (date, m) => Date.parse(`${date}T${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}:00+05:30`);
-/** Quiet sessions: a gentle wave around 100, 1,000 shares a bar. */
-function quiet(dates) {
+/** Quiet sessions: a gentle wave around 100, 1,000 shares a bar. `wave` sizes the day: about twice it, in %. */
+function quiet(dates, wave = 1) {
   const out = [];
   for (const d of dates) {
     let k = 0;
     for (let m = 555; m < 930; m += 5, k += 1) {
-      const p = 100 + 0.6 * Math.sin(k / 5);
+      const p = 100 + wave * Math.sin(k / 5);
       const c = p + 0.05 * Math.sin(k);
       out.push({ t: at(d, m), o: p, h: Math.max(p, c) + 0.1, l: Math.min(p, c) - 0.1, c, v: 1000 });
     }
@@ -40,7 +40,7 @@ function orbDay() {
   return [...quiet(PRIOR), ...today];
 }
 
-test("an opening-range breakout is seen at the bar's close, with a stop behind the range and a 1.5R target", () => {
+test("an opening-range breakout is seen at the bar's close, with a stop behind the range, outside the noise, and a target that pays for the risk", () => {
   const bars = orbDay();
   const P = SU.prep(bars);
   const i = P.b.findIndex((b) => b.t === at(T, 575));
@@ -49,7 +49,10 @@ test("an opening-range breakout is seen at the bar's close, with a stop behind t
   assert.ok(orb, JSON.stringify(sigs));
   assert.equal(orb.side, "long");
   assert.ok(orb.stop < orb.entry && orb.target > orb.entry);
-  assert.equal(orb.rr, 1.5);
+  // 30 Dec 2026 (docs/architecture/52): never nearer than 0.35 of a normal day, and so far that a round trip costs at most 15% of the risk
+  const day = P.dAtr[i];
+  assert.ok(orb.risk >= 0.34 * day && orb.risk >= (0.12 / 0.16) * (orb.entry / 100), `risk ${orb.risk}, a normal day ${day}`);
+  assert.ok(orb.rr > 1.2 && orb.rr < 4, `rr ${orb.rr}`);
   assert.match(orb.why, /opening-range high/);
   assert.ok(P.relVol[i] >= 2.5, "volume against the same five minutes of earlier sessions");
   // before 9:30 nothing fires (the range is still forming)
@@ -81,7 +84,7 @@ test("the backtest: next bar's open, the target, charges taken off, one trade pe
 });
 
 test("a 2% gap up that falls back under its open and VWAP is a gap-fade short", () => {
-  const prior = quiet(PRIOR);
+  const prior = quiet(PRIOR, 1.2);
   const pdc = prior[prior.length - 1].c;
   const o = pdc * 1.02;
   const today = [bar(555, o, o + 0.4, o - 0.3, o - 0.1, 2000), bar(560, o - 0.1, o + 0.1, o - 0.4, o - 0.2, 1500), bar(565, o - 0.2, o + 0.3, o - 0.3, o + 0.15, 1400), bar(570, o + 0.1, o + 0.15, o - 0.9, o - 0.8, 2500)];
@@ -201,7 +204,7 @@ test("orb5: the first 5-minute bar of a stock in play, broken in that candle's o
   const hit = idsAt(inPlay, 560).find((s) => s.id === "orb5");
   assert.ok(hit, "it fires at 9:20, before the 9:30 start of every other set-up");
   assert.equal(hit.side, "long");
-  assert.equal(hit.rr, 3, "the winner is left to run, as in the paper");
+  assert.ok(hit.rr > 1.5, "the winner is left to run, as in the paper: it aims at the further of the two targets");
   assert.match(hit.why, /in play \(3× its usual opening volume\).*first 5-minute bar's high/);
   assert.equal(hit.name, "5-minute opening range (stock in play)");
   assert.deepEqual(idsAt(inPlay, 560).map((s) => s.id), ["orb5"], "nothing else is read this early");
@@ -221,7 +224,7 @@ test("orb5: the first 5-minute bar of a stock in play, broken in that candle's o
 });
 
 test("noise-break: beyond the stock's own usual distance from the open for that time of day, at a half-hour mark, on VWAP's side", () => {
-  const P0 = SU.prep(quiet([...PRIOR, T]));
+  const P0 = SU.prep(quiet([...PRIOR, T], 0.6));
   const i0 = P0.b.findIndex((b) => b.t === at(T, 595));
   assert.ok(P0.noise[i0] > 0.004 && P0.noise[i0] < 0.009, `the usual distance from the open at 10:00 is measured from the sessions before: ${P0.noise[i0]}`);
   assert.equal(SU.prep(quiet([PRIOR[0], T])).noise.filter((x) => x !== null).length, 0, "too few earlier sessions: no boundary, no signal");
@@ -232,11 +235,11 @@ test("noise-break: beyond the stock's own usual distance from the open for that 
     today.push(bar(m, p, p + 0.2, p - 0.03, p + 0.17, 1500));
     p += 0.17;
   }
-  const bars = [...quiet(PRIOR), ...today];
+  const bars = [...quiet(PRIOR, 0.8), ...today];
   const hit = idsAt(bars, 595).find((s) => s.id === "noise-break");
   assert.ok(hit, "it fires on the bar that closes at 10:00");
   assert.equal(hit.side, "long");
-  assert.equal(hit.rr, 3);
+  assert.ok(hit.rr > 1.5);
   assert.match(hit.why, /above its usual range for this time of day/);
   assert.ok(!idsAt(bars, 590).some((s) => s.id === "noise-break"), "only on a half-hour mark");
   // inside the area (an ordinary morning) there is nothing to follow
@@ -271,7 +274,7 @@ test("the new set-ups are named, described with their source and their limits, a
   assert.match(KB.SETUP_NOTES.orb5.rules, /Zarattini, Barbon & Aziz/);
   assert.match(KB.SETUP_NOTES["noise-break"].rules, /Zarattini, Aziz & Barbon/);
   assert.match(KB.SETUP_NOTES["cpr-break"].avoid, /No published study/);
-  // a stock in play that keeps going: the backtest enters at the next bar's open and lets it run to 3R
+  // a stock in play that keeps going: the backtest enters at the next bar's open and lets it run to the further target
   const day = [bar(555, 100.0, 100.8, 99.9, 100.7, 3000), bar(560, 100.7, 101.3, 100.6, 101.2, 2000)];
   let p = 101.2;
   for (let m = 565; m < 930; m += 5) {
@@ -280,7 +283,7 @@ test("the new set-ups are named, described with their source and their limits, a
   }
   const trades = SU.backtest([...quiet(PRIOR), ...day], { symbol: "TEST" });
   const t = trades.find((x) => x.id === "orb5");
-  assert.ok(t && t.side === "long" && t.how === "target" && t.grossR > 2.9, JSON.stringify(t));
+  assert.ok(t && t.side === "long" && t.how === "target" && t.grossR > 1.8, JSON.stringify(t));
   assert.ok(SU.summarize(trades).rows.some((r) => r.id === "orb5" && r.name === "5-minute opening range (stock in play)"));
 });
 
@@ -299,7 +302,7 @@ test("shock-fade: a bar three times the stock's usual bar at that minute is fade
   const hit = idsAt(fall, 630).find((s) => s.id === "shock-fade");
   assert.ok(hit, "it fires");
   assert.equal(hit.side, "long");
-  assert.ok(hit.stop < 99.0 && hit.stop > 98.8, "the stop is just under the bar's low");
+  assert.ok(hit.stop < 99.0 && hit.entry - hit.stop > 0.7, "the stop is under the bar's low, and not inside what a round trip costs");
   assert.equal(hit.hold, SU.HOLD);
   assert.match(hit.why, /a fall of [\d.]+× its usual bar at this time of day/);
   // the mirror: a rise is faded short

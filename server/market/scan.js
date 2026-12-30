@@ -34,6 +34,7 @@
 
 const I = require("./indicators");
 const { dailyFeatures } = require("./picks");
+const PLAN = require("./planner");
 const SU = require("./setups");
 const { dayShare } = require("./session");
 const KC = require("./situation");
@@ -51,7 +52,7 @@ const ENTRY_TO = 885; // 14:45: no new intraday entry after this
 const MAX_BARS = 1600;
 const READ_BARS = 600; // what the indicators read, as before
 const MIN_BARS = 30;
-const RULES = { minScore: 35, minAgree: 0.65, minAdx: 18, minRelVol: 0.8, minTurnoverCr: 50, maxRsiLong: 78, minRsiShort: 22, maxStretchAtr: 2.5, counterScore: 55, minRoomR: 1, minTargetPct: 0.18, middayExtra: 10 };
+const RULES = { minScore: 35, minAgree: 0.65, minAdx: 18, minRelVol: 0.8, minTurnoverCr: 50, maxRsiLong: 78, minRsiShort: 22, maxStretchAtr: 2.5, counterScore: 55, minRoomR: 1, middayExtra: 10 };
 const MIDDAY_FROM = 690; // 11:30: the midday lull, when the knowledge base asks for a stronger reading
 const MIDDAY_TO = 810; // 13:30
 
@@ -295,6 +296,7 @@ function features(st, ctx = {}) {
     plusDI: r1(lastOf(dmi.plusDI)),
     minusDI: r1(lastOf(dmi.minusDI)),
     atr5: r2(atr5),
+    dayAtr: num(d.atr) ? d.atr : null, // a normal day's range: what the stop and the targets are measured in
     atrPct: num(atr5) && last > 0 ? r2((atr5 / last) * 100) : null,
     bbPctB: r2(lastOf(bb.pctB)),
     bbWidth: num(width) ? r2(width * 100) : null,
@@ -424,7 +426,7 @@ function nextMove(f, s) {
   };
 }
 
-/** Entry, stop and two targets for a side, from the buffer's structure, and the nearest level against it. */
+/** Entry, stop and two targets for a side, by the one rule (market/planner.js), and the nearest level against it. */
 function plan(f, side) {
   const atr = num(f.atr5) && f.atr5 > 0 ? f.atr5 : null;
   if (!atr || !num(f.last)) return null;
@@ -433,11 +435,10 @@ function plan(f, side) {
   const cands = long ? [f.swingLow, f.supertrend === 1 ? f.supertrendLine : null, num(f.vwap) ? f.vwap - 0.15 * atr : null] : [f.swingHigh, f.supertrend === -1 ? f.supertrendLine : null, num(f.vwap) ? f.vwap + 0.15 * atr : null];
   // the nearest structure that leaves at least 0.4 ATR of room
   const ok = cands.filter(num).filter((x) => (long ? entry - x >= 0.4 * atr : x - entry >= 0.4 * atr));
-  let stop = ok.length ? (long ? Math.max(...ok) : Math.min(...ok)) : long ? entry - atr : entry + atr;
-  if (Math.abs(entry - stop) > 1.6 * atr) stop = long ? entry - 1.6 * atr : entry + 1.6 * atr;
-  const risk = Math.abs(entry - stop);
-  const t1 = long ? entry + 1.5 * risk : entry - 1.5 * risk;
-  const t2 = long ? entry + 2.5 * risk : entry - 2.5 * risk;
+  const p = PLAN.planOf({ side, entry, stop: ok.length ? (long ? Math.max(...ok) : Math.min(...ok)) : null, atr: num(f.dayAtr) && f.dayAtr > 0 ? f.dayAtr : 7 * atr, min: Math.max(num(f.at) ? istMin(f.at) : PLAN.NEXT, PLAN.NEXT) });
+  if (!p) return null;
+  const { stop, risk } = p;
+  const [t1, t2] = p.targets;
   // the nearest level against the trade: day high/low, yesterday's, the opening range, R1/S1
   const levels = long
     ? [[f.dayHigh, "the day's high"], [f.pdh, "yesterday's high"], [f.orh, "the opening-range high"], [f.pivots && f.pivots.r1, "R1"], [f.pivots && f.pivots.r2, "R2"]]
@@ -452,8 +453,10 @@ function plan(f, side) {
     t1: r2(t1),
     t2: r2(t2),
     risk: r2(risk),
-    riskPct: r2((risk / entry) * 100),
-    rr: 1.5,
+    riskPct: p.riskPct,
+    rr: p.rr,
+    costR: p.costR,
+    no: p.ok ? null : PLAN.whyNot(p),
     level: ahead ? { price: r2(ahead[0]), name: ahead[1], roomR: r2(Math.abs(ahead[0] - entry) / risk) } : null,
   };
 }
@@ -482,10 +485,9 @@ function eligibility(f, s, nm, market = null, rules = RULES) {
     if (num(f.rsi) && (long ? f.rsi > rules.maxRsiLong : f.rsi < rules.minRsiShort)) blocks.push(`stretched: RSI ${f.rsi}`);
     if (num(f.vsVwapAtr) && Math.abs(f.vsVwapAtr) > rules.maxStretchAtr) blocks.push(`stretched: ${Math.abs(f.vsVwapAtr)} ATR from VWAP`);
     if (market && num(market.score) && (long ? market.score <= -40 : market.score >= 40) && Math.abs(s.score) < rules.counterScore) blocks.push(`against a market leaning ${long ? "down" : "up"} (${market.score}) without stronger evidence (score ${rules.counterScore}+)`);
+    if (p && p.no) blocks.push(p.no.charAt(0).toLowerCase() + p.no.slice(1).replace(/\.$/, ""));
     if (p && p.level && p.level.roomR < rules.minRoomR) blocks.push(`${p.level.name} ${rs(p.level.price)} is only ${p.level.roomR}R away`);
-    // the knowledge base's rules on costs and on the midday lull (market/kb, "Costs and taxes" and "time")
-    const reachPct = p && num(p.t1) && p.entry > 0 ? (Math.abs(p.t1 - p.entry) / p.entry) * 100 : null;
-    if (num(rules.minTargetPct) && num(reachPct) && reachPct < rules.minTargetPct) blocks.push(`the first target is only ${r2(reachPct)}% away: charges and slippage (about 0.1% a round trip) would take more than half of it`);
+    // the knowledge base's rule on the midday lull (market/kb, "time"); its rule on costs is in the plan itself (market/planner.js)
     if (num(rules.middayExtra) && m >= MIDDAY_FROM && m < MIDDAY_TO && Math.abs(s.score) >= rules.minScore && Math.abs(s.score) < rules.minScore + rules.middayExtra) blocks.push(`the midday lull (11:30 AM – 1:30 PM): breakouts fail more often, so the score must reach ±${rules.minScore + rules.middayExtra} (it is ${s.score})`);
     if (num(f.tickAge) && f.tickAge > 90) blocks.push(`no tick for ${f.tickAge} s`);
   }

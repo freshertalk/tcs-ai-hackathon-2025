@@ -70,12 +70,12 @@ const line = (from, to, r, noise = 0.0004) => Array.from({ length: 76 }, (_, i) 
 // rising stock whose breaks above the previous high keep running
 const trendUp = (r, pc, i) =>
   i % 5 < 3
-    ? { gap: 0.0005, path: Array.from({ length: 76 }, (_, j) => (j <= 3 ? 1 - (0.002 * j) / 3 : 0.998 + 0.013 * Math.min(1, (j - 3) / 66)) + (j === 0 ? 0 : (r() - 0.5) * 0.0004)) }
-    : { gap: -0.0005, path: line(1, 0.994, r) };
+    ? { gap: 0.0005, path: Array.from({ length: 76 }, (_, j) => (j <= 3 ? 1 - (0.005 * j) / 3 : 0.995 + 0.032 * Math.min(1, (j - 3) / 66)) + (j === 0 ? 0 : (r() - 0.5) * 0.0004)) }
+    : { gap: -0.0005, path: line(1, 0.985, r) };
 const trendDown = (r, pc, i) =>
   i % 5 < 3
-    ? { gap: -0.0005, path: Array.from({ length: 76 }, (_, j) => (j <= 3 ? 1 + (0.002 * j) / 3 : 1.002 - 0.013 * Math.min(1, (j - 3) / 66)) + (j === 0 ? 0 : (r() - 0.5) * 0.0004)) }
-    : { gap: 0.0005, path: line(1, 1.006, r) };
+    ? { gap: -0.0005, path: Array.from({ length: 76 }, (_, j) => (j <= 3 ? 1 + (0.005 * j) / 3 : 1.005 - 0.032 * Math.min(1, (j - 3) / 66)) + (j === 0 ? 0 : (r() - 0.5) * 0.0004)) }
+    : { gap: 0.0005, path: line(1, 1.015, r) };
 const noise = (r) => {
   let x = 1;
   const path = [1];
@@ -278,7 +278,7 @@ test("30 Dec 2026: once the session trades, the plan reads the open that happene
   const today = { t: nextWeekday(prev.t), o, h: o * 1.002, l: o * 0.999, c: o * 1.001, v: 900000 };
   const live = buildIntradayPlan({ daily: [...daily, today], forming: true, marketOpen: true, bars5: bars.slice(-120 * 75) });
   assert.equal(live.open.known, true);
-  assert.ok(Math.abs(live.open.expected - o) < 0.1 && live.open.low === live.open.expected && live.open.high === live.open.expected);
+  assert.ok(Math.abs(live.open.expected - o) <= 0.5 && live.open.low === live.open.expected && live.open.high === live.open.expected); // within the price step
   assert.ok(Math.abs(live.open.gapPct - 3) < 0.01);
   assert.match(live.open.basis, /today's open was ₹/);
   assert.notEqual(live.decision.kind, "long", "a trigger the stock opened far past is not a LONG call");

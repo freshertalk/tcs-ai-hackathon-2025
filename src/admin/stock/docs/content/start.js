@@ -155,7 +155,7 @@ export const START = [
         ["ATR (average true range)", "A normal day’s range of a stock, over 14 days. Used to size stops and judge how far is far."],
         ["R", "The money (or distance) risked on one trade: entry to stop. A +2R trade made twice what it risked; −1R is a full stop-out."],
         ["Stop-loss", "The price at which you leave a losing trade. Decided before entry."],
-        ["Target (1R, 2R, 3R)", "Prices at one, two and three times the risk from the entry. Informational unless you place an order."],
+        ["Target 1, target 2", "Where a strong run from the entry ends at this time of this day: the first is reached on about one day in seven, the second on one in twenty. Most trades end at the square-off. Informational unless you place an order."],
         ["VWAP", "Volume-weighted average price for the day — the fair price the market has traded at. Price above it is stronger."],
         ["Opening range", "The high and low of the first 15 minutes (9:15–9:30)."],
         ["Pivot points and CPR", "Levels computed from yesterday’s high, low and close; the central pivot range is a zone around the central pivot."],

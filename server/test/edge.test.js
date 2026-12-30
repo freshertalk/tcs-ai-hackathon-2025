@@ -126,8 +126,8 @@ test("a swing trade: the next open is the entry, 1.5 ATR the stop, 2.25 ATR the 
 });
 
 test("a day trade: in at the open, stopped 0.6 ATR away, otherwise out at that close", () => {
-  // ATR 2 → risk 1.2, long stop 98.8; cost 0.1% of 100 = 0.1 → 0.0833R
-  const cost = 0.1 / 1.2;
+  // ATR 2 → risk 1.2, long stop 98.8; the cost is the desk's own round trip (market/costs.js), about 0.12% of 100
+  const cost = require("../market/costs").roundTripPct() / 1.2;
   near(run("day", "long", [[100, 101.5, 99.2, 101.2]]).r, 1 - cost, "held to the close");
   const s = run("day", "long", [[100, 102, 98.7, 101.9]]);
   near(s.r, -1 - cost, "stopped, whatever the close did");

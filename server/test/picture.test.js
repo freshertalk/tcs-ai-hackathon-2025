@@ -8,7 +8,7 @@ const { bootDay } = require("../perf/day");
 
 const next = { long: { entry: 805.65, stop: 798.75 }, short: { entry: 801.5, stop: 808.4 }, forSession: "today" };
 const dayOf = (x = {}) => ({
-  available: true, state: "wait", plan: null, reach: 0.0133, marketAdj: 9, session: { entries: true }, triggers: { long: 805.65, short: 801.5, rangeSet: true },
+  available: true, state: "wait", plan: null, reach: 0.022, marketAdj: 9, session: { entries: true }, triggers: { long: 805.65, short: 801.5, rangeSet: true },
   movement: { last: 803, vsVwapPct: 0.4, orSet: true, orHigh: 805.6, orLow: 801.57, volumePace: 1.1, dayHigh: 806, dayLow: 801.57 }, ...x,
 });
 const frames = [{ name: "Weekly", dir: "up" }, { name: "Daily", dir: "down" }, { name: "Intraday (5 min)", dir: null }];
@@ -26,14 +26,16 @@ test("no call: both sides wait at their triggers, each with how often it is reac
 });
 
 test("in play, run past, too late, before 9:30 and after the close: each says what it is", () => {
-  const plan = { side: "long", entry: 809.11, stop: 804.05, entryNote: "at the current price" };
+  const plan = { side: "long", entry: 809.11, stop: 801.05, entryNote: "at the current price", targets: [{ label: "1", price: 823.35 }, { label: "2", price: 830.45 }] };
   const on = pictureOf({ day: dayOf({ state: "long", plan }), next, last: 809.11 });
   assert.ok(on.buy.state === "in play" && on.buy.entry === 809.11 && on.buy.chance === null);
   // 30 Dec 2026: the record decides the words. The built-in record loses after charges, so it says watch; a proven one says "in play"
-  assert.match(on.say, /The buy side has triggered near ₹809\.11\. Watch it, do not enter on this alone: such calls lost 0\.04% each after charges \(19,001 calls, 59 sessions\)\. The idea is wrong below ₹804\.05\. The first target comes before the stop about \d+ times in 100/);
+  assert.match(on.say, /The buy side has triggered near ₹809\.11\. Watch it, do not enter on this alone: such calls lost 0\.05% each after charges \(9,915 calls, 59 sessions\)\. The idea is wrong below ₹801\.05\. The first target comes before the stop about \d+ times in 100/);
+  assert.match(on.say, /most such trades end at the square-off\./, "the targets are a strong day's: said, not hidden");
+  assert.deepEqual(on.buy.targets.map((t) => t.price), [823.35, 830.45], "the call's own targets, not worked out again");
   assert.deepEqual([on.trust.proof, on.trust.act], ["losing", false]);
   const sure = pictureOf({ day: dayOf({ state: "long", plan }), next, last: 809.11, trust: { ...BUILT_IN, net: 0.08, t: 3.4 } });
-  assert.match(sure.say, /The buy is in play near ₹809\.11: wrong below ₹804\.05\./);
+  assert.match(sure.say, /The buy is in play near ₹809\.11: wrong below ₹801\.05\./);
   assert.equal(pictureOf({ day: dayOf(), next, last: 809 }).buy.state, "past", "past the trigger without the call: not a buy");
   const wait = pictureOf({ day: dayOf({ state: "wait-long", plan: { side: "long", entry: 800, stop: 796, entryNote: "on a pullback" } }), next, last: 803 });
   assert.match(wait.say, /Wait: buy at ₹800\.00 on a pullback, reached about \d+ times in 100/);
@@ -111,8 +113,8 @@ test("on the made-up day the Desk's verdict carries it, and its prices are the t
     const get = async (u) => (await d.req("GET", `/api/admin/market/${u}`, { cookie: d.admin })).json;
     const [v, core] = [await get("verdict/SBIN"), await get("core/SBIN")];
     assert.equal(v.picture.buy.state, "in play");
-    assert.ok(Math.abs(v.picture.buy.stop - core.plan.stop) < 0.06 && Math.abs(v.picture.buy.targets[1].price - core.plan.target) < 0.11);
-    assert.ok(Math.abs(v.picture.buy.targets[1].first - core.odds.target) <= 1, "one set of odds on one screen");
+    assert.ok(Math.abs(v.picture.buy.stop - core.plan.stop) < 0.06 && Math.abs(v.picture.buy.targets[0].price - core.plan.target) < 0.11);
+    assert.ok(Math.abs(v.picture.buy.targets[0].first - core.odds.target) <= 1, "one set of odds on one screen");
     assert.ok(v.ladder.filter((r) => r.kind !== "price").every((r) => Number.isInteger(r.chance)));
   } finally {
     await d.close();

@@ -113,7 +113,7 @@ test("a label is looked up by its text, and by where it is when a word has two m
   expect(lookup("Setups", inside("pc__toggles"))).toMatch(/Mark the days/);
   expect(lookup("Setups", inside("elsewhere"))).toBeNull();
   // "Reached target" counts replayed calls in the debrief, and AI plans elsewhere
-  expect(lookup("✓ Reached target", inside("db", "dt"))).toMatch(/1R target/);
+  expect(lookup("✓ Reached target", inside("db", "dt"))).toMatch(/first target/);
   expect(lookup("Reached target", inside("ai", "dt"))).toMatch(/Plans whose first target/);
   // "Opening range" is a tile and a factor of the score
   expect(lookup("Opening range", inside("vd-tiles", "dt"))).toMatch(/first 15 minutes/);
@@ -126,6 +126,7 @@ test("a label is looked up by its text, and by where it is when a word has two m
 });
 
 test("labels with a changing part are matched by pattern", () => {
+  expect(lookup("Target 1")).toMatch(/strong run from here/);
   expect(lookup("Target 2R")).toMatch(/times the risk/);
   expect(lookup("Target 1.5R")).toMatch(/times the risk/);
   expect(lookup("Level: R1")).toMatch(/nearby price level/);

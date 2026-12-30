@@ -67,8 +67,8 @@ const NOW = at("2026-12-11", "11:40");
 const today = new Date(NOW + IST).toISOString().slice(0, 10);
 const SYMS = ["AAA", "BBB", "CCC", "DDD", "EEE", "FFF"];
 const LIVE = {
-  AAA: { available: true, state: "long", side: "long", headline: "LONG in play", score: 82, threshold: 60, plan: { side: "long", entry: 101, stop: 99.5, riskPct: 1.5, targets: [{ price: 103, label: "1R" }] }, movement: { vwap: 100.4, rsi5: 61.2 } },
-  BBB: { available: true, state: "short", side: "short", headline: "SHORT in play", score: -90, threshold: 60, plan: { side: "short", entry: 50, stop: 50.8, targets: [{ price: 49, label: "1R" }] } },
+  AAA: { available: true, state: "long", side: "long", headline: "LONG in play", score: 82, threshold: 60, plan: { side: "long", entry: 101, stop: 99.5, riskPct: 1.5, targets: [{ price: 103, label: "1" }] }, movement: { vwap: 100.4, rsi5: 61.2 } },
+  BBB: { available: true, state: "short", side: "short", headline: "SHORT in play", score: -90, threshold: 60, plan: { side: "short", entry: 50, stop: 50.8, targets: [{ price: 49, label: "1" }] } },
   CCC: { available: true, state: "long", side: "long", headline: "LONG in play", score: 64, threshold: 60 },
   DDD: { available: true, state: "wait-long", side: "long", headline: "WAIT", score: 48, threshold: 60, triggers: { long: 201, short: 197 } },
   EEE: { available: true, state: "no-trade", side: "none", headline: "NO TRADE", score: 4, threshold: 60 },
@@ -100,7 +100,7 @@ test("in play: the followed stocks with a live trade, the strongest first, then 
   const a = v.inPlay[1];
   assert.equal(a.name, "AAA Ltd");
   assert.deepEqual([a.last, a.changePct], [100, 0]);
-  assert.deepEqual(a.live.plan, { side: "long", entry: 101, stop: 99.5, riskPct: 1.5, target: 103, targetLabel: "1R" });
+  assert.deepEqual(a.live.plan, { side: "long", entry: 101, stop: 99.5, riskPct: 1.5, target: 103, targetLabel: "1" });
   assert.deepEqual([a.live.vwap, a.live.rsi5], [100.4, 61]);
   assert.deepEqual(a.cast.h15, { pct: 0.5 });
   assert.deepEqual(v.waiting[0].live.triggers, { long: 201, short: 197 });

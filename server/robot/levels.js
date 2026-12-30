@@ -50,6 +50,7 @@ const KINDS = {
 const PRE_OPEN = ["pdh", "pdl", "pdc", "p", "r1", "s1", "r2", "s2"];
 const PLAYS = { bounce: "Holds", break: "Breaks" };
 
+const RULE = 2; // how a test is filled; 2 (30 Dec 2026): a price that jumped past the level or the stop is the price that is paid
 const STOP_ATR = 0.6;
 const TARGET_R = 1.5;
 const BREAK_ATR = 0.2;
@@ -103,7 +104,8 @@ function walk(bars, from, entry, stop, target, dir) {
     const hitTarget = dir > 0 ? b.h >= target : b.l <= target;
     // squared off as this bar begins: at its open, before its high and low count (28 Dec 2026, finding N3)
     if (minOf(b.t) >= exitMinOf(b.t)) return { r: (dir * (b.o - entry)) / Math.abs(entry - stop), why: "time", bar: i };
-    if (hitStop) return { r: -1, why: "stop", bar: i };
+    // opened beyond the stop: filled at the open, not at the stop's own price
+    if (hitStop) return { r: Math.min(-1, (dir * (b.o - entry)) / Math.abs(entry - stop)), why: "stop", bar: i };
     if (hitTarget) return { r: TARGET_R, why: "target", bar: i };
   }
   const b = bars[last];
@@ -157,9 +159,12 @@ function studySession(bars, prev, { costPct = 0.1, atr5 = null } = {}) {
         const dir = above ? 1 : -1;
         const stop = L - dir * risk;
         const target = L + dir * TARGET_R * risk;
-        const stoppedNow = dir > 0 ? b.c <= stop : b.c >= stop;
-        const w = stoppedNow ? { r: -1, why: "stop" } : walk(bars, i + 1, L, stop, target, dir);
-        trials.push({ k: kind, p: "bounce", s: dir > 0 ? "long" : "short", m: minOf(b.t), r: r2(w.r - rc), why: w.why });
+        // a limit at the level fills at the open when the bar opened beyond it, and the bar's own low (high) may already reach the stop
+        const fill = dir > 0 ? Math.min(L, b.o) : Math.max(L, b.o);
+        const gone = (fill - stop) * dir <= 0;
+        const stoppedNow = dir > 0 ? b.l <= stop : b.h >= stop;
+        const w = gone ? { r: 0, why: "missed" } : stoppedNow ? { r: ((stop - fill) * dir) / risk, why: "stop" } : walk(bars, i + 1, L, stop, target, dir);
+        if (!gone) trials.push({ k: kind, p: "bounce", s: dir > 0 ? "long" : "short", m: minOf(b.t), r: r2(w.r - rc), why: w.why });
       }
       // break: the level gives way, a 5-minute close 0.2 ATR beyond it within six bars
       for (let j = i; j < Math.min(bars.length - 1, i + BREAK_WITHIN); j += 1) {
@@ -389,4 +394,4 @@ function nearestLevel(f, price, atr, within = 0.35) {
   return best;
 }
 
-module.exports = { walk, KINDS, PRE_OPEN, PLAYS, STOP_ATR, TARGET_R, WINDOW, MIN_POOLED, MIN_SESSIONS, levelsFrom, meanRange, studySession, aggregate, buildBook, edge, suggestFor, suggestAll, skillSeries, graduation, nearestLevel, keyOf };
+module.exports = { RULE, walk, KINDS, PRE_OPEN, PLAYS, STOP_ATR, TARGET_R, WINDOW, MIN_POOLED, MIN_SESSIONS, levelsFrom, meanRange, studySession, aggregate, buildBook, edge, suggestFor, suggestAll, skillSeries, graduation, nearestLevel, keyOf };

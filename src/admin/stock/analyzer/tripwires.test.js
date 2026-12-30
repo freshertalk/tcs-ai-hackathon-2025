@@ -2,8 +2,8 @@ import { checkWires, wiresFrom } from "./tripwires";
 
 const verdict = (day, ladder = []) => ({ available: true, day: { available: true, movement: { vwap: 100 }, triggers: { long: 101, short: 99, rangeSet: true }, ...day }, movement: { atr: 4 }, ladder });
 const waiting = verdict({ state: "wait", plan: null }, [{ label: "Previous day high", price: 103 }, { label: "Previous day low", price: 96 }, { label: "R1", price: 104 }]);
-const long = verdict({ state: "long", plan: { side: "long", stop: 99.5, targets: [{ label: "1R", price: 103 }, { label: "2R", price: 105 }] } });
-const short = verdict({ state: "short", plan: { side: "short", stop: 100.5, targets: [{ label: "1R", price: 97 }] } });
+const long = verdict({ state: "long", plan: { side: "long", stop: 99.5, targets: [{ label: "1", price: 103 }, { label: "2", price: 105 }] } });
+const short = verdict({ state: "short", plan: { side: "short", stop: 100.5, targets: [{ label: "1", price: 97 }] } });
 const ids = (evs) => evs.map((e) => e.id);
 const tick = (last, extra = {}) => ({ last, ...extra });
 
@@ -12,7 +12,7 @@ test("which levels are wired depends on the call", () => {
   expect(wiresFrom({ available: true, day: { available: false } }).wires).toEqual([]);
   expect(wiresFrom(waiting).wires.map((w) => w.id)).toEqual(["trigger-long", "trigger-short", "vwap", "Previous day high", "Previous day low"]);
   // in a long: its stop and targets, and only the opposite trigger
-  expect(wiresFrom(long).wires.map((w) => w.id)).toEqual(["stop", "target-1R", "target-2R", "trigger-short", "vwap"]);
+  expect(wiresFrom(long).wires.map((w) => w.id)).toEqual(["stop", "target-1", "target-2", "trigger-short", "vwap"]);
   expect(wiresFrom(long).atr).toBe(4);
   // no trade (wrong time of day, circuit…): triggers are not armed
   expect(wiresFrom(verdict({ state: "no-trade", plan: null })).wires.map((w) => w.id)).toEqual(["vwap"]);
@@ -37,12 +37,12 @@ test("the stop and the targets of an open trade", () => {
   const stop = checkWires(wiresFrom(long), 99.8, tick(99.4), {}, 1000).find((e) => e.id === "stop");
   expect(stop).toMatchObject({ kind: "stop", urgent: true, refresh: true, tone: "down" });
   expect(stop.text).toBe("Stop level ₹99.50 broken — the long idea is no longer valid.");
-  expect(ids(checkWires(wiresFrom(long), 102.9, tick(103.1), {}, 1000))).toContain("target-1R");
+  expect(ids(checkWires(wiresFrom(long), 102.9, tick(103.1), {}, 1000))).toContain("target-1");
   // rising through a long's stop level from below is not a stop-out
   expect(ids(checkWires(wiresFrom(long), 99.4, tick(99.8), {}, 1000))).not.toContain("stop");
   // a short is the mirror image
   expect(checkWires(wiresFrom(short), 100.2, tick(100.6), {}, 1000).find((e) => e.id === "stop").text).toMatch(/the short idea is no longer valid/);
-  expect(ids(checkWires(wiresFrom(short), 97.2, tick(96.9), {}, 1000))).toContain("target-1R");
+  expect(ids(checkWires(wiresFrom(short), 97.2, tick(96.9), {}, 1000))).toContain("target-1");
 });
 
 test("VWAP is compared with where it is on this tick, and other levels are noted", () => {

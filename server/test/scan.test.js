@@ -30,7 +30,7 @@ const daily = (n, { start = 900, step = 2 } = {}) =>
   Array.from({ length: n }, (_, i) => {
     const d = new Date(Date.parse("2026-06-01T00:00:00Z") + i * 86400000).toISOString().slice(0, 10);
     const c = start + i * step;
-    return { t: d, o: c - 1, h: c + 4, l: c - 5, c, v: 2000000 };
+    return { t: d, o: c - 1, h: c + 12, l: c - 13, c, v: 2000000 };
   });
 
 /** A stock in the buffer at `now`, bars up to now from `bars`, a tick on top. */
@@ -103,8 +103,8 @@ test("a steady uptrend above VWAP, ahead of the NIFTY, on volume: a strong UP le
   assert.equal(r.side, "long");
   const p = r.plan;
   assert.ok(p.stop < p.entry && p.t1 > p.entry && p.t2 > p.t1);
-  assert.ok(p.risk >= 0.4 * r.f.atr5 - 1e-9 && p.risk <= 1.6 * r.f.atr5 + 1e-9, "the stop is 0.4–1.6 ATR away");
-  assert.equal(Math.round(((p.t1 - p.entry) / p.risk) * 10) / 10, 1.5);
+  assert.ok(p.risk >= 0.34 * 25, "the stop is outside the day's noise: at least 0.35 of its usual range (30 Dec 2026, docs 52)");
+  assert.ok((p.t1 - p.entry) / p.risk > 1.1, "and the target is worth more than the risk");
 });
 
 test("the same stock is not eligible before 9:30 or after 2:45 — the rule is named", () => {
@@ -119,7 +119,7 @@ test("the same stock is not eligible before 9:30 or after 2:45 — the rule is n
 
 test("a downtrend below VWAP, behind the NIFTY: a DOWN lean and an eligible short", () => {
   const bars = sessions(["2026-11-12", "2026-11-13", "2026-11-16"], { start: 1300, step: -0.6 });
-  const now = at("2026-11-16", "11:02");
+  const now = at("2026-11-16", "10:32");
   const last = bars.filter((b) => b.t <= now).pop().c;
   const st = stock({ bars, now, dailyRows: daily(80, { start: 1500, step: -2 }), tick: { avgPrice: last + 3, open: last + 20, high: last + 25, low: last - 0.5, prevClose: last + 22, buyQty: 25000, sellQty: 75000 } });
   const r = S.read(st, { now, nifty: { ready: true, chgPct: 0.1, ret30: 0 }, market: { score: -20 } });

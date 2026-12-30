@@ -26,6 +26,7 @@ function fakeKite() {
     networkDown: false,
     scale: 1, // multiply all historical prices (simulates a split re-adjustment)
     extraBars: 0,
+    wick: 0.004, // how far each day reaches past its open and close
     today: "2026-11-12",
     extra: {}, // "EXCHANGE:SYMBOL" → a raw Kite quote, for instruments a test adds
     failNext: 0, // answer this many data calls with "too many requests"
@@ -42,7 +43,7 @@ function fakeKite() {
       if (dow === 0 || dow === 6) continue;
       const o = p;
       p = p * (1 + (Math.sin(i / 9) * 0.6 + 0.05) / 100);
-      out.push([`${iso(t)}T00:00:00+0530`, o * k.scale, Math.max(o, p) * 1.004 * k.scale, Math.min(o, p) * 0.996 * k.scale, p * k.scale, 100000 + (i % 7) * 1000]);
+      out.push([`${iso(t)}T00:00:00+0530`, o * k.scale, Math.max(o, p) * (1 + k.wick) * k.scale, Math.min(o, p) * (1 - k.wick) * k.scale, p * k.scale, 100000 + (i % 7) * 1000]);
       i += 1;
     }
     return out;
@@ -723,6 +724,7 @@ test("quotes are cached per symbol: a single-stock poll does not evict the watch
 test("verdict: in market hours it carries a live intraday call from the quote and today's bars, plus the long-term view", async (t) => {
   const s = await boot();
   t.after(s.close);
+  s.kite.wick = 0.012; // a stock with room in its day: on a quiet one there is no day trade (market/planner.js)
   await s.connectKite();
   const get = async () => (await s.request("GET", "/api/admin/market/verdict/M%26M", { cookie: s.admin })).json;
   const v = await get();
@@ -1296,7 +1298,7 @@ test("day replay and scorecard: the watchlist's session replayed through the liv
   assert.equal(one.symbol, "M&M");
   assert.equal(one.date, "2026-11-12");
   assert.equal(one.today, true);
-  assert.equal(one.costPct, 0.1);
+  assert.equal(one.costPct, 0.123, "the charges and slippage every page counts (market/costs.js)");
   assert.equal(one.steps.length, 12, "twelve 5-minute bars have printed by 10:15");
   assert.deepEqual([one.steps[0].t, one.steps[11].t], ["09:20", "10:15"]);
   assert.equal(one.day.complete, false);
@@ -1312,7 +1314,7 @@ test("day replay and scorecard: the watchlist's session replayed through the liv
   assert.equal(dear.costPct, 0.3);
   assert.deepEqual(dear.steps, one.steps);
   assert.equal((await s.made.market.replay("M&M", { costPct: "50" })).costPct, 1);
-  assert.equal((await s.made.market.replay("M&M", { costPct: "abc" })).costPct, 0.1);
+  assert.equal((await s.made.market.replay("M&M", { costPct: "abc" })).costPct, 0.123);
 
   // the whole watchlist
   const before = s.kite.log.length;

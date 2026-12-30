@@ -40,8 +40,8 @@ export default function DebriefGuide() {
           <b>Replay.</b> The day’s 5-minute price bars are played back, and at each bar the live call is worked out again — exactly as the Desk showed it.
         </li>
         <li>
-          <b>Simulated trade.</b> Each time a stock turns “in play”, a pretend trade starts at that price, with the stop the call gave. It ends at the stop, at the target (one
-          times the risk, “1R”), or at the square-off — whichever comes first.
+          <b>Simulated trade.</b> Each time a stock turns “in play”, a pretend trade starts at that price, with the stop the call gave. It ends at the stop, at the
+          call’s first target, or at the square-off — whichever comes first.
         </li>
         <li>
           <b>Score in R.</b> Results are counted in <b>R</b>, the amount risked: +1R means it made what it risked; −1R means the stop was hit. Rupees depend on how much you buy; R
@@ -53,7 +53,7 @@ export default function DebriefGuide() {
       </ol>
 
       <div className="dbg__eg">
-        <b>Example.</b> At 10:20 SBIN turns “long in play” at ₹800 with a stop at ₹796 (₹4 of risk = 1R). At 11:05 it touches ₹804, the 1R target: <b>+1R</b>. After a 0.1% cost
+        <b>Example.</b> At 10:20 SBIN turns “long in play” at ₹800 with a stop at ₹796 (₹4 of risk = 1R). At 11:05 it touches ₹804, its first target: <b>+1R</b>. After a 0.1% cost
         (₹0.80, which is 0.2R) the trade counts as <b>+0.8R</b>.
       </div>
 

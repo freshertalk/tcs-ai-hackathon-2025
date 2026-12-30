@@ -29,7 +29,7 @@ function bars(dir, start) {
 const dailyRows = (step) => Array.from({ length: 80 }, (_, i) => {
   const d = new Date(Date.parse("2026-07-01T00:00:00Z") + i * 86400000).toISOString().slice(0, 10);
   const c = 1000 + i * step;
-  return { t: d, o: c, h: c + 4, l: c - 5, c, v: 2000000 };
+  return { t: d, o: c, h: c + 14, l: c - 15, c, v: 2000000 };
 });
 
 function rig({ now = at("2026-11-16", "10:32"), connected = true } = {}) {

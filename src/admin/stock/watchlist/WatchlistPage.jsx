@@ -453,7 +453,7 @@ function TradeRow({ row, nifty, onRemove, drag = null }) {
               <i className={`is-${plan.side === "short" ? "down" : "up"}`}>{sideWord(plan.side, proven(row.live))}</i> {figure(plan.entry)} <em>SL {figure(plan.stop)}</em>
             </span>
             <small>
-              {isNum(plan.target) ? `Target ${figure(plan.target)}${plan.targetLabel ? ` (${plan.targetLabel})` : ""}` : ""}
+              {isNum(plan.target) ? `Target ${figure(plan.target)}` : ""}
               {isNum(plan.riskPct) ? <span className="wb-roomy">{`${isNum(plan.target) ? " · " : ""}risk ${plan.riskPct}%`}</span> : null}
             </small>
           </span>

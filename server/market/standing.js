@@ -15,7 +15,7 @@ function standOf(trust) {
   return trust.sessions >= RULE.minDays && trust.net < 0 ? "losing" : "not proven";
 }
 
-/** "such calls lost 0.04% each after charges (19,001 calls, 59 sessions)" */
+/** "such calls lost 0.05% each after charges (9,915 calls, 59 sessions)" */
 function recordText(trust) {
   if (!trust || !num(trust.net) || !(trust.calls > 0)) return "such calls have no record yet";
   const what = trust.net < 0 ? `lost ${Math.abs(trust.net).toFixed(2)}% each` : trust.net > 0 ? `made ${trust.net.toFixed(2)}% each` : "made nothing";

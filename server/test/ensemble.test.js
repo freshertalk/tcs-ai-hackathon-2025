@@ -55,7 +55,7 @@ function dayOf(bars, over = {}) {
     score: over.score ?? 0,
     plan: over.plan || null,
     fast: over.fast === undefined ? { available: true, trend: "flat", structure: "no clear structure", swingLow: null, swingHigh: null } : over.fast,
-    movement: { last, vwap, vsVwapPct: pc(last, vwap), m15Pct: pc(last, bars[k - 3].c), m30Pct: pc(last, bars[k - 6].c), rsi5: 55, atr: 18, orHigh: first + 2, orLow: first - 2, volumePace: 1.2, quoteAgeSec: 3, lastBarAt: bars[k].t, ...(over.movement || {}) },
+    movement: { last, vwap, vsVwapPct: pc(last, vwap), m15Pct: pc(last, bars[k - 3].c), m30Pct: pc(last, bars[k - 6].c), rsi5: 55, atr: 42, orHigh: first + 2, orLow: first - 2, volumePace: 1.2, quoteAgeSec: 3, lastBarAt: bars[k].t, ...(over.movement || {}) },
   };
 }
 

@@ -20,6 +20,7 @@ const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 const mean = (xs) => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : 0);
 // 30 Dec 2026: every price on the step its band trades in (it was 5 paise for every stock)
 const { bandTick, onBand: onTick } = require("./ticks");
+const PLAN = require("./planner"); // 30 Dec 2026: one rule for every stop and target (docs 52)
 const rank = (xs, v) => (xs.length ? Math.round((xs.filter((x) => x <= v).length / xs.length) * 100) : null);
 const mins = (hhmm) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
 const OPEN = mins("09:15");
@@ -105,16 +106,14 @@ function scriptFor({ open = null, habits = null, plan = null, events = null } = 
 
 const edgeOf = (rec) => (rec && rec.trades >= 8 ? { n: rec.trades, avgR: rec.avgR, winRate: rec.winRate, verdict: rec.verdict } : rec && rec.trades ? { n: rec.trades, avgR: rec.avgR, winRate: rec.winRate, verdict: "too few to judge" } : null);
 
-/** The opening-range plan once the range is known: a break of its high or low, the stop at the other side (capped), 1.5R and 2.5R. */
+/** The opening-range plan once the range is known: a break of its high or low, the stop at the other side (capped), the targets by the one rule (market/planner.js). */
 function orbPlan(orb, side, dayRs) {
   const entry = side === "long" ? orb.high : orb.low;
   const far = side === "long" ? orb.low : orb.high;
   const cap = 0.5 * dayRs;
-  const floor = Math.max(bandTick(entry) * 2, 0.15 * dayRs);
-  const dist = clamp(Math.abs(entry - far), floor, cap);
-  const stop = side === "long" ? entry - dist : entry + dist;
-  const t = (k) => (side === "long" ? entry + k * dist : entry - k * dist);
-  return { entry: onTick(entry), stop: onTick(stop), targets: [onTick(t(1.5)), onTick(t(2.5))], riskPerShare: r2(dist), riskPct: r2((dist / entry) * 100), rewardToRisk: 1.5 };
+  const dist = Math.min(Math.abs(entry - far), cap);
+  const p = PLAN.planOf({ side, entry: onTick(entry), stop: side === "long" ? entry - dist : entry + dist, atr: dayRs });
+  return { entry: p.entry, stop: p.stop, targets: p.targets, riskPerShare: p.risk, riskPct: p.riskPct, rewardToRisk: p.rr };
 }
 
 /**

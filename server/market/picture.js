@@ -14,6 +14,7 @@
 // Pure: no clock, no network, no record, no order.
 
 const WALL = require("./wall");
+const PLAN = require("./planner");
 const RACE = require("./race");
 const { onBand } = require("./ticks");
 const { BUILT_IN } = require("./callproof");
@@ -40,7 +41,7 @@ function signsOf({ frames = [], day }) {
 }
 
 /** One side: its plan as it stands, whether or not it is the call's side. */
-function sideOf(side, { day, next, last, reach, near, table }) {
+function sideOf(side, { day, next, last, reach, near, table, atr, min }) {
   const long = side === "long";
   const live = Boolean(day && day.available);
   const p = live && day.plan && day.plan.side === side ? day.plan : null;
@@ -63,12 +64,19 @@ function sideOf(side, { day, next, last, reach, near, table }) {
   }
   const risk = num(entry) && num(stop) ? (long ? entry - stop : stop - entry) : null;
   if (!(risk > 0)) return null;
-  const at = (r) => {
-    const price = onBand(long ? entry + r * risk : entry - r * risk);
+  // the targets are the call's own, or the same rule's for the side that waits (market/planner.js); with too little of the day left there
+  // is no price to offer at all (30 Dec 2026)
+  const own = p && Array.isArray(p.targets) ? p.targets.map((t) => t.price).filter(num) : [];
+  const plan = own.length ? null : PLAN.planOf({ side, entry, stop, atr: atr > 0 ? atr : 2 * risk, min: live && num(min) ? Math.max(min, PLAN.NEXT) : PLAN.NEXT, reach: live ? reach : null });
+  if (plan && !plan.ok) return null;
+  if (plan) stop = plan.stop;
+  const at = (price) => {
     const o = live && reach > 0 ? RACE.odds({ entry, stop, target: price }, reach, table) : null;
     return { price, first: o ? o.target : null, stop: o ? o.stop : null };
   };
-  return { side, state, entry, how, stop, riskPct: r2((risk / entry) * 100), chance: state === "waits" && live ? WALL.touchPct(last, entry, near) : null, targets: [at(1), at(2)] };
+  const targets = (plan ? plan.targets : own).slice(0, 2).map(at);
+  if (!targets.length) return null;
+  return { side, state, entry, how, stop, riskPct: r2((Math.abs(entry - stop) / entry) * 100), chance: state === "waits" && live ? WALL.touchPct(last, entry, near) : null, targets };
 }
 
 // what is said while the market trades and there is no live reading (29 Dec 2026: it said "Market closed. For the next session …")
@@ -102,13 +110,14 @@ function sayOf({ day, buy, sell, signs, blind, shut, next, opensToday, stand }) 
   if (on && on.state === "in play") {
     const long = on.side === "long";
     const [a, b] = on.targets;
-    const odds = num(a.first) ? ` The first target comes before the stop about ${a.first} times in 100, the second ${b.first}.` : "";
+    const odds = num(a.first) ? ` The first target comes before the stop about ${a.first} times in 100${b && num(b.first) ? `, the second ${b.first}` : ""}; most such trades end at the square-off.` : "";
     // 30 Dec 2026: it said "in play" whatever such calls had been worth; the record decides (market/standing.js)
     if (!stand.act) return `${lean}. The ${long ? "buy" : "sell"} side has triggered near ${fx(on.entry)}. Watch it, do not enter on this alone: ${stand.text}. The idea is wrong ${long ? "below" : "above"} ${fx(on.stop)}.${odds}`;
     return `${lean}. The ${long ? "buy" : "sell"} is in play near ${fx(on.entry)}: wrong ${long ? "below" : "above"} ${fx(on.stop)}.${odds}`;
   }
   const wait = day.plan && day.plan.side === "long" ? buy : day.plan && day.plan.side === "short" ? sell : null;
   if (wait) return `${lean}. Wait: ${wait.side === "long" ? "buy" : "sell"} at ${fx(wait.entry)} ${wait.how}${num(wait.chance) ? `, reached about ${wait.chance} times in 100 from here` : ""}. No trade before that.`;
+  if (!pair) return `${lean}. No new trade today: even a strong run from here would earn less than 1.5 times what it risks.`;
   return `${lean}. No trade now${pair ? `: the next one is ${pair}, on a 5-minute close` : ""}.`;
 }
 
@@ -118,15 +127,16 @@ function sayOf({ day, buy, sell, signs, blind, shut, next, opensToday, stand }) 
  * @param ladder the verdict's rungs; returned with `chance` on each while the market is open
  * @param trust  what the live call has been worth (market/callproof.js trustOf)
  * @param trading true while the exchange trades (a trading day, 9:15 AM to 3:30 PM); a missing live call is then not "closed"
+ * @param atr the stock's daily range, ₹  @param min the minute of the day
  * @param opensToday true on a trading day before 9:15 AM: the session ahead is today's
  * @returns { say, signs, buy, sell, likely, trust, ladder }
  */
-function pictureOf({ day = null, next = null, frames = [], ladder = [], last = null, table = RACE.TABLE, trust = BUILT_IN, trading = false, opensToday = false } = {}) {
+function pictureOf({ day = null, next = null, frames = [], ladder = [], last = null, table = RACE.TABLE, trust = BUILT_IN, trading = false, opensToday = false, atr = null, min = null } = {}) {
   const live = Boolean(day && day.available);
   const reach = live && num(day.reach) && day.reach > 0 ? day.reach : null;
   const near = reach && num(day.touchReach) && day.touchReach > 0 ? day.touchReach : reach; // for the chance of a touch
   const signs = signsOf({ frames, day });
-  const o = { day, next, last, reach, near, table };
+  const o = { day, next, last, reach, near, table, atr, min };
   const blind = !live && trading ? (day && day.session && day.session.phase) || "other" : null;
   const over = blind || (!live && (!next || next.forSession === "today")); // today's prices say nothing once the session is over
   const shut = live && Boolean(day.session) && (day.session.phase === "late" || day.session.phase === "squareoff");

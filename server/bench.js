@@ -224,7 +224,7 @@ class Bench {
     const raceAcc = new Map();
     // the live call, replayed on the sessions not counted yet: twenty on the first evening, then up to eight until sixty are in
     const before = (this.docs ? this.docs.read(DOC, null) : null) || {};
-    const callDays = { ...((before.calls && before.calls.days) || {}) };
+    const callDays = { ...((before.calls && before.calls.rule === CP.RULE && before.calls.days) || {}) };
     let wanted = null;
     const fresh = {};
     const rows = []; // every set-up trade with what was known at its moment
@@ -265,7 +265,7 @@ class Bench {
       await pause();
     }
     Object.assign(callDays, fresh);
-    const calls = { days: Object.fromEntries(Object.entries(callDays).sort(([a], [z]) => (a < z ? -1 : 1)).slice(-CP.KEEP)) };
+    const calls = { rule: CP.RULE, days: Object.fromEntries(Object.entries(callDays).sort(([a], [z]) => (a < z ? -1 : 1)).slice(-CP.KEEP)) };
     calls.trust = CP.trustOf(calls.days);
     // the regime ensemble (walk-forward): each call is followed only where earlier months, pooled over every stock, made money
     this.job.pass = 3;

@@ -24,6 +24,7 @@
 const M = require("./market/morning");
 const { sessions: historySessions } = require("./robot/history");
 const { sessionFor } = require("./market/session");
+const PLAN = require("./market/planner");
 
 const IST = 5.5 * 3600 * 1000;
 const COLLECTION = "morning_calls";
@@ -671,7 +672,8 @@ class Morning {
       const long = side === "long";
       const stop = long ? Math.min(c.levels.first30.low, last - 0.15 * a) : Math.max(c.levels.first30.high, last + 0.15 * a);
       const dist = clamp(Math.abs(last - stop), 0.12 * a, 0.8 * a);
-      return { side, entry: tick2(last), stop: tick2(long ? last - dist : last + dist), targets: [tick2(long ? last + dist : last - dist), tick2(long ? last + 2 * dist : last - 2 * dist)], riskPerShare: r2(dist), riskPct: r2((dist / last) * 100), rewardToRisk: 1, basis: "the morning call's half-hour range, held between 0.12 and 0.8 of a normal day's range; targets at 1R and 2R", matchesEngine: false, engine: null };
+      const p = PLAN.planOf({ side, entry: tick2(last), stop: long ? last - dist : last + dist, atr: a });
+      return { side, entry: p.entry, stop: p.stop, targets: p.targets, riskPerShare: p.risk, riskPct: p.riskPct, rewardToRisk: p.rr, basis: "the morning call's half-hour range, never inside a third of a normal day's range; targets where a strong run ends", matchesEngine: false, engine: null };
     };
     return {
       available: true,

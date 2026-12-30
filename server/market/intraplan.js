@@ -34,6 +34,8 @@ const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 // ₹1,000, 10 to ₹5,000, 50 paise, ₹1, ₹5). It was 5 paise for every stock: a trigger of 7,415.85 is no price anyone can trade at,
 // and on a ₹2 stock the entry, the stop and both targets all came out at 2.05.
 const { onBand, bandTick } = require("./ticks");
+const PLAN = require("./planner"); // 30 Dec 2026: one rule for every stop and target (docs 52)
+const COSTS = require("./costs");
 const onTick = onBand;
 const pct = (a, b) => (num(a) && num(b) && b !== 0 ? ((a - b) / b) * 100 : null);
 const mean = (a) => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : null);
@@ -49,6 +51,7 @@ const quant = (a, q) => {
   return s[clamp(Math.round((s.length - 1) * q), 0, s.length - 1)];
 };
 const hmOf = (t) => String(t).slice(11, 16);
+const minOf = (t) => Number(hmOf(t).slice(0, 2)) * 60 + Number(hmOf(t).slice(3, 5));
 const dayOf = (t) => String(t).slice(0, 10);
 
 const LEAN_AT = 22; // the outlook's own threshold for a lean
@@ -76,35 +79,31 @@ function dayRange(daily, k) {
  * The plan's rules — the same function draws tomorrow's plan and replays every past one, so the
  * record is the record of exactly what is shown.
  *   long   above the previous session's high (or the pivot, whichever is higher) after 9:30;
- *          stop at the pivot or the previous low, held between 0.3 and 0.5 of a normal day's range;
- *          targets at the first resistance paying 1.2× the risk (else 1.5×), the next (else 2.5×)
+ *          stop at the pivot or the previous low, held between 0.35 and 0.5 of a normal day's range;
+ *          targets where a strong run from 9:30 ends, by the one rule (market/planner.js, 30 Dec 2026);
+ *          entered only while a strong run still pays for the risk (`until`)
  *   short  the mirror image below the previous low — intraday only
- *   exit   at the stop, at target 1, or before the broker's square-off (3:10 PM since August 2026, 3:15 PM before); no new entry after 3:00 PM
+ *   exit   at the stop, at target 1, or before the broker's square-off (market/session.js); no new entry after `until`
  */
 function plansFor(prev, dayR) {
   const pv = I.pivots({ h: prev.h, l: prev.l, c: prev.c });
   const buf = Math.max(bandTick(prev.c), 0.03 * dayR);
-  const lo = 0.3 * dayR;
+  const lo = PLAN.MIN_STOP * dayR;
   const hi = 0.5 * dayR;
-  const res = [pv.r1, pv.r2, pv.r3].filter(num);
-  const sup = [pv.s1, pv.s2, pv.s3].filter(num);
   const longE = onTick(Math.max(prev.h, pv.p) + buf);
-  const longS = onTick(longE - clamp(longE - Math.max(pv.p, prev.l), lo, hi));
-  const lr = longE - longS;
-  const lt1 = res.find((p) => p >= longE + 1.2 * lr && p <= longE + 3 * lr);
-  const t1L = num(lt1) ? lt1 : longE + 1.5 * lr;
-  const lt2 = res.find((p) => p >= t1L + 0.5 * lr);
   const shortE = onTick(Math.min(prev.l, pv.p) - buf);
-  const shortS = onTick(shortE + clamp(Math.min(pv.p, prev.h) - shortE, lo, hi));
-  const sr = shortS - shortE;
-  const st1 = sup.find((p) => p <= shortE - 1.2 * sr && p >= shortE - 3 * sr);
-  const t1S = num(st1) ? st1 : shortE - 1.5 * sr;
-  const st2 = sup.find((p) => p <= t1S - 0.5 * sr);
   return {
     pivots: pv,
-    long: { side: "long", entry: longE, stop: longS, targets: [onTick(t1L), onTick(num(lt2) ? lt2 : longE + 2.5 * lr)], riskPerShare: r2(lr), riskPct: r2((lr / longE) * 100), rewardToRisk: r2((t1L - longE) / lr) },
-    short: { side: "short", entry: shortE, stop: shortS, targets: [onTick(t1S), onTick(num(st2) ? st2 : shortE - 2.5 * sr)], riskPerShare: r2(sr), riskPct: r2((sr / shortE) * 100), rewardToRisk: r2((shortE - t1S) / sr) },
+    long: drawn("long", longE, longE - clamp(longE - Math.max(pv.p, prev.l), lo, hi), dayR),
+    short: drawn("short", shortE, shortE + clamp(Math.min(pv.p, prev.h) - shortE, lo, hi), dayR),
   };
+}
+
+/** One side's plan for a session from 9:30, by the one rule, and the last minute it may be entered at. */
+function drawn(side, entry, stop, dayR) {
+  const p = PLAN.planOf({ side, entry, stop, atr: dayR });
+  const until = PLAN.goodUntil({ entry, risk: p.risk, atr: dayR });
+  return { side, entry: p.entry, stop: p.stop, targets: p.targets, riskPerShare: p.risk, riskPct: p.riskPct, rewardToRisk: p.rr, ok: p.ok, why: p.why, until: clockOf(until), untilMin: until };
 }
 
 /**
@@ -127,7 +126,7 @@ function play(bars, plan, side, costPct, from = startOf(bars)) {
   let idx = -1;
   for (; i < bars.length; i += 1) {
     const b = bars[i];
-    if (hmOf(b.t) >= LAST_ENTRY) return null;
+    if (hmOf(b.t) >= LAST_ENTRY || (num(plan.untilMin) && minOf(b.t) > plan.untilMin)) return null;
     if (side === "long" ? b.h >= plan.entry : b.l <= plan.entry) {
       fill = side === "long" ? Math.max(plan.entry, b.o) : Math.min(plan.entry, b.o);
       idx = i;
@@ -175,8 +174,8 @@ function orbPlan(bars, dayR, start = startOf(bars)) {
   return {
     h,
     l,
-    long: { entry: le, stop: le - stopD, targets: [le + 1.5 * stopD, le + 2.5 * stopD] },
-    short: { entry: se, stop: se + stopD, targets: [se - 1.5 * stopD, se - 2.5 * stopD] },
+    long: drawn("long", le, le - stopD, dayR),
+    short: drawn("short", se, se + stopD, dayR),
   };
 }
 
@@ -237,7 +236,7 @@ const bucketOf = (s) => (!num(s) ? null : s >= LEAN_AT ? "up" : s <= -LEAN_AT ? 
  * @param news      what the Social Media page's news and posts said about this stock in the last day
  *                  ({ mentions, sentiment −1…+1, tone, high, items: [{ title, source, at }] }), or null
  */
-function buildIntradayPlan({ daily, forming = false, bars5 = [], outlook = null, nifty = null, gift = null, marketOpen = false, costPct = 0.1, options = null, marketCue = null, news = null, openHint = null }) {
+function buildIntradayPlan({ daily, forming = false, bars5 = [], outlook = null, nifty = null, gift = null, marketOpen = false, costPct = COSTS.roundTripPct(), options = null, marketCue = null, news = null, openHint = null }) {
   if (!Array.isArray(daily) || daily.length < 60) return { available: false, reason: "Fewer than 60 daily bars: not enough history for an intraday plan." };
   const done = forming ? daily.slice(0, -1) : daily;
   const k = done.length - 1;
@@ -429,7 +428,7 @@ function buildIntradayPlan({ daily, forming = false, bars5 = [], outlook = null,
       orb: stats(orb),
       recent: tail(lean.all.length >= 6 ? lean.all : both),
       recentPolicy: lean.all.length >= 6 ? "lean" : "both",
-      rule: `Every past session with 5-minute bars was planned with the daily bars up to the evening before only, by the same rules as tomorrow's plan, then played on that day's bars: an entry only after 9:30 and before 3:00 PM, out at the stop, at target 1 or before the broker's square-off (3:10 PM since August 2026, 3:15 PM before); a bar that touches both the entry and the stop counts as a loss. "Followed the lean" takes the long only after an up-leaning chart and the short only after a down-leaning one. Results are in R (1R = the planned risk) after a ${costPct}% round-trip cost.`,
+      rule: `Every past session with 5-minute bars was planned with the daily bars up to the evening before only, by the same rules as tomorrow's plan, then played on that day's bars: an entry only after 9:30 and while a strong run still pays for the risk, out at the stop, at target 1 or before the broker's square-off; a bar that touches both the entry and the stop counts as a loss. "Followed the lean" takes the long only after an up-leaning chart and the short only after a down-leaning one. Results are in R (1R = the planned risk) after a ${costPct}% round-trip cost.`,
     };
   }
 
@@ -550,7 +549,9 @@ function buildIntradayPlan({ daily, forming = false, bars5 = [], outlook = null,
   const sideRec = record && side ? record.lean[side] : null;
   const orbRec = record ? record.orb : null;
   const plan = side ? plans[side] : null;
-  const costShare = plan ? costPct / plan.riskPct : costPct / ((0.4 * dr.pct) || 1);
+  // a stock too quiet for a day trade: with the nearest sound stop, even a strong run from 9:30 earns less than 1.5 times what it risks (30 Dec 2026)
+  const least = PLAN.planOf({ side: "long", entry: prev.c, atr: dr.rs });
+  const thin = !least || !least.ok;
   const reasonsFor = [];
   const reasonsAgainst = [];
   const comps = (out.components || []).filter((c) => Math.abs(c.vote) >= 0.1).sort((a, b) => Math.abs(b.vote * b.weight) - Math.abs(a.vote * a.weight));
@@ -571,7 +572,8 @@ function buildIntradayPlan({ daily, forming = false, bars5 = [], outlook = null,
     (sideRec.avgR > 0 ? reasonsFor : reasonsAgainst).push(line);
   }
   if (split) reasonsAgainst.push(`The chart alone leans ${chartSide}, against the full outlook: the evidence is split.`);
-  if (costShare > 0.3) reasonsAgainst.push(`Costs of ${costPct}% would take ${Math.round(costShare * 100)}% of the planned risk: this stock moves too little in a day for intraday to pay well.`);
+  if (thin) reasonsAgainst.push(`Costs of ${costPct}% a round trip ask for a stop ${least ? `${least.riskPct}%` : "too far"} away, and a normal day's range here is ${r2(dr.pct)}%: it moves too little in a day for intraday to pay.`);
+  else if (plan && !plan.ok) reasonsAgainst.push(PLAN.whyNot(plan));
   if (num(open.gapPct) && Math.abs(open.gapPct) >= Math.max(0.8, 1.5 * sd)) reasonsAgainst.push(`${open.known ? `Today opened ${open.gapPct >= 0 ? "+" : ""}${open.gapPct}% from the last close` : `A gap of about ${open.gapPct >= 0 ? "+" : ""}${open.gapPct}% is hinted`}: the levels re-anchor after a big gap — wait for the first 15 minutes.`);
   // the option chain: one more factor, with its reasons
   const opt = options && options.available && options.bias ? options : null;
@@ -604,10 +606,10 @@ function buildIntradayPlan({ daily, forming = false, bars5 = [], outlook = null,
   let kind;
   let why;
   let gapRisk = false;
-  if (costShare > 0.45) {
+  if (thin) {
     kind = "avoid";
     why = "moves too little in a day to pay for intraday costs";
-  } else if (side && !split && !poor(sideRec)) {
+  } else if (side && !split && !poor(sideRec) && plan.ok) {
     kind = side;
     why = reliable(sideRec) ? "the lean and the measured record agree" : sideRec && sideRec.trades ? "the lean is clear; the record is not yet proof" : "the lean is clear; no intraday record to check it against";
   } else if (side && poor(sideRec)) {
@@ -618,7 +620,7 @@ function buildIntradayPlan({ daily, forming = false, bars5 = [], outlook = null,
     why = split ? "the evidence is split, but the opening-range break has held up here" : "no clear lean, but the opening-range break has held up here";
   } else {
     kind = "wait";
-    why = split ? "the evidence is split" : "no clear lean and no measured edge";
+    why = split ? "the evidence is split" : side && !plan.ok ? "the stop it needs is so far away that even a strong run earns less than 1.5 times what it risks" : "no clear lean and no measured edge";
   }
   // the expected open may already be beyond the trigger: then the trigger is stale before 9:15
   if (kind === "long" || kind === "short") {
@@ -667,7 +669,7 @@ function buildIntradayPlan({ daily, forming = false, bars5 = [], outlook = null,
     const p = plans[kind];
     const word = kind === "long" ? "above" : "below";
     if (gapRisk) checklist.push(`GIFT Nifty points to an open near ${sym(open.expected)}. If it opens beyond ${sym(kind === "long" ? p.entry + 0.5 * p.riskPerShare : p.entry - 0.5 * p.riskPerShare)}, drop this trigger and use the 9:15–9:30 range break instead.`);
-    checklist.push(`Price trades ${word} ${sym(p.entry)} after 9:30 — a spike in the first 15 minutes does not count.`);
+    checklist.push(`Price trades ${word} ${sym(p.entry)} after 9:30 and before ${p.until}: a spike in the first 15 minutes does not count, and later the day no longer pays for the risk.`);
     checklist.push(`Skip it if the stock opens ${word} ${sym(kind === "long" ? p.entry + 0.5 * p.riskPerShare : p.entry - 0.5 * p.riskPerShare)}: it has run away — no chasing.`);
     checklist.push(`The Nifty is not moving hard ${kind === "long" ? "down" : "up"} at that moment (more than 0.5% against you argues for waiting).`);
     checklist.push(`The stop at ${sym(p.stop)} goes in with the order; size so that ${sym(p.riskPerShare)} a share is at most 1% of your capital.`);
@@ -677,7 +679,7 @@ function buildIntradayPlan({ daily, forming = false, bars5 = [], outlook = null,
   } else if (kind === "orb") {
     checklist.push("Mark the high and low of 9:15–9:30. Enter only on a break after 9:30, on the side that breaks first.");
     checklist.push(`Stop at the other side of that range, but never more than ${sym(0.5 * dr.rs)} away (half a normal day's range).`);
-    checklist.push(`Target 1.5× the risk; everything out by ${outBy}. If the first break fails back inside the range, do not flip sides on the same day.`);
+    checklist.push(`Target: where a strong run ends, about ${sym(0.8 * PLAN.REACH_ATR * 0.93 * dr.rs)} from the break at 9:30 and less later; everything out by ${outBy}. If the first break fails back inside the range, do not flip sides on the same day.`);
   } else if (kind === "wait") {
     const jumped = open.expected > plans.long.entry || open.expected < plans.short.entry;
     checklist.push(
@@ -701,7 +703,7 @@ function buildIntradayPlan({ daily, forming = false, bars5 = [], outlook = null,
     odds: { now: nowBucket, ...odds },
     open,
     range,
-    plans: { long: plans.long, short: plans.short, orb: { rule: `Break of the 9:15–9:30 high or low after 9:30; stop at the other side (held between 0.15 and 0.5 of a normal day's range); target 1.5× the risk; out by ${outBy}.`, typicalRangePct: habits ? habits.openingRange.medianPct : null } },
+    plans: { long: plans.long, short: plans.short, orb: { rule: `Break of the 9:15–9:30 high or low after 9:30; stop at the other side (held between 0.35 and 0.5 of a normal day's range); target where a strong run ends; out by ${outBy}.`, typicalRangePct: habits ? habits.openingRange.medianPct : null } },
     pivots: { p: onTick(pv.p), r1: onTick(pv.r1), r2: onTick(pv.r2), s1: onTick(pv.s1), s2: onTick(pv.s2) },
     ladder,
     habits,

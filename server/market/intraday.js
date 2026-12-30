@@ -12,6 +12,7 @@
 
 const I = require("./indicators");
 const { sessionFor, clockOf, dayShare } = require("./session");
+const PLAN = require("./planner"); // 30 Dec 2026: one rule for every stop and target (docs 52)
 
 const num = I.isNum;
 const { bandTick, onBand } = require("./ticks"); // the step of the stock's price band (28 Dec 2026; it was 5 paise for every stock)
@@ -240,9 +241,10 @@ function fastRead(bars, { last = null } = {}) {
  * @param avgVolume  average full-day volume over the last 20 completed sessions
  * @param market     the market around the stock, or null:
  *                   { tide: { score, label, summary }, nifty: { fromOpenPct }, vix: { changePct }, world: { mood, time, headline } }
+ * @param reach      one side's reach until the close (market/wall.js reachOf), or null: then it is worked out from the ATR
  * @param micro      how far the price moved in the last seconds, from the tick stream, or null: { d30, d60, d180 }
  */
-function liveCall({ bars, prior = [], quote, atr, done, pivots = {}, circuit = null, nowMs, dailyDirection = "neutral", avgVolume = null, market = null, micro = null, fast = null }) {
+function liveCall({ bars, prior = [], quote, atr, done, pivots = {}, circuit = null, nowMs, dailyDirection = "neutral", avgVolume = null, market = null, micro = null, fast = null, reach = null }) {
   const session = sessionAt(nowMs);
   const off = (reason) => ({ available: false, reason, session });
 
@@ -406,18 +408,22 @@ function liveCall({ bars, prior = [], quote, atr, done, pivots = {}, circuit = n
       .slice(0, 2)
       .map(([label, p]) => ({ label, price: r2(p) }));
 
+  // 30 Dec 2026: the stop is the one that proves the idea wrong, never inside the day's noise, and the targets are where a strong run from
+  // here ends (market/planner.js); they were one and two times whatever the stop happened to be
+  const nowMin = Math.floor(((nowMs + IST) % 86400000) / 60000);
   function plan(side, entry, stop, entryNote) {
-    const risk = Math.abs(entry - stop);
-    const dir = side === "long" ? 1 : -1;
-    const raw = [1, 2].map((m) => ({ label: `${m}R`, price: entry + dir * m * risk }));
-    const targets = raw.filter((t) => (side === "long" ? t.price < capUp : t.price > capDown && t.price > 0)).map((t) => ({ label: t.label, price: r2(t.price) }));
+    const p = PLAN.planOf({ side, entry, stop, atr, min: Math.max(nowMin, PLAN.NEXT), reach });
+    const raw = p.targets.map((price, i) => ({ label: `${i + 1}`, price, rr: r2(Math.abs(price - p.entry) / p.risk) }));
+    const targets = raw.filter((t) => (side === "long" ? t.price < capUp : t.price > capDown && t.price > 0));
     return {
       side,
-      entry: r2(entry),
+      entry: p.entry,
       entryNote,
-      stop: r2(stop),
-      riskPerShare: r2(risk),
-      riskPct: r2((risk / entry) * 100),
+      stop: p.stop,
+      riskPerShare: p.risk,
+      riskPct: p.riskPct,
+      costR: p.costR,
+      no: p.why, // "late" | "wide" | "quiet" when what the day still offers does not pay for the risk, else null
       targets,
       clipped: targets.length < raw.length,
       nextLevels: side === "long" ? levelsAbove(entry) : levelsBelow(entry),
@@ -431,69 +437,63 @@ function liveCall({ bars, prior = [], quote, atr, done, pivots = {}, circuit = n
   let detail = `The intraday score is ${score}; it needs ${threshold} or more on either side. Long only above ${fx(longTrigger)}, short only below ${fx(shortTrigger)}.`;
   let tradePlan = null;
 
-  const MIN_STOP = 0.2 * atr;
-  const MAX_STOP = 0.8 * atr;
+  const PULL = 0.3 * atr;
+  // where the idea is proven wrong: the same for a trigger still to come as for one in play, so the plan does not change as it fires
+  const wrongLong = tick(Math.min(vwap, orHigh) - 0.1 * atr);
+  const wrongShort = tick(Math.max(vwap, orLow) + 0.1 * atr);
 
   if (bias === "long") {
     if (rangeSet && last > longTrigger && last > vwap && !closedAbove) {
       state = "wait-long";
       headline = `Wait — breaking out, not yet confirmed above ₹${fx(orHigh)}`;
       detail = `Price is through the opening-range high (score ${score}), but no 5-minute bar has closed above it yet. One tick through a level is how most false breakouts start — wait for the close.`;
-      tradePlan = plan("long", longTrigger, tick(longTrigger - 0.5 * atr), "after a 5-minute close above it");
+      tradePlan = plan("long", longTrigger, wrongLong, "after a 5-minute close above it");
     } else if (rangeSet && last > longTrigger && last > vwap) {
-      let stop = tick(Math.min(vwap, orHigh) - 0.1 * atr);
-      if (last - stop < MIN_STOP) stop = tick(last - MIN_STOP);
-      if (last - stop > MAX_STOP) {
+      const now = plan("long", last, wrongLong, "at the current price");
+      if (now.no === "wide") {
         const back = Math.max(vwap, longTrigger);
         state = "wait-long";
         headline = `Wait — long, but only on a pullback toward ₹${fx(back)}`;
-        detail = `Buyers are in control (score ${score}), but price is ${((last - stop) / atr).toFixed(1)} ATRs above the level that would prove the idea wrong. Chasing here means a stop too wide for a day trade.`;
-        tradePlan = plan("long", tick(back + bandTick(back)), tick(back - 0.3 * atr), "on a pullback");
+        detail = `Buyers are in control (score ${score}), but price is ${((last - wrongLong) / atr).toFixed(1)} normal days' range above the level that would prove the idea wrong, and even a strong run from here would earn less than 1.5 times that. Buying now risks too much for what it can make.`;
+        tradePlan = plan("long", tick(back + bandTick(back)), tick(back - PULL), "on a pullback");
       } else {
         state = "long";
         headline = "Long — in play";
-        detail = `Above VWAP and above the opening range with a score of ${score}. The idea is wrong if price falls back under ₹${fx(stop)}.`;
-        tradePlan = plan("long", last, stop, "at the current price");
+        detail = `Above VWAP and above the opening range with a score of ${score}. The idea is wrong if price falls back under ₹${fx(now.stop)}.`;
+        tradePlan = now;
       }
     } else {
       state = "wait-long";
       headline = `Wait — long only above ₹${fx(longTrigger)}`;
       detail = `The tape leans up (score ${score}) but price has not cleared the opening-range high${last <= vwap ? " and is still under VWAP" : ""}. No trigger, no trade.`;
-      tradePlan = plan("long", longTrigger, tick(longTrigger - 0.5 * atr), "only if it trades there");
+      tradePlan = plan("long", longTrigger, wrongLong, "only if it trades there");
     }
   } else if (bias === "short") {
     if (rangeSet && last < shortTrigger && last < vwap && !closedBelow) {
       state = "wait-short";
       headline = `Wait — breaking down, not yet confirmed below ₹${fx(orLow)}`;
       detail = `Price is through the opening-range low (score ${score}), but no 5-minute bar has closed below it yet. One tick through a level is how most false breakdowns start — wait for the close.`;
-      tradePlan = plan("short", shortTrigger, tick(shortTrigger + 0.5 * atr), "after a 5-minute close below it");
+      tradePlan = plan("short", shortTrigger, wrongShort, "after a 5-minute close below it");
     } else if (rangeSet && last < shortTrigger && last < vwap) {
-      let stop = tick(Math.max(vwap, orLow) + 0.1 * atr);
-      if (stop - last < MIN_STOP) stop = tick(last + MIN_STOP);
-      if (stop - last > MAX_STOP) {
+      const now = plan("short", last, wrongShort, "at the current price");
+      if (now.no === "wide") {
         const back = Math.min(vwap, shortTrigger);
         state = "wait-short";
         headline = `Wait — short, but only on a bounce toward ₹${fx(back)}`;
-        detail = `Sellers are in control (score ${score}), but price is ${((stop - last) / atr).toFixed(1)} ATRs below the level that would prove the idea wrong. Chasing here means a stop too wide for a day trade.`;
-        tradePlan = plan("short", tick(back - bandTick(back)), tick(back + 0.3 * atr), "on a bounce");
+        detail = `Sellers are in control (score ${score}), but price is ${((wrongShort - last) / atr).toFixed(1)} normal days' range below the level that would prove the idea wrong, and even a strong run from here would earn less than 1.5 times that. Selling now risks too much for what it can make.`;
+        tradePlan = plan("short", tick(back - bandTick(back)), tick(back + PULL), "on a bounce");
       } else {
         state = "short";
         headline = "Short — in play";
-        detail = `Below VWAP and below the opening range with a score of ${score}. The idea is wrong if price climbs back over ₹${fx(stop)}.`;
-        tradePlan = plan("short", last, stop, "at the current price");
+        detail = `Below VWAP and below the opening range with a score of ${score}. The idea is wrong if price climbs back over ₹${fx(now.stop)}.`;
+        tradePlan = now;
       }
     } else {
       state = "wait-short";
       headline = `Wait — short only below ₹${fx(shortTrigger)}`;
       detail = `The tape leans down (score ${score}) but price has not broken the opening-range low${last >= vwap ? " and is still above VWAP" : ""}. No trigger, no trade.`;
-      tradePlan = plan("short", shortTrigger, tick(shortTrigger + 0.5 * atr), "only if it trades there");
+      tradePlan = plan("short", shortTrigger, wrongShort, "only if it trades there");
     }
-  }
-
-  // a stop must always sit on the losing side of the entry, at least one tick away
-  if (tradePlan) {
-    if (tradePlan.side === "long" && !(tradePlan.stop < tradePlan.entry)) tradePlan = plan("long", tradePlan.entry, tradePlan.entry - Math.max(bandTick(tradePlan.entry), MIN_STOP), tradePlan.entryNote);
-    if (tradePlan.side === "short" && !(tradePlan.stop > tradePlan.entry)) tradePlan = plan("short", tradePlan.entry, tradePlan.entry + Math.max(bandTick(tradePlan.entry), MIN_STOP), tradePlan.entryNote);
   }
 
   /* ----------------------------------------- reasons to stand down anyway */
@@ -529,6 +529,10 @@ function liveCall({ bars, prior = [], quote, atr, done, pivots = {}, circuit = n
       session.phase === "squareoff" ? "No trade — square-off window" : "No fresh entries — last hour",
       `${PHASES[session.phase].note}${leaning}${open ? ` If you are already ${state}, your stop is ₹${fx(tradePlan.stop)}.` : ""}`
     );
+  } else if (tradePlan && tradePlan.no) {
+    // 30 Dec 2026: on 19,001 calls the ones whose target no longer paid for the risk lost 0.09% each after charges, the others 0.05% (docs 52)
+    const HEAD = { wide: "No fresh trade: the stop would be too far", late: "No fresh trade: too little of the day is left", quiet: "No day trade: this stock moves too little" };
+    block(HEAD[tradePlan.no], `${PLAN.whyNot({ why: tradePlan.no })}${leaning}`);
   }
   if (state === "no-trade") tradePlan = null;
 

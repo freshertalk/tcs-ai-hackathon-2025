@@ -11,7 +11,7 @@ lost 0.04% each after charges. The figure was printed a few lines below. A label
 | --- | --- | --- |
 | at least 20 sessions, a profit after charges, t ≥ 3 counted by day | proven | "LONG in play", *Review order* first |
 | anything else | not proven | "LONG side, watch only", *Paper* first |
-| a loss after charges with t ≤ −3 | losing | the same, and the loss is written beside it |
+| a loss after charges over at least 20 sessions | losing | the same, and the loss is written beside it |
 
 - **The call itself does not change.** Its state, score and levels are what they were; `withStanding()` adds `stand` and rewrites the headline and the detail.
 - **Set-ups earn no credit without proof** (`server/market/tradecore.js`): an unproven set-up scored 20 of 20 points on "a set-up is there". Now 0, and the action is

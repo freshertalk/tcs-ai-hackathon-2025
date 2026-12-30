@@ -258,7 +258,7 @@ test("watching a break live: waiting, armed, breaking, held, late, spoiled — a
   assert.equal(hit.state, "triggered");
   assert.equal(hit.plan.entry, 503);
   assert.equal(hit.plan.stop, 498, "the other side of the range (5 is within half a day's 10)");
-  assert.deepEqual(hit.plan.targets, [510.5, 515.5]);
+  assert.deepEqual(hit.plan.targets, [511.15, 515.2], "where a strong run from 9:30 ends (market/planner.js)");
   const wide = sc.evaluate(up, { minute: 10 * 60, price: 503.3, bars1: [], orb: { high: 510, low: 498 }, fired: false });
   assert.equal(wide.state, "invalid");
   assert.match(wide.note, /wider than half a normal day/);
@@ -449,6 +449,8 @@ test("a break that holds becomes a proposal with its size, stop, targets and rea
   await s.ap.tick();
   s.clock.t = s.at("09:31");
   // before 9:30 nothing happens; at 9:35 the price is 1.2% under the trigger: armed
+  // (the opening range is 495–501: its break and the one of yesterday's high come in the same move)
+  s.put("09:16", 498, 3);
   let r = await s.run("09:15", "09:35", 498);
   assert.equal(r.created, 0);
   assert.equal((await s.ap.playbook("ABC")).scenarios.find((x) => x.id === "break-long").status.state, "armed");
@@ -478,7 +480,11 @@ test("a break that holds becomes a proposal with its size, stop, targets and rea
   // it fires once a day, however long the price stays there
   r = await s.run("09:45", "09:50", 503);
   assert.equal(r.created, 0);
-  assert.equal(s.ap.proposals({ days: 0 }).length, 1);
+  // 30 Dec 2026: the opening range's break held a minute later. It is the same move: written down with its reason, and not a second trade
+  const all = s.ap.proposals({ days: 0 });
+  assert.deepEqual(all.filter((x) => x.status === "new").map((x) => x.scenario), ["break-long"]);
+  assert.ok(all.filter((x) => x.status !== "new").every((x) => x.scenario === "orb-up" && /Already proposed on this side today/.test(x.reasons[0].text)), JSON.stringify(all.map((x) => [x.scenario, x.status, x.reasons[0]])));
+  assert.equal(s.sent.length, 1, "announced once");
   assert.equal((await s.ap.playbook("ABC")).scenarios.find((x) => x.id === "break-long").status.state, "triggered");
 });
 

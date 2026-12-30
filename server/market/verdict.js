@@ -21,6 +21,7 @@ const { liveCall, openingRange } = require("./intraday");
 const { withStanding } = require("./standing");
 const { BUILT_IN } = require("./callproof");
 const WALL = require("./wall");
+const PLAN = require("./planner");
 const { pictureOf } = require("./picture");
 const { isTradingDay } = require("./nse-holidays");
 const { longTermView, toWeekly, weekStart } = require("./longterm");
@@ -321,17 +322,31 @@ function buildVerdict({ analysis: a, candles, quote = null, intradayBars = null,
   const longEntry = tick(refHigh + bandTick(refHigh));
   const shortEntry = tick(refLow - bandTick(refLow));
   const half = 0.5 * atr;
+  // one side's reach from here today (market/wall.js): the targets and the odds of a plan rest on it; the market's own
+  // state is not known here
+  const barsToday = intradayBars || [];
+  const minNow = num(nowMs) ? Math.floor(((nowMs + 5.5 * 3600000) % 86400000) / 60000) : 0;
+  const before = inProgress ? candles.slice(0, -1) : candles;
+  const reachNow =
+    live && barsToday.length && num(nowMs)
+      ? WALL.reachOf(before, before.length, num(quote.open) && quote.open > 0 ? quote.open : barsToday[0].o, minNow, {
+          date: new Date(nowMs + 5.5 * 3600000).toISOString().slice(0, 10),
+          high: Math.max(num(quote.high) ? quote.high : 0, last, ...barsToday.map((b) => b.h)),
+          low: Math.min(num(quote.low) && quote.low > 0 ? quote.low : Infinity, last, ...barsToday.map((b) => b.l)),
+        })
+      : null;
 
   const capUp = circuit ? circuit.upper * 0.998 : Infinity;
   const capDown = circuit ? circuit.lower * 1.002 : -Infinity;
-  let longTargets = [pv.r1, pv.r2, pv.r3].filter((x) => x > longEntry + 0.2 * atr);
-  if (longTargets.length === 0) longTargets = [longEntry + half, longEntry + atr];
-  let shortTargets = [pv.s1, pv.s2, pv.s3].filter((x) => x < shortEntry - 0.2 * atr && x > 0);
-  if (shortTargets.length === 0) shortTargets = [shortEntry - half, shortEntry - atr].filter((x) => x > 0);
-  const longClipped = longTargets.some((x) => x >= capUp);
-  const shortClipped = shortTargets.some((x) => x <= capDown);
-  longTargets = longTargets.filter((x) => x < capUp).slice(0, 3);
-  shortTargets = shortTargets.filter((x) => x > capDown).slice(0, 3);
+  // 30 Dec 2026: the targets were the pivots, however near: one 0.2 of a day's range away beside a stop 0.5 away paid 0.4 for each 1 risked.
+  // They are now where a strong run ends (market/planner.js); the pivots stay on the ladder
+  const drawn = (side, entry) => PLAN.planOf({ side, entry, stop: side === "long" ? entry - half : entry + half, atr, min: usingOpeningRange ? Math.max(minNow, PLAN.NEXT) : PLAN.NEXT, reach: usingOpeningRange ? reachNow : null });
+  const longPlan = drawn("long", longEntry);
+  const shortPlan = drawn("short", shortEntry);
+  const longTargets = longPlan.targets.filter((x) => x < capUp);
+  const shortTargets = shortPlan.targets.filter((x) => x > capDown);
+  const longClipped = longTargets.length < longPlan.targets.length;
+  const shortClipped = shortTargets.length < shortPlan.targets.length;
 
   const vwapSide = pic && num(pic.vwap) ? (last >= pic.vwap ? "long" : "short") : null;
   let preferred = "either";
@@ -349,23 +364,26 @@ function buildVerdict({ analysis: a, candles, quote = null, intradayBars = null,
           ? "Take only the short trigger; ignore the long side. A cash-market short must be closed the same day."
           : "No preferred side: the daily bias and the intraday picture do not line up. If trading the break at all, use smaller size.",
     state: live ? (last > longEntry ? "above-long" : last < shortEntry ? "below-short" : "between") : "unknown",
-    // the stop is always at least one tick away, even on a very low-priced share
     long: {
-      entry: r2(longEntry),
-      stop: r2(Math.min(tick(longEntry - half), longEntry - bandTick(longEntry))),
-      riskPerShare: r2(half),
-      targets: longTargets.map(tick),
-      note: longClipped ? "Targets beyond the upper circuit were removed." : "",
+      entry: longPlan.entry,
+      stop: longPlan.stop,
+      riskPerShare: longPlan.risk,
+      targets: longTargets,
+      rr: longPlan.rrNet,
+      ok: longPlan.ok,
+      note: !longPlan.ok ? PLAN.whyNot(longPlan) : longClipped ? "Targets beyond the upper circuit were removed." : "",
     },
     short: {
-      entry: r2(shortEntry),
-      stop: r2(Math.max(tick(shortEntry + half), shortEntry + bandTick(shortEntry))),
-      riskPerShare: r2(half),
-      targets: shortTargets.map(tick),
-      note: shortClipped ? "Targets beyond the lower circuit were removed." : "",
+      entry: shortPlan.entry,
+      stop: shortPlan.stop,
+      riskPerShare: shortPlan.risk,
+      targets: shortTargets,
+      rr: shortPlan.rrNet,
+      ok: shortPlan.ok,
+      note: !shortPlan.ok ? PLAN.whyNot(shortPlan) : shortClipped ? "Targets beyond the lower circuit were removed." : "",
     },
     vwap: pic ? pic.vwap : null,
-    stopRule: `Stops are half the average daily range (ATR ${fx(atr)}) from the trigger.`,
+    stopRule: `Stops are at least half the average daily range (ATR ${fx(atr)}) from the trigger; the first target is where a strong run ends, reached on about one day in seven.`,
   };
 
   /* ---- 8. how far it has moved, how far it usually moves */
@@ -432,17 +450,15 @@ function buildVerdict({ analysis: a, candles, quote = null, intradayBars = null,
   const avgVolume = vols.length ? vols.reduce((s, x) => s + x, 0) / vols.length : null;
   // 30 Dec 2026: the call says "in play" only while its own record is proven; until then the same reading says "watch only" (market/standing.js)
   const day = num(nowMs)
-    ? withStanding(liveCall({ bars: intradayBars, prior: priorBars, quote, atr, done, pivots: pv, circuit, nowMs, dailyDirection: direction, avgVolume, market, micro, fast }), trust || BUILT_IN)
+    ? withStanding(liveCall({ bars: intradayBars, prior: priorBars, quote, atr, done, pivots: pv, circuit, nowMs, dailyDirection: direction, avgVolume, market, micro, fast, reach: reachNow }), trust || BUILT_IN)
     : { available: false, reason: "No clock was supplied, so there is no live call.", session: null };
-  // how far one side usually still goes today from here, for the odds of a plan (market/race.js); the market's own state is not known here
   if (day.available && day.movement && live) {
-    const at = Math.floor(((nowMs + 5.5 * 3600000) % 86400000) / 60000);
-    day.reach = WALL.reachOf(completed, completed.length, day.movement.open, at, { date: new Date(nowMs + 5.5 * 3600000).toISOString().slice(0, 10), high: day.movement.dayHigh, low: day.movement.dayLow });
+    day.reach = reachNow;
     if (day.reach > 0) day.touchReach = day.reach * touchScale; // the same as last night's check found it worth, for the chance of a touch
   }
   const longTerm = longTermView(candles, a, last);
   // the same facts as one clear picture: a sentence, both sides' plans and how often each level is reached (docs 48)
-  const { ladder, ...picture } = pictureOf({ day, next: intradayPlan, frames: [weekly, daily, intraday], ladder: rungs, last, table: raceTable, trust, trading: num(nowMs) && tradingAt(nowMs), opensToday: num(nowMs) && opensToday(nowMs) });
+  const { ladder, ...picture } = pictureOf({ day, next: intradayPlan, frames: [weekly, daily, intraday], ladder: rungs, last, table: raceTable, trust, trading: num(nowMs) && tradingAt(nowMs), opensToday: num(nowMs) && opensToday(nowMs), atr, min: minNow });
 
   const summary =
     direction === "bullish"

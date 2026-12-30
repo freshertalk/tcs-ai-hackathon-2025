@@ -24,7 +24,7 @@ test("the live call keeps its state, plan and score; only its words follow the r
   const day = { available: true, state: "short", headline: "Short — in play", detail: "Below VWAP.", plan: { entry: 100 }, score: -60 };
   const w = ST.withStanding(day, BUILT_IN);
   assert.deepEqual([w.state, w.score, w.plan, w.headline], ["short", -60, day.plan, "Short side, watch only"]);
-  assert.match(w.detail, /^Below VWAP\. Watch it, do not enter on this alone: such calls lost 0\.04% each after charges \(19,001 calls, 59 sessions\)\.$/);
+  assert.match(w.detail, /^Below VWAP\. Watch it, do not enter on this alone: such calls lost 0\.05% each after charges \(9,915 calls, 59 sessions\)\.$/);
   assert.equal(day.headline, "Short — in play", "the call itself is not changed");
   const sure = ST.withStanding(day, { sessions: 60, calls: 8000, net: 0.06, t: 3.2 });
   assert.deepEqual([sure.headline, sure.stand.act], ["Short — in play", true]);

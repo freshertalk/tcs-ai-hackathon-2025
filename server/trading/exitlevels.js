@@ -32,6 +32,7 @@ const { bollinger } = require("../market/tape");
 const { squareOffAt, clockAt } = require("../market/session");
 const { barsSince } = require("../market/since");
 const WALL = require("../market/wall");
+const COSTS = require("../market/costs");
 
 const IST = 5.5 * 3600 * 1000;
 const TICK = 0.05; // the finest distance worth telling two levels apart by
@@ -280,14 +281,14 @@ function levelMap(pos, bars, opts = {}) {
  * @param answer { targets: [{ anchor, price, why }], stop: { anchor, price, why }, reversal: { anchor, sign } }
  * @param map    what `levelMap` returned — the same map the model was shown
  * @param pos    { side, avg }
- * @param opts   { last (now), coachStop, unit (the stock's own step, ₹), costPct = 0.11 }
+ * @param opts   { last (now), coachStop, unit (the stock's own step, ₹), costPct = a round trip on ₹1 lakh (market/costs.js) }
  * @returns { targets, stop, reversal, rejected: [{ what, price, why }], checks: { asked, passed, corrected } }
  */
 function verify(answer, map, pos, opts = {}) {
   const s = pos.side === "short" ? -1 : 1;
   const last = num(opts.last) ? opts.last : map.last;
   const unit = num(opts.unit) && opts.unit > 0 ? opts.unit : last * 0.004;
-  const costPct = num(opts.costPct) ? opts.costPct : 0.11;
+  const costPct = num(opts.costPct) ? opts.costPct : COSTS.roundTripPct();
   const byId = new Map(map.anchors.map((a) => [a.id, a]));
   const rejected = [];
   let asked = 0;

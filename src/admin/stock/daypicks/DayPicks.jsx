@@ -158,8 +158,8 @@ function PickCard({ x, live, onOpen }) {
       <dl className="sd-plan">
         <Reading k="Entry" v={price(p.entry)} />
         <Reading k="Stop" v={price(p.stop)} cls="is-down" tip={`Risk ${p.riskPct}% a share`} />
-        <Reading k="Target 1" v={price(p.target)} cls="is-up" tip="1.5 times the risk" />
-        <Reading k="Target 2" v={price(p.target2)} cls="is-up" tip="2.5 times the risk" />
+        <Reading k="Target 1" v={price(p.target)} cls="is-up" tip="Where a strong run from here ends: reached on about one day in seven" />
+        <Reading k="Target 2" v={price(p.target2)} cls="is-up" tip="A rare run: reached on about one day in twenty" />
         {p.odds && <Reading k="Stop first" v={`${p.odds.stop} in 100`} tip={noEdge} />}
         {p.odds && <Reading k="Target 1 first" v={`${p.odds.target} in 100`} tip={noEdge} />}
         <Reading k="Next 5 min" {...leanOf(fc.h5)} />

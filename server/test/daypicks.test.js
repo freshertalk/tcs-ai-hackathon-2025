@@ -52,7 +52,7 @@ function history(days, start, seed) {
   let p = start;
   let out = [];
   days.forEach((d, i) => {
-    const b = session(d, p, { drift: ((i % 3) - 1) * 0.02, wobble: 0.7, vol: 60000, seed: seed + i });
+    const b = session(d, p, { drift: ((i % 3) - 1) * 0.02, wobble: 1, vol: 60000, seed: seed + i });
     out = out.concat(b);
     p = b[b.length - 1].c;
   });
@@ -65,7 +65,7 @@ test("daily statistics, readings, a scored side with reasons, a plan and the lev
   const st = D.dayStats(daily(past));
   assert.ok(st.atrPct > 1 && st.turnoverCr > 50, `${st.atrPct} ${st.turnoverCr}`);
   // today: a strong, heavy rise from yesterday's close
-  const today = session("2026-11-30", st.prevClose * 1.008, { drift: 0.12, wobble: 0.08, vol: 200000, seed: 9, bars: 18 });
+  const today = session("2026-11-30", st.prevClose * 1.008, { drift: 0.12, wobble: 0.08, vol: 200000, seed: 9, bars: 12 });
   const A = D.analyse(past.concat(today));
   const r = D.readAt(A, A.bars.length - 1, st, { mkt: { r15: 0, fromOpen: 0 } });
   assert.ok(r.mom15Pct > 0.2 && r.vsVwapPct > 0 && r.rsi > 55 && r.rvol > 1.5);
@@ -82,7 +82,8 @@ test("daily statistics, readings, a scored side with reasons, a plan and the lev
   assert.ok(levels.below.length && levels.below.every((x) => x.price < r.price));
   const plan = D.planFor(r, best.side, levels);
   assert.ok(plan.stop < plan.entry && plan.target > plan.entry && plan.target2 > plan.target);
-  assert.ok(Math.abs((plan.target - plan.entry) / (plan.entry - plan.stop) - 1.5) < 0.1);
+  assert.ok(plan.ok && plan.entry - plan.stop >= 0.34 * (st.atrPct / 100) * plan.entry, "30 Dec 2026: the stop is outside the day's noise");
+  assert.ok((plan.target - plan.entry) / (plan.entry - plan.stop) > 1.1, "and the target pays for the risk");
   assert.equal(D.vector(r, best.side).length, D.FEATURES.length);
   // a quiet stock is left out, with why
   assert.match(D.eligible({ ...r, stats: { ...st, atrPct: 0.5 } }).why, /quiet/);
@@ -302,7 +303,7 @@ test("8 Dec 2026: the NIFTY 500 challenger is learned beside the NIFTY 100 model
   const symbols = Array.from({ length: 16 }, (_, k) => `T${k}`);
   symbols.forEach((s, k) => (store[s] = history(days, 120 + 40 * k, 100 + k * 7)));
   const wideStore = {};
-  const others = Array.from({ length: 10 }, (_, k) => `W${k}`);
+  const others = Array.from({ length: 18 }, (_, k) => `W${k}`);
   others.forEach((s, k) => (wideStore[s] = history(days, 300 + 25 * k, 400 + k * 11)));
   let reads = 0;
   const shelf = { own: () => [...others, "T0"], bars: async (s) => (reads++, wideStore[s] || store[s] || []) };
@@ -327,8 +328,8 @@ test("8 Dec 2026: the NIFTY 500 challenger is learned beside the NIFTY 100 model
   assert.equal(w.wide.used, false);
   assert.match(w.wide.why, /did not do as well/);
   assert.equal(w.stocks, 16, "the NIFTY 100 model stays");
-  assert.ok(w.wide.stocks === 10 && w.wide.samples >= 500, JSON.stringify(w.wide));
-  assert.equal(reads, 10);
+  assert.ok(w.wide.stocks === 18 && w.wide.samples >= 500, JSON.stringify(w.wide));
+  assert.equal(reads, 18);
 
   calls = 0;
   D.evaluate = (m, test) => (++calls === 1 ? real(m, test) : calls === 2 ? fixed(0.02) : fixed(0.05));
@@ -337,7 +338,7 @@ test("8 Dec 2026: the NIFTY 500 challenger is learned beside the NIFTY 100 model
   const b = better.model();
   assert.equal(b.wide.used, true);
   assert.match(b.wide.why, /at least as well/);
-  assert.equal(b.stocks, 26);
+  assert.equal(b.stocks, 34);
   assert.equal(b.proven, true);
   assert.equal(b.evaluation.topModel.avgR, 0.05);
   assert.equal(b.model.coef.length, D.FEATURES.length);

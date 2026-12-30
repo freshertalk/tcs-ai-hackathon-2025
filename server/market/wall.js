@@ -55,6 +55,8 @@ function readAt(table, at) {
   return table[table.length - 1][1];
 }
 const multAt = (min) => readAt(MULT, min);
+/** How far one side usually still goes at that minute, as a share of 9:15's. */
+const paceAt = (min) => readAt(PACE, min);
 /** How much further prices still go at that time of that day: above 1 only on a monthly expiry. */
 const expiryAt = (date, min) => (EXP.isMonthlyExpiry(date) ? readAt(EXP.REACH, min) : 1);
 const rangeOf = (d) => Math.log(d.h / d.l);
@@ -228,4 +230,4 @@ function score(acc) {
   return { version: VERSION, available: true, from: days[0].date, to: days[days.length - 1].date, ...held, recent: days.slice(-40).map((d) => ({ date: d.date, held: r2(d.held * 100), n: d.need.length })), stretch: r2(stretch), touch, model: { touch, wild: wild.slice(-12), stretch: r4(stretch), held: { pct: held.pct, days: held.days, latelyPct: held.latelyPct, lately: held.lately, worstPct: held.worstPct, worstDay: held.worstDay } } };
 }
 
-module.exports = { NEED, fitTouch, touchScale, livelyOf, VERSION, MULT, EVE, CHECKS, TOUCH, multAt, baseOf, reachOf, reachFrom, touchPct, wallNow, tally, score };
+module.exports = { NEED, fitTouch, touchScale, livelyOf, VERSION, MULT, EVE, CHECKS, TOUCH, multAt, paceAt, baseOf, reachOf, reachFrom, touchPct, wallNow, tally, score };

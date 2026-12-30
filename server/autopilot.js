@@ -40,7 +40,7 @@ const SECTION = "## What the autopilot has measured (written by itself after eve
 const MAX_UNIVERSE = 20;
 const PAUSE_AFTER = 12; // settled proposals before a setup can be paused
 const KEEP_DAYS = 200;
-const COST_PCT = 0.1; // round-trip cost counted in every graded proposal
+const COST_PCT = require("./market/costs").roundTripPct(); // round-trip cost counted in every graded proposal (0.1 before 30 Dec 2026)
 const num = (x) => typeof x === "number" && Number.isFinite(x);
 const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
 const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
@@ -392,6 +392,10 @@ class Autopilot {
     const today = this.proposals({ days: 0 });
     let g = gate({ symbol, side: sc.side, entry: plan.entry, stop: plan.stop, targets: plan.targets, sizeFactor: sc.sizeFactor, settings: this.settings(), positions: acct.positions, standing: acct.standing, events: prep.events, note: expiryNote(this.now()), proposalsToday: today.filter((p) => p.status === "new").length, corr });
     if (worse) g = { ...g, reasons: [...g.reasons, { level: "warn", text: `Priced at ₹${entryNow}, the price now: ₹${Math.round(Math.abs(entryNow - plan.trigger) * 100) / 100} past the ₹${plan.trigger} trigger. The risk is ₹${plan.riskPerShare} a share (₹${plan0.riskPerShare} from the trigger); the size and the reward-to-risk are worked out from that.` }] };
+    // 30 Dec 2026: two levels a stock clears in one move (its opening range, yesterday's high) are one trade, not two: the second would double
+    // the risk on the same idea
+    const same = today.find((p) => p.symbol === symbol && p.side === sc.side && p.status !== "blocked" && p.status !== "ignored" && !p.outcome && p.scenario !== sc.id);
+    if (g.allowed && same) g = { ...g, allowed: false, qty: 0, reasons: [{ level: "block", text: `Already proposed on this side today (${same.label}, stop ₹${same.stop}): a second one would double the risk on one move.` }, ...g.reasons] };
     if (g.allowed && learn && learn.paused) g = { ...g, allowed: false, qty: 0, reasons: [{ level: "block", text: `Paused: this setup's last ${learn.n} proposals averaged ${learn.avgR}R after costs.` }, ...g.reasons] };
     if (g.allowed && sc.sizeFactor <= 0) g = { ...g, allowed: false, qty: 0, reasons: [{ level: "block", text: (sc.sizeNotes || []).join("; ") || "Its size is zero today." }, ...g.reasons] };
     const rec = {

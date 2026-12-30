@@ -9,7 +9,7 @@
 //             futures open interest, the order book, news, delivery, the F&O ban. The best are listed, with a plan and the
 //             desk's 5- and 15-minute forecast; a stock that qualifies between 9:30 and 2:45 is RECORDED as a call.
 //   CHECK     open calls follow the price through the day; after 3:35 each is settled on 1-minute bars: stop or target first
-//             (or the 3:10 exit), net of costs, the price 5 and 15 minutes later, and whether the forecast was right.
+//             (or the square-off exit), net of costs, the price 5 and 15 minutes later, and whether the forecast was right.
 //   LEARN     after the close the model is trained again on a year of the NIFTY 100's 5-minute bars (the robot's stored
 //             history) plus these calls; each reason's weight moves with how the calls carrying it actually did. The model ranks
 //             the list only while, on sessions it never saw, its picks beat the plain rules'.
@@ -464,8 +464,8 @@ class DayPicks {
       side: sideWord(best.side),
       score: best.score,
       margin: best.margin,
-      eligible: el.ok,
-      why: el.why,
+      eligible: el.ok && plan.ok !== false,
+      why: el.ok && plan.ok === false ? "even a strong run from here would earn less than 1.5 times what it risks" : el.why,
       rank: 0,
       rankScore: proven ? 0.5 * best.score + 50 * p : best.score,
       chance: p === null ? null : Math.round(p * 100),
@@ -1072,7 +1072,7 @@ class DayPicks {
       rules: {
         eligible: `Price at least ₹${D.ELIGIBLE.price}, ₹${D.ELIGIBLE.turnoverCr} crore traded a day, a usual day's range of ${D.ELIGIBLE.atrPct}% or more, price action now and volume at least its usual; never at a circuit.`,
         call: `A call is recorded once per stock and side, ${D.MIN_CALL}+ points and clearly ahead of the other side, between 9:30 AM and 2:45 PM; at most ${MAX_CALLS_DAY} a day.`,
-        check: `Checked on 1-minute bars: the stop or the target first (the stop when one minute holds both), else the 3:10 PM exit, net of ${D.COST_PCT}% costs.`,
+        check: `Checked on 1-minute bars: the stop or the target first (the stop when one minute holds both), else the exit before the broker's square-off, net of ${D.COST_PCT}% costs.`,
       },
     };
   }

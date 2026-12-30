@@ -30,6 +30,7 @@ const r1 = (x) => (num(x) ? Math.round(x * 10) / 10 : null);
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 // 30 Dec 2026: every price on the step its band trades in (it was 5 paise for every stock: a ₹2,528 share got a target of 2,540.15)
 const { bandTick, onBand: onTick } = require("./ticks");
+const PLAN = require("./planner");
 const pct = (a, b) => (num(a) && num(b) && b !== 0 ? ((a - b) / b) * 100 : null);
 
 const W = { engine: 2, momentum: 2, vwap: 1.5, structure: 1, volume: 1, rsi: 1, candles: 0.75, orb: 1, flow: 0.75 };
@@ -221,6 +222,8 @@ function buildPulse({ day, bars5 = [], fast = null, flow = null, account = null,
 
   /* ------------------------------------------------------------------- plans for both sides */
   const dailyAtr = num(m.atr) ? m.atr : a5 * 8;
+  const clock = String((day.session && day.session.ist) || "");
+  const minNow = /^\d\d:\d\d$/.test(clock) ? Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3)) : 0;
   const swingLow = fast && fast.available && num(fast.swingLow) ? fast.swingLow : null;
   const swingHigh = fast && fast.available && num(fast.swingHigh) ? fast.swingHigh : null;
   const minStop = 0.12 * dailyAtr;
@@ -233,8 +236,11 @@ function buildPulse({ day, bars5 = [], fast = null, flow = null, account = null,
     let dist = Math.abs(last - stop);
     dist = clamp(dist, Math.max(minStop, 1.2 * a5), maxStop);
     stop = long ? last - dist : last + dist;
-    const t1 = long ? last + dist : last - dist; // 1R
-    const t2 = long ? last + 2 * dist : last - 2 * dist; // 2R
+    // the one rule for stops and targets (market/planner.js, 30 Dec 2026): it may move the stop out, and says whether a strong run still pays
+    const rule = PLAN.planOf({ side: sideName, entry: last, stop, atr: dailyAtr, min: Math.max(PLAN.NEXT, minNow), reach: num(day.reach) ? day.reach : null });
+    dist = rule.risk;
+    stop = rule.stop;
+    const [t1, t2] = rule.targets;
     // a target beyond the day's price band cannot trade: it is left out, and the plan says so
     const reach = (t) => (long ? !(circuit && num(circuit.upper)) || t <= circuit.upper * 0.998 : !(circuit && num(circuit.lower)) || t >= circuit.lower * 1.002);
     const targets = [t1, t2].filter(reach).map(onTick);
@@ -247,11 +253,18 @@ function buildPulse({ day, bars5 = [], fast = null, flow = null, account = null,
       clipped: targets.length < 2 ? `${targets.length ? "The second target is" : "Both targets are"} beyond the ${long ? "upper" : "lower"} circuit (₹${r2(long ? circuit.upper : circuit.lower)}) and ${targets.length ? "was" : "were"} left out.` : "",
       riskPerShare: r2(dist),
       riskPct: r2((dist / last) * 100),
-      rewardToRisk: 1,
-      basis: `stop just beyond the last four bars' ${long ? "low" : "high"}${(long ? swingLow : swingHigh) ? " and the 1-minute swing" : ""}, at least ${r2(Math.max(minStop, 1.2 * a5))} away; targets at 1R and 2R`,
+      rewardToRisk: rule.rr,
+      worth: rule.ok,
+      no: PLAN.whyNot(rule),
+      basis: `stop beyond the last four bars' ${long ? "low" : "high"}${(long ? swingLow : swingHigh) ? " and the 1-minute swing" : ""}, never inside a third of a normal day's range; targets where a strong run from here ends (about one day in seven gets to the first)${rule.ok ? "" : `. ${PLAN.whyNot(rule)}`}`,
       matchesEngine: Boolean(engineSide),
       engine: engineSide ? { entry: day.plan.entry, stop: day.plan.stop, targets: day.plan.targets.map((t) => t.price) } : null,
     };
+  }
+
+  if ((call === "long" || call === "short") && !plans[call].worth) {
+    gates.push(plans[call].no);
+    call = "wait";
   }
 
   /* -------------------------------------------------- the trader's own position and margin (read only) */

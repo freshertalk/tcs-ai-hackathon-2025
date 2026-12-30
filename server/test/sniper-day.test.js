@@ -11,7 +11,8 @@ const S = require("../market/sniper");
 
 const DAY0 = Date.parse("2026-12-07T00:00:00+05:30");
 const G = 1.7; // SBIN opens above every pivot, so there is room to the target
-const SBIN = [[0, 0.15], [7, 0.5], [15, 0.3], [55, 0.45], [62, 0.62, 25], [75, 0.8], [165, 1.5], [300, 1.7], [375, 1.6]].map(([m, v, h]) => [m, v + G, h]);
+// it leaves its opening range in the first hour, while enough of the day is left to pay for the stop (market/planner.js)
+const SBIN = [[0, 0.15], [7, 0.3], [15, 0.2], [25, 0.28], [32, 0.45, 25], [45, 0.7], [165, 1.5], [300, 1.8], [375, 1.7]].map(([m, v, h]) => [m, v + G, h]);
 const hm = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 
 /** Fourteen earlier sessions of 5-minute bars, so the scanner knows what is usual for the stock. */
@@ -27,7 +28,7 @@ function earlier(close) {
 }
 
 test("a whole day: waiting, one press on a ready shot, its stop and way out, the grade at the end; nothing reaches Zerodha", async (t) => {
-  const d = await bootDay({ noise: 0.2, wick: 0.1, shapes: { SBIN } });
+  const d = await bootDay({ noise: 0.1, wick: 0.05, shapes: { SBIN } });
   t.after(() => d.close());
   const { scanner, sniper } = d.made;
   scanner._live = () => true; // the stream is made up below

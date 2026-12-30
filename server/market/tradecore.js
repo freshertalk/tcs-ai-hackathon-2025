@@ -20,6 +20,7 @@
 // Pure arithmetic: no clock (the time is passed in), no network, no records, no AI, no order. A grade is a count of
 // evidence, not a promise and not advice; what it has been worth is shown beside it from its own record.
 
+const COSTS = require("./costs");
 const num = (x) => typeof x === "number" && Number.isFinite(x);
 const r1 = (x) => (num(x) ? Math.round(x * 10) / 10 || 0 : null);
 const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 || 0 : null);
@@ -184,7 +185,6 @@ function planOf({ day, setup = null, tickSize = TICK } = {}) {
   let entry = null;
   let stop = null;
   let target = null;
-  let target2 = null;
   let source = "live call";
   let entryNote = "";
   // a short-lived set-up is measured over a fixed time (market/setups.js `hold`, in 5-minute bars): the plan says so
@@ -200,13 +200,12 @@ function planOf({ day, setup = null, tickSize = TICK } = {}) {
     stop = day.plan.stop;
     entryNote = day.plan.entryNote || "";
     const ts = (day.plan.targets || []).map((t) => (t && num(t.price) ? t.price : null)).filter(num);
-    // the 2R target leads (a 1R target cannot pay for its costs and its losers); the 1R mark is where to protect
-    target = ts.length > 1 ? ts[1] : ts[0] || null;
-    target2 = ts.length > 1 ? ts[0] : null;
+    // 30 Dec 2026: the first target leads. The plan offers none that does not pay for the risk after costs (market/planner.js)
+    target = ts[0] || null;
   }
   const risk = num(entry) && num(stop) ? (long ? entry - stop : stop - entry) : null;
   if (!(risk > 0)) return null;
-  if (!num(target)) target = long ? entry + 2 * risk : entry - 2 * risk;
+  if (!num(target)) return null; // no target inside the circuit band: no plan
   const reward = long ? target - entry : entry - target;
   if (!(reward > 0)) return null;
   // the risk of the order as it is sent: between the prices on the stock's step, never less than it (28 Dec 2026, finding N13)
@@ -216,7 +215,7 @@ function planOf({ day, setup = null, tickSize = TICK } = {}) {
   const sent = long ? e - st : st - e;
   const gain = long ? tg - e : e - tg;
   if (!(sent > 0) || !(gain > 0)) return null;
-  return { side, entry: onStep(entry), stop: onStep(stop), target: onStep(target), protectAt: num(target2) ? onStep(target2) : null, tickSize: num(tickSize) && tickSize > 0 ? tickSize : TICK, riskPerShare: r2(sent), riskPct: r2((sent / e) * 100), rr: r2(gain / sent), source, entryNote, holdMin };
+  return { side, entry: onStep(entry), stop: onStep(stop), target: onStep(target), protectAt: gain > sent * 1.05 ? onStep(long ? e + sent : e - sent) : null, tickSize: num(tickSize) && tickSize > 0 ? tickSize : TICK, riskPerShare: r2(sent), riskPct: r2((sent / e) * 100), rr: r2(gain / sent), source, entryNote, holdMin };
 }
 
 /**
@@ -226,7 +225,7 @@ function planOf({ day, setup = null, tickSize = TICK } = {}) {
 function money(plan, qty, cost = null) {
   if (!plan || !(qty > 0)) return null;
   const long = plan.side === "long";
-  const fee = (exit) => (typeof cost === "function" ? cost(plan.entry, exit, qty, long) : 0.001 * plan.entry * qty);
+  const fee = (exit) => (typeof cost === "function" ? cost(plan.entry, exit, qty, long) : (COSTS.roundTripPct({ slip: 0 }) / 100) * plan.entry * qty);
   const gross = (exit) => (long ? exit - plan.entry : plan.entry - exit) * qty;
   const atTarget = gross(plan.target) - fee(plan.target);
   const atStop = gross(plan.stop) - fee(plan.stop);
@@ -478,8 +477,10 @@ function settle(call, bars, { done = false, cost = null, notional = 100000 } = {
     at = lastBar.t;
   }
   if (!how) return null;
+  // the stop and the clock are market orders: they give a little away (30 Dec 2026). The entry and the target are limits
+  if (how !== "target") price *= 1 - ((long ? 1 : -1) * COSTS.slipPct()) / 100;
   const qty = Math.max(1, Math.floor(notional / call.entry));
-  const fee = typeof cost === "function" ? cost(call.entry, price, qty, long) / qty : 0.001 * call.entry;
+  const fee = typeof cost === "function" ? cost(call.entry, price, qty, long) / qty : (COSTS.roundTripPct({ slip: 0 }) / 100) * call.entry;
   const gross = long ? price - call.entry : call.entry - price;
   return { how, price: r2(price), r: r2((gross - fee) / call.riskPerShare), grossR: r2(gross / call.riskPerShare), costR: r2(fee / call.riskPerShare), mfeR: r2(mfe), maeR: r2(mae), at };
 }

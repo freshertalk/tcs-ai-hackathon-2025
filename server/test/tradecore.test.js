@@ -58,8 +58,8 @@ test("the grade: A is kept for a proven set-up; caps only ever lower a grade", (
 });
 
 /* ------------------------------------------------------------------------------------------- plan and money */
-test("the plan: the set-up's own levels when it fired on the call's side, else the live call's with the 2R target leading", () => {
-  const day = { state: "long", plan: { entry: 500, stop: 496, targets: [{ label: "1R", price: 504 }, { label: "2R", price: 508 }] } };
+test("the plan: the set-up's own levels when it fired on the call's side, else the live call's with its first target leading", () => {
+  const day = { state: "long", plan: { entry: 500, stop: 496, targets: [{ label: "1", price: 508 }, { label: "2", price: 512 }] } };
   const live = T.planOf({ day });
   assert.equal(live.source, "live call");
   assert.equal(live.entry, 500, "the entry is the plan's own price, a limit: a price that has run past it is not chased");
@@ -72,7 +72,7 @@ test("the plan: the set-up's own levels when it fired on the call's side, else t
   assert.equal(su.rr, 1.5);
   assert.equal(T.planOf({ day, setup: { id: "orb", side: "short", entry: 1, stop: 2, target: 0.5 } }).source, "live call", "a set-up on the other side is not used");
   assert.equal(T.planOf({ day: { state: "wait" } }), null);
-  const short = T.planOf({ day: { state: "short", plan: { entry: 500, entryNote: "on a bounce", stop: 504, targets: [{ label: "1R", price: 496 }, { label: "2R", price: 492 }] } } });
+  const short = T.planOf({ day: { state: "short", plan: { entry: 500, entryNote: "on a bounce", stop: 504, targets: [{ label: "1", price: 492 }, { label: "2", price: 488 }] } } });
   assert.equal(short.entry, 500);
   assert.equal(short.entryNote, "on a bounce");
   assert.equal(short.target, 492);
@@ -117,7 +117,7 @@ test("settling: the stop wins a minute that touches both; an open call exits at 
   assert.ok(win.mfeR >= 2 && win.maeR < 1);
   const time = T.settle(call, [bar(1000, 500, 503, 499, 502), bar(1060, 502, 504, 501, 503)], { done: true });
   assert.equal(time.how, "time");
-  assert.equal(time.price, 503);
+  assert.equal(time.price, 502.9, "a market order at the close pays the slippage (30 Dec 2026)");
   const short = T.settle({ side: "short", entry: 500, stop: 505, target: 490, riskPerShare: 5, at: 0 }, [bar(60, 500, 501, 498, 499), bar(120, 499, 499.5, 489, 490)]);
   assert.equal(short.how, "target");
   assert.equal(T.settle(call, [bar(10, 500, 520, 480, 500)]), null, "bars before the call are not read");
@@ -197,7 +197,7 @@ function stand({ state = "long", last = 500.4, setups = [], capital = 500000, tr
         detail: "Long only above ₹500.",
         withDaily: "with",
         session: { minutesToSquareOff: 320, squareOffClock: "3:25 PM", minutesToCutoff: 280 },
-        plan: world.state === "long" ? { entry: 500, stop: 496, targets: [{ label: "1R", price: 504 }, { label: "2R", price: 508 }] } : null,
+        plan: world.state === "long" ? { entry: 500, stop: 496, targets: [{ label: "1", price: 508 }, { label: "2", price: 512 }] } : null,
         movement: { last: world.last, volumePace: 1.5, rangeUsedPct: 45, quoteAgeSec: 1 },
       };
       return { symbol, available: true, last: world.last, day };
@@ -405,12 +405,12 @@ test("the clock: the sweep records the followed stocks, calls are settled on 1-m
 });
 
 test("the plan's prices stand on the stock's own price step (Zerodha's tick size), 5 paise when it is not known", () => {
-  const day = { state: "long", plan: { entry: 3301.23, stop: 3288.77, targets: [{ price: 3313.69 }, { price: 3326.16 }] } };
+  const day = { state: "long", plan: { entry: 3301.23, stop: 3288.77, targets: [{ price: 3326.16 }, { price: 3340 }] } };
   const five = T.planOf({ day });
   assert.deepEqual([five.entry, five.stop, five.target, five.tickSize], [3301.25, 3288.75, 3326.15, 0.05]);
   const ten = T.planOf({ day, tickSize: 0.1 });
-  assert.deepEqual([ten.entry, ten.stop, ten.target, ten.protectAt, ten.tickSize], [3301.2, 3288.8, 3326.2, 3313.7, 0.1]);
-  const paisa = T.planOf({ day: { state: "short", plan: { entry: 101.237, stop: 101.912, targets: [{ price: 100.561 }, { price: 99.884 }] } }, tickSize: 0.01 });
+  assert.deepEqual([ten.entry, ten.stop, ten.target, ten.protectAt, ten.tickSize], [3301.2, 3288.8, 3326.2, 3313.6, 0.1]);
+  const paisa = T.planOf({ day: { state: "short", plan: { entry: 101.237, stop: 101.912, targets: [{ price: 99.884 }, { price: 98.9 }] } }, tickSize: 0.01 });
   assert.deepEqual([paisa.entry, paisa.stop, paisa.target], [101.24, 101.91, 99.88]);
   // a step that is not a number falls back, never NaN
   assert.equal(T.planOf({ day, tickSize: NaN }).entry, 3301.25);

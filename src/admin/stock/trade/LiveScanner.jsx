@@ -144,11 +144,11 @@ function Pick({ p, fresh, onOpen }) {
           </dd>
         </div>
         <div>
-          <dt>Target 1.5R</dt>
+          <dt>Target 1</dt>
           <dd className="is-up">{inr(pl.t1)}</dd>
         </div>
         <div>
-          <dt>Target 2.5R</dt>
+          <dt>Target 2</dt>
           <dd className="is-up">{inr(pl.t2)}</dd>
         </div>
       </dl>
@@ -289,7 +289,7 @@ function Record({ r, h }) {
   if (!r) return null;
   const strong = r.lean && r.lean.strong;
   return (
-    <p className="sx-record" data-tip="Every stock that turns eligible opens a call, followed to its first target (1.5R), its stop or 30 minutes. Every lean is checked 15 minutes on. Counted, not assumed.">
+    <p className="sx-record" data-tip="Every stock that turns eligible opens a call, followed to its first target, its stop or 30 minutes. Every lean is checked 15 minutes on. Counted, not assumed.">
       <b>Record today</b> {r.calls} call{r.calls === 1 ? "" : "s"}
       {r.settled > 0 && (
         <>

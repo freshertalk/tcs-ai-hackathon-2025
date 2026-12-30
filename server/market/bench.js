@@ -38,7 +38,7 @@ const DP = require("./daypicks");
 const TE = require("./traderedge");
 
 const IST = 5.5 * 3600 * 1000;
-const VERSION = 2; // 2 (4 Dec 2026): the trader's-edge layer and the regime ensemble joined the bench
+const VERSION = 3; // 3 (30 Dec 2026): every stop and target by the one plan (market/planner.js); 2 (4 Dec 2026): the trader's-edge layer and the regime ensemble joined the bench
 const RULES = {
   version: VERSION,
   fill: "Signal at a 5-minute bar's close; entry at the next bar's open, moved against the trade by the slippage allowance.",
@@ -354,7 +354,7 @@ function setupSignals(bars) {
 
 /**
  * Stocks of the Day's rule calls (market/daypicks.js): at each decision bar, an eligible stock with MIN_CALL points and
- * MIN_MARGIN ahead of the other side, once per stock and side a day, with the plan's stop and 1.5R target. The live list
+ * MIN_MARGIN ahead of the other side, once per stock and side a day, with the plan's stop and target. The live list
  * also ranks the stocks against each other and keeps the top few; the bench takes every call that qualifies.
  * @param proxy  the market's move (daypicks.addToMarket over the whole universe)
  */
@@ -380,7 +380,8 @@ function daypickSignals(bars, proxy) {
         const best = DP.bestSide(r);
         if (!(best.score >= DP.MIN_CALL && best.margin >= DP.MIN_MARGIN)) continue;
         const plan = DP.planFor(r, best.side, { above: [], below: [] });
-        out.push({ i, side: best.side > 0 ? "long" : "short", stop: plan.stop, rr: 1.5, key: best.side > 0 ? "long" : "short" });
+        if (!plan.ok) continue;
+        out.push({ i, side: best.side > 0 ? "long" : "short", stop: plan.stop, rr: plan.rr, key: best.side > 0 ? "long" : "short" });
       }
     }
     let o = null;

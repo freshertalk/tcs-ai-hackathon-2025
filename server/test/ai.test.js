@@ -165,15 +165,15 @@ test("the skills file: seeded, editable, capped, and lessons never overwrite the
 /* ------------------------------------------------- fakes for the round trip */
 
 const dayN = (i) => new Date(Date.UTC(2023, 0, 2) + i * 86400000).toISOString().slice(0, 10);
-function history(n, lastDate) {
+function history(n, lastDate, move = 1.6) {
   let s = 99;
   const rnd = () => ((s = (s * 1103515245 + 12345) % 2147483648), s / 2147483648);
   const out = [];
   let p = 80;
   for (let i = 0; i < n; i += 1) {
     const o = p;
-    p = p * (1 + (0.08 + (rnd() - 0.5) * 1.6) / 100);
-    out.push({ t: dayN(i), o, h: Math.max(o, p) * 1.004, l: Math.min(o, p) * 0.996, c: p, v: 400000 });
+    p = p * (1 + (0.08 + (rnd() - 0.5) * move) / 100);
+    out.push({ t: dayN(i), o, h: Math.max(o, p) * (1 + move / 400), l: Math.min(o, p) * (1 - move / 400), c: p, v: 400000 });
   }
   // end exactly on lastDate so "today" lines up with the injected clock
   const shift = (Date.parse(`${lastDate}T00:00:00Z`) - Date.parse(`${out[n - 1].t}T00:00:00Z`)) / 86400000;
@@ -1074,15 +1074,18 @@ test("company news: a web search on one company — shaped, stored, reused for h
 /* ------------------------------------------------------------- day debrief */
 
 /** A scorecard for one real replay (the engine run over a made-up full session) and one stock with no bars. */
-function cardFor(market) {
-  const a = analyze(market.candles, { chartBars: 1 });
+function cardFor() {
+  // a stock that moves about 2.4% a day: on a quieter one the plan rule refuses most entries (30 Dec 2026, docs 52)
+  const candles = history(700, "2026-11-11", 3.2);
+  const pc = candles[candles.length - 1].c;
+  const a = analyze(candles, { chartBars: 1 });
   const atr = a.levels.atr.value;
   const prices = [];
   for (let i = 0; i < 75; i += 1) {
     const trend = i < 6 ? 0.1 * Math.sin(i) : i < 30 ? 0.035 * (i - 6) : i < 42 ? 0.84 - 0.06 * (i - 30) : 0.12 + 0.03 * (i - 42);
-    prices.push(market.pc * (1.002 + (trend * atr) / market.pc));
+    prices.push(pc * (1.002 + (trend * atr) / pc));
   }
-  const rep = replayDay({ analysis: a, candles: market.candles, bars: tape(prices), prior: [] });
+  const rep = replayDay({ analysis: a, candles, bars: tape(prices), prior: [] });
   const rows = [{ symbol: "SBIN", source: "kite", stale: false, today: true, ...rep }, { symbol: "DEAD", available: false, reason: "Zerodha returned no 5-minute bars for this symbol." }];
   return { available: true, at: "2026-11-12T10:15:00.000Z", date: "2026-11-12", today: true, complete: true, costPct: 0.1, rows, ...combine(rows) };
 }
@@ -1122,7 +1125,7 @@ test("day debrief: the scorecard is read back by the model — only arithmetic g
   assert.equal(s.claude.requests.length, 0);
 
   // a session with a co-pilot reading and a strategist plan in it
-  s.market.card = cardFor(s.market);
+  s.market.card = cardFor();
   const rep = s.market.card.rows[0];
   assert.ok(rep.summary.calls >= 2, "the made-up session produces calls");
   s.claude.queue.push({ json: liveJson() });
@@ -1480,7 +1483,7 @@ test("automation over HTTP: every automatic system and every catch-up duty is li
   assert.match(sys.behaviour.schedule, /Once a day outside market hours, with no page open/);
   assert.ok(sys.bench && sys.bench.state !== "needs-zerodha", "the bench needs no Zerodha session");
   // its record is read by any admin; only a superadmin may start it
-  assert.equal((await s.request("GET", "/api/admin/bench", { cookie: s.admin })).json.bench.rules.version, 2); // 2 since 4 Dec 2026: the edge layer and the regime ensemble joined
+  assert.equal((await s.request("GET", "/api/admin/bench", { cookie: s.admin })).json.bench.rules.version, 3); // 3 since 30 Dec 2026: one plan rule for every engine
   assert.deepEqual(r.json.systems.filter((x) => x.state === "unknown").map((x) => `${x.id}: ${x.detail}`), [], "no system failed to report");
   // the health page carries the supervisor too
   const h = await s.request("GET", "/api/admin/health", { cookie: s.admin });

@@ -36,9 +36,11 @@ test("a made-up day, end to end, on paper: the clock rules, graded plans, the pr
   assert.ok(["A", "B", "C"].includes(up.grade) && up.side === "long" && up.ticket && up.qty > 0, JSON.stringify(up));
   assert.ok(["A", "B", "C"].includes(down.grade) && down.side === "short" && down.ticket && down.qty > 0, JSON.stringify(down));
   assert.notEqual(up.grade, "A", "nothing is proven on a first day, so nothing earns an A");
-  // run far from its level, it is not chased
+  // run far from its level, it is not chased; and by early afternoon too little of the day is left to pay for a new risk
+  assert.equal(at("11:15", "SBIN").grade, "none");
+  assert.match(at("11:15", "SBIN").headline, /above the level that would prove the idea wrong/);
   assert.equal(at("13:00", "SBIN").grade, "none");
-  assert.match(at("13:00", "SBIN").headline, /Chasing here/);
+  assert.match(at("13:00", "SBIN").headline, /Too little of the day is left/);
   // the clock: nothing new after 2:45 PM, nothing after the close
   for (const s of ["SBIN", "INFY", "TCS"]) {
     assert.match(at("14:50", s).headline, /After 2:45 PM/);

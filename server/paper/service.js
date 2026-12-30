@@ -30,7 +30,7 @@ const NAME = "paper/state.json";
 const IST = 5.5 * 3600 * 1000;
 const SECTION = "## Paper-test findings (written automatically)";
 const MAX_LEDGER = 3000;
-const DEFAULTS = { capital: 1000000, riskPct: 1, costPct: 0.1, sessions: 20 };
+const DEFAULTS = { capital: 1000000, riskPct: 1, costPct: require("../market/costs").roundTripPct(), sessions: 20 };
 const LIMITS = { capital: [10000, 1e9], riskPct: [0.1, 5], costPct: [0, 1], sessions: [5, 60] };
 
 const num = (x) => typeof x === "number" && Number.isFinite(x);
@@ -47,7 +47,7 @@ const istParts = (ms) => {
  */
 function setupId(costPct) {
   const h = crypto.createHash("sha1");
-  for (const f of ["replay.js", "verdict.js", "intraday.js", "analyze.js", "indicators.js"]) {
+  for (const f of ["replay.js", "verdict.js", "intraday.js", "planner.js", "costs.js", "analyze.js", "indicators.js"]) {
     try {
       h.update(fs.readFileSync(path.join(__dirname, "..", "market", f)));
     } catch (_) {

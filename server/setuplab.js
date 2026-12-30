@@ -20,6 +20,7 @@
 const SU = require("./market/setups");
 const SNAP = require("./market/index-snapshots.json");
 const { chargeParts } = require("./trading/journal");
+const { VERSION: RULE } = require("./market/planner"); // a record made under other stops and targets is not this rule's record
 
 /** The round trip's charges in rupees: Zerodha-style intraday equity on NSE (the journal's own calculation). */
 function costOf(entry, exit, qty, long) {
@@ -92,7 +93,7 @@ class SetupLab {
   behind(lastSession) {
     if (!this._live() || (this.job && !this.job.finishedAt)) return false;
     const last = this.docs.read(LAB, null);
-    return !last || !last.at || istDate(Date.parse(last.at)) < lastSession;
+    return !last || !last.at || last.rule !== RULE || istDate(Date.parse(last.at)) < lastSession;
   }
 
   /** The saved record, or { available: false }. */
@@ -106,7 +107,7 @@ class SetupLab {
   /** Each set-up and side's record ({ "orb:long": { n, winPct, avgR } }), for the live score. */
   edges() {
     const d = this.docs ? this.docs.read(LAB, null) : null;
-    if (!d || !d.summary) return null;
+    if (!d || !d.summary || d.rule !== RULE) return null;
     if (this._edges && this._edges.at === d.at) return this._edges.map;
     const map = {};
     for (const r of d.summary.rows || []) map[r.key] = { n: r.n, winPct: r.winPct, avgR: r.avgR };
@@ -174,6 +175,7 @@ class SetupLab {
     const summary = SU.summarize(trades);
     const sorted = [...days].sort();
     const rec = {
+      rule: RULE,
       at: new Date(this.now()).toISOString(),
       trigger: this.job.trigger,
       sessions: sorted.length,
@@ -182,7 +184,7 @@ class SetupLab {
       stocks,
       trades: trades.length,
       failed: failed.slice(0, 20),
-      basis: "NIFTY 100, 5-minute bars, the signal at a bar's close, entry at the next bar's open, out at the stop (first when both fall in one bar), the target or the last bar before the broker's square-off (3:15 PM until July 2026, 3:10 PM since), one trade per set-up, side and stock a day, Zerodha-style intraday charges on ₹1 lakh taken off",
+      basis: "NIFTY 100, 5-minute bars, the signal at a bar's close, entry at the next bar's open, out at the stop (first when both fall in one bar), the target or the last bar before the broker's square-off (3:15 PM until July 2026, 3:10 PM since), one trade per set-up, side and stock a day, Zerodha-style intraday charges on ₹1 lakh and 0.02% slippage on each market order taken off",
       summary,
       // the best and worst stocks for each set-up are not kept: thirty sessions per stock are too few to rank stocks
     };

@@ -2,8 +2,9 @@
 // What the Desk's own live call is worth, measured again every evening (29 December 2026) — docs/architecture/48-one-clear-picture.md.
 //
 // The live call (market/intraday.js) is replayed bar by bar on the server's stored 5-minute bars of the NIFTY 100: each time it comes "in
-// play" the trade goes in at the next bar's opening price, with the call's own stop and targets of one and two times the risk, out by 3:25 PM.
-// Counted beside the odds of a trade with no edge (market/race.js), and after charges. A bar that holds both counts as the stop.
+// play" the trade goes in at the next bar's opening price, with the call's own stop and its own two targets (market/planner.js), out by 3:25 PM.
+// Counted beside the odds of a trade with no edge (market/race.js), after charges and the slippage of market orders. A bar that holds both
+// counts as the stop, and a bar that opened beyond the stop fills at its open (30 Dec 2026).
 // Rebuilt from the bars alone: the market's tide and the ticks' speed are not in it, and the daily direction is the 20 and 50-day averages'.
 //
 // Pure: no clock, no network, no record, no order.
@@ -12,16 +13,21 @@ const { liveCall } = require("./intraday");
 const I = require("./indicators");
 const WALL = require("./wall");
 const RACE = require("./race");
+const COSTS = require("./costs");
+const PLAN = require("./planner");
 
 const IST = 5.5 * 3600000;
 const NEED = 60; // earlier sessions a stock must have
 const KEEP = 60; // sessions the figure is made of
 const MIN_DAYS = 20; // fewer than this and the built-in figure stands
-/** Measured on 100 stocks, 60 sessions to 24 December 2026: shown until the server has its own. */
-const BUILT_IN = { sessions: 59, calls: 19001, hit1: 34, chance1: 30, hit2: 14, chance2: 11, net: -0.04, t: null, own: false };
+/** Measured on 100 stocks, 59 sessions to 24 December 2026, with the plan's own stop and targets: shown until the server has its own. */
+const BUILT_IN = { sessions: 59, calls: 9915, hit1: 11, chance1: 9, hit2: 3, chance2: 3, net: -0.05, t: -1.34, own: false };
 const num = (x) => typeof x === "number" && Number.isFinite(x);
 const iso = (ms) => `${new Date(ms + IST).toISOString().slice(0, 19)}+0530`;
 const minOf = (ms) => Math.floor(((ms + IST) % 86400000) / 60000);
+
+/** The days measured under another plan are not counted with this one's. */
+const RULE = PLAN.VERSION;
 
 /** One stock's averages and usual range before each session: worked out once. @param S market/levelmap.js sessionsOf */
 function baseOf(S) {
@@ -39,7 +45,7 @@ function baseOf(S) {
   };
 }
 
-/** Every call of one stock in session k. @returns [{ min, side, hit: [t1, t2], odds: [%, %], net }] — net: % of the price after charges, aiming at target 2 */
+/** Every call of one stock in session k. @returns [{ min, side, hit: [t1, t2], odds: [%, %], net }] — net: % of the price after charges and slippage, aiming at target 1 */
 function callsOf(S, k, { cost, base = baseOf(S), table = RACE.TABLE } = {}) {
   const d = S[k];
   const done = S[k - 1];
@@ -65,24 +71,24 @@ function callsOf(S, k, { cost, base = baseOf(S), table = RACE.TABLE } = {}) {
     const min = minOf(d.bars[j].t);
     if (min < 570 || min > 885) continue;
     const nowMs = d.bars[j].t + 1000;
-    const c = liveCall({ bars: bars.slice(0, j), prior, quote: { last: z.c, open: d.o, high, low, prevClose: done.c, avgPrice: pv / v, volume: v, time: iso(nowMs) }, atr, done, pivots, nowMs, dailyDirection: dir, avgVolume: vol });
+    const reach = WALL.reachOf(S, k, d.o, min, { date: d.date, high, low });
+    const c = liveCall({ reach, bars: bars.slice(0, j), prior, quote: { last: z.c, open: d.o, high, low, prevClose: done.c, avgPrice: pv / v, volume: v, time: iso(nowMs) }, atr, done, pivots, nowMs, dailyDirection: dir, avgVolume: vol });
     const state = c.available ? c.state : "";
-    if ((state === "long" || state === "short") && state !== was && c.plan) {
+    if ((state === "long" || state === "short") && state !== was && c.plan && c.plan.targets.length) {
       const s = state === "long" ? 1 : -1;
       const entry = d.bars[j].o;
       const stop = c.plan.stop;
       const risk = (entry - stop) * s;
-      const reach = WALL.reachOf(S, k, d.o, min, { date: d.date, high, low });
-      if (risk > 0 && reach > 0) {
-        const res = [1, 2].map((r) => {
-          const target = entry + s * r * risk;
+      const aims = [0, 1].map((x) => (c.plan.targets[x] || c.plan.targets[0]).price);
+      if (risk > 0 && reach > 0 && (aims[0] - entry) * s > 0) {
+        const res = aims.map((target) => {
           let hit = 0;
           let px = entry;
           for (let i = j; i < d.bars.length && minOf(d.bars[i].t) < 925; i += 1) {
             const b = d.bars[i];
             px = b.c;
             if (s > 0 ? b.l <= stop : b.h >= stop) {
-              px = stop;
+              px = s > 0 ? Math.min(b.o, stop) : Math.max(b.o, stop); // opened beyond it: filled at the open
               break;
             }
             if (s > 0 ? b.h >= target : b.l <= target) {
@@ -92,11 +98,12 @@ function callsOf(S, k, { cost, base = baseOf(S), table = RACE.TABLE } = {}) {
             }
           }
           const o = RACE.odds({ entry, stop, target }, reach, table);
-          return { hit, odds: o ? o.exact : 0, px };
+          // the entry, the stop and the clock are market orders; the target is a limit
+          return { hit, odds: o ? o.exact : 0, px, slip: COSTS.SLIP_PCT * (hit ? 1 : 2) };
         });
         const qty = Math.max(1, Math.floor(1e5 / entry));
-        const px = res[1].px;
-        out.push({ min, side: state, hit: res.map((x) => x.hit), odds: res.map((x) => x.odds), net: (((px - entry) * s * qty - cost(entry, px, qty, s > 0)) / (entry * qty)) * 100 });
+        const { px, slip } = res[0];
+        out.push({ min, side: state, hit: res.map((x) => x.hit), odds: res.map((x) => x.odds), net: (((px - entry) * s * qty - cost(entry, px, qty, s > 0)) / (entry * qty)) * 100 - slip });
       }
     }
     was = state;
@@ -133,4 +140,4 @@ function trustOf(days) {
   return { sessions: rows.length, calls: t[0], hit1: pct(1), chance1: pct(2, 1), hit2: pct(3), chance2: pct(4, 1), net: Math.round((t[5] / t[0]) * 100) / 100 || 0, t: tOf(rows), own: true };
 }
 
-module.exports = { baseOf, callsOf, add, missing, trustOf, BUILT_IN, KEEP, MIN_DAYS };
+module.exports = { RULE, baseOf, callsOf, add, missing, trustOf, BUILT_IN, KEEP, MIN_DAYS };

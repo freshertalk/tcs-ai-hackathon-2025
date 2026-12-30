@@ -35,7 +35,7 @@ const quoteFor = (bars, last, extra = {}) => ({
 });
 const done = { t: "2026-11-11", o: 99, h: 101, l: 98, c: 100, v: 500000 };
 const call = (bars, last, hhmm, extra = {}) =>
-  liveCall({ bars, quote: quoteFor(bars, last, extra.quote), atr: 4, done, pivots: I.pivots(done), nowMs: at(hhmm), avgVolume: 500000, ...extra, ...(extra.quote ? { quote: quoteFor(bars, last, extra.quote) } : {}) });
+  liveCall({ bars, quote: quoteFor(bars, last, extra.quote), atr: 5, done, pivots: I.pivots(done), nowMs: at(hhmm), avgVolume: 500000, ...extra, ...(extra.quote ? { quote: quoteFor(bars, last, extra.quote) } : {}) });
 
 function assertFinite(obj, path = "x") {
   if (obj === null || obj === undefined) return;
@@ -91,26 +91,28 @@ test("Kite trade times are read as IST", () => {
 /* -------------------------------------------------------------- the call */
 
 test("steady buying above VWAP and the opening range → Long in play, with a stop and targets", () => {
-  const bars = tape(ramp(100, 0.15, 16)); // 09:15 → 10:30, 100 → 102.25
-  const c = call(bars, 102.4, "10:32");
+  const bars = tape(ramp(100, 0.12, 16)); // 09:15 → 10:30, 100 → 101.8
+  const c = call(bars, 101.9, "10:32");
   assert.equal(c.available, true);
   assert.equal(c.state, "long");
   assert.equal(c.bias, "long");
   assert.ok(c.score >= 35);
   assert.match(c.headline, /Long — in play/);
   assert.equal(c.plan.side, "long");
-  assert.equal(c.plan.entry, 102.4);
+  assert.equal(c.plan.entry, 101.9);
   assert.ok(c.plan.stop < c.plan.entry);
-  assert.ok(c.plan.entry - c.plan.stop >= 0.2 * 4 - 0.03 && c.plan.entry - c.plan.stop <= 0.8 * 4 + 0.03, "stop between 0.2 and 0.8 ATR away");
-  assert.deepEqual(c.plan.targets.map((t) => t.label), ["1R", "2R"]);
-  assert.ok(Math.abs(c.plan.targets[1].price - (c.plan.entry + 2 * c.plan.riskPerShare)) < 0.02);
+  // 30 Dec 2026: one plan rule (market/planner.js): the stop outside the day's noise, the target worth more than the risk after costs
+  assert.ok(c.plan.entry - c.plan.stop >= 0.35 * 5 - 0.03, "the stop is at least 0.35 of a normal day away");
+  assert.deepEqual(c.plan.targets.map((t) => t.label), ["1", "2"]);
+  assert.ok(c.plan.targets[0].rr > 1 && c.plan.targets[1].price > c.plan.targets[0].price);
+  assert.equal(c.plan.no, null);
   assert.ok(c.movement.vsVwapPct > 0 && c.movement.fromOpenPct > 0 && c.movement.m30Pct > 0);
   assert.equal(c.session.phase, "morning");
 });
 
 test("steady selling below VWAP and the opening range → Short in play, mirrored", () => {
-  const bars = tape(ramp(100, -0.15, 16));
-  const c = call(bars, 97.6, "10:32");
+  const bars = tape(ramp(100, -0.12, 16));
+  const c = call(bars, 98.1, "10:32");
   assert.equal(c.state, "short");
   assert.ok(c.score <= -35);
   assert.ok(c.plan.stop > c.plan.entry);
@@ -119,15 +121,20 @@ test("steady selling below VWAP and the opening range → Short in play, mirrore
 });
 
 test("leaning up but still under the opening-range high → wait for the trigger, do not anticipate", () => {
-  // a wide first 15 minutes (97.2 – 103.3), then a steady climb that has not cleared it yet
-  const bars = tape([100, 103, 97.5, ...ramp(98, 0.2, 24)]);
-  const c = call(bars, 102.7, "11:25");
+  // a first 15 minutes of 99.5 – 101.1, then a steady climb that has not cleared it yet
+  const bars = tape([100, 101, 99.6, ...ramp(99.8, 0.09, 12)]);
+  const c = call(bars, 101, "10:27", { atr: 6 });
   assert.equal(c.bias, "long");
   assert.equal(c.state, "wait-long");
   assert.match(c.headline, /long only above/);
   assert.equal(c.plan.entry, c.triggers.long);
-  assert.ok(c.plan.entry > 102.7, "the entry is the trigger, not the current price");
+  assert.ok(c.plan.entry > 101, "the entry is the trigger, not the current price");
   assert.equal(c.plan.entryNote, "only if it trades there");
+  // 30 Dec 2026: behind an opening range of 97.2 – 103.3 the stop is so far away that even a strong run pays less than it risks: said, not offered
+  const wide = call(tape([100, 103, 97.5, ...ramp(98, 0.2, 24)]), 102.7, "11:25");
+  assert.equal(wide.state, "no-trade");
+  assert.equal(wide.plan, null);
+  assert.match(wide.headline, /the stop would be too far/);
 });
 
 test("a move that has run too far from its stop level → wait for a pullback instead of chasing", () => {
@@ -208,27 +215,27 @@ test("market closed, weekend, or no bars today → no live call, with the reason
 });
 
 test("a stale last trade → no trade (thin stock or delayed feed)", () => {
-  const bars = tape(ramp(100, 0.15, 16));
-  const fresh = call(bars, 102.4, "10:32", { quote: { time: "2026-11-12 10:31:50" } });
+  const bars = tape(ramp(100, 0.12, 16));
+  const fresh = call(bars, 101.9, "10:32", { quote: { time: "2026-11-12 10:31:50" } });
   assert.equal(fresh.state, "long");
   assert.equal(fresh.movement.quoteAgeSec, 10);
-  const stale = call(bars, 102.4, "10:32", { quote: { time: "2026-11-12 10:20:00" } });
+  const stale = call(bars, 101.9, "10:32", { quote: { time: "2026-11-12 10:20:00" } });
   assert.equal(stale.state, "no-trade");
   assert.match(stale.headline, /last trade is old/);
 });
 
 test("circuit limits: no long close under the upper circuit, nothing at all when locked", () => {
-  const bars = tape(ramp(100, 0.15, 16));
-  const roomy = call(bars, 102.4, "10:32", { circuit: { upper: 110, lower: 90 } });
+  const bars = tape(ramp(100, 0.12, 16));
+  const roomy = call(bars, 101.9, "10:32", { circuit: { upper: 110, lower: 90 } });
   assert.equal(roomy.state, "long");
-  const tight = call(bars, 102.4, "10:32", { circuit: { upper: 103.2, lower: 90 } });
+  const tight = call(bars, 101.9, "10:32", { circuit: { upper: 102.8, lower: 90 } });
   assert.equal(tight.state, "no-trade");
   assert.match(tight.headline, /too close to the upper circuit/);
-  const locked = call(bars, 102.4, "10:32", { circuit: { upper: 102.45, lower: 90 } });
+  const locked = call(bars, 101.9, "10:32", { circuit: { upper: 101.95, lower: 90 } });
   assert.match(locked.headline, /at the upper circuit/);
 
   // targets never go beyond the circuit
-  const capped = call(bars, 102.4, "10:32", { circuit: { upper: 104.5, lower: 90 } });
+  const capped = call(bars, 101.9, "10:32", { circuit: { upper: 104.5, lower: 90 } });
   if (capped.plan) capped.plan.targets.forEach((t) => assert.ok(t.price < 104.5));
 });
 
@@ -239,15 +246,15 @@ test("midday needs a stronger reading than the morning", () => {
 });
 
 test("a day trade against the daily trend is flagged", () => {
-  const bars = tape(ramp(100, 0.15, 16));
-  const c = call(bars, 102.4, "10:32", { dailyDirection: "bearish" });
+  const bars = tape(ramp(100, 0.12, 16));
+  const c = call(bars, 101.9, "10:32", { dailyDirection: "bearish" });
   assert.equal(c.withDaily, "against");
   assert.ok(c.notes.some((n) => /against the daily trend/.test(n)));
-  assert.equal(call(bars, 102.4, "10:32", { dailyDirection: "bullish" }).withDaily, "with");
+  assert.equal(call(bars, 101.9, "10:32", { dailyDirection: "bullish" }).withDaily, "with");
 });
 
 test("the score is the sum of its visible factors, each within its own weight", () => {
-  const c = call(tape(ramp(100, 0.15, 16)), 102.4, "10:32");
+  const c = call(tape(ramp(100, 0.12, 16)), 101.9, "10:32");
   assert.equal(c.factors.reduce((s, f) => s + f.max, 0), 100);
   c.factors.forEach((f) => assert.ok(Math.abs(f.pts) <= f.max, `${f.name}: ${f.pts} within ±${f.max}`));
   assert.equal(Math.max(-100, Math.min(100, c.factors.reduce((s, f) => s + f.pts, 0))), c.score);
@@ -384,7 +391,7 @@ test("long-term view: needs about a year of history, and survives any random ser
 /* ------------------------------------------------- inside the desk verdict */
 
 test("the desk verdict carries all three horizons: live intraday, swing, long term", () => {
-  const c = walk(900, { drift: 0.1, noise: 0.8 });
+  const c = walk(900, { drift: 0.1, noise: 2.4 });
   const lc = c[c.length - 1].c;
   const bars = tape(ramp(lc, lc * 0.001, 16));
   const quote = { last: lc * 1.017, open: lc, high: lc * 1.018, low: lc * 0.999, prevClose: lc, volume: 400000, upperCircuit: lc * 1.1, lowerCircuit: lc * 0.9 };
@@ -447,30 +454,30 @@ test("the tape for the intraday chart: times, OHLC, running VWAP and the opening
 });
 
 test("the market's tide moves the score, visibly: with it, against it, and not at all when unknown", () => {
-  const bars = tape(ramp(100, 0.15, 16));
-  const alone = call(bars, 102.4, "10:32");
+  const bars = tape(ramp(100, 0.12, 16));
+  const alone = call(bars, 101.9, "10:32");
   assert.equal(alone.marketAdj, 0);
   assert.deepEqual(alone.marketFactors, []);
   assert.equal(alone.score, alone.tapeScore);
 
   const tide = (score, fromOpenPct) => ({ tide: { score, label: score > 0 ? "Rising" : "Falling", summary: `${score > 0 ? "Rising" : "Falling"} tide (${score}).` }, nifty: { fromOpenPct }, vix: { changePct: 1 } });
-  const withIt = call(bars, 102.4, "10:32", { market: tide(80, 0.2) });
-  const against = call(bars, 102.4, "10:32", { market: tide(-80, -0.9) });
+  const withIt = call(bars, 101.9, "10:32", { market: tide(80, 0.2) });
+  const against = call(bars, 101.9, "10:32", { market: tide(-80, -0.9) });
   assert.equal(withIt.tapeScore, alone.tapeScore, "the tape reading itself does not change");
   assert.deepEqual(withIt.factors, alone.factors);
   assert.equal(withIt.marketFactors[0].pts, 6);
   assert.equal(against.marketFactors[0].pts, -6);
-  // the stock is +2.4% since its open: well ahead of the index either way
-  assert.equal(withIt.marketFactors[1].pts, 7);
+  // the stock is +1.9% since its open: ahead of the index either way
+  assert.equal(withIt.marketFactors[1].pts, 6);
   assert.equal(against.marketFactors[1].pts, 7);
-  assert.match(withIt.marketFactors[1].reading, /stock \+2\.40% vs Nifty \+0\.20%/);
-  assert.equal(withIt.score, Math.min(100, alone.tapeScore + 13));
+  assert.match(withIt.marketFactors[1].reading, /stock \+1\.90% vs Nifty \+0\.20%/);
+  assert.equal(withIt.score, Math.min(100, alone.tapeScore + 12));
   assert.equal(against.score, Math.min(100, alone.tapeScore + 1));
   assert.ok(against.notes.some((n) => /market is falling/.test(n) && /swims against/.test(n)));
   assert.ok(!withIt.notes.some((n) => /swims against/.test(n)));
 
   // a stock lagging a strongly rising index loses on both counts, and the bias follows the final score
-  const lagging = call(tape(ramp(100, 0.03, 16)), 100.5, "10:32", { market: tide(-100, 2.0) });
+  const lagging = call(tape(ramp(100, 0.03, 16)), 100.5, "10:32", { atr: 4, market: tide(-100, 2.0) });
   assert.equal(lagging.marketFactors[0].pts, -8);
   assert.equal(lagging.marketFactors[1].pts, -7);
   assert.equal(lagging.score, Math.max(-100, lagging.tapeScore - 15));
@@ -478,18 +485,18 @@ test("the market's tide moves the score, visibly: with it, against it, and not a
 });
 
 test("India VIX and a contrary world brief are mentioned — never scored", () => {
-  const bars = tape(ramp(100, 0.15, 16));
-  const m = { tide: { score: 0, label: "Slack", summary: "Slack tide (0)." }, nifty: { fromOpenPct: 2.4 }, vix: { changePct: 9.5 }, world: { mood: "risk_off", time: "08:55", headline: "US fell, crude up" } };
-  const c = call(bars, 102.4, "10:32", { market: m });
+  const bars = tape(ramp(100, 0.12, 16));
+  const m = { tide: { score: 0, label: "Slack", summary: "Slack tide (0)." }, nifty: { fromOpenPct: 1.9 }, vix: { changePct: 9.5 }, world: { mood: "risk_off", time: "08:55", headline: "US fell, crude up" } };
+  const c = call(bars, 101.9, "10:32", { market: m });
   assert.equal(c.marketAdj, 0);
   assert.equal(c.score, c.tapeScore);
   assert.ok(c.notes.some((n) => /India VIX is up 9\.5% today/.test(n)));
   const world = c.notes.find((n) => /World cues at 08:55 read risk-off/.test(n));
   assert.match(world, /US fell, crude up/);
   assert.match(world, /web search/, "it says where it came from");
-  const agree = call(bars, 102.4, "10:32", { market: { ...m, world: { ...m.world, mood: "risk_on" } } });
+  const agree = call(bars, 101.9, "10:32", { market: { ...m, world: { ...m.world, mood: "risk_on" } } });
   assert.ok(!agree.notes.some((n) => /World cues/.test(n)), "a brief that agrees with the trade needs no warning");
-  const calm = call(bars, 102.4, "10:32", { market: { ...m, vix: { changePct: 2 }, world: null } });
+  const calm = call(bars, 101.9, "10:32", { market: { ...m, vix: { changePct: 2 }, world: null } });
   assert.ok(!calm.notes.some((n) => /VIX/.test(n)));
 });
 
@@ -503,7 +510,7 @@ const ohlc = (rows) => rows.map(([o, h, l, c], i) => ({ t: at5(i), o, h, l, c, v
 const ids = (c) => c.early.map((e) => e.id);
 
 test("a clean trend raises no early warning", () => {
-  const c = call(tape(ramp(100, 0.15, 16)), 102.4, "10:32");
+  const c = call(tape(ramp(100, 0.12, 16)), 101.9, "10:32");
   assert.deepEqual(c.early, []);
   assert.equal(c.weakening, false);
   assert.ok(!/Early warning/.test(c.detail));
@@ -533,12 +540,12 @@ test("falling through the last swing low breaks the run of higher lows — the f
     [101.8, 101.85, 101.0, 101.1],
     [101.1, 101.2, 100.6, 100.8],
     [100.8, 101.6, 100.7, 101.5],
-    [101.5, 102.4, 101.4, 102.3],
+    [101.5, 101.9, 101.4, 102.3],
     [102.3, 103.0, 102.2, 102.9],
     [102.9, 102.95, 102.2, 102.3],
-    [102.3, 102.4, 101.7, 101.9],
+    [102.3, 101.9, 101.7, 101.9],
     [101.9, 102.6, 101.8, 102.5],
-    [102.5, 103.1, 102.4, 103.0],
+    [102.5, 103.1, 101.9, 103.0],
     [103.0, 103.05, 101.2, 101.3], // still forming
   ]);
   const before = call(bars.slice(0, 12), 103.0, "10:16");
@@ -551,21 +558,21 @@ test("falling through the last swing low breaks the run of higher lows — the f
 });
 
 test("tape speed: a rush in the last minute is a warning, and it marks an open trade as weakening", () => {
-  const bars = tape(ramp(100, 0.15, 16));
-  const calm = call(bars, 102.4, "10:32", { micro: { d30: 0.05, d60: 0.1, d180: 0.2 } });
+  const bars = tape(ramp(100, 0.12, 16));
+  const calm = call(bars, 101.9, "10:32", { micro: { d30: 0.05, d60: 0.1, d180: 0.2 } });
   assert.deepEqual(calm.early, []);
-  // ATR is 4: a 0.6 drop in sixty seconds is 15% of a normal day's range
-  const rush = call(bars, 102.4, "10:32", { micro: { d30: -0.4, d60: -0.6, d180: -0.5 } });
+  // ATR is 5: a 0.6 drop in sixty seconds is 12% of a normal day's range
+  const rush = call(bars, 101.9, "10:32", { micro: { d30: -0.4, d60: -0.6, d180: -0.5 } });
   assert.equal(rush.state, "long", "an early warning never flips the call by itself…");
   assert.deepEqual(ids(rush), ["tape-down"]);
   assert.equal(rush.weakening, true, "…but the open long is marked as weakening");
-  assert.match(rush.detail, /Early warning: Dropping fast: -0\.60 in the last minute — 15% of a normal day's range/);
+  assert.match(rush.detail, /Early warning: Dropping fast: -0\.60 in the last minute — 12% of a normal day's range/);
   // the same rush is not a threat to a short, and a rush upward is
-  const up = call(tape(ramp(100, -0.15, 16)), 97.6, "10:32", { micro: { d60: 0.6 } });
+  const up = call(tape(ramp(100, -0.12, 16)), 98.1, "10:32", { micro: { d60: 0.6 } });
   assert.equal(up.state, "short");
   assert.equal(up.early[0].id, "tape-up");
   assert.equal(up.weakening, true);
-  const withIt = call(tape(ramp(100, -0.15, 16)), 97.6, "10:32", { micro: { d60: -0.6 } });
+  const withIt = call(tape(ramp(100, -0.12, 16)), 98.1, "10:32", { micro: { d60: -0.6 } });
   assert.equal(withIt.weakening, false, "selling that speeds up does not threaten a short");
 });
 
@@ -607,7 +614,7 @@ test("the quick 1-minute read: trend, momentum and structure", () => {
   assert.equal(down.trend, "down");
   assert.ok(down.rsi < 30 && down.m5Pct < 0);
   // the live price stands in for the bar still forming: a sharp dip turns an up-trend into a pause
-  const dip = fastRead(minuteBars(ramp(100, 0.05, 60)), { last: 102.4 });
+  const dip = fastRead(minuteBars(ramp(100, 0.05, 60)), { last: 101.9 });
   assert.equal(dip.trend, "up, pausing");
   assert.ok(dip.m1Pct < 0);
   // a zigzag higher has higher highs and higher lows
@@ -629,38 +636,38 @@ test("the quick 1-minute read: trend, momentum and structure", () => {
 });
 
 test("the order book joins the early warnings when it tilts hard against a trade", () => {
-  const bars = tape(ramp(100, 0.15, 16));
-  const against = call(bars, 102.4, "10:32", { micro: { d60: 0.05, flow: { pressure: -64, label: "Sellers pressing" } } });
+  const bars = tape(ramp(100, 0.12, 16));
+  const against = call(bars, 101.9, "10:32", { micro: { d60: 0.05, flow: { pressure: -64, label: "Sellers pressing" } } });
   assert.equal(against.state, "long");
   assert.deepEqual(ids(against), ["book-down"]);
   assert.equal(against.weakening, true);
   assert.match(against.early[0].text, /tilted to sellers \(pressure -64\)/);
-  const withIt = call(bars, 102.4, "10:32", { micro: { d60: 0.05, flow: { pressure: 64, label: "Buyers pressing" } } });
+  const withIt = call(bars, 101.9, "10:32", { micro: { d60: 0.05, flow: { pressure: 64, label: "Buyers pressing" } } });
   assert.deepEqual(ids(withIt), ["book-up"]);
   assert.equal(withIt.weakening, false, "buyers pressing is no threat to a long");
   assert.deepEqual(withIt.tapeSpeed, { last30s: null, last60s: 0.05, last3min: null });
-  assert.deepEqual(ids(call(bars, 102.4, "10:32", { micro: { d60: 0.05, flow: { pressure: 20 } } })), []);
+  assert.deepEqual(ids(call(bars, 101.9, "10:32", { micro: { d60: 0.05, flow: { pressure: 20 } } })), []);
 });
 
 test("the 1-minute tape warns only when its averages, its structure and the last five minutes all agree", () => {
-  const bars = tape(ramp(100, 0.15, 16));
+  const bars = tape(ramp(100, 0.12, 16));
   const down = { available: true, trend: "down", structure: "lower highs and lower lows", m5Pct: -0.42, rsi: 31 };
-  const c = call(bars, 102.4, "10:32", { fast: down });
+  const c = call(bars, 101.9, "10:32", { fast: down });
   assert.equal(c.state, "long");
   assert.deepEqual(ids(c), ["fast-down"]);
   assert.equal(c.weakening, true);
   assert.match(c.early[0].text, /1-minute tape has turned down: lower highs and lower lows, -0\.42% in five minutes/);
   assert.equal(c.fast.trend, "down", "the read itself rides along with the call");
   // two out of three is not a turn
-  assert.deepEqual(ids(call(bars, 102.4, "10:32", { fast: { ...down, trend: "down, pausing" } })), []);
-  assert.deepEqual(ids(call(bars, 102.4, "10:32", { fast: { ...down, structure: "no clear structure" } })), []);
-  assert.deepEqual(ids(call(bars, 102.4, "10:32", { fast: { ...down, m5Pct: 0.1 } })), []);
+  assert.deepEqual(ids(call(bars, 101.9, "10:32", { fast: { ...down, trend: "down, pausing" } })), []);
+  assert.deepEqual(ids(call(bars, 101.9, "10:32", { fast: { ...down, structure: "no clear structure" } })), []);
+  assert.deepEqual(ids(call(bars, 101.9, "10:32", { fast: { ...down, m5Pct: 0.1 } })), []);
   // a turn in the trade's favour is listed, but it is no threat
-  const up = call(bars, 102.4, "10:32", { fast: { available: true, trend: "up", structure: "higher lows", m5Pct: 0.3 } });
+  const up = call(bars, 101.9, "10:32", { fast: { available: true, trend: "up", structure: "higher lows", m5Pct: 0.3 } });
   assert.deepEqual(ids(up), ["fast-up"]);
   assert.equal(up.weakening, false);
-  assert.equal(call(bars, 102.4, "10:32", { fast: { available: false, reason: "too few bars" } }).fast, null);
-  assert.equal(call(bars, 102.4, "10:32").fast, null);
+  assert.equal(call(bars, 101.9, "10:32", { fast: { available: false, reason: "too few bars" } }).fast, null);
+  assert.equal(call(bars, 101.9, "10:32").fast, null);
 });
 
 test("a 1-minute tape going nowhere is flat, not a trend", () => {

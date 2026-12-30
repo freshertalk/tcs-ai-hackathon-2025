@@ -4,7 +4,7 @@
 //
 // The scorecard needs no AI. It replays the live call over the session's 5-minute bars
 // for every stock on the watchlist and scores each "in play" call: stop first, then the
-// 1R target, otherwise out at the square-off — before and after an assumed cost.
+// first target, otherwise out at the square-off — before and after an assumed cost.
 // It is not a record of anything that was traded.
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -36,7 +36,7 @@ const PART_IDS = PARTS.map((p) => p.id);
 const COSTS = [
   { v: "0", label: "None" },
   { v: "0.05", label: "0.05%" },
-  { v: "0.1", label: "0.1%" },
+  { v: "0.12", label: "0.12%" },
   { v: "0.2", label: "0.2%" },
 ];
 const PHASE = { morning: "morning", midday: "midday", afternoon: "afternoon" };
@@ -285,7 +285,7 @@ function Written({ d, aiNow, onLesson, busy }) {
 }
 
 export default function Debrief({ onOpen = null }) {
-  const [cost, setCost] = useState("0.1");
+  const [cost, setCost] = useState("0.12"); // charges and slippage on ₹1 lakh (server/market/costs.js)
   const [card, setCard] = useState({ loading: true, data: null, error: "" });
   const [ai0, setAi] = useState({ configured: false, debriefs: [] });
   const aiNow = useAiStatus();

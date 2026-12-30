@@ -152,18 +152,17 @@ test("the live scanner's eligibility: a first target too close to clear costs, a
   const s = { score: 50, agree: 0.8 };
   const nm = { dir: "up" };
   const tight = S.eligibility({ ...base, at: IST_UTC(10, 30) }, s, nm);
-  assert.ok(tight.blocks.some((b) => /charges and slippage/.test(b)), tight.blocks.join(" | "));
-  const roomy = S.eligibility({ ...base, atr5: 0.6, swingLow: 99.2, supertrendLine: 98.9, vwap: 99.4, pdh: 103, dayHigh: 100.1, at: IST_UTC(10, 30) }, s, nm);
-  assert.ok(!roomy.blocks.some((b) => /charges and slippage/.test(b)), roomy.blocks.join(" | "));
+  assert.ok(tight.blocks.some((b) => /moves too little in a day/.test(b)), tight.blocks.join(" | "));
+  const roomy = S.eligibility({ ...base, dayAtr: 3, atr5: 0.6, swingLow: 99.2, supertrendLine: 98.9, vwap: 99.4, pdh: 103, dayHigh: 100.1, at: IST_UTC(10, 30) }, s, nm);
+  assert.ok(!roomy.blocks.some((b) => /moves too little|too little of the day/.test(b)), roomy.blocks.join(" | "));
   const midday = S.eligibility({ ...base, atr5: 0.6, swingLow: 99.2, supertrendLine: 98.9, vwap: 99.4, pdh: 103, at: IST_UTC(12, 15) }, { score: 40, agree: 0.8 }, nm);
   assert.ok(midday.blocks.some((b) => /midday lull/.test(b)), midday.blocks.join(" | "));
   const strong = S.eligibility({ ...base, atr5: 0.6, swingLow: 99.2, supertrendLine: 98.9, vwap: 99.4, pdh: 103, at: IST_UTC(12, 15) }, { score: 50, agree: 0.8 }, nm);
   assert.ok(!strong.blocks.some((b) => /midday lull/.test(b)));
   // a caller's own rules without the new keys keep the old behaviour
   const old = { ...S.RULES };
-  delete old.minTargetPct;
   delete old.middayExtra;
-  assert.ok(!S.eligibility({ ...base, at: IST_UTC(12, 15) }, { score: 40, agree: 0.8 }, nm, null, old).blocks.some((b) => /charges|midday/.test(b)));
+  assert.ok(!S.eligibility({ ...base, at: IST_UTC(12, 15) }, { score: 40, agree: 0.8 }, nm, null, old).blocks.some((b) => /midday/.test(b)));
 });
 
 test("the Top 10: a rule against a side takes points from it, never gives them to the other side", () => {

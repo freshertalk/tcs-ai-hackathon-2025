@@ -8,7 +8,7 @@
 // "Long — in play" or "Short — in play", that call is followed forward bar by bar:
 //   • the stop first — a bar that touches both the stop and the target counts as a stop,
 //     and a gap through the stop is filled at the bar's open, not at the stop
-//   • then the 1R target
+//   • then the call's first target (market/planner.js)
 //   • the opposite call closes it at that bar's close
 //   • otherwise it is closed at the open of the last bar before the broker's square-off (market/session.js): the 3:15 PM bar
 //     under the old rules, the 3:10 PM bar since 3 August 2026 (closing-auction stocks are squared off at 3:12 PM)
@@ -30,7 +30,7 @@ const STEP_MS = 5 * 60000;
 const { exitHmFor } = require("./session");
 // Brokerage, STT, exchange fees, GST and stamp duty on an intraday round trip, as a share
 // of the position's value. An assumption, not a quote: the contract note is the truth.
-const DEFAULT_COST_PCT = 0.1;
+const DEFAULT_COST_PCT = require("./costs").roundTripPct(); // charges on ₹1 lakh and the slippage of two market orders (0.1 before 30 Dec 2026)
 const LABEL = {
   long: "LONG in play",
   short: "SHORT in play",
@@ -79,7 +79,7 @@ function* run({ analysis, candles, bars, prior = [], circuit = null, costPct = D
     t.exitAt = when;
     t.exit = r2(price);
     t.why = why;
-    t.r = r2((dir * (price - t.entry)) / t.risk);
+    t.r = r2((dir * (price - t.entry)) / t.risk) || 0; // never −0
     t.netR = r2(t.r - t.costR);
     if (why !== "open") open = null;
   };
