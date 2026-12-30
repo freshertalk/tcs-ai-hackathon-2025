@@ -332,7 +332,14 @@ async function buildHealth(ctx, { secure = false, host = "", owner = true } = {}
       if (v.error) return { status: "warn", detail: `The last backup failed: ${v.error}`, hint: "/vdesk → Data & backups → Back up now." };
       if (!v.last) return { status: "ok", detail: "On: the first backup is made after the market closes." };
       const age = Math.round((now - Date.parse(v.last.at)) / 3600000);
-      return { status: age > 72 ? "warn" : "ok", detail: `Newest backup ${age < 1 ? "under an hour" : `${age} h`} ago (${Math.round(v.last.bytes / 1024)} KB); ${v.backups.length} kept on the server's disk.`, hint: age > 72 ? "It is made in quiet hours once the other duties have caught up: see /vdesk → Automation." : undefined };
+      const t = v.rehearsal;
+      const bad = t && !t.ok;
+      const tried = !t ? "It has not been opened and read yet (done about once a week)." : `${bad ? "Opening it FAILED" : "Last opened and read"} ${ago(t.at, now)}: ${t.text}.`;
+      return {
+        status: bad ? "error" : age > 72 || (t && now - Date.parse(t.at) > 15 * 86400000) ? "warn" : "ok",
+        detail: `Newest backup ${age < 1 ? "under an hour" : `${age} h`} ago (${Math.round(v.last.bytes / 1024)} KB); ${v.backups.length} kept. ${tried} They are on this server's own disk: a lost disk takes them along, so download one now and then.`,
+        hint: age > 72 ? "It is made in quiet hours once the other duties have caught up: see /vdesk → Automation." : "/vdesk → Data & backups → Download.",
+      };
     });
   }
   if (ctx.horizon) {

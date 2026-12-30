@@ -26,12 +26,14 @@ const { LOGS } = require("./docs");
 
 const IST = 5.5 * 3600 * 1000;
 const SETTINGS = "vault/settings.json";
+const REHEARSAL = "vault/rehearsal.json"; // { file, at, ok, text }: the last time a backup was opened and read
 const FILE_RE = /^drishtiai-backup-\d{4}-\d{2}-\d{2}-\d{6}\.ndjson\.gz$/;
 const NAME_RE = /^[a-z][a-z0-9_]{1,40}$/;
 const DOC_RE = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,120}$/;
 const FORMAT = 1;
 const DEFAULTS = { auto: true, keep: 5 };
 const STALE_MS = 20 * 3600000;
+const REHEARSE_MS = 6.5 * 86400000; // a backup is read through again about once a week
 
 const istStamp = (ms) => new Date(ms + IST).toISOString();
 const iso = (ms) => new Date(ms).toISOString();
@@ -534,12 +536,44 @@ class Vault {
     return job.promise;
   }
 
+  /**
+   * Once a week the newest backup is opened and read through to its end (30 Dec 2026: a backup nobody has opened is a hope): is
+   * the file whole, and does it hold what it says? Nothing is restored. The answer is kept beside the settings, for Site health.
+   * @returns { file, at, ok, text } or null when none is due
+   */
+  async rehearse({ force = false } = {}) {
+    const newest = this.list()[0];
+    const last = this.rehearsal();
+    if (!newest || (!force && last && last.ok && this.now() - Date.parse(last.at) < REHEARSE_MS)) return null;
+    let r;
+    try {
+      const x = await inspect(path.join(this.dir, newest.file));
+      const n = Object.values(x.counts).reduce((a, b) => a + b, 0);
+      const ok = x.whole && x.meta.format === FORMAT && n > 0;
+      r = { ok, text: ok ? `${n.toLocaleString("en-IN")} records read` : x.whole ? "it holds nothing this server can restore" : "it is cut short" };
+    } catch (err) {
+      r = { ok: false, text: `it could not be read (${err.message || err})` };
+    }
+    r = { file: newest.file, at: iso(this.now()), ...r };
+    this.docs.write(REHEARSAL, r);
+    this._rev += 1;
+    this.log[r.ok ? "log" : "error"](`[vault] the backup ${newest.file} was opened and read: ${r.text}`);
+    return r;
+  }
+
+  /** The last rehearsal, or null. */
+  rehearsal() {
+    return this.docs.read(REHEARSAL, null);
+  }
+
   /** For the supervisor: why a backup is due, or "". */
   due() {
     if (!this.settings().auto) return "";
     if (this._job && !this._job.finishedAt) return "";
     const last = this.list()[0];
     if (!last) return "no backup has been made yet";
+    const read = this.rehearsal();
+    if (read && !read.ok && read.file === last.file) return `the newest backup is no good: ${read.text}`;
     return this.now() - Date.parse(last.at) > STALE_MS ? `the newest backup is from ${last.at.slice(0, 10)}` : "";
   }
 
@@ -762,6 +796,7 @@ class Vault {
         href: `/api/admin/vault/backups/${b.file}`,
       })),
       last: list[0] || null,
+      rehearsal: this.rehearsal(),
       totalKb: Math.round(list.reduce((a, b) => a + b.bytes, 0) / 1024),
       where: "on the server's disk (data/backups)",
       store: this.docs.kind || "files",

@@ -3578,7 +3578,12 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
           quietOnly: true,
           every: 2 * 3600000,
           due: () => vault.due(),
-          run: () => vault.backup({ trigger: "the supervisor" }),
+          run: async () => {
+            const made = await vault.backup({ trigger: "the supervisor" });
+            const read = await vault.rehearse(); // about once a week: opened and read through
+            if (read && !read.ok) throw new Error(`the backup was made, but ${read.text}`);
+            return made;
+          },
         },
       ],
     });
