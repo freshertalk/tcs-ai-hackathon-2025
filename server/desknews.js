@@ -242,6 +242,9 @@ function legacyOf(read) {
   };
 }
 
+/** A read with a lean and a price that has not been checked yet. */
+const unchecked = (r) => Boolean(r && !r.scored && (r.lean === "up" || r.lean === "down") && num(r.last));
+
 class DeskNews {
   /**
    * @param ai         the AiService (search client, model chain, spend guard)
@@ -288,6 +291,13 @@ class DeskNews {
   }
   _keep(read) {
     const all = this._all();
+    // a read replaced before its 30 minutes were over is still checked (30 Dec 2026: only the last read of a busy stock ever was)
+    const old = all[read.symbol];
+    if (this.docs && old && unchecked(old)) {
+      const rec = this.docs.read(RECORD, null) || { n: 0, right: 0 };
+      rec.waiting = [...(rec.waiting || []), { symbol: old.symbol, at: old.at, lean: old.lean, last: old.last }].slice(-60);
+      this.docs.write(RECORD, rec);
+    }
     all[read.symbol] = read;
     const keys = Object.keys(all);
     if (keys.length > KEEP) keys.sort((a, b) => Date.parse(all[a].at) - Date.parse(all[b].at)).slice(0, keys.length - KEEP).forEach((k) => delete all[k]);
@@ -592,7 +602,8 @@ class DeskNews {
   async scoreDue({ max = 2 } = {}) {
     const all = this._all();
     const now = this.now();
-    const due = Object.values(all).filter((r) => r && !r.scored && (r.lean === "up" || r.lean === "down") && num(r.last) && now - Date.parse(r.at) >= SCORE_AFTER_MS + 2 * 60000);
+    const waiting = ((this.docs && this.docs.read(RECORD, null)) || {}).waiting || [];
+    const due = [...waiting, ...Object.values(all)].filter((r) => unchecked(r) && now - Date.parse(r.at) >= SCORE_AFTER_MS + 2 * 60000);
     let done = 0;
     for (const r of due.slice(0, max)) {
       const at = Date.parse(r.at);
@@ -604,21 +615,31 @@ class DeskNews {
         if (now - at < 2 * 86400000) continue; // try again later; after two days it is given up
       }
       const cur = this._all();
-      const mine = cur[r.symbol];
+      const rec = (this.docs && this.docs.read(RECORD, null)) || { n: 0, right: 0 };
+      const left = (rec.waiting || []).filter((x) => !(x.symbol === r.symbol && x.at === r.at));
+      const replaced = left.length < (rec.waiting || []).length;
+      const mine = replaced ? { ...r } : cur[r.symbol];
       if (!mine || mine.at !== r.at) continue;
+      if (replaced) rec.waiting = left;
       if (!num(later)) {
         mine.scored = "no price"; // read outside market hours: there was no price 30 minutes later
       } else {
         const movePct = ((later - r.last) / r.last) * 100;
-        const right = Math.abs(movePct) >= 0.05 && movePct > 0 === (r.lean === "up");
-        mine.scored = right ? "right" : "wrong";
+        // a price that has hardly moved says nothing about the lean: neither right nor wrong (it was counted wrong until 30 Dec 2026)
+        const flat = Math.abs(movePct) < 0.05;
+        const right = !flat && movePct > 0 === (r.lean === "up");
+        mine.scored = flat ? "flat" : right ? "right" : "wrong";
         mine.movePct = Math.round(movePct * 100) / 100;
-        const rec = (this.docs && this.docs.read(RECORD, null)) || { n: 0, right: 0 };
-        rec.n = (rec.n || 0) + 1;
-        rec.right = (rec.right || 0) + (right ? 1 : 0);
-        if (this.docs) this.docs.write(RECORD, rec);
+        if (flat) rec.flat = (rec.flat || 0) + 1;
+        else {
+          rec.n = (rec.n || 0) + 1;
+          rec.right = (rec.right || 0) + (right ? 1 : 0);
+        }
       }
-      if (this.docs) this.docs.write(NAME, cur);
+      if (this.docs) {
+        this.docs.write(RECORD, rec);
+        if (!replaced) this.docs.write(NAME, cur);
+      }
       this._rev += 1;
       done += 1;
     }

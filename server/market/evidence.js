@@ -1316,7 +1316,18 @@ function settle(rec, rawBars) {
   return out;
 }
 
+/**
+ * The move of a kept call's bar (`y`, as `settle` gives it, from the bar the call stands on) from the price at the moment of the
+ * READING (`rec.lp`), in the same usual moves. Null when that price was not kept.
+ */
+function fromPrice(rec, y, h) {
+  if (!num(rec.lp) || !(rec.lp > 0) || !num(y) || !(rec.price > 0) || !(rec.sigma > 0)) return null;
+  const unit = rec.sigma * Math.sqrt(h);
+  return r4(clip((rec.price * (1 + y * unit) - rec.lp) / rec.lp / unit, 8));
+}
+
 module.exports = {
+  fromPrice,
   BAR, HZ, KEYS, TB_BARS, TB_UNIT, TREND_ER, UP_MIN, MODEL_VERSION, LAMBDA, MIN_ROWS, MIN_PROOF, MIN_ADD, LEDGER_MIN, DECAY_DAY, TIERS, NB,
   WITS, W, WIX, D, FAMILIES, LIVE, LIVE_IX, LIVE_FAMS,
   prep, statesAll, witnessRows, firstBarrier, outcomeAt, trendAt, weightAt, forecasterOf, inputsOf, outcomesOf,

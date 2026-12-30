@@ -59,12 +59,14 @@ function deeper(closed, { chargeParts } = {}) {
     return { date: d.date, equity: r2(eq), drawdown: r2(eq - peak) };
   });
   // costs by kind
-  const costs = { brokerage: 0, stt: 0, exchange: 0, sebi: 0, gst: 0, stamp: 0, dp: 0 };
+  // the trade's own heads as the rest of the Journal shows them (Zerodha's figures and the corrections); the estimate only without them
+  const costs = { brokerage: 0, stt: 0, exchange: 0, sebi: 0, gst: 0, stamp: 0, dp: 0, other: 0 };
   if (chargeParts) for (const t of trips) {
-    const p = chargeParts(t);
+    const p = t.parts || chargeParts(t);
     for (const k of Object.keys(costs)) costs[k] += p[k] || 0;
   }
   for (const k of Object.keys(costs)) costs[k] = r2(costs[k]);
+  if (!costs.other) delete costs.other;
   // how long trades were held
   const holding = [...HOLD.map((h) => ({ key: h.key, label: h.label, trades: 0, wins: 0, net: 0 })), { key: "multi", label: "Kept overnight", trades: 0, wins: 0, net: 0 }];
   for (const t of trips) {

@@ -243,7 +243,16 @@ function applyChargeFix(trips, fixes) {
   }
   for (const [k, list] of by) {
     const fix = fixes[k];
-    const extra = Number(fix.amount);
+    let extra = Number(fix.amount);
+    // a day set to Zerodha's ledger is worked out from the ledger's own figure each time (30 Dec 2026): kept as an amount, it went stale
+    // when the estimate under it changed (Zerodha's own charges arriving later), and the day was off by what it had been put right by
+    if (Number.isFinite(fix.ledger) && list.every((t) => t.intraday && CASH.has(t.exchange))) {
+      const gross = list.reduce((a, t) => a + t.pnl, 0);
+      const now = r2(gross - fix.ledger - list.reduce((a, t) => a + t.chargesEst, 0));
+      const pub = list.reduce((a, t) => a + (Number.isFinite(t.chargesPub) ? t.chargesPub : t.chargesEst), 0);
+      const same = !Number.isFinite(fix.gross) || Math.abs(fix.gross - gross) < 0.01; // else the day's trades changed: it is looked at again
+      extra = same && (Math.abs(now) <= 50 || plausibleCharges(gross - fix.ledger, pub)) ? now : 0;
+    }
     if (!Number.isFinite(extra) || !extra) continue;
     const base = list.reduce((a, t) => a + t.chargesEst, 0);
     const ratio = (t) => (base > 0 ? t.chargesEst / base : 1 / list.length);
@@ -306,7 +315,23 @@ function orderBookOf(fills) {
     o.at = Math.max(o.at, f.at);
     book.set(k, o);
   }
-  for (const o of book.values()) o.sig = `${o.exchange}|${o.symbol}|${o.product}|${o.qty}|${r2(o.value / o.qty)}`;
+  for (const o of book.values()) o.sig = sigOf(o);
+  return book;
+}
+const sigOf = (o) => `${o.exchange}|${o.symbol}|${o.product}|${o.qty}|${r2(o.value / o.qty)}`;
+/**
+ * A tradebook does not say MIS or CNC. An order of the cash market that is part of no trade opened and closed on one day was for
+ * delivery (30 Dec 2026: every one was asked for as MIS, so a holding sold months later was charged ₹20 of brokerage it never paid
+ * and a fraction of the STT it did). Its mark changes with it, so an answer taken at the wrong rates is asked for again.
+ */
+function deliveryOrders(book, trips) {
+  const same = new Set();
+  for (const t of trips) if (!t.open && t.intraday) for (const [k] of t.orderShares || []) same.add(k);
+  for (const o of book.values()) {
+    if (o.product || !CASH.has(o.exchange) || same.has(o.key)) continue;
+    o.product = "CNC";
+    o.sig = sigOf(o);
+  }
   return book;
 }
 
@@ -579,24 +604,51 @@ function misApart(fills) {
   return (f) => {
     if (f.product !== "MIS") return false;
     const sym = `${f.exchange}:${f.symbol}`;
-    if (!mixed.has(sym)) return false; // MIS alone: one list, as always
     const day = istIso(f.at).slice(0, 10);
-    return !days.get(`${sym}|${day}`) || day === last.get(sym);
+    // 30 Dec 2026: a day whose MIS fills come back to zero is its own trade whatever else traded. In a symbol traded MIS only, one
+    // missed exit (a server that was down) used to turn every later day inside out: three losing days read as three winners.
+    if (!days.get(`${sym}|${day}`)) return true;
+    if (!mixed.has(sym)) return false; // MIS alone and not back to zero: one list, as always
+    return day === last.get(sym);
   };
+}
+
+/** The cash market: nobody can stay short there overnight, so a sale with nothing bought before it is the sale of shares held already. */
+const CASH = new Set(["NSE", "BSE"]);
+
+/**
+ * Shares bought on NSE and sold on BSE (or the other way) are one holding: the symbols whose delivery fills have more bought on
+ * one exchange and more sold on the other are read as one list (30 Dec 2026).
+ */
+function twoExchanges(fills, apart) {
+  const net = new Map();
+  for (const f of fills) {
+    if (!CASH.has(f.exchange) || apart(f)) continue;
+    const n = net.get(f.symbol) || { NSE: 0, BSE: 0 };
+    n[f.exchange] += f.side === "BUY" ? f.qty : -f.qty;
+    net.set(f.symbol, n);
+  }
+  return new Set([...net].filter(([, n]) => n.NSE * n.BSE < 0).map(([s]) => s));
 }
 
 /**
  * Fills → round trips, flat to flat, per exchange + symbol, in time order.
+ * @param unmatched  an array that receives what is only half here (30 Dec 2026): shares sold whose purchase is not in the journal (a
+ *                   bonus, an IPO, bought before the first tradebook) and an intraday position whose exit was never read. Such a half
+ *                   used to be paired with the next, unrelated fill, and a profit or loss that never was went into the totals.
  * @returns [{ key, symbol, exchange, side, qty, entryAvg, exitAvg, entryAt, exitAt, pnl, open, fills, intraday, product }]
  */
-function roundTrips(fills) {
+function roundTrips(fills, { unmatched = [] } = {}) {
   const by = new Map();
   // the whole value of every order (Zerodha charges intraday brokerage per executed ORDER: ₹20 or 0.03%, whichever is lower)
   const orderValue = new Map();
   for (const f of fills) if (f && f.orderId) orderValue.set(`${f.side}:${f.orderId}`, (orderValue.get(`${f.side}:${f.orderId}`) || 0) + f.qty * f.price);
   const apart = misApart(fills);
+  const joined = twoExchanges(fills, apart);
+  const newest = fills.reduce((a, f) => Math.max(a, f.at), 0);
+  const dayOf = (ms) => istIso(ms).slice(0, 10);
   for (const f of [...fills].sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1))) {
-    const k = `${f.exchange}:${f.symbol}${apart(f) ? ":MIS" : ""}`;
+    const k = apart(f) ? `${f.exchange}:${f.symbol}:MIS` : CASH.has(f.exchange) && joined.has(f.symbol) ? `EQ:${f.symbol}` : `${f.exchange}:${f.symbol}`;
     if (!by.has(k)) by.set(k, []);
     by.get(k).push(f);
   }
@@ -638,8 +690,22 @@ function roundTrips(fills) {
       cur = null;
       pos = 0;
     };
+    // the half of a trade that is here without the other one, by the day `ms`: set aside with the reason, or null while it may still be whole
+    const half = (ms, next = null) => {
+      if (!cur || pos === 0 || !CASH.has(cur.exchange) || dayOf(cur.entryAt) === dayOf(ms)) return null;
+      if (pos < 0) return "sold";
+      const mis = cur.products.size === 1 && cur.products.has("MIS");
+      return mis && next && next.product === "MIS" ? "exit" : null;
+    };
+    const aside = (why) => {
+      unmatched.push({ ...finish(cur, true), why, left: Math.abs(pos) });
+      cur = null;
+      pos = 0;
+    };
     for (const f of list) {
       let qty = f.qty;
+      const why = half(f.at, f);
+      if (why) aside(why);
       if (!cur) start(f, qty);
       const sign = f.side === "BUY" ? 1 : -1;
       // the part of this fill that closes the position, and what is left to open the next trip
@@ -653,7 +719,8 @@ function roundTrips(fills) {
       add(f, qty);
       if (pos === 0) close();
     }
-    if (cur) trips.push(finish(cur, true));
+    if (cur && half(newest) === "sold") aside("sold");
+    else if (cur) trips.push(finish(cur, true));
   }
   return trips.sort((a, b) => a.entryAt - b.entryAt);
 }
@@ -899,8 +966,10 @@ function summarize(closed) {
   let peak = 0;
   let dd = 0;
   let invested = 0;
+  let own = 0; // the trades' own result: without the day's dividends, interest and fees, which no trade earned (30 Dec 2026)
   for (const t of [...closed].sort((a, b) => a.exitAt - b.exitAt)) {
     invested += entryValue(t);
+    own += t.net;
     if (t.net > 0) {
       wins += 1;
       won += t.net;
@@ -930,9 +999,9 @@ function summarize(closed) {
     taxes: r2(ch - brk),
     net: r2(net),
     invested: r2(invested),
-    netPct: pctOf(net, invested),
+    netPct: pctOf(own, invested),
     profitFactor: lost > 0 ? r2(won / lost) : wins ? null : 0,
-    expectancy: n ? r2(net / n) : 0,
+    expectancy: n ? r2(own / n) : 0,
     avgWin: wins ? r2(won / wins) : 0,
     avgLoss: n - wins ? r2(-lost / (n - wins)) : 0,
     maxDrawdown: r2(dd),
@@ -1016,11 +1085,21 @@ class TradeJournal {
    * one). @param meta for an import: { name, kind, file, segments, skipped } @returns how many were new
    */
   add(fills, source, meta = null) {
-    const have = new Set(this._fillsList().map((f) => f.id));
+    const have = new Map(this._fillsList().map((f) => [f.id, f]));
     const fresh = [];
-    for (const f of fills) {
-      if (!f || !f.id || have.has(f.id)) continue;
-      have.add(f.id);
+    const same = (a, b) => a.symbol === b.symbol && a.side === b.side && istDay(a.at) === istDay(b.at);
+    for (let f of fills) {
+      if (!f || !f.id) continue;
+      const old = have.get(f.id);
+      if (old) {
+        if (same(old, f)) continue;
+        // 30 Dec 2026: NSE and BSE begin their trade numbers again each day, so the same number on another day (or in another stock) is
+        // another trade. It was taken for one already here and dropped.
+        const id = `${f.id}@${istDay(f.at)}:${f.symbol}:${f.side}`;
+        if (have.has(id)) continue;
+        f = { ...f, id };
+      }
+      have.set(f.id, f);
       fresh.push(f);
     }
     if (have.size > MAX_FILLS) throw new Error(`The journal can hold ${MAX_FILLS.toLocaleString("en-IN")} fills; this would go past it.`);
@@ -1102,7 +1181,8 @@ class TradeJournal {
   chargeQueue(limit = 100) {
     const kc = this._load().kiteCharges;
     const IST_DAY = (ms) => istDay(ms);
-    return [...orderBookOf(this._fillsList()).values()]
+    this._baseTrips();
+    return [...this._memo.book.values()]
       .filter((o) => o.qty > 0 && o.value > 0 && (!kc[o.key] || kc[o.key].sig !== o.sig))
       .filter((o) => IST_DAY(o.at) >= RATES_FROM) // older orders: today's rates would be wrong (see RATES_FROM)
       .sort((a, b) => b.at - a.at)
@@ -1116,6 +1196,8 @@ class TradeJournal {
     const d = this._load();
     for (const it of items) d.kiteCharges[it.key] = { sig: it.sig, parts: it.parts, total: it.total, at: new Date(now).toISOString() };
     this._save(d);
+    // the corrections taken from a P&L statement were measured against the estimate these figures replace: measured again
+    for (const ref of [...new Set(Object.values(d.chargeFix).filter((f) => f.source === "pnl" && f.ref).map((f) => f.ref))]) if (d.pnlRefs[ref]) this.applyPnlMatch(ref, now);
     return items.length;
   }
 
@@ -1241,7 +1323,7 @@ class TradeJournal {
       const g = byDay.get(date) || null;
       const app = g ? r2(g.pnl - g.est) : null;
       const appNow = g ? r2(g.pnl - g.now) : null;
-      const fix = d.chargeFix[date] ? d.chargeFix[date].amount : 0;
+      const fix = d.chargeFix[date] ? (g ? r2(g.now - g.est) : d.chargeFix[date].amount) : 0; // what the correction comes to now
       let status;
       let diff = null;
       if (L === null || L === undefined) status = "later";
@@ -1250,7 +1332,7 @@ class TradeJournal {
       else {
         diff = r2(L - app);
         if (fix && Math.abs(appNow - L) <= 1) status = "corrected";
-        else if (Math.abs(diff) <= 1) status = "match";
+        else if (Math.abs(diff) <= 1 && Math.abs(appNow - L) <= 1) status = "match";
         else if (Math.abs(diff) <= 50) status = "off";
         // 8 Dec 2026: the realised P&L comes from the fills themselves, so on a plain intraday day what the ledger differs by is
         // charges. When the charges the ledger implies are believable (above nothing, between half and twice the published-rate
@@ -1259,7 +1341,7 @@ class TradeJournal {
         else if (plausibleCharges(g.pnl - L, g.pub)) status = "off";
         else status = "check";
       }
-      return { date, ledger: L === undefined ? null : L, app, appNow, diff, fix: r2(fix), status, trades: g ? g.n : 0, note: ledger[date] ? undefined : "not in the ledger" };
+      return { date, ledger: L === undefined ? null : L, gross: g ? r2(g.pnl) : null, app, appNow, diff, fix: r2(fix), status, trades: g ? g.n : 0, note: ledger[date] ? undefined : "not in the ledger" };
     });
     const counts = {};
     for (const x of rows) counts[x.status] = (counts[x.status] || 0) + 1;
@@ -1280,7 +1362,7 @@ class TradeJournal {
     for (const x of rec.days) {
       if (want && !want.has(x.date)) continue;
       if (x.status === "off" || (x.status === "corrected" && x.diff !== null && Math.abs(x.diff + x.fix) > 0.5)) {
-        d.chargeFix[x.date] = { amount: r2(-x.diff), ledger: x.ledger, estimate: x.app, at: new Date(now).toISOString() };
+        d.chargeFix[x.date] = { amount: r2(-x.diff), ledger: x.ledger, estimate: x.app, gross: x.gross, at: new Date(now).toISOString() };
         corrected.push(x.date);
       } else if (x.status === "match" && d.chargeFix[x.date]) {
         delete d.chargeFix[x.date];
@@ -1524,7 +1606,8 @@ class TradeJournal {
     const list = this._fillsList();
     if (this._memo && this._memo.ver === this._ver && this._memo.n === list.length) return this._memo.trips;
     // only Zerodha's own fills (Kite and Console imports); hand-typed ones of an earlier version are not counted
-    const trips = roundTrips(list.filter((f) => f.source !== "manual")).map((t) => {
+    const unmatched = [];
+    const trips = roundTrips(list.filter((f) => f.source !== "manual"), { unmatched }).map((t) => {
       const c = t.open ? 0 : charges(t);
       const parts = t.open ? null : chargeParts(t);
       // each charge on its own (brokerage, STT, exchange, SEBI, GST, stamp duty, DP), for the charges breakdown
@@ -1532,11 +1615,18 @@ class TradeJournal {
       return { ...t, charges: c, chargesEst: c, chargesPub: c, partsEst: parts, brokerage: t.open ? 0 : r2(parts.brokerage), parts: parts ? Object.fromEntries(Object.entries(parts).map(([k, v]) => [k, r2(v)])) : null, net: r2(t.pnl - c) };
     });
     const dd = this._load();
-    applyKiteCharges(trips, dd.kiteCharges, orderBookOf(list));
+    const book = deliveryOrders(orderBookOf(list), trips);
+    applyKiteCharges(trips, dd.kiteCharges, book);
     applyChargeFix(trips, dd.chargeFix);
     applyOther(trips, dd.other);
-    this._memo = { ver: this._ver, n: list.length, trips };
+    this._memo = { ver: this._ver, n: list.length, trips, book, unmatched };
     return trips;
+  }
+
+  /** What is only half here (see roundTrips), newest first: in no total, and said so on the page. */
+  unmatched() {
+    this._baseTrips();
+    return this._memo.unmatched.map((t) => ({ symbol: t.symbol, exchange: t.exchange, side: t.side, qty: t.left, price: t.entryAvg, at: t.entryAt, why: t.why })).sort((a, b) => b.at - a.at);
   }
 
   /** Round trips with charges, tags and excursions attached, filtered. */
@@ -1748,6 +1838,7 @@ class TradeJournal {
         lastCaptured: capturedDays.length ? { day: capturedDays[capturedDays.length - 1], ...d.captured[capturedDays[capturedDays.length - 1]] } : null,
       },
       gaps: gaps.sort((a, b) => b.weekdays - a.weekdays).slice(0, 12).sort((a, b) => (a.fromDay < b.fromDay ? 1 : -1)),
+      unmatched: this.unmatched().slice(0, 100),
       // every month since the first trade, for the heatmap (financial year × month)
       capital: R.ledger(entries).length,
       months: byMonth(closed).map((x) => ({ month: x.month, fy: fyOf(`${x.month}-01`), pct: (R.compute({ trips: closed.filter((t) => istDay(t.exitAt).startsWith(x.month)), entries, fromDay: `${x.month}-01`, toDay: monthEnd(x.month) }).months[0] || {}).pct ?? null, net: x.net, gross: x.gross, charges: x.charges, trades: x.trades, winRate: x.winRate, profitFactor: x.profitFactor })),

@@ -140,6 +140,7 @@ function retroDays({ rows = [], days = [], events = {}, from, to, dates = null }
   const outcomes = Object.keys(OUTCOMES)
     .map((id) => ({ id, name: OUTCOMES[id].name, tone: OUTCOMES[id].tone, rule: OUTCOMES[id].rule, count: all.filter((t) => t.outcome === id).length, net: r2(sum(all.filter((t) => t.outcome === id), (t) => t.booked)) }))
     .filter((x) => x.count);
+  const rowOf = new Map(mine.map((r) => [r.id, r]));
   const habitRows = AVOID.map((p) => {
     const hits = all.filter((t) => t.habits.some((h) => h.id === p.id));
     if (!hits.length) return null;
@@ -154,7 +155,8 @@ function retroDays({ rows = [], days = [], events = {}, from, to, dates = null }
       days: dates.length,
       lastDate: dates[dates.length - 1] || null,
       net: r2(sum(hits, (t) => t.booked)),
-      cost: r2(sum(hits, (t) => (t.left || 0) + (t.extraLoss || 0) + Math.max(0, -(t.booked || 0)))),
+      // by the register's own rule for this habit (30 Dec 2026: a winner that became a loser counted its loss twice)
+      cost: r2(sum(hits, (t) => p.cost(rowOf.get(t.id) || {}))),
       repeating: (totals[p.id] || 0) > 1,
     };
   })

@@ -33,6 +33,7 @@ const NOW_AT_ONCE = 4; // stocks read at a time (Zerodha answers three history r
 const IST = 5.5 * 3600 * 1000;
 const MODEL = "market/evidence-model.json";
 const LIVE = "market/evidence-live.json";
+const LIVE_V = 2;
 const CALLS = "evidence_calls";
 const DAYS = "evidence_days";
 const SYMBOL_RE = /^[A-Z0-9][A-Z0-9&._ -]{0,24}$/;
@@ -83,7 +84,7 @@ class EvidenceError extends Error {
 
 const RULE =
   "On every finished 5-minute bar the desk asks its day-trading techniques what they see (opening-range and first-hour breaks, VWAP as trend, pullback and stretch, the 9/20 EMAs, Supertrend, MACD, ADX, the central pivot range and Camarilla levels, yesterday's high and low, gaps, NR7 and inside bars, the Bollinger squeeze, RSI extremes and divergence, the volume climax, liquidity sweeps, pin and engulfing bars, up-volume against down-volume, sudden jumps, the market's push, relative strength and the last half-hour's patterns) and puts them together with the 15-minute forecaster's own call. Each technique has its own weight in a trend and in a range. Besides the direction it says which comes first within 30 minutes: a usual move up, or the same move down. The chances shown are measured frequencies on sessions the model had not seen, set beside the usual rate. The techniques are used only where they made the call miss less than the forecaster alone; otherwise the call is the forecaster's and the techniques are shown for reading. What is only known live — the order book on NSE and BSE, open interest, the option chain, NIFTY, the sector, India VIX, GIFT NIFTY, Wall Street, Asia — is shown, kept with every call and checked; a live reading moves the call only after its own live record has proven it. No call is certain: read 58% as 58%.";
-const CHECK_RULE = "Every call kept is checked 5 and 15 minutes after it was made: a lean counts as right when the price ended on the side it named. A call with no lean says nothing and is not counted.";
+const CHECK_RULE = "Every call kept is checked 5 and 15 minutes after it was made: a lean counts as right when the price ended on the side it named. A call with no lean, or a price that ended exactly where it was, says nothing and is not counted. A live reading is checked from the price at the moment it was read.";
 
 const AI_SYSTEM = `You are the senior intraday analyst on a private NSE (India) trading desk. A trader has just opened ONE stock and the desk's arithmetic is undecided or its readings disagree. You are given the desk's whole evidence board for this stock at this moment: its own call for the next 5 and 15 minutes with measured chances, the day-trading techniques that are speaking (each with its measured record on this desk's history), the indicators (RSI, VWAP and its bands, Bollinger, MACD, ADX, Supertrend, EMAs, volume against usual), the price levels, the order book price by price on NSE and BSE, the pending buy and sell orders, futures open interest, the option chain, the NIFTY tide, the sector, India VIX, GIFT NIFTY, Wall Street and Asia, the early calls (reversal, carry-on, momentum) and any open position.
 
@@ -180,7 +181,10 @@ class Evidence {
   _live() {
     if (!this._liveDoc) {
       const d = this.docs.read(LIVE, null) || {};
-      this._liveDoc = { ledger: d.ledger || {}, ledgerDays: d.ledgerDays || {}, calls: d.calls || {}, ai: { ...AI_DEFAULT, ...(d.ai || {}) }, aiDay: d.aiDay || { date: "", count: 0 }, aiReads: Array.isArray(d.aiReads) ? d.aiReads : [], aiTally: d.aiTally || [0, 0], n: d.n || 0 };
+      // 30 Dec 2026: the live readings' ledger begins again (v 2). It had been checked from the bar's close, not from the price at the
+      // reading: a reading made three minutes later was credited with the move that had already happened, and looked proven for it.
+      const led = d.v === LIVE_V;
+      this._liveDoc = { v: LIVE_V, ledger: (led && d.ledger) || {}, ledgerDays: (led && d.ledgerDays) || {}, calls: d.calls || {}, ai: { ...AI_DEFAULT, ...(d.ai || {}) }, aiDay: d.aiDay || { date: "", count: 0 }, aiReads: Array.isArray(d.aiReads) ? d.aiReads : [], aiTally: d.aiTally || [0, 0], n: d.n || 0 };
     }
     return this._liveDoc;
   }
@@ -589,7 +593,8 @@ class Evidence {
         why.sort((a, b) => Math.abs(b.push) - Math.abs(a.push));
       }
       const ev = m.hz[h].ev;
-      const pair = lean.side ? (cv.on ? ev.tiers : ev.alone)[lean.tier] : null;
+      // the record belongs to the call as the techniques made it; one moved by a live reading has none of its own (30 Dec 2026)
+      const pair = lean.side && !tilt ? (cv.on ? ev.tiers : ev.alone)[lean.tier] : null;
       calls[h] = { h, pUp: r4(pUp), pDown: r4(pDown), usualUp: mdl.base[0], usualDown: mdl.base[1], side: lean.side, tier: lean.tier, on: cv.on, adds: r4(E.addsOf(ev)), proven: pair ? E.provenOf(pair) : false, right: pair && pair[0] > 0 ? r4(pair[1] / pair[0]) : null, n: pair ? Math.round(pair[0]) : 0, why: why.slice(0, 5), live: moved, forecaster: { pUp: fh.pUp, pct: fh.pct, price: fh.price, low: fh.low, high: fh.high } };
     });
     return { inp, read, live, L, sources, quote, calls, f, left, m, now: inp.now };
@@ -719,10 +724,10 @@ class Evidence {
     const id = `${date}|${symbol}|${end}`;
     if (this._recs().has(id)) return;
     const calls = {};
-    for (const h of E.KEYS) if (c.calls[h]) calls[h] = [c.calls[h].pUp, c.calls[h].pDown, c.calls[h].side, c.calls[h].tier ? TIER_IX[c.calls[h].tier] : -1, c.calls[h].on ? 1 : 0];
+    for (const h of E.KEYS) if (c.calls[h]) calls[h] = [c.calls[h].pUp, c.calls[h].pDown, c.calls[h].side, c.calls[h].tier ? TIER_IX[c.calls[h].tier] : -1, c.calls[h].on ? 1 : 0, (c.calls[h].live || []).length ? 1 : 0];
     const lw = {};
     for (const r of c.live.rows) if (r.state) lw[r.id] = r.state;
-    const rec = { id, date, symbol, anchorEnd: end, madeAt: iso(c.now || this.now()), price: c.inp.fc.anchor.price, sigma: c.read.P.sigma, sl: r4(c.read.sloc * 100) / 100, c: calls, lw, settled: false, actual: null };
+    const rec = { id, date, symbol, anchorEnd: end, madeAt: iso(c.now || this.now()), price: c.inp.fc.anchor.price, lp: c.L && num(c.L.last) ? c.L.last : null, sigma: c.read.P.sigma, sl: r4(c.read.sloc * 100) / 100, c: calls, lw, settled: false, actual: null };
     this._rev += 1;
     this._recs().set(id, rec);
     this._pending.push(rec);
@@ -784,19 +789,23 @@ class Evidence {
       E.HZ.forEach((h, k) => {
         const y = all[h];
         if (!num(y)) return;
+        const yl = E.fromPrice(r, y, h); // the same, from the price at the reading: what a live reading could still have told
         const call = r.c[h];
-        if (call && call[2]) {
+        const yc = call && call[5] ? yl : y;
+        // a price that ends where it was is neither right nor wrong (as in the record on unseen sessions)
+        if (call && call[2] && num(yc) && yc !== 0) {
           const tier = E.TIERS[call[3]] || "slight";
           const t = (live.calls[h] || (live.calls[h] = {}))[tier] || (live.calls[h][tier] = [0, 0]);
           t[0] += 1;
-          if (Math.sign(y) === call[2]) t[1] += 1;
+          if (Math.sign(yc) === call[2]) t[1] += 1;
         }
+        if (!num(yl)) return; // kept before the price at the reading was: nothing honest to learn from it
         // today's checks wait in the open session; an older call's go straight in, as part of that session
         const day = r.date < today ? (this._late || (this._late = {}))[r.date] || (this._late[r.date] = E.emptyDay()) : live.ledgerDays[r.date] || (live.ledgerDays[r.date] = E.emptyDay());
-        for (const [id, state] of Object.entries(r.lw || {})) E.dayAdd(day, id, k, state, y);
+        for (const [id, state] of Object.entries(r.lw || {})) E.dayAdd(day, id, k, state, yl);
       });
       // which came first: a lean is right when the move it named came first
-      if (r.c.tb && r.c.tb[2] && num(all.tb)) {
+      if (r.c.tb && r.c.tb[2] && num(all.tb) && all.tb !== 0) {
         const tier = E.TIERS[r.c.tb[3]] || "slight";
         const t = (live.calls.tb || (live.calls.tb = {}))[tier] || (live.calls.tb[tier] = [0, 0]);
         t[0] += 1;
@@ -817,7 +826,7 @@ class Evidence {
       }
       r.settled = true;
       r.y = all[3];
-      if (r.lean !== "none") {
+      if (r.lean !== "none" && all[3] !== 0) {
         r.ok = Math.sign(all[3]) === (r.lean === "up" ? 1 : -1);
         live.aiTally[0] += 1;
         if (r.ok) live.aiTally[1] += 1;

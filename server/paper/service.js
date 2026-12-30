@@ -112,6 +112,13 @@ class PaperError extends Error {
   }
 }
 
+/** The history run's trades that the live record does not hold already: a session followed live is in both, and counted once (30 Dec 2026). */
+const tradeKey = (t) => `${t.symbol}|${t.date}|${t.at}|${t.side}`;
+const apartFrom = (live, hist) => {
+  const have = new Set(live.map(tradeKey));
+  return have.size ? hist.filter((t) => !have.has(tradeKey(t))) : hist;
+};
+
 class PaperService {
   /**
    * @param market    the MarketService (prices, the replay engine) — read only
@@ -167,7 +174,7 @@ class PaperService {
     const id = setupId(s.settings.costPct);
     const mine = (t) => t.setup === id;
     const live = [...s.ledger.filter(mine), ...s.day.trades.filter(mine)];
-    const hist = s.history && s.history.setup === id ? s.history.trades : [];
+    const hist = apartFrom(live, s.history && s.history.setup === id ? s.history.trades : []);
     return {
       paperOnly: true,
       auto: s.auto,
@@ -244,10 +251,12 @@ class PaperService {
     const today = istParts(now).date;
     const id = setupId(s.settings.costPct);
     const fresh = [];
+    const read = new Set();
     for (const symbol of this._symbols(s)) {
       try {
         const r = await this.market.replay(symbol, { costPct: s.settings.costPct });
         if (!r.available || r.date !== today) continue;
+        read.add(symbol);
         for (const t of r.trades) {
           const size = sizeTrade(t, s.settings);
           fresh.push({ ...t, symbol, date: r.date, setup: id, source: "live", qty: size.qty, pnl: size.pnl });
@@ -259,7 +268,9 @@ class PaperService {
     s = this._state(); // the record may have changed while the prices were read
     // a new session: the last one's finished paper trades go to the ledger first
     if (s.day.date && s.day.date !== today) this._closeDay(s);
-    s.day = { date: today, trades: fresh, at: new Date(now).toISOString() };
+    // a stock that could not be read just now keeps what it had (30 Dec 2026: one failed read wiped its paper trades of the day)
+    const kept = s.day.date === today ? s.day.trades.filter((t) => !read.has(t.symbol)) : [];
+    s.day = { date: today, trades: [...kept, ...fresh], at: new Date(now).toISOString() };
     this._save(s);
     return { ran: true, trades: fresh.length };
   }
@@ -344,7 +355,8 @@ class PaperService {
    * supports disappears.
    */
   _learn(s, id) {
-    const all = [...(s.history && s.history.setup === id ? s.history.trades : []), ...s.ledger.filter((t) => t.setup === id)];
+    const live = s.ledger.filter((t) => t.setup === id);
+    const all = [...apartFrom(live, s.history && s.history.setup === id ? s.history.trades : []), ...live];
     const f = findingsOf(all);
     const date = istParts(this.now()).date;
     s.findings = { at: new Date(this.now()).toISOString(), setup: id, total: f.total, minTrades: f.minTrades, minT: f.minT, slices: f.slices, findings: f.findings, written: false };

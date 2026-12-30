@@ -621,7 +621,8 @@ test("the service measures the techniques on the stored history, makes the call,
   await ev.view("T00");
   assert.equal(docs.items(CALLS).length, 1);
   const kept = docs.items(CALLS)[0];
-  assert.ok(kept.symbol === "T00" && kept.c[1].length === 5 && kept.c[3].length === 5 && kept.c.tb.length === 5 && kept.settled === false);
+  assert.ok(kept.symbol === "T00" && kept.c[1].length === 6 && kept.c[3].length === 6 && kept.c.tb.length === 6 && kept.settled === false);
+  assert.ok(kept.lp > 0, "the price at the reading is kept beside the bar's close");
   assert.deepEqual([kept.lw.book5, kept.lw.tide, kept.lw.us], [1, 1, undefined], "a reading with no lean is not kept");
 
   // a sweep keeps the call of every stock followed, with one shared request for their order books
@@ -655,6 +656,7 @@ test("the service measures the techniques on the stored history, makes the call,
   const c15 = tilted.calls.find((c) => c.key === "15");
   assert.deepEqual(c15.live.map((x) => x.id), ["tide"]);
   assert.ok(c15.live[0].points > 0.02 && c15.live[0].points <= 0.06, `${c15.live[0].points}`);
+  assert.deepEqual([c15.proven, c15.right, c15.n], [false, null, 0], "a call moved by a live reading does not quote the record of the one it was before (30 Dec 2026)");
   delete ev._liveDoc.ledger.tide;
   ev._ledNow = null;
 
@@ -884,4 +886,50 @@ test("AI credit: an opened stock may reach the AI only while its switch is on; a
 
 test("the evidence desk's records are part of the database's list (so they are backed up and restored)", () => {
   assert.ok(COLLECTIONS.includes(CALLS) && COLLECTIONS.includes(DAYS));
+});
+
+/* ----------------------------------------------------------------------------------- 30 Dec 2026: an honest check */
+const memDocs = () => {
+  const m = new Map();
+  return { read: (k, d) => (m.has(k) ? m.get(k) : d), write: (k, v) => m.set(k, v), items: () => [], putItems() {}, removeItems() {} };
+};
+const QT0 = Date.parse("2026-12-29T03:45:00Z");
+const quiet5 = (closes) => Array.from({ length: 75 }, (_, b) => ({ t: QT0 + b * 300000, o: 500, h: 500.1, l: 499.9, c: closes(b), v: 1000 }));
+const keepOne = (ev, b, { lp = 500, lw = [] } = {}) => {
+  const end = QT0 + (b + 1) * 300000;
+  const call = (h) => ({ pUp: 0.45, pDown: 0.3, side: 1, tier: "clear", on: true, h });
+  ev._keep("X", { inp: { fc: { anchor: { end, price: 500 } } }, L: { last: lp }, calls: { 1: call(1), 3: call(3), tb: call("tb") }, live: { rows: lw }, read: { P: { sigma: 0.0015 }, sloc: 0.0015 }, now: end + 30000 });
+};
+
+test("a live reading is checked from the price at the reading: a move that was over before it is not its merit", async () => {
+  // each bar's close is 500, but by the time the book was read the price stood at 502, and it stays there
+  const bars = quiet5((b) => (b <= 10 ? 500 : 502));
+  const ev = new Evidence({ horizon: { barsFor: async () => bars }, docs: memDocs(), now: () => Date.parse("2026-12-29T12:00:00Z"), log: { log() {}, error() {} } });
+  keepOne(ev, 10, { lp: 502, lw: [{ id: "book5", state: 1 }] });
+  await ev.score();
+  const cell = ev._live().ledgerDays["2026-12-29"].book5;
+  assert.deepEqual([cell[0][0], cell[0][1], cell[0][2]], [1, 0, 0], "nothing came after the reading");
+  assert.equal(E.fromPrice({ price: 500, lp: 502, sigma: 0.0015 }, E.settle({ anchorEnd: QT0 + 11 * 300000, price: 500, sigma: 0.0015, sl: 0.0015 }, bars)[1], 1), 0);
+  assert.equal(E.fromPrice({ price: 500, sigma: 0.0015 }, 1, 1), null, "an older record, without that price, teaches nothing");
+});
+
+test("a price that ends exactly where it was is neither right nor wrong, and 'neither came first' is not a wrong lean", async () => {
+  const bars = quiet5(() => 500);
+  const ev = new Evidence({ horizon: { barsFor: async () => bars }, docs: memDocs(), now: () => Date.parse("2026-12-29T12:00:00Z"), log: { log() {}, error() {} } });
+  for (let b = 5; b < 15; b += 1) keepOne(ev, b);
+  ev._live().aiReads.unshift({ symbol: "X", date: "2026-12-29", at: new Date(QT0 + 2400000).toISOString(), anchorEnd: QT0 + 2400000, price: 500, sigma: 0.0015, lean: "up", settled: false });
+  await ev.score();
+  const t = ev._liveTally();
+  assert.deepEqual([t[1].n, t[3].n, t.tb.n, ev._live().aiTally[0]], [0, 0, 0, 0]);
+});
+
+test("the live readings' ledger of before is not carried on: it was checked from the wrong price", () => {
+  const docs = memDocs();
+  docs.write(LIVE, { ledger: { book5: [[400, 300, 200, 1, 1, 1, 20], [400, 300, 200, 1, 1, 1, 20]] }, ledgerDays: { "2026-12-29": {} }, calls: { 1: { clear: [10, 6] } }, aiTally: [4, 3], n: 9 });
+  const ev = new Evidence({ horizon: {}, docs, now: () => Date.parse("2026-12-30T12:00:00Z"), log: { log() {}, error() {} } });
+  assert.deepEqual([ev._live().ledger, ev._live().ledgerDays, ev._live().n, ev._live().aiTally], [{}, {}, 9, [4, 3]]);
+  ev._live().ledger.book5 = [[1, 1, 1, 1, 1, 1, 1], [1, 1, 1, 1, 1, 1, 1]];
+  ev._saveLive();
+  const next = new Evidence({ horizon: {}, docs, now: () => Date.parse("2026-12-30T12:00:00Z"), log: { log() {}, error() {} } });
+  assert.ok(next._live().ledger.book5, "the new one is");
 });

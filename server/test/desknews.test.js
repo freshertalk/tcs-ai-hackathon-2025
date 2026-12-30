@@ -335,3 +335,24 @@ test("it is graded: the lean of a read is checked against the price 30 minutes l
   assert.equal(await s.news.scoreDue(), 0, "once only");
   fs.rmSync(s.dir, { recursive: true, force: true });
 });
+
+test("a price that hardly moved is neither right nor wrong; a read replaced before its half hour is checked all the same", async () => {
+  const s = desk();
+  await s.guard.run({ click: true }, () => s.news.ask("ACMESTEEL"));
+  const first = { ...s.news.readOf("ACMESTEEL") };
+  // twenty minutes later it is asked again: the first read makes room for the second
+  s.clock.t += 20 * 60000;
+  s.news._keep({ ...first, at: new Date(s.clock.t).toISOString(), last: first.last });
+  s.clock.t += 13 * 60000;
+  s.bars.push({ t: s.clock.t, o: first.last, h: first.last, l: first.last, c: first.last * 1.0002 });
+  assert.equal(await s.news.scoreDue(), 1, "the first read, 33 minutes on");
+  assert.deepEqual({ n: s.news.record().n, right: s.news.record().right }, { n: 0, right: 0 }, "0.02% says nothing");
+  assert.ok(!s.news.readOf("ACMESTEEL").scored, "the second one is still waiting");
+  s.clock.t += 20 * 60000;
+  s.bars.push({ t: s.clock.t, o: first.last, h: first.last * 1.01, l: first.last, c: first.last * 1.01 });
+  assert.equal(await s.news.scoreDue(), 1);
+  assert.equal(s.news.readOf("ACMESTEEL").scored, "right");
+  assert.equal(s.news.record().n, 1);
+  assert.equal(await s.news.scoreDue(), 0);
+  fs.rmSync(s.dir, { recursive: true, force: true });
+});

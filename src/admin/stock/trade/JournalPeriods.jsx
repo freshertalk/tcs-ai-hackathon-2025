@@ -862,6 +862,22 @@ export function Sources({ per, ignoredManual, onChanged }) {
           <p className="vd-note">If you traded then, import that financial year’s tradebook from Console. If you did not trade, there is nothing to do.</p>
         </div>
       )}
+      {(per.unmatched || []).length > 0 && (
+        <details className="jp-gaps">
+          <summary>
+            {per.unmatched.length} trade{per.unmatched.length === 1 ? " has" : "s have"} only one half on record: in no total
+          </summary>
+          <ul>
+            {per.unmatched.map((u) => (
+              <li key={`${u.symbol}${u.at}`}>
+                {u.symbol}: {u.why === "sold" ? "sold" : u.side === "long" ? "bought" : "sold short"} {u.qty.toLocaleString("en-IN")} at ₹{u.price.toLocaleString("en-IN")} on {dayLabel(new Date(u.at + 19800000).toISOString().slice(0, 10))}{" "}
+                <small>({u.why === "sold" ? "its purchase is not here" : "its exit is not here"})</small>
+              </li>
+            ))}
+          </ul>
+          <p className="vd-note">Shares from an IPO or a bonus, or bought before the first tradebook, have no purchase here; an exit is missing when a day was not read. Import that period’s tradebook from Console and the trade is counted.</p>
+        </details>
+      )}
       {ignoredManual > 0 && <p className="vd-note">{ignoredManual} fill{ignoredManual === 1 ? "" : "s"} typed in by hand in an earlier version {ignoredManual === 1 ? "is" : "are"} kept in the record but no longer counted: every figure now comes from Zerodha.</p>}
       <Alert>{err}</Alert>
     </section>
