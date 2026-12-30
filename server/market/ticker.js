@@ -525,6 +525,7 @@ class KiteTicker extends EventEmitter {
       if (this.ws !== ws) return;
       this.lastMessageAt = this.now();
       this.openedAt = this.lastTicksAt = this.now();
+      this.firstAt = this.firstAt || this.openedAt; // the first connection since the start: with no tick yet, the silence is counted from it
       this._set("live");
       this.active.clear();
       if (plannerOn()) this._reconcile();

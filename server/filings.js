@@ -303,11 +303,15 @@ class Filings {
       try {
         const r = await this._read(feed, st);
         st.error = "";
-        if (r.text === null) continue;
+        if (r.text === null) {
+          st.good = now;
+          continue;
+        }
         st.etag = r.etag || undefined;
         st.lastModified = r.lastModified || undefined;
         const items = DEALS.includes(feed) ? parseDeals(feed, r.text) : parseFeed(feed, r.text);
         st.items = items.length;
+        st.good = now; // the last time it was read AND understood (`at` is only the last try)
         for (const it of items) {
           if (have.has(it.key)) continue;
           have.add(it.key);
@@ -372,7 +376,12 @@ class Filings {
     return {
       polledAt: rec.polledAt ? new Date(rec.polledAt).toISOString() : null,
       items: rec.items.length,
-      feeds: [...FEEDS, ...DEALS].map((f) => ({ id: f.id, label: f.label, at: (rec.state[f.id] || {}).at ? new Date(rec.state[f.id].at).toISOString() : null, error: (rec.state[f.id] || {}).error || "" })),
+      feeds: [...FEEDS, ...DEALS].map((f) => {
+        const st = rec.state[f.id] || {};
+        const good = st.good || (st.error ? 0 : st.at); // `good` is kept since 30 Dec 2026
+        const iso = (ms) => (ms ? new Date(ms).toISOString() : null);
+        return { id: f.id, label: f.label, at: iso(st.at), good: iso(good), error: st.error || "" };
+      }),
     };
   }
 

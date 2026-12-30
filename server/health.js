@@ -10,7 +10,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const lifecycle = require("./lifecycle");
 const NH = require("./market/nse-holidays");
-
+const { deadline } = require("./heal");
 
 const IST = 5.5 * 3600 * 1000;
 const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
@@ -88,10 +88,18 @@ async function buildHealth(ctx, { secure = false, host = "", owner = true } = {}
     if (st.rejections.count) parts.push(`${st.rejections.count} unhandled promise rejection${st.rejections.count === 1 ? "" : "s"} logged since the start`);
     return { status, detail: `${parts.join(" · ")}.`, ...(hint ? { hint } : {}) };
   });
-  await check("database", "Platform", "Database", () => {
+  await check("database", "Platform", "Database", async () => {
     const docs = ctx.docs;
     const kind = docs && docs.kind === "mongodb" ? "MongoDB" : "files";
     const probe = { at: new Date(now).toISOString() };
+    // 30 Dec 2026: MongoDB itself is written to and read from. read() answers from memory, so the check passed with the database gone.
+    if (typeof docs.probe === "function") {
+      const wait = typeof docs.unsaved === "function" ? docs.unsaved() : null;
+      const held = wait ? ` ${wait.names.length} record${wait.names.length === 1 ? " waits" : "s wait"} to be saved since ${ago(new Date(wait.since).toISOString(), now)} (${wait.error}).` : "";
+      const good = await deadline(docs.probe(probe.at), 5000, "the database").catch((err) => err);
+      if (good !== true) return { status: "error", detail: `${kind}: a record could not be written and read back${good && good.message ? ` (${good.message})` : ""}. What is shown comes from memory.${held}` };
+      return { status: wait ? "warn" : "ok", detail: `${kind}: a record was written to the database and read back just now.${held}` };
+    }
     docs.write("health/probe.json", probe);
     const back = docs.read("health/probe.json", null);
     if (!back || back.at !== probe.at) return { status: "error", detail: `Writing and reading back a record (${kind}) failed.` };
@@ -113,18 +121,30 @@ async function buildHealth(ctx, { secure = false, host = "", owner = true } = {}
 
   /* ---------------------------------------------------------------- market data */
   const market = ctx.market;
+  const today = istDate(now);
+  const minute = Math.floor(((now + IST) % 86400000) / 60000);
+  const tradingDay = NH.isTradingDay(today);
+  const deskHours = tradingDay && minute >= 9 * 60 && minute < 15 * 60 + 30;
   await check("zerodha", "Market data", "Zerodha connection", () => {
     const st = market.status();
     if (st.mode === "kite") return { status: "ok", detail: `Connected${st.kite && st.kite.user ? ` as ${st.kite.user}` : ""} until ${st.kite && st.kite.expiresAt ? new Date(st.kite.expiresAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", day: "numeric", month: "short" }) : "6 AM"}.` };
     if (st.mode === "demo") return { status: "warn", detail: "Demo data is on: no real prices.", hint: "Log in to Kite on the Desk." };
-    if (st.kite && st.kite.configured) return { status: "warn", detail: "Set up but not logged in today (the session ends at 6 AM every day).", hint: "Press Log in to Kite on the Desk." };
+    if (st.kite && st.kite.configured) return { status: deskHours ? "error" : "warn", detail: `Set up but not logged in today (the session ends at 6 AM every day).${deskHours ? " The market is open: no live price, call or alert works until you log in." : ""}`, hint: "Press Log in to Kite on the Desk." };
     return { status: "off", detail: "Not set up.", hint: "Zerodha setup on the Desk." };
   });
   await check("stream", "Market data", "Live price stream", () => {
     const t = market.ticker;
     if (!t) return { status: "off", detail: "Not used on this server." };
     const s = t.state;
-    if (s === "live") return { status: "ok", detail: "Ticks are streaming." };
+    // in the session the age of the newest tick decides, not the connection's word (30 Dec 2026: a silent stream said "streaming")
+    if (deskHours && minute >= 9 * 60 + 15 && s !== "denied" && s !== "idle" && s !== "off" && t.refs && t.refs.size) {
+      const from = Math.max(t.tickAt || t.firstAt || 0, Date.parse(`${today}T09:15:00+05:30`));
+      const age = Math.max(0, Math.round((now - from) / 1000));
+      const quiet = t.status ? t.status().silent || 0 : 0;
+      if (age > 20) return { status: age > 60 ? "error" : "warn", detail: `No price has come in for ${age < 120 ? `${age} s` : `${Math.round(age / 60)} min`}${s === "live" ? ", though the connection is open" : "; it is reconnecting by itself"}.`, hint: age > 60 ? "Check that Kite works; if it does, log in to Kite again on the Desk." : undefined };
+      if (s === "live") return { status: "ok", detail: `Prices are streaming: the newest came ${age} s ago.${quiet ? ` ${quiet} instrument${quiet === 1 ? " is" : "s are"} silent and read from Zerodha instead.` : ""}` };
+    }
+    if (s === "live") return { status: "ok", detail: "Connected." };
     if (s === "idle" || s === "off") return { status: market.mode() === "kite" ? "ok" : "off", detail: s === "idle" ? "Ready; it connects when a page asks for prices." : "Waiting for a Zerodha session." };
     if (s === "connecting") return { status: "ok", detail: "Connecting…" };
     if (s === "denied") return { status: "error", detail: "Zerodha refused the stream: the session has expired or was closed.", hint: "Log in to Kite again." };
@@ -169,6 +189,62 @@ async function buildHealth(ctx, { secure = false, host = "", owner = true } = {}
     if (n.lastError) return { status: "ok", detail: `${india}. The American list could not be checked (${n.lastError}): the copy already here is used.` };
     return { status: "ok", detail: `NASDAQ checked ${ago(n.lastSuccessAt, now)}. ${india}.` };
   });
+
+  // What comes from NSE's own site (30 Dec 2026): each with its last good read. A feed that stopped weeks ago was seen only by its absence.
+  const FEEDS = "Data from NSE's site";
+  const daysOld = (iso) => (now - Date.parse(iso)) / 86400000;
+  const lastSession = tradingDay && minute >= 21 * 60 ? today : NH.prevTradingDay(today); // the day files are out by the evening
+  if (ctx.nseHolidays) {
+    await check("feed-holidays", FEEDS, "Trading holidays", () => {
+      const n = ctx.nseHolidays.snapshot();
+      if (!n.lastSuccessAt) return { status: "warn", detail: `Never read${n.lastError ? ` (${n.lastError})` : ""}: the built-in list is used.` };
+      // asked on weekdays after the close: a week without an answer is more than a long weekend
+      return { status: daysOld(n.lastSuccessAt) > 7 ? "warn" : "ok", detail: `Last good read ${ago(n.lastSuccessAt, now)}${n.lastError ? ` · the last try failed: ${n.lastError}` : ""}.` };
+    });
+  }
+  if (ctx.filings && ctx.filings.fetch) {
+    await check("feed-filings", FEEDS, "Company filings and deals", () => {
+      const st = ctx.filings.status();
+      // read every five minutes from 6 AM to 11 PM
+      const awake = minute >= 6 * 60 + 30 && minute < 23 * 60;
+      const feeds = st.feeds.map((f) => ({ ...f, old: !f.good || now - Date.parse(f.good) > 2 * 3600000 }));
+      const old = awake ? feeds.filter((f) => f.old) : [];
+      const newest = feeds.map((f) => f.good).filter(Boolean).sort().pop();
+      return { status: old.length ? "warn" : "ok", detail: `${st.items} kept · last good read ${ago(newest, now)}${old.length ? ` · not read for two hours: ${old.map((f) => `${f.label} (${f.good ? ago(f.good, now) : "never"}${f.error ? `, ${f.error}` : ""})`).join("; ")}` : ""}.` };
+    });
+  }
+  if (ctx.delivery && ctx.delivery.fetch) {
+    await check("feed-delivery", FEEDS, "Delivery figures", () => {
+      const st = ctx.delivery.status();
+      if (!st.newest) return { status: "warn", detail: `None read yet${st.error ? ` (${st.error})` : ""}.` };
+      const old = st.newest < NH.prevTradingDay(lastSession); // one day late is NSE's own pace
+      return { status: old ? "warn" : "ok", detail: `Newest day ${st.newest}${st.checkedAt ? ` · checked ${ago(st.checkedAt, now)}` : ""}${st.error ? ` · last error ${st.error}` : ""}.` };
+    });
+  }
+  if (ctx.setup && ctx.setup.state && ctx.setup.timer) {
+    const st = ctx.setup.state;
+    const at = st.times || {};
+    const err = ctx.setup.errors || {};
+    await check("feed-ban", FEEDS, "F&O ban list", () => {
+      const has = Boolean(st.ban && st.ban.date === today);
+      const late = tradingDay && minute >= 9 * 60 && !has;
+      return { status: late ? "warn" : "ok", detail: `${has ? `Today's list is in (${(st.ban.symbols || []).length} banned)` : st.ban ? `The newest list is for ${st.ban.date}` : "None read yet"} · last good read ${ago(at.ban, now)}${err.ban ? ` · last error: ${err.ban}` : ""}.${late ? " No stock can be marked as banned today." : ""}` };
+    });
+    await check("feed-flows", FEEDS, "FII and DII figures", () => {
+      const day = st.flows && st.flows.date ? new Date(Date.parse(`${st.flows.date} UTC`)).toISOString().slice(0, 10) : "";
+      const old = !day || day < NH.prevTradingDay(lastSession);
+      return { status: old ? "warn" : "ok", detail: `${day ? `Newest day ${day}` : "None read yet"} · last good read ${ago(at.flows, now)}${err.flows ? ` · last error: ${err.flows}` : ""}.` };
+    });
+  }
+  if (market && market.indexList && market.indexList.fetch) {
+    await check("feed-indexes", FEEDS, "Index lists", () => {
+      const all = market.indexList.catalog().map((c) => market.indexList.status(c.id));
+      // each is read again when it is a week old and used; a list nobody opens keeps its age
+      const old = all.filter((x) => ["nifty50", "nifty100", "nifty500"].includes(x.id) && (!x.fetchedAt || daysOld(x.fetchedAt) > 14));
+      const dates = all.map((x) => x.fetchedAt).filter(Boolean).sort();
+      return { status: old.length ? "warn" : "ok", detail: `${dates.length} of ${all.length} read from NSE${dates.length ? `, the newest ${ago(dates[dates.length - 1], now)}` : ""}${old.length ? ` · ${old.map((x) => `${x.index}: ${x.fetchedAt ? ago(x.fetchedAt, now) : `the list of ${x.asOf} that came with the site`}`).join("; ")}` : ""}.` };
+    });
+  }
 
   // exchange time (23 Nov 2026): how far this server's clock is from true time, as the time servers say
   await check("clock", "Market data", "Exchange time (IST)", () => {
