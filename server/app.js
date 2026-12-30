@@ -4260,7 +4260,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
         longHistory: () => longHistory.status(),
         jobs: () => supervisor.status(),
         // which records fill the memory: the market's own only, by name, count and size (30 Dec 2026)
-        records: () => (typeof store.docs.sizes === "function" ? store.docs.sizes().filter((x) => !/kundali|loan|expense|journal|ct_|rg_|auth|user|robot_trades|exit_guard/.test(x.name)) : []),
+        records: () => (typeof store.docs.sizes === "function" ? store.docs.sizes().filter((x) => !/kundali|loan|expense|journal|own_|ct_|rg_|auth|user|robot_trades|exit_guard/.test(x.name)) : []),
         deploy: () => deployRequest.status(deployRoot), // 30 Dec 2026: a build the server refuses was silent from here
         errors: () => opsReport.errorsOf(process.env.pm_err_log_path),
       },
