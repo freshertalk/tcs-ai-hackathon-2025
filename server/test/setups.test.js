@@ -359,3 +359,31 @@ test("the two researched NSE set-ups are named and described with their source a
   assert.match(KB.SETUP_NOTES["shock-fade"].rules, /Tripathi & Aggarwal, 2015/);
   assert.match(KB.SETUP_NOTES["slot-repeat"].rules, /Murphy & Thirumalai, 2017/);
 });
+
+test("the lab counts a stock on the days it was in the index, and says which stocks were measured (30 Dec 2026)", async () => {
+  const read = [];
+  const joined = { known: false };
+  const market = {
+    mode: () => "kite",
+    kiteState: () => ({ connected: true }),
+    _instrument: async (s) => ({ t: s }),
+    _call: async (fn) => fn({ historical: async (tok) => (read.push(tok), orbDay().map((b) => ({ ...b }))) }),
+    indexList: {
+      list: () => ["STAYS", "JOINS"],
+      membersSince: () => ["STAYS", "JOINS", "LEFT"],
+      membersOn: () => (joined.known ? { known: true, symbols: ["STAYS", "LEFT"] } : { known: false, symbols: ["STAYS", "JOINS"] }),
+      membership: () => (joined.known ? "as of each day" : "today's list"),
+    },
+  };
+  const docs = { m: new Map(), read(k, d) { return this.m.has(k) ? JSON.parse(this.m.get(k)) : d; }, write(k, v) { this.m.set(k, JSON.stringify(v)); } };
+  const lab = new SetupLab({ market, docs, now: () => Date.parse("2026-11-13T11:00:00Z"), log: { log() {}, error() {} }, gapMs: 0 });
+  await lab.run();
+  const all = lab.view();
+  assert.deepEqual(read, ["STAYS", "JOINS", "LEFT"]);
+  assert.equal(all.membership, "today's list");
+  joined.known = true;
+  await lab.run();
+  const fair = lab.view();
+  assert.equal(fair.membership, "as of each day");
+  assert.equal(fair.trades, (all.trades / 3) * 2, "the stock that joined later has no trades from before");
+});

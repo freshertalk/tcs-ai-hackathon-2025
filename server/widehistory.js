@@ -187,6 +187,7 @@ class WideHistory {
       to: rows.length ? rows.map((r) => r.to).filter(Boolean).sort().pop() : null,
       asOf: expected,
       complete: own.length > 0 && rows.length === own.length && current === own.length,
+      membership: "today's list", // the learners measure every past day on the stocks that are in the index now (market/indexlist.js membersOn)
       again: rows.filter((r) => r.again).length, // waiting to be read from the start again (a split, a bonus, a jump)
       jumps: rows.reduce((a, r) => a + (r.jumps ? r.jumps.length : 0), 0),
       running: this.running(),

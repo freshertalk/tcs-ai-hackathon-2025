@@ -243,6 +243,7 @@ class HistoryStore {
       asOf: expected,
       complete: want.length > 0 && stocks.length === want.length && current === want.length && deep >= Math.floor(want.length * 0.9),
       upToDate: want.length > 0 && current === want.length,
+      membership: "today's list", // the learners measure every past day on the stocks that are in the index now (market/indexlist.js membersOn)
       again: stocks.filter((r) => r.again).length, // waiting to be read from the start again (a split, a bonus, a jump)
       jumps: stocks.reduce((a, r) => a + (r.jumps ? r.jumps.length : 0), 0),
       running: Boolean(this.job && !this.job.finishedAt),

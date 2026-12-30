@@ -75,3 +75,44 @@ test("with no fetch (tests, simulators) it never reaches out, uses the bundled l
   assert.equal((await list.refresh("nifty50")).source, "snapshot");
   assert.equal(list.catalog().find((c) => c.id === "niftybank").count, SNAP.indices.niftybank.length);
 });
+
+test("who was in the index when: a dated list each time the membership differs, and before the first one it is not known (30 Dec 2026)", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-idx-"));
+  let now = Date.parse("2026-11-14T05:00:00Z");
+  let text = csv(100);
+  const make = () => new IndexList({ dir, now: () => now, log: { log() {} }, fetchImpl: async () => ({ ok: true, status: 200, text: async () => text }) });
+  let list = make();
+  assert.equal(list.membersOn("2026-11-14").known, false, "nothing read yet");
+  assert.equal(list.membership("2026-11-14"), "today's list");
+  await list.refresh("nifty100");
+  now += 8 * 86400000; // the same members: no second list
+  await list.refresh("nifty100");
+  assert.equal(list.dated("nifty100").length, 1);
+  now += 8 * 86400000; // SYM0 leaves, NEWCO joins (30 Nov)
+  text = csv(100, "New Co,X,NEWCO,EQ,INE9").replace(/Co 0,X,SYM0,EQ,INE0\r\n/, "");
+  await list.refresh("nifty100");
+  list = make(); // and it survives a restart
+  assert.deepEqual(list.dated("nifty100").map((x) => x.from), ["2026-11-14", "2026-11-30"]);
+  const before = list.membersOn("2026-11-29");
+  assert.deepEqual([before.known, before.from, before.symbols.includes("SYM0"), before.symbols.includes("NEWCO")], [true, "2026-11-14", true, false]);
+  const after = list.membersOn("2026-11-30");
+  assert.deepEqual([after.known, after.from, after.symbols.includes("SYM0"), after.symbols.includes("NEWCO")], [true, "2026-11-30", false, true]);
+  const old = list.membersOn("2026-11-13");
+  assert.deepEqual([old.known, old.from, old.symbols.includes("NEWCO")], [false, null, true], "before the first dated list: today's, and said so");
+  assert.equal(list.membersSince("2026-11-20").length, 101, "the one that left is read too");
+  assert.equal(list.membersSince("2026-11-30").length, 100);
+  assert.deepEqual([list.membership("2026-11-13"), list.membership("2026-11-14")], ["today's list", "as of each day"]);
+});
+
+test("a list read before lists were dated is the first dated one (30 Dec 2026)", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-idx-"));
+  fs.mkdirSync(path.join(dir, "indices"));
+  const syms = Array.from({ length: 100 }, (_, i) => `SYM${i}`);
+  fs.writeFileSync(path.join(dir, "indices", "nifty100.json"), JSON.stringify({ fetchedAt: "2026-12-20T05:00:00.000Z", symbols: [...syms.slice(1), "OLDCO"] }));
+  const list = new IndexList({ dir, now: () => Date.parse("2026-12-30T05:00:00Z"), log: { log() {} }, fetchImpl: async () => ({ ok: true, status: 200, text: async () => csv(100) }) });
+  await list.refresh("nifty100");
+  assert.deepEqual(list.dated("nifty100").map((x) => [x.from, x.symbols.includes("OLDCO")]), [
+    ["2026-12-20", true],
+    ["2026-12-30", false],
+  ]);
+});

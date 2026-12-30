@@ -9,6 +9,10 @@
 // files NSE publishes for exactly this. Each is asked for at most once a week, with an honest
 // User-Agent naming this site; nothing pretends to be a browser.
 //
+// WHO WAS IN IT WHEN (30 Dec 2026): from the first read on, each list that differs from the one before it is kept with its date
+// (<id>-dated.json). `membersOn(date)` answers for a day in the past. Before the first dated list nobody knows: today's list is given
+// and said to be that. (Measuring last year on today's members flatters it: the stocks that fell out are missing.)
+//
 // The RSI search and the stored daily history cover the Nifty 500 (RSI_INDEX); the market board
 // can show any index in the catalogue.
 
@@ -20,6 +24,9 @@ const BASE = "https://nsearchives.nseindia.com/content/indices/";
 const AGENT = "vinaytiwari.org personal terminal (non-commercial; weekly index-list check)";
 const WEEK = 7 * 86400000;
 const RETRY = 6 * 3600000;
+const TODAYS = "today's list";
+const EACH_DAY = "as of each day";
+const istDate = (ms) => new Date(ms + 5.5 * 3600000).toISOString().slice(0, 10);
 const SYMBOL_RE = /^[A-Z0-9][A-Z0-9&._-]{0,24}$/;
 const RSI_INDEX = "nifty500";
 
@@ -106,6 +113,64 @@ class IndexList {
     return null;
   }
 
+  /** The dated lists of an index, oldest first: [{ from, symbols }]. */
+  dated(id = "nifty100") {
+    if (!this._dated) this._dated = new Map();
+    if (!this._dated.has(id)) {
+      let d = null;
+      try {
+        d = JSON.parse(fs.readFileSync(path.join(this.dir, `${id}-dated.json`), "utf8"));
+      } catch (_) {
+        /* none kept yet */
+      }
+      this._dated.set(id, Array.isArray(d) ? d.filter((x) => x && x.from && Array.isArray(x.symbols)) : []);
+    }
+    return this._dated.get(id);
+  }
+
+  /** Keeps a list that was read when it differs from the last one kept. */
+  _keep(id, symbols, date) {
+    const all = this.dated(id);
+    const last = all[all.length - 1];
+    const was = new Set(last ? last.symbols : []);
+    if (last && was.size === symbols.length && symbols.every((s) => was.has(s))) return;
+    const next = last && date <= last.from ? [...all.slice(0, -1), { from: last.from, symbols }] : [...all, { from: date, symbols }]; // read twice on one day: the later one
+    this._write(`${id}-dated.json`, next);
+    this._dated.set(id, next);
+  }
+
+  _write(name, v) {
+    fs.mkdirSync(this.dir, { recursive: true });
+    const file = path.join(this.dir, name);
+    const tmp = `${file}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(v));
+    fs.renameSync(tmp, file);
+  }
+
+  /**
+   * The members in force on a day (YYYY-MM-DD). @returns { known, from, symbols }: before the first dated list `known` is false and
+   * the symbols are today's
+   */
+  membersOn(date, id = "nifty100") {
+    let hit = null;
+    for (const x of this.dated(id)) if (x.from <= date) hit = x;
+    return hit ? { known: true, from: hit.from, symbols: hit.symbols } : { known: false, from: null, symbols: this.list(id) };
+  }
+
+  /** Every stock that was a member at any time since a date, today's included: what a fair measurement has to read. */
+  membersSince(date, id = "nifty100") {
+    const all = new Set(this.list(id));
+    this.dated(id).forEach((x, i, list) => {
+      if (!list[i + 1] || list[i + 1].from > date) for (const s of x.symbols) all.add(s);
+    });
+    return [...all];
+  }
+
+  /** What a measurement from `date` on can say about its stocks: "as of each day", or "today's list". */
+  membership(date, id = "nifty100") {
+    return this.membersOn(date, id).known ? EACH_DAY : TODAYS;
+  }
+
   /** The indices on offer, grouped as NSE groups them. */
   catalog() {
     return CATALOG.map((c) => ({ id: c.id, name: c.name, group: c.group, count: this.list(c.id).length }));
@@ -158,12 +223,12 @@ class IndexList {
         const url = BASE + c.file;
         const res = await this.fetch(url, { headers: { "User-Agent": AGENT, Accept: "text/csv" }, signal: AbortSignal.timeout(15000) });
         if (!res.ok) throw new Error(`NSE answered ${res.status}`);
-        const known = (this._read(id) || { symbols: SNAP.indices[id] || [] }).symbols.length || null;
+        const old = this._read(id);
+        const known = (old || { symbols: SNAP.indices[id] || [] }).symbols.length || null;
         const symbols = parseIndexCsv(await res.text(), known);
-        fs.mkdirSync(this.dir, { recursive: true });
-        const tmp = `${this._file(id)}.${process.pid}.tmp`;
-        fs.writeFileSync(tmp, JSON.stringify({ fetchedAt: new Date(this.now()).toISOString(), source: url, symbols }));
-        fs.renameSync(tmp, this._file(id));
+        if (old && !this.dated(id).length) this._keep(id, old.symbols, istDate(Date.parse(old.fetchedAt))); // the last one read before lists were dated
+        this._write(`${id}.json`, { fetchedAt: new Date(this.now()).toISOString(), source: url, symbols });
+        this._keep(id, symbols, istDate(this.now()));
       } catch (err) {
         this.log.log(`[market] the ${c.name} list could not be read from NSE (${err.message}); keeping the last copy`);
       }
@@ -174,4 +239,4 @@ class IndexList {
   }
 }
 
-module.exports = { IndexList, parseIndexCsv, CATALOG, EXTRA, RSI_INDEX, BASE, SNAP };
+module.exports = { IndexList, parseIndexCsv, CATALOG, EXTRA, RSI_INDEX, BASE, SNAP, TODAYS, EACH_DAY };

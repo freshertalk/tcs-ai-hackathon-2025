@@ -126,7 +126,7 @@ class LongHistory {
       sessions = Math.max(sessions, k.sessions);
       if (k.to > to) to = k.to;
     }
-    return { stocks: syms.length, kept, sessions, to, running: this.running(), job: this.job ? { ...this.job } : null };
+    return { stocks: syms.length, kept, sessions, to, membership: "today's list", running: this.running(), job: this.job ? { ...this.job } : null };
   }
 
   /** Fill, or top up, the saved daily bars of every stock that is behind. One stock at a time. */

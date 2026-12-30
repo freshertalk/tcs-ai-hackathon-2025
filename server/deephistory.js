@@ -69,6 +69,7 @@ class DeepHistory {
     const rows = this.universe().map((s) => idx[s]).filter(Boolean);
     return {
       wanted: this.universe().length,
+      membership: "today's list", // LIMIT above
       stocks: rows.filter((r) => r.done).length,
       from: rows.map((r) => r.from).filter(Boolean).sort()[0] || null,
       sessions: rows.reduce((a, r) => Math.max(a, r.sessions || 0), 0),
