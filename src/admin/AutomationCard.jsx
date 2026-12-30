@@ -106,7 +106,7 @@ export default function AutomationCard() {
           <ul className="auto__events">
             {d.events.slice(0, 10).map((e, i) => (
               <li key={`${e.at}${e.id}${e.kind}${i}`}>
-                <time>{when(e.at)}</time> <b>{e.name}</b> — {e.kind === "started" ? `started (${e.reason})` : e.kind === "done" ? "done" : e.kind === "partial" ? "ran; still behind, it will look again later" : e.kind === "interrupted" ? "cut short by a restart of the server; it starts again by itself" : `failed: ${e.error}`}
+                <time>{when(e.at)}</time> <b>{e.name}</b> — {e.kind === "started" ? `started (${e.reason})` : e.kind === "done" ? "done" : e.kind === "partial" ? "ran; still behind, it will look again later" : e.kind === "interrupted" ? "cut short by a restart of the server; it starts again by itself" : e.kind === "waits" ? `put off: ${e.error}` : `failed: ${e.error}`}
               </li>
             ))}
           </ul>

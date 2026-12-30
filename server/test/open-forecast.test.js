@@ -566,3 +566,27 @@ test("30 Dec 2026: only the share of the forecast gap that the opens have follow
   assert.equal(fc.learnFrom(recs.slice(0, 20)).gapSlope, 1);
   assert.equal(fc.forecastOpen({ symbol: "NIFTY 50", daily: nifty, cue, isIndex: true, learned: { ...fc.emptyLearning(), gapSlope: 0.3 } }).gapSlope, 1);
 });
+
+test("30 Dec 2026: lessons learned by older rules are read again before the next forecast, not after the next open", async () => {
+  const s = desk();
+  // forty scored opens that followed only half of what was forecast, and the lesson as the version before wrote it
+  const recs = Array.from({ length: 40 }, (_, i) => {
+    const g = (i % 2 ? 1 : -1) * (0.4 + (i % 5) / 10);
+    return { id: `2026-10-${String(1 + (i % 28)).padStart(2, "0")}|S${i}`, date: `2026-10-${String(1 + (i % 28)).padStart(2, "0")}`, symbol: `S${i}`, isIndex: false, gapPct: g, bias: 0, experts: {}, actual: { gapPct: g / 2, open: 1 } };
+  });
+  s.docs.putItems("open_forecasts", recs);
+  const old = fc.learnFrom(recs);
+  delete old.rules;
+  delete old.gapSlope;
+  s.docs.write("market/open-learn.json", old);
+  const again = new OpenForecast({ market: s.m, docs: new FileDocs(s.dir), now: () => s.clock.t, log: { log() {}, error() {} } });
+  const L = again.learned();
+  assert.ok(L.gapSlope < 0.8, `the share is known at once (${L.gapSlope})`);
+  assert.equal(L.rules, fc.LEARN_RULES);
+  assert.equal(s.docs.read("market/open-learn.json", null).gapSlope, L.gapSlope, "and kept");
+  // a lesson of these rules is not read again, and a desk that has learned nothing stays as it is
+  const at = L.updatedAt;
+  s.clock.t += 3600000;
+  assert.equal(new OpenForecast({ market: s.m, docs: new FileDocs(s.dir), now: () => s.clock.t, log: { log() {}, error() {} } }).learned().updatedAt, at);
+  assert.equal(desk().of.learned().n, 0);
+});

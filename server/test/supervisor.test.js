@@ -96,3 +96,43 @@ test("a duty that fails, or stays behind after running, is tried again with grow
   assert.equal(await t.tick(), null);
   assert.equal(t.status().duties[0].state, "ok");
 });
+
+test("30 Dec 2026: a job that says \"not now\" is waiting, not failing: no error, no growing pause, one line for the whole wait", async () => {
+  let now = at("2026-11-19", "15:41");
+  const errors = [];
+  const open = at("2026-11-19", "15:45");
+  let behind = "a session to learn";
+  const s = new Supervisor({
+    docs: mkdocs(),
+    isTradingDay: cal,
+    now: () => now,
+    log: { log() {}, error: (m) => errors.push(m) },
+    duties: [
+      { id: "learn", name: "Learning", what: "l", due: () => behind, run: async () => { if (now < open) throw Object.assign(new Error("Learning waits: downloads start at 3:45 PM."), { code: "deferred" }); behind = ""; } },
+      { id: "other", name: "Other", what: "o", due: () => "work", every: 3600000, run: async () => {} },
+    ],
+  });
+  assert.equal(await s.tick(), "learn");
+  let d = s.status().duties[0];
+  assert.deepEqual([d.state, d.runs, d.lastError || ""], ["behind", 0, ""]);
+  assert.equal(await s.tick(), "other", "the next job has its turn meanwhile");
+  now += 2 * 60000;
+  assert.equal(await s.tick(), null);
+  now += 3 * 60000 + 1000; // five minutes after it was put off
+  assert.equal(await s.tick(), "learn", "asked again after five minutes, not after half an hour");
+  d = s.status().duties[0];
+  assert.equal(d.state, "ok");
+  assert.deepEqual(errors, []);
+  const mine = s.status().events.filter((e) => e.id === "learn").map((e) => e.kind);
+  assert.deepEqual(mine, ["done", "started", "waits"]);
+  // put off three times in a row: still one line
+  let hold = true;
+  s.duties[0].run = async () => { if (hold) throw Object.assign(new Error("Learning waits: 5 minutes."), { code: "deferred" }); behind = ""; };
+  behind = "another session";
+  for (let i = 0; i < 3; i += 1) {
+    now += 5 * 60000 + 1000;
+    assert.equal(await s.tick(), "learn");
+  }
+  assert.deepEqual(s.status().events.filter((e) => e.id === "learn").map((e) => e.kind), ["waits", "done", "started", "waits"]);
+  hold = false;
+});

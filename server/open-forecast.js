@@ -21,7 +21,7 @@
 //
 // It reads the market. It never trades, and it asks no AI model: it uses the AI research that was already run.
 
-const { forecastOpen, walkForward, learnFrom, lessonsOf, emptyLearning, usBefore, usMove, cueFix } = require("./market/openfc");
+const { forecastOpen, walkForward, learnFrom, lessonsOf, emptyLearning, LEARN_RULES, usBefore, usMove, cueFix } = require("./market/openfc");
 const { buildOutlook } = require("./market/outlook");
 
 const IST = 5.5 * 3600 * 1000;
@@ -102,7 +102,10 @@ class OpenForecast {
     return `${this._rev || 0}|${(this._learn && this._learn.updatedAt) || ""}`;
   }
   learned() {
-    if (!this._learn) this._learn = this.docs.read(LEARN, null) || emptyLearning();
+    if (!this._learn) {
+      this._learn = this.docs.read(LEARN, null) || emptyLearning();
+      if (this._learn.rules !== LEARN_RULES && this._learn.n > 0) this.relearn(); // learned by older rules: read the record again now
+    }
     return this._learn;
   }
   /** The index's expected gap as this record says it should be read (the morning call uses the same correction). */

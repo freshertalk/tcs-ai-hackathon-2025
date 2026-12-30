@@ -227,9 +227,13 @@ function tiltOf(s = {}) {
   return { score: r4(score), parts };
 }
 
+// 30 Dec 2026: which rules a stored lesson was learned by. Raise it when learnFrom learns something new: the service then reads its
+// record again before the next forecast (it only did after the next scored open, so a new correction missed a whole session).
+const LEARN_RULES = 2;
+
 /** What has been learned so far, with the starting values for a desk that has learned nothing yet. */
 function emptyLearning() {
-  return { n: 0, weights: { ...PRIOR }, bySymbol: {}, cueBias: 0, cueMae: null, cueN: 0, bandScale: 1, tiltK: TILT_K, stats: null, updatedAt: null, cueSlope: 1, gapSlope: 1 };
+  return { n: 0, weights: { ...PRIOR }, bySymbol: {}, cueBias: 0, cueMae: null, cueN: 0, bandScale: 1, tiltK: TILT_K, stats: null, updatedAt: null, cueSlope: 1, gapSlope: 1, rules: LEARN_RULES };
 }
 
 /** The index cue as its own record says it should be read: its average error taken out, then its usual size corrected. */
@@ -517,4 +521,4 @@ function lessonsOf(L) {
   return out;
 }
 
-module.exports = { cueFix, usMove, usBefore, bestPattern, forecastOpen, walkForward, learnFrom, lessonsOf, emptyLearning, sessions, tonight, fitIndex, fitPattern, tiltOf, onTick, PRIOR, EXPERTS, Z70 };
+module.exports = { LEARN_RULES, cueFix, usMove, usBefore, bestPattern, forecastOpen, walkForward, learnFrom, lessonsOf, emptyLearning, sessions, tonight, fitIndex, fitPattern, tiltOf, onTick, PRIOR, EXPERTS, Z70 };

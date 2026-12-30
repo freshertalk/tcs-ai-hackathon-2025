@@ -4134,6 +4134,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
           liveUpdate: () => nowcast.status(),
           opening: () => openForecast.board().learning,
           setups: () => (factory ? factory.view() : null),
+          advice: () => require("./advice-report").adviceOf({ bench, gradeLab, daypicks, morningTen, sniper, shots: () => store.docs.read("market/shots.json", null) }),
           deepHistory: () => deepHistory.status(),
           longHistory: () => longHistory.status(),
           jobs: () => supervisor.status(),

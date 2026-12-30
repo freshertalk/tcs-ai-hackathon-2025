@@ -168,3 +168,9 @@ Measured on made-up data (100 stocks, 270 sessions, two recorded days):
 | Live-price update | 31 ms at a time, for 7 s | 4 ms |
 
 What they learn is the same to the last digit. If the forecaster is trained again while one of the last two runs, nothing is kept and the sessions wait for the next run. The other evening jobs still work inside the server.
+
+## 8. Lessons in force at once, waiting that is not failing, and what each engine is worth (30 December 2026, evening)
+
+- **Opening forecast.** The share of the forecast gap (section 3) was only learned after the next scored open, so the first forecast after the deploy would still have been made without it. A stored lesson now carries the rules it was learned by (`LEARN_RULES` in `market/openfc.js`); one learned by older rules is read again before the next forecast.
+- **"Not now" is not a failure.** A job that waits for the owner's download hours or the training guard is logged as put off and asked again after five minutes. It used to be an error with a pause of half an hour that doubled.
+- **The report says what the advice has been worth** (`server/advice-report.js`): every engine after costs, on the stored year and on what it published live. It holds nothing of what the owner traded.

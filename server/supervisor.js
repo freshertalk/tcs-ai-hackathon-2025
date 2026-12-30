@@ -28,6 +28,7 @@ const IST = 5.5 * 3600 * 1000;
 const NAME = "automation/supervisor.json";
 const KEEP_EVENTS = 60;
 const MIN_GAP = 30 * 60000;
+const PUT_OFF_GAP = 5 * 60000; // a job that said "not now" is asked again soon: what it waits for is usually minutes away
 const MAX_GAP = 24 * 3600000;
 
 const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
@@ -201,6 +202,7 @@ class Supervisor {
     rec.lastReason = reason;
     rec.inFlight = rec.lastRunAt; // cleared when it ends; found by the next process if the server stops during it
     let error = "";
+    let put = ""; // "not now", said by the job itself (the training guard, the owner's download hours): waiting, not a failure
     try {
       this._event({ id: d.id, name: d.name, kind: "started", reason });
       this._save();
@@ -208,12 +210,20 @@ class Supervisor {
       // catch-up work for ever (robustness review, 23 Nov 2026)
       await deadline(Promise.resolve().then(() => d.run()), d.maxMs || 30 * 60000, `the duty "${d.name}"`);
     } catch (err) {
-      error = String(err && err.message ? err.message : err).slice(0, 200);
+      const text = String(err && err.message ? err.message : err).slice(0, 200);
+      if (err && err.code === "deferred") put = text;
+      else error = text;
     }
     try {
+    const s = this._state();
     const still = error ? reason : this._reason(d);
     const base = d.every || MIN_GAP;
-    if (error) {
+    if (put) {
+      rec.runs -= 1; // it did not run
+      rec.lastRunAt = new Date(this.now()).toISOString();
+      rec.gap = PUT_OFF_GAP;
+      this.log.log(`[supervisor] ${d.name}: ${put}`);
+    } else if (error) {
       rec.failed += 1;
       rec.lastError = error;
       rec.gap = Math.min(MAX_GAP, Math.max(base, (rec.gap || base / 2) * 2));
@@ -228,9 +238,16 @@ class Supervisor {
     }
     rec.lastMs = this.now() - started;
     rec.inFlight = null;
-    if (!error) rec.died = 0;
+    if (!error && !put) rec.died = 0;
     rec.cut = 0; // it ended: well or not, no restart cut it short
-    this._event({ id: d.id, name: d.name, kind: error ? "failed" : still ? "partial" : "done", reason, error, ms: rec.lastMs });
+    if (put) {
+      // one line for the whole wait: neither its start nor an earlier "not now" of the same job stays above it
+      for (const kind of ["started", "waits"]) {
+        const i = s.events.findIndex((e) => e.id === d.id);
+        if (i >= 0 && s.events[i].kind === kind) s.events.splice(i, 1);
+      }
+    }
+    this._event({ id: d.id, name: d.name, kind: put ? "waits" : error ? "failed" : still ? "partial" : "done", reason, error: put || error, ms: rec.lastMs });
     } finally {
       // whatever happened above, the supervisor is free for the next duty
       if (!d.light) this.running = null;
