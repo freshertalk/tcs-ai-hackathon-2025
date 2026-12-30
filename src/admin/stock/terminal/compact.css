@@ -503,6 +503,14 @@
   .tm .jr-filters > * {
     flex: 0 1 auto;
   }
+  /* the kind and the side of the trades share one line */
+  .tm .jr-filters .sv__ranges {
+    flex-wrap: nowrap;
+    gap: 4px;
+  }
+  .tm.tm .jr-filters .sv__ranges > button {
+    padding-inline: 8px;
+  }
   /* the Desk */
   .tm .mk {
     padding: 6px 8px;

@@ -629,7 +629,7 @@ function TradesJournal() {
         <header className="an-card__head">
           <div>
             <h3>Trading journal</h3>
-            <p>Profit and loss for any period since your account opened — every figure from Zerodha. Today’s trades are read from Kite by the server by itself; the history comes from Zerodha Console tradebook files (see “Where the history comes from” below). Nothing is typed in by hand.</p>
+            <p>Every figure is Zerodha’s: today’s trades from Kite by themselves, the history from Console’s files (“Where the history comes from”, below).</p>
           </div>
           <span className="jr-head__act">
             <button type="button" className="adm-btn adm-btn--ghost adm-btn--sm" onClick={measure} disabled={Boolean(busy)} data-tip="Measure MAE and MFE — how far each trade went against you and in your favour — from 1-minute bars, for up to 25 recent trades (Zerodha keeps about 60 days of them).">
