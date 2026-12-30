@@ -591,7 +591,7 @@ function mapNow(rawBars, rec = null, { today = null, sessions = null } = {}) {
     measured: Boolean(rec && rec.available),
     resistances: near("resistance"),
     supports: near("support"),
-    note: rec && rec.available ? `Hold rates are from ${rec.from} to ${rec.to} over ${rec.stocks} stocks, each set against the level's mirror price (those held ${rec.control.holdPct}%). A measured past, not a promise.` : "Not measured yet: the bench runs once a day outside market hours.",
+    note: rec && rec.available ? `Hold rates are from ${rec.from} to ${rec.to} over ${rec.stocks} stocks, each set against the level's mirror price (those held ${rec.control.holdPct}%). A measured past, not a promise: holding is where the price stopped, not that a trade from there paid.` : "Not measured yet: the bench runs once a day outside market hours.",
   };
 }
 

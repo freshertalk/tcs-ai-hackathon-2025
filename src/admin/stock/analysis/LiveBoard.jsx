@@ -206,10 +206,11 @@ function ExitLevels({ p, onResearch, busy, aiReady, record }) {
                     )}
                     {r.kind === "stop" && r.status === "hit" && <small> — broken {istClock(r.at)}</small>}
                     {r.held && (
-                      <small className="fb-lv__held" data-tip="Counted by the desk after every close: how often a level of this kind held when the price tested it (it fell back one step before closing beyond).">
+                      <small className="fb-lv__held" data-tip="Counted by the desk after every close: how often a level of this kind stopped the price when it was tested (it fell back one step before closing beyond), and what a trade back from it made after charges. Only the second says it was worth a trade.">
                         {" "}
                         · levels like it held {r.held.pct}% of {r.held.n} tests{r.held.scope === "this stock" ? " on this stock" : ""}
                         {r.held.hour ? ` (${r.held.hour.name}, all stocks: ${r.held.hour.pct}% of ${r.held.hour.n})` : ""}
+                        {r.held.money ? `; ${r.held.money.text}` : ""}
                       </small>
                     )}
                     {r.why && <small className="fb-lv__why">{r.why}</small>}

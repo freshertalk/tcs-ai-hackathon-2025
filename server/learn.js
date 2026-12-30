@@ -9,7 +9,8 @@
 //            (30 at most): the day's 1-minute bars are walked once and every test of a level is
 //            counted — held or broke, by the kind of level, the time of day, the volume into it,
 //            RSI, the Bollinger band and, where the recorder was filming, the order book
-//            (trading/levellearn.js). Arithmetic only: no AI model is asked, so learning costs nothing.
+//            (trading/levellearn.js), and traded: what a trade from it made after charges (30 Dec 2026).
+//            Arithmetic only: no AI model is asked, so learning costs nothing.
 //   KEPT     one record per day (learn/levels/DATE.json), the sum of the last 60 days
 //            (learn/levels-summary.json) and the log of the runs (learn/runs.json), in the database.
 //   USED     the sum is read by the level map (each level shows how often its kind has held), by the
@@ -20,7 +21,7 @@
 // It reads the market and the day's records. It never trades, and it lives outside server/ai
 // (which holds no timers).
 
-const { studyDay, summarize, holdOf, table, lessons } = require("./trading/levellearn");
+const { VERSION, OWN_TESTS, studyDay, summarize, holdOf, table, lessons } = require("./trading/levellearn");
 
 const IST = 5.5 * 3600 * 1000;
 const INDEX = "learn/index.json";
@@ -94,7 +95,7 @@ class LearnWatch {
       stocks: s.symbols,
       tests: s.tests,
       symbol: symbol || null,
-      note: "Held = the price fell back one step (2.5× the stock's average 1-minute range) before closing half a step beyond the level. pct = held ÷ (held + broke). own = this stock's own record once it has eight tests.",
+      note: `Held = the price fell back one step (2.5× the stock's average 1-minute range) before closing half a step beyond the level. pct = held ÷ (held + broke): where the price stopped. own = this stock's own record once it has ${OWN_TESTS} tests. money = a trade back from the level on each test, with the desk's one rule for the stop and the target, out by the square-off, after charges and slippage; proven = 20 sessions or more and an average three times its error. Only that says a level is worth a trade.`,
       levels: table(s, symbol),
       findings: lessons(s, { aiLevels: ai ? `The AI's exit levels on this desk: ${ai.text}` : "" }),
       aiLevels: ai,
@@ -151,7 +152,7 @@ class LearnWatch {
         const daily = typeof this.market.daily === "function" ? (await this.market.daily(sym)).candles : [];
         const s = studyDay(bars, daily, { date, frames: frames.get(sym) });
         if (!s) continue;
-        out.symbols[sym] = { counts: s.counts, touches: s.touches.length, unit: s.unit };
+        out.symbols[sym] = { counts: s.counts, touches: s.touches.length, unit: s.unit, money: s.money };
         tests += s.touches.filter((t) => t.outcome !== "none").length;
       } catch (_) {
         failed += 1; // that stock is left out today
@@ -161,13 +162,16 @@ class LearnWatch {
     if (!n && failed) return { date, symbols: 0, tests: 0, failed: true }; // the bars could not be read: not marked, tried again
     if (n) this.docs.write(dayDoc(date), out);
     const ix = this.docs.read(INDEX, null) || { days: {} };
-    ix.days = { ...(ix.days || {}), [date]: n };
+    const had = (ix.days || {})[date] || 0;
+    ix.days = { ...(ix.days || {}), [date]: n || had }; // a day studied again whose bars are gone keeps what it had
+    ix.version = { ...(ix.version || {}), [date]: VERSION };
     // old days are let go
     const all = Object.keys(ix.days).sort();
     while (all.length > KEEP_DAYS) {
       const old = all.shift();
       this.docs.remove(dayDoc(old));
       delete ix.days[old];
+      delete ix.version[old];
     }
     this.docs.write(INDEX, ix);
     return { date, symbols: n, tests };
@@ -195,14 +199,14 @@ class LearnWatch {
     return { summary: s, lessons: written };
   }
 
-  /** The trading days of the last three weeks that have not been studied, newest first. */
-  _missing(today, { includeToday }) {
+  /** The trading days of the last three weeks that have not been studied, newest first; `again`: and those studied before the money was counted. */
+  _missing(today, { includeToday, again = false }) {
     const ix = this.docs.read(INDEX, null) || { days: {} };
     const out = [];
     const base = Date.parse(`${today}T00:00:00Z`);
     for (let i = includeToday ? 0 : 1; i <= 21; i += 1) {
       const d = new Date(base - i * 86400000).toISOString().slice(0, 10);
-      if (this.isTradingDay(d) && ix.days[d] === undefined) out.push(d);
+      if (this.isTradingDay(d) && (ix.days[d] === undefined || (again && ix.days[d] > 0 && ((ix.version || {})[d] || 1) < VERSION))) out.push(d);
     }
     return out;
   }
@@ -230,7 +234,7 @@ class LearnWatch {
     const now = this.now();
     const today = istDate(now);
     const over = minuteOfDay(now) >= 15 * 60 + 40 || !this.isTradingDay(today);
-    const missing = this._missing(today, { includeToday: over && this.isTradingDay(today) });
+    const missing = this._missing(today, { includeToday: over && this.isTradingDay(today), again: true });
     // today (once the session is over, or again when asked), then at most three earlier days not yet seen
     const due = [...(over && this.isTradingDay(today) && (force || missing.includes(today)) ? [today] : []), ...missing.filter((d) => d !== today).slice(0, BACKFILL)];
     const studied = [];
@@ -253,7 +257,7 @@ class LearnWatch {
     if (typeof this.downloadHold === "function" && this.downloadHold(now)) return;
     if (now - this._tryAt < 10 * 60000) return;
     const ix = this.docs.read(INDEX, null) || { days: {} };
-    if (ix.days[today] !== undefined && !this._missing(today, { includeToday: false }).length) return; // nothing is due
+    if (ix.days[today] !== undefined && !this._missing(today, { includeToday: false, again: true }).length) return; // nothing is due
     if (typeof this.market.mode === "function" && this.market.mode() !== "kite") return; // the bars need the Zerodha connection
     this._tryAt = now;
     await this.run();

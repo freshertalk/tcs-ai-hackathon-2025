@@ -164,7 +164,7 @@ const mockRobotLearning = {
   sessions: 9,
   curve: [{ date: "2026-11-12", cum: 1200, rollBad: 40 }, { date: "2026-11-13", cum: 3100, rollBad: 33 }],
   mistakes: [{ id: "gave-back", title: "A winner held until it gave part back", text: "The trade stayed past its best moment.", count: 6, recent: 5, cost: 4200, lastSeen: "2026-11-13", state: "relapse", correction: { id: "c1", date: "2026-11-09", summary: "Give-back exit 50% → 45%" } }],
-  corrections: [{ id: "c1", date: "2026-11-09", status: "active", title: "Take profit sooner on a winner", summary: "Give-back exit 50% → 45%", why: "6 of the last 24 trades stayed past their best moment." }, { id: "c0", date: "2026-11-02", status: "reverted", title: "Ask for a higher score", summary: "Minimum score 45 → 48", why: "x", result: { n: 8, avgR: -0.3, baseline: 0.1 } }],
+  corrections: [{ id: "c1", date: "2026-11-09", status: "active", title: "Take profit sooner on a winner", summary: "Give-back exit 50% → 45%", why: "6 of the last 24 trades stayed past their best moment." }, { id: "c0", date: "2026-11-02", status: "reverted", title: "Ask for a higher score", summary: "Minimum score 45 → 48", why: "x", result: { n: 8, avgR: -0.3, baseline: 0.1 } }, { id: "c2", date: "2026-11-10", status: "trial", title: "Stop entering in the 12 PM hour", summary: "No entries at 12:00–12:59", why: "y", result: { n: 4, sessions: 2, avgR: 0.2, text: "So far on later sessions: +0.2R a trade after charges, 4 trades over 2 sessions." } }],
   rules: { rows: [{ param: "giveBackPct", value: 45, start: 50, changed: true }, { param: "minScore", value: 45, start: 45, changed: false }] },
   notes: [{ date: "2026-11-13", review: "A fair day: two trades, one gave back part of its peak.", lessons: ["SBIN gave back 52% of +₹3,500."] }],
   skill: { series: [{ date: "2026-11-10", evaluated: true, avgR: 0.12, allAvgR: 0.02 }, { date: "2026-11-11", evaluated: true, avgR: 0.1, allAvgR: 0.03 }], graduation: { target: 15, studied: 7, marked: 2, tests: 20, meanGap: null, better: 0, of: 2, state: "learning", text: "7 of 15 sessions studied. It is not asked to suggest with confidence until it has seen 15." }, studied: 7, live: 1, backfilled: 6, from: "2026-11-05", to: "2026-11-13" },
@@ -466,7 +466,9 @@ test("the robot's learning: where it is in its fifteen sessions, its mistakes, i
   expect(screen.getByText(/7 of 15 sessions studied\. It is not asked to suggest/)).toBeTruthy();
   expect(screen.getByText("Back after its fix")).toBeTruthy();
   expect(screen.getAllByText(/Give-back exit 50% → 45%/).length).toBeGreaterThan(0);
-  expect(screen.getByText("Measured: undone")).toBeTruthy();
+  expect(screen.getByText("Undone")).toBeTruthy();
+  expect(screen.getByText("On trial, not in use")).toBeTruthy();
+  expect(screen.getByText(/So far on later sessions: \+0\.2R a trade after charges, 4 trades over 2 sessions/)).toBeTruthy();
   expect(screen.getByText(/the trades since averaged|Since: 8 trades averaged −0\.30R against \+0\.10R before/)).toBeTruthy();
   expect(screen.getByText(/A fair day: two trades/)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: /Study the NIFTY 100 now/ }));

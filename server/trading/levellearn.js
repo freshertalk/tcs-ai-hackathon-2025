@@ -13,13 +13,18 @@
 //   the outcome  HELD: it fell back one "step" (2.5× the stock's average 1-minute range, between
 //                0.25% and 0.8%) before closing half a step beyond the level; BROKE: it closed half a
 //                step beyond first; neither within 30 minutes is not counted
+//   the money    30 Dec 2026: "held" is where the price stopped, not that a trade from there paid. So each test is also traded: the
+//                price turning back from the level, in at the next minute's opening price, the stop beyond the level and the target by
+//                the desk's one plan (market/planner.js), out at the broker's square-off, after charges and slippage. A test the plan
+//                refuses (too late, too quiet) is not a trade. No kind of level is called good on anything else
 //   the context  the time of day, the volume into the test (against the day's usual), whether RSI
 //                was stretched into the level, whether the test was outside a Bollinger band, and —
 //                on stocks the flight recorder was filming — who held the order book
 //
 // The counts are added up over the last 60 trading days, per stock and for all stocks. From them:
 // how often each kind of level holds (`holdOf` — shown beside every level on the Live board, given
-// to the AI when it chooses exit levels, read by TradeAI), and the plain-word findings written into
+// to the AI when it chooses exit levels, read by TradeAI), what a trade there made with whole sessions
+// counted (`moneyOf`), and the plain-word findings written into
 // the trading-skills file every AI feature reads (`lessons`). Counts, with their sample size —
 // evidence, not a promise.
 //
@@ -27,6 +32,11 @@
 
 const { fold, bollinger, rsi } = require("../market/tape");
 const { roundStep } = require("./exitlevels");
+const { meanOf } = require("./ownrecord");
+const PLAN = require("../market/planner");
+const COSTS = require("../market/costs");
+const { standOf } = require("../market/standing");
+const { sessionFor } = require("../market/session");
 
 const IST = 5.5 * 3600 * 1000;
 const TICK = 0.05;
@@ -65,12 +75,60 @@ const NAME = {
 };
 const SOURCES = Object.keys(NAME);
 
+const VERSION = 2; // of a day's record: 2 has the money
+const r4 = (x) => Math.round(x * 10000) / 10000;
+
+/** The usual day's range before `date`: the average true range of 14 sessions, or null. */
+function atrOf(hist) {
+  const h = hist.slice(-15);
+  if (h.length < 15) return null;
+  let sum = 0;
+  for (let i = 1; i < h.length; i += 1) sum += Math.max(h[i].h, h[i - 1].c) - Math.min(h[i].l, h[i - 1].c);
+  return sum / 14;
+}
+
+/**
+ * The trade a test offers: the price turning back from the level `p`, tested in minute `i`. A minute that holds both the stop and the
+ * target counts as the stop, and one that opened beyond the stop fills at its open.
+ * @param s 1 when the level is tested from below (the trade is a short), -1 from above
+ * @returns { g, sides } — % of the price after charges and before slippage, and how many of its orders were market orders — or null
+ */
+function tradeAt(day, i, p, s, { unit, atr, out }) {
+  const x = day[i + 1];
+  if (!x || !(atr > 0) || s * (day[i].c - p) >= unit * 0.5) return null; // it had closed beyond the level: there is nothing to turn back
+  const min = minuteOfDay(x.t);
+  if (min < PLAN.NEXT || min > PLAN.LAST_ENTRY) return null;
+  const entry = x.o;
+  const plan = PLAN.planOf({ side: s > 0 ? "short" : "long", entry, stop: p + s * unit * 0.5, atr, min });
+  if (!plan || !plan.ok) return null;
+  const target = plan.targets[0];
+  let px = entry;
+  let sides = 2;
+  for (let j = i + 1; j < day.length && minuteOfDay(day[j].t) < out; j += 1) {
+    const b = day[j];
+    px = b.c;
+    if (s * ((s > 0 ? b.h : b.l) - plan.stop) >= 0) {
+      px = s > 0 ? Math.max(b.o, plan.stop) : Math.min(b.o, plan.stop);
+      break;
+    }
+    if (s * ((s > 0 ? b.l : b.h) - target) <= 0) {
+      px = target;
+      sides = 1; // a limit order
+      break;
+    }
+  }
+  const qty = Math.max(1, Math.floor(COSTS.VALUE / entry));
+  const cost = COSTS.chargesRs((s > 0 ? px : entry) * qty, (s > 0 ? entry : px) * qty);
+  return { g: r4(((s * (entry - px) * qty - cost) / (entry * qty)) * 100), sides };
+}
+
 /**
  * One stock, one day: every test of a level and what followed.
  * @param bars   that day's 1-minute bars [{ t, o, h, l, c, v }]
  * @param daily  earlier daily bars [{ t: "YYYY-MM-DD…", o, h, l, c }], oldest first
  * @param opts   { date: "YYYY-MM-DD", frames: [[t, last, bid, ask, buyersPct, …]] from the flight recorder }
- * @returns { date, bars, unit, touches: [...], counts: { key: n } } or null when there is too little to read
+ * @returns { date, bars, unit, touches: [...], counts: { key: n }, money: { kind: [trades, sum of their results, market orders] } }, or null
+ *          when there is too little to read
  */
 function studyDay(bars, daily, opts = {}) {
   const day = (bars || []).filter((b) => b && num(b.c) && num(b.h) && num(b.l)).sort((a, b) => a.t - b.t);
@@ -89,6 +147,7 @@ function studyDay(bars, daily, opts = {}) {
   };
   const hist = (daily || []).filter((c) => c && num(c.h) && num(c.l) && num(c.c) && String(c.t).slice(0, 10) < date);
   const prev = hist[hist.length - 1];
+  const how = { unit, atr: atrOf(hist), out: sessionFor(date).squareOffMin };
   if (prev) {
     put("prev-high", prev.h);
     put("prev-low", prev.l);
@@ -203,6 +262,7 @@ function studyDay(bars, daily, opts = {}) {
         clock: clock(b.t),
         from,
         outcome,
+        trade: tradeAt(day, i, p, s, how),
         bucket: bucketOf(b.t),
         vol: !num(rel) ? "normal" : rel >= 1.5 ? "high" : rel <= 0.6 ? "low" : "normal",
         stretch: num(r) && ((s > 0 && r >= 70) || (s < 0 && r <= 30)) ? "stretched" : "normal",
@@ -220,7 +280,12 @@ function studyDay(bars, daily, opts = {}) {
 
   const counts = {};
   const add = (k) => (counts[k] = (counts[k] || 0) + 1);
+  const money = {};
   for (const t of touches) {
+    if (t.trade) {
+      const m = money[t.source] || (money[t.source] = [0, 0, 0]);
+      money[t.source] = [m[0] + 1, r4(m[1] + t.trade.g), m[2] + t.trade.sides];
+    }
     add(`s|${t.source}|${t.outcome}`);
     if (t.outcome === "none") continue;
     add(`t|${t.source}|${t.bucket}|${t.outcome}`);
@@ -230,7 +295,7 @@ function studyDay(bars, daily, opts = {}) {
     add(`d|${t.source}|${t.from}|${t.outcome}`);
     if (t.book) add(`k|${t.book}|${t.outcome}`);
   }
-  return { date, bars: day.length, unit: Math.round(unit * 100) / 100, touches, counts };
+  return { date, bars: day.length, unit: Math.round(unit * 100) / 100, touches, counts, money };
 }
 
 const addInto = (into, counts, keep = null) => {
@@ -241,20 +306,41 @@ const addInto = (into, counts, keep = null) => {
 /**
  * The days added up.
  * @param days [{ date, symbols: { SYM: { counts } } }]
- * @returns { days, from, to, symbols, tests, all: counts, bySymbol: { SYM: counts by kind and by hour } }
+ * @returns { days, from, to, symbols, tests, all: counts, bySymbol: { SYM: counts by kind and by hour }, money: { kind: { n, sessions, net, t } } }
  */
 function summarize(days) {
   const list = (days || []).filter((d) => d && d.date && d.symbols).sort((a, b) => (a.date < b.date ? -1 : 1));
   const all = {};
   const bySymbol = {};
+  const traded = {};
+  const slip = COSTS.slipPct(); // taken off here, so a slippage measured later reaches every day on record
   for (const d of list) {
     for (const [sym, x] of Object.entries(d.symbols)) {
+      for (const [src, [k, sum, sides]] of Object.entries(x.money || {})) (traded[src] = traded[src] || []).push({ day: d.date, k, v: sum - sides * slip });
       addInto(all, x.counts);
       bySymbol[sym] = addInto(bySymbol[sym] || {}, x.counts, (k) => k[0] === "s" || k[0] === "t");
     }
   }
   const tests = Object.entries(all).reduce((a, [k, n]) => a + (k[0] === "s" && !k.endsWith("|none") ? n : 0), 0);
-  return { days: list.length, from: list.length ? list[0].date : null, to: list.length ? list[list.length - 1].date : null, symbols: Object.keys(bySymbol).length, tests, all, bySymbol };
+  const money = {};
+  for (const [src, rows] of Object.entries(traded)) {
+    const m = meanOf(rows);
+    money[src] = { n: m.n, sessions: m.sessions, net: r4(m.avg), t: num(m.t) ? Math.round(m.t * 100) / 100 : null };
+  }
+  return { days: list.length, from: list.length ? list[0].date : null, to: list.length ? list[list.length - 1].date : null, symbols: Object.keys(bySymbol).length, tests, all, bySymbol, money };
+}
+
+/**
+ * What a trade back from this kind of level made after charges and slippage, all stocks together (one stock never has enough of them).
+ * Proven by the rule every record on the desk is held to: 20 sessions, and an average three times its error (market/standing.js).
+ * @returns { n, sessions, net, t, proof: "proven" | "not proven" | "losing", text }
+ */
+function moneyOf(summary, src) {
+  const m = summary && summary.money && summary.money[src];
+  if (!m || !m.n) return { n: 0, sessions: 0, net: null, t: null, proof: "not proven", text: "what a trade from it makes is not counted yet" };
+  const proof = standOf(m);
+  const made = m.net < 0 ? `lost ${Math.abs(m.net).toFixed(2)}%` : `made ${m.net.toFixed(2)}%`;
+  return { ...m, proof, text: `trades from it ${made} each after charges (${m.n.toLocaleString("en-IN")} trades, ${m.sessions} session${m.sessions === 1 ? "" : "s"})${proof === "not proven" ? ": not proven yet" : ""}` };
 }
 
 /** Held and broke under one key prefix: { held, broke, n, pct } (pct = held ÷ resolved tests). */
@@ -271,7 +357,8 @@ function rate(counts, prefix) {
  * @param symbol   the stock (its own record is used once it has OWN_TESTS resolved tests)
  * @param sources  the level's kinds, as the level map names them
  * @param ctx      { at (ms) } — also the record for that part of the day, when there is one
- * @returns { source, name, pct, n, scope: "this stock" | "all stocks", hour: { name, pct, n } | null } or null
+ * @returns { source, name, pct, n, scope: "this stock" | "all stocks", hour: { name, pct, n } | null, money: moneyOf() } or null — pct is
+ *          where the price stopped; only `money` says whether the level was worth a trade
  */
 function holdOf(summary, symbol, sources, ctx = {}) {
   if (!summary || !summary.all) return null;
@@ -291,7 +378,7 @@ function holdOf(summary, symbol, sources, ctx = {}) {
     const h = rate(summary.all, `t|${best.source}|${b}`);
     if (h.n >= 15) hour = { name: BUCKET_NAME[b], pct: h.pct, n: h.n };
   }
-  return { ...best, hour };
+  return { ...best, hour, money: moneyOf(summary, best.source) };
 }
 
 /** Every kind of level with its record, the most tested first — for the page and for TradeAI. */
@@ -301,7 +388,7 @@ function table(summary, symbol = null) {
     const all = rate(summary.all, `s|${src}`);
     const own = symbol ? rate(summary.bySymbol && summary.bySymbol[symbol], `s|${src}`) : null;
     const hours = BUCKETS.map((b) => ({ id: b[0], name: b[2], ...rate(summary.all, `t|${src}|${b[0]}`) })).filter((h) => h.n >= 10);
-    return { source: src, name: NAME[src], held: all.held, broke: all.broke, n: all.n, pct: all.pct, own: own && own.n >= OWN_TESTS ? { n: own.n, pct: own.pct } : null, hours };
+    return { source: src, name: NAME[src], held: all.held, broke: all.broke, n: all.n, pct: all.pct, own: own && own.n >= OWN_TESTS ? { n: own.n, pct: own.pct } : null, hours, money: moneyOf(summary, src) };
   })
     .filter((r) => r.n > 0)
     .sort((a, b) => b.n - a.n);
@@ -323,9 +410,11 @@ function apart(x, y) {
  */
 function lessons(summary, extra = {}) {
   if (!summary || !summary.days || summary.tests < 20) return [];
-  const out = [`Measured by the desk on ${summary.days} trading day${summary.days === 1 ? "" : "s"} (${summary.from} to ${summary.to}), ${summary.symbols} stock${summary.symbols === 1 ? "" : "s"}, ${summary.tests} tests of a level. "Held" = the price fell back one step before closing half a step beyond the level. Counts, not promises.`];
+  const out = [`Measured by the desk on ${summary.days} trading day${summary.days === 1 ? "" : "s"} (${summary.from} to ${summary.to}), ${summary.symbols} stock${summary.symbols === 1 ? "" : "s"}, ${summary.tests} tests of a level. "Held" = the price fell back one step before closing half a step beyond the level: where the price stopped, not that a trade there paid. Counts, not promises.`];
   const rows = table(summary).filter((r) => r.n >= 20);
-  for (const r of rows.slice(0, 8)) out.push(`${r.name} held on ${r.pct}% of ${r.n} tests.`);
+  const paid = rows.filter((r) => r.money.proof === "proven");
+  out.push(paid.length ? `Worth a trade on this record, after charges: ${paid.map((r) => `${r.name} (${r.money.text})`).join("; ")}.` : "No kind of level is shown to make money after charges yet: a level is a place for a stop or a target, not a reason to enter.");
+  for (const r of rows.slice(0, 8)) out.push(`${r.name} held on ${r.pct}% of ${r.n} tests; ${r.money.text}.`);
   // the same kind of level at different times of the day
   const gaps = [];
   for (const r of rows) {
@@ -346,4 +435,4 @@ function lessons(summary, extra = {}) {
   return out;
 }
 
-module.exports = { studyDay, summarize, rate, holdOf, table, lessons, apart, NAME, SOURCES, BUCKETS, bucketOf };
+module.exports = { VERSION, OWN_TESTS, studyDay, tradeAt, atrOf, summarize, rate, moneyOf, holdOf, table, lessons, apart, NAME, SOURCES, BUCKETS, bucketOf };

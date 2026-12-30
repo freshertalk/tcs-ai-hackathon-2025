@@ -34,7 +34,7 @@ const levelRow = (a) => ({
   awayPct: a.awayPct,
   touchesToday: a.touches,
   reachPct: a.touchPct,
-  ...(a.held ? { held: `${a.held.pct}% of ${a.held.n} tests (${a.held.scope})${a.held.hour ? `; ${a.held.hour.name}, all stocks: ${a.held.hour.pct}% of ${a.held.hour.n}` : ""}` } : {}),
+  ...(a.held ? { held: `${a.held.pct}% of ${a.held.n} tests (${a.held.scope})${a.held.hour ? `; ${a.held.hour.name}, all stocks: ${a.held.hour.pct}% of ${a.held.hour.n}` : ""}`, ...(a.held.money ? { afterCharges: a.held.money.text } : {}) } : {}),
 });
 
 /** A position on the Live board, as the model and the instant answer read it. */
@@ -157,7 +157,7 @@ function makeDeskReaders({ market, flight, analysis = null, learn = null, now = 
         symbol,
         last: map.last,
         minutesToSquareOff: map.minutesLeft,
-        note: "Every level is a price from the desk's own data. reachPct = the chance of a touch before the broker's square-off, as measured on past sessions; no direction assumed. held = how often levels of that kind held when tested (the level learner).",
+        note: "Every level is a price from the desk's own data. reachPct = the chance of a touch before the broker's square-off, as measured on past sessions; no direction assumed. held = how often levels of that kind stopped the price when tested (the level learner): not a reason to trade. afterCharges = what trades from that kind of level made, and whether that is proven.",
         above: map.anchors.filter((a) => a.side === "above").sort((x, y) => x.price - y.price).slice(0, 7).map(levelRow),
         below: map.anchors.filter((a) => a.side === "below").sort((x, y) => y.price - x.price).slice(0, 7).map(levelRow),
       };

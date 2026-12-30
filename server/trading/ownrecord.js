@@ -66,13 +66,13 @@ function rowOf(sent, fill) {
   return { id: sent.id, day: dayOf(sent.at), min: minOf(sent.at), symbol: sent.symbol, side: sent.side, kind: x.kind, expected: x.price, filled: r3(fill.price), qty: fill.qty, pct };
 }
 
-/** The average of `v`, its error and t, the rows of one session counted together. @param rows [{ day, v }] */
+/** The average of `v`, its error and t, the rows of one session counted together. @param rows [{ day, v }], or { day, v, k }: v the sum of k results */
 function meanOf(rows) {
-  const n = rows.length;
+  const n = rows.reduce((a, r) => a + (r.k === undefined ? 1 : r.k), 0);
   if (!n) return { n: 0, sessions: 0, avg: null, se: null, t: null };
   const avg = rows.reduce((a, r) => a + r.v, 0) / n;
   const by = new Map();
-  for (const r of rows) by.set(r.day, (by.get(r.day) || 0) + (r.v - avg));
+  for (const r of rows) by.set(r.day, (by.get(r.day) || 0) + (r.v - avg * (r.k === undefined ? 1 : r.k)));
   const g = by.size;
   const se = g > 1 ? Math.sqrt(([...by.values()].reduce((a, x) => a + x * x, 0) * g) / (g - 1)) / n : null;
   return { n, sessions: g, avg, se, t: se > 1e-9 ? avg / se : null };

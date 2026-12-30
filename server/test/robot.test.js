@@ -12,6 +12,7 @@ const path = require("path");
 const L = require("../robot/levels");
 const E = require("../robot/engine");
 const I = require("../robot/improve");
+const T = require("../robot/trial");
 const C = require("../robot/compare");
 const { PaperRobot } = require("../robot/service");
 const { FileDocs, COLLECTIONS } = require("../docs");
@@ -249,69 +250,108 @@ function trade(date, o = {}) {
 }
 const sessions = Array.from({ length: 10 }, (_, i) => `2026-11-${String(i + 2).padStart(2, "0")}`);
 
-test("a mistake that keeps happening proposes ONE change to ONE part of the rulebook, with the evidence", () => {
-  const rules = E.clampRules({});
-  const trades = [];
-  sessions.forEach((d, i) => {
-    trades.push(trade(d, { outcomeId: i % 2 ? "winner-to-loser" : "scratch", netR: i % 2 ? -1 : 0.1, net: i % 2 ? -500 : 50, pnl: i % 2 ? -450 : 60, peakPnl: i % 2 ? 600 : 0 }));
-    trades.push(trade(d, { outcomeId: "near-best", netR: 0.8, net: 400, pnl: 450, peakPnl: 460 }));
-  });
-  const p = I.propose({ trades, rules, corrections: [], today: "2026-11-11", dates: sessions });
-  const w = p.find((x) => x.key === "winner-to-loser");
-  assert.ok(w, "five winners turned losers out of twenty trades");
-  assert.equal(w.changes[0].param, "beR");
-  assert.equal(w.changes[0].to, 0.85);
-  assert.match(w.why, /5 of the last 20 trades were up and closed at a loss/);
-  assert.ok(w.baseline && w.evalAfter === 5);
-  const after = E.clampRules(I.applyChanges(rules, w.changes));
-  assert.equal(after.beR, 0.85);
-  assert.equal(E.clampRules(I.revertChanges(after, w.changes)).beR, 1, "an undo puts the old value back");
-  // not again within five sessions of a correction on the same part
-  const again = I.propose({ trades, rules: after, corrections: [{ ...w, status: "active" }], today: "2026-11-12", dates: [...sessions, "2026-11-12"] });
-  assert.equal(again.find((x) => x.key === "winner-to-loser"), undefined);
-  // too few of them is not a pattern
-  assert.deepEqual(I.propose({ trades: trades.slice(0, 4), rules, corrections: [], today: "2026-11-11", dates: sessions }), []);
-});
+const many = Array.from({ length: 30 }, (_, i) => new Date(Date.UTC(2026, 8, 1 + i + 2 * Math.floor(i / 5))).toISOString().slice(0, 10)); // 30 weekdays or so
+const wobble = (i) => [0, 0.1, -0.1, 0.05, -0.05][i % 5];
+/** Two noon trades a session that lose, two at ten that win. */
+const hourly = (days, noon = -0.6, ten = 0.5) => days.flatMap((d, i) => [0, 1].flatMap((k) => [trade(d, { hour: 12, netR: noon + wobble(i + k), net: -300, pnl: -250 }), trade(d, { hour: 10, netR: ten + wobble(i + 2 * k), net: 250, pnl: 300, symbol: i % 2 ? "TCS" : "INFY", side: (i + k) % 2 ? "short" : "long" })]));
 
-test("opposite mistakes do not pull the rulebook both ways; hours, sides and stocks that lose are switched off", () => {
+test("a change is proposed only over 20 trades it touches in 8 sessions, gaining by twice its error; before that it says what is missing", () => {
   const rules = E.clampRules({});
-  const early = [];
-  sessions.forEach((d, i) => {
-    early.push(trade(d, { outcomeId: i < 4 ? "left-early" : "near-best", netR: 0.3, net: 100, pnl: 150, peakPnl: 160, after: { best: { price: 104, at: 1 }, worst: null } }));
-    if (i < 2) early.push(trade(d, { outcomeId: "gave-back", netR: 0.2, net: 80, pnl: 120, peakPnl: 400 }));
-  });
-  const p = I.propose({ trades: early, rules, corrections: [], today: "2026-11-11", dates: sessions });
-  assert.ok(p.find((x) => x.key === "left-early"), "the evidence leans towards leaving too early");
-  assert.equal(p.find((x) => x.key === "gave-back"), undefined, "so it does not also tighten the give-back");
-  // an hour that loses
-  const hourly = [];
-  sessions.forEach((d, i) => {
-    hourly.push(trade(d, { hour: 12, netR: -0.6, net: -300, pnl: -250 }));
-    hourly.push(trade(d, { hour: 10, netR: 0.5, net: 250, pnl: 300, symbol: i % 2 ? "TCS" : "INFY", side: i % 2 ? "short" : "long" }));
-  });
-  const h = I.propose({ trades: hourly, rules, corrections: [], today: "2026-11-11", dates: sessions });
-  const hour = h.find((x) => x.key === "hour:12");
-  assert.ok(hour);
+  const few = I.candidates({ trades: hourly(many.slice(0, 9)), rules, dates: many.slice(0, 9) }).find((x) => x.key === "hour:12");
+  assert.equal(few.ok, false);
+  assert.match(few.text, /Not proven yet: it touches 18 trades over 9 sessions; 20 over 8 are needed/);
+  const p = I.propose({ trades: hourly(many.slice(0, 12)), rules, today: "2026-09-17", dates: many.slice(0, 12) });
+  const hour = p.find((x) => x.key === "hour:12");
+  assert.equal(hour.v, I.VERSION);
+  assert.deepEqual([hour.evidence.n, hour.evidence.sessions, hour.evidence.avgR], [24, 12, 0.6]);
+  assert.match(hour.why, /keeping those trades out is worth \+0\.6R a trade after charges, over twice its margin of error \(24 trades over 12 sessions\)/);
   assert.equal(E.clampRules(I.applyChanges(rules, hour.changes)).blockHours.includes(12), true);
-  assert.ok(h.length <= 2, "at most two a day");
-  // a stock that keeps stopping it out
-  const sym = [trade(sessions[0], { symbol: "ZEEL", net: -200, netR: -1, why: "stop" }), trade(sessions[1], { symbol: "ZEEL", net: -200, netR: -1, why: "stop" }), trade(sessions[2], { symbol: "TCS", net: 300, netR: 0.8 })];
-  const s = I.propose({ trades: sym, rules, corrections: [], today: "2026-11-03", dates: sessions.slice(0, 3) });
-  assert.match(s.find((x) => x.key === "symbol:ZEEL").summary, /No ZEEL until 2026-11-08/);
+  assert.ok(p.length <= 2, "at most two a day");
+  // two bad sessions are not twenty-four trades: the error is counted by whole sessions
+  const lumpy = many.slice(0, 12).flatMap((d, i) => [0, 1].flatMap(() => [trade(d, { hour: 12, netR: i < 2 ? -4 : 0.05 }), trade(d, { hour: 10, netR: 0.3 + wobble(i) })]));
+  const l = I.candidates({ trades: lumpy, rules, dates: many.slice(0, 12) }).find((x) => x.key === "hour:12");
+  assert.equal(l.ok, false);
+  assert.match(l.text, /less than twice its margin of error/);
+  // an hour that loses no more than every other hour is not the hour's fault
+  const all = I.candidates({ trades: hourly(many.slice(0, 12), -0.5, -0.5), rules, dates: many.slice(0, 12) }).find((x) => x.key === "hour:12");
+  assert.match(all.text, /do not lose clearly more than the others/);
+  // a part that is on trial, or failed lately, is left alone; one stock is never a rule
+  assert.equal(I.propose({ trades: hourly(many.slice(0, 12)), rules, today: "2026-09-17", dates: many.slice(0, 12), corrections: [{ ...hour, status: "trial" }] }).find((x) => x.key === "hour:12"), undefined);
+  const sym = many.slice(0, 12).flatMap((d, i) => [trade(d, { symbol: "ZEEL", net: -200, netR: -1 + wobble(i), why: "stop", hour: 10 + (i % 4) }), trade(d, { symbol: "TCS", net: 300, netR: 0.8, hour: 10 + (i % 4) })]);
+  assert.ok(I.register(sym, [], many.slice(0, 12)).some((x) => x.id === "symbol:ZEEL"));
+  assert.equal(I.candidates({ trades: sym, rules, dates: many.slice(0, 12) }).some((x) => x.key.startsWith("symbol:")), false);
 });
 
-test("a correction is measured five sessions later: kept when the trades since are no worse, undone when they are worse", () => {
-  const c = { id: "c1", key: "never-paid", date: "2026-11-03", status: "active", changes: [{ param: "minScore", from: 45, to: 48 }], baseline: { n: 20, avgR: 0.1 }, evalAfter: 5, summary: "Minimum score 45 → 48" };
-  const mk = (avgR) => ["2026-11-04", "2026-11-05", "2026-11-06", "2026-11-09", "2026-11-10"].flatMap((d) => [trade(d, { netR: avgR }), trade(d, { netR: avgR })]);
-  const dates = ["2026-11-04", "2026-11-05", "2026-11-06", "2026-11-09", "2026-11-10"];
-  const worse = I.evaluate([c], mk(-0.3), "2026-11-10", dates);
-  assert.equal(worse.corrections[0].status, "reverted");
-  assert.equal(worse.reverts.length, 1);
-  assert.equal(E.clampRules(I.revertChanges(E.clampRules({ minScore: 48 }), c.changes)).minScore, 45);
-  const fine = I.evaluate([c], mk(0.2), "2026-11-10", dates);
-  assert.equal(fine.corrections[0].status, "kept");
-  const early = I.evaluate([c], mk(0.2).slice(0, 4), "2026-11-05", dates.slice(0, 2));
-  assert.equal(early.corrections[0].status, "active", "too soon to judge");
+/** 75 five-minute bars of a session: up to 100 + `up`, then down to 100 − `down`. */
+const updown = (date, up, down) =>
+  Array.from({ length: 75 }, (_, i) => {
+    const at0 = (k) => (k <= 15 ? 100 : k <= 27 ? 100 + (up * (k - 15)) / 12 : Math.max(100 - down, 100 + up - ((up + down) * (k - 27)) / 12));
+    const [o, c] = [at0(i), at0(i + 1)];
+    return { t: at(date, "09:15") + i * 300000, o, h: Math.max(o, c), l: Math.min(o, c), c, v: 1 };
+  });
+
+test("an exit rule is weighed by running the same trades again on their own bars, with and without it", () => {
+  const rules = E.clampRules({});
+  const day = many[0];
+  const t = trade(day, { entryAvg: 100, stop0: 99, t1: 101.5, t2: 102.5, risk: 1, riskRs: 100, qty0: 100, exitAt: at(day, "12:30") });
+  const bars = updown(day, 0.9, 1.2);
+  const was = T.replay(t, rules, bars);
+  const now = T.replay(t, E.clampRules({ beR: 0.85 }), bars);
+  assert.ok(was < -1, "0.9R up, then the stop: the whole risk and the charges");
+  assert.ok(now > -0.3 && now < 0, "the stop at the entry costs only the charges and the slippage");
+  assert.equal(T.replay({ ...t, entryAvg: 200, stop0: 199 }, rules, bars), null, "bars on another scale are not used");
+  assert.equal(T.replay(t, rules, null), null);
+
+  const trades = many.slice(0, 12).flatMap((d, i) => [0, 1].map((k) => trade(d, { outcomeId: "winner-to-loser", netR: -1, net: -110, pnl: -100, peakPnl: 90, entryAvg: 100, stop0: 99, t1: 101.5, t2: 102.5, risk: 1, riskRs: 100, qty0: 100, hour: 10 + ((i + k) % 5) })));
+  const weigh = (barsOf) => I.candidates({ trades, rules, dates: many.slice(0, 12), barsOf }).find((x) => x.key === "winner-to-loser");
+  assert.match(weigh(() => null).text, /price history to run these trades again is not there/);
+  const good = weigh((x) => updown(x.date, 0.9, 1.2 + (x.hour % 3) / 10));
+  assert.equal(good.ok, true);
+  assert.equal(good.changes[0].param, "beR");
+  assert.match(good.text, /the same trades run again with it is worth \+[\d.]+R a trade after charges/);
+  // trades that went on to win after the dip: the sooner stop costs, and is not proposed
+  assert.equal(weigh((x) => updown(x.date, 0.5, 0.2)).ok, false);
+});
+
+const found = (days, extra = {}) => ({ id: "c1", v: I.VERSION, key: "hour:12", touch: "hour:12", date: many[11], status: "trial", summary: "No entries at 12:00–12:59", changes: [{ op: "add", param: "blockHours", to: 12 }], ...extra });
+
+test("a proposed change is tried on later sessions before it is used: in when it gains there too, dropped when it does not", () => {
+  const rules = E.clampRules({});
+  const look = (upTo, noon) => I.evaluate({ corrections: [found()], trades: [...hourly(many.slice(0, 12)), ...hourly(many.slice(12, upTo), noon)], today: many[upTo - 1], dates: many.slice(0, upTo), rules });
+  const early = look(16, -0.6);
+  assert.equal(early.corrections[0].status, "trial", "eight trades in four sessions decide nothing");
+  assert.match(early.corrections[0].result.text, /not in use yet/);
+  assert.deepEqual([early.starts.length, early.reverts.length], [0, 0]);
+  const pass = look(20, -0.4);
+  assert.equal(pass.corrections[0].status, "active");
+  assert.equal(pass.corrections[0].appliedOn, many[19]);
+  assert.equal(pass.starts.length, 1);
+  const fail = look(20, 0.3);
+  assert.equal(fail.corrections[0].status, "dropped");
+  assert.match(fail.corrections[0].result.text, /Did not hold on later sessions: −0\.3R a trade after charges, 16 trades over 8 sessions\. Never used\./);
+  assert.equal(fail.reverts.length, 0, "it was never in the rulebook");
+});
+
+test("a correction in use is measured on the trades it keeps out: kept when it still gains, undone by itself when it does not help or is not shown to", () => {
+  const rules = E.clampRules({ blockHours: [12] });
+  const c = (netR, days) => found(0, { status: "active", appliedOn: many[0], shadow: days.flatMap((date, i) => [{ date, symbol: "SBIN", side: "long", netR: netR + wobble(i) }, { date, symbol: "TCS", side: "long", netR: netR + wobble(i + 1) }]) });
+  const look = (cor, n) => I.evaluate({ corrections: [cor], trades: [], today: many[n], dates: many.slice(0, n + 1), rules });
+  assert.equal(look(c(-0.4, many.slice(1, 5)), 6).corrections[0].status, "active", "eight trades: not a reason to keep it, nor to undo it");
+  const kept = look(c(-0.4, many.slice(1, 11)), 11);
+  assert.equal(kept.corrections[0].status, "kept");
+  assert.match(kept.corrections[0].result.text, /Still gains in use: \+0\.4R a trade after charges, 20 trades over 10 sessions/);
+  const undone = look(c(0.3, many.slice(1, 7)), 7);
+  assert.equal(undone.corrections[0].status, "reverted", "it keeps winners out: undone at once");
+  assert.equal(undone.reverts.length, 1);
+  assert.deepEqual(E.clampRules(I.revertChanges(rules, undone.reverts[0].changes)).blockHours, []);
+  const long = Array.from({ length: 45 }, (_, i) => `2026-0${i < 25 ? 5 : 6}-${String((i % 25) + 1).padStart(2, "0")}`);
+  const silent = I.evaluate({ corrections: [{ ...c(-0.4, []), appliedOn: long[0] }], trades: [], today: long[44], dates: long, rules });
+  assert.equal(silent.corrections[0].status, "reverted");
+  assert.match(silent.corrections[0].result.text, /Not shown to help in 40 sessions \(no trade it touched\)/);
+  // the corrections of before: they rested on two to four trades
+  const old = I.evaluate({ corrections: [{ id: "a", key: "never-paid", date: many[0], status: "kept", changes: [{ param: "minScore", from: 45, to: 48 }] }, { id: "b", key: "thin", date: many[6], status: "active", changes: [{ param: "minScore", from: 48, to: 51 }] }], trades: [], today: many[8], dates: many.slice(0, 9), rules: E.clampRules({ minScore: 51 }) });
+  assert.deepEqual(old.reverts.map((x) => x.id), ["b", "a"], "newest first, so each finds the value it set");
+  assert.equal(old.reverts.reduce((r, x) => I.revertChanges(r, x.changes), E.clampRules({ minScore: 51 })).minScore, 45);
 });
 
 test("the register says whether each mistake is open, corrected, fixed or back after its correction; the curve follows the sessions", () => {
@@ -481,11 +521,10 @@ test("after the close: the comparison with the trader's day, the corrections (th
   assert.equal(days[0].open, 0);
   assert.equal(days[0].date, D);
   assert.equal(days[0].compared, true);
-  // ten sessions of losing winners: a correction is proposed, applied, written into the skills file
-  const rows = [];
-  for (const d of sessions) for (let k = 0; k < 2; k += 1) rows.push({ ...trade(d, { outcomeId: "winner-to-loser", netR: -1, net: -500, pnl: -450, peakPnl: 600 }), outcome: { id: "winner-to-loser", name: "Winner turned loser", tone: "bad" } });
-  b.docs.putItems("robot_trades", rows);
-  const r = await b.robot.improveDay("2026-11-11", { by: "manual" });
+  // twelve sessions of noon trades that lose: a change goes on trial, and is written into the skills file as not in use
+  const twelve = many.slice(0, 12);
+  b.docs.putItems("robot_trades", hourly(twelve));
+  const r = await b.robot.improveDay(twelve[11], { by: "manual" });
   assert.ok(r.proposals.length >= 1 && r.proposals.length <= 2);
   assert.ok(seen && seen.proposals.length === r.proposals.length, "the AI was shown the proposals");
   assert.equal(r.vetoed.length, 1, "the AI's veto of a real id counts; the invented id is ignored");
@@ -493,13 +532,41 @@ test("after the close: the comparison with the trader's day, the corrections (th
   assert.match(sections["## The paper robot (written by itself)"] || "", /Paper trades/);
   // without the AI the arithmetic stands
   const plain = bootRobot();
-  plain.docs.putItems("robot_trades", rows);
-  const p2 = await plain.robot.improveDay("2026-11-11");
-  assert.ok(p2.applied.length >= 1 && p2.applied[0].status === "active");
-  assert.ok(plain.robot.s.rules.beR < 1, "the rulebook moved, inside its bounds");
-  const l = plain.robot.learning();
-  assert.ok(l.mistakes.find((m) => m.id === "winner-to-loser").correction);
-  assert.ok(l.rules.rows.some((x) => x.param === "beR" && x.changed));
+  plain.docs.putItems("robot_trades", hourly(twelve));
+  const p2 = await plain.robot.improveDay(twelve[11]);
+  assert.equal(p2.applied.length, 0);
+  assert.equal(p2.trials[0].key, "hour:12");
+  assert.deepEqual(plain.robot.s.rules.blockHours, [], "on trial: the rulebook has not moved");
+  assert.equal(plain.robot.learning().mistakes.find((m) => m.id === "hour:12").state, "trial");
+  // eight later sessions say the same: only then it goes in
+  plain.docs.putItems("robot_trades", hourly(many.slice(12, 20)));
+  const p3 = await plain.robot.improveDay(many[19]);
+  assert.equal(p3.applied[0].key, "hour:12");
+  assert.deepEqual(plain.robot.s.rules.blockHours, [12]);
+  assert.ok(plain.robot.learning().rules.rows.some((x) => x.param === "blockHours" && x.changed));
+});
+
+test("a call only its own correction keeps out is followed to its exit on the correction's account, and never counted as a trade", () => {
+  const b = bootRobot();
+  const c = { id: "c1", v: I.VERSION, key: "hour:10", touch: "hour:10", date: "2026-11-01", appliedOn: "2026-11-02", status: "active", summary: "x", changes: [{ op: "add", param: "blockHours", to: 10 }], shadow: [] };
+  b.robot.s.corrections = [c, { ...c, id: "c2", key: "side:short", changes: [{ param: "sideBump.short", from: 0, to: 5 }] }];
+  b.robot.s.rules = E.clampRules({ blockHours: [10], sideBump: { long: 0, short: 5 } });
+  b.robot.tick();
+  assert.equal(b.robot.board().open.length, 0, "the correction keeps it out");
+  assert.equal(b.robot.s.shadow.length, 1);
+  assert.deepEqual(b.robot.s.shadow[0].by, ["c1"], "only the correction that kept it out is charged with it");
+  b.clock.ms += 20000;
+  b.px.SBIN = 98.5;
+  b.robot.tick();
+  assert.equal(b.robot.s.shadow.length, 0);
+  const [x] = b.robot.s.corrections[0].shadow;
+  assert.ok(x.netR < -0.9 && x.symbol === "SBIN" && x.date === D);
+  assert.equal(b.robot.s.corrections[1].shadow.length, 0);
+  assert.equal(b.docs.items("robot_trades").length, 0);
+  assert.equal(b.robot.board().closed.length, 0);
+  b.clock.ms += 20000;
+  b.robot.tick();
+  assert.equal(b.robot.s.shadow.length, 0, "the same stock is not followed again at once");
 });
 
 /** A fake Zerodha history: `n` weekdays of 75 five-minute bars for any stock, ending the day before `now`. */
