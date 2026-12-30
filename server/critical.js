@@ -21,7 +21,7 @@ const SEEN = "system/critical-seen.json";
 const KEEP = 300;
 
 // what a page should do with each kind: a desktop notification (and the optional sound) for the ones that need eyes now
-const NOTIFY_KINDS = new Set(["stop-hit", "exit", "rejected", "risk-lock", "loss-limit", "kill", "kite-login", "exit-proposal", "guardian", "price-alert", "fill", "sniper", "no-stop"]);
+const NOTIFY_KINDS = new Set(["stop-hit", "exit", "rejected", "risk-lock", "loss-limit", "kill", "kite-login", "exit-proposal", "guardian", "price-alert", "fill", "sniper", "no-stop", "ops"]);
 
 class CriticalAlerts {
   constructor({ docs = null, now = () => Date.now(), log = console, publish = () => {}, flags = null, metrics = null } = {}) {

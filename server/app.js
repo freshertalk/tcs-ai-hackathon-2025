@@ -67,6 +67,7 @@ const { LoanIntake, mountLoanIntake } = require("./loan-intake");
 const { LoanDesk } = require("./ai/loandesk");
 const { Notifier, mountNotify } = require("./notify");
 const { AlertWatch } = require("./alert-watch");
+const { OpsWatch } = require("./ops-watch");
 const { DisciplineWatch } = require("./discipline-watch");
 const { LiveBook } = require("./trading/livebook");
 const { dayCharges } = require("./trading/daycharges"); // 8 Dec 2026: the day's charges & taxes and the net P&L
@@ -1717,7 +1718,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   mountWhatsApp(app, { whatsapp, requireSuper, limiter });
   if (opts.whatsappAuto !== false) whatsapp.start();
   // price alerts, the risk-guard lock and the 3:45 PM report go to WhatsApp as well as Telegram
-  notifier.also = (text, kind) => (kind === "alerts" || kind === "risk" || kind === "dayReport" ? whatsapp.send(text, { kind }) : null);
+  notifier.also = (text, kind) => (kind === "alerts" || kind === "risk" || kind === "dayReport" || kind === "ops" ? whatsapp.send(text, { kind }) : null);
 
   /* --------------------------------------- the Indices page (server/index-history.js) */
   // NIFTY 50 and SENSEX year by year and month by month, the desk's and the AI's projections, and the
@@ -3895,6 +3896,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
       sys("indices", "Indices", "The closing candle, the desk's projections and their scoring after every close", () => needs("on")),
       sys("analysis", "Trade Analysis day snapshot", "3:45 PM every trading day", () => needs("on")),
       sys("alerts", "Price alerts", "Checked every 15 seconds in market hours, with no page open", () => needs(alertWatch.status().running ? "on" : "off")),
+      sys("ops", "The desk's own troubles", "On trading days, 7 AM to 11 PM: the login (8:30, 8:50, 9:10), silent prices, saves, disk space, learning, backups and the recorder. Told once in the app, on the phone and by e-mail when those are set up", () => ({ state: opsWatching ? "on" : "off", detail: opsWatch.status().map((x) => x.title).join("; ") })),
       sys("paper", "Paper trading (auto mode)", "Follows the desk's live call with play money by itself", () => ((typeof paper._state === "function" ? paper._state().auto : paper.status().auto) ? needs("on") : { state: "off", detail: "your switch, on the Paper page (play money only)" })),
       sys("vinaypedia", "Vinaypedia's official updates", "Every six hours: NSE circulars, SEBI, Zerodha Z-Connect and Varsity, RBI press releases — filed under the learning areas with no AI", () => {
         const st = learning.status();
@@ -4023,7 +4025,28 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   warmup.isTradingDay = (d) => nseCalendar.isTradingDay(d);
   warmup.kite = () => market.kiteState();
   warmup.events = market.events || null;
+  // the desk's own troubles (server/ops-watch.js), on the price alerts' timer: the bell, the phone, and e-mail when it is set up
+  const opsWatch = opts.opsWatch || new OpsWatch({
+    docs: store.docs,
+    market,
+    recorder,
+    supervisor,
+    dataDir,
+    page: ADMIN_BASE,
+    isTradingDay: (d) => nseCalendar.isTradingDay(d),
+    now: opts.now,
+    log: opts.log || console,
+    tell: async (x) => {
+      critical.add({ id: `ops:${x.id}:${x.at}`, kind: "ops", level: x.level, title: x.title, body: x.body, notify: !x.over });
+      if (!notifier.on("ops")) return;
+      await notifier.send(`${x.over ? "✅" : "⚠️"} ${x.title}\n${x.body}\n(${BRAND.name})`, "ops");
+      if (mailer.configured()) await mailer.send({ to: SUPERADMIN_EMAIL, subject: `${BRAND.name}: ${x.title}`, text: x.body });
+    },
+  });
+  const opsWatching = Array.isArray(alertWatch.beside) && opts.opsWatch !== false && !underTest;
+  if (opsWatching) alertWatch.beside.push(() => opsWatch.look());
   warmup.alert = (a) => {
+    if (opsWatching && /^kite-login-premarket:/.test(String(a.id))) return; // said at 8:30, 8:50 and 9:10 by the watch above
     critical.add(a);
     Promise.resolve()
       .then(() => notifier.send(`🔑 ${a.title}\n${a.body}\n(${BRAND.name})`, "risk"))

@@ -203,6 +203,7 @@ class KiteTicker extends EventEmitter {
     this.denied = false;
     this.attempt = 0;
     this.lastMessageAt = 0;
+    this.tickAt = 0; // the last price of all, whichever connection brought it
     this.refs = new Map(); // token → how many listeners want it
     this.ticks = new Map(); // token → latest merged tick
     this.trail = new Map(); // token → [[ms, price], …]: about one point a second, a few minutes deep
@@ -508,7 +509,7 @@ class KiteTicker extends EventEmitter {
         return;
       }
       const ticks = parseTicks(data);
-      if (ticks.length) this.lastTicksAt = this.lastMessageAt;
+      if (ticks.length) this.tickAt = this.lastTicksAt = this.lastMessageAt;
       for (const t of ticks) {
         if (!this.refs.has(t.token)) continue;
         // a packet without the order book (a lighter mode) does not carry the last one along

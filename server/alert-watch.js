@@ -31,6 +31,7 @@ class AlertWatch {
     this.log = log;
     this.every = every;
     this.timer = null;
+    this.beside = []; // other short looks on this same 15-second timer (server/ops-watch.js)
     this.busy = false;
     this.last = { at: null, checked: 0, fired: 0, error: "" };
   }
@@ -39,6 +40,13 @@ class AlertWatch {
     if (this.timer) return;
     this.timer = setInterval(() => {
       this.tick().catch(() => {});
+      for (const look of this.beside) {
+        try {
+          look();
+        } catch (err) {
+          this.log.error(`[watch] ${err && err.message ? err.message : err}`);
+        }
+      }
     }, this.every);
     if (this.timer.unref) this.timer.unref();
   }

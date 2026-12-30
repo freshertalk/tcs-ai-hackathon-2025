@@ -1,0 +1,202 @@
+"use strict";
+// The desk's own troubles, told to the owner (30 Dec 2026). A missing login, a silent stream, a save the database did not take,
+// a full disk, a failed evening of learning: each used to stand on a page nobody had open, and was found by its consequences.
+//
+//   WHEN    on a trading day from 7:00 AM to 11:00 PM; one look every 15 seconds, on the price alerts' timer (alert-watch.js)
+//   WHAT    the Zerodha login at 8:30, 8:50 and 9:10; the live prices; saves; free disk; learning and backups; the recorder
+//   HOW OFTEN  once when it begins and once when it is over; one that comes and goes is told at most every 30 minutes
+//   WHERE   `tell` (app.js): the bell in the app, Telegram and WhatsApp when they are set up, and e-mail when it is
+//
+// It reads only. What it has told is kept, so a restart in the middle of a trouble neither repeats it nor forgets its end.
+
+const fs = require("node:fs");
+
+const NAME = "system/ops-watch.json"; // { login: { date, told: [510, …] }, kinds: { feed: { since, saidAt, told } }, behind: { duty: since } }
+const IST = 5.5 * 3600000;
+const MIN = 60000;
+const FROM = 7 * 60;
+const TO = 23 * 60;
+const AGAIN_MS = 30 * MIN;
+const LOGIN_AT = [8 * 60 + 30, 8 * 60 + 50, 9 * 60 + 10];
+const LOGIN_FOR = 20; // minutes: a server that starts a little late still says it
+const OPEN = 9 * 60 + 15;
+const CLOSE = 15 * 60 + 30;
+const SILENT_MS = 30000;
+const DISK_GB = 3;
+const OVERDUE_MS = 12 * 3600000;
+const RECORDER_MS = 5 * MIN;
+
+const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
+const minuteOf = (ms) => Math.floor(((ms + IST) % 86400000) / MIN);
+const ago = (ms) => (ms < 90000 ? `${Math.round(ms / 1000)} seconds` : `${Math.round(ms / MIN)} minutes`);
+
+class OpsWatch {
+  /**
+   * @param tell       ({ id, level, title, body, over }) → the message goes out on every channel there is
+   * @param page       the private area's address, for "open … and log in"
+   * @param freeBytes  () → free bytes where the data is kept
+   */
+  constructor({ docs = null, market = null, recorder = null, supervisor = null, dataDir = "", freeBytes = null, isTradingDay = () => true, tell = () => {}, page = "/vdesk", now = () => Date.now(), log = console } = {}) {
+    Object.assign(this, { docs, market, recorder, supervisor, isTradingDay, tell, page, now, log });
+    this.freeBytes =
+      freeBytes ||
+      (() => {
+        const s = fs.statfsSync(dataDir);
+        return s.bavail * s.bsize;
+      });
+    this.seenFrom = 0; // the first look of this session with stocks asked for: a stream that never spoke is counted from here
+    // each check: undefined = cannot be said now, "" = in order, else what is wrong. `hold`: it must last this long before it is told
+    this.checks = [
+      { id: "feed", title: "Live prices have stopped", over: "Live prices are back", level: "danger", read: (t, m) => this._feed(t, m) },
+      { id: "recorder", title: "The market is not being recorded", over: "The market is being recorded again", level: "warn", hold: RECORDER_MS, read: (t, m) => this._recorder(t, m) },
+      { id: "save", title: "A record could not be saved", over: "Everything is saved again", level: "danger", hold: MIN, read: () => this._save() },
+      { id: "disk", title: "The server's disk is nearly full", over: "The server has disk space again", level: "danger", read: () => this._disk() },
+      { id: "duty", title: "Learning or a backup did not finish", over: "Learning and backups are up to date again", level: "warn", read: (t) => this._duty(t) },
+    ];
+    this.s = (docs && docs.read(NAME, null)) || {};
+    this.s.kinds = this.s.kinds || {};
+    this.s.behind = this.s.behind || {};
+    delete this.s.kinds.save; // what waited to be saved left with the process before this one: its end cannot be known
+  }
+
+  /** One look. @returns the messages sent */
+  look() {
+    const t = this.now();
+    const m = minuteOf(t);
+    if (!this.isTradingDay(istDate(t)) || m < FROM || m >= TO) return [];
+    this.out = [];
+    this.changed = false;
+    this._login(t, m);
+    for (const c of this.checks) this._one(c, t, m);
+    if (this.changed && this.docs) this.docs.write(NAME, this.s);
+    return this.out;
+  }
+
+  _one(c, t, m) {
+    let wrong;
+    try {
+      wrong = c.read(t, m);
+    } catch (err) {
+      return; // a check that cannot be made says nothing
+    }
+    const k = this.s.kinds[c.id];
+    if (!wrong) {
+      if (!k || !k.since) return;
+      // told and over: say so. Not told (it passed in a moment), or not to be known any more (the session ended): no word
+      if (k.told && wrong === "") this._say({ id: c.id, level: "ok", title: c.over, body: `It lasted ${ago(t - k.since)}.`, over: true }, t);
+      this.s.kinds[c.id] = { saidAt: k.saidAt || 0 };
+      this.changed = true;
+      return;
+    }
+    const cur = k && k.since ? k : { since: t, saidAt: (k && k.saidAt) || 0, told: false };
+    if (cur !== k) {
+      this.s.kinds[c.id] = cur;
+      this.changed = true;
+    }
+    if (cur.told || t - cur.since < (c.hold || 0) || t - cur.saidAt < AGAIN_MS) return;
+    cur.told = true;
+    cur.saidAt = t;
+    this.changed = true;
+    this._say({ id: c.id, level: c.level, title: c.title, body: wrong, over: false }, t);
+  }
+
+  _say(msg, t) {
+    const x = { ...msg, at: new Date(t).toISOString() };
+    this.out.push(x);
+    this.log.log(`[ops] ${x.title}: ${x.body}`);
+    Promise.resolve()
+      .then(() => this.tell(x))
+      .catch((err) => this.log.error(`[ops] could not tell: ${err && err.message ? err.message : err}`));
+  }
+
+  /* ---------------------------------------------------------------- the checks */
+  /** Not logged in at 8:30, 8:50 and 9:10: once each. */
+  _login(t, m) {
+    const at = [...LOGIN_AT].reverse().find((x) => m >= x && m < x + LOGIN_FOR);
+    if (!at) return;
+    const k = this.market && this.market.kiteState ? this.market.kiteState() : null;
+    if (!k || !k.configured || k.connected) return;
+    const date = istDate(t);
+    if (!this.s.login || this.s.login.date !== date) this.s.login = { date, told: [] };
+    if (this.s.login.told.includes(at)) return;
+    this.s.login.told.push(at);
+    this.changed = true;
+    const left = OPEN - m;
+    this._say({ id: "login", level: at === LOGIN_AT[0] ? "warn" : "danger", title: "Zerodha is not logged in", body: `Open ${this.page} and log in${left > 0 ? ` before 9:15 (${left} minutes left)` : " now"}: every live price, the recorder and the guards wait for it.`, over: false }, t);
+  }
+
+  _live(m) {
+    return m >= OPEN && m < CLOSE && Boolean(this.market) && this.market.mode() === "kite";
+  }
+
+  /** No tick on the stream for 30 seconds while stocks are asked for. */
+  _feed(t, m) {
+    const tk = this.market && this.market.ticker;
+    if (!tk || !this._live(m) || !tk.refs || !tk.refs.size) {
+      this.seenFrom = 0;
+      return undefined;
+    }
+    if (!this.seenFrom || istDate(this.seenFrom) !== istDate(t)) this.seenFrom = t;
+    const quiet = t - Math.max(tk.tickAt || 0, this.seenFrom);
+    if (quiet < SILENT_MS) return "";
+    if (tk.state === "denied") return `Zerodha refused the stream. Open ${this.page} and log in to Kite again.`;
+    return `No price has come in for ${ago(quiet)}. What the screen shows is old: use Kite until prices move again. The desk reconnects by itself.`;
+  }
+
+  _recorder(t, m) {
+    if (!this.recorder || m < OPEN + 2 || m >= CLOSE) return undefined;
+    const st = this.recorder.status();
+    if (st.state === "needs-zerodha") return `Zerodha is not logged in. Open ${this.page} and log in: minutes missed cannot be read afterwards.`;
+    if (st.state !== "recording") return undefined;
+    const last = st.today && st.today.last ? Date.parse(st.today.last) : 0;
+    if (t - last < RECORDER_MS) return "";
+    return `No minute has been read ${last ? `for ${ago(t - last)}` : "yet today"}${
+      st.error
+        ? ` (${String(st.error)
+            .replace(/^\S+Z /, "")
+            .slice(0, 120)})`
+        : ""
+    }. Minutes missed cannot be read afterwards: see ${this.page} → Automation.`;
+  }
+
+  _save() {
+    if (!this.docs || typeof this.docs.unsaved !== "function") return undefined;
+    const u = this.docs.unsaved();
+    if (!u) return "";
+    return `The database did not take ${u.names.slice(0, 3).join(", ")}${u.names.length > 3 ? ` and ${u.names.length - 3} more` : ""} (${String(u.error).slice(0, 100)}). It is tried again every minute. Do not restart the server before it is saved; check that MongoDB runs.`;
+  }
+
+  _disk() {
+    const gb = this.freeBytes() / 1073741824;
+    if (!Number.isFinite(gb)) return undefined;
+    return gb >= DISK_GB ? "" : `${gb.toFixed(1)} GB is free. Delete old backups under ${this.page} → Data & backups, or logs with "pm2 flush": a full disk stops every save.`;
+  }
+
+  /** A duty of the supervisor that failed, or has been behind for half a day (what waits for the login or the close is not counted). */
+  _duty(t) {
+    if (!this.supervisor) return undefined;
+    if (this._dutyAt && t - this._dutyAt < 5 * MIN) return this._dutyWas; // asking every duty takes a moment
+    this._dutyAt = t;
+    const duties = this.supervisor.status().duties;
+    const was = this.s.behind;
+    this.s.behind = Object.fromEntries(duties.filter((d) => d.state === "behind").map((d) => [d.id, was[d.id] || t]));
+    if (JSON.stringify(was) !== JSON.stringify(this.s.behind)) this.changed = true;
+    const bad = duties.filter((d) => d.state === "failed" || t - (this.s.behind[d.id] || t) > OVERDUE_MS);
+    this._dutyWas = bad.length
+      ? `${bad
+          .slice(0, 3)
+          .map((d) => `${d.name}: ${d.state === "failed" ? `failed (${String(d.lastError).slice(0, 100)})` : `waiting since ${new Date(this.s.behind[d.id] + IST).toISOString().slice(11, 16)} (${d.reason})`}`)
+          .join("; ")}${bad.length > 3 ? `; and ${bad.length - 3} more` : ""}. It is tried again by itself: see ${this.page} → Automation.`
+      : "";
+    return this._dutyWas;
+  }
+
+  /** What is wrong now, for Site health. */
+  status() {
+    return Object.entries(this.s.kinds)
+      .filter(([, k]) => k.since && k.told)
+      .map(([id, k]) => ({ id, title: this.checks.find((c) => c.id === id).title, since: new Date(k.since).toISOString() }));
+  }
+}
+
+module.exports = { OpsWatch, NAME };

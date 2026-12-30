@@ -11,13 +11,14 @@ const KIND_TEXT = [
   ["alerts", "Price alerts"],
   ["risk", "Risk guard locks the day"],
   ["dayReport", "The 3:45 PM day report"],
+  ["ops", "The desk needs you: login missing, prices stopped, a save or backup failed"],
 ];
 
 export default function NotifyCard() {
   const [st, setSt] = useState(null);
   const [token, setToken] = useState("");
   const [chat, setChat] = useState("");
-  const [kinds, setKinds] = useState({ alerts: true, risk: true, dayReport: true });
+  const [kinds, setKinds] = useState({});
   const [busy, setBusy] = useState("");
   const [msg, setMsg] = useState({ kind: "", text: "" });
   const [watch, setWatch] = useState(null);
