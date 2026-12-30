@@ -7,7 +7,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 
 const { analyze } = require("../market/analyze");
-const { replayDay, replayDayAsync, combine, DEFAULT_COST_PCT, LABEL } = require("../market/replay");
+const { replayDay, replayDayAsync, combine, defaultCostPct, LABEL } = require("../market/replay");
 
 const DATE = "2026-11-12";
 const dayN = (i) => new Date(Date.UTC(2018, 0, 1) + i * 86400000).toISOString().slice(0, 10);
@@ -57,7 +57,7 @@ const near = (a, b, eps = 0.011) => Math.abs(a - b) <= eps;
 test("the replay reads the engine at every 5-minute close, and respects the clock", () => {
   assert.equal(full.available, true);
   assert.equal(full.date, DATE);
-  assert.equal(full.costPct, DEFAULT_COST_PCT);
+  assert.equal(full.costPct, defaultCostPct());
   assert.equal(full.steps.length, 75);
   assert.deepEqual([full.steps[0].t, full.steps[74].t], ["09:20", "15:30"]);
   // nothing in the first fifteen minutes, nothing new after 2:45 PM, and no call once the market has closed
@@ -98,7 +98,7 @@ test("each fresh 'in play' call becomes one trade: entered at that close, stop o
     if (t.why === "stop") assert.ok(t.r <= -0.98);
     if (t.why === "square-off") assert.equal(t.exitAt, "15:10"); // the last bar before the 3:12 PM square-off (since 3 August 2026)
     // costs: an assumed share of the position's value, expressed against the risk taken
-    assert.ok(near(t.costR, ((DEFAULT_COST_PCT / 100) * t.entry) / Math.abs(t.entry - t.stop), 0.02));
+    assert.ok(near(t.costR, ((defaultCostPct() / 100) * t.entry) / Math.abs(t.entry - t.stop), 0.02));
     assert.ok(near(t.netR, t.r - t.costR));
     assert.equal(t.risk, undefined, "internal fields are not sent out");
   }

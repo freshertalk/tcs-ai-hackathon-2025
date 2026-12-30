@@ -10,6 +10,7 @@
 
 const { spawn } = require("child_process");
 const { deadline } = require("./heal");
+const COSTS = require("./market/costs");
 
 const pause = () => new Promise((r) => setImmediate(r));
 
@@ -20,7 +21,8 @@ const pause = () => new Promise((r) => setImmediate(r));
  * @returns what the work returned
  */
 async function runBeside({ file, parts, on = {}, log = console, label = "the job", heapMB = 1536, maxMs = 15 * 60000 }) {
-  const p = spawn(process.execPath, [`--max-old-space-size=${heapMB}`, file], { stdio: ["pipe", "ignore", "pipe", "ipc"], windowsHide: true });
+  const slip = COSTS.slipSource(); // the costs there are the costs here (30 Dec 2026)
+  const p = spawn(process.execPath, [`--max-old-space-size=${heapMB}`, file], { stdio: ["pipe", "ignore", "pipe", "ipc"], windowsHide: true, env: { ...process.env, DESK_SLIP_PCT: slip.measured ? String(slip.pct) : "" } });
   let said = "";
   let over = false;
   p.stderr.on("data", (x) => (said = (said + x).slice(-2000)));
@@ -61,6 +63,7 @@ async function runBeside({ file, parts, on = {}, log = console, label = "the job
 
 /** In the process: `work(messages, send, log)` gets what the server hands over; what it returns goes back. */
 function serve(work) {
+  if (process.env.DESK_SLIP_PCT) COSTS.useSlip(Number(process.env.DESK_SLIP_PCT));
   try {
     require("os").setPriority(10); // the desk comes first
   } catch (_) {

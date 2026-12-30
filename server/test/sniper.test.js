@@ -351,14 +351,20 @@ test("a proved early exit reaches the Exit Guard for a losing real shot, and say
   assert.equal(R.protect(pos, { now: 2e6, last: 797, bid: 796.95, ask: 797 }, { on: true, tradeCap: 5000, lock: null, stop: 792, stopSide: "BUY", leave: null }, null).breach, false);
 });
 
-test("twenty real fills set the slippage the costs use; simulated ones never do", async (t) => {
+test("the shots' fills are shown real beside simulated; the figure in the costs is the one measured on every real order", async (t) => {
   const s = await desk(t);
   for (let i = 0; i < 30; i += 1) s.sniper.slip({ symbol: "SBIN", side: "BUY", kind: "entry", expected: 100, filled: 100.2, paper: true });
   assert.equal(s.view().slippage.measured, false);
   for (let i = 0; i < 20; i += 1) s.sniper.noteOrder({ order_id: `o${i}`, status: "COMPLETE", order_type: "SL-M", trigger_price: 100, average_price: 99.95, transaction_type: "SELL", tradingsymbol: "SBIN", filled_quantity: 10 });
   s.sniper.noteOrder({ order_id: "o19", status: "COMPLETE", order_type: "SL-M", trigger_price: 100, average_price: 90, transaction_type: "SELL", tradingsymbol: "SBIN" });
   const x = s.view().slippage;
-  assert.deepEqual([x.measured, x.used, x.real.n, x.real.stop.n], [true, 0.05, 20, 20]);
+  assert.deepEqual([x.measured, x.used, x.from, x.real.n, x.real.stop.n, x.real.avgPct], [false, 0.02, "assumed", 20, 20, 0.05]);
+  // 30 Dec 2026: server/realfeedback.js measures it on all the owner's orders, not on the shots alone
+  const COSTS = require("../market/costs");
+  t.after(() => COSTS.useSlip(null));
+  COSTS.useSlip(0.06, "measured on 42 of your own orders over 9 sessions");
+  const y = s.view().slippage;
+  assert.deepEqual([y.measured, y.used, y.from], [true, 0.06, "measured on 42 of your own orders over 9 sessions"]);
 });
 
 test("today's own high is a level only once it is a quarter of an hour old: a break does not stop itself", () => {

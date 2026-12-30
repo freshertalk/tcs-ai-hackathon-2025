@@ -30,7 +30,7 @@ const STEP_MS = 5 * 60000;
 const { exitHmFor } = require("./session");
 // Brokerage, STT, exchange fees, GST and stamp duty on an intraday round trip, as a share
 // of the position's value. An assumption, not a quote: the contract note is the truth.
-const DEFAULT_COST_PCT = require("./costs").roundTripPct(); // charges on ₹1 lakh and the slippage of two market orders (0.1 before 30 Dec 2026)
+const defaultCostPct = () => require("./costs").roundTripPct(); // charges on ₹1 lakh and the slippage of two market orders (0.1 before 30 Dec 2026)
 const LABEL = {
   long: "LONG in play",
   short: "SHORT in play",
@@ -56,7 +56,7 @@ const pct = (a, b) => (num(a) && num(b) && b !== 0 ? ((a - b) / b) * 100 : null)
  * @param costPct   assumed cost of a round trip, in percent of the position's value
  * @returns { available, date, costPct, day, steps, changes, trades, summary }
  */
-function* run({ analysis, candles, bars, prior = [], circuit = null, costPct = DEFAULT_COST_PCT }) {
+function* run({ analysis, candles, bars, prior = [], circuit = null, costPct = defaultCostPct() }) {
   if (!analysis || !analysis.enoughData || !Array.isArray(candles) || candles.length === 0) {
     return { available: false, reason: (analysis && analysis.message) || "Not enough price history to replay the day." };
   }
@@ -283,4 +283,4 @@ function combine(rows) {
   return { totals, curve };
 }
 
-module.exports = { lastBarIn, replayDay, replayDayAsync, combine, DEFAULT_COST_PCT, LABEL };
+module.exports = { lastBarIn, replayDay, replayDayAsync, combine, defaultCostPct, LABEL };

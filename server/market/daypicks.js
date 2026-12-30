@@ -30,7 +30,7 @@ const { exitMinFor } = require("./session");
 const IST = 5.5 * 3600 * 1000;
 const BAR = 5 * 60000;
 const OPEN_MIN = 9 * 60 + 15;
-const COST_PCT = COSTS.roundTripPct(); // a round trip on ₹1 lakh: the charges, and the slippage of two market orders (0.08 before 30 Dec 2026)
+const costPctNow = () => COSTS.roundTripPct(); // a round trip on ₹1 lakh: the charges, and the slippage of two market orders (0.08 before 30 Dec 2026)
 const ELIGIBLE = { price: 50, turnoverCr: 50, atrPct: 1.5, moveAtr: 0.6, rvol: 1.0 };
 const MIN_CALL = 45; // the rule score a stock needs to become a call
 const MIN_MARGIN = 12; // and how far one side must be ahead of the other
@@ -492,7 +492,7 @@ function planFor(r, side, levels = levelsFor(r)) {
  * The stop and the target are checked bar by bar; a bar holding both counts as the stop. Before the broker's square-off the call is closed.
  * @returns { result: "target"|"stop"|"time"|"open", exit, grossR, netR, win, ret5, ret15, ret30, mfeR, maeR, minutes }
  */
-function outcome(bars, { side, entry, stop, target, at }, { len = BAR, costPct = COST_PCT, done = true } = {}) {
+function outcome(bars, { side, entry, stop, target, at }, { len = BAR, costPct = costPctNow(), done = true } = {}) {
   const s = side;
   const risk = Math.abs(entry - stop) || entry * 0.005;
   const after = barsSince(bars, at, { len });
@@ -790,7 +790,9 @@ module.exports = {
   MIN_CALL,
   MIN_MARGIN,
   DECIDE,
-  COST_PCT,
+  get COST_PCT() {
+    return costPctNow();
+  },
   FEATURES,
   BANDS,
   CUM_SHARE,

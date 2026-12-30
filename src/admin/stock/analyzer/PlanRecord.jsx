@@ -79,6 +79,85 @@ function Table({ title, sub, rows, first }) {
   );
 }
 
+const pctText = (v, d = 2) => (isNum(v) ? `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v).toFixed(d)}%` : "—");
+
+/**
+ * 30 Dec 2026: the owner's own trades at Zerodha and what their orders gave away (server/realfeedback.js). A card of its own: real trades
+ * and the plans followed on bars are never one number. @param own board().own, or null for anyone but the owner
+ */
+export function OwnTrades({ own }) {
+  if (!own) return null;
+  const { trades: t, slippage: s } = own;
+  const cuts = [
+    ["Grade", t.byGrade],
+    ["Set-up", t.bySetup],
+    ["Entered", t.byTime],
+  ].filter(([, rows]) => rows.length);
+  const gave = [...s.byType, ...s.bySide, ...s.byTime];
+  return (
+    <section className="an-card pr">
+      <header className="an-card__head">
+        <div>
+          <h3>Your own trades, last {own.days} days</h3>
+          <p>{t.all.text.charAt(0).toUpperCase() + t.all.text.slice(1)}</p>
+        </div>
+      </header>
+      <div className="pr-grid">
+        {cuts.map(([first, rows]) => (
+          <table className="pr-table" key={first} aria-label={`Your own trades by ${first.toLowerCase()}`}>
+            <thead>
+              <tr>
+                <th scope="col">{first}</th>
+                <th scope="col">Trades</th>
+                <th scope="col">Won</th>
+                <th scope="col">Each</th>
+                <th scope="col">In all</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.id}>
+                  <th scope="row">
+                    {r.label}
+                    <small className={`pr-stand is-${r.proof === "proven" ? "up" : r.proof === "losing" ? "down" : "flat"}`}>{r.proof === "losing" ? "Losing" : STANDING[r.proof]}</small>
+                  </th>
+                  <td data-tip={`Over ${r.sessions} session${r.sessions === 1 ? "" : "s"}`}>{r.n}</td>
+                  <td>{r.wonPct}%</td>
+                  <td className={`is-${toneOf(r.avgPct)}`}>{pctText(r.avgPct)}</td>
+                  <td className={`is-${toneOf(r.net)}`}>{rupeeText(r.net) || "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ))}
+        {gave.length > 0 && (
+          <table className="pr-table" aria-label="What your orders gave away">
+            <thead>
+              <tr>
+                <th scope="col">Slippage</th>
+                <th scope="col">Orders</th>
+                <th scope="col">Each</th>
+              </tr>
+            </thead>
+            <tbody>
+              {gave.map((r) => (
+                <tr key={r.id}>
+                  <th scope="row">{r.label}</th>
+                  <td>{r.n}</td>
+                  <td>{pctText(r.avgPct, 3)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+      <p className="pr-rule">
+        Slippage counted in the desk’s costs: {s.inUsePct}% a side, {s.text}. It is the fill against the price shown when you sent the order (a stop-loss: against its trigger); plus is worse. {own.rule}
+      </p>
+    </section>
+  );
+}
+
 export default function PlanRecord({ onOpen = null }) {
   const gate = usePartGate(); // behind a hidden tab it stops asking
   const [s, setS] = useState(() => {
@@ -175,6 +254,8 @@ export default function PlanRecord({ onOpen = null }) {
         ) : null}
         <p className="pr-rule">{rv.rule}</p>
       </section>
+
+      <OwnTrades own={d.own} />
 
       <section className="an-card pr">
         <header className="an-card__head">

@@ -104,6 +104,7 @@ class TradeCore {
     this.lab = null; // server/gradelab.js: the odds table, learned weights and proven ideas
     this.onNeed = null; // (symbol, card) => void — the need-based AI listens here (ai/need.js decides)
     this.onTick = null; // async () => void — run once a minute after the core's own work (the news read is graded there)
+    this.own = null; // server/realfeedback.js: the owner's own real trades, said beside the desk's record and never counted in it
     this._last = new Map(); // symbol -> { at, card }: the newest card of each stock (the news need test reads it)
   }
 
@@ -402,7 +403,7 @@ class TradeCore {
     const id = plan ? `${b.date}|${symbol}|${plan.side}|${kindOf(b)}` : null;
     if (record && plan && (grade.grade !== "none" || b.losing)) this._record(id, b, plan, grade, ai, source);
     const kept = id ? this._recs().get(id) : null;
-    const rv = this._reviewLite(kindOf(b), grade.grade);
+    const rv = { ...this._reviewLite(kindOf(b), grade.grade), own: owner && this.own ? this.own.line({ grade: grade.grade, setup: kindOf(b) }) : "" };
     const tradingOn = acct ? acct.tradingOn : null;
     Object.assign(out, {
       ...grade,
@@ -607,6 +608,7 @@ class TradeCore {
         .reverse()
         .map((c) => ({ id: c.id, at: c.at, symbol: c.symbol, side: c.side, setup: name(c), grade: c.grade, entry: c.entry, stop: c.stop, target: c.target, ...(owner ? { took: Boolean(c.took), paper: Boolean(c.paper), qty: c.qty || null } : {}), ai: c.ai, outcome: c.outcome ? { how: c.outcome.how, r: c.outcome.r, price: c.outcome.price, rupees: c.qty && num(c.outcome.r) ? Math.round(c.outcome.r * c.riskPerShare * c.qty) : null } : null })),
       review: this.review({ days }),
+      own: owner && this.own ? this.own.view() : null,
       days,
       core: core.map((c) => ({ id: c.id, name: c.name, what: c.what, proof: c.proof, source: c.source, n: c.n, avgR: c.avgR, why: c.why })),
       dropped: core.dropped || [],

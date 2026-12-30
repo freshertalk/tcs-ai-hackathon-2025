@@ -32,6 +32,7 @@ class JournalCapture {
     this.timer = null;
     this.busy = false;
     this.last = { at: null, day: null, trades: 0, added: 0, error: "" };
+    this.after = null; // () => void, after each read (30 Dec 2026: realfeedback.js measures the new fills)
   }
 
   start() {
@@ -72,6 +73,13 @@ class JournalCapture {
         /* the estimate stays */
       }
       j.markCaptured(day, trades.length);
+      if (typeof this.after === "function") {
+        try {
+          this.after();
+        } catch (err) {
+          this.log.error(`[journal] what followed the capture: ${err && err.message ? err.message : err}`);
+        }
+      }
       const snap = j.snapshot(this.now());
       this.last = { at: new Date(this.now()).toISOString(), day, trades: trades.length, added, error: "", snapshot: snap.saved };
       if (added) this.log.log(`[journal] captured ${added} new fill${added === 1 ? "" : "s"} from Kite (${trades.length} today)`);

@@ -19,6 +19,7 @@ const O = require("./market/shotodds");
 const X = require("./market/shotrules");
 const { istMs } = require("./trading/service");
 const T = require("./market/tradecore");
+const COSTS = require("./market/costs");
 const SU = require("./market/setups");
 const { sectorOf } = require("./market/sectors");
 const { sessionFor, squareOffAt, exitMinFor } = require("./market/session");
@@ -681,10 +682,12 @@ class Sniper {
 
   /* ------------------------------------------------------------------------------------------- slippage */
   _slipPct() {
-    const s = this.docs.read(SLIP, null);
-    return s && s.slipPct > 0 ? s.slipPct : this._measured && this._measured.slipPct > 0 ? this._measured.slipPct : 0.02;
+    return COSTS.slipPct();
   }
-  /** One fill against the price expected. Real fills only move the figure the costs use, and only once there are twenty. */
+  /**
+   * One fill against the price expected, kept for the board. 30 Dec 2026: the figure the costs use is no longer worked out here from the
+   * shots alone; it is measured on every real order of the owner (server/realfeedback.js), which writes it into this record.
+   */
   slip({ symbol, side, kind, expected, filled, qty = 0, paper = false }) {
     const pct = S.slipOf({ side, expected, filled });
     if (pct === null || Math.abs(pct) > 5) return null;
@@ -692,8 +695,7 @@ class Sniper {
     const now = this.now();
     const rows = [...(cur.rows || []), { at: now, min: minuteOf(now), symbol, side, kind, expected: r2(expected), filled: r2(filled), qty, pct, paper: Boolean(paper) }].slice(-600);
     const real = rows.filter((r) => !r.paper);
-    const mean = real.length ? real.reduce((a, r) => a + r.pct, 0) / real.length : 0;
-    this.docs.write(SLIP, { rows, n: real.length, slipPct: real.length >= 20 ? Math.max(0.01, Math.round(mean * 1000) / 1000) : null, at: new Date(now).toISOString() });
+    this.docs.write(SLIP, { ...cur, rows, n: real.length, at: new Date(now).toISOString() });
     return pct;
   }
   /** A real stop order that filled (Zerodha's stream): expected at its trigger. */
@@ -713,7 +715,8 @@ class Sniper {
       return [...m].map(([k, l]) => ({ key: k, ...cut(l) })).sort((a, b) => b.n - a.n);
     };
     const real = rows.filter((r) => !r.paper);
-    return { used: this._slipPct(), measured: Boolean(s && s.slipPct), real: { ...cut(real), entry: cut(real.filter((r) => r.kind === "entry")), stop: cut(real.filter((r) => r.kind === "stop")) }, paper: cut(rows.filter((r) => r.paper)), byStock: by(real, (r) => r.symbol).slice(0, 12), byTime: by(real, (r) => S.bucketOf(r.min)) };
+    const src = COSTS.slipSource();
+    return { used: src.pct, measured: src.measured, from: src.measured ? src.text : (s && s.from) || src.text, real: { ...cut(real), entry: cut(real.filter((r) => r.kind === "entry")), stop: cut(real.filter((r) => r.kind === "stop")) }, paper: cut(rows.filter((r) => r.paper)), byStock: by(real, (r) => r.symbol).slice(0, 12), byTime: by(real, (r) => S.bucketOf(r.min)) };
   }
 
   /* ------------------------------------------------------------------------------------------- once a minute */

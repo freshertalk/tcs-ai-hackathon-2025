@@ -26,6 +26,7 @@
 // It is arithmetic on past prices: frequencies, not promises. On pure noise it must find
 // nothing — a test checks that it does. Nothing here changes any other reading.
 
+const COSTS = require("./costs");
 const I = require("./indicators");
 
 const NF = 13; // 12 state features + the opening gap
@@ -43,7 +44,17 @@ const PROOF = { A: { trades: 40, t: 2.5, expR: 0.05 }, B: { trades: 25, t: 1.5 }
 
 const KINDS = {
   swing: { id: "swing", horizon: 10, stopAtr: 1.5, targetAtr: 2.25, costPct: 0.25, spread: 5, usesGap: false },
-  day: { id: "day", horizon: 1, stopAtr: 0.6, targetAtr: null, costPct: require("./costs").roundTripPct(), spread: 2, usesGap: true },
+  day: {
+    id: "day",
+    horizon: 1,
+    stopAtr: 0.6,
+    targetAtr: null,
+    get costPct() {
+      return COSTS.roundTripPct(); // with the slippage in use now (measured, once there are enough real orders)
+    },
+    spread: 2,
+    usesGap: true,
+  },
 };
 const SIDES = ["long", "short"];
 

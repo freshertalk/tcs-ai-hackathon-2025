@@ -1357,6 +1357,31 @@ class TradingService {
     }
   }
 
+  /** The stock's last price on the stream, for an NSE share; null when there is none. Never asks Zerodha. */
+  _lastNow({ exchange, symbol }) {
+    try {
+      const q = exchange === "NSE" && this.market && typeof this.market._liveQuote === "function" ? this.market._liveQuote(symbol) : null;
+      return q && q.last > 0 ? q.last : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /**
+   * 30 Dec 2026 (server/realfeedback.js, hung here by the app for the owner's account): an order went, with the price the page showed at
+   * the press and the last price on the stream. What its fill gave away is measured against them later. It only takes a note: a
+   * fault in it never reaches the order.
+   */
+  _tellSent(r, order, { at, last, shown = null, opens = false, mixed = false } = {}) {
+    if (typeof this.onSent !== "function" || !r || !r.orderId || order.variety === "amo") return; // an after-market order fills tomorrow
+    const f = order.form;
+    try {
+      this.onSent({ id: String(r.orderId), at, exchange: order.exchange, symbol: order.symbol, side: order.side, product: order.product, type: f.order_type, qty: Number(f.quantity) || 0, limit: num(f.price) || null, trigger: num(f.trigger_price) || null, shown: num(shown) > 0 ? num(shown) : null, last, opens: Boolean(opens), ...(mixed ? { mixed } : {}) });
+    } catch (err) {
+      this.log.warn(`[trading] the order's price was not noted: ${err && err.message ? err.message : err}`);
+    }
+  }
+
   /** Did this write fail without a definite answer from Zerodha? (then it may have gone through) */
   _uncertain(err) {
     if (!err || err instanceof TradingError) return false;
@@ -1490,6 +1515,9 @@ class TradingService {
         // 30 Dec 2026: the record of what the desk calls stands on the ticket itself, before the press, and not only on the Desk
         if (order.product === "MIS" && !out.reduces && stand && st === (buy ? "long" : "short")) say(stand.act ? "info" : "warn", `The desk's own record: ${stand.text}.${stand.act ? "" : " Not proven: take it on paper, or with the smallest size."}`);
         else if (order.product === "MIS" && !out.reduces && st && !(buy ? /short/ : /long/).test(st)) say("warn", `The desk sees no entry on this side now: ${v.day.headline}.`);
+        // 30 Dec 2026: the owner's own trades of this kind, in a line of their own: real and followed trades are never one number
+        const own = order.product === "MIS" && typeof this.ownLine === "function" ? this.ownLine(order.symbol) : "";
+        if (own) say("info", own);
         if (st && ((buy && /short/.test(st)) || (!buy && /long/.test(st)))) say("warn", `The desk's live call reads the other way (${v.day.headline || st}). Two methods disagreeing is a reason for a smaller size or no trade.`);
       } catch (_) {
         /* no live call: no nudge */
@@ -1540,6 +1568,7 @@ class TradingService {
         if (input.reduceOnly === true) await this._mustClose(order);
         this._requireOn(); // the switch may have been turned off while the checks ran (audit L9)
         const startedAt = this.now();
+        const last = this._lastNow(order);
         let r;
         try {
           r = await this._send(by, "place", { variety: order.variety, ...order.form }, () => this._client().place(order.variety, order.form));
@@ -1547,6 +1576,7 @@ class TradingService {
           if (err && err.uncertain) this._lost.push({ at: startedAt, exchange: order.exchange, symbol: order.symbol, product: order.product, side: order.side, quantity: order.quantity });
           throw err;
         }
+        this._tellSent(r, order, { at: startedAt, last, shown: input.refPrice, opens });
         if (input.reduceOnly === true && r && r.orderId) this._closer(r.orderId, { key: `${order.exchange}:${order.symbol}:${order.product}`, side: order.side });
         // the stop named with an entry is remembered for the day: the Exit Guard asks to close when the price reaches it
         if (shielded && shielded.risk && shielded.risk.named && num(input.stop) > 0) this._shieldRemember(order, num(input.stop), r && r.orderId);
@@ -1683,7 +1713,10 @@ class TradingService {
       const closing = o0 ? await this._mayChange(o0, form) : null;
       if (o0 && !closing) await this._guardChange(o0, form, input, by);
       this._requireOn();
+      const known = o0 ? { at: this.now(), last: this._lastNow(o0), shown: input.refPrice, mixed: Number(o0.filled) > 0 } : null; // part filled at the old price: not measured
       const r = await this._send(by, "modify", { id, variety, ...form }, () => this._client().modify(variety, id, form));
+      // a new price or type is measured from here on (one made smaller keeps the price it was sent with)
+      if (o0 && (form.order_type || form.price !== undefined || form.trigger_price !== undefined)) this._tellSent({ orderId: id }, { ...o0, variety, form: { order_type: o0.type, quantity: o0.quantity, price: o0.price, trigger_price: o0.trigger, ...form } }, known);
       if (closing) this._closer(String(id), closing);
       return r;
     };
@@ -2104,6 +2137,7 @@ class TradingService {
         const type = String(input.type || "MARKET").toUpperCase() === "LIMIT" ? "LIMIT" : "MARKET";
         const order = this._form({ exchange, symbol, product, side: plan.side, type, quantity: plan.want, price: input.price, protection: input.protection, tag: input.tag });
         await this._onStep(order, order.form);
+        const known = { at: this.now(), last: this._lastNow(order), shown: input.refPrice };
         let r;
         try {
           r = await this._send(by, "exit", { variety: order.variety, ...order.form }, () => this._client().place(order.variety, order.form));
@@ -2111,6 +2145,7 @@ class TradingService {
           if (changed.length) await this._afterFailedExit(by, err, ctx, changed);
           throw err;
         }
+        this._tellSent(r, order, known);
         if (r && r.orderId) {
           this._exitsSent.set(key, [...(this._exitsSent.get(key) || []), { at: this.now(), orderId: String(r.orderId), quantity: plan.want, held: plan.held }]);
           this._closer(r.orderId, { key, side: plan.side });
@@ -2180,6 +2215,7 @@ class TradingService {
           const qty = plan.want;
           try {
             const order = this._form({ exchange: p.exchange, symbol: p.symbol, product: p.product, side, type: "MARKET", quantity: qty });
+            const known = { at: this.now(), last: this._lastNow(order) };
             let r;
             try {
               r = await this._send(by, "exit (exit all)", { variety: "regular", ...order.form }, () => this._client().place("regular", order.form));
@@ -2187,6 +2223,7 @@ class TradingService {
               if (changed.length) await this._afterFailedExit(by, err, ctx, changed);
               throw err;
             }
+            this._tellSent(r, order, known);
             if (r && r.orderId) {
               this._exitsSent.set(key, [...(this._exitsSent.get(key) || []), { at: this.now(), orderId: String(r.orderId), quantity: qty, held: Math.abs(p.quantity) }]);
               this._closer(r.orderId, { key, side });

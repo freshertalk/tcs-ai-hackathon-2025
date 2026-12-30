@@ -2,7 +2,7 @@
 // tables — and it never asks an AI or sends an order (it only reads).
 import React from "react";
 import { render, screen, fireEvent } from "@testing-library/react";
-import PlanRecord, { daySentence, outcomeText, rText } from "./PlanRecord";
+import PlanRecord, { daySentence, outcomeText, OwnTrades, rText } from "./PlanRecord";
 
 const mockApi = jest.fn();
 jest.mock("../../api", () => ({ api: (...a) => mockApi(...a), peek: () => null }));
@@ -76,4 +76,24 @@ test("nothing graded and nothing finished: said plainly, no empty tables", async
   expect(await screen.findByText("No trade plan was graded today.")).toBeTruthy();
   expect(screen.getByText(/No plan has finished yet\./)).toBeTruthy();
   expect(screen.queryByRole("table")).toBeNull();
+});
+
+/* 30 Dec 2026: the owner's own trades, in a card of their own */
+const own = (o) => ({ n: 8, sessions: 6, wonPct: 50, avgPct: 0.04, net: 320, proof: "not proven", text: "8 trades over 6 sessions made 0.04% each after charges. Not proven yet.", ...o });
+const OWN = {
+  days: 200,
+  trades: { all: own(), byGrade: [own({ id: "B", label: "Grade B" })], bySetup: [], bySide: [], byTime: [own({ id: "open", label: "9:15–10:00", avgPct: -0.2, net: -900 })] },
+  slippage: { n: 12, inUsePct: 0.02, measured: false, text: "assumed; 12 of the 30 real orders and 3 of the 5 sessions needed to measure it are in", byType: [{ id: "market", label: "Market orders", n: 9, avgPct: 0.031 }], bySide: [], byTime: [] },
+  rule: "Kept apart from the desk's own plans above.",
+};
+
+test("the owner's own trades stand apart from the plans, with the slippage and where it comes from", () => {
+  const { rerender } = render(<OwnTrades own={OWN} />);
+  expect(screen.getByText("Your own trades, last 200 days")).toBeTruthy();
+  expect(screen.getByText("8 trades over 6 sessions made 0.04% each after charges. Not proven yet.")).toBeTruthy();
+  expect(screen.getByText("−₹900")).toBeTruthy();
+  expect(screen.getByText("+0.031%")).toBeTruthy();
+  expect(screen.getByText(/0\.02% a side, assumed; 12 of the 30 real orders/)).toBeTruthy();
+  rerender(<OwnTrades own={null} />);
+  expect(screen.queryByText(/Your own trades/)).toBeNull(); // another person's page has none
 });
