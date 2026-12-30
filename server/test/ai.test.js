@@ -1469,7 +1469,7 @@ test("automation over HTTP: every automatic system and every catch-up duty is li
   const r = await s.request("GET", "/api/admin/automation", { cookie: s.admin });
   assert.equal(r.status, 200, r.text);
   const ids = r.json.duties.map((d) => d.id);
-  for (const id of ["history", "forecaster-train", "forecaster-learn", "open-forecast", "setup-lab", "level-learner", "screener-history", "behaviour", "bench", "callcard-score"]) assert.ok(ids.includes(id), `${id} is a duty`);
+  for (const id of ["history", "forecaster-train", "forecaster-learn", "open-forecast", "setup-lab", "level-learner", "screener-history", "behaviour", "bench", "callcard-score", "ai-opinions"]) assert.ok(ids.includes(id), `${id} is a duty`);
   // the bench (phase 3, 4 Dec 2026): quiet hours only; reads stored bars, so it does not wait for the Zerodha login
   assert.equal(r.json.duties.find((d) => d.id === "bench").quietOnly, true);
   // the daily behaviour refresh (4 Dec 2026): waits for quiet hours, and without Zerodha it is not behind

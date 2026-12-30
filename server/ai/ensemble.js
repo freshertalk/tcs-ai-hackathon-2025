@@ -28,13 +28,14 @@
 // not a probability of profit and nothing here can promise a winning trade.
 
 const crypto = require("crypto");
-const { makeClient } = require("./providers");
+const { makeClient, providerOf } = require("./providers");
 const { AiError } = require("./client");
 const { buildDirection } = require("../market/direction");
 const { buildOutlook } = require("../market/outlook");
 const { sheet } = require("./research");
 const { barStart } = require("../market/intraday");
 const G = require("./grounded");
+const { tell, trackOf, planOf } = require("./opinions");
 const KC = require("../market/situation");
 
 const SETTINGS_DEFAULT = { usePaid: true, paidDailyCap: 40, deadlineSec: 90 };
@@ -49,6 +50,7 @@ const LEAD_WEIGHT = 1.5;
 const ENGINE_WEIGHT = 3;
 const CONF = { low: 0.5, medium: 0.75, high: 1 };
 const MIN_DECIDED = 20;
+const WEIGHT_FLOOR = 0.4;
 
 const num = (x) => typeof x === "number" && Number.isFinite(x);
 const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
@@ -172,7 +174,7 @@ function weightFromRecord(t) {
   if (!t) return 1;
   const decided = (t.right || 0) + (t.wrong || 0);
   if (decided < MIN_DECIDED) return 1;
-  return clamp(1 + ((t.right || 0) / decided - 0.5) * 1.5, 0.4, 1.6);
+  return clamp(1 + ((t.right || 0) / decided - 0.5) * 1.5, WEIGHT_FLOOR, 1.6);
 }
 
 /** The plan of one side from the analysts that would take it, with the desk's plan as the base. */
@@ -366,6 +368,11 @@ class Ensemble {
   _weights(state) {
     const w = {};
     for (const [id, t] of Object.entries(state.tally)) w[id] = weightFromRecord(t);
+    // a model whose opinions, followed after costs, did worse than doing nothing counts at the floor (30 Dec 2026)
+    for (const id of new Set([...Object.keys(w), ...this.roster().analysts.map((a) => a.id), ...this.roster().fallbacks.map((a) => a.id)])) {
+      const t = trackOf(this.ai, null, id);
+      if (id !== "engine" && t && t.helps === false) w[id] = WEIGHT_FLOOR;
+    }
     return w;
   }
 
@@ -379,7 +386,17 @@ class Ensemble {
       ready: r.analysts.length > 0,
       paidRunsToday: st.day.date === today ? st.day.paid : 0,
       record: this._recordRows(st),
+      // every AI opinion with a direction, followed after costs (30 Dec 2026, server/ai/opinions.js)
+      opinions: this.ai.opinions ? this.ai.opinions.record((by) => this._nameOf(by)) : null,
     };
+  }
+
+  /** "company|model" as a reader knows it. */
+  _nameOf(by) {
+    const cut = String(by).indexOf("|");
+    const [pid, model] = [by.slice(0, cut), by.slice(cut + 1)];
+    const known = typeof this.ai.modelsFor === "function" && providerOf(pid) ? this.ai.modelsFor(pid).find((m) => m.id === model) : null;
+    return (known && known.name) || model;
   }
 
   _recordRows(st) {
@@ -698,7 +715,11 @@ class Ensemble {
           const { answer: r, problems } = await G.askTwice((more) => client.ask({ system, user: user + more, schema, maxTokens: 3500, effort: "low" }), (x) => voteProblems(x.data, sent));
           const v = { ...groundedVote(cleanVote(r.data), problems, sent), id: a.id, name: a.name, company: a.company, lead: true, usage: r.usage, cached: Boolean(r.cached), ms: Date.now() - t0 };
           votes.push(v);
-          job.analysts[i] = { ...job.analysts[i], status: "answered", bias: v.bias, confidence: v.confidence, summary: v.summary, reasons: v.reasons, risks: v.risks, change: v.change, low: v.low, high: v.high, long: v.long, short: v.short, ...(v.planNote ? { planNote: v.planNote } : {}), levels: v.levels, gap: v.gap, ms: v.ms, usage: v.usage };
+          // each vote is an opinion of its own: followed after costs every evening (server/ai/opinions.js)
+          const side = v.bias === "up" ? "long" : v.bias === "down" ? "short" : "avoid";
+          if (!v.cached) tell(ai, { feature: `ensemble-${kind}`, by: a.id, symbol, price: det.last, side, minutes: live ? 30 : null, ...(side === "avoid" || !v[side].take ? {} : planOf(v[side])) });
+          const track = trackOf(ai, `ensemble-${kind}`, a.id);
+          job.analysts[i] = { ...job.analysts[i], status: "answered", bias: v.bias, confidence: v.confidence, summary: v.summary, reasons: v.reasons, risks: v.risks, change: v.change, low: v.low, high: v.high, long: v.long, short: v.short, ...(v.planNote ? { planNote: v.planNote } : {}), levels: v.levels, gap: v.gap, ms: v.ms, usage: v.usage, ...(track ? { track: track.text, helps: track.helps } : {}) };
           break;
         } catch (err) {
           job.analysts[i] = { ...job.analysts[i], status: "failed", error: err && err.message ? err.message : "failed", ms: Date.now() - t0 };

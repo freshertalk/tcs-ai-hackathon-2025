@@ -1034,7 +1034,7 @@ function Answer({ m, fresh, last, onAsk, onRetry, busy, onFill = null }) {
                   <IcRetry />
                 </button>
               )}
-              <span className="tai-bar__note">{meta.engineOnly ? "Desk’s arithmetic" : "A second opinion, not advice"}</span>
+              <span className="tai-bar__note">{meta.engineOnly ? "Desk’s arithmetic" : meta.track || "A second opinion, not advice"}</span>
             </div>
             {last && onFill && meta.actionable && (
               // 11 Dec 2026: nothing is prepared by these: each writes the first words of an instruction in the box, for you to finish

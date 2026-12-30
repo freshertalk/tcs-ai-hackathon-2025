@@ -3371,6 +3371,19 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
           run: () => callcards.score(),
         },
         {
+          // added 30 Dec 2026: what the AI's opinions were worth after costs (server/ai/opinions.js), and AI Live / AI Research's own record
+          id: "ai-opinions",
+          name: "AI opinions: scored after costs",
+          every: 3600000,
+          what: "Follows every buy, sell or leave-it the AI gave about a finished session on that session's 1-minute bars, after charges and slippage, beside the desk's own call at the same moment; and scores the calls of AI Live and AI Research. One read-only request a stock. No AI, no order.",
+          quietOnly: true,
+          due: () => {
+            const n = ai.opinions.due().length;
+            return n ? `${n} session${n === 1 ? "" : "s"} of AI opinions without a result` : "";
+          },
+          run: () => withPriority("background", () => ai.opinions.score()),
+        },
+        {
           id: "level-learner",
           name: "Level learner",
           what: "Studies how the day's levels held on the sessions it has not studied yet (normally after each close).",

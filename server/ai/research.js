@@ -16,6 +16,7 @@ const crypto = require("crypto");
 const { AiError } = require("./client");
 const { buildDirection } = require("../market/direction");
 const G = require("./grounded");
+const { tell, trackOf } = require("./opinions");
 
 const KEEP = 20;
 const MAX_STOCKS = 12;
@@ -165,7 +166,8 @@ class Research {
   report(id) {
     const r = this._all().find((x) => x.id === id);
     if (!r) throw new AiError("No such research report.", "not_found", 404);
-    return r;
+    const first = r.stocks.find((s) => s.by);
+    return { ...r, track: r.model ? trackOf(this.ai, "research", first && first.by) : null };
   }
 
   /** Starts a research job and returns at once; the page follows it through status(). */
@@ -258,6 +260,9 @@ class Research {
             usage: answer.usage,
           };
           job.model = answer.model;
+          row.by = answer.askedOf || null;
+          const way = row.note.bias === "bullish" ? "long" : row.note.bias === "bearish" ? "short" : null;
+          if (way) tell(ai, { feature: "research", by: row.by, symbol, price: verdict.last, side: way, ...(({ entry, stop, targets }) => ({ entry, stop, target: targets[0] }))(G.planInText(row.note.plan[way])) });
         }
       } catch (err) {
         row.error = err && err.message ? err.message : "failed";

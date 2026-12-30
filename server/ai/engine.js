@@ -173,7 +173,9 @@ class Engine {
         return { ...hit.r, cached: true, cachedAt: new Date(hit.at).toISOString() };
       }
       if (!fresh && this.inflight.has(key)) return this.inflight.get(key);
-      const p = run("ask", a, () => client.ask(sent)).then((r) => {
+      const p = run("ask", a, () => client.ask(sent)).then((x) => {
+        // which company and model answered: kept beside the opinion it gave (ai/opinions.js) and named when it was not the first asked
+        const r = { ...x, provider: pid, askedOf: `${pid}|${model || client.model || ""}` };
         // what was just paid for is kept where every other feature can read it (ai/shared.js)
         if (this.ai.shared) {
           try {

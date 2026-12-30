@@ -46,6 +46,7 @@ const { Review } = require("./review");
 const { Decision } = require("./decision");
 const { Ensemble } = require("./ensemble");
 const G = require("./grounded");
+const { Opinions, tell, planOf } = require("./opinions");
 const { DayReview } = require("./dayreview");
 const { LearnWriter } = require("./learnai");
 require("../academy/prompts"); // Market Academy's writing instructions: registered with the brains like every other feature's
@@ -331,6 +332,7 @@ class AiService {
     this.journalReview = new Review(this); // "review" is taken: the score-and-learn step below
     this.decision = new Decision(this, checkPlan);
     this.dayReview = new DayReview(this); // Trade Analysis: one day's report, explained
+    this.opinions = new Opinions({ docs: this.docs, market, now: this.now, log }); // every opinion with a direction, scored after costs each evening
     this.ensemble = new Ensemble(this, { checkPlan }); // AI Live / AI Research: the analysts, weighed with the desk's own arithmetic
     this.brains = new Brains({ ai: this, docs: this.docs, now: this.now }); // the owner's standing instructions, added to every AI feature they belong to
     this.shared = new SharedResearch({ docs: this.docs, now: this.now }); // what the AI has already found, for every feature to read
@@ -1207,6 +1209,9 @@ class AiService {
       learnedAt: null,
     };
     this.journal.add(entry);
+    // 30 Dec 2026: its opinion for the session is written down and followed after costs (server/ai/opinions.js)
+    const day0 = plans.find((p) => p.horizon === "intraday");
+    if (day0 && (day0.action === "no_trade" || day0.checkStatus === "passed")) tell(this, { feature: "strategist", by: answer.askedOf, symbol, price: verdict.last, side: day0.action === "no_trade" ? "avoid" : day0.side, ...planOf(day0) });
     this.log.log(`[ai] strategy for ${symbol} (${h}) by ${answer.model}: ${answer.usage.inputTokens} in / ${answer.usage.outputTokens} out tokens`);
     this._recent.set(cacheKey, { at: this.now(), result: entry });
     if (this._recent.size > 50) this._recent.clear();

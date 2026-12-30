@@ -16,6 +16,7 @@
 
 const crypto = require("crypto");
 const G = require("./grounded");
+const { tell, trackOf, planOf } = require("./opinions");
 
 const NAME = "ai/decisions.json";
 const KEEP = 200;
@@ -113,8 +114,8 @@ class Decision {
   }
 
   list(symbol = null) {
-    const all = this._all();
-    return { configured: this.ai.configured(), decisions: (symbol ? all.filter((d) => d.symbol === symbol) : all).slice(0, 20) };
+    const all = (symbol ? this._all().filter((d) => d.symbol === symbol) : this._all()).slice(0, 20);
+    return { configured: this.ai.configured(), decisions: all, track: trackOf(this.ai, "decision", all[0] && all[0].by) };
   }
 
   async decide(symbol) {
@@ -147,6 +148,7 @@ class Decision {
         at: new Date(this.ai.now()).toISOString(),
         symbol,
         model: answer.model,
+        by: answer.askedOf || null,
         priceAt: verdict.last,
         live: Boolean(verdict.quoteLive),
         decision,
@@ -171,6 +173,8 @@ class Decision {
         usage: answer.usage,
       };
       this.ai.docs.write(NAME, [out, ...this._all()].slice(0, KEEP));
+      // followed after costs every evening (server/ai/opinions.js); "hold" is about a position it can not see
+      if (decision !== "hold" && horizon === "intraday") tell(this.ai, { feature: "decision", by: out.by, symbol, price: verdict.last, side: decision === "buy" ? "long" : decision === "sell" ? "short" : "avoid", ...planOf(plan) });
       this.ai.log.log(`[ai] decision for ${symbol} by ${answer.model}: ${decision} (${horizon}, ${out.confidence}) — ${answer.usage.inputTokens} in / ${answer.usage.outputTokens} out tokens`);
       return out;
     })();

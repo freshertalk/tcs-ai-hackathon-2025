@@ -121,7 +121,7 @@ class StockResearch {
       this.busy.add(key);
       this._figures(symbol)
         .then((f) => this.desk.review(f))
-        .then((x) => this._put(key, { symbol, at: new Date(this.now()).toISOString(), review: x.data, by: { company: x.company, model: x.model, free: x.free, auto: true } }))
+        .then((x) => this._put(key, { symbol, at: new Date(this.now()).toISOString(), review: x.data, by: { company: x.company, model: x.model, free: x.free, auto: true, id: x.by } }))
         .catch((err) => this._put(key, { symbol, at: new Date(this.now()).toISOString(), error: err && err.message ? err.message : "The free AI could not answer." }))
         .finally(() => this.busy.delete(key));
     }
@@ -133,6 +133,7 @@ class StockResearch {
         review: last ? last.review : null,
         by: last ? last.by : null,
         at: last ? last.at : null,
+        track: last ? this.desk.track(last.by && last.by.id) : null, // what its opinions were worth after costs (30 Dec 2026)
         current: Boolean(have && have.review),
         running: this.busy.has(key),
         error: have && !have.review ? have.error || null : null,
@@ -146,7 +147,7 @@ class StockResearch {
     mayChoose(this.desk.choices(), String(provider || "").slice(0, 20), isOwner);
     const key = `${symbol}|${istDate(this.now())}|${phaseOf(this.now())}`;
     const x = await this.desk.review(await this._figures(symbol), { provider: String(provider || "").slice(0, 20), model: String(model || "").slice(0, 120) });
-    const rec = { symbol, at: new Date(this.now()).toISOString(), review: x.data, by: { company: x.company, model: x.model, free: x.free, auto: false } };
+    const rec = { symbol, at: new Date(this.now()).toISOString(), review: x.data, by: { company: x.company, model: x.model, free: x.free, auto: false, id: x.by } };
     this._put(key, rec);
     return { review: rec.review, by: rec.by, at: rec.at, current: true };
   }

@@ -39,6 +39,7 @@ const { canSee } = require("./providers");
 const { deskVerdict } = require("./verdict");
 const G = require("./grounded");
 const { fitText } = G;
+const { tell, trackOf } = require("./opinions");
 const LINGO = require("./lingo"); // 11 Dec 2026: Hindi and Hinglish read for routing; names of companies read as symbols
 
 const MAX_Q = 4000; // characters of a question (it was 1500 before files could be attached)
@@ -1192,6 +1193,14 @@ class TradeAI {
     const st = this.settings();
     const why = models.length ? "The AI model did not answer just now" : !st.usePaid ? "TradeAI's AI model is switched off (TradeAI settings)" : st.paidToday >= st.paidDailyCap ? `Today's limit of ${st.paidDailyCap} model answers is reached (TradeAI settings)` : "No AI key is saved — the default model is Claude Sonnet 5.5; save the Anthropic key on the AI page";
     const ai = r.data ? grounded(this._clean(r.data), problems, ctx, wrong) : this.fallbackAnswer(q, data, why);
+    // 30 Dec 2026: a lean on one stock is written down and followed after costs every evening (server/ai/opinions.js)
+    const way = r.data && s0 && (plan.named || plan.symbols).length === 1 ? { up: "long", down: "short" }[ai.forecast.lean] : null;
+    if (way && !(r.tried || []).some((t) => t.ok && t.cached)) {
+      const m = /(\d+)\s*(?:-|–|to)?\s*(\d+)?\s*(min|hour|hr)/i.exec(ai.forecast.horizon);
+      const minutes = m ? Number(m[2] || m[1]) * (/^h/i.test(m[3]) ? 60 : 1) : null;
+      tell(this.ai, { feature: "tradeai", by: r.spec ? r.spec.id : null, symbol: s0, price: lastOf, side: way, minutes });
+    }
+    const track = r.spec ? trackOf(this.ai, "tradeai", r.spec.id) : null;
     // the desk's card beside the model's words (5 Dec 2026): the same engines the rest of DrishtiAI shows, drawn by the page
     let deskCard = null;
     try {
@@ -1200,7 +1209,7 @@ class TradeAI {
     } catch (_) {
       deskCard = null;
     }
-    const out = { ...ai, ...(deskCard ? { desk: deskCard } : {}), related: this.related(q, ai, data, plan), meta: { used, symbols: plan.symbols, tools: plan.tools, by: r.by, mergedBy: r.mergedBy, fallback: r.fallback, models: r.tried, usage, engineOnly: !r.data, tier: route.tier, intent: route.intent || null, why: route.why, effort: level.effort, agent: { steps: ag.steps, allowed: level.steps }, picked: this._pick(model) ? models[0].name : null, timing: tm, ms: Date.now() - t0 } };
+    const out = { ...ai, ...(deskCard ? { desk: deskCard } : {}), related: this.related(q, ai, data, plan), meta: { ...(track && track.helps === false ? { track: track.text } : {}), used, symbols: plan.symbols, tools: plan.tools, by: r.by, mergedBy: r.mergedBy, fallback: r.fallback, models: r.tried, usage, engineOnly: !r.data, tier: route.tier, intent: route.intent || null, why: route.why, effort: level.effort, agent: { steps: ag.steps, allowed: level.steps }, picked: this._pick(model) ? models[0].name : null, timing: tm, ms: Date.now() - t0 } };
     if (r.data && !hasFiles) {
       this._reuse.set(ckey, { at: this.ai.now(), dkey, reply: out });
       if (this._reuse.size > 200) this._reuse.delete(this._reuse.keys().next().value);

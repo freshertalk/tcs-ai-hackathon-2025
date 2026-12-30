@@ -14,6 +14,7 @@ const { providerOf, isFree, COMPANY_ORDER } = require("./providers");
 const { AiError } = require("./client");
 const { tag, askInTurn } = require("./engine");
 const G = require("./grounded");
+const { tell, trackOf } = require("./opinions");
 
 const FREE = "nvidia";
 const TIMEOUT = 150000;
@@ -95,6 +96,19 @@ class StockDesk {
     return { ready: companies.length > 0, free: free ? { id: free.id, name: free.name, model: free.model } : null, companies, setup: "Add your free NVIDIA key on the AI page (one key from build.nvidia.com): the analysis then runs by itself on NVIDIA's free models. A paid company can be chosen once its key is saved there." };
   }
 
+  /** Its stance as an opinion on the coming session, followed after costs every evening (server/ai/opinions.js). */
+  _tell(d, sections, by) {
+    const side = d && { bullish: "long", bearish: "short", avoid: "avoid" }[d.stance];
+    if (!side || !sections.symbol) return;
+    const p = side === "avoid" || !d.plan ? { entry: null, stop: null, targets: [] } : G.planInText(d.plan[side]);
+    tell(this.ai, { feature: "stock-research", by, symbol: sections.symbol, price: sections.quote && sections.quote.last, side, entry: p.entry, stop: p.stop, target: p.targets[0] });
+  }
+
+  /** The record beside a stored answer. */
+  track(by) {
+    return trackOf(this.ai, "stock-research", by);
+  }
+
   async review(figures, { provider = "", model = "" } = {}) {
     const pid = provider || FREE;
     if (!this._has(pid)) throw new AiError(pid === FREE ? this.choices().setup : `${(providerOf(pid) || { name: pid }).name} has no key saved on the AI page.`, "not_configured", 409);
@@ -122,7 +136,10 @@ class StockDesk {
         },
         (x) => planProblems(x.data, ctx)
       );
-      return { data: shown(r.data, ctx), provider: pid, company: providerOf(pid).name, model: r.servedBy || r.model || m, free: Boolean(isFree(pid)) };
+      const by = r.askedOf || `${pid}|${m}`;
+      const data = shown(r.data, ctx);
+      this._tell(data, sections, by);
+      return { data, by, provider: pid, company: providerOf(pid).name, model: r.servedBy || r.model || m, free: Boolean(isFree(pid)) };
     } catch (err) {
       last = err;
     }

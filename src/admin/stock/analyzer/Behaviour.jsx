@@ -64,7 +64,7 @@ function DecisionCard({ symbol }) {
     setErr("");
     try {
       const d = await api(`/api/admin/ai/decision/${encodeURIComponent(symbol)}`, { method: "POST", body: {} });
-      setSt({ configured: d.configured, decisions: d.decisions });
+      setSt({ configured: d.configured, decisions: d.decisions, track: d.track });
     } catch (e) {
       setErr(e.message);
     }
@@ -118,6 +118,7 @@ function DecisionCard({ symbol }) {
           )}
           {d.plan && d.plan.checks.filter((c) => !c.ok).map((c) => <p key={c.name} className="tr-note is-bad">{c.name}: {c.detail}</p>)}
           {d.planNote && <p className="vd-note">{d.planNote}</p>}
+          {st.track && <p className="vd-note">{st.track.text}</p>}
           {d.levelNotes && <p className="vd-note">{d.levelNotes}</p>}
           <div className="rs-cols">
             <div>
