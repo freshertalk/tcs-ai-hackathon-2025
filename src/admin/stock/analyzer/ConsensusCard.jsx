@@ -74,6 +74,21 @@ function Tile({ h, anchor }) {
   );
 }
 
+/** 30 Dec 2026: the forecast that leads, held against the simplest forecast of all: the price stays where it is. */
+function NoChange({ r }) {
+  const g = r.proven ? r.vsNoChange : r.forecasterVsNoChange;
+  if (!g || typeof g.gain !== "number") return null;
+  const beats = r.proven || g.proven;
+  const pctOf = `${Math.abs(Math.round(g.gain * 1000) / 10)}% ${g.gain >= 0 ? "less" : "more"}`;
+  return (
+    <small>
+      {" "}
+      The leading forecast missed {pctOf} than “no change” over {g.days} session{g.days === 1 ? "" : "s"}
+      {beats ? "." : ": not proven better, so do not trade on this price alone."}
+    </small>
+  );
+}
+
 /** The record: the blend and the forecaster alone, scored on the same forecasts. */
 function Record({ r, label }) {
   if (!r || !r.checks) return <li>{label}: no forecast checked yet — the forecaster's own numbers lead until the blend has a record.</li>;
@@ -81,6 +96,7 @@ function Record({ r, label }) {
     <li>
       {label}: {r.checks} checks over {r.days} session{r.days === 1 ? "" : "s"} — direction right <b>{pc(r.blend.dirAcc)}</b> for the blend, {pc(r.forecaster.dirAcc)} for the forecaster alone; average miss {r.blend.missAvg} against {r.forecaster.missAvg} usual moves{" "}
       <span className={`cs-proof ${r.proven ? "is-on" : ""}`}>{r.proven ? "blend proven" : "blend in trial"}</span>
+      <NoChange r={r} />
     </li>
   );
 }

@@ -13,9 +13,13 @@
 //             checks justify. Old checks fade slowly (FADE per check).
 //   THE BAND  the forecaster's own band, scaled by how the blend's misses compare with the forecaster's (bounded), and
 //             widened or narrowed by the early calls' momentum reading (a larger move building, or a quiet one).
-//   PROOF     every check scores the blend AND the forecaster alone on the same forecast. The blend's numbers lead only once
-//             it has at least MIN_CHECKS checks over MIN_DAYS sessions and misses less (by MIN_GAIN) without calling the
-//             direction worse; until then the forecaster's numbers lead and the blend is shown "in trial".
+//   PROOF     every check scores the blend, the forecaster alone and "no change" (the price stays where it is) on the same
+//             forecast. The blend's numbers lead only once it has at least MIN_CHECKS checks over MIN_DAYS sessions, misses less
+//             than the forecaster (by MIN_GAIN) AND less than "no change", and does not call the direction worse; until then
+//             the forecaster's numbers lead and the blend is shown "in trial".
+//             30 Dec 2026: beating the forecaster was enough before, and the forecaster itself hardly beats "no change"; and 150
+//             checks were counted as 150 pieces of evidence, though thirty stocks at 10:35 all follow the same market. Each
+//             session now counts once: its average gain is one number, and the sessions' gains must stand MIN_T errors above 0.
 //
 // Pure: no clock, no network, no records.
 
@@ -27,7 +31,9 @@ const W0 = [0, 1, 0, 0, 0];
 const LAMBDA = 60; // the pull towards the forecaster alone, in checks' worth
 const FADE = 0.9995;
 const MIN_CHECKS = 150;
-const MIN_DAYS = 5;
+const MIN_DAYS = 10;
+const MIN_T = 2;
+const DAYS_KEPT = 60;
 const MIN_GAIN = 0.02;
 const DIR_MIN = 0.1; // a move smaller than this (in usual moves) is not a direction
 const Z70 = 1.0364;
@@ -52,7 +58,7 @@ function emptyModel() {
   return { version: 1, h: Object.fromEntries(HZ.map((h) => [h, per()])) };
 }
 function emptyStats() {
-  return { n: 0, days: [], blend: { abs: 0, sq: 0, dirN: 0, dirOk: 0 }, solo: { abs: 0, sq: 0, dirN: 0, dirOk: 0 } };
+  return { n: 0, days: [], byDay: [], blend: { abs: 0, sq: 0, dirN: 0, dirOk: 0 }, solo: { abs: 0, sq: 0, dirN: 0, dirOk: 0 } };
 }
 
 /** Solve A w = b (Gaussian elimination with pivoting). Returns null when A is singular. */
@@ -99,14 +105,40 @@ function inputsOf({ hz, sigmaPct, h, ev = null, early = null, book = null }) {
 
 const dot = (w, x) => w.reduce((s, wi, i) => s + wi * x[i], 0);
 
+/**
+ * How much less one forecast missed than another, a session at a time.
+ * @param byDay [{ d, n, b, s, f }]: the session, its checks, and the summed misses of the blend, the forecaster and "no change"
+ * @returns { days, n, gain: the share of the other's miss that was saved, t: how many errors the sessions' average stands above 0 }
+ */
+function gainOver(byDay, mine, other) {
+  const rows = (byDay || []).filter((r) => r.n > 0);
+  const sum = (k) => rows.reduce((a, r) => a + r[k], 0);
+  const n = sum("n");
+  if (!rows.length || !(sum(other) > 0)) return { days: rows.length, n, gain: null, t: null };
+  const xs = rows.map((r) => (r[other] - r[mine]) / r.n);
+  const mean = xs.reduce((a, x) => a + x, 0) / xs.length;
+  const sd = xs.length > 1 ? Math.sqrt(xs.reduce((a, x) => a + (x - mean) ** 2, 0) / (xs.length - 1)) : 0;
+  const t = xs.length > 1 && sd > 1e-9 ? mean / (sd / Math.sqrt(xs.length)) : null;
+  return { days: rows.length, n, gain: r4(1 - sum(mine) / sum(other)), t: t === null ? null : Math.round(t * 100) / 100 };
+}
+const ahead = (g, least) => g.n >= MIN_CHECKS && g.days >= MIN_DAYS && num(g.gain) && g.gain >= least && num(g.t) && g.t >= MIN_T;
+
+/** One check into its session's row. */
+function addDay(byDay, { zb, zs, y, date }) {
+  const last = byDay.find((r) => r.d === date) || { d: date, n: 0, b: 0, s: 0, f: 0 };
+  const next = { d: date, n: last.n + 1, b: r4(last.b + Math.abs(y - zb)), s: r4(last.s + Math.abs(y - zs)), f: r4(last.f + Math.abs(y)) };
+  return [...byDay.filter((r) => r.d !== date), next].sort((a, b) => (a.d < b.d ? -1 : 1)).slice(-DAYS_KEPT);
+}
+
+/** The sessions' rows from checked forecasts that were kept: [{ zb, zs, y, date }]. For a model saved before the rows existed. */
+const rowsFrom = (checks) => checks.filter((c) => num(c.zb) && num(c.zs) && num(c.y) && c.date).reduce((rows, c) => addDay(rows, { ...c, y: clip(c.y, 8) }), []);
+
 /** Has the blend earned the lead at this horizon? */
 function provenOf(st) {
-  if (!st || st.n < MIN_CHECKS || (st.days || []).length < MIN_DAYS) return false;
-  const maeB = st.blend.abs / st.n;
-  const maeS = st.solo.abs / st.n;
+  if (!st || st.n < MIN_CHECKS || !ahead(gainOver(st.byDay, "b", "s"), MIN_GAIN) || !ahead(gainOver(st.byDay, "b", "f"), 0)) return false;
   const dirB = st.blend.dirN ? st.blend.dirOk / st.blend.dirN : 0;
   const dirS = st.solo.dirN ? st.solo.dirOk / st.solo.dirN : 0;
-  return maeB <= maeS * (1 - MIN_GAIN) && dirB >= dirS - 0.01;
+  return dirB >= dirS - 0.01;
 }
 
 /** The record of one horizon, for the screen. */
@@ -120,6 +152,12 @@ function summaryOf(st) {
     blend: { missAvg: r4(st.blend.abs / n), dirAcc: st.blend.dirN ? r4(st.blend.dirOk / st.blend.dirN) : null, dirCalls: st.blend.dirN },
     forecaster: { missAvg: r4(st.solo.abs / n), dirAcc: st.solo.dirN ? r4(st.solo.dirOk / st.solo.dirN) : null, dirCalls: st.solo.dirN },
     gain: st.solo.abs > 0 ? r4(1 - st.blend.abs / st.solo.abs) : null,
+    // over the last sessions, each counted once (gainOver): the blend against the forecaster and against "no change", and the
+    // forecaster against "no change"
+    vsForecaster: gainOver(st.byDay, "b", "s"),
+    vsNoChange: gainOver(st.byDay, "b", "f"),
+    forecasterVsNoChange: { ...gainOver(st.byDay, "s", "f"), proven: ahead(gainOver(st.byDay, "s", "f"), 0) },
+    need: { checks: MIN_CHECKS, days: MIN_DAYS },
   };
 }
 
@@ -174,6 +212,7 @@ function learn(model, h, x, y, { zb, zs, date }) {
   };
   if (num(zb)) score(st.blend, zb);
   if (num(zs)) score(st.solo, zs);
+  if (date && num(zb) && num(zs)) st.byDay = addDay(st.byDay || [], { zb, zs, y: yy, date });
 }
 
 /** The early calls' momentum reading as a band multiplier: a larger move building widens it, a quiet one narrows it. */
@@ -185,4 +224,4 @@ function volMultOf(early) {
   return clamp(1 + (b - c), 0.85, 1.2);
 }
 
-module.exports = { HZ, KEYS, DIM, FEATURES, W0, LAMBDA, FADE, MIN_CHECKS, MIN_DAYS, MIN_GAIN, DIR_MIN, phi, emptyModel, emptyStats, solve, inputsOf, forecastOf, learn, provenOf, summaryOf, volMultOf };
+module.exports = { HZ, KEYS, DIM, FEATURES, W0, LAMBDA, FADE, MIN_CHECKS, MIN_DAYS, MIN_GAIN, MIN_T, gainOver, rowsFrom, DIR_MIN, phi, emptyModel, emptyStats, solve, inputsOf, forecastOf, learn, provenOf, summaryOf, volMultOf };

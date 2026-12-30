@@ -89,3 +89,12 @@ test("the refiner: the microprice, today's volatility, the conformal band and it
   expect(t).toMatch(/Last days: 1\.6× expected — the last days point to a wilder session than usual/);
   expect(t).toMatch(/multi-day band held 69% · in use/);
 });
+
+test("30 Dec 2026: the record says how the leading forecast did against no change", async () => {
+  const v = view("forecaster", 420);
+  for (const k of ["5", "15"]) v.record[k] = { ...v.record[k], vsNoChange: { days: 12, n: 420, gain: 0.01, t: 1 }, forecasterVsNoChange: { days: 12, n: 420, gain: -0.013, t: -1.2, proven: false } };
+  api.mockResolvedValue(v);
+  const { container } = render(<ConsensusCard symbol="SBIN" />);
+  await waitFor(() => expect(container.querySelector(".cs-record")).toBeTruthy());
+  expect(container.querySelector(".cs-record").textContent).toContain("The leading forecast missed 1.3% more than “no change” over 12 sessions: not proven better, so do not trade on this price alone.");
+});

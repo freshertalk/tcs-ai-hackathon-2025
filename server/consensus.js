@@ -49,11 +49,12 @@ const weekday = (date) => {
   return d !== 0 && d !== 6;
 };
 const pc = (p) => `${Math.round(p * 100)}%`;
+const missWords = (g) => (num(g) ? `${Math.abs(Math.round(g * 1000) / 10)}% ${g >= 0 ? "less" : "more"}` : "about the same");
 const tick = () => new Promise((r) => setImmediate(r));
 
 const RULE =
   "The consensus forecast blends the desk's three forecasters — the 15-minute forecaster's expected move, the evidence desk's chance of a rise against a fall, and the early calls' carry-on and turn chances — with the live order book's buy and sell quantities. The blend starts as the forecaster alone and moves weight to the others only as far as its own checked forecasts justify (ridge regression, old checks fading slowly). The band is the forecaster's, scaled by how the blend misses against it and by the momentum reading.";
-const CHECK_RULE = "Every forecast is checked 5 and 15 minutes after its bar against the bar's close: the miss (in the stock's usual moves) and whether the direction was right, for the blend and for the forecaster alone on the same forecast. The blend's numbers lead only after 150 checks over 5 sessions that show it missing at least 2% less without calling the direction worse.";
+const CHECK_RULE = "Every forecast is checked 5 and 15 minutes after its bar against the bar's close: the miss (in the stock's usual moves) and whether the direction was right, for the blend and for the forecaster alone on the same forecast. The blend's numbers lead only after 150 checks over 10 sessions that show it missing at least 2% less than the forecaster and less than \"no change\" (the price stays where it is), each session counted once, without calling the direction worse.";
 
 class ConsensusError extends Error {
   constructor(message, code = "consensus", status = 400) {
@@ -96,6 +97,11 @@ class Consensus {
     if (!this._model) {
       const m = this.docs.read(MODEL, null);
       this._model = m && m.version === 1 && m.h ? m : C.emptyModel();
+    }
+    // a model from before 30 Dec 2026 has no session rows: they are worked out from the checked forecasts still kept
+    for (const h of C.HZ) {
+      const st = this._model.h[h] && this._model.h[h].stats;
+      if (st && !st.byDay) st.byDay = C.rowsFrom([...this._recs().values()].filter((r) => r.settled && r.z && r.z[h] && r.actual && num(r.actual[h])).map((r) => ({ zb: r.z[h][0], zs: r.z[h][1], y: r.actual[h], date: r.date })));
     }
     if (!this._model.refine || !this._model.refine.h) this._model.refine = R.emptyModel(); // added beside the blend, in the same file
     return this._model;
@@ -514,7 +520,7 @@ class Consensus {
       const x = r[key];
       if (!x || !x.checks) return `- ${key} minutes: no forecast checked yet.`;
       const pct = (v) => (num(v) ? `${Math.round(v * 100)}%` : "—");
-      return `- ${key} minutes: ${x.checks} checks over ${x.days} sessions — direction right ${pct(x.blend.dirAcc)} for the blend, ${pct(x.forecaster.dirAcc)} for the forecaster alone; average miss ${x.blend.missAvg} against ${x.forecaster.missAvg} usual moves; ${x.proven ? "the blend LEADS (proven better)" : "the forecaster leads while the blend proves itself"}. Weights now: forecaster ${x.weights.forecaster}, evidence desk ${x.weights.evidence}, early calls ${x.weights.early}, order book ${x.weights.book}.`;
+      return `- ${key} minutes: ${x.checks} checks over ${x.days} sessions — direction right ${pct(x.blend.dirAcc)} for the blend, ${pct(x.forecaster.dirAcc)} for the forecaster alone; average miss ${x.blend.missAvg} against ${x.forecaster.missAvg} usual moves; ${x.proven ? "the blend LEADS (proven better)" : "the forecaster leads while the blend proves itself"}${x.vsNoChange && num(x.vsNoChange.gain) ? `; against "no change" the blend misses ${missWords(x.vsNoChange.gain)}, the forecaster ${missWords(x.forecasterVsNoChange.gain)}` : ""}. Weights now: forecaster ${x.weights.forecaster}, evidence desk ${x.weights.evidence}, early calls ${x.weights.early}, order book ${x.weights.book}.`;
     };
     const refineLine = (key) => {
       const x = r[key] && r[key].refine;
@@ -523,7 +529,7 @@ class Consensus {
       return `- Refiner, ${key} minutes: ${x.checks} checks over ${x.days} sessions — centre ${x.mean.proven ? "LEADS" : "in trial"} (miss ${x.mean.missRefined} against ${x.mean.missLead}); conformal band ${x.band.proven ? "LEADS" : "in trial"}, held ${pct(x.band.coverage)} against the old band's ${pct(x.band.oldCoverage)} (stated 70%)${x.band2 && x.band2.checks ? `; the multi-day band (misses scaled by the volatility the last days forecast) held ${pct(x.band2.coverage)}, ${x.bandBy === "multi" ? "and LEADS" : "in trial"}` : ""}${x.offForm ? "; TODAY IS OFF-FORM: the forecasts are missing clearly more than usual" : ""}.`;
     };
     const lines = [
-      "- One level forecast per stock for about 5 and 15 minutes blends the 15-minute forecaster, the evidence desk, the early calls and the live order book; it leads only when its checked record beats the forecaster alone. Quote its price, band and chance of a rise WITH its record; a band edge is not a target and no forecast is a certainty.",
+      "- One level forecast per stock for about 5 and 15 minutes blends the 15-minute forecaster, the evidence desk, the early calls and the live order book; it leads only when its checked record beats the forecaster alone and \"no change\". Quote its price, band and chance of a rise WITH its record; a band edge is not a target and no forecast is a certainty.",
       "- Weigh every reading by its measured record on this desk: a proven technique or live reading counts; an unproven one is context only.",
       "- The order book leans the next minutes: pending buy against sell, the imbalance at the best five prices; a wall is a level until it is pulled.",
       "- Delivery (published by NSE after the close): a rise on delivery above its 20-session average reads as accumulation, a fall on it as distribution; a big move on low delivery is speculative churn that fades more easily.",

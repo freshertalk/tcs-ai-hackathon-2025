@@ -91,6 +91,24 @@ test("the arithmetic: the blend starts as the forecaster alone, and learns what 
   assert.equal(C.solve([[0, 0], [0, 0]], [1, 1]), null);
 });
 
+test("30 Dec 2026: the blend must beat no change too, and thirty stocks at one minute are not thirty proofs", () => {
+  const days = Array.from({ length: 12 }, (_, i) => `2026-11-${String(i + 1).padStart(2, "0")}`);
+  const st = (rows) => ({ ...C.emptyStats(), n: 1200, days, blend: { abs: 1, sq: 1, dirN: 100, dirOk: 55 }, solo: { abs: 1, sq: 1, dirN: 100, dirOk: 52 }, byDay: rows });
+  const wave = (i) => (i % 2 ? 1 : -1);
+  // better than the forecaster on every session, but no better than saying nothing will change
+  const noSkill = days.map((d, i) => ({ d, n: 100, b: 80 + wave(i), s: 90, f: 80 }));
+  assert.equal(C.provenOf(st(noSkill)), false);
+  // better than both, session after session
+  assert.equal(C.provenOf(st(days.map((d, i) => ({ d, n: 100, b: 80 + wave(i), s: 90, f: 88 })))), true);
+  // the whole gain comes from one session: 1,200 checks, one piece of evidence
+  const oneDay = days.map((d, i) => ({ d, n: 100, b: i === 3 ? 20 : 88 + wave(i) * 0.1, s: 88, f: 88 }));
+  assert.ok(C.gainOver(oneDay, "b", "s").gain > 0.05);
+  assert.equal(C.provenOf(st(oneDay)), false);
+  // too few sessions, and a model with no rows at all
+  assert.equal(C.provenOf(st(days.slice(0, 9).map((d, i) => ({ d, n: 200, b: 80 + wave(i), s: 90, f: 88 })))), false);
+  assert.equal(C.provenOf({ ...st([]), byDay: undefined }), false);
+});
+
 test("a forecast for 5 and 15 minutes, led by the forecaster until the blend has proved itself; kept once per bar", async () => {
   const w = world();
   const docs = mkdocs();
@@ -126,7 +144,7 @@ test("checked forecasts teach the blend; once its record beats the forecaster al
   const written = {};
   const playbook = { setSection: (head, body) => (written[head] = body) };
   const cs = new Consensus({ horizon: w.horizon, evidence: w.evidence, ahead: w.ahead, market: w.market, now: () => w.now, docs, playbook, log: quiet, isTradingDay: () => true });
-  const dates = ["2026-11-12", "2026-11-13", "2026-11-16", "2026-11-17", "2026-11-18", "2026-11-19"];
+  const dates = ["2026-11-05", "2026-11-06", "2026-11-09", "2026-11-10", "2026-11-11", "2026-11-12", "2026-11-13", "2026-11-16", "2026-11-17", "2026-11-18", "2026-11-19"];
   const syms = ["S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8"];
   for (const date of dates) {
     for (const hhmm of ["10:00", "10:30", "11:00", "11:30", "12:00", "12:30", "13:00", "13:30"]) {
@@ -139,8 +157,18 @@ test("checked forecasts teach the blend; once its record beats the forecaster al
     }
   }
   const rec = cs.record();
-  assert.ok(rec["15"].checks >= 150 && rec["15"].days === 6, JSON.stringify(rec["15"]));
-  assert.equal(rec["15"].proven, true, "the blend misses less than the forecaster alone");
+  assert.ok(rec["15"].checks >= 150 && rec["15"].days === 11, JSON.stringify(rec["15"]));
+  assert.equal(rec["15"].proven, true, "the blend misses less than the forecaster alone and than no change");
+  assert.ok(rec["15"].vsNoChange.gain > 0 && rec["15"].vsNoChange.t >= 2 && rec["15"].vsNoChange.days === 11, JSON.stringify(rec["15"].vsNoChange));
+  // a model saved before the sessions were kept gets them from the checked forecasts still in the records
+  const old = JSON.parse(JSON.stringify(cs._model));
+  for (const h of [1, 3]) delete old.h[h].stats.byDay;
+  cs._flush();
+  docs.write("market/consensus-model.json", old);
+  const again = new Consensus({ horizon: w.horizon, evidence: w.evidence, ahead: w.ahead, market: w.market, now: () => w.now, docs, log: quiet, isTradingDay: () => true });
+  const was = again.record()["15"].vsForecaster;
+  assert.deepEqual([was.days, was.n], [11, rec["15"].vsForecaster.n]);
+  assert.ok(Math.abs(was.gain - rec["15"].vsForecaster.gain) < 0.01);
   assert.ok(rec["15"].blend.missAvg < rec["15"].forecaster.missAvg * 0.9);
   assert.ok(rec["15"].weights.evidence > 0.4, "the weight moved to the evidence desk, which really predicts the move");
   assert.ok(Math.abs(rec["15"].weights.forecaster) < 0.5, "and away from the forecaster's noise");
@@ -148,7 +176,8 @@ test("checked forecasts teach the blend; once its record beats the forecaster al
   cs._cache.clear();
   const v = await cs.view("S1");
   assert.equal(v.horizons[1].leads, "blend");
-  assert.equal(v.horizons[1].price, v.horizons[1].blend.price);
+  // after eleven sessions the refiner's centre (the second stage, market/refine.js) has earned its place on top of the blend
+  assert.equal(v.horizons[1].price, v.horizons[1].refine.leads.mean ? v.horizons[1].refine.price : v.horizons[1].blend.price);
   assert.match(v.headline, /led by the consensus/);
   // the model and the records are kept
   assert.ok(docs.read("market/consensus-model.json", null).h[3].n > 100);
@@ -157,7 +186,7 @@ test("checked forecasts teach the blend; once its record beats the forecaster al
   const FB = require("../market/forecastbench");
   const fb = FB.report(FB.collect((name) => docs.items(name)));
   const c15 = fb.rows.find((r) => r.id === "consensus:15");
-  assert.ok(c15 && c15.n > 100 && c15.sessions === 6, JSON.stringify(c15 && { n: c15.n, s: c15.sessions }));
+  assert.ok(c15 && c15.n > 100 && c15.sessions === 11, JSON.stringify(c15 && { n: c15.n, s: c15.sessions }));
   assert.ok(c15.bandN > 100 && c15.bandPct >= 0 && c15.bandPct <= 100);
   // the rules and the record go into the trading-skills file
   assert.equal(cs.teach(), true);
