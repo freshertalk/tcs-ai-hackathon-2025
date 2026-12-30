@@ -21,12 +21,13 @@
 const { askDefault, team } = require("./mixture");
 const G = require("./grounded");
 const { markOutside } = require("./contract");
+const { snapshotView, PRIVATE_NOTE } = require("./private");
 const { tell } = require("./opinions");
 const { onArrival } = require("./arrival");
 
 const SYSTEM = `You are the exit advisor on a private NSE (India) intraday trading desk. One trader holds ONE open intraday (MIS) position; you are asked, at this moment, whether to keep it. The trader decides and acts; you never place orders. Intraday positions are squared off by Zerodha at 3:25 PM in every stock (every stock trades to 3:30 PM; the closing auction starts at 3:31 PM; the snapshot's minutes to the square-off already count to it).
 
-You are given a snapshot: the position (side, quantity, average, last price, P&L, the best and worst it has been, how much of the best gain was given back, minutes in the trade and to the square-off), the desk's own exit coach (its signal, exit pressure 0–100, exit price, stop, target and its reasons for and against), the tape (VWAP, 1-minute RSI, the last three minutes, the last twenty 1-minute bars), the order book in numbers (who is pressing, the last minute's trades, a wall of orders, the 30-second lean), the nearest levels, the desk's pulse for the next 15–30 minutes, its live call, the market's tide, the NSE forecast from the world, and the news about this stock.
+You are given a snapshot: the position (side, average, last price, the gain in percent, the best and worst it has been, how much of the best gain was given back, minutes in the trade and to the square-off), the desk's own exit coach (its signal, exit pressure 0–100, exit price, stop, target and its reasons for and against), the tape (VWAP, 1-minute RSI, the last three minutes, the last twenty 1-minute bars), the order book in numbers (who is pressing, the last minute's trades, a wall of orders, the 30-second lean), the nearest levels, the desk's pulse for the next 15–30 minutes, its live call, the market's tide, the NSE forecast from the world, and the news about this stock.
 
 How to answer:
 - Use only the snapshot. Quote its numbers. Never invent a price, a level or an event.
@@ -35,7 +36,8 @@ How to answer:
 - "exit_price": the price to exit at now (the bid for a long, the offer for a short), or the level you would take profit at if you say hold. "stop": where the stop belongs now — never further from the price than the coach's stop.
 - You may disagree with the coach when the snapshot supports it; say what it is missing.
 - "reason": one or two plain sentences with the actual numbers. "watch": the one thing that would change your mind, with its price.
-- "confidence": low, medium or high — how well the evidence agrees. Never promise a profit or a certainty.`;
+- "confidence": low, medium or high — how well the evidence agrees. Never promise a profit or a certainty.
+- ${PRIVATE_NOTE}`;
 
 const SCHEMA = {
   type: "object",
@@ -62,7 +64,8 @@ How to answer:
 - "reversal": the level (by id) where a reversal against the position is most likely BEFORE the first target, and in "sign" the one order-book or volume reading — with its number from the snapshot — that would confirm it is happening.
 - "outlook": "with" when GIFT Nifty / the world's forecast, the tide and the news support holding for the further target, "against" when they oppose it, "mixed" otherwise.
 - Each "why": one plain sentence that quotes the actual numbers from the snapshot. "summary": two sentences at most — the plan in words. "confidence": low, medium or high — how well the evidence agrees. If your record on this desk shows your targets are often not reached, choose nearer ones.
-- This trader's known weakness is staying in for more and giving the gain back: prefer a level that is likely to be reached over one that would pay more. Never promise a profit or a certainty.`;
+- This trader's known weakness is staying in for more and giving the gain back: prefer a level that is likely to be reached over one that would pay more. Never promise a profit or a certainty.
+- ${PRIVATE_NOTE}`;
 
 const pick = { type: "object", additionalProperties: false, required: ["anchor", "price", "why"], properties: { anchor: { type: "string" }, price: { type: "number" }, why: { type: "string" } } };
 const LEVELS_SCHEMA = {
@@ -119,7 +122,7 @@ class ExitAdvisor {
   async advise(snapshot, { fresh = false } = {}) {
     const ctx = G.contextOf(snapshot, { last: snapshot && snapshot.position ? snapshot.position.last : null });
     const askedAt = this.ai.now ? this.ai.now() : 0;
-    const ask = (more) => askDefault(this.ai, { system: SYSTEM, user: `The position now:\n${JSON.stringify(markOutside(snapshot))}\n\nKeep it, or leave?${more}`, schema: SCHEMA, maxTokens: 3000, effort: "low", timeoutSec: 45, fresh, subject: subjectOf(snapshot) });
+    const ask = (more) => askDefault(this.ai, { system: SYSTEM, user: `The position now:\n${JSON.stringify(markOutside(snapshotView(snapshot)))}\n\nKeep it, or leave?${more}`, schema: SCHEMA, maxTokens: 3000, effort: "low", timeoutSec: 45, fresh, subject: subjectOf(snapshot) });
     const { answer: r, problems } = await G.askTwice(ask, (a) => (a.data ? exitProblems(a.data, snapshot, ctx) : []));
     if (!r.data) return null;
     // "hold" and "tighten" are followed as the position held on for thirty minutes, the other two as closing it now; beside it the
@@ -150,7 +153,7 @@ class ExitAdvisor {
    *            outlook, confidence, summary, by, cached } or null when no model answered
    */
   async research(snapshot, { fresh = false } = {}) {
-    const r = await askDefault(this.ai, { system: LEVELS_SYSTEM, user: `The position and the desk's level map now:\n${JSON.stringify(markOutside(snapshot))}\n\nWhere should this trade be exited?`, schema: LEVELS_SCHEMA, maxTokens: 4000, effort: "medium", timeoutSec: 60, fresh, subject: subjectOf(snapshot) });
+    const r = await askDefault(this.ai, { system: LEVELS_SYSTEM, user: `The position and the desk's level map now:\n${JSON.stringify(markOutside(snapshotView(snapshot)))}\n\nWhere should this trade be exited?`, schema: LEVELS_SCHEMA, maxTokens: 4000, effort: "medium", timeoutSec: 60, fresh, subject: subjectOf(snapshot) });
     if (!r.data) return null;
     const d = r.data;
     const one = (x) => (x && typeof x === "object" ? { anchor: str(x.anchor, 8), price: price(x.price), why: str(x.why, 240) } : null);

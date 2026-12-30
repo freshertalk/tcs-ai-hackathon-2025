@@ -367,11 +367,12 @@ export const AI = [
     blocks: [
       { table: { label: "What leaves the server", head: ["Feature", "Market and stock data", "Your account or trades"], rows: [
         ["Strategist, news check, world brief, co-pilot, decision, research, debrief", "Yes (that stock or the watchlist)", "No (the debrief and co-pilot see only the AI’s own readings and plans)"],
-        ["AI Live / AI Research analyst (the default model)", "Yes", "**Yes, read-only:** this stock’s position (side, quantity, average, P&L), available cash and risk sizing"],
-        ["Position coach (owner only)", "Yes", "**Yes:** up to 10 open positions, up to 10 largest holdings, available cash, margin used, up to 20 open orders"],
-        ["Journal review (owner only)", "No", "**Yes:** statistics, breakdowns and up to 150 recent round trips with tags"],
-        ["Trade Analysis day review", "The Nifty’s move", "**Yes:** the day’s trades, charges and margin left"],
+        ["AI Live / AI Research analyst (the default model)", "Yes", "**Yes, read-only:** this stock’s position as a side, an average price, a gain in % and a share of capital, and the free cash as a share of capital"],
+        ["Position coach (owner only)", "Yes", "**Yes:** up to 10 open positions, up to 10 largest holdings and the free cash, as shares of capital, and up to 20 open orders without quantities"],
+        ["Journal review (owner only)", "No", "**Yes:** statistics, breakdowns and up to 150 recent round trips with tags, amounts in R"],
+        ["Trade Analysis day review", "The Nifty’s move", "**Yes:** the day’s trades and charges, amounts in R"],
       ] } },
+      { note: "**No quantities and no rupees of your account** (30 Dec 2026). An AI company is told how large a position is in your book and how far it has moved, never how many shares or how much money. Reviews work in R, where 1R is your average losing trade; the server puts the rupees back beside the R after the answer has arrived. Market prices are sent as they are. What you type into TradeAI yourself is sent as you typed it, and Chat Trade reads the quantity in your instruction." },
       { warn: "The AI model page says “No name, email, account or holdings”. That is true for the market-data features, but **not** for the coach, journal review, day review and the AI Live / AI Research analyst listed above. TradeAI reads your positions and results only when you ask, and the Social Media digest sends only public headlines and posts. Keys are never sent to the browser; log lines hold company and model names, never keys; requests go only to the default model’s company, the company doing web search, or — with fallback on — another company whose key you saved." },
       { h: "What the AI can never do" },
       { ul: [

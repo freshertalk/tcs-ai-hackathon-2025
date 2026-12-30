@@ -37,6 +37,7 @@ const { sheet } = require("./research");
 const { barStart } = require("../market/intraday");
 const G = require("./grounded");
 const { markOutside } = require("./contract");
+const { positionView } = require("./private");
 const { tell, trackOf, planOf, costPct } = require("./opinions");
 const { onArrival, gone } = require("./arrival");
 const KC = require("../market/situation");
@@ -355,6 +356,20 @@ function resultsOf(p, move, cost) {
   return out;
 }
 
+/** The trader's position and cash as an outside company sees them: shares and percentages (30 Dec 2026, server/ai/private.js). */
+function traderView(you) {
+  if (!you) return "not available";
+  const p = you.position;
+  const worth = p && typeof p.last === "number" ? Math.abs(p.quantity) * p.last : 0;
+  const capital = typeof you.cash === "number" ? you.cash + worth : null;
+  const s = you.sizing;
+  return {
+    position: p ? { ...positionView(p, { capital }), deskNote: p.note } : "none in this stock",
+    freeCash: capital ? `${Math.round((you.cash / capital) * 100)}% of capital` : null,
+    ...(s ? { sizing: `the desk would risk ${s.riskPct}% of the cash at the plan's stop${s.qty > 0 ? "" : ": there is not enough cash for one share"}` } : {}),
+  };
+}
+
 /* ------------------------------------------------------------------------------------ the class */
 
 class Ensemble {
@@ -599,7 +614,7 @@ class Ensemble {
       indianMarket: india,
       web: this._web(symbol),
       newsAndSocial: this._social(symbol),
-      theTrader: you ? { position: you.hasPosition ? { side: you.side, quantity: you.quantity, average: you.average, pnlNow: you.pnl, deskNote: you.why } : "none in this stock", availableCash: you.cash, sizingByRisk: you.sizing || null } : "not available",
+      theTrader: traderView(you && { position: you.hasPosition ? { side: you.side, quantity: you.quantity, average: you.average, last: m.last, note: you.why } : null, cash: you.cash, sizing: you.sizing }),
       // the knowledge base's checks on this stock now (market/situation.js), with the rules behind them
       knowledge: KC.forVerdict(v, india),
       // the evidence desk's board (server/evidence.js): the order book price by price, open interest, the techniques with their records
@@ -643,7 +658,7 @@ class Ensemble {
       measuredOdds: edgeSummary,
       web: this._web(symbol),
       newsAndSocial: this._social(symbol),
-      theTrader: you ? { position: you.position ? { side: you.position.quantity > 0 ? "long" : "short", quantity: Math.abs(you.position.quantity), average: you.position.average } : "none in this stock", availableCash: you.funds ? you.funds.available : null } : "not available",
+      theTrader: traderView(you && { position: you.position ? { ...you.position, last: out.last } : null, cash: you.funds ? you.funds.available : null }),
     };
   }
 

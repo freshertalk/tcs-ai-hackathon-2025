@@ -10,6 +10,8 @@
 const crypto = require("crypto");
 const { AiError } = require("./client");
 
+const { unitOf, masked, withRupees, unitNote, PRIVATE_NOTE } = require("./private");
+
 const NAME = "ai/reviews.json";
 const KEEP = 20;
 const IST = 5.5 * 3600 * 1000;
@@ -25,8 +27,9 @@ How to work:
 - Find the leaks: the stocks, hours, weekdays, sides or tags where net P&L is negative with enough trades to matter; losses much larger than wins; low "captured" (exits too early) or deep MAE before winners (stops too wide) or losers held far past their MAE.
 - Find the edge: where the trader is consistently net positive with a sample worth trusting.
 - Charges matter: say what share of gross profit they took.
-- Suggest at most four rules, each one sentence, written as an instruction about process ("Stop taking new trades after 2:00 PM: 31 trades there lost ₹4,200 net"), each backed by figures from the data. Prefer no rule to a weak one.
-- Never promise or imply a future profit or probability. Short, concrete sentences.`;
+- Suggest at most four rules, each one sentence, written as an instruction about process ("Stop taking new trades after 2:00 PM: 31 trades there lost 4.2R net"), each backed by figures from the data. Prefer no rule to a weak one.
+- Never promise or imply a future profit or probability. Short, concrete sentences.
+- ${PRIVATE_NOTE} "moneyUnit" says what R stands for here.`;
 
 const REVIEW_SCHEMA = {
   type: "object",
@@ -81,15 +84,18 @@ class Review {
         mfe: t.exc && !t.exc.none ? t.exc.mfe : null,
         capturedPct: t.exc && !t.exc.none ? t.exc.captured : null,
       }));
+      // 30 Dec 2026: amounts go out in R, never in rupees or numbers of shares (private.js)
+      const unit = unitOf({ avgLoss: stats.avgLoss, avgWin: stats.avgWin });
       const facts = {
+        moneyUnit: unit ? unit.what : "not known",
         range,
         totals: { trades: stats.trades, winRatePct: stats.winRate, gross: stats.gross, charges: stats.charges, net: stats.net, avgWin: stats.avgWin, avgLoss: stats.avgLoss, payoff: stats.payoff, profitFactor: stats.profitFactor, expectancyPerTrade: stats.expectancy, largestWin: stats.largestWin, largestLoss: stats.largestLoss, maxDrawdown: stats.maxDrawdown, bestStreak: stats.bestStreak, worstStreak: stats.worstStreak, avgHoldMin: stats.avgHoldMin, tradingDays: stats.tradingDays, greenDays: stats.greenDays },
         by: Object.fromEntries(Object.entries(stats.by).map(([k, v]) => [k, slim(v)])),
         sampleTrips: sample,
         chargesNote: "charges are an estimate from published equity rates",
       };
-      const answer = await client.ask({ system: REVIEW_SYSTEM, user: `Trading-skills file (the trader's current rules):\n\n${this.ai.playbook.forPrompt()}\n\n---\n\nJournal:\n\n${JSON.stringify(facts)}\n\n---\n\nWrite the review.`, schema: REVIEW_SCHEMA, effort: "medium", maxTokens: 10000 });
-      const d = answer.data;
+      const answer = await client.ask({ system: REVIEW_SYSTEM, user: `Trading-skills file (the trader's current rules):\n\n${this.ai.playbook.forPrompt()}\n\n---\n\nJournal:\n\n${JSON.stringify(masked(facts, { unit }))}\n\n---\n\nWrite the review.`, schema: REVIEW_SCHEMA, effort: "medium", maxTokens: 10000 });
+      const d = withRupees(answer.data, unit);
       const out = {
         id: crypto.randomBytes(6).toString("hex"),
         at: new Date(this.ai.now()).toISOString(),
@@ -103,7 +109,7 @@ class Review {
         leaks: list(d.leaks, 5, 400),
         rules: list(d.rules, 4, 300).map((text) => ({ text, added: false })),
         focus: str(d.focus, 500),
-        caveat: str(d.caveat, 300),
+        caveat: `${str(d.caveat, 300)} ${unitNote(unit, d)}`.trim(),
         usage: answer.usage,
       };
       this.ai.docs.write(NAME, [out, ...this._all()].slice(0, KEEP));

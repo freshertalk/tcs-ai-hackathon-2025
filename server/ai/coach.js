@@ -12,6 +12,7 @@
 const crypto = require("crypto");
 const { AiError } = require("./client");
 const { markOutside } = require("./contract");
+const { positionView, capitalOf, PRIVATE_NOTE } = require("./private");
 const KC = require("../market/situation");
 
 /** The knowledge base's checks on a stock from its verdict, as short lines (null when none speaks). */
@@ -34,14 +35,23 @@ const r2 = (x) => (Number.isFinite(x) ? Math.round(x * 100) / 100 : null);
 
 const COACH_SYSTEM = `You are the position coach on a private trading desk for Indian markets (NSE/BSE cash, and sometimes F&O). One trader reads your notes about the positions and holdings they already have, and decides for themselves. You never place, change or cancel orders, and you never claim that anything has been done.
 
-You are given, for each open position: exchange, symbol, product (MIS = intraday, squared off by Zerodha at 3:25 PM in every stock — every stock trades to 3:30 PM; the closing auction starts at 3:31 PM; CNC = delivery; NRML = F&O carry-forward), quantity (negative = short), average price, last price, P&L, and — for NSE stocks — the desk's rule engine: its live intraday call, the plan's levels, ATR, the 1-minute tape and early warnings. You may also be given holdings with the engine's daily and long-term reading, the available funds, the open orders, the time and the market's direction.
+You are given, for each open position: exchange, symbol, product (MIS = intraday, squared off by Zerodha at 3:25 PM in every stock — every stock trades to 3:30 PM; the closing auction starts at 3:31 PM; CNC = delivery; NRML = F&O carry-forward), side, average price, last price, the gain in percent and the size as a share of capital, and — for NSE stocks — the desk's rule engine: its live intraday call, the plan's levels, ATR, the 1-minute tape and early warnings. You may also be given holdings with the engine's daily and long-term reading, the free cash as a share of capital, the open orders, the time and the market's direction.
 
 How to work:
 - Judge each position on what the data says now, not on its P&L alone. A loss is not a reason to hold, and a profit is not a reason to sell; where the engine's reading has turned against the position, say so plainly.
 - Use the engine's levels for any stop or target you mention, and say which level it is. Never invent a price. A stop for a long must be below the last price, for a short above it.
 - Mind the clock: an MIS position late in the session, or a position against a falling market, deserves a direct word. Mind concentration: one position that is a large share of the funds deserves a mention.
 - For F&O or symbols without engine data, say that the read is limited to the numbers given.
-- Prefer "wait" or "hold with a stop at …" over action for its own sake. Never promise or imply a profit or a probability. Short, concrete sentences.`;
+- Prefer "wait" or "hold with a stop at …" over action for its own sake. Never promise or imply a profit or a probability. Short, concrete sentences.
+- ${PRIVATE_NOTE}`;
+
+/** Does a waiting order close a position that is held, or add to it? */
+const closes = (o, net) => {
+  const p = net.find((x) => x.symbol === o.symbol && x.product === o.product);
+  if (!p) return "opens a new position";
+  if (p.quantity > 0 === (o.side === "BUY")) return "adds to the position";
+  return o.pending >= Math.abs(p.quantity) ? "closes the position" : "closes part of the position";
+};
 
 const COACH_SCHEMA = {
   type: "object",
@@ -138,6 +148,9 @@ class Coach {
       const net = ((account.positions && account.positions.net) || []).filter((p) => p.quantity !== 0).slice(0, MAX_POS);
       const held = holdings ? (account.holdings || []).filter((h) => h.quantity + h.t1 > 0).sort((a, b) => b.last * (b.quantity + b.t1) - a.last * (a.quantity + a.t1)).slice(0, MAX_HOLD) : [];
       if (!net.length && !held.length) throw new AiError("There are no open positions or holdings to read.", "no_data", 409);
+      // 30 Dec 2026: quantities, cash and rupees stay here; the company is told shares of capital and percentages (private.js)
+      const eq = account.funds && account.funds.equity;
+      const capital = capitalOf(eq);
       const positions = [];
       for (const p of net) {
         positions.push({
@@ -147,16 +160,14 @@ class Coach {
           quantity: p.quantity,
           average: p.average,
           last: p.last,
-          pnl: r2(p.pnl),
-          pnlPct: p.average ? r2(((p.last - p.average) / p.average) * 100 * Math.sign(p.quantity)) : null,
-          value: r2(Math.abs(p.quantity) * p.last * (p.multiplier || 1)),
+          multiplier: p.multiplier,
           engine: CASH.has(p.exchange) ? await this._engine(p.symbol) : { available: false, reason: "no engine data for F&O or commodities" },
         });
       }
       const holdingRows = [];
       for (const h of held) {
         const e = CASH.has(h.exchange) ? await this._engine(h.symbol) : { available: false };
-        holdingRows.push({ symbol: h.symbol, quantity: h.quantity + h.t1, average: h.average, last: h.last, pnl: r2(h.pnl), dayChangePct: r2(h.dayChangePct), engine: e.available ? { swing: e.swing, longTerm: e.longTerm, last: e.last } : { available: false } });
+        holdingRows.push({ symbol: h.symbol, ...positionView({ ...h, quantity: h.quantity + h.t1 }, { capital }), dayChangePct: r2(h.dayChangePct), engine: e.available ? { swing: e.swing, longTerm: e.longTerm, last: e.last } : { available: false } });
       }
       let market = null;
       try {
@@ -165,13 +176,12 @@ class Coach {
       } catch (_) {
         market = null;
       }
-      const eq = account.funds && account.funds.equity;
       const facts = {
         now: new Date(this.ai.now()).toISOString(),
         market,
-        funds: eq ? { availableCash: eq.available.cash, net: eq.net, usedExposure: eq.used.exposure, usedSpan: eq.used.span } : null,
-        openOrders: (account.orders || []).filter((o) => ["OPEN", "TRIGGER PENDING"].includes(o.status)).map((o) => ({ symbol: o.symbol, side: o.side, type: o.type, quantity: o.pending, price: o.price, trigger: o.trigger, product: o.product })).slice(0, 20),
-        positions,
+        funds: eq && capital ? { free: `${Math.round((Math.max(0, eq.net) / capital) * 100)}% of capital` } : null,
+        openOrders: (account.orders || []).filter((o) => ["OPEN", "TRIGGER PENDING"].includes(o.status)).map((o) => ({ symbol: o.symbol, side: o.side, type: o.type, closesOrAdds: closes(o, net), price: o.price, trigger: o.trigger, product: o.product })).slice(0, 20),
+        positions: positions.map(({ quantity, multiplier, average, last, ...p }) => ({ ...p, ...positionView({ quantity, multiplier, average, last }, { capital }) })),
         holdings: holdingRows,
         worldToday: this.ai.worldSummary() || null,
       };

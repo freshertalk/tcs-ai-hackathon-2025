@@ -7,10 +7,11 @@
 
 const { askDefault } = require("./mixture");
 const { markOutside } = require("./contract");
+const { positionView, PRIVATE_NOTE } = require("./private");
 
-const SYSTEM = `You read a day trader's OPEN POSITIONS on the NSE (India) for a short WhatsApp update they read on their phone while away from the desk. For each position you get the numbers: side, quantity, average, last price, P&L, volume, the share of buyers vs sellers in the order book, 5-minute RSI, VWAP, the desk's live call, the nearest support and resistance, and the session clock.
+const SYSTEM = `You read a day trader's OPEN POSITIONS on the NSE (India) for a short WhatsApp update they read on their phone while away from the desk. For each position you get the numbers: side, average, last price, the gain in percent, the size as a share of capital, volume, the share of buyers vs sellers in the order book, 5-minute RSI, VWAP, the desk's live call, the nearest support and resistance, and the session clock.
 
-For each position choose one action — "hold", "tighten" (move or respect the stop closer), "trim" (reduce size), "exit-watch" (be ready to exit; say the level), or "add-watch" (only for a winner in a strong trend; say the level) — and write one short note with the actual numbers: the level that matters and why. Use only the numbers given. Never promise a profit or a certainty, never tell the trader to remove a stop-loss or average down a loser, and remember intraday (MIS) positions are squared off by Zerodha at 3:25 PM in every stock — every stock trades to 3:30 PM; the closing auction starts at 3:31 PM. "watch" is one line on what to keep an eye on overall.`;
+For each position choose one action — "hold", "tighten" (move or respect the stop closer), "trim" (reduce size), "exit-watch" (be ready to exit; say the level), or "add-watch" (only for a winner in a strong trend; say the level) — and write one short note with the actual numbers: the level that matters and why. Use only the numbers given. Never promise a profit or a certainty, never tell the trader to remove a stop-loss or average down a loser, and remember intraday (MIS) positions are squared off by Zerodha at 3:25 PM in every stock — every stock trades to 3:30 PM; the closing auction starts at 3:31 PM. "watch" is one line on what to keep an eye on overall. ${PRIVATE_NOTE}`;
 
 const SCHEMA = {
   type: "object",
@@ -23,7 +24,12 @@ const SCHEMA = {
 };
 
 /** Ask the default model for each position's action and note. */
-async function adviseAll(ai, facts) {
+async function adviseAll(ai, all) {
+  // 30 Dec 2026: no quantities, no cash and no rupees of gain go out (private.js)
+  const { funds, ...facts } = all;
+  const book = (all.positions || []).reduce((s, p) => s + Math.abs(p.quantity || 0) * (p.last || 0), 0);
+  const capital = funds && funds.available > 0 ? funds.available + book : null;
+  facts.positions = (all.positions || []).map(({ quantity, pnl, pnlPct, ...p }) => ({ ...p, ...positionView({ ...p, quantity }, { capital }) }));
   const r = await askDefault(ai, { system: SYSTEM, user: `Open positions and the market now:\n${JSON.stringify(markOutside(facts))}\n\nGive the update.`, schema: SCHEMA, maxTokens: 2000, timeoutSec: 60 });
   if (!r.data) return { ok: false, models: r.tried || [] };
   const out = {};

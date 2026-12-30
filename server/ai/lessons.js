@@ -32,8 +32,10 @@ const TRADED = new Set(["target", "stop", "expired"]);
 
 const num = (x) => typeof x === "number" && Number.isFinite(x);
 const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
+// a lesson goes into AI requests: the rupees a review shows beside its R figures (private.js) are taken out of it
 const oneLine = (x) =>
   String(x || "")
+    .replace(/\s*\([+\-−]?₹[\d,]+\)/g, "")
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 400);

@@ -12,6 +12,7 @@
 // an order.
 
 const { askDefault } = require("./mixture");
+const { masked } = require("./private");
 
 const str = (x, n) => String(x == null ? "" : x).replace(/\s+/g, " ").trim().slice(0, n);
 const list = (x, max, n) => (Array.isArray(x) ? x : []).map((v) => str(v, n)).filter(Boolean).slice(0, max);
@@ -54,7 +55,10 @@ class RobotCoach {
    * @returns { review, vetoes: [{ id, why }], lessons, watch, by } — the service keeps only the vetoes whose id it proposed
    */
   async review(input) {
-    const r = await askDefault(this.ai, { system: SYSTEM, user: `The paper robot's day:\n${JSON.stringify(input)}\n\nYour review?`, schema: SCHEMA, maxTokens: 2500, effort: "low", timeoutSec: 75, fresh: true, subject: { none: true } });
+    // 30 Dec 2026: what the trader's own day made stays here (private.js); the robot's play money is no secret
+    const cmp = input.comparison;
+    const sent = { ...input, comparison: cmp ? { ...cmp, you: masked(cmp.you), lessons: masked(cmp.lessons) } : null };
+    const r = await askDefault(this.ai, { system: SYSTEM, user: `The paper robot's day:\n${JSON.stringify(sent)}\n\nYour review?`, schema: SCHEMA, maxTokens: 2500, effort: "low", timeoutSec: 75, fresh: true, subject: { none: true } });
     if (!r.data) return null;
     const d = r.data;
     const ids = new Set((input.proposals || []).map((p) => p.id));

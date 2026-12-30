@@ -24,6 +24,7 @@
 const { askOne } = require("./mixture");
 const { markOutside } = require("./contract");
 const { fitText } = require("./grounded");
+const { outsideView, spoken } = require("./private");
 
 const AGENT_SYSTEM = `You are the planning step of TradeAI, the research agent of a private NSE (India) intraday trading desk. A trader has asked a question. The desk has READERS: functions that return facts from its own engines, from the broker (read-only) and, when offered, from the web. Some have been read already. Decide what ELSE has to be read before a senior analyst can answer well — then stop. You do not answer the question here.
 
@@ -303,13 +304,13 @@ class DeskAgent {
     const out = { steps: [], usage: { input: 0, output: 0 }, tried: [] };
     if (!models.length || !level || !(level.steps > 0)) return out;
     let paid = 0;
-    const convo = history.slice(-4).map((m) => `${m.role === "user" ? "Trader" : "TradeAI"}: ${String(m.text).slice(0, 400)}`).join("\n");
+    const convo = history.slice(-4).map((m) => `${m.role === "user" ? "Trader" : "TradeAI"}: ${(m.role === "user" ? String(m.text) : spoken(m.text)).slice(0, 400)}`).join("\n");
     for (let n = 1; n <= level.steps; n += 1) {
       const readers = this.catalogue({ owner, web: Boolean(level.web) && paid === 0 });
       const have = Object.keys(data).filter((k) => k !== "asOf" && k !== "plan");
       let seen = "";
       if (level.seeData) {
-        seen = `\n\nDATA SO FAR:\n${fitText(markOutside(data), 14000)}`;
+        seen = `\n\nDATA SO FAR:\n${fitText(markOutside(outsideView(data)), 14000)}`;
       }
       const user = `READERS:\n${readers.map((r) => `- ${r.id}${r.needs ? ` (needs ${r.needs})` : ""}${r.paid ? " [PAID]" : ""}: ${r.about}`).join("\n")}\n\nALREADY READ:\n${have.length ? have.map((k) => `- ${k}: ${gistOf(k)}`).join("\n") : "- nothing yet"}${seen}\n\n${convo ? `The conversation so far:\n${convo}\n\n` : ""}The trader asks: ${question}\n\nStep ${n} of ${level.steps}.`;
       onStep(n === 1 ? "The agent is deciding what else it needs" : "The agent is checking what is still missing");
