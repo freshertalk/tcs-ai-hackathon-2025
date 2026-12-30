@@ -173,7 +173,7 @@ test("the Research page's reading: a plan out of order is asked for again; what 
 
 test("the Research page's data is cut by whole sections, the price and the plan first", async () => {
   const seen = [];
-  await new StockDesk({ ai: deskAi([REVIEW], seen) }).review({ dossier: { news: "n".repeat(70000), ...DOSSIER } });
+  await new StockDesk({ ai: deskAi([REVIEW], seen) }).review({ dossier: { news: Array.from({ length: 200 }, (_, i) => `${i} ${"n".repeat(500)}`), ...DOSSIER } });
   assert.ok(seen[0].user.length < 61000);
   assert.match(seen[0].user, /"quote":\{"last":1000/);
   assert.match(seen[0].user, /Left out because the data was too long: news\./);
