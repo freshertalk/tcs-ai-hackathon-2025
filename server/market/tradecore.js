@@ -126,7 +126,9 @@ const sg = (x) => (num(x) ? `${x > 0 ? "+" : ""}${x}` : "—");
  * @param names   { id: name } of every set-up the detector knows (setups.NAMES)
  * @param bench   the bench's rows ([{ id: "setup:<id>", verdict, avgR, n, strict }]) or [] when it has not run
  * @param record  this core's own settled calls per set-up, all of them: { id: stats } — what can prove a set-up
- * @param recent  the same for the newest PROOF.demoteAfter calls only: { id: stats } — what demotes one
+ * @param recent  the same for the newest PROOF.demoteAfter calls only: { id: stats } — what demotes one. (The whole record demotes too
+ *                when it loses, PROOF.demoteAvgR a call: stricter than "the newest calls only", and kept so on purpose, 30 Dec 2026:
+ *                a kind that lost over its whole record does not return on twenty better calls alone.)
  * @returns [{ id, name, what, proof: "proven"|"not proven", source, n, avgR, why }] — at most six, never a losing one;
  *          plus `.dropped` [{ id, name, why }]
  */
@@ -486,6 +488,10 @@ function settle(call, bars, { done = false, cost = null, notional = 100000 } = {
 function review(calls = [], { names = {} } = {}) {
   // a call refused because its kind loses is still followed (grade "none"), so that a kind that recovers can return; it counts
   // for its kind only, never for the desk's grades and totals
+  // a card taken after the day's first call of its kind had ended is kept as a call of its own (`again`, 30 Dec 2026): it counts
+  // among the calls acted on, and nowhere else: a kind's record stays one call a day, as it is measured
+  const acted = calls.filter((c) => c && c.again && c.took && c.grade !== "none" && c.outcome && num(c.outcome.r));
+  calls = calls.filter((c) => c && !c.again);
   const every = calls.filter((c) => c && c.outcome && num(c.outcome.r));
   calls = calls.filter((c) => c && c.grade !== "none");
   const settled = every.filter((c) => c.grade !== "none");
@@ -523,7 +529,7 @@ function review(calls = [], { names = {} } = {}) {
     settled: settled.length,
     missed: calls.filter((c) => c && c.outcome && c.outcome.how === "missed").length,
     open: calls.filter((c) => c && !c.outcome).length,
-    taken: stats(settled.filter((x) => x.took).map((x) => x.outcome.r)),
+    taken: stats([...settled.filter((x) => x.took), ...acted].map((x) => x.outcome.r)),
     all: { ...stats(settled.map((x) => x.outcome.r)) },
     byGrade,
     bySetup,

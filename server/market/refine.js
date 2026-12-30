@@ -196,7 +196,12 @@ function confProven(m, c) {
   const errO = Math.abs(covO - TARGET);
   // …or as honest, with a clearly better interval score than the old band (an adaptive band can be better without being narrower on average)
   const scoreBetter = c.sO > 0 && errC <= 0.03 && (c.sC || 0) <= c.sO * 0.98;
-  return errC + 0.02 <= errO || (errC <= 0.03 && errO <= 0.05 && c.wC < c.wO * 0.97) || scoreBetter;
+  // 30 Dec 2026: "more honest" and "as honest and narrower" count only when the interval score (the width, plus the cost of
+  // every miss outside it) is not worse. A band that follows its own coverage sits at 70% by construction, and a pooled one is
+  // narrower on average while being too narrow exactly where moves are large: both earned the lead over an honest old band in
+  // four to six worlds of ten with a WORSE score.
+  const scoreOk = !(c.sO > 0) || (c.sC || 0) <= c.sO * 1.0;
+  return ((errC + 0.02 <= errO || (errC <= 0.03 && errO <= 0.05 && c.wC < c.wO * 0.97)) && scoreOk) || scoreBetter;
 }
 /** The today-only conformal band. */
 const bandProven = (m) => Boolean(m && confProven(m, m.conf));

@@ -395,3 +395,17 @@ test("a simulated shot stays simulated when Trading is switched ON under it, and
   assert.match(r.endWhy, /closed elsewhere/);
   assert.ok(r.real && Number.isFinite(r.real.net) && r.real.exit > 0, JSON.stringify(r.real));
 });
+
+test("30 Dec 2026: a set-up firing a second time in a day is not a shot, and the row says why", () => {
+  // the first fire: a shot, as before
+  assert.deepEqual(failing({}), []);
+  // a later fire of the same set-up (the scanner marks it; the service passes its name): never ready, with the reason
+  const x = facts({ triggered: false, again: "Pullback to VWAP" });
+  const c = S.check(x, S.DEFAULTS).find((k) => k.id === "setup");
+  assert.equal(c.ok, false);
+  assert.match(c.text, /Pullback to VWAP fired again, but it already fired here earlier today: its odds count only the first one of a day/);
+  let r = S.step(null, reading({ triggered: false, again: "Pullback to VWAP" }), 1000);
+  for (let t = 3000; t < 20000; t += 2000) r = S.step(r.memory, reading({ triggered: false, again: "Pullback to VWAP" }), t);
+  assert.notEqual(r.state, "ready");
+  assert.match(r.missing, /fired again/);
+});

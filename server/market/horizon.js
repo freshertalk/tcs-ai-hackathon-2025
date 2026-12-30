@@ -28,6 +28,7 @@
 
 const IST = 5.5 * 3600 * 1000;
 const BAR = 5 * 60000;
+const { onBand } = require("./ticks");
 const OPEN_MIN = 9 * 60 + 15;
 const SESSION_BARS = 75;
 const HORIZONS = [1, 2, 3, 4, 6]; // bars of five minutes: 5, 10, 15, 20, 30 minutes
@@ -968,9 +969,12 @@ function forecastFrom(rawBars, ctx, model, { bias = 0, tilt = 0, tilts = null, l
       minutes: h * 5,
       at: row.t + BAR * (h + 1),
       pct: r4(move * 100),
-      price: Math.round(price * (1 + move) * 20) / 20,
-      low: Math.round(price * (1 + (mu - z) * sg) * 20) / 20,
-      high: Math.round(price * (1 + (mu + z) * sg) * 20) / 20,
+      // 30 Dec 2026: on the step the stock trades in (market/ticks). Every forecast price was put on a 5-paise grid: on a share
+      // under ₹250 (one-paisa steps) a forecast of −0.003% came out one paisa ABOVE the close, and the live miss was charged
+      // for the rounding (about 0.06% of the price on such shares, against "no change", which is never rounded).
+      price: onBand(price * (1 + move)),
+      low: onBand(price * (1 + (mu - z) * sg)),
+      high: onBand(price * (1 + (mu + z) * sg)),
       pUp: r4(pUp),
       sd: r4(sd * sg * 100),
       z: r4(zk), // the band's half-width in spreads (the live-price update, market/nowcast.js, keeps the band's coverage)
@@ -989,8 +993,8 @@ function forecastFrom(rawBars, ctx, model, { bias = 0, tilt = 0, tilts = null, l
     reach[h] = {
       h,
       minutes: h * 5,
-      up: { pct: r4(up * sg * 100), price: Math.round(price * (1 + up * sg) * 20) / 20, sd: su },
-      down: { pct: r4(dn * sg * 100), price: Math.round(price * (1 + dn * sg) * 20) / 20, sd: sdn },
+      up: { pct: r4(up * sg * 100), price: onBand(price * (1 + up * sg)), sd: su },
+      down: { pct: r4(dn * sg * 100), price: onBand(price * (1 + dn * sg)), sd: sdn },
     };
   }
   // the chance of touching a level within 15 and 30 minutes: the high reaches it, or the low does

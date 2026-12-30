@@ -655,7 +655,14 @@ class MarketService {
     const ttl = isMarketHours(now) ? 5 * 60 * 1000 : 3 * 3600 * 1000;
     const served = (rec, stale = false, reason = "") => ({ candles: rec.candles, source: "kite", fetchedAt: rec.fetchedAt, stale, staleReason: reason });
 
-    if (cache && age < ttl) return served(cache);
+    // 30 Dec 2026: a copy saved while the session was running holds today's bar as it stood THEN. After 4 PM the copy is good
+    // for three hours, so one saved at 2 PM was served at 4:30 PM as the finished day: its "close" was the 2 PM price, and
+    // tomorrow's pivots, the gap and every "yesterday's close" of the evening's work were measured from it. Once the day is
+    // over, a copy with today's bar saved before 4 PM is read again (one top-up a stock).
+    const today = istDate(now);
+    const n0 = cache && cache.candles ? cache.candles.length : 0;
+    const midDay = n0 > 0 && cache.candles[n0 - 1].t === today && !isMarketHours(now) && isMarketHours(Date.parse(cache.fetchedAt));
+    if (cache && age < ttl && !midDay) return served(cache);
     if (mode !== "kite") {
       if (cache) return served(cache, true, "Zerodha is not connected — showing the last downloaded data.");
       throw new MarketError("Zerodha is not connected, and there is no saved data for this symbol yet.", "not_connected", 409);
@@ -1387,7 +1394,7 @@ class MarketService {
       }
       if (early && early.available) return { ...early, symbol, source: v.source, circuit: v.circuit || null, session: day.session || null, at: new Date(this.now()).toISOString(), lastBar: day.movement ? day.movement.lastBarAt : null };
     }
-    const p = buildPulse({ day, bars5, fast, flow, account, riskPct });
+    const p = buildPulse({ day, bars5, fast, flow, account, riskPct, circuit: v.circuit || null });
     return { ...p, symbol, source: v.source, circuit: v.circuit || null, session: day.session || null, at: new Date(this.now()).toISOString(), lastBar: day.movement ? day.movement.lastBarAt : null };
   }
 

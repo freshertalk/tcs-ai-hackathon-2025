@@ -157,6 +157,16 @@ class TradeSetup {
     this._ok("futPrev", rec);
   }
 
+  /**
+   * The ban list, only while it is today's (30 Dec 2026). It is read after 8 AM; until then, and on a morning NSE's file cannot
+   * be read, the list held is the last session's: a stock that left the ban overnight was still tagged "banned" and one that
+   * entered it was not. An older list is no list.
+   */
+  _banToday() {
+    const b = this.state.ban;
+    return b && b.date === istDate(this.now()) ? b : null;
+  }
+
   async _ban() {
     const today = istDate(this.now());
     if (this.state.ban && this.state.ban.date === today) return;
@@ -221,7 +231,7 @@ class TradeSetup {
       bankPuts: S.optionSide(ch.bank, "pe"),
     };
     const out = {
-      available: Boolean(nifty || st.ban || st.flows || live || prev),
+      available: Boolean(nifty || this._banToday() || st.flows || live || prev),
       asOf: st.at || null,
       connected: this._connected(),
       sessionOn,
@@ -237,7 +247,7 @@ class TradeSetup {
       buildBasis: build ? `now, against each future's open interest at the last close (${(st.futPrev && Object.values(st.futPrev.rows || {})[0] || {}).date || "the last session"})` : prev ? "the last finished session against the one before" : null,
       delivery: (st.delivery && st.delivery.list) || [],
       deliveryAsOf: st.delivery ? st.delivery.asOf : null,
-      ban: st.ban || null,
+      ban: this._banToday(),
       lean,
       record: this.record(),
       times: st.times || {},
@@ -272,7 +282,7 @@ class TradeSetup {
   /** One stock's tags (its build-up now and last session, the ban, high delivery). */
   forStock(symbol) {
     const { live, prev } = this._builds();
-    return S.stockTags(symbol, { build: this._inSession(this.now()) ? live : null, prevBuild: prev, ban: this.state.ban, delivery: (this.state.delivery && this.state.delivery.list) || [] });
+    return S.stockTags(symbol, { build: this._inSession(this.now()) ? live : null, prevBuild: prev, ban: this._banToday(), delivery: (this.state.delivery && this.state.delivery.list) || [] });
   }
 
   /** The market's lean now, −1…+1 (the refiner's input). */

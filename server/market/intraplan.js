@@ -30,8 +30,11 @@ const num = (x) => typeof x === "number" && Number.isFinite(x);
 const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
 const r1 = (x) => (num(x) ? Math.round(x * 10) / 10 : null);
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
-const TICK = 0.05;
-const onTick = (x) => (num(x) ? r2(Math.round(x / TICK) * TICK) : null);
+// 30 Dec 2026: every price of a plan is on the step the stock trades in at that price (market/ticks.js: 1 paisa under ₹250, 5 to
+// ₹1,000, 10 to ₹5,000, 50 paise, ₹1, ₹5). It was 5 paise for every stock: a trigger of 7,415.85 is no price anyone can trade at,
+// and on a ₹2 stock the entry, the stop and both targets all came out at 2.05.
+const { onBand, bandTick } = require("./ticks");
+const onTick = onBand;
 const pct = (a, b) => (num(a) && num(b) && b !== 0 ? ((a - b) / b) * 100 : null);
 const mean = (a) => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : null);
 const median = (a) => {
@@ -80,7 +83,7 @@ function dayRange(daily, k) {
  */
 function plansFor(prev, dayR) {
   const pv = I.pivots({ h: prev.h, l: prev.l, c: prev.c });
-  const buf = Math.max(TICK, 0.03 * dayR);
+  const buf = Math.max(bandTick(prev.c), 0.03 * dayR);
   const lo = 0.3 * dayR;
   const hi = 0.5 * dayR;
   const res = [pv.r1, pv.r2, pv.r3].filter(num);
@@ -113,6 +116,11 @@ function plansFor(prev, dayR) {
 function play(bars, plan, side, costPct, from = startOf(bars)) {
   const risk = Math.abs(plan.entry - plan.stop);
   if (!(risk > 0)) return null;
+  // 30 Dec 2026: the plan's own rule (its checklist: "skip it if the stock opens beyond the trigger by half the risk: it has run
+  // away — no chasing") is the replay's rule too. It used to buy the gap at the 9:30 open, a trade the plan tells the trader not to
+  // take, and a +5% open came back as a "target" with a loss; those days decided whether the plan said LONG, WAIT or ORB.
+  const open = bars.length ? bars[0].o : null;
+  if (num(open) && (side === "long" ? open > plan.entry + 0.5 * risk : open < plan.entry - 0.5 * risk)) return null;
   const t1 = plan.targets[0];
   let i = from;
   let fill = null;
@@ -161,7 +169,7 @@ function orbPlan(bars, dayR, start = startOf(bars)) {
   const l = Math.min(...or.map((b) => b.l));
   const span = h - l;
   const stopD = clamp(span, 0.15 * dayR, 0.5 * dayR);
-  const buf = Math.max(TICK, 0.02 * dayR);
+  const buf = Math.max(bandTick(h), 0.02 * dayR);
   const le = h + buf;
   const se = l - buf;
   return {
@@ -466,17 +474,24 @@ function buildIntradayPlan({ daily, forming = false, bars5 = [], outlook = null,
   // the desk's learned opening forecast (server/open-forecast.js), when one has been made for this session:
   // it has already weighed the index cue, this stock's habits and its own record
   const hinted = !marketOpen && openHint && num(openHint.gapPct) && num(openHint.halfPct);
-  const gapPct = hinted ? openHint.gapPct : num(cue) ? (num(beta) ? beta : 1) * cue : 0;
+  // 30 Dec 2026: once the session trades, the open is no forecast: it is the first price of today's bar. The in-session plan
+  // used to put the "expected open" back at the last close and go on saying LONG above a trigger the stock had opened ₹46 past.
+  const todayBar = forming ? daily[daily.length - 1] : null;
+  const opened = marketOpen && todayBar && num(todayBar.o) && todayBar.o > 0 && prev.c > 0 ? todayBar.o : null;
+  const gapPct = num(opened) ? pct(opened, prev.c) : hinted ? openHint.gapPct : num(cue) ? (num(beta) ? beta : 1) * cue : 0;
   const sd = hinted ? Math.max(openHint.halfPct, 0.15) : num(gapSd) ? Math.max(gapSd, 0.15) : 0.5; // never a band narrower than ±0.15%
-  const openX = prev.c * (1 + gapPct / 100);
+  const openX = num(opened) ? opened : prev.c * (1 + gapPct / 100);
   const open = {
     expected: onTick(openX),
-    low: onTick(prev.c * (1 + (gapPct - sd) / 100)),
-    high: onTick(prev.c * (1 + (gapPct + sd) / 100)),
+    low: num(opened) ? onTick(opened) : onTick(prev.c * (1 + (gapPct - sd) / 100)),
+    high: num(opened) ? onTick(opened) : onTick(prev.c * (1 + (gapPct + sd) / 100)),
     gapPct: r2(gapPct),
     beta: r2(beta),
     cue: num(cue) ? r2(cue) : null,
-    basis: hinted
+    known: num(opened), // the open has happened: `expected` is the real one
+    basis: num(opened)
+      ? `The session is trading: today's open was ₹${onTick(opened)}, ${gapPct >= 0 ? "+" : ""}${r2(gapPct)}% from the last close.`
+      : hinted
       ? `The desk's opening-price forecast: ${gapPct >= 0 ? "+" : ""}${r2(gapPct)}% from the last close, blended from the expected index gap, this stock's own opening habits, yesterday's behaviour and the softer evidence, with weights learned from its scored record. The band (±${r2(sd)}%) aims to hold about 70% of opens.`
       : fromForecast
       ? `The NSE forecast from the world expects ${marketCue.label || `a Nifty gap of ${r2(cue)}%`} (${marketCue.basis || "from the overseas cues"}); ${num(beta) ? `this stock's opens have moved about ${r2(beta)}× the Nifty's gap` : "taken one-for-one"}. The band is one normal spread of its opens (±${r2(sd)}%).`
@@ -510,7 +525,7 @@ function buildIntradayPlan({ daily, forming = false, bars5 = [], outlook = null,
     ["Previous high", prev.h, "ref"],
     ["Pivot", pv.p, "ref"],
     ["Previous close", prev.c, "ref"],
-    ["Expected open", open.expected, "open"],
+    [open.known ? "Today's open" : "Expected open", open.expected, "open"],
     ["Previous low", prev.l, "ref"],
     ["Short trigger", plans.short.entry, "short"],
     ["S1", pv.s1, "sup"],
@@ -557,7 +572,7 @@ function buildIntradayPlan({ daily, forming = false, bars5 = [], outlook = null,
   }
   if (split) reasonsAgainst.push(`The chart alone leans ${chartSide}, against the full outlook: the evidence is split.`);
   if (costShare > 0.3) reasonsAgainst.push(`Costs of ${costPct}% would take ${Math.round(costShare * 100)}% of the planned risk: this stock moves too little in a day for intraday to pay well.`);
-  if (num(open.gapPct) && Math.abs(open.gapPct) >= Math.max(0.8, 1.5 * sd)) reasonsAgainst.push(`A gap of about ${open.gapPct >= 0 ? "+" : ""}${open.gapPct}% is hinted: the levels re-anchor after a big gap — wait for the first 15 minutes.`);
+  if (num(open.gapPct) && Math.abs(open.gapPct) >= Math.max(0.8, 1.5 * sd)) reasonsAgainst.push(`${open.known ? `Today opened ${open.gapPct >= 0 ? "+" : ""}${open.gapPct}% from the last close` : `A gap of about ${open.gapPct >= 0 ? "+" : ""}${open.gapPct}% is hinted`}: the levels re-anchor after a big gap — wait for the first 15 minutes.`);
   // the option chain: one more factor, with its reasons
   const opt = options && options.available && options.bias ? options : null;
   let optTilt = 0;
@@ -610,11 +625,16 @@ function buildIntradayPlan({ daily, forming = false, bars5 = [], outlook = null,
     const pl = plans[kind];
     const past = (x) => (kind === "long" ? x > pl.entry + 0.5 * pl.riskPerShare : x < pl.entry - 0.5 * pl.riskPerShare);
     if (past(open.expected)) {
-      reasonsAgainst.push(`The expected open (${sym(open.expected)}) is already ${kind === "long" ? "above" : "below"} the trigger by more than half the risk: if it opens there, the ${kind} trigger has been jumped.`);
+      reasonsAgainst.push(
+        open.known
+          ? `Today's open (${sym(open.expected)}) was already ${kind === "long" ? "above" : "below"} the trigger by more than half the risk: the ${kind} trigger has been jumped.`
+          : `The expected open (${sym(open.expected)}) is already ${kind === "long" ? "above" : "below"} the trigger by more than half the risk: if it opens there, the ${kind} trigger has been jumped.`,
+      );
       if (past(kind === "long" ? open.low : open.high)) {
         const orbOk = reliable(orbRec) && habits && habits.openingRange.heldPct >= 55;
         kind = orbOk ? "orb" : "wait";
-        why = orbOk ? "the expected gap opens beyond the trigger, so the day's own first fifteen minutes set the levels — and that break has held up here" : "the expected gap opens beyond the trigger, and nothing else here has a measured edge — let the open settle";
+        const jump = open.known ? "the stock opened beyond the trigger" : "the expected gap opens beyond the trigger";
+        why = orbOk ? `${jump}, so the day's own first fifteen minutes set the levels — and that break has held up here` : `${jump}, and nothing else here has a measured edge — let the open settle`;
       } else gapRisk = true;
     }
   }
@@ -662,7 +682,7 @@ function buildIntradayPlan({ daily, forming = false, bars5 = [], outlook = null,
     const jumped = open.expected > plans.long.entry || open.expected < plans.short.entry;
     checklist.push(
       jumped
-        ? `Let 9:15–9:45 trade. With the open expected near ${sym(open.expected)}, yesterday's levels are behind it: the first fifteen minutes' high and low are the levels to watch — on the live desk.`
+        ? `Let 9:15–9:45 trade. With ${open.known ? "today's open at" : "the open expected near"} ${sym(open.expected)}, yesterday's levels are behind it: the first fifteen minutes' high and low are the levels to watch — on the live desk.`
         : `Let 9:15–9:45 trade. A clean move above ${sym(plans.long.entry)} or below ${sym(plans.short.entry)} with the Nifty behind it is the earliest place to look again — on the live desk.`,
     );
     checklist.push("No trade is a position: nothing here argues for one yet.");

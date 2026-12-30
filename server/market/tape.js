@@ -39,7 +39,10 @@ function rsi(closes, n = 14) {
     up = (up * (n - 1) + Math.max(0, d)) / n;
     dn = (dn * (n - 1) + Math.max(0, -d)) / n;
   }
-  return dn === 0 ? 100 : 100 - 100 / (1 + up / dn);
+  // a series that did not move at all is neither overbought nor oversold (30 Dec 2026: it read 100, "overbought", for a
+  // stock frozen at a circuit or with no trade in the window)
+  if (dn === 0) return up === 0 ? 50 : 100;
+  return 100 - 100 / (1 + up / dn);
 }
 
 /** 1-minute bars folded into n-minute bars. */

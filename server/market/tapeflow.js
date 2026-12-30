@@ -262,7 +262,12 @@ function describe(day, symbol, slot, mkt = null) {
   const s = at(col.s, slot);
   const oi = at(col.oi, slot);
   const hasOi = oi !== null;
-  const oi15 = hasOi ? r2(z[5]) : null;
+  // 30 Dec 2026: the screen and the record get the change that happened. They were given the model's inputs, which are clipped
+  // (15 minutes at ±3%, the day at ±9%): in expiry week every stock whose near-month open interest fell 10–30% read "−9%".
+  const oi0 = hasOi && slot >= 15 ? at(col.oi, slot - 15) : null;
+  const oi15 = oi0 ? r2(((oi - oi0) / oi0) * 100) : null;
+  let first = null;
+  for (let i = 0; hasOi && i <= slot && first === null; i += 1) if (num(col.oi[i])) first = col.oi[i];
   let position = "";
   if (hasOi && Math.abs(z[5]) >= 0.2) position = z[7] > 0 ? "long build-up" : z[7] < 0 ? "short build-up" : z[8] > 0 ? "short covering" : z[8] < 0 ? "long unwinding" : "";
   return {
@@ -275,7 +280,7 @@ function describe(day, symbol, slot, mkt = null) {
     marketImb: mkt && num(mkt[slot]) ? r4(mkt[slot]) : null,
     oi: oi,
     oi15Pct: oi15,
-    oiDayPct: hasOi ? r2(z[6] * 3) : null,
+    oiDayPct: first ? r2(((oi - first) / first) * 100) : null,
     position,
     future: day.fut[symbol] || "",
   };

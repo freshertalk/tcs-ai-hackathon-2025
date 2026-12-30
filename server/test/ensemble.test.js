@@ -521,3 +521,42 @@ test("a run for a list of stocks (engineOnly) is the desk's arithmetic: no model
   assert.equal(s.calls.length, 0, "no model call and no web search");
   assert.equal(job.steps.some((x) => x.id === "web"), false);
 });
+
+test("30 Dec 2026: the short-term call looks at the day's price band and at the stock's own price step", () => {
+  // a short 0.5% above the lower circuit: the day call refuses it, and now so does this one
+  const down = bars5(30, 1000, -0.8);
+  const last = down[down.length - 1].c;
+  const free = buildPulse({ day: dayOf(down, { state: "short", score: -70, fast: DOWN_FAST }), bars5: down, fast: DOWN_FAST });
+  assert.equal(free.call, "short");
+  const near = buildPulse({ day: dayOf(down, { state: "short", score: -70, fast: DOWN_FAST }), bars5: down, fast: DOWN_FAST, circuit: { upper: last * 1.2, lower: last * 0.995 } });
+  assert.equal(near.call, "wait");
+  assert.ok(near.gates.some((g) => /above the lower circuit/.test(g)), near.gates.join(" | "));
+  // no target is stated below the band: both are out of reach here, and the plan says so
+  assert.ok(near.plans.short.targets.every((t) => t >= last * 0.995), JSON.stringify(near.plans.short.targets));
+  assert.match(near.plans.short.clipped, /beyond the lower circuit/);
+  assert.equal(near.plans.long.clipped, "");
+  assert.equal(near.plans.long.targets.length, 2);
+  // locked at the upper circuit: nothing either way
+  const up = bars5(30, 1000, 0.8);
+  const top = up[up.length - 1].c;
+  const locked = buildPulse({ day: dayOf(up, { state: "long", score: 70, fast: UP_FAST }), bars5: up, fast: UP_FAST, circuit: { upper: top * 1.001, lower: top * 0.8 } });
+  assert.equal(locked.call, "wait");
+  assert.ok(locked.gates.some((g) => /at its upper circuit/.test(g)));
+  // plenty of room: the call stands
+  assert.equal(buildPulse({ day: dayOf(up, { state: "long", score: 70, fast: UP_FAST }), bars5: up, fast: UP_FAST, circuit: { upper: top * 1.1, lower: top * 0.9 } }).call, "long");
+
+  // a ₹12,500 share on the tightest spread there is (one step of ₹1) used to read "20 ticks" and could never be called
+  const big = bars5(30, 12500, 10).map((b) => ({ ...b, h: b.h + 4, l: b.l - 4 }));
+  const bigFast = { available: true, trend: "up", structure: "higher highs and higher lows", swingLow: null, swingHigh: null };
+  const px = big[big.length - 1].c;
+  const flow = (spread) => ({ available: true, bid: px, ask: px + spread, spread, spreadTicks: Math.round(spread / 0.05), pressure: 20, label: "Balanced" });
+  const tight = buildPulse({ day: dayOf(big, { state: "long", score: 70, fast: bigFast, movement: { atr: 220 } }), bars5: big, fast: bigFast, flow: flow(1) });
+  assert.ok(!tight.gates.some((g) => /spread/.test(g)), tight.gates.join(" | "));
+  // a spread that really would eat the trade is still named, in rupees and against the move it trades for
+  const wide = buildPulse({ day: dayOf(big, { state: "long", score: 70, fast: bigFast, movement: { atr: 220 } }), bars5: big, fast: bigFast, flow: flow(40) });
+  assert.ok(wide.gates.some((g) => /bid–ask spread is ₹40, \d+% of a typical 5-minute move/.test(g)), wide.gates.join(" | "));
+  // every price of both plans is on the stock's step (₹1 between 10,000 and 20,000; 10 paise between 1,000 and 5,000)
+  const { bandTick } = require("../market/ticks");
+  const onStep = (x) => Math.abs(x / bandTick(x) - Math.round(x / bandTick(x))) < 1e-6;
+  for (const p of [tight, free]) for (const side of ["long", "short"]) assert.ok([p.plans[side].entry, p.plans[side].stop, ...p.plans[side].targets, p.window.low, p.window.high].every(onStep), JSON.stringify(p.plans[side]));
+});

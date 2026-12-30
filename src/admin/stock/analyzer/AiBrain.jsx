@@ -168,6 +168,7 @@ function Plan({ side, p, called, sizing }) {
         )}
       </dl>
       {p.trigger && <p className="ab-plan__note">{p.trigger}</p>}
+      {p.clipped && <p className="ab-plan__note">{p.clipped}</p>}
     </div>
   );
 }

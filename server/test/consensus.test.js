@@ -254,3 +254,49 @@ test("the multi-day volatility: fitted from the stored sessions, read as today's
   await cs.tickOnce();
   assert.equal(cs.volModel().fittedOn, "2026-11-20");
 });
+
+test("30 Dec 2026: a view is never served across a bar's end, and a band that leads does not change the chance of a rise", async () => {
+  // 1. the cache: built two seconds before 10:35, asked for again four seconds after it
+  {
+    let now = Date.parse("2026-12-28T10:34:58+05:30");
+    const closeAt = { [Date.parse("2026-12-28T10:30:00+05:30")]: 500, [Date.parse("2026-12-28T10:35:00+05:30")]: 503 };
+    const horizon = {
+      async view() {
+        const end = Math.floor(now / BAR) * BAR;
+        const price = closeAt[end];
+        const horizons = [1, 2, 3, 4, 6].map((h) => ({ minutes: h * 5, at: new Date(end + h * BAR).toISOString(), price, pct: 0, low: price - 1, high: price + 1, pUp: 0.5 }));
+        return { available: true, anchor: { at: new Date(end).toISOString(), price }, sigmaPct: 0.15, horizons, levels: [], livePrice: { price, stale: false }, nowcast: { available: false } };
+      },
+      watching: () => [],
+    };
+    const cs = new Consensus({ horizon, market: { mode: () => "kite", quotes: async () => ({ quotes: {} }) }, docs: mkdocs(), now: () => now, log: quiet });
+    const v1 = await cs.view("SBIN");
+    assert.equal(v1.anchor.price, 500);
+    now += 1500; // still inside the bar: the kept view is served
+    assert.equal(await cs.view("SBIN"), v1);
+    now = Date.parse("2026-12-28T10:35:04+05:30"); // six seconds after it was built, but the 10:30 bar has closed at 503
+    const v2 = await cs.view("SBIN");
+    assert.equal(v2.anchor.price, 503, "it was the 10:34:58 view, anchored on 500: a forecast of a fall back to the last close");
+  }
+  // 2. the chance: the refiner's band earns the lead (its centre does not); the price band changes, the chance stays the leading forecast's own
+  {
+    const w = world();
+    const cs = new Consensus({ horizon: w.horizon, evidence: w.evidence, ahead: w.ahead, market: w.market, now: () => w.now, docs: mkdocs(), log: quiet, isTradingDay: () => true });
+    w.setNow(at("2026-11-19", "10:02"));
+    const before = (await cs.view("S1")).horizons[1];
+    assert.equal(before.refine.leads.band, false);
+    const m3 = cs.model().refine.h[3];
+    m3.n = 200;
+    m3.days = ["d1", "d2", "d3", "d4", "d5"];
+    Object.assign(m3.mean.lead, { abs: 100, dirN: 200, dirOk: 110 });
+    Object.assign(m3.mean.refined, { abs: 110, dirN: 200, dirOk: 100 }); // its centre misses by more: it does not lead
+    m3.conf.scores = Array.from({ length: 200 }, (_, i) => (i + 1) / 280); // its usual miss is half the old band's: a much narrower band
+    Object.assign(m3.conf, { n: 200, nC: 200, inC: 140, inO: 120, wC: 100, wO: 200, sC: 400, sO: 600 });
+    cs._cache.clear();
+    const after = (await cs.view("S1")).horizons[1];
+    assert.deepEqual([after.refine.leads.mean, after.refine.leads.band], [false, true]);
+    assert.ok(after.high - after.low < (before.high - before.low) * 0.8, "the band shown is the refiner's, narrower");
+    assert.equal(after.pUp, before.pUp, "the same centre, the same calibrated chance: a narrower band alone turned 54% into 60%");
+    assert.equal(after.tier, before.tier);
+  }
+});

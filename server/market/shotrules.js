@@ -23,7 +23,10 @@ const VERSION = 1;
 const num = (x) => typeof x === "number" && Number.isFinite(x);
 const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 || 0 : null);
 const r3 = (x) => (num(x) ? Math.round(x * 1000) / 1000 || 0 : null);
-const SHIP = { trades: 100, days: 30, t: 2.5, tHold: 2 };
+// `changed` (30 Dec 2026): a rule is judged on the trades it CHANGES. The t is over day sums of (rule − plan), which are zero on
+// most days, so nine trades changed by +0.10R each among 405 gave t 3.1 and the rule was kept; on a random walk, where no exit
+// rule can help, six such rules were kept in six runs. At least thirty changed trades, ten of them in the latest part.
+const SHIP = { trades: 100, days: 30, t: 2.5, tHold: 2, changed: 30, changedLate: 10 };
 
 // every way tried. `family` groups the settings of one idea: the best setting is picked on the earlier part only
 const VARIANTS = [
@@ -122,7 +125,10 @@ function manage(F, P, s, v, { cost = B.roughCost, slipPct = B.RULES.slipPct, not
       stop = entry;
     }
     if (target !== null && (long ? z.h >= target : z.l <= target)) {
-      const strong = id === "extend" && !s.stretched && num(P.ema9[j]) && num(P.ema21[j]) && num(P.vwap[j]) && (P.ema9[j] - P.ema21[j]) * sg > 0 && (z.c - P.vwap[j]) * sg > 0;
+      // decided at the touch, from what was known then: the last COMPLETED bar (30 Dec 2026: it read this bar's own close and
+      // averages, which are known only once the bar has ended, minutes after the target was reached)
+      const k = j - 1;
+      const strong = id === "extend" && !s.stretched && num(P.ema9[k]) && num(P.ema21[k]) && num(P.vwap[k]) && (P.ema9[k] - P.ema21[k]) * sg > 0 && (F.b[k].c - P.vwap[k]) * sg > 0;
       if (strong) {
         s = { ...s, stretched: true };
         target = entry + sg * 2 * s.rr * risk;
@@ -237,7 +243,9 @@ function judge(x, v) {
   let why = "";
   const gain = (p) => (p.n ? p.ruleR - p.baseR : 0);
   const need = v.kind === "early" ? SHIP.t : SHIP.tHold;
+  const changed = (e.changed || 0) + (l.changed || 0);
   if (n < SHIP.trades || days < SHIP.days) why = `Too few: ${n} trades over ${days} days (needs ${SHIP.trades} over ${SHIP.days}).`;
+  else if (changed < SHIP.changed || (l.changed || 0) < SHIP.changedLate) why = `It changed only ${changed} of ${n} trades (${l.changed || 0} in the latest part): too few to tell a rule from luck (needs ${SHIP.changed}, ${SHIP.changedLate} of them in the latest part).`;
   else if (!(gain(e) > 0 && gain(l) > 0)) why = `It does not pay in both parts: ${sgn(gain(e))}R a trade earlier, ${sgn(gain(l))}R in the latest part.`;
   else if (!(num(t) && t >= need)) why = `${sgn((x.early.rule + x.late.rule - x.early.base - x.late.base) / n)}R a trade, but its t (${t ?? "none"}) is within what luck explains.`;
   else if (v.kind === "early" && !(l.saved > l.cost && Math.abs(l.avgLossRule || 0) < Math.abs(l.avgLoss || 0))) why = "It does not make the average loss smaller by more than it takes from winners.";

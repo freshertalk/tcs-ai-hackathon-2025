@@ -81,7 +81,7 @@ const HOLD = { calls: 60, below: 0.5, release: 0.53 };
 
 const num = (x) => typeof x === "number" && Number.isFinite(x);
 const r4 = (x) => (num(x) ? Math.round(x * 10000) / 10000 : null);
-const round05 = (p) => Math.round(p * 20) / 20;
+const { onBand: round05 } = require("./ticks"); // the stock's own price step (30 Dec 2026; it was 5 paise for every stock)
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
 /** The normal distribution's cumulative probability (Abramowitz & Stegun 26.2.17, error below 1e-7). */

@@ -231,3 +231,63 @@ test("the NSE forecast from the world sets the expected open, and its lean is a 
   const live = buildIntradayPlan({ daily, bars5: bars.slice(-120 * 75), marketOpen: true, marketCue: { gapPct: 0.8, score: 45, word: "up", firm: true, headline: "x" } });
   assert.equal(live.open.gapPct, 0, "during the session the open is known: no forecast gap");
 });
+
+test("30 Dec 2026: the replay follows the plan's own rule: a stock that opens beyond the trigger by half the risk is not chased", () => {
+  const prev = { h: 100, l: 96, c: 99 };
+  const L = plansFor(prev, 3).long;
+  const risk = L.entry - L.stop;
+  const mk = (rows) => rows.map(([hm, o, h, l, c]) => ({ t: `2026-11-13T${hm}:00+0530`, o, h, l, c, v: 1 }));
+  // it opens 1.5 above the trigger (more than half the risk) and goes on to the target: no trade, not a win
+  const ran = L.entry + 0.5 * risk + 0.5;
+  assert.equal(play(mk([["09:15", ran, ran + 0.2, ran - 0.2, ran], ["09:30", ran, ran + 0.3, ran - 0.1, ran + 0.2], ["09:35", ran + 0.2, L.targets[0] + 1, ran, L.targets[0]]]), L, "long", 0.1, 1), null);
+  // a +5% open used to come back as a "target" with a loss
+  assert.equal(play(mk([["09:15", 104, 104.2, 103.8, 104], ["09:30", 103.9, 104, 103.6, 103.7], ["09:35", 103.7, 103.9, 103.5, 103.6]]), L, "long", 0.1, 1), null);
+  // it opens just inside the limit: still a trade
+  const near = L.entry + 0.4 * risk;
+  const t = play(mk([["09:15", near, near + 0.1, near - 0.1, near], ["09:30", near, near + 0.1, near - 0.05, near], ["09:35", near, L.targets[0] + 0.5, near - 0.05, L.targets[0]]]), L, "long", 0.1, 1);
+  assert.equal(t.how, "target");
+  // the mirror image for a short
+  const S = plansFor(prev, 3).short;
+  const fell = S.entry - 0.5 * (S.stop - S.entry) - 0.5;
+  assert.equal(play(mk([["09:15", fell, fell + 0.2, fell - 0.2, fell], ["09:30", fell, fell + 0.1, fell - 0.3, fell - 0.2]]), S, "short", 0.1, 1), null);
+});
+
+test("30 Dec 2026: every price of a plan is on the step the stock trades in", () => {
+  const { bandTick } = require("../market/ticks");
+  const onStep = (x) => Math.abs(x / bandTick(x) - Math.round(x / bandTick(x))) < 1e-6;
+  for (const [h, l, c, dayR] of [[1625, 1605, 1618, 28], [7410, 7340, 7388, 120], [24900, 24600, 24770, 380], [612, 598, 606, 11], [182.4, 178.9, 181.2, 3.4]]) {
+    const p = plansFor({ h, l, c }, dayR);
+    const all = [p.long.entry, p.long.stop, ...p.long.targets, p.short.entry, p.short.stop, ...p.short.targets];
+    assert.ok(all.every(onStep), `${c}: ${all.filter((x) => !onStep(x)).join(", ")}`);
+    assert.ok(p.long.stop < p.long.entry && p.long.targets[0] > p.long.entry && p.short.stop > p.short.entry && p.short.targets[0] < p.short.entry);
+  }
+  // a ₹2 stock: the entry, the stop and the targets used to come out as one price
+  const low = plansFor({ h: 2.06, l: 1.98, c: 2.03 }, 0.08);
+  assert.ok(low.long.stop < low.long.entry && low.long.targets[0] > low.long.entry, JSON.stringify(low.long));
+  assert.ok(low.long.riskPerShare > 0 && low.long.rewardToRisk > 0);
+});
+
+test("30 Dec 2026: once the session trades, the plan reads the open that happened, not the last close", () => {
+  const { daily, bars } = world({ n: 228, dayFn: trendUp });
+  const prev = daily[daily.length - 1];
+  const before = buildIntradayPlan({ daily, bars5: bars.slice(-120 * 75) });
+  assert.equal(before.decision.kind, "long");
+  assert.equal(before.open.known, false);
+  // 9:40 on the next session: it really opened 3% up, far through the long trigger
+  const o = prev.c * 1.03;
+  const today = { t: nextWeekday(prev.t), o, h: o * 1.002, l: o * 0.999, c: o * 1.001, v: 900000 };
+  const live = buildIntradayPlan({ daily: [...daily, today], forming: true, marketOpen: true, bars5: bars.slice(-120 * 75) });
+  assert.equal(live.open.known, true);
+  assert.ok(Math.abs(live.open.expected - o) < 0.1 && live.open.low === live.open.expected && live.open.high === live.open.expected);
+  assert.ok(Math.abs(live.open.gapPct - 3) < 0.01);
+  assert.match(live.open.basis, /today's open was ₹/);
+  assert.notEqual(live.decision.kind, "long", "a trigger the stock opened far past is not a LONG call");
+  assert.ok(live.decision.against.some((x) => /Today's open \(₹[\d,.]+\) was already above the trigger/.test(x)), live.decision.against.join(" | "));
+  assert.ok(live.ladder.some((x) => x[0] === "Today's open" || x.label === "Today's open" || x.name === "Today's open"), JSON.stringify(live.ladder[0]));
+  // it opened where it closed: the plan stands as it was, and the open is still the real one
+  const flat = buildIntradayPlan({ daily: [...daily, { ...today, o: prev.c, h: prev.c * 1.001, l: prev.c * 0.999, c: prev.c }], forming: true, marketOpen: true, bars5: bars.slice(-120 * 75) });
+  assert.equal(flat.decision.kind, "long");
+  assert.equal(flat.open.known, true);
+  // no bar of today yet (the daily series ends yesterday): nothing is known, as before
+  assert.equal(buildIntradayPlan({ daily, marketOpen: true, bars5: bars.slice(-120 * 75) }).open.known, false);
+});

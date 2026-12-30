@@ -224,3 +224,63 @@ test("a stock flickering at a rule's edge counts as one call, not many", async (
   }
   assert.equal(r.sc.view().record.calls, before);
 });
+
+test("30 Dec 2026: \"yesterday\" is read again on a new day, not once for the life of the process", async () => {
+  const r = rig({ now: at("2026-11-13", "10:32") });
+  const asked = [];
+  r.market.daily = async (s) => {
+    asked.push(s);
+    // the daily series as Zerodha holds it at that moment: every session up to today
+    const rows = dailyRows(s === "DNCO" ? -2 : s === "UPCO" ? 2 : 0).map((x, i, a) => ({ ...x, t: new Date(Date.parse("2026-11-16T00:00:00Z") - (a.length - 1 - i) * 86400000).toISOString().slice(0, 10) }));
+    return { candles: rows };
+  };
+  await fill(r);
+  const before = r.sc.states.get("UPCO").daily;
+  assert.equal(r.sc.states.get("UPCO").dailyDay, "2026-11-13");
+  const n = asked.length;
+  // the next read of history on the same day does not ask for the daily bars again
+  r.step(21 * 60000);
+  for (let i = 0; i < 6; i += 1) {
+    r.step(500);
+    await r.sc._seedNext();
+  }
+  assert.equal(asked.length, n);
+  // the server stays up over the weekend: on Monday 16 November "yesterday" is Friday 13, read afresh
+  r.step(at("2026-11-16", "10:32") - at("2026-11-13", "10:53") - 3000);
+  for (let i = 0; i < 6; i += 1) {
+    r.step(500);
+    await r.sc._seedNext();
+  }
+  const after = r.sc.states.get("UPCO").daily;
+  assert.equal(r.sc.states.get("UPCO").dailyDay, "2026-11-16");
+  assert.ok(asked.length > n, "the daily bars were asked for again");
+  assert.notEqual(after.pdc, before.pdc, "the previous close is a later session's");
+  assert.ok(after.pdc > before.pdc, `${before.pdc} → ${after.pdc} (UPCO rises two rupees a day)`);
+});
+
+test("30 Dec 2026: a stock whose ticks stop loses its call: its row is read once more and says so", async () => {
+  const r = rig();
+  await fill(r);
+  const picks = () => r.sc.view().picks.filter((p) => p.eligible).map((p) => p.symbol);
+  assert.deepEqual(picks().sort(), ["DNCO", "UPCO"]);
+  // DNCO goes silent; UPCO and the NIFTY keep ticking for three minutes
+  const upTick = () => {
+    const st = r.sc.states.get("UPCO");
+    r.sc._tick({ ...st.tick, token: 11, at: r.step(0) });
+  };
+  for (let k = 0; k < 3; k += 1) {
+    r.step(60000);
+    upTick();
+    r.sc.readAll();
+  }
+  const row = r.sc.rows.get("DNCO");
+  assert.equal(row.eligible, false);
+  assert.ok(row.blocks.some((b) => /^no tick for \d+ s$/.test(b)), JSON.stringify(row.blocks));
+  assert.ok(!picks().includes("DNCO"));
+  // …and it is not read again every minute while it stays silent
+  const readAt = row.f.at;
+  r.step(60000);
+  upTick();
+  r.sc.readAll();
+  assert.equal(r.sc.rows.get("DNCO").f.at, readAt);
+});

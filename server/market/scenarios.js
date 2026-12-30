@@ -18,8 +18,8 @@ const num = (x) => typeof x === "number" && Number.isFinite(x);
 const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 const mean = (xs) => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : 0);
-const TICK = 0.05;
-const onTick = (x) => (num(x) ? r2(Math.round(x / TICK) * TICK) : null);
+// 30 Dec 2026: every price on the step its band trades in (it was 5 paise for every stock)
+const { bandTick, onBand: onTick } = require("./ticks");
 const rank = (xs, v) => (xs.length ? Math.round((xs.filter((x) => x <= v).length / xs.length) * 100) : null);
 const mins = (hhmm) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
 const OPEN = mins("09:15");
@@ -110,7 +110,7 @@ function orbPlan(orb, side, dayRs) {
   const entry = side === "long" ? orb.high : orb.low;
   const far = side === "long" ? orb.low : orb.high;
   const cap = 0.5 * dayRs;
-  const floor = Math.max(TICK * 2, 0.15 * dayRs);
+  const floor = Math.max(bandTick(entry) * 2, 0.15 * dayRs);
   const dist = clamp(Math.abs(entry - far), floor, cap);
   const stop = side === "long" ? entry - dist : entry + dist;
   const t = (k) => (side === "long" ? entry + k * dist : entry - k * dist);

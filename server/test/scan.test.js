@@ -50,10 +50,11 @@ test("ticks build 5-minute bars: open, high, low, close, and volume from the day
   S.addTick(st, { last: 102, volume: 5600, at: at(d, "09:16") }, 0);
   S.addTick(st, { last: 99, volume: 6100, at: at(d, "09:19") + 59000 }, 0);
   assert.equal(st.bars.length, 0);
-  assert.deepEqual([st.forming.o, st.forming.h, st.forming.l, st.forming.c, st.forming.v], [100, 102, 99, 99, 1100]);
+  // 30 Dec 2026: the session's first bar starts from nothing, so it holds the day's whole volume so far (the opening auction too)
+  assert.deepEqual([st.forming.o, st.forming.h, st.forming.l, st.forming.c, st.forming.v], [100, 102, 99, 99, 6100]);
   S.addTick(st, { last: 101, volume: 6500, at: at(d, "09:20") + 5000 }, 0);
   assert.equal(st.bars.length, 1);
-  assert.deepEqual(st.bars[0], { t: at(d, "09:15"), o: 100, h: 102, l: 99, c: 99, v: 1100 });
+  assert.deepEqual(st.bars[0], { t: at(d, "09:15"), o: 100, h: 102, l: 99, c: 99, v: 6100 });
   assert.equal(st.forming.t, at(d, "09:20"));
   assert.equal(st.forming.v, 400); // 6 500 − 6 100: the new bar starts where the last one ended
   // outside the session: the quote is kept, no bar is made
@@ -197,4 +198,90 @@ test("the market's lean: the NIFTY's own reading and the breadth of the hundred"
   assert.ok(m.breadth.score > 0);
   assert.ok(m.score > 0 && m.dir === "up");
   assert.equal(m.nifty.score, 40);
+});
+
+test("30 Dec 2026: a server that was up yesterday counts today's first bar from nothing, not from yesterday's total", () => {
+  const st = S.newState("SBIN", 779521);
+  // yesterday's last tick in the session left the day's running total at 2,500,000
+  S.addTick(st, { last: 100, volume: 2400000, at: at("2026-11-13", "15:28") }, 0);
+  S.addTick(st, { last: 100, volume: 2500000, at: at("2026-11-13", "15:29") + 50000 }, 0);
+  // the pre-open auction's quote does not make a bar
+  S.addTick(st, { last: 101, volume: 20000, at: at("2026-11-16", "09:08") }, 0);
+  // today: 600,000 shares in the first five minutes, 40,000 in the next
+  S.addTick(st, { last: 101, volume: 150000, at: at("2026-11-16", "09:15") + 20000 }, 0);
+  S.addTick(st, { last: 102, volume: 600000, at: at("2026-11-16", "09:19") + 50000 }, 0);
+  assert.equal(st.forming.v, 600000, "it was 0 until today's total passed yesterday's");
+  S.addTick(st, { last: 103, volume: 640000, at: at("2026-11-16", "09:21") }, 0);
+  const first = st.bars[st.bars.length - 1];
+  assert.deepEqual([first.t, first.v], [at("2026-11-16", "09:15"), 600000]);
+  assert.equal(st.forming.v, 40000, "the next bar starts where the first ended");
+  // a stock whose first tick of the day comes in a later bar (or a stream that came back mid-session) starts from that tick's
+  // total, as before: the day's volume so far is not thrown into one bar
+  const late = S.newState("LATE", 1);
+  S.addTick(late, { last: 50, volume: 900000, at: at("2026-11-13", "15:29") }, 0);
+  S.addTick(late, { last: 51, volume: 300000, at: at("2026-11-16", "11:02") }, 0);
+  S.addTick(late, { last: 51, volume: 301500, at: at("2026-11-16", "11:03") }, 0);
+  assert.equal(late.forming.v, 1500);
+});
+
+test("30 Dec 2026: on a gap day the half-hour's move and the 5-minute range are today's own, not the overnight gap", () => {
+  // two sessions, every 5-minute bar a rupee high to low; the second opens 2% above the first one's close and drifts down
+  const mk = (gapPct) => {
+    const out = [];
+    let p = 1000;
+    for (const d of ["2026-11-12", "2026-11-13"]) {
+      if (d === "2026-11-13") p *= 1 + gapPct / 100;
+      for (let m = 555; m < 930; m += 5) {
+        const t = at(d, `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`);
+        const o = p;
+        const c = d === "2026-11-13" ? p - 1.5 : p + (out.length % 2 ? 0.2 : -0.2);
+        out.push({ t, o, h: Math.max(o, c) + 0.25, l: Math.min(o, c) - 0.25, c, v: 10000 });
+        p = c;
+      }
+    }
+    return out;
+  };
+  const read = (gapPct, hhmm) => {
+    const bars = mk(gapPct);
+    const now = at("2026-11-13", hhmm) + 20000;
+    const st = S.newState("GAP", 1);
+    S.seed(st, bars.filter((b) => b.t <= now), now);
+    return S.features(st, { now });
+  };
+  const flat = read(0, "09:31");
+  const gap = read(2, "09:31");
+  // it gapped up 2% and has fallen since the open: the half hour reads the fall, not +1.6%
+  assert.ok(gap.ret30 < 0, `ret30 ${gap.ret30}`);
+  assert.ok(gap.roc3 < 0, `roc3 ${gap.roc3}`);
+  assert.ok(Math.abs(gap.ret30 - flat.ret30) < 0.02, `${gap.ret30} against ${flat.ret30}: the same bars, the same move`);
+  // the same bars, the same 5-minute range (it read about twice as wide for the first hour)
+  assert.ok(Math.abs(gap.atr5 - flat.atr5) < 0.06, `${gap.atr5} against ${flat.atr5}`);
+  // from 9:45 the half hour is six bars back, as it always was
+  const later = read(2, "10:16");
+  const bars = mk(2).filter((b) => b.t <= at("2026-11-13", "10:16") + 20000);
+  const want = ((bars[bars.length - 1].c - bars[bars.length - 7].c) / bars[bars.length - 7].c) * 100;
+  assert.ok(Math.abs(later.ret30 - want) < 0.01, `${later.ret30} against ${want}`);
+});
+
+test("30 Dec 2026: a set-up that fires again later in the day is marked: its record holds only the first fire of a day", () => {
+  const DATES = ["2026-11-02", "2026-11-03", "2026-11-04", "2026-11-05", "2026-11-06", "2026-11-09", "2026-11-10", "2026-11-11", "2026-11-12", "2026-11-13"];
+  const bars = sessions(DATES);
+  const seenAt = (hhmm) => {
+    const now = at("2026-11-13", hhmm) + 10000;
+    const st = S.newState("X", 1);
+    S.seed(st, bars.filter((b) => b.t + 300000 <= now), now);
+    return S.liveSetups(st, now);
+  };
+  const pick = (list, id) => list.find((s) => s.id === id && s.side === "long");
+  // the pullback to VWAP fires on the 9:50 bar (read at 9:55), and again on the 10:00 and 10:10 bars
+  const first = pick(seenAt("09:55"), "vwap-pullback");
+  assert.ok(first, "it fires on the 9:50 bar");
+  assert.ok(!first.again, "the first fire of the day is the one that was measured");
+  for (const hhmm of ["10:05", "10:15"]) {
+    const later = pick(seenAt(hhmm), "vwap-pullback");
+    assert.ok(later && later.again === true, `${hhmm}: a later fire of the same set-up and side is marked`);
+  }
+  // another set-up firing for the first time on a bar where the first one repeats is not marked
+  const trend = pick(seenAt("10:25"), "trend-pullback");
+  assert.ok(trend && !trend.again);
 });

@@ -124,9 +124,10 @@ test("the update of one forecast: the arithmetic, the share left, the chance fro
   assert.ok(!u.reason, u.reason);
   assert.equal(u.elapsedMin, 3);
   const h2 = u.horizons[2];
-  // bridge: move from the close = o + (7/10)·μ = 1 + 0.7·0.4 = 1.28 usual moves = +0.256% → ₹1,002.56 → ₹1,002.55
+  // bridge: move from the close = o + (7/10)·μ = 1 + 0.7·0.4 = 1.28 usual moves = +0.256% → ₹1,002.56 → ₹1,002.60
+  // (30 Dec 2026: a share above ₹1,000 trades in steps of 10 paise; the price was put on a 5-paise grid, 1,002.55)
   assert.equal(h2.share, 0.7);
-  assert.equal(h2.price, 1002.55);
+  assert.equal(h2.price, 1002.6);
   // …which is +0.056% from the price now (0.7 × the forecaster's +0.08%: the part of its move still ahead)
   assert.ok(Math.abs(h2.pct - 0.0559) < 0.003, `move from the price now ${h2.pct}`);
   // the spread shrinks by √(share left): 0.28% × √0.7 ≈ 0.234%

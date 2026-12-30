@@ -18,6 +18,7 @@
 // It reads the market and the account. It cannot place, change or cancel an order.
 
 const { stopFill } = require("./market/since");
+const { onBand } = require("./market/ticks");
 const { regimeOf, scriptFor, buildScenarios, evaluate, openingRange } = require("./market/scenarios");
 const { sessionFor, squareOffAt } = require("./market/session");
 const { autoEvents, cleanCustom, fromCustom, eventsOn, upcoming, expiriesFrom } = require("./market/events");
@@ -372,13 +373,25 @@ class Autopilot {
     return { watched: symbols.length, created };
   }
 
-  async _propose(symbol, sc, plan, price, prep) {
+  async _propose(symbol, sc, plan0, price, prep) {
     const now = this.now();
+    // 30 Dec 2026: the trade is made at the price NOW, not at the trigger. A break is proposed once it has held, so the price is
+    // already past the level (by up to half the risk); the ticket was at the live price while the size, the reward-to-risk and
+    // later the grade were worked out from the trigger. Bought at ₹502.50 on a ₹502 trigger with the stop at ₹497, the real
+    // risk is ₹5.50 a share, not ₹5: the day's risk budget was overshot by up to half, the "1.6×" was 1.36×, and every graded
+    // result was flattered by up to half an R (which is also what the pause rule read). The stop and the targets are levels
+    // and stay; the entry, the risk a share and everything that follows from them are those of the price the order would get.
+    const longSide = sc.side === "long";
+    const live = onBand(price);
+    const worse = num(live) && (longSide ? live > plan0.entry : live < plan0.entry);
+    const entryNow = worse ? live : plan0.entry;
+    const plan = worse ? { ...plan0, trigger: plan0.entry, entry: entryNow, riskPerShare: Math.round(Math.abs(entryNow - plan0.stop) * 100) / 100 } : { ...plan0, trigger: plan0.entry };
     const learn = this.learned().byScenario[sc.id];
     const acct = await this._account();
     const corr = await this._corrFor(symbol, acct.positions.map((p) => p.symbol));
     const today = this.proposals({ days: 0 });
     let g = gate({ symbol, side: sc.side, entry: plan.entry, stop: plan.stop, targets: plan.targets, sizeFactor: sc.sizeFactor, settings: this.settings(), positions: acct.positions, standing: acct.standing, events: prep.events, note: expiryNote(this.now()), proposalsToday: today.filter((p) => p.status === "new").length, corr });
+    if (worse) g = { ...g, reasons: [...g.reasons, { level: "warn", text: `Priced at ₹${entryNow}, the price now: ₹${Math.round(Math.abs(entryNow - plan.trigger) * 100) / 100} past the ₹${plan.trigger} trigger. The risk is ₹${plan.riskPerShare} a share (₹${plan0.riskPerShare} from the trigger); the size and the reward-to-risk are worked out from that.` }] };
     if (g.allowed && learn && learn.paused) g = { ...g, allowed: false, qty: 0, reasons: [{ level: "block", text: `Paused: this setup's last ${learn.n} proposals averaged ${learn.avgR}R after costs.` }, ...g.reasons] };
     if (g.allowed && sc.sizeFactor <= 0) g = { ...g, allowed: false, qty: 0, reasons: [{ level: "block", text: (sc.sizeNotes || []).join("; ") || "Its size is zero today." }, ...g.reasons] };
     const rec = {
@@ -393,6 +406,7 @@ class Autopilot {
       status: g.allowed ? "new" : "blocked",
       price,
       entry: plan.entry,
+      trigger: plan.trigger,
       stop: plan.stop,
       targets: plan.targets,
       riskPerShare: plan.riskPerShare,

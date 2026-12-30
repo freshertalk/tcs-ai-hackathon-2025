@@ -668,3 +668,16 @@ test("a 1-minute tape going nowhere is flat, not a trend", () => {
   assert.equal(flat.trend, "flat");
   assert.equal(flat.m5Pct, 0);
 });
+
+test("30 Dec 2026: the 15-minute volume surge counts completed bars, so it does not fall at every 5-minute boundary", () => {
+  // 09:15–10:55: twenty-one bars of 1,000, the last three of them at 2,000 (10:45, 10:50, 10:55)
+  const prices = ramp(100, 0.05, 21);
+  const full = tape(prices, { vol: (i) => (i >= 18 ? 2000 : 1000) });
+  const atEnd = call(full, prices[20], "10:59", {}).movement.volumeSurge;
+  // ten seconds into the 11:00 bar: 60 shares so far in it
+  const withNew = [...full, { t: "2026-11-12T11:00:00+0530", o: prices[20], h: prices[20] + 0.1, l: prices[20] - 0.1, c: prices[20], v: 60 }];
+  const justAfter = liveCall({ bars: withNew, quote: quoteFor(withNew, prices[20]), atr: 4, done, pivots: I.pivots(done), nowMs: at("11:00") + 10000, avgVolume: 500000 }).movement.volumeSurge;
+  assert.ok(justAfter >= 1.9, `it read ${justAfter} (the same three bars at twice the rest)`);
+  assert.ok(Math.abs(justAfter - 2) < 0.05);
+  assert.ok(atEnd > 1.4, `${atEnd}`);
+});

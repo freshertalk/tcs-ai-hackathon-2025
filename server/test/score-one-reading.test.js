@@ -203,7 +203,9 @@ test("after the close the Desk and the Watchlist read the same daily score, thou
     const desk = await t.get("/api/admin/market/analysis/ALPHA?bars=260");
     const row = await t.row();
     assert.ok(row, "the Watchlist read the stock");
-    assert.equal(kite.asked.day, dayAsked, "the saved bars were still fresh enough: nothing was downloaded again");
+    // 30 Dec 2026: a copy saved while the session ran is read again once the day is over (one top-up for the stock, one for
+    // the index). Here Zerodha still answers with the afternoon's bar, so the day's last price has to come from the quote.
+    assert.equal(kite.asked.day, dayAsked + 2, "the afternoon's copy is read again once after the close");
     assert.equal(desk.price.last, Math.round(pcA * 1.05 * 100) / 100, "the Desk scores the day's last price, not the afternoon's");
     assert.notEqual(desk.score.value, afternoon.score.value, "the made-up day really changes the score");
     assert.deepEqual([row.daily.score, row.daily.label], [desk.score.value, desk.score.label], "one score and one word on both pages");
@@ -214,6 +216,7 @@ test("after the close the Desk and the Watchlist read the same daily score, thou
     const desk2 = await t.get("/api/admin/market/analysis/ALPHA?bars=260");
     const row2 = await t.row();
     assert.deepEqual([row2.daily.score, row2.daily.label], [desk2.score.value, desk2.score.label]);
+    assert.equal(kite.asked.day, dayAsked + 2, "…and the evening's copy is then kept: no third download");
   } finally {
     await t.close();
   }

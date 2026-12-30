@@ -46,3 +46,74 @@ A forecast that told nothing ends at "opens at the previous close"; a right-size
 | "[slow] GET /api/admin/live took 3434.2 s" | An answer whose content type is an event stream is not timed as a slow answer |
 
 Both sat in the health check and the error report, where they hid the lines that matter.
+
+## 5. The bug hunt
+
+Four read-only passes went through the trading logic, each on one part: the levels and plans, the intraday data, the picks and set-ups, the forecast chain. Every finding was reproduced before it was touched; each fix has a test that fails on the old code. No flipped sign and no look-ahead was found in the forecast chain itself.
+
+Two rules ran through most of them: **what is offered live must be what was measured**, and **a price must be one the exchange accepts** (`server/market/ticks.js`: 1 paisa under ₹250, 5 paise to ₹1,000, 10 paise to ₹5,000, 50 paise to ₹10,000, ₹1 to ₹20,000, ₹5 above).
+
+### Levels and plans
+
+| Found | Fixed in |
+| --- | --- |
+| The intraday plan was built on yesterday's range all day, even after today's open was known | `market/intraplan.js`: today's real open once the session trades |
+| The replay "bought" at the trigger after an open far beyond it | `market/intraplan.js` `play()`: no trade when the open is past the trigger by more than half the risk |
+| On a weekend or holiday the level map's "last week" and "last month" were counted from the wrong day (week high empty on a Saturday) | `market/levelmap.js`: counted from the next session |
+| A trade card kept grading against the first call of the day after that call had ended | `tradecore.js`: a follow-on record with its own prices |
+| Autopilot sized, judged and graded a proposal at the trigger while the ticket was at the live price: the risk budget was overshot by up to half, "1.6×" was 1.36×, every grade was flattered by up to 0.5R | `autopilot.js` `_propose`: the entry is the price now; `trigger` is kept beside it |
+| After 4 PM a copy of the daily bars saved at 2 PM was served as the finished day for three hours | `market/service.js`: read again once the day is over |
+| Prices on a 5-paise grid for every stock | `intraplan`, `scenarios`, `pulse`, `flow`, `verdict` targets, the whole forecast chain |
+| The F&O ban list of the last session was shown as today's until 8 AM, or all day when NSE's file could not be read | `setup.js` `_banToday()` |
+
+### Intraday data
+
+| Found | Fixed in |
+| --- | --- |
+| Yesterday's high, low, close, pivots and 20-day volume were read once for the life of the process: a day older each morning | `scanner.js`: read again on every new day |
+| A stock whose ticks stopped kept its call, with the quote's age frozen | `scanner.js`, `sniper.js`: re-read after 90 s of silence; the age is counted from now |
+| The pulse ignored circuits: a buy plan at the upper circuit, targets beyond it | `market/pulse.js`: gated at the circuit and with under 1.5% of room; targets beyond it left out and said so |
+| The spread gate was a fixed number of 5-paise steps | `market/pulse.js`, `market/flow.js`: two of the stock's own steps, or 30% of a usual 5-minute move |
+| The overnight gap counted as an intraday move in `ret30`, `roc3` and the 5-minute ATR | `market/scan.js`: inside today only; the ATR without the bar across the gap |
+| The first bar's volume was the whole day's so far (or yesterday's total carried over) | `market/scan.js`: the session's first bar starts from nothing |
+| The volume surge compared an unfinished bar with finished ones | `market/pulse.js`, `market/intraday.js`: completed bars |
+| The open-interest change on screen was clipped | `market/tapeflow.js`: the real change, empty before 15 minutes |
+| The scanner ran on weekday holidays | `scanner.js`: NSE's own list |
+| RSI read 100 ("overbought") for a price that had not moved | `market/tape.js`: 50 |
+
+### Picks and set-ups
+
+| Found | Fixed in |
+| --- | --- |
+| A set-up that fired again the same day was offered with the odds of its first fire (the record holds one trade a set-up, side, stock and day) | `market/scan.js` marks it `again`; the sniper and the trade card show it and do not act on it |
+| Live set-ups had eleven earlier sessions at most; their records are measured with up to 14 and 20 | `market/scan.js` `MAX_BARS = 1600`, `scanner.js` seeds 33 days |
+| An early-exit rule was kept on a handful of trades it actually changed | `market/shotrules.js`: at least 30 changed, 10 in the latest part |
+| The "extend" exit read the bar's own close and averages at the moment the target was touched | `market/shotrules.js`: the last completed bar |
+| Picks compared the day's volume so far with a straight-line share of a usual day (1.87× for a usual morning at 9:45) | `market/picks.js`: the house curve `dayShare` (1.13×) |
+| The set-up list's order ignored the date (a bracket) | `setupfactory.js` |
+
+### The forecast chain
+
+| Found | Fixed in |
+| --- | --- |
+| A stock's own correction was tested on checks, and again after every check. With no bias at all, one stock in five carried one within a day: about a third of a usual move, which is a stated lean by itself | `horizon.js` `_learnLive`: tested on sessions (eight at least, each with ten checks, 3.5 standard errors) |
+| The news and AI tilt switched on at 60 checks with no test (three stock-days), and two readings that agree were each given the whole effect | `horizon.js`: tested over stock-days (30 over 5 sessions, 3 standard errors); the second is fitted on what the first leaves |
+| When only the refiner's band led, the chance of a rise was recomputed from that band and lost the forecaster's calibration: 54% became 60% from the same centre | `consensus.js`: the leading forecast's own chance stands unless the centre leads |
+| A band earned the lead by being "as honest and narrower" with a worse interval score | `market/refine.js`: the score may not be worse |
+| A consensus view built at 10:34:58 was served at 10:35:04, anchored on the bar before | `consensus.js`: never across a bar's end |
+| Live read yesterday's close from the daily candle (the exchange's official close); training used the last 5-minute bar | `horizon.js`: the last bar, as trained |
+| For a stock outside the trained list the overnight gap counted as a 5-minute move: the usual move up to 3.6 times too large | `horizon.js` `_fallbackProfile` |
+
+These are candidate causes of the leans in section 1, not a proven one. The hold of section 2 stays: it lifts by itself when the record does.
+
+### Left as it is, and why
+
+| Item | Why |
+| --- | --- |
+| Autopilot's proposals now often fall under the owner's 1.5× minimum (a break is proposed after it has held, so the price is past the trigger) | That is the truth of the trade. The reason is on the refused proposal; the minimum is the owner's setting |
+| Forecasts made after 3:00 PM are never trained on | Their target bars fall outside the session; noted, not a fault |
+| A set-up's trade with a very small risk after the next bar's open (bench and replay) | Rare, and it errs against the set-up |
+| Stocks of the Day reads the last completed bar with the live price | The price is the honest one; the readings are at most one bar old |
+| A shipped "hold" exit rule could not be followed live | None is shipped; to be done before one is |
+| `chooseCore` demotes on the whole record as well as the recent one | On purpose; the comment said otherwise and was corrected |
+| The volume curves (`dayShare`, `CUM_SHARE`) | Assumed shapes, not measured ones |

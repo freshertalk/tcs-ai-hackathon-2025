@@ -98,6 +98,19 @@ test("the readings: imbalance, its change, the market's own, and the four open-i
   assert.equal(d.buyShare, 0.75);
   assert.equal(d.position, "long build-up");
   assert.equal(d.at, "09:35");
+  // 30 Dec 2026: the screen gets the change that happened, not the model's clipped input
+  assert.equal(d.oi15Pct, Math.round(((10400 - 10100) / 10100) * 10000) / 100);
+  assert.equal(d.oiDayPct, 4);
+  {
+    // expiry week: the near month falls 6.4% in fifteen minutes and 30% on the day (it read −3% and −9%)
+    const ex = T.emptyDay("2026-11-26", ["AAA", ...STOCKS]);
+    for (let slot = 0; slot <= 30; slot += 1) T.putSnapshot(ex, slot, { AAA: { last: 100 - slot * 0.1, volume: slot * 100, avgPrice: 100, buyQty: 1000, sellQty: 3000 } }, { AAA: { last: 100 - slot * 0.1, volume: 5, oi: slot === 0 ? 10000000 : slot <= 15 ? 7480000 : 7000000 } }, "x");
+    const e = T.describe(ex, "AAA", 30, T.marketImb(ex));
+    assert.deepEqual([e.oi15Pct, e.oiDayPct, e.position], [-6.42, -30, "long unwinding"]);
+    assert.ok(Math.abs(T.featuresAt(ex, "AAA", 30, T.marketImb(ex))[T.FLOW.indexOf("oi15")]) <= 3, "the model's input stays clipped");
+    // before fifteen minutes have passed there is no 15-minute change to state
+    assert.equal(T.describe(ex, "AAA", 10, T.marketImb(ex)).oi15Pct, null);
+  }
   // a stock whose book was not read has no readings; one with no future has neutral open-interest readings
   assert.equal(T.featuresAt(day, "NOPE", 20, mkt), null);
   assert.equal(T.featuresAt(day, "STK1", 20, mkt)[T.FLOW.indexOf("oi15")], 0);

@@ -458,7 +458,7 @@ test("a break that holds becomes a proposal with its size, stop, targets and rea
   assert.equal(r.created, 0);
   assert.equal((await s.ap.playbook("ABC")).scenarios.find((x) => x.id === "break-long").status.state, "breaking");
   // two closed minutes above 502: held
-  r = await s.run("09:42", "09:44", 502.5);
+  r = await s.run("09:42", "09:44", 502.1);
   assert.equal(r.created, 1);
   const [p] = s.ap.proposals({ days: 0 });
   assert.equal(p.status, "new");
@@ -482,11 +482,40 @@ test("a break that holds becomes a proposal with its size, stop, targets and rea
   assert.equal((await s.ap.playbook("ABC")).scenarios.find((x) => x.id === "break-long").status.state, "triggered");
 });
 
+test("30 Dec 2026: a proposal is sized, judged and graded at the price the order would get, not at the trigger", async () => {
+  // just past the trigger (₹502.10 on ₹502, the stop ₹497, the first target ₹510): proposed, with the real risk a share
+  const s = desk();
+  await s.ap.tick();
+  await s.run("09:15", "09:35", 498);
+  await s.run("09:36", "09:44", 502.1);
+  const [p] = s.ap.proposals({ days: 0 });
+  assert.deepEqual([p.status, p.entry, p.trigger, p.riskPerShare, p.ticket.price], ["new", 502.1, 502, 5.1, 502.1]);
+  assert.equal(p.rr, 1.55, "(510 − 502.10) ÷ 5.10, not the 1.6 of the trigger");
+  assert.ok(p.riskRs <= 5000 && Math.abs(p.riskRs - p.qty * 5.1) < 1, `the budget is kept at the real risk: ${p.qty} × ₹5.10 = ₹${p.riskRs}`);
+  assert.ok(p.reasons.some((r) => r.level === "warn" && /Priced at ₹502\.1, the price now: ₹0\.1 past the ₹502 trigger\. The risk is ₹5\.1 a share \(₹5 from the trigger\)/.test(r.text)), JSON.stringify(p.reasons));
+  // the grade is from that entry: the first target pays (510 − 502.10 − costs) ÷ 5.10, under 1.5R (it was called 1.5R from ₹502)
+  for (let x = 585; x <= 600; x += 1) s.put(`${String(Math.floor(x / 60)).padStart(2, "0")}:${String(x % 60).padStart(2, "0")}`, 505 + (x - 585) * 0.4, 0.3);
+  s.clock.t = s.at("10:05");
+  await s.ap.grade();
+  const g = s.ap.proposals({ days: 0 })[0].outcome;
+  assert.ok(g.how === "target" && g.r > 1.4 && g.r < 1.5, `R ${g.r}`);
+
+  // half a rupee past it: the first target pays 1.36× from there, under the owner's 1.5× minimum. It was proposed as "1.6×"
+  const late = desk();
+  await late.ap.tick();
+  await late.run("09:15", "09:35", 498);
+  await late.run("09:36", "09:44", 502.5);
+  const [q] = late.ap.proposals({ days: 0 });
+  assert.deepEqual([q.status, q.entry, q.qty, q.rr], ["blocked", 502.5, 0, 1.36]);
+  assert.ok(q.reasons.some((r) => r.level === "block" && /pays 1\.36× the risk; the minimum is 1\.5×/.test(r.text)));
+  assert.equal(late.sent.length, 0, "nothing is announced");
+});
+
 test("a refused proposal is recorded with its reason and never notified; the owner's answers are kept", async () => {
   const s = desk({ capital: 0 });
   await s.ap.tick();
   await s.run("09:15", "09:35", 498);
-  await s.run("09:36", "09:44", 502.5);
+  await s.run("09:36", "09:44", 502.1);
   const [p] = s.ap.proposals({ days: 0 });
   assert.equal(p.status, "blocked");
   assert.equal(p.qty, 0);
@@ -498,7 +527,7 @@ test("a refused proposal is recorded with its reason and never notified; the own
   const t = desk();
   await t.ap.tick();
   await t.run("09:15", "09:35", 498);
-  await t.run("09:36", "09:44", 502.5);
+  await t.run("09:36", "09:44", 502.1);
   const [q] = t.ap.proposals({ days: 0 });
   assert.equal(t.ap.decide(q.id, "opened", "owner").response.action, "opened");
   assert.equal(t.ap.decide(q.id, "ignored", "owner").response.action, "ignored");
@@ -511,7 +540,7 @@ test("the risk guard's lock stops proposals; a results day for the stock cuts th
   s.ap.trading = { positions: async () => ({ net: [] }), riskStatus: async () => ({ standing: { locked: true, lock: { reason: "the daily loss limit was reached" } } }) };
   await s.ap.tick();
   await s.run("09:15", "09:35", 498);
-  await s.run("09:36", "09:44", 502.5);
+  await s.run("09:36", "09:44", 502.1);
   const [p] = s.ap.proposals({ days: 0 });
   assert.equal(p.status, "blocked");
   assert.ok(p.reasons.some((r) => /locked the day: the daily loss limit was reached/.test(r.text)));
@@ -541,7 +570,7 @@ test("every proposal is graded on the minute bars to its stop, its target or 3:1
   const s = desk();
   await s.ap.tick();
   await s.run("09:15", "09:35", 498);
-  await s.run("09:36", "09:44", 502.5);
+  await s.run("09:36", "09:44", 502.1);
   const [p] = s.ap.proposals({ days: 0 });
   // the price climbs to the first target
   for (let x = 585; x <= 600; x += 1) s.put(`${String(Math.floor(x / 60)).padStart(2, "0")}:${String(x % 60).padStart(2, "0")}`, 505 + (x - 585) * 0.4, 0.3);
@@ -560,7 +589,7 @@ test("every proposal is graded on the minute bars to its stop, its target or 3:1
   const t = desk();
   await t.ap.tick();
   await t.run("09:15", "09:35", 498);
-  await t.run("09:36", "09:44", 502.5);
+  await t.run("09:36", "09:44", 502.1);
   t.bars.push({ t: t.at("09:46"), o: 503, h: 511, l: 496, c: 505 });
   t.clock.t = t.at("09:50");
   await t.ap.grade();
@@ -570,7 +599,7 @@ test("every proposal is graded on the minute bars to its stop, its target or 3:1
   const u = desk();
   await u.ap.tick();
   await u.run("09:15", "09:35", 498);
-  await u.run("09:36", "09:44", 502.5);
+  await u.run("09:36", "09:44", 502.1);
   for (let x = 585; x <= 915; x += 5) u.put(`${String(Math.floor(x / 60)).padStart(2, "0")}:${String(x % 60).padStart(2, "0")}`, 503.5, 0.4);
   u.clock.t = u.at("15:16");
   await u.ap.grade();
@@ -598,7 +627,7 @@ test("a setup whose recent proposals lost money is paused, and what it has measu
   s.docs.write("autopilot/learn.json", L);
   await s.ap.tick();
   await s.run("09:15", "09:35", 498);
-  await s.run("09:36", "09:44", 502.5);
+  await s.run("09:36", "09:44", 502.1);
   const p = s.ap.proposals({ days: 0 })[0];
   assert.equal(p.status, "blocked");
   assert.ok(p.reasons.some((r) => /Paused: this setup's last 14 proposals averaged/.test(r.text)));

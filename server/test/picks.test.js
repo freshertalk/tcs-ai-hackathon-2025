@@ -360,3 +360,19 @@ test("in the session the plan's levels carry where the price stands against them
   const p = await post.svc.build();
   assert.ok(p.list.every((x) => !x.plan || x.plan.status === undefined), "after the close there is no live price to compare");
 });
+
+test("30 Dec 2026: \"volume for this time of day\" follows the day's curve: a usual morning is not read as a busy one", () => {
+  const { dayShare } = require("../market/session");
+  const D = require("../market/daypicks");
+  const q = (volume) => ({ last: 101, open: 100, high: 101.5, low: 99.8, prevClose: 100, volume });
+  const df = { avgVol: 1e6, close: 100 };
+  // a stock that has traded exactly its usual share by the house curve reads 1.0 at every hour
+  for (const m of [15, 30, 60, 180, 300, 375]) assert.equal(P.liveFeatures(q(dayShare(m / 375) * 1e6), df, { minutesIn: m }).relVolNow, 1);
+  // by the intraday U-shape (the one Stocks of the Day uses) a usual morning read 1.9× at 9:45 on the straight line; now it is under the 1.5× line
+  for (const [m, slot] of [[15, 2], [30, 5], [60, 11]]) {
+    const rv = P.liveFeatures(q(D.CUM_SHARE[slot] * 1e6), df, { minutesIn: m }).relVolNow;
+    assert.ok(rv < 1.3, `${m} minutes in: ${rv}`);
+  }
+  // twice the usual is still twice the usual
+  assert.equal(P.liveFeatures(q(2 * dayShare(30 / 375) * 1e6), df, { minutesIn: 30 }).relVolNow, 2);
+});

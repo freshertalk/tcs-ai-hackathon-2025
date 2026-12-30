@@ -21,6 +21,8 @@ const H = require("./market/horizon");
 const R = require("./market/refine");
 const V = require("./market/volmodel"); // volatility from several days of history (22 Nov 2026)
 const { deadline } = require("./heal");
+const { onBand } = require("./market/ticks");
+const { probit } = require("./market/bestcast");
 const VOL_MODEL = "market/vol-model.json"; // the refiner (22 Nov 2026): the top of the book, today's volatility, conformal bands, the off-form alarm
 
 const IST = 5.5 * 3600 * 1000;
@@ -175,7 +177,10 @@ class Consensus {
     if (!SYMBOL_RE.test(symbol)) throw new ConsensusError("That is not a valid symbol.", "invalid");
     const now = this.now();
     const hit = this._cache.get(symbol);
-    if (hit && now - hit.at < 10000) return hit.view;
+    // 30 Dec 2026: kept for ten seconds, and never across a bar's end. A view built at 10:34:58 was served at 10:35:04, when
+    // the forecaster already stood on the 10:35 close: its "5-minute" price then said "back to the previous close", a lean
+    // made of nothing but the last bar's move with its sign turned (and its target time was the same, so the check passed).
+    if (hit && now - hit.at < 10000 && Math.floor(hit.at / H.BAR) === Math.floor(now / H.BAR)) return hit.view;
     const base = { symbol, rule: RULE, checkRule: CHECK_RULE, record: this.record(), asOf: iso(now) };
     let out;
     try {
@@ -230,7 +235,7 @@ class Consensus {
         tags = null;
       }
     }
-    const round05 = (p) => Math.round(p * 20) / 20;
+    const round05 = onBand; // the stock's own price step (30 Dec 2026; it was 5 paise for every stock)
     let topOfBook = null;
     for (const [key, lead] of [["5", 2.5], ["15", 15]]) {
       // the same choice of bar as the forecaster's own headline: the first bar end at least `lead` minutes from now
@@ -258,7 +263,15 @@ class Consensus {
       if (rf && (rf.leads.mean || rf.leads.band)) {
         const pc_ = rf.zShown * sH;
         const half = rf.half * sH;
-        shown = { price: round05(price * (1 + pc_ / 100)), low: round05(price * (1 + (pc_ - half) / 100)), high: round05(price * (1 + (pc_ + half) / 100)), pct: r4(pc_), pUp: rf.pUp };
+        // 30 Dec 2026: a new band does not make the direction surer. The chance of a rise was worked out again from the refiner's
+        // band alone (its half-width as the spread), which dropped the forecaster's own calibration (its temperature, its spread
+        // by time of day): at 9:20 a forecast the forecaster called 54% (no lean) came out 60% ("clear") from the same centre.
+        // The spread the leading forecast's own chance implies is kept; only a centre that has earned the lead moves the chance.
+        const pl = lead_.pUp;
+        const zp = num(pl) && pl > 0.001 && pl < 0.999 ? probit(pl) : null;
+        const sdCal = num(zp) && Math.abs(zp) > 1e-6 && Math.abs(zl) > 1e-6 && zl / zp > 0.05 ? zl / zp : null;
+        const pUpShown = !rf.leads.mean && num(pl) ? pl : sdCal ? r4(Math.min(0.99, Math.max(0.01, C.phi(rf.zShown / sdCal)))) : rf.pUp;
+        shown = { price: round05(price * (1 + pc_ / 100)), low: round05(price * (1 + (pc_ - half) / 100)), high: round05(price * (1 + (pc_ + half) / 100)), pct: r4(pc_), pUp: pUpShown };
       }
       const pUp = shown.pUp;
       const side = pUp >= 0.5 ? "up" : "down";

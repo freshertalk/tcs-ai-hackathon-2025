@@ -28,8 +28,8 @@ const num = (x) => typeof x === "number" && Number.isFinite(x);
 const r2 = (x) => (num(x) ? Math.round(x * 100) / 100 : null);
 const r1 = (x) => (num(x) ? Math.round(x * 10) / 10 : null);
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
-const TICK = 0.05;
-const onTick = (x) => (num(x) ? r2(Math.round(x / TICK) * TICK) : null);
+// 30 Dec 2026: every price on the step its band trades in (it was 5 paise for every stock: a ₹2,528 share got a target of 2,540.15)
+const { bandTick, onBand: onTick } = require("./ticks");
 const pct = (a, b) => (num(a) && num(b) && b !== 0 ? ((a - b) / b) * 100 : null);
 
 const W = { engine: 2, momentum: 2, vwap: 1.5, structure: 1, volume: 1, rsi: 1, candles: 0.75, orb: 1, flow: 0.75 };
@@ -54,7 +54,7 @@ function atr5(bars, n = 12) {
  * @param flow    market.flowSnapshot(symbol), or null
  * @param account { position, funds } read-only, or null
  */
-function buildPulse({ day, bars5 = [], fast = null, flow = null, account = null, riskPct = 1 }) {
+function buildPulse({ day, bars5 = [], fast = null, flow = null, account = null, riskPct = 1, circuit = null }) {
   if (!day || !day.available) return { available: false, reason: (day && day.reason) || "The live session is not available: it needs the market open and Zerodha connected." };
   const m = day.movement;
   const last = m.last;
@@ -121,7 +121,8 @@ function buildPulse({ day, bars5 = [], fast = null, flow = null, account = null,
   }
 
   /* 5. volume: is the move on volume, and who carries it */
-  const vols = bars5.map((b) => b.v || 0);
+  // completed bars only (30 Dec 2026): the forming bar counted as a whole one made the surge fall at every 5-minute boundary
+  const vols = (closed.length >= 4 ? closed : bars5).map((b) => b.v || 0);
   const total = vols.reduce((s, x) => s + x, 0);
   const avgBar = total / vols.length;
   const recent3 = vols.slice(-3).reduce((s, x) => s + x, 0) / 3;
@@ -192,7 +193,19 @@ function buildPulse({ day, bars5 = [], fast = null, flow = null, account = null,
   const sess = day.session || {};
   if (sess.entries === false) gates.push(sess.label ? `${sess.label}: no fresh intraday entries now.` : "Outside the entry window.");
   if (num(m.volumePace) && m.volumePace < 0.5) gates.push(`Volume is running at ${m.volumePace.toFixed(1)}× its usual pace: moves on thin volume are easy to reverse.`);
-  if (flow && num(flow.spreadTicks) && flow.spreadTicks > 6) gates.push(`The bid–ask spread is ${flow.spreadTicks} ticks: slippage would eat a short-term trade.`);
+  // 30 Dec 2026: the spread is set against what a short-term trade can make (a typical 5-minute move), not against a count of
+  // 5-paise steps. Counted that way, one step on a ₹12,500 share read as "20 ticks" and the call could never fire for any share
+  // above ₹5,000; a spread of one or two steps is as tight as a book gets and is never the reason.
+  const spread = flow && num(flow.spread) ? flow.spread : flow && num(flow.bid) && num(flow.ask) ? flow.ask - flow.bid : null;
+  if (num(spread) && spread > Math.max(2 * bandTick(last) + 1e-9, 0.3 * a5)) gates.push(`The bid–ask spread is ₹${r2(spread)}, ${Math.round((spread / a5) * 100)}% of a typical 5-minute move: slippage would eat a short-term trade.`);
+  // 30 Dec 2026: the price bands. The day call refuses a side that has no room to its circuit; this call did not look, so a
+  // short 0.5% above the lower circuit came with both targets below it (no trade can happen there, and a lock traps the short).
+  const upRoom = circuit && num(circuit.upper) && circuit.upper > 0 ? pct(circuit.upper, last) : null;
+  const downRoom = circuit && num(circuit.lower) && circuit.lower > 0 ? pct(last, circuit.lower) : null;
+  if (upRoom !== null && upRoom <= 0.15) gates.push(`Price is at its upper circuit (₹${r2(circuit.upper)}): there are no sellers to buy from, and a short cannot be covered while it stays locked.`);
+  else if (downRoom !== null && downRoom <= 0.15) gates.push(`Price is at its lower circuit (₹${r2(circuit.lower)}): there are no buyers to sell to, and a long cannot exit while it stays locked.`);
+  else if (side > 0 && upRoom !== null && upRoom < 1.5) gates.push(`Only ${upRoom.toFixed(2)}% of room to the upper circuit (₹${r2(circuit.upper)}): the reward of a long is capped.`);
+  else if (side < 0 && downRoom !== null && downRoom < 1.5) gates.push(`Only ${downRoom.toFixed(2)}% above the lower circuit (₹${r2(circuit.lower)}): the reward of a short is capped and a lock would trap it.`);
   if (num(m.quoteAgeSec) && m.quoteAgeSec > 90) gates.push(`The last quote is ${m.quoteAgeSec} seconds old.`);
   if (againstW > 0 && againstW >= agreeW * 0.8 && agreeW > 0) gates.push("The evidence is split: nearly as much weight points the other way.");
 
@@ -222,18 +235,22 @@ function buildPulse({ day, bars5 = [], fast = null, flow = null, account = null,
     stop = long ? last - dist : last + dist;
     const t1 = long ? last + dist : last - dist; // 1R
     const t2 = long ? last + 2 * dist : last - 2 * dist; // 2R
-    const circuit = long ? day.plan && day.plan.side === "long" : day.plan && day.plan.side === "short";
+    // a target beyond the day's price band cannot trade: it is left out, and the plan says so
+    const reach = (t) => (long ? !(circuit && num(circuit.upper)) || t <= circuit.upper * 0.998 : !(circuit && num(circuit.lower)) || t >= circuit.lower * 1.002);
+    const targets = [t1, t2].filter(reach).map(onTick);
+    const engineSide = long ? day.plan && day.plan.side === "long" : day.plan && day.plan.side === "short";
     plans[sideName] = {
       side: sideName,
       entry: onTick(last),
       stop: onTick(stop),
-      targets: [onTick(t1), onTick(t2)],
+      targets,
+      clipped: targets.length < 2 ? `${targets.length ? "The second target is" : "Both targets are"} beyond the ${long ? "upper" : "lower"} circuit (₹${r2(long ? circuit.upper : circuit.lower)}) and ${targets.length ? "was" : "were"} left out.` : "",
       riskPerShare: r2(dist),
       riskPct: r2((dist / last) * 100),
       rewardToRisk: 1,
       basis: `stop just beyond the last four bars' ${long ? "low" : "high"}${(long ? swingLow : swingHigh) ? " and the 1-minute swing" : ""}, at least ${r2(Math.max(minStop, 1.2 * a5))} away; targets at 1R and 2R`,
-      matchesEngine: Boolean(circuit),
-      engine: circuit ? { entry: day.plan.entry, stop: day.plan.stop, targets: day.plan.targets.map((t) => t.price) } : null,
+      matchesEngine: Boolean(engineSide),
+      engine: engineSide ? { entry: day.plan.entry, stop: day.plan.stop, targets: day.plan.targets.map((t) => t.price) } : null,
     };
   }
 

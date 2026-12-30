@@ -202,6 +202,11 @@ test("the service gathers every reading by itself, shows the fifteen points, and
   // a restart shows the last readings at once (they are saved)
   const again = new TradeSetup({ market: w.market, docs, now: () => w.now, log: quiet, isTradingDay: () => true });
   assert.equal(again.view().nifty.basedOn, "2026-11-20");
+  // 30 Dec 2026: the next morning, before today's list is read, yesterday's list is no list (CCC may have left the ban overnight)
+  w.setNow(at("2026-11-24", "07:30"));
+  assert.equal(again.view().ban, null);
+  assert.equal(again.forStock("CCC").banned, false);
+  assert.equal(again.brief().fnoBan, null);
 });
 
 test("the lean is written down at 9:14 and scored after the close against NIFTY's day; a failed read keeps the last good one", async () => {

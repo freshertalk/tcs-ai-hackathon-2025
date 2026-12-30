@@ -171,7 +171,7 @@ function check(x, cfg = DEFAULTS) {
   add("limit", "Shots left", left > 0 && !x.stoppedOut && !x.open, x.open ? "You already hold this stock." : x.stoppedOut ? "This stock was stopped out today: no second shot in it." : left > 0 ? `${left} of ${cfg.maxShots} left today.` : `All ${cfg.maxShots} shots of today are used.`, "ground", true);
 
   const hasSetup = Boolean(x.setup && x.triggered);
-  add("setup", "Set-up", hasSetup, hasSetup ? `${x.setup.name || x.setup.id} has triggered.` : `No proven ${word} set-up has triggered yet.`, "trigger");
+  add("setup", "Set-up", hasSetup, hasSetup ? `${x.setup.name || x.setup.id} has triggered.` : x.again ? `${x.again} fired again, but it already fired here earlier today: its odds count only the first one of a day, so this one is not a shot.` : `No proven ${word} set-up has triggered yet.`, "trigger");
   add("grade", "Grade", Boolean(x.plan) && rank(x.grade) >= rank(cfg.grade), x.plan ? `The trade plan is graded ${x.grade === "none" || !x.grade ? "below C" : x.grade}; ${cfg.grade} is needed.` : `The live call does not say ${word}, so there is no plan to grade.`, "trigger");
 
   const at = x.at;

@@ -248,7 +248,9 @@ class Sniper {
   _facts({ symbol, side, row, fired, card, quote, ground, cfg, now, taken }) {
     const f = row.f;
     const long = side === "long";
-    const mine = fired.filter((s) => s.side === side);
+    // 30 Dec 2026: only the first fire of a set-up in a day is a shot (the odds table holds no other)
+    const again = fired.filter((s) => s.side === side && s.again);
+    const mine = fired.filter((s) => s.side === side && !s.again);
     const plan = card && card.plan && card.plan.side === side ? card.plan : null;
     const setup = plan && card.setup && plan.source === "set-up" ? card.setup : mine[0] ? { id: mine[0].id, name: mine[0].name } : null;
     const triggered = Boolean(plan && plan.source === "set-up" && mine.some((s) => s.id === setup.id));
@@ -286,6 +288,7 @@ class Sniper {
       key: setup ? setup.id : "",
       setup,
       triggered,
+      again: !triggered && again.length ? again[0].name || again[0].id : null,
       grade: plan ? card.grade : null,
       plan,
       atPlan,
@@ -307,7 +310,12 @@ class Sniper {
       shield: null,
       odds,
       shot,
-      quoteAgeSec: f.tickAge,
+      // 30 Dec 2026: the age of the last tick NOW, not as it was when the row was last read (a row is read on a tick, so the
+      // figure kept there stays young for as long as the stock is silent)
+      quoteAgeSec: (() => {
+        const st = this.scanner.states.get(symbol);
+        return st && st.tick && num(st.tick.at) ? Math.max(0, Math.round((now - st.tick.at) / 1000)) : f.tickAge;
+      })(),
       taken: taken.length,
       stoppedOut: taken.some((r) => r.symbol === symbol && r.stopped),
       open: this._holds(symbol) || taken.some((r) => r.symbol === symbol && r.live),

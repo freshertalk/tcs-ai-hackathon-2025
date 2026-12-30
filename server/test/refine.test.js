@@ -131,3 +131,23 @@ test("the off-form alarm: a session of clearly bigger misses sounds it (after en
   R.learn(m, 3, { x, zl: 0, zs: 0, scale: 1, hc: null, ho: 1 }, 0.5, { date: DATES[6] });
   assert.equal(R.offFormOf(m.h[3], DATES[6]), false, "a new session starts clean");
 });
+
+test("30 Dec 2026: a band earns the lead only when its interval score is not worse (narrower on average is not better)", () => {
+  // the old band is honest (70%); the pooled band is as honest and 4% narrower on average, but its score is 4% WORSE:
+  // it is too narrow exactly where the moves are large. It used to lead ("as honest and narrower").
+  const mk = (conf) => {
+    const m = R.emptyModel().h[1];
+    m.n = 400;
+    m.days = ["d1", "d2", "d3", "d4", "d5", "d6"];
+    Object.assign(m.conf, { n: 400, nC: 400, scores: Array.from({ length: 300 }, (_, i) => (i + 1) / 210) }, conf);
+    return m;
+  };
+  const f = (m) => R.forecastOf({ h: { 1: m } }, 1, { x: [1, 0, 0, 0, 0, 0, 0], zl: 0, ho: 1.04, scale: 1, date: "2026-12-30" }).leads.band;
+  assert.equal(f(mk({ inC: 280, inO: 280, wC: 384, wO: 400, sC: 624, sO: 600 })), false);
+  // the same band with a score no worse: it leads, as before
+  assert.equal(f(mk({ inC: 280, inO: 280, wC: 384, wO: 400, sC: 598, sO: 600 })), true);
+  // "more honest" with a worse score does not lead either (an adaptive band sits at 70% by construction)
+  assert.equal(f(mk({ inC: 280, inO: 268, wC: 400, wO: 400, sC: 615, sO: 600 })), false);
+  // …and a clearly better score still leads on its own
+  assert.equal(f(mk({ inC: 280, inO: 268, wC: 420, wO: 400, sC: 580, sO: 600 })), true);
+});

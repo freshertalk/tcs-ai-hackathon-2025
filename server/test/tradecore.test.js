@@ -501,3 +501,50 @@ test("28 Dec 2026: bare level breaks that have lost lately are refused too; a tr
   two.core.bench = { view: () => ({ rows: [{ id: "setup:gap-go", verdict: "loses money", avgR: -0.2, n: 90 }] }) };
   assert.equal((await two.core.card("SBIN", { trading: two.trading })).setup.id, "orb");
 });
+
+test("30 Dec 2026: a card taken after the day's first call of its kind has ended is kept as a call of its own, at its own prices", async () => {
+  const s = stand();
+  const c1 = await s.core.card("SBIN", { trading: s.trading });
+  const id = `${DAY}|SBIN|long|level`;
+  assert.equal(c1.callId, id);
+  // the first call (entry 500, stop 496) ends at its target; it was never taken
+  s.clock.t = at(DAY, "10:12");
+  s.world.bars = [{ t: at(DAY, "10:07"), o: 500.4, h: 501, l: 499.8, c: 500.9 }, { t: at(DAY, "10:10"), o: 500.9, h: 508.2, l: 500.5, c: 508 }];
+  await s.core.tickOnce();
+  const first = s.docs.items(COLLECTION).find((r) => r.id === id);
+  assert.equal(first.outcome.how, "target");
+  assert.equal(first.took, false);
+  // an hour later the same kind of call stands again, the price now at 512: the card carries the same id
+  s.clock.t = at(DAY, "11:15");
+  s.world.last = 512.3;
+  s.world.bars = [];
+  const c2 = await s.core.card("SBIN", { trading: s.trading });
+  assert.equal(c2.callId, id);
+  const took = s.core.opened(c2.callId, "me@example.test", { qty: 10 });
+  // it used to mark the 10:05 call (ended, at ₹500) as taken; now the trade being taken is kept as its own call
+  assert.equal(took.id, `${id}|2`);
+  assert.deepEqual([took.took, took.again, took.entry, took.stop, took.outcome], [true, true, c2.plan.entry, c2.plan.stop, null]);
+  assert.equal(took.at, at(DAY, "11:15"));
+  assert.equal(s.docs.items(COLLECTION).find((r) => r.id === id).took, false, "the first call is not marked as acted on");
+  // pressing again is the same call, not a third one
+  assert.equal(s.core.opened(c2.callId, "me@example.test", { qty: 10 }).id, `${id}|2`);
+  assert.equal(s.docs.items(COLLECTION).filter((r) => r.symbol === "SBIN").length, 2);
+  // it is followed to its own outcome, counted among the calls acted on, and the kind's record stays one call a day
+  s.clock.t = at(DAY, "11:30");
+  s.world.bars = [{ t: at(DAY, "11:16"), o: 512.3, h: 512.6, l: took.entry - 0.1, c: 512 }, { t: at(DAY, "11:20"), o: 512, h: 512.2, l: took.stop - 1, c: took.stop - 0.5 }];
+  await s.core.tickOnce();
+  const second = s.docs.items(COLLECTION).find((r) => r.id === `${id}|2`);
+  assert.equal(second.outcome.how, "stop");
+  const rv = s.core.review();
+  assert.equal(rv.taken.n, 1);
+  assert.ok(rv.taken.avgR < 0, "the loss that was taken is the one counted");
+  const level = rv.bySetup.find((x) => x.id === "level");
+  assert.equal(level.n, s.docs.items(COLLECTION).filter((r) => !r.again && r.outcome && Number.isFinite(r.outcome.r)).length, "the kind's record holds the first calls only");
+  // an open first call taken twice is still one call (as before)
+  const t2 = stand();
+  const o1 = await t2.core.card("SBIN", { trading: t2.trading });
+  t2.core.opened(o1.callId, "me@example.test", { qty: 5 });
+  assert.equal(t2.core.opened(o1.callId, "me@example.test", { qty: 5 }).id, id);
+  fs.rmSync(s.dir, { recursive: true, force: true });
+  fs.rmSync(t2.dir, { recursive: true, force: true });
+});

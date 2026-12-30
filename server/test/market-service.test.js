@@ -420,6 +420,23 @@ test("history: downloaded once, cached, then topped up — not re-downloaded", a
   assert.match(a.staleReason, /not connected/i);
 });
 
+test("30 Dec 2026: after the close, a copy of the daily bars saved during the session is read again (its last bar was still forming)", async (t) => {
+  const s = await boot();
+  t.after(s.close);
+  await s.connectKite();
+  const hist = () => s.kite.log.filter((l) => l.path.includes("/historical/408065/day")).length;
+  s.clock.ms = Date.parse("2026-11-12T09:00:00Z"); // 2:30 PM IST: the session is running
+  const mid = (await s.request("GET", "/api/admin/market/analysis/INFY", { cookie: s.admin })).json;
+  assert.equal(mid.barInProgress, true);
+  const n0 = hist();
+  s.clock.ms = Date.parse("2026-11-12T11:00:00Z"); // 4:30 PM IST: two hours later, inside the three-hour window of the evening
+  const eve = (await s.request("GET", "/api/admin/market/analysis/INFY", { cookie: s.admin })).json;
+  assert.equal(eve.barInProgress, false);
+  assert.equal(hist(), n0 + 1, "the 2:30 PM copy was served as the finished day: its close was the 2:30 PM price");
+  await s.request("GET", "/api/admin/market/analysis/INFY", { cookie: s.admin });
+  assert.equal(hist(), n0 + 1, "the evening's copy is then good for its three hours");
+});
+
 test("a split/bonus re-adjustment of past prices triggers a full re-download", async (t) => {
   const s = await boot();
   t.after(s.close);

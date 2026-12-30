@@ -39,7 +39,7 @@ const VERSION = 1;
 const num = (x) => typeof x === "number" && Number.isFinite(x);
 const clip = (x, a) => (x > a ? a : x < -a ? -a : x);
 const r4 = (x) => (num(x) ? Math.round(x * 10000) / 10000 : null);
-const tick = (x) => Math.round(x * 20) / 20;
+const { onBand: tick } = require("./ticks"); // the stock's own price step (30 Dec 2026; it was 5 paise for every stock)
 const groupOf = (k) => (GROUPS.short.includes(k) ? "short" : "long");
 
 /** The minute bucket of an elapsed time (minutes after the bar's close): 1…5, or 0 when it is outside what was measured. */

@@ -36,6 +36,7 @@
 // Pure: no clock, no network, no records, no AI, no order.
 
 const TE = require("./traderedge");
+const NH = require("./nse-holidays");
 const ST = require("./fcstats");
 const { holm } = require("./bench");
 
@@ -536,7 +537,11 @@ function mapNow(rawBars, rec = null, { today = null, sessions = null } = {}) {
   const last = S[S.length - 1];
   const live = today ? last.date === today : last.bars.length < 75;
   const k = live ? S.length - 1 : S.length;
-  const date = live ? last.date : today || last.date;
+  // 30 Dec 2026: not live, the map is for the NEXT SESSION, so "last week" and "last month" are counted from that day. It was
+  // counted from the calendar day: on Saturday 31 October the map gave the week before last and September's high and low, and
+  // changed on Monday morning.
+  const after = today && today > last.date ? today : last.date;
+  const date = live ? last.date : after !== last.date && NH.isTradingDay(after) ? after : NH.nextTradingDay(after);
   const base = levelsFor(S, k, date, live ? last.o : null);
   if (!base) return { version: VERSION, available: false, reason: "Too little price history for a level map yet." };
   const price = last.c;

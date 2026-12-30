@@ -19,7 +19,8 @@
 // pulled before they trade, the stream is a few snapshots a second rather than
 // every event, and a thirty-second lean is not a trade plan.
 
-const TICK = 0.05;
+// 30 Dec 2026: the price step of the stock's own band (it was 5 paise for every stock, so one step on a ₹12,500 share counted as twenty)
+const { bandTick } = require("./ticks");
 const IST = 5.5 * 3600 * 1000;
 const WEIGHTS = [1, 0.8, 0.6, 0.4, 0.2]; // nearer levels matter more
 const FEATURES = 8;
@@ -91,7 +92,8 @@ function bookStats(tick) {
     bid,
     ask,
     spread,
-    spreadTicks: both ? Math.round(spread / TICK) : null,
+    // a spread that exists is at least one step (the exchange sets a stock's step monthly, so the band by today's price can be one off)
+    spreadTicks: both ? (spread > 1e-9 ? Math.max(1, Math.round(spread / bandTick(bid) - 1e-6)) : 0) : null,
     spreadPct: both && mid > 0 ? (spread / mid) * 100 : null,
     mid,
     micro,
@@ -231,7 +233,7 @@ class FlowEngine {
     while (st.pending.length && now - st.pending[0].t >= this.horizonMs) {
       const s = st.pending.shift();
       const move = book.mid - s.mid;
-      const need = Math.max(TICK, (s.spread || 0) * 0.5); // a move smaller than this is noise
+      const need = Math.max(bandTick(s.mid), (s.spread || 0) * 0.5); // a move smaller than this is noise
       const y = move >= need ? 1 : move <= -need ? 0 : null;
       if (y === null) {
         st.flat += 1;

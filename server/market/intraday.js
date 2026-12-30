@@ -301,9 +301,12 @@ function liveCall({ bars, prior = [], quote, atr, done, pivots = {}, circuit = n
   // are the last three bars busier than the rest of the day?
   let surge = null;
   let surgeDir = 0;
-  if (bars.length >= 8) {
-    const recent = bars.slice(-3);
-    const rest = bars.slice(0, -3);
+  // 30 Dec 2026: completed bars only. The bar still forming was counted as a whole one, so the "last 15 minutes" lost a third of
+  // their volume at every 5-minute boundary and built it back over the bar: 2.0× at 10:59:55 read 1.3× ten seconds later.
+  const whole = closed.length >= 7 ? closed : bars.length >= 8 && closed.length < 4 ? bars : null;
+  if (whole) {
+    const recent = whole.slice(-3);
+    const rest = whole.slice(0, -3);
     const avgRest = rest.reduce((s, b) => s + (b.v || 0), 0) / rest.length;
     const avgRecent = recent.reduce((s, b) => s + (b.v || 0), 0) / 3;
     if (avgRest > 0) surge = avgRecent / avgRest;

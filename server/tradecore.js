@@ -248,7 +248,9 @@ class TradeCore {
         setupsNote = "Set-ups are read for NIFTY 100 stocks; this one is graded on the live call alone.";
       }
       const side = day.state === "long" || day.state === "short" ? day.state : null;
-      const mine = fired.filter((s) => s.side === side && coreIds.has(s.id)).sort((a, b) => core.findIndex((c) => c.id === a.id) - core.findIndex((c) => c.id === b.id));
+      // 30 Dec 2026: a set-up that already fired here today (scan.js marks it `again`) is not the one its record measured
+      const repeat = fired.filter((s) => s.side === side && coreIds.has(s.id) && s.again).map((s) => s.name);
+      const mine = fired.filter((s) => s.side === side && coreIds.has(s.id) && !s.again).sort((a, b) => core.findIndex((c) => c.id === a.id) - core.findIndex((c) => c.id === b.id));
       const outside = fired.filter((s) => s.side === side && !coreIds.has(s.id)).map((s) => s.name);
       const su = mine[0] || null;
       const meta = su ? core.find((c) => c.id === su.id) : null;
@@ -256,7 +258,14 @@ class TradeCore {
       // 28 Dec 2026: nothing the desk trusts fired, but a kind it has measured as losing did (or bare level breaks lose)
       const dead = su || !side ? null : fired.filter((s) => s.side === side).map((s) => ({ s, d: (core.dropped || []).find((x) => x.id === s.id) })).find((x) => x.d) || null;
       base.losing = dead ? { id: dead.d.id, name: dead.d.name, why: dead.d.why } : su || !side ? null : core.level || null;
-      base.setupsNote = setupsNote || (outside.length ? `${outside.join(", ")} also fired, but ${outside.length > 1 ? "they are" : "it is"} not in the core.` : "");
+      base.setupsNote =
+        setupsNote ||
+        [
+          repeat.length ? `${repeat.join(", ")} fired again, but ${repeat.length > 1 ? "each" : "it"} already fired here earlier today: the record counts only the first one of a day, so a later one is not acted on.` : "",
+          outside.length ? `${outside.join(", ")} also fired, but ${outside.length > 1 ? "they are" : "it is"} not in the core.` : "",
+        ]
+          .filter(Boolean)
+          .join(" ");
       let ctx = null;
       try {
         ctx = await this.market.context();
@@ -499,8 +508,49 @@ class TradeCore {
 
   /** The person pressed "Review order" for this call: kept so the review can set the calls acted on beside the rest. */
   opened(id, by = "", { paper = false, qty = null } = {}) {
-    const r = this._recs().get(id);
+    let r = this._recs().get(id);
     if (!r) throw new TradeCoreError("That call is no longer there.", "not_found", 404);
+    // 30 Dec 2026: the first call of a kind, side and stock in a day keeps the id, so a later card of the same kind comes with it.
+    // Taking that later card marked the FIRST call as taken: at its own, older prices, and often after it had already ended, so
+    // "the calls you acted on" held a trade that was never made. Once the first has ended, the card being taken now is kept as
+    // a call of its own, at its own prices (marked `again`: it counts among the calls acted on, not in the kind's own record).
+    if (r.outcome) {
+      const card = this.lastCard(r.symbol, 180000);
+      const plan = card && card.callId === id && card.grade && card.grade !== "none" && card.plan && card.plan.side === r.side && card.plan.riskPerShare > 0 ? card.plan : null;
+      if (plan) {
+        let k = 2;
+        while (this._recs().has(`${id}|${k}`) && this._recs().get(`${id}|${k}`).outcome) k += 1;
+        const nid = `${id}|${k}`;
+        const now = this.now();
+        if (!this._recs().has(nid)) {
+          this._save({
+            id: nid,
+            date: r.date,
+            at: now,
+            symbol: r.symbol,
+            side: r.side,
+            setup: r.setup,
+            proof: r.proof,
+            grade: card.grade,
+            score: card.score,
+            entry: plan.entry,
+            stop: plan.stop,
+            target: plan.target,
+            riskPerShare: plan.riskPerShare,
+            holdMin: plan.holdMin || null,
+            planFrom: plan.source,
+            bucket: T.bucketOf(minuteOf(now)).id,
+            ai: card.ai ? card.ai.action : null,
+            source: r.source,
+            again: true,
+            took: false,
+            outcome: null,
+          });
+        }
+        r = this._recs().get(nid);
+      }
+    }
+    id = r.id;
     const n = Number(qty);
     // "paper": taken on paper with this size (Trading OFF, or no account here) — a simulated order with its stop, never a real one
     if (!r.took) this._save({ ...r, took: true, paper: Boolean(paper), qty: Number.isFinite(n) && n > 0 ? Math.min(Math.floor(n), 1e7) : null, tookBy: by, tookAt: new Date(this.now()).toISOString() });

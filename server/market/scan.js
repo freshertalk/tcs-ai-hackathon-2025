@@ -44,7 +44,11 @@ const OPEN_MIN = 555; // 9:15 IST
 const CLOSE_MIN = 930; // 15:30 IST
 const ENTRY_FROM = 570; // 9:30: the first fifteen minutes are the opening range, not an entry
 const ENTRY_TO = 885; // 14:45: no new intraday entry after this
-const MAX_BARS = 900; // twelve sessions: "this stock's usual bar at that time of day" needs eight earlier ones (28 Dec 2026, finding N2)
+// Twenty-one sessions (28 Dec 2026, finding N2: "this stock's usual bar at that time of day" needs eight earlier ones; then
+// 30 Dec 2026: the set-ups' records are measured with up to 14 earlier sessions for the usual distance from the open and up
+// to 20 for the usual bar; live had eleven at most, so the same set-up fired on a slightly different yardstick than the one
+// its odds were measured with. Reading the features uses only the last READ_BARS, so the longer history costs nothing there).
+const MAX_BARS = 1600;
 const READ_BARS = 600; // what the indicators read, as before
 const MIN_BARS = 30;
 const RULES = { minScore: 35, minAgree: 0.65, minAdx: 18, minRelVol: 0.8, minTurnoverCr: 50, maxRsiLong: 78, minRsiShort: 22, maxStretchAtr: 2.5, counterScore: 55, minRoomR: 1, minTargetPct: 0.18, middayExtra: 10 };
@@ -142,7 +146,12 @@ function addTick(st, t, now) {
       st.bars.push(done);
       if (st.bars.length > MAX_BARS) st.bars.splice(0, st.bars.length - MAX_BARS);
     }
-    st.forming = { t: b, o: t.last, h: t.last, l: t.last, c: t.last, v: 0, v0: num(vol) ? (num(st.prevVol) ? st.prevVol : vol) : null };
+    // 30 Dec 2026: the running total the bar starts from is the one of the tick before it ON THE SAME DAY. A server that was up
+    // the day before carried yesterday's total into the first bar of today: its volume came out 0, so the opening bar could never
+    // be "in play" and the session VWAP ignored the busiest five minutes until the next read of history. The session's first bar
+    // starts from nothing; any other bar with no tick before it today starts from the total at its first tick, as before.
+    const carried = num(st.prevVol) && st.prevVolDay === istDate(at) ? st.prevVol : null;
+    st.forming = { t: b, o: t.last, h: t.last, l: t.last, c: t.last, v: 0, v0: !num(vol) ? null : carried !== null ? carried : istMin(b) === OPEN_MIN ? 0 : vol };
   } else {
     st.forming.h = Math.max(st.forming.h, t.last);
     st.forming.l = Math.min(st.forming.l, t.last);
@@ -151,8 +160,28 @@ function addTick(st, t, now) {
     if (st.forming.v0 === null && num(vol)) st.forming.v0 = vol - (st.forming.v || 0);
   }
   if (num(vol) && num(st.forming.v0)) st.forming.v = Math.max(0, vol - st.forming.v0);
-  if (num(vol)) st.prevVol = vol;
+  if (num(vol)) {
+    st.prevVol = vol;
+    st.prevVolDay = istDate(at);
+  }
   return true;
+}
+
+/** The same bars with each session moved to open where the one before it closed: every bar's own range kept, the overnight gap gone. */
+function gapless(bars) {
+  const out = new Array(bars.length);
+  let off = 0;
+  let day = null;
+  let close = null;
+  for (let i = 0; i < bars.length; i += 1) {
+    const b = bars[i];
+    const d = istDate(b.t);
+    if (day !== null && d !== day) off = close - b.o;
+    day = d;
+    out[i] = off ? { ...b, o: b.o + off, h: b.h + off, l: b.l + off, c: b.c + off } : b;
+    close = b.c + off;
+  }
+  return out;
 }
 
 /** Yesterday (the last completed session before `today`) and the daily trend, from daily candles. */
@@ -186,7 +215,10 @@ function features(st, ctx = {}) {
   const mac = I.macd(closes, 12, 26, 9);
   const sup = I.supertrend(all, 10, 3);
   const dmi = I.adx(all, 14);
-  const atrA = I.atr(all, 14);
+  // 30 Dec 2026: the 5-minute range is measured with the overnight gap taken out. The gap is not a 5-minute move, but it went
+  // into the first bar's true range and stayed in the average for an hour: after a 2% gap the stop and the next-move range came
+  // out about twice as wide as on the same bars with no gap.
+  const atrA = I.atr(gapless(all), 14);
   const bb = I.bollinger(closes, 20, 2);
   const atr5 = lastOf(atrA);
   const widths = bb.width.slice(-60).filter(num);
@@ -209,10 +241,12 @@ function features(st, ctx = {}) {
   const frac = dayShare(minsIn / (CLOSE_MIN - OPEN_MIN));
   const relVol = num(d.avgVol) && d.avgVol > 0 && frac > 0 && dayVol > 0 ? dayVol / (d.avgVol * frac) : null;
   const chgPct = pct(last, prevClose);
-  const back6 = all.length > 6 ? all[all.length - 7].c : null;
-  const ret30 = pct(last, back6);
-  const back3 = all.length > 3 ? all[all.length - 4].c : null;
-  const roc3 = pct(last, back3);
+  // 30 Dec 2026: "the last 30 minutes" and "the last 15" stay inside today. Before 9:45 (9:30 for the 15) the bar counted back to
+  // was yesterday's, so the overnight gap came out as the half-hour's move: a stock that gapped up 1% and had fallen 0.6% since
+  // the open read +0.4% "over 30 minutes" and voted as the stronger one. Until there are that many bars today, it is since the open.
+  const backIn = (n) => (todays.length > n ? todays[todays.length - 1 - n].c : todays.length ? todays[0].o : all.length > n ? all[all.length - 1 - n].c : null);
+  const ret30 = pct(last, backIn(6));
+  const roc3 = pct(last, backIn(3));
   const nifty = ctx.nifty && ctx.nifty.ready !== false ? ctx.nifty : null;
   const book = num(tk.buyQty) && num(tk.sellQty) && tk.buyQty + tk.sellQty > 0 ? (tk.buyQty / (tk.buyQty + tk.sellQty)) * 100 : null;
   const recent = all.slice(-4, -1); // the last three closed bars
@@ -451,6 +485,13 @@ function liveSetups(st, now) {
   try {
     const P = SU.prep(st.bars);
     list = SU.detect(P, P.n - 1);
+    // 30 Dec 2026: a set-up's record (the bench, the odds) holds ONE trade per set-up, side, stock and day: the first fire. A later
+    // fire of the same one is marked, so it is shown but not acted on: its odds were never measured.
+    if (list.length) {
+      const seen = new Set();
+      for (let i = P.s0[P.n - 1]; i < P.n - 1; i += 1) for (const s of SU.detect(P, i)) seen.add(`${s.id}:${s.side}`);
+      list = list.map((s) => (seen.has(`${s.id}:${s.side}`) ? { ...s, again: true } : s));
+    }
   } catch (_) {
     list = [];
   }

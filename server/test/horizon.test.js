@@ -532,3 +532,84 @@ test("the 5-minute headline, the stock's own correction per horizon, and the one
   assert.equal(H.verdictOf(f(0.7), null), null, "not checked before its time");
   assert.equal(H.verdictOf(null, a(100, true, true)), null);
 });
+
+test("30 Dec 2026: a stock's own correction and a reading's tilt are used only once they stand out across sessions, not across the checks of a day", () => {
+  // the learning step alone, on forecasts made up for it: what the model missed is `miss` usual moves at 5 and at 15 minutes
+  const learn = (recs) => {
+    let saved = null;
+    Horizon.prototype._learnLive.call({ _usable: () => ({ W: [[0]] }), _recs: () => new Map(recs.map((r) => [r.id, r])), _saveModel: (m) => (saved = m), now: () => Date.parse("2026-12-30T10:00:00Z") });
+    return saved.live;
+  };
+  let seq = 0;
+  const rec = (symbol, date, miss, evidence = {}) => ({ id: `r${(seq += 1)}`, symbol, date, settled: true, sigma: 0.15, horizons: [null, { pct: 0 }, null, { pct: 0 }], actual: [null, { pct: miss * 0.15 }, null, { pct: miss * 0.15 }], bias: 0, tilt: 0, evidence });
+  const dates = (n) => Array.from({ length: n }, (_, i) => `2026-12-${String(i + 1).padStart(2, "0")}`);
+  const wob = (i) => ((i * 7919) % 13) / 13 - 0.5; // a fixed wobble, mean about zero
+
+  // one drifting day: seventy checks all missed the same way. It used to get a correction of 0.4 (a stated lean by itself)
+  const oneDay = Array.from({ length: 70 }, (_, i) => rec("DRIFT", "2026-12-29", 0.8 + wob(i)));
+  const a = learn(oneDay).bias.DRIFT;
+  assert.ok(Math.abs(a.t) >= 2, `by the checks alone it passes (t ${a.t})`);
+  assert.deepEqual([a.bias, a.b1, a.days], [0, 0, 1], "one session is one observation: no correction");
+  // five such days are still too few
+  assert.equal(learn(dates(5).flatMap((d) => Array.from({ length: 30 }, (_, i) => rec("FIVE", d, 0.6 + wob(i))))).bias.FIVE.bias, 0);
+  // ten sessions that each lean the same way: a correction, shrunk and capped as before
+  const steady = learn(dates(10).flatMap((d, k) => Array.from({ length: 30 }, (_, i) => rec("STEADY", d, 0.5 + 0.2 * wob(k) + wob(i))))).bias.STEADY;
+  assert.ok(steady.bias > 0.2 && steady.bias <= 0.4 && steady.b1 > 0.2 && steady.days === 10 && steady.tDays >= 3.5, JSON.stringify(steady));
+  // ten sessions that lean one way and then the other: the checks say "biased" on some days, the sessions do not
+  const mixed = learn(dates(10).flatMap((d, k) => Array.from({ length: 30 }, (_, i) => rec("MIXED", d, (k % 2 ? 0.9 : -0.6) + wob(i))))).bias.MIXED;
+  assert.equal(mixed.bias, 0);
+
+  // the news tilt: three stocks with a good mood on one drifting day (210 checks) used to give every stock with that mood +0.2 to +0.4
+  const fewDays = ["A", "B", "C"].flatMap((s) => Array.from({ length: 70 }, (_, i) => rec(s, "2026-12-29", 0.5 + wob(i), { news: 0.6 })));
+  const few = learn(fewDays);
+  assert.equal(few.tilt.news, 0);
+  assert.deepEqual([few.tiltTest.news.checks, few.tiltTest.news.stockDays, few.tiltTest.news.sessions, few.tiltTest.news.on], [210, 3, 1, false]);
+  // forty stock-days over eight sessions in which the mood really is worth 0.3 of a usual move: used
+  const many = dates(8).flatMap((d, k) => ["A", "B", "C", "D", "E"].flatMap((s, j) => Array.from({ length: 12 }, (_, i) => rec(s, d, 0.3 * ((k + j) % 2 ? 0.8 : -0.8) + 0.6 * wob(i + j + k), { news: (k + j) % 2 ? 0.8 : -0.8 }))));
+  const real = learn(many);
+  assert.ok(real.tilt.news > 0.15 && real.tilt.news <= 0.5 && real.tiltTest.news.on && real.tiltTest.news.stockDays === 40, JSON.stringify([real.tilt, real.tiltTest.news]));
+  // two readings that say the same thing share the effect: fitted apart, each was given all of it
+  const both = learn(many.map((r) => ({ ...r, evidence: { news: r.evidence.news, aiLive: r.evidence.news } })));
+  assert.ok(both.tilt.news > 0.15, JSON.stringify(both.tilt));
+  assert.ok(Math.abs(both.tilt.aiLive) < 0.1, `the second reading explains only what the first left over (${both.tilt.aiLive})`);
+  assert.ok(both.tilt.news + both.tilt.aiLive < 0.45, "together they are not twice the effect");
+});
+
+test("30 Dec 2026: forecast prices are on the stock's own price step, and an unstudied stock's usual move leaves the overnight gap out", () => {
+  // a one-paisa stock (under ₹250): a forecast of a small fall is not shown ABOVE the close (it was 187.35 against 187.34)
+  const modelWith = (mu) => ({
+    W: Array.from({ length: H.T }, (_, k) => {
+      const w = new Array(H.D).fill(0);
+      w[0] = k < 5 ? mu : k < 8 ? 2 : -2;
+      return w;
+    }),
+    resSd: Array.from({ length: H.T }, (_, k) => [1, 1, 1].map((v) => v * (k < 5 ? Math.sqrt(H.HORIZONS[k]) : 2))),
+    z70: new Array(H.T).fill(1.04),
+    slope: null,
+    bandScale: 1,
+  });
+  const day0 = Date.parse("2026-12-28T09:15:00+05:30");
+  const fc = H.forecastFrom([{ t: day0, o: 187.3, h: 187.4, l: 187.2, c: 187.34, v: 1000 }], { sigma: 0.0015, day: 0.02, beta: 1, vol: null, prevClose: 187, closeSlot: 75 }, modelWith(-0.02), {});
+  const x = fc.horizons[3];
+  assert.ok(x.pct < 0 && x.pUp < 0.5);
+  assert.ok(x.price <= 187.34, `the price shown (${x.price}) does not contradict its own direction`);
+  assert.ok(x.low < x.price && x.price < x.high);
+  // a ₹2,500 stock trades in 10-paise steps: no price ends in 5 paise
+  const big = H.forecastFrom([{ t: day0, o: 2528, h: 2530, l: 2526, c: 2528.6, v: 1000 }], { sigma: 0.0015, day: 0.02, beta: 1, vol: null, prevClose: 2520, closeSlot: 75 }, modelWith(0.3), {});
+  for (const h of Object.values(big.horizons)) for (const p of [h.price, h.low, h.high]) assert.ok(Math.abs(p * 10 - Math.round(p * 10)) < 1e-6, `${p}`);
+
+  // a stock outside the NIFTY 100: two stored sessions of quiet bars (0.10% each) with a 4% gap between them
+  const bars = [];
+  let p = 1000;
+  for (const d of ["2026-12-24", "2026-12-28"]) {
+    if (d === "2026-12-28") p *= 1.04;
+    for (let i = 0; i < 75; i += 1) {
+      const o = p;
+      const c = p * (1 + (i % 2 ? 0.001 : -0.001));
+      bars.push({ t: Date.parse(`${d}T09:15:00+05:30`) + i * 300000, o, h: Math.max(o, c), l: Math.min(o, c), c, v: 1000 });
+      p = c;
+    }
+  }
+  const prof = Horizon.prototype._fallbackProfile.call({}, bars, []);
+  assert.ok(Math.abs(prof.sigma - 0.001) < 0.00005, `the usual 5-minute move is 0.10%: it read ${(prof.sigma * 100).toFixed(3)}% (0.34% with the gap counted as a bar)`);
+});

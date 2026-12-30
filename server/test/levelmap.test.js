@@ -222,3 +222,24 @@ test("too little history says so, and too few sessions gives no verdicts", () =>
   assert.equal(rep.available, false);
   assert.match(rep.reason, /Too few sessions/);
 });
+
+test("30 Dec 2026: on a weekend the map for the next session counts last week and last month from that session, not from the calendar day", () => {
+  // every session flat at a base with one bar a rupee higher and one a rupee lower: September 1018, October 1022, its last week 1030
+  const bars = [];
+  for (let t = Date.parse("2026-08-17T00:00:00Z"); t <= Date.parse("2026-10-30T00:00:00Z"); t += 86400000) {
+    const d = new Date(t).toISOString().slice(0, 10);
+    if ([0, 6].includes(new Date(t).getUTCDay())) continue;
+    const base = d >= "2026-10-26" ? 1030 : d >= "2026-10-01" ? 1022 : 1018;
+    for (let i = 0; i < 75; i += 1) bars.push({ t: Date.parse(`${d}T09:15:00+05:30`) + i * 300000, o: base, h: base + (i === 20 ? 1 : 0) + 0.1, l: base - (i === 40 ? 1 : 0) - 0.1, c: base, v: 1000 });
+  }
+  const priceOf = (today, name) => {
+    const m = LM.mapNow(bars, null, { today });
+    assert.equal(m.forSession, "the next session");
+    const z = [...m.resistances, ...m.supports].find((x) => x.names.includes(name));
+    return z ? z.price : null;
+  };
+  // Friday 30 October was the last session; Monday 2 November is the next
+  const monday = [priceOf("2026-11-02", "Last week's high"), priceOf("2026-11-02", "Last month's high")];
+  assert.ok(monday[0] > 1030 && monday[0] < 1032 && monday[1] > 1030 && monday[1] < 1032, `the week of 26–30 October and October itself (${monday})`);
+  for (const day of ["2026-10-31", "2026-11-01", undefined]) assert.deepEqual([priceOf(day, "Last week's high"), priceOf(day, "Last month's high")], monday, `${day}: the same levels as on Monday morning`);
+});

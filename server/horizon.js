@@ -69,6 +69,26 @@ function BIAS_T(sum, sq, n, overlap = 1) {
   if (!(v > 0)) return 0;
   return mean / Math.sqrt(v / eff);
 }
+// 30 Dec 2026: …and it is tested on SESSIONS, not on checks. The checks of one day share that day's drift, and the test was run
+// again after every check: in a world with no bias at all, one stock in five got a correction on its first day and two in five
+// within three weeks, each about a third of a usual move, which is by itself a stated lean (56–60% "up"). Those leans were right
+// half the time and the forecast missed by more than "no change". A stock's own bias, if it has one, shows across days: each
+// session's mean miss is one observation, eight sessions are the least, and the mean must stand 3.5 standard errors from zero.
+const TILT_MIN_CELLS = 30; // stock-days with the reading
+const TILT_MIN_DAYS = 5;
+const TILT_T = 3;
+const BIAS_MIN_DAYS = 8;
+const BIAS_DAY_T = 3.5;
+const BIAS_DAY_CHECKS = 10; // a session counts once it has this many checks
+/** The mean of the session means against its standard error (null with too few sessions). */
+function BIAS_DAY_TEST(days) {
+  const xs = [...days.values()].filter((d) => d.n >= BIAS_DAY_CHECKS).map((d) => d.s / d.n);
+  const k = xs.length;
+  if (k < 2) return { days: k, t: 0 };
+  const mean = xs.reduce((a, x) => a + x, 0) / k;
+  const v = xs.reduce((a, x) => a + (x - mean) ** 2, 0) / (k - 1);
+  return { days: k, t: v > 0 ? mean / Math.sqrt(v / k) : 0 };
+}
 const { guardedTick, barTimer } = require("./heal");
 const { liveCloseSlot } = SESSION;
 
@@ -992,7 +1012,14 @@ class Horizon {
   /** The profile of a stock the model has not studied (not in the NIFTY 100): from what is at hand. */
   _fallbackProfile(prior, daily) {
     const rets = [];
-    for (let i = 1; i < prior.length; i += 1) rets.push((prior[i].c - prior[i - 1].c) / prior[i - 1].c);
+    // 30 Dec 2026: a session's first bar is measured from its own open, as the trained profiles are. The bars of two sessions
+    // were joined, so the overnight gap counted as one 5-minute move: after a 1.5% gap the usual move came out 1.6 times too
+    // large (3.6 times after a 4% result-day gap), and every input, the forecast move and the band with it.
+    for (let i = 0; i < prior.length; i += 1) {
+      const first = i === 0 || istDate(prior[i].t) !== istDate(prior[i - 1].t);
+      const from = first ? prior[i].o : prior[i - 1].c;
+      if (from > 0) rets.push((prior[i].c - from) / from);
+    }
     if (rets.length < 40) return null;
     const rms = Math.sqrt(rets.reduce((a, x) => a + x * x, 0) / rets.length);
     const last = (daily || []).slice(-20);
@@ -1033,8 +1060,18 @@ class Horizon {
     const prof = (m.profiles || {})[symbol] || this._fallbackProfile(prior.length ? prior : done, daily);
     if (!prof) return { reason: "Too little price history on this stock for a forecast." };
     const closes = daily.map((c) => c.c);
-    const prevClose = closes.length ? closes[closes.length - 1] : prior.length ? prior[prior.length - 1].c : null;
-    const prev2 = closes.length > 1 ? closes[closes.length - 2] : null;
+    // 30 Dec 2026: yesterday's close is the price the model was TRAINED on: the close of the last 5-minute bar of the last
+    // session (market/horizon dayStat). The daily candle's close is the exchange's official one (an average of the last half
+    // hour), often 0.1–0.2% away, and the gap, the pivot and the CPR inputs were measured from it: a different scale from the
+    // one the weights were fitted on, every bar of every day. The daily candle stands in only when no earlier bars are at hand.
+    const barClose = prior.length && prior[prior.length - 1].c > 0 ? prior[prior.length - 1].c : null;
+    const prevClose = barClose !== null ? barClose : closes.length ? closes[closes.length - 1] : null;
+    let barClose2 = null;
+    if (barClose !== null) {
+      const lastDay = istDate(prior[prior.length - 1].t);
+      for (let i = prior.length - 1; i >= 0 && barClose2 === null; i -= 1) if (istDate(prior[i].t) !== lastDay) barClose2 = prior[i].c;
+    }
+    const prev2 = barClose2 !== null && barClose2 > 0 ? barClose2 : closes.length > 1 ? closes[closes.length - 2] : null;
     const ten = closes.length > 10 ? closes[closes.length - 11] : null;
     const dayR = prof.day || prof.sigma * 15;
     let mk = null;
@@ -1655,10 +1692,19 @@ class Horizon {
       let sum = 0;
       let sq = 0;
       // σ units: + the price went higher than the model alone said (the forecast shown also carried the bias and the tilt)
+      const days = new Map(); // session → { s: the sum of its misses, n }
+      const days1 = new Map();
+      const into = (m_, date, e) => {
+        const d = m_.get(date) || { s: 0, n: 0 };
+        d.s += e;
+        d.n += 1;
+        m_.set(date, d);
+      };
       for (const r of list) {
         const e = (r.actual[3].pct - r.horizons[3].pct) / r.sigma + (r.bias || 0) + (r.tilt || 0) + (r.flowTilt || 0);
         sum += e;
         sq += e * e;
+        into(days, r.date, e);
       }
       const n = list.length;
       // the same for the 5-minute forecasts: what the model alone missed at 5 minutes, shrunk until there are many
@@ -1671,6 +1717,7 @@ class Horizon {
         sum1 += e;
         sq1 += e * e;
         n1 += 1;
+        into(days1, r.date, e);
       }
       const raw = r4(Math.max(-0.4, Math.min(0.4, (sum / n) * (n / (n + 40)))));
       const raw1 = n1 ? r4(Math.max(-0.4, Math.min(0.4, (sum1 / n1) * (n1 / (n1 + 40))))) : 0;
@@ -1680,24 +1727,68 @@ class Horizon {
       // 5 minutes, each 15 minutes long), so three of them count as one.
       const t = BIAS_T(sum, sq, n, 3);
       const t1 = BIAS_T(sum1, sq1, n1, 1);
-      bias[s] = { n, bias: Math.abs(t) >= BIAS_MIN_T ? raw : 0, n1, b1: Math.abs(t1) >= BIAS_MIN_T ? raw1 : 0, raw, raw1, t: r4(t), t1: r4(t1) };
+      const d15 = BIAS_DAY_TEST(days);
+      const d5 = BIAS_DAY_TEST(days1);
+      const on = Math.abs(t) >= BIAS_MIN_T && d15.days >= BIAS_MIN_DAYS && Math.abs(d15.t) >= BIAS_DAY_T;
+      const on1 = Math.abs(t1) >= BIAS_MIN_T && d5.days >= BIAS_MIN_DAYS && Math.abs(d5.t) >= BIAS_DAY_T;
+      bias[s] = { n, bias: on ? raw : 0, n1, b1: on1 ? raw1 : 0, raw, raw1, t: r4(t), t1: r4(t1), days: d15.days, tDays: r4(d15.t), tDays1: r4(d5.t) };
     }
+    // 30 Dec 2026: a reading's worth is tested before it is used, on what it really varies over. The mood of the news is one value
+    // per stock per day, and its 15-minute checks overlap: sixty checks are three stock-days. With no test at all, one stock
+    // drifting for a day gave every stock with that mood +0.2 to +0.4 of a usual move (a stated lean) in seven worlds of ten
+    // where news says nothing. Now each stock-day is one observation (its mean reading, its mean miss); thirty of them over five
+    // sessions are the least, and the slope must stand three standard errors from zero. And the second reading is fitted on
+    // what the first leaves over: fitted apart on the same miss, two readings that agree were each given the whole effect.
     const tilt = {};
+    const tiltTest = {};
+    const explained = new Map(); // forecast id → what the readings fitted so far already account for
     for (const key of ["news", "aiLive"]) {
       let se = 0;
       let see = 0;
       let n = 0;
+      const cells = new Map(); // "stock|session" → { e, res, n }
       for (const r of recs) {
         const e = r.evidence && r.evidence[key];
         if (!num(e)) continue;
-        const res = (r.actual[3].pct - r.horizons[3].pct) / r.sigma + (r.tilt || 0); // what the forecast missed, before the tilt was added
+        // what the forecast missed, before the tilt was added, less what an earlier reading explains
+        const res = (r.actual[3].pct - r.horizons[3].pct) / r.sigma + (r.tilt || 0) - (explained.get(r.id) || 0);
         se += e * res;
         see += e * e;
         n += 1;
+        const ck = `${r.symbol}|${r.date}`;
+        const c = cells.get(ck) || { e: 0, res: 0, n: 0 };
+        c.e += e;
+        c.res += res;
+        c.n += 1;
+        cells.set(ck, c);
       }
-      tilt[key] = n >= 60 ? r4(Math.max(-0.5, Math.min(0.5, se / (see + 30)))) : 0;
+      let sxy = 0;
+      let sxx = 0;
+      const pts = [];
+      for (const c of cells.values()) {
+        const x = c.e / c.n;
+        const y = c.res / c.n;
+        pts.push([x, y]);
+        sxy += x * y;
+        sxx += x * x;
+      }
+      const k = pts.length;
+      const slope = sxx > 0 ? sxy / sxx : 0;
+      const rss = pts.reduce((a, [x, y]) => a + (y - slope * x) ** 2, 0);
+      const err = k > 2 && sxx > 0 ? Math.sqrt(rss / (k - 1) / sxx) : 0;
+      const t = err > 0 ? slope / err : 0;
+      const sessions = new Set([...cells.keys()].map((ck) => ck.slice(ck.lastIndexOf("|") + 1))).size;
+      const on = n >= 60 && k >= TILT_MIN_CELLS && sessions >= TILT_MIN_DAYS && Math.abs(t) >= TILT_T;
+      tilt[key] = on ? r4(Math.max(-0.5, Math.min(0.5, se / (see + 30)))) : 0;
+      tiltTest[key] = { checks: n, stockDays: k, sessions, t: r4(t), on };
+      if (tilt[key]) {
+        for (const r of recs) {
+          const e = r.evidence && r.evidence[key];
+          if (num(e)) explained.set(r.id, (explained.get(r.id) || 0) + tilt[key] * e);
+        }
+      }
     }
-    m.live = { n: recs.length, bias, tilt, at: iso(this.now()) };
+    m.live = { n: recs.length, bias, tilt, tiltTest, at: iso(this.now()) };
     this._saveModel(m);
   }
 

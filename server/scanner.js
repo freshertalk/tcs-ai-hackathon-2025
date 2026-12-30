@@ -28,6 +28,7 @@
 
 const { EventEmitter } = require("node:events");
 const S = require("./market/scan");
+const NH = require("./market/nse-holidays");
 const SNAP = require("./market/index-snapshots.json");
 const KB = require("./market/knowledge");
 const KC = require("./market/situation");
@@ -63,8 +64,9 @@ class ScannerError extends Error {
 
 class Scanner extends EventEmitter {
   /** @param ai  the AiService (ai.scanAi, ai.shared), optional */
-  constructor({ market, ai = null, docs, now = () => Date.now(), log = console, universe = null }) {
+  constructor({ market, ai = null, docs, now = () => Date.now(), log = console, universe = null, isTradingDay = NH.isTradingDay }) {
     super();
+    this.isTradingDay = isTradingDay;
     this.setMaxListeners(200);
     this.market = market;
     this.ai = ai;
@@ -169,9 +171,9 @@ class Scanner extends EventEmitter {
 
   _window(ms = this.now()) {
     const d = new Date(ms + IST);
-    const day = d.getUTCDay();
     const m = d.getUTCHours() * 60 + d.getUTCMinutes();
-    return day >= 1 && day <= 5 && m >= FROM_MIN && m < TO_MIN;
+    // by NSE's own list (30 Dec 2026): on a weekday holiday it seeded a hundred stocks and scanned a market that was shut
+    return this.isTradingDay(d.toISOString().slice(0, 10)) && m >= FROM_MIN && m < TO_MIN;
   }
 
   /* --------------------------------------------------------------------- running */
@@ -287,18 +289,24 @@ class Scanner extends EventEmitter {
     this.lastSeedAt = now;
     try {
       const to = new Date(now);
-      const from = new Date(now - 17 * 86400000);
+      const from = new Date(now - 33 * 86400000); // 21 sessions and the holidays between (the set-ups look back 20 sessions)
       const bars = await this.market._call((k) => k.historical(st.token, "5minute", from, to));
       S.seed(st, bars, this.now());
-      if (st !== this.nifty && !st.daily) {
+      // 30 Dec 2026: "yesterday" is read again on every new day. It was read once for the life of the process, so from the second
+      // session the server stayed up, every row's previous high, low and close, its pivots, its 20-day volume and its daily trend
+      // were a day older each morning (the server restarts only when something is deployed).
+      const day = S.istDate(this.now());
+      if (st !== this.nifty && (!st.daily || st.dailyDay !== day)) {
         try {
           const d = await this.market.daily(st.symbol);
-          st.daily = S.dailyContext(d && d.candles, S.istDate(this.now()));
+          st.daily = S.dailyContext(d && d.candles, day);
+          st.dailyDay = day;
         } catch (_) {
-          st.daily = null; // the readings that need it say so
+          if (st.dailyDay !== day) st.daily = null; // the readings that need it say so (a copy made for today is kept)
         }
-      } else if (st === this.nifty && !st.daily) {
-        st.daily = S.dailyContext(this._dailyBars(bars), S.istDate(this.now()));
+      } else if (st === this.nifty && (!st.daily || st.dailyDay !== day)) {
+        st.daily = S.dailyContext(this._dailyBars(bars), day);
+        st.dailyDay = day;
       }
     } catch (err) {
       st.seededAt = now - RESYNC_MS + 60000; // try this one again in a minute
@@ -342,9 +350,12 @@ class Scanner extends EventEmitter {
     const ctx = { now, nifty: nf, market: this.lean, edges: this._edges() };
     let changed = false;
     for (const [sym, st] of this.states) {
-      if (!st.dirty && this.rows.has(sym)) continue;
-      st.dirty = false;
+      // 30 Dec 2026: a stock whose ticks have stopped is read once more, so its row says "no tick for N s" and stops being
+      // eligible. A row was read only on a tick: one that went silent kept its last call, eligible, with the tick age of that moment.
       const prev = this.rows.get(sym);
+      const silent = st.tick && Number.isFinite(st.tick.at) && now - st.tick.at > 90000 && prev && prev.ready && prev.eligible;
+      if (!st.dirty && prev && !silent) continue;
+      st.dirty = false;
       const r = S.read(st, ctx);
       this.rows.set(sym, r);
       changed = true;

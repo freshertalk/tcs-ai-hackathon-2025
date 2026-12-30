@@ -33,6 +33,7 @@ const DIR_MIN = 0.1; // a move smaller than this (in usual moves) is not a direc
 const Z70 = 1.0364;
 
 const num = (x) => typeof x === "number" && Number.isFinite(x);
+const { onBand } = require("./ticks");
 const clip = (x, a) => (x > a ? a : x < -a ? -a : x);
 const clamp = (x, lo, hi) => (x < lo ? lo : x > hi ? hi : x);
 const r4 = (x) => (num(x) ? Math.round(x * 10000) / 10000 : null);
@@ -137,7 +138,7 @@ function forecastOf(model, h, x, { price, sigmaPct, hz, volMult = 1 }) {
   const hb = half * clamp(ratio, 0.7, 1.3) * clamp(volMult, 0.85, 1.2);
   const sdz = hb / Z70 / s;
   const pct = zb * s;
-  const round = (p) => Math.round(p * 20) / 20;
+  const round = onBand; // the stock's own price step (30 Dec 2026; it was 5 paise for every stock)
   const blend = { z: r4(zb), pct: r4(pct), price: round(price * (1 + pct / 100)), low: round(price * (1 + (pct - hb) / 100)), high: round(price * (1 + (pct + hb) / 100)), pUp: r4(phi(zb / Math.max(sdz, 0.2))) };
   const solo = { z: x[1], pct: r4(hz.pct), price: hz.price, low: hz.low, high: hz.high, pUp: r4(hz.pUp) };
   const contributions = FEATURES.map((f, i) => ({ input: f, value: x[i], weight: r4(m.w[i]), adds: r4(m.w[i] * x[i] * s) })); // `adds`: percent of price

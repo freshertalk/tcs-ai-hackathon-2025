@@ -21,7 +21,11 @@ test("the book in numbers: spread, weighted imbalance, micro price, order size",
   assert.equal(s.bid, 100);
   assert.equal(s.ask, 100.05);
   assert.ok(Math.abs(s.spread - 0.05) < 1e-9);
-  assert.equal(s.spreadTicks, 1);
+  assert.equal(s.spreadTicks, 5); // 30 Dec 2026: a ₹100 share trades in steps of one paisa, so 5 paise is five steps
+  // …and one step is one step in every band (it was counted in 5-paise steps: 20 for a ₹12,500 share, 10 for ₹6,200)
+  const one = (bid, step) => bookStats({ last: bid, bid, ask: bid + step, depth: { b: [level(bid, 100)], a: [level(bid + step, 100)] } }).spreadTicks;
+  assert.deepEqual([one(12500, 1), one(6200, 0.5), one(2400, 0.1), one(612, 0.05), one(182.4, 0.01), one(24000, 5)], [1, 1, 1, 1, 1, 1]);
+  assert.equal(bookStats({ last: 2400, bid: 2400, ask: 2400.4, depth: { b: [level(2400, 100)], a: [level(2400.4, 100)] } }).spreadTicks, 4);
   assert.equal(s.bidQty, 1500);
   assert.equal(s.askQty, 500);
   // weighted: bids 500+320+180+80+20 = 1100, asks 100+80+60+40+20 = 300 → (1100−300)/1400

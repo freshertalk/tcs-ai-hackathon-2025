@@ -298,6 +298,7 @@ test("a rule that truly helps is found: shots that sink from the first bar and n
     c.n += 1;
     c.base += b;
     c.rule += r;
+    if (Math.abs(r - b) > 1e-9) c.changed += 1; // as the real sum does
     if (r > b) c.saved += r - b;
     if (b < 0) {
       c.lossN += 1;
@@ -309,4 +310,48 @@ test("a rule that truly helps is found: shots that sink from the first bar and n
     }
     c.days.set(date, r - b);
   }
+});
+
+test("30 Dec 2026: a rule that changed a handful of trades is not kept, whatever its t says", () => {
+  const sums = () => ({ n: 0, base: 0, rule: 0, saved: 0, cost: 0, changed: 0, lossN: 0, loss: 0, ruleLossN: 0, ruleLoss: 0, days: new Map() });
+  const put = (c, date, base, rule) => {
+    const d = rule - base;
+    c.n += 1;
+    c.base += base;
+    c.rule += rule;
+    if (Math.abs(d) > 1e-9) c.changed += 1;
+    if (d > 0) c.saved += d;
+    else c.cost -= d;
+    if (base < 0) {
+      c.lossN += 1;
+      c.loss += base;
+    }
+    if (rule < 0) {
+      c.ruleLossN += 1;
+      c.ruleLoss += rule;
+    }
+    c.days.set(date, (c.days.get(date) || 0) + d);
+  };
+  // 405 trades over 90 days; the rule changes nine of them, each by +0.10R: the t over day sums is 3.1
+  const make = (every) => {
+    const x = { early: sums(), late: sums() };
+    for (let d = 0; d < 90; d += 1) {
+      const part = d < 63 ? x.early : x.late;
+      for (let k = 0; k < 4 + (d % 2); k += 1) {
+        const base = (k + d) % 2 ? -1.2 : 1.3;
+        put(part, `d${String(d).padStart(2, "0")}`, base, k === 0 && d % every === every - 1 && base < 0 ? base + 0.1 : base);
+      }
+    }
+    return x;
+  };
+  const level = X.VARIANTS.find((q) => q.id === "level");
+  const few = X.judge(make(10), level);
+  assert.equal(few.earlier.changed + few.latest.changed, 9);
+  assert.ok(few.earlier.changed + few.latest.changed < X.SHIP.changed);
+  assert.equal(few.keep, false);
+  assert.match(few.why, /It changed only \d+ of 405 trades .*too few to tell a rule from luck/);
+  // the same rule changing a loser on every other day (45 trades, 14 of them in the latest part) is judged as before
+  const many = X.judge(make(2), level);
+  assert.ok(many.earlier.changed + many.latest.changed >= X.SHIP.changed && many.latest.changed >= X.SHIP.changedLate, JSON.stringify([many.earlier.changed, many.latest.changed]));
+  assert.doesNotMatch(many.why, /too few to tell/);
 });
