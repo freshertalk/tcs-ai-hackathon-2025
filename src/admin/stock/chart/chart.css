@@ -583,3 +583,14 @@
     height: calc(100dvh - 170px);
   }
 }
+/* also on a phone, where the header's other small words are dropped */
+.kp__px .kp__late {
+  display: block;
+  flex-basis: 100%;
+  font-size: var(--t-small);
+}
+.kp__late,
+.kc__note.is-late {
+  color: var(--warn);
+  font-style: normal;
+}

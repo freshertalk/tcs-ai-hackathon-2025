@@ -18,7 +18,7 @@ const SYMBOL_RE = /^[A-Z0-9][A-Z0-9&._ -]{0,24}$/;
 const fmt = (x) => (typeof x === "number" && Number.isFinite(x) ? x.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—");
 
 /** The price in the header: the live tick when streaming, else the last quote. */
-function Price({ symbol, quote }) {
+function Price({ symbol, quote, late = "" }) {
   const tick = useTick(symbol);
   const last = tick && typeof tick.last === "number" ? tick.last : quote ? quote.last : null;
   const prev = quote && typeof quote.prevClose === "number" ? quote.prevClose : quote && typeof quote.change === "number" && typeof quote.last === "number" ? quote.last - quote.change : null;
@@ -28,7 +28,7 @@ function Price({ symbol, quote }) {
     <p className="kp__px" aria-live="off">
       <b>₹{fmt(last)}</b>
       {chg !== null && <span className={cls}>{`${chg > 0 ? "+" : ""}${fmt(chg)} (${chg > 0 ? "+" : ""}${fmt((chg / prev) * 100)}%)`}</span>}
-      {tick && <i className="kc__live">● live</i>}
+      {late ? <i className="kp__late">{late}</i> : tick && <i className="kc__live">● live</i>}
     </p>
   );
 }
@@ -99,6 +99,7 @@ export default function ChartPage() {
   const valid = SYMBOL_RE.test(symbol);
   const [status, setStatus] = useState(() => peek("/api/admin/market/status"));
   const [quote, setQuote] = useState(null);
+  const [read, setRead] = useState({ at: 0, failed: false }); // the last quote that came, and whether the newest read did
   const [theme, toggleTheme] = useDeskTheme();
   const mode = status ? status.mode : "none";
   const live = useLiveTicks(valid ? [symbol] : [], mode === "kite", mode === "kite" && valid ? symbol : "");
@@ -130,19 +131,28 @@ export default function ChartPage() {
   }, [symbol, valid]);
   useEffect(() => {
     setQuote(null); // never the last stock's price under the new name
+    setRead({ at: 0, failed: false });
     if (!valid) return undefined;
     let alive = true;
-    const read = () =>
+    const ask = () =>
       api(`/api/admin/market/quotes?symbols=${encodeURIComponent(symbol)}`)
-        .then((d) => alive && setQuote((d.quotes || {})[symbol] || null))
-        .catch(() => {});
-    read();
-    const id = everyVisible(read, 30000, { topics: ["market"] });
+        .then((d) => {
+          if (!alive) return;
+          setQuote((d.quotes || {})[symbol] || null);
+          setRead({ at: Date.now(), failed: false });
+        })
+        .catch(() => alive && setRead((r) => ({ ...r, failed: true })));
+    ask();
+    const id = everyVisible(ask, 30000, { topics: ["market"] });
     return () => {
       alive = false;
       id();
     };
   }, [symbol, valid]);
+
+  // 31 Dec 2026: with the server or the stream gone, the price stood still under a green "Zerodha" for as long as the page was open
+  const silent = mode === "kite" && live.state !== "live" && read.failed;
+  const late = silent ? (read.at ? `not live · read at ${new Date(read.at).toLocaleTimeString("en-IN", { hour12: true, timeZone: "Asia/Kolkata" })}` : "not live") : "";
 
   const open = (s) => navigate(adminPath(`/chart/${encodeURIComponent(s)}`));
 
@@ -154,11 +164,11 @@ export default function ChartPage() {
             ←
           </Link>
           <h1 className="kp__sym">{valid ? symbol : "Chart"}</h1>
-          {valid && <Price symbol={symbol} quote={quote} />}
+          {valid && <Price symbol={symbol} quote={quote} late={late} />}
           <span className="kp__grow" />
           <Search onPick={open} />
-          <span className={`kp__state ${mode === "kite" ? "is-on" : ""}`} data-tip={mode === "kite" ? "Zerodha connected: live prices and every intraday interval." : "Zerodha not connected: daily history only. Connect it on the trading desk."}>
-            {mode === "kite" ? (live.state === "live" ? "Live" : "Zerodha") : mode === "demo" ? "Demo" : "Offline"}
+          <span className={`kp__state ${mode === "kite" && !silent ? "is-on" : ""}`} data-tip={mode === "kite" ? "Zerodha connected: live prices and every intraday interval." : "Zerodha not connected: daily history only. Connect it on the trading desk."}>
+            {silent ? "No answer" : mode === "kite" ? (live.state === "live" ? "Live" : "Zerodha") : mode === "demo" ? "Demo" : "Offline"}
           </span>
           <button type="button" className="kc__icon" onClick={toggleTheme} aria-label={theme === "dark" ? "Light theme" : "Dark theme"} data-tip="Light or dark.">
             {theme === "dark" ? "☀" : "☾"}

@@ -8,6 +8,7 @@
 
 import React, { Suspense, lazy, useEffect, useRef } from "react";
 import { compact, inr, isNum, num } from "./format";
+import { bandTick } from "../ticks";
 import { useTick } from "./liveTicks";
 import { canvasOk } from "../../motion/engine";
 
@@ -159,7 +160,7 @@ export default function OrderBook({ symbol, streaming, marketHours, quote = null
         <i className={`ob__dot ${streamed ? "is-on" : ""}`} aria-hidden="true" /> {streamed || !depth ? "Order book · live" : "Order book · from the last quote"}
       </h4>
       {flow && isNum(flow.spread) && (
-        <span className="ob__spread" data-tip="The gap between the best bid and the best offer. One tick is ₹0.05. A wide spread makes getting in and out dearer.">
+        <span className="ob__spread" data-tip={`The gap between the best bid and the best offer. One tick is ${inr(bandTick(flow.bid))} at this price. A wide spread makes getting in and out dearer.`}>
           spread {inr(flow.spread)} · {flow.spreadTicks} tick{flow.spreadTicks === 1 ? "" : "s"}
         </span>
       )}

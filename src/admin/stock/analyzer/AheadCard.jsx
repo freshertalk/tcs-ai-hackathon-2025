@@ -12,6 +12,7 @@ import { api, peek } from "../../api";
 import { everyVisible } from "../../visible";
 import { useAuth } from "../../auth";
 import { isNum } from "./format";
+import { StaleNote, isOld, missed, took } from "./staleNote";
 import "./horizon.css";
 import "./ahead.css";
 import { usePartGate } from "../../ux/partGate";
@@ -36,11 +37,11 @@ export function useAhead(symbol, enabled = true) {
     let alive = true;
     if (!enabled || !symbol) return undefined;
     const seen = peek(url, 60000);
-    setS(seen ? { loading: false, data: seen, error: "" } : { loading: true, data: null, error: "" });
+    setS(seen ? took(seen) : { loading: true, data: null, error: "" });
     const read = () =>
       api(url)
-        .then((d) => alive && setS({ loading: false, data: d, error: "" }))
-        .catch((e) => alive && setS((p) => ({ loading: false, data: p.data, error: e.message })));
+        .then((d) => alive && setS(took(d)))
+        .catch((e) => alive && setS(missed(e)));
     read();
     const stop = everyVisible(read, 30000, { topics: ["ahead", "horizon"], gate });
     return () => {
@@ -317,7 +318,7 @@ export default function AheadCard({ symbol, enabled = true, compact = false, sta
   const mv = d.available ? d.move : null;
   const lead = d.available ? d.horizons[d.horizons.length - 1] : null;
   return (
-    <section className={`hz ah ah--${lead ? lead.tone : "none"} ${compact ? "hz--compact" : ""}`} aria-label={`Early calls for ${symbol}: trend, reversal and momentum, 5 and 15 minutes ahead`}>
+    <section className={`hz ah ah--${lead ? lead.tone : "none"} ${compact ? "hz--compact" : ""}${isOld(s) ? " is-old" : ""}`} aria-label={`Early calls for ${symbol}: trend, reversal and momentum, 5 and 15 minutes ahead`}>
       <header className="hz-head">
         <h3>Early calls — trend, reversal, momentum</h3>
         {mv && (
@@ -335,6 +336,7 @@ export default function AheadCard({ symbol, enabled = true, compact = false, sta
           {more ? "Hide details" : "Details"}
         </button>
       </header>
+      <StaleNote s={s} />
 
       {!d.available ? (
         <p className="hz-dim" role="status">

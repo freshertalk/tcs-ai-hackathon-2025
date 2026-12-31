@@ -8,6 +8,7 @@ import { api, peek } from "../../api";
 import { everyVisible } from "../../visible";
 import { useAuth } from "../../auth";
 import { inr, isNum, num } from "./format";
+import { StaleNote, isOld, missed, took } from "./staleNote";
 import "./horizon.css";
 import { usePartGate } from "../../ux/partGate";
 
@@ -37,11 +38,11 @@ export function useHorizon(symbol, enabled = true) {
     let alive = true;
     if (!enabled || !symbol) return undefined;
     const seen = peek(url, 60000);
-    setS(seen ? { loading: false, data: seen, error: "" } : { loading: true, data: null, error: "" });
+    setS(seen ? took(seen) : { loading: true, data: null, error: "" });
     const read = () =>
       api(url)
-        .then((d) => alive && setS({ loading: false, data: d, error: "" }))
-        .catch((e) => alive && setS((p) => ({ loading: false, data: p.data, error: e.message })));
+        .then((d) => alive && setS(took(d)))
+        .catch((e) => alive && setS(missed(e)));
     read();
     const stop = everyVisible(read, 15000, { topics: ["horizon"], gate });
     return () => {
@@ -446,8 +447,9 @@ export default function HorizonCard({ symbol, enabled = true, compact = false, s
   const head5 = d.available ? d.headline5 || null : null;
   const call5 = head5 ? head5.call : null;
   const t = tone(head ? head.pct : 0);
+  const old = isOld(h);
   return (
-    <section className={`hz hz--${call && call.side ? call.side : "flat"} ${compact ? "hz--compact" : ""}`} aria-label={`The next 15 minutes for ${symbol}`}>
+    <section className={`hz hz--${call && call.side ? call.side : "flat"} ${compact ? "hz--compact" : ""}${old ? " is-old" : ""}`} aria-label={`The next 15 minutes for ${symbol}`}>
       <header className="hz-head">
         <h3>Next 5 and 15 minutes</h3>
         {call5 && (
@@ -470,8 +472,9 @@ export default function HorizonCard({ symbol, enabled = true, compact = false, s
         {head && (
           <small className="hz-when">
             {head.basis === "live" && head.from
-              ? `for ${clock(head.at)} · updated with the live price ${inr(head.from.price)} at ${clockS(head.from.at)} · ${head.minutesAhead} min ahead`
-              : `for ${clock(head.at)} · from the bar that closed at ${clock(d.anchor.at)} · ${head.minutesAhead} min ahead`}
+              ? `for ${clock(head.at)} · updated with the live price ${inr(head.from.price)} at ${clockS(head.from.at)}`
+              : `for ${clock(head.at)} · from the bar that closed at ${clock(d.anchor.at)}`}
+            {old ? "" : ` · ${head.minutesAhead} min ahead`}
           </small>
         )}
         {d.available && (
@@ -480,6 +483,7 @@ export default function HorizonCard({ symbol, enabled = true, compact = false, s
           </button>
         )}
       </header>
+      <StaleNote s={h} />
 
       {!d.available ? (
         <p className="hz-dim" role="status">

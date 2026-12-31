@@ -380,3 +380,9 @@
   order: 2;
   margin-left: auto;
 }
+.nm.is-old {
+  align-content: start;
+}
+.nm.is-old .nm-tiles {
+  opacity: 0.55;
+}

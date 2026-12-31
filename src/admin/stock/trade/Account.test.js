@@ -75,3 +75,9 @@ test("the account cannot be read again (your connection): the order book kept fr
   expect(document.body.textContent).toContain("Order book not read");
   expect(document.body.textContent).not.toContain("Draft a stop order");
 });
+
+test("31 Dec 2026: shares sold out of the holdings are a closed row that says so, with no Exit to press", async () => {
+  const { text } = await draw([{ ...sbin, key: "NSE:INFY:CNC", symbol: "INFY", product: "CNC", quantity: 0, soldHolding: 400, pnl: 0 }]);
+  expect(text).toContain("400 sold from holdings");
+  expect(screen.queryByLabelText("Exit INFY")).toBeNull();
+});

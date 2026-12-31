@@ -59,7 +59,7 @@ export default function AlertsPanel({ symbol, onClose }) {
           <option value="above">rises to</option>
           <option value="below">falls to</option>
         </select>
-        <input type="number" inputMode="decimal" min="0" step="0.05" value={f.price} onChange={(e) => setF((x) => ({ ...x, price: e.target.value }))} placeholder="Price" aria-label="Price" />
+        <input type="number" inputMode="decimal" min="0" step="any" value={f.price} onChange={(e) => setF((x) => ({ ...x, price: e.target.value }))} placeholder="Price" aria-label="Price" />
         <input className="tm-alerts__note" value={f.note} onChange={(e) => setF((x) => ({ ...x, note: e.target.value }))} placeholder="Note to yourself (optional)" aria-label="Note" maxLength={120} />
         <button type="submit" className="adm-btn adm-btn--solid adm-btn--sm" disabled={busy || !f.symbol.trim() || !(Number(f.price) > 0)}>
           {busy ? "Setting…" : "Set alert"}

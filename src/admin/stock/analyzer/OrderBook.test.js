@@ -36,3 +36,9 @@ test("the stream leads when it carries a book: its own totals, not the quote's",
   expect(text).toContain("Order book · live");
   expect(text).toMatch(/whole book: 5(\.00)? ?L · 1(\.00)? ?L/);
 });
+
+test("one tick is told by the stock's own price, not as five paise for all", () => {
+  mockTick.current = { depth: { b: [[3150, 10, 1]], a: [[3150.2, 10, 1]] }, flow: { available: true, at: 1, bid: 3150, ask: 3150.2, spread: 0.2, spreadTicks: 2, pressure: 0, label: "Balanced" } };
+  render(<OrderBook symbol="TCS" streaming marketHours quote={null} />);
+  expect(document.querySelector(".ob__spread").getAttribute("data-tip")).toMatch(/One tick is ₹0\.10? at this price/);
+});

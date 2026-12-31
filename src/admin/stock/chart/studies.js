@@ -407,8 +407,20 @@ export function applyTick(bars, { price, tickMs }, intervalSec) {
     return [...bars.slice(0, -1), next];
   }
   const wall = Math.floor((tickMs || Date.now()) / 1000) + IST_SEC;
-  const slot = Math.floor(wall / intervalSec) * intervalSec;
+  const open = Math.floor(wall / 86400) * 86400 + 33300; // 9:15 AM: Zerodha counts every candle from the open
+  const slot = open + Math.floor((wall - open) / intervalSec) * intervalSec;
   if (slot > last.time) return [...bars, { time: slot, open: price, high: price, low: price, close: price, volume: 0 }];
   const next = { ...last, close: price, high: Math.max(last.high, price), low: Math.min(last.low, price) };
   return [...bars.slice(0, -1), next];
+}
+
+/**
+ * The live price folded in tick after tick (31 Dec 2026). The history is read once a minute; only the newest tick was laid over it, so
+ * a candle that began since then was a flat line whose open moved with every tick, and the one just ended kept an old close.
+ * @param kept what the last call returned (or null); a new history starts afresh
+ * @returns { base, sec, bars }: `bars` is drawn, the whole is handed to the next call
+ */
+export function foldTick(kept, base, tick, intervalSec) {
+  const from = kept && kept.base === base && kept.sec === intervalSec ? kept.bars : base;
+  return { base, sec: intervalSec, bars: tick ? applyTick(from, tick, intervalSec) : from };
 }

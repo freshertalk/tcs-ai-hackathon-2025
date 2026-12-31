@@ -62,7 +62,7 @@ export default function ExitDialog({ pos, last, onClose, onDone }) {
         {type === "LIMIT" && (
           <label className="tr-field">
             <span>Price</span>
-            <input type="number" step="0.05" value={price} onChange={(e) => setPrice(e.target.value)} />
+            <input type="number" step="any" value={price} onChange={(e) => setPrice(e.target.value)} />
           </label>
         )}
       </div>

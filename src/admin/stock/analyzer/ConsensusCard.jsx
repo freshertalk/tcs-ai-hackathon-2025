@@ -8,6 +8,7 @@ import React, { useEffect, useState } from "react";
 import { api, peek } from "../../api";
 import { everyVisible } from "../../visible";
 import { inr, isNum } from "./format";
+import { StaleNote, isOld, missed, took } from "./staleNote";
 import "./consensus.css";
 import Skeleton from "../../ux/Skeleton";
 
@@ -29,11 +30,11 @@ export function useConsensus(symbol, enabled = true) {
     let alive = true;
     if (!enabled || !symbol) return undefined;
     const seen = peek(url, 60000);
-    setS(seen ? { loading: false, data: seen, error: "" } : { loading: true, data: null, error: "" });
+    setS(seen ? took(seen) : { loading: true, data: null, error: "" });
     const read = () =>
       api(url)
-        .then((d) => alive && setS({ loading: false, data: d, error: "" }))
-        .catch((e) => alive && setS((p) => ({ loading: false, data: p.data, error: e.message })));
+        .then((d) => alive && setS(took(d)))
+        .catch((e) => alive && setS(missed(e)));
     read();
     const stop = everyVisible(read, 30000, { topics: ["horizon", "evidence", "consensus", "setup"] });
     return () => {
@@ -177,15 +178,16 @@ export default function ConsensusCard({ symbol, enabled = true, compact = false,
   const leads = h15 ? h15.leads : "forecaster";
   const rec = d.record || {};
   return (
-    <section className={`cs cs--${side} ${compact ? "cs--compact" : ""}`} aria-label={`The consensus forecast for ${symbol}`}>
+    <section className={`cs cs--${side} ${compact ? "cs--compact" : ""}${isOld(s) ? " is-old" : ""}`} aria-label={`The consensus forecast for ${symbol}`}>
       <header className="cs-head">
         <h3>Consensus forecast</h3>
         <span className={`cs-lead ${leads === "blend" ? "is-blend" : ""}`} data-tip="Who leads: the blend of the three forecasters and the order book once its checked record beats the forecaster alone; the 15-minute forecaster until then.">
           led by the {leads === "blend" ? "blend" : "forecaster"}
           {h15 && h15.refined ? " + refiner" : ""}
         </span>
-        <small className="cs-when">from the bar that closed at {clock(d.anchor.at)} · now {inr(d.anchor.price)}</small>
+        <small className="cs-when">from the bar that closed at {clock(d.anchor.at)} · then {inr(d.anchor.price)}</small>
       </header>
+      <StaleNote s={s} />
       <div className="cs-tiles">
         {d.horizons.map((h) => (
           <Tile key={h.key} h={h} anchor={d.anchor.price} />

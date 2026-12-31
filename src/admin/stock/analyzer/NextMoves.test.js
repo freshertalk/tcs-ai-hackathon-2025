@@ -177,3 +177,20 @@ test("30 Dec 2026: the record line says which leans are held back", () => {
   expect(recordWords({ ...r, leanHeld: ["slight", "clear", "strong"] })).toMatch(/· leans held back$/);
   expect(recordWords({ ...r, leanHeld: [] })).not.toMatch(/held back/);
 });
+
+test("31 Dec 2026: a reading that does not come is said at once, and after a minute of silence the forecast is no longer called live", async () => {
+  const at = Date.now();
+  const gone = (ago) => ({ loading: false, data: VIEW, error: "no answer", readAt: at - ago });
+  const { rerender } = render(<NextMoves symbol="SBIN" state={gone(15000)} />);
+  expect(document.body.textContent).toMatch(/Could not refresh just now \(no answer\): this forecast is from \d+:\d\d [AP]M\./);
+  expect(document.body.textContent).toContain("moves with the live price");
+  rerender(<NextMoves symbol="SBIN" state={gone(5 * 60000)} />);
+  const text = document.body.textContent;
+  expect(text).toContain("Its minutes have run on; do not act on it.");
+  expect(text).not.toContain("moves with the live price");
+  expect(text).not.toMatch(/in 18 min/);
+  expect(document.querySelector(".nm").className).toContain("is-old");
+  rerender(<NextMoves symbol="SBIN" state={{ loading: false, data: VIEW, error: "", readAt: at }} />);
+  expect(document.body.textContent).not.toContain("Could not refresh");
+  expect(document.body.textContent).toContain("in 18 min");
+});

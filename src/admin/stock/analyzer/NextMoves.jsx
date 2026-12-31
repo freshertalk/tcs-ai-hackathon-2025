@@ -14,6 +14,7 @@ import React, { useEffect, useState } from "react";
 import { api, peek } from "../../api";
 import { everyVisible } from "../../visible";
 import { inr, isNum } from "./format";
+import { StaleNote, isOld, missed, took } from "./staleNote";
 import "./nextmoves.css";
 
 const enc = encodeURIComponent;
@@ -56,11 +57,11 @@ export function useBestcast(symbol, enabled = true) {
     let alive = true;
     if (!enabled || !symbol) return undefined;
     const seen = peek(url, 30000);
-    setS({ loading: !seen, data: seen || null, error: "" });
+    setS(seen ? took(seen) : { loading: true, data: null, error: "" });
     const read = () =>
       api(url)
-        .then((d) => alive && setS({ loading: false, data: d, error: "" }))
-        .catch((e) => alive && setS((p) => ({ loading: false, data: p.data, error: e.message })));
+        .then((d) => alive && setS(took(d)))
+        .catch((e) => alive && setS(missed(e)));
     read();
     // every 10 seconds: the forecast moves with the live price between bars
     const stop = everyVisible(read, 10000, { topics: TOPICS });
@@ -88,7 +89,7 @@ function Band({ h }) {
   );
 }
 
-function Tile({ h }) {
+function Tile({ h, old = false }) {
   const side = sideOf(h);
   const move = isNum(h.price) && isNum(h.from) ? h.price - h.from : null;
   return (
@@ -96,7 +97,8 @@ function Tile({ h }) {
       <div className="nm-tile__top">
         <span className="nm-tile__k">Next {h.key} min</span>
         <small>
-          by {clock(h.at)} · in {h.minutesAhead} min
+          by {clock(h.at)}
+          {old ? "" : ` · in ${h.minutesAhead} min`}
         </small>
       </div>
       <div className="nm-tile__mid">
@@ -165,7 +167,9 @@ export function phaseWords(r) {
  */
 export default function NextMoves({ symbol, onAll, state = null, lead = null, aside = null }) {
   const own = useBestcast(symbol, !state);
-  const { loading, data, error } = state || own;
+  const read = state || own;
+  const { loading, data, error } = read;
+  const old = isOld(read);
   const [open, setOpen] = useState(false);
   if (loading && !data) {
     return (
@@ -185,8 +189,9 @@ export default function NextMoves({ symbol, onAll, state = null, lead = null, as
   const hz = data.available ? data.horizons || [] : [];
   const first = hz.find((x) => x.key === "15") || hz[0];
   return (
-    <section className={`nm${first ? ` nm--${sideOf(first)}` : " nm--wait"}${lead || aside ? " nm--now" : ""}`} aria-label="Next 5 and 15 minutes">
+    <section className={`nm${first ? ` nm--${sideOf(first)}` : " nm--wait"}${lead || aside ? " nm--now" : ""}${old ? " is-old" : ""}`} aria-label="Next 5 and 15 minutes">
       {lead}
+      <StaleNote s={read} />
       <div className="nm-head">
         <h3>Next 5 &amp; 15 minutes</h3>
         {data.available && (
@@ -194,7 +199,7 @@ export default function NextMoves({ symbol, onAll, state = null, lead = null, as
             {basisWords(hz)}
           </span>
         )}
-        <span className="nm-when">{data.available ? `Updated ${clock(data.asOf)} · moves with the live price` : ""}</span>
+        <span className="nm-when">{data.available ? `Updated ${clock(data.asOf)}${old ? "" : " · moves with the live price"}` : ""}</span>
         {onAll && (
           <button type="button" className="nm-link" onClick={onAll}>
             All followed stocks ↓
@@ -207,7 +212,7 @@ export default function NextMoves({ symbol, onAll, state = null, lead = null, as
         <>
           <div className={`nm-tiles${aside ? " nm-tiles--aside" : ""}`}>
             {hz.map((h) => (
-              <Tile key={h.key} h={h} />
+              <Tile key={h.key} h={h} old={old} />
             ))}
             {aside}
           </div>

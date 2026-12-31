@@ -32,6 +32,7 @@ import SessionHistory from "./SessionHistory";
 import HorizonCard, { ForecastChips, useHorizon } from "./HorizonCard";
 import ConsensusCard from "./ConsensusCard";
 import NextMoves, { useBestcast } from "./NextMoves";
+import { isOld } from "./staleNote";
 import BeforeYouAct, { minsToSquareOff } from "./BeforeYouAct";
 import TradePlan, { planShown, useTradePlan } from "./TradePlan";
 import DeskGuide from "./DeskGuide";
@@ -340,6 +341,8 @@ export default function StockView({ symbol, quote, quoteOld = null, status, stre
   const ownCasts = behind || (!cast.loading && !(cast.data && cast.data.available));
   const horizon = useHorizon(symbol, ownCasts);
   const ahead = useAhead(symbol, ownCasts);
+  // 31 Dec 2026: a forecast that has had no answer for a minute speaks nowhere but on its own card, which says so
+  const castNow = isOld(cast) ? null : cast.data;
   // the morning call (MorningCall.jsx): the evening before to 9:45, then how it did; and the MIS square-off time
   const morning = useMorning(symbol, true);
   // the trading core's card for this stock: the grade, the sized plan and the risk gate (server/tradecore.js)
@@ -486,7 +489,7 @@ export default function StockView({ symbol, quote, quoteOld = null, status, stre
   // the trade plan takes the place of "before you act" while the market is open; what the forecast says against the plan
   // (the stop inside the likely range, the lean the other way…) is carried into the plan's own list of checks
   const hasPlan = planShown(core.data) && !(vd && vd.aged); // no plan at a price that is no longer read
-  const castHz = cast.data && cast.data.available ? cast.data.horizons || [] : [];
+  const castHz = castNow && castNow.available ? castNow.horizons || [] : [];
   const forecastWarns = hasPlan && core.data.plan ? tradeChecks({ day: dayCall, h5: castHz.find((x) => x.key === "5") || null, h15: castHz.find((x) => x.key === "15") || null, price: px, minsToSquareOff: minsToSquareOff(morning && morning.squareOff, nowMs) }).filter((c) => c.tone === "warn" && c.id !== "mis") : [];
   const pxChg = isNum(pc) && pc > 0 ? px - pc : chg;
   const pxChgPct = isNum(pc) && pc > 0 ? ((px - pc) / pc) * 100 : chgPct;
@@ -525,9 +528,9 @@ export default function StockView({ symbol, quote, quoteOld = null, status, stre
       <Ticker
         forecast={
           <ForecastChips
-            state={horizon}
-            ahead={ahead}
-            cast={cast.data}
+            state={isOld(horizon) ? null : horizon}
+            ahead={isOld(ahead) ? null : ahead}
+            cast={castNow}
             onOpen={() => {
               // the chips are the combined forecast: they lead to it; without one, to the forecaster's own card (unfolded)
               const frame = cockpit.element();
@@ -608,7 +611,7 @@ export default function StockView({ symbol, quote, quoteOld = null, status, stre
             {hasPlan && <TradePlan symbol={symbol} state={core} extra={forecastWarns} />}
           </>
         }
-        aside={hasPlan ? null : <BeforeYouAct day={dayCall} cast={cast.data} price={px} squareOff={morning && morning.squareOff} />}
+        aside={hasPlan ? null : <BeforeYouAct day={dayCall} cast={castNow} price={px} squareOff={morning && morning.squareOff} />}
       />
       </DeskPart>
 

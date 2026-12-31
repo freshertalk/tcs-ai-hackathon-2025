@@ -266,3 +266,6 @@
 .cs-refine__outlook {
   color: var(--ink-2);
 }
+.cs.is-old > .cs-tiles {
+  opacity: 0.55;
+}

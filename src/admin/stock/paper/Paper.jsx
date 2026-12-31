@@ -104,7 +104,9 @@ function TradeTable({ rows: rows0, showDate = false }) {
               <td className="is-num">{inr(t.entry)}</td>
               <td className="is-num">{inr(t.stop)}</td>
               <td className="is-num">{t.target ? inr(t.target) : "—"}</td>
-              <td className="is-num">{num(t.qty, 0)}</td>
+              <td className="is-num" data-tip={t.qty === 0 ? "The paper capital was in other trades at that minute: the call is counted in R, not in rupees." : undefined}>
+                {t.qty === 0 ? "—" : num(t.qty, 0)}
+              </td>
               <td>{t.exitAt || "—"}</td>
               <td className="is-num">{t.exit ? <Flash value={t.exit}>{inr(t.exit)}</Flash> : "—"}</td>
               <td>{WHY[t.why] || t.why}</td>
@@ -314,7 +316,7 @@ export default function Paper() {
           </label>
           <label data-tip="Brokerage, STT, fees, GST and stamp duty on a round trip, as a share of the position. An assumption.">
             <span>Cost per round trip (%)</span>
-            <input type="number" min="0" max="1" step="0.01" value={form.costPct} onChange={(e) => setForm({ ...form, costPct: e.target.value })} />
+            <input type="number" min="0" max="1" step="any" value={form.costPct} onChange={(e) => setForm({ ...form, costPct: e.target.value })} />
           </label>
           <label>
             <span>Sessions to test on history</span>

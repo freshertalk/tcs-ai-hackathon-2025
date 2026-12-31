@@ -209,7 +209,7 @@ export default function NowView({ onOpen }) {
       {held.length > 0 && (
         <div className="nw-card" aria-label="Your open positions">
           <h3>
-            Your positions <small>{held.length} open · {book && book.live && book.streaming ? "P&L at the streamed price" : book && book.baseAt ? `P&L as Zerodha reported at ${clock(book.baseAt)}` : "P&L"}</small>
+            Your positions <small>{held.length} open · {book && book.live && book.streaming ? "P&L at the streamed price" : book && book.quietSince ? `P&L not live: last moved at ${clock(book.quietSince)}` : book && book.baseAt ? `P&L as Zerodha reported at ${clock(book.baseAt)}` : "P&L"}</small>
           </h3>
           <ul className="nw-pos">
             {held.map((p) => {

@@ -45,6 +45,7 @@ const savePrefs = (p) => {
     /* remembered for this visit only */
   }
 };
+const NO_BARS = [];
 const drawKey = (symbol) => `vpt.chart.draw.${symbol}`;
 const readDrawings = (symbol) => {
   try {
@@ -143,14 +144,18 @@ export default function ProChart({ symbol, live = false, height = null, standalo
   }, [intraday, load]);
 
   // weekly and monthly candles are built from the daily ones after the live price is in them, so a new week starts its own
-  const base = raw.bars;
-  // the live price, folded into the last bar (throttled by the tick store's own pace)
+  // only this stock's candles at this interval: for the seconds a new interval takes to arrive, the old one's candles stood under its
+  // name and the summary read "Strong buy" from them (31 Dec 2026)
+  const base = raw.symbol === symbol && raw.kite === iv.kite ? raw.bars : NO_BARS;
+  // the live price, folded into the last bar (throttled by the tick store's own pace), over what the ticks since the read have built
+  const folded = useRef(null);
   const bars = useMemo(() => {
     const whole = (b) => (iv.group ? S.aggregate(b, iv.group) : b);
     if (!tick || typeof tick.last !== "number" || !base.length) return whole(base);
     const said = tick.time ? Date.parse(`${String(tick.time).replace(" ", "T")}+05:30`) : NaN;
     const tickMs = Number.isFinite(said) ? said : intraday ? Date.now() : null; // a day is never opened on a guess
-    return whole(S.applyTick(base, { price: tick.last, tickMs }, intraday ? iv.sec : 86400));
+    folded.current = S.foldTick(folded.current, base, { price: tick.last, tickMs }, intraday ? iv.sec : 86400);
+    return whole(folded.current.bars);
   }, [base, tick, iv.sec, iv.group, intraday]);
   const shown = useMemo(() => (type === "heikin" ? S.heikinAshi(bars) : bars), [bars, type]);
 
@@ -724,10 +729,15 @@ export default function ProChart({ symbol, live = false, height = null, standalo
             </div>
           )}
           <div className="kc__canvas" ref={holder} />
-          {raw.loading && !raw.bars.length && <p className="kc__msg">Loading the chart…</p>}
-          {raw.error && !raw.bars.length && <p className="kc__msg is-bad">{raw.error}</p>}
+          {raw.loading && !base.length && <p className="kc__msg">Loading the chart…</p>}
+          {raw.error && !base.length && <p className="kc__msg is-bad">{raw.error}</p>}
         </div>
       </div>
+      {base.length > 0 && (raw.error || raw.stale) && (
+        <p className="kc__note is-late" role="status">
+          {raw.error ? `The candles could not be read again just now (${String(raw.error).replace(/\.$/, "")}).` : "Zerodha did not answer just now."} These are the last ones read; newer ones may be missing.
+        </p>
+      )}
       <TechSummary bars={bars} interval={iv.label} />
       {/* the attribution the library's Apache-2.0 licence asks for (its NOTICE file), beside the logo link on the chart */}
       <p className="kc__credit">

@@ -526,3 +526,6 @@
   margin-left: 8px;
   vertical-align: baseline;
 }
+.hz.is-old > :is(.hz-body, .ah-cols) {
+  opacity: 0.55;
+}

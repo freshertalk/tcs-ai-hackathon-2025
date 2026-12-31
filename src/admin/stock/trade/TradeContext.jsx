@@ -102,7 +102,11 @@ export function TradeProvider({ children }) {
       if (!force && Date.now() - bookAt.current < 20000) return; // the stream is bringing it
       api("/api/admin/trading/live")
         .then((b) => alive && takeBook(b))
-        .catch(() => {});
+        .catch(() => {
+          // neither the stream nor a read for 20 seconds: the P&L stands still, so it no longer says "live" (31 Dec 2026)
+          const b = bookStore.get();
+          if (alive && b && b.live && bookAt.current && Date.now() - bookAt.current >= 20000) bookStore.set({ ...b, live: false, streaming: false, quietSince: bookAt.current });
+        });
     };
     read(true);
     const stop = everyVisible(() => read(false), 15000, { topics: ["trading", "market"] });

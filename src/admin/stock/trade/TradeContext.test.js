@@ -8,15 +8,18 @@ const mockHandlers = {};
 let mockPlaced = null;
 const mockSent = [];
 let mockAnswer = null;
+let mockLiveFails = false;
+const mockReads = [];
 jest.mock("../../api", () => ({
   api: (url, o) => {
+    if (mockLiveFails && /trading\/live/.test(url)) return Promise.reject(new Error("no answer"));
     if (!/trading\/orders/.test(url)) return Promise.resolve({ enabled: true, connected: true, limits: {} });
     mockSent.push(o.body);
     return mockAnswer instanceof Error ? Promise.reject(mockAnswer) : Promise.resolve(mockAnswer);
   },
 }));
 jest.mock("../../auth", () => ({ useAuth: () => ({ user: { role: "superadmin" } }) }));
-jest.mock("../../visible", () => ({ everyVisible: () => () => {} }));
+jest.mock("../../visible", () => ({ everyVisible: (fn) => { mockReads.push(fn); return () => {}; } }));
 jest.mock("../../transport", () => ({ openStream: () => ({ addEventListener: (k, fn) => (mockHandlers[k] = fn), close: () => {} }) }));
 jest.mock("./DailyGoal", () => ({ chime: () => {}, useDailyGoal: () => ({ goal: null, reload: () => {}, push: () => {} }) }));
 jest.mock("./OrderTicket", () => (p) => {
@@ -113,4 +116,20 @@ test("31 Dec 2026: a stop for some of the shares leaves the strip up for the res
   await press();
   expect(mockSent[0].quantity).toBe(4);
   expect(bar()).toBeNull();
+});
+
+test("31 Dec 2026: with neither the stream nor a read for twenty seconds, the book stops saying it is live, and says since when", async () => {
+  const { bookStore } = require("./liveBook");
+  await act(async () => mockHandlers.book({ data: JSON.stringify({ available: true, live: true, streaming: true, day: 500, open: 1, positions: [] }) }));
+  expect(bookStore.get().live).toBe(true);
+  const since = Date.now();
+  const clock = jest.spyOn(Date, "now").mockReturnValue(since + 25000);
+  mockLiveFails = true;
+  await act(async () => mockReads.forEach((fn) => fn()));
+  mockLiveFails = false;
+  clock.mockRestore();
+  expect([bookStore.get().live, bookStore.get().day]).toEqual([false, 500]);
+  expect(since - bookStore.get().quietSince).toBeLessThan(2000);
+  await act(async () => mockHandlers.book({ data: JSON.stringify({ available: true, live: true, streaming: true, day: 520, open: 1, positions: [] }) }));
+  expect([bookStore.get().live, bookStore.get().quietSince]).toEqual([true, undefined]);
 });

@@ -225,11 +225,11 @@ function ModifyDialog({ order, onClose, onDone }) {
         </label>
         <label className="tr-field">
           <span>Price</span>
-          <input type="number" step="0.05" value={f.price} disabled={!(f.type === "LIMIT" || f.type === "SL")} onChange={(e) => setF((x) => ({ ...x, price: e.target.value }))} />
+          <input type="number" step="any" value={f.price} disabled={!(f.type === "LIMIT" || f.type === "SL")} onChange={(e) => setF((x) => ({ ...x, price: e.target.value }))} />
         </label>
         <label className="tr-field">
           <span>Trigger price</span>
-          <input type="number" step="0.05" value={f.trigger} disabled={!(f.type === "SL" || f.type === "SL-M")} onChange={(e) => setF((x) => ({ ...x, trigger: e.target.value }))} />
+          <input type="number" step="any" value={f.trigger} disabled={!(f.type === "SL" || f.type === "SL-M")} onChange={(e) => setF((x) => ({ ...x, trigger: e.target.value }))} />
         </label>
       </div>
       <Alert>{err}</Alert>
@@ -546,7 +546,7 @@ export default function Account({ compact = false, onOpen }) {
   const coachNow = positions.filter((p) => p.quantity !== 0 && coachRows[posKey(p)] && coachRows[posKey(p)].advice).map((p) => ({ symbol: p.symbol, state: coachRows[posKey(p)].advice.state, price: coachRows[posKey(p)].advice.exit ? coachRows[posKey(p)].advice.exit.price : null }));
   const needs = d && !compact ? attention({ numbers, room, margin, stats, mis, coach: coachNow }) : [];
   // how the P&L is kept current (the note the tab row carried; the dock's tab row still does)
-  const liveNote = d ? (bookOn ? (book.live && book.streaming ? "P&L live with every price" : `P&L as Zerodha reported at ${clock(book.baseAt)}`) : live.state === "live" ? "prices streaming" : "prices every 10 s") : "";
+  const liveNote = d ? (bookOn ? (book.live && book.streaming ? "P&L live with every price" : book.quietSince ? `P&L not live: last moved at ${clock(book.quietSince)}` : `P&L as Zerodha reported at ${clock(book.baseAt)}`) : live.state === "live" ? "prices streaming" : "prices every 10 s") : "";
 
   // with a position open, the position is read first and the day's tiles after it: the bar above already has the P&L and the margin
   const posFirst = !compact && tab === "positions" && numbers.open > 0;
@@ -681,6 +681,11 @@ export default function Account({ compact = false, onOpen }) {
                                   {p.symbol} <small>{p.exchange}</small>
                                   {/* on a phone the product column is dropped and its tag rides here */}
                                   <small className={`tr-prod tr-prod--${p.product} tr-prod--in`}>{p.product}</small>
+                                  {p.soldHolding > 0 && (
+                                    <small className="tr-sold" data-tip="Sold out of your holdings today: not a short, and nothing is left to buy back. The profit on what you bought on an earlier day is in the Journal; today's P&L counts only what was both bought and sold today.">
+                                      {p.soldHolding} sold from holdings
+                                    </small>
+                                  )}
                                   {compact && !closed && p.exchange === "NSE" && evRows[`${p.symbol}|${p.quantity > 0 ? "long" : "short"}`] && (
                                     <div className="tr-ev">
                                       <PositionEvidence reading={evRows[`${p.symbol}|${p.quantity > 0 ? "long" : "short"}`]} />

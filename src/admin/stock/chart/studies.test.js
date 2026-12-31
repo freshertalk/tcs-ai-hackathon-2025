@@ -1,4 +1,4 @@
-import { aggregate, applyTick, atr, bollinger, ema, heikinAshi, macd, patterns, pivots, rsi, sma, stochastic, supertrend, technicalSummary, toBar, toBars, vwap, IST_SEC } from "./studies";
+import { aggregate, applyTick, atr, bollinger, ema, foldTick, heikinAshi, macd, patterns, pivots, rsi, sma, stochastic, supertrend, technicalSummary, toBar, toBars, vwap, IST_SEC } from "./studies";
 
 const bar = (time, o, h, l, c, v = 100) => ({ time, open: o, high: h, low: l, close: c, volume: v });
 
@@ -105,4 +105,23 @@ test("a daily chart left open over night: the next session's tick starts its own
   expect(next[0]).toEqual(bars[0]);
   expect(next[1]).toMatchObject({ time: Date.UTC(2026, 11, 28) / 1000, open: 96, close: 96 });
   expect(applyTick(bars, { price: 96, tickMs: Date.parse("2026-12-24T15:29:00+05:30") }, 86400)).toHaveLength(1);
+});
+
+test("every candle is counted from 9:15, and the ticks between two history reads build real candles", () => {
+  const ms = (t) => Date.parse(`2026-12-30T${t}+05:30`);
+  const at = (t) => ms(t) / 1000 + IST_SEC;
+  const last = [bar(at("09:45:00"), 100, 101, 99, 100)];
+  expect(applyTick(last, { price: 102, tickMs: ms("10:05:00") }, 1800)).toHaveLength(1); // the 30-minute candle of 9:45 runs to 10:15
+  expect(applyTick(last, { price: 102, tickMs: ms("10:15:01") }, 1800)[1].time).toBe(at("10:15:00"));
+  expect(applyTick([bar(at("09:15:00"), 1, 1, 1, 1)], { price: 2, tickMs: ms("10:16:00") }, 3600)[1].time).toBe(at("10:15:00"));
+  expect(applyTick([bar(at("09:15:00"), 1, 1, 1, 1)], { price: 2, tickMs: ms("09:26:00") }, 600)[1].time).toBe(at("09:25:00"));
+
+  const base = [bar(at("10:00:00"), 100, 101, 99, 100)];
+  let kept = null;
+  for (const [t, price] of [["10:04:30", 103], ["10:05:01", 104], ["10:05:20", 108], ["10:05:40", 102], ["10:05:50", 105]]) kept = foldTick(kept, base, { price, tickMs: ms(t) }, 300);
+  expect(kept.bars).toHaveLength(2);
+  expect(kept.bars[0]).toMatchObject({ high: 103, close: 103 });
+  expect(kept.bars[1]).toMatchObject({ open: 104, high: 108, low: 102, close: 105 });
+  const read = [...base, bar(at("10:05:00"), 104, 108, 101.5, 105)]; // the next read of the history starts afresh
+  expect(foldTick(kept, read, { price: 106, tickMs: ms("10:05:58") }, 300).bars[1]).toMatchObject({ open: 104, low: 101.5, close: 106 });
 });

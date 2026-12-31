@@ -315,7 +315,8 @@ export function LiveScanner({ onOpen }) {
   const owner = Boolean(user && user.role === "superadmin");
   const pushed = useScanFeed(true);
   const [polled, setPolled] = useState(null);
-  const [err, setErr] = useState("");
+  const [err, setErr] = useState(""); // the fallback read's; a push that arrives ends it
+  const [askErr, setAskErr] = useState(""); // the owner's own press
   const [filter, setFilter] = useState("eligible");
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(null);
@@ -325,7 +326,9 @@ export function LiveScanner({ onOpen }) {
   // the fallback: a read when the page opens, then every five seconds while no push is arriving
   const lastPush = useRef(0);
   useEffect(() => {
-    if (pushed) lastPush.current = Date.now();
+    if (!pushed) return;
+    lastPush.current = Date.now();
+    setErr("");
   }, [pushed]);
   useEffect(() => {
     let alive = true;
@@ -365,14 +368,21 @@ export function LiveScanner({ onOpen }) {
     return v.board.filter((b) => (!s || b.s.includes(s)) && (filter === "all" || (filter === "eligible" ? b.el : filter === "long" ? b.dir === "up" : b.dir === "down")));
   }, [v, filter, q]);
 
+  /** A near miss is not eligible, so its row is not in the "eligible" list: all rows are shown, or its details opened nowhere. */
+  const showRow = (symbol) => {
+    setFilter("all");
+    setQ("");
+    setOpen(open === symbol ? null : symbol);
+  };
+
   const ask = async () => {
     setAsking(true);
-    setErr("");
+    setAskErr("");
     try {
       const r = await api("/api/admin/scanner/ai", { method: "POST" });
       if (r && r.view) setPolled(r.view);
     } catch (e) {
-      setErr(e.message);
+      setAskErr(e.message);
     } finally {
       setAsking(false);
     }
@@ -406,7 +416,7 @@ export function LiveScanner({ onOpen }) {
         )}
       </header>
       {v.state !== "live" && v.reason && <p className={`adm-alert ${v.state === "off" ? "adm-alert--info" : ""}`}>{v.reason}</p>}
-      {err && <p className="adm-alert">{err}</p>}
+      {(err || askErr) && <p className="adm-alert">{err || askErr}</p>}
 
       {m && (
         <div className="sx-market">
@@ -471,7 +481,7 @@ export function LiveScanner({ onOpen }) {
           <ul className="sx-watch">
             {v.watch.map((w) => (
               <li key={w.symbol}>
-                <button type="button" className="sx-sym" onClick={() => setOpen(open === w.symbol ? null : w.symbol)}>
+                <button type="button" className="sx-sym" onClick={() => showRow(w.symbol)}>
                   {w.symbol}
                 </button>
                 <span className={`is-${w.score > 0 ? "up" : "down"}`}>
