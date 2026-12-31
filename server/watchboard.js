@@ -417,8 +417,8 @@ class WatchBoard {
       if (job && !kept) liveJobs.push(job);
     }
     const reading = Promise.all([...focus.map((s) => this._history(s)), ...liveJobs]);
-    await Promise.race([reading, sleep(WAIT_MS)]);
-    const futures = onScreen.length ? await tried("openInterest", () => this._futures(onScreen), {}) : {};
+    // 31 Dec 2026: read together, not one after the other: the first look of the morning took 4.5 s
+    const [futures] = await Promise.all([onScreen.length ? tried("openInterest", () => this._futures(onScreen), {}) : {}, Promise.race([reading, sleep(WAIT_MS)])]);
     const focused = new Set(focus);
     const rows = all.map((symbol) => {
       const quote = quotes[symbol] || null;
