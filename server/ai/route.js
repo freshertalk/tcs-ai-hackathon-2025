@@ -15,6 +15,7 @@
 // The trader can also pick: Fast (instant or a brief answer), Deep (always the long one) or Auto.
 // Also here: the instant answers themselves, written from the data as Markdown.
 
+const { sessionFor } = require("../market/session");
 const { deskVerdict, canVerdict, ladderOf, partsOf } = require("./verdict");
 
 const MODES = ["auto", "fast", "deep"];
@@ -346,13 +347,32 @@ function sizeAnswer(symbol, d, { question = "", person = null } = {}) {
   const rp = /risk(?:ing)?(?: of| is| =|:)?\s*(\d+(?:\.\d+)?)\s*(?:%|percent)/.exec(q) || /(\d+(?:\.\d+)?)\s*(?:%|percent)\s*(?:risk|of (?:my )?(?:capital|margin|funds|account))/.exec(q);
   const ra = /risk(?:ing)?(?: of| is| =|:)?\s*(?:rs\.?|₹|inr)?\s*(\d[\d.]*\s*(?:k|thousand|lakhs?|lacs?|cr|crores?)?)\b(?!\s*%)/.exec(q) || /(?:rs\.?|₹|inr)\s*(\d[\d.]*\s*(?:k|thousand|lakhs?|lacs?)?)\s*(?:risk|loss|max loss)/.exec(q);
   const capM = /(?:with|capital(?: of| is)?|using|have)\s*(?:rs\.?|₹|inr)?\s*(\d[\d.]*\s*(?:k|thousand|lakhs?|lacs?|cr|crores?)?)\b(?!\s*%)/.exec(q);
-  const capital = capM ? amount(capM[1]) : null;
+  // 1 Jan 2027: "50000 me SBIN kitna lu", "100 rupay risk par kitna lu": an amount that was not understood was left out, and the size came
+  // from the whole margin (645 shares for someone who said ₹50,000). A bare amount beside "risk" is the risk; one many times the price is
+  // the capital; any other number that is not a stop, an entry or a target sends the question to the model, never past it
+  const rb = !rp && !ra ? /(\d[\d.]*\s*(?:k|thousand|hazaar|hazar|lakhs?|lacs?)?)\s*(?:rs\.?|rupees?|rupaya|rupaye|rupay|rupey|₹)?\s*(?:ka |ki |ke |of |max )?(?:risk|loss)\b/.exec(q) : null;
+  const px0 = d[`stock_${symbol}`] && d[`stock_${symbol}`].quote && num(d[`stock_${symbol}`].quote.last) ? d[`stock_${symbol}`].quote.last : null;
+  let bare = null;
+  let unread = false;
+  let rest = q;
+  for (const m of [rp, ra, rb, capM]) if (m) rest = rest.replace(m[0], " ");
+  rest = rest
+    .replace(/(?:stop.?loss|stop|sl|entry|enter|target|tgt|at|near|around|buy|sell|short|long)(?: at| is| of| =|:| price| near| around)?\s*(?:rs\.?|₹)?\s*\d+(?:\.\d+)?(?!\s*(?:k|thousand|hazaar|hazar|lakhs?|lacs?|cr|crores?)\b)/g, (x) => (px0 && Math.abs(Number(/\d+(?:\.\d+)?$/.exec(x)[0]) / px0 - 1) > 0.3 ? x : " "))
+    .replace(/\b\d+(?:\.\d+)?\s*(?:%|percent|minutes?|min|am|pm|baje|st|nd|rd|th)(?![a-z])/g, " ");
+  for (const m of rest.matchAll(/(?<![a-z\d.])\d[\d.]*\s*(?:(?:k|thousand|hazaar|hazar|lakhs?|lacs?|cr|crores?)\b)?/g)) {
+    const n = amount(m[0].replace(/hazaa?r/, "thousand"));
+    if (px0 && n > px0 * 0.7 && n < px0 * 1.3) continue; // the price itself
+    if (!capM && bare === null && n >= 1000 && (!px0 || n >= px0 * 3)) bare = n;
+    else unread = true;
+  }
+  if (unread) return null;
+  const capital = capM ? amount(capM[1]) : bare;
   const base = num(capital) && capital >= 1000 ? capital : funds;
   if (rp && num(base)) {
     risk = (base * Number(rp[1])) / 100;
     riskWhy = `${Number(rp[1])}% of ${rs0(base)}, as you asked`;
-  } else if (ra && num(amount(ra[1]))) {
-    risk = amount(ra[1]);
+  } else if ((ra || rb) && num(amount((ra || rb)[1]))) {
+    risk = amount((ra || rb)[1].replace(/hazaa?r/, "thousand"));
     riskWhy = "the risk you named";
   } else if (num(base)) {
     risk = base * 0.01;
@@ -377,7 +397,7 @@ function sizeAnswer(symbol, d, { question = "", person = null } = {}) {
   if (!num(last)) return null;
   const parts = partsOf(symbol, d);
   const today = parts.card ? (parts.card.horizons || []).find((h) => h.id === "intraday") : null;
-  const ladder = ladderOf(parts);
+  const ladder = ladderOf(parts, 10);
   const sup = ladder.filter((l) => l.side === "support" && l.price < last)[0] || null;
   const res = ladder.filter((l) => l.side === "resistance" && l.price > last).slice(-1)[0] || null;
   const said = (re) => {
@@ -390,23 +410,36 @@ function sizeAnswer(symbol, d, { question = "", person = null } = {}) {
   const wantLong = /\b(buy|long)\b/.test(q) && !/\b(short|sell)\b/.test(q);
   const mid = (z) => (z && num(z.low) && num(z.high) ? (z.low + z.high) / 2 : null);
   const plans = [];
+  // 1 Jan 2027: from the level map, the target is the first level at least as far as the stop. The nearest one of all (₹0.19 away, with
+  // ₹7.75 at risk) was a target in name only; what stands before it is said
+  const ahead = (sideName, entry, stop) => {
+    const way = ladder.filter((l) => (sideName === "long" ? l.price > entry : l.price < entry)).sort((a, b) => Math.abs(a.price - entry) - Math.abs(b.price - entry));
+    const i = way.findIndex((l) => Math.abs(l.price - entry) >= Math.abs(entry - stop));
+    return i < 0 ? { price: way[0] && way[0].price } : { price: way[i].price, before: way.slice(0, i) };
+  };
   const build = (sideName, entry, stop, target, from) => {
+    let before = [];
+    if (target === null && num(entry) && num(stop)) ({ price: target, before = [] } = ahead(sideName, entry, stop));
     if (!num(entry) || !num(stop)) return;
     const per = Math.abs(entry - stop);
     if (!(per > 0) || (sideName === "long" && stop >= entry) || (sideName === "short" && stop <= entry)) return;
-    const qty = num(risk) ? Math.floor(risk / per) : null;
-    plans.push({ side: sideName, entry, stop, per, qty, cost: num(qty) ? qty * entry : null, target: num(target) ? target : null, r: num(target) ? Math.abs(target - entry) / per : null, from });
+    let qty = num(risk) ? Math.floor(risk / per) : null;
+    // no broker lends more than five times the money for an intraday share (a 20% margin): a size past that could not be placed
+    const most = num(base) && base > 0 ? Math.floor((base * 5) / entry) : null;
+    const held = num(qty) && num(most) && qty > most;
+    if (held) qty = most;
+    plans.push({ side: sideName, entry, stop, per, qty, cost: num(qty) ? qty * entry : null, target: num(target) ? target : null, r: num(target) ? Math.abs(target - entry) / per : null, from, before, held });
   };
   if (num(stopSaid)) {
     const e = num(entrySaid) ? entrySaid : last;
-    build(stopSaid < e ? "long" : "short", e, stopSaid, stopSaid < e ? res && res.price : sup && sup.price, `your stop${num(entrySaid) ? " and entry" : ""}`);
+    build(stopSaid < e ? "long" : "short", e, stopSaid, null, `your stop${num(entrySaid) ? " and entry" : ""}`);
   } else if (today && today.direction && num(today.stop) && !((wantShort && today.direction === "up") || (wantLong && today.direction === "down"))) {
     build(today.direction === "up" ? "long" : "short", num(entrySaid) ? entrySaid : mid(today.entry) || last, today.stop, today.targets && today.targets[0] ? today.targets[0].price : null, `the call card's set-up${today.tradeable ? "" : " (not tradeable right now)"}`);
   }
   if (!plans.length) {
     const e = num(entrySaid) ? entrySaid : last;
-    if (!wantShort && sup) build("long", e, sup.price * 0.998, res && res.price, `a stop just under the nearest support (${sup.label})`);
-    if (!wantLong && res) build("short", e, res.price * 1.002, sup && sup.price, `a stop just over the nearest resistance (${res.label})`);
+    if (!wantShort && sup) build("long", e, sup.price * 0.998, null, `a stop just under the nearest support (${sup.label})`);
+    if (!wantLong && res) build("short", e, res.price * 1.002, null, `a stop just over the nearest resistance (${res.label})`);
   }
   if (!plans.length) return null;
   const lines = [];
@@ -414,9 +447,10 @@ function sizeAnswer(symbol, d, { question = "", person = null } = {}) {
   lines.push(num(p0.qty) ? `**${name}${symbol} at ${rs(last)}: ${p0.qty > 0 ? `${p0.qty} share${p0.qty === 1 ? "" : "s"} ${p0.side}` : "no size fits this risk"}${plans.length > 1 && plans[1].qty > 0 ? `, or ${plans[1].qty} short` : ""}** — so that a stop-out costs about ${rs0(risk)} (${riskWhy}${capped ? "; capped at what is left of today's daily stop" : ""}).` : `**${symbol} at ${rs(last)}: the risk is ${rs(p0.per)} a share ${p0.side}.** Your funds could not be read, so name a risk (“risk ₹2,000”) for the quantity.`);
   lines.push("", "| Side | Entry | Stop | Risk a share | Quantity | Cost | Target · reward |", "|---|---:|---:|---:|---:|---:|---|");
   for (const p of plans) lines.push(`| **${p.side}** | ${rs(p.entry)} | ${rs(p.stop)} | ${rs(p.per)} (${((p.per / p.entry) * 100).toFixed(2)}%) | **${num(p.qty) ? p.qty : "—"}** | ${num(p.cost) ? rs0(p.cost) : "—"} | ${num(p.target) ? `${rs(p.target)} · ${p.r.toFixed(1)}R${num(p.qty) ? ` (${signed(p.qty * Math.abs(p.target - p.entry))})` : ""}` : "—"} |`);
-  lines.push("", ...plans.map((p) => `- **${p.side}:** from ${p.from}.${num(p.r) && p.r < 1 ? " The target is nearer than the stop: the reward is smaller than the risk." : ""}`));
+  lines.push("", ...plans.map((p) => `- **${p.side}:** from ${p.from}.${num(p.r) && p.r < 1 ? " The target is nearer than the stop: the reward is smaller than the risk." : ""}${p.before.length ? ` On the way: ${p.before.slice(0, 3).map((l) => `${rs(l.price)} (${l.label})`).join(", ")}.` : ""}`));
   const cost = p0.cost;
-  if (num(cost) && num(funds)) lines.push(`- **Margin:** the full value is ${rs0(cost)} against ${rs0(funds)} available${cost <= funds ? ", so it fits without leverage" : ` — ${(cost / funds).toFixed(1)}× your margin. Intraday (MIS) leverage differs by stock; Kite's order window shows the exact margin before you place it`}.`);
+  if (plans.some((p) => p.held)) lines.push(`- **Held to what five times ${rs0(base)} buys**, the most leverage an intraday share gets; a stop-out then costs less than ${rs0(risk)}.`);
+  if (num(cost) && num(base)) lines.push(`- **Margin:** the full value is ${rs0(cost)} against ${rs0(base)}${base === funds ? " available" : " (the capital you named)"}${cost <= base ? ", so it fits without leverage" : ` — ${(cost / base).toFixed(1)}× ${base === funds ? "your margin" : "that"}. Intraday (MIS) leverage differs by stock; Kite's order window shows the exact margin before you place it`}.`);
   if (g) lines.push("", goalLine(g));
   if (num(room) && room <= 0) lines.push("", "**Today's daily stop is already used up: the desk's rule is no new trade today.**");
   lines.push("", "_Quantity = risk ÷ (entry − stop): arithmetic on Zerodha's live price, the call card and the level map — no AI model. A size, not a call to trade; nothing here places an order._");
@@ -546,6 +580,9 @@ function instantAnswer(intent, d, { symbol = "", symbols = [], question = "", pe
     const list = symbol && all.some((p) => p.symbol === symbol) ? all.filter((p) => p.symbol === symbol) : all;
     if (!list.length) return null;
     const lines = [];
+    // 1 Jan 2027: "hold it overnight?" was answered HOLD, the reading for the next minutes, for a position Zerodha closes the same day
+    if (/\b(overnight|over night|btst|stbt|carry (?:it )?(?:forward|over)|(?:till|until|for|kal|to) tomorrow|kal|tomorrow|raat)\b/i.test(question))
+      lines.push(`**Not overnight.** An intraday (MIS) position is squared off by Zerodha the same day, at ${sessionFor(new Date(now + 5.5 * 3600000).toISOString().slice(0, 10)).squareOffClock} (with a charge); close it before that. Only a long can be kept, by converting it to CNC in Kite with the full amount. Below is the reading for today.`, "");
     // "which of my positions is the riskiest?": the exit coach's pressure answers — highest first
     if (list.length > 1 && /\b(riskiest|most at risk|worst|weakest|most risky|in danger)\b/i.test(question)) {
       list.sort((a, b) => (b.coach.pressure || 0) - (a.coach.pressure || 0));
@@ -618,7 +655,8 @@ function instantAnswer(intent, d, { symbol = "", symbols = [], question = "", pe
   if (intent === "funds") {
     if (!d.funds) return null;
     const f = d.funds;
-    return reply(`**Available margin:** ${rs0(f.available)}${f.used ? `\n\n| Used | |\n|---|---|\n${Object.entries(f.used).filter(([, v]) => num(v) && v !== 0).slice(0, 6).map(([k, v]) => `| ${k} | ${rs0(v)} |`).join("\n")}` : ""}${d.goal ? `\n\n${goalLine(d.goal)}` : ""}`, { followups: ["How much should I risk per trade?", "How are my open positions?"] });
+    const spent = f.used && Object.values(f.used).some((v) => num(v) && v !== 0);
+    return reply(`**Available margin:** ${rs0(f.available)}${spent ? `\n\n| Used | |\n|---|---|\n${Object.entries(f.used).filter(([, v]) => num(v) && v !== 0).slice(0, 6).map(([k, v]) => `| ${k} | ${rs0(v)} |`).join("\n")}` : ""}${d.goal ? `\n\n${goalLine(d.goal)}` : ""}`, { followups: ["How much should I risk per trade?", "How are my open positions?"] });
   }
   if (intent === "orders") {
     if (!Array.isArray(d.orders)) return null;

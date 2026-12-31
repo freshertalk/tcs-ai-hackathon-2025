@@ -71,18 +71,18 @@ function agreement(p) {
 }
 
 /** The ladder: resistances above, the price, supports below — with the measured hold rate where there is one. */
-function ladderOf(p) {
+function ladderOf(p, each = 3) {
   const lv = p.card && p.card.levels && p.card.levels.available ? p.card.levels : null;
   const out = [];
   if (lv) {
-    for (const z of (lv.resistances || []).slice(0, 3)) out.push({ side: "resistance", price: z.price, label: (z.names || []).slice(0, 2).join(" · ") || "Resistance", awayPct: z.awayPct, holdPct: z.proven ? z.holdPct : null, mirrorPct: z.proven ? z.mirrorPct ?? null : null, tests: z.tests || 0 });
-    for (const z of (lv.supports || []).slice(0, 3)) out.push({ side: "support", price: z.price, label: (z.names || []).slice(0, 2).join(" · ") || "Support", awayPct: z.awayPct, holdPct: z.proven ? z.holdPct : null, mirrorPct: z.proven ? z.mirrorPct ?? null : null, tests: z.tests || 0 });
+    for (const z of (lv.resistances || []).slice(0, each)) out.push({ side: "resistance", price: z.price, label: (z.names || []).slice(0, 2).join(" · ") || "Resistance", awayPct: z.awayPct, holdPct: z.proven ? z.holdPct : null, mirrorPct: z.proven ? z.mirrorPct ?? null : null, tests: z.tests || 0 });
+    for (const z of (lv.supports || []).slice(0, each)) out.push({ side: "support", price: z.price, label: (z.names || []).slice(0, 2).join(" · ") || "Support", awayPct: z.awayPct, holdPct: z.proven ? z.holdPct : null, mirrorPct: z.proven ? z.mirrorPct ?? null : null, tests: z.tests || 0 });
   } else if (p.st && Array.isArray(p.st.levels)) {
     // no level map: the snapshot's ladder (prior highs and lows, VWAP, pivots, moving averages)
     const last = p.st.quote && p.st.quote.last;
-    const rows = p.st.levels.filter((l) => num(l.price));
-    const above = rows.filter((l) => num(last) && l.price > last).sort((a, b) => a.price - b.price).slice(0, 3);
-    const below = rows.filter((l) => num(last) && l.price <= last).sort((a, b) => b.price - a.price).slice(0, 3);
+    const rows = p.st.levels.filter((l) => num(l.price) && l.name !== "Last price");
+    const above = rows.filter((l) => num(last) && l.price > last).sort((a, b) => a.price - b.price).slice(0, each);
+    const below = rows.filter((l) => num(last) && l.price <= last).sort((a, b) => b.price - a.price).slice(0, each);
     for (const l of above) out.push({ side: "resistance", price: l.price, label: l.name, awayPct: l.awayPct, holdPct: null, tests: 0 });
     for (const l of below) out.push({ side: "support", price: l.price, label: l.name, awayPct: l.awayPct, holdPct: null, tests: 0 });
   }

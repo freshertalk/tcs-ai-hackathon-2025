@@ -118,3 +118,44 @@ test("a question about the market NOW is one for the live data, not for the know
   for (const q of ["How is the market today?", "What does the market look like?", "Explain today's market mood in simple words", "Which sectors are leading and lagging today?", "What is GIFT Nifty saying?", "how are the markets doing", "What is the option chain showing now?"]) assert.equal(book(q), false, q);
   for (const q of ["What is open interest?", "Explain VWAP in simple words", "What is the F&O ban list?", "How does the closing auction work?", "what is a pivot point", "How is VWAP calculated?", "How are markets regulated?", "How is the market cap calculated?"]) assert.equal(book(q), true, q);
 });
+
+test("1 Jan 2027: a size's target is a level at least as far as the stop; the nearer ones are said to be on the way", () => {
+  const level = (name, price) => ({ name, price, awayPct: 0 });
+  const d = {
+    funds: { available: 500000 },
+    stock_SBIN: { quote: { last: 800 }, levels: [level("Last price", 800), level("Day high", 800.2), level("Previous day high", 804), level("52-week high", 812), level("VWAP", 795), level("Day low", 780)] },
+  };
+  const a = instantAnswer("size", d, { symbol: "SBIN", question: "how much should i buy" });
+  assert.match(a.answer, /₹812\.00 · 1\.\dR/);
+  assert.match(a.answer, /On the way: ₹800\.20 \(Day high\), ₹804\.00 \(Previous day high\)/);
+  // no level that far: the nearest one, and it is said that it does not pay for the risk
+  d.stock_SBIN.levels = [level("Day high", 800.2), level("VWAP", 795)];
+  const b = instantAnswer("size", d, { symbol: "SBIN", question: "how much should i buy" });
+  assert.match(b.answer, /The target is nearer than the stop/);
+  // money in the account, with nothing used: no empty table
+  assert.ok(!/\| Used/.test(instantAnswer("funds", { funds: { available: 5000, used: { a: 0 } } }).answer));
+});
+
+test("1 Jan 2027: holding an intraday position overnight is answered first: it is closed the same day", () => {
+  const p = { symbol: "SBIN", side: "long", qty: 20, avg: 800, coach: { state: "hold", word: "HOLD", pressure: 0, exit: { price: 810, note: "" }, stop: 795, stopKind: "first stop", whyLeave: [], whyStay: [] }, numbers: { last: 802, pnl: 40, gainPct: 0.25, minutesIn: 5 } };
+  const say = (question) => instantAnswer("exit", { position_SBIN: p }, { symbol: "SBIN", question }).answer;
+  assert.match(say("should I hold SBIN overnight"), /^\*\*Not overnight\.\*\*[\s\S]*HOLD/);
+  assert.doesNotMatch(say("should I hold SBIN"), /overnight/i);
+});
+
+test("1 Jan 2027: a size uses the money and the risk that were named, and never leaves a number out", () => {
+  const level = (name, price) => ({ name, price, awayPct: 0 });
+  const d = { funds: { available: 500000 }, stock_SBIN: { quote: { last: 816 }, levels: [level("Previous day high", 820), level("52-week high", 826), level("VWAP", 809)] } };
+  const L = require("../ai/lingo");
+  const size = (q) => instantAnswer("size", d, { symbol: "SBIN", question: L.gloss(q) });
+  assert.match(size("50000 me SBIN kitna lu").answer, /58 shares long[\s\S]*1% of ₹50,000 \(the capital you named\)/);
+  assert.match(size("50 hazar me SBIN kitna lu").answer, /1% of ₹50,000/);
+  assert.match(size("how many shares of SBIN can I buy for 25000").answer, /1% of ₹25,000/);
+  assert.match(size("100 rupay risk par SBIN kitna lu").answer, /11 shares long[\s\S]*the risk you named/);
+  assert.match(size("SBIN 816 par kitna lu").answer, /your available margin/, "the price itself is not money");
+  assert.equal(size("SBIN kitna lu 3 lot"), null, "a number that is not understood goes to the model");
+  // a very near stop: no more than five times the money can be bought
+  const near = size("how many shares of SBIN should I buy at 816 with stop 815.5").answer;
+  assert.match(near, /3063 shares long/);
+  assert.match(near, /Held to what five times ₹5,00,000 buys/);
+});

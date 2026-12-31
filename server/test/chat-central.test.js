@@ -91,6 +91,11 @@ test("Hindi and Hinglish are read as the router's English; English is left exact
   assert.match(g("sbin ka bhav kya hai"), /sbin.*price/);
   assert.match(g("रिलायंस का भाव क्या है"), /reliance.*price/);
   assert.match(g("aaj kitna kamaya"), /p&l/);
+  // 1 Jan 2027: the size of a trade is not the money in the account
+  for (const q of ["kitna paisa lagau sbin me", "sbin me kitna lagau", "SBIN ke kitne share lu", "sbin me kitne paise lagana chahiye"]) assert.match(g(q), /how much should i buy/, q);
+  assert.match(g("infy kitna short karu"), /how many can i short/);
+  assert.match(g("mere paas kitna paisa hai"), /margin/);
+  for (const q of ["exit kab karu sbin", "sbin kab sell karu", "profit book kab karna"]) assert.match(g(q), /when should i exit/, q);
   assert.match(g("market kaisa hai"), /how is the market/);
   assert.match(g("बाजार कैसा है"), /how is the market/);
   assert.match(g("SBIN lena chahiye kya"), /should i buy/);

@@ -145,6 +145,9 @@ const PHRASES = [
   [/\b(mera|meri|mere|apna|apne) (order|orders)\b/g, " my orders "],
   [/\b(pending|khule|open) (order|orders)\b/g, " pending orders "],
   [/\b(order|orders) (dikhao|dikha do|batao|bata do)\b/g, " my orders "],
+  // "kitna paisa lagau SBIN me", "SBIN ke kitne share lu": the size of a trade, not the money in the account (1 Jan 2027)
+  [/\bkitn[aei] (?:(?:paisa|paise|paisay|rupaye|rupay|rupees|rs|money|capital|amount|share|shares|stock|stocks|qty|quantity) )?(?:ka |ke |ki |ko |me |mein |main |tak )?(?:lagau|lagaun|lagaoon|lagana|lagane|lagaye|lagaya jaye|daalu|dalu|daalun|dalna|invest karu|invest karun|invest karna|lu|lun|loon|le lu|lena|lene|kharidu|khareedu|kharidun|kharidna|kharidne|buy karu|buy karun)\b(?: (?:chahiye|sahi hai|sahi rahega|theek hai))?/g, " how much should i buy "],
+  [/\bkitn[aei] (?:(?:share|shares|stock|stocks|qty|quantity) )?short (?:karu|karun|karna)\b(?: chahiye)?/g, " how many can i short "],
   [/\b(margin|fund|funds|paisa|paise|balance|cash) kitn[aei]\b/g, " margin "],
   [/\bkitn[aei] (margin|fund|funds|paisa|paise|balance|cash)\b/g, " margin "],
   [/\b(mera|meri|mere) (alert|alerts)\b/g, " my alerts "],
@@ -184,6 +187,7 @@ const PHRASES = [
   [/\b(le ?lu|le ?lun|lelu|kharid ?lu|kharidu|khareedu|lena chahiye|kharidna chahiye|khareedna chahiye|le sakte hain|le sakta hu|lena sahi|lena theek)( kya)?\b/g, " should i buy "],
   [/\b(bech ?du|bechu|bech dena chahiye|bechna chahiye|nikal jau|nikal jaun|nikal jana chahiye)( kya)?\b/g, " should i sell exit "],
   [/\b(hold|rakhu|rakhun|rakhe rahu|pakde rahu|rakhna chahiye) (karu|karun|kya|ya)\b/g, " should i hold "],
+  [/\b(?:(?:profit )?(?:exit|book|sell)|profit book) kab (?:karu|karun|karoon|kare|karen|karna|karna chahiye)\b|\bkab (?:(?:profit )?(?:exit|book|sell)|profit book) (?:karu|karun|karoon|kare|karen|karna|karna chahiye)\b/g, " when should i exit "],
   [/\b(kab|kahan) (nikalu|niklu|nikalun|bechu|bechun|exit karu|exit karun|book karu|book karun|nikalna chahiye|bechna chahiye)\b/g, " when should i exit "],
   [/\b(sl|stop ?loss|stoploss) (kahan|kaha|kitna|kya) (rakhu|rakhun|rakhe|lagau|lagaun|hona chahiye|rakhna chahiye)\b/g, " where should i put my stop "],
   [/\b(kya|ab kya) (karu|karun|karna chahiye|kare|karein)\b/g, " what should i do "],
@@ -312,8 +316,8 @@ const JUDGE = /\b(should|shall|worth (it|buying|selling|a|the)|why|chahiye|sahi 
 // 1 Jan 2027: a verb of trading inside a plain question. These went to the order desk, which read them with its own model and handed
 // them back: the same answer, one model's wait later. The first list whatever else is said; the second only when no number stands in it.
 const TRADE = "(?:buy|sell|short|long|purchase|kharid\\w*|khareed\\w*|bech\\w*)";
-const QUESTION = new RegExp(`\\b${TRADE}(?: (?:karu|karun|karoon|kare|karen|karna|lu|loon|du|doon))? (?:or|ya|vs) (?:a |to |not )?${TRADE}\\b|\\b(?:stocks?|shares?|kya|what|trades?) (?:to|for) (?:a )?(?:quick )?(?:${TRADE}|buying|selling|shorting|trade|intraday)\\b|\\bbest (?:stocks?|shares?|trades?|pick)\\b`);
-const QUESTION_NO_SIZE = new RegExp(`\\b(?:is|are) .{2,30} (?:a|an) (?:good |strong )?${TRADE}\\b|^ ?can (?:i|we) ${TRADE}\\b|\\b${TRADE}(?:ing)? (?:signals?|pressure|calls?|side|zones?|volumes?|interest)\\b|^ ?how (?:to|do i|can i|do we)\\b`);
+const QUESTION = new RegExp(`\\b(?:layak|layak wale|laayak) (?:stocks?|shares?)\\b|\\b${TRADE}(?: (?:karu|karun|karoon|kare|karen|karna|lu|loon|du|doon))? (?:or|ya|vs) (?:a |to |not )?${TRADE}\\b|\\b(?:stocks?|shares?|kya|what|trades?) (?:to|for) (?:a )?(?:quick )?(?:${TRADE}|buying|selling|shorting|trade|intraday)\\b|\\bbest (?:stocks?|shares?|trades?|pick)\\b`);
+const QUESTION_NO_SIZE = new RegExp(`^ ?kya (?:main|mai|mein|hum) .*\\b(?:sakta|sakte|sakti)\\b|\\b(?:is|are) .{2,30} (?:a|an) (?:good |strong )?${TRADE}\\b|^ ?can (?:i|we) ${TRADE}\\b|\\b${TRADE}(?:ing)? (?:signals?|pressure|calls?|side|zones?|volumes?|interest)\\b|^ ?how (?:to|do i|can i|do we)\\b`);
 // asked politely, it is still a command
 const POLITE = /\b(can you|could you|will you|would you|please|pls|plz|kya aap|kya tum|kar sakte|kar doge|kar dijiye|kijiye|kripya)\b/;
 // the desk's controls: these go to the order desk whether typed as a command or as a question about their state

@@ -148,3 +148,7 @@ connection).
 - **A connection that drops while an answer is written does not lose it**: the page goes on asking for about two minutes and says so; a
   server restarted meanwhile is said, with Retry. A question the server did not take, for any reason, goes back into the box; a refused
   Retry keeps the old answer; a chat deleted in another window lets the next press start a new one.
+- **A size uses what was said.** "50000 me SBIN kitna lu" and "100 rupay risk par" were read as the whole margin's size. A named amount is now
+  the capital or the risk; a number that is not understood sends the question to the model. The quantity is held to five times the money, the
+  target is the first level at least as far as the stop, and the nearer levels are named. "Hold it overnight?" is first told that an
+  intraday position is closed the same day (`route.js`, `lingo.js`).
