@@ -22,7 +22,7 @@ What this cannot mend: a stock that left the NIFTY 500 has no stored bars, and t
 Since 31 December 2026 Stocks of the Day learns from a stock only on the days it counted, those that have left since included (from the NIFTY 500 shelf), and the Ten at 8 AM scores past tens among the stocks that counted that day, as the real list picks them. Its model still learns the size of a move from all of today's NIFTY 500: no older list of the 500 exists.
 
 ## Two more things that had weight without proof (31 December 2026)
-- **The knowledge base's vote in the live scanner** (weight 8 of about 130). Textbook rules, never measured. The vote is now written down at every 5-minute close, taken as a trade of fifteen minutes after costs, and counts in the score only after 20 sessions with a t of 3 (`knowledgeTrust` in `market/scan.js`). The rules are still shown beside the reading.
+- **The knowledge base's vote in the live scanner** (weight 8 of about 130). Textbook rules, never measured. The vote is now written down at every 5-minute close, taken as a trade of fifteen minutes after costs, and counts in the score only after 20 sessions with a t of 3 (`knowledgeTrust` in `market/scan.js`). The rules are still shown beside the reading. The live report carries its record (`advice.knowledge`).
 - **Slippage taken twice.** The nightly grade learner took 0.04% off trades that already had it off, so every idea looked worse than it was. One figure now serves every measurement (`market/costs.js`): the assumed 0.02% a side, or the one measured on the owner's orders. When that moves by 0.01% or more, the lab reads its year again rather than mixing two costs.
 
 ## Three lists, one answer (`market/onelist.js`, `onelist.js`)
