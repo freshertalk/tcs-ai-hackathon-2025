@@ -2989,6 +2989,12 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
   // 31 Dec 2026: every results day seen is kept, and each evening the session that traded on it is set against the stock's usual day
   filings.daysOf = (symbol) => (robot.universe().includes(symbol) ? longHistory.days(symbol) : null);
   autopilot.resultsSaid = () => filings.resultsRecord();
+  // 31 Dec 2026: the order ticket itself says what makes today different for the stock (trading/service.js _nudges)
+  trading.dayFlags = (symbol) => {
+    const sv = surveillance.flagOf(symbol);
+    const fl = filings.forSymbol(symbol).flag;
+    return [sv ? { level: "warn", text: sv.text } : null, fl && fl.level === "caution" ? { level: "warn", text: fl.text } : null].filter(Boolean);
+  };
   openForecast.dividendOn = (symbol, date) => filings.dividendOn(symbol, date); // 28 Dec 2026: the opening forecast takes an ex-dividend drop off
   if (filings.fetch && opts.filingsWatch !== false && opts.alertWatch !== false && !underTest) filings.start();
   const deskNews =

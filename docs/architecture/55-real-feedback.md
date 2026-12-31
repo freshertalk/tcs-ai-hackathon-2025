@@ -52,5 +52,19 @@ Every warning has kind `stop-due`, stays as a critical alert, and keeps "Place t
 
 Unticked, or with a stop on the wrong side of the price: exactly as before.
 
+### What the ticket says and refuses about the day (31 Dec 2026)
+Four things stood only on the Desk's plan or nowhere, and a press on the ticket went straight past them.
+
+| What | Before | Now |
+|---|---|---|
+| A new intraday (MIS) entry from the broker's square-off time | A warning line | **Refused** (`_notAfterSquareOff`, code `square_off`): Zerodha closes it again at once and charges for the order. The pre-trade check shows it as a failed check `clock` |
+| The stock is on NSE's surveillance list (ASM, GSM) | On the Desk only | A warning on the ticket |
+| A board meeting or an ex-date today | On the Desk only | A warning on the ticket (`filings.forSymbol().flag`, level caution) |
+| The spread of this moment is 0.15% of the price or more | Nowhere | A warning with rupees a share, and what a market order gives away |
+
+The refusal is for entries only: an order that closes or reduces what is held never reaches it, and neither does a delivery (CNC) or an after-market order. The time is the stock's own (3:12 PM with a closing auction, on the days NSE runs one, else 3:25 PM); where the list of such stocks is not at hand the later time is taken, so nothing is refused that the broker would have carried. The three warnings come from `trading.dayFlags` (hung in `app.js`) and the live order book; a list that cannot be read costs the ticket nothing.
+
+Left as warnings on purpose: the first fifteen minutes, the last hour, a results day and a wide spread. The owner may have a reason the desk cannot see, and the Loss Shield already limits what such an order can lose.
+
 ## What this does not do
 It proves nothing yet: there are too few real orders, and the levels' trades start from the last three weeks. Until the counts are there the screens say "assumed" and "not proven yet".

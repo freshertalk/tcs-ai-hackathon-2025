@@ -1697,6 +1697,15 @@ class TradingService {
       if (!(err instanceof TradingError)) throw err;
       check("limits", false, err.message);
     }
+    // 31 Dec 2026: an intraday entry from the broker's square-off time is refused when sent, so the ticket says it before the press
+    if (!out.reduces) {
+      try {
+        this._notAfterSquareOff(order);
+      } catch (err) {
+        if (!(err instanceof TradingError)) throw err;
+        check("clock", false, err.message);
+      }
+    }
     try {
       await this._guard(order);
       check("risk", true, this._risk().enabled ? "The risk guard allows it." : "The risk guard is switched off.");
@@ -1751,6 +1760,28 @@ class TradingService {
     if (q && last) {
       if (q.upperCircuit > 0 && (q.upperCircuit - last) / last < 0.02) say("warn", `${order.symbol} is within 2% of its upper circuit (₹${q.upperCircuit}). Orders can stop filling there.`);
       if (q.lowerCircuit > 0 && (last - q.lowerCircuit) / last < 0.02) say("warn", `${order.symbol} is within 2% of its lower circuit (₹${q.lowerCircuit}). Orders can stop filling there.`);
+    }
+    // 31 Dec 2026: what makes today different for this stock, on the ticket itself (it stood only on the Desk's plan): the
+    // exchange's surveillance list, a board meeting (results above all) or an ex-date today
+    if (cash && typeof this.dayFlags === "function") {
+      try {
+        for (const fl of this.dayFlags(order.symbol) || []) if (fl && fl.text) say("warn", fl.text);
+      } catch (_) {
+        /* the lists could not be read: no nudge */
+      }
+    }
+    // the spread of this moment: what a market order gives away on each leg, before the price has moved at all
+    if (cash && last && this.market && typeof this.market.flowSnapshot === "function") {
+      try {
+        const flow = this.market.flowSnapshot(order.symbol);
+        const sp = flow ? Number(flow.spreadPct) : NaN;
+        if (sp >= 0.15) {
+          const market = f.order_type === "MARKET" || f.order_type === "SL-M";
+          say("warn", `The spread is ${sp.toFixed(2)}% of the price now (about ₹${((sp / 100) * last).toFixed(2)} a share): ${market ? "a market order pays about half of it going in and half coming out. A limit order at your price avoids that" : "an exit at the market will pay about half of it"}.`);
+        }
+      } catch (_) {
+        /* no live book: no nudge */
+      }
     }
     if (last && num(f.price) > 0 && f.order_type === "LIMIT" && Math.abs(num(f.price) - last) / last > 0.03) say("warn", `Your limit price is ${((Math.abs(num(f.price) - last) / last) * 100).toFixed(1)}% away from the last price (₹${last}). Check it is the price you meant.`);
     if (order.product === "MIS" && cash) {
@@ -1808,6 +1839,7 @@ class TradingService {
         if (!opens) await this._noSecondClose(order);
         await this._notLost(order, input);
       }
+      if (opens) this._notAfterSquareOff(order);
       await this._guard(order);
       await this._limits(order, num(input.refPrice) > 0 ? num(input.refPrice) : null);
       // 27 Dec 2026: the Loss Shield (trading/lossshield.js). Like the checks around it, it can only refuse an order that adds risk.
@@ -1849,6 +1881,22 @@ class TradingService {
       return input.reduceOnly === true ? this._oneAtATime(`${order.exchange}:${order.symbol}:${order.product}`, send) : send();
     };
     return this._once(input.clientRef, () => (opens ? this._inTurn(run) : run()), { keepUncertain: input.reduceOnly !== true });
+  }
+
+  /**
+   * An intraday entry at or after the broker's own square-off time is refused (31 Dec 2026). Zerodha closes every intraday position
+   * from that minute and charges for each order it has to close, so such an entry can only lose its charges. It was a line on the
+   * ticket that a press went straight past. Entries only: an order that closes what is held never comes here. Where the stock's
+   * list is not at hand, the later of the two times is taken, so no entry is refused that the broker would still have carried.
+   */
+  _notAfterSquareOff(order) {
+    if (order.product !== "MIS" || order.variety === "amo" || !(order.exchange === "NSE" || order.exchange === "BSE")) return;
+    const d = new Date(this.now() + 5.5 * 3600000);
+    const m = d.getUTCHours() * 60 + d.getUTCMinutes();
+    const s = sessionFor(d.toISOString().slice(0, 10), { cas: this._fno ? this._fno.has(order.symbol) : false });
+    if (m >= s.squareOffMin && m < s.closeMin) {
+      throw new TradingError(`Nothing was sent: Zerodha squares off intraday (MIS) positions in ${order.symbol} from ${s.squareOffClock}, so a new intraday entry now would be closed again at once, at a charge for the order.`, "square_off", 423);
+    }
   }
 
   /**

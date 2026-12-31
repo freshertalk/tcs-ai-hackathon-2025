@@ -650,3 +650,58 @@ test("31 Dec 2026: the stop named with an entry is remembered when the shield do
   await s.place({ symbol: "INFY", quantity: 1, stop: 1600, refPrice: 1500 }).catch(() => {}); // on the wrong side of the price: not a stop
   assert.equal(s.t._shieldStops()["NSE:INFY:MIS"], undefined);
 });
+
+test("31 Dec 2026: an intraday entry from the broker's square-off time is refused; a way out and a delivery buy are not", async (t) => {
+  const s = await desk(t);
+  await s.place({ quantity: 10 }); // 10:30 AM: an ordinary entry
+  s.clock.t = Date.parse("2026-12-07T15:24:00+05:30");
+  await s.place({ quantity: 5 });
+  assert.equal(s.qty(), 15, "a minute before, it still goes");
+  s.clock.t = Date.parse("2026-12-07T15:25:00+05:30");
+  const sent = s.placed().length;
+  await assert.rejects(() => s.place({ quantity: 5 }), (e) => e.code === "square_off" && e.status === 423 && /Nothing was sent: Zerodha squares off intraday \(MIS\) positions in SBIN from 3:25 PM/.test(e.message));
+  await assert.rejects(() => s.place({ symbol: "INFY", side: "SELL", quantity: 5 }), (e) => e.code === "square_off", "a short entry too");
+  assert.equal(s.placed().length, sent, "nothing reached Zerodha");
+  // the ticket says it before the press: a failed check for an entry, none for the order that closes what is held
+  const look = (x) => s.t.preview({ exchange: "NSE", symbol: "SBIN", product: "MIS", side: "BUY", type: "MARKET", quantity: 5, refPrice: 800, ...x });
+  const clock = (await look()).checks.find((c) => c.id === "clock");
+  assert.ok(clock && clock.ok === false && /from 3:25 PM/.test(clock.text), JSON.stringify(clock));
+  assert.equal((await look({ side: "SELL", quantity: 15 })).checks.find((c) => c.id === "clock"), undefined);
+  // getting out is never held up, and an order that is not intraday is not this rule's business
+  await s.exit({});
+  assert.equal(s.qty(), 0);
+  const r = await s.place({ product: "CNC", quantity: 2 });
+  assert.ok(r.orderId && s.placed().length === sent + 2, "the exit and the delivery buy both reached Zerodha");
+});
+
+test("31 Dec 2026: the ticket itself says what makes today different for the stock, and what the spread costs", async (t) => {
+  const s = await desk(t);
+  const look = (x = {}) => s.t.preview({ exchange: "NSE", symbol: "SBIN", product: "MIS", side: "BUY", type: "MARKET", quantity: 10, refPrice: 800, ...x });
+  const warns = async (x) => (await look(x)).nudges.filter((n) => n.level === "warn").map((n) => n.text);
+  const before = await warns();
+  s.t.dayFlags = (symbol) => (symbol === "SBIN" ? [{ level: "warn", text: "Ex-date today (Dividend - Rs 5 Per Share): today's price is adjusted for it, so yesterday's levels do not line up." }, { level: "warn", text: "On NSE's surveillance list ASM (long term, stage 1): higher margin, and mostly no intraday (MIS) at the broker." }] : []);
+  const flow = s.made.market.flowSnapshot;
+  let spread = 0.31;
+  s.made.market.flowSnapshot = (symbol) => (symbol === "SBIN" ? { available: true, spreadPct: spread } : null);
+  t.after(() => (s.made.market.flowSnapshot = flow));
+  const now = (await warns()).filter((x) => !before.includes(x));
+  assert.deepEqual(now, [
+    "Ex-date today (Dividend - Rs 5 Per Share): today's price is adjusted for it, so yesterday's levels do not line up.",
+    "On NSE's surveillance list ASM (long term, stage 1): higher margin, and mostly no intraday (MIS) at the broker.",
+    "The spread is 0.31% of the price now (about ₹2.48 a share): a market order pays about half of it going in and half coming out. A limit order at your price avoids that.",
+  ]);
+  assert.match((await warns({ type: "LIMIT", price: 800 })).join(" "), /The spread is 0\.31% of the price now \(about ₹2\.48 a share\): an exit at the market will pay about half of it\./);
+  spread = 0.05;
+  assert.doesNotMatch((await warns()).join(" "), /The spread is/, "an ordinary spread is not worth a line");
+  // another stock has neither; and a list that cannot be read costs the ticket nothing
+  assert.doesNotMatch((await warns({ symbol: "INFY", refPrice: 1500 })).join(" "), /Ex-date|surveillance|The spread is/);
+  s.t.dayFlags = () => {
+    throw new Error("lists down");
+  };
+  assert.ok(Array.isArray((await look()).nudges));
+  // an order that only closes what is held gets none of it
+  await s.place({ quantity: 10 });
+  s.t.dayFlags = () => [{ level: "warn", text: "Board meeting today (Financial Results): the outcome can move the stock sharply at any minute." }];
+  spread = 0.4;
+  assert.deepEqual((await look({ side: "SELL" })).nudges, []);
+});
