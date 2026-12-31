@@ -87,21 +87,24 @@ test("the verdict in words: a planted skill beats a coin, its opposite is worse 
 
 test("each engine's stored record is read back the same way", () => {
   // the forecaster: pUp 0.6 leans up at 55%; its actual is in %
-  const hz = FB.fromHorizon({ settled: true, date: "2026-11-20", symbol: "A", horizons: { 1: { pUp: 0.6 }, 3: { pUp: 0.52 } }, actual: { 1: { pct: 0.12, inBand: true }, 3: { pct: -0.2, inBand: false } } });
-  assert.deepEqual(hz.map((c) => [c.engine, c.lean, c.movePct, c.inBand]), [["horizon:5", "up", 0.12, true], ["horizon:15", null, -0.2, false]]);
+  const hz = FB.fromHorizon({ settled: true, date: "2026-11-20", symbol: "A", price: 100, lp: 100, horizons: { 1: { pUp: 0.6 }, 3: { pUp: 0.52 } }, actual: { 1: { pct: 0.12, inBand: true }, 3: { pct: -0.2, inBand: false } } });
+  assert.deepEqual(hz.map((c) => [c.engine, c.lean, Math.round(c.movePct * 1e6) / 1e6, c.inBand]), [["horizon:5", "up", 0.12, true], ["horizon:15", null, -0.2, false]]);
   assert.deepEqual(FB.fromHorizon({ settled: false, horizons: {}, actual: null }), []);
   // the evidence desk: the move in usual moves × sigma × √h; the gate's calls counted again on their own
-  const ev = FB.fromEvidence({ settled: true, date: "2026-11-20", symbol: "A", sigma: 0.002, c: { 1: [0.5, 0.2, 1, 0, 1], 3: [0.1, 0.3, -1, 2, 0] }, actual: { 1: 0.5, 3: -1 } });
+  const ev = FB.fromEvidence({ settled: true, date: "2026-11-20", symbol: "A", price: 100, lp: 100, sigma: 0.002, c: { 1: [0.5, 0.2, 1, 0, 1], 3: [0.1, 0.3, -1, 2, 0] }, actual: { 1: 0.5, 3: -1 } });
   assert.deepEqual(ev.map((c) => c.engine), ["evidence:5", "evidence-on:5", "evidence:15"]);
   assert.ok(Math.abs(ev[0].movePct - 0.1) < 1e-9);
   assert.ok(Math.abs(ev[0].pUp - 0.5 / 0.7) < 1e-9);
   assert.equal(ev[2].lean, "down");
   // the consensus: only records with what the card showed
-  const cs = FB.fromConsensus({ settled: true, date: "2026-11-20", symbol: "A", price: 100, sigma: 0.2, actual: { 3: 1 }, s: { 3: { pUp: 0.65, lean: "up", low: 99.8, high: 100.4 } } });
+  const cs = FB.fromConsensus({ settled: true, date: "2026-11-20", symbol: "A", price: 100, lp: 100, sigma: 0.2, actual: { 3: 1 }, s: { 3: { pUp: 0.65, lean: "up", low: 99.8, high: 100.4 } } });
   assert.equal(cs.length, 1);
   assert.ok(Math.abs(cs[0].movePct - 0.2 * Math.sqrt(3)) < 1e-9);
   assert.equal(cs[0].inBand, true);
   assert.deepEqual(FB.fromConsensus({ settled: true, actual: { 3: 1 }, sigma: 0.2, price: 100 }), [], "older records without `s` are left out");
+  // its 15-minute bar is mostly the fourth (the first one 15 minutes away or more), its late 5-minute bar the second
+  const c4 = FB.fromConsensus({ settled: true, date: "2026-11-20", symbol: "A", price: 100, lp: 100, sigma: 0.2, actual: { 2: 1, 4: -1 }, s: { 2: { pUp: 0.6, lean: "up" }, 4: { pUp: 0.4, lean: "down" } } });
+  assert.deepEqual(c4.map((c) => [c.engine, c.lean, Math.round(c.movePct * 1e6) / 1e6]), [["consensus:5", "up", 0.282843], ["consensus:15", "down", -0.4]]);
   // the morning call: ATR units against the reference price
   const mc = FB.fromMorning({ date: "2026-11-20", symbol: "A", stage: "o3", side: "down", p45: 0.4, L: 500, atr: 10, y45: { c45: -0.5 }, inBand45: true });
   assert.deepEqual(mc.map((c) => [c.engine, c.lean, c.movePct]), [["morning:opening", "down", -1]]);
@@ -114,12 +117,37 @@ test("each engine's stored record is read back the same way", () => {
   assert.deepEqual(FB.fromOpen({ isIndex: true, gapPct: 1, actual: { gapPct: 1 } }), []);
 });
 
+test("a lean is judged from the price at the moment of the call (31 Dec 2026), not from the close it was worked out from", () => {
+  // the bar closed at 100 on a sale at the bid; the price on the screen was 100.2; it ended at 100.1: "up" was no use to anyone
+  const rec = { settled: true, date: "2026-11-20", symbol: "A", price: 100, madeAt: "2026-11-20T05:00:20.000Z", horizons: { 1: { pUp: 0.6, pct: 0.2 } }, actual: { 1: { pct: 0.1, inBand: true } } };
+  const [c] = FB.fromHorizon({ ...rec, lp: 100.2 });
+  assert.equal(c.lean, "up");
+  assert.ok(Math.abs(c.movePct - (100.1 / 100.2 - 1) * 100) < 1e-9, String(c.movePct));
+  assert.ok(Math.abs(c.predPct) < 1e-9, "and its forecast of 100.2 said: no move from here");
+  assert.equal(FB.core(FB.addCall(FB.newAcc(), c)).hitPct, 0);
+  // no price kept: the band is judged, the side is not
+  const [o] = FB.fromHorizon(rec);
+  assert.deepEqual([o.lean, o.pUp, o.inBand], [null, null, true]);
+  // another record's price of the same stock within 20 seconds stands in for it, a later one does not
+  const near = (sec) => FB.pricesKept((name) => (name === "evidence_calls" ? [{ symbol: "A", madeAt: new Date(Date.parse(rec.madeAt) + sec * 1000).toISOString(), lp: 100.2 }] : []));
+  assert.equal(FB.fromHorizon(rec, near(15))[0].lean, "up");
+  assert.equal(FB.fromHorizon(rec, near(-19))[0].lean, "up");
+  assert.equal(FB.fromHorizon(rec, near(25))[0].lean, null);
+  // the evidence desk without a price then is not judged for its side either
+  const ev = FB.fromEvidence({ settled: true, date: "2026-11-20", symbol: "A", price: 100, lp: null, sigma: 0.002, c: { 1: [0.5, 0.2, 1, 0, 1] }, actual: { 1: 0.5 } });
+  assert.deepEqual(ev.map((x) => x.lean), [null, null]);
+  // the Desk's own forecast stands on the bench too, from the price on the screen, as it was stated
+  const [b] = FB.fromBestcast({ settled: true, key: 5, date: "2026-11-20", symbol: "A", nowPrice: 200, actual: 201, shown: { price: 200.4, low: 199, high: 200.9, lean: "up", pUp: 0.58 } });
+  assert.deepEqual([b.engine, b.lean, Math.round(b.movePct * 1e6) / 1e6, Math.round(b.predPct * 1e6) / 1e6, b.inBand], ["best:5", "up", 0.5, 0.2, false]);
+  assert.deepEqual(FB.fromBestcast({ settled: true, key: 5, nowPrice: 200, actual: null, shown: {} }), []);
+});
+
 test("the runner scores the kept forecasts every night, and with no bar history it still runs the forecast bench", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vpt-fb-"));
   const docs = new FileDocs(dir);
   const recs = [];
   for (const [k, d] of dates(25).entries()) {
-    for (let j = 0; j < 12; j += 1) recs.push({ id: `${d}|S${j}|1`, settled: true, date: d, symbol: `S${j}`, horizons: { 1: { pUp: 0.6 }, 3: { pUp: 0.4 } }, actual: { 1: { pct: (k + j) % 3 ? 0.1 : -0.1, inBand: true }, 3: { pct: -0.2, inBand: j % 2 === 0 } } });
+    for (let j = 0; j < 12; j += 1) recs.push({ id: `${d}|S${j}|1`, settled: true, date: d, symbol: `S${j}`, price: 100, lp: 100, horizons: { 1: { pUp: 0.6 }, 3: { pUp: 0.4 } }, actual: { 1: { pct: (k + j) % 3 ? 0.1 : -0.1, inBand: true }, 3: { pct: -0.2, inBand: j % 2 === 0 } } });
   }
   docs.putItems("horizon_forecasts", recs);
   const bench = new Bench({ docs, history: () => null, universe: () => [], now: () => Date.parse("2026-12-04T12:00:00Z"), log: { log() {}, error() {} } });

@@ -492,7 +492,7 @@ class Evidence {
     if (full) keys.push(`BSE:${symbol}`, "BSE:SENSEX");
     const q = pre && pre[`NSE:${symbol}`] && !full ? pre : await this._quotes(keys);
     const nse = q[`NSE:${symbol}`] || null;
-    const L = { minute: minuteOfDay(now), last: nse && num(nse.last) ? nse.last : inp.fc.anchor.price, nseVolume: nse ? nse.volume : null };
+    const L = { minute: minuteOfDay(now), last: nse && num(nse.last) ? nse.last : inp.fc.anchor.price, seen: Boolean(nse && num(nse.last)), nseVolume: nse ? nse.volume : null };
     L.book = this._bookOf(nse);
     src("Order book on NSE (5 best bids and offers, all pending orders)", L.book, L.book ? "" : "Zerodha sent no order book for this stock just now.");
     try {
@@ -728,7 +728,7 @@ class Evidence {
     for (const h of E.KEYS) if (c.calls[h]) calls[h] = [c.calls[h].pUp, c.calls[h].pDown, c.calls[h].side, c.calls[h].tier ? TIER_IX[c.calls[h].tier] : -1, c.calls[h].on ? 1 : 0, (c.calls[h].live || []).length ? 1 : 0];
     const lw = {};
     for (const r of c.live.rows) if (r.state) lw[r.id] = r.state;
-    const rec = { id, date, symbol, anchorEnd: end, madeAt: iso(c.now || this.now()), price: c.inp.fc.anchor.price, lp: c.L && num(c.L.last) ? c.L.last : null, sigma: c.read.P.sigma, sl: r4(c.read.sloc * 100) / 100, c: calls, lw, settled: false, actual: null };
+    const rec = { id, date, symbol, anchorEnd: end, madeAt: iso(c.now || this.now()), price: c.inp.fc.anchor.price, lp: c.L && c.L.seen ? c.L.last : null, sigma: c.read.P.sigma, sl: r4(c.read.sloc * 100) / 100, c: calls, lw, settled: false, actual: null };
     this._rev += 1;
     this._recs().set(id, rec);
     this._pending.push(rec);

@@ -667,6 +667,21 @@ function knowledgeTrust(days) {
 }
 
 /** The record in short, for the page and the AI. */
+/**
+ * The lean as it is shown (31 Dec 2026): a strength whose leans have been wrong more often than right, over 300 that moved and ten
+ * sessions, names no side until its record turns. It goes on being written down and checked like the others.
+ * @param next what `nextMove` gave @param past { sessions, lean: { strength: { right, wrong } } } the last sessions' record
+ */
+const LEAN_HOLD = { moved: 300, sessions: 10 };
+function shownLean(next, past) {
+  if (!next || next.dir === "flat" || !past || !(past.sessions >= LEAN_HOLD.sessions)) return next;
+  const r = (past.lean || {})[next.strength];
+  const moved = r ? r.right + r.wrong : 0;
+  if (moved < LEAN_HOLD.moved || r.right >= r.wrong) return next;
+  const pct = Math.round((r.right / moved) * 100);
+  return { ...next, dir: "flat", strength: "none", held: { strength: next.strength, rightPct: pct, calls: moved }, text: `No lean is stated: ${next.strength} leans here have been right ${pct}% of the last ${moved}.` };
+}
+
 function recordSummary(rec) {
   const done = rec.calls.filter((c) => c.outcome);
   const tg = done.filter((c) => c.outcome === "target").length;
@@ -694,4 +709,4 @@ function recordSummary(rec) {
   return { date: rec.date, calls: rec.calls.length, settled: done.length, open: rec.calls.length - done.length, targets: tg, stops: sp, timedOut: tm, hitPct: tg + sp ? Math.round((tg / (tg + sp)) * 100) : null, avgR, lean, bySetup, knowledge: rec.kb && rec.kb.n ? { n: rec.kb.n, net: Math.round((rec.kb.sum / rec.kb.n) * 1000) / 1000 } : null };
 }
 
-module.exports = { newState, seed, addTick, dailyContext, features, votes, score, nextMove, plan, eligibility, read, liveSetups, marketLean, newRecord, openCall, followCalls, addLeans, settleLeans, addKnowledge, settleKnowledge, knowledgeTrust, recordSummary, bucket, istDate, istMin, msOf, RULES, ENTRY_FROM, ENTRY_TO, OPEN_MIN, CLOSE_MIN, BAR_MS };
+module.exports = { newState, seed, addTick, dailyContext, features, votes, score, nextMove, plan, eligibility, read, liveSetups, marketLean, newRecord, openCall, followCalls, addLeans, settleLeans, addKnowledge, settleKnowledge, knowledgeTrust, recordSummary, shownLean, bucket, istDate, istMin, msOf, RULES, ENTRY_FROM, ENTRY_TO, OPEN_MIN, CLOSE_MIN, BAR_MS };

@@ -153,6 +153,7 @@ function ensure(hz) {
   if (!hz.mz) hz.mz = { n: 0 };
   if (!Array.isArray(hz.mz.days)) hz.mz = { n: hz.mz.n || 0, days: [] }; // [{ d: session, dd, dy, n }], oldest first
   if (!hz.leanDays) hz.leanDays = {};
+  if (!hz.help) hz.help = { days: {}, on: false }; // 31 Dec 2026: the evidence desk's lean, { date: [calls, right] }
   if (!hz.leanSh) {
     // 30 Dec 2026: the fading record starts from the stated record so far (at most 300 calls of each strength)
     hz.leanSh = Object.fromEntries(
@@ -221,6 +222,8 @@ function candidatesOf({ hv, cv, key, now }) {
     }
   }
   for (const k of Object.keys(c)) if (!c[k]) delete c[k];
+  const ev = cs && cs.at === at && cs.parts ? cs.parts.evidence : null;
+  const help = ev && (ev.lean === "up" || ev.lean === "down") ? ev.lean : null; // 31 Dec 2026: which way the evidence desk leans
   const h = Math.max(1, Math.round(pick.minutes / 5));
   const sigmaPct = num(hv.sigmaPct) && hv.sigmaPct > 0 ? hv.sigmaPct : null;
   // ONE LEAN (15 Dec 2026): a bar-close forecast states the chance of ending above the bar's CLOSE; every chance here is the
@@ -234,7 +237,7 @@ function candidatesOf({ hv, cv, key, now }) {
       c[k] = { ...x, pUpBar: x.pUp, pUp: clamp(phi(probit(x.pUp) + (anchor - nowPrice) / sd), 0.01, 0.99) };
     }
   }
-  return { key, at, minutes: pick.minutes, h, nowPrice, anchor, sigmaPct, cands: c, updateLeads: Boolean(hv.nowcast && hv.nowcast.leads), live, fl: r4(fl) };
+  return { key, at, minutes: pick.minutes, h, nowPrice, anchor, sigmaPct, cands: c, updateLeads: Boolean(hv.nowcast && hv.nowcast.leads), live, fl: r4(fl), help };
 }
 
 /** The prior: what the desk already trusts (the consensus, moved by the live update once that has proved itself). */
@@ -381,6 +384,64 @@ function stated(model, key, shown) {
   const held = heldOf(model, key, shown.tier);
   if (!held) return { ...shown, held: null };
   return { ...shown, lean: "none", tier: "none", pUp: 0.5, would: { lean: shown.lean, tier: shown.tier, pUp: shown.pUp }, held };
+}
+
+/**
+ * THE EVIDENCE DESK'S LEAN (31 Dec 2026). The evidence desk reads the same stock at the same minute and says which side it leans to;
+ * that never reached the Desk's own forecast, whose leans the record held back. It is now kept beside every forecast and judged
+ * from the price on the screen, and it is stated where the forecast itself has no lean, but only while its own record carries it:
+ * 200 calls over 10 sessions, 53% right, above half by more than three errors counted by session (stocks move together). It goes
+ * out again by itself below 51.5% or under two errors. Its chance is what the record says, drawn half-way to a coin, never more.
+ */
+const HELP = { calls: 200, sessions: 10, right: 0.53, t: 3, out: 0.515, outT: 2, keep: 40, name: "the evidence desk" };
+function helpRecord(hz) {
+  const days = Object.values((hz.help && hz.help.days) || {});
+  const calls = days.reduce((a, d) => a + d[0], 0);
+  if (!calls) return { calls: 0, right: null, sessions: 0, t: null };
+  const p = days.reduce((a, d) => a + d[1], 0) / calls;
+  const err = Math.sqrt(days.reduce((a, d) => a + (d[1] - p * d[0]) ** 2, 0)) / calls;
+  return { calls, right: r4(p), sessions: days.length, t: err > 0 ? r4((p - 0.5) / err) : null };
+}
+function intoHelp(hz, side, from, actual, date) {
+  if ((side !== "up" && side !== "down") || !date || !(from > 0) || !(actual > 0) || Math.abs(actual / from - 1) < 1e-6) return false;
+  const day = hz.help.days[date] || (hz.help.days[date] = [0, 0]);
+  day[0] += 1;
+  if ((side === "up") === (actual > from)) day[1] += 1;
+  const kept = Object.keys(hz.help.days).sort();
+  while (kept.length > HELP.keep) delete hz.help.days[kept.shift()];
+  const r = helpRecord(hz);
+  const t = r.t === null ? 0 : r.t;
+  if (r.calls >= HELP.calls && r.sessions >= HELP.sessions && r.right >= HELP.right && t >= HELP.t) hz.help.on = true;
+  else if (r.calls < HELP.calls || r.sessions < HELP.sessions || r.right < HELP.out || t < HELP.outT) hz.help.on = false;
+  return true;
+}
+/** Once: the evidence desk's own kept calls of the sessions before today, each from the price it was read at. @param calls evidence_calls */
+function seedHelp(model, calls, today) {
+  let n = 0;
+  for (const [key, bars] of [["5", 1], ["15", 3]]) {
+    const hz = ensure(model.h[key]);
+    if (!hz || hz.help.seeded) continue;
+    hz.help.seeded = true;
+    for (const r of [...calls].sort((a, b) => (a.date < b.date ? -1 : 1))) {
+      const c = r && r.settled && !r.void && r.date < today && r.c && r.c[bars];
+      const y = c && r.actual ? r.actual[bars] : null;
+      // a price equal to the bar's close may have been the close itself, put there when no quote came
+      if (!c || !num(y) || !(r.price > 0) || !(r.sigma > 0) || !(r.lp > 0) || r.lp === r.price) continue;
+      if (intoHelp(hz, c[2] > 0 ? "up" : c[2] < 0 ? "down" : null, r.lp, r.price * (1 + y * r.sigma * Math.sqrt(bars)), r.date)) n += 1;
+    }
+  }
+  return n;
+}
+/** The stated forecast with the evidence desk's lean, where it has none of its own and that desk's record carries one. */
+function withHelp(model, key, shown, side) {
+  if (!shown || shown.lean === "up" || shown.lean === "down" || (side !== "up" && side !== "down")) return shown;
+  const hz = ensure(model.h[key]);
+  if (!hz || !hz.help.on) return shown;
+  const s = side === "up" ? 1 : -1;
+  if (num(shown.pct) && shown.pct * s < -0.02) return shown; // never against the price the forecast itself gives
+  const r = helpRecord(hz);
+  const p = 0.5 + Math.max(0, r.right - 0.5) / 2;
+  return { ...shown, lean: side, tier: "slight", pUp: r4(s > 0 ? p : 1 - p), held: null, own: { lean: shown.lean, tier: shown.tier, pUp: shown.pUp }, helped: { by: HELP.name, ...r } };
 }
 
 /**
@@ -560,20 +621,22 @@ function learn(model, rec, actual, date) {
       while (kept.length > 60) delete hz.leanDays[kept.shift()];
     }
     if (right) hz.lean.right += 1;
-    if (hz.leanBy[s.tier]) {
+    if (!rec.helped && hz.leanBy[s.tier]) {
       hz.leanBy[s.tier][0] += 1;
       if (right) hz.leanBy[s.tier][1] += 1;
     }
   }
   // 30 Dec 2026: …and every lean the arithmetic came to, stated or held back, on the fading record that decides whether leans of
   // that strength are stated at all
-  const wl = rec.would && (rec.would.lean === "up" || rec.would.lean === "down") ? rec.would : s;
+  // (a lean that was the evidence desk's is that desk's record, not the arithmetic's)
+  const wl = rec.would && (rec.would.lean === "up" || rec.would.lean === "down") ? rec.would : rec.helped ? {} : s;
   if ((wl.lean === "up" || wl.lean === "down") && actual !== rec.nowPrice && hz.leanSh[wl.tier]) {
     const q = hz.leanSh[wl.tier];
     q[0] = q[0] * LEAN_FADE + 1;
     q[1] = q[1] * LEAN_FADE + ((wl.lean === "up" ? actual > rec.nowPrice : actual < rec.nowPrice) ? 1 : 0);
     refreshHold(hz);
   }
+  if (rec.help) intoHelp(hz, rec.help, rec.nowPrice, actual, date);
   hz.checks += 1;
   if (date && !hz.days.includes(date)) hz.days = [...hz.days, date].slice(-60);
   model.updatedAt = new Date().toISOString();
@@ -608,6 +671,8 @@ function summaryOf(model, key) {
     leanCalls: hz.lean.n,
     leanRight: hz.lean.n ? r4(hz.lean.right / hz.lean.n) : null,
     leanProven: leanProvenOf(hz),
+    // 31 Dec 2026: the evidence desk's lean, judged from the price on the screen, and whether it is stated here
+    evidence: { ...helpRecord(hz), stated: Boolean(hz.help.on), needs: { calls: HELP.calls, sessions: HELP.sessions, right: HELP.right } },
     // 30 Dec 2026: the strengths held back now, and how leans of each strength have done lately (stated or not)
     leanHeld: TIERS.filter((t) => hz.leanHold[t]),
     leanLately: Object.fromEntries(TIERS.map((t) => [t, { calls: Math.round(hz.leanSh[t][0]), right: hz.leanSh[t][0] >= 1 ? r4(hz.leanSh[t][1] / hz.leanSh[t][0]) : null }])),
@@ -625,4 +690,4 @@ function summaryOf(model, key) {
   };
 }
 
-module.exports = { CANDS, NAMES, KEYS, LEAD, FADE, PRIOR_N, PROOF, TARGET, LIVE_OF, HARM, MZ_DAYS, MZ_MIN_DAYS, seedShares, PHASES, TIERS, LEAN_FADE, HOLD, leanRateOf, heldOf, stated, emptyModel, emptyHorizon, ensure, candidatesOf, priorOf, leadOf, mixable, learnedOf, betaOf, provenOf, leanProvenOf, weightsOf, combine, carry, scaleOf, learn, summaryOf, missOf, phi, probit };
+module.exports = { CANDS, NAMES, KEYS, LEAD, FADE, PRIOR_N, PROOF, TARGET, LIVE_OF, HARM, MZ_DAYS, MZ_MIN_DAYS, seedShares, PHASES, TIERS, LEAN_FADE, HOLD, leanRateOf, heldOf, stated, HELP, helpRecord, seedHelp, withHelp, emptyModel, emptyHorizon, ensure, candidatesOf, priorOf, leadOf, mixable, learnedOf, betaOf, provenOf, leanProvenOf, weightsOf, combine, carry, scaleOf, learn, summaryOf, missOf, phi, probit };

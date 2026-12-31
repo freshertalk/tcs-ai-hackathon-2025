@@ -1608,6 +1608,16 @@ class Horizon {
   }
 
   /* --------------------------------------------------------------------------- keeping and scoring */
+  /** The price on the stream at this moment, kept beside the bar's close (no request is made for it): the bench judges a lean from it. */
+  _seen(symbol) {
+    try {
+      const t = this.market && typeof this.market._liveQuote === "function" ? this.market._liveQuote(symbol) : null;
+      return t && num(t.last) && t.last > 0 ? { lp: t.last } : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
   _keep(symbol, r, now) {
     const fc = r.fc;
     if (this._anchor.get(symbol) === fc.anchor.end || !settled(fc.anchor.end, now)) return;
@@ -1618,7 +1628,7 @@ class Horizon {
     for (const [h, x] of Object.entries(fc.horizons)) horizons[h] = { price: x.price, low: x.low, high: x.high, pct: x.pct, pUp: x.pUp, at: x.at };
     const reach = {};
     for (const [h, x] of Object.entries(fc.reach)) reach[h] = { up: x.up.price, down: x.down.price };
-    const rec = { id, date: istDate(now), symbol, anchorEnd: fc.anchor.end, madeAt: iso(now), price: fc.anchor.price, sigma: fc.sigma, bucket: fc.bucket, horizons, reach, evidence: r.evidence, tilt: r4(r.tilt), bias: r4(r.bias), bias1: r4(r.bias1 || 0), flowTilt: r4(r.flowTilt || 0), flowTilt1: r4(r.flowTilt1 || 0), flow: r.flow && r.flow.read ? { imb: r.flow.read.imb, oi15: r.flow.read.oi15Pct } : null, settled: false, actual: null, ...(r.kind ? { kind: r.kind } : {}) };
+    const rec = { id, date: istDate(now), symbol, anchorEnd: fc.anchor.end, madeAt: iso(now), price: fc.anchor.price, ...this._seen(symbol), sigma: fc.sigma, bucket: fc.bucket, horizons, reach, evidence: r.evidence, tilt: r4(r.tilt), bias: r4(r.bias), bias1: r4(r.bias1 || 0), flowTilt: r4(r.flowTilt || 0), flowTilt1: r4(r.flowTilt1 || 0), flow: r.flow && r.flow.read ? { imb: r.flow.read.imb, oi15: r.flow.read.oi15Pct } : null, settled: false, actual: null, ...(r.kind ? { kind: r.kind } : {}) };
     this._rev = (this._rev || 0) + 1;
     this._recs().set(id, rec);
     this._pending = this._pending || [];

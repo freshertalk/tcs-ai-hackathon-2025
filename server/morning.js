@@ -547,7 +547,12 @@ class Morning {
       p45 = chances.up45.p;
       side = p45 >= 0.55 ? "up" : p45 <= 0.45 ? "down" : "none";
     } else if (lean) side = lean.side;
-    const strength = engine === "model" && num(p45) ? (Math.abs(p45 - 0.5) >= 0.12 ? "strong" : Math.abs(p45 - 0.5) >= 0.05 ? "slight" : "none") : side === "none" ? "none" : "rules";
+    // 31 Dec 2026: a stage whose kept leans were right less often than a coin states none (the calls after the open: 45% of 738). The
+    // lean is still kept and checked (`would`), and is stated again as soon as the record is above half
+    const held = side === "none" ? null : this._heldOf(stage);
+    const would = held ? side : null;
+    if (held) side = "none";
+    const strength = side !== "none" && engine === "model" && num(p45) ? (Math.abs(p45 - 0.5) >= 0.12 ? "strong" : Math.abs(p45 - 0.5) >= 0.05 ? "slight" : "none") : side === "none" ? "none" : "rules";
 
     const pct = (v) => (num(v) && L > 0 ? r2(((v - L) / L) * 100) : null);
     const call = {
@@ -563,6 +568,8 @@ class Morning {
       market: { gapPct: r2(mktGapPct), source: mktSource, movePct: stage === "opening" ? r2(mktMvPct) : null },
       side,
       strength,
+      held,
+      would,
       chances: chances
         ? {
             up45: chances.up45 ? { p: chances.up45.p, n: chances.up45.n } : null,
@@ -615,6 +622,7 @@ class Morning {
       pred: c.pred,
       p45: c.chances && c.chances.up45 ? c.chances.up45.p : null,
       side: c.side,
+      ...(c.would ? { would: c.would } : {}),
       band45: c.levels.at945.band,
       levels: { at945: c.levels.at945.price, high30: c.levels.first30.high, low30: c.levels.first30.low, dayHigh: c.levels.day.high, dayLow: c.levels.day.low },
       soFar: c.levels.soFar,
@@ -672,8 +680,8 @@ class Morning {
     const a = c.atr;
     const lean = c.side === "up" ? "up" : c.side === "down" ? "down" : "sideways";
     const p = c.chances && c.chances.up45 ? c.chances.up45.p : null;
-    const score = num(p) ? Math.round((p - 0.5) * 200) : c.lean ? Math.round(c.lean.score * 100) : 0;
-    const confidence = num(p) ? Math.round(Math.abs(p - 0.5) * 200) : 0;
+    const score = c.held ? 0 : num(p) ? Math.round((p - 0.5) * 200) : c.lean ? Math.round(c.lean.score * 100) : 0;
+    const confidence = c.held ? 0 : num(p) ? Math.round(Math.abs(p - 0.5) * 200) : 0;
     const entriesOff = !(day && day.session && day.session.entries);
     const plan = (side) => {
       const long = side === "long";
@@ -691,7 +699,7 @@ class Morning {
       score,
       confidence,
       agreement: confidence,
-      headline: `${c.side === "none" ? "No clear lean" : `Leans ${c.side.toUpperCase()}`} — the morning call at ${c.at}${num(p) ? ` (${Math.round(p * 100)}% of similar test sessions rose by 9:45)` : ""}; the opening range is still forming`,
+      headline: `${c.side === "none" ? "No clear lean" : `Leans ${c.side.toUpperCase()}`} — the morning call at ${c.at}${num(p) && !c.held ? ` (${Math.round(p * 100)}% of similar test sessions rose by 9:45)` : ""}; the opening range is still forming`,
       gates: entriesOff ? ["Opening range forming: no fresh intraday entries before 9:30."] : [],
       components: [{ name: "Morning call", vote: r2(score / 100), weight: 1, reading: `${c.engine === "model" ? "the learned model" : "fixed rules"}: 9:45 near ₹${c.levels.at945.price}, half-hour ${c.levels.first30.low} – ${c.levels.first30.high}` }],
       window: { minutes: 30, typicalMove: r2((c.levels.first30.high - c.levels.first30.low) / 2), low: c.levels.first30.low, high: c.levels.first30.high, basis: "the morning call's expected high and low before 9:45" },
@@ -720,7 +728,7 @@ class Morning {
         p45: r.p45,
         from: r2(r.L),
         levels: r.levels,
-        result: r.y45 ? { at945: tick2(r.L + r.y45.c45 * r.atr), high30: hi(r.y45.u45), low30: lo(r.y45.d45), right: r.right45, inBand: r.inBand45 } : null,
+        result: r.y45 ? { at945: tick2(r.L + r.y45.c45 * r.atr), high30: hi(r.y45.u45), low30: lo(r.y45.d45), right: r.would ? null : r.right45, inBand: r.inBand45 } : null,
         day: r.y && r.y.cD !== undefined ? { high: hi(r.y.uD), low: lo(r.y.dD), close: tick2(r.L + r.y.cD * r.atr) } : null,
       };
       });
@@ -774,8 +782,9 @@ class Morning {
         let changed = false;
         if (!r.y45) {
           r.y45 = { c15: get("c15"), c45: get("c45"), u45: get("u45"), d45: get("d45") };
-          const called = r.side === "up" || r.side === "down";
-          r.right45 = called && r.y45.c45 !== 0 ? (r.side === "up") === r.y45.c45 > 0 : null;
+          const leaned = r.would || r.side; // a lean held back is judged like a stated one
+          const called = leaned === "up" || leaned === "down";
+          r.right45 = called && r.y45.c45 !== 0 ? (leaned === "up") === r.y45.c45 > 0 : null;
           const p945 = r.L + r.y45.c45 * r.atr;
           r.inBand45 = Array.isArray(r.band45) && num(r.band45[0]) ? p945 >= r.band45[0] && p945 <= r.band45[1] : null;
           r.scored45At = new Date(now).toISOString();
@@ -806,6 +815,15 @@ class Morning {
   }
 
   /* --------------------------------------------------------------------------- the record shown */
+  /** Is a stage's lean held back now? null, or its record: 100 calls over 10 sessions or more, right less than half the time. */
+  _heldOf(stage) {
+    const g = stage === "opening" ? "opening" : stage === "auction" ? "auction" : "pre";
+    const now = this.now();
+    if (!this._holds || Math.abs(now - this._holds.at) > 10 * 60000) this._holds = { at: now, list: this._liveRecord() }; // read once in ten minutes: a round makes many calls
+    const r = this._holds.list.find((x) => x.group === g);
+    return r && r.called >= HOLD.calls && r.sessions >= HOLD.sessions && r.right / r.called < HOLD.below ? { calls: r.called, right: r.rate, sessions: r.sessions } : null;
+  }
+
   /** How the desk's own calls did, by stage, over the last 60 sessions. */
   _liveRecord() {
     const edge = istDate(this.now() - 90 * 86400000);
@@ -1027,6 +1045,7 @@ class Morning {
   }
 }
 
+const HOLD = { calls: 100, sessions: 10, below: 0.5 };
 const pickSoft = (s) => (s ? { on: Boolean(s.on), sessions: s.sessions, n: s.n, why: s.why } : null);
 
 /** One plain sentence on what to watch, from the levels. */

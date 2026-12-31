@@ -11,6 +11,12 @@
 //             more). A call with no lean is not a direction call and is not counted as right or wrong.
 //   FLAT      a move smaller than 0.05% of the price, in either direction, is "flat": not judged (and counted, so a reader
 //             sees how many). One threshold for every engine.
+//   FROM      the price at the moment the call was made (31 December 2026), not the close of the bar it was worked out from. That
+//             close is one trade, at the bid or at the offer; the next one often springs back, and what had moved between the close
+//             and the call counted too. On 60 sessions of the NIFTY 100, "the last bar's move is undone" was right 53.5% of the
+//             time from the close and 52.7% from the next trade. The forecaster stood here as "beats a coin" at 53.9% while the
+//             leans the Desk states, judged from the price on the screen, were right less than half the time. A call whose price
+//             was not kept is not judged for its side; its band is.
 //   HIT       a leaning call whose price moved its way by more than the flat threshold. Hit rate = hits ÷ judged, with
 //             Wilson's 95% range and a t-statistic over sessions (each day's hits above or below half is one
 //             observation: stocks on one day move together).
@@ -26,7 +32,8 @@
 const COSTS = require("./costs");
 const FLAT_PCT = 0.05;
 const RULES = {
-  version: 1,
+  version: 2,
+  from: "The price at the moment the call was made; a call kept without it is not judged for its side.",
   lean: "Each engine's own lean, as its screen showed it; a call with no lean is not judged.",
   flatPct: FLAT_PCT,
   flat: `A move under ${FLAT_PCT}% of the price either way is flat: not judged for the side, but counted, and charged like any other in the result after charges.`,
@@ -220,15 +227,28 @@ function judge(acc, { cut = null } = {}) {
 const leanOfP = (p, edge) => (num(p) && Math.max(p, 1 - p) >= edge ? (p >= 0.5 ? "up" : "down") : null);
 const H_KEYS = [[1, "5"], [3, "15"]];
 
-/** The 15-minute forecaster (horizon_forecasts): lean at 55% or more one way, as its screen says. */
-function fromHorizon(rec) {
+/**
+ * One checked call from the price at the moment it was made. @param close the price it was worked out from @param now the price then, or
+ * null (then the side is not judged) @param end the price it is checked on
+ */
+function fromNow({ close, now, end, pred = null }) {
+  if (!(now > 0)) return { judged: false, movePct: (end / close - 1) * 100, predPct: pred > 0 ? (pred / close - 1) * 100 : null };
+  return { judged: true, movePct: (end / now - 1) * 100, predPct: pred > 0 ? (pred / now - 1) * 100 : null };
+}
+const NEAR_MS = 20000;
+const noPrice = () => null;
+
+/** The 15-minute forecaster (horizon_forecasts): lean at 55% or more one way, as its screen says. @param near (symbol, ms) → a price another record kept then */
+function fromHorizon(rec, near = noPrice) {
   if (!rec || !rec.settled || !rec.actual || rec.void) return [];
   const out = [];
+  const now = num(rec.lp) ? rec.lp : near(rec.symbol, Date.parse(rec.madeAt));
   for (const [h, m] of H_KEYS) {
     const f = rec.horizons && rec.horizons[h];
     const a = rec.actual[h];
     if (!f || !a || !num(a.pct)) continue;
-    out.push({ engine: `horizon:${m}`, date: rec.date, symbol: rec.symbol, lean: leanOfP(f.pUp, 0.55), pUp: num(f.pUp) ? f.pUp : null, movePct: a.pct, predPct: num(f.pct) ? f.pct : null, inBand: typeof a.inBand === "boolean" ? a.inBand : null });
+    const k = rec.price > 0 ? fromNow({ close: rec.price, now, end: rec.price * (1 + a.pct / 100), pred: num(f.pct) ? rec.price * (1 + f.pct / 100) : null }) : { judged: false, movePct: a.pct, predPct: num(f.pct) ? f.pct : null };
+    out.push({ engine: `horizon:${m}`, date: rec.date, symbol: rec.symbol, lean: k.judged ? leanOfP(f.pUp, 0.55) : null, pUp: k.judged && num(f.pUp) ? f.pUp : null, movePct: k.movePct, predPct: k.predPct, inBand: typeof a.inBand === "boolean" ? a.inBand : null });
   }
   return out;
 }
@@ -242,30 +262,69 @@ function fromEvidence(rec) {
     const y = rec.actual[h];
     if (!Array.isArray(c) || !num(y)) continue;
     const [pu, pd, side, , on] = c;
-    const movePct = y * rec.sigma * Math.sqrt(h) * 100;
+    const yPct = y * rec.sigma * Math.sqrt(h) * 100;
+    const k = rec.price > 0 ? fromNow({ close: rec.price, now: rec.lp, end: rec.price * (1 + yPct / 100) }) : { judged: false, movePct: yPct };
     // its chances are of a move of 0.3 usual moves either way; the share of "up" among the two stands for P(up)
-    const pUp = num(pu) && num(pd) && pu + pd > 0 ? pu / (pu + pd) : null;
-    const lean = side > 0 ? "up" : side < 0 ? "down" : null;
-    out.push({ engine: `evidence:${m}`, date: rec.date, symbol: rec.symbol, lean, pUp, movePct, inBand: null });
-    if (on) out.push({ engine: `evidence-on:${m}`, date: rec.date, symbol: rec.symbol, lean, pUp, movePct, inBand: null });
+    const pUp = k.judged && num(pu) && num(pd) && pu + pd > 0 ? pu / (pu + pd) : null;
+    const lean = !k.judged ? null : side > 0 ? "up" : side < 0 ? "down" : null;
+    out.push({ engine: `evidence:${m}`, date: rec.date, symbol: rec.symbol, lean, pUp, movePct: k.movePct, inBand: null });
+    if (on) out.push({ engine: `evidence-on:${m}`, date: rec.date, symbol: rec.symbol, lean, pUp, movePct: k.movePct, inBand: null });
   }
   return out;
 }
 
 /** The consensus (consensus_calls), from 4 Dec 2026 when it began keeping what it showed (`s`). */
-function fromConsensus(rec) {
+function fromConsensus(rec, near = noPrice) {
   if (!rec || !rec.settled || !rec.actual || !rec.s || !num(rec.sigma)) return [];
   const out = [];
-  for (const [h, m] of H_KEYS) {
-    const s = rec.s[h];
+  const now = num(rec.lp) ? rec.lp : near(rec.symbol, Date.parse(rec.at));
+  // 31 Dec 2026: its target is the first bar end 2½ (15) minutes away or more, so its 15-minute forecast is mostly the FOURTH bar
+  // and its late 5-minute one the second. Only the third was read: 13 calls of 15 minutes were counted beside 5,594 of 5
+  for (const [key, s] of Object.entries(rec.s)) {
+    const h = Number(key);
     const y = rec.actual[h];
-    if (!s || !num(y)) continue;
-    const movePct = y * rec.sigma * Math.sqrt(h);
-    const close = rec.price * (1 + movePct / 100);
+    if (!s || !(h >= 1 && h <= 4) || !num(y)) continue;
+    const m = h <= 2 ? "5" : "15";
+    const close = rec.price * (1 + (y * rec.sigma * Math.sqrt(h)) / 100);
+    const k = fromNow({ close: rec.price, now, end: close });
     const inBand = num(s.low) && num(s.high) ? close >= s.low - 1e-9 && close <= s.high + 1e-9 : null;
-    out.push({ engine: `consensus:${m}`, date: rec.date, symbol: rec.symbol, lean: s.lean === "up" || s.lean === "down" ? s.lean : null, pUp: num(s.pUp) ? s.pUp : null, movePct, inBand });
+    out.push({ engine: `consensus:${m}`, date: rec.date, symbol: rec.symbol, lean: k.judged && (s.lean === "up" || s.lean === "down") ? s.lean : null, pUp: k.judged && num(s.pUp) ? s.pUp : null, movePct: k.movePct, inBand });
   }
   return out;
+}
+
+/** The Desk's own forecast (bestcast_calls), as the screen stated it, from the price on the screen. */
+function fromBestcast(rec) {
+  const s = rec && rec.shown;
+  if (!s || !rec.settled || rec.void || !(rec.actual > 0) || !(rec.nowPrice > 0) || !["5", "15"].includes(String(rec.key))) return [];
+  const k = fromNow({ close: rec.nowPrice, now: rec.nowPrice, end: rec.actual, pred: s.price });
+  const inBand = num(s.low) && num(s.high) ? rec.actual >= s.low - 1e-9 && rec.actual <= s.high + 1e-9 : null;
+  return [{ engine: `best:${rec.key}`, date: rec.date, symbol: rec.symbol, lean: s.lean === "up" || s.lean === "down" ? s.lean : null, pUp: num(s.pUp) ? s.pUp : null, movePct: k.movePct, predPct: k.predPct, inBand }];
+}
+
+/** The prices other records kept: (symbol, ms) → the one nearest in time, 20 seconds off at the most, or null. */
+function pricesKept(items) {
+  const by = new Map();
+  const put = (symbol, t, p) => {
+    if (!(p > 0) || !num(t)) return;
+    const k = `${symbol}|${Math.floor(t / NEAR_MS)}`;
+    (by.get(k) || by.set(k, []).get(k)).push([t, p]);
+  };
+  const each = (name, fn) => {
+    try {
+      for (const r of items(name) || []) fn(r);
+    } catch (_) {
+      /* that collection is not there */
+    }
+  };
+  each("evidence_calls", (r) => put(r.symbol, Date.parse(r.madeAt), r.lp));
+  each("bestcast_calls", (r) => put(r.symbol, Date.parse(r.at), r.nowPrice));
+  return (symbol, t) => {
+    if (!num(t)) return null;
+    let best = null;
+    for (const d of [-1, 0, 1]) for (const [at, p] of by.get(`${symbol}|${Math.floor(t / NEAR_MS) + d}`) || []) if (Math.abs(at - t) <= NEAR_MS && (!best || Math.abs(at - t) < Math.abs(best[0] - t))) best = [at, p];
+    return best && best[1];
+  };
 }
 
 /** The morning call (morning_calls): the price at 9:45 against the reference price, in ATR units. */
@@ -307,6 +366,7 @@ function fromCallcard(rec) {
 
 /** The stored collections and how each is read. */
 const SOURCES = [
+  { collection: "bestcast_calls", read: fromBestcast },
   { collection: "horizon_forecasts", read: fromHorizon },
   { collection: "evidence_calls", read: fromEvidence },
   { collection: "consensus_calls", read: fromConsensus },
@@ -317,6 +377,8 @@ const SOURCES = [
 ];
 
 const ENGINES = [
+  { id: "best:5", name: "The Desk's forecast, 5 minutes ahead", what: "What the Desk stated, from the price on the screen." },
+  { id: "best:15", name: "The Desk's forecast, 15 minutes ahead", what: "What the Desk stated, from the price on the screen." },
   { id: "horizon:5", name: "15-minute forecaster, 5 minutes ahead", what: "Leans at 55% or more one way." },
   { id: "horizon:15", name: "15-minute forecaster, 15 minutes ahead", what: "Leans at 55% or more one way." },
   { id: "consensus:5", name: "Consensus forecast, 5 minutes ahead", what: "What the Desk's consensus card showed (kept since 4 Dec 2026)." },
@@ -342,6 +404,7 @@ const ENGINES = [
  */
 function collect(items) {
   const accs = {};
+  const near = pricesKept(items);
   for (const src of SOURCES) {
     let list = [];
     try {
@@ -350,7 +413,7 @@ function collect(items) {
       list = [];
     }
     for (const rec of list) {
-      for (const c of src.read(rec)) addCall(accs[c.engine] || (accs[c.engine] = newAcc()), c);
+      for (const c of src.read(rec, near)) addCall(accs[c.engine] || (accs[c.engine] = newAcc()), c);
     }
   }
   return accs;
@@ -365,4 +428,4 @@ function report(accs) {
   return { version: RULES.version, rules: { ...RULES }, sessions: all.length, from: all[0] || null, to: all[all.length - 1] || null, cut, rows };
 }
 
-module.exports = { RULES, FLAT_PCT, BINS, ENGINES, SOURCES, wilson, newAcc, addCall, core, cutOf, judge, fromHorizon, fromEvidence, fromConsensus, fromMorning, fromDaypicks, fromOpen, fromCallcard, collect, report };
+module.exports = { RULES, FLAT_PCT, BINS, ENGINES, SOURCES, wilson, newAcc, addCall, core, cutOf, judge, fromHorizon, fromEvidence, fromConsensus, fromBestcast, pricesKept, fromMorning, fromDaypicks, fromOpen, fromCallcard, collect, report };

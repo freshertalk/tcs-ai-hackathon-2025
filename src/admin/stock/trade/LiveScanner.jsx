@@ -95,8 +95,13 @@ function Lean({ next }) {
   return (
     <p className={`sx-lean is-${next.dir}`}>
       <b>
-        {arrow(next.dir)} {next.dir === "flat" ? "No clear lean" : `Leans ${next.dir.toUpperCase()}`}
+        {arrow(next.dir)} {next.held ? "No lean stated" : next.dir === "flat" ? "No clear lean" : `Leans ${next.dir.toUpperCase()}`}
       </b>
+      {next.held && (
+        <span>
+          {next.held.strength} leans right {next.held.rightPct}% of {next.held.calls.toLocaleString("en-IN")} here
+        </span>
+      )}
       {next.dir !== "flat" && <span>{STR[next.strength]} · next {next.horizon}</span>}
       {isNum(next.rangeLow) && <small>usual range {inr(next.rangeLow)}–{inr(next.rangeHigh)}</small>}
     </p>
@@ -469,8 +474,8 @@ export function LiveScanner({ onOpen }) {
                 <button type="button" className="sx-sym" onClick={() => setOpen(open === w.symbol ? null : w.symbol)}>
                   {w.symbol}
                 </button>
-                <span className={`is-${w.next.dir}`}>
-                  {arrow(w.next.dir)} {w.score > 0 ? `+${w.score}` : w.score}
+                <span className={`is-${w.score > 0 ? "up" : "down"}`}>
+                  {arrow(w.score > 0 ? "up" : "down")} {w.score > 0 ? `+${w.score}` : w.score}
                 </span>
                 <small>{w.blocks[0]}</small>
               </li>

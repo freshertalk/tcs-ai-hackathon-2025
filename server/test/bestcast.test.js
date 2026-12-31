@@ -454,6 +454,16 @@ test("30 Dec 2026: the service states no lean the record holds back, says on wha
   const r5 = svc.record()["5"];
   assert.equal(r5.leanCalls, 0, "nothing was stated, so the stated record has no call");
   assert.equal(r5.leanLately[free.tier].calls, 101, "…but the lean it would have stated was judged (and was right)");
+  // 31 Dec 2026: with the evidence desk's record behind it, its lean stands where the forecast's own is held back
+  clock = T0 - 60000; // 10:01, the first third of the bar
+  svc.consensus = { view: async () => ({ ...cvOf(), horizons: cvOf().horizons.map((x) => ({ ...x, parts: { evidence: { lean: "up", tier: "slight", pUp: 0.4, pDown: 0.3 } } })) }) };
+  svc.model().h["5"].help = { seeded: true, on: true, days: Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`2026-11-${10 + i}`, [40, 23]])) };
+  svc._cache.clear();
+  const e5 = (await svc.view("SBIN")).horizons[0];
+  assert.deepEqual([e5.lean, e5.tier, e5.held, e5.helped.calls, e5.tierRecord], ["up", "slight", null, 480, null]);
+  assert.equal(svc.board().rows[0].h5.lean, "up");
+  const kept2 = Object.values(items.bestcast_calls).filter((r) => r.key === "5").pop();
+  assert.deepEqual([kept2.help, kept2.helped, kept2.would.lean, kept2.shown.lean], ["up", true, "up", "up"]);
   assert.ok(r5.leanLately[free.tier].right > 0.4);
   assert.match(v.checkRule, /not stated until its record shows 53% again/);
 });
@@ -490,6 +500,54 @@ test("30 Dec 2026: how much of a move is kept is judged on sessions, not on the 
   const s = B.summaryOf(old, "15");
   assert.deepEqual([s.moveChecks, s.moveSessions], [600, 6]);
   assert.equal(B.seedShares(old, kept), 0, "once");
+});
+
+test("31 Dec 2026: the evidence desk's lean is judged beside every forecast and stated only while its own record carries it", async () => {
+  const day = (i) => new Date(Date.UTC(2026, 9, 1 + i)).toISOString().slice(0, 10);
+  const base = { key: "5", h: 1, nowPrice: 100, sigmaPct: 0.2, preds: { still: 100 }, prior: 100, raw: 100, shown: { price: 100, low: 99, high: 101, lean: "none", tier: "none", pUp: 0.5 }, help: "up" };
+  const none = { price: 100, pct: 0, lean: "none", tier: "none", pUp: 0.5, held: { tier: "slight", calls: 300, right: 0.45, of: "slight" }, would: { lean: "down", tier: "slight", pUp: 0.44 } };
+  const m = B.emptyModel();
+  const run = (from, to, right) => {
+    for (let d = from; d < to; d += 1) for (let i = 0; i < 40; i += 1) B.learn(m, base, i < right + (d % 3) - 1 ? 100.1 : 99.9, day(d));
+  };
+  run(0, 9, 23);
+  assert.equal(B.withHelp(m, "5", none, "up").lean, "none", "nine sessions are too few, however many calls");
+  assert.equal(B.summaryOf(m, "5").evidence.stated, false);
+  run(9, 12, 23);
+  const s = B.withHelp(m, "5", none, "up");
+  const r = B.summaryOf(m, "5").evidence;
+  assert.deepEqual([r.calls, r.sessions, r.stated], [480, 12, true]);
+  assert.deepEqual([s.lean, s.tier, s.held, s.helped.calls, s.own.pUp], ["up", "slight", null, 480, 0.5]);
+  assert.ok(s.pUp > 0.53 && s.pUp < 0.54, `half of what the record says: ${s.pUp}`);
+  assert.ok(Math.abs(B.withHelp(m, "5", none, "down").pUp + s.pUp - 1) < 1e-9);
+  assert.equal(B.withHelp(m, "5", { ...none, pct: -0.05 }, "up").lean, "none", "never against the forecast's own price");
+  assert.equal(B.withHelp(m, "5", { ...none, lean: "down" }, "up").lean, "down", "a lean of its own stands");
+  assert.equal(B.withHelp(m, "15", none, "up").lean, "none", "each horizon has its own record");
+  // its leans are not the arithmetic's: neither the tier record nor the fading record takes them
+  const was = JSON.stringify([m.h["5"].leanSh, m.h["5"].leanBy]);
+  B.learn(m, { ...base, shown: { ...base.shown, lean: "up", tier: "slight" }, helped: true }, 100.1, day(12));
+  assert.equal(JSON.stringify([m.h["5"].leanSh, m.h["5"].leanBy]), was);
+  // it goes out by itself
+  run(13, 33, 18);
+  assert.equal(B.summaryOf(m, "5").evidence.stated, false);
+  assert.equal(B.withHelp(m, "5", none, "up").lean, "none");
+});
+
+test("31 Dec 2026: the evidence desk's kept calls start that record once, from the price they were read at", () => {
+  const call = (date, side, lp, y, extra = {}) => ({ date, symbol: "A", settled: true, price: 100, sigma: 0.002, lp, c: { 1: [0.4, 0.3, side, 0, 0], 3: [0.4, 0.3, 0, -1, 0] }, actual: { 1: y, 3: y }, ...extra });
+  const m = B.emptyModel();
+  const list = [
+    call("2026-12-10", 1, 99.95, 0.5), // 100.1 against 99.95: right
+    call("2026-12-10", 1, 100.2, 0.5), // up from the close, down from the price it was read at: wrong
+    call("2026-12-10", 1, 100, 0.5), // the close itself may be a stand-in for a missing quote: left out
+    call("2026-12-10", 1, null, 0.5),
+    call("2026-12-11", -1, 100.2, 0.5),
+    call("2026-12-12", 1, 99.9, 0.5), // today: judged by the Desk's own checks
+    call("2026-12-11", 1, 99.9, 0.5, { void: true }),
+  ];
+  assert.equal(B.seedHelp(m, list, "2026-12-12"), 3);
+  assert.deepEqual(m.h["5"].help.days, { "2026-12-10": [2, 1], "2026-12-11": [1, 1] });
+  assert.equal(B.seedHelp(m, list, "2026-12-12"), 0, "once");
 });
 
 test("31 Dec 2026: carried onto the price now, a lean the record holds back stays held back, and none stands against the shown price", () => {

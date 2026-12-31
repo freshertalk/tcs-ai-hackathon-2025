@@ -4300,7 +4300,7 @@ ${e.text}${trading._discipline().note ? `\nYour words: “${trading._discipline(
         opening: () => openForecast.board().learning,
         setups: () => (factory ? factory.view() : null),
         setupLean: () => setup.record(),
-        advice: () => require("./advice-report").adviceOf({ bench, gradeLab, daypicks, morningTen, sniper, shots: () => store.docs.read("market/shots.json", null), knowledge: () => scanner._knowledge(), autopilot }),
+        advice: () => require("./advice-report").adviceOf({ bench, gradeLab, daypicks, morningTen, sniper, shots: () => store.docs.read("market/shots.json", null), knowledge: () => scanner._knowledge(), scanner: () => scanner.leanRecord(), autopilot }),
         deepHistory: () => deepHistory.status(),
         longHistory: () => longHistory.status(),
         jobs: () => supervisor.status(),

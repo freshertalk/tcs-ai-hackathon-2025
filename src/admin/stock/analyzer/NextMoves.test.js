@@ -164,6 +164,13 @@ test("30 Dec 2026: a lean the record holds back is not stated, and the tile says
   expect(screen.queryByText(/more likely/)).toBeNull();
 });
 
+test("31 Dec 2026: a lean that is the evidence desk's says so, with its record", async () => {
+  mockApi.mockResolvedValue({ ...VIEW, horizons: [hz("5", { lean: "up", tier: "slight", pUp: 0.53, tierRecord: null, held: null, helped: { by: "the evidence desk", calls: 1240, right: 0.56, sessions: 12 } })] });
+  render(<NextMoves symbol="SBIN" />);
+  await flush();
+  expect(screen.getByText(/The evidence desk’s lean: right 56% of 1,240 times over 12 sessions here/)).toBeTruthy();
+});
+
 test("30 Dec 2026: the record line says which leans are held back", () => {
   const r = { checks: 9305, sessions: 7, leanCalls: 741, leanRight: 0.4818, bandChecks: 0 };
   expect(recordWords({ ...r, leanHeld: ["slight", "clear"] })).toBe("9,305 checks over 7 sessions · leans right 48% of 741 · slight and clear leans held back");

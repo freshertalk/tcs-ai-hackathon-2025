@@ -567,7 +567,7 @@ class Scanner extends EventEmitter {
       side: r.side || (r.next.dir === "up" ? "long" : r.next.dir === "down" ? "short" : null),
       score: r.score,
       agreePct: Math.round((r.agree || 0) * 100),
-      next: { dir: r.next.dir, strength: r.next.strength, rangeLow: r.next.rangeLow, rangeHigh: r.next.rangeHigh },
+      next: (({ dir, strength, rangeLow, rangeHigh }) => ({ dir, strength, rangeLow, rangeHigh }))(this._lean(r.next)),
       plan: r.plan,
       reasons: r.reasons.slice(0, 6).map((x) => x.text),
       against: r.against.slice(0, 4).map((x) => x.text),
@@ -639,7 +639,7 @@ class Scanner extends EventEmitter {
           symbol: r.symbol,
           by: note ? `Desk + ${this.aiNote.by}` : "Desk scanner",
           last: r.f.last,
-          summary: `Live scanner #${i + 1}: ${String(r.side).toUpperCase()} eligible, score ${r.score} (${Math.round(r.agree * 100)}% agree). ${r.next.text} Plan: entry ${r.plan.entry}, stop ${r.plan.stop}, T1 ${r.plan.t1}.${note && note.thesis ? ` AI: ${note.thesis}` : ""}`,
+          summary: `Live scanner #${i + 1}: ${String(r.side).toUpperCase()} eligible, score ${r.score} (${Math.round(r.agree * 100)}% agree). ${this._lean(r.next).text} Plan: entry ${r.plan.entry}, stop ${r.plan.stop}, T1 ${r.plan.t1}.${note && note.thesis ? ` AI: ${note.thesis}` : ""}`,
           tags: { side: r.side, rank: i + 1, lean: r.next.dir, strength: r.next.strength },
           facts: { entry: r.plan.entry, stop: r.plan.stop, target: r.plan.t1, target2: r.plan.t2 },
           ttlMin: 15,
@@ -714,6 +714,15 @@ class Scanner extends EventEmitter {
     return v;
   }
 
+  /** The lean as it is shown: held back while its strength has been wrong more often than right (market/scan.js shownLean). */
+  _lean(next) {
+    return S.shownLean(next, this._history().summary);
+  }
+  /** How the leans of each strength and the followed calls did over the last sessions (the owner's report). */
+  leanRecord() {
+    return this._history().summary;
+  }
+
   /* ------------------------------------------------------------------------ views */
   _row(r, rank = null) {
     const f = r.f;
@@ -725,7 +734,7 @@ class Scanner extends EventEmitter {
       side: r.side,
       score: r.score,
       agree: r.agree,
-      next: r.next,
+      next: this._lean(r.next),
       plan: r.plan,
       reasons: r.reasons.slice(0, 5),
       against: r.against.slice(0, 3),
@@ -757,7 +766,7 @@ class Scanner extends EventEmitter {
       watch: watch.slice(0, MAX_WATCH).map((r) => this._row(r)),
       eligibleCount: picks.length,
       board: [...this.rows.values()]
-        .map((r) => (r.ready ? { s: r.symbol, last: r.f.last, chg: r.f.chgPct, sc: r.score, ag: r.agree, dir: r.next.dir, str: r.next.strength, el: r.eligible, side: r.side, vw: r.f.vsVwapPct, rsi: r.f.rsi, adx: r.f.adx, rv: r.f.relVol, rsn: r.f.rsNifty, orb: r.f.orb, st: r.f.supertrend, why: r.eligible ? (r.reasons[0] ? r.reasons[0].text : "") : r.blocks[0] || "", su: (r.f.setups || []).map((x) => `${x.id}:${x.side}`) } : { s: r.symbol, wait: r.reason }))
+        .map((r) => (r.ready ? { s: r.symbol, last: r.f.last, chg: r.f.chgPct, sc: r.score, ag: r.agree, dir: this._lean(r.next).dir, str: this._lean(r.next).strength, el: r.eligible, side: r.side, vw: r.f.vsVwapPct, rsi: r.f.rsi, adx: r.f.adx, rv: r.f.relVol, rsn: r.f.rsNifty, orb: r.f.orb, st: r.f.supertrend, why: r.eligible ? (r.reasons[0] ? r.reasons[0].text : "") : r.blocks[0] || "", su: (r.f.setups || []).map((x) => `${x.id}:${x.side}`) } : { s: r.symbol, wait: r.reason }))
         .sort((a, b) => (b.el ? 1 : 0) - (a.el ? 1 : 0) || Math.abs(b.sc || 0) - Math.abs(a.sc || 0)),
       record: this.rec ? S.recordSummary(this.rec) : null,
       history: this._history().summary,

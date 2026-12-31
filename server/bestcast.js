@@ -89,7 +89,9 @@ class Bestcast {
     if (!this._model) {
       const m = this.docs.read(MODEL, null);
       this._model = m && m.version === 1 && m.h && m.h["5"] && m.h["15"] ? m : B.emptyModel();
-      if (B.seedShares(this._model, [...this._recs().values()])) this._saveModel(); // once: the sessions of the kept forecasts
+      const shares = B.seedShares(this._model, [...this._recs().values()]); // once: the sessions of the kept forecasts
+      const help = Object.values(this._model.h).every((x) => x.help && x.help.seeded) ? 0 : B.seedHelp(this._model, typeof this.docs.items === "function" ? this.docs.items("evidence_calls") || [] : [], istDate(this.now())); // once: the evidence desk's
+      if (shares || help) this._saveModel();
     }
     return this._model;
   }
@@ -159,13 +161,13 @@ class Bestcast {
       // 15 Dec 2026: `raw` is the combination as weighed; `shown` is the same with the size of its move calibrated on the record
       const raw = B.combine(c.cands, w.used, { scale, nowPrice: c.nowPrice, circuit });
       // 30 Dec 2026: …and stated: a lean the record speaks against is held back (`held` says on what record)
-      const shown = B.stated(model, key, B.combine(c.cands, w.used, { scale, nowPrice: c.nowPrice, circuit, beta: w.beta }));
+      const shown = B.withHelp(model, key, B.stated(model, key, B.combine(c.cands, w.used, { scale, nowPrice: c.nowPrice, circuit, beta: w.beta })), c.help);
       if (!shown) continue;
       const prior = B.combine(c.cands, w.prior, { scale, nowPrice: c.nowPrice });
       const lead = B.combine(c.cands, w.lead, { scale, nowPrice: c.nowPrice });
       const learned = w.learned ? B.combine(c.cands, w.learned, { scale, nowPrice: c.nowPrice }) : null;
       const sum = B.summaryOf(model, key);
-      const tierRec = shown.lean !== "none" && sum && sum.byTier[shown.tier] ? sum.byTier[shown.tier] : null;
+      const tierRec = shown.lean !== "none" && !shown.helped && sum && sum.byTier[shown.tier] ? sum.byTier[shown.tier] : null;
       horizons.push({
         key,
         minutes: c.minutes,
@@ -174,6 +176,7 @@ class Bestcast {
         h: c.h,
         from: c.nowPrice,
         ...shown,
+        help: c.help,
         weights: Object.entries(w.used)
           .filter(([, v]) => v > 0.005)
           .sort((a, b) => b[1] - a[1])
@@ -231,6 +234,8 @@ class Bestcast {
       ph,
       shown: { price: shown.price, low: shown.low, high: shown.high, lean: shown.lean, tier: shown.tier, pUp: shown.pUp },
       ...(shown.would ? { would: { lean: shown.would.lean, tier: shown.would.tier } } : {}), // a lean held back is still judged
+      ...(c.help ? { help: c.help } : {}), // …and so is the evidence desk's, stated or not
+      ...(shown.helped ? { helped: true } : {}),
       settled: false,
     };
     recs.set(id, r);
@@ -348,7 +353,7 @@ class Bestcast {
       if (!num(x.from) || !(x.from > 0) || !(at > now) || !(at > made) || Math.abs(price - x.from) < 0.025) return x;
       // 31 Dec 2026: stated as the round states it (server/market/bestcast.js finish, stated): a lean the record holds back came out in the
       // table five minutes later as a plain "up, 60%", and one against the shown price stood there too
-      const was = x.would || x;
+      const was = x.would || x.own || x;
       const c = B.carry({ price: x.price, low: x.low, high: x.high, pUp: num(was.pUp) ? was.pUp : x.pUp }, { anchor: x.from, nowPrice: price, fl: Math.max(0.05, Math.min(1, (at - now) / (at - made))) });
       if (!c) return x;
       const round05 = onBand; // the stock's own price step (30 Dec 2026; it was 5 paise for every stock)
@@ -356,8 +361,8 @@ class Bestcast {
       const at05 = round05(c.price);
       const against = (c.pUp >= 0.5 && at05 < price - 0.025) || (c.pUp < 0.5 && at05 > price + 0.025);
       const tier = against ? "none" : p >= 0.7 ? "strong" : p >= 0.6 ? "clear" : p >= 0.54 ? "slight" : "none";
-      const { would, held, ...rest } = x;
-      return B.stated(this.model(), x.key, { ...rest, from: price, price: at05, low: c.low === null ? null : round05(c.low), high: c.high === null ? null : round05(c.high), pct: r4(((c.price - price) / price) * 100), pUp: r4(c.pUp), lean: tier === "none" ? "none" : c.pUp >= 0.5 ? "up" : "down", tier, carried: true });
+      const { would, held, own, helped, ...rest } = x;
+      return B.withHelp(this.model(), x.key, B.stated(this.model(), x.key, { ...rest, from: price, price: at05, low: c.low === null ? null : round05(c.low), high: c.high === null ? null : round05(c.high), pct: r4(((c.price - price) / price) * 100), pUp: r4(c.pUp), lean: tier === "none" ? "none" : c.pUp >= 0.5 ? "up" : "down", tier, carried: true }), x.help);
     });
     return { ...v, price, horizons };
   }

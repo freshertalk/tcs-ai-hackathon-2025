@@ -898,7 +898,7 @@ const quiet5 = (closes) => Array.from({ length: 75 }, (_, b) => ({ t: QT0 + b * 
 const keepOne = (ev, b, { lp = 500, lw = [] } = {}) => {
   const end = QT0 + (b + 1) * 300000;
   const call = (h) => ({ pUp: 0.45, pDown: 0.3, side: 1, tier: "clear", on: true, h });
-  ev._keep("X", { inp: { fc: { anchor: { end, price: 500 } } }, L: { last: lp }, calls: { 1: call(1), 3: call(3), tb: call("tb") }, live: { rows: lw }, read: { P: { sigma: 0.0015 }, sloc: 0.0015 }, now: end + 30000 });
+  ev._keep("X", { inp: { fc: { anchor: { end, price: 500 } } }, L: { last: lp, seen: true }, calls: { 1: call(1), 3: call(3), tb: call("tb") }, live: { rows: lw }, read: { P: { sigma: 0.0015 }, sloc: 0.0015 }, now: end + 30000 });
 };
 
 test("a live reading is checked from the price at the reading: a move that was over before it is not its merit", async () => {

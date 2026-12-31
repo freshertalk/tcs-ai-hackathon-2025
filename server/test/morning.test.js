@@ -322,6 +322,39 @@ test("from the evening before to 9:45: the stages, the open each one uses, and w
   assert.ok(rec);
 });
 
+test("31 Dec 2026: a stage whose leans were right less than half the time states none, and goes on judging them", async () => {
+  // twelve sessions of ten auction calls each, `right` of ten right
+  const old = (right, sessions = 12) =>
+    Array.from({ length: sessions * 10 }, (_, n) => {
+      const date = `2026-11-${String(1 + Math.floor(n / 10)).padStart(2, "0")}`;
+      return { id: `${date}|S${n % 10}|auction`, date, symbol: `S${n % 10}`, stage: "auction", k: 0, L: 100, atr: 2, side: "up", pred: {}, y45: { c15: 0, c45: 0.1, u45: 0.2, d45: 0 }, y: {}, right45: n % 10 < right };
+    });
+  const b = boot();
+  await b.svc.train({ trigger: "you asked" });
+  const model = b.svc.model();
+  const at910 = async (list) => {
+    const x = boot();
+    x.svc.model = () => model;
+    x.docs.putItems("morning_calls", list);
+    x.clock.ms = at("2026-11-27", "09:10");
+    return { x, v: await x.svc.view("AAA") };
+  };
+  // nothing against it: stated
+  assert.equal((await at910(old(6))).v.call.side, "up");
+  assert.equal((await at910(old(4, 9))).v.call.held, null, "nine sessions are too few");
+  const { x, v } = await at910(old(4));
+  assert.deepEqual([v.call.side, v.call.strength, v.call.would], ["none", "none", "up"]);
+  assert.deepEqual(v.call.held, { calls: 120, right: 0.4, sessions: 12 });
+  assert.match(v.call.plan, /No clear lean/);
+  const kept = x.svc._recs().get("2026-11-27|AAA|auction");
+  assert.deepEqual([kept.side, kept.would], ["none", "up"]);
+  x.clock.ms = at("2026-11-27", "09:50");
+  await x.svc.score();
+  assert.equal(x.svc._recs().get("2026-11-27|AAA|auction").right45, true, "judged all the same");
+  assert.equal(x.svc._todays("AAA", "2026-11-27").find((t) => t.stage === "auction").result.right, null, "but not shown as a call that was made");
+  assert.equal(x.svc._liveRecord().find((g) => g.group === "auction").called, 121);
+});
+
 test("before 9:35 the Live Pulse can stand on the morning call; it calls wait while the opening range forms", async () => {
   const b = boot();
   b.clock.ms = at("2026-11-27", "09:16");

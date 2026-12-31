@@ -36,7 +36,7 @@ function shotsOf(s) {
   return { at: s.at, shots: s.shots, tried: s.tried, passed: s.passed, best: kinds.slice(0, 6).map(line), worst: kinds.slice(-6).map(line), exits: s.exits || null };
 }
 
-function adviceOf({ bench, gradeLab, daypicks, morningTen, sniper, shots, knowledge, autopilot } = {}) {
+function adviceOf({ bench, gradeLab, daypicks, morningTen, sniper, shots, knowledge, scanner, autopilot } = {}) {
   return {
     bench: quietly(() => benchOf(bench.view())),
     grade: quietly(() => {
@@ -49,6 +49,7 @@ function adviceOf({ bench, gradeLab, daypicks, morningTen, sniper, shots, knowle
     shots: quietly(() => shotsOf(shots())),
     autopilot: quietly(() => autopilot.record()), // every trigger that fired, proposed or refused, followed to its end
     knowledge: quietly(() => knowledge()), // the textbook's vote in the live scanner: in the score only once this says "proven"
+    scanner: quietly(() => scanner()), // the live scanner's leans by strength and its followed calls, over the last sessions
   };
 }
 

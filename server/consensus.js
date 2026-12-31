@@ -331,7 +331,8 @@ class Consensus {
       if (ri && rf) keepR[h] = { x: ri.x, zl: r4(zl), zr: rf.zr, zs: rf.zShown, scale: r4(scale), hc: rf.halfConformal, ho: r4(ho), ...(mv ? { scale2: mv.scale, hc2: rf.halfMulti } : {}) };
     }
     if (!horizons.length) return { available: false, reason: "The session is too close to its end for a forecast." };
-    this._keep(symbol, { anchorEnd, price, sigmaPct, x: keepX, z: keepZ, rf: keepR, s: keepS });
+    const seen = hv.livePrice && !hv.livePrice.stale && num(hv.livePrice.price) ? hv.livePrice.price : null; // the price on the screen: the bench judges the lean from it
+    this._keep(symbol, { anchorEnd, price, lp: seen, sigmaPct, x: keepX, z: keepZ, rf: keepR, s: keepS });
     // the levels: the forecaster's chances of touching each within 15 and 30 minutes; the likeliest above and below
     const levels = (hv.levels || []).filter((l) => num(l.price)).map((l) => ({ name: l.name, price: l.price, side: l.side, distPct: l.distPct, p15: l.p15 ?? null, p30: l.p30 ?? null }));
     const firstOf = (side) => levels.filter((l) => l.side === side && num(l.p15)).sort((a, b) => b.p15 - a.p15)[0] || null;
@@ -377,11 +378,11 @@ class Consensus {
     return `${symbol} in ${x.minutesAhead} min: about ₹${x.price} (likely between ₹${x.low} and ₹${x.high}) from ₹${price} — ${dir}; led by ${who}.`;
   }
 
-  _keep(symbol, { anchorEnd, price, sigmaPct, x, z, rf = null, s = null }) {
+  _keep(symbol, { anchorEnd, price, lp = null, sigmaPct, x, z, rf = null, s = null }) {
     const id = `${symbol}|${anchorEnd}`;
     const recs = this._recs();
     if (recs.has(id)) return;
-    const r = { id, symbol, date: istDate(anchorEnd), anchorEnd, price, sigma: sigmaPct, x, z, settled: false, at: iso(this.now()) };
+    const r = { id, symbol, date: istDate(anchorEnd), anchorEnd, price, ...(lp ? { lp } : {}), sigma: sigmaPct, x, z, settled: false, at: iso(this.now()) };
     if (rf && Object.keys(rf).length) r.rf = rf;
     if (s && Object.keys(s).length) r.s = s;
     recs.set(id, r);

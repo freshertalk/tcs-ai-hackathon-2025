@@ -118,6 +118,11 @@ function Tile({ h }) {
           A {h.tier} lean has been right {pc(h.tierRecord.right)} of {h.tierRecord.calls.toLocaleString("en-IN")} times here.
         </span>
       )}
+      {h.helped && (
+        <span className="nm-tile__rec">
+          The evidence desk’s lean: right {pc(h.helped.right)} of {h.helped.calls.toLocaleString("en-IN")} times over {h.helped.sessions} sessions here.
+        </span>
+      )}
       {h.held && (
         <span className="nm-tile__rec">
           No lean is stated: {h.held.of === "all" ? "leans" : `${h.held.tier} leans`} have been right {pc(h.held.right)} of the last {h.held.calls.toLocaleString("en-IN")} here.

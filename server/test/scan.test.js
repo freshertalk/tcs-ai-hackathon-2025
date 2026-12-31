@@ -184,6 +184,19 @@ test("the record: a call followed to its target, its stop or thirty minutes; lea
   assert.equal(S.recordSummary(rec).lean.strong.rightPct, 50);
 });
 
+test("31 Dec 2026: a strength whose leans were wrong more often than right names no side, and says on what record", () => {
+  const next = { dir: "up", strength: "weak", horizon: "15–30 min", rangeLow: 99, rangeHigh: 101, text: "Leans UP (weak) …" };
+  const past = (right, wrong, sessions = 12) => ({ sessions, lean: { weak: { n: right + wrong + 50, right, wrong }, strong: { n: 900, right: 300, wrong: 500 } } });
+  const held = S.shownLean(next, past(240, 260));
+  assert.deepEqual([held.dir, held.strength, held.rangeLow, held.held], ["flat", "none", 99, { strength: "weak", rightPct: 48, calls: 500 }]);
+  assert.match(held.text, /No lean is stated: weak leans here have been right 48% of the last 500/);
+  assert.equal(S.shownLean(next, past(260, 240)), next, "right more often than wrong: stated");
+  assert.equal(S.shownLean(next, past(100, 150)), next, "too few that moved");
+  assert.equal(S.shownLean(next, past(240, 260, 9)), next, "too few sessions");
+  assert.equal(S.shownLean(next, null), next);
+  assert.equal(S.shownLean({ ...next, dir: "flat", strength: "none" }, past(0, 900)).held, undefined);
+});
+
 test("the market's lean: the NIFTY's own reading and the breadth of the hundred", () => {
   const rows = [
     { ready: true, f: { chgPct: 1, vwap: 9, last: 10, ema9: 2, ema21: 1 } },

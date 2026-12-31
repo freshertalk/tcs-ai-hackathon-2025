@@ -157,7 +157,7 @@ function deskVerdict(symbol, d, { ask = "forecast" } = {}) {
   const mc = p.morning && p.morning.morning && p.morning.morning.available ? p.morning.morning.call : null;
   if (mc) {
     const L = mc.levels || {};
-    lines.push("", `### Morning call (${mc.at})`, `- Open ${rs(mc.open && mc.open.price)}${mc.open && mc.open.band ? ` (band ${rs(mc.open.band[0])} – ${rs(mc.open.band[1])})` : ""} · 9:45 ${rs(L.at945 && L.at945.price)} · side **${mc.side}** (${mc.strength})${L.day && num(L.day.high) ? ` · day ${rs(L.day.low)} – ${rs(L.day.high)}` : ""}`);
+    lines.push("", `### Morning call (${mc.at})`, `- Open ${rs(mc.open && mc.open.price)}${mc.open && mc.open.band ? ` (band ${rs(mc.open.band[0])} – ${rs(mc.open.band[1])})` : ""} · 9:45 ${rs(L.at945 && L.at945.price)} · side **${mc.side}**${mc.held ? ` (its leans were right ${Math.round(mc.held.right * 100)}% of ${mc.held.calls} at this stage, so none is stated)` : ` (${mc.strength})`}${L.day && num(L.day.high) ? ` · day ${rs(L.day.low)} – ${rs(L.day.high)}` : ""}`);
   }
   const of = p.morning && p.morning.open && p.morning.open.available ? p.morning.open : null;
   if (of && of.current && of.phase !== "open") {

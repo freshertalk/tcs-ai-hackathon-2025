@@ -188,7 +188,9 @@ export default function MorningStrip({ m, day = null }) {
   const side = c.side === "up" ? "up" : c.side === "down" ? "down" : "flat";
   const lean =
     c.side === "none"
-      ? "no clear lean"
+      ? c.held
+        ? `no lean stated: right ${pc(c.held.right)} of the last ${c.held.calls.toLocaleString("en-IN")} at this stage`
+        : "no clear lean"
       : `leans ${c.side.toUpperCase()}${c.engine === "model" && isNum(p45) ? ` · ${pc(c.side === "up" ? p45 : 1 - p45)} of similar test sessions went that way by 9:45` : " (fixed rules: no record yet)"}`;
   const openFig =
     c.stage === "opening"
