@@ -114,6 +114,7 @@ class PaperRobot {
     this._dirty = false;
     this._afterBusy = false;
     this._bookCache = null;
+    this._skillCache = null;
     this._lastClosed = {};
     // the one-year history of the NIFTY 100 and the learning that is built on it, kept current without anyone asking
     this.history = market ? new HistoryStore({ docs, market, universe: () => this.universe(), now: () => this.now(), log, gapMs }) : null;
@@ -731,6 +732,7 @@ class PaperRobot {
     const study = this._tbl(STUDY).map((r) => r.id).sort();
     if (study.length > 120 && typeof this.docs.removeItems === "function") this.docs.removeItems(STUDY, study.slice(0, study.length - 120));
     this._bookCache = null;
+    this._skillCache = null;
     this.job.sessions = rows.length;
     this.job.failed = failed.length;
     this.s.backfilled = true;
@@ -995,12 +997,24 @@ class PaperRobot {
     return C.compareRange(list);
   }
 
+  /**
+   * The Level Book's skill session by session, worked out once for each state of the study table. The learning page, the
+   * Level Book and the robot's note for the AI all ask for it, and each used to work it out again (31 Dec 2026: 4.5 s
+   * with every page and price waiting, each time). Nothing that reads it changes it.
+   */
+  _skill(study) {
+    const end = study.length ? study[study.length - 1] : null;
+    const key = `${L.RULE}|${study.length}|${study.length ? study[0].date : ""}|${end ? end.date : ""}|${end ? end.at || "" : ""}`;
+    if (!this._skillCache || this._skillCache.key !== key) this._skillCache = { key, series: L.skillSeries(study) };
+    return this._skillCache.series;
+  }
+
   /** What the robot has learned: its mistakes, its corrections, its rulebook, its curve and the Level Book's skill. */
   learning() {
     const trades = this._tbl(TRADES).filter((t) => t.outcome);
     const dates = this._tbl(DAYS).map((x) => x.id);
     const study = this._tbl(STUDY).sort((a, b) => (a.date < b.date ? -1 : 1));
-    const series = L.skillSeries(study);
+    const series = this._skill(study);
     const grad = L.graduation(series, study.length, { sessions: SESSIONS_TARGET });
     return {
       trades: trades.length,
@@ -1024,7 +1038,7 @@ class PaperRobot {
     const book = L.buildBook(study);
     const latest = study[study.length - 1];
     const sym = symbol ? String(symbol).toUpperCase() : null;
-    const grad = L.graduation(L.skillSeries(study), study.length, { sessions: SESSIONS_TARGET });
+    const grad = L.graduation(this._skill(study), study.length, { sessions: SESSIONS_TARGET });
     const gated = book.sessions < L.MIN_SESSIONS;
     const rows = gated ? [] : sym ? L.suggestFor(book, sym, latest.own[sym] || {}, { top: 6 }) : L.suggestAll(book, latest.own, { top: 2, limit });
     const kinds = Object.entries(book.pooled)

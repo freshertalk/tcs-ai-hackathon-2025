@@ -300,51 +300,83 @@ function suggestAll(book, lasts, { top = 2, limit = 40 } = {}) {
 function skillSeries(sessions, { minBook = 5, top = 2 } = {}) {
   const list = sessions.slice().sort((a, b) => (a.date < b.date ? -1 : 1));
   const out = [];
+  const book = rollingBook(); // the WINDOW sessions before the one being marked
   list.forEach((s, i) => {
-    const prior = list.slice(0, i);
-    if (prior.length < minBook || !s.lasts) return out.push({ date: s.date, evaluated: false, sessionsBefore: prior.length });
-    const book = buildBook(prior);
-    const picked = suggestAll(book, s.lasts, { top, limit: 60 });
-    let n = 0;
-    let w = 0;
-    let sr = 0;
-    for (const r of picked) {
-      const a = ((s.stock || {})[r.symbol] || {})[r.key];
-      if (a) {
-        n += a[0];
-        w += a[1];
-        sr += a[2];
-      }
-    }
-    // the average level that session, over the kinds a suggestion can name
-    let an = 0;
-    let aw = 0;
-    let asr = 0;
-    for (const m of Object.values(s.stock || {})) {
-      for (const [k, a] of Object.entries(m)) {
-        if (!PRE_OPEN.includes(k.split("|")[0])) continue;
-        an += a[0];
-        aw += a[1];
-        asr += a[2];
-      }
-    }
-    out.push({
-      date: s.date,
-      evaluated: true,
-      sessionsBefore: prior.length,
-      suggested: picked.length,
-      triggered: n,
-      hitPct: n ? Math.round((w / n) * 100) : null,
-      avgR: n ? r3(sr / n) : null,
-      allTests: an,
-      allHitPct: an ? Math.round((aw / an) * 100) : null,
-      allAvgR: an ? r3(asr / an) : null,
-      gap: n && an ? r3(sr / n - asr / an) : null,
-      sumR: r3(sr),
-      allSumR: r3(asr),
-    });
+    if (i < minBook || !s.lasts) out.push({ date: s.date, evaluated: false, sessionsBefore: i });
+    else out.push(marked(book, s, i, top));
+    book.add(s);
+    if (i >= WINDOW) book.drop(list[i - WINDOW]);
   });
   return out;
+}
+
+/**
+ * The book of the sessions before each one, rolled forward: a session is added as it passes, and the one that leaves the
+ * window is taken away again. buildBook adds a window up afresh, which is right for one book; done for every session of
+ * a stored year it cost seconds with every page and price waiting (31 Dec 2026: 4.5 s each time the Level Book, the
+ * robot's learning page or its note for the AI was asked for). The sums are the same ones, kept instead of repeated.
+ */
+function rollingBook() {
+  const pooled = {};
+  const stock = {};
+  const move = (o, key, v, sign) => {
+    const a = o[key] || (o[key] = [0, 0, 0]);
+    a[0] += sign * v[0];
+    a[1] += sign * v[1];
+    a[2] += sign * v[2];
+    if (sign < 0 && !(a[0] > 0)) delete o[key]; // none of it is left in the window: no remainder of rounding stays behind
+  };
+  const put = (s, sign) => {
+    for (const [k, v] of Object.entries(s.pooled || {})) move(pooled, k, v, sign);
+    for (const [sym, m] of Object.entries(s.stock || {})) {
+      const own = stock[sym] || (stock[sym] = {});
+      for (const [k, v] of Object.entries(m)) move(own, k, v, sign);
+    }
+  };
+  return { pooled, stock, add: (s) => put(s, 1), drop: (s) => put(s, -1) };
+}
+
+/** One session marked against the book of the sessions before it. */
+function marked(book, s, before, top) {
+  const picked = suggestAll(book, s.lasts, { top, limit: 60 });
+  let n = 0;
+  let w = 0;
+  let sr = 0;
+  for (const r of picked) {
+    const a = ((s.stock || {})[r.symbol] || {})[r.key];
+    if (a) {
+      n += a[0];
+      w += a[1];
+      sr += a[2];
+    }
+  }
+  // the average level that session, over the kinds a suggestion can name
+  let an = 0;
+  let aw = 0;
+  let asr = 0;
+  for (const m of Object.values(s.stock || {})) {
+    for (const [k, a] of Object.entries(m)) {
+      if (!PRE_OPEN.includes(k.split("|")[0])) continue;
+      an += a[0];
+      aw += a[1];
+      asr += a[2];
+    }
+  }
+  return {
+    date: s.date,
+    evaluated: true,
+    sessionsBefore: before,
+    suggested: picked.length,
+    triggered: n,
+    hitPct: n ? Math.round((w / n) * 100) : null,
+    avgR: n ? r3(sr / n) : null,
+    allTests: an,
+    allHitPct: an ? Math.round((aw / an) * 100) : null,
+    allAvgR: an ? r3(asr / an) : null,
+    gap: n && an ? r3(sr / n - asr / an) : null,
+    sumR: r3(sr),
+    allSumR: r3(asr),
+  };
 }
 
 /**

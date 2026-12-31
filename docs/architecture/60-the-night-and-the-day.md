@@ -77,6 +77,14 @@ take a few milliseconds: 30,000 fills are paired into trades in 0.2 s. They only
 still. The line in the log now adds how much of the stall went to clearing memory, and how much processor time the process
 was given; when that is little, something else on the machine had the processor.
 
+### The first stall it explained (31 Dec 2026, 3:37 PM)
+
+4.5 s, no cause in brackets, named `suggestAll` in `server/robot/levels.js`: the function itself was long. `skillSeries`
+marks every studied session against the book of the 120 sessions before it, and built that book afresh for each one: 120
+books of 120 sessions of a hundred stocks. The learning page, the Level Book and the robot's note for the AI each asked for
+it again, at any hour. The book now rolls (one session added, the oldest taken out), which gives the same series in a
+twelfth of the time (3.6 s to 0.3 s on the test machine), and `RobotService._skill` keeps the series until the next study.
+
 ## What to look at after the first evening
 
 - `advice.ten.model` in the live report: `version` is `inplay-v2`; `fill` and `weakest` rest on about a year of sessions, not

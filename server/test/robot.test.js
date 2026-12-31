@@ -103,6 +103,55 @@ test("skill is counted out of sample, and graduation needs fifteen sessions and 
   assert.notEqual(L.graduation(L.skillSeries(flip), 18, { sessions: 15 }).state, "graduated");
 });
 
+test("a long history is marked exactly as if each session's book were added up afresh, past the book's window too", () => {
+  // 31 Dec 2026: the book of every session was added up again from the 120 before it: 4.5 s with every page waiting
+  let seed = 11;
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+  const keys = [];
+  for (const k of L.PRE_OPEN) for (const play of Object.keys(L.PLAYS)) for (const side of ["long", "short"]) keys.push(`${k}|${play}|${side}`);
+  const days = Array.from({ length: L.WINDOW + 25 }, (_, i) => {
+    const day = { date: new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10), pooled: {}, stock: {}, lasts: {} };
+    for (const sym of ["AAA", "BBB", "CCC", "DDD", "EEE", "FFF", "GGG", "HHH"]) {
+      if (rnd() < 0.1) continue; // a stock without bars that day
+      const c = 100 + rnd() * 900;
+      day.lasts[sym] = { h: c * 1.01, l: c * 0.99, c, atr5: c * 0.002 };
+      day.stock[sym] = {};
+      for (const key of keys) {
+        if (rnd() < 0.4) continue;
+        const n = 1 + Math.floor(rnd() * 3);
+        const v = [n, Math.floor(rnd() * (n + 1)), Math.round((rnd() * 3 - 1.4) * 1000) / 1000];
+        day.stock[sym][key] = v;
+        const a = day.pooled[key] || (day.pooled[key] = [0, 0, 0]);
+        v.forEach((x, j) => (a[j] += x));
+      }
+    }
+    if (i % 37 === 9) delete day.lasts; // a session with no levels to draw from: not marked, still part of later books
+    return day;
+  });
+  const series = L.skillSeries(days.slice().reverse()); // in any order
+  assert.equal(series.length, days.length);
+  let marked = 0;
+  days.forEach((s, i) => {
+    const x = series[i];
+    assert.equal(x.date, s.date);
+    assert.equal(x.sessionsBefore, i);
+    if (i < 5 || !s.lasts) return assert.equal(x.evaluated, false);
+    const picked = L.suggestAll(L.buildBook(days.slice(0, i)), s.lasts, { top: 2, limit: 60 });
+    let n = 0;
+    let sr = 0;
+    for (const r of picked) {
+      const a = (s.stock[r.symbol] || {})[r.key];
+      if (a) {
+        n += a[0];
+        sr += a[2];
+      }
+    }
+    assert.deepEqual([x.suggested, x.triggered, x.sumR], [picked.length, n, Math.round(sr * 1000) / 1000], `session ${i} (${s.date})`);
+    marked += 1;
+  });
+  assert.ok(marked > L.WINDOW, "sessions past the window were marked too, each with its oldest session taken out of the book again");
+});
+
 test("a live entry's nearest level is named, within a third of an ATR", () => {
   const f = { pdh: 105, pdl: 95, orh: 101, orl: 99, vwap: 100.2, pivots: { p: 100, r1: 104, s1: 96 } };
   assert.equal(L.nearestLevel(f, 100.15, 0.5).kind, "vwap");
@@ -623,6 +672,22 @@ test("the study: every stock's levels traded session by session into the Level B
   assert.ok(sk.studied >= 20 && sk.series.some((x) => x.evaluated), "the early sessions are not marked; later ones are, against the book before them");
   assert.ok(["graduated", "not-yet", "learning"].includes(sk.graduation.state));
   assert.equal(sk.backfilled, sk.studied, "history is labelled as backfill, not as live sessions");
+  // the skill is worked out once for a state of the study table, however many pages ask for it
+  const real = L.skillSeries;
+  let worked = 0;
+  const counted = (...a) => {
+    worked += 1;
+    return real(...a);
+  };
+  L.skillSeries = counted;
+  try {
+    b.robot.levels();
+    assert.deepEqual(b.robot.learning().skill.series, sk.series);
+    b.robot.levels({ symbol: "AAA" });
+    assert.equal(worked, 0, "the Level Book, one stock's levels and the learning page read the series already worked out");
+  } finally {
+    L.skillSeries = real;
+  }
   assert.match(sections["## Entry levels measured on the NIFTY 100 (written by itself)"] || "", /Measured on the NIFTY 100's last/);
   assert.equal(l.gated, false);
   assert.equal(l.minSessions, 8);
@@ -637,7 +702,16 @@ test("the study: every stock's levels traded session by session into the Level B
   assert.deepEqual(y.rows, []);
   assert.equal(young.robot._book(), null);
   // a second run adds nothing it has already seen
-  const again = await b.robot.study({ trigger: "manual" });
+  L.skillSeries = counted;
+  let again;
+  try {
+    again = await b.robot.study({ trigger: "manual" });
+    b.robot.levels();
+    b.robot.learning();
+    assert.equal(worked, 1, "after a study it is worked out again, once");
+  } finally {
+    L.skillSeries = real;
+  }
   assert.equal(again.sessions, 0);
   // one stock's levels
   const one = b.robot.levels({ symbol: "aaa" });
