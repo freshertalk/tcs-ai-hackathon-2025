@@ -94,9 +94,38 @@ class PaperBook {
       } else if (p.qty === 0) p.avg = 0;
     }
     p.last = px;
+    this._trim(o.symbol, o);
     o.average = r2((o.average * o.filled + px * qty) / (o.filled + qty));
     o.filled += qty;
     if (o.filled >= o.quantity) o.status = "COMPLETE";
+  }
+
+  /**
+   * 1 Jan 2027: as the trading service does at Zerodha: closing orders (stops, targets) that would now close more than is held are made
+   * smaller or withdrawn, stops and targets each on their own, so a stop and a target can rest side by side and neither opens a
+   * position the other way. An order that opens a position is never touched.
+   */
+  _trim(symbol, filling = null) {
+    const p = this.s.pos[symbol];
+    const held = p ? p.qty : 0;
+    const closers = this.s.orders.filter((x) => x !== filling && x.closes && x.symbol === symbol && OPEN.has(x.status));
+    for (const stops of [true, false]) {
+      let room = Math.abs(held);
+      for (const x of closers.filter((y) => /^SL/.test(y.type) === stops)) {
+        const pending = x.quantity - x.filled;
+        const mine = held > 0 ? x.side === "SELL" : held < 0 ? x.side === "BUY" : false;
+        const keep = mine ? Math.min(pending, room) : 0;
+        room -= keep;
+        if (keep === pending) continue;
+        if (keep > 0) x.quantity = x.filled + keep;
+        else {
+          x.status = "CANCELLED";
+          x.message = "Withdrawn: the position it closes is closed (simulated).";
+        }
+        const t = setImmediate(() => this._emit(x)); // after the fill that caused it has been told
+        if (t.unref) t.unref();
+      }
+    }
   }
 
   _try(o, q) {
@@ -171,13 +200,15 @@ class PaperBook {
     if (o.reduceOnly === true) {
       const p = s.pos[o.symbol];
       const held = p ? p.qty : 0;
-      if (!((held > 0 && o.side === "SELL") || (held < 0 && o.side === "BUY")) || Number(o.quantity) > Math.abs(held)) {
+      // as at Zerodha, what other stops already cover is counted (1 Jan 2027)
+      const covered = s.orders.filter((x) => x.symbol === o.symbol && x.side === o.side && OPEN.has(x.status) && /^SL/.test(x.type)).reduce((n, x) => n + x.quantity - x.filled, 0);
+      if (!((held > 0 && o.side === "SELL") || (held < 0 && o.side === "BUY")) || Number(o.quantity) + covered > Math.abs(held)) {
         throw new PaperError(`Not sent: this ${o.type} ${o.side} ${o.quantity} ${o.symbol} would no longer close anything — ${held ? `${Math.abs(held)} are held ${held > 0 ? "long" : "short"}` : "the position is closed"} (simulated).`, "would_open", 409);
       }
     }
     const q = await this._quote(o.symbol);
     s.seq += 1;
-    const ord = { id: `P${String(s.seq).padStart(9, "0")}`, symbol: o.symbol, side: o.side, type: o.type, quantity: o.quantity, price: o.price || 0, trigger: o.trigger || 0, variety: o.variety || "regular", tag: o.tag || "", filled: 0, average: 0, status: o.type === "SL" || o.type === "SL-M" ? "TRIGGER PENDING" : "OPEN", message: "", placedAt: new Date(this.now()).toISOString() };
+    const ord = { id: `P${String(s.seq).padStart(9, "0")}`, symbol: o.symbol, side: o.side, type: o.type, quantity: o.quantity, price: o.price || 0, trigger: o.trigger || 0, variety: o.variety || "regular", tag: o.tag || "", ...(o.closes || o.reduceOnly ? { closes: true } : {}), filled: 0, average: 0, status: o.type === "SL" || o.type === "SL-M" ? "TRIGGER PENDING" : "OPEN", message: "", placedAt: new Date(this.now()).toISOString() };
     const band = q.lowerCircuit > 0 && q.upperCircuit > 0 ? [q.lowerCircuit, q.upperCircuit] : null;
     const px = ord.price || ord.trigger || q.last;
     if (band && ((ord.price && (ord.price < band[0] || ord.price > band[1])) || (ord.trigger && (ord.trigger < band[0] || ord.trigger > band[1])))) {
@@ -238,7 +269,7 @@ class PaperBook {
     if (!p || p.qty === 0) throw new PaperError(`There is no open simulated position in ${symbol}.`, "no_position", 409);
     const want = quantity || Math.abs(p.qty);
     if (want > Math.abs(p.qty)) throw new PaperError(`Exit quantity must be from 1 to ${Math.abs(p.qty)}.`, "bad_quantity", 400);
-    return this.place({ symbol, side: p.qty > 0 ? "SELL" : "BUY", type: type === "LIMIT" ? "LIMIT" : "MARKET", quantity: want, price: type === "LIMIT" ? price : 0, tag });
+    return this.place({ symbol, side: p.qty > 0 ? "SELL" : "BUY", type: type === "LIMIT" ? "LIMIT" : "MARKET", quantity: want, price: type === "LIMIT" ? price : 0, tag, closes: true });
   }
 
   /** One look at the market for every waiting simulated order. */

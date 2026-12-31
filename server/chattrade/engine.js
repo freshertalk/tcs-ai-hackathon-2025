@@ -76,6 +76,14 @@ const OPEN_LOOK_MS = 60000; // orders still working are read again (the stream's
 // gateway timeout, a 5xx, a dropped connection). That is never definite, whatever its status: the order may be at Zerodha.
 const definite = (err) => !(err && (err.uncertain === true || err.code === "uncertain")) && Boolean(err && (err.code === "kite_refused" || err.code === "trading_off" || err.code === "not_connected" || err.code === "over_limit" || err.code === "risk_locked" || err.code === "unconfirmed" || err.code === "no_position" || err.code === "rg_rejected" || err.code === "no_price" || err.code === "invalid" || err.code === "paper_refused" || err.code === "not_pending" || err.code === "unknown_order" || err.code === "bad_quantity" || (Number.isInteger(err.status) && err.status >= 400 && err.status < 500)));
 
+/** The stop orders of an entry's leg: the first, and one more for each part that filled later (1 Jan 2027). */
+const stopsOf = (leg) => (leg.stop ? [leg.stop, ...(leg.stop.more || [])] : []);
+/** How many of the shares that filled have had their stop dealt with. */
+const stopsFor = (leg) => (leg.stop ? (Number.isFinite(leg.stop.for) ? leg.stop.for : leg.stop.orderId ? Number(leg.stop.quantity) || Number(leg.filled) || 0 : 0) : 0);
+/** After these no further stop is sent for the same entry: an answer is still out, or somebody else looks after the position. */
+const noMoreStops = (s) => Boolean(s.uncertain || ["kill", "eod", "guardian"].includes(s.skipped));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
 class ChatTrade {
   /**
    * @param trading       the TradingService (the site's own Zerodha connection)
@@ -102,6 +110,8 @@ class ChatTrade {
     // an answer lost on the way is looked for in the order book at these moments (milliseconds after the failure)
     this._tagWaits = Array.isArray(tagWaitsMs) ? tagWaitsMs : [0, 700, 1500, 2800];
     this._tagWaitsGiven = Array.isArray(tagWaitsMs);
+    this._heldWaits = [600, 1400]; // a fill the positions do not show yet: they are read again after these waits (ms)
+    this._flatWaits = [800, 2000]; // the kill switch and the square-off try what did not go once more after these waits (ms)
     // the model client: the AI service's (Anthropic or OpenAI, through the AI Engine); a test hands in a scripted one
     this._toolClient = toolClient || ((spec) => this.ai.toolClient(spec));
     this.riskGuardian = riskGuardian;
@@ -195,6 +205,8 @@ class ChatTrade {
   manual() {
     this._manual = true;
     if (!this._tagWaitsGiven) this._tagWaits = [0, 25, 60, 120];
+    this._heldWaits = [5, 20];
+    this._flatWaits = [5, 20];
     this._subscribe();
     this.recover().catch(() => {});
   }
@@ -489,7 +501,7 @@ class ChatTrade {
   }
 
   _track(leg, card) {
-    for (const id of [leg.orderId, leg.stop && leg.stop.orderId].filter(Boolean)) {
+    for (const id of [leg.orderId, ...stopsOf(leg).map((s) => s.orderId)].filter(Boolean)) {
       const list = this._legsByOrder.get(id) || [];
       if (!list.some((x) => x.cardId === card.id && x.n === leg.n)) list.push({ cardId: card.id, n: leg.n });
       this._legsByOrder.set(id, list);
@@ -1249,6 +1261,21 @@ class ChatTrade {
       this.publish();
       return { card: this.cardView(card), refused: fresh.text };
     }
+    // 1 Jan 2027: the position closed between the card and the press (its stop fired). "Things changed, here is the card again" then
+    // offered a card that OPENS a position the other way, to somebody pressing quickly to get out
+    if (card.kind === "exit" && fresh.card.kind === "entry") {
+      const text = `${card.legs[0].symbol} is closed already, so there was nothing left to exit. Nothing was sent.`;
+      card.status = "failed";
+      card.failure = text;
+      this._saveCard(card);
+      if (chat) {
+        this._say(chat, "server", `Not sent: ${text}`, { cardId: card.id });
+        this._saveChat(chat);
+      }
+      this._audit("confirm_refused", { cardId: card.id, code: "no_position", text }, by);
+      this.publish();
+      return { card: this.cardView(card), refused: text };
+    }
     const moved = card.legs.some((l, i) => {
       const n = fresh.card.legs[i];
       return n && l.type === "MARKET" && l.last > 0 && n.last > 0 && Math.abs(n.last - l.last) / l.last > 0.01;
@@ -1282,11 +1309,18 @@ class ChatTrade {
   async _execute(card, mode, by) {
     if (mode === "live") this._subscribe(); // a no-op once following; picks the stream up if the start could not
     const book = this._book(mode);
-    const skip = new Set(); // a stock whose waiting order could not be withdrawn is not exited (it could be sold twice)
+    const skip = new Set(); // paper: a stock whose waiting order could not be withdrawn is not exited (it could be sold twice)
     this._executing.add(card.id);
+    // 1 Jan 2027: a resting stop is withdrawn WITH the exit it makes way for (the trading service does it, and puts the stop back if the
+    // exit is refused), not before it: a refused exit used to leave the shares open with their stop gone
+    const guard = (l) => mode === "live" && l.action === "cancel" && l.guard === true;
     try {
-      for (const leg of card.legs) {
+      for (const leg of [...card.legs.filter((l) => !guard(l)), ...card.legs.filter(guard)]) {
         const ref = `${card.id}-${leg.n}`;
+        if (guard(leg) && (await this._withdrawn(card, leg, book))) {
+          this._saveCard(card);
+          continue;
+        }
         if (leg.action === "exit" && skip.has(leg.symbol)) {
           leg.ok = false;
           leg.error = "Not sent: a waiting order in this stock could not be cancelled first, and exiting anyway could close it twice. Check the order book.";
@@ -1306,7 +1340,7 @@ class ChatTrade {
           let r;
           if (leg.action === "cancel") r = await book.cancel(leg, card, ref, by);
           else if (leg.action === "modify") r = await book.modify(leg, card, ref, by);
-          else if (leg.action === "exit" && leg.type !== "SL" && leg.type !== "SL-M") r = await book.exit(leg, card, ref, by);
+          else if (leg.action === "exit" && leg.type !== "SL" && leg.type !== "SL-M") r = await this._exitHeld(book, leg, card, ref, by);
           else r = await book.place(leg, card, ref, by, { reduceOnly: leg.action === "exit" }); // a stop-type exit only while it still closes
           leg.ok = true;
           if (!leg.orderId) leg.orderId = String((r && r.orderId) || "");
@@ -1341,7 +1375,8 @@ class ChatTrade {
               }
             }
             if (err && err.code === "would_open") leg.error = `Not sent: ${leg.symbol} no longer holds what this order would close (the position changed), so it could have opened a position the other way.`;
-            if (leg.action === "cancel" && card.kind === "square_off") skip.add(leg.symbol);
+            // live: the exit counts what is waiting and what is held itself, so an order that could not be withdrawn never holds it up
+            if (leg.action === "cancel" && card.kind === "square_off" && mode !== "live") skip.add(leg.symbol);
           }
         }
         delete leg.trying;
@@ -1377,6 +1412,49 @@ class ChatTrade {
     }
   }
 
+  /**
+   * A stop that goes with the exit (above), after the exit was tried: is it settled? It is when the book shows it gone, or when the exit
+   * did not go and the stop is kept for that reason. Otherwise it is cancelled as any other order.
+   */
+  async _withdrawn(card, leg, book) {
+    const exit = card.legs.find((l) => l.action === "exit" && l.symbol === leg.symbol);
+    const list = await book.orders().catch(() => []);
+    const o = list.find((x) => String(x.id) === String(leg.orderId));
+    // the exit was refused, and the trading service put the stop back as a new order
+    const back = exit && exit.ok !== true ? V.pendingMis(list).find((x) => x.symbol === leg.symbol && x.side === leg.side && /^SL/.test(String(x.type))) : null;
+    if (o && back && String(o.status) === "CANCELLED") {
+      leg.ok = false;
+      leg.error = `The exit of ${leg.symbol} did not go, so its stop was put back (order ${back.id}).`;
+      return true;
+    }
+    if (o && !V.PENDING.has(String(o.status))) {
+      leg.ok = true;
+      leg.status = String(o.status) === "CANCELLED" ? "CANCELLED" : `NOT CANCELLED: ${o.status}`;
+      return true;
+    }
+    if (exit && exit.ok !== true) {
+      leg.ok = false;
+      leg.error = `Left in place: the exit of ${leg.symbol} did not go, so this stop still protects it.`;
+      return true;
+    }
+    return false;
+  }
+
+  /** An exit; when fewer are held by now than the card says (its stop has just fired for some), it closes those that are left. */
+  async _exitHeld(book, leg, card, ref, by) {
+    try {
+      return await book.exit(leg, card, ref, by);
+    } catch (err) {
+      if (!err || err.uncertain || !["invalid", "bad_quantity"].includes(err.code)) throw err;
+      const p = V.misPositions(await book.positions()).find((x) => x.symbol === leg.symbol);
+      const held = p && Math.sign(p.quantity) === (leg.side === "SELL" ? 1 : -1) ? Math.abs(p.quantity) : 0;
+      if (!(held > 0 && held < leg.quantity)) throw err;
+      const r = await book.exit({ ...leg, quantity: held }, card, `${ref}b`, by);
+      leg.note = `${held} of ${leg.quantity} were still open, and those are closed.`;
+      return r;
+    }
+  }
+
   _statusOf(card) {
     const sent = card.legs.filter((l) => l.ok);
     return sent.length === card.legs.length ? "sent" : sent.length ? "partly" : "failed";
@@ -1384,7 +1462,7 @@ class ChatTrade {
 
   /** An order of this card in the book, matched by the card's tag, the stock, the side and the quantity, not yet claimed by a leg. */
   _tagMatch(orders, card, want) {
-    const known = new Set(card.legs.flatMap((l) => [l.orderId, l.stop && l.stop.orderId]).filter(Boolean));
+    const known = new Set(card.legs.flatMap((l) => [l.orderId, ...stopsOf(l).map((s) => s.orderId)]).filter(Boolean));
     return (
       (orders || []).find(
         (o) =>
@@ -1407,7 +1485,7 @@ class ChatTrade {
     const started = Date.now();
     for (const w of waits) {
       const delay = w - (Date.now() - started);
-      if (delay > 0) await new Promise((r) => setTimeout(r, delay));
+      if (delay > 0) await sleep(delay);
       try {
         const hit = this._tagMatch(await book.orders(), card, want);
         if (hit) return hit;
@@ -1532,7 +1610,7 @@ class ChatTrade {
           continue;
         }
         const halfSent = card.status === "sending";
-        const unsure = (card.legs || []).filter((l) => l.uncertain || (l.stop && l.stop.uncertain));
+        const unsure = (card.legs || []).filter((l) => l.uncertain || stopsOf(l).some((s) => s.uncertain));
         if (!halfSent && !unsure.length) continue;
         const orders = await ordersOf(mode);
         if (!orders) continue;
@@ -1589,19 +1667,19 @@ class ChatTrade {
               out.notSent += 1;
             }
           }
-          if (leg.stop && leg.stop.uncertain) {
+          for (const st of stopsOf(leg).filter((x) => x.uncertain)) {
             const short = leg.role === "short" || leg.role === "add_short";
-            const o = this._tagMatch(orders, card, { symbol: leg.symbol, side: short ? "BUY" : "SELL", quantity: leg.stop.quantity, stopType: "SL-M" });
+            const o = this._tagMatch(orders, card, { symbol: leg.symbol, side: short ? "BUY" : "SELL", quantity: st.quantity, stopType: "SL-M" });
             if (o) {
-              leg.stop.uncertain = false;
-              leg.stop.orderId = String(o.id);
-              leg.stop.status = o.status;
-              delete leg.stop.error;
+              st.uncertain = false;
+              st.orderId = String(o.id);
+              st.status = o.status;
+              delete st.error;
               this._track(leg, card);
               notes.push(`${leg.symbol}: the stop-loss was found at ${card.simulated ? "the paper book" : "Zerodha"} by its tag (order ${o.id})`);
-            } else if (this.now() - Date.parse(leg.stop.uncertainSince || "") >= UNCERTAIN_MS) {
-              leg.stop.uncertain = false;
-              leg.stop.error = "the stop-loss was not found in the order book after its answer was lost";
+            } else if (this.now() - Date.parse(st.uncertainSince || "") >= UNCERTAIN_MS) {
+              st.uncertain = false;
+              st.error = "the stop-loss was not found in the order book after its answer was lost";
               notes.push(`${leg.symbol}: the stop-loss was NOT found at ${card.simulated ? "the paper book" : "Zerodha"}. The position may be unprotected: place a stop or exit`);
             }
           }
@@ -1625,13 +1703,13 @@ class ChatTrade {
       for (const card of cards) {
         if (!card.confirmedAt) continue;
         const mode = card.simulated ? "paper" : "live";
-        const working = (card.legs || []).some((l) => (l.orderId && l.ok && !TERMINAL.has(String(l.status)) && l.action !== "cancel" && l.action !== "modify") || (l.stop && l.stop.orderId && !TERMINAL.has(String(l.stop.status))));
+        const working = (card.legs || []).some((l) => (l.orderId && l.ok && !TERMINAL.has(String(l.status)) && l.action !== "cancel" && l.action !== "modify") || stopsOf(l).some((s) => s.orderId && !TERMINAL.has(String(s.status))));
         if (look && working) {
           const orders = await ordersOf(mode);
           if (orders) {
             const byId = new Map(orders.map((o) => [String(o.id), o]));
             for (const leg of card.legs) {
-              for (const id of [leg.ok && leg.action !== "cancel" && leg.action !== "modify" ? leg.orderId : null, leg.stop && leg.stop.orderId].filter(Boolean)) {
+              for (const id of [leg.ok && leg.action !== "cancel" && leg.action !== "modify" ? leg.orderId : null, ...stopsOf(leg).map((s) => s.orderId)].filter(Boolean)) {
                 const o = byId.get(String(id));
                 if (o) this._onUpdate({ id: o.id, status: o.status, filled: o.filled, quantity: o.quantity, average: o.average, message: o.message, symbol: o.symbol, side: o.side }, mode);
               }
@@ -1640,8 +1718,8 @@ class ChatTrade {
           }
         }
         for (const leg of card.legs || []) {
-          const filled = leg.action === "place" && OPENING.has(leg.role) && leg.ok && (leg.status === "COMPLETE" || (leg.status === "CANCELLED" && Number(leg.filled) > 0));
-          if (filled && leg.stop && leg.stop.by === "chat" && !leg.stop.orderId && !leg.stop.error && !leg.stop.skipped && !leg.stop.uncertain) {
+          const filled = leg.action === "place" && OPENING.has(leg.role) && leg.ok && (leg.status === "COMPLETE" || (Number(leg.filled) > 0 && (leg.status === "CANCELLED" || !card.shot)));
+          if (filled && this._stopOwed(leg, card)) {
             out.stops += 1;
             await this._placeStop(card, leg, Number(leg.filled) || leg.quantity);
           }
@@ -1707,7 +1785,7 @@ class ChatTrade {
     const orders = await book.orders();
     const byId = new Map(orders.map((o) => [o.id, o]));
     for (const leg of card.legs) {
-      for (const id of [leg.orderId, leg.stop && leg.stop.orderId].filter(Boolean)) {
+      for (const id of [leg.orderId, ...stopsOf(leg).map((s) => s.orderId)].filter(Boolean)) {
         const o = byId.get(id);
         if (o) this._onUpdate({ id: o.id, status: o.status, filled: o.filled, quantity: o.quantity, average: o.average, message: o.message, symbol: o.symbol, side: o.side }, card.simulated ? "paper" : "live");
       }
@@ -1725,9 +1803,10 @@ class ChatTrade {
       if (!card || Boolean(card.simulated) !== (source === "paper")) continue;
       const leg = card.legs.find((l) => l.n === n);
       if (!leg) continue;
-      const isStop = leg.stop && leg.stop.orderId === String(u.id);
-      const target = isStop ? leg.stop : leg;
+      const isStop = stopsOf(leg).find((s) => s.orderId === String(u.id)) || null;
+      const target = isStop || leg;
       const before = target.status;
+      const had = Number(target.filled) || 0;
       if (leg.action === "cancel" && !isStop) {
         if (u.status === "CANCELLED") target.status = "CANCELLED";
         else if (TERMINAL.has(String(u.status))) target.status = `NOT CANCELLED: ${u.status}`;
@@ -1739,13 +1818,21 @@ class ChatTrade {
         target.average = Number(u.average) || 0;
         if (u.message) target.message = String(u.message).slice(0, 300);
       }
+      // 1 Jan 2027: the shares that have filled so far get their stop at once. It used to wait for the whole order, so a limit filled in
+      // part, or a large market order in a thin stock, stood open with no stop. (A sniper's shot withdraws the rest itself in ten seconds.)
+      const got = Number(u.filled) || 0;
+      if (!isStop && leg.action === "place" && OPENING.has(leg.role) && got > had && !TERMINAL.has(String(u.status)) && !card.shot) {
+        this._saveCard(card);
+        if (!had && this.riskGuardian && typeof this.riskGuardian.cue === "function" && !card.simulated) this.riskGuardian.cue();
+        if (this._stopOwed(leg, card)) this._placeStop(card, leg, got).catch(() => {});
+      }
       if (before === target.status) continue;
       this._saveCard(card);
       this._audit("update", { cardId, n, stop: Boolean(isStop), orderId: u.id, status: target.status, filled: target.filled || 0, average: target.average || 0, message: target.message || "" }, "");
       const chat = this._chats.get(card.chatId);
       const sim = card.simulated ? "SIMULATED: " : "";
       if (chat && (leg.action === "place" || leg.action === "exit" || isStop) && TERMINAL.has(String(u.status))) {
-        const what = isStop ? `stop-loss for ${leg.symbol}` : `${leg.side} ${leg.quantity} ${leg.symbol}`;
+        const what = isStop ? `stop-loss for ${leg.stop.more ? `${target.quantity} ` : ""}${leg.symbol}` : `${leg.side} ${leg.quantity} ${leg.symbol}`;
         const text = u.status === "COMPLETE" ? `${sim}${what}: filled at ${rs(target.average)}.` : u.status === "REJECTED" ? `${sim}${what}: rejected by ${card.simulated ? "the paper book" : "Zerodha"}${target.message ? `: ${target.message}` : ""}.` : `${sim}${what}: cancelled${target.filled ? ` after ${target.filled} filled` : ""}.`;
         this._say(chat, "server", text, { cardId, simulated: card.simulated });
         this._saveChat(chat);
@@ -1754,7 +1841,7 @@ class ChatTrade {
       // a filled entry: the Risk Guardian looks at once; a stop given in the same sentence follows the fill
       if (!isStop && leg.action === "place" && OPENING.has(leg.role) && (u.status === "COMPLETE" || (u.status === "CANCELLED" && Number(u.filled) > 0))) {
         if (this.riskGuardian && typeof this.riskGuardian.cue === "function" && !card.simulated) this.riskGuardian.cue();
-        if (leg.stop && leg.stop.by === "chat" && !leg.stop.orderId && !leg.stop.error) this._placeStop(card, leg, Number(u.filled) || leg.quantity).catch(() => {});
+        if (this._stopOwed(leg, card)) this._placeStop(card, leg, Number(u.filled) || leg.quantity).catch(() => {});
       }
     }
     this.publish();
@@ -1768,17 +1855,43 @@ class ChatTrade {
    */
   async _placeStop(card, leg, qty) {
     const key = `${card.id}-${leg.n}`;
-    if (this._stopBusy.has(key)) return;
+    if (this._stopBusy.has(key)) return; // the one being placed takes the shares that fill meanwhile, below
     this._stopBusy.add(key);
     try {
-      await this._withAccount(() => this._placeStopNow(card, leg, qty));
+      let want = qty;
+      for (;;) {
+        const upto = want;
+        await this._withAccount(() => this._placeStopNow(card, leg, upto));
+        want = Math.max(Number(leg.filled) || 0, upto);
+        if (!(want > upto) || !this._stopOwed(leg, card)) break;
+      }
     } finally {
       this._stopBusy.delete(key);
     }
   }
 
+  /** Is a stop from chat still to be placed for shares of this entry that have filled? One that failed or was left out is not tried again by itself. */
+  _stopOwed(leg, card) {
+    if (!leg.stop || leg.stop.by !== "chat") return false;
+    if (card.shot) return !leg.stop.orderId && !leg.stop.error && !leg.stop.skipped && !leg.stop.uncertain; // the sniper keeps one stop, and moves it itself
+    if (stopsOf(leg).some(noMoreStops)) return false;
+    const filled = Number(leg.filled) || (leg.status === "COMPLETE" ? leg.quantity : 0);
+    return filled > stopsFor(leg);
+  }
+
   async _placeStopNow(card, leg, qty) {
-    if (!leg.stop || leg.stop.by !== "chat" || leg.stop.orderId || leg.stop.error || leg.stop.skipped || leg.stop.uncertain) return;
+    if (!leg.stop || leg.stop.by !== "chat" || stopsOf(leg).some(noMoreStops)) return;
+    const upto = qty; // all that has filled; this order is for the shares the earlier ones did not cover
+    const done = stopsFor(leg);
+    if (!(upto > done)) return;
+    const st = leg.stop.orderId || leg.stop.error ? { trigger: leg.stop.trigger, by: "chat" } : leg.stop;
+    delete st.skipped;
+    qty = upto - done;
+    // what became of this part is on the card before anything is said about it
+    const keep = () => {
+      leg.stop.for = upto;
+      if (st !== leg.stop && !(leg.stop.more || []).includes(st)) leg.stop.more = [...(leg.stop.more || []), st];
+    };
     const mode = card.simulated ? "paper" : "live";
     const short = leg.role === "short" || leg.role === "add_short";
     const chat = this._chats.get(card.chatId);
@@ -1789,8 +1902,9 @@ class ChatTrade {
       }
     };
     const skip = (why, text) => {
-      leg.stop.skipped = why;
-      leg.stop.status = "NOT PLACED";
+      keep();
+      st.skipped = why;
+      st.status = "NOT PLACED";
       this._saveCard(card);
       this._audit("stop_skipped", { cardId: card.id, symbol: leg.symbol, why }, card.confirmedBy || "");
       say(text);
@@ -1802,32 +1916,46 @@ class ChatTrade {
     if (!card.simulated && this._rgLive()) return skip("guardian", `${leg.symbol}: the stop-loss was left to the Risk Guardian (Live), which places its own; a second stop could fire after the first and open a reverse position.`);
     const book = this._book(mode);
     let held = null;
-    try {
-      const p = V.misPositions(await book.positions()).find((x) => x.symbol === leg.symbol);
+    let covered = 0;
+    // 1 Jan 2027: a fill can be heard a moment before Zerodha's positions show it. "Already closed" is believed only after they have
+    // been read again; it used to leave a just-opened position with no stop
+    for (const ms of [0, ...this._heldWaits]) {
+      if (ms) await sleep(ms);
+      const [pr, or] = await Promise.allSettled([book.positions(), book.orders()]);
+      if (pr.status === "rejected") {
+        held = null; // unreadable: Zerodha is asked to send it only if it still closes (reduceOnly)
+        break;
+      }
+      const p = V.misPositions(pr.value).find((x) => x.symbol === leg.symbol);
       held = p ? Number(p.quantity) || 0 : 0;
-    } catch (_) {
-      held = null; // unreadable: Zerodha is asked to send it only if it still closes (reduceOnly)
+      // the stops already resting for this position (an earlier part's, or one placed by hand) cover their shares
+      covered = or.status === "fulfilled" ? V.pendingMis(or.value).filter((o) => o.symbol === leg.symbol && o.side === (short ? "BUY" : "SELL") && /^SL/.test(String(o.type))).reduce((a, o) => a + (Number(o.pending) || Math.max(0, Number(o.quantity) - Number(o.filled || 0))), 0) : 0;
+      if ((short ? -held : held) >= covered + qty) break;
     }
     if (held !== null) {
       if (!(short ? held < 0 : held > 0)) return skip("closed", `${leg.symbol}: the stop-loss was NOT placed: the position is already closed${held ? " (it is now the other way)" : ""}, so a stop would open a new one.`);
-      qty = Math.min(qty, Math.abs(held));
+      const bare = Math.abs(held) - covered;
+      if (bare < 1) return skip("covered", `${leg.symbol}: no further stop-loss was placed: orders already resting cover all ${Math.abs(held)} shares held.`);
+      qty = Math.min(qty, bare);
     }
     const q = await this._quote(leg.symbol);
     if (q && q.last > 0 && ((short && q.last >= leg.stop.trigger) || (!short && q.last <= leg.stop.trigger))) {
-      leg.stop.error = `the price (${rs(q.last)}) is already beyond the stop (${rs(leg.stop.trigger)})`;
+      keep();
+      st.error = `the price (${rs(q.last)}) is already beyond the stop (${rs(leg.stop.trigger)})`;
       this._saveCard(card);
-      say(`${leg.symbol}: the stop-loss was NOT placed, because ${leg.stop.error}. Decide whether to exit now.`);
-      this._trouble(card, leg, `The stop-loss was not placed: ${leg.stop.error}. Decide now whether to close.`);
+      say(`${leg.symbol}: the stop-loss was NOT placed, because ${st.error}. Decide whether to exit now.`);
+      this._trouble(card, leg, `The stop-loss was not placed: ${st.error}. Decide now whether to close.`);
       return;
     }
     const stopLeg = { n: leg.n, action: "place", symbol: leg.symbol, side: short ? "BUY" : "SELL", type: "SL-M", quantity: qty, price: null, trigger: leg.stop.trigger, variety: "regular", role: "stop", last: q ? q.last : null };
-    leg.stop.quantity = qty;
+    st.quantity = qty;
     try {
-      const r = await book.place(stopLeg, card, `${card.id}-s${leg.n}`, card.confirmedBy || "", { reduceOnly: true });
-      leg.stop.orderId = String(r.orderId || "");
-      leg.stop.status = "PLACED";
+      const r = await book.place(stopLeg, card, `${card.id}-s${leg.n}${st === leg.stop ? "" : `-${upto}`}`, card.confirmedBy || "", { reduceOnly: true });
+      keep();
+      st.orderId = String(r.orderId || "");
+      st.status = "PLACED";
       this._track(leg, card);
-      this._audit("stop_placed", { cardId: card.id, symbol: leg.symbol, trigger: leg.stop.trigger, quantity: qty, orderId: leg.stop.orderId }, card.confirmedBy || "");
+      this._audit("stop_placed", { cardId: card.id, symbol: leg.symbol, trigger: leg.stop.trigger, quantity: qty, orderId: st.orderId }, card.confirmedBy || "");
       say(`${leg.symbol}: stop-loss placed (SL-M ${stopLeg.side} ${qty}, trigger ${rs(leg.stop.trigger)}).`);
     } catch (err) {
       if (err && err.code === "would_open") {
@@ -1835,25 +1963,26 @@ class ChatTrade {
         return;
       }
       const found = !definite(err) ? await this._findByTag(book, card, { symbol: stopLeg.symbol, side: stopLeg.side, quantity: qty, stopType: "SL-M" }, { waits: this._tagWaits }) : null;
+      keep();
       if (found) {
-        leg.stop.orderId = String(found.id);
-        leg.stop.status = found.status;
-        leg.stop.note = "The answer was lost on the way; the stop was found in the order book by its tag.";
+        st.orderId = String(found.id);
+        st.status = found.status;
+        st.note = "The answer was lost on the way; the stop was found in the order book by its tag.";
         this._track(leg, card);
-        this._audit("stop_placed", { cardId: card.id, symbol: leg.symbol, trigger: leg.stop.trigger, quantity: qty, orderId: leg.stop.orderId, foundByTag: true }, card.confirmedBy || "");
+        this._audit("stop_placed", { cardId: card.id, symbol: leg.symbol, trigger: leg.stop.trigger, quantity: qty, orderId: st.orderId, foundByTag: true }, card.confirmedBy || "");
         say(`${leg.symbol}: stop-loss placed (SL-M ${stopLeg.side} ${qty}, trigger ${rs(leg.stop.trigger)}); its answer was lost, and it was found in the order book.`);
       } else if (!definite(err)) {
-        leg.stop.uncertain = true;
-        leg.stop.status = "UNCERTAIN";
-        leg.stop.uncertainSince = new Date(this.now()).toISOString();
+        st.uncertain = true;
+        st.status = "UNCERTAIN";
+        st.uncertainSince = new Date(this.now()).toISOString();
         this._audit("stop_uncertain", { cardId: card.id, symbol: leg.symbol, error: err && err.message ? err.message : String(err) }, card.confirmedBy || "");
         this._trouble(card, leg, "The stop-loss was sent, but its answer was lost. It is being looked for in the order book; check it now.");
         say(`${leg.symbol}: the stop-loss was sent but ${card.simulated ? "the paper book" : "Zerodha"} did NOT confirm it. It is being looked for in the order book; check it before placing another (two stops could open a reverse position).`);
       } else {
-        leg.stop.error = err && err.message ? err.message : String(err);
-        this._audit("stop_failed", { cardId: card.id, symbol: leg.symbol, error: leg.stop.error }, card.confirmedBy || "");
-        say(`${leg.symbol}: the stop-loss could NOT be placed (${leg.stop.error}). The position is unprotected: place a stop or exit.`);
-        this._trouble(card, leg, `The stop-loss could not be placed (${leg.stop.error}). The position has no stop: close it or place one now.`);
+        st.error = err && err.message ? err.message : String(err);
+        this._audit("stop_failed", { cardId: card.id, symbol: leg.symbol, error: st.error }, card.confirmedBy || "");
+        say(`${leg.symbol}: the stop-loss could NOT be placed (${st.error}). The position is unprotected: place a stop or exit.`);
+        this._trouble(card, leg, `The stop-loss could not be placed (${st.error}). The position has no stop: close it or place one now.`);
       }
     }
     this._saveCard(card);
@@ -1969,46 +2098,66 @@ class ChatTrade {
   /** Cancels waiting NSE intraday orders and closes NSE intraday positions on Zerodha. */
   async _flattenLive(by, { guardianToo, unmanagedGuardian = false, why }) {
     const t = this.trading;
-    const out = [];
     const ref = (k) => `ctx${id8()}${k}`.slice(0, 40);
-    let orders = [];
-    try {
-      orders = await t.orders();
-    } catch (err) {
-      return [{ kind: "read", ok: false, error: err.message }];
-    }
-    const failedCancel = new Set();
-    const tried = new Set();
+    const done = new Map(); // "cancel:id" / "exit:SYMBOL" / "read" → what became of it, the newest word last
+    const note = (key, x) => done.set(key, x);
+    const mine = (o) => guardianToo || unmanagedGuardian || !V.RG_TAG.test(String(o.tag || ""));
     // the Risk Guardian's orders: the kill switch takes them too; the square-off takes them only when the Guardian is not Live
     // (a stop it left behind is nobody's, and would fire after the exit and open a reverse position) — 6 Dec 2026
-    for (const o of V.pendingMis(orders).filter((x) => guardianToo || unmanagedGuardian || !V.RG_TAG.test(String(x.tag || "")))) {
+    //
+    // 1 Jan 2027: tried up to three times. An account that could not be read for a second, a refusal for too many requests, an answer
+    // lost on the way: each used to end it there, with the position open. And a stop that protects an open position is no longer
+    // cancelled first: the exit withdraws it, and puts it back if it could not go.
+    const tried = new Set();
+    const cancel = async (o) => {
       tried.add(String(o.id));
       try {
         await t.cancel(o.variety || "regular", o.id, { clientRef: ref("c") }, by);
-        out.push({ kind: "cancel", symbol: o.symbol, orderId: o.id, ok: true });
+        note(`cancel:${o.id}`, { kind: "cancel", symbol: o.symbol, orderId: o.id, ok: true });
       } catch (err) {
-        failedCancel.add(o.symbol);
-        out.push({ kind: "cancel", symbol: o.symbol, orderId: o.id, ok: false, error: err.message });
+        if (err && err.code === "not_pending") done.delete(`cancel:${o.id}`); // filled, or gone already: nothing was left to cancel
+        else note(`cancel:${o.id}`, { kind: "cancel", symbol: o.symbol, orderId: o.id, ok: false, error: err.message });
       }
-    }
-    let net = [];
-    try {
-      net = (await t.positions()).net;
-    } catch (err) {
-      out.push({ kind: "read", ok: false, error: err.message });
-    }
-    for (const p of V.misPositions(net)) {
-      if (failedCancel.has(p.symbol)) {
-        out.push({ kind: "exit", symbol: p.symbol, ok: false, error: "a waiting order in it could not be cancelled, so it was not exited (it could be closed twice)" });
-        continue;
+    };
+    for (const wait of [0, ...this._flatWaits]) {
+      if (wait) await sleep(wait);
+      const [or, pr] = await Promise.allSettled([t.orders(), t.positions()]);
+      if (or.status === "rejected") note("read", { kind: "read", ok: false, error: or.reason && or.reason.message ? or.reason.message : String(or.reason) });
+      else done.delete("read");
+      const pending = or.status === "fulfilled" ? V.pendingMis(or.value).filter(mine) : [];
+      const open = pr.status === "fulfilled" ? V.misPositions(pr.value.net) : null;
+      if (!open) note("positions", { kind: "read", ok: false, error: pr.reason && pr.reason.message ? pr.reason.message : String(pr.reason) });
+      else done.delete("positions");
+      const guards = (o) => /^SL/.test(String(o.type)) && String(o.status) === "TRIGGER PENDING" && (open || []).some((p) => p.symbol === o.symbol && o.side === (p.quantity > 0 ? "SELL" : "BUY"));
+      if (open) for (const o of pending.filter((x) => !guards(x))) await cancel(o);
+      // an order cancelled a moment ago may have filled first: what is open is read again
+      let net = open;
+      if (open && pending.length) net = V.misPositions((await t.positions().catch(() => ({ net: open }))).net);
+      const kept = new Set(); // stocks still open: their stop stays
+      for (const p of net || []) {
+        const key = `exit:${p.symbol}`;
+        try {
+          const r = await t.exit({ confirm: true, clientRef: ref("x"), exchange: V.EXCHANGE, symbol: p.symbol, product: V.PRODUCT, type: "MARKET", tag: "CTEOD" }, by);
+          note(key, { kind: "exit", symbol: p.symbol, quantity: Math.abs(p.quantity), orderId: r.orderId, ok: true });
+        } catch (err) {
+          if (err && err.code === "no_position") {
+            if (done.has(key)) note(key, { kind: "exit", symbol: p.symbol, quantity: Math.abs(p.quantity), ok: true, note: err.message }); // the one before did go
+            continue;
+          }
+          kept.add(p.symbol);
+          note(key, { kind: "exit", symbol: p.symbol, ok: false, error: err.message });
+        }
       }
-      try {
-        const r = await t.exit({ confirm: true, clientRef: ref("x"), exchange: V.EXCHANGE, symbol: p.symbol, product: V.PRODUCT, type: "MARKET", tag: "CTEOD" }, by);
-        out.push({ kind: "exit", symbol: p.symbol, quantity: Math.abs(p.quantity), orderId: r.orderId, ok: true });
-      } catch (err) {
-        out.push({ kind: "exit", symbol: p.symbol, ok: false, error: err.message });
+      // a position tried before and not open now is closed: its exit went after all, or its stop fired
+      if (net) for (const [key, x] of done) if (x.kind === "exit" && !x.ok && !net.some((p) => p.symbol === x.symbol)) note(key, { kind: "exit", symbol: x.symbol, ok: true, note: "closed by now" });
+      // the stops of what is closed now, if any still rest
+      if (net && pending.some(guards)) {
+        const left = V.pendingMis(await t.orders().catch(() => [])).filter((o) => mine(o) && !kept.has(o.symbol) && pending.some((x) => x.id === o.id && guards(x)));
+        for (const o of left) await cancel(o);
       }
+      if (![...done.values()].some((x) => !x.ok)) break;
     }
+    const out = [...done.values()];
     // 6 Dec 2026 (the in-depth review): a chat order that reached the book while this ran (a stop placed after a fill, a press
     // that was already on its way) is cancelled too, so nothing of chat's is left to fire after everything was closed
     try {

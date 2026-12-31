@@ -165,9 +165,16 @@ test("an exit that, with exits already waiting, would sell more than is held is 
     s.sim.manual({ symbol: "SBIN", side: "BUY", quantity: 10 });
     s.sim.manual({ symbol: "SBIN", side: "SELL", quantity: 8, type: "LIMIT", price: 870 });
     assert.equal(s.sim.live("SBIN").length, 1, "the exit waits");
-    const err = await refused(s, placeCall({ side: "SELL", purpose: "close_or_reduce", quantity_value: 5 }));
+    const err = await refused(s, placeCall({ side: "SELL", purpose: "close_or_reduce", quantity_value: 5, order_type: "LIMIT", price: 860 }));
     assert.match(err.content, /over_exit/);
     assert.equal(s.placed().length, 0);
+    // 1 Jan 2027: at the market the exit takes the place of a target the price is not at, and is not refused
+    const c = await cardFor(s, { side: "SELL", purpose: "close_or_reduce", quantity_value: 10 });
+    assert.ok(c.notes.some((n) => /give way to this exit/.test(n)));
+    await s.confirm(c.id, true);
+    await settle();
+    assert.equal(s.sim.position("SBIN").quantity, 0);
+    assert.equal(s.sim.live("SBIN").length, 0, "the target went with it: nothing is left to open a short");
   } finally {
     await s.close();
   }

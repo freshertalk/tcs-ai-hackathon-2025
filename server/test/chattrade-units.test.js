@@ -139,7 +139,13 @@ test("place: sizes in rupees, margin and percent become whole shares, rounded do
   assert.equal(V.preparePlace(call({ quantity_mode: "percent_of_position", quantity_value: 50 }), facts()).code, "no_position");
   assert.equal(V.preparePlace(call({ side: "SELL", purpose: "close_or_reduce", quantity_value: 20 }), facts({ positions: [pos("SBIN", 10)] })).type, "question");
   const waiting = facts({ positions: [pos("SBIN", 10)], orders: [order({ side: "SELL", price: 850, quantity: 8 })] });
-  assert.equal(V.preparePlace(call({ side: "SELL", purpose: "close_or_reduce", quantity_value: 5 }), waiting).code, "over_exit");
+  assert.equal(V.preparePlace(call({ side: "SELL", purpose: "close_or_reduce", quantity_value: 5, order_type: "LIMIT", price: 840 }), waiting).code, "over_exit");
+  assert.equal(V.preparePlace(call({ side: "SELL", purpose: "close_or_reduce", quantity_value: 5 }), waiting).type, "card", "a market exit takes the place of a target the price is not at");
+  const stopped = facts({ positions: [pos("SBIN", 10)], orders: [order({ side: "SELL", type: "SL-M", status: "TRIGGER PENDING", trigger: 790, price: 0, quantity: 10 })] });
+  assert.equal(V.preparePlace(call({ side: "SELL", purpose: "close_or_reduce", quantity_value: 5 }), stopped).type, "card", "a resting stop never refuses an exit");
+  const target = V.preparePlace(call({ side: "SELL", purpose: "close_or_reduce", quantity_value: 10, order_type: "LIMIT", price: 840 }), stopped);
+  assert.equal(target.code, "over_exit");
+  assert.match(target.text, /cannot both rest/);
 });
 
 test("place: the clock, the intraday list, icebergs, the stop, size and confirmation rules", () => {

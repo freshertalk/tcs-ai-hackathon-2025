@@ -79,8 +79,8 @@ function LegRow({ leg, simulated }) {
         {leg.stop ? (
           <span className="ct-leg__stop">
             {leg.stop.by === "guardian" ? leg.stop.text || "Your stop is not placed: the Risk Guardian is Live and places its own." : `Stop-loss after the fill: SL-M ${leg.role === "short" || leg.role === "add_short" ? "BUY" : "SELL"} at trigger ${rs(leg.stop.trigger)}`}
-            {leg.stop.status ? ` · ${leg.stop.status}` : ""}
-            {leg.stop.error ? <em className="ct-bad"> · not placed: {leg.stop.error}</em> : null}
+            {leg.stop.more ? ` · ${[leg.stop, ...leg.stop.more].map((x) => `${x.quantity || ""} ${x.status || "sending"}`.trim()).join(", ")}` : leg.stop.status ? ` · ${leg.stop.status}` : ""}
+            {[leg.stop, ...(leg.stop.more || [])].map((x, i) => (x.error ? <em key={i} className="ct-bad"> · not placed: {x.error}</em> : null))}
           </span>
         ) : null}
       </div>

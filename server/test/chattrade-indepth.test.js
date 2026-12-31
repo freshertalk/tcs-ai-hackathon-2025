@@ -141,12 +141,13 @@ for (const how of ["kill", "eod"]) {
         s.clock.t = at("15:20");
         assert.equal(await s.ct.eodTick(), "squared");
       }
-      await until(() => Boolean(s.ct._cards.get(c.id).legs[0].stop.skipped));
       const leg = s.ct._cards.get(c.id).legs[0];
+      // 1 Jan 2027: the 30 that filled have their stop at once; it goes with the position, and none is placed after
+      await until(() => Boolean(leg.stop.skipped) || leg.stop.status === "CANCELLED");
       assert.equal(s.sim.position("SBIN").quantity, 0);
       assert.equal(s.sim.live("SBIN").length, 0, "no stop waits at Zerodha");
-      assert.ok(!leg.stop.orderId, JSON.stringify(leg.stop));
-      assert.equal(leg.stop.skipped, how);
+      await s.ct.recover({ force: true });
+      assert.equal(s.sim.live("SBIN").length, 0, "nor afterwards");
       s.sim.price("NSE", "SBIN", 789);
       assert.equal(s.sim.position("SBIN").quantity, 0, "never short");
     } finally {
@@ -391,7 +392,10 @@ test("5. one left-over Guardian stop may be cancelled by its id when the Guardia
     const r1 = await s.say("cancel it", { calls: [one] }, { text: "That is the Guardian's." });
     assert.equal(r1.json.reply.cards.length, 0, "while the Guardian is Live its stop is its own");
     s.ct._rgMode = () => "paper";
-    const exit = await s.say("sell 20 sbin", { calls: [placeCall({ side: "SELL", purpose: "close_or_reduce", quantity_value: 20 })] }, { text: "A stop waits." });
+    // an exit at the market takes the stop with it (1 Jan 2027); a target further away cannot rest beside it, and names it
+    const now = await s.say("sell 20 sbin", { calls: [placeCall({ side: "SELL", purpose: "close_or_reduce", quantity_value: 20 })] });
+    assert.equal(now.json.reply.cards.length, 1);
+    const exit = await s.say("sell 20 sbin at 830", { calls: [placeCall({ side: "SELL", purpose: "close_or_reduce", quantity_value: 20, order_type: "LIMIT", price: 830 })] }, { text: "A stop waits." });
     assert.equal(exit.json.reply.cards.length, 0);
     const why = s.script.seen.flatMap((x) => x.transcript.filter((e) => e.role === "tool").flatMap((e) => e.results)).filter((x) => x.isError).pop();
     assert.match(why.content, /Risk Guardian left at Zerodha/);

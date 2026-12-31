@@ -101,6 +101,22 @@ Square-off of everything, several stocks at once, short sells, large orders and 
 - Orders that belong to the Risk Guardian (tag `RG…`) are never changed or cancelled from chat, and are left out of
   "cancel all", with a note.
 
+**1 Jan 2027: what random sessions found.** The engine was played against the mock Zerodha with made-up sessions (entries, exits,
+square-offs, edits, late and double presses, thin trade, lost answers, restarts); a small seeded set of them is
+`server/test/chattrade-reliable.test.js`. What changed:
+
+- An entry that fills in parts has its stop for every part as it fills (one more SL-M each time), not only once the whole order is
+  done. Positions that lag behind a fill are read again before "already closed" is believed.
+- A plain exit ("sell my SBIN") is not refused because a stop rests for the same shares, or, at the market, because a target waits:
+  they give way, for the shares the exit closes. A *target* beside a stop for the same shares is still refused, in words that say why.
+- On a square-off card a resting stop is withdrawn with the exit, not before it, and is back when the exit is refused. Closing a part
+  keeps the stop for the rest.
+- A cancel whose answer is lost is looked up in the order book and asked once more; it is not left "uncertain".
+- The kill switch and the square-off here try what did not go up to three times (an account that cannot be read, a refusal).
+- An exit card pressed after the position has closed says so. It is never replaced by a card that opens the other way.
+- An exit cancelled after a part of it filled: the trading service puts the stop back for the shares still open, and says so.
+- The paper book makes closing orders smaller, or withdraws them, when what they close is closed.
+
 ## 7. Time rules and the end of the day
 
 At a warning time (default 10 minutes before Zerodha's square-off, 3:15 PM) the chat says which positions and orders will

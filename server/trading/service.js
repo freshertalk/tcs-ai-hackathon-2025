@@ -155,6 +155,7 @@ class TradingService {
     this._seenNet = null; // the last positions read: { net, from, at } (see _heldAsSeen)
     this._autoStops = new Map(); // a stop's own order id → the entry it protects, until it is known to rest (see _stopRejected)
     this.stopRetryMs = 1200;
+    this.cancelLooks = [300, 900]; // a cancel whose answer was lost: the order book is read after these waits (ms)
     this.busyRetryMs = 1100;
     this.shieldRetryMs = 400; // before the Loss Shield calls the account unreadable (see _shieldJudge)
     this._recall();
@@ -2268,7 +2269,32 @@ class TradingService {
     this._requireOn();
     if (!VARIETIES.includes(variety) && variety !== ICEBERG) throw new TradingError("The variety must be regular or amo.");
     if (!ORDER_ID_RE.test(String(id || ""))) throw new TradingError("That is not an order id.");
-    return this._once((input && input.clientRef) || "", () => this._send(by, "cancel", { id, variety }, () => this._client().cancel(variety, id)));
+    const go = () => this._send(by, "cancel", { id, variety }, () => this._client().cancel(variety, id));
+    return this._once((input && input.clientRef) || "", async () => {
+      try {
+        return await go();
+      } catch (err) {
+        // 1 Jan 2027: the answer never came back. A cancel can be asked twice without harm, so the order book is read, and what still
+        // waits there is cancelled once more: "not certain" left a square-off stopped half way, with the stop gone and the shares open
+        if (!(err && err.uncertain)) throw err;
+        const look = async () => {
+          const o = (await this.orders().catch(() => [])).find((x) => String(x.id) === String(id));
+          return o ? String(o.status) : "";
+        };
+        for (const ms of this.cancelLooks) {
+          if (ms) await sleep(ms);
+          const st = await look();
+          if (st === "CANCELLED") return { orderId: String(id), lostAnswer: true };
+          if (st && !MAY_FILL.has(st)) throw new TradingError(`Order ${id} is ${st}: there was nothing left to cancel.`, "not_pending", 409);
+        }
+        try {
+          return await go();
+        } catch (e2) {
+          if ((await look()) === "CANCELLED") return { orderId: String(id), lostAnswer: true };
+          throw e2;
+        }
+      }
+    });
   }
 
   /**
@@ -2600,12 +2626,33 @@ class TradingService {
       const o = book.find((x) => String(x.id) === id);
       if (!o || MAY_FILL.has(o.status)) continue;
       this._exitBacks.delete(id);
-      if (o.status !== "REJECTED" && !(o.status === "CANCELLED" && !(Number(o.filled) > 0))) continue;
+      if (o.status !== "REJECTED" && o.status !== "CANCELLED") continue; // it filled: nothing to put back
       await this._settleBack(b, o);
     }
   }
 
-  /** One exit that closed nothing, rejected, cancelled or never arrived ("GONE"): its stop-losses back where they fit, and the owner told. */
+  /**
+   * What was withdrawn for an exit, fitted to the shares that stand with no closing order now (`bare`): put back whole after an exit that
+   * filled in part, it would close more than is held.
+   */
+  _fitStops(changed, bare) {
+    const out = [];
+    let left = bare;
+    for (const c of changed) {
+      const cancelled = c.kind === "cancel";
+      const base = cancelled ? 0 : Number(c.quantity) || 0;
+      const n = Math.min(left, cancelled ? this._pendingOf(c.o) : Math.max(0, (Number(c.o.quantity) || 0) - base));
+      if (!(n > 0)) continue;
+      left -= n;
+      out.push({ ...c, o: cancelled ? { ...c.o, quantity: (Number(c.o.filled) || 0) + n, pending: n } : { ...c.o, quantity: base + n } });
+    }
+    return out;
+  }
+
+  /**
+   * One exit that did not close what it was sent for: rejected, cancelled (whole, or after a part of it had filled: 1 Jan 2027, until then
+   * nothing was put back and nothing said) or never arrived ("GONE"). Its stop-losses go back for the shares still open, and the owner is told.
+   */
   async _settleBack(b, o) {
     const id = o.id;
     const { ctx } = b;
@@ -2620,14 +2667,19 @@ class TradingService {
       const why = o.message || "";
       const side = b.changed[0].o.side;
       const covered = pic && pic.book ? this._waitingOn(pic, side) : 0;
-      const cut = b.changed.reduce((n, c) => n + (c.kind === "cancel" ? this._pendingOf(c.o) : Math.max(0, (Number(c.o.quantity) || 0) - (Number(c.quantity) || 0))), 0);
       const ids = b.changed.map((c) => c.o.id).join(", ");
       const gone = o.status === "GONE";
       if (gone && covered && pic && covered >= Math.abs(pic.adjusted)) return; // another order closes all of it by now
-      if ((o.status === "REJECTED" || gone) && pic && pic.book && covered + cut <= Math.abs(pic.adjusted)) {
-        const back = await this._restoreStops(b.by, b.changed, pic.book);
+      if (pic && pic.book && (pic.adjusted > 0 ? side !== "SELL" : side !== "BUY")) return; // turned round since: a stop on this side would add to it
+      const bare = pic && pic.book ? Math.abs(pic.adjusted) - covered : 0;
+      if (pic && pic.book && !(bare > 0) && o.status !== "REJECTED") return; // other orders close all that is open
+      const fit = bare > 0 ? this._fitStops(b.changed, bare) : [];
+      if (fit.length) {
+        const back = await this._restoreStops(b.by, fit, pic.book);
         const failed = back.filter((x) => !x.ok);
-        return this.notice({ level: "danger", symbol: ctx.symbol, title: gone ? `${ctx.symbol}: the exit never reached Zerodha` : `${ctx.symbol}: the exit was rejected`, text: `${gone ? "The order book does not show it" : `The exchange rejected order ${id}${why ? ` (${why})` : ""}`}. The position is still open. ${failed.length ? `Its ${withdrawnWord(b.changed)} could NOT be put back: place it again now.` : `Its ${withdrawnWord(b.changed)} has been put back.`}` });
+        const part = Number(o.filled) > 0 ? ` after ${o.filled} had filled` : "";
+        const cancelled = o.status === "CANCELLED";
+        return this.notice({ level: failed.length || !cancelled ? "danger" : "info", symbol: ctx.symbol, title: gone ? `${ctx.symbol}: the exit never reached Zerodha` : cancelled ? `${ctx.symbol}: the exit was cancelled${part ? " part way" : ""}` : `${ctx.symbol}: the exit was rejected`, text: `${gone ? "The order book does not show it" : cancelled ? `Order ${id} was cancelled${part}` : `The exchange rejected order ${id}${why ? ` (${why})` : ""}`}. ${part ? `${Math.abs(pic.adjusted)} are` : "The position is"} still open. ${failed.length ? `Its ${withdrawnWord(b.changed)} could NOT be put back: place it again now.` : `Its ${withdrawnWord(b.changed)} has been put back.`}` });
       }
       return this.notice({ level: "danger", symbol: ctx.symbol, title: `${ctx.symbol}: the exit did not happen`, text: `${gone ? "It never reached Zerodha," : `Order ${id} was ${o.status.toLowerCase()}`} and the position is still open. The ${withdrawnWord(b.changed)} ${ids} withdrawn for it is not back${covered ? `; ${covered} are covered by another order` : ": place one now"}.` });
     });

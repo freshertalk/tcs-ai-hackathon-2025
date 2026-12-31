@@ -127,27 +127,30 @@ test("exit all without cancelling first: a position already covered by a waiting
   }
 });
 
-test("Chat Trade's exit card while another exit waits: refused before a card; and if the other exit arrives after the card, the press sends nothing — never reversed", async () => {
+test("Chat Trade's exit while another exit waits: a second limit is refused; an exit at the market takes the waiting one's place, before the card or after it — never reversed", async () => {
   const s = await start();
   try {
     await s.switchOn();
     s.sim.manual({ symbol: "INFY", side: "BUY", quantity: 50 });
     await s.exit("INFY", { type: "LIMIT", price: 1510 }); // e.g. the Exit Guard's approved LIMIT, still waiting
-    const r = await s.say("sell my infy", { calls: [placeCall({ symbol: "INFY", side: "SELL", purpose: "close_or_reduce", quantity_value: 50 })] }, { text: "Already waiting." });
-    assert.equal(r.json.reply.cards.length, 0, "no card while an exit for the same shares waits");
-    s.sim.price("NSE", "INFY", 1512);
+    const r = await s.say("sell my infy at 1520", { calls: [placeCall({ symbol: "INFY", side: "SELL", purpose: "close_or_reduce", quantity_value: 50, order_type: "LIMIT", price: 1520 })] }, { text: "Already waiting." });
+    assert.equal(r.json.reply.cards.length, 0, "no card for a second limit while an exit for the same shares waits");
+    // 1 Jan 2027: "sell my INFY" at the market is the owner's way out: it is not refused because of a target the price is not at
+    const m = await s.card(placeCall({ symbol: "INFY", side: "SELL", purpose: "close_or_reduce", quantity_value: 50 }), "sell my infy");
+    await s.confirm(m.id, true);
+    await settle();
     assert.equal(s.qty("INFY"), 0);
+    s.sim.price("NSE", "INFY", 1512);
+    assert.equal(s.qty("INFY"), 0, "the limit went with it: not short 50");
 
     // the harder order of events: the card first, then another feature's exit, then the press
     s.sim.manual({ symbol: "SBIN", side: "BUY", quantity: 40 });
     const c = await s.card(placeCall({ symbol: "SBIN", side: "SELL", purpose: "close_or_reduce", quantity_value: 40 }), "sell my sbin");
     await s.exit("SBIN", { type: "LIMIT", price: 805 }); // arrives while the card waits for the press
-    const before = s.placed().length;
     await s.confirm(c.id, true);
     await settle();
-    const leg = s.ct.cardView(s.ct._cards.get(c.id)).legs[0];
-    assert.notEqual(leg.status, "COMPLETE", `the chat exit did not go through: ${JSON.stringify(leg)}`);
-    assert.equal(s.placed().length, before, "nothing more reached Zerodha");
+    assert.equal(s.qty("SBIN"), 0, "closed at the market");
+    assert.equal(s.sim.live("SBIN").length, 0, "the other feature's limit was withdrawn for it");
     s.sim.price("NSE", "SBIN", 806);
     assert.equal(s.qty("SBIN"), 0, "flat, not short 40");
   } finally {

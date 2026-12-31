@@ -220,14 +220,32 @@ function preparePlace(call, f) {
     const sameSide = pendingMis(f.orders).filter((o) => o.symbol === symbol && o.side === side);
     const guardStops = sameSide.filter((o) => f.rgLive === true && RG_TAG.test(String(o.tag || "")) && String(o.status) === "TRIGGER PENDING" && (o.type === "SL" || o.type === "SL-M"));
     if (guardStops.length) notes.push(`${symbol}: the Risk Guardian's stop is withdrawn by the Guardian itself once the position is closed.`);
+    // 1 Jan 2027: a resting stop protects the shares, it does not sell them: a plain exit ("sell my SBIN") is not refused because
+    // of one. The exit itself withdraws the stop, or makes it smaller, for the shares it closes (trading.exit; the paper book does
+    // the same), and puts it back if it could not go. A market exit also takes the place of a target the price is not at.
+    const isStop = (o) => String(o.status) === "TRIGGER PENDING" && (o.type === "SL" || o.type === "SL-M");
+    const farTarget = (o) => type === "MARKET" && o.type === "LIMIT" && last > 0 && Number(o.price) > 0 && !(Number(o.filled) > 0) && (side === "SELL" ? o.price > last : o.price < last);
+    // a limit that fills at once is such an exit too; a target further away is not: it would leave the shares with no stop while it waits
+    const plain = type === "MARKET" || (type === "LIMIT" && last > 0 && (side === "SELL" ? price <= last : price >= last));
+    const yields = plain ? sameSide.filter((o) => !guardStops.includes(o) && (isStop(o) || (!o.uncertain && farTarget(o)))) : [];
     const waiting = sameSide
-      .filter((o) => !guardStops.includes(o))
+      .filter((o) => !guardStops.includes(o) && !yields.includes(o))
       .reduce((a, o) => a + (Number(o.pending) || Math.max(0, Number(o.quantity) - Number(o.filled || 0))), 0);
     if (qty > Math.abs(held)) return question("quantity", `You hold only ${sh(Math.abs(held))} of ${symbol} (${held > 0 ? "long" : "short"}). ${side === "SELL" ? "Sell" : "Buy"} all ${Math.abs(held)} to close it?`, [`${side === "SELL" ? "Sell" : "Buy"} all ${Math.abs(held)} ${symbol}`, "No, cancel"]);
     // a stop the Guardian left behind (it is not Live) counts as waiting; say which one it is, since only a press on its own
     // cancel card ("cancel order …") takes it away
     const leftOver = f.rgLive === true ? [] : sameSide.filter((o) => RG_TAG.test(String(o.tag || "")));
-    if (waiting && qty + waiting > Math.abs(held)) return refusal("over_exit", `Pending ${side} orders for ${sh(waiting)} of ${symbol} are already waiting; with this one the exits (${qty + waiting}) would be more than the ${Math.abs(held)} you hold and could open a reverse position. Cancel the pending order first, or ${side === "SELL" ? "sell" : "buy"} at most ${Math.max(0, Math.abs(held) - waiting)}.${leftOver.length ? ` ${leftOver.length === 1 ? `Order ${leftOver[0].id} is a stop` : `Orders ${leftOver.map((o) => o.id).join(", ")} are stops`} the Risk Guardian left at Zerodha when it stopped being Live: nobody manages ${leftOver.length === 1 ? "it" : "them"} now.` : ""}`);
+    if (waiting && qty + waiting > Math.abs(held)) return refusal("over_exit", `Pending ${side} orders for ${sh(waiting)} of ${symbol} are already waiting; with this one the exits (${qty + waiting}) would be more than the ${Math.abs(held)} you hold and could open a reverse position. ${type === "LIMIT" && sameSide.some(isStop) ? "A target and a stop for the same shares cannot both rest at Zerodha: keep the stop and set a price alert at the target instead, or cancel the stop first. " : ""}Cancel the pending order first, or ${side === "SELL" ? "sell" : "buy"} at most ${Math.max(0, Math.abs(held) - waiting)}.${leftOver.length ? ` ${leftOver.length === 1 ? `Order ${leftOver[0].id} is a stop` : `Orders ${leftOver.map((o) => o.id).join(", ")} are stops`} the Risk Guardian left at Zerodha when it stopped being Live: nobody manages ${leftOver.length === 1 ? "it" : "them"} now.` : ""}`);
+    const over = qty + yields.reduce((a, o) => a + (Number(o.pending) || Math.max(0, Number(o.quantity) - Number(o.filled || 0))), 0) > Math.abs(held);
+    if (yields.length && over) notes.push(`${yields.every(isStop) ? (yields.length === 1 ? "Your resting stop gives" : "Your resting stops give") : "Your waiting orders give"} way to this exit: withdrawn, or made smaller, for the shares it closes.`);
+  }
+
+  // 1 Jan 2027: an order waiting on the other side of this stock (a stop-entry, a forgotten limit) would close the new position, or turn
+  // it round, when it fills: said on the card
+  if (opening) {
+    const other = pendingMis(f.orders).filter((o) => o.symbol === symbol && o.side !== side && !RG_TAG.test(String(o.tag || "")));
+    const n = other.reduce((a, o) => a + (Number(o.pending) || Math.max(0, Number(o.quantity) - Number(o.filled || 0))), 0);
+    if (n > Math.abs(held)) flags.push({ level: "warn", text: `A ${other[0].side} of ${sh(n)} of ${symbol} is waiting already (order ${other.map((o) => o.id).join(", ")}). If it fills it closes this position${n > Math.abs(held) + qty ? " and opens one the other way" : ""}: cancel it first if you no longer want it.` });
   }
 
   // 8. iceberg
@@ -460,9 +478,13 @@ function prepareSquareOff(call, f) {
     const waiting = pend.filter((o) => o.symbol === p.symbol);
     const own = waiting.filter((o) => !RG_TAG.test(String(o.tag || "")));
     const rg = waiting.filter((o) => RG_TAG.test(String(o.tag || "")));
-    for (const o of pct === 100 ? own : own.filter((x) => x.side === side)) {
+    // 1 Jan 2027: a resting stop goes with the exit, not before it (`guard`): withdrawn first, the shares stood open with no stop
+    // when the exit was then refused or its answer lost. Closing a part leaves the stop for the rest: the exit makes it smaller.
+    const guards = (o) => o.side === side && String(o.status) === "TRIGGER PENDING" && (o.type === "SL" || o.type === "SL-M");
+    if (pct < 100 && own.some(guards)) notes.push(`${p.symbol}: your resting stop stays for the shares that are left (made smaller by this exit).`);
+    for (const o of pct === 100 ? own : own.filter((x) => x.side === side && !guards(x))) {
       n += 1;
-      legs.push({ n, action: "cancel", exchange: EXCHANGE, product: PRODUCT, orderId: o.id, variety: o.variety || "regular", symbol: o.symbol, side: o.side, role: "cancel", roleText: "CANCEL first", quantity: Number(o.pending) || o.quantity, type: o.type, price: o.price > 0 ? o.price : null, trigger: o.trigger > 0 ? o.trigger : null, value: 0, tag: o.tag || "" });
+      legs.push({ n, action: "cancel", ...(guards(o) ? { guard: true } : {}), exchange: EXCHANGE, product: PRODUCT, orderId: o.id, variety: o.variety || "regular", symbol: o.symbol, side: o.side, role: "cancel", roleText: guards(o) ? "WITHDRAW with the exit" : "CANCEL first", quantity: Number(o.pending) || o.quantity, type: o.type, price: o.price > 0 ? o.price : null, trigger: o.trigger > 0 ? o.trigger : null, value: 0, tag: o.tag || "" });
     }
     // 6 Dec 2026 (the in-depth review): the Guardian withdraws its stop itself only while it is Live. When the engine says it is
     // not (f.rgUnmanaged), its stop stays at Zerodha after the exit and would fire into a position the other way: it is
